@@ -416,6 +416,9 @@ struct Strike {
     land: Option<f32>,
     /// The family guard it settles into once it ends (#900).
     settle: Option<&'static str>,
+    /// A flurry's next blow (#998): `then` starts at this time whatever hitstop held `clip`
+    /// before it, so the next blow's contact stays the zone's; the held clip's tail is cut.
+    follow_at: Option<f64>,
 }
 
 impl Strike {
@@ -437,6 +440,7 @@ impl Strike {
             fit: None,
             land: None,
             settle: None,
+            follow_at: None,
         }
     }
 
@@ -462,6 +466,16 @@ impl Strike {
             }
         };
         let at = self.hold.map_or(at, |hold| at.min(hold));
+        // A flurry's next blow starts on its schedule (#998).
+        if let (Some(follow), Some((next, false))) = (self.follow_at, self.then)
+            && now >= follow
+        {
+            return Want {
+                once: true,
+                at: Some((now - follow) as f32),
+                ..Want::hold(next, self.serial)
+            };
+        }
         match (self.then, self.last) {
             (Some((_, false)), Some((span, last))) if at >= self.length + span => Want {
                 once: true,
@@ -483,7 +497,10 @@ impl Strike {
     /// Holds the strike's clock back by `seconds`: a hitstop or a jump still in the air (#900).
     fn delay(&mut self, seconds: f64) {
         self.started += seconds;
-        self.until += seconds;
+        // A flurry's next blow keeps its schedule (#998), and the strike ends with it.
+        if self.follow_at.is_none() {
+            self.until += seconds;
+        }
         if let Some((_, release, _)) = &mut self.timed {
             *release += seconds;
         }
@@ -943,6 +960,16 @@ impl Playback {
         {
             strike.last = Some((then.1, last.0));
             strike.until += f64::from(last.1);
+        }
+    }
+
+    /// The strike just begun is a flurry (#998): its `then` clip is the zone's next blow, so a
+    /// hitstop on the first blow cuts that clip's tail rather than delaying the next one.
+    pub fn flurry(&mut self) {
+        if let Some(strike) = &mut self.strike
+            && strike.then.is_some()
+        {
+            strike.follow_at = Some(strike.started + f64::from(strike.length.max(0.3)));
         }
     }
 
@@ -3150,6 +3177,31 @@ mod tests {
         assert_eq!(frame(&mut playback, 0.8, true).lower.0, "Attack_B");
         assert_eq!(frame(&mut playback, 1.6, true).lower.0, "Attack_B");
         assert_eq!(frame(&mut playback, 1.8, true).lower.0, "Idle");
+
+        // The claw's confirmed blow holds the clip for a hitstop (#900), but the bite still
+        // starts on its schedule, 0.667 s after the flurry's start, so its contact stays the
+        // zone's (#998). An ordinary follow would start only after the held time.
+        for flurry in [true, false] {
+            let mut playback = Playback::default();
+            playback.strike(bites.attacks[0], 0.667, Region::Whole, 0.0);
+            playback.recover_through((then, 0.917), ("", 0.));
+            if flurry {
+                playback.flurry();
+            }
+            for step in 0..14 {
+                let now = f64::from(step) * 0.05;
+                if step == 6 {
+                    playback.hitstop(0.12, now);
+                }
+                frame(&mut playback, now, true);
+            }
+            let at = frame(&mut playback, 0.7, true);
+            assert_eq!(
+                at.lower.0,
+                if flurry { "Attack_B" } else { "Attack_A" },
+                "flurry {flurry}"
+            );
+        }
     }
 
     #[test]

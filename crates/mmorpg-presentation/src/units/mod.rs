@@ -1431,6 +1431,10 @@ impl UnitPresenter {
         // recovery: a zero-length last clip adds none.
         if let Some((then, last)) = follow {
             playback.recover_through(then, last);
+            // A badger's bite (#998) lands on its schedule whatever hitstop held its claw.
+            if kind.flurries() {
+                playback.flurry();
+            }
         }
         playback.swung();
     }
@@ -2804,7 +2808,8 @@ impl UnitPresenter {
             | CreatureFamily::Crayfish
             | CreatureFamily::Stag
             | CreatureFamily::Badger
-            | CreatureFamily::Ram),
+            | CreatureFamily::Ram
+            | CreatureFamily::Toad),
         ) = family
         {
             return creatures::animal(

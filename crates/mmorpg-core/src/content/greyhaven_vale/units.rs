@@ -69,6 +69,8 @@ pub mod templates {
     /// The highland ram (#999): neutral but territorial; it rushes and shoves a player who
     /// comes close.
     pub const HIGHLAND_RAM: CreatureTemplateId = CreatureTemplateId::new(32);
+    /// The Heron Pool's bog toad (#1000): it spits at range and hops in close.
+    pub const BOG_TOAD: CreatureTemplateId = CreatureTemplateId::new(33);
 }
 
 /// Default respawn time: 60 s.
@@ -117,6 +119,9 @@ const BADGER: [i32; 3] = [34, 18, 34];
 /// The wildlife release's highland ram (#999), 0.65 m wide, 1.3 m long and 1 m tall, on a
 /// square footprint between its width and length.
 const RAM: [i32; 3] = [49, 50, 49];
+/// The wildlife release's bog toad (#1000), 0.54 m wide, 0.82 m long and 0.35 m tall, on a
+/// square footprint between its width and length.
+const TOAD: [i32; 3] = [34, 18, 34];
 const HUMANOID: [i32; 3] = [30, 90, 30];
 const LURKER: [i32; 3] = [35, 80, 35];
 /// A 1.4 m rolling boulder (#299).
@@ -150,9 +155,9 @@ type TemplateRow = (
 );
 
 #[rustfmt::skip]
-const TEMPLATES: [TemplateRow; 31] = {
+const TEMPLATES: [TemplateRow; 32] = {
     use CreatureBehaviour::{Aggressive, Neutral, Prop};
-    use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Ram, Redbrand, Spider, Stag, Vermin, Wolf};
+    use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Ram, Redbrand, Spider, Stag, Toad, Vermin, Wolf};
     use crate::PropKind;
     use templates::*;
     [
@@ -212,6 +217,9 @@ const TEMPLATES: [TemplateRow; 31] = {
         // The Crown Foothills' highland ram (#999): the uplands' level, a stout body and a slow,
         // warned rush whose butt shoves.
         (HIGHLAND_RAM, "Highland Ram", Ram, Neutral, [3, 4], false, 90, 16, [5, 8], 1, crate::ticks_from_ms(3_200), RESPAWN_TICKS, RAM),
+        // The Heron Pool's bog toad (#1000): the marsh's level, a soft body, a slam every 2.4 s up
+        // close and its Bog Spit at range.
+        (BOG_TOAD, "Bog Toad", Toad, Aggressive, [3, 3], false, 52, 0, [3, 6], 0, crate::ticks_from_ms(2_400), RESPAWN_TICKS, TOAD),
     ]
 };
 
@@ -574,6 +582,8 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
         .chain(super::badger::spawns())
         // The highland rams on the Crown Foothills' slope (#999).
         .chain(super::ram::spawns())
+        // The bog toads on the Heron Pool's rim (#1000).
+        .chain(super::toad::spawns())
         // The Sunken Shrine's warden in its sealed vault (#1019).
         .chain(super::shrine::vault::spawns())
         // The Core Vale's confrontation foes (#1019).
@@ -629,6 +639,7 @@ pub fn creature_abilities() -> Vec<(CreatureTemplateId, crate::AbilityId)> {
             crate::ability::ids::REDBRAND_WHIRL,
         ),
         (templates::MIREFIN_LURKER, crate::ability::ids::MUCK_BOLT),
+        (templates::BOG_TOAD, crate::ability::ids::BOG_SPIT),
         (
             templates::REDBRAND_BANDIT,
             crate::ability::ids::CRUDE_BANDAGE,

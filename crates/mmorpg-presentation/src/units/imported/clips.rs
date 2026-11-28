@@ -32,6 +32,8 @@ pub enum Kind {
     Badger,
     /// The highland ram (#999).
     Ram,
+    /// The bog toad (#1000).
+    Toad,
 }
 
 /// Clip names of one model.
@@ -231,6 +233,21 @@ const RAM_CLIPS: Clips = Clips {
         attacks: ["Alert", "Alert"],
         alert: "Alert",
         follow: Some(("Attack_B", None)),
+    }),
+    ..WILD_CLIPS
+};
+
+/// The wildlife release's bog toad (#1000, asset-tooling #783): it rests in `Eat` out of a fight
+/// and puffs up in `Alert` as its fight starts. Its hop is `Attack_B`, crouch and hop in one clip,
+/// whose slam the zone's contact lands on and whose tail is its still recovery; its spit is
+/// `Attack_A`, played whole from the Bog Spit cast's start ([`Kind::cast_style`]) so the glob
+/// leaves on the clip's spit.
+const TOAD_CLIPS: Clips = Clips {
+    rest: Some("Eat"),
+    bites: Some(BiteClips {
+        attacks: ["Attack_B", "Attack_B"],
+        alert: "Alert",
+        follow: None,
     }),
     ..WILD_CLIPS
 };
@@ -1036,7 +1053,15 @@ impl Kind {
             Self::Stag => "Stag",
             Self::Badger => "Badger",
             Self::Ram => "Ram",
+            Self::Toad => "Toad",
         }
+    }
+
+    /// Whether its attack clip and follow clip are a flurry of two zone blows (#998), the
+    /// badger's claw and bite ([`mmorpg_core::follow_up`]): the follow keeps its schedule.
+    #[must_use]
+    pub const fn flurries(self) -> bool {
+        matches!(self, Self::Badger)
     }
 
     /// Its entry in the `greyhaven-wildlife` release (#889), for a beast.
@@ -1057,6 +1082,7 @@ impl Kind {
             Self::Stag => Some("greyhaven.wild.stag"),
             Self::Badger => Some("greyhaven.wild.badger"),
             Self::Ram => Some("greyhaven.wild.highland-ram"),
+            Self::Toad => Some("greyhaven.wild.bog-toad"),
         }
     }
 
@@ -1300,6 +1326,7 @@ impl Kind {
             Self::Stag => STAG_CLIPS,
             Self::Badger => BADGER_CLIPS,
             Self::Ram => RAM_CLIPS,
+            Self::Toad => TOAD_CLIPS,
         }
     }
 
@@ -1473,6 +1500,10 @@ impl Kind {
     #[must_use]
     pub fn cast_style(self, ability: AbilityId) -> Option<CastStyle> {
         use mmorpg_core::ability::ids;
+        // The bog toad's spit (#1000) is its `Attack_A` whole: the cast is the clip up to the spit.
+        if matches!(self, Self::Toad) && ability == ids::BOG_SPIT {
+            return Some(CastStyle::Whole("Attack_A"));
+        }
         let caster = self.clips().caster?;
         Some(match ability {
             ids::FIREBOLT
@@ -1659,6 +1690,7 @@ impl Kind {
             CreatureFamily::Stag => Some(Self::Stag),
             CreatureFamily::Badger => Some(Self::Badger),
             CreatureFamily::Ram => Some(Self::Ram),
+            CreatureFamily::Toad => Some(Self::Toad),
             CreatureFamily::Marauder
             | CreatureFamily::Mirefin
             | CreatureFamily::Redbrand
@@ -1748,6 +1780,7 @@ mod tests {
         assert_eq!(creature(CreatureFamily::Stag), Some(Kind::Stag));
         assert_eq!(creature(CreatureFamily::Badger), Some(Kind::Badger));
         assert_eq!(creature(CreatureFamily::Ram), Some(Kind::Ram));
+        assert_eq!(creature(CreatureFamily::Toad), Some(Kind::Toad));
         assert_eq!(creature(CreatureFamily::Redbrand), None);
         assert_eq!(
             Kind::of(EntityRef::Npc(NpcId::new(1)), &content_record(), &content),
@@ -1939,6 +1972,35 @@ mod tests {
             }
         }
         assert!(checked >= 12, "{checked} attacks checked");
+        // A model keeps a flurry's next blow on schedule exactly where the zone has one.
+        for &family in CreatureFamily::VARIANTS {
+            if let Some(kind) = Kind::of_family(family) {
+                assert_eq!(
+                    kind.flurries(),
+                    mmorpg_core::follow_up(family, CreatureAttack::Quick).is_some(),
+                    "{family:?}"
+                );
+            }
+        }
+        // A cast a beast plays as one whole clip (the bog toad's spit, #1000) resolves on that
+        // clip's contact.
+        let entry = descriptor["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["key"] == "greyhaven.wild.bog-toad")
+            .unwrap();
+        let spit = mmorpg_core::ability_by_id(mmorpg_core::ability::ids::BOG_SPIT).unwrap();
+        let Some(CastStyle::Whole(clip)) = Kind::Toad.cast_style(spit.id) else {
+            panic!("the toad spits in one clip");
+        };
+        let seconds = entry["clips"][clip]["contactSeconds"].as_f64().unwrap();
+        let tick = 1.0 / f64::from(mmorpg_core::TICK_HZ);
+        assert!(
+            (seconds - f64::from(spit.cast.ticks()) * tick).abs() <= tick,
+            "the toad's {clip} spits at {seconds:.3} s, its cast resolves at tick {}",
+            spit.cast.ticks()
+        );
     }
 
     #[test]

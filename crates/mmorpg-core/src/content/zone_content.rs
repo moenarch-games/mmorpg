@@ -4325,6 +4325,7 @@ const fn family_code(family: super::units::CreatureFamily) -> u8 {
         CreatureFamily::Stag => 16,
         CreatureFamily::Badger => 17,
         CreatureFamily::Ram => 18,
+        CreatureFamily::Toad => 19,
     }
 }
 

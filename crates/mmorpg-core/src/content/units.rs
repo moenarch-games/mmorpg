@@ -54,6 +54,9 @@ pub enum CreatureFamily {
     /// The Crown Foothills' highland ram (#999): neutral but territorial on its slope, it
     /// lowers its head and stamps, then rushes and butts, shoving what it strikes.
     Ram,
+    /// The Heron Pool's bog toad (#1000): it spits a glob at range and hops onto a player who
+    /// closes in.
+    Toad,
 }
 
 impl CreatureFamily {
@@ -79,6 +82,7 @@ impl CreatureFamily {
             Self::Stag => "stag",
             Self::Badger => "badger",
             Self::Ram => "ram",
+            Self::Toad => "toad",
         }
     }
 

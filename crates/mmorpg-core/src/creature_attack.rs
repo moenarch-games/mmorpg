@@ -59,6 +59,13 @@
 //!   A butt that lands also shoves its target [`RAM_SHOVE_UNITS`] along the ram's facing, an
 //!   ordinary forced move (walls stop it, immunity follows). Stepping aside as it rushes
 //!   dodges it; its recovery is the opening.
+//! - **Hop and spit.** The bog toad (#1000) fights at two ranges. Its Bog Spit is a creature
+//!   ability: within 12 m and in sight it stands and casts for `Attack_A`'s 0.542 s up to the
+//!   spit, and a green glob carries the bolt (`projectile`), so cover or a raised shield stops
+//!   it. Close in, its one attack is a hop: from [`TOAD_HOP_UNITS`] beyond its reach it
+//!   crouches through `Attack_B`, hops along its facing over [`TOAD_HOP_TICKS`] to the slam
+//!   and sits still through [`TOAD_RECOVER_TICKS`]. Between them it crawls slowly, so the
+//!   player chooses the range.
 //!
 //! A pending attack is canonical creature state, so replay and recovery continue mid-bite.
 //! Outcomes stay health only, no knockback or hitstun, but for the ram's shove (#999).
@@ -196,6 +203,23 @@ pub const RAM_RECOVER_TICKS: u16 = crate::ticks_from_ms(1_250 - 542);
 /// creature's shove (#297).
 pub const RAM_SHOVE_UNITS: i32 = crate::SHOVE_UNITS;
 
+/// The bog toad's hop (#1000), from the wildlife descriptor's `greyhaven.wild.bog-toad` clips:
+/// its `Attack_B` (1 s) crouches and hops, its root travelling 0.6 m between 0.25 s and the
+/// slam's contact 0.583 s in. Its `Attack_A` is the spit, a creature ability (Bog Spit).
+const TOAD_CONTACT_MS: u32 = 583;
+const TOAD_HOP_START_MS: u32 = 250;
+/// How far beyond its reach (units) the toad begins its hop: `Attack_B`'s 0.6 m.
+pub const TOAD_HOP_UNITS: i32 = 60;
+/// The hop's last ticks, from take-off to the slam, in which the toad hops along its facing.
+pub const TOAD_HOP_TICKS: u16 =
+    crate::ticks_from_ms(TOAD_CONTACT_MS) - crate::ticks_from_ms(TOAD_HOP_START_MS);
+/// The hop's top speed, enough for [`TOAD_HOP_UNITS`] in [`TOAD_HOP_TICKS`] (1.8 m/s).
+pub const TOAD_HOP_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(180);
+/// Ticks after its slam the toad sits still, the rest of `Attack_B`, open to a counter.
+pub const TOAD_RECOVER_TICKS: u16 = crate::ticks_from_ms(1_000 - TOAD_CONTACT_MS);
+/// The toad crawls after a target at 1.2 m/s, so a player can open the range it spits across.
+pub const TOAD_CRAWL_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(120);
+
 /// A set-piece attack (#989, #990): one attack, begun from [`Self::leap_units`] beyond the
 /// creature's reach, wound up standing still and turning toward its target, closed with a leap
 /// over the wind-up's last [`Self::leap_ticks`], then a still recovery of
@@ -264,6 +288,13 @@ pub const fn lunge(family: CreatureFamily) -> Option<Lunge> {
             leap_speed: RAM_RUSH_SPEED_SUBUNITS_PER_TICK,
             recover_ticks: RAM_RECOVER_TICKS,
             approach_speed: crate::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK,
+        }),
+        CreatureFamily::Toad => Some(Lunge {
+            leap_units: TOAD_HOP_UNITS,
+            leap_ticks: TOAD_HOP_TICKS,
+            leap_speed: TOAD_HOP_SPEED_SUBUNITS_PER_TICK,
+            recover_ticks: TOAD_RECOVER_TICKS,
+            approach_speed: TOAD_CRAWL_SPEED_SUBUNITS_PER_TICK,
         }),
         _ => None,
     }
@@ -360,6 +391,8 @@ pub const fn contact_ticks(family: CreatureFamily, attack: CreatureAttack) -> Op
         CreatureFamily::Badger => [BADGER_CLAW_CONTACT_MS, BADGER_BITE_CONTACT_MS],
         // The ram (#999) rushes only: its `Alert`, then `Attack_B`'s butt.
         CreatureFamily::Ram => [RAM_CONTACT_MS, RAM_CONTACT_MS],
+        // The toad (#1000) hops only: `Attack_B`'s slam.
+        CreatureFamily::Toad => [TOAD_CONTACT_MS, TOAD_CONTACT_MS],
         CreatureFamily::Marauder
         | CreatureFamily::Mirefin
         | CreatureFamily::Redbrand

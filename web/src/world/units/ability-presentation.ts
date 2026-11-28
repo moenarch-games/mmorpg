@@ -105,6 +105,8 @@ export const ABILITY_PRESENTATION: ReadonlyMap<number, AbilityPresentation> = ne
   [57, { description: "A Redbrand raises a signal horn and calls a nearby ally into the fight; interrupt the call or bring the caller down first.", glyph: ORB, accent: "#c94a3a" }],
   [58, { description: "Take the wolf's shape: you run 40% faster and can Savage Bite, but cast no spells until you use Wolf Form again to return.", glyph: PAW, accent: "#9a8a6a" }],
   [59, { description: "Wolf form only: a savage bite at the enemy in front of you for twice your weapon damage.", glyph: PAW, accent: "#c9563a" }],
+  // The bog toad's spit (#1000): a creature ability whose glob flies to its target.
+  [60, { description: "A glob of bog slime spat at its target; it hurts where it lands, and walls and raised shields stop it.", glyph: SPLAT, accent: "#6f9a3a" }],
 ]);
 
 export function presentationOf(ability: number): AbilityPresentation | undefined {
