@@ -214,12 +214,13 @@ impl UnitModel {
                 Some(CreatureFamily::Wolf | CreatureFamily::Lynx) => {
                     Self::Quadruped(AnimalKind::Wolf)
                 }
-                // The stag (#997) and the badger (#998) fall back to the boar's.
+                // The stag (#997), the badger (#998) and the ram (#999) fall back to the boar's.
                 Some(
                     CreatureFamily::Boar
                     | CreatureFamily::Bear
                     | CreatureFamily::Stag
-                    | CreatureFamily::Badger,
+                    | CreatureFamily::Badger
+                    | CreatureFamily::Ram,
                 ) => Self::Quadruped(AnimalKind::Boar),
                 // The beasts of #889, the adder (#990), the bat (#995) and the crayfish (#996) fall
                 // back to the nearest procedural body.

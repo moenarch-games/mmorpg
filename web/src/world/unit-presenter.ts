@@ -52,7 +52,7 @@ export type UnitPresenterHandle = {
   freshStrings(): string;
 };
 
-export type ImportedModelKind = "Ranger" | "Wolf" | "Rat" | "Boar" | "Bear" | "Spider" | "Lurker" | "Lynx" | "Adder" | "Bat" | "Crayfish" | "Stag" | "Badger";
+export type ImportedModelKind = "Ranger" | "Wolf" | "Rat" | "Boar" | "Bear" | "Spider" | "Lurker" | "Lynx" | "Adder" | "Bat" | "Crayfish" | "Stag" | "Badger" | "Ram";
 /** A shared presenter's `Loadout::name`; its socket items are `Loadout::attachments` (#1012). */
 export type Loadout = string;
 /** A drawn throwable in the right hand (`imported::Throwable`, #603). */

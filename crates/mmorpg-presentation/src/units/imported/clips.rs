@@ -30,6 +30,8 @@ pub enum Kind {
     Stag,
     /// The Millbrook badger (#998).
     Badger,
+    /// The highland ram (#999).
+    Ram,
 }
 
 /// Clip names of one model.
@@ -212,6 +214,21 @@ const BADGER_CLIPS: Clips = Clips {
     rest: Some("Eat"),
     bites: Some(BiteClips {
         attacks: ["Attack_A", "Attack_A"],
+        alert: "Alert",
+        follow: Some(("Attack_B", None)),
+    }),
+    ..WILD_CLIPS
+};
+
+/// The wildlife release's highland ram (#999, asset-tooling #782): it grazes in `Eat` out of a
+/// fight, lowers its head and stamps in `Alert` as its fight starts and through each rush's
+/// warning, then rushes in `Attack_B`, whose root travel the zone's rush follows, whose butt lands
+/// on the zone's contact and whose tail is its winded recovery. The standing headbutt `Attack_A`
+/// goes unused.
+const RAM_CLIPS: Clips = Clips {
+    rest: Some("Eat"),
+    bites: Some(BiteClips {
+        attacks: ["Alert", "Alert"],
         alert: "Alert",
         follow: Some(("Attack_B", None)),
     }),
@@ -1018,6 +1035,7 @@ impl Kind {
             Self::Crayfish => "Crayfish",
             Self::Stag => "Stag",
             Self::Badger => "Badger",
+            Self::Ram => "Ram",
         }
     }
 
@@ -1038,6 +1056,7 @@ impl Kind {
             Self::Crayfish => Some("greyhaven.wild.river-crayfish"),
             Self::Stag => Some("greyhaven.wild.stag"),
             Self::Badger => Some("greyhaven.wild.badger"),
+            Self::Ram => Some("greyhaven.wild.highland-ram"),
         }
     }
 
@@ -1280,6 +1299,7 @@ impl Kind {
             Self::Crayfish => WILD_CLIPS,
             Self::Stag => STAG_CLIPS,
             Self::Badger => BADGER_CLIPS,
+            Self::Ram => RAM_CLIPS,
         }
     }
 
@@ -1638,6 +1658,7 @@ impl Kind {
             CreatureFamily::Crayfish => Some(Self::Crayfish),
             CreatureFamily::Stag => Some(Self::Stag),
             CreatureFamily::Badger => Some(Self::Badger),
+            CreatureFamily::Ram => Some(Self::Ram),
             CreatureFamily::Marauder
             | CreatureFamily::Mirefin
             | CreatureFamily::Redbrand
@@ -1726,6 +1747,7 @@ mod tests {
         assert_eq!(creature(CreatureFamily::Crayfish), Some(Kind::Crayfish));
         assert_eq!(creature(CreatureFamily::Stag), Some(Kind::Stag));
         assert_eq!(creature(CreatureFamily::Badger), Some(Kind::Badger));
+        assert_eq!(creature(CreatureFamily::Ram), Some(Kind::Ram));
         assert_eq!(creature(CreatureFamily::Redbrand), None);
         assert_eq!(
             Kind::of(EntityRef::Npc(NpcId::new(1)), &content_record(), &content),

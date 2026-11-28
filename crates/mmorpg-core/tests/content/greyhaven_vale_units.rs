@@ -444,6 +444,18 @@ fn templates_follow_the_design_contract() {
                 2400,
                 60000
             ),
+            (
+                "Highland Ram",
+                Ram,
+                Neutral,
+                [3, 4],
+                false,
+                90,
+                16,
+                [5, 8],
+                3200,
+                60000
+            ),
         ]
     );
     let wolf = content
@@ -637,6 +649,8 @@ fn spawns_populate_their_subzones() {
         ((greyhaven_vale::vale::EASTWATER_FEN, "Marsh Adder"), 3),
         ((wilds::CROWN_FOOTHILLS, "Timber Wolf"), 6),
         ((wilds::CROWN_FOOTHILLS, "Hill Ogre"), 1),
+        // The Highland Rams (#999) on the foothills' eastern slope.
+        ((wilds::CROWN_FOOTHILLS, "Highland Ram"), 2),
         // The Rimewood scouts (#933), an Arcanist's group-control fight,
         // and the Rimewood signal post (#952), a target-priority fight.
         ((wilds::CROWN_FOOTHILLS, "Redbrand Bandit"), 5),

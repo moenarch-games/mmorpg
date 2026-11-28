@@ -51,6 +51,9 @@ pub enum CreatureFamily {
     /// The Millbrook badger (#998): neutral, it keeps to its sett and hunkers low behind its
     /// guard; a player who crowds the sett or strikes it meets a claw-and-bite flurry.
     Badger,
+    /// The Crown Foothills' highland ram (#999): neutral but territorial on its slope, it
+    /// lowers its head and stamps, then rushes and butts, shoving what it strikes.
+    Ram,
 }
 
 impl CreatureFamily {
@@ -75,6 +78,7 @@ impl CreatureFamily {
             Self::Crayfish => "crayfish",
             Self::Stag => "stag",
             Self::Badger => "badger",
+            Self::Ram => "ram",
         }
     }
 
@@ -98,7 +102,14 @@ impl CreatureFamily {
     /// [`Self::territory_units`] of an idle one is a threat it engages.
     #[must_use]
     pub const fn territorial(self) -> bool {
-        matches!(self, Self::Stag | Self::Badger)
+        matches!(self, Self::Stag | Self::Badger | Self::Ram)
+    }
+
+    /// Families whose landed blow shoves its target [`crate::RAM_SHOVE_UNITS`] along the
+    /// attacker's facing (#999), as a forced move the world resolves: the ram's butt.
+    #[must_use]
+    pub const fn shoves_on_contact(self) -> bool {
+        matches!(self, Self::Ram)
     }
 
     /// How close (units) a player may come to an idle territorial creature before it engages:
