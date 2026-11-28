@@ -149,6 +149,10 @@ pub enum Scenario {
     /// A level 3 Warden 17 m south of a Bog Toad on the Heron Pool's rim (#1000), facing it:
     /// its spit at range, its hop up close.
     BogToad,
+    /// A level 10 Warden on the Greyfang cave's north approach, where the Redbrand cavern review
+    /// starts, facing in: strong enough to fight through the mouth's spiders and its Redbrand camp
+    /// and walk the whole authored mouth (#1307).
+    GreyfangMouth,
 }
 
 impl Scenario {
@@ -207,6 +211,7 @@ impl Scenario {
             Self::BadgerSett => "badger-sett",
             Self::HighlandRam => "highland-ram",
             Self::BogToad => "bog-toad",
+            Self::GreyfangMouth => "greyfang-mouth",
         }
     }
 
@@ -222,7 +227,8 @@ impl Scenario {
             | Self::GreyhavenDowns
             | Self::BadgerSett
             | Self::HighlandRam
-            | Self::BogToad => ClassChoice {
+            | Self::BogToad
+            | Self::GreyfangMouth => ClassChoice {
                 class: PlayerClass::Warden,
                 sex: Sex::Female,
             },
@@ -306,7 +312,7 @@ impl Scenario {
         match self {
             Self::OgreCombat | Self::SunkenShrine => 5,
             // The boss review: enough health to survive reading the fight (#404).
-            Self::RedbrandThorn => 10,
+            Self::RedbrandThorn | Self::GreyfangMouth => 10,
             // Bone Shield, Adrenaline Rush and Divine Shield and Barkskin unlock at level 6.
             Self::RangerRange
             | Self::BoulderTrap
@@ -410,7 +416,7 @@ impl Scenario {
             Self::BoulderTrap => ([-2_350, -9_810], 32_768),
             // Just east of the camp's spike pit, facing west into it (#300).
             Self::RedbrandTraps => ([-1_150, -11_550], 49_152),
-            Self::RedbrandCavern => ([6_400, -15_600], 0),
+            Self::RedbrandCavern | Self::GreyfangMouth => ([6_400, -15_600], 0),
             // In the threshold strip's corner, facing the barred doorway to the east; the door's
             // Brute is three metres off and has not struck yet.
             Self::RedbrandDepths | Self::RedbrandThorn => ([7_890, -13_620], 16_384),

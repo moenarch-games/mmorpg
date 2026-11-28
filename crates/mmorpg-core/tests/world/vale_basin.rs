@@ -436,7 +436,13 @@ fn a_player_walks_down_the_hollow_climb_to_the_outpost() {
 
 #[test]
 fn a_player_walks_from_the_hollow_into_the_greyfang_cave() {
-    let mut zone = player_at([5_800, -11_000]);
+    let zone = player_at([5_800, -11_000]);
+    // The cave's spiders close to their bite (#1307) on a walker passing them: a level 10
+    // player shrugs them off, so the walk tests the way in, not the fight.
+    let mut state = zone.snapshot().unwrap();
+    state.players[0].combat.level = 10;
+    state.players[0].combat.health = mmorpg_core::unit::player_max_health(10);
+    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
     settle(&mut zone);
     walk(
         &mut zone,

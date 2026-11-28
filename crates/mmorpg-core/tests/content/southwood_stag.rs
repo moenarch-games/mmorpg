@@ -194,7 +194,7 @@ fn the_stag_alerts_charges_lands_on_contact_and_stands_blown() {
         .clone();
     let [low, high] = template.damage_at(3);
     let reach = i64::from(
-        mmorpg_core::unit::CREATURE_REACH_UNITS + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0],
+        mmorpg_core::attack_reach(CreatureFamily::Stag) + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0],
     );
 
     let seen = fight(mmorpg_core::golden::t30(600) as usize, false);

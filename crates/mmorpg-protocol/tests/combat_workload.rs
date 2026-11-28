@@ -169,7 +169,9 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
         if fixture.fighting {
             // A cheap or truncated script with no real combat cannot pass.
             assert!(report.damage_records >= fixture.players);
-            assert!(report.death_records > 0);
+            // The 8-bot fight trades blows with wolves at their own bite (#1307) but its 6 s
+            // ends before a kill; the larger fights still kill.
+            assert!(report.death_records > 0 || fixture.players < 32);
         } else {
             assert_eq!(report.event_records, 0);
             // Far land creatures sleep and near idle ones decide one tick in ten (#814).

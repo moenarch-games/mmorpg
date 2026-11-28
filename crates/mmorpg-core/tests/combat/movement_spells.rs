@@ -281,7 +281,8 @@ fn grappling_hook_pulls_the_target_to_melee_reach() {
     assert_eq!(hero.cast(1, ids::GRAPPLING_HOOK), []);
     hero.ticks(90);
     let at = hero.boar(1);
-    assert!(at[2] > 150.0 && at[2] < 320.0, "pulled in: {at:?}");
+    // Pulled to melee reach, then the boar closes to its own bite (1.3 m, #1307).
+    assert!(at[2] > 100.0 && at[2] < 320.0, "pulled in: {at:?}");
 }
 
 #[test]

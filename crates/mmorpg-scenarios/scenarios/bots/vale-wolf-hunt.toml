@@ -311,7 +311,7 @@ tick = 5024
 kind = "position"
 bot = "hunter"
 tick = 5223
-position = [-9542, 1190, -1189]
+position = [-9810, 1190, -2115]
 
 [[expect]]
 kind = "position"

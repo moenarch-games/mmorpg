@@ -78,6 +78,41 @@ pub const CREATURE_ATTACK_SLACK_UNITS: i32 = 50;
 /// One attack in this many is the heavy one.
 pub const HEAVY_ATTACK_ODDS: u32 = 3;
 
+/// How far past a beast's muzzle its bite or claw carries (units, #1307): a quarter metre.
+pub const MUZZLE_REACH_UNITS: i32 = 25;
+
+/// How far (units) from its centre a `family` creature's blow reaches, before the target's own
+/// half-width (#1307). A beast reaches as far as its body and its attack carry: half its
+/// wildlife model's length (the descriptor's `size.depth`, its muzzle ahead of its footprint
+/// centre) plus [`MUZZLE_REACH_UNITS`], the marsh adder half a metre more for its lunging strike.
+/// A rat bites from 1 m centre to centre with a player, a bear from 1.5 m. Humanoids and ogres
+/// keep their weapon's [`crate::unit::CREATURE_REACH_UNITS`] (2 m).
+#[must_use]
+pub const fn attack_reach(family: CreatureFamily) -> i32 {
+    let front = match family {
+        CreatureFamily::Vermin => 45,
+        CreatureFamily::Wolf => 89,
+        CreatureFamily::Boar => 75,
+        CreatureFamily::Bear => 98,
+        CreatureFamily::Spider => 69,
+        CreatureFamily::Lurker => 76,
+        CreatureFamily::Lynx => 43,
+        CreatureFamily::Adder => 21 + 50,
+        CreatureFamily::Bat => 15,
+        CreatureFamily::Crayfish => 69,
+        CreatureFamily::Stag => 85,
+        CreatureFamily::Badger => 49,
+        CreatureFamily::Ram => 65,
+        CreatureFamily::Toad => 41,
+        CreatureFamily::Marauder
+        | CreatureFamily::Mirefin
+        | CreatureFamily::Redbrand
+        | CreatureFamily::Prop
+        | CreatureFamily::Ogre => return crate::unit::CREATURE_REACH_UNITS,
+    };
+    front + MUZZLE_REACH_UNITS
+}
+
 /// The lynx's pounce (#989), from the wildlife descriptor's `greyhaven.wild.lynx` clips: its
 /// `Pounce_Windup` lasts 0.5 s and its `Pounce_Lunge` makes contact 0.333 s in, its root
 /// travelling 1.37 m between 0.125 s and that contact; `Pounce_Recover` lasts 0.833 s.

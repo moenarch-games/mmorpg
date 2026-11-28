@@ -1212,7 +1212,8 @@ impl ZoneSimulation {
             .ok_or_else(|| ZoneError::new("creature physics body is missing"))?
             .position();
         let to = self.unit_position(target)?;
-        let reach = i64::from(creature_reach(target) + slack);
+        let family = Self::creature_content(&self.content, creature_id)?.1.family;
+        let reach = i64::from(creature_reach(family, target) + slack);
         Ok(
             xz_distance_squared([from.x, from.z], [to[0], to[2]]) <= reach * reach
                 && !self.combat_blocked(source, target),

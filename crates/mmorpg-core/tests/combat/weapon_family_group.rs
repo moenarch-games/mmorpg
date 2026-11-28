@@ -1,11 +1,11 @@
 //! The same Greyhaven group fight with a sword and with a spear (#914): a level 4 Warden pulls
 //! the Eastwater Fen wolf pack (three Timber Wolves) and holds its basic strike at the nearest
 //! wolf, once with its own sword and once after equipping the Militia Spear, stepping in while
-//! the wolf stands beyond its weapon's reach. The pack closes to its bite range (about 2.2 m):
-//! the spear's thrust reaches it there and lands first, the sword only once its wielder steps
-//! in (#1249: each strike reaches as far as its weapon does), and the spear's heavier strikes
-//! finish the pack sooner. Which far or off-axis units each family can reach is
-//! `weapon_families.rs`. The fight replays identically.
+//! the wolf stands beyond its weapon's reach. The spear's thrust reaches the closing pack first,
+//! the sword once its wielder steps in (#1249: each strike reaches as far as its weapon does);
+//! then the pack crowds in to its own bite (1.44 m, #1307), where the sword's sweep catches more
+//! than one wolf at a time and the spear takes them one by one. Which far or off-axis units
+//! each family can reach is `weapon_families.rs`. The fight replays identically.
 use crate::support;
 
 use std::sync::Arc;
@@ -199,15 +199,17 @@ fn sword_and_spear_fight_the_fen_pack_differently() {
         sword.summary(),
         spear.summary()
     );
-    // The spear's heavier thrusts kill more of the pack in the same time.
+    // A wolf bites from its own reach (1.44 m, #1307), inside the sword's 1.55 m, so the pack
+    // crowds the swordsman: the sword's sweep catches more than one wolf at a time where the
+    // spear's narrow thrust takes them one by one, and both see the pack's first wolves off.
     assert!(
-        spear.kills > sword.kills,
+        sword.multi > spear.multi,
         "{} | {}",
         sword.summary(),
         spear.summary()
     );
     assert!(
-        spear.dealt > sword.dealt,
+        sword.kills >= 2 && spear.kills >= 2,
         "{} | {}",
         sword.summary(),
         spear.summary()

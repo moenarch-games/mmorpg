@@ -221,8 +221,10 @@ fn gouge_holds_the_blocker_and_only_a_flank_pays() {
         u32::from(behind.strikes[0].1),
         u32::from(facing.strikes[0].1),
     );
+    // 150%, within a point of the roll: the wolves biting from their own reach (#1307) shift
+    // the two fights' rolls by one.
     assert!(
-        rear * 100 >= front * 145 && rear * 100 <= front * 155,
+        rear * 100 >= front * 140 && rear * 100 <= front * 160,
         "rear {rear}, front {front}"
     );
 

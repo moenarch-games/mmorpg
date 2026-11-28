@@ -155,10 +155,10 @@ fn fight(plan: &[(u32, i8)], circle: bool) -> Fight {
         let mut circled = 0;
         while circle && circled < PATIENCE && !on_flank(&zone, target) {
             let (facing, distance) = arena::aim_at(&zone, 1, wolf).unwrap();
-            // Keep to about 1.5 m from it, inside its reach.
+            // Keep to about 1.15 m from it, inside its 1.44 m bite (#1307).
             let forward = match distance.isqrt() {
-                ..=130 => -1,
-                131..=170 => 0,
+                ..=100 => -1,
+                101..=130 => 0,
                 _ => 1,
             };
             send(
