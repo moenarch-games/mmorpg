@@ -28,6 +28,7 @@ export const SETTING = {
   muted: "audio.muted",
   renderResolution: "graphics.render_resolution",
   worldDetail: "graphics.world_detail",
+  renderScale: "graphics.render_scale",
 } as const;
 
 export const MOTION_CHOICES = ["system", "reduce", "full"] as const;
@@ -45,6 +46,13 @@ export type WheelPreferences = { enabled: boolean; countUsage: boolean; sectors:
  */
 export const RENDER_RESOLUTION_PIXEL_RATIO = { performance: 1, balanced: 1.5, sharp: 2 } as const;
 export type RenderResolution = keyof typeof RENDER_RESOLUTION_PIXEL_RATIO;
+
+/**
+ * The render-scale choices (#1107): the 3D scene's share of the canvas resolution, or `auto`, dynamic resolution
+ * between 50 % and 100 % from the GPU's frame time.
+ */
+export const RENDER_SCALE_CHOICES = { scale_auto: "auto", scale_100: 1, scale_85: 0.85, scale_75: 0.75, scale_50: 0.5 } as const;
+export type RenderScale = (typeof RENDER_SCALE_CHOICES)[keyof typeof RENDER_SCALE_CHOICES];
 
 /** How much ground detail the world draws round the camera: `low` draws no grass. */
 export const WORLD_DETAIL_CHOICES = ["low", "medium", "high"] as const;
@@ -84,6 +92,8 @@ export type ClientPreferences = {
   maxPixelRatio: number;
   /** Ground detail (`graphics.world_detail`): the grass field's reach and density, or none. */
   worldDetail: WorldDetail;
+  /** The 3D scene's share of the canvas resolution, or dynamic (`graphics.render_scale`, #1107). */
+  renderScale: RenderScale;
   /** Volume percentages and mute for the game-audio mixer (#447). */
   audio: { masterVolume: number; effectsVolume: number; uiVolume: number; muted: boolean };
 };
@@ -112,6 +122,7 @@ export function clientPreferences(values: Readonly<Record<string, SettingValue>>
   const muted = values[SETTING.muted];
   const resolution = values[SETTING.renderResolution];
   const detail = values[SETTING.worldDetail];
+  const scale = values[SETTING.renderScale];
   return {
     fieldOfViewDegrees: numberValue(values[SETTING.fieldOfView], 50),
     lookSensitivity: numberValue(values[SETTING.lookSensitivity], 1),
@@ -129,6 +140,9 @@ export function clientPreferences(values: Readonly<Record<string, SettingValue>>
     reduceMotion: motion?.type === "choice" && isMotionPreference(motion.value) ? motion.value : "system",
     maxPixelRatio: RENDER_RESOLUTION_PIXEL_RATIO[resolution?.type === "choice" && isRenderResolution(resolution.value) ? resolution.value : "balanced"],
     worldDetail: detail?.type === "choice" && (WORLD_DETAIL_CHOICES as readonly unknown[]).includes(detail.value) ? detail.value as WorldDetail : "medium",
+    renderScale: scale?.type === "choice" && Object.hasOwn(RENDER_SCALE_CHOICES, scale.value)
+      ? RENDER_SCALE_CHOICES[scale.value as keyof typeof RENDER_SCALE_CHOICES]
+      : 1,
     audio: {
       masterVolume: numberValue(values[SETTING.masterVolume], 80),
       effectsVolume: numberValue(values[SETTING.effectsVolume], 100),
