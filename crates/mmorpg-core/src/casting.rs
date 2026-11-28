@@ -1908,7 +1908,12 @@ impl ZoneSimulation {
         if creature.cast.is_some() {
             return Ok(true);
         }
-        if creature.ability_timer > 0 || has_kind(&creature.auras, AuraKind::Stun) {
+        // A creature committed to a wound-up attack (#889) sees it through first: a cast would
+        // drop it unlanded (#1000, a toad's hop cut off by its own spit).
+        if creature.ability_timer > 0
+            || creature.attack.is_some()
+            || has_kind(&creature.auras, AuraKind::Stun)
+        {
             return Ok(false);
         }
         let target = match ability.effect {
