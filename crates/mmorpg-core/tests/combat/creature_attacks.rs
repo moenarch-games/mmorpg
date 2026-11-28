@@ -177,3 +177,63 @@ fn a_zone_restored_mid_wind_up_bites_like_the_original() {
     }
     assert!(bitten, "the pending bite landed after the restore");
 }
+
+/// The zone the tick a wolf's attack begins, with the wolf turned `turn` from its facing then.
+fn turned_at_wind_up(turn: u16) -> (ZoneSimulation, u16) {
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(5), content()).unwrap();
+    zone.add_player(1).unwrap();
+    zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
+    let mut engaged = false;
+    for _ in 0..mmorpg_core::golden::t30(600) {
+        if !engaged && creature_ai(&zone) == CreatureAi::Engaged {
+            engaged = true;
+            zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
+        }
+        zone.advance_tick().unwrap();
+        if let Some(contact) = observe(&mut zone).into_iter().find_map(|seen| match seen {
+            Seen::Began(_, contact) => Some(contact),
+            Seen::Landed => None,
+        }) {
+            let mut state = zone.snapshot().unwrap();
+            let wolf = state
+                .creatures
+                .iter_mut()
+                .find(|creature| creature.creature_id == HUNTER)
+                .unwrap();
+            wolf.facing = wolf.facing.wrapping_add(turn);
+            return (
+                ZoneSimulation::from_snapshot(state, content()).unwrap(),
+                contact,
+            );
+        }
+    }
+    panic!("the wolf never attacked");
+}
+
+/// What reached the player from the wolf over `ticks` ticks: damage, and misses.
+fn outcome(zone: &mut ZoneSimulation, ticks: u16) -> (bool, bool) {
+    let wolf = EntityRef::Creature(HUNTER);
+    let (mut damaged, mut missed) = (false, false);
+    for _ in 0..ticks {
+        zone.advance_tick().unwrap();
+        for event in &zone.snapshot_for_player(1).unwrap().events {
+            match *event {
+                ZoneEvent::DamageTaken { source, .. } if source == wolf => damaged = true,
+                ZoneEvent::Miss { source, .. } if source == wolf => missed = true,
+                _ => {}
+            }
+        }
+    }
+    (damaged, missed)
+}
+
+#[test]
+fn a_wolf_misses_a_player_behind_it_at_the_contact_tick() {
+    // Facing the player as it wound up, the bite lands.
+    let (mut zone, contact) = turned_at_wind_up(0);
+    assert_eq!(outcome(&mut zone, contact), (true, false));
+    // Turned away (the player circled behind it, #949), the same bite misses: its turn back at
+    // 120°/s does not come round within the wind-up.
+    let (mut zone, contact) = turned_at_wind_up(32_768);
+    assert_eq!(outcome(&mut zone, contact), (false, true));
+}

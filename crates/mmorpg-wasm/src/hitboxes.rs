@@ -42,6 +42,10 @@ pub struct HitStrike {
 pub struct HitBite {
     pub creature: u32,
     pub centre: [f32; 3],
+    /// Radians, as a strike's.
+    pub facing: f32,
+    /// Radians either side of the facing it bites in.
+    pub half_arc: f32,
     pub target_kind: String,
     pub target_id: u32,
     pub reach: f32,
@@ -118,6 +122,8 @@ pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
                 HitBite {
                     creature: bite.creature.get(),
                     centre: metres(bite.centre),
+                    facing: radians(bite.facing),
+                    half_arc: radians(bite.half_arc),
                     target_kind,
                     target_id,
                     reach: bite.reach as f32 / METRES,
