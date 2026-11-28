@@ -85,7 +85,7 @@ import { DepthsLootPanel, type DepthsLootElements } from "./units/depths-loot-pa
 import { PartyFrame, type PartyElements } from "./units/party-frame";
 import { nearestAnimal, projectedUnit, type ProjectedUnit } from "./units/projected-units";
 import { ProgressionHud } from "./units/progression-hud";
-import { PointerClick, combatFocus } from "./units/targeting";
+import { PointerClick } from "./units/targeting";
 import { WorldPicking } from "./units/world-picking";
 import { QuaterniusUnits, type FaceFeature, type Hair, type Headwear } from "./units/quaternius-units";
 import type { ContentCatalog } from "./catalog";
@@ -2677,12 +2677,9 @@ export class WorldView {
     this.#showWheel();
   }
 
-  #syncCameraMode(projection: ZoneSnapshot): void {
-    const target = combatFocus(projection);
-    if (this.#cameraMode.kind === "focused" && !target && sameEntity(projection.viewer.target, this.#cameraMode.target)) {
-      // A dead/despawned target must not become a phantom focus on a later projection.
-      this.queueIntent(() => ({ kind: "select-target", target: null }));
-    }
+  #syncCameraMode(_projection: ZoneSnapshot): void {
+    // The camera stays in free look whatever is targeted (#1318): a target never locks the view.
+    const target: EntityRef | null = null;
     if (!target && this.#cameraMode.kind === "free-look") { return; }
     if (target && this.#cameraMode.kind === "focused" && sameEntity(target, this.#cameraMode.target)) { return; }
     this.#cameraMode = target ? { kind: "focused", target } : { kind: "free-look" };

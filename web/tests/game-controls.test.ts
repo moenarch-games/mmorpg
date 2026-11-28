@@ -180,6 +180,7 @@ describe("MMORPG semantic controls", () => {
     app.window.emit("keydown", key("Space"));
     app.window.emit("keydown", key("Space", undefined, true));
     app.window.emit("keyup", key("Space"));
+    // Tab no longer targets (#1318): it does nothing.
     app.window.emit("keydown", key("Tab"));
     app.window.emit("keydown", key("KeyF"));
     app.window.emit("keydown", key("KeyB"));
@@ -188,7 +189,7 @@ describe("MMORPG semantic controls", () => {
     app.window.emit("keydown", key("Enter"));
     app.window.emit("keydown", key("F3"));
     // F dodge-rolls since Shift reached the second action-bar row (#294).
-    expect(app.actions).toEqual(["move.jump", "target.next", "move.roll", "ui.toggleBags", "ui.toggleCharacter", "ui.toggleVendor", "ui.openChat", "ui.toggleDebug"]);
+    expect(app.actions).toEqual(["move.jump", "move.roll", "ui.toggleBags", "ui.toggleCharacter", "ui.toggleVendor", "ui.openChat", "ui.toggleDebug"]);
   });
 
   test("an open panel is a non-blocking overlay: it claims Escape while movement falls through", () => {

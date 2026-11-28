@@ -2,7 +2,7 @@
 
 **Status:** the #650 shoulder camera, focus tracking, automatic facing and strafing (#665) and the [#636](https://github.com/moenarch-games/mmorpg/issues/636) mouse owner (see [Owner decisions of 2026-11-08](#owner-decisions-of-2026-11-08)) are implemented in both clients, pending real-client acceptance, and so is temporary manual aiming [#649](https://github.com/moenarch-games/mmorpg/issues/649) for the Rogue's Blasting Bomb (see [Manual bomb aim](#manual-bomb-aim-649)). Radial wheels [#653](https://github.com/moenarch-games/mmorpg/issues/653) are implemented in both clients as an option, also pending acceptance (see [Radial wheels as delivered](#radial-wheels-as-delivered-653)). Canonical decisions: [Decision Atlas](decisions/atlas.md), entries `5.2.i650`, `5.2.i649`, `5.2.i649-2`, and `5.2.i649-3`.
 
-The first slice uses the existing camera and input bindings: mouse-look in free exploration (click the world to capture in browsers), an uncaptured cursor for enemy focus, Tab/left-click target switching, and a focused click on empty world to clear focus (#636; Escape is now the game menu). Native recaptures on clearing; browsers require a world click once Pointer Lock has been released. Touch drag and directional strike/guard input remain available. The radial wheels are off by default (Settings → Wheels).
+The first slice uses the existing camera and input bindings: mouse-look in free exploration (click the world to capture in browsers), left-click target switching, with no camera lock on a target and no Tab targeting since #1318 (#636; Escape is now the game menu). Native recaptures on clearing; browsers require a world click once Pointer Lock has been released. Touch drag and directional strike/guard input remain available. The radial wheels are off by default (Settings → Wheels).
 
 ## Camera and locomotion
 
@@ -21,7 +21,7 @@ The Fortnite-style framing (#787) starts **3.5 m behind the right shoulder**, lo
 
 In focused combat, movement uses **character-local axes** while facing follows the enemy. Therefore pressing A or D moves sideways around the enemy without a special orbit-movement command. Rotating the camera must not silently redirect character strafing.
 
-Focus is a deliberate, persistent target choice, obtainable through the existing selection/Tab routes or an appropriate crosshair selection route while the mouse is captured. Switching focus updates facing and framing smoothly. Losing, clearing or invalidating focus returns to no-focus controls; it must not secretly select a replacement. Any manual UI interaction first releases captured pointer input safely.
+Since #1318 a target never locks the camera and Tab no longer selects: the focus described here is superseded, and a target is only a selection. Focus was a deliberate, persistent target choice, obtainable through the existing selection routes or an appropriate crosshair selection route while the mouse is captured. Switching focus updates facing and framing smoothly. Losing, clearing or invalidating focus returns to no-focus controls; it must not secretly select a replacement. Any manual UI interaction first releases captured pointer input safely.
 
 Camera transitions preserve spatial continuity and the shoulder offset: avoid viewpoint teleportation, aim jumps, abrupt forced recentering, and rotation fights between focus tracking and free look. Smooth tracking should still be responsive enough for a moving enemy, with stable framing of both combatants. Large opponents may require framing adjustment; no new default camera system is implied.
 
