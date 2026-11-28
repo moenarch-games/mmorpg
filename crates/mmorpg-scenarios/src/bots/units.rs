@@ -352,6 +352,7 @@ pub const fn error_code_name(code: ErrorCode) -> &'static str {
         ErrorCode::CartResting => "cart_resting",
         ErrorCode::CartLost => "cart_lost",
         ErrorCode::TooDeep => "too_deep",
+        ErrorCode::RewardsWithheld => "rewards_withheld",
         ErrorCode::WeaponDrawn => "weapon_drawn",
         ErrorCode::MissingMaterials => "missing_materials",
     }
@@ -431,6 +432,7 @@ fn parse_error_code(name: &str) -> Option<ErrorCode> {
         "cart_resting" => ErrorCode::CartResting,
         "cart_lost" => ErrorCode::CartLost,
         "too_deep" => ErrorCode::TooDeep,
+        "rewards_withheld" => ErrorCode::RewardsWithheld,
         "weapon_drawn" => ErrorCode::WeaponDrawn,
         "missing_materials" => ErrorCode::MissingMaterials,
         _ => return None,
@@ -681,6 +683,7 @@ mod tests {
             ErrorCode::CartResting,
             ErrorCode::CartLost,
             ErrorCode::TooDeep,
+            ErrorCode::RewardsWithheld,
         ] {
             let spec = EventSpec::Error(code);
             assert_eq!(EventSpec::try_from(spec.to_string()), Ok(spec));
