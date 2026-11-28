@@ -137,11 +137,14 @@ impl ZoneSimulation {
     /// `destination` (a seam crossing's or a teleport's arrival, in the
     /// destination's coordinates). The player leaves this zone's live
     /// simulation at once; [`Self::retire_transfer`] or
-    /// [`Self::abort_transfer`] settles it. A refused freeze changes nothing.
+    /// [`Self::abort_transfer`] settles it. A refused freeze changes nothing, but for one thing:
+    /// the player's waiting zone payouts are paid as it asks (#1153), so they travel in its
+    /// record once committed instead of being lost.
     ///
     /// Refused while the player is climbing or mid-roll (the host retries a
     /// tick later), when this tick granted it rewards that the host has not
-    /// yet committed with the tick, or for a destination in this zone.
+    /// yet committed with the tick (as paying its waiting payouts does), or for a destination in
+    /// this zone.
     pub fn freeze_for_transfer(
         &mut self,
         player_id: PlayerId,
@@ -164,6 +167,9 @@ impl ZoneSimulation {
                 "a climbing or rolling player cannot transfer yet",
             ));
         }
+        // Its waiting zone payouts are paid first (#1153), ahead of the backlog; the grants that
+        // makes hold the freeze below until the host commits them with this tick.
+        self.pay_departing_rewards(player_id)?;
         if self
             .rewards
             .as_ref()
@@ -173,6 +179,10 @@ impl ZoneSimulation {
                 "the player's reward grants of this tick are not committed yet",
             ));
         }
+        let player = self
+            .players
+            .get(&player_id)
+            .ok_or_else(|| ZoneError::new("unknown player"))?;
         let mut record = self.capture_character(player_id, character_id)?;
         record.location = destination;
         let body = self

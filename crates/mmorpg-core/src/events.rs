@@ -187,6 +187,9 @@ pub enum ErrorCode {
     /// The escorted NPC will not go into water deeper than wading (#1019): the escort fails and
     /// is asked for again.
     TooDeep,
+    /// A payout the zone owed this player found the zone's waiting-payout backlog full (#1153):
+    /// it is withheld, its receipt unspent, so the same reward may be earned again.
+    RewardsWithheld,
 }
 
 /// One feedback event addressed to a player.
