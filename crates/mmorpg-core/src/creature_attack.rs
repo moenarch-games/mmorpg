@@ -75,6 +75,9 @@ use crate::{CreatureFamily, EntityRef};
 /// How far past its reach (units) a target may have stepped by the contact tick and still be
 /// bitten: half a metre, so only a real step away dodges.
 pub const CREATURE_ATTACK_SLACK_UNITS: i32 = 50;
+/// Half the arc a creature's melee blow lands in, either side of its facing (#1313): a quarter
+/// turn, its front half. A target behind it at the contact tick is missed.
+pub const BITE_HALF_ARC: u16 = crate::trig::YAW_QUARTER_TURN;
 /// One attack in this many is the heavy one.
 pub const HEAVY_ATTACK_ODDS: u32 = 3;
 

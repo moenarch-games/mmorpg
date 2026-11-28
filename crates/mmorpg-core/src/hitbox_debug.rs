@@ -10,7 +10,7 @@
 //! resolves toward the striker's facing at its contact tick, so the area follows the facing
 //! until then. A creature's attack lands on the unit it began on if that unit's centre is within
 //! [`BiteArea::reach`] of the creature's centre (XZ) at the contact tick, and, for a flier,
-//! within its bite height; it has no arc.
+//! within its bite height, and in front of it ([`crate::BITE_HALF_ARC`] of its facing, #1313).
 
 use crate::entity::body_id;
 use crate::{CreatureId, EntityRef, PlayerId, StrikeVariant, WeaponFamily, ZoneSimulation};
@@ -48,6 +48,10 @@ pub struct StrikeArea {
 pub struct BiteArea {
     pub creature: CreatureId,
     pub centre: [i32; 3],
+    /// Its facing; it bites only within [`crate::BITE_HALF_ARC`] of it.
+    pub facing: u16,
+    /// Half the arc it bites in.
+    pub half_arc: u16,
     /// The unit it attacks.
     pub target: EntityRef,
     /// XZ centre distance at which it reaches its target at the contact tick: its reach plus the
@@ -135,6 +139,8 @@ impl ZoneSimulation {
             debug.bites.push(BiteArea {
                 creature: creature_id,
                 centre: unit.centre,
+                facing: creature.facing,
+                half_arc: crate::BITE_HALF_ARC,
                 target,
                 reach: crate::ai::creature_reach(template.family, target) + slack,
                 contact: creature.attack.map(|pending| pending.contact),

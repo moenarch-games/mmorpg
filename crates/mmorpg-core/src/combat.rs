@@ -1240,6 +1240,26 @@ impl ZoneSimulation {
         Ok((from.y - to[1]).abs() <= crate::flight::BITE_HEIGHT_UNITS)
     }
 
+    /// Whether `target` stands in front of the creature (#1313): its centre within
+    /// [`crate::BITE_HALF_ARC`] of the creature's authoritative facing, so a player who circled
+    /// behind a winding creature (#949) is not bitten by its tail end.
+    fn bite_faces(&self, creature_id: CreatureId, target: EntityRef) -> Result<bool, ZoneError> {
+        let Some(creature) = self.creatures.get(&creature_id) else {
+            return Ok(false);
+        };
+        let from = self
+            .world
+            .body(body_id(EntityRef::Creature(creature_id)))
+            .ok_or_else(|| ZoneError::new("creature physics body is missing"))?
+            .position();
+        let to = self.unit_position(target)?;
+        Ok(sim_combat::swing::within_arc(
+            [to[0] - from.x, to[2] - from.z],
+            creature.facing,
+            crate::BITE_HALF_ARC,
+        ))
+    }
+
     /// A beast's attack reaches its contact tick (#889): it bites the unit it began on if that
     /// unit still stands within reach and a step, and misses one that got away.
     fn creature_bite(
@@ -1257,6 +1277,7 @@ impl ZoneSimulation {
         }
         if !self.creature_reaches(creature_id, target, crate::CREATURE_ATTACK_SLACK_UNITS)?
             || !self.bite_height_reaches(creature_id, template, target)?
+            || !self.bite_faces(creature_id, target)?
         {
             match victim {
                 Ok(player_id) => {

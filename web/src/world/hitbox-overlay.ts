@@ -9,7 +9,7 @@ import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
  * - **Strikes.** A winding basic strike's coverage, a sector from the striker's feet out to
  *   its reach, its arc either side of the facing, from the feet to the top of its height band:
  *   yellow while it winds, red for a moment once it resolves.
- * - **Creature reach.** The circle a creature's attack reaches its target's centre within:
+ * - **Creature reach.** The front half-circle a creature's attack reaches its target's centre within (#1313):
  *   grey while it only fights, orange while an attack winds, red for a moment at its contact.
  *
  * Within [`RANGE_METRES`] of the viewer only. Drawn over everything, so a box inside a model
@@ -146,7 +146,8 @@ export class HitboxOverlay {
     }
     for (const bite of view.bites) {
       if (!near(bite.centre)) continue;
-      const draw = (into: LineBuffer, colour: THREE.Color) => circle(into, bite.centre, bite.reach, colour);
+      const draw = (into: LineBuffer, colour: THREE.Color) =>
+        sector(into, bite.centre, bite.centre[1]!, bite.facing, bite.reach, bite.halfArc, colour);
       draw(lines, bite.contactTicks === null ? COLOURS.reach : COLOURS.bite);
       if (bite.contactTicks !== null) {
         current.set(`bite-${bite.creature}`, { key: `bite-${bite.creature}`, until: 0, draw });
