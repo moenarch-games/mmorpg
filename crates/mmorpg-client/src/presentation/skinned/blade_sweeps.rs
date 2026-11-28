@@ -288,3 +288,28 @@ fn blade_sweeps_follow_the_strike_clips() {
         );
     }
 }
+
+#[test]
+fn a_strike_bend_turns_the_upper_body_about_the_model_x_axis() {
+    // A downward aim (#1315) lowers the striking hand ahead of the body and leaves the feet,
+    // as the browser's `bendUpperBody` does.
+    let character = &asset(Kind::Ranger).model;
+    let clip = melee_clips(WeaponFamily::Sword, StrikeVariant::First)
+        .into_iter()
+        .find(|&clip| character.clips.contains_key(clip))
+        .expect("a sword clip");
+    let pose = [Layer::single(clip, 0.4)];
+    let bent = [Layer::single(clip, 0.4), Layer::bend(-0.6)];
+    let at = |joint: &str, pose: &[Layer]| {
+        let m = character.joint(joint, pose).expect("joint").elements;
+        [m[12], m[13], m[14]]
+    };
+    let (hand, lowered) = (at("hand_r", &pose), at("hand_r", &bent));
+    assert!(
+        lowered[1] < hand[1] - 0.05 * character.height / HEIGHT,
+        "{hand:?} {lowered:?}"
+    );
+    assert_eq!(at("foot_l", &pose), at("foot_l", &bent));
+    let raised = at("hand_r", &[Layer::single(clip, 0.4), Layer::bend(0.4)]);
+    assert!(raised[1] > hand[1], "{hand:?} {raised:?}");
+}
