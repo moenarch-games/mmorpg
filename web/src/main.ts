@@ -756,6 +756,23 @@ if (new URLSearchParams(window.location.search).has("debug")) {
       return presentedZone;
     } } });
 }
+// The hitbox debug overlay (#1311): on with `?hitboxes`; F10 toggles it under `?hitboxes` or `?debug`. It draws the
+// page-hosted zone's own hit geometry, so an online world shows none.
+const hitboxParams = new URLSearchParams(window.location.search);
+let hitboxesOn = hitboxParams.has("hitboxes");
+if (hitboxesOn || hitboxParams.has("debug")) {
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "F10" || event.repeat) return;
+    event.preventDefault();
+    hitboxesOn = !hitboxesOn;
+    if (!hitboxesOn) worldView.showHitboxes(null, [0, 0, 0], performance.now());
+  });
+  Object.assign(window, { __hitboxes: (on: boolean) => {
+    hitboxesOn = on;
+    if (!on) worldView.showHitboxes(null, [0, 0, 0], performance.now());
+  } });
+}
+
 // Opt-in per-frame phase timings for scripts/profile-browser.py (#546).
 if (new URLSearchParams(window.location.search).has("profile")) {
   Object.assign(window, { __valeProfile: enableFrameProfile() });
@@ -1568,6 +1585,12 @@ function frame(now: number) {
       const timing = renderScale === "auto" && !profiling();
       if (timing) gpuFrameTimer()?.begin();
       worldView.frame(activeWorld, worldInput(), viewerLook(), paused ? 0 : deltaSeconds, now);
+      // The hitbox debug overlay (#1311): the local zone's own hit geometry round the viewer.
+      if (hitboxesOn) {
+        const view = activeWorld.source.hitboxDebug?.() ?? null;
+        const me = activeWorld.source.latestProjection()?.entities[0];
+        worldView.showHitboxes(view, me ? me.position.map((axis) => axis / 100) : [0, 0, 0], now);
+      }
       if (timing) {
         gpuFrameTimer()?.end();
         sampleAutoScale(deltaSeconds * 1000);

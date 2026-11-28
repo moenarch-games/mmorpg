@@ -33,6 +33,7 @@ pub mod catalog;
 pub mod client_model;
 pub mod constants;
 pub mod front_end;
+pub mod hitboxes;
 pub mod panels;
 pub mod party;
 pub mod projections;
@@ -604,6 +605,13 @@ impl LocalZone {
     #[wasm_bindgen(js_name = actionInspection)]
     pub fn action_inspection(&self, player: u32) -> Option<String> {
         action_lab::inspection_json(self.host.zone(), player)
+    }
+
+    /// The zone's hit geometry for the hitbox debug overlay (#1311): collision bodies, winding
+    /// strikes' coverage and creatures' reach, as the hit tests read them.
+    #[wasm_bindgen(js_name = hitboxDebug)]
+    pub fn hitbox_debug(&self) -> Result<tsify::Ts<hitboxes::HitboxView>, JsError> {
+        Ok(hitboxes::view(self.host.zone()).into_ts()?)
     }
 
     /// The scenario character's player ID; undefined outside a scenario.

@@ -53,6 +53,7 @@ mod gathering;
 #[doc(hidden)]
 pub mod golden;
 mod guard;
+pub mod hitbox_debug;
 mod home;
 pub mod hunt;
 mod interest;
@@ -229,6 +230,7 @@ pub use guard::{
     GUARD_ARC_HALF_WIDTH, GUARD_ARC_OFFSET, GUARD_BREAK_IMPACT, GUARD_BREAK_TICKS,
     GUARD_SPEED_PERCENT, GuardState, STRIKE_RECOVERY_TICKS, lane_of,
 };
+pub use hitbox_debug::{BiteArea, HitboxDebug, StrikeArea, UnitBody};
 pub use home::{
     MAX_WAKE_WAYPOINTS, NpcWake, PRIVATE_DOOR_CLOSE_TICKS, PrivateHome, WAKE_IDLE_TICKS,
     WAKE_RISE_TICKS,

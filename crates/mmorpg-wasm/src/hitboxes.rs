@@ -1,0 +1,129 @@
+//! The zone's hit geometry for the browser's hitbox debug overlay (#1311), in metres and
+//! radians: [`mmorpg_core::ZoneSimulation::hitbox_debug`], which reads what the hit tests read.
+//! Only the browser's local zone host has it; an online client has no authoritative zone.
+
+use serde::{Deserialize, Serialize};
+use tsify::Tsify;
+
+const METRES: f32 = mmorpg_core::UNITS_PER_METRE as f32;
+
+/// One unit's collision body, an axis-aligned box.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct HitBody {
+    /// `player`, `creature`, `npc` or `minion`.
+    pub kind: String,
+    pub id: u32,
+    pub centre: [f32; 3],
+    pub half: [f32; 3],
+}
+
+/// A basic strike's coverage while it winds up: a sector from the feet.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct HitStrike {
+    pub player: u32,
+    pub family: String,
+    pub variant: String,
+    pub feet: [f32; 3],
+    /// Radians, 0 toward +Z and a quarter turn toward +X.
+    pub facing: f32,
+    pub reach: f32,
+    /// Radians either side of the facing.
+    pub half_width: f32,
+    /// Metres above the feet a body must overlap.
+    pub band: [f32; 2],
+    pub contact_ticks: u16,
+}
+
+/// A creature's reach to the unit it fights: a circle about its centre.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct HitBite {
+    pub creature: u32,
+    pub centre: [f32; 3],
+    pub target_kind: String,
+    pub target_id: u32,
+    pub reach: f32,
+    /// Ticks to the attack's contact; null while none winds up.
+    pub contact_ticks: Option<u16>,
+}
+
+/// Everything the overlay draws.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+#[tsify(missing_as_null)]
+pub struct HitboxView {
+    pub bodies: Vec<HitBody>,
+    pub strikes: Vec<HitStrike>,
+    pub bites: Vec<HitBite>,
+}
+
+fn metres(value: [i32; 3]) -> [f32; 3] {
+    value.map(|axis| axis as f32 / METRES)
+}
+
+fn radians(yaw: u16) -> f32 {
+    f32::from(yaw) / 65_536.0 * std::f32::consts::TAU
+}
+
+fn entity(entity: mmorpg_core::EntityRef) -> (String, u32) {
+    use mmorpg_core::EntityRef;
+    match entity {
+        EntityRef::Player(id) => ("player".into(), id),
+        EntityRef::Creature(id) => ("creature".into(), id.get()),
+        EntityRef::Npc(id) => ("npc".into(), id.get()),
+        EntityRef::Minion(id) => ("minion".into(), id.get()),
+    }
+}
+
+/// The zone's hit geometry now.
+#[must_use]
+pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
+    let debug = zone.hitbox_debug();
+    HitboxView {
+        bodies: debug
+            .bodies
+            .iter()
+            .map(|body| {
+                let (kind, id) = entity(body.entity);
+                HitBody {
+                    kind,
+                    id,
+                    centre: metres(body.centre),
+                    half: metres(body.half),
+                }
+            })
+            .collect(),
+        strikes: debug
+            .strikes
+            .iter()
+            .map(|strike| HitStrike {
+                player: strike.player,
+                family: format!("{:?}", strike.family).to_lowercase(),
+                variant: format!("{:?}", strike.variant).to_lowercase(),
+                feet: metres(strike.feet),
+                facing: radians(strike.facing),
+                reach: strike.reach as f32 / METRES,
+                half_width: radians(strike.half_width),
+                band: strike.band.map(|height| height as f32 / METRES),
+                contact_ticks: strike.contact,
+            })
+            .collect(),
+        bites: debug
+            .bites
+            .iter()
+            .map(|bite| {
+                let (target_kind, target_id) = entity(bite.target);
+                HitBite {
+                    creature: bite.creature.get(),
+                    centre: metres(bite.centre),
+                    target_kind,
+                    target_id,
+                    reach: bite.reach as f32 / METRES,
+                    contact_ticks: bite.contact,
+                }
+            })
+            .collect(),
+    }
+}

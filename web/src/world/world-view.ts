@@ -41,6 +41,8 @@ import { EntryPrebuild, STATIC_PARTS, type DerivedParts, type EntryPreview, type
 import { FrameStages, PanelGate, RootRegistry, emptyFrameWork, fixedRootEntry, rootEntry, type FrameWork } from "./frame-stages";
 import type { GreyhavenLighting } from "./lighting";
 import { ImpactEffects } from "./impact-effects";
+import { HitboxOverlay } from "./hitbox-overlay";
+import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
 import { RaidSmoke } from "./raid-smoke";
 import { type RaidSiteSpots, raidSiteAt } from "./raid-aid";
@@ -492,6 +494,8 @@ export class WorldView {
   #onArtProgress: (() => void) | null = null;
   /** Authored hit/block bursts (#52) on zone-confirmed events; one permanent imported root. */
   readonly #impacts = new ImpactEffects();
+  /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
+  readonly #hitboxes = new HitboxOverlay();
   /** The strike and spell effect bundles (#894), drawn where the shared presenter places them. */
   readonly #kitEffects = new KitEffects();
   /** Smoke over a raided barn (#530); one permanent imported root. */
@@ -791,6 +795,7 @@ export class WorldView {
       fixedRootEntry("world", () => this.#kitEffects),
       fixedRootEntry("world", () => this.#raidSmoke),
       fixedRootEntry("world", () => this.#raidSigns),
+      fixedRootEntry("world", () => this.#hitboxes),
     ]);
     this.#prebuild = new EntryPrebuild<EntryPreview>({
       staticBuilt: () => this.#staticParts >= STATIC_PARTS,
@@ -819,6 +824,18 @@ export class WorldView {
   }
 
   /** Applies the Settings volume and mute preferences. */
+  /**
+   * The hitbox debug overlay (#1311): draws the local zone's hit geometry round `viewer` (metres), or hides it for
+   * `null`.
+   */
+  showHitboxes(view: HitboxView | null, viewer: readonly number[], now: number): void {
+    if (view) {
+      this.#hitboxes.update(view, viewer, now);
+    } else {
+      this.#hitboxes.hide();
+    }
+  }
+
   /** The world detail setting (`graphics.world_detail`): how far and how thick the grass grows, if at all. */
   setWorldDetail(detail: WorldDetail): void {
     this.#worldDetail = detail;
