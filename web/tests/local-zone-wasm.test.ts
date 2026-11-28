@@ -65,11 +65,11 @@ function run(source: LocalZoneSource, ticks: number): void {
 describe("WASM local zone host", () => {
   test("the authored Redbrand mouth is traversable and replays deterministically in WASM", () => {
     const traverse = () => {
-      const zone = wasm.LocalZone.forScenario("redbrand-cavern", 0n);
+      const zone = wasm.LocalZone.forScenario("greyfang-mouth", 0n);
       try {
         const player = zone.scenarioPlayer;
         if (player === undefined) {
-          throw new Error("Redbrand scenario has no player");
+          throw new Error("Greyfang mouth scenario has no player");
         }
         const before = decodeSnapshot(zone.projection(player));
         const start = before.entities.find((entity) => entity.kind === "player" && entity.entityId === player);
@@ -113,16 +113,13 @@ describe("WASM local zone host", () => {
     };
     const first = traverse();
     expect(first.end).toBeDefined();
-    // The three spiders blocking the authored approach fall, and the way opens past where they
-    // fell: the Warden walks on beyond their line up the approach toward the mouth. The camp's
-    // Redbrands beyond hold the mouth against a lone level 6 Warden, so the full twelve-metre
-    // crossing of the mouth itself is the native creature-free collision test's
-    // (`authored_collision.rs`).
+    // The three spiders blocking the authored approach fall, and the level 10 Warden fights on
+    // through the camp and crosses the full twelve-metre north approach and the authored mouth, as
+    // in the native collision test; a walk merely toward the sealed old entrance is insufficient.
     expect(first.spiders.map((spider) => spider.dead)).toEqual([true, true, true]);
-    const fallen = Math.max(...first.spiders.map((spider) => spider.z));
-    expect(first.end![2]).toBeGreaterThan(fallen + 50);
     const travelled = Math.hypot(first.end![0] - first.start[0], first.end![2] - first.start[2]);
-    expect(travelled).toBeGreaterThan(700);
+    expect(travelled).toBeGreaterThan(1400);
+    expect(first.end![2]).toBeGreaterThan(-14200);
     expect(traverse()).toEqual(first);
   });
 
