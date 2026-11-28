@@ -188,21 +188,36 @@ const worldUi = [...document.querySelectorAll<HTMLElement>("[data-world-ui]")];
 const lighting = new GreyhavenLighting(import.meta.env.BASE_URL);
 /** The three renderer the last frame drew with, for `?debug`'s live resource counts (#1005). */
 let drawTarget: THREE.WebGLRenderer | null = null;
-const renderer = createThreeSceneRenderer(canvas, {
-  alpha: true,
-  antialias: false,
-  pixelRatioLimit: 2,
-  material: presentationMaterial,
-  draw: (target, scene, view) => {
-    drawTarget = target;
-    lighting.draw(target, scene, view);
-  },
-  // `renderer.prepare` compiles through the lighting's own passes, not three's `compileAsync` (#855).
-  prepare: (target, scene, view) => {
-    drawTarget = target;
-    return lighting.prepare(target, scene, view);
-  },
-});
+const renderer = (() => {
+  try {
+    return createThreeSceneRenderer(canvas, {
+      alpha: true,
+      antialias: false,
+      pixelRatioLimit: 2,
+      material: presentationMaterial,
+      draw: (target, scene, view) => {
+        drawTarget = target;
+        lighting.draw(target, scene, view);
+      },
+      // `renderer.prepare` compiles through the lighting's own passes, not three's `compileAsync` (#855).
+      prepare: (target, scene, view) => {
+        drawTarget = target;
+        return lighting.prepare(target, scene, view);
+      },
+    });
+  } catch (error) {
+    // Without WebGL nothing can draw (a browser with hardware acceleration off, or a GPU process
+    // that gave up): say so on the selection screen instead of leaving the loader spinning.
+    const message = "This browser could not start WebGL, so the game cannot draw. Turn on hardware acceleration "
+      + "(graphics acceleration) in the browser settings, or restart the browser, then reload.";
+    stageLoader.dataset.state = "failed";
+    stageLoader.setAttribute("aria-busy", "false");
+    stageLoaderText.textContent = message;
+    enterWorldButton.disabled = true;
+    enterWorldNote.textContent = "WebGL is unavailable in this browser.";
+    throw error;
+  }
+})();
 
 
 
