@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// Greyhaven Vale's dressing files.
-const GREYHAVEN: [&str; 19] = [
+const GREYHAVEN: [&str; 20] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/vale.json"
@@ -78,6 +78,12 @@ const GREYHAVEN: [&str; 19] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/wolfrun-den.json"
+    )),
+    // The Millbrook badger's sett (#998): the den kit's mouth at a badger's size, its bank backed
+    // into the hedgerow off Millbrook's field.
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/greyhaven/dressing/millbrook-sett.json"
     )),
     // The abandoned supply cart on the Wolfrun Trail, its cut sacks, the bait that drew the pack
     // and a red-ragged Redbrand marker pole (#984).

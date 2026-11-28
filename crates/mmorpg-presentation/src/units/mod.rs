@@ -2802,7 +2802,8 @@ impl UnitPresenter {
             | CreatureFamily::Adder
             | CreatureFamily::Bat
             | CreatureFamily::Crayfish
-            | CreatureFamily::Stag),
+            | CreatureFamily::Stag
+            | CreatureFamily::Badger),
         ) = family
         {
             return creatures::animal(
