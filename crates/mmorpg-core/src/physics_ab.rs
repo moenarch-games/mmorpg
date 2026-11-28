@@ -121,7 +121,7 @@ impl ZoneSimulation {
             body.exact_position(),
             body.half_extents(),
             [goal[0], goal[2]],
-            crate::ai::creature_reach(to),
+            crate::ai::creature_reach(crate::CreatureFamily::Redbrand, to),
         )
     }
 

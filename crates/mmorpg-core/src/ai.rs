@@ -49,7 +49,6 @@ use crate::{
     CREATURE_RUN_SPEED_SUBUNITS_PER_TICK, CREATURE_WALK_SPEED_SUBUNITS_PER_TICK, CreatureBehaviour,
     CreatureId, EVADE_TIMEOUT_TICKS, EntityRef, LEASH_RADIUS_UNITS, PLAYER_HALF_EXTENTS_UNITS,
     PlayerId, WANDER_WAIT_TICKS, WANDER_WALK_TIMEOUT_TICKS, ZoneError, ZoneSimulation,
-    unit::CREATURE_REACH_UNITS,
 };
 
 /// The XZ offset from `from` to `to` that steering follows. An offset beyond
@@ -172,14 +171,15 @@ pub(crate) fn recovering(
 
 /// How close a creature must get to hit `target`: its reach plus the
 /// target's half-width.
-pub(crate) const fn creature_reach(target: EntityRef) -> i32 {
-    // Players and minions (#295) are attacked.
-    match target {
-        EntityRef::Minion(_) => CREATURE_REACH_UNITS + crate::MINION_HALF_EXTENTS_UNITS[0],
-        EntityRef::Player(_) | EntityRef::Creature(_) | EntityRef::Npc(_) => {
-            CREATURE_REACH_UNITS + PLAYER_HALF_EXTENTS_UNITS[0]
+pub(crate) const fn creature_reach(family: crate::CreatureFamily, target: EntityRef) -> i32 {
+    // Players and minions (#295) are attacked; a beast reaches as far as its body (#1307).
+    crate::creature_attack::attack_reach(family)
+        + match target {
+            EntityRef::Minion(_) => crate::MINION_HALF_EXTENTS_UNITS[0],
+            EntityRef::Player(_) | EntityRef::Creature(_) | EntityRef::Npc(_) => {
+                PLAYER_HALF_EXTENTS_UNITS[0]
+            }
         }
-    }
 }
 
 impl ZoneSimulation {
@@ -462,7 +462,7 @@ impl ZoneSimulation {
         let ai = self.creatures.get(&id).map(|creature| creature.ai);
         let route = match (ai, chase) {
             (Some(CreatureAi::Engaged), Some((target, to))) if !leashed => {
-                self.route_waypoint(centre, half, to, creature_reach(target))?
+                self.route_waypoint(centre, half, to, creature_reach(template.family, target))?
             }
             (Some(CreatureAi::Evading { .. }), _) => self.route_waypoint(centre, half, home, 0)?,
             (Some(CreatureAi::Rallying { point, .. }), _) => {
@@ -519,7 +519,7 @@ impl ZoneSimulation {
         let lunge = crate::lunge(template.family);
         let pounce = match (chase, lunge) {
             (Some((target, to)), Some(lunge)) if !leashed && !casting => {
-                let reach = creature_reach(target);
+                let reach = creature_reach(template.family, target);
                 lunge_step(creature, template, lunge, offset(here, to), reach)
             }
             _ => None,
@@ -614,10 +614,13 @@ impl ZoneSimulation {
                     let (dx, dz) = offset(here, to);
                     let (reach, speed) = match lunge {
                         Some(lunge) => (
-                            creature_reach(target) + lunge.leap_units,
+                            creature_reach(template.family, target) + lunge.leap_units,
                             lunge.approach_speed,
                         ),
-                        None => (creature_reach(target), CREATURE_RUN_SPEED_SUBUNITS_PER_TICK),
+                        None => (
+                            creature_reach(template.family, target),
+                            CREATURE_RUN_SPEED_SUBUNITS_PER_TICK,
+                        ),
                     };
                     (
                         chase_velocity(dx, dz, reach, speed),
@@ -1096,7 +1099,7 @@ mod tests {
     /// offset within one close-in step of the reach lands inside it.
     #[test]
     fn a_chase_always_progresses_and_its_last_step_lands_inside_reach() {
-        let reach = creature_reach(EntityRef::Player(1));
+        let reach = creature_reach(crate::CreatureFamily::Redbrand, EntityRef::Player(1));
         let reach_squared = i64::from(reach).pow(2);
         assert_ne!(
             chase_velocity(203, -109, reach, CREATURE_RUN_SPEED_SUBUNITS_PER_TICK),
