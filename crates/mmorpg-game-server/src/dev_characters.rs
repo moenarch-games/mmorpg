@@ -753,6 +753,7 @@ mod tests {
                     player,
                     parked: parked.contains(&player),
                     record: simulation.capture_character(player, id).unwrap(),
+                    grants: Vec::new(),
                 }
             })
             .collect();

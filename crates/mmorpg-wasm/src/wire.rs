@@ -304,6 +304,7 @@ mirror!(
         CartResting,
         CartLost,
         TooDeep,
+        RewardsWithheld,
     }
 );
 mirror!(

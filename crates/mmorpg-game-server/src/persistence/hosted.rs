@@ -493,6 +493,20 @@ impl State {
                 .map(|stored| &stored.record)
                 .or(binding.acquired.record.as_ref());
             let mut grants = emitted.remove(&binding.player).unwrap_or_default();
+            // The waiting payouts paid as it parked (#1153) commit with its parked record.
+            if let Some(stored) = stored.filter(|stored| stored.parked) {
+                for &key in &stored.grants {
+                    grants.insert(
+                        GrantId::for_reward(
+                            &self.fence.world_id,
+                            self.fence.lease.zone_id,
+                            &stored.record.character_id,
+                            key,
+                        )
+                        .map_err(error)?,
+                    );
+                }
+            }
             if let Some(record) = record {
                 if binding.acquired.record.is_none() {
                     grants.insert(

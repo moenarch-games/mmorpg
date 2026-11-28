@@ -182,6 +182,9 @@ pub fn refusal_text(code: ErrorCode, resource: Option<ResourceKind>) -> String {
         ErrorCode::TooDeep => {
             "\"Not through there, it's over my head! Take me by the shallows.\" They will not follow into deep water."
         }
+        ErrorCode::RewardsWithheld => {
+            "Too many rewards are waiting to be paid here; one owed to you was withheld."
+        }
     };
     text.into()
 }

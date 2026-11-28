@@ -330,15 +330,42 @@ impl RewardHistory {
         Ok(())
     }
     /// Queues a zone payout for a later tick. Beyond [`MAX_DEFERRED_REWARDS`] the payout is
-    /// withheld without consuming its receipt.
-    pub fn defer(&mut self, since: u64, player: PlayerId, key: RewardKey, payout: RewardPayout) {
-        if self.deferred.len() < MAX_DEFERRED_REWARDS {
-            self.deferred.insert(DeferredReward {
-                since,
-                grant: RewardGrant { player, key },
-                payout,
-            });
+    /// withheld without consuming its receipt; `false` then, so the caller tells its player
+    /// (#1153).
+    pub fn defer(
+        &mut self,
+        since: u64,
+        player: PlayerId,
+        key: RewardKey,
+        payout: RewardPayout,
+    ) -> bool {
+        if self.deferred.len() >= MAX_DEFERRED_REWARDS {
+            return false;
         }
+        self.deferred.insert(DeferredReward {
+            since,
+            grant: RewardGrant { player, key },
+            payout,
+        });
+        true
+    }
+    /// Records a departing player's waiting payout (#1153): it may exceed the tick's grant
+    /// bound by up to [`MAX_DEFERRED_REWARDS`], the most a backlog can hold, so a logout or a
+    /// handoff commits it with the player's last record instead of losing it. The zone's
+    /// receipt bound still holds; `false` when it is full.
+    fn record_departure(&mut self, player: PlayerId, key: RewardKey) -> Result<bool, ZoneError> {
+        if !self.allows(player, key) {
+            return Err(ZoneError::new("reward already consumed"));
+        }
+        if self.known_count() >= self.max_known_ids as usize
+            || self.grants.len() >= usize::from(self.max_tick_grants) + MAX_DEFERRED_REWARDS
+        {
+            return Ok(false);
+        }
+        key.validate()?;
+        self.insert(player, key);
+        self.grants.insert(RewardGrant { player, key });
+        Ok(true)
     }
     /// Clears the completed tick's grants. A receipt one of them emitted for an incident that
     /// can no longer pay expires with it (#1128): it stayed only so the tick's grants each had
@@ -410,7 +437,8 @@ impl RewardHistory {
             || self.max_known_ids == 0
             || self.max_tick_grants == 0
             || self.known_count() > self.max_known_ids as usize
-            || self.grants.len() > usize::from(self.max_tick_grants)
+            // A departure may pay a whole backlog past the tick's bound (#1153).
+            || self.grants.len() > usize::from(self.max_tick_grants) + MAX_DEFERRED_REWARDS
             || self.deferred.len() > MAX_DEFERRED_REWARDS
         {
             return Err(ZoneError::new("invalid reward history limits"));
@@ -517,7 +545,16 @@ impl crate::ZoneSimulation {
         if let Some(history) = &mut self.rewards
             && (!history.deferred.is_empty() || !history.fits(1))
         {
-            history.defer(since, player, key, payout);
+            // A full backlog withholds it, and its player hears so (#1153).
+            if !history.defer(since, player, key, payout) {
+                self.notify(
+                    player,
+                    crate::ZoneEvent::Error {
+                        code: crate::ErrorCode::RewardsWithheld,
+                        target: None,
+                    },
+                );
+            }
             return Ok(());
         }
         if self.apply_payout(player, key, payout)? {
@@ -576,6 +613,46 @@ impl crate::ZoneSimulation {
             }
         }
         Ok(())
+    }
+
+    /// Pays `player`'s waiting zone payouts now, oldest first, as it departs (#1153): a logout
+    /// parks them in its last record and a handoff's freeze waits for them to commit. They
+    /// may exceed the tick's grant bound by the departure allowance
+    /// ([`RewardHistory::record_departure`]). One that no longer pays (a closed objective) or
+    /// finds the zone's receipt bound full leaves the backlog unpaid. Returns how many were
+    /// paid; other players' payouts keep their place.
+    pub fn pay_departing_rewards(&mut self, player: PlayerId) -> Result<usize, ZoneError> {
+        let Some(history) = &mut self.rewards else {
+            return Ok(0);
+        };
+        if history.deferred.is_empty() {
+            return Ok(0);
+        }
+        let mine: Vec<DeferredReward> = history
+            .deferred
+            .iter()
+            .filter(|entry| entry.grant.player == player)
+            .copied()
+            .collect();
+        for entry in &mine {
+            history.deferred.remove(entry);
+        }
+        let mut paid = 0;
+        for entry in mine {
+            let key = entry.grant.key;
+            let fits = self.rewards.as_ref().is_some_and(|history| {
+                history.known_count() < history.max_known_ids as usize
+                    && history.grants.len()
+                        < usize::from(history.max_tick_grants) + MAX_DEFERRED_REWARDS
+            });
+            if fits && self.apply_payout(player, key, entry.payout)? {
+                if let Some(history) = &mut self.rewards {
+                    history.record_departure(player, key)?;
+                }
+                paid += 1;
+            }
+        }
+        Ok(paid)
     }
 
     /// Configure a fresh authoritative world before its genesis checkpoint. The host's
