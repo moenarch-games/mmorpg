@@ -13,6 +13,16 @@ mod keyframes;
 mod kit_effects;
 mod skinned;
 
+/// The ambient cat the host may serve as optional world detail (`shared_assets`).
+#[cfg(not(target_arch = "wasm32"))]
+const SHARED_CAT: &str = mmorpg_game_server::shared_assets::CAT;
+/// The browser build has no host to serve it.
+#[cfg(target_arch = "wasm32")]
+const SHARED_CAT: &str = "greyhaven.ambient.cat";
+
+// std's on native targets; in a browser the page's clock (#1291).
+use web_time::Instant;
+
 use crate::{
     ClientError,
     camera::CameraView,
@@ -34,7 +44,7 @@ use mmorpg_scenery::Scenery;
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// Longest frame gap the walk cycle advances over.
@@ -230,6 +240,7 @@ impl Presentation {
     }
 
     /// Installs optional verified world detail without changing simulation or blocking play.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn install_shared_detail(
         &mut self,
         bundle: &crate::shared_assets::VerifiedBundle,
@@ -247,7 +258,7 @@ impl Presentation {
         let seconds = now.saturating_duration_since(self.origin).as_secs_f64();
         mmorpg_presentation::ambient::poses(&self.scenery, seconds, !self.reduced_motion)
             .into_iter()
-            .find(|pose| pose.key == mmorpg_game_server::shared_assets::CAT)
+            .find(|pose| pose.key == SHARED_CAT)
             .map(|pose| [pose.model[12], pose.model[13] + 0.25, pose.model[14]])
     }
 
@@ -854,7 +865,7 @@ impl Presentation {
         poses: Vec<mmorpg_presentation::ambient::Pose>,
     ) {
         for pose in poses {
-            let animal = if pose.key == mmorpg_game_server::shared_assets::CAT {
+            let animal = if pose.key == SHARED_CAT {
                 self.shared_cat.as_ref()
             } else {
                 skinned::ambient_model(pose.key)

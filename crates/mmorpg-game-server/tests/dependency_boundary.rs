@@ -239,6 +239,10 @@ fn the_client_model_holds_only_client_rules_over_core() {
 /// Host World (docs/NATIVE_CLIENT.md) runs a zone host inside the native client's process, so
 /// `mmorpg-client` links `mmorpg-game-server` as a normal dependency. That is the one client
 /// crate that does; the browser crates only use it as test evidence.
+///
+/// `mmorpg-webgpu-spike` (#1291) appears because this graph has no targets: it depends on
+/// `mmorpg-client` only for `wasm32`, where the client's manifest leaves the network host out
+/// with the rest of the desktop application.
 #[test]
 fn only_the_native_client_links_the_network_host_for_host_world() {
     let graph = workspace();
@@ -248,7 +252,10 @@ fn only_the_native_client_links_the_network_host_for_host_world() {
         .filter(|(name, _)| linked(graph, name).contains(NETWORK_HOST))
         .map(|(name, _)| name.as_str())
         .collect();
-    assert_eq!(linking, ["mmorpg-client", "mmorpg-scenarios"]);
+    assert_eq!(
+        linking,
+        ["mmorpg-client", "mmorpg-scenarios", "mmorpg-webgpu-spike"]
+    );
 }
 
 /// World Studio is development tooling: no workspace crate at link time, in either direction.

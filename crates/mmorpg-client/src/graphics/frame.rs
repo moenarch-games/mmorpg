@@ -451,13 +451,13 @@ struct RetainedNature {
 }
 
 /// Whether an upload spread over frames has used up this frame's share.
-fn past(deadline: Option<std::time::Instant>) -> bool {
-    deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline)
+fn past(deadline: Option<web_time::Instant>) -> bool {
+    deadline.is_some_and(|deadline| web_time::Instant::now() >= deadline)
 }
 
 impl NatureGpu {
     /// Uploads the rest of the library, stopping at `deadline`; true once all of it is resident.
-    fn upload(&mut self, world: &mut World, deadline: Option<std::time::Instant>) -> bool {
+    fn upload(&mut self, world: &mut World, deadline: Option<web_time::Instant>) -> bool {
         if self.complete {
             return true;
         }
@@ -591,6 +591,10 @@ pub(super) struct FrameRenderer {
     particle_timer: Option<super::profile::GpuTimer>,
     #[cfg(test)]
     particle_step_timed: bool,
+    /// The last frame's main-thread milliseconds, for the browser profile (#1291): collecting
+    /// its instances, render-engine's `prepare`, its `encode`, and finishing and submitting.
+    #[cfg(target_arch = "wasm32")]
+    stages: [f64; 4],
 }
 
 impl FrameRenderer {
@@ -679,6 +683,8 @@ impl FrameRenderer {
             particle_timer: None,
             #[cfg(test)]
             particle_step_timed: false,
+            #[cfg(target_arch = "wasm32")]
+            stages: [0.0; 4],
         }
     }
 
@@ -687,6 +693,18 @@ impl FrameRenderer {
     #[cfg(test)]
     pub(super) fn light_assignment(&self) -> render_engine::renderer::LightAssignment {
         self.viewport.light_assignment()
+    }
+
+    /// What render-engine's last `prepare` did, for the browser profile (#1291).
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn prepare_work(&self) -> render_engine::renderer::PrepareWork {
+        self.viewport.work()
+    }
+
+    /// The last frame's stages (`stages`).
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn stages(&self) -> [f64; 4] {
+        self.stages
     }
 
     #[cfg(test)]
@@ -770,6 +788,7 @@ impl FrameRenderer {
         queue.submit([encoder.finish()]);
     }
 
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn resize(&mut self, [width, height]: [u32; 2]) {
         self.viewport.resize(&self.renderer, width, height);
     }
@@ -974,7 +993,8 @@ impl FrameRenderer {
     /// as usual; replaying their updates in every loading slice can starve later resources.
     /// A window keeps presenting another frame meanwhile; the static batches stay resident while they
     /// live, the per-frame draws until a drawn frame no longer uses them.
-    pub fn preload(&mut self, frame: &WorldFrame, deadline: std::time::Instant) -> bool {
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn preload(&mut self, frame: &WorldFrame, deadline: web_time::Instant) -> bool {
         if !frame.nature.is_empty() && !self.nature.upload(&mut self.world, Some(deadline)) {
             return false;
         }
@@ -1134,6 +1154,8 @@ impl FrameRenderer {
         if hud.len() > MAX_HUD_RECTS {
             return Err("too many combat HUD rectangles".into());
         }
+        #[cfg(target_arch = "wasm32")]
+        let mut marks = vec![web_time::Instant::now()];
         self.instances.clear();
         for batch in &frame.batches {
             self.push_batch(batch);
@@ -1155,7 +1177,7 @@ impl FrameRenderer {
             label: Some("presented world"),
         });
         #[cfg(test)]
-        let particle_started = std::time::Instant::now();
+        let particle_started = web_time::Instant::now();
         #[cfg(test)]
         {
             self.particle_step_timed = particle_steps > 0 && self.particle_timer.is_some();
@@ -1179,10 +1201,14 @@ impl FrameRenderer {
             self.profile.particle_step = particle_started.elapsed();
         }
         let scene = scene(&frame.lighting, view);
+        #[cfg(target_arch = "wasm32")]
+        marks.push(web_time::Instant::now());
         #[cfg(test)]
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         self.renderer
             .prepare(&mut self.viewport, &self.world, &scene, &self.instances);
+        #[cfg(target_arch = "wasm32")]
+        marks.push(web_time::Instant::now());
         #[cfg(test)]
         {
             self.profile.prepare = started.elapsed();
@@ -1206,7 +1232,7 @@ impl FrameRenderer {
             .as_mut()
             .map(|timer| timer.frame(device, &self.viewport));
         #[cfg(test)]
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         self.renderer.encode(
             &mut encoder,
             &self.viewport,
@@ -1214,6 +1240,8 @@ impl FrameRenderer {
             target,
             timestamps,
         );
+        #[cfg(target_arch = "wasm32")]
+        marks.push(web_time::Instant::now());
         #[cfg(test)]
         {
             self.profile.encode = started.elapsed();
@@ -1250,6 +1278,13 @@ impl FrameRenderer {
             pass.draw(0..6, 0..u32::try_from(hud_instances.len())?);
         }
         queue.submit([encoder.finish()]);
+        #[cfg(target_arch = "wasm32")]
+        {
+            marks.push(web_time::Instant::now());
+            for (stage, span) in self.stages.iter_mut().zip(marks.windows(2)) {
+                *stage = (span[1] - span[0]).as_secs_f64() * 1e3;
+            }
+        }
         Ok(())
     }
 }

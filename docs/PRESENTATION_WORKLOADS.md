@@ -182,3 +182,29 @@ Measured with `scripts/profile-browser.py --no-sweep` (Chromium, ANGLE Vulkan, R
 | `overview` | 49.5 → 53.8 | 15.0 → 13.2 | 10.1 → 9.6 | 13.3 → 14.0 |
 
 `idle` still misses 60 fps: its main-thread frame is above 16.7 ms and its GPU time near it.
+
+## Greyhaven through render-engine in the browser (#1291)
+
+Evidence for Atlas 6.3.5, not an adoption: the path `outpost_frame_time` runs natively (zone simulation, scenery, `WorldScene`, `Presentation`, `SceneRenderer`) compiled to `wasm32-unknown-unknown` and drawn through render-engine on WebGPU (`mmorpg_client::graphics::browser`, exported by `mmorpg-webgpu-spike`, run by `scripts/webgpu-spike.py`). On `wasm32` `mmorpg-client` builds only its presentation and rendering modules; the assets are embedded as natively (a 341 MB module), meshoptimizer's decoders are their Rust port (`meshopt-rs`; its quaternion filter decoded the figures' clips wrongly and is replaced by a port of meshoptimizer's own) and the clock is the page's. There is no input, interface, audio or network.
+
+A browser gives no blocking wait for the GPU, so each view's 240 frames are submitted back to back and awaited in batches of 16. Chromium 159 WebGPU, RTX 3060 Ti, 1280×720, 2026-11-28, main-thread milliseconds per frame (medians; build is `Presentation::frame`, the stages of rendering are `FrameRenderer::render`'s):
+
+| View | Build | Collect | `prepare` | `encode` | Main thread | Wall per frame | Draws (main + shadow) | Triangles (main + shadow) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `starter` | 1.7 | 0.9 | 3.6 | 1.3 | 7.6 | 8.4 | 726 + 2 797 | 1.7 M + 6.3 M |
+| `hub` | 1.8 | 0.9 | 3.5 | 1.3 | 7.5 | 8.5 | 497 + 2 960 | 2.4 M + 7.0 M |
+| `woods` | 1.7 | 0.9 | 3.5 | 1.0 | 7.2 | 8.1 | 307 + 2 325 | 2.6 M + 6.8 M |
+| `vale` | 1.8 | 1.0 | 3.3 | 1.3 | 7.4 | 8.3 | 968 + 2 168 | 2.0 M + 4.7 M |
+| `lake` | 1.7 | 0.9 | 3.5 | 0.8 | 6.9 | 7.9 | 169 + 2 077 | 1.2 M + 6.2 M |
+| `crowd` (64 players) | 4.9 | 1.6 | 4.8 | 1.6 | 12.9 | 14.2 | 548 + 3 170 | 2.6 M + 12.8 M |
+
+That run used render-engine `353763a` (its #174 halves the calls a draw makes); with the revision this repository locks (`9adf005`) the main thread took 7.5 to 9.6 ms in the five single-player views over two runs. The first frame of the first view takes about 6.6 s (uploads and pipeline creation), the module 0.9 s to compile and the world 6.5 s to build.
+
+Beside it, the three.js client at the same named viewpoints (`scripts/profile-browser.py`, 1440×900, three-lighting at render-engine #181, median of three runs' p50s): the `units`, `scene` and `render` phases together take 14.3 ms at `idle` (the `starter` camera), 8.8 at `dense-hub`, 8.2 at `dense-woods`, 9.7 at `overview` (`vale`) and 7.1 at `western-lake`, for 180 to 580 three.js draw calls and 0.7 to 1.3 M shadow triangles a frame.
+
+What the comparison does and does not show:
+
+- The same frames cost the browser's main thread about half at the starter camera and 3 to 24 % less at the other four viewpoints. That is far from the 2 to 3 ms a synthetic scene of Greyhaven's counts takes (render-engine #172): real frames spend 3.3 to 3.6 ms in render-engine's `prepare` (22 000 instances culled on the CPU in five views, about 0.9 MB of instance and joint uploads; 2.2 to 2.5 ms natively) and 1.7 ms building the frame.
+- The two do not draw the same shadows. The native path draws four cascades every frame, 2 100 to 3 000 shadow draws and 4.7 to 7.0 M shadow triangles; the three.js client draws three cascades, two of them every other frame, with casters culled by size and replaced by proxies. The spike pays for five times the shadow triangles in the same main-thread time.
+- GPU time is not measured in the browser here (the frame's timestamp queries are read with a blocking wait natively). Frames submitted back to back complete in 7.9 to 8.5 ms each, so the pipeline is bound by the main thread; natively the same views take 3.7 to 5.9 ms of GPU time, the three.js client 10 to 14 ms.
+- Missing from the browser frame: the interface and HUD, input, picking, audio and everything the page does besides drawing (the three.js client's whole frame is 9 to 18 ms at these viewpoints). Chromium only; Firefox was not run.

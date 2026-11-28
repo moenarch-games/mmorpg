@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Greyhaven through render-engine on WebGPU (#1291)</title>
+<canvas id="shot" width="1280" height="720" style="max-width: 100%"></canvas>
+<pre id="out">loading…</pre>
+<script type="module">
+  // The page of scripts/webgpu-spike.py: times each frame-time view of the native client's
+  // Greyhaven (mmorpg-webgpu-spike) and shows one captured frame of it.
+  // ?frames=240&width=1280&height=720&views=hub,woods
+  import init, { Spike } from './pkg/mmorpg_webgpu_spike.js';
+
+  const q = new URLSearchParams(location.search);
+  const [frames, width, height] = [Number(q.get('frames') ?? 240), Number(q.get('width') ?? 1280), Number(q.get('height') ?? 720)];
+  const out = document.getElementById('out');
+  const canvas = document.getElementById('shot');
+  [canvas.width, canvas.height] = [width, height];
+  const result = { views: [], shots: {}, crossOriginIsolated: globalThis.crossOriginIsolated, userAgent: navigator.userAgent };
+  globalThis.spike = result;
+  try {
+    let t = performance.now();
+    await init();
+    result.moduleMs = performance.now() - t;
+    t = performance.now();
+    const spike = await Spike.start(width, height);
+    result.startMs = performance.now() - t;
+    result.adapter = spike.adapter();
+    const wanted = q.get('views')?.split(',') ?? spike.views();
+    for (const view of wanted) {
+      out.textContent = `timing ${view}…`;
+      result.views.push(JSON.parse(await spike.time(view, frames)));
+      const pixels = await spike.capture(view);
+      canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+      result.shots[view] = canvas.toDataURL('image/png');
+    }
+    result.done = true;
+    out.textContent = JSON.stringify({ ...result, shots: Object.keys(result.shots) }, null, 2);
+  } catch (error) {
+    result.error = String(error);
+    out.textContent = String(error);
+  }
+</script>

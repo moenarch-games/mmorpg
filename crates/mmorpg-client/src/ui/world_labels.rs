@@ -8,10 +8,9 @@ use egui::{Align2, Color32, FontId, Pos2};
 use mmorpg_client_model::combat_text::{COMBAT_TEXT_MS, CombatTextFeed};
 pub use mmorpg_client_model::combat_text::{CombatText, CombatTextKind};
 use mmorpg_core::{EntityKind, EntityRef, QuestMarker, QuestSheet, ZoneSnapshot};
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
-};
+// std's on native targets; in a browser the page's clock (#1291).
+use std::{collections::VecDeque, time::Duration};
+use web_time::Instant;
 
 /// How long a floating text lives.
 pub const COMBAT_TEXT_LIFETIME: Duration = Duration::from_millis(COMBAT_TEXT_MS);
