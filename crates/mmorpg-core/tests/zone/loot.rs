@@ -221,6 +221,8 @@ fn starter_tables_are_pinned_and_cover_every_hosted_template() {
         ([2, 6], vec![nothing(1)]),
         // The Downs supply patrol's Redbrand Packbearer (#1019): coin; the pouch is the quest's.
         ([3, 8], vec![nothing(1)]),
+        // The Millbrook Badger (#998): usually its pelt.
+        ([1, 3], vec![item(2, FUR, [1, 1]), nothing(1)]),
     ];
     let content = greyhaven_vale::content();
     // Breakable props (#288) drop nothing and have no table.

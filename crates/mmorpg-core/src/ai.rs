@@ -158,14 +158,15 @@ fn lunge_step(
 }
 
 /// Whether a set-piece attacker is still in its [`crate::Lunge::recover_ticks`] after its last
-/// contact (#989, #995): its swing timer, set as the attack began, dates it.
-fn recovering(
+/// contact (#989, #995), a flurry's last (#998): its swing timer, set as the attack began,
+/// dates it.
+pub(crate) fn recovering(
     creature: &crate::creature::CreatureState,
     template: &crate::CreatureTemplate,
     lunge: crate::Lunge,
 ) -> bool {
     let since = template.swing_ticks.saturating_sub(creature.swing_timer);
-    let contact = crate::contact_ticks(template.family, crate::CreatureAttack::Quick).unwrap_or(0);
+    let contact = crate::creature_attack::last_contact_ticks(template.family).unwrap_or(0);
     since < contact + lunge.recover_ticks
 }
 
@@ -759,8 +760,8 @@ impl ZoneSimulation {
     }
 
     /// The nearest living player inside its aggro radius, an ambusher's (#889) the fixed
-    /// [`crate::AMBUSH_RADIUS_UNITS`] and a territorial neutral's (#997)
-    /// [`crate::TERRITORY_RADIUS_UNITS`], ties to the lowest ID.
+    /// [`crate::AMBUSH_RADIUS_UNITS`] and a territorial neutral's (#997, #998)
+    /// [`crate::CreatureFamily::territory_units`], ties to the lowest ID.
     fn aggro_candidate(
         &mut self,
         here: [i32; 2],
@@ -801,7 +802,7 @@ impl ZoneSimulation {
             let position = self.player_position(player_id)?;
             let distance = xz_distance_squared(here, [position.x, position.z]);
             let radius = i64::from(if territorial {
-                crate::TERRITORY_RADIUS_UNITS
+                family.territory_units()
             } else if family.ambushes() {
                 crate::AMBUSH_RADIUS_UNITS
             } else {

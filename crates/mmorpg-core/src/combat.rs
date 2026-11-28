@@ -1088,7 +1088,21 @@ impl ZoneSimulation {
                 creature.attack = Some(pending);
                 return Ok(());
             }
-            return self.creature_bite(creature_id, template, pending);
+            self.creature_bite(creature_id, template, pending)?;
+            // A flurry (#998) runs straight on into its next blow at the same unit, landed
+            // or missed; the flurry's one `CreatureAttackBegan` already showed it.
+            if let Some((attack, contact)) = crate::follow_up(template.family, pending.attack)
+                && let Some(creature) = self.creatures.get_mut(&creature_id)
+                && creature.is_alive()
+                && creature.ai == CreatureAi::Engaged
+            {
+                creature.attack = Some(crate::PendingAttack {
+                    attack,
+                    target: pending.target,
+                    contact,
+                });
+            }
+            return Ok(());
         }
         if held || creature.swing_timer > 0 {
             return Ok(());

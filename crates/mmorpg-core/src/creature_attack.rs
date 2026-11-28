@@ -44,6 +44,14 @@
 //!   along its facing over [`STAG_CHARGE_TICKS`] to `Attack_A`'s contact, and stands blown
 //!   through the rest of the clip, [`STAG_RECOVER_TICKS`]. Stepping aside as it charges dodges
 //!   it; its recovery is the opening to hit back.
+//! - **Flurry.** The badger (#998) is neutral but keeps its sett ([`crate::SETT_RADIUS_UNITS`])
+//!   and hunkers low behind a front guard between attacks (a shielded template). From its
+//!   reach it rises out of that guard into a two-blow flurry: `Attack_A`'s claw on
+//!   [`BADGER_CLAW_CONTACT_TICKS`], then straight on ([`follow_up`]) into `Attack_B`'s bite on
+//!   [`BADGER_BITE_CONTACT_TICKS`], dealing half again. Each blow lands only on a target
+//!   still in reach and a step. It holds its ground through the flurry, turning toward its
+//!   target, and stands open through the bite's rest, [`BADGER_RECOVER_TICKS`]; its guard is
+//!   down from the claw's start to the end of that recovery, which is the opening.
 //!
 //! A pending attack is canonical creature state, so replay and recovery continue mid-bite.
 //! Outcomes stay health only: no knockback or hitstun.
@@ -137,6 +145,26 @@ pub const STAG_CHARGE_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(69
 /// Ticks after its contact the stag stands still, the rest of `Attack_A`, open to a counter.
 pub const STAG_RECOVER_TICKS: u16 = crate::ticks_from_ms(1_333 - 625);
 
+/// The badger's flurry (#998), from the wildlife descriptor's `greyhaven.wild.badger` clips
+/// (asset-tooling #783): `Attack_A` (0.667 s) rakes a claw on its contact 0.292 s in, and
+/// `Attack_B` (0.917 s), played straight after it, bites on its contact 0.458 s in.
+const BADGER_CLAW_CONTACT_MS: u32 = 292;
+const BADGER_CLAW_MS: u32 = 667;
+const BADGER_BITE_CONTACT_MS: u32 = BADGER_CLAW_MS + 458;
+const BADGER_BITE_MS: u32 = 917;
+/// Ticks from the start of the badger's flurry to its claw's contact.
+pub const BADGER_CLAW_CONTACT_TICKS: u16 = crate::ticks_from_ms(BADGER_CLAW_CONTACT_MS);
+/// Ticks from the start of the badger's flurry to its bite's contact, `Attack_B`'s contact
+/// after the whole `Attack_A`.
+pub const BADGER_BITE_CONTACT_TICKS: u16 = crate::ticks_from_ms(BADGER_BITE_CONTACT_MS);
+/// Ticks after its bite the badger stands open, the rest of `Attack_B`, before it hunkers
+/// back behind its guard.
+pub const BADGER_RECOVER_TICKS: u16 =
+    crate::ticks_from_ms(BADGER_CLAW_MS + BADGER_BITE_MS) - BADGER_BITE_CONTACT_TICKS;
+/// The badger shuffles after a target at 1.8 m/s: a stubborn short pursuit a walking player
+/// still leaves behind.
+pub const BADGER_SHUFFLE_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(180);
+
 /// A set-piece attack (#989, #990): one attack, begun from [`Self::leap_units`] beyond the
 /// creature's reach, wound up standing still and turning toward its target, closed with a leap
 /// over the wind-up's last [`Self::leap_ticks`], then a still recovery of
@@ -192,7 +220,41 @@ pub const fn lunge(family: CreatureFamily) -> Option<Lunge> {
             recover_ticks: STAG_RECOVER_TICKS,
             approach_speed: crate::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK,
         }),
+        CreatureFamily::Badger => Some(Lunge {
+            leap_units: 0,
+            leap_ticks: 0,
+            leap_speed: 0,
+            recover_ticks: BADGER_RECOVER_TICKS,
+            approach_speed: BADGER_SHUFFLE_SPEED_SUBUNITS_PER_TICK,
+        }),
         _ => None,
+    }
+}
+
+/// The attack a `family` creature's `attack` runs straight on into once it lands or misses,
+/// with that attack's contact ticks after this one's: the badger's claw into its bite (#998).
+/// One `CreatureAttackBegan` opens the whole flurry, so clients play both clips back to back.
+#[must_use]
+pub const fn follow_up(
+    family: CreatureFamily,
+    attack: CreatureAttack,
+) -> Option<(CreatureAttack, u16)> {
+    match (family, attack) {
+        (CreatureFamily::Badger, CreatureAttack::Quick) => Some((
+            CreatureAttack::Heavy,
+            BADGER_BITE_CONTACT_TICKS - BADGER_CLAW_CONTACT_TICKS,
+        )),
+        _ => None,
+    }
+}
+
+/// Ticks from the start of `family`'s set-piece attack to its last contact: a flurry's last
+/// blow (#998), else its one attack's.
+#[must_use]
+pub const fn last_contact_ticks(family: CreatureFamily) -> Option<u16> {
+    match follow_up(family, CreatureAttack::Quick) {
+        Some((attack, _)) => contact_ticks(family, attack),
+        None => contact_ticks(family, CreatureAttack::Quick),
     }
 }
 
@@ -255,6 +317,9 @@ pub const fn contact_ticks(family: CreatureFamily, attack: CreatureAttack) -> Op
         CreatureFamily::Crayfish => [CRAYFISH_CONTACT_MS, CRAYFISH_CONTACT_MS],
         // The stag (#997) charges only: its `Alert`, then `Attack_A`'s contact.
         CreatureFamily::Stag => [STAG_CONTACT_MS, STAG_CONTACT_MS],
+        // The badger (#998) opens its flurry with the claw, and its bite follows (`follow_up`),
+        // both counted from the flurry's start.
+        CreatureFamily::Badger => [BADGER_CLAW_CONTACT_MS, BADGER_BITE_CONTACT_MS],
         CreatureFamily::Marauder
         | CreatureFamily::Mirefin
         | CreatureFamily::Redbrand

@@ -432,6 +432,18 @@ fn templates_follow_the_design_contract() {
                 2600,
                 60000
             ),
+            (
+                "Millbrook Badger",
+                Badger,
+                Neutral,
+                [2, 2],
+                false,
+                64,
+                0,
+                [2, 4],
+                2400,
+                60000
+            ),
         ]
     );
     let wolf = content
@@ -548,6 +560,11 @@ fn spawns_populate_their_subzones() {
         ((greyhaven_vale::vale::MILLBROOK_FARM, "Barrel"), 2),
         ((greyhaven_vale::vale::MILLBROOK_FARM, "Fence"), 3),
         ((greyhaven_vale::vale::MILLBROOK_FARM, "Heavy Crate"), 2),
+        // The Millbrook Badger (#998) at its sett off the field.
+        (
+            (greyhaven_vale::vale::MILLBROOK_FARM, "Millbrook Badger"),
+            1,
+        ),
         // Redbrand Cave supplies inside Greyfang Ridge (#719).
         ((greyhaven_vale::vale::GREYFANG_RIDGE, "Crate"), 2),
         ((greyhaven_vale::vale::GREYFANG_RIDGE, "Barrel"), 1),

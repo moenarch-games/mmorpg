@@ -64,6 +64,8 @@ pub mod templates {
     pub const GRAVE_ROBBER: CreatureTemplateId = CreatureTemplateId::new(29);
     /// The Downs supply patrol's carrier, who bears its order pouch (#1019).
     pub const REDBRAND_PACKBEARER: CreatureTemplateId = CreatureTemplateId::new(30);
+    /// The Millbrook badger (#998): neutral at its sett, guarded in front between flurries.
+    pub const MILLBROOK_BADGER: CreatureTemplateId = CreatureTemplateId::new(31);
 }
 
 /// Default respawn time: 60 s.
@@ -106,6 +108,9 @@ const CRAYFISH: [i32; 3] = [50, 16, 50];
 /// The wildlife release's 2 m stag (#997) to its antler tips, on a square footprint between its
 /// width and length.
 const STAG: [i32; 3] = [45, 100, 45];
+/// The wildlife release's badger (#998), 0.36 m wide, 0.99 m long and 0.35 m tall, on a square
+/// footprint between its width and length.
+const BADGER: [i32; 3] = [34, 18, 34];
 const HUMANOID: [i32; 3] = [30, 90, 30];
 const LURKER: [i32; 3] = [35, 80, 35];
 /// A 1.4 m rolling boulder (#299).
@@ -139,9 +144,9 @@ type TemplateRow = (
 );
 
 #[rustfmt::skip]
-const TEMPLATES: [TemplateRow; 29] = {
+const TEMPLATES: [TemplateRow; 30] = {
     use CreatureBehaviour::{Aggressive, Neutral, Prop};
-    use CreatureFamily::{Adder, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Redbrand, Spider, Stag, Vermin, Wolf};
+    use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Redbrand, Spider, Stag, Vermin, Wolf};
     use crate::PropKind;
     use templates::*;
     [
@@ -195,6 +200,9 @@ const TEMPLATES: [TemplateRow; 29] = {
         // The Downs supply patrol's packbearer (#1019): a level 4 bandit's body under a load, a
         // little sturdier and slower to swing; he stands only while the patrol marches.
         (REDBRAND_PACKBEARER, "Redbrand Packbearer", Redbrand, Aggressive, [4, 4], false, 95, 16, [3, 6], 0, crate::ticks_from_ms(2_600), RESPAWN_TICKS, HUMANOID),
+        // The Millbrook badger (#998): a step above the farm's rats and wolves, a stubborn body
+        // and a claw-and-bite flurry every 2.4 s, the bite half again.
+        (MILLBROOK_BADGER, "Millbrook Badger", Badger, Neutral, [2, 2], false, 64, 0, [2, 4], 0, crate::ticks_from_ms(2_400), RESPAWN_TICKS, BADGER),
     ]
 };
 
@@ -553,6 +561,8 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
         .chain(super::crayfish::spawns())
         // The Southwood stags (#997).
         .chain(super::stag::spawns())
+        // The Millbrook badger at its sett (#998).
+        .chain(super::badger::spawns())
         // The Sunken Shrine's warden in its sealed vault (#1019).
         .chain(super::shrine::vault::spawns())
         // The Core Vale's confrontation foes (#1019).
@@ -630,12 +640,14 @@ pub fn shielded() -> Vec<CreatureTemplateId> {
     vec![templates::REDBRAND_BRUTE]
 }
 
-/// Greyhaven's shielded templates: the Brute ([`shielded`]) and the River Crayfish, whose
-/// shell and claws turn blows at its front the same way (#996).
+/// Greyhaven's shielded templates: the Brute ([`shielded`]), the River Crayfish, whose shell
+/// and claws turn blows at its front the same way (#996), and the Millbrook Badger, hunkered
+/// low behind its guard between flurries (#998).
 #[must_use]
 pub fn greyhaven_shielded() -> Vec<CreatureTemplateId> {
     let mut shields = shielded();
     shields.push(templates::RIVER_CRAYFISH);
+    shields.push(templates::MILLBROOK_BADGER);
     shields
 }
 
