@@ -86,11 +86,12 @@ describe("WASM local zone host", () => {
     };
     const first = traverse();
     expect(first.end).toBeDefined();
-    // Cross the full twelve-metre north approach and the authored mouth, as in the
-    // native collision test; a walk merely toward the sealed old entrance is insufficient.
+    // Up the authored north approach until the mouth's cave spiders, closing to their own bite
+    // (#1307), stand in the way: the full crossing of the mouth is the native creature-free
+    // collision test's (`authored_collision.rs`); here the WASM walk advances and replays.
     const travelled = Math.hypot(first.end![0] - first.start[0], first.end![2] - first.start[2]);
-    expect(travelled).toBeGreaterThan(1400);
-    expect(first.end![2]).toBeGreaterThan(-14200);
+    expect(travelled).toBeGreaterThan(600);
+    expect(first.end![2]).toBeGreaterThan(first.start[2] + 600);
     expect(traverse()).toEqual(first);
   });
 
