@@ -19,7 +19,9 @@
 use crate::ticks_from_ms;
 
 mod sweeps;
+mod traces;
 pub use sweeps::blade_sweep;
+pub use traces::strike_trace;
 
 /// Strikes in a standing chain.
 pub const CHAIN_LENGTH: u8 = 3;

@@ -21,6 +21,7 @@ pub mod loads;
 pub mod player;
 pub mod presets;
 pub mod signal;
+pub mod strike_aim;
 pub mod sway;
 pub mod swim;
 pub mod sword;
@@ -222,6 +223,9 @@ pub struct ImportedUnit {
     /// [`imported::BOW_STOWED_SOCKET`] for [`imported::BOW_HAND_SOCKET`] and its nock follows
     /// the clip's draw; `None` keeps the bow stowed.
     pub bow: Option<imported::BowShot>,
+    /// A basic strike's high or low aim (#1315): how far the upper body bends about
+    /// [`imported::UPPER_BODY_ROOT`] this frame, radians up; 0 stands upright.
+    pub aim: f64,
 }
 
 /// What a unit wears, as far as its loose gear goes: a change starts the spring from rest.
@@ -278,6 +282,8 @@ pub struct UnitPresenter {
     resources: Resources,
     animators: BTreeMap<EntityRef, animation::Animator>,
     playbacks: BTreeMap<EntityRef, Playback>,
+    /// Each striking unit's high or low aim (#1315), until it straightens.
+    aims: BTreeMap<EntityRef, strike_aim::StrikeAim>,
     /// Each imported unit's loose-gear spring (Atlas 6.6.39) and the dress it swings in: a
     /// changed dress starts again from rest.
     sways: BTreeMap<EntityRef, (Dress, sway::Sway)>,
@@ -368,6 +374,7 @@ impl UnitPresenter {
             resources: Resources::default(),
             animators: BTreeMap::new(),
             playbacks: BTreeMap::new(),
+            aims: BTreeMap::new(),
             sways: BTreeMap::new(),
             deaths: BTreeMap::new(),
             bursts: BTreeMap::new(),
@@ -1546,6 +1553,16 @@ impl UnitPresenter {
                 (attack, kind.strike_region(attack))
             });
         let duration = self.duration(kind, clip);
+        // The strike bends toward what it meets (#1315), as the zone aims its slash.
+        let pitch = strike_aim::aim_of(snapshot, source, (family, variant), |unit| {
+            #[allow(clippy::cast_possible_truncation)]
+            let half = (f64::from(self.half(unit.entity(), unit)[1]) * f64::from(UNITS_PER_METRE))
+                .round() as i32;
+            half
+        });
+        let reaches = seconds + f64::from(contact) / f64::from(mmorpg_core::TICK_HZ);
+        self.aims
+            .insert(source, strike_aim::StrikeAim::new(pitch, seconds, reaches));
         let motion = self
             .motions
             .get(&kind)
@@ -1840,6 +1857,8 @@ impl UnitPresenter {
         let present: BTreeSet<_> = input.units.iter().map(|u| u.record.entity()).collect();
         self.animators.retain(|e, _| present.contains(e));
         self.playbacks.retain(|e, _| present.contains(e));
+        self.aims
+            .retain(|e, aim| present.contains(e) && !aim.done(seconds));
         self.timed_swings
             .retain(|e, swing| present.contains(e) && seconds <= swing.until());
         // A unit back from an interest gap swings again from rest.
@@ -2230,6 +2249,7 @@ impl UnitPresenter {
                     }),
                     swing: sway::Swing::default(),
                     bow: None,
+                    aim: self.aims.get(&entity).map_or(0., |aim| aim.at(seconds)),
                 };
                 // A dead bat (#995) lies on the ground under its hovering pose's floor.
                 if dead {

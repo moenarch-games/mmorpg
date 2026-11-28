@@ -6,7 +6,9 @@ import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
  * (`LocalZone.hitboxDebug`, read from what the hit tests read), drawn as lines over the world.
  *
  * - **Bodies.** Each unit's collision box: players cyan, creatures green.
- * - **Strikes.** A winding basic strike's coverage, a sector from the striker's feet out to
+ * - **Strikes.** A winding basic strike's slash (#1315): the blade's swept ribbon the zone tests at
+ *   its contact (a body within the slash's thickness of it is struck; the outer edge marks the
+ *   thickness past the tips), aimed at the nearest unit ahead. A jumping strike's slam instead: a sector from the striker's feet out to
  *   its reach, its arc either side of the facing, from the feet to the top of its height band:
  *   yellow while it winds, red for a moment once it resolves.
  * - **Creature reach.** The front half-circle a creature's attack reaches its target's centre within (#1313):
@@ -74,6 +76,27 @@ function sector(lines: LineBuffer, apex: readonly number[], y: number, facing: n
   }
 }
 
+/**
+ * A slash (#1315): the blade's segment each frame, joined grip to grip and tip to tip into the
+ * swept ribbon, with its reach past the tips (the slash's thickness) as an outer edge.
+ */
+function slash(lines: LineBuffer, segments: readonly (readonly number[])[], radius: number, colour: THREE.Color): void {
+  let previous: { grip: number[]; tip: number[]; edge: number[] } | null = null;
+  segments.forEach((segment, index) => {
+    const grip = segment.slice(0, 3), tip = segment.slice(3, 6);
+    const along = tip.map((value, axis) => value - grip[axis]!);
+    const length = Math.hypot(...along) || 1;
+    const edge = tip.map((value, axis) => value + (along[axis]! / length) * radius);
+    if (index % 2 === 0 || index === segments.length - 1) lines.segment(grip, tip, colour);
+    if (previous) {
+      lines.segment(previous.grip, grip, colour);
+      lines.segment(previous.tip, tip, colour);
+      lines.segment(previous.edge, edge, colour);
+    }
+    previous = { grip, tip, edge };
+  });
+}
+
 function circle(lines: LineBuffer, centre: readonly number[], radius: number, colour: THREE.Color): void {
   for (let i = 0; i < CIRCLE_SEGMENTS; i += 1) {
     const a = (Math.PI * 2 * i) / CIRCLE_SEGMENTS;
@@ -125,6 +148,10 @@ export class HitboxOverlay {
     for (const strike of view.strikes) {
       if (!near(strike.feet)) continue;
       const draw = (into: LineBuffer, colour: THREE.Color) => {
+        if (strike.slash.length > 0) {
+          slash(into, strike.slash, strike.slashRadius, colour);
+          return;
+        }
         // The band reaches below the feet (a crouched foe), but a sector under the ground reads as
         // displaced: draw it from the feet (or the band's bottom, if above them) up to its top,
         // joined at the apex and the arc's ends.

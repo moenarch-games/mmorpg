@@ -310,6 +310,29 @@ function measure(posable: Posable, idle: string): Pick<Asset, "floor" | "height"
 /** The shared presenter's upper-body root (`imported::UPPER_BODY_ROOT`): spine, arms and head move under it. */
 const UPPER_BODY_ROOT = "spine_01";
 
+const BEND_AXIS = new THREE.Vector3(1, 0, 0);
+const bendModel = new THREE.Matrix4();
+const bendParent = new THREE.Quaternion();
+const bendTurn = new THREE.Quaternion();
+const bendScale = new THREE.Vector3();
+const bendPosition = new THREE.Vector3();
+
+/**
+ * Bends the posed upper body `aim` radians up (#1315), about `spine_01` and the model's own +X axis (its
+ * facing is +Z), as `mmorpg_core::trace` pitches a strike's slash: a strike aims high or low at what it meets.
+ */
+function bendUpperBody(model: THREE.Object3D, aim: number): void {
+  if (aim === 0) { return; }
+  const spine = model.getObjectByName(UPPER_BODY_ROOT);
+  const parent = spine?.parent;
+  if (!spine || !parent) { return; }
+  model.updateMatrixWorld(true);
+  // The spine's parent frame in the model's: the bend about model +X, taken into that frame.
+  bendModel.copy(model.matrixWorld).invert().multiply(parent.matrixWorld).decompose(bendPosition, bendParent, bendScale);
+  bendTurn.setFromAxisAngle(BEND_AXIS, -aim);
+  spine.quaternion.premultiply(bendParent.clone().invert().multiply(bendTurn).multiply(bendParent));
+}
+
 /** The node names of `model`'s upper body, empty for a model without one. */
 function upperBody(model: THREE.Object3D): Set<string> {
   const names = new Set<string>();
@@ -2124,6 +2147,7 @@ export class QuaterniusUnits {
     instance.chains?.beforePose();
     instance.posable.pose(unit.layers);
     poseSword(instance.posable.model, unit.layers, instance.posable.bounds ?? asset);
+    bendUpperBody(instance.posable.model, unit.aim ?? 0);
     const tint = unit.tint;
     if (instance.tint === undefined || String(instance.tint) !== String(tint)) {
       instance.tint = tint;

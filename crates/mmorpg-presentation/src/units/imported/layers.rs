@@ -83,7 +83,23 @@ pub struct Layer {
     pub mask: Mask,
 }
 
+/// The clip name of a [`Layer::bend`]: no clip, but the upper body's bend about
+/// [`super::UPPER_BODY_ROOT`] (#1315), which a client that poses joints from layers applies.
+pub const BEND_CLIP: &str = "upper.bend";
+
 impl Layer {
+    /// A basic strike's high or low aim (#1315) as a weightless layer for a client that poses
+    /// from layers alone: the upper body bent `radians` up about the model's +X axis.
+    #[must_use]
+    pub const fn bend(radians: f32) -> Self {
+        Self {
+            clip: BEND_CLIP,
+            time: radians,
+            weight: 0.,
+            mask: Mask::All,
+        }
+    }
+
     /// One clip on the whole body.
     #[must_use]
     pub const fn single(clip: &'static str, time: f32) -> Self {

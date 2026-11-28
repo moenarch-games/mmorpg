@@ -204,20 +204,23 @@ fn lifted_opponents(lifts: [i32; 2]) -> ZoneSimulation {
 }
 
 #[test]
-fn a_swing_only_covers_bodies_inside_its_height_band() {
+fn a_swing_aims_high_or_low_at_a_body_within_its_reach() {
     use mmorpg_core::{EntityRef, ZoneEvent};
+    // The slash aims at the body it meets (#1315), up to 30° up and 75° down about the chest:
+    // a victim standing level, lifted 1.9 m or lowered 2 m is struck, one further is not.
     for (lifts, covered) in [
         ([0, 0], true),
         ([500, 500], true),
-        // The victim's feet against the top of the band, 200 above the swinger's.
+        ([0, 120], true),
         ([0, 190], true),
         ([0, 230], false),
         ([0, 800], false),
-        // The victim's head against the bottom of the band, 100 below the swinger's feet.
-        ([270, 0], true),
-        ([300, 0], false),
+        ([120, 0], true),
+        ([160, 0], true),
+        ([200, 0], true),
+        ([230, 0], false),
     ] {
-        // A sword strike one tick from its contact (#885), whatever its lift: the band is measured
+        // A sword strike one tick from its contact (#885), whatever its lift: the aim is taken
         // where the blow lands.
         let mut state = lifted_opponents(lifts).snapshot().unwrap();
         let striker = &mut state.players[0];
@@ -819,7 +822,7 @@ fn the_hitbox_debug_view_draws_the_winding_strike_the_hit_test_resolves() {
     let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
     let debug = zone.hitbox_debug();
     assert_eq!(debug.bodies.len(), 2);
-    let [strike] = debug.strikes[..] else {
+    let [strike] = &debug.strikes[..] else {
         panic!("one winding strike: {:?}", debug.strikes);
     };
     assert_eq!(

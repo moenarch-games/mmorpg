@@ -628,6 +628,22 @@ impl Presentation {
         }
         let mut channel_origins = Vec::new();
         for imported in &frame.imported {
+            // A basic strike's high or low aim (#1315) rides the layers as their bend.
+            let bent;
+            let imported = if imported.aim == 0. {
+                imported
+            } else {
+                let mut aimed = imported.clone();
+                #[allow(clippy::cast_possible_truncation)]
+                aimed
+                    .animation
+                    .layers
+                    .push(mmorpg_presentation::units::imported::Layer::bend(
+                        imported.aim as f32,
+                    ));
+                bent = aimed;
+                &bent
+            };
             let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
             // A named resident or humanoid enemy wears its preset (#418, #39).
             let (asset, placement, mut body) = match imported.resident.filter(|_| ranger) {

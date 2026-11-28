@@ -332,6 +332,7 @@ pub use sim_combat::melee::{
     MAX_INTERVAL_TICKS, StrikeProfile, StrikeReward, StrikeVariant, TARGET_RADIUS_UNITS,
     WeaponFamily, blade_sweep,
 };
+pub use sim_combat::trace;
 pub use sim_combat::unit;
 pub use sim_foundation::{
     PlayerId, TICK_HZ, ZoneError, ZoneId, long_ticks_from_ms, physics, reach, rng,

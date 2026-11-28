@@ -364,13 +364,19 @@ impl ZoneSimulation {
         let profile = strike_profile(state, pending.family, pending.variant);
         let (facing, weapon) = (state.facing, state.melee_damage());
         let damage = scaled_damage(weapon, profile.damage_percent);
-        let victims = self.swing_coverage(
-            player_id,
-            facing,
-            profile.reach_units,
-            profile.half_width,
-            row.band,
-        )?;
+        // A jumping strike lands as a slam over its radius; every other basic strike hits
+        // where its weapon's trace goes (#1315).
+        let victims = if pending.variant == StrikeVariant::Jumping {
+            self.swing_coverage(
+                player_id,
+                facing,
+                profile.reach_units,
+                profile.half_width,
+                row.band,
+            )?
+        } else {
+            self.trace_coverage(player_id, facing, pending.family, pending.variant, profile)?
+        };
         if !victims.is_empty() {
             // A first or second chain strike that connects opens the follow-up (#928), unless
             // a press already waits: that one continues the chain after the recovery as before.

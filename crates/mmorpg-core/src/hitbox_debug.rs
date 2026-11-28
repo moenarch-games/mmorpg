@@ -4,11 +4,13 @@
 //! `swing_coverage`, the creature reach of [`crate::creature_attack::attack_reach`]), so what a
 //! debug overlay draws is what the zone resolves. Read-only: it changes nothing.
 //!
-//! A strike covers a body whose centre lies within [`StrikeArea::reach`] of the striker's feet
-//! (XZ) and inside [`StrikeArea::half_width`] either side of its facing, and whose vertical
-//! extent overlaps [`StrikeArea::band`] above the feet (`sim-combat`'s `swing_covers`). It
-//! resolves toward the striker's facing at its contact tick, so the area follows the facing
-//! until then. A creature's attack lands on the unit it began on if that unit's centre is within
+//! A basic strike covers a body its weapon's slash passes within its thickness of, aimed at that
+//! body ([`StrikeArea::slash`], `sim-combat`'s `trace`, #1315); the view aims it at the nearest
+//! unit ahead. A jumping strike instead covers a body whose centre lies within
+//! [`StrikeArea::reach`] of the striker's feet (XZ), inside [`StrikeArea::half_width`] either
+//! side of its facing and overlapping [`StrikeArea::band`] (`swing_covers`). Either resolves
+//! toward the striker's facing at its contact tick, so the area follows the facing until then.
+//! A creature's attack lands on the unit it began on if that unit's centre is within
 //! [`BiteArea::reach`] of the creature's centre (XZ) at the contact tick, and, for a flier,
 //! within its bite height, and in front of it ([`crate::BITE_HALF_ARC`] of its facing, #1313).
 
@@ -24,7 +26,7 @@ pub struct UnitBody {
 }
 
 /// A player's basic strike winding up toward its contact.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StrikeArea {
     pub player: PlayerId,
     pub family: WeaponFamily,
@@ -41,6 +43,9 @@ pub struct StrikeArea {
     pub band: [i32; 2],
     /// Ticks to its contact; a jumping strike lands on touchdown instead.
     pub contact: u16,
+    /// The weapon's slash (#1315), aimed at the nearest unit it may strike ahead: its
+    /// segments and thickness; none for a jumping strike, which slams its sector.
+    pub slash: sim_combat::trace::PlacedTrace,
 }
 
 /// A creature's attack winding up toward its contact, or its reach while it fights.
@@ -96,6 +101,17 @@ impl ZoneSimulation {
                 let profile =
                     crate::melee::strike_profile_of(player, pending.family, pending.variant);
                 let row = crate::FamilyMelee::of(pending.family);
+                let slash = if pending.variant == StrikeVariant::Jumping {
+                    sim_combat::trace::PlacedTrace::default()
+                } else {
+                    self.debug_balls(
+                        player_id,
+                        player.facing,
+                        pending.family,
+                        pending.variant,
+                        profile,
+                    )
+                };
                 debug.strikes.push(StrikeArea {
                     player: player_id,
                     family: pending.family,
@@ -110,6 +126,7 @@ impl ZoneSimulation {
                     half_width: profile.half_width,
                     band: row.band,
                     contact: pending.contact,
+                    slash,
                 });
             }
         }
@@ -147,5 +164,44 @@ impl ZoneSimulation {
             });
         }
         debug
+    }
+
+    /// A winding strike's slash, aimed at the nearest unit it may strike in front of it.
+    fn debug_balls(
+        &self,
+        player_id: PlayerId,
+        facing: u16,
+        family: WeaponFamily,
+        variant: StrikeVariant,
+        profile: crate::StrikeProfile,
+    ) -> sim_combat::trace::PlacedTrace {
+        let trace = sim_combat::trace::strike_trace(family, variant);
+        let Ok([x, y, z]) = self.player_feet(player_id) else {
+            return sim_combat::trace::PlacedTrace::default();
+        };
+        let feet = sim_foundation::physics::Vec3i::new(x, y, z);
+        let pitch = self
+            .trace_candidates(player_id, feet, profile)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, centre, _)| {
+                sim_combat::swing::within_arc(
+                    [centre.x - feet.x, centre.z - feet.z],
+                    facing,
+                    crate::trig::YAW_QUARTER_TURN,
+                )
+            })
+            .min_by_key(|(_, centre, _)| {
+                crate::trig::xz_length(centre.x - feet.x, centre.z - feet.z)
+            })
+            .map_or(0, |(_, centre, half)| {
+                sim_combat::trace::aim_pitch(
+                    &trace,
+                    centre.y - half.y - feet.y,
+                    centre.y + half.y - feet.y,
+                )
+            });
+        let scale = crate::combat::trace_scale(family, variant, profile);
+        sim_combat::trace::place(feet, facing, &trace, pitch, scale)
     }
 }

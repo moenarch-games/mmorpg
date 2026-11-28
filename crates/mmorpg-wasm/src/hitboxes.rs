@@ -34,6 +34,11 @@ pub struct HitStrike {
     /// Metres above the feet a body must overlap.
     pub band: [f32; 2],
     pub contact_ticks: u16,
+    /// The weapon's slash (#1315): each frame's segment, grip end then far end, in metres;
+    /// empty for a jumping strike, whose sector applies.
+    pub slash: Vec<[f32; 6]>,
+    /// How far from a segment the slash reaches, in metres.
+    pub slash_radius: f32,
 }
 
 /// A creature's reach to the unit it fights: a circle about its centre.
@@ -112,6 +117,16 @@ pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
                 half_width: radians(strike.half_width),
                 band: strike.band.map(|height| height as f32 / METRES),
                 contact_ticks: strike.contact,
+                slash: strike
+                    .slash
+                    .segments
+                    .iter()
+                    .map(|&[grip, far]| {
+                        let ([a, b, c], [d, e, f]) = (metres(grip), metres(far));
+                        [a, b, c, d, e, f]
+                    })
+                    .collect(),
+                slash_radius: strike.slash.radius as f32 / METRES,
             })
             .collect(),
         bites: debug

@@ -8,6 +8,12 @@
 //! The sweep covers the clip from 0.1 s before that contact to 0.05 s after: the farthest the
 //! striking end gets from the body's vertical axis, how far it turns from the facing while
 //! ahead and past half that distance, and its lowest and highest point above the feet.
+//!
+//! It also writes each strike's slash (#1315, `sim-combat`'s `strike_trace`): the striking
+//! weapon's segment (grip end to far end, the knuckles to a fist's reach, or one joint) every
+//! 1/120 s over the active frames (4 ticks before the contact to 2 after, a narrower window than
+//! the sweep's, so a wind-up held overhead is no hitbox), its family's thickness, and the upper
+//! body's pivot (`spine_01`) and the tip at the contact frame.
 use super::*;
 use mmorpg_core::{StrikeVariant, WeaponFamily};
 use mmorpg_presentation::units::imported::melee_clips;
@@ -23,6 +29,37 @@ const FIST: f32 = 0.08;
 /// The measured window around the contact, in seconds.
 const BEFORE: f32 = 0.1;
 const AFTER: f32 = 0.05;
+/// The trace's active frames, in 1/120 s steps either side of the contact (#1315).
+const TRACE_STEPS: [i32; 2] = [8, 4];
+/// The traces' generated table.
+const TRACES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../sim-combat/src/melee/traces.rs"
+);
+
+/// A slash's thickness in metres for `family` (#1315): forgiving, a hand's breadth either side
+/// of the blade; a joint striking with itself (a shoulder charge) is a body's width.
+fn radius(family: WeaponFamily, joint_only: bool) -> f32 {
+    if joint_only {
+        return 0.3;
+    }
+    match family {
+        WeaponFamily::Dagger => 0.14,
+        WeaponFamily::Unarmed | WeaponFamily::Bow => 0.2,
+        WeaponFamily::TwoHanded => 0.2,
+        _ => 0.17,
+    }
+}
+
+/// One strike's measured slash: its pivot and tip at contact (height, ahead), its thickness and
+/// its segments (grip end, then far end).
+struct Trace {
+    pivot: [i32; 2],
+    focus: [i32; 2],
+    radius: i32,
+    segments: Vec<[i32; 6]>,
+}
+
 /// A joint striking with itself.
 const IDENTITY: M4 = [
     1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
@@ -64,7 +101,7 @@ fn measure(
     family: WeaponFamily,
     variant: StrikeVariant,
     contacts: &BTreeMap<String, (String, f32)>,
-) -> (&'static str, [i32; 4]) {
+) -> (&'static str, [i32; 4], Trace) {
     let character = &asset(Kind::Ranger).model;
     let clip = melee_clips(family, variant)
         .into_iter()
@@ -105,8 +142,13 @@ fn measure(
             (m[14] - character.centre[1]) * scale,
         ]
     };
+    let units = |metres: f32| (metres * 100.).round() as i32;
+    let joint_only = ends[0] == ends[1];
+    let mut segments = Vec::new();
     let mut tips = Vec::new();
     let steps = ((BEFORE + AFTER) * 120.).round() as u16;
+    let at_contact = (BEFORE * 120.).round() as u16;
+    let mut focus = [0.; 3];
     for step in 0..=steps {
         let time = (contact - BEFORE + f32::from(step) / 120.).clamp(0., duration);
         let pose = [Layer::single(clip, time)];
@@ -123,7 +165,35 @@ fn measure(
             .max_by(|a, b| a[0].hypot(a[2]).total_cmp(&b[0].hypot(b[2])))
             .expect("two ends");
         tips.push(tip);
+        if step == at_contact {
+            focus = tip;
+        }
+        let from_contact = i32::from(step) - i32::from(at_contact);
+        if (-TRACE_STEPS[0]..=TRACE_STEPS[1]).contains(&from_contact) {
+            let [grip, far] =
+                ends.map(|y| placed(&mul(&held, &trs([0., y, 0.], [0., 0., 0., 1.], [1.; 3]))));
+            // Grip first: the end nearer the body's axis.
+            let [grip, far] = if grip[0].hypot(grip[2]) <= far[0].hypot(far[2]) {
+                [grip, far]
+            } else {
+                [far, grip]
+            };
+            segments.push([grip[0], grip[1], grip[2], far[0], far[1], far[2]].map(units));
+        }
     }
+    let contact_pose = [Layer::single(clip, contact.clamp(0., duration))];
+    let pivot = placed(
+        &character
+            .joint(UPPER_BODY_ROOT, &contact_pose)
+            .expect("the upper body's root")
+            .elements,
+    );
+    let trace = Trace {
+        pivot: [units(pivot[1]), units(pivot[2])],
+        focus: [units(focus[1]), units(focus[2])],
+        radius: units(radius(family, joint_only)),
+        segments,
+    };
     let reach = tips.iter().map(|t| t[0].hypot(t[2])).fold(0., f32::max);
     let arc = tips
         .iter()
@@ -132,26 +202,57 @@ fn measure(
         .fold(0., f32::max);
     let low = tips.iter().map(|t| t[1]).fold(f32::MAX, f32::min);
     let high = tips.iter().map(|t| t[1]).fold(f32::MIN, f32::max);
-    let units = |metres: f32| (metres * 100.).round() as i32;
     (
         clip,
         [units(reach), arc.round() as i32, units(low), units(high)],
+        trace,
     )
 }
 
-/// The generated `sim-combat` table.
-fn table() -> String {
+/// The generated `sim-combat` tables: the sweeps and the traces.
+fn tables() -> (String, String) {
     let contacts = contacts();
     let mut arms = String::new();
+    let mut traces = String::new();
     for family in WeaponFamily::ALL {
         for variant in StrikeVariant::ALL {
-            let (clip, [tip, arc, low, high]) = measure(family, variant, &contacts);
+            let (clip, [tip, arc, low, high], trace) = measure(family, variant, &contacts);
             arms += &format!(
                 "        // {clip}\n        ({family:?}, {variant:?}) => BladeSweep::new({tip}, {arc}, {low}, {high}),\n"
             );
+            let segments = trace
+                .segments
+                .iter()
+                .map(|[gx, gy, gz, fx, fy, fz]| format!("[{gx}, {gy}, {gz}, {fx}, {fy}, {fz}]"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let radius = trace.radius;
+            let ([pivot_y, pivot_z], [focus_y, focus_z]) = (trace.pivot, trace.focus);
+            traces += &format!(
+                "        // {clip}\n        ({family:?}, {variant:?}) => StrikeTrace::new(\n            [{pivot_y}, {pivot_z}],\n            [{focus_y}, {focus_z}],\n            {radius},\n            &[{segments}],\n        ),\n"
+            );
         }
     }
-    format!(
+    let traces = format!(
+        "//! Each basic strike's slash (#1315): the weapon's segment each 1/120 s over its active
+//! frames around its contact, measured from the clip with its family's weapon. Generated: `MMORPG_UPDATE_FIXTURES=1
+//! cargo test -p mmorpg-client blade_sweeps` measures the clips again; do not edit by hand.
+
+use super::{{StrikeVariant, WeaponFamily}};
+use crate::trace::StrikeTrace;
+
+/// The trace of `family`'s `variant`.
+#[must_use]
+#[rustfmt::skip]
+pub const fn strike_trace(family: WeaponFamily, variant: StrikeVariant) -> StrikeTrace {{
+    use StrikeVariant::{{Finisher, First, Jumping, Running, Second}};
+    use WeaponFamily::{{Bow, Dagger, Mace, Spear, Staff, Sword, TwoHanded, Unarmed}};
+    match (family, variant) {{
+{traces}    }}
+}}
+"
+    );
+    let sweeps = format!(
         "//! Each basic strike's blade sweep (#1249), measured from the clip that shows it with its
 //! family's weapon. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client
 //! blade_sweeps` measures the clips again; do not edit by hand.
@@ -167,19 +268,23 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
 {arms}    }}
 }}
 "
-    )
+    );
+    (sweeps, traces)
 }
 
 #[test]
 fn blade_sweeps_follow_the_strike_clips() {
-    let generated = table();
+    let (sweeps, traces) = tables();
     if std::env::var_os("MMORPG_UPDATE_FIXTURES").is_some() {
-        std::fs::write(TABLE, &generated).expect("the sweep table is writable");
+        std::fs::write(TABLE, &sweeps).expect("the sweep table is writable");
+        std::fs::write(TRACES, &traces).expect("the trace table is writable");
         return;
     }
-    let committed = std::fs::read_to_string(TABLE).expect("the sweep table");
-    assert_eq!(
-        committed, generated,
-        "the strike clips moved: MMORPG_UPDATE_FIXTURES=1 re-measures the blade sweeps"
-    );
+    for (path, generated) in [(TABLE, sweeps), (TRACES, traces)] {
+        let committed = std::fs::read_to_string(path).expect("the generated table");
+        assert_eq!(
+            committed, generated,
+            "the strike clips moved: MMORPG_UPDATE_FIXTURES=1 re-measures {path}"
+        );
+    }
 }
