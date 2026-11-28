@@ -949,6 +949,41 @@
           "description_key": "settings.graphics.world_detail.description"
         }
       }
+    },
+    {
+      "target": "browser",
+      "definition": {
+        "id": "graphics.render_scale",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "scale_auto",
+            "scale_100",
+            "scale_85",
+            "scale_75",
+            "scale_50"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "scale_100"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "graphics.render_scale",
+        "metadata": {
+          "label_key": "settings.graphics.render_scale.label",
+          "category_key": "settings.category.graphics",
+          "order": 15,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.render_scale"
+          ],
+          "description_key": "settings.graphics.render_scale.description"
+        }
+      }
     }
   ],
   "categories": [
@@ -1074,6 +1109,14 @@
     "settings.graphics.render_resolution.description": "Pixels drawn per screen point on high-density displays. Sharp costs the GPU far more on large screens.",
     "settings.choice.performance": "Performance (1\u00d7)",
     "settings.choice.balanced": "Balanced (up to 1.5\u00d7)",
+    "settings.choice.scale_auto": "Auto",
+    "settings.choice.scale_100": "100%",
+    "settings.choice.scale_85": "85%",
+    "settings.choice.scale_75": "75%",
+    "settings.choice.scale_50": "50%",
+    "settings.graphics.render_scale.label": "Render scale",
+    "settings.graphics.render_scale.description": "Draws the 3D world at a fraction of the screen's resolution and scales it up; menus and the HUD stay sharp. Auto lowers it, never below 50%, while the GPU cannot hold 60 frames a second, and raises it again once it can.",
+    "settings.search.render_scale": "graphics render scale resolution dynamic upscale performance gpu fps",
     "settings.choice.sharp": "Sharp (up to 2\u00d7)",
     "settings.choice.locked": "Locked",
     "settings.choice.free": "Free",

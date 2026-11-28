@@ -1,5 +1,6 @@
 import { onlineCharacterId, hasOnlineCharacterId } from "./world/online-character-identity";
-import { enableFrameProfile, profileBegin, profileEnd } from "./world/frame-profile";
+import { enableFrameProfile, profileBegin, profileEnd, profiling } from "./world/frame-profile";
+import { GpuFrameTimer, RenderScaleController, effectiveScale } from "./world/render-scale";
 import * as THREE from "three";
 import { GreyhavenLighting, presentationMaterial } from "./world/lighting";
 import { retainedBundleCount } from "./world/zone-lifecycle";
@@ -75,7 +76,7 @@ import type { Profile } from "@moritzbrantner/input-bindings";
 import { cancelCast, minionCommand, useAbilitySlot, type MinionAction } from "./world/units/abilities";
 import { padGuardLane } from "./world/units/shield-guard";
 import type { ViewerLook } from "./world/unit-presenter";
-import { Preferences, RENDER_RESOLUTION_PIXEL_RATIO, type ClientPreferences } from "./settings/preferences";
+import { Preferences, RENDER_RESOLUTION_PIXEL_RATIO, type ClientPreferences, type RenderScale } from "./settings/preferences";
 import { SettingsPanel } from "./settings/settings-panel";
 import { defaultBindingProfile, loadBindingProfile, saveBindingProfile } from "./settings/binding-profiles";
 import { TouchControls, trackInputMode } from "./input/touch-controls";
@@ -648,8 +649,10 @@ function applyPreferences(preferences: ClientPreferences): void {
   worldView.setMotionPreference(preferences.reduceMotion);
   worldView.setAudioPreferences(preferences.audio);
   worldView.setWorldDetail(preferences.worldDetail);
-  if (maxPixelRatio !== preferences.maxPixelRatio) {
+  if (maxPixelRatio !== preferences.maxPixelRatio || renderScale !== preferences.renderScale) {
+    if (preferences.renderScale === "auto" && renderScale !== "auto") autoScale.reset();
     maxPixelRatio = preferences.maxPixelRatio;
+    renderScale = preferences.renderScale;
     resize();
   }
   if (preferences.reduceMotion === "system") {
@@ -1406,14 +1409,46 @@ function layoutPreview() {
 
 /** The render-resolution setting's cap on canvas pixels per CSS pixel; its default until preferences load. */
 let maxPixelRatio: number = RENDER_RESOLUTION_PIXEL_RATIO.balanced;
+/** The render-scale setting (#1107) and Auto's dynamic resolution, timed by the GPU where it can be. */
+let renderScale: RenderScale = 1;
+const autoScale = new RenderScaleController();
+/** Times frames on the drawing renderer's own context, once it has drawn (`drawTarget`), as the profiler does. */
+let gpuTimer: GpuFrameTimer | null | undefined;
+function gpuFrameTimer(): GpuFrameTimer | null {
+  if (gpuTimer === undefined && drawTarget) {
+    const gl = drawTarget.getContext();
+    gpuTimer = gl instanceof WebGL2RenderingContext ? new GpuFrameTimer(gl) : null;
+  }
+  return gpuTimer ?? null;
+}
 
 function resize() {
   const width = Math.max(canvas.clientWidth, 1);
   const height = Math.max(canvas.clientHeight, 1);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  renderer.setSize(width, height, Math.min(window.devicePixelRatio, maxPixelRatio));
+  // The scene draws at its render scale of the canvas; the DOM HUD over it stays at full resolution.
+  const scale = effectiveScale(renderScale, autoScale);
+  renderer.setSize(width, height, Math.min(window.devicePixelRatio, maxPixelRatio) * scale);
   layoutPreview();
+}
+
+/** Auto render scale (#1107): one frame's GPU time, or its pacing without a GPU timer, steps the scale. */
+function sampleAutoScale(frameMilliseconds: number): void {
+  const timer = gpuFrameTimer();
+  const samples = timer?.supported ? timer.take() : [frameMilliseconds];
+  for (const sample of samples) {
+    autoScaleSamples.push(sample);
+    if (autoScaleSamples.length > 120) autoScaleSamples.shift();
+    if (autoScale.sample(sample) !== null) resize();
+  }
+}
+/** The latest samples Auto read, for `?debug` review (#1107). */
+const autoScaleSamples: number[] = [];
+if (new URLSearchParams(window.location.search).has("debug")) {
+  Object.assign(window, {
+    __renderScale: () => ({ setting: renderScale, scale: autoScale.scale, timed: gpuTimer?.supported ?? false, timer: gpuTimer?.state, samples: [...autoScaleSamples] }),
+  });
 }
 
 /** The turntable's real humanoid (#362) faces the preview camera at zero turn. */
@@ -1529,7 +1564,14 @@ function frame(now: number) {
     try {
       followLocalZone();
       const programsBefore = loading.playableMs === null ? programCount() : null;
+      // Auto render scale times the frame on the GPU, unless the profiler's own pass timers do (they cannot nest).
+      const timing = renderScale === "auto" && !profiling();
+      if (timing) gpuFrameTimer()?.begin();
       worldView.frame(activeWorld, worldInput(), viewerLook(), paused ? 0 : deltaSeconds, now);
+      if (timing) {
+        gpuFrameTimer()?.end();
+        sampleAutoScale(deltaSeconds * 1000);
+      }
       if (lastWeaponDrawn !== null && lastWeaponDrawn !== worldView.weaponDrawn) {
         controls.retire("weaponModeChanged");
         touchControls.reset();
