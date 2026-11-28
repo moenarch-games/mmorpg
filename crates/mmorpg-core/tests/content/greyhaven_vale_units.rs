@@ -456,6 +456,18 @@ fn templates_follow_the_design_contract() {
                 3200,
                 60000
             ),
+            (
+                "Bog Toad",
+                Toad,
+                Aggressive,
+                [3, 3],
+                false,
+                52,
+                0,
+                [3, 6],
+                2400,
+                60000
+            ),
         ]
     );
     let wolf = content
@@ -610,6 +622,8 @@ fn spawns_populate_their_subzones() {
             (greyhaven_vale::marsh::MARSH_LAKE_WETLANDS, "Marsh Lurker"),
             3,
         ),
+        // The Bog Toads (#1000) on the Heron Pool's rim.
+        ((greyhaven_vale::marsh::MARSH_LAKE_WETLANDS, "Bog Toad"), 2),
         // The Bandit Highlands garrison (#502).
         (
             (

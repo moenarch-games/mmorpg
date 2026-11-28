@@ -77,6 +77,7 @@ pub mod settlements;
 pub mod shrine;
 pub mod signal_post;
 pub mod stag;
+pub mod toad;
 pub mod traps;
 pub mod units;
 pub mod vale;

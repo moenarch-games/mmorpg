@@ -118,10 +118,12 @@ pub mod ids {
     /// The Druid's wolf form (#957) and the bite it alone may use.
     pub const WOLF_FORM: AbilityId = AbilityId::new(58);
     pub const SAVAGE_BITE: AbilityId = AbilityId::new(59);
+    /// The bog toad's spat glob (#1000), a creature's shot.
+    pub const BOG_SPIT: AbilityId = AbilityId::new(60);
 }
 
 /// Every ability, ordered by ID; row `i` has ID `i + 1`.
-pub const ABILITY_CATALOG: [Ability; 59] = [
+pub const ABILITY_CATALOG: [Ability; 60] = [
     ability(
         1,
         "Heroic Strike",
@@ -1096,5 +1098,25 @@ pub const ABILITY_CATALOG: [Ability; 59] = [
             denominator: 1,
             bonus: 12,
         },
+    ),
+    // The bog toad's spit (#1000, Atlas 5.2.i1000): its cast is `greyhaven.wild.bog-toad`'s
+    // `Attack_A` up to the clip's spit (0.542 s), and a green glob carries the bolt, so it flies
+    // where everyone sees it and a wall or a raised shield stops it.
+    shot(
+        ability(
+            60,
+            "Bog Spit",
+            AbilityUser::Creature,
+            1,
+            0,
+            CastTime::Cast(ticks_from_ms(542)),
+            ticks_from_ms(5_000),
+            AbilityRange::Units(1_200),
+            AbilityEffect::Bolt {
+                damage: [4, 7],
+                per_level: 0,
+            },
+        ),
+        crate::ProjectileKind::Nature,
     ),
 ];

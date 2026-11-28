@@ -225,6 +225,8 @@ fn starter_tables_are_pinned_and_cover_every_hosted_template() {
         ([1, 3], vec![item(2, FUR, [1, 1]), nothing(1)]),
         // The Highland Ram (#999): usually its fleece.
         ([1, 4], vec![item(3, FUR, [1, 2]), nothing(1)]),
+        // The Bog Toad (#1000): a little coin.
+        ([1, 4], vec![nothing(1)]),
     ];
     let content = greyhaven_vale::content();
     // Breakable props (#288) drop nothing and have no table.
