@@ -39,6 +39,9 @@ function self(source: LocalZoneSource): EntityState {
   return entity;
 }
 
+/** The Greyfang cave mouth's three Cave Spiders (spawns 656–658). */
+const CAVE_SPIDERS = [656, 657, 658];
+
 /** Ticks of the 30 Hz rate these scripts were written against, at `TICK_HZ`. */
 const t30 = (ticks: number) => (ticks * TICK_HZ) / 30;
 
@@ -75,23 +78,51 @@ describe("WASM local zone host", () => {
         }
         const at = () => decodeSnapshot(zone.projection(player)).entities
           .find((entity) => entity.kind === "player" && entity.entityId === player)?.position;
-        expect(zone.submit(player, 1, encodeCommand({ kind: "move", forward: 1, strafe: 0, facing: start.facing }))).toBe(true);
-        for (let tick = 0; tick < 190; tick += 1) {
+        // The mouth's cave spiders close to their own bite (#1307) and stand in the passage, so the
+        // Warden fights its way in: it swings at a living creature within reach, else walks north.
+        let sequence = 1;
+        const send = (command: Parameters<typeof encodeCommand>[0]) => {
+          expect(zone.submit(player, sequence, encodeCommand(command))).toBe(true);
+          sequence += 1;
+        };
+        send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+        let walking = true;
+        for (let tick = 0; tick < t30(1_500); tick += 1) {
+          const view = decodeSnapshot(zone.projection(player));
+          const me = view.entities.find((entity) => entity.kind === "player" && entity.entityId === player);
+          if (!me || me.flags.dead) break;
+          if (me.position[2] > -14_100) break;
+          const foe = view.entities.find((entity) => entity.kind === "creature" && !entity.flags.dead
+            && Math.hypot(entity.position[0] - me.position[0], entity.position[2] - me.position[2]) < 220);
+          if (foe && tick % 15 === 0) {
+            walking = false;
+            send({ kind: "swing", facing: yawToward(view, foe.entityId) });
+          } else if (!foe && !walking) {
+            walking = true;
+            send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+          }
           zone.tick();
         }
-        return { start: start.position, end: at(), digest: zone.canonicalDigest() };
+        const spiders = decodeSnapshot(zone.projection(player)).entities
+          .filter((entity) => entity.kind === "creature" && CAVE_SPIDERS.includes(entity.entityId))
+          .map((entity) => ({ id: entity.entityId, dead: entity.flags.dead, z: entity.position[2] }));
+        return { start: start.position, end: at(), spiders, digest: zone.canonicalDigest() };
       } finally {
         zone.free();
       }
     };
     const first = traverse();
     expect(first.end).toBeDefined();
-    // Up the authored north approach until the mouth's cave spiders, closing to their own bite
-    // (#1307), stand in the way: the full crossing of the mouth is the native creature-free
-    // collision test's (`authored_collision.rs`); here the WASM walk advances and replays.
+    // The three spiders blocking the authored approach fall, and the way opens past where they
+    // fell: the Warden walks on beyond their line up the approach toward the mouth. The camp's
+    // Redbrands beyond hold the mouth against a lone level 6 Warden, so the full twelve-metre
+    // crossing of the mouth itself is the native creature-free collision test's
+    // (`authored_collision.rs`).
+    expect(first.spiders.map((spider) => spider.dead)).toEqual([true, true, true]);
+    const fallen = Math.max(...first.spiders.map((spider) => spider.z));
+    expect(first.end![2]).toBeGreaterThan(fallen + 50);
     const travelled = Math.hypot(first.end![0] - first.start[0], first.end![2] - first.start[2]);
-    expect(travelled).toBeGreaterThan(600);
-    expect(first.end![2]).toBeGreaterThan(first.start[2] + 600);
+    expect(travelled).toBeGreaterThan(700);
     expect(traverse()).toEqual(first);
   });
 
