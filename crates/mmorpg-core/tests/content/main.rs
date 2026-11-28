@@ -25,6 +25,7 @@ mod greyhaven_vale;
 mod greyhaven_vale_units;
 mod hamlet_stories;
 mod highland_bandits;
+mod highland_ram;
 mod highlands;
 mod hunt_outing;
 mod incident_receipts;

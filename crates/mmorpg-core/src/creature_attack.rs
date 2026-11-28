@@ -52,9 +52,16 @@
 //!   still in reach and a step. It holds its ground through the flurry, turning toward its
 //!   target, and stands open through the bite's rest, [`BADGER_RECOVER_TICKS`]; its guard is
 //!   down from the claw's start to the end of that recovery, which is the opening.
+//! - **Rush.** The highland ram (#999) is neutral but territorial and has one attack: from
+//!   [`RAM_RUSH_UNITS`] beyond its reach it stands head down and stamping through its `Alert`
+//!   ([`RAM_ALERT_TICKS`]), turning toward its target, then rushes along its facing over
+//!   [`RAM_RUSH_TICKS`] to `Attack_B`'s butt and stands winded through [`RAM_RECOVER_TICKS`].
+//!   A butt that lands also shoves its target [`RAM_SHOVE_UNITS`] along the ram's facing, an
+//!   ordinary forced move (walls stop it, immunity follows). Stepping aside as it rushes
+//!   dodges it; its recovery is the opening.
 //!
 //! A pending attack is canonical creature state, so replay and recovery continue mid-bite.
-//! Outcomes stay health only: no knockback or hitstun.
+//! Outcomes stay health only, no knockback or hitstun, but for the ram's shove (#999).
 
 use crate::{CreatureFamily, EntityRef};
 
@@ -165,6 +172,30 @@ pub const BADGER_RECOVER_TICKS: u16 =
 /// still leaves behind.
 pub const BADGER_SHUFFLE_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(180);
 
+/// The highland ram's rush (#999), from the wildlife descriptor's `greyhaven.wild.highland-ram`
+/// clips (asset-tooling #782): it lowers its head and stamps through one 1 s `Alert`, then its
+/// `Attack_B` (1.25 s) rushes, its root travelling 1.6 m between 0.25 s and its butt's contact
+/// 0.542 s in. The release's `Attack_A` is a standing headbutt the zone does not use.
+const RAM_ALERT_MS: u32 = 1_000;
+const RAM_CONTACT_MS: u32 = RAM_ALERT_MS + 542;
+const RAM_RUSH_START_MS: u32 = RAM_ALERT_MS + 250;
+/// The ram's warning: the ticks it stands head down and stamping before it rushes.
+pub const RAM_ALERT_TICKS: u16 = crate::ticks_from_ms(RAM_ALERT_MS);
+/// How far beyond its reach (units) the ram begins its rush: `Attack_B`'s 1.6 m.
+pub const RAM_RUSH_UNITS: i32 = 160;
+/// The last ticks of the rush's wind-up, from its take-off to its butt, in which the ram
+/// rushes along its facing.
+pub const RAM_RUSH_TICKS: u16 =
+    crate::ticks_from_ms(RAM_CONTACT_MS) - crate::ticks_from_ms(RAM_RUSH_START_MS);
+/// The rush's top speed, enough to cover [`RAM_RUSH_UNITS`] in [`RAM_RUSH_TICKS`] (6 m/s); like
+/// every leap it closes only the gap to its reach.
+pub const RAM_RUSH_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(600);
+/// Ticks after its butt the ram stands winded, the rest of `Attack_B`, open to a counter.
+pub const RAM_RECOVER_TICKS: u16 = crate::ticks_from_ms(1_250 - 542);
+/// How far (units) a landed butt shoves its target along the ram's facing: 1.2 m, a large
+/// creature's shove (#297).
+pub const RAM_SHOVE_UNITS: i32 = crate::SHOVE_UNITS;
+
 /// A set-piece attack (#989, #990): one attack, begun from [`Self::leap_units`] beyond the
 /// creature's reach, wound up standing still and turning toward its target, closed with a leap
 /// over the wind-up's last [`Self::leap_ticks`], then a still recovery of
@@ -226,6 +257,13 @@ pub const fn lunge(family: CreatureFamily) -> Option<Lunge> {
             leap_speed: 0,
             recover_ticks: BADGER_RECOVER_TICKS,
             approach_speed: BADGER_SHUFFLE_SPEED_SUBUNITS_PER_TICK,
+        }),
+        CreatureFamily::Ram => Some(Lunge {
+            leap_units: RAM_RUSH_UNITS,
+            leap_ticks: RAM_RUSH_TICKS,
+            leap_speed: RAM_RUSH_SPEED_SUBUNITS_PER_TICK,
+            recover_ticks: RAM_RECOVER_TICKS,
+            approach_speed: crate::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK,
         }),
         _ => None,
     }
@@ -320,6 +358,8 @@ pub const fn contact_ticks(family: CreatureFamily, attack: CreatureAttack) -> Op
         // The badger (#998) opens its flurry with the claw, and its bite follows (`follow_up`),
         // both counted from the flurry's start.
         CreatureFamily::Badger => [BADGER_CLAW_CONTACT_MS, BADGER_BITE_CONTACT_MS],
+        // The ram (#999) rushes only: its `Alert`, then `Attack_B`'s butt.
+        CreatureFamily::Ram => [RAM_CONTACT_MS, RAM_CONTACT_MS],
         CreatureFamily::Marauder
         | CreatureFamily::Mirefin
         | CreatureFamily::Redbrand

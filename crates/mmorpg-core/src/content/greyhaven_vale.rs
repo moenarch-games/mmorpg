@@ -67,6 +67,7 @@ pub mod paint;
 pub mod powder_watch;
 pub mod quests;
 pub mod raid;
+pub mod ram;
 pub mod redbrand_patrol;
 pub mod region;
 pub mod residents;

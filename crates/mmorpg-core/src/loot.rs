@@ -215,8 +215,8 @@ impl Error for LootTableError {}
 /// (#160), then the beasts of #889; the hybrid finds of #918; Old Scarback, the hunter's cache's
 /// elite bear (#913); the Forest Lynx (#989); the Marsh Adder (#990); the Cave Bat (#995); the
 /// River Crayfish (#996); the Southwood Stag (#997); the Shrine Warden (#1019); the Millbrook
-/// Badger (#998).
-static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 24]> = LazyLock::new(|| {
+/// Badger (#998); the Highland Ram (#999).
+static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 25]> = LazyLock::new(|| {
     use crate::greyhaven_vale::units::templates::*;
     let fur = |weight, quantity| LootOutcome::Item {
         weight,
@@ -265,6 +265,8 @@ static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 24]> = LazyLock::new(
             MILLBROOK_BADGER,
             table([1, 3], &[fur(2, [1, 1]), nothing(1)]),
         ),
+        // A ram gives up its fleece most times, and a little coin.
+        (HIGHLAND_RAM, table([1, 4], &[fur(3, [1, 2]), nothing(1)])),
         // The east gate's courier (#1019) carries coin, not gear.
         (REDBRAND_COURIER, table([4, 9], &[nothing(1)])),
         // Barrowdown's grave robber (#1019) carries a little coin; the torc is the quest's.

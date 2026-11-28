@@ -1336,7 +1336,21 @@ impl ZoneSimulation {
                 }
                 // A Warden's stance exposes or braces it (#155).
                 let amount = self.stance_exposure(player_id, u32::from(amount))?;
-                self.creature_damages_player(creature_id, player_id, amount, critical)
+                self.creature_damages_player(creature_id, player_id, amount, critical)?;
+                // A ram's butt (#999) shoves its target on along the rush, a forced move the
+                // world resolves: a rock or wall stops it, and the usual immunity follows.
+                if template.family.shoves_on_contact()
+                    && let Some(creature) = self.creatures.get(&creature_id)
+                {
+                    let (x, z) = crate::trig::direction(creature.facing);
+                    self.knock_back(
+                        target,
+                        [i64::from(x), i64::from(z)],
+                        crate::RAM_SHOVE_UNITS,
+                        None,
+                    );
+                }
+                Ok(())
             }
         }
     }
