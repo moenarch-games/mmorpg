@@ -82,16 +82,17 @@ impl Mastery {
     }
 }
 
-/// A character's weapon-family masteries: the sword's for now.
+/// A character's weapon-family masteries: the sword's and the spear's (#915).
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct WeaponMastery {
     pub sword: Mastery,
+    pub spear: Mastery,
 }
 
 impl WeaponMastery {
     #[must_use]
     pub fn is_valid(self) -> bool {
-        self.sword.is_valid()
+        self.sword.is_valid() && self.spear.is_valid()
     }
 
     /// The mastery of `family`, if it has one.
@@ -99,14 +100,31 @@ impl WeaponMastery {
     pub const fn of(self, family: WeaponFamily) -> Option<Mastery> {
         match family {
             WeaponFamily::Sword => Some(self.sword),
+            WeaponFamily::Spear => Some(self.spear),
+            _ => None,
+        }
+    }
+
+    fn of_mut(&mut self, family: WeaponFamily) -> Option<&mut Mastery> {
+        match family {
+            WeaponFamily::Sword => Some(&mut self.sword),
+            WeaponFamily::Spear => Some(&mut self.spear),
             _ => None,
         }
     }
 }
 
+/// Whether `family` grows a mastery: the sword and the spear (#915).
+#[must_use]
+pub const fn trains(family: WeaponFamily) -> bool {
+    matches!(family, WeaponFamily::Sword | WeaponFamily::Spear)
+}
+
 /// Practice banked against one foe's life, paid when it dies.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Practice {
+    /// The family the practice trains: the weapon the blows were struck with.
+    pub family: WeaponFamily,
     pub creature: CreatureId,
     /// The creature's life ([`crate::RewardKey::creature_life`]'s generation).
     pub life: u64,
@@ -121,9 +139,11 @@ pub fn valid_practice(practice: &[Practice]) -> bool {
         && practice.iter().enumerate().all(|(index, entry)| {
             (1..=PRACTICE_PER_FOE).contains(&entry.points)
                 && entry.life > 0
-                && practice[..index]
-                    .iter()
-                    .all(|other| (other.creature, other.life) != (entry.creature, entry.life))
+                && trains(entry.family)
+                && practice[..index].iter().all(|other| {
+                    (other.family, other.creature, other.life)
+                        != (entry.family, entry.creature, entry.life)
+                })
         })
 }
 
@@ -138,7 +158,7 @@ impl ZoneSimulation {
         before: u32,
         points: u8,
     ) {
-        if family != WeaponFamily::Sword {
+        if !trains(family) {
             return;
         }
         let EntityRef::Creature(creature_id) = target else {
@@ -167,11 +187,9 @@ impl ZoneSimulation {
         }
         let life = creature.generation;
         self.update_player(player_id, |player| {
-            match player
-                .practice
-                .iter_mut()
-                .find(|entry| (entry.creature, entry.life) == (creature_id, life))
-            {
+            match player.practice.iter_mut().find(|entry| {
+                (entry.family, entry.creature, entry.life) == (family, creature_id, life)
+            }) {
                 Some(entry) => {
                     entry.points = entry.points.saturating_add(points).min(PRACTICE_PER_FOE);
                 }
@@ -180,6 +198,7 @@ impl ZoneSimulation {
                         player.practice.remove(0);
                     }
                     player.practice.push(Practice {
+                        family,
                         creature: creature_id,
                         life,
                         points: points.min(PRACTICE_PER_FOE),
@@ -203,7 +222,7 @@ impl ZoneSimulation {
                 continue;
             };
             let mut kept = Vec::with_capacity(practice.len());
-            let mut earned = 0_u16;
+            let mut earned = [(WeaponFamily::Sword, 0_u16), (WeaponFamily::Spear, 0_u16)];
             for entry in practice {
                 let Some(creature) = self.creatures.get(&entry.creature) else {
                     continue;
@@ -214,8 +233,11 @@ impl ZoneSimulation {
                 match creature.life {
                     crate::creature::Life::Alive => kept.push(entry),
                     crate::creature::Life::Corpse { position, .. } => {
-                        if self.kill_credit_eligible(player_id, position)? {
-                            earned += u16::from(entry.points);
+                        if self.kill_credit_eligible(player_id, position)?
+                            && let Some((_, points)) =
+                                earned.iter_mut().find(|(family, _)| *family == entry.family)
+                        {
+                            *points += u16::from(entry.points);
                         }
                     }
                     crate::creature::Life::Despawned { .. } => {}
@@ -223,7 +245,11 @@ impl ZoneSimulation {
             }
             self.update_player(player_id, |player| {
                 player.practice = kept;
-                player.mastery.sword.gain(earned);
+                for (family, points) in earned {
+                    if let Some(mastery) = player.mastery.of_mut(family) {
+                        mastery.gain(points);
+                    }
+                }
             });
         }
         Ok(())
