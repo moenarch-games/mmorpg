@@ -1972,6 +1972,39 @@ mod tests {
             }
         }
         assert!(checked >= 12, "{checked} attacks checked");
+        // A beast's blow reaches as far as its drawn body (#1307): the zone's reach from its centre
+        // is the model's half length, its muzzle, plus the bite (the adder's lunge more).
+        for &family in CreatureFamily::VARIANTS {
+            let Some(key) = Kind::of_family(family).and_then(Kind::wild_key) else {
+                continue;
+            };
+            let entry = descriptor["assets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["key"] == key)
+                .unwrap();
+            let front = (entry["size"]["depth"].as_f64().unwrap() * 50.0).round() as i32;
+            let lunge = if family == CreatureFamily::Adder {
+                50
+            } else {
+                0
+            };
+            // The bat's body is its wings: its muzzle is the bounds' front.
+            let front = if family == CreatureFamily::Bat {
+                (entry["idleBounds"]["max"][2].as_f64().unwrap() * 100.0).round() as i32
+            } else {
+                front
+            };
+            assert!(
+                (mmorpg_core::attack_reach(family)
+                    - (front + lunge + mmorpg_core::MUZZLE_REACH_UNITS))
+                    .abs()
+                    <= 1,
+                "{family:?} reaches {} from its centre, its model {front} plus the bite",
+                mmorpg_core::attack_reach(family)
+            );
+        }
         // A model keeps a flurry's next blow on schedule exactly where the zone has one.
         for &family in CreatureFamily::VARIANTS {
             if let Some(kind) = Kind::of_family(family) {
