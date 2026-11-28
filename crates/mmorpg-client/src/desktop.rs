@@ -502,49 +502,18 @@ impl App {
         }
     }
 
-    /// A projected target drives the view, never selection authority or hit checks.
+    /// The orbit camera follows the character in free look whatever is targeted (#1318): a
+    /// target never locks or turns the view.
     fn track_focus(&mut self, now: Instant) {
         let dt = now
             .saturating_duration_since(self.last_look_frame)
             .as_secs_f32()
             .min(1.0 / 15.0);
         self.last_look_frame = now;
-        let latest = self.presentation.latest();
-        let selected = latest.and_then(|snapshot| snapshot.viewer.target);
-        let opponent = latest.and_then(|snapshot| {
-            if snapshot.viewer.dead {
-                return None;
-            }
-            let entity = snapshot
-                .entities
-                .iter()
-                .find(|entity| Some(entity.entity()) == selected)?;
-            (entity.flags.attackable
-                && !entity.flags.dead
-                && matches!(entity.kind, EntityKind::Creature | EntityKind::Player))
-            .then_some(entity)
-        });
-        let target = opponent.map(|entity| entity.entity());
-        if let CameraMode::Focus(previous) = self.camera_control.mode()
-            && target.is_none()
-            && selected == Some(previous)
-        {
-            // The zone's target can outlive the projected/dead body; clear it once.
-            self.input.send_modify(|input| {
-                input.target = None;
-                input.selections = input.selections.wrapping_add(1);
-            });
-        }
-        self.camera_control.set_focus(target);
-        self.mouse.set_focus(target.is_some());
-        // A manual aim (#649) hands the camera to the mouse; it keeps the focus and turns back to
-        // it smoothly when the aim ends.
-        let aiming = self.mouse.gesture() == Some(Gesture::Aim);
-        let opponent = opponent
-            .filter(|_| !aiming)
-            .map(|entity| mmorpg_presentation::geometry::position_f32(entity.position));
+        self.camera_control.set_focus(None);
+        self.mouse.set_focus(false);
         self.camera
-            .track(self.presentation.camera_target(now), opponent, dt);
+            .track(self.presentation.camera_target(now), None, dt);
         self.sync_cursor();
         self.update_movement();
     }

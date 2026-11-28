@@ -58,7 +58,9 @@ describe("browser key ownership (Atlas 6.4.2)", () => {
       app.window.emit("keyup", keyEvent(code, modifiers));
       return event.defaultPrevented;
     };
-    expect(["Space", "Tab", "ArrowUp", "ArrowDown", "F3"].map((code) => prevented(code))).toEqual([true, true, true, true, true]);
+    expect(["Space", "ArrowUp", "ArrowDown", "F3"].map((code) => prevented(code))).toEqual([true, true, true, true]);
+    // Tab targets nothing since #1318, so it stays the browser's focus navigation.
+    expect(prevented("Tab")).toBe(false);
     // Shift+Tab focus navigation and browser shortcuts such as Ctrl+F or Ctrl+W stay the browser's.
     expect(prevented("Tab", { shiftKey: true })).toBe(false);
     expect(prevented("KeyF", { ctrlKey: true })).toBe(false);

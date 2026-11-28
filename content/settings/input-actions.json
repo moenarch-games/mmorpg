@@ -98,7 +98,6 @@
       "allowedDevices": ["keyboard", "gamepad"],
       "provenance": {"source": "mmorpg", "version": "1"},
       "defaults": [
-        {"id": "target.next.0", "action": "target.next", "sequence": [{"key": {"kind": "physical", "value": "Tab"}}], "when": {"op": "context", "id": "gameplay"}},
         {"id": "target.next.1", "action": "target.next", "sequence": [{"device": "gamepadButton", "button": 5, "threshold": 50}], "when": {"op": "context", "id": "gameplay"}}
       ]
     },
