@@ -24,6 +24,7 @@ use crate::rng::splitmix64;
 use crate::{Area, AreaId, Terrain, ZoneAreas};
 
 pub mod adder;
+pub mod badger;
 pub mod barrowdown;
 pub mod basin;
 pub mod basin_rim;

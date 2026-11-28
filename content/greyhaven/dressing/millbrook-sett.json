@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "area": "millbrook-sett",
+  "placements": [
+    {"id":"millbrook-sett-mouth","asset":"wolf-den.kit.den-mouth","position":[10010,1100,8880],"yaw":49152,"scale":[300,300,300],"collider":65146}
+  ]
+}

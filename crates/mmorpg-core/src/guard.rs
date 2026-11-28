@@ -252,10 +252,19 @@ impl crate::ZoneSimulation {
         let Some(creature) = self.creatures.get(&creature_id) else {
             return Ok(false);
         };
-        let (spawn, _) = Self::creature_content(&self.content, creature_id)?;
+        let (spawn, template) = Self::creature_content(&self.content, creature_id)?;
         if !self.content.is_shielded(spawn.template)
             || !creature.is_alive()
             || crate::aura::has_kind(&creature.auras, crate::AuraKind::Stun)
+        {
+            return Ok(false);
+        }
+        // A badger (#998) rises out of its guard to attack: open from its flurry's start to
+        // the end of its recovery.
+        if template.family.guard_drops_to_attack()
+            && (creature.attack.is_some()
+                || crate::lunge(template.family)
+                    .is_some_and(|lunge| crate::ai::recovering(creature, template, lunge)))
         {
             return Ok(false);
         }

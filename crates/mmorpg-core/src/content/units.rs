@@ -48,6 +48,9 @@ pub enum CreatureFamily {
     /// The Southwood stag (#997): neutral but territorial, it grazes until a player comes too
     /// close, then lowers its antlers and charges.
     Stag,
+    /// The Millbrook badger (#998): neutral, it keeps to its sett and hunkers low behind its
+    /// guard; a player who crowds the sett or strikes it meets a claw-and-bite flurry.
+    Badger,
 }
 
 impl CreatureFamily {
@@ -71,6 +74,7 @@ impl CreatureFamily {
             Self::Bat => "bat",
             Self::Crayfish => "crayfish",
             Self::Stag => "stag",
+            Self::Badger => "badger",
         }
     }
 
@@ -91,10 +95,29 @@ impl CreatureFamily {
     }
 
     /// Territorial families (#997) are neutral, but a living player who comes within
-    /// [`crate::TERRITORY_RADIUS_UNITS`] of an idle one is a threat it engages.
+    /// [`Self::territory_units`] of an idle one is a threat it engages.
     #[must_use]
     pub const fn territorial(self) -> bool {
-        matches!(self, Self::Stag)
+        matches!(self, Self::Stag | Self::Badger)
+    }
+
+    /// How close (units) a player may come to an idle territorial creature before it engages:
+    /// a stag's [`crate::TERRITORY_RADIUS_UNITS`] (#997), a badger's
+    /// [`crate::SETT_RADIUS_UNITS`] (#998).
+    #[must_use]
+    pub const fn territory_units(self) -> i32 {
+        match self {
+            Self::Badger => crate::SETT_RADIUS_UNITS,
+            _ => crate::TERRITORY_RADIUS_UNITS,
+        }
+    }
+
+    /// Families whose guard drops while they attack (#998): the badger hunkers behind its
+    /// guard between flurries, but rises out of it to claw and bite and stays open through
+    /// the flurry's recovery.
+    #[must_use]
+    pub const fn guard_drops_to_attack(self) -> bool {
+        matches!(self, Self::Badger)
     }
 
     /// Fliers (#995) are weightless: they hold their own height, roost above the ground and

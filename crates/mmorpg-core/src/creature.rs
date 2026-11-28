@@ -36,6 +36,9 @@ pub const AMBUSH_RADIUS_UNITS: i32 = 400;
 /// A territorial neutral (#997) takes a player this close (7 m) for a threat, whatever their
 /// levels: far enough out for its charge to have room, near enough to watch it from.
 pub const TERRITORY_RADIUS_UNITS: i32 = 700;
+/// A badger (#998) takes a player this close (3 m) for a threat to its sett: only crowding the
+/// burrow starts a fight, while a player passing a few metres off is left alone.
+pub const SETT_RADIUS_UNITS: i32 = 300;
 /// Idle creatures of the same family this close to an engaging one assist.
 pub const ASSIST_RADIUS_UNITS: i32 = 800;
 /// Beyond this XZ distance from its spawn point a creature evades.

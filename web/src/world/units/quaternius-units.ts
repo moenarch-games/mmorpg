@@ -193,6 +193,7 @@ const WILD_ENTRIES: Readonly<Record<Exclude<QuaterniusKind, "Ranger">, string>> 
   Bat: "greyhaven.wild.cave-bat",
   Crayfish: "greyhaven.wild.river-crayfish",
   Stag: "greyhaven.wild.stag",
+  Badger: "greyhaven.wild.badger",
 };
 const animalUrl = (kind: Exclude<QuaterniusKind, "Ranger">) =>
   new URL(`${import.meta.env.BASE_URL}scenery/greyhaven.wildlife/scenes/${WILD_ENTRIES[kind]}/default.gltf`, window.location.href).href;

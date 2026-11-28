@@ -3120,6 +3120,38 @@ mod tests {
         assert_eq!(frame(&mut playback, 2.6, true).lower.0, "Idle");
     }
 
+    /// A badger (#998) roots about its sett out of a fight, and its one began plays the whole
+    /// flurry: `Attack_A`'s claw (the zone's first contact, 0.292 s in), straight on into
+    /// `Attack_B`'s bite (its second, 1.125 s in) and that clip's tail, its open recovery.
+    #[test]
+    fn a_badger_roots_then_claws_and_bites_in_one_flurry() {
+        let clips = Kind::Badger.clips();
+        let bites = clips.bites.unwrap();
+        let frame = |playback: &mut Playback, now: f64, engaged: bool| {
+            playback.advance(
+                clips,
+                |_| 1.,
+                Cues {
+                    now,
+                    dt: 0.05,
+                    engaged,
+                    ..Cues::default()
+                },
+                Blend::default(),
+            )
+        };
+        let mut playback = Playback::default();
+        assert_eq!(frame(&mut playback, 0., false).lower.0, "Eat");
+        playback.strike(bites.attacks[0], 0.667, Region::Whole, 0.1);
+        let (then, _) = bites.follow.unwrap();
+        playback.recover_through((then, 0.917), ("", 0.));
+        assert_eq!(frame(&mut playback, 0.3, true).lower.0, "Attack_A");
+        assert_eq!(frame(&mut playback, 0.7, true).lower.0, "Attack_A");
+        assert_eq!(frame(&mut playback, 0.8, true).lower.0, "Attack_B");
+        assert_eq!(frame(&mut playback, 1.6, true).lower.0, "Attack_B");
+        assert_eq!(frame(&mut playback, 1.8, true).lower.0, "Idle");
+    }
+
     #[test]
     fn reactions_casts_and_the_bow_cycle_play_their_clips_and_fall_back() {
         let clips = Kind::Ranger.clips();

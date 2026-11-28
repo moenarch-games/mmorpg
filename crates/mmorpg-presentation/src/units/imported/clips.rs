@@ -28,6 +28,8 @@ pub enum Kind {
     Crayfish,
     /// The Southwood stag (#997).
     Stag,
+    /// The Millbrook badger (#998).
+    Badger,
 }
 
 /// Clip names of one model.
@@ -197,6 +199,21 @@ const STAG_CLIPS: Clips = Clips {
         attacks: ["Alert", "Alert"],
         alert: "Alert",
         follow: Some(("Attack_A", None)),
+    }),
+    ..WILD_CLIPS
+};
+
+/// The wildlife release's badger (#998, asset-tooling #783): it roots about its sett in `Eat`
+/// out of a fight, throws its head up in `Alert` as its fight starts, and claws and bites in
+/// one flurry from the zone's one began: `Attack_A`, whose claw lands on the zone's first
+/// contact, then straight on into `Attack_B`, whose bite lands on its second and whose tail is
+/// its open recovery. Both play at their own speed, so the zone's contacts are the clips'.
+const BADGER_CLIPS: Clips = Clips {
+    rest: Some("Eat"),
+    bites: Some(BiteClips {
+        attacks: ["Attack_A", "Attack_A"],
+        alert: "Alert",
+        follow: Some(("Attack_B", None)),
     }),
     ..WILD_CLIPS
 };
@@ -1000,6 +1017,7 @@ impl Kind {
             Self::Bat => "Bat",
             Self::Crayfish => "Crayfish",
             Self::Stag => "Stag",
+            Self::Badger => "Badger",
         }
     }
 
@@ -1019,6 +1037,7 @@ impl Kind {
             Self::Bat => Some("greyhaven.wild.cave-bat"),
             Self::Crayfish => Some("greyhaven.wild.river-crayfish"),
             Self::Stag => Some("greyhaven.wild.stag"),
+            Self::Badger => Some("greyhaven.wild.badger"),
         }
     }
 
@@ -1260,6 +1279,7 @@ impl Kind {
             // and pinch is its one attack.
             Self::Crayfish => WILD_CLIPS,
             Self::Stag => STAG_CLIPS,
+            Self::Badger => BADGER_CLIPS,
         }
     }
 
@@ -1617,6 +1637,7 @@ impl Kind {
             CreatureFamily::Bat => Some(Self::Bat),
             CreatureFamily::Crayfish => Some(Self::Crayfish),
             CreatureFamily::Stag => Some(Self::Stag),
+            CreatureFamily::Badger => Some(Self::Badger),
             CreatureFamily::Marauder
             | CreatureFamily::Mirefin
             | CreatureFamily::Redbrand
@@ -1629,7 +1650,7 @@ impl Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{CreatureId, NpcId, greyhaven_vale};
+    use mmorpg_core::{CreatureAttack, CreatureId, NpcId, greyhaven_vale};
     use strum::VariantArray;
 
     use crate::units::swim::Attitude;
@@ -1704,6 +1725,7 @@ mod tests {
         assert_eq!(creature(CreatureFamily::Bat), Some(Kind::Bat));
         assert_eq!(creature(CreatureFamily::Crayfish), Some(Kind::Crayfish));
         assert_eq!(creature(CreatureFamily::Stag), Some(Kind::Stag));
+        assert_eq!(creature(CreatureFamily::Badger), Some(Kind::Badger));
         assert_eq!(creature(CreatureFamily::Redbrand), None);
         assert_eq!(
             Kind::of(EntityRef::Npc(NpcId::new(1)), &content_record(), &content),
@@ -1807,6 +1829,94 @@ mod tests {
                 assert!(entry["clips"][clip].is_object(), "{key} has {clip}");
             }
         }
+    }
+
+    /// Every blow a beast's clips show lands on the zone's contact (#998): each attack it may
+    /// begin plays its clip, then its follow clips back to back at their own speed, and the
+    /// contacts those clips' `contactSeconds` put on screen are, within a tick, the zone's: its
+    /// [`mmorpg_core::contact_ticks`], then any flurry blow [`mmorpg_core::follow_up`] adds.
+    #[test]
+    fn the_beasts_clips_land_on_the_zones_contacts() {
+        let bundle = format!(
+            "{}/../../web/public/scenery/greyhaven.wildlife",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let Some(manifest) =
+            crate::fetched_bundles::read("scenery/greyhaven.wildlife/manifest.json")
+        else {
+            return;
+        };
+        let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        let path = manifest["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|asset| asset["attachments"].as_array().unwrap())
+            .find(|attachment| attachment["name"] == "wildlife-descriptor")
+            .and_then(|attachment| attachment["path"].as_str())
+            .unwrap();
+        let descriptor: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(format!("{bundle}/{path}")).unwrap())
+                .unwrap();
+        let mut checked = 0;
+        for &family in CreatureFamily::VARIANTS {
+            let Some(kind) = Kind::of_family(family) else {
+                continue;
+            };
+            let Some(key) = kind.wild_key() else {
+                continue;
+            };
+            let entry = descriptor["assets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["key"] == key)
+                .unwrap();
+            let bites = kind.clips().bites.unwrap();
+            // A set-piece attacker begins only its one attack.
+            let begun: &[CreatureAttack] = if mmorpg_core::lunge(family).is_some() {
+                &[CreatureAttack::Quick]
+            } else {
+                &[CreatureAttack::Quick, CreatureAttack::Heavy]
+            };
+            for &attack in begun {
+                let Some(first) = mmorpg_core::contact_ticks(family, attack) else {
+                    continue;
+                };
+                let mut zone = vec![first];
+                if let Some((_, after)) = mmorpg_core::follow_up(family, attack) {
+                    zone.push(first + after);
+                }
+                let sequence = std::iter::once(bites.attacks[usize::from(attack.code())]).chain(
+                    bites
+                        .follow
+                        .into_iter()
+                        .flat_map(|(then, last)| std::iter::once(then).chain(last)),
+                );
+                let (mut start, mut shown) = (0.0_f64, Vec::new());
+                for clip in sequence {
+                    let clip = &entry["clips"][clip];
+                    if let Some(contact) = clip["contactSeconds"].as_f64() {
+                        shown.push(start + contact);
+                    }
+                    start += clip["seconds"].as_f64().unwrap();
+                }
+                assert_eq!(
+                    shown.len(),
+                    zone.len(),
+                    "{key} {attack:?}: {shown:?} vs {zone:?}"
+                );
+                for (&seconds, &ticks) in shown.iter().zip(&zone) {
+                    let tick = 1.0 / f64::from(mmorpg_core::TICK_HZ);
+                    assert!(
+                        (seconds - f64::from(ticks) * tick).abs() <= tick,
+                        "{key} {attack:?} shows a contact at {seconds:.3} s, the zone's at tick {ticks}"
+                    );
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked >= 12, "{checked} attacks checked");
     }
 
     #[test]
