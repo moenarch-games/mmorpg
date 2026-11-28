@@ -140,6 +140,15 @@ pub enum Scenario {
     /// Woods* turned in and *Word from the Downs* accepted, facing Gwen Barrow at the Barrow
     /// Rest: play the Greyhaven region's first chain from its first errand.
     GreyhavenDowns,
+    /// A level 2 Warden 6 m west of the Millbrook Badger's sett (#998), facing it: step within
+    /// 3 m to start the fight, then read its guard and its claw-and-bite flurry.
+    BadgerSett,
+    /// A level 4 Warden 12 m west of a Highland Ram on its Crown Foothills slope (#999), facing
+    /// it: walk within 7 m to meet its stamp, rush and shove.
+    HighlandRam,
+    /// A level 3 Warden 17 m south of a Bog Toad on the Heron Pool's rim (#1000), facing it:
+    /// its spit at range, its hop up close.
+    BogToad,
 }
 
 impl Scenario {
@@ -195,6 +204,9 @@ impl Scenario {
             Self::DruidCasts => "druid-casts",
             Self::WardenWarcry => "warden-warcry",
             Self::GreyhavenDowns => "greyhaven-downs",
+            Self::BadgerSett => "badger-sett",
+            Self::HighlandRam => "highland-ram",
+            Self::BogToad => "bog-toad",
         }
     }
 
@@ -207,7 +219,10 @@ impl Scenario {
             | Self::RedbrandCavern
             | Self::RedbrandDepths
             | Self::RedbrandThorn
-            | Self::GreyhavenDowns => ClassChoice {
+            | Self::GreyhavenDowns
+            | Self::BadgerSett
+            | Self::HighlandRam
+            | Self::BogToad => ClassChoice {
                 class: PlayerClass::Warden,
                 sex: Sex::Female,
             },
@@ -328,6 +343,10 @@ impl Scenario {
             | Self::RedbrandCrossbowman => 8,
             // The Downs' Field Marauders are level 2–3.
             Self::GreyhavenDowns => 4,
+            // The wildlife reviews (#998-#1000): about the creature's own level.
+            Self::BadgerSett => 2,
+            Self::BogToad => 3,
+            Self::HighlandRam => 4,
             Self::MantleLow
             | Self::MantleMid
             | Self::MantleHigh
@@ -406,6 +425,13 @@ impl Scenario {
             Self::ClimbRope => ([-12_950, -34_980], 32_768),
             // On Barrowdown Lane at the hamlet's north edge; facing south down it to the inn.
             Self::GreyhavenDowns => ([54_700, 65_000], 0),
+            // 6 m west of Millbrook Badger 3200 at (9 860, 8 880), outside its 3 m sett; facing east.
+            Self::BadgerSett => ([9_260, 8_880], 16_384),
+            // 12 m west of Highland Ram 3220 at (-86 000, -52 000), outside its 7 m; facing east.
+            Self::HighlandRam => ([-87_200, -52_000], 16_384),
+            // On the Heron Pool's level rim 17.6 m south of Bog Toad 3240 at (54 124, 14 880);
+            // facing north at it.
+            Self::BogToad => ([54_124, 13_120], 0),
         }
     }
 
