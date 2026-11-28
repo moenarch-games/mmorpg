@@ -1,8 +1,8 @@
 //! Weapon-family mastery (#915, Atlas 5.2.i915): practice with a weapon family in real
-//! fights grows a durable proficiency that unlocks techniques, not raw damage. The sword is
-//! the first family.
+//! fights grows a durable proficiency that unlocks techniques, not raw damage. The sword and
+//! the spear grow one each, from their own blows.
 //!
-//! - **Practice.** A sword blow earns practice only when it deals positive health damage to a
+//! - **Practice.** A sword or spear blow earns practice for its family only when it deals positive health damage to a
 //!   living creature that is not a prop, a boulder or trivial (five or more levels below the
 //!   striker: the kill would pay no experience, [`crate::kill_experience`]). A basic strike
 //!   earns [`BLOW_PRACTICE`], a landed Heroic Strike, the family's technique,
@@ -15,7 +15,9 @@
 //! - **Mastery.** Banked practice fills the next level's [`practice_to_next_level`]; the levels
 //!   end at [`MAX_MASTERY_LEVEL`]. Level [`LEAPING_SLASH_LEVEL`] unlocks the action graph's
 //!   `LeapingSlash` edge ([`crate::action::Condition::SwordMastery`]): a Warden's jumping
-//!   strike lands into an immediate Heroic Strike. The basic strikes are whole from the first
+//!   strike lands into an immediate Heroic Strike. Spear level [`RUNNING_THRUST_LEVEL`] unlocks
+//!   the Running Thrust ([`running_thrust`]): a running strike that connects opens the chain's
+//!   second thrust and its follow-up at once. The basic strikes are whole from the first
 //!   equip; mastery adds no damage, so classes, resources and future talents compose with it.
 //!
 //! Mastery is durable (the character record) and canonical; the banked practice is canonical
@@ -37,6 +39,8 @@ pub const TRIVIAL_LEVELS_BELOW: u8 = 5;
 pub const MAX_MASTERY_LEVEL: u8 = 3;
 /// The mastery level that unlocks the Leaping Slash.
 pub const LEAPING_SLASH_LEVEL: u8 = 1;
+/// The spear mastery level that unlocks the Running Thrust.
+pub const RUNNING_THRUST_LEVEL: u8 = 1;
 /// Practice from each level to the next; the last level needs none.
 const NEXT_LEVEL_PRACTICE: [u16; MAX_MASTERY_LEVEL as usize + 1] = [30, 80, 150, 0];
 
@@ -112,6 +116,20 @@ impl WeaponMastery {
             _ => None,
         }
     }
+}
+
+/// Whether a `family` `variant` strike by `state` is a Running Thrust: a spear's running
+/// strike by a player of spear mastery [`RUNNING_THRUST_LEVEL`] or more. One that connects
+/// opens the chain's second thrust at once (`crate::melee`).
+#[must_use]
+pub fn running_thrust(
+    state: &crate::zone::PlayerState,
+    family: WeaponFamily,
+    variant: crate::StrikeVariant,
+) -> bool {
+    family == WeaponFamily::Spear
+        && variant == crate::StrikeVariant::Running
+        && state.mastery.spear.level >= RUNNING_THRUST_LEVEL
 }
 
 /// Whether `family` grows a mastery: the sword and the spear (#915).
@@ -234,8 +252,9 @@ impl ZoneSimulation {
                     crate::creature::Life::Alive => kept.push(entry),
                     crate::creature::Life::Corpse { position, .. } => {
                         if self.kill_credit_eligible(player_id, position)?
-                            && let Some((_, points)) =
-                                earned.iter_mut().find(|(family, _)| *family == entry.family)
+                            && let Some((_, points)) = earned
+                                .iter_mut()
+                                .find(|(family, _)| *family == entry.family)
                         {
                             *points += u16::from(entry.points);
                         }

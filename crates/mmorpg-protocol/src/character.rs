@@ -91,10 +91,14 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         ));
     }
     let schema = u16::from_be_bytes(take(payload, offset)?);
-    let has_outcomes = schema == CHARACTER_RECORD_SCHEMA_VERSION;
+    let has_outcomes = matches!(
+        schema,
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_SPEAR_SCHEMA_VERSION
+    );
+    let has_spear = schema == CHARACTER_RECORD_SCHEMA_VERSION;
     let (has_physique, quest_set, wide_ids, has_discoveries, has_caches, has_mastery) = match schema
     {
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_OUTCOME_SCHEMA_VERSION => {
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_SPEAR_SCHEMA_VERSION | PRE_OUTCOME_SCHEMA_VERSION => {
             (true, true, true, true, true, true)
         }
         PRE_MASTERY_SCHEMA_VERSION => (true, true, true, true, true, false),
@@ -194,7 +198,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         std::collections::BTreeSet::new()
     };
     let mastery = if has_mastery {
-        crate::wire::decode_mastery(payload, offset)?
+        crate::wire::decode_mastery(payload, offset, has_spear)?
     } else {
         mmorpg_core::WeaponMastery::default()
     };
@@ -231,6 +235,10 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         physique,
     })
 }
+
+/// The record schema before spear mastery (#915): its mastery is the sword's alone. Such
+/// records still load with an untrained spear; they are written again in the current schema.
+const PRE_SPEAR_SCHEMA_VERSION: u16 = 0xe26d;
 
 /// The record schema before quest decisions' outcomes (#1019). Such records still load with none
 /// decided; they are written again in the current schema.

@@ -249,8 +249,8 @@ pub use loot::{
 pub use lure::{LURE_RADIUS_UNITS, LURE_TICKS, Lure, LureState, MAX_LURES};
 pub use mastery::{
     BLOW_PRACTICE, LEAPING_SLASH_LEVEL, MAX_MASTERY_LEVEL, MAX_PRACTICE, Mastery, PRACTICE_PER_FOE,
-    Practice, TECHNIQUE_PRACTICE, TRIVIAL_LEVELS_BELOW, WeaponMastery, practice_to_next_level,
-    valid_practice,
+    Practice, RUNNING_THRUST_LEVEL, TECHNIQUE_PRACTICE, TRIVIAL_LEVELS_BELOW, WeaponMastery,
+    practice_to_next_level, valid_practice,
 };
 pub use mechanism::{
     MAX_MECHANISM_REACH_UNITS, MAX_SEAL_MECHANISMS, MAX_SEALS, MAX_SEQUENCE_MECHANISMS, Mechanism,

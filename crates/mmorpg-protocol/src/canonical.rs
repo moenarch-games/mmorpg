@@ -1109,7 +1109,7 @@ impl Codec for CanonicalPlayerSnapshot {
         let waystones = crate::wire::decode_waystones(payload, offset)?;
         let discoveries = crate::wire::decode_discoveries(payload, offset)?;
         let caches = crate::wire::decode_caches(payload, offset)?;
-        let mastery = crate::wire::decode_mastery(payload, offset)?;
+        let mastery = crate::wire::decode_mastery(payload, offset, true)?;
         let practice = crate::wire::decode_practice(payload, offset)?;
         let character = crate::character::decode_optional_character(payload, offset)?;
         let depths = crate::character::decode_depths_record(payload, offset)?;
@@ -3356,8 +3356,13 @@ pub(crate) mod tests {
                             level: 1,
                             progress: 7,
                         },
+                        spear: mmorpg_core::Mastery {
+                            level: 0,
+                            progress: 12,
+                        },
                     },
                     practice: vec![mmorpg_core::Practice {
+                        family: mmorpg_core::WeaponFamily::Spear,
                         creature: CreatureId::new(1),
                         life: 2,
                         points: 3,

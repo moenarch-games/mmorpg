@@ -37,9 +37,9 @@ pub const CAST_RECORD_BYTES: usize = CastRecord::BYTES;
 /// Class code, resource kind/value/max, global cooldown, cast, melee damage
 /// range, the guard (lane code, protecting flag, break ticks), the melee
 /// stance and combo phase codes, breath ticks (#274), the harm stored against the target
-/// (#936) and the sword mastery's level and progress (#915).
+/// (#936) and the sword's and spear's mastery level and progress (#915).
 const SELF_ABILITY_BYTES: usize =
-    1 + 1 + 2 + 2 + 2 + CAST_RECORD_BYTES + 2 + 2 + 1 + 1 + 2 + 1 + 1 + 2 + 2 + 1 + 2;
+    1 + 1 + 2 + 2 + 2 + CAST_RECORD_BYTES + 2 + 2 + 1 + 1 + 2 + 1 + 1 + 2 + 2 + 3;
 /// The target's own target and the target's cast.
 const TARGET_BYTES: usize = ENTITY_REF_BYTES + CAST_RECORD_BYTES;
 /// Every section's fixed part: header, self, target, sheet mask (`u16`, #544, #897), summoned
@@ -243,8 +243,7 @@ fn pack(
     payload.push(viewer.combo.map_or(0, mmorpg_core::ComboPhase::code));
     payload.extend_from_slice(&viewer.breath.to_be_bytes());
     payload.extend_from_slice(&viewer.reckoning.to_be_bytes());
-    payload.push(viewer.mastery.level);
-    payload.extend_from_slice(&viewer.mastery.progress.to_be_bytes());
+    encode_viewer_mastery(&mut payload, viewer.mastery);
     encode_entity_ref(&mut payload, snapshot.target_of_target);
     snapshot.target_detail.cast.encode(&mut payload)?;
 
@@ -545,14 +544,8 @@ fn decode_projection(
     }
     // The harm a Divine Reckoning would draw on against the target (#936).
     let reckoning = u16::from_be_bytes(take(payload, &mut offset)?);
-    // The viewer's sword mastery (#915).
-    let mastery = mmorpg_core::Mastery {
-        level: read_u8(payload, &mut offset)?,
-        progress: u16::from_be_bytes(take(payload, &mut offset)?),
-    };
-    if !mastery.is_valid() {
-        return Err(ProtocolError::new("viewer weapon mastery is out of range"));
-    }
+    // The viewer's sword and spear mastery (#915).
+    let mastery = decode_viewer_mastery(payload, &mut offset)?;
     let resource = match (class, resource_kind) {
         (None, 0) if resource_value == 0 && resource_max == 0 => None,
         (Some(choice), code) if code == resource_code(choice.class.resource()) => {
@@ -847,6 +840,36 @@ fn loot_matches(
                 || entity.flags.tapped_by_other
                 || entity.health_percent != 0
         }))
+}
+
+/// The viewer's weapon masteries (#915) in three bytes: the sword's level in the low nibble and
+/// the spear's in the high one, then each one's progress (a level needs at most 150 practice,
+/// so it fits a byte).
+fn encode_viewer_mastery(payload: &mut Vec<u8>, mastery: mmorpg_core::WeaponMastery) {
+    payload.push((mastery.spear.level << 4) | (mastery.sword.level & 0x0f));
+    for family in [mastery.sword, mastery.spear] {
+        payload.push(u8::try_from(family.progress).unwrap_or(u8::MAX));
+    }
+}
+
+fn decode_viewer_mastery(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<mmorpg_core::WeaponMastery, ProtocolError> {
+    let levels = read_u8(payload, offset)?;
+    let sword = mmorpg_core::Mastery {
+        level: levels & 0x0f,
+        progress: u16::from(read_u8(payload, offset)?),
+    };
+    let spear = mmorpg_core::Mastery {
+        level: levels >> 4,
+        progress: u16::from(read_u8(payload, offset)?),
+    };
+    let mastery = mmorpg_core::WeaponMastery { sword, spear };
+    if !mastery.is_valid() {
+        return Err(ProtocolError::new("viewer weapon mastery is out of range"));
+    }
+    Ok(mastery)
 }
 
 #[cfg(test)]
@@ -1159,9 +1182,15 @@ pub(crate) mod tests {
                 breath: mmorpg_core::water::BREATH_MAX_TICKS,
                 // Harm stored against the target (#936).
                 reckoning: 123,
-                mastery: mmorpg_core::Mastery {
-                    level: 1,
-                    progress: 42,
+                mastery: mmorpg_core::WeaponMastery {
+                    sword: mmorpg_core::Mastery {
+                        level: 1,
+                        progress: 42,
+                    },
+                    spear: mmorpg_core::Mastery {
+                        level: 1,
+                        progress: 3,
+                    },
                 },
                 waystones: mmorpg_core::WaystoneSet::EMPTY,
                 discoveries: std::collections::BTreeSet::new(),
@@ -1518,7 +1547,7 @@ pub(crate) mod tests {
     const BREATH: usize = COMBO + 1;
     /// The harm stored against the target (#936).
     const RECKONING: usize = BREATH + 2;
-    /// The sword mastery's level and progress (#915).
+    /// The sword's and spear's mastery level and progress (#915).
     const MASTERY: usize = RECKONING + 2;
     const TARGET_OF_TARGET: usize = MASTERY + 3;
     const TARGET_CAST: usize = TARGET_OF_TARGET + ENTITY_REF_BYTES;
@@ -2371,7 +2400,7 @@ pub(crate) mod tests {
                 combo: None,
                 breath: mmorpg_core::water::BREATH_MAX_TICKS,
                 reckoning: 0,
-                mastery: mmorpg_core::Mastery::default(),
+                mastery: mmorpg_core::WeaponMastery::default(),
                 waystones: mmorpg_core::WaystoneSet::EMPTY,
                 discoveries: std::collections::BTreeSet::new(),
             },

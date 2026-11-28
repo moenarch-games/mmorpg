@@ -1,7 +1,9 @@
 //! Weapon-family mastery (#915): a Warden's sword practice in real fights becomes durable
 //! mastery that unlocks the Leaping Slash, an airborne attack landing into an immediate Heroic
 //! Strike. Swinging at air, hitting a foe that never dies and killing trivial foes earn
-//! nothing; mastery survives a character reload and the whole journey replays exactly.
+//! nothing; mastery survives a character reload and the whole journey replays exactly. The
+//! spear trains its own mastery, which unlocks the Running Thrust: a running strike that lands
+//! opens the chain's next thrust at once.
 use crate::support;
 
 use std::sync::Arc;
@@ -16,6 +18,8 @@ use mmorpg_core::{
 use support::arena::{self, GRAVEYARD, WOLF};
 
 const EAST: u16 = 16_384;
+const MILITIA_SPEAR: mmorpg_core::ItemId = mmorpg_core::ItemId::new(23);
+const SPEAR_SLOT: u8 = 2;
 const SOUTH: u16 = 32_768;
 /// A foe with far more health than any test spends on it.
 const POST: CreatureTemplateId = CreatureTemplateId::new(2);
@@ -103,7 +107,87 @@ impl Warden {
     }
 
     fn mastery(&self) -> Mastery {
-        self.zone.snapshot_for_player(1).unwrap().viewer.mastery
+        self.zone
+            .snapshot_for_player(1)
+            .unwrap()
+            .viewer
+            .mastery
+            .sword
+    }
+
+    fn spear_mastery(&self) -> Mastery {
+        self.zone
+            .snapshot_for_player(1)
+            .unwrap()
+            .viewer
+            .mastery
+            .spear
+    }
+
+    /// The Warden with the Militia Spear equipped in place of its sword.
+    fn with_spear(mut self) -> Self {
+        let mut state = self.zone.snapshot().unwrap();
+        let mut slots = *state.players[0].inventory.slots();
+        slots[usize::from(SPEAR_SLOT)] =
+            Some(mmorpg_core::ItemStack::new(MILITIA_SPEAR, 1).unwrap());
+        state.players[0].inventory = mmorpg_core::Inventory::from_slots(slots);
+        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(&self.content)).unwrap();
+        self.send(ZoneCommand::EquipItem {
+            bag_slot: SPEAR_SLOT,
+        });
+        self.tick();
+        self
+    }
+
+    /// Runs at the wolf from 4 m north of it and strikes on the run at 2.6 m: whether the
+    /// strike's contact opened the follow-up (a Running Thrust).
+    fn running_thrust(&mut self) -> bool {
+        while !self.life(1).1 {
+            self.ticks(30);
+        }
+        let mut state = self.zone.snapshot().unwrap();
+        let wolf = state
+            .creatures
+            .iter()
+            .find(|creature| creature.creature_id == CreatureId::new(1))
+            .unwrap();
+        let [x, y, z] = mmorpg_core::physics::to_units(wolf.position);
+        state.players[0].position = mmorpg_core::physics::from_units([x, y.max(90), z + 400]);
+        state.players[0].facing = SOUTH;
+        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(&self.content)).unwrap();
+        self.send(ZoneCommand::Move {
+            forward: 1,
+            strafe: 0,
+            facing: SOUTH,
+        });
+        while arena::aim_at(&self.zone, 1, FOE).is_some_and(|(_, distance)| distance > 260 * 260) {
+            self.tick();
+        }
+        self.send(ZoneCommand::Swing { facing: SOUTH });
+        let mut began = None;
+        for _ in 0..90 {
+            for event in self.tick() {
+                match event {
+                    ZoneEvent::StrikeBegan { variant, .. } => began = Some(variant),
+                    ZoneEvent::StrikeRewarded {
+                        reward: mmorpg_core::StrikeReward::FollowUp,
+                        ..
+                    } => {
+                        assert_eq!(began, Some(mmorpg_core::StrikeVariant::Running));
+                        self.send(arena::stand(SOUTH));
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(
+            began,
+            Some(mmorpg_core::StrikeVariant::Running),
+            "a running strike"
+        );
+        self.send(arena::stand(SOUTH));
+        false
     }
 
     fn banked(&self) -> usize {
@@ -150,8 +234,13 @@ impl Warden {
     /// Kills wolves one life after another until the sword reaches mastery 1, at most `limit`;
     /// the wolves killed.
     fn hunt(&mut self, limit: u64) -> u64 {
+        self.hunt_until(limit, |warden| warden.mastery().level > 0)
+    }
+
+    /// [`Self::hunt`] until `done`.
+    fn hunt_until(&mut self, limit: u64, done: impl Fn(&Self) -> bool) -> u64 {
         let (first, _) = self.life(1);
-        while self.mastery().level == 0 {
+        while !done(self) {
             let (life, alive) = self.life(1);
             assert!(life - first < limit, "mastery within {limit} wolves");
             if alive {
@@ -324,4 +413,49 @@ fn the_journey_replays_exactly_through_a_restore() {
     let straight = journey(false);
     assert_eq!(journey(false), straight);
     assert_eq!(journey(true), straight);
+}
+
+#[test]
+fn spear_fights_train_the_spear_and_unlock_the_running_thrust() {
+    // An untrained spearman's running strike that lands opens nothing.
+    let mut novice = Warden::new(1).with_spear();
+    assert!(!novice.running_thrust(), "no Running Thrust untrained");
+
+    let mut spearman = Warden::new(1).with_spear();
+    let wolves = spearman.hunt_until(12, |warden| warden.spear_mastery().level > 0);
+    eprintln!("spear mastery 1 after {wolves} wolves");
+    assert!((3..=10).contains(&wolves), "{wolves} wolves");
+    assert_eq!(
+        spearman.spear_mastery().level,
+        mmorpg_core::RUNNING_THRUST_LEVEL
+    );
+    assert_eq!(
+        spearman.mastery(),
+        Mastery::default(),
+        "spear blows train no sword"
+    );
+
+    // The spear master's landed running strike opens the chain's next thrust at once, and a
+    // reload keeps it.
+    assert!(
+        spearman.running_thrust(),
+        "the Running Thrust opens the follow-up"
+    );
+    let record = spearman
+        .zone
+        .capture_character(1, CharacterId::new("spear-master").unwrap())
+        .unwrap();
+    assert_eq!(record.mastery.spear, spearman.spear_mastery());
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), spearman.content.clone()).unwrap();
+    zone.admit_character(1, &record).unwrap();
+    let reloaded = Warden {
+        zone,
+        content: spearman.content.clone(),
+        sequence: 0,
+    };
+    assert_eq!(
+        reloaded.spear_mastery(),
+        spearman.spear_mastery(),
+        "reload keeps it"
+    );
 }

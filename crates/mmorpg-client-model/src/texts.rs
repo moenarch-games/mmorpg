@@ -690,15 +690,19 @@ pub const fn combo_text(combo: ComboPhase) -> &'static str {
 
 /// Sword mastery (#915) once practised: "Sword mastery 1 (12/80)" or "(mastered)".
 #[must_use]
-pub fn mastery_text(mastery: Mastery) -> Option<String> {
-    if mastery == Mastery::default() {
-        return None;
-    }
-    let progress = match mmorpg_core::practice_to_next_level(mastery.level) {
-        None | Some(0) => "mastered".to_owned(),
-        Some(next) => format!("{}/{next}", mastery.progress),
-    };
-    Some(format!("Sword mastery {} ({progress})", mastery.level))
+pub fn mastery_text(mastery: mmorpg_core::WeaponMastery) -> Option<String> {
+    let parts: Vec<String> = [("Sword", mastery.sword), ("Spear", mastery.spear)]
+        .into_iter()
+        .filter(|&(_, family)| family != Mastery::default())
+        .map(|(name, family)| {
+            let progress = match mmorpg_core::practice_to_next_level(family.level) {
+                None | Some(0) => "mastered".to_owned(),
+                Some(next) => format!("{}/{next}", family.progress),
+            };
+            format!("{name} mastery {} ({progress})", family.level)
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
 }
 
 /// Breath (#274) while it is spent: "Breath 15 s", or "Drowning!" at zero.
@@ -1054,6 +1058,17 @@ mod tests {
         assert!(status_line(&snapshot, &content).contains("Drowning!"));
         snapshot.viewer.dead = true;
         assert!(status_line(&snapshot, &content).contains("Press R to release"));
-        assert_eq!(mastery_text(Mastery::default()), None);
+        assert_eq!(mastery_text(mmorpg_core::WeaponMastery::default()), None);
+        let spear = mmorpg_core::WeaponMastery {
+            spear: Mastery {
+                level: 1,
+                progress: 5,
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            mastery_text(spear).as_deref(),
+            Some("Spear mastery 1 (5/80)")
+        );
     }
 }
