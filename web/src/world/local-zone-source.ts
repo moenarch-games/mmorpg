@@ -1,3 +1,4 @@
+import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ZoneSnapshot } from "../replication";
@@ -17,6 +18,8 @@ export type LocalZoneHandle = {
   projection(player: number): Uint8Array;
   /** The world without its players, to save. */
   checkpoint(): Uint8Array;
+  /** The zone's hit geometry for the hitbox debug overlay (#1311). */
+  hitboxDebug?(): HitboxView;
 };
 
 /** A local zone resumed from a saved world checkpoint, or a fresh one without it; throws for an unusable checkpoint. */
@@ -217,6 +220,11 @@ export class LocalZoneSource implements WorldSource {
       }
     }
     return received;
+  }
+
+  /** The zone's own hit geometry for the hitbox debug overlay (#1311). */
+  hitboxDebug(): HitboxView | null {
+    return this.#zone?.hitboxDebug?.() ?? null;
   }
 
   latestProjection(): ZoneSnapshot | null {

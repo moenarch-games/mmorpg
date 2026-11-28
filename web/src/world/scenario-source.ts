@@ -1,3 +1,4 @@
+import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ZoneSnapshot } from "../replication";
@@ -20,6 +21,8 @@ export type ScenarioZoneHandle = {
   actionInspection?(player: number): string | undefined;
   /** The canonical-snapshot digest, for checking that a replay reproduces a recording (#382). */
   canonicalDigest?(): string;
+  /** The zone's hit geometry for the hitbox debug overlay (#1311). */
+  hitboxDebug?(): HitboxView;
   free(): void;
 };
 
@@ -266,6 +269,11 @@ export class ScenarioSource implements WorldSource {
       received.push(this.#tickOnce(player));
     }
     return received;
+  }
+
+  /** The zone's own hit geometry for the hitbox debug overlay (#1311). */
+  hitboxDebug(): HitboxView | null {
+    return this.#zone?.hitboxDebug?.() ?? null;
   }
 
   latestProjection(): ZoneSnapshot | null {

@@ -803,3 +803,63 @@ fn retirement_during_arena_cast_combo_or_charge_leaves_valid_continuation() {
         ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
     }
 }
+
+#[test]
+fn the_hitbox_debug_view_draws_the_winding_strike_the_hit_test_resolves() {
+    use mmorpg_core::{EntityRef, ZoneEvent};
+    let mut state = lifted_opponents([0, 0]).snapshot().unwrap();
+    state.players[0].facing = 16_384;
+    state.players[0].combat.melee.pending = Some(mmorpg_core::PendingStrike {
+        family: mmorpg_core::WeaponFamily::Sword,
+        variant: mmorpg_core::StrikeVariant::First,
+        contact: 1,
+        stance: None,
+        grounded: 0,
+    });
+    let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
+    let debug = zone.hitbox_debug();
+    assert_eq!(debug.bodies.len(), 2);
+    let [strike] = debug.strikes[..] else {
+        panic!("one winding strike: {:?}", debug.strikes);
+    };
+    assert_eq!(
+        (strike.player, strike.facing, strike.contact),
+        (1, 16_384, 1)
+    );
+    assert_eq!(
+        strike.band,
+        mmorpg_core::FamilyMelee::of(strike.family).band
+    );
+    let striker = debug
+        .bodies
+        .iter()
+        .find(|body| body.entity == EntityRef::Player(1))
+        .unwrap();
+    let victim = debug
+        .bodies
+        .iter()
+        .find(|body| body.entity == EntityRef::Player(2))
+        .unwrap();
+    assert_eq!(strike.feet[1], striker.centre[1] - striker.half[1]);
+    let gap = (victim.centre[0] - strike.feet[0]).abs();
+    assert!(
+        gap <= strike.reach,
+        "the victim {gap} inside the drawn reach {}",
+        strike.reach
+    );
+    zone.advance_tick().unwrap();
+    assert!(
+        zone.snapshot_for_player(1)
+            .unwrap()
+            .events
+            .iter()
+            .any(|event| matches!(
+                event,
+                ZoneEvent::AttackPerformed {
+                    target: Some(EntityRef::Player(2)),
+                    ..
+                }
+            ))
+    );
+    assert!(zone.hitbox_debug().strikes.is_empty());
+}

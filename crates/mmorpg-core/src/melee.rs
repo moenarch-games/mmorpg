@@ -164,6 +164,16 @@ fn strike_profile(
     crate::shaped_strike(family, variant, main_hand)
 }
 
+/// The strike profile a pending strike of `family` and `variant` resolves with, for the hitbox
+/// debug view (#1311): the same one its contact uses.
+pub(crate) fn strike_profile_of(
+    state: &PlayerState,
+    family: WeaponFamily,
+    variant: StrikeVariant,
+) -> StrikeProfile {
+    strike_profile(state, family, variant)
+}
+
 pub(crate) fn weapon_family(state: &PlayerState) -> WeaponFamily {
     let weapon = state.equipment.slots()[usize::from(crate::EquipmentSlot::MainHand.index())]
         .and_then(crate::item_template)

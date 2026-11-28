@@ -1,3 +1,4 @@
+import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { WorldCommand } from "../command-wire";
 import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { EntityState, ZoneSnapshot } from "../replication";
@@ -58,6 +59,8 @@ export function classChoiceCodes(character: JoinCharacter): { classId: number; s
  * tell them apart.
  */
 export type WorldSource = {
+  /** The zone's own hit geometry for the hitbox debug overlay (#1311), where this page hosts the zone; else absent. */
+  hitboxDebug?(): HitboxView | null;
   /**
   /**
    * Enters the world as a new player and resolves to its ID once the first
