@@ -12,12 +12,18 @@ pub(super) struct ParkedCharacter {
     // Keeps transport snapshots valid while off-tick logout storage finishes.
     // It is derived on replay, and never restores a live authoritative body.
     pub projection: game_server::SimulationSnapshot,
+    /// The waiting zone payouts paid as it parked (#1153), whose receipts commit with its
+    /// parked record.
+    pub grants: Vec<mmorpg_core::RewardKey>,
 }
 
 pub(crate) struct StoredCharacter {
     pub player: game_server::PlayerId,
     pub parked: bool,
     pub record: CharacterRecord,
+    /// A parked record's grants paid as it parked (#1153); none for an active one, whose
+    /// grants are the zone's.
+    pub grants: Vec<mmorpg_core::RewardKey>,
 }
 
 impl ZoneGameServerAdapter {
@@ -83,14 +89,40 @@ impl ZoneGameServerAdapter {
                 .get(&player)
                 .ok_or_else(|| SimulationError::new("session has no character"))?
                 .clone();
+            // Its waiting zone payouts are paid as it parks (#1153), so their reward lands in
+            // the parked record and their receipts commit with it.
+            let mine =
+                |zone: &ZoneSimulation| -> std::collections::BTreeSet<mmorpg_core::RewardKey> {
+                    zone.reward_history()
+                        .map(|history| {
+                            history
+                                .grants
+                                .iter()
+                                .filter(|grant| grant.player == player)
+                                .map(|grant| grant.key)
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                };
+            let before = mine(&self.zone);
+            self.zone
+                .pay_departing_rewards(player)
+                .map_err(map_zone_error)?;
+            let grants = mine(&self.zone).difference(&before).copied().collect();
             let record = self
                 .zone
                 .capture_character(player, id)
                 .map_err(map_zone_error)?;
             let projection = game_server::GameSimulation::snapshot_for(self, player)?;
             self.zone.remove_player(player);
-            self.parked_characters
-                .insert(player, ParkedCharacter { record, projection });
+            self.parked_characters.insert(
+                player,
+                ParkedCharacter {
+                    record,
+                    projection,
+                    grants,
+                },
+            );
             return Ok(());
         }
         let Some(bytes) = payload.strip_prefix(&[1, 1]) else {
@@ -148,7 +180,8 @@ impl ZoneGameServerAdapter {
         if self.characters.is_empty() {
             return Ok(canonical);
         }
-        let mut bytes = b"MMOC\x01".to_vec();
+        // Version 2 (#1153) follows each parked record with its park-time grants.
+        let mut bytes = b"MMOC\x02".to_vec();
         bytes.extend_from_slice(&(canonical.len() as u32).to_be_bytes());
         bytes.extend_from_slice(&canonical);
         bytes.extend_from_slice(&(self.characters.len() as u32).to_be_bytes());
@@ -166,6 +199,15 @@ impl ZoneGameServerAdapter {
             bytes.push(u8::from(parked.is_some()));
             bytes.extend_from_slice(&(record.len() as u32).to_be_bytes());
             bytes.extend_from_slice(&record);
+            if let Some(parked) = parked {
+                bytes.extend_from_slice(&(parked.grants.len() as u32).to_be_bytes());
+                for &key in &parked.grants {
+                    let receipt =
+                        mmorpg_protocol::encode_reward_receipt(key).map_err(map_protocol_error)?;
+                    bytes.extend_from_slice(&(receipt.len() as u32).to_be_bytes());
+                    bytes.extend_from_slice(&receipt);
+                }
+            }
         }
         Ok(bytes)
     }
@@ -201,6 +243,11 @@ impl ZoneGameServerAdapter {
                     player: *player,
                     parked,
                     record,
+                    grants: self
+                        .parked_characters
+                        .get(player)
+                        .map(|parked| parked.grants.clone())
+                        .unwrap_or_default(),
                 })
             })
             .collect()
@@ -230,9 +277,12 @@ impl ZoneGameServerAdapter {
                 Vec::new(),
             ));
         }
-        let mut bytes = payload
-            .strip_prefix(b"MMOC\x01")
-            .ok_or_else(|| SimulationError::new("unsupported character checkpoint"))?;
+        // Version 1 checkpoints predate park-time grants (#1153); they read as none.
+        let (version, mut bytes) = match payload.get(..5) {
+            Some(b"MMOC\x01") => (1, &payload[5..]),
+            Some(b"MMOC\x02") => (2, &payload[5..]),
+            _ => return Err(SimulationError::new("unsupported character checkpoint")),
+        };
         fn take<'a>(bytes: &mut &'a [u8], length: usize) -> Result<&'a [u8], SimulationError> {
             let (value, rest) = bytes
                 .split_at_checked(length)
@@ -284,10 +334,24 @@ impl ZoneGameServerAdapter {
                     "character is bound to multiple live sessions",
                 ));
             }
+            let mut grants = Vec::new();
+            if parked == 1 && version >= 2 {
+                let count = number(&mut bytes)? as usize;
+                if count > mmorpg_core::MAX_DEFERRED_REWARDS {
+                    return Err(SimulationError::new("too many park-time grants"));
+                }
+                for _ in 0..count {
+                    let size = number(&mut bytes)? as usize;
+                    let key = mmorpg_protocol::decode_reward_receipt(take(&mut bytes, size)?)
+                        .map_err(map_protocol_error)?;
+                    grants.push(key);
+                }
+            }
             records.push(StoredCharacter {
                 player,
                 parked: parked == 1,
                 record,
+                grants,
             });
         }
         if !bytes.is_empty() {
@@ -332,6 +396,7 @@ impl ZoneGameServerAdapter {
                     ParkedCharacter {
                         record: stored.record,
                         projection: game_server::SimulationSnapshot::new(projection.tick, payload),
+                        grants: stored.grants,
                     },
                 );
             }
@@ -792,5 +857,52 @@ mod direct_capture_tests {
             [(1, false, "active-hero"), (2, true, "parked-hero")],
             "the frozen traveller belongs to its handoff, not to routine saves"
         );
+    }
+
+    /// #1153: a logout pays the character's waiting zone payout into its parked record, and the
+    /// payout's grant travels with that record through the character checkpoint, so it commits
+    /// with it instead of being lost.
+    #[test]
+    fn a_logout_pays_the_waiting_payout_into_the_parked_record() {
+        let mut adapter =
+            ZoneGameServerAdapter::with_content(seam_test::WEST_ZONE, seam_test::west()).unwrap();
+        admit(&mut adapter, 2, &durable(2, "parked-hero", None));
+        let key = mmorpg_core::RewardKey::CartDefence { incident: 9 };
+        let mut state = adapter.zone.snapshot().unwrap();
+        let mut history = mmorpg_core::RewardHistory::new(4_096, 4).unwrap();
+        history.deferred.insert(mmorpg_core::DeferredReward {
+            since: 1,
+            grant: mmorpg_core::RewardGrant { player: 2, key },
+            payout: mmorpg_core::RewardPayout {
+                experience: 0,
+                copper: 7,
+            },
+        });
+        state.rewards = Some(history);
+        adapter.zone =
+            ZoneSimulation::from_snapshot(state, adapter.zone.content().clone()).unwrap();
+        let before = adapter
+            .zone
+            .capture_character(2, CharacterId::new("parked-hero".to_owned()).unwrap())
+            .unwrap()
+            .copper;
+
+        adapter.apply_host_input(2, &[1, 2]).unwrap();
+        let parked = &adapter.parked_characters[&2];
+        assert_eq!(parked.record.copper, before + 7);
+        assert_eq!(parked.grants, [key]);
+        assert!(
+            adapter.zone.reward_history().unwrap().deferred.is_empty(),
+            "nothing waits for a departed player"
+        );
+        let restored = ZoneGameServerAdapter::stored_characters(
+            &adapter.snapshot().unwrap().payload,
+            seam_test::west(),
+        )
+        .unwrap();
+        let stored = restored.iter().find(|stored| stored.player == 2).unwrap();
+        assert!(stored.parked);
+        assert_eq!(stored.grants, [key]);
+        assert_eq!(stored.record.copper, before + 7);
     }
 }
