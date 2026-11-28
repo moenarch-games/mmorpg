@@ -1057,6 +1057,13 @@ impl Kind {
         }
     }
 
+    /// Whether its attack clip and follow clip are a flurry of two zone blows (#998), the
+    /// badger's claw and bite ([`mmorpg_core::follow_up`]): the follow keeps its schedule.
+    #[must_use]
+    pub const fn flurries(self) -> bool {
+        matches!(self, Self::Badger)
+    }
+
     /// Its entry in the `greyhaven-wildlife` release (#889), for a beast.
     #[must_use]
     pub const fn wild_key(self) -> Option<&'static str> {
@@ -1965,6 +1972,16 @@ mod tests {
             }
         }
         assert!(checked >= 12, "{checked} attacks checked");
+        // A model keeps a flurry's next blow on schedule exactly where the zone has one.
+        for &family in CreatureFamily::VARIANTS {
+            if let Some(kind) = Kind::of_family(family) {
+                assert_eq!(
+                    kind.flurries(),
+                    mmorpg_core::follow_up(family, CreatureAttack::Quick).is_some(),
+                    "{family:?}"
+                );
+            }
+        }
         // A cast a beast plays as one whole clip (the bog toad's spit, #1000) resolves on that
         // clip's contact.
         let entry = descriptor["assets"]
