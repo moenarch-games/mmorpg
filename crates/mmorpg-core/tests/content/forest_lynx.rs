@@ -144,7 +144,7 @@ fn the_lynx_winds_up_leaps_lands_on_contact_and_recovers() {
         .clone();
     let [low, high] = template.damage_at(2);
     let reach = i64::from(
-        mmorpg_core::unit::CREATURE_REACH_UNITS + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0],
+        mmorpg_core::attack_reach(CreatureFamily::Lynx) + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0],
     );
 
     let seen = fight(mmorpg_core::golden::t30(600) as usize);

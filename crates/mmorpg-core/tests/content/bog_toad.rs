@@ -285,7 +285,7 @@ fn up_close_it_hops_onto_its_target_on_the_clips_contact() {
     assert_eq!(TOAD_HOP_TICKS, contact - mmorpg_core::ticks_from_ms(250));
     assert_eq!(TOAD_RECOVER_TICKS, mmorpg_core::ticks_from_ms(1_000 - 583));
     let reach = i64::from(
-        mmorpg_core::unit::CREATURE_REACH_UNITS + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0],
+        mmorpg_core::attack_reach(CreatureFamily::Toad) + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0],
     );
     let seen = stand_off(false, 250.0, mmorpg_core::golden::t30(300) as usize);
     let mut hops = 0;
