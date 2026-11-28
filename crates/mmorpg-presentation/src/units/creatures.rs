@@ -45,6 +45,7 @@ pub fn accent(e: &EntitySnapshot, f: CreatureFamily) -> u32 {
         CreatureFamily::Stag => 1,
         CreatureFamily::Badger => 1,
         CreatureFamily::Ram => 1,
+        CreatureFamily::Toad => 4,
         // Props (#288) keep their own wood colours.
         CreatureFamily::Prop => return 0x8a6a45,
     };

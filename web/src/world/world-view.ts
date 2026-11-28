@@ -311,7 +311,7 @@ class RegionArt {
   /** The pieces area `id` needs (every piece for `null`). */
   #pieces(id: number | null): string[] {
     if (id === null) {
-      return ["Ranger", "Wolf", "Rat", "Boar", "Bear", "Spider", "Lurker", "Lynx", "Adder", "Bat", "Crayfish", "Stag", "Badger", "Ram", "residents", "inn", "outpost", "settlement", "ambient"];
+      return ["Ranger", "Wolf", "Rat", "Boar", "Bear", "Spider", "Lurker", "Lynx", "Adder", "Bat", "Crayfish", "Stag", "Badger", "Ram", "Toad", "residents", "inn", "outpost", "settlement", "ambient"];
     }
     return [
       "Ranger",

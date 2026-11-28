@@ -222,7 +222,7 @@ impl UnitModel {
                     | CreatureFamily::Badger
                     | CreatureFamily::Ram,
                 ) => Self::Quadruped(AnimalKind::Boar),
-                // The beasts of #889, the adder (#990), the bat (#995) and the crayfish (#996) fall
+                // The beasts of #889, the adder (#990), the bat (#995), the crayfish (#996) and the toad (#1000) fall
                 // back to the nearest procedural body.
                 Some(
                     CreatureFamily::Vermin
@@ -230,7 +230,8 @@ impl UnitModel {
                     | CreatureFamily::Lurker
                     | CreatureFamily::Adder
                     | CreatureFamily::Bat
-                    | CreatureFamily::Crayfish,
+                    | CreatureFamily::Crayfish
+                    | CreatureFamily::Toad,
                 ) => Self::Quadruped(AnimalKind::Vermin),
                 // Large creatures (#297) draw as a marauder fitted to their bigger box.
                 Some(CreatureFamily::Marauder | CreatureFamily::Ogre) => {
