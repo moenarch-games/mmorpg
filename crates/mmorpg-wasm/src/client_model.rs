@@ -31,16 +31,29 @@ use crate::wire::{
     ZoneSnapshot,
 };
 
-/// How many recent projection views [`remember_view`] keeps: a few sessions' latest.
-const REMEMBERED_VIEWS: usize = 4;
+/// How many recent projection views [`remember_view`] keeps: as many as one session's store
+/// retains, so a scrubbed or delayed view still reads its projection.
+const REMEMBERED_VIEWS: usize = crate::projections::RETAINED_PROJECTIONS;
 
 thread_local! {
-    /// The views [`crate::ProjectionStore`] handed to the page last, with their decoded
-    /// projections (#1257).
-    static VIEWS: RefCell<VecDeque<(JsValue, Rc<core::ZoneSnapshot>)>> =
+    /// The frames of the views [`crate::ProjectionStore`] handed to the page last, with their
+    /// decoded projections (#1257, #1084).
+    static VIEWS: RefCell<VecDeque<(u32, Rc<core::ZoneSnapshot>)>> =
         const { RefCell::new(VecDeque::new()) };
     /// Projections the rules deserialised from a page object (`projection-rules`, #1257).
     static DESERIALISED: Cell<u32> = const { Cell::new(0) };
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// A projection a client rule reads: the page's view of an ingested projection
+    /// ([`crate::wire::ProjectionPage`], found by its `frame`) or a complete projection object
+    /// no store ingested, such as a test's.
+    #[wasm_bindgen(typescript_type = "ProjectionPage | ZoneSnapshot")]
+    pub type ProjectionArg;
+
+    #[wasm_bindgen(method, getter)]
+    fn frame(this: &ProjectionArg) -> Option<u32>;
 }
 
 /// How many projections the client rules deserialised from a page object since the page
@@ -52,42 +65,51 @@ pub fn projection_view_deserialisations() -> u32 {
     DESERIALISED.with(Cell::get)
 }
 
-/// Remembers the page's `view` of the ingested projection `decoded`: the rules below read
-/// `decoded` when the page hands them that view. The page completes a view only with the bag and
-/// quest sheets the store already holds, so `decoded` is what the view reads as.
-pub(crate) fn remember_view(view: JsValue, decoded: Rc<core::ZoneSnapshot>) {
+/// Remembers the decoded projection of the page's view `frame`: the rules below read `decoded`
+/// when the page hands them that view. The page completes a view only with the bag and quest
+/// sheets the store already holds, so `decoded` is what the view reads as.
+pub(crate) fn remember_view(frame: u32, decoded: Rc<core::ZoneSnapshot>) {
     VIEWS.with(|views| {
         let mut views = views.borrow_mut();
         if views.len() == REMEMBERED_VIEWS {
             views.pop_front();
         }
-        views.push_back((view, decoded));
+        views.push_back((frame, decoded));
     });
 }
 
 /// The projection a rule reads: an ingested view's decoded projection, otherwise (a projection
-/// no store ingested, such as a test's) the view deserialised. A tick's projection is handed to
-/// a dozen rules, and deserialising it from the page object cost thousands of calls into the
-/// page each time (#1257).
-pub(crate) fn core_snapshot(
-    snapshot: &Ts<ZoneSnapshot>,
-) -> Result<Rc<core::ZoneSnapshot>, JsError> {
-    let view = snapshot.js_value();
-    let remembered = VIEWS.with(|views| {
-        views
-            .borrow()
-            .iter()
-            .rev()
-            .find(|(kept, _)| *kept == view)
-            .map(|(_, decoded)| Rc::clone(decoded))
-    });
-    if let Some(decoded) = remembered {
-        return Ok(decoded);
+/// no store ingested, such as a test's) the object deserialised. A tick's projection is handed
+/// to a dozen rules, and deserialising it from the page object cost thousands of calls into the
+/// page each time (#1257); a view carries only its `frame` and the viewer's own state (#1084).
+pub(crate) fn core_snapshot(snapshot: &ProjectionArg) -> Result<Rc<core::ZoneSnapshot>, JsError> {
+    if let Some(frame) = snapshot.frame() {
+        return VIEWS
+            .with(|views| {
+                views
+                    .borrow()
+                    .iter()
+                    .rev()
+                    .find(|(kept, _)| *kept == frame)
+                    .map(|(_, decoded)| Rc::clone(decoded))
+            })
+            .ok_or_else(|| {
+                JsError::new(&format!("projection view {frame} is no longer retained"))
+            });
     }
     DESERIALISED.with(|count| count.set(count.get().wrapping_add(1)));
-    core::ZoneSnapshot::try_from(&snapshot.to_rust()?)
+    let value: &JsValue = snapshot.as_ref();
+    let complete: ZoneSnapshot = serde_wasm_bindgen::from_value(value.clone())?;
+    core::ZoneSnapshot::try_from(&complete)
         .map(Rc::new)
         .map_err(|error| JsError::new(&error))
+}
+
+/// The complete projection `snapshot` stands for (#1084): the page's view leaves out the units'
+/// records, chat and every event its panels do not answer, so tests and tools read them here.
+#[wasm_bindgen(js_name = completeProjection)]
+pub fn complete_projection(snapshot: ProjectionArg) -> Result<Ts<ZoneSnapshot>, JsError> {
+    Ok(ZoneSnapshot::from(core_snapshot(&snapshot)?.as_ref()).into_ts()?)
 }
 
 /// A list or optional result as a plain value, absent options as `null` like
@@ -162,7 +184,7 @@ impl From<hud::SlotState> for SlotState {
 
 /// The action bar for a projection: the viewer's class kit, slot by slot.
 #[wasm_bindgen(js_name = actionBar, unchecked_return_type = "SlotState[]")]
-pub fn action_bar(snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
+pub fn action_bar(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     let slots: Vec<SlotState> = hud::CombatHud::from_projection(&snapshot)
         .slots
@@ -232,14 +254,14 @@ fn combat_texts_js(texts: Vec<combat_text::CombatText>) -> Result<JsValue, JsErr
 
 /// The floating texts one projection's events produce, in event order.
 #[wasm_bindgen(js_name = combatTexts, unchecked_return_type = "CombatText[]")]
-pub fn combat_texts(snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
+pub fn combat_texts(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     combat_texts_js(combat_text::combat_texts(&snapshot))
 }
 
 /// Whether this projection interrupted the viewer's own cast.
 #[wasm_bindgen(js_name = viewerInterrupted)]
-pub fn viewer_interrupted(snapshot: Ts<ZoneSnapshot>) -> Result<bool, JsError> {
+pub fn viewer_interrupted(snapshot: ProjectionArg) -> Result<bool, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     Ok(combat_text::viewer_interrupted(&snapshot))
 }
@@ -273,7 +295,7 @@ impl CombatTextFeed {
 
     /// The texts a newer projection adds; none for one already taken.
     #[wasm_bindgen(unchecked_return_type = "CombatText[]")]
-    pub fn observe(&mut self, snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
+    pub fn observe(&mut self, snapshot: ProjectionArg) -> Result<JsValue, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
         combat_texts_js(self.feed.observe(&snapshot))
     }
@@ -375,7 +397,7 @@ impl ChatLog {
     }
 
     /// Takes a newer projection's chat; returns whether lines were added.
-    pub fn receive(&mut self, snapshot: Ts<ZoneSnapshot>) -> Result<bool, JsError> {
+    pub fn receive(&mut self, snapshot: ProjectionArg) -> Result<bool, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
         Ok(self.logs.receive_chat(&snapshot))
     }
@@ -430,7 +452,7 @@ impl PowerDraw {
         &mut self,
         slot: u8,
         ability: u32,
-        snapshot: Ts<ZoneSnapshot>,
+        snapshot: ProjectionArg,
         interface_open: bool,
     ) -> Result<bool, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
@@ -455,7 +477,7 @@ impl PowerDraw {
     /// Follows a projection; `true` if the draw just became impossible and was dropped.
     pub fn observe(
         &mut self,
-        snapshot: Ts<ZoneSnapshot>,
+        snapshot: ProjectionArg,
         interface_open: bool,
     ) -> Result<bool, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
@@ -677,7 +699,7 @@ impl MouseOwners {
         &mut self,
         slot: u8,
         ability: u32,
-        snapshot: Ts<ZoneSnapshot>,
+        snapshot: ProjectionArg,
         interface_open: bool,
     ) -> Result<Ts<AimPress>, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
@@ -701,7 +723,7 @@ impl MouseOwners {
     #[wasm_bindgen(js_name = aimLanding)]
     pub fn aim_landing(
         &self,
-        snapshot: Ts<ZoneSnapshot>,
+        snapshot: ProjectionArg,
         facing: u16,
     ) -> Result<Option<Vec<i32>>, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
@@ -776,7 +798,7 @@ impl MouseOwners {
         &mut self,
         kind: Ts<WheelKindName>,
         choices: Vec<String>,
-        snapshot: Ts<ZoneSnapshot>,
+        snapshot: ProjectionArg,
     ) -> Result<bool, JsError> {
         let wheel = match kind.to_rust()? {
             WheelKindName::Fixed => {
@@ -792,7 +814,7 @@ impl MouseOwners {
     }
 
     /// The open wheel, labelled for `snapshot`'s class, or `null`.
-    pub fn wheel(&self, snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
+    pub fn wheel(&self, snapshot: ProjectionArg) -> Result<JsValue, JsError> {
         let Some(wheel) = self.owners.wheel() else {
             return Ok(JsValue::NULL);
         };
@@ -870,7 +892,7 @@ impl MouseOwners {
     }
 
     /// Death or a stun in the projection ends the gesture without firing.
-    pub fn observe(&mut self, snapshot: Ts<ZoneSnapshot>) -> Result<Ts<EndedGesture>, JsError> {
+    pub fn observe(&mut self, snapshot: ProjectionArg) -> Result<Ts<EndedGesture>, JsError> {
         let snapshot = core_snapshot(&snapshot)?;
         Ok(EndedGesture::from(self.owners.observe(&snapshot)).into_ts()?)
     }
@@ -1146,7 +1168,7 @@ pub struct QuestNpc {
 
 /// The quest NPC Talk addresses: the selected NPC only, else the nearest quest NPC.
 #[wasm_bindgen(js_name = dialogNpc, unchecked_return_type = "QuestNpc | null")]
-pub fn dialog_npc(snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
+pub fn dialog_npc(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     let npc = quest::dialog_npc(&snapshot, &hosted_content()).map(|npc| QuestNpc {
         npc: npc.npc.get(),
@@ -1222,7 +1244,7 @@ pub fn mechanism_in_reach(x: i32, y: i32, z: i32) -> Result<JsValue, JsError> {
 /// The HUD lines of the shrine's seals and wards (#1019) in `snapshot`, at its tick: the shared
 /// client model's text.
 #[wasm_bindgen(js_name = shrineStatus)]
-pub fn shrine_status(snapshot: Ts<ZoneSnapshot>) -> Result<Vec<String>, JsError> {
+pub fn shrine_status(snapshot: ProjectionArg) -> Result<Vec<String>, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     Ok(quest::shrine_status(
         &snapshot.seals,
@@ -1325,7 +1347,7 @@ fn quest_entries(sheet: JsValue) -> Result<Vec<core::QuestEntry>, JsError> {
 /// everything again.
 #[wasm_bindgen(js_name = interactPress, unchecked_return_type = "InteractPress")]
 pub fn interact_press(
-    snapshot: Ts<ZoneSnapshot>,
+    snapshot: ProjectionArg,
     #[wasm_bindgen(unchecked_param_type = "QuestSheet | null")] sheet: JsValue,
 ) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
@@ -1344,7 +1366,7 @@ pub fn interact_press(
 /// `sheathe-first`.
 #[wasm_bindgen(js_name = nextInteraction, unchecked_return_type = "InteractPress")]
 pub fn next_interaction(
-    snapshot: Ts<ZoneSnapshot>,
+    snapshot: ProjectionArg,
     #[wasm_bindgen(unchecked_param_type = "QuestSheet | null")] sheet: JsValue,
 ) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;

@@ -30,7 +30,6 @@ use mmorpg_presentation::{
         FrameInput, SampledUnit, UnitFrame, UnitPresenter, Viewer, imported::Kind, player::Hat,
     },
 };
-use serde::Serialize;
 
 use crate::{
     scenery::{hosted_scenery, presented_content},
@@ -63,23 +62,10 @@ pub struct Units {
     /// Sound cues of the projections pushed since the page last took them (#447).
     audio: AudioCues,
     audio_ops: Vec<AudioOp>,
+    /// The cue kinds and keys of the plays the page took last (#1084).
+    audio_strings: String,
     /// Confirmed impacts of the projections pushed since the page last took them.
     impacts: VecDeque<[u32; 3]>,
-}
-
-/// One sound operation for the page's `game-audio` handle.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum AudioEntry<'a> {
-    Play {
-        key: &'a str,
-        kind: &'a str,
-        entity: u64,
-        position: [f32; 3],
-    },
-    Stop {
-        entity: u64,
-    },
 }
 
 /// The unit a page names by its kind code (0 player, 1 creature, 2 npc, 3 minion) and id.
@@ -123,6 +109,7 @@ impl Units {
             directory: Box::new([0; 15]),
             audio: AudioCues::default(),
             audio_ops: Vec::new(),
+            audio_strings: String::new(),
             impacts: VecDeque::new(),
         }
     }
@@ -268,25 +255,39 @@ impl Units {
         self.layout.reset();
     }
 
-    /// Takes the sound operations since the last call as a JSON array of
-    /// `{"play": {key, kind, entity, position}}` and `{"stop": {entity}}`.
-    pub fn take_audio(&mut self) -> String {
-        let entries: Vec<AudioEntry<'_>> = self
-            .audio_ops
-            .iter()
-            .map(|op| match op {
-                AudioOp::Play(cue) => AudioEntry::Play {
-                    key: &cue.key,
-                    kind: cue.kind,
-                    entity: cue.entity,
-                    position: cue.position,
-                },
-                AudioOp::Stop(entity) => AudioEntry::Stop { entity: *entity },
-            })
-            .collect();
-        let json = serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_owned());
-        self.audio_ops.clear();
-        json
+    /// Takes the sound operations since the last call as one number stream (#1084), in order:
+    /// `[0, entity, x, y, z]` to play a cue (position in metres) and `[1, entity]` to fade an
+    /// entity's voices. The plays' cue kinds and keys wait in [`Self::take_audio_strings`].
+    pub fn take_audio(&mut self) -> Vec<f64> {
+        let mut words = Vec::new();
+        self.audio_strings.clear();
+        for op in self.audio_ops.drain(..) {
+            #[allow(clippy::cast_precision_loss)]
+            match op {
+                AudioOp::Play(cue) => {
+                    let [x, y, z] = cue.position;
+                    words.extend([
+                        0.,
+                        cue.entity as f64,
+                        f64::from(x),
+                        f64::from(y),
+                        f64::from(z),
+                    ]);
+                    for text in [cue.kind, cue.key.as_str()] {
+                        self.audio_strings.push_str(text);
+                        self.audio_strings.push('\n');
+                    }
+                }
+                AudioOp::Stop(entity) => words.extend([1., entity as f64]),
+            }
+        }
+        words
+    }
+
+    /// The cue kind and key of each play the last [`Self::take_audio`] took, each line ended by
+    /// `\n`; empty when it took no play.
+    pub fn take_audio_strings(&mut self) -> String {
+        std::mem::take(&mut self.audio_strings)
     }
 
     /// Takes the confirmed impacts queued since the last call: `[kind (0 hit, 1 block), unit

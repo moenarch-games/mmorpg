@@ -10,7 +10,7 @@
 //! network payload. [`IngestWork`] counts that work for `.performance/contract.json`'s
 //! `projection-ingest` operation (`docs/PRESENTATION_WORKLOADS.md`).
 
-use std::{collections::VecDeque, rc::Rc};
+use std::{cell::Cell, collections::VecDeque, rc::Rc};
 
 use mmorpg_core::{TICK_HZ, ZoneSnapshot};
 
@@ -33,7 +33,13 @@ pub struct IngestWork {
     pub sheet_views: usize,
 }
 
-/// One ingested projection: its id for the unit presenter, and the page's view.
+thread_local! {
+    /// The next projection id: unique across every store of the page, so the client rules
+    /// find a view's decoded projection by its `frame` alone (#1084).
+    static NEXT_ID: Cell<u32> = const { Cell::new(0) };
+}
+
+/// One ingested projection: its id for the unit presenter, the page's view and its units.
 pub struct Ingested {
     pub id: u32,
     /// Whether the view carries the bag sheet (inventory, equipment, stats); otherwise it is
@@ -41,7 +47,10 @@ pub struct Ingested {
     pub bag: bool,
     /// Whether the view carries the quest sheet; otherwise it is unchanged and left out.
     pub quests: bool,
-    pub view: wire::ZoneSnapshot,
+    /// The page's view, whose `frame` is `id`.
+    pub view: wire::ProjectionPage,
+    /// The projection's units as packed records ([`crate::page_frame`]).
+    pub units: Vec<i32>,
 }
 
 /// One session's projection decoder and its recently decoded projections.
@@ -49,7 +58,6 @@ pub struct Ingested {
 pub struct ProjectionStore {
     decoder: mmorpg_protocol::SnapshotDecoder,
     retained: VecDeque<(u32, Rc<ZoneSnapshot>)>,
-    next_id: u32,
     work: IngestWork,
 }
 
@@ -104,12 +112,16 @@ impl ProjectionStore {
             )
         });
         let quests = previous.is_none_or(|previous| previous.quests != snapshot.quests);
-        let view = wire::ZoneSnapshot::view(&snapshot, bag, quests);
+        let id = NEXT_ID.with(|next| {
+            let id = next.get();
+            next.set(id.wrapping_add(1));
+            id
+        });
+        let view = wire::ProjectionPage::view(&snapshot, bag, quests, id);
+        let units = crate::page_frame::pack_units(&snapshot.entities);
         self.work.projections += 1;
         self.work.sheet_views +=
             usize::from(view.inventory.is_some()) + usize::from(view.quests.is_some());
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1);
         self.retained.push_back((id, Rc::new(snapshot)));
         if self.retained.len() > RETAINED_PROJECTIONS {
             self.retained.pop_front();
@@ -119,6 +131,7 @@ impl ProjectionStore {
             bag,
             quests,
             view,
+            units,
         }
     }
 
@@ -161,11 +174,17 @@ mod tests {
         let mut store = ProjectionStore::new();
         let ingested = store.ingest(&first).unwrap();
         assert!(ingested.bag && ingested.quests);
-        let full = wire::decode_snapshot(&first).unwrap();
+        let decoded = mmorpg_protocol::decode_snapshot(&first).unwrap();
         assert_eq!(
-            ingested.view, full,
-            "the first view is the complete projection"
+            ingested.view,
+            wire::ProjectionPage::view(&decoded, true, true, ingested.id),
+            "the first view carries both sheets"
         );
+        assert_eq!(
+            ingested.units,
+            crate::page_frame::pack_units(&decoded.entities)
+        );
+        let full = wire::decode_snapshot(&first).unwrap();
         let again = store.ingest(&first).unwrap();
         assert!(!again.bag && !again.quests);
         assert_eq!((&again.view.inventory, &again.view.quests), (&None, &None));

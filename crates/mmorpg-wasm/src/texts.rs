@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
-use crate::client_model::{core_snapshot, to_js};
+use crate::client_model::{ProjectionArg, core_snapshot, to_js};
 use crate::host::hosted_content;
-use crate::wire::{ErrorCode, ZoneSnapshot};
+use crate::wire::ErrorCode;
 
 /// The panel a refusal answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -52,7 +52,7 @@ pub struct HudTexts {
 
 /// The combat HUD's lines for one projection; the page reads it once per projection.
 #[wasm_bindgen(js_name = hudTexts, unchecked_return_type = "HudTexts")]
-pub fn hud_texts(snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
+pub fn hud_texts(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     let content = hosted_content();
     to_js(&HudTexts {

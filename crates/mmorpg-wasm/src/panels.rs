@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
-use crate::client_model::{core_snapshot, to_js};
+use crate::client_model::{ProjectionArg, core_snapshot, to_js};
 use crate::host::hosted_content;
-use crate::wire::{EntityRef, ZoneSnapshot};
+use crate::wire::EntityRef;
 
 /// Whether an aura helps its bearer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -246,7 +246,7 @@ pub fn views_of(snapshot: &core::ZoneSnapshot, content: &core::ZoneContent) -> P
 /// The minimap, unit-frame, waystone and loot views of one projection; the page reads it once
 /// per projection, however many frames and panels show it.
 #[wasm_bindgen(js_name = panelViews, unchecked_return_type = "PanelViews")]
-pub fn panel_views(snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
+pub fn panel_views(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     // The run ID is a `bigint`, as on the wire.
     Ok(views_of(&snapshot, &hosted_content()).serialize(
@@ -258,7 +258,7 @@ pub fn panel_views(snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
 
 /// What a press of Tab selects in `snapshot`, or `null` without a candidate.
 #[wasm_bindgen(js_name = nextTabTarget, unchecked_return_type = "EntityRef | null")]
-pub fn next_tab_target(snapshot: Ts<ZoneSnapshot>) -> Result<JsValue, JsError> {
+pub fn next_tab_target(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     to_js(&mmorpg_client_model::targeting::next_tab_target(&snapshot).map(EntityRef::from))
 }
