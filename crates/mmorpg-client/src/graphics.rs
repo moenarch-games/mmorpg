@@ -7,6 +7,7 @@ pub mod browser;
 mod particles;
 #[cfg(test)]
 mod profile;
+mod shadow;
 use crate::{
     ClientError,
     camera::CameraView,

@@ -5,6 +5,7 @@
 use super::{
     ClientError,
     particles::{Effects, STEP_SECONDS},
+    shadow,
 };
 use crate::{
     camera::CameraView,
@@ -23,10 +24,10 @@ use render_engine::{
     mesh::MeshData,
     renderer::{Renderer, Viewport},
     scene::{
-        Ambient, Camera, DayCycle, Fog, FogFalloff, Moon, PointLight, RAW_SUNLIGHT, Scene,
-        ShadowFilter, ShadowMapSizes, Sky, Sun, SunShadows, Tonemapping,
+        Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
+        Scene, ShadowFilter, ShadowMapSizes, Sky, Sun, SunShadows, Tonemapping,
     },
-    world::{Instance, InstanceId, MaterialId, MeshId, SkinId, TextureId, World},
+    world::{Instance, InstanceId, MaterialId, MeshId, ShadowCasting, SkinId, TextureId, World},
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -44,6 +45,10 @@ pub const DAY_CYCLE: DayCycle = DayCycle {
 /// lit windows glow in their own colour at night; by day the sun outshines them.
 pub const EMISSIVE_NITS: f32 = 80.0;
 /// Sun cascades sized for the gameplay camera, 4 to 30 m from the player.
+///
+/// Their cost controls are the browser's (`web/src/world/lighting.ts`, #1083; here #1335): a
+/// caster under [`shadow::MIN_CASTER_TEXELS`] of a cascade casts nothing there, and the far
+/// cascades take turns ([`shadow::CASCADE_UPDATE_INTERVALS`]).
 pub const SUN_SHADOWS: SunShadows = SunShadows {
     num_cascades: 4,
     min_distance: 0.2,
@@ -52,6 +57,8 @@ pub const SUN_SHADOWS: SunShadows = SunShadows {
     overlap_proportion: 0.2,
     depth_bias: 0.02,
     normal_bias: 1.8,
+    min_caster_texels: shadow::MIN_CASTER_TEXELS,
+    cascade_update_intervals: shadow::CASCADE_UPDATE_INTERVALS,
 };
 const NEAR_PLANE_METRES: f32 = 0.2;
 
@@ -65,6 +72,8 @@ struct HudInstance {
 
 struct CachedMesh {
     id: MeshId,
+    /// A skinned draw's simplified shadow proxies (#1335), per sun cascade; `None` casts `id`.
+    proxies: [Option<MeshId>; MAX_CASCADES],
     source: Weak<Mesh>,
     used: bool,
     /// Live cached batches whose instances use this mesh.
@@ -124,6 +133,15 @@ fn linear(c: f32) -> f32 {
 }
 fn linear3(c: [f32; 3]) -> Vec3 {
     Vec3::from(c.map(linear))
+}
+
+/// The shadow proxies of a skinned opaque draw's mesh `data` (#1335), uploaded: units cast
+/// their simplified bind pose ([`shadow::unit_proxies`]). Every other draw casts its own mesh.
+fn proxies(world: &mut World, draw: &SceneDraw, data: &MeshData) -> [Option<MeshId>; MAX_CASCADES] {
+    if draw.skin.is_none() || draw.material.opacity < 1. {
+        return [None; MAX_CASCADES];
+    }
+    shadow::unit_proxies(world, data)
 }
 
 /// render-engine's mesh for a draw's mesh: a skinned draw's bind pose with its joints and
@@ -547,6 +565,7 @@ impl NatureGpu {
                 material,
                 world_from_local,
                 skin: None,
+                shadow: ShadowCasting::ALL,
             });
         }
     }
@@ -795,7 +814,9 @@ impl FrameRenderer {
 
     /// The mesh handle for `draw`: uploaded once per resource and rewritten in place when the
     /// resource's geometry changed. Skinned units keep their bind pose; only their palettes move.
-    fn mesh(&mut self, draw: &SceneDraw) -> MeshId {
+    /// With it the mesh's shadow proxies per sun cascade: a skinned draw's simplified bind pose
+    /// (#1335), made with the mesh.
+    fn mesh(&mut self, draw: &SceneDraw) -> (MeshId, [Option<MeshId>; MAX_CASCADES]) {
         let source = Arc::downgrade(&draw.mesh);
         if let Some(cached) = self.meshes.get_mut(&draw.resource_key) {
             cached.used = true;
@@ -804,7 +825,7 @@ impl FrameRenderer {
                 {
                     self.observation[1] += 1;
                 }
-                return cached.id;
+                return (cached.id, cached.proxies);
             }
             cached.source = source;
             let data = draw_mesh_data(draw);
@@ -814,7 +835,9 @@ impl FrameRenderer {
                 self.observation[2] += (data.positions.len() * 64 + data.indices.len() * 4) as u64;
             }
             self.world.set_mesh(cached.id, &data);
-            return cached.id;
+            shadow::remove_proxies(&mut self.world, cached.proxies);
+            cached.proxies = proxies(&mut self.world, draw, &data);
+            return (cached.id, cached.proxies);
         }
         let data = draw_mesh_data(draw);
         #[cfg(test)]
@@ -823,16 +846,18 @@ impl FrameRenderer {
             self.observation[2] += (data.positions.len() * 64 + data.indices.len() * 4) as u64;
         }
         let id = self.world.add_mesh(&data);
+        let proxies = proxies(&mut self.world, draw, &data);
         self.meshes.insert(
             draw.resource_key.clone(),
             CachedMesh {
                 id,
+                proxies,
                 source,
                 used: true,
                 batches: 0,
             },
         );
-        id
+        (id, proxies)
     }
 
     /// The figure's skin for a skinned draw, its palette uploaded when it changed.
@@ -914,11 +939,17 @@ impl FrameRenderer {
     }
 
     fn instance(&mut self, draw: &SceneDraw) -> Instance {
+        let (mesh, proxies) = self.mesh(draw);
         Instance {
-            mesh: self.mesh(draw),
+            mesh,
             material: self.material(&draw.material),
             world_from_local: Mat4::from_cols_array(&draw.model.elements),
             skin: draw.skin.as_ref().map(|skin| self.skin(skin)),
+            shadow: ShadowCasting {
+                sun_cascades: shadow::sun_cascades(&draw.id),
+                proxies,
+                ..ShadowCasting::ALL
+            },
         }
     }
 
@@ -1129,6 +1160,7 @@ impl FrameRenderer {
             cached.used = false;
             if !keep {
                 world.remove_mesh(cached.id);
+                shadow::remove_proxies(world, cached.proxies);
             }
             keep
         });

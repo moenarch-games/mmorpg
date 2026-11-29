@@ -244,7 +244,20 @@ Beside it, the three.js client at the same named viewpoints (`scripts/profile-br
 What the comparison does and does not show:
 
 - The same frames cost the browser's main thread about half at the starter camera and 3 to 24 % less at the other four viewpoints. That is far from the 2 to 3 ms a synthetic scene of Greyhaven's counts takes (render-engine #172): real frames spend 3.3 to 3.6 ms in render-engine's `prepare` (22 000 instances culled on the CPU in five views, about 0.9 MB of instance and joint uploads; 2.2 to 2.5 ms natively) and 1.7 ms building the frame.
-- The two do not draw the same shadows. The native path draws four cascades every frame, 2 100 to 3 000 shadow draws and 4.7 to 7.0 M shadow triangles; the three.js client draws three cascades, two of them every other frame, with casters culled by size and replaced by proxies. The spike pays for five times the shadow triangles in the same main-thread time.
+- The two did not draw the same shadows: the native path drew four cascades every frame, 2 100 to 3 000 shadow draws and 4.7 to 7.0 M shadow triangles, where the three.js client draws three cascades, two of them every other frame, with casters culled by size and replaced by proxies. Since #1335 the native path uses the same controls (render-engine `c8e2c03`, below).
 - GPU time is not measured in the browser here (the frame's timestamp queries are read with a blocking wait natively). Frames submitted back to back complete in 7.9 to 8.5 ms each, so the pipeline is bound by the main thread; natively the same views take 3.7 to 5.9 ms of GPU time, the three.js client 10 to 14 ms.
 - Building the module with WebAssembly SIMD (`-C target-feature=+simd128`) changes nothing measurable (`prepare` 3.2 to 3.6 ms against 3.2 to 3.6 ms, one run each on render-engine `d4a5e2d`): the culling is scalar code.
 - Missing from the browser frame: the interface and HUD, input, picking, audio and everything the page does besides drawing (the three.js client's whole frame is 9 to 18 ms at these viewpoints). Chromium only; Firefox was not run.
+
+**Shadow cost controls (#1335, 2026-11-29):** render-engine `c8e2c03` (from `9adf005`, which also brings its grid-cell culling of retained instances, #183) with the browser's controls natively (`docs/NATIVE_CLIENT.md`): caster culling under 2 texels, the three far cascades every other frame, small detail in the near cascades and simplified unit proxies. One run each before and after, RTX 3060 Ti, 1280×720, another worker's GPU jobs running beside the baseline (wall times are noisy; GPU pass and `prepare` medians are the comparable figures). Shadow draws and triangles are the last frame's, so they depend on which far cascades it redrew.
+
+| View | Native shadow pass (ms) | Native `prepare` (ms) | Shadow draws | Shadow triangles | Spike `prepare` (ms) | Spike render (ms) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `hub` | 2.09 → 1.22 | 2.92 → 1.18 | 2 954 → 1 739 | 7.0 M → 4.1 M | 3.76 → 2.38 | 7.68 → 6.20 |
+| `woods` | 2.01 → 1.23 | 2.80 → 1.35 | 2 322 → 1 170 | 6.7 M → 4.3 M | 3.81 → 2.53 | 7.41 → 6.29 |
+| `vale` | 1.46 → 0.75 | 2.56 → 1.29 | 2 166 → 934 | 4.7 M → 2.9 M | 3.64 → 2.43 | 7.33 → 6.54 |
+| `lake` | 1.85 → 1.16 | 2.73 → 1.29 | 2 068 → 999 | 6.2 M → 4.1 M | 3.92 → 2.34 | 7.29 → 5.46 |
+| `starter` | 2.24 → 1.08 | 2.84 → 1.47 | 2 787 → 1 697 | 6.3 M → 3.6 M | 4.12 → 2.84 | 8.08 → 7.16 |
+| `crowd` (64 players) | 4.02 → 1.97 | 3.45 → 2.27 | 3 162 → 1 968 | 12.8 M → 5.4 M | 5.27 → 4.24 | 9.96 → 8.84 |
+
+The lit passes are unchanged within noise, and `greyhaven_lighting_shots` before and after differ by at most 0.43 of 255 on average (at most 0.05 % of pixels by more than 24, faint far-cascade edges at the lake): no shadow near the camera is lost. The spike's wall time per frame stayed at 10 to 17 ms and its `Presentation::frame` rose 0.5 to 0.8 ms in that run, which this change does not touch.
