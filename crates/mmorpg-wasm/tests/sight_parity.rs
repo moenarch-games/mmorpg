@@ -27,10 +27,12 @@ use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost};
 /// The script: the arcanist targets a crate by the smithy (prop 901) and walks south-east
 /// from the spawn plaza, then turns toward the crates; its Firebolt from the open strikes one.
 /// It walks on behind the inn, targets the crate beside it (prop 900) and turns toward it; the
-/// inn stops that Firebolt (#517: missiles fly where the caster faces).
+/// inn stops that Firebolt (#517: missiles fly where the caster faces). The first aims at the
+/// crate's north half, clear of the cart in front of the inn (#683: sliding past the keep's
+/// drawn buttresses leaves the caster 5 cm further south than past its old box).
 const MOVES: [(u64, i8, u16); 4] = [
     (0, 1, 24_576),
-    (160, 0, 13_725),
+    (160, 0, 13_937),
     (290, 1, 24_576),
     (340, 0, 11_649),
 ];

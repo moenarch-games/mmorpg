@@ -107,7 +107,8 @@ fn the_hoist_sweeps_only_its_own_shaft_and_tops_out_at_the_gallery() {
         [0, 1, 2].map(|axis| hoist.low[axis].min(hoist.high[axis]) - hoist.half_extents[axis]);
     let max =
         [0, 1, 2].map(|axis| hoist.low[axis].max(hoist.high[axis]) + hoist.half_extents[axis]);
-    for collider in content.definition().colliders() {
+    // The structures stand at their placements (#683); their drawn collision is checked below.
+    for collider in &greyhaven_vale::placements(content.definition().colliders()) {
         let overlaps = (0..3).all(|axis| {
             collider.position[axis] - collider.half_extents[axis] < max[axis]
                 && collider.position[axis] + collider.half_extents[axis] > min[axis]
@@ -116,10 +117,27 @@ fn the_hoist_sweeps_only_its_own_shaft_and_tops_out_at_the_gallery() {
         let ground = collider.position[1] + collider.half_extents[1] <= 0;
         assert!(!overlaps || ground, "collider {} in the shaft", collider.id);
     }
-    let windmill = content
+    // The windmill collides as the fort art draws it: only its door frame's 5 cm reaches into
+    // the shaft beside its south face, no room for anyone.
+    let drawn = content
         .definition()
-        .colliders()
+        .static_meshes()
         .iter()
+        .find(|mesh| mesh.id == greyhaven_vale::ids::WINDMILL)
+        .unwrap();
+    for vertex in &drawn.vertices {
+        let world: [i32; 3] = std::array::from_fn(|axis| vertex[axis] + drawn.position[axis]);
+        let depth = (0..3)
+            .map(|axis| (world[axis] - min[axis]).min(max[axis] - world[axis]))
+            .min()
+            .unwrap();
+        assert!(
+            depth <= 6,
+            "the windmill reaches {depth} into the shaft at {world:?}"
+        );
+    }
+    let windmill = greyhaven_vale::structure_footprints()
+        .into_iter()
         .find(|collider| collider.id == greyhaven_vale::ids::WINDMILL)
         .unwrap();
     assert_eq!(

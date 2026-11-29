@@ -39,17 +39,19 @@ pub const BASIN_ROCKS: std::ops::RangeInclusive<u32> = 65094..=65102;
 /// ([`dressing_grips`], #1195).
 pub const BASIN_CRAGS: std::ops::RangeInclusive<u32> = 65030..=65032;
 
-/// The committed collision generated from the world dressing's art (#683): each placed rock's
-/// asset collision mesh, scaled and turned by its placement by
-/// `content/greyhaven/authoring/dressing_collision.py`. The zone reads only this reviewed
-/// output, never the art, so a new art release changes no collision until it is regenerated.
-/// Its `generator` and `sources` (the descriptor and bundle digests) are for review only.
+/// The committed collision generated from the world dressing's art (#683): each placed asset's
+/// collision mesh, scaled and turned by its placement by `content/greyhaven/authoring/collision.py`,
+/// the one generator. The zone reads only this reviewed output, never the art, so a new art
+/// release changes no collision until it is regenerated. Its `generator` and `sources` (the
+/// descriptor and bundle digests) are for review only.
 #[derive(serde::Deserialize)]
 struct Generated {
+    /// The colliders a placement only stands over (a fence's box) that climb as its asset.
+    grips: Vec<(u32, GripName)>,
     meshes: Vec<GeneratedMesh>,
 }
 
-/// One generated mesh with its placement's climbable or sheer setting (#1195).
+/// One generated mesh with its placement's or asset's grip (#1195, #683).
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GeneratedMesh {
@@ -58,15 +60,30 @@ struct GeneratedMesh {
     vertices: Vec<[i32; 3]>,
     triangles: Vec<[u32; 3]>,
     #[serde(default)]
-    grip: Option<DressingGrip>,
+    grip: Option<GripName>,
 }
 
-/// A dressing placement's `grip` (#1195): rough rock climbs, sheer rock does not.
+/// A generated collider's grip (#1195, #683): sheer does not climb.
 #[derive(Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum DressingGrip {
+enum GripName {
     Rock,
+    Timber,
+    Ladder,
+    Rope,
     Sheer,
+}
+
+impl GripName {
+    const fn climbs(self) -> Option<crate::Grip> {
+        match self {
+            Self::Rock => Some(crate::Grip::Rock),
+            Self::Timber => Some(crate::Grip::Timber),
+            Self::Ladder => Some(crate::Grip::Ladder),
+            Self::Rope => Some(crate::Grip::Rope),
+            Self::Sheer => None,
+        }
+    }
 }
 
 fn generated() -> Generated {
@@ -91,28 +108,34 @@ pub fn dressing_meshes() -> Vec<StaticMesh> {
         .collect()
 }
 
-/// The climbable world dressing (#1195): every generated collider whose placement sets
-/// `"grip": "rock"`, with that grip. The setting lives with the art's placement, not in a
-/// collider-ID range, so a rock's climbability is reviewed with its layout.
+/// The climbable world dressing (#1195, #683): every generated collider, and every collider a
+/// placement stands over, that climbs by its placement's grip or its asset's, with that grip.
+/// The setting lives with the art's data, not in a collider-ID range, so what climbs is reviewed
+/// with the art and its layout.
 #[must_use]
 pub fn dressing_grips() -> Vec<(u32, crate::Grip)> {
-    generated()
+    let generated = generated();
+    generated
         .meshes
         .into_iter()
-        .filter_map(|mesh| match mesh.grip? {
-            DressingGrip::Rock => Some((mesh.id, crate::Grip::Rock)),
-            DressingGrip::Sheer => None,
-        })
+        .filter_map(|mesh| Some((mesh.id, mesh.grip?.climbs()?)))
+        .chain(
+            generated
+                .grips
+                .into_iter()
+                .filter_map(|(id, grip)| Some((id, grip.climbs()?))),
+        )
         .collect()
 }
 
+/// Every generated collision mesh but the walk-in roofs: the world dressing's and the
+/// structures' (#683).
 #[must_use]
 pub fn meshes() -> Vec<StaticMesh> {
-    let meshes: Vec<StaticMesh> = serde_json::from_str(include_str!(
-        "../../../content/collision/greyhaven-fort.json"
-    ))
-    .expect("committed Greyhaven fortification geometry is valid");
-    meshes.into_iter().chain(dressing_meshes()).collect()
+    dressing_meshes()
+        .into_iter()
+        .chain(super::structures::meshes())
+        .collect()
 }
 
 /// The art kit dresses these bodies; rock outcrops retain the shared rock material.
@@ -140,9 +163,19 @@ pub fn dresses(id: u32) -> bool {
         .contains(&id)
 }
 
+/// The Redbrand camp's fire pit (#305): its placement, which clients draw and the zone makes
+/// collide as drawn ([`super::structures`]).
+pub const REDBRAND_FIRE_FOOTPRINT: StaticCollider = StaticCollider {
+    id: REDBRAND_FIRE,
+    position: [6_900, 1_105, -16_200],
+    half_extents: [65, 10, 65],
+};
+
+/// The fort's structure boxes as their placements: the palisade, windmill, well and tents are
+/// the authored fort's bodies ([`super::structures::fort_bodies`]), so they keep no box; the keep
+/// stands on the ground, and the four watchtowers and the camp's fire pit join it. Every one
+/// collides as its art draws it ([`super::structures`]), never as these boxes.
 pub(super) fn apply(colliders: &mut Vec<StaticCollider>) {
-    // Palisade, windmill, well and tent boxes are replaced by authored meshes
-    // with the same stable IDs. Conservative bounds must never become physical wall boxes.
     colliders.retain(|c| {
         !super::ids::PALISADE.contains(&c.id)
             && c.id != super::ids::WINDMILL
@@ -162,4 +195,5 @@ pub(super) fn apply(colliders: &mut Vec<StaticCollider>) {
                 half_extents: [140, 275, 140],
             }),
     );
+    colliders.push(REDBRAND_FIRE_FOOTPRINT);
 }

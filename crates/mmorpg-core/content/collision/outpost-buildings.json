@@ -1,5 +1,5 @@
 {
-"generator":"content/greyhaven/authoring/building_collision.py",
+"generator":"content/greyhaven/authoring/collision.py","generated":"outpost-buildings",
 "sources":{"outpost-descriptor":{"bundle":"34bdfcc2c49a88db04ff5a786be5bbedeaa8c7264fdd8dea16dc6f6d9fdbb881","descriptor":"a53d67ac200d4f3fc8c4a60fe120acb3807a1090ba4cca930428bca7bdc7f216"}},
 "templates":{
 "farmhouse":{"half":[400,350],"parts":[

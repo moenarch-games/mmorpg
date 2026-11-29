@@ -24,7 +24,7 @@ keeps the rope up its smooth overhanging face (#621), down to the crown of its b
    (`6300` + its index in `highlands::CRAGS`); the others take the next free IDs from `6318`.
    The ivy is placed down a near-vertical face of the crag's buttress, on the face's generated
    collision, and has no collider.
-3. `python3 content/greyhaven/authoring/dressing_collision.py` generates the colliders, each
+3. `python3 content/greyhaven/authoring/collision.py` generates the colliders, each
    with its placement's grip, from the kit's collision meshes; review its diff.
 
 In Blender each crag is drawn in the collection `Highland crags as outcrop groups (1195)`: the
@@ -223,7 +223,7 @@ def ground(site, x, z):
 
 def frame(yaw_degrees, scale):
     """The asset-to-world turn and scale of a placement, as a function of a local point in
-    metres: dressing_collision.py's and `Placed::frame`'s (+Z turns toward +X)."""
+    metres: collision.py's and `Placed::frame`'s (+Z turns toward +X)."""
     turn = round(yaw_degrees % 360 / 360 * 65536) % 65536 / 65536 * math.tau
     c, s = math.cos(turn), math.sin(turn)
     sx, sy, sz = (v / 1000 for v in scale)

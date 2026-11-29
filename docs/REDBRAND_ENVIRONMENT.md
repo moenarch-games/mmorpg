@@ -223,9 +223,10 @@ bound seams and closed flaps; the crates have plank faces, frames, braces and ir
 These remain MIT-authored assets on the existing native/browser import path. No tent
 interiors, inventory or new gameplay interactions are introduced.
 
-Each tent retains its ID (420–422), site, footing and 2.2 m peak. A simplified closed
-pentagonal prism in `greyhaven-fort.json` replaces its old box; the decorative folds are
-independent of this collision. This removes invisible upper box corners while keeping the
+Each tent retains its ID (420–422), site, footing and 2.2 m peak. It collides as the hulls of
+its drawn canvas and poles (#683, generated into `structures.json` from the authored fort
+bundle, [STATIC_COLLISION.md](STATIC_COLLISION.md)), which replaced its old box and the
+hand-made prism that followed it. This removes invisible upper box corners while keeping the
 closed canvas solid. The crate colliders retain their existing positions and dimensions.
 The existing resource manifest records thirteen ordinary glTF resources, including the
 new canvas maps. Content revision is derived from the new immutable geometry; protocol and

@@ -7,8 +7,8 @@
 //! - **Ropes.** Each rope collider ([`PropKind::Rope`], `Grip::Rope`) is a `rope-end`, 1.2 m
 //!   `rope-section`s and a `rope-anchor` whose beam sits just under the face's top, the rope's
 //!   axis 0.30 m in front of the face (the collider's front). The end hangs clear of the ground.
-//! - **Ivy.** A few climbable faces ([`COVERS`]: palisade faces) and the
-//!   boundary climbing routes on the terrain wear climbing ivy, a `vine-3m` cover on a low face
+//! - **Ivy.** The climbable faces [`COVERS`] lists (none since the palisades became sheer,
+//!   #683) and the boundary climbing routes on the terrain wear climbing ivy, a `vine-3m` cover on a low face
 //!   or `vine-strip`s capped by a `vine-top`, so a climbable route reads from about 20 m. A few
 //!   climbable highland crags and Redbrand Hollow cliffs wear the same ivy as world dressing on
 //!   their sculpted rock (#1195, `content/greyhaven/dressing/crags.json` and `hollow-cliffs.json`).
@@ -73,13 +73,11 @@ const STEEP: f64 = 1.;
 /// along the face in metres from the face's centre)`.
 pub type Cover = (u32, [i32; 2], &'static [f64]);
 
-/// The covered collider faces (#621), each a route two strips wide: the Outpost palisade's
-/// north wall from inside and its east wall from outside. The highland crags' and the Redbrand
-/// Hollow's ivy is world dressing on their sculpted rock (#1195).
-pub const COVERS: [Cover; 2] = [
-    (*ids::PALISADE.start(), [0, 1], &[8.0, 9.0]),
-    (*ids::PALISADE.start() + 6, [1, 0], &[-4.0, -3.0]),
-];
+/// The covered collider faces (#621), each a route two strips wide. None today: the Outpost
+/// palisade's two ivy routes went when palisades became sheer (#683, owner decision 2026-11-29).
+/// The highland crags' and the Redbrand Hollow's ivy is world dressing on their sculpted rock
+/// (#1195).
+pub const COVERS: [Cover; 0] = [];
 /// Each boundary climbing route on the terrain wears three strips up its middle.
 const ROUTE_STRIPS: [f64; 3] = [-1., 0., 1.];
 
@@ -502,9 +500,8 @@ mod tests {
             });
             assert!(on.count() >= 6, "{route:?}");
         }
-        assert!(ivy.iter().any(|p| p.entry == VINE_3M));
-        assert!(ivy.iter().filter(|p| p.entry == VINE_TOP).count() >= 9);
-        // Every covered face is climbable: the ivy marks routes, never sheer rock.
+        // Every covered face is climbable: the ivy marks routes, never sheer rock or a palisade
+        // (#683).
         for (id, ..) in COVERS {
             assert!(scenery.climbing().collider(id).is_some(), "{id}");
         }

@@ -17,34 +17,79 @@ floor slabs meeting the 11 m terrace and a 2.2 m elevated shelf with a sloping
 approach. There is 2 m clearance below the shelf and 2.3 m above it. The entrance,
 chambers, garrison and sealed deeper-dungeon threshold retain their existing roles.
 
-The same path also carries Greyhaven's simplified architecture and bank outcrops in
-`greyhaven-fort.json`, and the joined rock cover above the existing flooded Sunken Shrine
-in `sunken-shore.json`. The latter retains roof IDs 580–596 and the tunnel/air-room clearance;
-its Blender source is `content/greyhaven/authoring/sunken_shore.py`.
+The same path also carries the joined rock cover above the existing flooded Sunken Shrine in
+`sunken-shore.json`. It retains roof IDs 580–596 and the tunnel/air-room clearance; its
+Blender source is `content/greyhaven/authoring/sunken_shore.py`.
 
-`greyhaven-dressing.json` is generated, not hand-authored (#683): the world dressing's rocks
-(`content/greyhaven/dressing/*.json`) collide as their kit asset's `collisionMesh` scaled
-and turned by their placement. Rerun `python3 content/greyhaven/authoring/dressing_collision.py`
-after `scripts/fetch-bundles.sh` when a placement or the art changes, and review the diff:
-each mesh is one line, and the header names the descriptor and bundle digests it came from.
-The zone only ever reads the committed file, so a new art release never changes collision
-on its own. The asset meshes are closed and outward wound and leave the apron and rubble out,
-so characters walk onto them.
+## World structures: one generator from the art
 
-`outpost-buildings.json` is generated the same way for the Outpost kit's buildings (#683, owner
-decision 2026-11-29: structures collide as their models are drawn). `python3
-content/greyhaven/authoring/building_collision.py` turns each module of the house, smithy and
-farmhouse compositions (`content/greyhaven/authoring/outpost-buildings.json`) into the
-composition's frame as its descriptor's collision proxies: walls round the doorway, corner posts,
-triangular gables, the roof's pitched prisms, the chimney and the door leaf, each marked as inside
-the footprint, outside it or the door. `greyhaven_vale::kit_buildings` places them at every
-building's frame. A walk-in cottage or farmhouse is one mesh per module with its door left out
-(`ids::COTTAGE_MODULES`); a closed Outpost house, a layout house or the smithy is one mesh with
-the house's own ID for its footprint and shut door (so its bounds stay its footprint up to the
-ridge) plus its corner posts, chimney and verges (`ids::OUTPOST_HOUSE_PARTS`). The layout moves
-and copies the houses' boxes and its compile places their collision where they end up, and a
-scenery test checks that every module the world dressing draws stands in the frame its collision
-does. The kit draws these meshes, so scenery leaves them out of its drawn collision surfaces.
+World structures collide as their art draws them, through one path (#683, owner decision
+2026-11-29). **One generator**, `python3 content/greyhaven/authoring/collision.py` (after
+`scripts/fetch-bundles.sh`), reads the art and writes three committed files here. The zone
+only places them. Neither core nor any host links presentation, and the zone reads only the
+committed output, so a new art release changes no collision until the generator is rerun and
+its diff reviewed. Each mesh or part is one line, and each file's header names the
+descriptor, bundle and art digests it came from.
+
+- `greyhaven-dressing.json`: each world dressing placement (`content/greyhaven/dressing/*.json`)
+  that names a `collider` collides as its kit asset's `collisionMesh` (or its solid
+  `collisionProxies` boxes), scaled and turned by the placement. The asset meshes are closed
+  and outward wound and leave the apron and rubble out, so characters walk onto them.
+- `outpost-buildings.json`: the Outpost kit's house, smithy and farmhouse compositions
+  (`content/greyhaven/authoring/outpost-buildings.json`) as their modules' collision proxies in
+  the composition's frame: walls round the doorway, corner posts, triangular gables, the roof's
+  pitched prisms, the chimney and the door leaf. Each part is marked as inside the footprint,
+  outside it or the door. `greyhaven_vale::kit_buildings` places them at every building's
+  frame:
+  - a walk-in cottage or farmhouse is one mesh per module with its door left out
+    (`ids::COTTAGE_MODULES`);
+  - a closed Outpost house, a layout house or the smithy is one mesh with the house's own ID
+    for its footprint and shut door, plus its corner posts, chimney and verges
+    (`ids::OUTPOST_HOUSE_PARTS`).
+
+  The layout moves and copies the houses' boxes, and its compile places their collision where
+  they end up.
+- `structures.json`: every structure no kit declares collision for collides as the convex hulls
+  of the objects it draws (`greyhaven_vale::structures`):
+  - The authored fort bundle (`web/public/authored/greyhaven-fort`, from `fortifications.py`)
+    draws the Outpost's keep, palisade, towers and gates, Millbrook's barn and windmill, the
+    brook mill and the Hollow camp. The generator splits the art into its separate objects and
+    hulls each one. Each object goes to the body whose region in
+    `content/greyhaven/fort-bodies.json` holds it, which keeps the bodies' IDs.
+  - The procedural models (keeps and towers, barns, windmills, wells, tents, campfires,
+    palisades, gate posts, gravestones and ruins) are hulled from the parts presentation draws
+    as final art. `mmorpg-presentation`'s `export-structure-parts` example records them, and the
+    generator runs it. Trim (doors, windows, banners, mouldings) is drawn but adds no
+    collision, and a tower leaves a crenel where its ladder or rope tops out.
+  - The walk-in inn's and Elden's house's roofs are one hull each of their bundles' `roof` and
+    ceiling-board entries, in the building's frame (`roofs`). They are solid from the ceiling
+    up to the ridge and out to the eaves, so nobody jumps up through them.
+
+  Paper-thin decals (under 3 cm) do not collide. Neither does a post, beam or jamb under 25 cm
+  thick on the face of a 1 m mass: whoever walks along a timber-framed wall slides along it.
+
+Each such structure's old box survives only as its **placement**
+(`greyhaven_vale::structure_footprints`, `greyhaven_vale::placements`): the footprint scenery
+draws the model at, levels the ground under and keeps scatter off. It is never a collider. The
+zone's colliders hold the generated meshes' conservative bounds, and the physics adapter
+collides with their triangles. Scenery leaves the kit buildings' and procedural structures'
+meshes out of its drawn collision surfaces; the fort's stay as its fallback while its bundle
+is not drawn.
+
+**Climbability is the art's property** in the same data: rock, timber, ladder, rope or sheer,
+sheer by default.
+
+- A kit asset that declares a climbing grip (`climb.grip`, or a `ladder` proxy) climbs so.
+- `content/greyhaven/authoring/asset-grips.json` names the grips of assets whose descriptors do
+  not declare one yet: the settlement props' fence is timber.
+- A dressing placement's `grip` overrides both.
+
+A climbing collider carries its grip in `greyhaven-dressing.json`: on its mesh, or in `grips`
+for a box a placement only stands over, such as a fence. `greyhaven_vale::climbing()` lists no
+collider IDs. It reads these grips, the authored rock's (`cave`, `basin_rim`), and the
+placements that are climbing aids or rough rock themselves: the ladders, the ropes and the
+Vale's rough rocks. Buildings, towers and palisades are sheer. A palisade collides as its
+pointed stakes, so its top offers no ledge to mantle onto and stands beyond a jump.
 
 `cave::collision_meshes()` embeds the JSON at compile time; `base_definition()`
 adds it through `ZoneDefinition::with_static_meshes()`. Outpost layout compilation

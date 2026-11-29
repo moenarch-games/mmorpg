@@ -40,8 +40,8 @@ fn vale_colliders() -> &'static [StaticCollider] {
 }
 
 fn inn_aware_colliders() -> Vec<StaticCollider> {
-    let mut colliders: Vec<_> = greyhaven_vale_definition()
-        .colliders()
+    // The structures that collide as they are drawn (#683) stand at their placements.
+    let mut colliders: Vec<_> = greyhaven_vale::placements(greyhaven_vale_definition().colliders())
         .iter()
         .filter(|collider| {
             !ids::INN_PARTS.contains(&collider.id)

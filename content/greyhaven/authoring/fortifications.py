@@ -8,7 +8,9 @@ from mathutils import Vector
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 OUT = ROOT / 'web/public/authored/greyhaven-fort'
 OUT.mkdir(parents=True, exist_ok=True)
-COLLISION = ROOT / 'crates/mmorpg-core/content/collision/greyhaven-fort.json'
+# Collision is not authored here (#683): content/greyhaven/authoring/collision.py generates it from
+# the exported art, each body taking the objects in its region of content/greyhaven/fort-bodies.json.
+# The simplified solids recorded below only shaped the art's old collision and are no output.
 COLLECTION = 'Greyhaven authored fortifications'
 old = bpy.data.collections.get(COLLECTION)
 if old:
@@ -670,10 +672,9 @@ manifest=dict(assets=[dict(key='greyhaven.fort.settlement',variant='default',pat
 (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 # The basin crags (65030-65032), basin buttresses (65094-65102), brook spurs (65128-65136) and
 # Stillwater shore rocks (65070-65093) are world dressing now (#683):
-# content/greyhaven/dressing/vale.json places the crag kit's outcrops and talus, and
-# dressing_collision.py generates their collision from the art.
-COLLISION.write_text(json.dumps(collision,separators=(',',':'))+'\n')
-print('Authored',len(o.data.polygons),'faces;',len(collision),'simplified collision meshes;',len(resources),'resources.')
+# content/greyhaven/dressing/vale.json places the crag kit's outcrops and talus. collision.py
+# generates their collision, and this bundle's, from the art: rerun it after this script.
+print('Authored',len(o.data.polygons),'faces;',len(resources),'resources.')
 
 # Authoring-only preview of the existing shared animated sail assembly; excluded from glTF.
 # The game keeps Motion::Sail and reduced-motion behaviour in mmorpg-presentation.

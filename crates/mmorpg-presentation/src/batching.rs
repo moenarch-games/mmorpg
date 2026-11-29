@@ -62,6 +62,9 @@ pub struct Batcher {
     instances: Vec<InstanceBatch>,
     /// Each instance batch's index in `instances`, by key.
     instance_keys: BTreeMap<String, usize>,
+    /// When set, every procedural part a structure draws as its final art is also recorded here
+    /// (#683): the offline collision generator's view of what the models draw.
+    pub(crate) drawn: Option<Vec<crate::props::DrawnPart>>,
 }
 pub fn material(c: u32, glow: bool) -> Material {
     Material {

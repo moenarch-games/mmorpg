@@ -54,6 +54,7 @@ use geometry::{Affine, Geometry, compose, ry, rz, scale, translate};
 use mmorpg_scenery::Scenery;
 
 pub use batching::Cull;
+pub use props::{DrawnPart, drawn_parts};
 
 /// Terrain samples are four metres apart.
 pub const TERRAIN_STEP_UNITS: i32 = 400;

@@ -145,7 +145,8 @@ fn collision_corrections_and_extreme_bodies_preserve_reference_parity() {
                 .unwrap()
                 .position
         ),
-        [-1_550, 90, 730],
+        // The keep collides as the fort art draws it (#683): its portal's jamb turns the walker east.
+        [-1_533, 90, 735],
         "the shared physics collider must correct the nominal movement"
     );
 
