@@ -5,7 +5,7 @@
 //! a persistent string `id`, the kit `asset` key (for example `crag.kit.outcrop-buttress-1`),
 //! the foot `position` in units, the `yaw` (65 536 per turn about +Y, +Z toward +X) and a
 //! per-axis `scale` in thousandths. A placement may name the `collider` its art stands over.
-//! That collider's mesh is not hand-authored: `content/greyhaven/authoring/dressing_collision.py`
+//! That collider's mesh is not hand-authored: `content/greyhaven/authoring/collision.py`
 //! generates it from the asset's `collisionMesh` and the placement, and the zone reads only the
 //! committed output. Gameplay never reads this file.
 //!
@@ -281,7 +281,7 @@ pub struct Placed {
     /// The collider generated from this placement's art, if it collides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collider: Option<u32>,
-    /// Whether that collider climbs (#1195): `dressing_collision.py` carries it into the
+    /// Whether that collider climbs (#1195): `collision.py` carries it into the
     /// generated collision, which the zone's climbing reads. Without one it does not climb.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grip: Option<Grip>,

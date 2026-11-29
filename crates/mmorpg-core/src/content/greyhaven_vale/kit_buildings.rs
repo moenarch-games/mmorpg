@@ -1,6 +1,6 @@
 //! The Outpost kit's buildings collide as they are drawn (#683, owner decision 2026-11-29): the
 //! house, smithy and farmhouse compositions' collision is generated from the kit modules'
-//! collision proxies by `content/greyhaven/authoring/building_collision.py` into the committed
+//! collision proxies by `content/greyhaven/authoring/collision.py` into the committed
 //! `content/collision/outpost-buildings.json`, in each composition's frame (origin at the
 //! footprint's floor centre, the door in the +Z wall). This places those parts at each
 //! building's frame: the walls round the doorway, the corner posts, the triangular gables, the

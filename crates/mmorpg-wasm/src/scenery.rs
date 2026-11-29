@@ -352,9 +352,10 @@ pub fn hosted_export() -> SceneryExport {
     // The presented content's definition, which `crate::host` also loads for Greyhaven Vale;
     // the scenery was derived from the same colliders.
     let content = presented_content();
+    // Greyhaven's structures that collide as they are drawn (#683) stand at their placements.
     export(
         hosted_scenery(),
-        content.definition().colliders(),
+        &mmorpg_scenery::placements_for_zone(presented_zone(), content.definition().colliders()),
         hosted_areas(),
     )
 }
@@ -550,6 +551,8 @@ mod tests {
     #[test]
     fn every_structure_collider_is_one_structure_with_its_exact_box() {
         let definition = hosted_definition();
+        // The structures that collide as they are drawn (#683) stand at their placements.
+        let placements = greyhaven_vale::placements(definition.colliders());
         let export = hosted_export();
         let mut visualised: Vec<u32> = export
             .structures
@@ -557,8 +560,7 @@ mod tests {
             .map(|structure| structure.collider_id)
             .collect();
         visualised.sort_unstable();
-        let structures: Vec<u32> = definition
-            .colliders()
+        let structures: Vec<u32> = placements
             .iter()
             .filter(|collider| visual_kind(collider).is_some())
             .map(|collider| collider.id)
@@ -573,8 +575,7 @@ mod tests {
         );
         for structure in &export.structures {
             let id = structure.collider_id;
-            let collider = definition
-                .colliders()
+            let collider = placements
                 .iter()
                 .find(|collider| collider.id == id)
                 .unwrap();

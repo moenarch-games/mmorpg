@@ -181,7 +181,7 @@ wear values, in the frames the houses' collision stands in. The committed dressi
 generated output; make durable prefab
 edits in the authoring templates rather than editing that output before an export.
 Art regeneration never changes authoritative collision: after a template edit, also rerun
-`python3 content/greyhaven/authoring/building_collision.py` and review its diff. The editor's existing
+`python3 content/greyhaven/authoring/collision.py` and review its diff. The editor's existing
 layout JSON and core validator contract remain unchanged.
 
 ## Market kit dressing

@@ -173,8 +173,8 @@ pub const REDBRAND_FIRE_FOOTPRINT: StaticCollider = StaticCollider {
 
 /// The fort's structure boxes as their placements: the palisade, windmill, well and tents are
 /// the authored fort's bodies ([`super::structures::fort_bodies`]), so they keep no box; the keep
-/// stands on the ground and the four watchtowers join it. Every one collides as the fort art
-/// draws it ([`super::structures`]), never as these boxes.
+/// stands on the ground, and the four watchtowers and the camp's fire pit join it. Every one
+/// collides as its art draws it ([`super::structures`]), never as these boxes.
 pub(super) fn apply(colliders: &mut Vec<StaticCollider>) {
     colliders.retain(|c| {
         !super::ids::PALISADE.contains(&c.id)
@@ -195,4 +195,5 @@ pub(super) fn apply(colliders: &mut Vec<StaticCollider>) {
                 half_extents: [140, 275, 140],
             }),
     );
+    colliders.push(REDBRAND_FIRE_FOOTPRINT);
 }

@@ -21,7 +21,7 @@ decide everything else.
    write `content/greyhaven/dressing/sandstone.json`: every module of every composition as one
    placement, its foot on the lowest ground under the building so no wall floats, and each with
    its own collider from `FIRST_COLLIDER`.
-3. `python3 content/greyhaven/authoring/dressing_collision.py` generates those colliders from
+3. `python3 content/greyhaven/authoring/collision.py` generates those colliders from
    the kit's collision proxies; review its diff.
 
 In Blender the steading is drawn in the collection `Sandstone steading (683)` with the kit's own
@@ -271,7 +271,7 @@ def review(kit, site, placed):
             obj.matrix_world = frame @ Matrix.Translation((cx, -cz, cy)) @ Matrix.Diagonal(
                 (sx / 2, sz / 2, sy / 2, 1))
 
-    # The committed collision generated from this placement, once dressing_collision.py ran.
+    # The committed collision generated from this placement, once collision.py ran.
     if COLLISION.exists():
         ids = {p['collider'] for p in placed}
         generated = [m for m in json.loads(COLLISION.read_text())['meshes'] if m['id'] in ids]

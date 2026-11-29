@@ -11,7 +11,7 @@
 # events; every command step is applied.
 name = "vale-wolf-hunt"
 zone = 1
-ticks = 5623
+ticks = 5923
 digest_interval = 200
 
 [[bots]]
@@ -181,13 +181,13 @@ entity = "creature:106"
 # The dead can neither swing nor move: the walk is accepted but holds
 # nothing, so the released spirit stands at the graveyard.
 [[steps]]
-tick = 5023
+tick = 5323
 bot = "hunter"
 action = "swing"
 facing = 0
 
 [[steps]]
-tick = 5023
+tick = 5323
 bot = "hunter"
 action = "move"
 forward = 1
@@ -195,7 +195,7 @@ strafe = 0
 facing = 0
 
 [[steps]]
-tick = 5423
+tick = 5723
 bot = "hunter"
 action = "release_spirit"
 
@@ -273,56 +273,56 @@ kind = "event"
 bot = "hunter"
 event = "died"
 entity = "bot:hunter"
-by_tick = 5023
+by_tick = 5323
 
 [[expect]]
 kind = "health"
 bot = "hunter"
 health = 0
-tick = 5022
+tick = 5322
 
 [[expect]]
 kind = "unit"
 bot = "hunter"
 entity = "bot:hunter"
 state = "dead"
-tick = 5022
+tick = 5322
 
 [[expect]]
 kind = "unit"
 bot = "hunter"
 entity = "creature:106"
 state = "evading"
-by_tick = 5023
+by_tick = 5323
 
 [[expect]]
 kind = "event"
 bot = "hunter"
 event = "error:you_are_dead"
-tick = 5024
+tick = 5324
 
 [[expect]]
 kind = "target"
 bot = "hunter"
 entity = "creature:106"
-tick = 5024
+tick = 5324
 
 [[expect]]
 kind = "position"
 bot = "hunter"
-tick = 5223
-position = [-9810, 1190, -2115]
+tick = 5523
+position = [-9287, 1190, -1127]
 
 [[expect]]
 kind = "position"
 bot = "hunter"
-tick = 5425
+tick = 5725
 position = [-2000, 90, 4150]
 
 [[expect]]
 kind = "position"
 bot = "hunter"
-tick = 5623
+tick = 5923
 position = [-2000, 90, 4150]
 
 [[expect]]
@@ -330,18 +330,18 @@ kind = "unit"
 bot = "hunter"
 entity = "bot:hunter"
 state = "alive"
-tick = 5424
+tick = 5724
 
 [[expect]]
 kind = "health"
 bot = "hunter"
 health = 33
-tick = 5424
+tick = 5724
 
 [[expect]]
 kind = "area"
 bot = "hunter"
-tick = 5424
+tick = 5724
 area = "Greyhaven Outpost"
 
 [[expect]]
@@ -349,7 +349,7 @@ kind = "unit"
 bot = "hunter"
 entity = "creature:106"
 state = "absent"
-tick = 5424
+tick = 5724
 
 # XP is durable self-state: death, reconnect and release cannot erase a reward. Discovering
 # the Wolfrun Woods (75 XP, #916) and Wolf 108 (50 XP) reach level 2 with 25 XP.
@@ -372,4 +372,4 @@ kind = "progression"
 bot = "hunter"
 level = 2
 experience = 25
-tick = 5424
+tick = 5724

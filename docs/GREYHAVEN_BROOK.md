@@ -290,7 +290,7 @@ shared presentation and the live Blender context read the same course.
 Eight low rock clusters break up Stillwater's west, north and south banks: twenty-four
 pieces of the crag kit's talus, placed in `content/greyhaven/dressing/vale.json` with stable
 IDs 65070–65093. Their collision is generated from the art like the basin outcrops'
-(`dressing_collision.py` into `greyhaven-dressing.json`, #683); physics loads it through the
+(`collision.py` into `greyhaven-dressing.json`, #683); physics loads it through the
 existing immutable static-mesh path. The dock and shrine approach stay clear, and the
 rocks avoid the existing lurker spawn points. The lake ellipse and its deep basin remain
 unchanged; the outcrops break its visible shoreline rather than replacing water physics.

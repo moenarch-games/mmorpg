@@ -874,6 +874,21 @@ pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
     }
 }
 
+/// The colliders of the content a host runs as `zone` as scenery places its structures: Greyhaven's
+/// that collide as they are drawn (#683) stand at their placements
+/// (`mmorpg_core::greyhaven_vale::placements`).
+#[must_use]
+pub fn placements_for_zone(
+    zone: mmorpg_core::ZoneId,
+    colliders: &[StaticCollider],
+) -> Vec<StaticCollider> {
+    match zone {
+        mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE => colliders.to_vec(),
+        zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => colliders.to_vec(),
+        _ => greyhaven_vale::placements(colliders),
+    }
+}
+
 pub fn greyhaven_vale_scenery() -> Scenery {
     let definition = greyhaven_vale::greyhaven_vale_definition();
     layout::compose(greyhaven_vale::layout::SOURCE, &definition)

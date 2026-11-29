@@ -118,7 +118,6 @@ pub fn footprints(boxes: &[StaticCollider]) -> Vec<StaticCollider> {
         .filter(|collider| contains(collider.id))
         .filter(|collider| !FORT_BODIES.iter().any(|body| body.id == collider.id))
         .chain(FORT_BODIES.iter())
-        .chain([&super::fort::REDBRAND_FIRE_FOOTPRINT])
         .cloned()
         .collect();
     footprints.sort_by_key(|collider| collider.id);

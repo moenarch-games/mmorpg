@@ -57,14 +57,14 @@ tick = 1
 kind = "position"
 bot = "alice"
 tick = 80
-position = [-1550, 90, 730]
+position = [-1533, 90, 735]
 
 [[expect]]
 kind = "position"
 bot = "bob"
 target = "alice"
 tick = 400
-position = [-1550, 90, 730]
+position = [-1533, 90, 735]
 
 [[expect]]
 kind = "sees"

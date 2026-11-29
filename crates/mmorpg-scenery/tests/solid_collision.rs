@@ -62,6 +62,8 @@ fn footprint(collider: &StaticCollider) -> Rect {
 #[test]
 fn every_solid_prop_inside_the_walls_has_its_collider() {
     let definition = greyhaven_vale_definition();
+    // The structures that collide as they are drawn (#683) stand at their placements.
+    let placements = greyhaven_vale::placements(definition.colliders());
     let scenery = greyhaven_vale_scenery();
     let mut missing = Vec::new();
     for prop in &scenery.props {
@@ -79,12 +81,9 @@ fn every_solid_prop_inside_the_walls_has_its_collider() {
             );
             continue;
         }
-        let collider = prop.collider.and_then(|id| {
-            definition
-                .colliders()
-                .iter()
-                .find(|collider| collider.id == id)
-        });
+        let collider = prop
+            .collider
+            .and_then(|id| placements.iter().find(|collider| collider.id == id));
         match collider {
             // Its collider fills its footprint, the inn and Elden's house through their parts.
             Some(collider) => {

@@ -2200,24 +2200,20 @@ pub fn structure_footprints() -> Vec<StaticCollider> {
     structures::footprints(&COLLIDERS)
 }
 
-/// A definition's `colliders` as placements, in ID order: each structure that collides as it is
-/// drawn stands at its footprint ([`structure_footprints`]) instead of its generated mesh's
-/// bounds, which reach out to the eaves and turrets the art draws.
+/// A Greyhaven definition's `colliders` as placements, in their order: each structure that
+/// collides as it is drawn stands at its footprint ([`structure_footprints`]) instead of its
+/// generated mesh's bounds, which reach out to the eaves and turrets the art draws.
 #[must_use]
 pub fn placements(colliders: &[StaticCollider]) -> Vec<StaticCollider> {
     let footprints = structure_footprints();
-    let mut placed: Vec<_> = colliders
+    colliders
         .iter()
-        .filter(|collider| {
-            !footprints
-                .iter()
-                .any(|footprint| footprint.id == collider.id)
+        .map(|collider| {
+            footprints
+                .binary_search_by_key(&collider.id, |footprint| footprint.id)
+                .map_or_else(|_| collider.clone(), |index| footprints[index].clone())
         })
-        .chain(&footprints)
-        .cloned()
-        .collect();
-    placed.sort_by_key(|collider| collider.id);
-    placed
+        .collect()
 }
 
 pub fn greyhaven_vale_definition() -> ZoneDefinition {
