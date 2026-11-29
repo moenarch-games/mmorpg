@@ -47,17 +47,29 @@ def descriptor(bundle, name):
     raise SystemExit(f'{bundle} attaches no {name}; run scripts/fetch-bundles.sh')
 
 
-def boxes_mesh(proxies):
+def boxes_mesh(proxies, gables=False):
     """A kit's solid `collisionProxies` boxes (the wolf den's, #963), with the walkable decks and
     ladders of the discoveries kit (#913), as one closed, outward-wound triangle mesh in the
     asset's frame. A placed door never opens, so its `dynamic-door` leaf is solid; a `roof` box
-    (the sandstone kit's) is the gable prism inside it, its ridge along X at the box's top."""
+    (the sandstone kit's) is the gable prism inside it, its ridge along X at the box's top. With
+    `gables` (the Outpost kit's, #683), a solid box named `gable` is the triangular wall inside
+    it, its apex at the middle of the box's top, as the module is drawn."""
     vertices, triangles = [], []
     # Each face's corners counter-clockwise seen from outside, as bit masks of (x, y, z).
     faces = [(0, 2, 6, 4), (1, 5, 7, 3), (0, 4, 5, 1), (2, 3, 7, 6), (0, 1, 3, 2), (4, 6, 7, 5)]
     # The prism's eaves (-Z, +Z) and ridge at each end, -X then +X, and its outward faces.
     prism = [(0, 1, 2), (3, 5, 4), (0, 3, 4), (0, 4, 1), (1, 4, 5), (1, 5, 2), (2, 5, 3), (2, 3, 0)]
+    # A gable's foot corners (-X, +X) and apex at each face, -Z then +Z, and its outward faces.
+    gable = [(0, 2, 1), (3, 4, 5), (0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5)]
     for proxy in proxies:
+        if gables and proxy.get('tag') == 'solid' and proxy.get('name') == 'gable':
+            base = len(vertices)
+            (cx, cy, cz), (sx, sy, sz) = proxy['center'], proxy['size']
+            for z in (cz - sz / 2, cz + sz / 2):
+                vertices += [[cx - sx / 2, cy - sy / 2, z], [cx + sx / 2, cy - sy / 2, z],
+                             [cx, cy + sy / 2, z]]
+            triangles += [[base + a, base + b, base + c] for a, b, c in gable]
+            continue
         if proxy.get('tag') == 'roof':
             base = len(vertices)
             (cx, cy, cz), (sx, sy, sz) = proxy['center'], proxy['size']
