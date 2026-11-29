@@ -125,7 +125,7 @@ A test that reads a fetched bundle panics with the `scripts/fetch-bundles.sh` hi
 
 ## Direction
 
-- Balance playable-game progress with the distributed foundation. Gameplay slices are welcome but must not break the ownership, fencing, handoff or determinism contracts above.
+- Infrastructure is demand-driven (Atlas 7.2.i1157): prioritise playable multiplayer, durable character progress and reliable hosting, and take up distributed-foundation work when gameplay or multiplayer acceptance exposes a limit. Gameplay slices are welcome but must not break the ownership, fencing, handoff or determinism contracts above.
 
 ## Execution scope
 
