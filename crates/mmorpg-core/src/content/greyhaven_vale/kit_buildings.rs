@@ -174,9 +174,8 @@ pub const fn closed_template(id: u32) -> &'static str {
 /// on the row's line (z 28 m) or south of it, south before it.
 #[must_use]
 pub const fn closed_quarters(id: u32, z: i32) -> u8 {
-    if id == ids::SMITHY {
-        0
-    } else if id >= 60_000 && id < 65_000 && z < 2_800 {
+    let layout_south = id >= 60_000 && id < 65_000 && z < 2_800;
+    if id == ids::SMITHY || layout_south {
         0
     } else {
         2
