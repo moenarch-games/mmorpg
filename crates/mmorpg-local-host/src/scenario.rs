@@ -153,6 +153,11 @@ pub enum Scenario {
     /// starts, facing in: strong enough to fight through the mouth's spiders and its Redbrand camp
     /// and walk the whole authored mouth (#1307).
     GreyfangMouth,
+    /// A level 8 Rogue with full focus in the Redbrand quarry's gateway, facing the camp (#949):
+    /// walk east to pull its three west bandits, Gouge the one in the way, step
+    /// round another's side for a flanking Sinister Strike, and switch targets when the one just
+    /// flanked turns to guard its flank.
+    RogueRedbrands,
 }
 
 impl Scenario {
@@ -212,6 +217,7 @@ impl Scenario {
             Self::HighlandRam => "highland-ram",
             Self::BogToad => "bog-toad",
             Self::GreyfangMouth => "greyfang-mouth",
+            Self::RogueRedbrands => "rogue-redbrands",
         }
     }
 
@@ -266,7 +272,7 @@ impl Scenario {
                 sex: Sex::Male,
             },
             // The dagger clips were reviewed on the male figure (asset-tooling #418).
-            Self::RogueDaggers | Self::RogueThrows => ClassChoice {
+            Self::RogueDaggers | Self::RogueThrows | Self::RogueRedbrands => ClassChoice {
                 class: PlayerClass::Rogue,
                 sex: Sex::Male,
             },
@@ -346,7 +352,8 @@ impl Scenario {
             | Self::RedbrandWhirl
             | Self::RedbrandSmash
             | Self::RedbrandBandage
-            | Self::RedbrandCrossbowman => 8,
+            | Self::RedbrandCrossbowman
+            | Self::RogueRedbrands => 8,
             // The Downs' Field Marauders are level 2–3.
             Self::GreyhavenDowns => 4,
             // The wildlife reviews (#998-#1000): about the creature's own level.
@@ -438,6 +445,11 @@ impl Scenario {
             // On the Heron Pool's level rim 17.6 m south of Bog Toad 3240 at (54 124, 14 880);
             // facing north at it.
             Self::BogToad => ([54_124, 13_120], 0),
+            // On the quarry gateway's floor along its north side, 14 m west-south-west of Redbrand
+            // Bandit 401 at (-1 600, -10 300), the first bandit a Rogue walking east comes near;
+            // its neighbours 403 and 411 stand within its assist radius and no other bandit does.
+            // Facing east.
+            Self::RogueRedbrands => ([-2_900, -10_850], 16_384),
         }
     }
 
@@ -518,7 +530,10 @@ impl Scenario {
             // Full rage, so every Warden ability can be tried at once (#582).
             record.resource = PlayerClass::Warden.resource().max(self.level());
         }
-        if matches!(self, Self::RogueDaggers | Self::RogueThrows) {
+        if matches!(
+            self,
+            Self::RogueDaggers | Self::RogueThrows | Self::RogueRedbrands
+        ) {
             // Full focus, so every Rogue ability can be tried at once (#603).
             record.resource = PlayerClass::Rogue.resource().max(self.level());
         }
