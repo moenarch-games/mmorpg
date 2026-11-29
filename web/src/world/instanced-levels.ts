@@ -17,20 +17,33 @@ function place(mesh: THREE.InstancedMesh, count: number, warm: boolean): boolean
   return count > 0;
 }
 
+type ShaderPatch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
+
+/**
+ * A copy of `material` that is the same LitMaterial (#600): its uniforms, alpha mode and sides, so shadows and lighting
+ * treat both alike. `patch` edits its shaders after the material's own patch, such as a layered surface's blend (#732);
+ * `key` tells its program apart.
+ */
+function litCopy(material: THREE.ShaderMaterial, key: string, patch: ShaderPatch): THREE.ShaderMaterial {
+  const copy = material.clone();
+  Object.assign(copy, { uniforms: material.uniforms, alphaMode: (material as { alphaMode?: string }).alphaMode,
+    doubleSided: (material as { doubleSided?: boolean }).doubleSided, unlit: (material as { unlit?: boolean }).unlit });
+  const own = material.onBeforeCompile.bind(material);
+  const ownKey = material.customProgramCacheKey();
+  copy.onBeforeCompile = (shader, renderer) => {
+    own(shader, renderer);
+    patch(shader);
+  };
+  copy.customProgramCacheKey = () => `${ownKey}|${key}`;
+  return copy;
+}
+
 /**
  * Screen-door cross-fade: an instance with fade `t` in (0, 1) keeps the fraction `t` of its pixels, one with `-t` the
  * complementary pixels, so two levels of one placement blend without sorting. A per-instance attribute carries the fade.
  */
 function crossFaded(material: THREE.ShaderMaterial): THREE.Material {
-  const faded = material.clone();
-  // The same LitMaterial (#600): its uniforms, alpha mode and sides, so shadows and lighting treat both alike.
-  Object.assign(faded, { uniforms: material.uniforms, alphaMode: (material as { alphaMode?: string }).alphaMode,
-    doubleSided: (material as { doubleSided?: boolean }).doubleSided, unlit: (material as { unlit?: boolean }).unlit });
-  // The material's own patch first, such as a layered surface's blend (#732).
-  const own = material.onBeforeCompile.bind(material);
-  const ownKey = material.customProgramCacheKey();
-  faded.onBeforeCompile = (shader, renderer) => {
-    own(shader, renderer);
+  return litCopy(material, "instanced-levels-cross-fade", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("void main() {", "in float instanceFade;\nout float vInstanceFade;\nvoid main() {\n    vInstanceFade = instanceFade;");
     shader.fragmentShader = shader.fragmentShader
@@ -40,17 +53,62 @@ void main() {
         float screenDoor = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         if (vInstanceFade >= 0.0 ? screenDoor >= vInstanceFade : screenDoor < -vInstanceFade) discard;
     }`);
-  };
-  faded.customProgramCacheKey = () => `${ownKey}|instanced-levels-cross-fade`;
-  return faded;
+  });
+}
+
+/** Both passes of a masked part compute the same clip position bit for bit, so the lit pass's equal test holds. */
+function invariantPosition(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.vertexShader = shader.vertexShader.replace("void main() {", "invariant gl_Position;\nvoid main() {");
+}
+
+/** The depth pass's fragment stage: the material's alpha cut-out (the lit pass's own test) and nothing lit. */
+const DEPTH_MAIN = `void main() {
+    MaterialSample m = sampleMaterial();
+    if (m.baseColor.a < alphaCutoff) {
+        discard;
+    }
+    fragColor = vec4(0.0);
+}
+`;
+
+/**
+ * Alpha-masked parts draw in two passes (#1114): a depth pass first, cut out like the material, then the lit pass at
+ * equal depth without writing it. Leaf cards overlap many layers deep, and a masked material's `discard` costs every
+ * layer its early depth test, so each was fully lit (shadow cascades, environment light, fog) and drawn over by the
+ * next: 7.5 ms of the dense-woods frame's GPU time, almost all of it lighting. Behind the depth pass, the lit pass
+ * writes no depth and lights each visible sample once. The depth pass runs with the opaque draws (three-lighting
+ * draws masked ones after them, Bevy's AlphaMask3d) and casts no shadow; the lit part keeps the masked shadows.
+ */
+function maskedPasses(source: THREE.ShaderMaterial): { depth: THREE.ShaderMaterial; lit: THREE.ShaderMaterial } {
+  const depth = litCopy(source, "instanced-levels-depth-pass", (shader) => {
+    invariantPosition(shader);
+    const main = shader.fragmentShader.indexOf("void main() {");
+    // Should three-lighting's fragment stage change, the depth pass draws it whole: unseen colour, the same depths.
+    if (main >= 0 && shader.fragmentShader.includes("sampleMaterial()")) {
+      shader.fragmentShader = shader.fragmentShader.slice(0, main) + DEPTH_MAIN;
+    }
+  });
+  Object.assign(depth, { alphaMode: "opaque", colorWrite: false });
+  const lit = litCopy(source, "instanced-levels-equal-depth", invariantPosition);
+  Object.assign(lit, { depthFunc: THREE.EqualDepth, depthWrite: false });
+  return { depth, lit };
+}
+
+/** Whether `material` cuts out by alpha (a LitMaterial's 'mask'). */
+function masked(material: THREE.Material): boolean {
+  return (material as { alphaMode?: string }).alphaMode === "mask";
 }
 
 /**
  * One drawn primitive of one entry level: its settled instances through the glTF material, and its cross-fading
  * instances through the dithered copy (#593). The copy's `discard` would cost every settled pixel its early depth
- * test, so only the few fading instances pay for it. Both meshes share the geometry's buffers.
+ * test, so only the few fading instances pay for it. An alpha-masked part's settled instances also draw a depth pass
+ * first (`depth`, [`maskedPasses`]), from the same instance matrices. All share the geometry's buffers.
  */
-type Part = { settled: THREE.InstancedMesh; fading: THREE.InstancedMesh; fade: THREE.InstancedBufferAttribute; surface: string };
+type Part = {
+  settled: THREE.InstancedMesh; depth: THREE.InstancedMesh | null; fading: THREE.InstancedMesh; fade: THREE.InstancedBufferAttribute;
+  surface: string;
+};
 
 /** Where a placement's instance stands this frame: its level and slot in the settled or fading meshes. */
 type Slot = { level: number; slot: number; fading: boolean };
@@ -65,8 +123,8 @@ export class InstancedLevels {
   readonly root = new THREE.Group();
   /** Per entry, per level its parts. */
   readonly #levels: Part[][][];
-  /** The cross-fade copies this instance made (#1005: owned, unlike the shared glTF materials). */
-  readonly #fadeMaterials = new Set<THREE.Material>();
+  /** The cross-fade and masked-pass copies this instance made (#1005: owned, unlike the shared glTF materials). */
+  readonly #ownMaterials = new Set<THREE.Material>();
   /** The simplified far shadow levels this instance made (#1083). */
   readonly #shadowGeometries: THREE.BufferGeometry[];
   #disposed = false;
@@ -97,6 +155,7 @@ export class InstancedLevels {
     const capacity = entries.map((_, entry) => this.#entryOf.filter((of) => of === entry).length);
     // Materials are shared across levels and entries where the glTFs share them.
     const materials = new Map<THREE.Material, THREE.Material>();
+    const maskedMaterials = new Map<THREE.Material, { depth: THREE.ShaderMaterial; lit: THREE.ShaderMaterial }>();
     this.#levels = levels.map((scenes, entry) => scenes.map((scene) => {
       scene.updateMatrixWorld(true);
       const parts: Part[] = [];
@@ -110,7 +169,7 @@ export class InstancedLevels {
         if (!material) {
           material = crossFaded(source);
           materials.set(source, material);
-          this.#fadeMaterials.add(material);
+          this.#ownMaterials.add(material);
         }
         const size = Math.max(capacity[entry]!, 1);
         // The fading copy shares the geometry's buffers and adds the per-instance fade.
@@ -131,8 +190,22 @@ export class InstancedLevels {
           this.root.add(mesh);
           return mesh;
         };
+        let passes = maskedMaterials.get(source);
+        if (!passes && masked(source)) {
+          passes = maskedPasses(source);
+          maskedMaterials.set(source, passes);
+          this.#ownMaterials.add(passes.depth).add(passes.lit);
+        }
+        const settled = instanced(geometry, passes?.lit ?? source, "");
+        let depth: THREE.InstancedMesh | null = null;
+        if (passes) {
+          depth = instanced(geometry, passes.depth, ".depth");
+          // The settled instances' own matrices: one buffer, uploaded once.
+          depth.instanceMatrix = settled.instanceMatrix;
+          depth.userData.notShadowCaster = true;
+        }
         parts.push({
-          settled: instanced(geometry, source, ""), fading: instanced(fadingGeometry, material, ".fading"), fade,
+          settled, depth, fading: instanced(fadingGeometry, material, ".fading"), fade,
           surface: (object.material as THREE.Material).name,
         });
       });
@@ -175,6 +248,10 @@ export class InstancedLevels {
       this.#counts[entry]![level] = settledCount + fadingCount;
       for (const part of parts) {
         place(part.settled, settledCount, this.#warm);
+        if (part.depth) {
+          part.depth.count = settledCount;
+          part.depth.visible = part.settled.visible;
+        }
         if (place(part.fading, fadingCount, this.#warm)) { upload(part.fade, fadingCount); }
       }
     }));
@@ -206,16 +283,17 @@ export class InstancedLevels {
     if (this.#disposed) { return; }
     this.#disposed = true;
     for (const parts of this.#levels.flat()) {
-      for (const { settled, fading } of parts) {
+      for (const { settled, depth, fading } of parts) {
         settled.geometry.dispose();
         settled.dispose();
+        depth?.dispose();
         fading.geometry.dispose();
         fading.dispose();
       }
     }
     for (const geometry of this.#shadowGeometries) { geometry.dispose(); }
-    for (const material of this.#fadeMaterials) { material.dispose(); }
-    this.#fadeMaterials.clear();
+    for (const material of this.#ownMaterials) { material.dispose(); }
+    this.#ownMaterials.clear();
     this.root.clear();
   }
 
