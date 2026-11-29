@@ -363,9 +363,10 @@ function contributor(object: THREE.Object3D, geometry: THREE.BufferGeometry, mat
 
 /**
  * What a main-pass draw is, for its GPU time (#1106), from the scene child it hangs under: grass, terrain, the batched
- * static scene, water (rivers and lakes), units, nature (trees and bushes), ground detail, other kits, or other.
+ * static scene, water (rivers and lakes), units, nature (trees and bushes: its alpha-masked leaves apart from the rest,
+ * #1114), ground detail, other kits, or other.
  */
-function drawKind(object: THREE.Object3D): string {
+function drawKind(object: THREE.Object3D, material: THREE.Material): string {
   let root = object;
   while (root.parent && !(root.parent as THREE.Scene).isScene) { root = root.parent; }
   const name = root.name;
@@ -373,7 +374,7 @@ function drawKind(object: THREE.Object3D): string {
     case "greyhaven.grass": return "grass";
     case "greyhaven.terrain": return "terrain";
     case "static-scene": return "static-scene";
-    case "greyhaven.nature": return "nature";
+    case "greyhaven.nature": return (material as { alphaMode?: string }).alphaMode === "mask" ? "nature-leaves" : !material.colorWrite ? "nature-depth" : "nature";
   }
   if (/^river-|water|lake/i.test(name)) { return "water"; }
   if (name.startsWith("unit-")) { return "units"; }
@@ -457,7 +458,7 @@ export function profileRenderPasses(renderer: THREE.WebGLRenderer, scene: THREE.
     if (last?.pass === pass) { last.calls += counted.calls; last.triangles += counted.triangles; } else { passes.push(counted); }
   };
   renderer.renderBufferDirect = function profiledDraw(this: THREE.WebGLRenderer, view, drawnScene, geometry, material, object, group): void {
-    if (mainPass !== null) { timer?.enter(`${mainPass}:${drawKind(object)}`); }
+    if (mainPass !== null) { timer?.enter(`${mainPass}:${drawKind(object, material)}`); }
     const into = grouped;
     if (!into) { direct.call(this, view, drawnScene, geometry, material, object, group); return; }
     const calls = info.render.calls;
