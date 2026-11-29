@@ -172,10 +172,12 @@ fn garment(key: &str, variant: &str) -> Option<&'static Garment> {
         .or_insert_with(|| decode(key, variant).map(|garment| &*Box::leak(Box::new(garment))))
 }
 
-/// Family `family`'s texture layers as draw textures, in array order, once per process.
-fn layers(library: &Library, family: &str) -> &'static [Option<DrawTexture>] {
-    static FAMILIES: OnceLock<Mutex<HashMap<String, &'static [Option<DrawTexture>]>>> =
-        OnceLock::new();
+/// A family's texture layers as draw textures, in array order; None where a layer is missing.
+type Layers = &'static [Option<DrawTexture>];
+
+/// Family `family`'s texture layers, once per process.
+fn layers(library: &Library, family: &str) -> Layers {
+    static FAMILIES: OnceLock<Mutex<HashMap<String, Layers>>> = OnceLock::new();
     FAMILIES
         .get_or_init(Mutex::default)
         .lock()
@@ -378,7 +380,10 @@ mod tests {
         let _ = dressed(Some(PlayerClass::Ranger), Some(Some(Hat::Cap)));
         let started = std::time::Instant::now();
         let hooded = dressed(Some(PlayerClass::Ranger), None).expect("the Ranger is dressed");
-        eprintln!("garment re-merge: {:.2} ms", started.elapsed().as_secs_f64() * 1e3);
+        eprintln!(
+            "garment re-merge: {:.2} ms",
+            started.elapsed().as_secs_f64() * 1e3
+        );
         let again = dressed(None, Some(Some(Hat::Hood))).expect("the unclassed look is dressed");
         assert!(
             std::ptr::eq(hooded.model, again.model),
