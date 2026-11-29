@@ -128,6 +128,18 @@ pub fn dressing_grips() -> Vec<(u32, crate::Grip)> {
         .collect()
 }
 
+/// Whether collider `id` is a world dressing placement's generated collision (#683): a box with
+/// its ID is only that placement's footprint.
+#[must_use]
+pub fn is_dressing_mesh(id: u32) -> bool {
+    static IDS: std::sync::LazyLock<Vec<u32>> = std::sync::LazyLock::new(|| {
+        let mut ids: Vec<u32> = generated().meshes.iter().map(|mesh| mesh.id).collect();
+        ids.sort_unstable();
+        ids
+    });
+    IDS.binary_search(&id).is_ok()
+}
+
 /// Every generated collision mesh but the walk-in roofs: the world dressing's and the
 /// structures' (#683).
 #[must_use]

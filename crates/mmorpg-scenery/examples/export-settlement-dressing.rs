@@ -75,7 +75,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     // The settlements' and hamlets' wells, barrels, crates, carts and ring stones (#851): the
-    // props stand in over their structures' boxes, which keep colliding, scaled to them.
+    // props stand at their structures' boxes, scaled to them, and collide as the props' own
+    // collision (#683); the boxes are only their placements.
     let terrain = greyhaven_vale::terrain();
     let structures = (*greyhaven_vale::ids::SETTLEMENTS.start()..)
         .zip(settlements::SETTLEMENTS.iter().flat_map(|s| s.structures))
@@ -114,7 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "position": [x, terrain.height_at(x, z), z],
             "yaw": quarters * YAW_QUARTER_TURN,
             "scale": scale,
-            "fallbackCollider": id
+            "collider": id
         }));
     }
     // The villages' clutter (#851), solid as greyhaven_vale::village_props.

@@ -198,6 +198,8 @@ pub(crate) fn fallback(entry: &str) -> Vec<([f64; 3], [f64; 3], u32)> {
         "settlement.props.table" => Some(vec![([0., 0.38, 0.], [0.7, 0.38, 0.4], WOOD)]),
         "settlement.props.chair" => Some(vec![([0., 0.225, 0.], [0.225, 0.225, 0.225], WOOD)]),
         "settlement.props.chest" => Some(vec![([0., 0.275, 0.], [0.46, 0.275, 0.26], DARK)]),
+        // A rug (#891) is walked over and collides not at all: its stand-in is its cloth.
+        "settlement.props.rug" => Some(vec![([0., 0.01, 0.], [1., 0.01, 0.65], CANVAS)]),
         "settlement.props.hearth" => Some(vec![
             ([0., 0.565, -0.175], [0.9, 0.565, 0.425], IRON),
             ([0., 1.865, -0.34], [0.7, 0.735, 0.26], IRON),
@@ -215,7 +217,18 @@ pub(crate) fn fallback(entry: &str) -> Vec<([f64; 3], [f64; 3], u32)> {
     }
     // The villages' clutter (#851), as its proxies in the zone.
     let name = entry.strip_prefix("settlement.props.").unwrap_or(entry);
-    let village = mmorpg_core::greyhaven_vale::village_props::proxies(name);
+    let village = {
+        use mmorpg_core::greyhaven_vale::village_props::{PROPS, SETTLEMENT_PROPS, proxies};
+        if PROPS
+            .iter()
+            .chain(&SETTLEMENT_PROPS)
+            .any(|prop| prop.name == name)
+        {
+            proxies(name)
+        } else {
+            Vec::new()
+        }
+    };
     if !village.is_empty() {
         let colour = match name {
             "haystack" | "hay-bale" | "scarecrow" | "beehive-skeps" => STRAW,

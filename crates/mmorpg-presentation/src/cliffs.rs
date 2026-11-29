@@ -161,17 +161,33 @@ pub(crate) fn ceiling_face([a, b, c]: [V; 3]) -> bool {
     (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) < -1e-9
 }
 
-pub(crate) fn groups(scenery: &Scenery) -> Vec<Group> {
-    let cliffs = scenery
-        .props
-        .iter()
-        .filter(|p| {
-            p.kind == PropKind::Cliff
-                && !scenery
-                    .collision_surfaces
-                    .iter()
-                    .any(|mesh| Some(mesh.id) == p.collider)
+/// The cliff props drawn as rock faces round their boxes: those without authored collision.
+fn rock_faces(scenery: &Scenery) -> impl Iterator<Item = &Prop> {
+    scenery.props.iter().filter(|p| {
+        p.kind == PropKind::Cliff
+            && !scenery
+                .collision_surfaces
+                .iter()
+                .any(|mesh| Some(mesh.id) == p.collider)
+    })
+}
+
+/// Each rock face drawn as final art, as one drawn part of its collider (#683), for the offline
+/// collision generator.
+pub(crate) fn drawn_rocks(scenery: &Scenery) -> Vec<crate::props::DrawnPart> {
+    rock_faces(scenery)
+        .filter_map(|p| {
+            Some(crate::props::DrawnPart {
+                collider: p.collider?,
+                kind: p.kind,
+                points: rock(p).p,
+            })
         })
+        .collect()
+}
+
+pub(crate) fn groups(scenery: &Scenery) -> Vec<Group> {
+    let cliffs = rock_faces(scenery)
         .enumerate()
         .map(|(i, p)| group(format!("rock-face-{i}"), rock(p)));
     let surfaces = scenery

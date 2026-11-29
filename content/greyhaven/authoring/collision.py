@@ -3,7 +3,7 @@
 
 The art is the only collision source: everything here is read from what the clients draw, and
 the zone reads only the committed output, so a new art release changes no collision until this
-is rerun and its diff reviewed (TECH-008/TECH-009). It writes three files under
+is rerun and its diff reviewed (TECH-008/TECH-009). It writes four files under
 `crates/mmorpg-core/content/collision/`:
 
 - `greyhaven-dressing.json`: each world dressing placement (`content/greyhaven/dressing/*.json`)
@@ -11,7 +11,8 @@ is rerun and its diff reviewed (TECH-008/TECH-009). It writes three files under
   triangle mesh in metres in the asset's frame; or, for a kit that declares only
   `collisionProxies` boxes, its solid boxes as one such mesh), scaled by the placement's `scale`
   (thousandths per axis), turned by its `yaw` (65 536 per turn about +Y) and placed at its
-  `position`. Its `grips` name the colliders a placement only stands over (`fallbackCollider`)
+  `position`. A solid box named `ramp…` is the wedge inside it (`wedge`): the footbridge's
+  sloped ends. Its `grips` name the colliders a placement only stands over (`fallbackCollider`)
   that climb.
 - `outpost-buildings.json`: each Outpost kit composition (house, smithy, farmhouse;
   `outpost-buildings.json` here) as its modules' `collisionProxies`, turned by each module's
@@ -19,14 +20,20 @@ is rerun and its diff reviewed (TECH-008/TECH-009). It writes three files under
   the +Z wall). Each part says whether it lies within the footprint (`body`), outside it
   (`outside`: corners, chimney, verges) or is the door (`door`); the zone places the parts at
   every building's frame (`mmorpg_core::greyhaven_vale::kit_buildings`).
+- `settlement-props.json`: each `settlement.props` asset's solid proxies, one closed part each in
+  its own frame, which the zone places where its content stands the props: the villages'
+  clutter, the market square, the walk-in houses' furniture and the Outpost layout's lamps and
+  signposts (`mmorpg_core::greyhaven_vale::settlement_props`).
 - `structures.json`: the structures no kit declares collision for collide as the convex hulls of
   the objects they draw. The authored fort bundle's objects (`web/public/authored/greyhaven-fort`:
   the Outpost's keep, palisade, towers and gates, Millbrook's barn and windmill, the brook mill,
-  the Hollow camp) go to the body whose region in `content/greyhaven/fort-bodies.json` holds their centre; the
-  procedural models' parts (`mmorpg-presentation`'s `export-structure-parts` example: keeps,
-  barns, windmills, wells, tents, campfires, palisades, gate posts, gravestones and ruins) to
-  their prop's collider; the walk-in inn's and Elden's house's roofs (their bundles' `roof`
-  entries and ceiling boards) are one hull each in the building's frame, which the zone places.
+  the Hollow camp) go to the body whose region in `content/greyhaven/fort-bodies.json` holds
+  their centre; the procedural models' parts (`mmorpg-presentation`'s `export-structure-parts`
+  example: keeps, barns, windmills, wells, tents, campfires, palisades, gate posts, gravestones,
+  ruins, mine entrances, docks and placed cliff rock) to their prop's collider; the walk-in inn's
+  and Elden's house's roofs (their bundles' `roof` entries and ceiling boards) are one hull each
+  in the building's frame, and their walls and furniture their descriptors' collision boxes,
+  which the zone places.
 
 Climbability is the asset's property (rock, timber, ladder, rope or sheer; sheer by default),
 which a placement's `grip` can set: a kit asset that declares a climbing grip (`climb.grip`, or a
@@ -106,11 +113,45 @@ def release(bundle):
     return json.loads(path.read_text())['sha256'] if path.exists() else None
 
 
+# A wedge's six corners (`wedge`) and its outward faces: the foot's two corners on the floor at
+# the far end, the two at the near end on the floor and the two at the top of the near end.
+WEDGE = [(0, 3, 2), (0, 1, 3), (0, 5, 1), (0, 4, 5), (2, 5, 4), (2, 3, 5), (0, 2, 4), (1, 5, 3)]
+
+
+def wedge(centre, size):
+    """The wedge inside a `ramp` box (#683): it rises toward the asset's origin along the
+    horizontal axis the box is offset furthest on, from the box's floor at its far end to its top
+    at its near end, as a footbridge's or a coop's ramp is drawn. Corners in `WEDGE` order,
+    wound outward whichever way it rises."""
+    (cx, cy, cz), (sx, sy, sz) = centre, size
+    along_x = abs(cx) > abs(cz)
+    # The far end (the foot) and the near end (the top), along the axis; across it, both sides.
+    offset = cx if along_x else cz
+    half_along, half_across = (sx, sz) if along_x else (sz, sx)
+    half_along, half_across = half_along / 2, half_across / 2
+    far = offset + (half_along if offset >= 0 else -half_along)
+    near = offset - (half_along if offset >= 0 else -half_along)
+    across = cz if along_x else cx
+    low, high = cy - sy / 2, cy + sy / 2
+
+    def point(a, b, y):
+        return [a, y, b] if along_x else [b, y, a]
+
+    corners = [point(far, across - half_across, low), point(far, across + half_across, low),
+               point(near, across - half_across, low), point(near, across + half_across, low),
+               point(near, across - half_across, high), point(near, across + half_across, high)]
+    # `WEDGE` winds outward for a wedge rising toward -X with its sides at -Z then +Z; each
+    # mirror (the other direction, or along Z) reverses it.
+    mirrored = (far < near) != (not along_x)
+    return corners if not mirrored else [corners[i] for i in (1, 0, 3, 2, 5, 4)]
+
+
 def boxes_mesh(proxies, gables=False):
     """A kit's solid `collisionProxies` boxes (the wolf den's, #963), with the walkable decks and
     ladders of the discoveries kit (#913), as one closed, outward-wound triangle mesh in the
     asset's frame. A placed door never opens, so its `dynamic-door` leaf is solid; a `roof` box
-    (the sandstone kit's) is the gable prism inside it, its ridge along X at the box's top. With
+    (the sandstone kit's) is the gable prism inside it, its ridge along X at the box's top; a
+    solid box named `ramp…` is the wedge inside it (`wedge`). With
     `gables` (the Outpost kit's, #683), a solid box named `gable` is the triangular wall inside
     it, its apex at the middle of the box's top, as the module is drawn."""
     vertices, triangles = [], []
@@ -121,6 +162,11 @@ def boxes_mesh(proxies, gables=False):
     # A gable's foot corners (-X, +X) and apex at each face, -Z then +Z, and its outward faces.
     gable = [(0, 2, 1), (3, 4, 5), (0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5)]
     for proxy in proxies:
+        if proxy.get('tag') == 'solid' and str(proxy.get('name', '')).startswith('ramp'):
+            base = len(vertices)
+            vertices += wedge(proxy['center'], proxy['size'])
+            triangles += [[base + a, base + b, base + c] for a, b, c in WEDGE]
+            continue
         if gables and proxy.get('tag') == 'solid' and proxy.get('name') == 'gable':
             base = len(vertices)
             (cx, cy, cz), (sx, sy, sz) = proxy['center'], proxy['size']
@@ -310,6 +356,52 @@ def outpost_buildings():
     path = OUT / 'outpost-buildings.json'
     path.write_text('\n'.join(lines) + '\n')
     print(f'{len(templates)} compositions into {path.relative_to(ROOT)}')
+
+
+# --- The settlement props the zone places -------------------------------------------------------
+
+def settlement_props():
+    """Each `settlement.props` asset's solid proxies, one closed part each in its own frame (feet
+    at y = 0, front toward +Z) in units, in the descriptor's order. The zone places them where
+    its own content puts the props: the villages' clutter, the market square and the walk-in
+    houses' furniture (`mmorpg_core::greyhaven_vale::settlement_props`). A paper-thin proxy (a
+    rug's) is walked over and collides not at all."""
+    bundle, name = KITS['settlement.props.']
+    kit, digest = descriptor(bundle, name)
+    sources = {name: {'descriptor': digest, 'bundle': release(bundle)}}
+    assets = {}
+
+    def collect(value):
+        if isinstance(value, dict):
+            key = value.get('key')
+            if isinstance(key, str) and isinstance(value.get('collisionProxies'), list):
+                assets[key] = value['collisionProxies']
+            for child in value.values():
+                collect(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect(child)
+
+    collect(kit)
+    lines = header('settlement-props', sources) + ['"assets":{']
+    for a, (key, proxies) in enumerate(sorted(assets.items())):
+        parts = []
+        for proxy in proxies:
+            if proxy.get('tag') != 'solid':
+                continue
+            mesh = boxes_mesh([proxy])
+            vertices = [[units(c) for c in v] for v in mesh['vertices']]
+            if thin(vertices):
+                continue
+            parts.append({'name': proxy.get('name', ''), 'vertices': vertices,
+                          'triangles': mesh['triangles']})
+        lines.append(f'"{key}":[')
+        lines += lines_of(parts)
+        lines.append(']' + (',' if a + 1 < len(assets) else ''))
+    lines += ['}', '}']
+    path = OUT / 'settlement-props.json'
+    path.write_text('\n'.join(lines) + '\n')
+    print(f'{len(assets)} settlement props into {path.relative_to(ROOT)}')
 
 
 # --- Convex hulls of drawn objects --------------------------------------------------------------
@@ -524,12 +616,34 @@ def procedural(sources):
 
 
 def walk_in(sources):
-    """Each walk-in building's roof and ceiling as one hull in its frame: solid from the ceiling
-    up to the ridge and out to the eaves, the attic between them included."""
+    """Each walk-in building in its frame: its roof and ceiling as one hull, solid from the
+    ceiling up to the ridge and out to the eaves, the attic between them included; and its walls
+    and furniture as its descriptor's collision boxes (`colliders` tagged `wall` or `furniture`),
+    one part each in the descriptor's order. The door leaf is the zone's door, and the floor lies
+    on the ground."""
     roofs = {}
     for bundle, entries in WALK_IN.items():
         directory = ROOT / 'web/public/buildings' / bundle
         manifest = json.loads((directory / 'manifest.json').read_text())
+        parts = []
+        for asset in manifest['assets']:
+            for attachment in asset.get('attachments', []):
+                data = (directory / attachment['path']).read_bytes()
+                building = json.loads(data)
+                if not isinstance(building, dict) or 'colliders' not in building:
+                    continue
+                sources[attachment['name']] = hashlib.sha256(data).hexdigest()
+                for collider in building['colliders']:
+                    if collider['tag'] not in ('wall', 'furniture'):
+                        continue
+                    centre = [(lo + hi) / 2 for lo, hi in zip(collider['min'], collider['max'])]
+                    size = [hi - lo for lo, hi in zip(collider['min'], collider['max'])]
+                    mesh = boxes_mesh([{'center': centre, 'size': size, 'tag': 'solid'}])
+                    parts.append({'name': f'{collider["tag"]} {collider["name"]}',
+                                  'vertices': [[units(c) for c in v] for v in mesh['vertices']],
+                                  'triangles': mesh['triangles']})
+        if not parts:
+            raise SystemExit(f'{bundle} attaches no descriptor with colliders')
         points = set()
         for entry in entries:
             asset = next(a for a in manifest['assets'] if a['key'] == entry)
@@ -544,14 +658,17 @@ def walk_in(sources):
                               if min(p[1] for p in positions) == boards]
             points |= {tuple(units(c) for c in p) for positions in primitives for p in positions}
         vertices, triangles = hull(points)
-        roofs[bundle] = {'vertices': vertices, 'triangles': triangles}
+        roofs[bundle] = {'roof': {'vertices': vertices, 'triangles': triangles}, 'parts': parts}
     return roofs
 
 
 def write_structures(sources, roofs, meshes):
     lines = header('structures', sources) + ['"walkIn":{']
-    lines += [f'"{bundle}":' + json.dumps(roof, separators=(',', ':')) +
-              (',' if i + 1 < len(roofs) else '') for i, (bundle, roof) in enumerate(roofs.items())]
+    for i, (bundle, building) in enumerate(roofs.items()):
+        lines.append(f'"{bundle}":{{"roof":' +
+                     json.dumps(building['roof'], separators=(',', ':')) + ',"parts":[')
+        lines += lines_of(building['parts'])
+        lines.append(']}' + (',' if i + 1 < len(roofs) else ''))
     lines += ['},', '"meshes":[']
     lines += lines_of([{'id': id, 'position': [0, 0, 0], 'vertices': vertices,
                         'triangles': triangles}
@@ -581,6 +698,7 @@ def structures():
 def main():
     dressing()
     outpost_buildings()
+    settlement_props()
     structures()
 
 

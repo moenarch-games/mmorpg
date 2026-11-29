@@ -74,6 +74,7 @@ pub mod region;
 pub mod residents;
 pub mod rimewood;
 mod roofs;
+pub mod settlement_props;
 pub mod settlements;
 pub mod shrine;
 pub mod signal_post;
@@ -1997,8 +1998,6 @@ pub fn ramps() -> Vec<crate::Ramp> {
         rises,
     });
     ramps.extend(brook::ramps());
-    // The footbridges' end ramps (#828).
-    ramps.extend(crossings::ramps());
     ramps
 }
 
@@ -2155,11 +2154,35 @@ static BASE_DEFINITION: LazyLock<ZoneDefinition> = LazyLock::new(build_base_defi
 static VALE_DEFINITION: LazyLock<ZoneDefinition> =
     LazyLock::new(|| layout::compile(layout::SOURCE).expect("committed Outpost layout is valid"));
 
+/// The settlement props and walk-in buildings' furniture and walls the zone places as their art's
+/// generated collision (#683): the inn's and Elden's house's descriptor boxes, the villages'
+/// clutter, the walk-in houses' furniture and the market square before `colliders`' house 106.
+fn placed_meshes(colliders: &[StaticCollider]) -> Vec<crate::StaticMesh> {
+    let mut meshes = inn::meshes(*ids::INN_PARTS.start());
+    meshes.extend(marshal_house::meshes(*ids::MARSHAL_HOUSE_PARTS.start()));
+    meshes.extend(village_props::meshes());
+    meshes.extend(cottages::furniture_meshes());
+    if let Some(house) = colliders
+        .iter()
+        .find(|collider| collider.id == market::HOUSE)
+    {
+        meshes.extend(market::meshes(house, *ids::MARKET.start()));
+    }
+    meshes
+}
+
 fn build_base_definition() -> ZoneDefinition {
     // The closed Outpost houses and the smithy collide as their kit draws them, and every other
-    // structure as its art draws it: their boxes are only placements (#683).
+    // structure, dressing placement and settlement prop as its art draws it: their boxes are only
+    // placements (#683).
     let mut colliders = COLLIDERS.clone();
-    colliders.retain(|collider| !structures::contains(collider.id));
+    let placed = placed_meshes(&colliders);
+    let placed_ids: std::collections::BTreeSet<u32> = placed.iter().map(|mesh| mesh.id).collect();
+    colliders.retain(|collider| {
+        !structures::contains(collider.id)
+            && !fort::is_dressing_mesh(collider.id)
+            && !placed_ids.contains(&collider.id)
+    });
     kit_buildings::replace_closed(&mut colliders)
         .and_then(|houses| {
             ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders)
@@ -2175,6 +2198,7 @@ fn build_base_definition() -> ZoneDefinition {
                     .chain(shrine::collision_meshes())
                     .chain(roofs::meshes())
                     .chain(cottages::meshes())
+                    .chain(placed)
                     .chain(houses)
                     .chain(boundary_walls())
                     .collect(),
@@ -2200,6 +2224,32 @@ pub fn structure_footprints() -> Vec<StaticCollider> {
     structures::footprints(&COLLIDERS)
 }
 
+/// Whether the art draws over collider `id`'s generated collision, so the collision itself is
+/// never a drawn surface (#683): the Outpost kit's buildings, the procedural structures (not the
+/// authored fort's bodies, whose collision stays their fallback), the world dressing placed over
+/// a structure's box, the settlement props core places, and the walk-in inn's and Elden's
+/// house's walls and furniture.
+#[must_use]
+pub fn drawn_over(id: u32) -> bool {
+    static OVER_BOXES: LazyLock<std::collections::BTreeSet<u32>> = LazyLock::new(|| {
+        COLLIDERS
+            .iter()
+            .map(|collider| collider.id)
+            .filter(|&id| fort::is_dressing_mesh(id))
+            .collect()
+    });
+    kit_buildings::is_part(id)
+        || (structures::contains(id) && !fort::dresses(id))
+        || OVER_BOXES.contains(&id)
+        || village_props::is_village_prop(id)
+        || cottages::is_cottage(id)
+        || ids::MARKET.contains(&id)
+        || ids::LAYOUT_LAMPS.contains(&id)
+        || ids::LAYOUT_SIGNPOSTS.contains(&id)
+        || ids::INN_PARTS.contains(&id)
+        || ids::MARSHAL_HOUSE_PARTS.contains(&id)
+}
+
 /// A Greyhaven definition's `colliders` as placements, in their order: each structure that
 /// collides as it is drawn stands at its footprint ([`structure_footprints`]) instead of its
 /// generated mesh's bounds, which reach out to the eaves and turrets the art draws.
@@ -2209,6 +2259,25 @@ pub fn placements(colliders: &[StaticCollider]) -> Vec<StaticCollider> {
     colliders
         .iter()
         .map(|collider| {
+            // The Outpost layout's lamps and signposts collide as their kit props, centred where
+            // the layout stands them (#683): their pieces' boxes are their placements.
+            let decoration = if ids::LAYOUT_LAMPS.contains(&collider.id) {
+                Some(dressing::Kind::Lamp)
+            } else if ids::LAYOUT_SIGNPOSTS.contains(&collider.id) {
+                Some(dressing::Kind::Signpost)
+            } else {
+                None
+            };
+            if let Some(kind) = decoration {
+                return dressing::Piece {
+                    id: collider.id,
+                    kind,
+                    at: [collider.position[0], collider.position[2]],
+                    quarters: 0,
+                    scale_permille: 1_000,
+                }
+                .collider();
+            }
             footprints
                 .binary_search_by_key(&collider.id, |footprint| footprint.id)
                 .map_or_else(|_| collider.clone(), |index| footprints[index].clone())

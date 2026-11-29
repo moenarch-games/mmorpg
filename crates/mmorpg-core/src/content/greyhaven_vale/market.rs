@@ -5,15 +5,15 @@
 //! The release's descriptor composes a 12 × 9 m market square of 21 props from three families
 //! (market: stalls, handcart, crates, barrels; street: lantern post, bench, signpost;
 //! dressing: fence, planter, firewood) around a clear 3 m walkway along its X axis, in a
-//! footprint-base-centre frame. [`SQUARE`] transcribes that composition and [`Item::proxies`]
-//! the descriptor's solid collision proxies from the release. The square stands on the grass
-//! before house 106, between it and the Millbrook Road, turned a half turn so its fence and
-//! stalls back onto the house and its walkway opens toward the spawn plaza. Every proxy
-//! collides as the axis-aligned box round it in the zone, so the walkway stays open and the
-//! props are solid.
+//! footprint-base-centre frame. [`SQUARE`] transcribes that composition. The square stands on the
+//! grass before house 106, between it and the Millbrook Road, turned a half turn so its fence and
+//! stalls back onto the house and its walkway opens toward the spawn plaza. Every prop collides
+//! as the kit's own collision, which the one collision generator writes from the descriptor
+//! ([`Item::parts`], #683), placed and turned as the prop stands ([`meshes`]), so the walkway
+//! stays open and the props are solid.
 use super::TERRAIN;
-use crate::StaticCollider;
-use crate::trig::{self, TRIG_ONE, YAW_QUARTER_TURN};
+use crate::trig::YAW_QUARTER_TURN;
+use crate::{StaticCollider, StaticMesh};
 
 /// One settlement prop.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -48,22 +48,33 @@ impl Item {
         }
     }
 
-    /// The descriptor's solid collision proxies, `(centre, half extents)` in units in the
-    /// item's own frame (feet at y = 0, front toward +Z).
+    /// Its asset, `settlement.props.<name>`.
     #[must_use]
-    pub const fn proxies(self) -> &'static [([i32; 3], [i32; 3])] {
-        match self {
-            Self::Barrel => &[([0, 45, 0], [31, 45, 31])],
-            Self::Bench => &[([0, 23, 0], [80, 23, 21])],
-            Self::Cart => &[([0, 44, 38], [68, 44, 122])],
-            Self::Crate => &[([0, 35, 0], [36, 35, 36])],
-            Self::Fence => &[([0, 57, 0], [100, 57, 8])],
-            Self::Firewood => &[([0, 57, 0], [87, 57, 42])],
-            Self::LanternPost => &[([0, 153, 0], [20, 153, 20])],
-            Self::Planter => &[([0, 25, 0], [60, 25, 25])],
-            Self::Signpost => &[([0, 148, 0], [22, 148, 22])],
-            Self::Stall => &[([0, 50, 4], [124, 50, 74]), ([0, 238, 14], [130, 23, 92])],
-        }
+    pub fn asset(self) -> String {
+        format!("settlement.props.{}", self.name())
+    }
+
+    /// Its solid parts as the one collision generator writes them from the kit's descriptor
+    /// ([`super::settlement_props`], #683), in its order.
+    #[must_use]
+    pub fn parts(self) -> &'static [super::settlement_props::Part] {
+        super::settlement_props::parts(&self.asset())
+    }
+
+    /// Its solid parts as `(centre, half extents)` boxes in units in the item's own frame (feet
+    /// at y = 0, front toward +Z), for the clients' stand-in.
+    #[must_use]
+    pub fn proxies(self) -> Vec<([i32; 3], [i32; 3])> {
+        self.parts()
+            .iter()
+            .map(|part| {
+                let (min, max) = part.bounds();
+                (
+                    std::array::from_fn(|axis| (min[axis] + max[axis]) / 2),
+                    std::array::from_fn(|axis| (max[axis] - min[axis]) / 2),
+                )
+            })
+            .collect()
     }
 }
 
@@ -167,37 +178,54 @@ pub fn placements(house: [i32; 2]) -> Vec<Placement> {
     placements
 }
 
-/// The square's colliders before `house`, one per proxy with IDs from `first_id`: each the
-/// axis-aligned box round its turned proxy, on the ground there.
+/// Every part of the square's props before a house centre `house` (x, z units), in
+/// [`placements`] order: the part, where its prop's feet stand and its yaw.
+fn parts(house: [i32; 2]) -> Vec<(&'static super::settlement_props::Part, [i32; 3], u16)> {
+    placements(house)
+        .into_iter()
+        .flat_map(|placement| {
+            let [x, lift, z] = placement.position;
+            let origin = [x, TERRAIN.height_at(x, z) + lift, z];
+            placement
+                .item
+                .parts()
+                .iter()
+                .map(move |part| (part, origin, placement.yaw))
+        })
+        .collect()
+}
+
+/// The square's placements before `house`, one per part with IDs from `first_id`: each the
+/// axis-aligned box round its turned part, on the ground there. It collides as [`meshes`].
 #[must_use]
 pub fn colliders(house: &StaticCollider, first_id: u32) -> Vec<StaticCollider> {
-    let scale = |value: i32, factor: i32| {
-        i32::try_from((i64::from(value) * i64::from(factor)).div_euclid(i64::from(TRIG_ONE)))
-            .unwrap_or(0)
-    };
-    let mut colliders = Vec::new();
-    for placement in placements([house.position[0], house.position[2]]) {
-        let (sin, cos) = (trig::sin(placement.yaw), trig::cos(placement.yaw));
-        let [x, lift, z] = placement.position;
-        let ground = TERRAIN.height_at(x, z);
-        for &([px, py, pz], [hx, hy, hz]) in placement.item.proxies() {
-            // `ry`: x' = x cos + z sin, z' = −x sin + z cos.
-            let offset = [
-                scale(px, cos) + scale(pz, sin),
-                scale(pz, cos) - scale(px, sin),
-            ];
-            let half = [
-                scale(hx, cos.abs()) + scale(hz, sin.abs()) + 1,
-                hy,
-                scale(hx, sin.abs()) + scale(hz, cos.abs()) + 1,
-            ];
-            let id = first_id + u32::try_from(colliders.len()).unwrap_or(u32::MAX);
-            colliders.push(StaticCollider {
+    parts([house.position[0], house.position[2]])
+        .into_iter()
+        .zip(first_id..)
+        .map(|((part, [x, y, z], yaw), id)| {
+            let (min, max) = part.turned_bounds(yaw);
+            StaticCollider {
                 id,
-                position: [x + offset[0], ground + lift + py, z + offset[1]],
-                half_extents: half,
-            });
-        }
-    }
-    colliders
+                position: [
+                    x + (min[0] + max[0]) / 2,
+                    y + (min[1] + max[1]) / 2,
+                    z + (min[2] + max[2]) / 2,
+                ],
+                half_extents: std::array::from_fn(|axis| {
+                    (max[axis] - min[axis]) / 2 + i32::from(axis != 1)
+                }),
+            }
+        })
+        .collect()
+}
+
+/// The square's props before `house` as they collide (#683): the kit's own collision, placed and
+/// turned, with IDs from `first_id` in [`colliders`] order.
+#[must_use]
+pub fn meshes(house: &StaticCollider, first_id: u32) -> Vec<StaticMesh> {
+    parts([house.position[0], house.position[2]])
+        .into_iter()
+        .zip(first_id..)
+        .map(|((part, origin, yaw), id)| part.placed(id, origin, yaw))
+        .collect()
 }

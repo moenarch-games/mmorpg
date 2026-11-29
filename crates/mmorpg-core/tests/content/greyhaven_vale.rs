@@ -788,10 +788,12 @@ fn settlement_props_stand_clear_of_colliders_and_residents() {
         .filter(|c| ids::SETTLEMENT_PROPS.contains(&c.id))
         .collect();
     assert!(!props.is_empty());
+    // The props collide as their art's meshes (#683), whose conservative bounds round an odd span
+    // out by a unit: touching bounds may share it.
     let overlaps = |a: &mmorpg_core::StaticCollider, b: &mmorpg_core::StaticCollider| {
         (0..3).all(|axis| {
             (a.position[axis] - b.position[axis]).abs()
-                < a.half_extents[axis] + b.half_extents[axis]
+                < a.half_extents[axis] + b.half_extents[axis] - 1
         })
     };
     for prop in &props {

@@ -6,6 +6,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod art_collision;
 mod authored_collision;
 mod boulders;
 mod breakables;

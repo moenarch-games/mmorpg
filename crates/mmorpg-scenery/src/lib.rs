@@ -1047,17 +1047,15 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         content_revision: content.revision(),
         props: Vec::new(),
         surfaces: content.surfaces().to_vec(),
-        // The Outpost kit draws its buildings over their collision (#683), which is no surface,
-        // and the procedural structures' models are drawn over theirs; the authored fort's stay
-        // its fallback while its bundle is not drawn.
+        // The art draws over its generated collision (#683), which is no surface: the Outpost
+        // kit's buildings, the procedural structures, the settlement props and the walk-in
+        // buildings' walls and furniture. The authored fort's stays its fallback while its
+        // bundle is not drawn.
         collision_surfaces: definition
             .static_meshes()
             .iter()
             .filter(|mesh| {
-                !greyhaven_vale::is_boundary_wall(mesh)
-                    && !greyhaven_vale::kit_buildings::is_part(mesh.id)
-                    && (!greyhaven_vale::structures::contains(mesh.id)
-                        || greyhaven_vale::fort::dresses(mesh.id))
+                !greyhaven_vale::is_boundary_wall(mesh) && !greyhaven_vale::drawn_over(mesh.id)
             })
             .cloned()
             .collect(),

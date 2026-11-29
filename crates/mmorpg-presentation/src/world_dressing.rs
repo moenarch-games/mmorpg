@@ -686,15 +686,25 @@ mod tests {
     #[test]
     fn greyhaven_dressing_stands_over_its_generated_collision() {
         let s = mmorpg_scenery::greyhaven_vale_scenery();
+        let definition = mmorpg_core::greyhaven_vale::greyhaven_vale_definition();
         let placed = placed(&s);
         assert!(!placed.is_empty());
         for p in placed {
             let Some(id) = p.collider else { continue };
+            // Placed over a structure's box (#683), its collision is no drawn surface.
+            let drawn_over = mmorpg_core::greyhaven_vale::drawn_over(id);
             let mesh = s
                 .collision_surfaces
                 .iter()
+                .chain(definition.static_meshes())
                 .find(|mesh| mesh.id == id)
                 .unwrap_or_else(|| panic!("{} has no collider {id}", p.id));
+            assert_eq!(
+                drawn_over,
+                !s.collision_surfaces.iter().any(|mesh| mesh.id == id),
+                "{}",
+                p.id
+            );
             // The generated mesh sits at the placement.
             assert_eq!(mesh.position, p.position, "{}", p.id);
         }

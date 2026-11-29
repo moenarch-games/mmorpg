@@ -225,6 +225,9 @@ pub fn compile(source: &str) -> Result<ZoneDefinition, ZoneError> {
                     // Authored house foundations intentionally sink into the ground slab.
                     && right.id != ids::GROUND
                     && !(ids::MARKET.contains(&left.id) && ids::MARKET.contains(&right.id))
+                    // The goods on the stalls' counters (#891) stand on them.
+                    && !(ids::MARKET.contains(&left.id)
+                        && super::village_props::is_village_prop(right.id))
                     && (0..3).all(|axis| {
                         (i64::from(left.position[axis]) - i64::from(right.position[axis])).abs()
                             < i64::from(left.half_extents[axis])
@@ -269,13 +272,23 @@ pub fn compile(source: &str) -> Result<ZoneDefinition, ZoneError> {
         }
     }
     colliders.extend(dressing.iter().map(|(_, piece)| piece.collider()));
-    // The base's meshes but its closed houses', which stand where the layout put their boxes.
+    // The base's meshes but its closed houses', which stand where the layout put their boxes, and
+    // its market square's, which follows house 106 to where the layout put it.
     let mut meshes: Vec<_> = base
         .static_meshes()
         .iter()
-        .filter(|mesh| !kit_buildings::is_closed_part(mesh.id))
+        .filter(|mesh| !kit_buildings::is_closed_part(mesh.id) && !ids::MARKET.contains(&mesh.id))
         .cloned()
         .collect();
+    if let Some(house) = colliders
+        .iter()
+        .find(|collider| collider.id == market::HOUSE)
+    {
+        meshes.extend(market::meshes(house, *ids::MARKET.start()));
+    }
+    // The solid decorations collide as the kit props drawn over them, where the layout stands
+    // them (#683); their boxes are only placements.
+    meshes.extend(dressing.iter().filter_map(|(_, piece)| piece.kit_mesh()));
     colliders.retain(|collider| !meshes.iter().any(|mesh| mesh.id == collider.id));
     meshes.extend(kit_buildings::replace_closed(&mut colliders)?);
     let definition = ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders)?

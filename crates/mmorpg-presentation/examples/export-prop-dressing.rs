@@ -1,10 +1,14 @@
 //! Offline: Greyhaven's remaining procedural barrels, crates, carts, signposts, lamps, waystones
 //! and fences → committed world dressing from asset-tooling's `settlement.props` (#683).
 //!
-//! Each prop's collider keeps colliding unchanged; the kit prop stands over it as its
-//! `fallbackCollider`, so the procedural model is only its stand-in while the props are not
-//! drawn. Props another dressing file already stands over are left to it. A fence is tiled with
-//! the two-metre fence module along its length, each module on the ground under it.
+//! Each prop is scaled to its placement box and collides as the kit prop's own collision
+//! (`collider`, #683): the box stays only its placement, and the procedural model only its
+//! stand-in while the props are not drawn. The kit prop stands over (`fallbackCollider`) a fence,
+//! which keeps colliding as its box, vaulted and climbed as timber, and over the Outpost layout's
+//! lamps and signposts, which the layout makes collide as the kit prop where it stands them
+//! (`greyhaven_vale::dressing::Piece::kit_mesh`). Props another
+//! dressing file already stands over are left to it. A fence is tiled with the two-metre fence
+//! module along its length, each module on the ground under it.
 //!
 //! `cargo run --quiet --locked -p mmorpg-presentation --example export-prop-dressing
 //! > content/greyhaven/dressing/props.json`
@@ -49,15 +53,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => continue,
         };
         let at = |x: i32, z: i32| [x, scenery.surface_at(x, z), z];
+        // A fence keeps its box; the Outpost layout's lamps and signposts collide as their kit
+        // props where the layout stands them (`greyhaven_vale::layout`).
+        let own = p.kind != PropKind::Fence
+            && !greyhaven_vale::ids::LAYOUT_LAMPS.contains(&id)
+            && !greyhaven_vale::ids::LAYOUT_SIGNPOSTS.contains(&id);
         let place = |id_suffix: String, position: [i32; 3], yaw: u16, scale: [u16; 3]| Placed {
             id: format!("{PREFIX}{id}-{name}{id_suffix}"),
             asset: format!("settlement.props.{name}"),
             position,
             yaw,
             scale,
-            collider: None,
+            collider: own.then_some(id),
             grip: None,
-            fallback_collider: Some(id),
+            fallback_collider: (!own).then_some(id),
             wear: 0,
             ground_detail: false,
             cull: None,

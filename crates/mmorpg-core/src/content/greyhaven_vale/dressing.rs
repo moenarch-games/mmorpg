@@ -114,8 +114,34 @@ impl Piece {
         }
     }
 
-    /// The box the zone collides with: the drawn body, from its feet up. The dock collides as
-    /// its deck, 0.4 m above its feet like the drawn planks.
+    /// The settlement prop the clients draw for a lamp or a signpost, and its extra turn.
+    const fn kit(&self) -> Option<(&'static str, u16)> {
+        match self.kind {
+            Kind::Lamp => Some((
+                "settlement.props.lantern-post",
+                crate::trig::YAW_QUARTER_TURN,
+            )),
+            Kind::Signpost => Some(("settlement.props.signpost", 0)),
+            _ => None,
+        }
+    }
+
+    /// A lamp or signpost the Outpost layout stands as it collides (#683): the kit prop drawn
+    /// over it, its generated collision placed and turned with it, on the ground at its feet.
+    #[must_use]
+    pub fn kit_mesh(&self) -> Option<crate::StaticMesh> {
+        let (asset, turn) = self.kit()?;
+        super::settlement_props::placed(
+            asset,
+            self.id,
+            [self.at[0], self.feet(), self.at[1]],
+            self.yaw().wrapping_add(turn),
+        )
+    }
+
+    /// The box the body stands in, from its feet up: what the clients draw and scenery keeps
+    /// clear. A piece the world dressing draws collides as that art's generated collision
+    /// (#683); the dock's box is its deck, 0.4 m above its feet like the drawn planks.
     #[must_use]
     pub fn collider(&self) -> StaticCollider {
         let [hx, hy, hz] = self.turned();
