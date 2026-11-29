@@ -1,5 +1,9 @@
 # MMORPG roadmap
 
+## Priorities
+
+Infrastructure is demand-driven (owner decision 2026-11-24, Atlas 7.2.i1157). Playable multiplayer, durable character progress and reliable hosting come first. Distributed-foundation work below is taken up when concrete gameplay or multiplayer acceptance runs into one of its limits, not for hypothetical scale. The foundation stays a goal: its open items and the production gaps (Atlas 7.2.1–7.2.3) remain recorded here, with no fixed effort split and no blanket deferral.
+
 ## Greyhaven Vale starter zone (tech demo)
 
 Design contract and step plan: [docs/STARTER_ZONE.md](docs/STARTER_ZONE.md). Each step is a tracked issue and its own pull request.
