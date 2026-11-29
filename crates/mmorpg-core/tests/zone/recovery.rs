@@ -229,3 +229,39 @@ fn extreme_player_positions_never_overflow_combat_and_ai_arithmetic() {
         wolf.velocity
     );
 }
+
+/// A character saved while its global cooldown runs (leaving the world mid-fight, or a periodic
+/// commit just after an ability) enters again (#985): its record holds the remaining global
+/// cooldown, which admission checks against that same length, as the restored player resumes it.
+#[test]
+fn a_character_saved_during_its_global_cooldown_enters_again() {
+    use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, greyhaven_vale};
+
+    let warden = ClassChoice {
+        class: PlayerClass::Warden,
+        sex: Sex::Male,
+    };
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+    zone.create_character(1, warden).unwrap();
+    let mut state = zone.snapshot().unwrap();
+    let abilities = &mut state.players[0].combat.abilities;
+    abilities.global_cooldown_total = mmorpg_core::GLOBAL_COOLDOWN_TICKS;
+    abilities.global_cooldown = mmorpg_core::GLOBAL_COOLDOWN_TICKS / 2;
+    let zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
+    let record = zone
+        .capture_character(1, CharacterId::new("mid-fight").unwrap())
+        .unwrap();
+    assert_eq!(
+        record.global_cooldown,
+        mmorpg_core::GLOBAL_COOLDOWN_TICKS / 2
+    );
+
+    let mut again =
+        ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+    again.admit_character(7, &record).unwrap();
+    let player = again.snapshot().unwrap().players.remove(0);
+    assert_eq!(
+        player.combat.abilities.global_cooldown,
+        record.global_cooldown
+    );
+}
