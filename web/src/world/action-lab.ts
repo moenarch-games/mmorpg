@@ -174,13 +174,15 @@ export function labSetupFromQuery(search: string): LabSetup {
   const gear = query.get("gear") ?? DEFAULT_SETUP.gear;
   if (!GEARS.includes(gear as LabGear)) { throw new Error(`Action Lab gear "${gear}" is not one of ${GEARS.join(", ")}.`); }
   const resource = query.get("resource");
+  const mastery = integer(query.get("mastery"), "mastery", 0);
   return {
     className: query.get("class") ?? DEFAULT_SETUP.className,
     level: integer(query.get("level"), "level", DEFAULT_SETUP.level),
     gear: gear as LabGear,
     mainHand: integer(query.get("weapon"), "weapon", 0),
     resource: resource === null || resource === "" ? null : integer(resource, "resource", 0),
-    mastery: integer(query.get("mastery"), "mastery", 0),
+    // Only a trained setup names its mastery (#915), so an untrained one stays as it was.
+    ...(mastery ? { mastery } : {}),
   };
 }
 
