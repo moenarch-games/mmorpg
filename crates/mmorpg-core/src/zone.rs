@@ -371,6 +371,11 @@ pub struct ZoneTickWork {
     /// Crossing raiders the crossing step visited (#1019): each raider of a crossing under way or
     /// settling once.
     pub crossing_raiders_visited: usize,
+    /// Standing smoke clouds the smoke step visited (#949): each once, and none while none stands.
+    pub smoke_clouds_visited: usize,
+    /// Threat entries the creature decisions looked up against the standing smoke clouds (#949):
+    /// each engaged creature's table once, and none while no cloud stands.
+    pub smoke_entries_checked: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
@@ -453,6 +458,8 @@ pub struct ZoneSimulation {
     pub(crate) crossing_runs: BTreeMap<crate::NpcId, crate::CrossingRun>,
     /// Lures lying at their spots (#1019), canonical.
     pub(crate) lures: BTreeMap<crate::EvidenceId, crate::LureState>,
+    /// Standing smoke clouds (#949), oldest first, canonical.
+    pub(crate) smoke: Vec<crate::SmokeCloud>,
     /// Every player's one load, carried or set down (#1077), canonical.
     pub(crate) loads: BTreeMap<PlayerId, crate::LoadState>,
     /// Every construction site's material and raising (#1019), canonical.
@@ -673,6 +680,7 @@ impl ZoneSimulation {
             supply_runs: BTreeMap::new(),
             crossing_runs: BTreeMap::new(),
             lures: BTreeMap::new(),
+            smoke: Vec::new(),
             loads: BTreeMap::new(),
             constructions,
             seals,
@@ -1166,6 +1174,8 @@ impl ZoneSimulation {
         // Carts cross the ford, arrive, are lost or settle, and spent lures leave (#1019).
         self.advance_crossings(now)?;
         self.advance_lures(now);
+        // Smoke clouds that ran out are gone (#949).
+        self.advance_smoke(now);
         // Set-down loads run out, and fallen or drowned carriers lose theirs (#1077).
         self.advance_loads(now)?;
         self.advance_depths(now)?;

@@ -923,6 +923,15 @@ canonical @2467 8B
 canonical @2475 1B
 canonical @2476 4B
 canonical @2480 8B
+canonical @2488 1B
+canonical @2489 4B
+canonical @2493 4B
+canonical @2497 4B
+canonical @2501 4B
+canonical @2505 4B
+canonical @2509 8B
+canonical @2517 1B
+canonical @2518 4B
 player-snapshot @0 3B
 player-snapshot @3 1B
 player-snapshot @4 4B

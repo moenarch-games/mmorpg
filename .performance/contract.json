@@ -284,6 +284,44 @@
       ]
     },
     {
+      "id": "smoke-step",
+      "description": "Smoke Bomb clouds one tick (#949): the smoke step visits each standing cloud once and drops those that ran out; each engaged creature's decision looks its threat table up against the standing clouds once to find the leader it can see, and nothing is looked up while no cloud stands. Sleeping creatures cost nothing. At most 16 clouds stand in a zone. Measured by mmorpg-core's smoke_step_work example and smoke_step test.",
+      "dimensions": {
+        "clouds": { "description": "players each beside an engaged wolf blinded by the cloud the player threw over it" },
+        "idle": { "description": "wolves asleep far beyond every player's wake radius" }
+      },
+      "scalePoints": [
+        { "clouds": 2, "idle": 16 },
+        { "clouds": 4, "idle": 16 },
+        { "clouds": 16, "idle": 16 },
+        { "clouds": 4, "idle": 64 },
+        { "clouds": 4, "idle": 160 }
+      ],
+      "metrics": [
+        {
+          "name": "smoke_clouds_visited",
+          "unit": "clouds",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::smoke_clouds_visited in the largest measured tick: one visit per standing cloud.",
+          "budget": { "max": 16 },
+          "growth": [
+            { "dimension": "clouds", "bound": "linear" },
+            { "dimension": "idle", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "smoke_entries_checked",
+          "unit": "entries",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::smoke_entries_checked in the largest measured tick: one per threat entry of an engaged creature while a cloud stands (each wolf here has one).",
+          "growth": [
+            { "dimension": "clouds", "bound": "linear" },
+            { "dimension": "idle", "bound": "constant" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "escort-step",
       "description": "Advance the quest escorts one tick (#1019): each escorted NPC is visited once and follows a step's worth of the trail of the one it follows (at most 64 points kept), its player or, for a companion in a family's line, the NPC ahead of it; it fails on the leash, or the line's lead arrives once its companions have gathered; then the content's confrontations are checked for a foe out of its fight. Nothing iterates the zone's other NPCs or players. Measured by mmorpg-core's escort_step_work example and escort_step test.",
       "dimensions": {

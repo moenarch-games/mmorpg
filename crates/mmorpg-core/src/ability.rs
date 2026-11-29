@@ -312,6 +312,9 @@ pub enum AbilityEffect {
         duration: u16,
         period: u16,
     },
+    /// A thrown smoke bomb's cloud (#949): where it shatters, a cloud of `radius` stands for
+    /// `duration` ticks, and creatures inside it do not see the thrower (`smoke.rs`).
+    Smoke { radius: i32, duration: u16 },
     /// Raises a minion beside the caster (#295) with `health` + `health_per_level` health that
     /// hits for `damage` (inclusive) + `damage_per_level` every `swing_ticks` and crumbles after
     /// `duration` ticks. The oldest of the caster's minions crumbles when a raise would exceed
@@ -456,6 +459,7 @@ impl Ability {
             | AbilityEffect::Blink { .. }
             | AbilityEffect::CorpseBurst { .. }
             | AbilityEffect::Reckoning { .. }
+            | AbilityEffect::Smoke { .. }
             | AbilityEffect::SignalCall => return None,
         };
         Some(AuraSpec {
@@ -492,7 +496,7 @@ impl Ability {
         match self.id.0 {
             19 => Shot::Pierce,
             20 => Shot::Ricochet,
-            43 => Shot::Shatter,
+            43 | 61 => Shot::Shatter,
             44 => Shot::Bounce,
             _ => Shot::Plain,
         }
@@ -545,6 +549,15 @@ pub fn ability_by_id(id: AbilityId) -> Option<&'static Ability> {
     ABILITY_CATALOG.get(usize::try_from(id.get().checked_sub(1)?).ok()?)
 }
 
+/// How long the Smoke Bomb's cloud stands (#949), in ticks.
+#[must_use]
+pub const fn smoke_bomb_ticks() -> u16 {
+    match ABILITY_CATALOG[ids::SMOKE_BOMB.get() as usize - 1].effect {
+        AbilityEffect::Smoke { duration, .. } => duration,
+        _ => 0,
+    }
+}
+
 /// The class ability `id` that `class` has learned at `level`.
 pub(crate) fn learned(class: PlayerClass, level: u8, id: AbilityId) -> Option<&'static Ability> {
     ability_by_id(id)
@@ -581,7 +594,7 @@ mod tests {
             }
         }
         assert_eq!(ability_by_id(AbilityId::new(0)), None);
-        assert_eq!(ability_by_id(AbilityId::new(61)), None);
+        assert_eq!(ability_by_id(AbilityId::new(62)), None);
         // Each class has at most MAX_COOLDOWNS abilities with a cooldown.
         for &class in PlayerClass::VARIANTS {
             let cooldowns = ABILITY_CATALOG

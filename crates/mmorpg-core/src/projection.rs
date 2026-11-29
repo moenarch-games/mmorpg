@@ -581,7 +581,7 @@ impl ZoneSimulation {
             EntityRef::Creature(creature_id) => {
                 let creature = self.creatures.get(&creature_id)?;
                 (creature.is_alive() && creature.ai == CreatureAi::Engaged)
-                    .then(|| creature.top_threat())
+                    .then(|| self.smoke_view(creature_id))
                     .flatten()
             }
             EntityRef::Minion(minion_id) => self.minions.get(&minion_id)?.target,

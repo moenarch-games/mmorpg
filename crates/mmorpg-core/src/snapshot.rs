@@ -445,6 +445,8 @@ pub struct CanonicalZoneSnapshot {
     pub crossing_runs: Vec<crate::CrossingRun>,
     /// Lures lying at their spots (#1019), in spot order.
     pub lures: Vec<crate::LureState>,
+    /// Standing smoke clouds (#949), oldest first.
+    pub smoke: Vec<crate::SmokeCloud>,
     /// Every player's one load, carried or set down (#1077), in player-ID order.
     pub loads: Vec<crate::LoadState>,
     /// Every construction site's material and raising (#1019), in content order.
@@ -749,6 +751,7 @@ impl ZoneSimulation {
             supply_runs: self.canonical_supply_runs(),
             crossing_runs: self.canonical_crossing_runs(),
             lures: self.canonical_lures(),
+            smoke: self.canonical_smoke(),
             loads: self.canonical_loads(),
             constructions: self.canonical_constructions(),
             seals: self.canonical_seals(),
@@ -885,6 +888,7 @@ impl ZoneSimulation {
         zone.restore_supply_runs(&snapshot.supply_runs, snapshot.tick)?;
         zone.restore_crossing_runs(&snapshot.crossing_runs, snapshot.tick)?;
         zone.restore_lures(&snapshot.lures, snapshot.tick)?;
+        zone.restore_smoke(&snapshot.smoke, snapshot.tick)?;
         zone.restore_loads(&snapshot.loads)?;
         zone.restore_constructions(&snapshot.constructions, snapshot.tick)?;
         zone.restore_mechanisms(&snapshot.seals, &snapshot.wards, snapshot.tick)?;

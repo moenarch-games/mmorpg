@@ -186,7 +186,9 @@ impl ZoneSimulation {
             let Some(creature) = self.creatures.get(&member.creature) else {
                 continue;
             };
-            if creature.ai != CreatureAi::Engaged || creature.top_threat() != Some(target) {
+            if creature.ai != CreatureAi::Engaged
+                || self.smoke_view(member.creature) != Some(target)
+            {
                 continue;
             }
             if let Some([x, _, z]) = self.creature_position(member.creature, creature)? {

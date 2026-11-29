@@ -1995,7 +1995,7 @@ pub(crate) mod tests {
         let projectiles = encoded.len() - 1 - 4 * PROJECTILE_RECORD_BYTES;
         assert_eq!(encoded[projectiles - 1], 4);
         for (offset, value, message) in [
-            (projectiles + 2, 10, "unknown projectile kind"),
+            (projectiles + 2, 11, "unknown projectile kind"),
             (projectiles + 19, 3, "unknown projectile state"),
             (projectiles - 1, 9, "snapshot has too many projectiles"),
         ] {
