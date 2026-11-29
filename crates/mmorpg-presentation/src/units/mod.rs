@@ -2747,14 +2747,16 @@ impl UnitPresenter {
             let mut puff = self.resources.primitive(
                 format!("{id}-smoke-{index}"),
                 Primitive::Ball(radius * swell),
-                if index == 0 { 0xb4b2ae } else { 0x9c9a96 },
+                if index == 0 { 0xc4c2bd } else { 0xa9a7a2 },
                 Frame {
                     p: [x + dx * swell, y - 0.15 + dy * swell, z + dz * swell],
                     q: IQ,
                 },
             );
+            // Unlit, so the puffs show no specular rim and overlap into a soft, denser middle.
+            puff.material.unlit = true;
             #[allow(clippy::cast_possible_truncation)]
-            let opacity = (0.08 + 0.6 * thin) as f32;
+            let opacity = (0.05 + 0.4 * thin) as f32;
             puff.material.opacity = opacity;
             draws.push(puff);
         }
