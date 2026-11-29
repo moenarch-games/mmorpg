@@ -1657,4 +1657,159 @@ mod tests {
             "canonical recovery state never reaches the browser"
         );
     }
+
+    /// The review spot for the Rogue's three-enemy fight (#949): walking east pulls exactly the
+    /// quarry camp's three west bandits, and on the authored ground a Gouge on the nearest and
+    /// a circle round another's side land a flanking Sinister Strike.
+    #[test]
+    fn the_rogue_redbrands_pull_three_bandits_and_a_circle_flanks_one() {
+        use mmorpg_core::{CreatureAi, CreatureId, EntityRef, ZoneEvent, ability::ids};
+        assert_eq!(
+            Scenario::from_name("rogue-redbrands"),
+            Some(Scenario::RogueRedbrands)
+        );
+        let (mut host, player) = LocalZoneHost::scenario(Scenario::RogueRedbrands, 0).unwrap();
+        let start = own_position(&host, player);
+        assert_eq!([start[0], start[2]], [-2_900, -10_850]);
+        let viewer = decode_snapshot(&host.projection(player).unwrap())
+            .unwrap()
+            .viewer;
+        assert_eq!(viewer.level, 8);
+        assert_eq!(viewer.resource.map(|resource| resource.value), Some(100));
+
+        let mut sequence = 0;
+        let mut send = |host: &mut LocalZoneHost, command: ZoneCommand| {
+            sequence += 1;
+            host.submit(player, sequence, &encode_command(command))
+                .unwrap();
+        };
+        let engaged = |host: &LocalZoneHost| -> BTreeSet<u32> {
+            host.zone()
+                .snapshot()
+                .unwrap()
+                .creatures
+                .iter()
+                .filter(|creature| creature.ai == CreatureAi::Engaged)
+                .map(|creature| creature.creature_id.get())
+                .collect()
+        };
+        // The bearing and XZ distance from the Rogue to `id` in its projection.
+        let aim = |host: &LocalZoneHost, id: u32| -> (u16, i64) {
+            let view = host.zone().snapshot_for_player(player).unwrap();
+            let at = |entity: EntityRef| {
+                view.entities
+                    .iter()
+                    .find(|unit| unit.entity() == entity)
+                    .unwrap()
+                    .position
+            };
+            let (me, them) = (
+                at(EntityRef::Player(player)),
+                at(EntityRef::Creature(CreatureId::new(id))),
+            );
+            let (dx, dz) = (them[0] - me[0], them[2] - me[2]);
+            (
+                mmorpg_core::trig::yaw_from_vector(dx, dz).unwrap_or(0),
+                i64::from(dx).pow(2) + i64::from(dz).pow(2),
+            )
+        };
+        let on_flank = |host: &LocalZoneHost, id: u32| {
+            let facing = host
+                .zone()
+                .snapshot()
+                .unwrap()
+                .creatures
+                .iter()
+                .find(|creature| creature.creature_id.get() == id)
+                .unwrap()
+                .facing;
+            mmorpg_core::flanks(facing, aim(host, id).0.wrapping_add(2 * EAST))
+        };
+        let stand = |facing| ZoneCommand::Move {
+            forward: 0,
+            strafe: 0,
+            facing,
+        };
+
+        // Walk east until the camp notices, then let the trio close in.
+        send(
+            &mut host,
+            ZoneCommand::Move {
+                forward: 1,
+                strafe: 0,
+                facing: EAST,
+            },
+        );
+        let mut walked = 0;
+        while engaged(&host).is_empty() {
+            assert!(walked < 300, "the camp never noticed the Rogue");
+            host.tick().unwrap();
+            walked += 1;
+        }
+        send(&mut host, stand(EAST));
+        for _ in 0..90 {
+            host.tick().unwrap();
+        }
+        assert_eq!(engaged(&host), BTreeSet::from([401, 403, 411]));
+
+        // Gouge the nearest bandit, the one in the way.
+        let mut trio: Vec<u32> = engaged(&host).into_iter().collect();
+        trio.sort_by_key(|&id| aim(&host, id).1);
+        let (blocker, target) = (trio[0], trio[1]);
+        let ability =
+            |ability: mmorpg_core::AbilityId, id: u32, facing: u16| ZoneCommand::UseAbility {
+                ability: ability.get(),
+                target: Some(EntityRef::Creature(CreatureId::new(id))),
+                facing: Some(facing),
+            };
+        let facing = aim(&host, blocker).0;
+        send(&mut host, ability(ids::GOUGE, blocker, facing));
+        for _ in 0..mmorpg_core::GLOBAL_COOLDOWN_TICKS {
+            host.tick().unwrap();
+            let facing = aim(&host, target).0;
+            send(&mut host, stand(facing));
+        }
+        // Circle the next bandit inside its reach until the Rogue stands on its flank.
+        let mut circled = 0;
+        while !on_flank(&host, target) {
+            assert!(circled < 180, "circling never reached the flank");
+            let (facing, distance) = aim(&host, target);
+            let forward = match distance.isqrt() {
+                ..=100 => -1,
+                101..=130 => 0,
+                _ => 1,
+            };
+            send(
+                &mut host,
+                ZoneCommand::Move {
+                    forward,
+                    strafe: 1,
+                    facing,
+                },
+            );
+            host.tick().unwrap();
+            circled += 1;
+        }
+        let facing = aim(&host, target).0;
+        send(&mut host, stand(facing));
+        send(&mut host, ability(ids::SINISTER_STRIKE, target, facing));
+        let mut flanked = false;
+        for _ in 0..2 {
+            host.tick().unwrap();
+            flanked |= host
+                .zone()
+                .snapshot_for_player(player)
+                .unwrap()
+                .events
+                .iter()
+                .any(|event| {
+                    matches!(*event, ZoneEvent::Flanked { target: hit, .. }
+                    if hit == EntityRef::Creature(CreatureId::new(target)))
+                });
+        }
+        assert!(
+            flanked,
+            "circled {circled} ticks round {target} without a flank"
+        );
+    }
 }
