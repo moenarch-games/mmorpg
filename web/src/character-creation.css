@@ -248,11 +248,18 @@
   line-height: 1.4;
 }
 
+/* Continue stays in reach below the long appearance step (#1331): it sticks to the scrolling sidebar's bottom. */
 .creation-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: grid;
   grid-template-columns: 1fr 1fr 1.4fr;
   gap: .5rem;
-  margin-top: .7rem;
+  margin: .7rem -1rem 0;
+  padding: .6rem 1rem;
+  background: rgb(9 14 17 / 96%);
+  box-shadow: 0 -10px 18px rgb(0 0 0 / 35%);
 }
 
 .creation-actions button {
@@ -290,6 +297,11 @@
 
   .character-creation {
     padding: .85rem;
+  }
+
+  .creation-actions {
+    margin-inline: -.85rem;
+    padding-inline: .85rem;
   }
 
   .class-options {

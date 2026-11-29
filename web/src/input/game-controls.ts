@@ -73,6 +73,12 @@ export const GAME_ACTIONS = [
   "ui.toggleDebug",
   "ui.enterWorld",
   "ui.cancelCreation",
+  "ui.previousCharacter",
+  "ui.nextCharacter",
+  "ui.previousOption",
+  "ui.nextOption",
+  "ui.creationContinue",
+  "ui.creationBack",
 ] as const;
 export type GameAction = (typeof GAME_ACTIONS)[number];
 
@@ -171,7 +177,15 @@ export const GAME_ACTION_REGISTRY: ActionRegistry = {
     action("ui.leaveWorld", "Return to characters", "gameplay", []),
     action("ui.toggleDebug", "Toggle debug overlay", "world", [key("F3")]),
     action("ui.enterWorld", "Enter world", "selection", [key("Enter"), button(9)]),
-    action("ui.cancelCreation", "Cancel character creation", "creation", [key("Escape"), button(1)]),
+    action("ui.cancelCreation", "Cancel character creation", "creation", [key("Escape")]),
+    // A pad walks the picker (#1331): the d-pad steps through the roster, or through the current creation step's
+    // choices; A continues and B goes back a step, cancelling on the first. A keyboard uses the focused controls.
+    action("ui.previousCharacter", "Previous character", "selection", [button(12)]),
+    action("ui.nextCharacter", "Next character", "selection", [button(13)]),
+    action("ui.previousOption", "Previous creation choice", "creation", [button(12)]),
+    action("ui.nextOption", "Next creation choice", "creation", [button(13)]),
+    action("ui.creationContinue", "Continue character creation", "creation", [button(0)]),
+    action("ui.creationBack", "Back a creation step", "creation", [button(1)]),
   ],
 };
 
