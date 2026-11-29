@@ -111,7 +111,7 @@ pub fn exhaustive_projection(
             breath: mmorpg_core::water::BREATH_MAX_TICKS,
             // Only Clerics store harm (#936).
             reckoning: 0,
-            mastery: observer.mastery.sword,
+            mastery: observer.mastery,
             waystones: observer.waystones.clone(),
             discoveries: observer.discoveries.clone(),
         },

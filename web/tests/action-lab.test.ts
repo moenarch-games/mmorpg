@@ -17,6 +17,9 @@ describe("Action Lab (#381)", () => {
     const query = labQuery(setup, 5n);
     expect(labSetupFromQuery(query)).toEqual(setup);
     expect(scenarioChoice(query)).toEqual({ name: "action-lab", seed: 5n, lab: setup });
+    // A trained setup (#915) keeps its mastery.
+    const master = { ...setup, mastery: 1 };
+    expect(labSetupFromQuery(labQuery(master, 0n))).toEqual(master);
     expect(scenarioChoice("?scenario=ogre-combat")?.lab).toBeNull();
     expect(() => labSetupFromQuery("?scenario=action-lab&gear=gold")).toThrow();
   });

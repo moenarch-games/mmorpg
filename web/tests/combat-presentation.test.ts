@@ -267,6 +267,7 @@ describe("combat HUD text", () => {
     expect(status(view([], { combo: "cleave-open" }))).toBe("Health 50/50 · Level 1 · Combo: cleave! Swing again or Shield Bash now");
     // Sword mastery (#915) shows once practised.
     expect(status(view([], { swordMastery: 1, swordPractice: 12, swordPracticeToNext: 80 }))).toBe("Health 50/50 · Level 1 · Sword mastery 1 (12/80)");
+    expect(status(view([], { spearMastery: 1, spearPractice: 5, spearPracticeToNext: 80 }))).toBe("Health 50/50 · Level 1 · Spear mastery 1 (5/80)");
     // Spent breath (#274) shows while it refills or runs down, and drowning at zero.
     expect(status(view([], { breath: 15 * TICK_HZ }))).toBe("Health 50/50 · Level 1 · Breath 15 s");
     expect(status(view([], { breath: 0 }))).toBe("Health 50/50 · Level 1 · Drowning!");

@@ -145,13 +145,23 @@ pub fn pierce_shot(snapshot: &ZoneSnapshot, shot: Option<PierceShot>) -> Option<
         })
 }
 
-/// What a sword mastery level gained in play says (#915).
+/// What a weapon mastery level gained in play says (#915): the sword's or the spear's, and
+/// the technique it unlocks.
 #[must_use]
-pub fn mastery_unlock_text(level: u8) -> String {
-    if level == mmorpg_core::LEAPING_SLASH_LEVEL {
-        format!("Sword mastery {level}: Leaping Slash unlocked")
-    } else {
-        format!("Sword mastery {level}")
+pub fn mastery_unlock_text(family: mmorpg_core::WeaponFamily, level: u8) -> String {
+    let (name, technique) = match family {
+        mmorpg_core::WeaponFamily::Spear => (
+            "Spear",
+            (level == mmorpg_core::RUNNING_THRUST_LEVEL).then_some("Running Thrust"),
+        ),
+        _ => (
+            "Sword",
+            (level == mmorpg_core::LEAPING_SLASH_LEVEL).then_some("Leaping Slash"),
+        ),
+    };
+    match technique {
+        Some(technique) => format!("{name} mastery {level}: {technique} unlocked"),
+        None => format!("{name} mastery {level}"),
     }
 }
 
@@ -263,8 +273,8 @@ pub struct CombatTextFeed {
     cleaved: usize,
     /// The viewer's latest Piercing Shot and the units it struck (#932).
     pierce: Option<PierceShot>,
-    /// The sword mastery level last seen (#915).
-    mastery: Option<u8>,
+    /// The sword and spear mastery levels last seen (#915).
+    mastery: Option<[u8; 2]>,
 }
 
 impl CombatTextFeed {
@@ -305,15 +315,27 @@ impl CombatTextFeed {
         }
         self.pierce = pierce;
         // A mastery level gained in play floats its unlock (#915).
-        let level = snapshot.viewer.mastery.level;
-        if self.mastery.is_some_and(|before| level > before) {
-            texts.push(CombatText {
-                kind: CombatTextKind::Mastery,
-                text: mastery_unlock_text(level),
-                anchor: viewer,
-            });
+        let mastery = snapshot.viewer.mastery;
+        let levels = [mastery.sword.level, mastery.spear.level];
+        if let Some(before) = self.mastery {
+            for ((family, level), before) in [
+                mmorpg_core::WeaponFamily::Sword,
+                mmorpg_core::WeaponFamily::Spear,
+            ]
+            .into_iter()
+            .zip(levels)
+            .zip(before)
+            {
+                if level > before {
+                    texts.push(CombatText {
+                        kind: CombatTextKind::Mastery,
+                        text: mastery_unlock_text(family, level),
+                        anchor: viewer,
+                    });
+                }
+            }
         }
-        self.mastery = Some(level);
+        self.mastery = Some(levels);
         texts
     }
 }
@@ -461,20 +483,29 @@ mod tests {
     fn a_mastery_level_gained_in_play_floats_its_unlock_once() {
         let mut snapshot = snapshot();
         let mut feed = CombatTextFeed::default();
-        snapshot.viewer.mastery.level = mmorpg_core::LEAPING_SLASH_LEVEL - 1;
+        snapshot.viewer.mastery.sword.level = mmorpg_core::LEAPING_SLASH_LEVEL - 1;
         assert!(
             feed.observe(&snapshot).is_empty(),
             "the first level is no gain"
         );
         snapshot.tick += 1;
-        snapshot.viewer.mastery.level = mmorpg_core::LEAPING_SLASH_LEVEL;
+        snapshot.viewer.mastery.sword.level = mmorpg_core::LEAPING_SLASH_LEVEL;
         let texts = feed.observe(&snapshot);
         assert_eq!(texts.len(), 1);
         assert_eq!(texts[0].kind, CombatTextKind::Mastery);
         assert_eq!(
             texts[0].text,
-            mastery_unlock_text(mmorpg_core::LEAPING_SLASH_LEVEL)
+            mastery_unlock_text(
+                mmorpg_core::WeaponFamily::Sword,
+                mmorpg_core::LEAPING_SLASH_LEVEL
+            )
         );
         assert!(texts[0].text.ends_with("Leaping Slash unlocked"));
+        // The spear's first level names its own technique.
+        snapshot.tick += 1;
+        snapshot.viewer.mastery.spear.level = mmorpg_core::RUNNING_THRUST_LEVEL;
+        let texts = feed.observe(&snapshot);
+        assert_eq!(texts.len(), 1);
+        assert_eq!(texts[0].text, "Spear mastery 1: Running Thrust unlocked");
     }
 }

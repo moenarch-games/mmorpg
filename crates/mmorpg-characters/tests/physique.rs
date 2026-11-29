@@ -197,8 +197,9 @@ fn older_records_load_neutral_and_keep_everything_else() {
     // than eleven values fail closed.
     let bytes = encode_character_record(&customized).unwrap();
     // The discovered areas (#916) and opened caches (#913) follow the physique: a u16 count and
-    // a u32 per entry each; then the sword mastery (#915): a u8 level and a u16 progress.
-    let after = 4 + 4 * (customized.discoveries.len() + customized.caches.len()) + 3;
+    // a u32 per entry each; then the sword and spear mastery (#915): a u8 level and a u16
+    // progress each.
+    let after = 4 + 4 * (customized.discoveries.len() + customized.caches.len()) + 6;
     let tail = bytes.len() - after - 1 - 2 * PHYSIQUE_PARAMS;
     let mut five = bytes[..tail].to_vec();
     five.push(5);
@@ -284,4 +285,39 @@ fn records_with_narrow_ids_load_with_their_items_quests_abilities_and_waystones(
     wide.cooldowns[0].ability = AbilityId::new(70_000);
     let bytes = encode_character_record(&wide).unwrap();
     assert_eq!(decode_character_record(&bytes).unwrap(), wide);
+}
+
+/// The schema before spear mastery (#915): the sword's mastery alone ends the record.
+const PRE_SPEAR: u16 = 0xe26d;
+
+#[test]
+fn a_record_from_before_spear_mastery_keeps_the_sword_and_starts_the_spear_untrained() {
+    let mut zone = zone();
+    zone.create_character(
+        1,
+        ClassChoice {
+            class: PlayerClass::Ranger,
+            sex: Sex::Male,
+        },
+    )
+    .unwrap();
+    let mut record = zone
+        .capture_character(1, CharacterId::new("before-spear").unwrap())
+        .unwrap();
+    record.mastery.sword = mmorpg_core::Mastery {
+        level: 1,
+        progress: 9,
+    };
+    record.mastery.spear = mmorpg_core::Mastery {
+        level: 1,
+        progress: 4,
+    };
+    let bytes = encode_character_record(&record).unwrap();
+    assert_eq!(decode_character_record(&bytes).unwrap(), record);
+    // The old layout: the old schema token, and no spear bytes after the sword's.
+    let mut old = bytes[..bytes.len() - 3].to_vec();
+    old[1..3].copy_from_slice(&PRE_SPEAR.to_be_bytes());
+    let loaded = decode_character_record(&old).unwrap();
+    assert_eq!(loaded.mastery.sword, record.mastery.sword);
+    assert_eq!(loaded.mastery.spear, mmorpg_core::Mastery::default());
 }

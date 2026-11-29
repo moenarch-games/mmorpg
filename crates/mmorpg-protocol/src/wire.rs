@@ -418,30 +418,42 @@ pub(crate) fn decode_discoveries(
     Ok(areas)
 }
 
-/// Weapon-family mastery (#915): the sword's `level u8 · progress u16`.
+/// Weapon-family mastery (#915): the sword's, then the spear's, each `level u8 · progress u16`.
 pub(crate) fn encode_mastery(payload: &mut Vec<u8>, mastery: mmorpg_core::WeaponMastery) {
-    payload.push(mastery.sword.level);
-    payload.extend_from_slice(&mastery.sword.progress.to_be_bytes());
+    for family in [mastery.sword, mastery.spear] {
+        payload.push(family.level);
+        payload.extend_from_slice(&family.progress.to_be_bytes());
+    }
 }
 
+/// [`encode_mastery`]'s bytes; `spear` false reads a record from before the spear's, the
+/// sword's alone, with an untrained spear.
 pub(crate) fn decode_mastery(
     payload: &[u8],
     offset: &mut usize,
+    spear: bool,
 ) -> Result<mmorpg_core::WeaponMastery, ProtocolError> {
-    let mastery = mmorpg_core::WeaponMastery {
-        sword: mmorpg_core::Mastery {
+    let mut one = || -> Result<mmorpg_core::Mastery, ProtocolError> {
+        Ok(mmorpg_core::Mastery {
             level: read_u8(payload, offset)?,
             progress: u16::from_be_bytes(take(payload, offset)?),
-        },
+        })
     };
+    let sword = one()?;
+    let spear = if spear {
+        one()?
+    } else {
+        mmorpg_core::Mastery::default()
+    };
+    let mastery = mmorpg_core::WeaponMastery { sword, spear };
     if !mastery.is_valid() {
         return Err(ProtocolError::new("weapon mastery is out of range"));
     }
     Ok(mastery)
 }
 
-/// Practice banked against living foes (#915): `count u8 · count × (creature u32 · life u64 ·
-/// points u8)`.
+/// Practice banked against living foes (#915): `count u8 · count × (family u8 · creature u32 ·
+/// life u64 · points u8)`.
 pub(crate) fn encode_practice(
     payload: &mut Vec<u8>,
     practice: &[mmorpg_core::Practice],
@@ -452,6 +464,7 @@ pub(crate) fn encode_practice(
         "too much banked practice",
     )?);
     for entry in practice {
+        payload.push(entry.family.code());
         payload.extend_from_slice(&entry.creature.get().to_be_bytes());
         payload.extend_from_slice(&entry.life.to_be_bytes());
         payload.push(entry.points);
@@ -472,6 +485,8 @@ pub(crate) fn decode_practice(
     let mut practice = Vec::with_capacity(count);
     for _ in 0..count {
         practice.push(mmorpg_core::Practice {
+            family: mmorpg_core::WeaponFamily::from_code(read_u8(payload, offset)?)
+                .ok_or_else(|| ProtocolError::new("banked practice names no weapon family"))?,
             creature: mmorpg_core::CreatureId::new(u32::from_be_bytes(take(payload, offset)?)),
             life: u64::from_be_bytes(take(payload, offset)?),
             points: read_u8(payload, offset)?,

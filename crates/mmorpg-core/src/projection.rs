@@ -167,8 +167,9 @@ pub struct ViewerState {
     /// The harm a Divine Reckoning would draw on against the viewer's target (#936): 0 without
     /// a creature target or stored harm.
     pub reckoning: u16,
-    /// The viewer's sword mastery (#915): level and practice toward the next.
-    pub mastery: crate::Mastery,
+    /// The viewer's weapon masteries (#915): the sword's and the spear's level and practice
+    /// toward the next.
+    pub mastery: crate::WeaponMastery,
 }
 
 /// What a sheet's content was built from (#1056): two equal stamps mean equal sheet bytes.
@@ -447,7 +448,7 @@ impl ZoneSimulation {
                         BTreeSet::new()
                     },
                     reckoning: self.harm_against(player_id, viewer.target),
-                    mastery: viewer.mastery.sword,
+                    mastery: viewer.mastery,
                 },
                 cooldowns: viewer.cooldowns.clone(),
                 auras: aura_views(&viewer.auras),

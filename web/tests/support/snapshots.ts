@@ -22,6 +22,9 @@ export const HEALTHY_VIEWER: ViewerState = {
   swordMastery: 0,
   swordPractice: 0,
   swordPracticeToNext: 30,
+  spearMastery: 0,
+  spearPractice: 0,
+  spearPracticeToNext: 30,
   waystones: [],
   discoveries: [],
 };

@@ -22,8 +22,10 @@
 //!   within [`LANDING_STRIKE_TOLERANCE_TICKS`] is a landing strike: its landing recovery is
 //!   halved. A first or second chain strike that connects opens [`FOLLOW_UP_WINDOW_TICKS`] at
 //!   its contact in which a fresh press begins the next chain strike at once, cutting the rest
-//!   of the recovery; a press already waiting at the contact keeps the ordinary chain. The
-//!   striker sees [`ZoneEvent::StrikeRewarded`] for either.
+//!   of the recovery; a press already waiting at the contact keeps the ordinary chain. A spear
+//!   master's running strike that connects does the same into the chain's second thrust: the
+//!   Running Thrust (#915, [`crate::mastery::running_thrust`]). The striker sees
+//!   [`ZoneEvent::StrikeRewarded`] for each.
 //!
 //! The chain, its windows, a pending strike and the strike that last made contact are
 //! canonical player state, so replay and recovery continue mid-chain exactly. Outcomes stay
@@ -380,12 +382,21 @@ impl ZoneSimulation {
         if !victims.is_empty() {
             // A first or second chain strike that connects opens the follow-up (#928), unless
             // a press already waits: that one continues the chain after the recovery as before.
-            let follow_up = pending.variant.is_chain()
+            let chained = pending.variant.is_chain()
                 && pending.variant.next_chain() > 0
-                && state.melee.chain > 0
-                && !state.swing_queued;
+                && state.melee.chain > 0;
+            // A spear master's running strike that connects is a Running Thrust (#915): it
+            // opens the chain at its second thrust, so the next press thrusts again instead of
+            // starting over, and like a chain strike the follow-up, so a fresh press does so at
+            // once; a press already waiting thrusts after the recovery.
+            let thrust = crate::mastery::running_thrust(state, pending.family, pending.variant);
+            let follow_up = (chained || thrust) && !state.swing_queued;
             self.update_player(player_id, |player| {
                 player.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
+                if thrust {
+                    player.melee.chain = 1;
+                    player.melee.window = player.swing_timer.saturating_add(CHAIN_WINDOW_TICKS);
+                }
                 if follow_up {
                     player.melee.follow_up = FOLLOW_UP_WINDOW_TICKS;
                 }

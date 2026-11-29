@@ -582,9 +582,11 @@ impl LocalZone {
         resource: Option<u16>,
         seed: u64,
         config: Option<String>,
+        mastery: Option<u8>,
     ) -> Result<LocalZone, JsError> {
         let setup = action_lab::LabSetup::parse(class, level, gear, main_hand, resource)
-            .map_err(|error| JsError::new(&error))?;
+            .map_err(|error| JsError::new(&error))?
+            .with_mastery(mastery.unwrap_or(0));
         let (mut host, player) = LocalZoneHost::action_lab(setup, seed).map_err(js_error)?;
         if let Some(config) = config {
             let graph = lab_experiment::Config::parse(&config)

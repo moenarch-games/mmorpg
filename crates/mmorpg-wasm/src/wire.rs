@@ -688,6 +688,10 @@ pub struct ViewerState {
     pub sword_mastery: u8,
     pub sword_practice: u16,
     pub sword_practice_to_next: u16,
+    /// Spear mastery (#915), as the sword's.
+    pub spear_mastery: u8,
+    pub spear_practice: u16,
+    pub spear_practice_to_next: u16,
     /// Waystone IDs (#145) the viewer unlocked by exploration, ascending.
     pub waystones: Vec<u32>,
     /// Area IDs the viewer discovered (#916), ascending; the exploration map draws them (#983).
@@ -1922,9 +1926,13 @@ impl ZoneSnapshot {
                 stance: viewer.stance.map(Into::into),
                 combo: viewer.combo.map(Into::into),
                 breath: viewer.breath,
-                sword_mastery: viewer.mastery.level,
-                sword_practice: viewer.mastery.progress,
-                sword_practice_to_next: core::practice_to_next_level(viewer.mastery.level)
+                sword_mastery: viewer.mastery.sword.level,
+                sword_practice: viewer.mastery.sword.progress,
+                sword_practice_to_next: core::practice_to_next_level(viewer.mastery.sword.level)
+                    .unwrap_or(0),
+                spear_mastery: viewer.mastery.spear.level,
+                spear_practice: viewer.mastery.spear.progress,
+                spear_practice_to_next: core::practice_to_next_level(viewer.mastery.spear.level)
                     .unwrap_or(0),
                 reckoning: viewer.reckoning,
                 waystones: viewer.waystones.iter().map(core::WaystoneId::get).collect(),
@@ -2229,9 +2237,15 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
                 combo: viewer.combo.map(Into::into),
                 breath: viewer.breath,
                 reckoning: viewer.reckoning,
-                mastery: core::Mastery {
-                    level: viewer.sword_mastery,
-                    progress: viewer.sword_practice,
+                mastery: core::WeaponMastery {
+                    sword: core::Mastery {
+                        level: viewer.sword_mastery,
+                        progress: viewer.sword_practice,
+                    },
+                    spear: core::Mastery {
+                        level: viewer.spear_mastery,
+                        progress: viewer.spear_practice,
+                    },
                 },
                 waystones,
                 discoveries: viewer
