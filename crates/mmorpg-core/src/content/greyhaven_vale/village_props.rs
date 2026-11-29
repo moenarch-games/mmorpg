@@ -2,7 +2,8 @@
 //! grain sacks, washing lines, vegetable beds, kennels, a wheelbarrow, chopping blocks, a barrel
 //! group and a crate stack, by the barns, houses and camps of the settlements (#818), the
 //! farmland's hamlets (#424) and Millbrook Farm. Each stands on clear ground, off every road,
-//! field, shore and resident's way, and collides as its descriptor's solid proxies.
+//! field, shore and resident's way, and collides as its kit's own collision: its descriptor's
+//! solid proxies, which the one collision generator writes ([`super::settlement_props`], #683).
 //!
 //! The second batch (#891, [`SETTLEMENT_PROPS`]) dresses the places with their trades: market
 //! goods on the Outpost's stalls and a lower market by the brook, the smithy's forge, the
@@ -12,13 +13,15 @@
 //! the windmill's sails, the forge's bellows, the signs, the vanes and the scarecrows), which
 //! is presentation only.
 //!
-//! Positions are each prop's origin in units; a prop turns by whole quarters, so its proxies stay
-//! axis-aligned boxes in the zone. A prop stands on the terrain's lowest point under it, or on
+//! Positions are each prop's origin in units; a prop turns by whole quarters, so its parts'
+//! placements stay axis-aligned boxes in the zone. A prop stands on the terrain's lowest point
+//! under it, or on
 //! an explicit floor: a table top, a stall's counter, a wall's mounting height, an inn's floor
 //! or the water.
 
+use super::settlement_props::{self, Part};
 use super::{TERRAIN, ids};
-use crate::StaticCollider;
+use crate::{StaticCollider, StaticMesh};
 
 /// One placed prop: its `settlement.props.<name>`, origin, quarter turns and, when it does not
 /// stand on the terrain, the height of its feet in units.
@@ -184,103 +187,53 @@ pub const SETTLEMENT_PROPS: [Prop; 61] = [
     on("rowing-boat", [-70_950, 4_580], 0, -2_025),
 ];
 
-/// The bare stone curb under the well windlass (#891): `(centre, half extents)` in units in its
-/// frame, between the frame's posts. The windlass is only the frame and the drum.
-pub const CURB: ([i32; 3], [i32; 3]) = ([0, 45, 0], [80, 45, 80]);
+/// The asset a prop named `name` draws: `settlement.props.<name>`.
+fn asset(name: &str) -> String {
+    format!("settlement.props.{name}")
+}
 
-/// The descriptor's solid collision proxies of `settlement.props.<name>`, `(centre, half
-/// extents)` in units in its own frame (feet at y = 0, front toward +Z).
+/// The solid parts of `settlement.props.<name>` as the one collision generator writes them from
+/// the kit's descriptor ([`super::settlement_props`], #683), in its order. The well windlass
+/// (#891) is only its frame and drum: it stands over a bare stone curb, the well's own.
+pub fn parts(name: &str) -> impl Iterator<Item = &'static Part> {
+    let curb = (name == "well-windlass")
+        .then(|| {
+            settlement_props::parts(&asset("well"))
+                .iter()
+                .find(|part| part.name == "curb")
+        })
+        .flatten();
+    settlement_props::parts(&asset(name)).iter().chain(curb)
+}
+
+/// The bare stone curb under the well windlass (#891), the well's curb: `(centre, half extents)`
+/// in units in its frame, between the frame's posts. Presentation draws it.
+///
+/// # Panics
+///
+/// When the generated collision has no well curb.
 #[must_use]
-pub const fn proxies(name: &str) -> &'static [([i32; 3], [i32; 3])] {
-    match name.as_bytes() {
-        b"haystack" => &[([0, 115, 0], [112, 115, 112])],
-        b"hay-bale" => &[([0, 22, 0], [50, 22, 23])],
-        b"wheelbarrow" => &[([0, 38, -12], [36, 38, 86])],
-        b"washing-line" => &[
-            ([-180, 102, 0], [5, 102, 25]),
-            ([180, 102, 0], [5, 102, 25]),
-        ],
-        b"kennel" => &[([0, 49, 0], [48, 49, 58])],
-        b"vegetable-bed" => &[([0, 15, 0], [90, 15, 50])],
-        b"grain-sacks" => &[([12, 30, 5], [72, 30, 50])],
-        b"barrel-group" => &[([0, 45, -35], [64, 45, 32]), ([0, 32, 32], [45, 32, 30])],
-        b"chopping-block" => &[([0, 25, 0], [26, 25, 26]), ([-84, 20, 0], [22, 20, 35])],
-        b"crate-stack" => &[([26, 35, 0], [99, 35, 42]), ([2, 101, -6], [40, 31, 40])],
-        b"apple-crate" => &[([0, 19, 0], [30, 19, 20])],
-        b"bread-basket" => &[([0, 12, 0], [28, 12, 28])],
-        b"cheese-board" => &[([0, 12, 0], [40, 12, 23])],
-        b"fish-crate" => &[([0, 12, 0], [35, 12, 23])],
-        b"cloth-bolts" => &[([0, 48, 10], [60, 48, 40])],
-        b"pottery" => &[([-35, 33, -12], [22, 33, 22]), ([0, 18, 4], [55, 18, 34])],
-        b"merchant-scale" => &[([0, 62, 0], [25, 62, 20])],
-        b"stall-awning" => &[([0, 43, 0], [129, 43, 74]), ([0, 217, 0], [150, 48, 92])],
-        b"hanging-meats" => &[([0, 99, 0], [85, 99, 25])],
-        b"cask-rack" => &[([0, 51, 0], [70, 51, 36])],
-        b"candles" => &[([0, 12, 0], [12, 12, 12])],
-        b"candelabra" => &[([0, 84, 0], [30, 84, 30])],
-        b"jar-shelf" => &[([0, 92, 0], [62, 92, 16])],
-        b"rug" => &[([0, 1, 0], [100, 1, 65])],
-        b"bar-counter" => &[([0, 53, 3], [100, 53, 33])],
-        b"settle" => &[([0, 23, 0], [75, 23, 25]), ([0, 85, -21], [75, 40, 6])],
-        b"dresser" => &[([0, 45, 2], [63, 45, 25]), ([0, 143, -9], [64, 53, 14])],
-        b"rowing-boat" => &[([0, 34, 0], [180, 34, 60])],
-        b"jetty" => &[([0, 33, 0], [150, 18, 80]), ([0, -53, 0], [90, 68, 80])],
-        b"fishing-nets" => &[([0, 111, 0], [132, 111, 12]), ([18, 38, 77], [93, 38, 32])],
-        b"banner-village" => &[([0, 186, 0], [18, 186, 18])],
-        b"pennant-village" => &[([0, 216, 0], [18, 216, 18])],
-        b"bunting" => &[
-            ([-300, 160, 0], [14, 160, 14]),
-            ([300, 160, 0], [14, 160, 14]),
-        ],
-        b"wall-shield" => &[([0, 74, 8], [62, 74, 8])],
-        b"inn-sign" => &[([0, 43, 56], [9, 43, 56])],
-        b"scarecrow" => &[([0, 100, 0], [6, 100, 6]), ([0, 141, 0], [25, 56, 25])],
-        b"weather-vane" => &[([0, 50, 0], [10, 50, 10])],
-        b"beehive-skeps" => &[([0, 46, 0], [70, 46, 22])],
-        b"water-trough" => &[([0, 28, 0], [80, 28, 31])],
-        b"feed-trough" => &[([0, 23, 0], [78, 23, 28])],
-        b"hen-coop" => &[([0, 70, -33], [50, 70, 47]), ([23, 25, 41], [11, 25, 39])],
-        b"plough" => &[([0, 48, 3], [33, 48, 142])],
-        b"watermill" => &[
-            ([-52, 220, 0], [198, 220, 168]),
-            ([-112, 23, 195], [55, 23, 27]),
-            ([214, 147, 0], [50, 147, 90]),
-        ],
-        b"water-wheel" => &[
-            ([-58, 69, 0], [10, 69, 90]),
-            ([58, 69, 0], [10, 69, 90]),
-            ([0, 137, 0], [34, 137, 137]),
-        ],
-        b"windmill" => &[
-            ([0, 160, 40], [152, 160, 152]),
-            ([0, 500, 43], [125, 180, 158]),
-            ([0, 160, -188], [38, 160, 83]),
-        ],
-        b"forge" => &[
-            ([53, 45, -9], [75, 45, 63]),
-            ([53, 219, -59], [75, 131, 13]),
-            ([-92, 45, 4], [54, 45, 33]),
-            ([153, 25, 44], [27, 25, 27]),
-        ],
-        b"well-windlass" => &[
-            ([-95, 83, 0], [10, 83, 62]),
-            ([95, 83, 0], [10, 83, 62]),
-            CURB,
-        ],
-        b"spit-roast" => &[
-            ([0, 8, 0], [60, 8, 60]),
-            ([-78, 52, 0], [6, 52, 10]),
-            ([78, 52, 0], [6, 52, 10]),
-        ],
-        b"butter-churn" => &[([0, 74, 0], [22, 74, 22])],
-        b"loom" => &[([0, 103, 0], [92, 103, 30])],
-        b"potters-wheel" => &[([0, 54, 19], [43, 54, 39]), ([0, 26, -39], [43, 26, 19])],
-        b"hide-frame" => &[([0, 98, 0], [97, 98, 35])],
-        b"shop-sign-smith" => &[([0, 43, 52], [9, 43, 52])],
-        b"shop-sign-baker" => &[([0, 43, 52], [9, 43, 52])],
-        b"shop-sign-tailor" => &[([0, 43, 52], [9, 43, 52])],
-        _ => &[],
-    }
+pub fn curb() -> ([i32; 3], [i32; 3]) {
+    let curb = settlement_props::parts(&asset("well"))
+        .iter()
+        .find(|part| part.name == "curb")
+        .expect("the well has a curb");
+    centred(curb.bounds())
+}
+
+/// `(min, max)` corners as `(centre, half extents)`.
+fn centred((min, max): ([i32; 3], [i32; 3])) -> ([i32; 3], [i32; 3]) {
+    (
+        std::array::from_fn(|axis| (min[axis] + max[axis]) / 2),
+        std::array::from_fn(|axis| (max[axis] - min[axis]) / 2),
+    )
+}
+
+/// The solid parts of `settlement.props.<name>` as `(centre, half extents)` boxes in units in its
+/// own frame (feet at y = 0, front toward +Z), for the clients' stand-in.
+#[must_use]
+pub fn proxies(name: &str) -> Vec<([i32; 3], [i32; 3])> {
+    parts(name).map(|part| centred(part.bounds())).collect()
 }
 
 impl Prop {
@@ -291,11 +244,17 @@ impl Prop {
         if let Some(floor) = self.floor {
             return floor;
         }
-        proxies(self.name)
-            .iter()
-            .flat_map(|&(centre, half)| {
-                [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(|[sx, sz]| {
-                    let [dx, dz] = self.turn([centre[0] + sx * half[0], centre[2] + sz * half[2]]);
+        parts(self.name)
+            .flat_map(|part| {
+                let (min, max) = part.bounds();
+                [
+                    [min[0], min[2]],
+                    [min[0], max[2]],
+                    [max[0], min[2]],
+                    [max[0], max[2]],
+                ]
+                .map(|corner| {
+                    let [dx, dz] = self.turn(corner);
                     TERRAIN.height_at(self.position[0] + dx, self.position[1] + dz)
                 })
             })
@@ -309,29 +268,41 @@ impl Prop {
         crate::trig::turn_quarters(offset, self.quarters)
     }
 
+    /// Its yaw, 65 536 per turn.
+    const fn yaw(&self) -> u16 {
+        (self.quarters as u16 % 4) * crate::trig::YAW_QUARTER_TURN
+    }
+
+    /// Where its origin (its feet) stands in the zone.
+    fn origin(&self) -> [i32; 3] {
+        [self.position[0], self.ground(), self.position[1]]
+    }
+
+    /// Its parts' placements: each part's box in the zone, with IDs from `first`.
     fn colliders(&self, first: u32) -> impl Iterator<Item = StaticCollider> + '_ {
-        let ground = self.ground();
+        let [x, y, z] = self.origin();
+        (first..).zip(parts(self.name)).map(move |(id, part)| {
+            let (min, max) = part.turned_bounds(self.yaw());
+            StaticCollider {
+                id,
+                position: [
+                    x + (min[0] + max[0]) / 2,
+                    y + (min[1] + max[1]) / 2,
+                    z + (min[2] + max[2]) / 2,
+                ],
+                half_extents: std::array::from_fn(|axis| (max[axis] - min[axis]) / 2),
+            }
+        })
+    }
+
+    /// Its parts as they collide, with IDs from `first`.
+    fn meshes(&self, first: u32) -> impl Iterator<Item = StaticMesh> + '_ {
+        let origin = self.origin();
         (first..)
-            .zip(proxies(self.name))
-            .filter(|_| !WALKED_ON.contains(&self.name))
-            .map(move |(id, &(centre, half))| {
-                let [dx, dz] = self.turn([centre[0], centre[2]]);
-                let [hx, _, hz] = crate::trig::turn_extents(half, self.quarters);
-                StaticCollider {
-                    id,
-                    position: [
-                        self.position[0] + dx,
-                        ground + centre[1],
-                        self.position[1] + dz,
-                    ],
-                    half_extents: [hx, half[1], hz],
-                }
-            })
+            .zip(parts(self.name))
+            .map(move |(id, part)| part.placed(id, origin, self.yaw()))
     }
 }
-
-/// Props flat enough to walk over, which draw but do not collide: a rug.
-const WALKED_ON: [&str; 1] = ["rug"];
 
 /// Collider IDs each prop reserves in [`ids::VILLAGE_PROPS`] and [`ids::SETTLEMENT_PROPS`].
 const PARTS: u32 = 4;
@@ -350,10 +321,19 @@ fn numbered() -> impl Iterator<Item = (&'static Prop, u32)> {
         )
 }
 
-/// Every prop's proxies.
+/// Every prop's parts' placements: where they stand, which scenery levels and keeps clear. They
+/// collide as [`meshes`].
 pub(super) fn colliders() -> Vec<StaticCollider> {
     numbered()
         .flat_map(|(prop, first)| prop.colliders(first))
+        .collect()
+}
+
+/// Every prop's parts as they collide (#683): the kit's own collision, placed.
+#[must_use]
+pub fn meshes() -> Vec<StaticMesh> {
+    numbered()
+        .flat_map(|(prop, first)| prop.meshes(first))
         .collect()
 }
 
@@ -379,8 +359,10 @@ mod tests {
     #[test]
     fn every_prop_has_its_proxies() {
         for prop in PROPS.iter().chain(&SETTLEMENT_PROPS) {
+            // A rug is walked over: it has no solid part.
+            let least = usize::from(prop.name != "rug");
             assert!(
-                (1..=PARTS as usize).contains(&proxies(prop.name).len()),
+                (least..=PARTS as usize).contains(&proxies(prop.name).len()),
                 "{} has no proxies or too many",
                 prop.name
             );

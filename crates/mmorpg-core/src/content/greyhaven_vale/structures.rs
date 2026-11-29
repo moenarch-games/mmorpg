@@ -7,10 +7,12 @@
 //!   objects its art draws in each body's region (`content/greyhaven/fort-bodies.json`).
 //!   The palisade is its stakes, so its top is their pointed crowns and nothing stands on it.
 //! - The procedural structures (keeps and towers, barns, windmills, wells, tents, campfires,
-//!   palisades, gate posts, gravestones and ruins) are the convex hulls of the parts their models
-//!   draw (`mmorpg-presentation`'s `export-structure-parts`).
+//!   palisades, gate posts, gravestones, ruins, the mine entrances, the docks and the placed
+//!   cliff rock) are the convex hulls of the parts their models draw (`mmorpg-presentation`'s
+//!   `export-structure-parts`).
 //! - The walk-in inn's and Elden's house's roofs are one hull of their bundles' roof entries in
-//!   the building's frame, solid from the eaves to the ridge over the ceiling.
+//!   the building's frame, solid from the eaves to the ridge over the ceiling; their walls and
+//!   furniture are their descriptors' collision boxes ([`walk_in_parts`]).
 //!
 //! Each such structure's hand-written box stays only as its placement ([`footprints`]): the
 //! footprint scenery draws, levels and keeps clear, never a collider. Every structure here is
@@ -19,13 +21,22 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use super::settlement_props::Part;
 use crate::{StaticCollider, StaticMesh};
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Generated {
-    walk_in: BTreeMap<String, Shape>,
+    walk_in: BTreeMap<String, WalkIn>,
     meshes: Vec<Mesh>,
+}
+
+/// A walk-in building in its frame: its roof and its descriptor's walls and furniture.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WalkIn {
+    roof: Shape,
+    parts: Vec<Part>,
 }
 
 #[derive(serde::Deserialize)]
@@ -109,13 +120,14 @@ pub fn fort_bodies() -> &'static [StaticCollider] {
 }
 
 /// The placements of the generated structures among `boxes`: each structure's footprint, the
-/// fort's bodies' regions for theirs, in ID order. Scenery draws, levels and keeps clear of
-/// these; they collide as their generated meshes.
+/// fort's bodies' regions for theirs, and the box each world dressing placement with its own
+/// collision stands at, in ID order. Scenery draws, levels and keeps clear of these; they collide
+/// as their generated meshes.
 #[must_use]
 pub fn footprints(boxes: &[StaticCollider]) -> Vec<StaticCollider> {
     let mut footprints: Vec<_> = boxes
         .iter()
-        .filter(|collider| contains(collider.id))
+        .filter(|collider| contains(collider.id) || super::fort::is_dressing_mesh(collider.id))
         .filter(|collider| !FORT_BODIES.iter().any(|body| body.id == collider.id))
         .chain(FORT_BODIES.iter())
         .cloned()
@@ -133,10 +145,11 @@ pub fn footprints(boxes: &[StaticCollider]) -> Vec<StaticCollider> {
 /// When the generated collision has no roof for `bundle`.
 #[must_use]
 pub fn roof(bundle: &str, id: u32, origin: [i32; 3], half_turn: bool) -> StaticMesh {
-    let roof = GENERATED
+    let roof = &GENERATED
         .walk_in
         .get(bundle)
-        .unwrap_or_else(|| panic!("no generated roof for {bundle}"));
+        .unwrap_or_else(|| panic!("no generated roof for {bundle}"))
+        .roof;
     StaticMesh {
         id,
         position: origin,
@@ -147,4 +160,20 @@ pub fn roof(bundle: &str, id: u32, origin: [i32; 3], half_turn: bool) -> StaticM
             .collect(),
         triangles: roof.triangles.clone(),
     }
+}
+
+/// A walk-in building's walls and furniture in its frame (origin at the footprint's base centre,
+/// door in the +Z front): its descriptor's collision boxes as the one generator writes them, one
+/// part each in the descriptor's order (#683).
+///
+/// # Panics
+///
+/// When the generated collision has no walk-in building `bundle`.
+#[must_use]
+pub fn walk_in_parts(bundle: &str) -> &'static [Part] {
+    &GENERATED
+        .walk_in
+        .get(bundle)
+        .unwrap_or_else(|| panic!("no generated walk-in building {bundle}"))
+        .parts
 }

@@ -122,7 +122,9 @@ pub fn drawn_parts(s: &Scenery) -> Vec<DrawnPart> {
     let mut b = Batcher::default();
     b.drawn = Some(Vec::new());
     build(&mut b, s, &grid);
-    b.drawn.take().unwrap_or_default()
+    let mut drawn = b.drawn.take().unwrap_or_default();
+    drawn.extend(crate::cliffs::drawn_rocks(s));
+    drawn
 }
 fn half(p: &Prop) -> V {
     p.half_extents.map(metres)
@@ -1893,12 +1895,12 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
         ));
     }
     // A well windlass (#891) is only its frame and drum: the bare stone curb under it, which
-    // collides as `village_props::CURB`, is drawn here.
+    // collides as the well's curb (`village_props::curb`, #683), is drawn here.
     for (entry, f) in crate::settlement_props::frames(s) {
         if entry != "settlement.props.well-windlass" {
             continue;
         }
-        let (_, [r, h, _]) = mmorpg_core::greyhaven_vale::village_props::CURB;
+        let (_, [r, h, _]) = mmorpg_core::greyhaven_vale::village_props::curb();
         let (r, h) = (metres(r), metres(h) * 2.);
         let mut m = Model::new(Cull::Always);
         m.put(

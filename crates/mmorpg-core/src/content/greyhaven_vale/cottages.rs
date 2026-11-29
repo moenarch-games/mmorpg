@@ -48,13 +48,37 @@ pub struct Cottage {
     pub plan: Plan,
 }
 
-/// One piece of furniture: its `settlement.props` asset, its frame position, its own quarter
-/// turns and its collider boxes `(min, max)` in the frame.
+/// One piece of furniture: its `settlement.props` asset, its frame position and its own quarter
+/// turns. It collides as the kit's own collision for the asset ([`super::settlement_props`],
+/// #683), one collider per solid part.
 pub struct Furniture {
     pub asset: &'static str,
     pub position: [i32; 2],
     pub quarters: u8,
-    pub boxes: &'static [([i32; 3], [i32; 3])],
+}
+
+impl Furniture {
+    /// Its yaw in the frame, 65 536 per turn.
+    #[must_use]
+    pub const fn yaw(&self) -> u16 {
+        (self.quarters as u16 % 4) * crate::trig::YAW_QUARTER_TURN
+    }
+
+    /// Its solid parts' boxes `(min, max)` in the frame, feet on the floor.
+    #[must_use]
+    pub fn boxes(&self) -> Vec<([i32; 3], [i32; 3])> {
+        super::settlement_props::parts(self.asset)
+            .iter()
+            .map(|part| {
+                let (min, max) = part.turned_bounds(self.yaw());
+                let [x, z] = self.position;
+                (
+                    [x + min[0], min[1], z + min[2]],
+                    [x + max[0], max[1], z + max[2]],
+                )
+            })
+            .collect()
+    }
 }
 
 /// The furniture, the same in every cottage: the bed in the back left corner with its head to
@@ -65,37 +89,26 @@ pub const FURNITURE: [Furniture; 5] = [
         asset: "settlement.props.bed",
         position: [-318, -168],
         quarters: 0,
-        boxes: &[
-            ([-368, 0, -268], [-268, 55, -68]),
-            ([-368, 55, -268], [-268, 95, -261]),
-        ],
     },
     Furniture {
         asset: "settlement.props.hearth",
         position: [180, -208],
         quarters: 0,
-        boxes: &[
-            ([90, 0, -268], [270, 113, -183]),
-            ([110, 113, -268], [250, 260, -216]),
-        ],
     },
     Furniture {
         asset: "settlement.props.table",
         position: [150, 70],
         quarters: 0,
-        boxes: &[([80, 0, 30], [220, 76, 110])],
     },
     Furniture {
         asset: "settlement.props.chair",
         position: [150, 140],
         quarters: 2,
-        boxes: &[([128, 0, 118], [172, 45, 162])],
     },
     Furniture {
         asset: "settlement.props.chest",
         position: [-341, 60],
         quarters: 1,
-        boxes: &[([-368, 0, 14], [-314, 55, 106])],
     },
 ];
 
@@ -109,46 +122,36 @@ pub const FARMHOUSE_FURNITURE: [Furniture; 7] = [
         asset: "settlement.props.table",
         position: [-190, 170],
         quarters: 0,
-        boxes: &[([-260, 0, 130], [-120, 76, 210])],
     },
     Furniture {
         asset: "settlement.props.bench",
         position: [-190, 250],
         quarters: 2,
-        boxes: &[([-270, 0, 229], [-110, 46, 271])],
     },
     Furniture {
         asset: "settlement.props.bench",
         position: [-190, 90],
         quarters: 0,
-        boxes: &[([-270, 0, 69], [-110, 46, 111])],
     },
     Furniture {
         asset: "settlement.props.firewood",
         position: [-320, -200],
         quarters: 1,
-        boxes: &[([-362, 0, -287], [-278, 114, -113])],
     },
     Furniture {
         asset: "settlement.props.barrel",
         position: [-335, 270],
         quarters: 0,
-        boxes: &[([-366, 0, 239], [-304, 90, 301])],
     },
     Furniture {
         asset: "settlement.props.bed",
         position: [318, 218],
         quarters: 2,
-        boxes: &[
-            ([268, 0, 118], [368, 55, 318]),
-            ([268, 55, 311], [368, 95, 318]),
-        ],
     },
     Furniture {
         asset: "settlement.props.chest",
         position: [318, 60],
         quarters: 0,
-        boxes: &[([272, 0, 34], [364, 55, 86])],
     },
 ];
 
@@ -317,10 +320,7 @@ impl Plan {
     /// The furniture's boxes `(min, max)` in the frame, in collider order.
     #[must_use]
     pub fn furniture_boxes(self) -> Vec<([i32; 3], [i32; 3])> {
-        self.furniture()
-            .iter()
-            .flat_map(|piece| piece.boxes.iter().copied())
-            .collect()
+        self.furniture().iter().flat_map(Furniture::boxes).collect()
     }
 
     /// What a camera in the room must not see through, `(min, max)` in the frame: the bounds of
@@ -391,13 +391,29 @@ impl Cottage {
         }
     }
 
-    /// Its furniture, with IDs from `first`.
+    /// Its furniture's placements, with IDs from `first`: the boxes round its parts.
     fn colliders(&self, first: u32) -> Vec<StaticCollider> {
         self.plan
             .furniture_boxes()
             .into_iter()
             .zip(first..)
             .map(|(bounds, id)| self.collider(id, bounds))
+            .collect()
+    }
+
+    /// Its furniture as it collides, the kit's own collision placed (#683), with IDs from
+    /// `first`.
+    fn furniture_meshes(&self, first: u32) -> Vec<crate::StaticMesh> {
+        let parts = self.plan.furniture().iter().flat_map(|piece| {
+            let [x, z] = self.spot(piece.position);
+            let yaw = self.facing(piece.yaw());
+            super::settlement_props::parts(piece.asset)
+                .iter()
+                .map(move |part| (part, [x, self.floor, z], yaw))
+        });
+        parts
+            .zip(first..)
+            .map(|((part, origin, yaw), id)| part.placed(id, origin, yaw))
             .collect()
     }
 
@@ -468,19 +484,38 @@ pub fn home_of(end: [i32; 2]) -> Option<Cottage> {
     })
 }
 
-/// Every walk-in house's furniture: a cottage's 16 IDs apart in [`ids::COTTAGES`], a
-/// farmhouse's 24 apart in [`ids::FARMHOUSES`], after the slots its walls held.
-pub(super) fn colliders() -> Vec<StaticCollider> {
+/// Every walk-in house with the first ID of its furniture: a cottage's 16 IDs apart in
+/// [`ids::COTTAGES`], a farmhouse's 24 apart in [`ids::FARMHOUSES`], after the slots its walls
+/// held.
+fn furnished() -> Vec<(Cottage, u32)> {
     let mut next = [Plan::Cottage, Plan::Farmhouse].map(|plan| plan.ids().1);
     cottages()
-        .iter()
-        .flat_map(|cottage| {
+        .into_iter()
+        .map(|cottage| {
             let (parts, _, walls) = cottage.plan.ids();
             let slot = &mut next[cottage.plan as usize];
             let first = *slot;
             *slot += parts;
-            cottage.colliders(first + walls)
+            (cottage, first + walls)
         })
+        .collect()
+}
+
+/// Every walk-in house's furniture's placements: the boxes round its parts, which scenery keeps
+/// clear. It collides as [`furniture_meshes`].
+pub(super) fn colliders() -> Vec<StaticCollider> {
+    furnished()
+        .iter()
+        .flat_map(|(cottage, first)| cottage.colliders(*first))
+        .collect()
+}
+
+/// Every walk-in house's furniture as it collides: the kit's own collision, placed (#683).
+#[must_use]
+pub fn furniture_meshes() -> Vec<crate::StaticMesh> {
+    furnished()
+        .iter()
+        .flat_map(|(cottage, first)| cottage.furniture_meshes(*first))
         .collect()
 }
 
