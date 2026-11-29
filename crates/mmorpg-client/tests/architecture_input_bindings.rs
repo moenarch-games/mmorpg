@@ -75,14 +75,19 @@ fn quoted_field<'a>(spec: &'a str, field: &str) -> Option<&'a str> {
 /// The branch `input-bindings-core` follows in the client manifest, following
 /// `workspace = true` into the workspace manifest; it must be `main`. Errors
 /// name the violation.
+/// The desktop client's dependency table: the native-only one since the WebGPU spike (#1291)
+/// builds the client for `wasm32` without the desktop input runtime.
+const NATIVE_DEPENDENCIES: &str = "target.'cfg(not(target_arch = \"wasm32\"))'.dependencies";
+
 fn followed_branch(client: &str, workspace: &str) -> Result<String, String> {
-    if entry(&table(client, "dev-dependencies"), FOUNDATION).is_some()
-        && entry(&table(client, "dependencies"), FOUNDATION).is_none()
-    {
+    let runtime = |name| entry(&table(client, name), FOUNDATION);
+    let dependency = runtime("dependencies").or_else(|| runtime(NATIVE_DEPENDENCIES));
+    if entry(&table(client, "dev-dependencies"), FOUNDATION).is_some() && dependency.is_none() {
         return Err(format!("{FOUNDATION} is only a dev-dependency"));
     }
-    let mut spec = entry(&table(client, "dependencies"), FOUNDATION)
-        .ok_or_else(|| format!("{FOUNDATION} is not a [dependencies] entry"))?;
+    let mut spec = dependency.ok_or_else(|| {
+        format!("{FOUNDATION} is not a [dependencies] or native [dependencies] entry")
+    })?;
     if spec.contains("workspace") && spec.contains("true") {
         spec = entry(&table(workspace, "workspace.dependencies"), FOUNDATION)
             .ok_or_else(|| format!("{FOUNDATION} is not in [workspace.dependencies]"))?;

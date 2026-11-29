@@ -68,7 +68,100 @@ macro_rules! by_stride {
     };
 }
 
+/// meshoptimizer's quaternion filter (`decodeFilterQuat`, `vertexfilter.cpp`): three components
+/// and, in the last one's low two bits, which component to rebuild; the rest of it is the
+/// scale. The Rust port of the library (`meshopt-rs` 0.1.2) decodes it differently, which
+/// posed every figure wrongly, so the browser build uses this one (#1291).
+#[cfg(any(target_arch = "wasm32", test))]
+fn decode_filter_quat(data: &mut [[i16; 4]]) {
+    let scale = 1.0 / 2f32.sqrt();
+    for q in data {
+        // The scale, recovered from the last component with its index bits set.
+        let ss = scale / f32::from(q[3] | 3);
+        let [x, y, z] = [q[0], q[1], q[2]].map(|c| f32::from(c) * ss);
+        // The fourth component is the root of what is left of a unit quaternion.
+        let ww = 1.0 - x * x - y * y - z * z;
+        let w = if ww >= 0.0 { ww } else { 0.0 }.sqrt();
+        let rounded = |c: f32| (c * 32767.0 + if c >= 0.0 { 0.5 } else { -0.5 }) as i32 as i16;
+        let index = (q[3] & 3) as usize;
+        q[(index + 1) & 3] = rounded(x);
+        q[(index + 2) & 3] = rounded(y);
+        q[(index + 3) & 3] = rounded(z);
+        q[index] = rounded(w);
+    }
+}
+
+/// One compressed view's `count` elements of `stride` bytes, decoded and filtered, by
+/// meshoptimizer's decoders in Rust (#1291): its C++ library does not build for the browser.
+#[cfg(target_arch = "wasm32")]
+fn decode(
+    source: &[u8],
+    mode: &str,
+    filter: &str,
+    count: usize,
+    stride: usize,
+) -> Result<Vec<u8>, String> {
+    use meshopt_rs::{
+        index::{buffer::decode_index_buffer, sequence::decode_index_sequence},
+        vertex::{
+            buffer::decode_vertex_buffer,
+            filter::{decode_filter_exp, decode_filter_oct_8, decode_filter_oct_16},
+        },
+    };
+    macro_rules! failed {
+        () => {
+            |error| format!("meshopt {mode} decode failed: {error:?}")
+        };
+    }
+    match (mode, filter, stride) {
+        ("TRIANGLES" | "INDICES", "NONE", 2 | 4) => {
+            let mut data = vec![0u32; count];
+            if mode == "INDICES" {
+                decode_index_sequence(&mut data, source).map_err(failed!())?;
+            } else {
+                decode_index_buffer(&mut data, source).map_err(failed!())?;
+            }
+            Ok(if stride == 2 {
+                let narrow: Vec<u16> = data.iter().map(|&index| index as u16).collect();
+                bytemuck::cast_slice(&narrow).to_vec()
+            } else {
+                bytemuck::cast_slice(&data).to_vec()
+            })
+        }
+        ("ATTRIBUTES", "OCTAHEDRAL", 4) => {
+            let mut data = vec![[0u8; 4]; count];
+            decode_vertex_buffer(&mut data, source).map_err(failed!())?;
+            decode_filter_oct_8(&mut data);
+            Ok(bytemuck::cast_slice(&data).to_vec())
+        }
+        ("ATTRIBUTES", "OCTAHEDRAL", 8) => {
+            let mut data = vec![[0u16; 4]; count];
+            decode_vertex_buffer(&mut data, source).map_err(failed!())?;
+            decode_filter_oct_16(&mut data);
+            Ok(bytemuck::cast_slice(&data).to_vec())
+        }
+        ("ATTRIBUTES", "QUATERNION", 8) => {
+            let mut data = vec![[0i16; 4]; count];
+            decode_vertex_buffer(&mut data, source).map_err(failed!())?;
+            decode_filter_quat(&mut data);
+            Ok(bytemuck::cast_slice(&data).to_vec())
+        }
+        ("ATTRIBUTES", "NONE" | "EXPONENTIAL", stride) => by_stride!(stride, Vertex => {
+            let mut data = vec![Vertex::default(); count];
+            decode_vertex_buffer(&mut data, source).map_err(failed!())?;
+            if filter == "EXPONENTIAL" {
+                decode_filter_exp(bytemuck::cast_slice_mut(&mut data));
+            }
+            Ok(bytemuck::cast_slice(&data).to_vec())
+        }, 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32),
+        _ => Err(format!(
+            "unsupported compressed view: mode {mode}, filter {filter}, stride {stride}"
+        )),
+    }
+}
+
 /// One compressed view's `count` elements of `stride` bytes, decoded and filtered.
+#[cfg(not(target_arch = "wasm32"))]
 fn decode(
     source: &[u8],
     mode: &str,
@@ -292,4 +385,64 @@ fn read(
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    /// The browser's quaternion filter gives what meshoptimizer's own gives (#1291), to within a
+    /// rounding step, over every component index and the scales of 4 to 16-bit encodings.
+    #[test]
+    fn the_quaternion_filter_matches_meshoptimizer() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        // Unit quaternions as meshoptimizer's `encodeFilterQuat` stores them: the three
+        // components beside the largest, scaled by √2 × (2^(bits−1) − 1), then that scale with
+        // the largest one's index in its low two bits.
+        let encoded: Vec<[i16; 4]> = (0..20_000)
+            .map(|_| {
+                let bits = 4 + (next() % 13) as u32;
+                let range = ((1i32 << (bits - 1)) - 1) as f32;
+                let mut q = [0f32; 4].map(|_| (next() % 2001) as f32 / 1000.0 - 1.0);
+                let length = q.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-3);
+                q = q.map(|c| c / length);
+                let largest = (0..4)
+                    .max_by(|&a, &b| q[a].abs().total_cmp(&q[b].abs()))
+                    .unwrap();
+                let sign = if q[largest] < 0.0 { -1.0 } else { 1.0 };
+                let stored = |offset: usize| {
+                    (q[(largest + offset) & 3] * sign * 2f32.sqrt() * range).round() as i16
+                };
+                [
+                    stored(1),
+                    stored(2),
+                    stored(3),
+                    ((range as i16) & !3) | largest as i16,
+                ]
+            })
+            .collect();
+        let mut expected = encoded.clone();
+        meshopt::decode_filter_quat(&mut expected);
+        let mut decoded = encoded.clone();
+        super::decode_filter_quat(&mut decoded);
+        // The library rounds a few values the other way: one step of 1/32767 at most, in well
+        // under 1 % of the quaternions.
+        let step = |i: usize| (0..4).map(|c| (decoded[i][c] - expected[i][c]).abs()).max();
+        let differing = (0..decoded.len())
+            .filter(|&i| decoded[i] != expected[i])
+            .count();
+        assert!(
+            (0..decoded.len()).all(|i| step(i) <= Some(1)),
+            "{encoded:?}"
+        );
+        assert!(
+            differing * 100 < decoded.len(),
+            "{differing} of {}",
+            decoded.len()
+        );
+    }
 }

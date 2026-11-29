@@ -44,6 +44,7 @@ Lookup is read-only and does not replace the full completion gate or required na
 | `mmorpg-scenarios` | Headless deterministic bot and control-plane scenario runners (tooling; owns no rules) |
 | `mmorpg-local-host` | The browser's local single-player zone host over the shared zone simulation, with the review scenarios and Action Lab it drives (owns no rules; never links presentation or the client rules) |
 | `mmorpg-wasm` | wasm-bindgen adapter: exports `mmorpg-local-host` and the browser's presentation to `web/` (owns no rules) |
+| `mmorpg-webgpu-spike` | Evidence only (#1291): exports `mmorpg-client`'s Greyhaven frame-time views on render-engine to a WebGPU page (`web/webgpu-spike/`, `scripts/webgpu-spike.py`); empty on other targets, not part of the shipped browser client |
 | `mmorpg-world-studio` | Local web app over the capture, paint-import and agent reconciliation workflow (tooling; links no game crate but runs `mmorpg-scenery`'s `export-world-layers` example as a separate program, loopback only; `docs/WORLD_STUDIO.md`) |
 | `web/` | GitHub Pages single-player tech demo over the WASM local host; no MMO authority |
 
@@ -75,6 +76,7 @@ python3 scripts/profile-browser.py --out artifacts/profile/report.json --trace a
 python3 scripts/profile-browser.py --no-sweep --budgets .performance/runtime.json --baseline .performance/browser-baseline.json  # browser runtime budgets on a GPU machine (#1256)
 python3 scripts/runtime_budget.py native     # native zone runtime budgets: ceilings fail, --baseline regressions warn (#1256)
 python3 scripts/capture-browser-reference.py docs/reviews/greyhaven-reference/views.json --out artifacts/greyhaven-reference  # browser at the native reference shots' poses (render-engine#74)
+uv run --with playwright scripts/webgpu-spike.py     # Greyhaven's native frames through render-engine on WebGPU in Chromium, timed (#1291, evidence; docs/PRESENTATION_WORKLOADS.md)
 uv run --with playwright scripts/review-shots.py     # review gallery of the built web/dist at scripts/review-poses.json's named poses, plus report.json, in artifacts/review/ (#864)
 cargo run -p mmorpg-world-studio     # web app for the whole map, Krita and agent workflow (docs/WORLD_STUDIO.md)
 cargo run -p mmorpg-world-studio -- capture --tiles     # the same capture from the command line: layered Krita documents, masks and map tiles

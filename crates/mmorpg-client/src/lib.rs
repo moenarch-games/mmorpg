@@ -1,31 +1,58 @@
 #![forbid(unsafe_code)]
+//! On `wasm32` only the presentation and rendering modules build (#1291): what
+//! `graphics::SceneRenderer` needs to draw a zone from its projections, without the window,
+//! input, interface, audio, network or settings of the desktop application.
 
+#[cfg(not(target_arch = "wasm32"))]
 pub mod audio;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod autopilot;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod bindings;
 pub mod camera;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod controls;
 pub mod environment;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod gamepad;
 pub mod graphics;
 pub mod ground;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod guest_identity;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod hosting;
 pub mod hud;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod interaction;
 pub mod nature;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod network;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod online_identity;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod picking;
 pub mod presentation;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod roster;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod session;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod settings;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod shared_assets;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod stage;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ui;
 pub mod unit_models;
 pub mod world;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod world_controls;
+
+/// The unit labels the presentation lays out; the rest of the interface is the desktop's.
+#[cfg(target_arch = "wasm32")]
+pub mod ui {
+    pub mod world_labels;
+}
 
 pub type ClientError = Box<dyn std::error::Error + Send + Sync>;

@@ -3030,6 +3030,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "meshopt-rs"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3e1e0ce77ff0b408e7d8a822cc5181997309a3825b4e9bfe0b6a04fd9c92f05"
+
+[[package]]
 name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3117,6 +3123,7 @@ dependencies = [
  "input-bindings-core",
  "maps-core",
  "meshopt",
+ "meshopt-rs",
  "mmorpg-client-model",
  "mmorpg-core",
  "mmorpg-game-server",
@@ -3141,6 +3148,7 @@ dependencies = [
  "tobj",
  "tokio",
  "url",
+ "web-time",
  "wgpu",
  "winit",
  "wtransport",
@@ -3304,6 +3312,18 @@ dependencies = [
  "strum",
  "tsify",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "mmorpg-webgpu-spike"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "mmorpg-client",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

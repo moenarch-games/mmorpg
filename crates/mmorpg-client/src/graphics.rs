@@ -1,6 +1,9 @@
 //! Native wgpu adapter. The same submitted mesh frames drive presentation and picking.
 mod frame;
 pub(crate) use frame::EMISSIVE_NITS;
+/// Greyhaven's frame-time views in a browser (#1291).
+#[cfg(target_arch = "wasm32")]
+pub mod browser;
 mod particles;
 #[cfg(test)]
 mod profile;
@@ -10,9 +13,12 @@ use crate::{
     hud::HudRect,
     world::{SceneDraw, WorldFrame, WorldScene},
 };
-use std::{sync::Arc, time::Duration};
+#[cfg(any(test, not(target_arch = "wasm32")))]
+use std::sync::Arc;
+use std::time::Duration;
 use three_d_camera::PerspectiveCamera;
 use three_d_core::Vec3;
+#[cfg(not(target_arch = "wasm32"))]
 use winit::window::Window;
 const FAR_PLANE_METRES: f32 = 1400.;
 
@@ -76,6 +82,7 @@ impl SceneRenderer {
             height,
         })
     }
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn resize(&mut self, width: u32, height: u32) {
         self.width = width;
         self.height = height;
@@ -148,6 +155,7 @@ pub fn project_to_viewport(
     ])
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct WindowRenderer {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -156,6 +164,7 @@ pub struct WindowRenderer {
     picking: crate::picking::WorldPicking,
     last_view: Option<CameraView>,
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl WindowRenderer {
     pub async fn new(window: Arc<Window>, _world: &WorldScene) -> Result<Self, ClientError> {
         let size = window.inner_size();
@@ -567,6 +576,33 @@ async fn offscreen_pixels(
     }
     readback(&frame, hud, view, SMOKE_SIZE, None).await
 }
+/// The views `outpost_frame_time` and the browser profile (`browser`, #1291) time, the debug
+/// viewpoints of the same names in `web/src/world/world-view.ts`.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) const FRAME_TIME_VIEWS: [(&str, CameraView); 4] = [
+    ("hub", debug_view([5.0, 8.5, 31.0], [-14.0, 3.0, 4.0])),
+    ("woods", debug_view([-41.0, 18.0, 16.0], [-69.0, 14.0, 0.0])),
+    ("vale", debug_view([0.0, 70.0, 95.0], [0.0, 0.0, -10.0])),
+    (
+        "lake",
+        debug_view([-56.0, 33.0, -39.0], [-87.0, 11.0, -53.0]),
+    ),
+];
+
+#[cfg(any(test, target_arch = "wasm32"))]
+const fn debug_view(eye: [f32; 3], target: [f32; 3]) -> CameraView {
+    CameraView {
+        field_of_view_degrees: 50.0,
+        eye,
+        target,
+    }
+}
+
+/// Where the `crowd` view of `outpost_frame_time` looks: the hub plaza's first two spawn
+/// rows, where the crowd's players stand.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) const CROWD_VIEW: CameraView = debug_view([0.0, 9.0, 32.0], [0.0, 1.0, 13.0]);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,30 +701,6 @@ mod tests {
             }
         });
     }
-
-    /// The views `outpost_frame_time` times, the debug viewpoints of the same names in
-    /// `web/src/world/world-view.ts`.
-    const FRAME_TIME_VIEWS: [(&str, CameraView); 4] = [
-        ("hub", debug_view([5.0, 8.5, 31.0], [-14.0, 3.0, 4.0])),
-        ("woods", debug_view([-41.0, 18.0, 16.0], [-69.0, 14.0, 0.0])),
-        ("vale", debug_view([0.0, 70.0, 95.0], [0.0, 0.0, -10.0])),
-        (
-            "lake",
-            debug_view([-56.0, 33.0, -39.0], [-87.0, 11.0, -53.0]),
-        ),
-    ];
-
-    const fn debug_view(eye: [f32; 3], target: [f32; 3]) -> CameraView {
-        CameraView {
-            field_of_view_degrees: 50.0,
-            eye,
-            target,
-        }
-    }
-
-    /// Where the `crowd` view of `outpost_frame_time` looks: the hub plaza's first two spawn
-    /// rows, where the crowd's players stand.
-    const CROWD_VIEW: CameraView = debug_view([0.0, 9.0, 32.0], [0.0, 1.0, 13.0]);
 
     /// The four debug views, then `starter`, the camera a new character gets on entering (the
     /// `OrbitCamera` default at spawn, as `greyhaven_lighting_shots` poses it), and `crowd`,

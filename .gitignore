@@ -25,3 +25,4 @@ __pycache__/
 # World Studio frontend
 /crates/mmorpg-world-studio/frontend/node_modules/
 /crates/mmorpg-world-studio/frontend/dist/
+/web/webgpu-spike/pkg/

@@ -1582,6 +1582,7 @@ pub(super) fn ambient_model(key: &str) -> Option<&'static AmbientModel> {
 
 /// Uses the same converter, glTF importer, clip sampler and draw path as embedded animals.
 /// VerifiedBundle admits only bytes matching the hashes of the manifest the host serves.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn shared_cat(
     bundle: &crate::shared_assets::VerifiedBundle,
 ) -> Result<AmbientModel, String> {
