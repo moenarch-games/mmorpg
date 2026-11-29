@@ -93,3 +93,10 @@ MMORPG_CERT_PEM=cert.pem MMORPG_KEY_PEM=key.pem \
 - Evidence: [scenarios](docs/SCENARIOS.md), [interest](docs/INTEREST_WORKLOADS.md), [combat](docs/COMBAT_WORKLOADS.md) and [presentation](docs/PRESENTATION_WORKLOADS.md) workloads.
 - World authoring: [World Studio](docs/WORLD_STUDIO.md), [Blender layout](docs/WORLD_LAYOUT_EDITOR.md), [continent atlas](docs/WORLD_ATLAS.md), [relief](docs/RELIEF_AUTHORING.md), [scatter](docs/SCATTER_AUTHORING.md), [terrain patches](docs/TERRAIN_PATCHES.md), [walk-in buildings](docs/WALK_IN_BUILDINGS.md).
 - Assets: [avatars](docs/AVATAR_ASSETS.md), [Ranger](docs/RANGER_ASSETS.md), [Warden ability art](docs/WARDEN_ABILITY_ART.md).
+
+## License
+
+The source code is licensed under the [MIT license](LICENSE), `Copyright (c) 2026 Moritz Brantner`. The MIT license covers code only (Atlas 6.3.i1140):
+
+- **Original artwork** (models, textures, animations, icons and other game art made for this project) is all rights reserved and is not licensed for reuse.
+- **Third-party assets** keep their own licenses and notices, as recorded in their asset-tooling provenance (for example CC0 sources). Check that provenance before relying on the license of an individual asset.
