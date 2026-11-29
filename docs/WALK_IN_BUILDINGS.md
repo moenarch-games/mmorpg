@@ -22,9 +22,11 @@ in immediately when required to avoid showing an obstructing wall, and eases bac
 out at the normal zoom rate. Reduced motion restores distance immediately.
 Selective wall fading is a later improvement, as approved in Atlas 6.3.i714.
 
-The Greyhaven inn and Marshal's home have separate authoritative closed gable meshes in
-`mmorpg-core` (IDs 148 and 199). Each follows the pitched outer roof and extends down to
-the real ceiling underside; the enclosed attic is not traversable. These static shapes
+The Greyhaven inn and Marshal's home have authoritative closed roof meshes in `mmorpg-core`
+(IDs 148 and 199). Each is generated from its bundle's drawn roof and ceiling boards (#683,
+`content/greyhaven/authoring/collision.py`, [STATIC_COLLISION.md](STATIC_COLLISION.md)): one
+hull that follows the pitched outer roof out to its eaves and extends down to the ceiling
+boards; the enclosed attic is not traversable. These static shapes
 remain solid even when `WalkIn` hides the roof and ceiling for the indoor camera. Entering
 and leaving still requires the open doorway, and jumping or mantling cannot use the
 cutaway as a hole. The cutaway is limited to feet below the actual ceiling, so a

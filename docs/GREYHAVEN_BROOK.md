@@ -97,9 +97,10 @@ covered timber watchtowers, iron-bound open gate frames and faceted palisade in 
 It exports ordinary glTF with colour/normal textures to the committed
 `web/public/authored/greyhaven-fort/` bundle. Both clients reuse their existing static bundle
 loaders and shared Outpost placement. There is no new renderer, importer or asset cache.
-The source script also exports simplified closed triangle meshes to
-`crates/mmorpg-core/content/collision/greyhaven-fort.json`. The old wall IDs remain; short
-additional wall sections, roofs and rock outcrops have fixed IDs. Physics consumes triangles,
+The source script used to export simplified closed triangle meshes beside the art; since #683
+the one collision generator makes every body collide as the hulls of the objects the exported
+art draws (`structures.json`, [STATIC_COLLISION.md](STATIC_COLLISION.md)). The old wall IDs
+remain; short additional wall sections and roofs have fixed IDs. Physics consumes triangles,
 while conservative mesh bounds are used only for content placement checks. The rendered
 triangles remain visible as a fallback if the art bundle cannot load.
 
@@ -224,8 +225,7 @@ Blender shows a separate stationary sail preview, deliberately excluded from the
 The buildings keep Millbrook's established footprint and 11 m terrace. Barn/farmhouse bodies
 retain collider IDs 200/201. The square windmill box is replaced by a closed, tapered
 20-sided static triangle mesh under its original ID 202. Roofs, chimney and axle housing
-have simplified meshes 65060–65064 in `greyhaven-fort.json`, independent of the detailed
-visual mesh. Physics consumes these through the existing authored-collision loader. The
+have meshes 65060–65064 of their own, generated from the art since #683. Physics consumes these through the existing authored-collision loader. The
 resource manifest contains hashes for the normal glTF resources; content revision still
 comes from immutable gameplay content, with no protocol/canonical-layout change.
 

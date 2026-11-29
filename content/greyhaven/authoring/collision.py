@@ -26,7 +26,7 @@ is rerun and its diff reviewed (TECH-008/TECH-009). It writes three files under
   procedural models' parts (`mmorpg-presentation`'s `export-structure-parts` example: keeps,
   barns, windmills, wells, tents, campfires, palisades, gate posts, gravestones and ruins) to
   their prop's collider; the walk-in inn's and Elden's house's roofs (their bundles' `roof`
-  entries) are one hull each in the building's frame, which the zone places.
+  entries and ceiling boards) are one hull each in the building's frame, which the zone places.
 
 Climbability is the asset's property (rock, timber, ladder, rope or sheer; sheer by default),
 which a placement's `grip` can set: a kit asset that declares a climbing grip (`climb.grip`, or a

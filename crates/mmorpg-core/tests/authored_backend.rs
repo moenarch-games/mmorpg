@@ -61,9 +61,10 @@ pub fn mill_towpath_departure_settles_before_horizontal_motion() {
     let (mut engine, mut rapier) = worlds([
         RigidBody::floor(BodyId(1), 0),
         RigidBody::static_mesh(&mesh).unwrap(),
+        // On the towpath's drawn boards, 9 cm up (#683).
         RigidBody::moving(
             player,
-            [-3516.45, 96.25, 2142.5],
+            [-3516.45, 99.25, 2142.5],
             [0.0; 3],
             Vec3i::new(30, 90, 30),
         ),
