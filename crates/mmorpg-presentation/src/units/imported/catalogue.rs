@@ -722,7 +722,9 @@ impl Resident {
             // The Tollys and the granary hands (#1019).
             | "Wenna Tolly" | "Granary Hand Oda"
             // Ilsa's sister on the Marsh Lake's island (#1019).
-            | "Reedcutter Nell" => {
+            | "Reedcutter Nell"
+            // Westmere Lodge's netmender (#1019).
+            | "Netmender Gerda" => {
                 Some(Self::VillagerWoman)
             }
             "Carpenter Owen Alder"
@@ -752,7 +754,11 @@ impl Resident {
             | "Cobb the Digger"
             // Fenford's boatman above the ford and the carter on its south bank (#1019).
             | "Boatman Teague"
-            | "Carter Aldo" => Some(Self::Villager),
+            | "Carter Aldo"
+            // Westmere's lost angler, the drifter at the lodge's fire and the lodge hand (#1019).
+            | "Angler Dunn"
+            | "Drifter Ivo"
+            | "Lodge Hand Orm" => Some(Self::Villager),
             _ => None,
         }
     }
@@ -1072,6 +1078,11 @@ mod tests {
                 // Carter Aldo on the ford's south bank and Reedcutter Nell on the Marsh Lake (#1019).
                 Some("resident.farmer"),
                 Some("resident.tanner"),
+                // Westmere's Angler Dunn, Drifter Ivo, Netmender Gerda and Lodge Hand Orm (#1019).
+                Some("resident.farmer"),
+                Some("resident.farmer"),
+                Some("resident.tanner"),
+                Some("resident.farmer"),
             ])
             .collect::<Vec<_>>()
         );
