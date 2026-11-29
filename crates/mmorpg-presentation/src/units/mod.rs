@@ -3052,7 +3052,7 @@ fn rendered_on(scenery: &Scenery, position: [i32; 3]) -> [f32; 3] {
 /// place to go.
 fn directing_line(quest: u32) -> Option<[i32; 2]> {
     use mmorpg_core::greyhaven_vale::{lake, quests};
-    // "Something stirs at Stillwater Lake, south-east of the outpost."
+    // "Something stirs at Stillwater Lake, north-west of the outpost."
     // "The Redbrand bandits camp in the hollow under the northern cliffs."
     const HOLLOW: [i32; 2] = [0, -11_300];
     match quest {

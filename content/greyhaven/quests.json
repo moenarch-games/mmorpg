@@ -43,7 +43,7 @@
     {
       "id": 5,
       "name": "Scout the Lake",
-      "text": "Something stirs at Stillwater Lake, south-east of the outpost. Scout it, then report to the Marshal.",
+      "text": "Something stirs at Stillwater Lake, north-west of the outpost. Scout it, then report to the Marshal.",
       "giver": 4,
       "ender": 1,
       "prerequisite": 4,
@@ -283,7 +283,7 @@
     {
       "id": 29,
       "name": "The Hamlets",
-      "text": "With the marauders gone the hamlets up the farm road can sow again, but they are short of hands. Take the road north past the fields and find Goodwife Ena in the western hamlet.",
+      "text": "With the marauders gone the hamlets up the farm road can sow again, but they are short of hands. Take the road south past the fields and find Goodwife Ena in the western hamlet.",
       "giver": 4,
       "ender": 36,
       "prerequisite": 4,
