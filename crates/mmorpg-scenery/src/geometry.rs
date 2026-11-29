@@ -69,11 +69,7 @@ fn root(squared: u128) -> i64 {
 /// scenery's cost in WebAssembly).
 #[must_use]
 pub fn polyline_distance(point: [i32; 2], points: &[[i32; 2]]) -> i64 {
-    points
-        .windows(2)
-        .map(|segment| segment_squared(point, segment[0], segment[1]))
-        .min()
-        .map_or(i64::MAX, root)
+    mmorpg_core::reach::polyline_distance_squared(point, points).map_or(i64::MAX, root)
 }
 
 /// Axis-aligned ellipse in XZ units.
