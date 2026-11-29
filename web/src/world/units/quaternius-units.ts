@@ -1524,8 +1524,11 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
    * the headwear `hat` (#1332): the library has the look, and the body and every garment have loaded (the first ask
    * starts them). False without the kit: the player keeps the Ranger figure.
    */
+  const wearing = new Map<string, boolean>();
   const garmentsReady = (sex: "male" | "female", classId: string, hat: Headwear | null): boolean => {
-    if (!wearsGarments(classId)) { return false; }
+    let wears = wearing.get(classId);
+    if (wears === undefined) { wearing.set(classId, wears = wearsGarments(classId)); }
+    if (!wears) { return false; }
     const wardrobe = set.garments();
     const body = sex === "female" ? BODY_FEMALE : BODY_MALE;
     if (!wardrobe || failedFigures.has(body) || !playerReady(body)) { return false; }

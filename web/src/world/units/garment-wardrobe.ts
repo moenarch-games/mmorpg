@@ -78,9 +78,20 @@ export class Wardrobe {
     }
   }
 
+  /** Each look's scenes, resolved once (asked every frame per player). */
+  readonly #lookScenes = new Map<string, string[]>();
+  /** The looks whose scenes and arrays have all loaded. */
+  readonly #readyLooks = new Set<string>();
+
   /** The garment scenes (`entry/variant`) a look wears: empty when its class is not in the library. */
   scenesFor(figure: Sex, classId: string, hat: string | undefined): string[] {
-    return this.#wardrobe.scenesFor(figure, classId, hat);
+    const look = `${figure}|${classId}|${hat ?? ""}`;
+    let scenes = this.#lookScenes.get(look);
+    if (!scenes) {
+      scenes = this.#wardrobe.scenesFor(figure, classId, hat);
+      this.#lookScenes.set(look, scenes);
+    }
+    return scenes;
   }
 
   /**
@@ -88,6 +99,8 @@ export class Wardrobe {
    * when one failed: the look then keeps its Ranger figure.
    */
   ready(figure: Sex, classId: string, hat: string | undefined): boolean {
+    const look = `${figure}|${classId}|${hat ?? ""}`;
+    if (this.#readyLooks.has(look)) { return true; }
     const scenes = this.scenesFor(figure, classId, hat);
     if (scenes.length === 0) { return false; }
     let ready = true;
@@ -96,6 +109,7 @@ export class Wardrobe {
       if (!this.#loading.has(id)) { this.#loading.set(id, this.#load(id, figure)); }
       if (!this.#done.has(id)) { ready = false; }
     }
+    if (ready) { this.#readyLooks.add(look); }
     return ready;
   }
 
