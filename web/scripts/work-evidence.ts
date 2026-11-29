@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `projection-rules`, `hud-texts`, `panel-views`, `walk-in-frame` and `scenery-decode`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame` and `scenery-decode`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -20,6 +20,7 @@ const { shadowLodReady } = await import("../src/world/shadow-lod");
 const { largestClipsSampledPerFrame } = await import("../tests/support/work/ambient-clips");
 const { prebuildThenEnter } = await import("../tests/support/work/entry-prebuild");
 const { ingestedRuleReads } = await import("../tests/support/work/projection-rules");
+const { pageFrameObjects } = await import("../tests/support/work/page-frame");
 const { walkInFrames } = await import("../tests/support/work/walk-in-frame");
 const { sceneMatrixFrames } = await import("../tests/support/work/scene-matrix-frame");
 const { heldItemFrames } = await import("../tests/support/work/unit-held-items");
@@ -90,6 +91,10 @@ const MEASUREMENTS: Record<string, Measure> = {
     return { largest_frame_item_nodes_recomputed: recomputed, largest_frame_hidden_item_nodes_recomputed: hidden };
   },
   "projection-rules": (point) => ({ view_deserialisations: ingestedRuleReads(at(point, "ticks")).deserialisations }),
+  "page-frame": (point) => {
+    const { pageObjects, completeObjects, unitWords } = pageFrameObjects(at(point, "entities"));
+    return { largest_view_objects: pageObjects, unit_record_bytes: unitWords * 4, complete_projection_objects: completeObjects };
+  },
   "walk-in-frame": async (point) => ({ largest_frame_presenter_calls: (await walkInFrames(at(point, "frames"))).largestFrameCalls }),
   "entry-prebuild": async (point) => {
     const { staticParts, prepares, frameStaticBuilds } = await prebuildThenEnter(at(point, "entries"));
