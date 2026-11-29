@@ -6,7 +6,7 @@
  * (#544), so projections decode through the session's `ProjectionDecoder`.
  */
 import { encodeCommand, type WorldCommand } from "../../command-wire";
-import type { ProjectionDecoder, ZoneSnapshot } from "../../replication";
+import type { ProjectionDecoder, ProjectionView } from "../../replication";
 import { classChoiceCodes, type JoinCharacter } from "../world-source";
 
 export const ARENA_ZONE_ID = 100;
@@ -30,7 +30,7 @@ export type MatchProjection = {
   winner: number | null;
   acknowledgedSequence: number;
   players: readonly MatchPlayer[];
-  zone: ZoneSnapshot;
+  zone: ProjectionView;
 };
 /** Main hand, off hand, head, chest, legs, feet. IDs are validated by the host catalog. */
 export type ArenaEquipment = readonly [number | null, number | null, number | null, number | null, number | null, number | null];

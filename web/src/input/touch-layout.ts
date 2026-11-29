@@ -1,6 +1,6 @@
 import type { Axis } from "../command-wire";
-import { sameEntity, type EntityRef } from "../entity-ref";
-import type { ZoneSnapshot } from "../replication";
+import type { EntityRef } from "../entity-ref";
+import type { ProjectionView } from "../replication";
 import type { InteractPress } from "../world/interaction";
 import type { HeldIntent } from "../world/orbit-camera";
 import { zoneConstants } from "../zone-constants";
@@ -157,24 +157,29 @@ const INTERACT_LABELS: Readonly<Record<Exclude<InteractKind, "use">, string>> = 
  * Which context buttons to show from the received projection: loot before whatever the Interact ladder (#1252) does,
  * and combat whenever an opponent is selected, near, or the viewer is fighting, and always in an arena.
  */
-export function touchContext(snapshot: ZoneSnapshot | null, inputs: TouchContextInputs): TouchContext {
-  const viewer = snapshot?.entities[0];
-  if (!snapshot || !viewer) {
+export function touchContext(snapshot: ProjectionView | null, inputs: TouchContextInputs): TouchContext {
+  const units = snapshot?.units;
+  if (!snapshot || !units || units.count === 0) {
     return { combat: false, dead: false, weaponDrawn: false, interact: null, label: "", npc: null };
   }
-  const distance = (position: readonly number[]) =>
-    Math.hypot((position[0] ?? 0) - viewer.position[0], (position[2] ?? 0) - viewer.position[2]);
-  const others = snapshot.entities.slice(1);
-  const opponents = others.filter((entity) => entity.flags.attackable && !entity.flags.dead);
-  const combat = inputs.arena || snapshot.viewer.inCombat
-    || opponents.some((entity) => sameEntity(snapshot.viewer.target, { kind: entity.kind, id: entity.entityId }))
-    || opponents.some((entity) => (entity.flags.hostile || entity.flags.targetsViewer) && distance(entity.position) <= COMBAT_NEAR_UNITS);
+  // The viewer leads the records; the others follow it.
+  const distance = (index: number) => Math.hypot(units.x(index) - units.x(0), units.z(index) - units.z(0));
+  const target = units.indexOf(snapshot.viewer.target);
+  let combat = inputs.arena || snapshot.viewer.inCombat;
+  let corpse = false;
+  const lootReach = zoneConstants().lootReachUnits;
+  for (let index = 1; index < units.count; index += 1) {
+    if (units.has(index, "attackable") && !units.has(index, "dead")) {
+      combat ||= index === target
+        || ((units.has(index, "hostile") || units.has(index, "targetsViewer")) && distance(index) <= COMBAT_NEAR_UNITS);
+    }
+    // The zone's loot reach (#1159); the zone checks every intent.
+    corpse ||= units.kind(index) === "creature" && units.has(index, "lootable") && !units.has(index, "tappedByOther")
+      && distance(index) <= lootReach;
+  }
   if (snapshot.viewer.dead) {
     return { combat: false, dead: true, weaponDrawn: snapshot.viewer.weaponDrawn, interact: null, label: "", npc: null };
   }
-  // The zone's loot reach (#1159); the zone checks every intent.
-  const corpse = others.some((entity) => entity.kind === "creature" && entity.flags.lootable && !entity.flags.tappedByOther
-    && distance(entity.position) <= zoneConstants().lootReachUnits);
   const next = inputs.next;
   const talk = next?.kind === "talk" ? next.npc : null;
   const weaponDrawn = snapshot.viewer.weaponDrawn;

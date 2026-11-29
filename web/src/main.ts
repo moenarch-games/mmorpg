@@ -1809,8 +1809,8 @@ function frame(now: number) {
       // The hitbox debug overlay (#1311): the local zone's own hit geometry round the viewer.
       if (hitboxesOn) {
         const view = activeWorld.source.hitboxDebug?.() ?? null;
-        const me = activeWorld.source.latestProjection()?.entities[0];
-        worldView.showHitboxes(view, me ? me.position.map((axis) => axis / 100) : [0, 0, 0], now);
+        const units = activeWorld.source.latestProjection()?.units;
+        worldView.showHitboxes(view, units?.count ? [units.x(0) / 100, units.y(0) / 100, units.z(0) / 100] : [0, 0, 0], now);
       }
       if (timing) {
         gpuFrameTimer()?.end();

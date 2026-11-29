@@ -1,6 +1,6 @@
 import type { WorldCommand } from "../../command-wire";
 import type { PartyChatInput } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 
 export type ChatElements = {
@@ -89,7 +89,7 @@ export class ChatFrame {
     this.#render();
   }
 
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     if (this.#log.receive(snapshot)) {
       this.#render();
     }

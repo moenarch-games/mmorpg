@@ -1,5 +1,5 @@
 import type { AimPress, BeginHold, Click, EndedGesture, GestureAim, HoldKind, MouseOwnerKind, WheelKindName, WheelReleaseView, WheelView } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 
 export type { AimPress, BeginHold, Click, EndedGesture, GestureAim, HoldKind, MouseOwnerKind, WheelKindName, WheelReleaseView, WheelView };
@@ -55,7 +55,7 @@ export class MouseOwnerInput {
    * A held input pressed `slot` holding `ability` (#649): `use` it as usual, it now `aim`s (nothing
    * is sent yet), or another gesture owns the mouse and the press does nothing.
    */
-  pressAim(slot: number, ability: number, projection: ZoneSnapshot, interfaceOpen: boolean): AimPress {
+  pressAim(slot: number, ability: number, projection: ProjectionView, interfaceOpen: boolean): AimPress {
     return this.#model.pressAim(slot, ability, projection, interfaceOpen);
   }
 
@@ -65,7 +65,7 @@ export class MouseOwnerInput {
   }
 
   /** Where a throw along `facing` is expected to land, in core units; an aid, never an outcome. */
-  aimLanding(projection: ZoneSnapshot, facing: number): [number, number, number] | null {
+  aimLanding(projection: ProjectionView, facing: number): [number, number, number] | null {
     const landing = this.#owners?.aimLanding(projection, facing);
     return landing && landing.length === 3 ? [landing[0]!, landing[1]!, landing[2]!] : null;
   }
@@ -74,12 +74,12 @@ export class MouseOwnerInput {
    * A wheel key went down (#653): opens the fixed wheel from its sector `choices` or the context
    * wheel from the projection; `true` if a wheel is open now.
    */
-  openWheel(kind: WheelKindName, choices: string[], projection: ZoneSnapshot): boolean {
+  openWheel(kind: WheelKindName, choices: string[], projection: ProjectionView): boolean {
     return this.#model.openWheel(kind, choices, projection);
   }
 
   /** The open wheel, labelled for the viewer's class, or `null`. */
-  wheel(projection: ZoneSnapshot): WheelView | null {
+  wheel(projection: ProjectionView): WheelView | null {
     return this.#owners && this.owner() === "wheel" ? this.#owners.wheel(projection) as WheelView | null : null;
   }
 
@@ -122,7 +122,7 @@ export class MouseOwnerInput {
     return this.#owners?.interrupt() ?? "none";
   }
 
-  observe(projection: ZoneSnapshot): EndedGesture {
+  observe(projection: ProjectionView): EndedGesture {
     return this.#owners && this.gesture ? this.#owners.observe(projection) : "none";
   }
 

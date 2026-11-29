@@ -1,5 +1,5 @@
 import type { ExplorationMap } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { ZoneSnapshot } from "../replication";
+import type { ProjectionView } from "../replication";
 import { wasm } from "../wasm";
 import type { MinimapExploration } from "./minimap";
 import { minimapRules } from "./units/panel-views";
@@ -18,7 +18,7 @@ export class Exploration {
   #map: ExplorationMap | null = null;
 
   /** The map for `projection`; null before any projection. */
-  update(projection: ZoneSnapshot): ExplorationMap {
+  update(projection: ProjectionView): ExplorationMap {
     const sheet = projection.quests ?? NO_QUESTS;
     const key = JSON.stringify([projection.viewer.discoveries, sheet.entries]);
     if (!this.#map || key !== this.#key) {

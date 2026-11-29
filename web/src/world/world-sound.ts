@@ -10,10 +10,11 @@ import type { GameAudioHandle, Vec3 } from "@moritzbrantner/game-audio";
  */
 export const SOUND_BUNDLE = `${import.meta.env.BASE_URL}sounds/combat-sounds/`;
 
-/** One operation of the presenter's `takeAudio()` JSON. */
-export type SoundOp =
-  | { play: { key: string; kind: string; entity: number; position: [number, number, number] } }
-  | { stop: { entity: number } };
+/**
+ * The presenter's sound operations since it was last asked (#447, #1084): `words` holds `[0, entity, x, y, z]` per cue
+ * played (metres) and `[1, entity]` per fade, in order; `strings` the played cues' kind and key, two lines a play.
+ */
+export type SoundOps = { readonly words: Float64Array; readonly strings: readonly string[] };
 
 export type AudioPreferences = { masterVolume: number; effectsVolume: number; uiVolume: number; muted: boolean };
 
@@ -45,13 +46,18 @@ export class WorldSound {
   }
 
   /** Plays and fades the operations of the projections just pushed to the presenter. */
-  apply(json: string): void {
-    for (const op of JSON.parse(json) as SoundOp[]) {
-      if ("play" in op) {
-        const { key, kind, entity, position } = op.play;
-        this.#audio.trigger({ key, kind, entity, position });
+  apply({ words, strings }: SoundOps): void {
+    let play = 0;
+    for (let at = 0; at < words.length;) {
+      if (words[at] === 0) {
+        const kind = strings[play * 2]!;
+        const key = strings[play * 2 + 1]!;
+        this.#audio.trigger({ key, kind, entity: words[at + 1]!, position: [words[at + 2]!, words[at + 3]!, words[at + 4]!] });
+        play += 1;
+        at += 5;
       } else {
-        this.#audio.stopEntity(op.stop.entity);
+        this.#audio.stopEntity(words[at + 1]!);
+        at += 2;
       }
     }
   }

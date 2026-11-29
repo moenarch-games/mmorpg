@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { BagState } from "./bag-state";
 
@@ -62,7 +62,7 @@ export class BagsPanel {
   /** The received bag, equipment and stat cache this panel keeps current. */
   get state(): BagState { return this.#state; }
 
-  reset(snapshot: ZoneSnapshot | null = null): void {
+  reset(snapshot: ProjectionView | null = null): void {
     this.#state.reset(snapshot);
     this.#selected = null;
     this.#elements.panel.hidden = true;
@@ -97,7 +97,7 @@ export class BagsPanel {
     return true;
   }
 
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     const revision = this.#state.revision;
     if (!this.#state.update(snapshot)) {
       return;

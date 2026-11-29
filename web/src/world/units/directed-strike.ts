@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { StrikeAim, ZoneSnapshot } from "../../replication";
+import type { StrikeAim, ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { abilitySlots } from "./abilities";
 
@@ -13,11 +13,11 @@ import { abilitySlots } from "./abilities";
 export const HEROIC_STRIKE_ABILITY = 1;
 
 /** Whether the viewer has the ability with a directed mode in its kit (a living Warden). */
-export function canStrikeDirected(snapshot: ZoneSnapshot, catalog: ContentCatalog): boolean {
+export function canStrikeDirected(snapshot: ProjectionView, catalog: ContentCatalog): boolean {
   return !snapshot.viewer.dead && abilitySlots(snapshot, catalog).some((ability) => ability.id === HEROIC_STRIKE_ABILITY);
 }
 
 /** The command for a released directed strike, or null when the viewer has no such mode. */
-export function directedStrikeCommand(snapshot: ZoneSnapshot, catalog: ContentCatalog, facing: number, aim: StrikeAim): WorldCommand | null {
+export function directedStrikeCommand(snapshot: ProjectionView, catalog: ContentCatalog, facing: number, aim: StrikeAim): WorldCommand | null {
   return canStrikeDirected(snapshot, catalog) ? { kind: "directed-strike", ability: HEROIC_STRIKE_ABILITY, facing, aim } : null;
 }

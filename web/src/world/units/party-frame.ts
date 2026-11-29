@@ -1,4 +1,5 @@
-import type { PartyChatInput, PartyRequestInput, ZoneSnapshot } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { PartyChatInput, PartyRequestInput } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { ProjectionView } from "../../replication";
 
 export type PartyElements = {
   frame: HTMLElement;
@@ -58,7 +59,7 @@ export class PartyFrame {
     }
   }
 
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     const party = snapshot.party;
     this.#version = party?.version ?? 0;
     this.#rows = (party?.rows ?? []).map(({ name, index }) => ({ name, index }));
@@ -69,7 +70,7 @@ export class PartyFrame {
     this.#renderFrame(snapshot);
   }
 
-  #renderFrame(snapshot: ZoneSnapshot): void {
+  #renderFrame(snapshot: ProjectionView): void {
     const party = snapshot.party;
     const key = JSON.stringify(party ?? null, (_key, value) => typeof value === "bigint" ? value.toString() : value);
     if (key === this.#rendered) { return; }

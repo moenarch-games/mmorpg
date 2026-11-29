@@ -1,5 +1,5 @@
 import type { ContentCatalog, CreatureFamily } from "../catalog";
-import type { EntityState } from "../../replication";
+import type { UnitRecords } from "../../replication";
 /** Where a unit stands in metres: its feet, raised by presentation relief. */
 export type UnitPlacement = { x: number; feetY: number; z: number; yawRadians: number };
 
@@ -15,9 +15,11 @@ export type ProjectedUnit = {
 /** Families drawn as low-poly quadrupeds. */
 export const ANIMAL_FAMILIES: readonly CreatureFamily[] = ["wolf", "boar", "vermin"];
 
-export function projectedUnit(entity: Pick<EntityState, "kind" | "entityId" | "appearance">, placement: Pick<UnitPlacement, "x" | "z">, catalog: ContentCatalog): ProjectedUnit {
-  const family = entity.kind === "creature" ? (catalog.creatureTemplates.get(entity.appearance)?.family ?? null) : null;
-  return { kind: entity.kind, id: entity.entityId, family, x: placement.x, z: placement.z };
+/** Record `index` of `units` placed at `placement`. */
+export function projectedUnit(units: UnitRecords, index: number, placement: Pick<UnitPlacement, "x" | "z">, catalog: ContentCatalog): ProjectedUnit {
+  const kind = units.kind(index);
+  const family = kind === "creature" ? (catalog.creatureTemplates.get(units.appearance(index))?.family ?? null) : null;
+  return { kind, id: units.id(index), family, x: placement.x, z: placement.z };
 }
 
 /** The projected animal (wolf, boar or vermin) nearest to a point, or null when none is projected. */

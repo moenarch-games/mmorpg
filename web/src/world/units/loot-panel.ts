@@ -1,5 +1,5 @@
-import { sameEntity, type EntityRef } from "../../entity-ref";
-import type { Vector3, ZoneSnapshot } from "../../replication";
+import type { EntityRef } from "../../entity-ref";
+import type { ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { LootState, type LootIntent } from "./loot-state";
 
@@ -15,30 +15,34 @@ export type LootElements = {
 };
 
 /** Chooses from received ownership flags; core decides selection and claim eligibility. */
-export function lootTarget(snapshot: ZoneSnapshot): EntityRef | null {
+export function lootTarget(snapshot: ProjectionView): EntityRef | null {
   if (snapshot.viewer.dead) {
     return null;
   }
-  const viewer = snapshot.entities[0];
-  if (!viewer) {
+  const units = snapshot.units;
+  if (units.count === 0) {
     return null;
   }
-  const corpses = snapshot.entities.filter((entity) => entity.kind === "creature" && entity.flags.lootable);
-  const selected = corpses.find((entity) => sameEntity(snapshot.viewer.target, { kind: entity.kind, id: entity.entityId }));
-  if (selected) {
-    return { kind: "creature", id: selected.entityId };
+  const corpse = (index: number) => units.kind(index) === "creature" && units.has(index, "lootable");
+  const selected = units.indexOf(snapshot.viewer.target);
+  if (selected >= 0 && corpse(selected)) {
+    return { kind: "creature", id: units.id(selected) };
   }
-  corpses.sort((left, right) => {
-    const distance = (position: Vector3) => {
-      const x = position[0] - viewer.position[0];
-      const y = position[1] - viewer.position[1];
-      const z = position[2] - viewer.position[2];
-      return x * x + y * y + z * z;
-    };
-    return distance(left.position) - distance(right.position) || left.entityId - right.entityId;
-  });
-  const nearest = corpses[0];
-  return nearest ? { kind: "creature", id: nearest.entityId } : null;
+  // The viewer leads the records: the nearest lootable corpse to it, the lowest id on a tie.
+  let nearest = -1;
+  let nearestDistance = Infinity;
+  for (let index = 0; index < units.count; index += 1) {
+    if (!corpse(index)) { continue; }
+    const x = units.x(index) - units.x(0);
+    const y = units.y(index) - units.y(0);
+    const z = units.z(index) - units.z(0);
+    const distance = x * x + y * y + z * z;
+    if (distance < nearestDistance || (distance === nearestDistance && units.id(index) < units.id(nearest))) {
+      nearest = index;
+      nearestDistance = distance;
+    }
+  }
+  return nearest >= 0 ? { kind: "creature", id: units.id(nearest) } : null;
 }
 
 /** Accessible received rewards and claim intent. No local settlement or reward generation. */
@@ -76,7 +80,7 @@ export class LootPanel {
 
   load(catalog: ContentCatalog): void { this.#catalog = catalog; }
 
-  reset(snapshot: ZoneSnapshot | null = null): void {
+  reset(snapshot: ProjectionView | null = null): void {
     this.#state.reset(snapshot);
     this.#name = "Corpse loot";
     this.#empty = "Select an owned corpse and move within reach.";
@@ -119,19 +123,21 @@ export class LootPanel {
     return true;
   }
 
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     if (!this.#state.update(snapshot)) {
       return;
     }
-    const corpse = snapshot.entities.find((entity) => entity.kind === "creature"
-      && sameEntity(snapshot.viewer.target, { kind: "creature", id: entity.entityId }) && entity.flags.dead);
-    this.#name = corpse ? this.#catalog?.creatureTemplates.get(corpse.appearance)?.name ?? "Corpse loot" : "Corpse loot";
+    const units = snapshot.units;
+    const target = snapshot.viewer.target;
+    const found = target?.kind === "creature" ? units.indexOf(target) : -1;
+    const corpse = found >= 0 && units.has(found, "dead") ? found : -1;
+    this.#name = corpse >= 0 ? this.#catalog?.creatureTemplates.get(units.appearance(corpse))?.name ?? "Corpse loot" : "Corpse loot";
     this.#empty = "Select an owned corpse and move within reach.";
     if (snapshot.viewer.dead) {
       this.#empty = "You cannot loot while dead.";
-    } else if (corpse?.flags.lootable) {
+    } else if (corpse >= 0 && units.has(corpse, "lootable")) {
       this.#empty = "Move closer to this corpse.";
-    } else if (corpse) {
+    } else if (corpse >= 0) {
       this.#empty = "No rewards remain on this corpse.";
     }
     this.#render();

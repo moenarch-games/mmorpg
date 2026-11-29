@@ -1,4 +1,4 @@
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 
 export type { CombatText, CombatTextKind } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
@@ -9,7 +9,7 @@ export type { CombatText, CombatTextKind } from "../../generated/mmorpg-wasm/mmo
  * Events are cosmetic and lossy, so the text only decorates what the self and target sections
  * already show.
  */
-export function combatTexts(snapshot: ZoneSnapshot): ReturnType<typeof wasm.combatTexts> {
+export function combatTexts(snapshot: ProjectionView): ReturnType<typeof wasm.combatTexts> {
   return wasm.combatTexts(snapshot);
 }
 
@@ -21,7 +21,7 @@ export const CombatTextFeed = wasm.CombatTextFeed;
 export type CombatTextFeed = InstanceType<typeof wasm.CombatTextFeed>;
 
 /** Whether this projection interrupted the viewer's own cast. */
-export function viewerInterrupted(snapshot: ZoneSnapshot): boolean {
+export function viewerInterrupted(snapshot: ProjectionView): boolean {
   return wasm.viewerInterrupted(snapshot);
 }
 

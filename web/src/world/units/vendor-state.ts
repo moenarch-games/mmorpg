@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { InventorySlot, ZoneSnapshot } from "../../replication";
+import type { InventorySlot, ProjectionView } from "../../replication";
 import type { ContentCatalog, VendorOffer } from "../catalog";
 import { zoneConstants } from "../../zone-constants";
 import { wasm } from "../../wasm";
@@ -16,23 +16,24 @@ export function vendorSales(slots: readonly (InventorySlot | null)[] | null): Ve
 export type NearbyVendor = { npc: number; name: string; inReach: boolean; offers: readonly VendorOffer[] };
 
 /** Honors explicit NPC selection; otherwise chooses the nearest vendor. The zone checks reach. */
-export function nearestVendor(snapshot: ZoneSnapshot, catalog: ContentCatalog): NearbyVendor | null {
-  const viewer = snapshot.entities[0];
-  if (!viewer) {
+export function nearestVendor(snapshot: ProjectionView, catalog: ContentCatalog): NearbyVendor | null {
+  const units = snapshot.units;
+  if (units.count === 0) {
     return null;
   }
   let nearest: { npc: number; distance: number } | null = null;
   const selected = snapshot.viewer.target;
-  for (const entity of snapshot.entities) {
-    if (entity.kind !== "npc" || !catalog.vendors.has(entity.entityId)) {
+  for (let index = 0; index < units.count; index += 1) {
+    const npc = units.id(index);
+    if (units.kind(index) !== "npc" || !catalog.vendors.has(npc)) {
       continue;
     }
-    if (selected?.kind === "npc" && selected.id !== entity.entityId) {
+    if (selected?.kind === "npc" && selected.id !== npc) {
       continue;
     }
-    const distance = Math.hypot(entity.position[0] - viewer.position[0], entity.position[2] - viewer.position[2]);
-    if (nearest === null || distance < nearest.distance || (distance === nearest.distance && entity.entityId < nearest.npc)) {
-      nearest = { npc: entity.entityId, distance };
+    const distance = Math.hypot(units.x(index) - units.x(0), units.z(index) - units.z(0));
+    if (nearest === null || distance < nearest.distance || (distance === nearest.distance && npc < nearest.npc)) {
+      nearest = { npc, distance };
     }
   }
   if (nearest === null) {
@@ -75,7 +76,7 @@ export class VendorState {
   }
 
   /** Takes a projection the bag cache already accepted (same identity, newer tick). */
-  update(snapshot: ZoneSnapshot, bag: BagState): void {
+  update(snapshot: ProjectionView, bag: BagState): void {
     if (snapshot.tick <= this.#tick) {
       return;
     }
@@ -92,7 +93,7 @@ export class VendorState {
       this.#pending = null;
       return;
     }
-    for (const event of snapshot.events) {
+    for (const event of snapshot.feedback) {
       if (event.kind !== "error") {
         continue;
       }

@@ -1,13 +1,13 @@
 import type { WorldCommand } from "../../command-wire";
 import { sameEntity, type EntityRef } from "../../entity-ref";
-import type { LootView, ZoneSnapshot } from "../../replication";
+import type { LootView, ProjectionView } from "../../replication";
 import { panelRefusal } from "./hud-texts";
 
-export type LootIntent = (latest: ZoneSnapshot) => WorldCommand | null;
+export type LootIntent = (latest: ProjectionView) => WorldCommand | null;
 
 type PendingClaim = { sheet: LootView; tick: bigint; sequence: number; sent: boolean };
 
-function identity(snapshot: ZoneSnapshot): string {
+function identity(snapshot: ProjectionView): string {
   return `${snapshot.zoneId}:${snapshot.contentRevision}:${snapshot.viewerId}`;
 }
 
@@ -15,7 +15,7 @@ function sameClaim(left: LootView | null, right: LootView | null): boolean {
   return left?.creatureId === right?.creatureId && left?.diedAt === right?.diedAt;
 }
 
-function eligibleSheet(snapshot: ZoneSnapshot): LootView | null {
+function eligibleSheet(snapshot: ProjectionView): LootView | null {
   const sheet = snapshot.loot;
   if (snapshot.viewer.dead || sheet === null || snapshot.viewer.target?.kind !== "creature"
     || snapshot.viewer.target.id !== sheet.creatureId) {
@@ -40,7 +40,7 @@ export class LootState {
   get feedback(): string { return this.#feedback; }
   get canClaim(): boolean { return this.#sheet !== null && this.#pending === null; }
 
-  reset(snapshot: ZoneSnapshot | null = null): void {
+  reset(snapshot: ProjectionView | null = null): void {
     this.#identity = snapshot ? identity(snapshot) : null;
     this.#tick = -1n;
     this.#target = null;
@@ -51,7 +51,7 @@ export class LootState {
     this.#pending = null;
   }
 
-  update(snapshot: ZoneSnapshot): boolean {
+  update(snapshot: ProjectionView): boolean {
     const joined = identity(snapshot);
     if ((this.#identity !== null && this.#identity !== joined) || snapshot.tick <= this.#tick) {
       return false;
@@ -76,7 +76,7 @@ export class LootState {
     // Only feedback for this pending corpse action belongs in its window.
     if (pending?.sent && !targetChanged && (sheet === null || sameClaim(sheet, pending.sheet))) {
       let specificRefusal = false;
-      for (const event of snapshot.events) {
+      for (const event of snapshot.feedback) {
         if (event.kind !== "error") {
           continue;
         }

@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { QuestMarkerKind, RaidSignal, ZoneSnapshot } from "../../replication";
+import type { QuestMarkerKind, RaidSignal, ProjectionView } from "../../replication";
 import type { ContentCatalog, QuestRecord } from "../catalog";
 import { wasm } from "../../wasm";
 import { aftermathOpen } from "../raid-aid";
@@ -138,7 +138,7 @@ export class QuestPanel {
     this.#raidLookout = raidLookout;
   }
 
-  reset(snapshot: ZoneSnapshot | null = null): void {
+  reset(snapshot: ProjectionView | null = null): void {
     this.#state.reset();
     this.#npc = null;
     this.#choices.clear();
@@ -241,14 +241,15 @@ export class QuestPanel {
   /** Whether the zone clock reads night, when private-home residents only take turn-ins (#158). */
   #night = false;
 
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     const catalog = this.#catalog;
     if (!catalog) {
       return;
     }
     this.#state.update(snapshot, catalog);
     this.#npc = dialogNpc(snapshot, catalog);
-    const at = snapshot.entities[0]?.position;
+    // The viewer leads the records; its position (units) places the raid and the glyphs.
+    const at = snapshot.units.count > 0 ? snapshot.units.position(0) : undefined;
     this.#defence = defenceStatus(snapshot.raid ?? null, at);
     this.#shrine = shrineStatus(snapshot);
     const glyph = at ? mechanismInReach(at) : null;
