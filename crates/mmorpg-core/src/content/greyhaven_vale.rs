@@ -2224,6 +2224,32 @@ pub fn structure_footprints() -> Vec<StaticCollider> {
     structures::footprints(&COLLIDERS)
 }
 
+/// Whether the art draws over collider `id`'s generated collision, so the collision itself is
+/// never a drawn surface (#683): the Outpost kit's buildings, the procedural structures (not the
+/// authored fort's bodies, whose collision stays their fallback), the world dressing placed over
+/// a structure's box, the settlement props core places, and the walk-in inn's and Elden's
+/// house's walls and furniture.
+#[must_use]
+pub fn drawn_over(id: u32) -> bool {
+    static OVER_BOXES: LazyLock<std::collections::BTreeSet<u32>> = LazyLock::new(|| {
+        COLLIDERS
+            .iter()
+            .map(|collider| collider.id)
+            .filter(|&id| fort::is_dressing_mesh(id))
+            .collect()
+    });
+    kit_buildings::is_part(id)
+        || (structures::contains(id) && !fort::dresses(id))
+        || OVER_BOXES.contains(&id)
+        || village_props::is_village_prop(id)
+        || cottages::is_cottage(id)
+        || ids::MARKET.contains(&id)
+        || ids::LAYOUT_LAMPS.contains(&id)
+        || ids::LAYOUT_SIGNPOSTS.contains(&id)
+        || ids::INN_PARTS.contains(&id)
+        || ids::MARSHAL_HOUSE_PARTS.contains(&id)
+}
+
 /// A Greyhaven definition's `colliders` as placements, in their order: each structure that
 /// collides as it is drawn stands at its footprint ([`structure_footprints`]) instead of its
 /// generated mesh's bounds, which reach out to the eaves and turrets the art draws.
