@@ -4,6 +4,7 @@ import { createLocalWorld, type LocalZoneModule } from "../src/world/local-world
 import { PROP_KINDS, createSceneryProvider, decodeScenery } from "../src/world/scenery";
 import { catalogJson } from "./support/catalog";
 import { exportHandle, exportParts, fixtureExport, fixtureScenery } from "./support/scenery-fixture";
+import { sceneryDecodeWork } from "./support/work/scenery-decode";
 
 const decode = (patch: Record<string, unknown> = {}) => fixtureScenery(patch);
 
@@ -79,6 +80,16 @@ describe("scenery export boundary (format v3)", () => {
     ]) {
       expect(() => decodeScenery({ ...parts, ...broken }), Object.keys(broken)[0]).toThrow("Invalid scenery");
     }
+  });
+
+  test("decoding creates nothing per terrain sample and reads the export once (scenery-decode, #1085)", () => {
+    const work = [81, 4_096, 65_536].map(sceneryDecodeWork);
+    for (const { objectsPerTerrainSample, terrainSampleCopies, exportReads } of work) {
+      expect(objectsPerTerrainSample).toBe(0);
+      expect(terrainSampleCopies).toBe(0);
+      expect(exportReads).toBe(7);
+    }
+    expect(new Set(work.map(({ decodedObjects }) => decodedObjects)).size).toBe(1);
   });
 
   test("keeps the terrain arrays it was handed instead of copying them per sample (#1085)", () => {

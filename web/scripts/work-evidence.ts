@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `projection-rules`, `hud-texts`, `panel-views` and `walk-in-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `projection-rules`, `hud-texts`, `panel-views`, `walk-in-frame` and `scenery-decode`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -27,6 +27,7 @@ const { hudTextReadsPerProjection } = await import("../tests/support/work/hud-te
 const { panelViewReadsPerProjection } = await import("../tests/support/work/panel-views");
 const { greyhavenScenery, warmSceneryFrames } = await import("../tests/support/work/scenery-frame");
 const { staticBatchView } = await import("../tests/support/work/static-batch-views");
+const { sceneryDecodeWork } = await import("../tests/support/work/scenery-decode");
 const { largestFrameCascadeRedraws, largestFrameKitShadowCasterExtraPercent, unitShadowTrianglePercent } = await import("../tests/support/work/sun-shadow-casters");
 const { warmActionBar, warmWorldFrames } = await import("../tests/support/work/world-frame");
 
@@ -96,6 +97,10 @@ const MEASUREMENTS: Record<string, Measure> = {
   },
   "hud-texts": (point) => ({ largest_projection_text_reads: hudTextReadsPerProjection(at(point, "frames")) }),
   "panel-views": (point) => ({ largest_projection_panel_reads: panelViewReadsPerProjection(at(point, "frames")) }),
+  "scenery-decode": (point) => {
+    const { decodedObjects, objectsPerTerrainSample, terrainSampleCopies, exportReads } = sceneryDecodeWork(at(point, "terrain_samples"));
+    return { decoded_objects: decodedObjects, objects_per_terrain_sample: objectsPerTerrainSample, terrain_sample_copies: terrainSampleCopies, export_reads: exportReads };
+  },
 };
 
 const out = process.argv[2];
