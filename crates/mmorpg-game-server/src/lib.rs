@@ -700,7 +700,10 @@ mod tests {
         let marshal = EntityRef::Npc(NpcId::new(1));
         for (sequence, command) in [
             ZoneCommand::SelectTarget(Some(marshal)),
-            ZoneCommand::Swing { facing: 0 },
+            ZoneCommand::Swing {
+                facing: 0,
+                aim: None,
+            },
             run(SOUTH),
         ]
         .into_iter()
@@ -728,6 +731,7 @@ mod tests {
                 contact: mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::Unarmed)
                     .running
                     .contact_ticks,
+                aim: None,
             }]
         );
         for _ in 0..90 {

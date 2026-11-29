@@ -138,6 +138,8 @@ pub(crate) struct PlayerState {
     pub(crate) target: Option<EntityRef>,
     /// A pressed swing (#517) waiting for the swing timer; it resolves toward `facing`.
     pub(crate) swing_queued: bool,
+    /// The queued swing's camera aim (#1319); `None` aims at each body.
+    pub(crate) swing_aim: Option<i16>,
     /// Ticks until the next swing may happen.
     pub(crate) swing_timer: u16,
     /// Ticks the player stays in combat after dealing or taking an attack.
@@ -252,6 +254,7 @@ impl PlayerState {
             health: player_max_health(PLAYER_START_LEVEL),
             target: None,
             swing_queued: false,
+            swing_aim: None,
             swing_timer: 0,
             melee: crate::MeleeState::default(),
             combat_timer: 0,
@@ -946,7 +949,7 @@ impl ZoneSimulation {
             ZoneCommand::Sit { seat } => Some(PlayerIntent::Sit(seat)),
             ZoneCommand::Repair { piece } => Some(PlayerIntent::Repair(piece)),
             ZoneCommand::SelectTarget(target) => Some(PlayerIntent::SelectTarget(target)),
-            ZoneCommand::Swing { facing } => Some(PlayerIntent::Swing { facing }),
+            ZoneCommand::Swing { facing, aim } => Some(PlayerIntent::Swing { facing, aim }),
             ZoneCommand::Loot(claim) => Some(PlayerIntent::Loot(claim)),
             ZoneCommand::ReleaseSpirit => Some(PlayerIntent::ReleaseSpirit),
             ZoneCommand::MoveItem {
@@ -1908,7 +1911,13 @@ mod tests {
             (4, ZoneCommand::Jump),
             (5, ZoneCommand::Jump),
             (0, ZoneCommand::Jump),
-            (5, ZoneCommand::Swing { facing: 0 }),
+            (
+                5,
+                ZoneCommand::Swing {
+                    facing: 0,
+                    aim: None,
+                },
+            ),
             (2, ZoneCommand::SelectTarget(None)),
         ] {
             let error = zone.apply_command(1, sequence, command).unwrap_err();

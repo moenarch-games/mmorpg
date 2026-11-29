@@ -418,6 +418,22 @@ pub(crate) fn decode_discoveries(
     Ok(areas)
 }
 
+/// A swing's camera aim (#1319) as an `i16`: [`NO_SWING_AIM`] for none, otherwise within
+/// `trace`'s bounds.
+pub(crate) const NO_SWING_AIM: i16 = i16::MIN;
+
+pub(crate) fn encode_swing_aim(aim: Option<i16>) -> [u8; 2] {
+    aim.unwrap_or(NO_SWING_AIM).to_be_bytes()
+}
+
+pub(crate) fn decode_swing_aim(bytes: [u8; 2]) -> Result<Option<i16>, ProtocolError> {
+    match i16::from_be_bytes(bytes) {
+        NO_SWING_AIM => Ok(None),
+        aim if mmorpg_core::trace::clamp_aim(aim) == aim => Ok(Some(aim)),
+        _ => Err(ProtocolError::new("swing aim is out of range")),
+    }
+}
+
 /// Weapon-family mastery (#915): the sword's, then the spear's, each `level u8 · progress u16`.
 pub(crate) fn encode_mastery(payload: &mut Vec<u8>, mastery: mmorpg_core::WeaponMastery) {
     for family in [mastery.sword, mastery.spear] {
@@ -703,15 +719,18 @@ fn encode_event(payload: &mut Vec<u8>, event: &ZoneEvent) {
             encode_swing_began(aim, startup, active),
         ),
         // A basic strike (#885): the variant code and the family code in the flags' low bytes,
-        // the contact countdown in the amount.
+        // the camera aim (#1319) in the high two, the contact countdown in the amount.
         ZoneEvent::StrikeBegan {
             source,
             family,
             variant,
             contact,
+            aim,
         } => (
             STRIKE_BEGAN,
-            u32::from(variant.code()) | u32::from(family.code()) << 8,
+            u32::from(variant.code())
+                | u32::from(family.code()) << 8
+                | u32::from(u16::from_be_bytes(encode_swing_aim(aim))) << 16,
             Some(source),
             None,
             contact,
@@ -1002,15 +1021,16 @@ fn decode_event(payload: &[u8], offset: &mut usize) -> Result<ZoneEvent, Protoco
             }
         }
         STRIKE_BEGAN => {
-            if target.is_some() || flags > 0xffff {
+            if target.is_some() {
                 return Err(invalid());
             }
-            let [family, variant] = u16::try_from(flags).map_err(|_| invalid())?.to_be_bytes();
+            let [aim_high, aim_low, family, variant] = flags.to_be_bytes();
             ZoneEvent::StrikeBegan {
                 source: source.ok_or_else(invalid)?,
                 family: mmorpg_core::WeaponFamily::from_code(family).ok_or_else(invalid)?,
                 variant: mmorpg_core::StrikeVariant::from_code(variant).ok_or_else(invalid)?,
                 contact: amount,
+                aim: decode_swing_aim([aim_high, aim_low]).map_err(|_| invalid())?,
             }
         }
         STRIKE_REWARDED => {

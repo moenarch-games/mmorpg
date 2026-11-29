@@ -154,6 +154,7 @@ fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
             if !unit.flags.dead && i64::from(dx).pow(2) + i64::from(dz).pow(2) <= reach.pow(2) {
                 script.send(ZoneCommand::Swing {
                     facing: mmorpg_core::trig::yaw_from_vector(dx, dz).unwrap_or(0),
+                    aim: None,
                 });
                 if view.viewer.resource.is_some_and(|rage| rage.value >= 15) {
                     script.send(ZoneCommand::UseAbility {

@@ -204,9 +204,10 @@ pub fn encode_command(command: ZoneCommand) -> Vec<u8> {
             encode_entity_ref(&mut payload, target);
             payload
         }
-        ZoneCommand::Swing { facing } => {
+        ZoneCommand::Swing { facing, aim } => {
             let [high, low] = facing.to_be_bytes();
-            vec![PROTOCOL_BYTE, SWING_TAG, high, low]
+            let [aim_high, aim_low] = crate::wire::encode_swing_aim(aim);
+            vec![PROTOCOL_BYTE, SWING_TAG, high, low, aim_high, aim_low]
         }
         ZoneCommand::ReleaseSpirit => vec![PROTOCOL_BYTE, RELEASE_SPIRIT_TAG],
         ZoneCommand::BuyItem {
@@ -544,13 +545,14 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
             Ok(ZoneCommand::Rise(rise))
         }
         SWING_TAG => {
-            let [_, _, high, low] = payload else {
+            let [_, _, high, low, aim_high, aim_low] = payload else {
                 return Err(ProtocolError::new(
-                    "swing command payload must be exactly 4 bytes",
+                    "swing command payload must be exactly 6 bytes",
                 ));
             };
             Ok(ZoneCommand::Swing {
                 facing: u16::from_be_bytes([*high, *low]),
+                aim: crate::wire::decode_swing_aim([*aim_high, *aim_low])?,
             })
         }
         GUARD_TAG => {
@@ -788,9 +790,21 @@ pub(crate) mod tests {
             [PROTOCOL_BYTE, 3, 0, 0, 0, 0, 0]
         );
         assert_eq!(
-            encode_command(ZoneCommand::Swing { facing: 0x1234 }),
-            [PROTOCOL_BYTE, 4, 0x12, 0x34]
+            encode_command(ZoneCommand::Swing {
+                facing: 0x1234,
+                aim: None
+            }),
+            [PROTOCOL_BYTE, 4, 0x12, 0x34, 0x80, 0x00]
         );
+        // The camera's aim (#1319): an i16, i16::MIN for none; one past the bounds fails.
+        assert_eq!(
+            encode_command(ZoneCommand::Swing {
+                facing: 0x1234,
+                aim: Some(-1_200)
+            }),
+            [PROTOCOL_BYTE, 4, 0x12, 0x34, 0xfb, 0x50]
+        );
+        assert!(decode_command(&[PROTOCOL_BYTE, 4, 0x12, 0x34, 0x7f, 0xff]).is_err());
         assert_eq!(
             encode_command(ZoneCommand::ReleaseSpirit),
             [PROTOCOL_BYTE, 6]
@@ -877,7 +891,10 @@ pub(crate) mod tests {
             ZoneCommand::SelectTarget(Some(EntityRef::Player(u32::MAX))),
             ZoneCommand::SelectTarget(Some(EntityRef::Npc(NpcId::new(9)))),
             ZoneCommand::SelectTarget(None),
-            ZoneCommand::Swing { facing: u16::MAX },
+            ZoneCommand::Swing {
+                facing: u16::MAX,
+                aim: None,
+            },
             ZoneCommand::ReleaseSpirit,
             ZoneCommand::CancelCast,
             // Abilities without a directed mode are tick-time refusals.
@@ -966,7 +983,10 @@ pub(crate) mod tests {
             ZoneCommand::SelectTarget(Some(EntityRef::Player(4_000_000_000))),
             ZoneCommand::SelectTarget(Some(EntityRef::Npc(NpcId::new(5)))),
             ZoneCommand::SelectTarget(None),
-            ZoneCommand::Swing { facing: u16::MAX },
+            ZoneCommand::Swing {
+                facing: u16::MAX,
+                aim: None,
+            },
             ZoneCommand::ReleaseSpirit,
             ZoneCommand::MoveItem {
                 source: 0,
@@ -1310,7 +1330,7 @@ pub(crate) mod tests {
                     format!("claim_depths_drop {run} {drop}")
                 }
                 ZoneCommand::RaidPrepare { prep } => format!("raid_prepare {prep:?}"),
-                ZoneCommand::Swing { facing } => format!("swing {facing}"),
+                ZoneCommand::Swing { facing, aim } => format!("swing {facing} {aim:?}"),
                 ZoneCommand::SetWeaponDrawn(drawn) => format!("set_weapon_drawn {drawn}"),
                 ZoneCommand::ReleaseSpirit => "release_spirit".to_owned(),
                 ZoneCommand::MoveItem {
@@ -1355,14 +1375,26 @@ pub(crate) mod tests {
 
     #[test]
     fn observed_commands_wrap_exactly_one_plain_command() {
-        let observed = encode_observed_command(ZoneCommand::Swing { facing: 9 }, 77);
+        let observed = encode_observed_command(
+            ZoneCommand::Swing {
+                facing: 9,
+                aim: None,
+            },
+            77,
+        );
         assert!(
             decode_command(&observed).is_err(),
             "plain decoding is strict"
         );
         assert_eq!(
             decode_observed_command(&observed).unwrap(),
-            (ZoneCommand::Swing { facing: 9 }, Some(77))
+            (
+                ZoneCommand::Swing {
+                    facing: 9,
+                    aim: None
+                },
+                Some(77)
+            )
         );
         assert_eq!(
             decode_observed_command(&encode_command(ZoneCommand::Jump)).unwrap(),
@@ -1380,7 +1412,10 @@ pub(crate) mod tests {
         for command in [
             ZoneCommand::Jump,
             ZoneCommand::Rise(1),
-            ZoneCommand::Swing { facing: u16::MAX },
+            ZoneCommand::Swing {
+                facing: u16::MAX,
+                aim: None,
+            },
         ] {
             let mut other = encode_command(command);
             for byte in [0, PROTOCOL_BYTE ^ 1, PROTOCOL_BYTE.wrapping_add(1), u8::MAX] {

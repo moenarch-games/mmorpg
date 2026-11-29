@@ -99,7 +99,13 @@ fn strike_with(
                     _ => None,
                 });
     }
-    send(&mut zone, ZoneCommand::Swing { facing: SOUTH });
+    send(
+        &mut zone,
+        ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        },
+    );
     let mut began = None;
     for _ in 0..120 {
         zone.advance_tick().unwrap();

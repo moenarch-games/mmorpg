@@ -61,6 +61,18 @@ impl StrikeTrace {
 pub const MAX_AIM_DOWN: i16 = (75 * 65_536 / 360) as i16;
 /// The furthest a strike aims up: 30°.
 pub const MAX_AIM_UP: i16 = (30 * 65_536 / 360) as i16;
+/// `aim` within the bounds a strike aims: [`MAX_AIM_DOWN`] down to [`MAX_AIM_UP`] up (#1319).
+#[must_use]
+pub const fn clamp_aim(aim: i16) -> i16 {
+    if aim < -MAX_AIM_DOWN {
+        -MAX_AIM_DOWN
+    } else if aim > MAX_AIM_UP {
+        MAX_AIM_UP
+    } else {
+        aim
+    }
+}
+
 /// How far inside a body's vertical extent the aim puts the tip, at most.
 const AIM_INSET_UNITS: i32 = 20;
 

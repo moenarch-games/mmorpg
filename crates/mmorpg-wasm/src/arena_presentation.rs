@@ -571,7 +571,10 @@ mod tests {
         // Ordinary swings at the target build the rage the strike costs.
         for _ in 0..4 {
             walker.sequence += 1;
-            let swing = encode_command(ZoneCommand::Swing { facing: 0 });
+            let swing = encode_command(ZoneCommand::Swing {
+                facing: 0,
+                aim: None,
+            });
             walker
                 .host
                 .submit(walker.player, walker.sequence, &swing)

@@ -17,6 +17,8 @@ pub const MAX_DISTANCE_METRES: f64 = 8.;
 /// Allows looking up and down while staying short of the vertical singularity.
 pub const MIN_PITCH_RADIANS: f64 = -1.;
 pub const MAX_PITCH_RADIANS: f64 = 1.2;
+/// The pitch a new view starts at, slightly above the shoulder: a swing from it aims level (#1319).
+pub const RESTING_PITCH_RADIANS: f64 = 0.12;
 pub const ORBIT_RADIANS_PER_PIXEL: f64 = 0.006;
 /// Each wheel line changes the distance by this factor.
 pub const ZOOM_STEP: f64 = 0.88;
@@ -70,7 +72,7 @@ impl Default for OrbitCamera {
             look_sensitivity: 1.,
             invert_vertical_look: false,
             yaw: 0.,
-            pitch: 0.12,
+            pitch: RESTING_PITCH_RADIANS,
             distance: START_DISTANCE_METRES,
             target_distance: START_DISTANCE_METRES,
             framing: [0.; 3],
@@ -85,6 +87,23 @@ impl OrbitCamera {
             self.look_sensitivity = sensitivity;
         }
         self.invert_vertical_look = invert_vertical_look;
+    }
+
+    /// The view's pitch in radians, positive with the eye raised (looking down).
+    #[must_use]
+    pub fn pitch(&self) -> f64 {
+        self.pitch
+    }
+
+    /// A swing's aim from this view (#1319), yaw units, positive up: looking down from the
+    /// resting pitch aims the slash low, looking up aims it high, one for one, within the zone's
+    /// bounds (`mmorpg_core::trace::clamp_aim`).
+    #[must_use]
+    pub fn swing_aim(&self) -> i16 {
+        let turns = (RESTING_PITCH_RADIANS - self.pitch) / TAU;
+        #[allow(clippy::cast_possible_truncation)]
+        let aim = (turns * 65_536.).round().clamp(-32_767., 32_767.) as i16;
+        mmorpg_core::trace::clamp_aim(aim)
     }
 
     /// Mouse drag: moving right turns the view right; moving down raises the eye.

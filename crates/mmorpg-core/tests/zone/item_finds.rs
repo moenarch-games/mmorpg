@@ -69,7 +69,13 @@ fn strike(weapon: ItemId, creature: [i32; 2]) -> (u16, bool, u16) {
     let player = &zone.snapshot().unwrap().players[0];
     assert_eq!(player.equipment.item(EquipmentSlot::MainHand), Some(weapon));
     let strength = player.equipment.totals().strength;
-    send(&mut zone, ZoneCommand::Swing { facing: SOUTH });
+    send(
+        &mut zone,
+        ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        },
+    );
     zone.advance_tick().unwrap();
     let recovery = zone.snapshot().unwrap().players[0].combat.swing_timer;
     for _ in 0..120 {

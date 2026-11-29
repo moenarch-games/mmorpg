@@ -34,6 +34,7 @@ pub enum PlayerIntent {
     /// timer allows.
     Swing {
         facing: u16,
+        aim: Option<i16>,
     },
     ReleaseSpirit,
     MoveItem {
@@ -199,6 +200,8 @@ pub struct CanonicalPlayerCombat {
     pub target: Option<EntityRef>,
     /// A pressed weapon swing (#517) waiting for the swing timer, a stun or a held landing.
     pub swing_queued: bool,
+    /// The queued swing's camera aim (#1319), `None` to aim at each body.
+    pub swing_aim: Option<i16>,
     pub swing_timer: u16,
     pub combat_timer: u16,
     /// Explicit weapon mode, independent of the combat threat/regen timer (#802).
@@ -278,6 +281,7 @@ impl Default for CanonicalPlayerCombat {
             health: player_max_health(PLAYER_START_LEVEL),
             target: None,
             swing_queued: false,
+            swing_aim: None,
             swing_timer: 0,
             combat_timer: 0,
             weapon_drawn: false,
@@ -605,6 +609,7 @@ impl ZoneSimulation {
                         health: state.health,
                         target: state.target,
                         swing_queued: state.swing_queued,
+                        swing_aim: state.swing_aim,
                         swing_timer: state.swing_timer,
                         combat_timer: state.combat_timer,
                         weapon_drawn: state.weapon_drawn,
@@ -1119,6 +1124,7 @@ impl ZoneSimulation {
                 health: combat.health,
                 target: combat.target,
                 swing_queued: combat.swing_queued,
+                swing_aim: combat.swing_aim,
                 swing_timer: combat.swing_timer,
                 combat_timer: combat.combat_timer,
                 weapon_drawn: combat.weapon_drawn,

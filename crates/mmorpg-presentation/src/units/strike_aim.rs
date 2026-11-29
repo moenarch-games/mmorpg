@@ -1,7 +1,8 @@
 //! A basic strike's high or low aim, drawn (#1315). The zone aims each strike's slash at the
 //! body it meets (`mmorpg_core::trace::aim_pitch`), bending the upper body about its pivot; both
 //! clients bend the drawn swing the same way about `spine_01`, toward the unit they show it
-//! striking: the nearest living unit ahead within the strike's reach when it begins. The bend
+//! striking: the camera aim it was pressed with (#1319), or without one the nearest living unit
+//! ahead within the strike's reach when it begins. The bend
 //! eases in over the wind-up, holds through the contact and eases out after it.
 
 use mmorpg_core::{EntityRef, EntitySnapshot, StrikeVariant, WeaponFamily, ZoneSnapshot, trace};
@@ -53,6 +54,12 @@ impl StrikeAim {
     }
 }
 
+/// A strike aim in yaw units (positive up) as radians.
+#[must_use]
+pub fn radians(aim: i16) -> f64 {
+    f64::from(aim) / 65_536. * std::f64::consts::TAU
+}
+
 /// The pitch in radians `source` aims its `family` `variant` strike at: toward the nearest
 /// other living unit ahead of it within reach, whose body spans `half(unit)[1]` units either
 /// side of its centre; level with none, and for a jumping strike, which slams.
@@ -100,7 +107,7 @@ pub fn aim_of(
             unit.position[1] - half - feet,
             unit.position[1] + half - feet,
         );
-        f64::from(pitch) / 65_536. * std::f64::consts::TAU
+        radians(pitch)
     })
 }
 

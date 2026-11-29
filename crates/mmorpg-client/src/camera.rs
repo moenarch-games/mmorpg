@@ -139,6 +139,11 @@ impl OrbitCamera {
         }))
     }
 
+    /// A swing's aim from this view (#1319): yaw units, positive up.
+    pub fn swing_aim(&self) -> i16 {
+        self.rules.swing_aim()
+    }
+
     /// The heading a character takes while moving under this camera.
     #[must_use]
     pub fn facing(&self) -> u16 {

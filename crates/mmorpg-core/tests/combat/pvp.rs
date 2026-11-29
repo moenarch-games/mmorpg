@@ -231,6 +231,7 @@ fn a_swing_aims_high_or_low_at_a_body_within_its_reach() {
             contact: 1,
             stance: None,
             grounded: 0,
+            aim: None,
         });
         let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
         zone.advance_tick().unwrap();
@@ -695,8 +696,15 @@ fn a_physics_wall_stops_aimed_melee_swings_and_directed_arena_sweeps() {
         .unwrap();
     // Swings at it whiff against the wall.
     for sequence in 5..5 + u32::try_from(mmorpg_core::golden::t30(10)).unwrap() {
-        zone.apply_command(1, sequence, ZoneCommand::Swing { facing: 16_384 })
-            .unwrap();
+        zone.apply_command(
+            1,
+            sequence,
+            ZoneCommand::Swing {
+                facing: 16_384,
+                aim: None,
+            },
+        )
+        .unwrap();
         zone.advance_tick().unwrap();
     }
     zone.apply_command(
@@ -818,6 +826,7 @@ fn the_hitbox_debug_view_draws_the_winding_strike_the_hit_test_resolves() {
         contact: 1,
         stance: None,
         grounded: 0,
+        aim: None,
     });
     let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
     let debug = zone.hitbox_debug();
@@ -865,4 +874,42 @@ fn the_hitbox_debug_view_draws_the_winding_strike_the_hit_test_resolves() {
             ))
     );
     assert!(zone.hitbox_debug().strikes.is_empty());
+}
+
+#[test]
+fn the_camera_aim_a_swing_was_pressed_with_decides_how_high_it_hits() {
+    use mmorpg_core::{EntityRef, ZoneEvent};
+    // A victim 1.6 m below the striker: the body-seeking aim reaches it (#1315), a level camera
+    // aim swings over it, and a camera looking well down hits it (#1319).
+    let reached = |aim: Option<i16>| {
+        let mut state = lifted_opponents([160, 0]).snapshot().unwrap();
+        let striker = &mut state.players[0];
+        striker.facing = 16_384;
+        striker.combat.melee.pending = Some(mmorpg_core::PendingStrike {
+            family: mmorpg_core::WeaponFamily::Sword,
+            variant: mmorpg_core::StrikeVariant::First,
+            contact: 1,
+            stance: None,
+            grounded: 0,
+            aim,
+        });
+        let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
+        zone.advance_tick().unwrap();
+        zone.snapshot_for_player(1)
+            .unwrap()
+            .events
+            .iter()
+            .any(|event| {
+                matches!(
+                    event,
+                    ZoneEvent::AttackPerformed {
+                        target: Some(EntityRef::Player(2)),
+                        ..
+                    }
+                )
+            })
+    };
+    assert!(reached(None));
+    assert!(!reached(Some(0)));
+    assert!(reached(Some(-mmorpg_core::trace::MAX_AIM_DOWN)));
 }

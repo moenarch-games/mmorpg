@@ -1394,7 +1394,9 @@ export class WorldView {
       return;
     }
     this.#powerDraw.cancel();
-    this.queueIntent(() => ({ kind: "swing", facing: this.#movementFacing }));
+    // The camera's pitch aims the slash high or low (#1319).
+    const aim = this.#orbit.swingAim;
+    this.queueIntent(() => ({ kind: "swing", facing: this.#movementFacing, aim }));
   }
 
   /**

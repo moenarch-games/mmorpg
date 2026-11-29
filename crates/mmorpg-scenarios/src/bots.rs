@@ -1004,7 +1004,7 @@ impl Runner<'_> {
                     )
                 } else {
                     (
-                        ZoneCommand::Swing { facing },
+                        ZoneCommand::Swing { facing, aim: None },
                         format!("{entity} facing={facing}"),
                     )
                 }

@@ -104,13 +104,7 @@ impl ZoneSimulation {
                 let slash = if pending.variant == StrikeVariant::Jumping {
                     sim_combat::trace::PlacedTrace::default()
                 } else {
-                    self.debug_balls(
-                        player_id,
-                        player.facing,
-                        pending.family,
-                        pending.variant,
-                        profile,
-                    )
+                    self.debug_balls(player_id, player.facing, pending, profile)
                 };
                 debug.strikes.push(StrikeArea {
                     player: player_id,
@@ -166,21 +160,22 @@ impl ZoneSimulation {
         debug
     }
 
-    /// A winding strike's slash, aimed at the nearest unit it may strike in front of it.
+    /// A winding strike's slash at its camera aim (#1319), or without one aimed at the nearest
+    /// unit it may strike in front of it.
     fn debug_balls(
         &self,
         player_id: PlayerId,
         facing: u16,
-        family: WeaponFamily,
-        variant: StrikeVariant,
+        pending: crate::PendingStrike,
         profile: crate::StrikeProfile,
     ) -> sim_combat::trace::PlacedTrace {
+        let (family, variant) = (pending.family, pending.variant);
         let trace = sim_combat::trace::strike_trace(family, variant);
         let Ok([x, y, z]) = self.player_feet(player_id) else {
             return sim_combat::trace::PlacedTrace::default();
         };
         let feet = sim_foundation::physics::Vec3i::new(x, y, z);
-        let pitch = self
+        let aimed = self
             .trace_candidates(player_id, feet, profile)
             .unwrap_or_default()
             .into_iter()
@@ -201,6 +196,7 @@ impl ZoneSimulation {
                     centre.y + half.y - feet.y,
                 )
             });
+        let pitch = pending.aim.unwrap_or(aimed);
         let scale = crate::combat::trace_scale(family, variant, profile);
         sim_combat::trace::place(feet, facing, &trace, pitch, scale)
     }

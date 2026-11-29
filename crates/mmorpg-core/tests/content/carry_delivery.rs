@@ -227,7 +227,10 @@ fn both_hands_are_busy_while_a_load_is_carried() {
     // the actionable reason.
     for command in [
         ZoneCommand::SetWeaponDrawn(true),
-        ZoneCommand::Swing { facing: 0 },
+        ZoneCommand::Swing {
+            facing: 0,
+            aim: None,
+        },
         ZoneCommand::UseAbility {
             ability: 1,
             target: None,

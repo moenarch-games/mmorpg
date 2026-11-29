@@ -183,10 +183,11 @@ impl ZoneSimulation {
         let refusal = match intent {
             PlayerIntent::Swing { .. } if !alive => Some((ErrorCode::YouAreDead, None)),
             // The swing turns the player; combat resolution swings once the timer allows.
-            PlayerIntent::Swing { facing } => {
+            PlayerIntent::Swing { facing, aim } => {
                 self.update_player(player_id, |player| {
                     player.facing = facing;
                     player.swing_queued = true;
+                    player.swing_aim = aim.map(sim_combat::trace::clamp_aim);
                     player.weapon_drawn = true;
                     player.sitting = crate::Sitting::No;
                 });
@@ -678,16 +679,16 @@ impl ZoneSimulation {
     }
 
     /// Every attackable living unit a basic strike's weapon trace covers (#1315), in
-    /// `EntityRef` order: one of `sim-combat`'s trace balls of `family`'s `variant`, turned to
-    /// `facing`, aimed high or low at that unit and stretched as `profile` (an item trait)
+    /// `EntityRef` order: one of `sim-combat`'s trace segments of `family`'s `variant`, turned to
+    /// `facing`, aimed at the camera's `aim` (#1319) or, without one, high or low at that unit and stretched as `profile` (an item trait)
     /// stretches the strike's reach and arc, overlaps its body; another player only in line of
     /// sight, as melee always required.
     pub(crate) fn trace_coverage(
         &self,
         player_id: PlayerId,
         facing: u16,
-        family: crate::WeaponFamily,
-        variant: crate::StrikeVariant,
+        (family, variant): (crate::WeaponFamily, crate::StrikeVariant),
+        aim: Option<i16>,
         profile: crate::StrikeProfile,
     ) -> Result<Vec<EntityRef>, ZoneError> {
         let trace = sim_combat::trace::strike_trace(family, variant);
@@ -696,11 +697,14 @@ impl ZoneSimulation {
         let feet = Vec3i::new(x, y, z);
         let mut covered = Vec::new();
         for (entity, centre, half) in self.trace_candidates(player_id, feet, profile)? {
-            let pitch = sim_combat::trace::aim_pitch(
-                &trace,
-                centre.y - half.y - feet.y,
-                centre.y + half.y - feet.y,
-            );
+            // The camera's aim (#1319) holds for every body; without one, each is aimed at.
+            let pitch = aim.unwrap_or_else(|| {
+                sim_combat::trace::aim_pitch(
+                    &trace,
+                    centre.y - half.y - feet.y,
+                    centre.y + half.y - feet.y,
+                )
+            });
             if !sim_combat::trace::trace_covers(feet, facing, &trace, pitch, scale, centre, half) {
                 continue;
             }

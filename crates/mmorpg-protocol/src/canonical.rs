@@ -392,6 +392,7 @@ impl Codec for CanonicalPlayerSnapshot {
         payload.extend_from_slice(&combat.health.to_be_bytes());
         encode_entity_ref(payload, combat.target);
         payload.push(u8::from(combat.swing_queued));
+        payload.extend_from_slice(&crate::wire::encode_swing_aim(combat.swing_aim));
         payload.push(u8::from(combat.weapon_drawn));
         for timer in [combat.swing_timer, combat.combat_timer, combat.calm_ticks] {
             payload.extend_from_slice(&timer.to_be_bytes());
@@ -406,9 +407,10 @@ impl Codec for CanonicalPlayerSnapshot {
             payload.push(queued.late);
             let (code, target) = match queued.intent {
                 PlayerIntent::SelectTarget(target) => (SELECT_TARGET_INTENT, target),
-                PlayerIntent::Swing { facing } => {
+                PlayerIntent::Swing { facing, aim } => {
                     payload.push(SWING_INTENT);
                     payload.extend_from_slice(&facing.to_be_bytes());
+                    payload.extend_from_slice(&crate::wire::encode_swing_aim(aim));
                     continue;
                 }
                 PlayerIntent::Loot(claim) => {
@@ -734,6 +736,7 @@ impl Codec for CanonicalPlayerSnapshot {
         let health = u32::from_be_bytes(take(payload, offset)?);
         let target = decode_entity_ref(payload, offset)?;
         let swing_queued = read_bool(payload, offset)?;
+        let swing_aim = crate::wire::decode_swing_aim(take(payload, offset)?)?;
         let weapon_drawn = read_bool(payload, offset)?;
         let swing_timer = u16::from_be_bytes(take(payload, offset)?);
         let combat_timer = u16::from_be_bytes(take(payload, offset)?);
@@ -825,6 +828,7 @@ impl Codec for CanonicalPlayerSnapshot {
             if code == SWING_INTENT {
                 intents.push(PlayerIntent::Swing {
                     facing: u16::from_be_bytes(take(payload, offset)?),
+                    aim: crate::wire::decode_swing_aim(take(payload, offset)?)?,
                 });
                 continue;
             }
@@ -1147,6 +1151,7 @@ impl Codec for CanonicalPlayerSnapshot {
                 health,
                 target,
                 swing_queued,
+                swing_aim,
                 swing_timer,
                 combat_timer,
                 weapon_drawn,
@@ -2544,6 +2549,8 @@ fn encode_melee(payload: &mut Vec<u8>, melee: mmorpg_core::MeleeState) {
             payload.extend_from_slice(&pending.contact.to_be_bytes());
             payload.push(pending.stance.map_or(0, mmorpg_core::MeleeStance::code));
             payload.push(pending.grounded);
+            // The camera aim it was pressed with (#1319), only with a strike.
+            payload.extend_from_slice(&crate::wire::encode_swing_aim(pending.aim));
         }
     }
     payload.push(melee.last.map_or(0, |variant| variant.code() + 1));
@@ -2577,6 +2584,7 @@ fn decode_melee(
                 code => Some(mmorpg_core::MeleeStance::from_code(code).ok_or_else(invalid)?),
             },
             grounded,
+            aim: crate::wire::decode_swing_aim(take(payload, offset)?)?,
         })
     };
     let last = match read_u8(payload, offset)? {
@@ -3261,6 +3269,7 @@ pub(crate) mod tests {
                         health: 17,
                         target: Some(wolf),
                         swing_queued: true,
+                        swing_aim: Some(-1_200),
                         weapon_drawn: true,
                         swing_timer: 12,
                         combat_timer: 149,
@@ -3269,7 +3278,10 @@ pub(crate) mod tests {
                             PlayerIntent::SelectTarget(Some(EntityRef::Npc(NpcId::new(2)))),
                             PlayerIntent::SelectTarget(None),
                             PlayerIntent::CancelCast,
-                            PlayerIntent::Swing { facing: 0x4000 },
+                            PlayerIntent::Swing {
+                                facing: 0x4000,
+                                aim: None,
+                            },
                             PlayerIntent::ReleaseSpirit,
                             PlayerIntent::MoveItem {
                                 source: 1,
@@ -3342,6 +3354,7 @@ pub(crate) mod tests {
                                 contact: 9,
                                 stance: Some(mmorpg_core::MeleeStance::Planted),
                                 grounded: 0,
+                                aim: None,
                             }),
                             last: None,
                         },
@@ -3844,7 +3857,8 @@ pub(crate) mod tests {
         // The intent count follows the player's timers; the seven intents
         // occupy 13 + 13 + 9 + 6 + 3 + 2 + 2 bytes after their lateness byte each, then
         // the dropped flag, the last observation (u64) and two events.
-        let intents = 16 + 32 + 2 + 198;
+        // The player's queued swing aim (#1319) adds two bytes before the intents.
+        let intents = 16 + 32 + 2 + 200;
         let player_abilities =
             intents + 1 + (14 + 14 + 10 + 7 + 4 + 3 + 3) + 1 + 8 + 1 + 2 * EVENT_BYTES;
         assert_eq!(encoded[player_abilities], 6, "Arcanist, male");
@@ -4054,20 +4068,23 @@ pub(crate) mod tests {
         // Player 7's queued-swing flag follows its target reference.
         let player = 16 + 32 + 2;
         let swing_queued = player + 44 + 132 + 1 + 4 + 4 + 5;
-        let intents = swing_queued + 2 + 6;
+        // Then the queued swing's camera aim (#1319), the weapon-drawn flag and the timers.
+        let intents = swing_queued + 1 + 2 + 1 + 6;
         let mut cases = vec![
             (swing_queued, 2, "boolean field must be 0 or 1"),
-            (swing_queued + 1, 2, "boolean field must be 0 or 1"),
+            (swing_queued + 1, 0x7f, "swing aim is out of range"),
+            (swing_queued + 3, 2, "boolean field must be 0 or 1"),
             (intents, 17, "player has too many pending intents"),
             // Each intent is its lateness, then its code and fields.
             (intents + 2, 99, "malformed pending intent"),
         ];
         // The third intent (CancelCast) carries no target.
         cases.push((intents + 1 + 2 * 7 + 2, 2, "malformed pending intent"));
-        // The dropped-intent flag follows the six intents; the fourth (a swing) is 4 bytes.
-        cases.push((intents + 1 + 6 * 7 - 3, 2, "boolean field must be 0 or 1"));
+        // The dropped-intent flag follows the six intents; the fourth (a swing with its aim) is 6
+        // bytes.
+        cases.push((intents + 1 + 6 * 7 - 1, 2, "boolean field must be 0 or 1"));
         cases.push((
-            intents + 1 + 5 * 7 + 3,
+            intents + 1 + 5 * 7 + 5,
             1,
             "malformed pending inventory intent",
         ));

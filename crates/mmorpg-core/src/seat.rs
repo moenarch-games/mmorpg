@@ -439,7 +439,15 @@ mod tests {
         assert_eq!(sitting(&z, P), Sitting::No);
         send(&mut z, P, 2, GROUND);
         assert_eq!(sitting(&z, P), Sitting::Ground);
-        send(&mut z, P, 3, ZoneCommand::Swing { facing: 0 });
+        send(
+            &mut z,
+            P,
+            3,
+            ZoneCommand::Swing {
+                facing: 0,
+                aim: None,
+            },
+        );
         assert_eq!(sitting(&z, P), Sitting::No);
     }
 

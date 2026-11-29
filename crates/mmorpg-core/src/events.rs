@@ -276,6 +276,9 @@ pub enum ZoneEvent {
         family: crate::WeaponFamily,
         variant: crate::StrikeVariant,
         contact: u16,
+        /// The camera aim it was pressed with (#1319), so every client bends the swing alike;
+        /// `None` aims at each body.
+        aim: Option<i16>,
     },
     /// The viewer's own strike earned a timing `reward` (#928), lasting `ticks`: a timed
     /// landing strike's shortened recovery, or the open follow-up window.

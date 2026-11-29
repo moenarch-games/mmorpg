@@ -231,6 +231,7 @@ impl Script {
                             unit.position[2] - me[2],
                         )
                         .unwrap_or(0),
+                        aim: None,
                     });
                     if self.rage() >= 15 {
                         self.send(ZoneCommand::UseAbility {

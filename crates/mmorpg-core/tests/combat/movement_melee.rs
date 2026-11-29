@@ -77,7 +77,10 @@ impl Warden {
 fn first_swing(movement: &[ZoneCommand]) -> (Option<u16>, Option<MeleeStance>, StrikeVariant) {
     let mut warden = Warden::new(content(CreatureBehaviour::Neutral, [1, 1]));
     warden.send(ZoneCommand::SelectTarget(Some(TARGET)));
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     for &command in movement {
         warden.send(command);
     }

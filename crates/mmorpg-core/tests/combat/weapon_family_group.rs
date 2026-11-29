@@ -133,7 +133,7 @@ fn fight(spear: bool) -> Fight {
             } else if pressed {
                 send(&mut zone, arena::stand(facing));
             } else {
-                send(&mut zone, ZoneCommand::Swing { facing });
+                send(&mut zone, ZoneCommand::Swing { facing, aim: None });
                 pressed = true;
             }
         }

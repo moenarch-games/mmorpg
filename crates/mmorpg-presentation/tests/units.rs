@@ -487,6 +487,7 @@ fn a_twin_dagger_rogue_alternates_hands_once_per_swing() {
             family: WeaponFamily::Dagger,
             variant,
             contact: 13,
+            aim: None,
         }];
         scene.presenter.push(&scene.snapshot, now);
         scene.snapshot.tick += 1;
@@ -587,6 +588,7 @@ fn a_ranger_power_draws_aimed_shot_and_looses_rapidly_under_rapid_fire() {
         family: WeaponFamily::Bow,
         variant: StrikeVariant::First,
         contact: 24,
+        aim: None,
     };
     assert_eq!(shoot(&mut scene, swing, 8.), "Sword_Attack");
 }
@@ -738,6 +740,7 @@ fn an_arcanist_charges_releases_channels_and_flinches_out_of_an_interrupt() {
         family: WeaponFamily::Staff,
         variant: StrikeVariant::First,
         contact: 19,
+        aim: None,
     };
     assert_eq!(play(&mut scene, vec![swing], 30.), "Staff_Strike_A");
     for step in 0..5 {
@@ -752,6 +755,7 @@ fn an_arcanist_charges_releases_channels_and_flinches_out_of_an_interrupt() {
         family: WeaponFamily::Staff,
         variant: StrikeVariant::Second,
         contact: 21,
+        aim: None,
     };
     assert_eq!(play(&mut scene, vec![second], 32.), "Staff_Strike_B");
 }
@@ -853,6 +857,7 @@ fn a_bundle_without_the_caster_clips_keeps_the_simple_spell() {
         family: WeaponFamily::Staff,
         variant: StrikeVariant::First,
         contact: 19,
+        aim: None,
     };
     assert_eq!(
         play(&mut scene, vec![swing], 3.),
@@ -1213,6 +1218,7 @@ fn bundle_strikes_spawn_at_contact_and_go_when_their_clip_ends() {
             family: WeaponFamily::Sword,
             variant: StrikeVariant::Running,
             contact,
+            aim: None,
         },
         ZoneEvent::DamageDealt {
             source: viewer,

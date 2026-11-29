@@ -692,8 +692,9 @@ impl UnitPresenter {
                     family,
                     variant,
                     contact,
+                    aim,
                 } => {
-                    self.melee_strike(snapshot, source, (family, variant), contact, seconds);
+                    self.melee_strike(snapshot, source, (family, variant), (contact, aim), seconds);
                 }
                 // A beast's attack (#889) winds up now; its authored bite is the zone's contact.
                 ZoneEvent::CreatureAttackBegan { source, attack, .. } => {
@@ -1533,7 +1534,7 @@ impl UnitPresenter {
         snapshot: &ZoneSnapshot,
         source: EntityRef,
         (family, variant): (mmorpg_core::WeaponFamily, mmorpg_core::StrikeVariant),
-        contact: u16,
+        (contact, aim): (u16, Option<i16>),
         seconds: f64,
     ) {
         let Some((kind, _, loadout)) = self.class_of(snapshot, source) else {
@@ -1553,13 +1554,23 @@ impl UnitPresenter {
                 (attack, kind.strike_region(attack))
             });
         let duration = self.duration(kind, clip);
-        // The strike bends toward what it meets (#1315), as the zone aims its slash.
-        let pitch = strike_aim::aim_of(snapshot, source, (family, variant), |unit| {
-            #[allow(clippy::cast_possible_truncation)]
-            let half = (f64::from(self.half(unit.entity(), unit)[1]) * f64::from(UNITS_PER_METRE))
+        // The strike bends as the zone aims its slash: at the camera's aim it was pressed with
+        // (#1319), else toward what it meets (#1315).
+        let pitch = match aim {
+            Some(aim) => strike_aim::radians(aim),
+            None => strike_aim::aim_of(snapshot, source, (family, variant), |unit| {
+                #[allow(clippy::cast_possible_truncation)]
+                let half = (f64::from(self.half(unit.entity(), unit)[1])
+                    * f64::from(UNITS_PER_METRE))
                 .round() as i32;
-            half
-        });
+                half
+            }),
+        };
+        let pitch = if variant == mmorpg_core::StrikeVariant::Jumping {
+            0.
+        } else {
+            pitch
+        };
         let reaches = seconds + f64::from(contact) / f64::from(mmorpg_core::TICK_HZ);
         self.aims
             .insert(source, strike_aim::StrikeAim::new(pitch, seconds, reaches));

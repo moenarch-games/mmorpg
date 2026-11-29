@@ -479,7 +479,13 @@ fn crate_smash_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
                 player,
                 ZoneCommand::SelectTarget(Some(EntityRef::Creature(CreatureId::new(prop)))),
             )),
-            2..CRATE_SMASH_TICKS => Some((player, ZoneCommand::Swing { facing: 0 })),
+            2..CRATE_SMASH_TICKS => Some((
+                player,
+                ZoneCommand::Swing {
+                    facing: 0,
+                    aim: None,
+                },
+            )),
             _ => None,
         })
         .collect()
@@ -669,7 +675,13 @@ fn brook_float_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
                 BROOK_FLOAT_BARREL,
             )))),
         )],
-        2..BROOK_FLOAT_TICKS => vec![(1, ZoneCommand::Swing { facing: 0 })],
+        2..BROOK_FLOAT_TICKS => vec![(
+            1,
+            ZoneCommand::Swing {
+                facing: 0,
+                aim: None,
+            },
+        )],
         _ => Vec::new(),
     }
 }
@@ -883,6 +895,7 @@ fn watch_post_commands(tick: usize, zone: &ZoneSimulation) -> Vec<(u32, ZoneComm
             2,
             ZoneCommand::Swing {
                 facing: aim(zone, 2, creature(400)),
+                aim: None,
             },
         )],
         _ => Vec::new(),
@@ -1010,7 +1023,13 @@ fn ogre_brawl_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
         200 => vec![(3, walk(WEST))],
         240 => vec![(3, stand(WEST))],
         // While 1 stands facing the ogre to its north it keeps swinging (#517).
-        1..60 | 111..OGRE_BRAWL_TICKS => vec![(1, ZoneCommand::Swing { facing: 0 })],
+        1..60 | 111..OGRE_BRAWL_TICKS => vec![(
+            1,
+            ZoneCommand::Swing {
+                facing: 0,
+                aim: None,
+            },
+        )],
         _ => Vec::new(),
     }
 }
@@ -1372,6 +1391,7 @@ impl Run {
                 };
                 ZoneCommand::Swing {
                     facing: facing.unwrap_or_else(|| aim(&self.zone, player, target)),
+                    aim: None,
                 }
             }
             Action::ReleaseSpirit => ZoneCommand::ReleaseSpirit,
