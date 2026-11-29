@@ -3,6 +3,7 @@ import { enableFrameProfile, profileBegin, profileEnd, profiling } from "./world
 import { GpuFrameTimer, RenderScaleController, effectiveScale } from "./world/render-scale";
 import * as THREE from "three";
 import { GreyhavenLighting, presentationMaterial } from "./world/lighting";
+import { completeProjection, standInView, type ProjectionView, type ZoneSnapshot } from "./replication";
 import { retainedBundleCount } from "./world/zone-lifecycle";
 import {
   createThreeSceneRenderer,
@@ -763,6 +764,9 @@ for (const button of [requireElement<HTMLButtonElement>("#world-settings"), requ
 // Debug-only camera and public-source hooks for deterministic acceptance; `?debug` enables them.
 if (new URLSearchParams(window.location.search).has("debug")) {
   Object.assign(window, { __valeDebug: { ...worldView.debugApi(), worldSource: () => (activeWorld ?? chosenWorld())?.source ?? null,
+    // The complete projection a page view stands for, and the page view of a complete fixture projection (#1084).
+    complete: (view: ProjectionView | ZoneSnapshot | null) => (view ? completeProjection(view) : null),
+    pageView: (snapshot: ZoneSnapshot) => standInView(snapshot),
     loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: startArea(), art: worldView.artProgress(startArea()), allArt: worldView.artProgress(null), prebuild: worldView.prebuildReport() }),
     // Zone presentation lifecycle (#1005): live three resource counts, and presenting another zone's scenery (the
     // Depths are 20000) while the local host stays where it is; `null` follows the host's zone again.

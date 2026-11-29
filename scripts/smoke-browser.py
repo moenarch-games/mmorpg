@@ -216,12 +216,12 @@ class BrowserAcceptance(unittest.TestCase):
           window.__yawToward = (from, to) => (Math.round(Math.atan2(to[0] - from[0], to[2] - from[2]) * 65536 / (2 * Math.PI)) + 65536) % 65536;
           // One swing toward the selected target (#517 retired auto-attack; swings aim by facing).
           window.__faceTarget = source => {
-            const p = source.latestProjection(), target = p.viewer.target;
+            const p = window.__valeDebug.complete(source.latestProjection()), target = p.viewer.target;
             const unit = target && p.entities.find(e => e.kind === target.kind && e.entityId === target.id);
             if (unit) source.sendCommand({kind: 'move', forward: 0, strafe: 0, facing: window.__yawToward(p.entities[0].position, unit.position)});
           };
           window.__swingAtTarget = source => {
-            const p = source.latestProjection(), target = p.viewer.target;
+            const p = window.__valeDebug.complete(source.latestProjection()), target = p.viewer.target;
             const unit = target && p.entities.find(e => e.kind === target.kind && e.entityId === target.id);
             if (unit) source.sendCommand({kind: 'swing', facing: window.__yawToward(p.entities[0].position, unit.position)});
           };
@@ -454,7 +454,7 @@ class BrowserAcceptance(unittest.TestCase):
           // Bodies stand on authored terrain, which the scenery relief no longer describes.
           // NPC torsos occupy roughly 0.94–1.50 m above their feet: aim at solid chest
           // geometry, above the central gap between their legs.
-          const entity = debug.worldSource().latestProjection().entities.find(e => e.kind === kind && e.entityId === id);
+          const entity = debug.complete(debug.worldSource().latestProjection()).entities.find(e => e.kind === kind && e.entityId === id);
           const y = entity.position[1] / 100 + (kind === 'npc' ? 0.3 : 0);
           debug.flyToPose([unit.x + dx, y + 1, unit.z + dz], [unit.x, y, unit.z]);
           return {x: unit.x, y, z: unit.z};
@@ -521,7 +521,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.locator("#settings-close").click()
         self.frames(12)
         velocity = self.page.evaluate("""() => {
-          const snapshot = window.__valeDebug.worldSource().latestProjection();
+          const snapshot = window.__valeDebug.complete(window.__valeDebug.worldSource().latestProjection());
           const player = snapshot.entities.find(entity => entity.kind === 'player' && entity.entityId === snapshot.viewerId);
           return [player.velocity[0], player.velocity[2]];
         }""")
@@ -538,7 +538,7 @@ class BrowserAcceptance(unittest.TestCase):
             self.click_world_setup(query)
             self.click_world_walk_to_woods()
             ends.append(self.page.evaluate("""() => {
-              const snapshot = window.__valeDebug.worldSource().latestProjection();
+              const snapshot = window.__valeDebug.complete(window.__valeDebug.worldSource().latestProjection());
               const viewer = snapshot.entities.find(entity => entity.kind === 'player' && entity.entityId === snapshot.viewerId);
               return {tick: String(snapshot.tick), position: viewer.position, facing: viewer.facing};
             }"""))
@@ -612,7 +612,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertEqual(control["mode"], {"kind": "focused", "target": {"kind": "creature", "id": wolves[0]["id"]}})
         self.assertEqual(control["pointer"], "interface")
         own_position = """() => {
-          const p = window.__valeDebug.worldSource().latestProjection();
+          const p = window.__valeDebug.complete(window.__valeDebug.worldSource().latestProjection());
           return p.entities.find(e => e.kind === 'player' && e.entityId === p.viewerId).position;
         }"""
         # A first: the walking route ends with terrain against the character's right side.
@@ -771,7 +771,7 @@ class BrowserAcceptance(unittest.TestCase):
           if (wolves.length < 2) throw Error('Need two real Greyhaven wolves');
           const [front, back] = wolves;
           // Bodies stand on authored terrain, which the scenery relief no longer describes.
-          const entities = d.worldSource().latestProjection().entities;
+          const entities = d.complete(d.worldSource().latestProjection()).entities;
           const centre = u => [u.x, entities.find(e => e.kind === u.kind && e.entityId === u.id).position[1] / 100, u.z];
           const a = centre(front), b = centre(back);
           const distance = Math.hypot(...a.map((v,i) => v-b[i]));
@@ -1138,7 +1138,7 @@ class BrowserAcceptance(unittest.TestCase):
                   const source = window.__valeDebug.worldSource();
                   const {advance, queue, route} = window.__walk;
                   const selfAt = projection => {
-                    const me = projection.entities.find(e => e.kind === 'player' && e.entityId === projection.viewerId);
+                    const me = window.__valeDebug.complete(projection).entities.find(e => e.kind === 'player' && e.entityId === projection.viewerId);
                     return [me.position[0] / 100, me.position[2] / 100];
                   };
                   let latest = source.latestProjection();
@@ -1253,7 +1253,7 @@ class BrowserAcceptance(unittest.TestCase):
         return self.page.evaluate("""([route, centre, pushTicks]) => {
           const source = window.__valeDebug.worldSource();
           const selfAt = () => {
-            const projection = source.latestProjection();
+            const projection = window.__valeDebug.complete(source.latestProjection());
             const me = projection.entities.find(e => e.kind === 'player' && e.entityId === projection.viewerId);
             return [me.position[0] / 100, me.position[2] / 100, me.position[1] / 100];
           };
@@ -1454,7 +1454,7 @@ class BrowserAcceptance(unittest.TestCase):
             if (tick % 30 === 0) window.__swingAtTarget(hunter);
             step();
           }
-          window.__lootBefore = window.__lootLatest();
+          window.__lootBefore = window.__valeDebug.complete(window.__lootLatest());
         }""")
         died_at = self.page.evaluate("Number(window.__lootLatest().loot.diedAt)")
         self.assertGreater(died_at, 1528, "The selected wolf dies from the hunter's real swings")
@@ -1497,7 +1497,7 @@ class BrowserAcceptance(unittest.TestCase):
           window.__lootSend({kind:'loot',creatureId:108,diedAt:BigInt(window.__lootBefore.loot.diedAt)});
           window.__lootStep(1);
         }""")
-        self.assertEqual(self.page.evaluate("window.__lootLatest().events.some(e => e.kind === 'error' && e.code === 'empty-loot')"), True)
+        self.assertEqual(self.page.evaluate("window.__valeDebug.complete(window.__lootLatest()).events.some(e => e.kind === 'error' && e.code === 'empty-loot')"), True)
         self.assertEqual(self.page.evaluate("window.__lootLatest().viewer.copper"), 1)
         self.leave_world()
         # The stored character returns with its looted copper and a closed, empty loot window.
@@ -1516,7 +1516,7 @@ class BrowserAcceptance(unittest.TestCase):
             entities:before.entities.map(entity => entity.kind === 'player' && entity.entityId === before.viewerId
               ? {...entity, entityId:current.viewerId} : entity),
             inventoryRevision:100n, inventory:Array.from({length:16},()=>({itemId:2,quantity:1})), events:[]};
-          window.__lootSource.latestProjection = () => window.__lootFixture;
+          window.__lootSource.latestProjection = () => window.__valeDebug.pageView(window.__lootFixture);
         }""")
         self.page.get_by_role("button", name="Loot", exact=True).click()
         expect(rewards).to_have_text("1 copper · Torn Fur × 2")
@@ -1790,7 +1790,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.set_viewport_size({"width": 1440, "height": 900})
         # Back out through the doorway, then close the door by clicking its swung leaf.
         walk({0: [1, 0], 8: [1, 49152], 28: [1, 0], 60: [0, 0]}, 62)
-        self.assertGreater(self.page.evaluate("window.__valeDebug.worldSource().latestProjection().entities[0].position[2]"), 480, "Outside again")
+        self.assertGreater(self.page.evaluate("window.__valeDebug.complete(window.__valeDebug.worldSource().latestProjection()).entities[0].position[2]"), 480, "Outside again")
         relief = self.page.evaluate("window.__valeDebug.reliefAt(1500, 0)") / 100
         self.page.evaluate("([y]) => window.__valeDebug.flyToPose([16.4, y + 1.3, 7.5], [14.4, y + 1.1, 3.9])", [relief])
         self.frames(6)
@@ -2233,7 +2233,7 @@ class BrowserAcceptance(unittest.TestCase):
         """Read-only actual last-rendered nodes; never inject projections, poses or outcomes."""
         return self.page.evaluate("""() => {
           const d = window.__valeDebug;
-          const p = d.worldSource().latestProjection();
+          const p = d.complete(d.worldSource().latestProjection());
           return {
             tick: Number(p.tick), health: p.viewer.health, dead: p.viewer.dead,
             viewer: window.__acceptanceNodes(`unit-player-${p.viewerId}`),
@@ -2285,7 +2285,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.evaluate("""() => {
           window.__lifeFrames = [];
           const record = () => {
-            const d = window.__valeDebug, p = d.worldSource().latestProjection();
+            const d = window.__valeDebug, p = d.complete(d.worldSource().latestProjection());
             if (p) {
               const target = p.entities.find(e => e.kind === 'creature' && e.entityId === 108);
               window.__lifeFrames.push({
@@ -2301,7 +2301,7 @@ class BrowserAcceptance(unittest.TestCase):
           const advance = window.__classAdvance;
           window.__classAdvance = function(...args) {
             const received = advance.apply(this, args);
-            for (const projection of received) window.__actualCombatEvents.push(...projection.events.map(e => ({...e})));
+            for (const projection of received) window.__actualCombatEvents.push(...window.__valeDebug.complete(projection).events.map(e => ({...e})));
             return received;
           };
         }""")
@@ -2374,8 +2374,8 @@ class BrowserAcceptance(unittest.TestCase):
             // events, so events are read from every projection the group produced.
             const queued = window.__classQueue.length;
             window.__classStep(groupTicks);
-            const p = s.latestProjection();
-            const events = window.__classQueue.slice(queued).flatMap(projection => projection.events);
+            const p = window.__valeDebug.complete(s.latestProjection());
+            const events = window.__classQueue.slice(queued).flatMap(projection => window.__valeDebug.complete(projection).events);
             let done = false;
             if (outcome === 'target-dead') done = p.entities.some(e => e.kind === 'creature' && e.entityId === 108 && e.flags.dead);
             else if (outcome === 'player-dead') done = p.viewer.dead;
@@ -2422,17 +2422,17 @@ class BrowserAcceptance(unittest.TestCase):
           for (const [x,z] of points) {
             let arrived = false, stalled = 0;
             for (let count = 0; count < 1500; count++) {
-              const p = source.latestProjection(), at = p.entities[0].position;
+              const p = window.__valeDebug.complete(source.latestProjection()), at = p.entities[0].position;
               if (p.viewer.dead) throw Error('Died on action route');
               const dx = x-at[0], dz = z-at[2];
               if (Math.hypot(dx,dz) < 25) {
                 source.sendCommand({kind:'move',forward:0,strafe:0,facing:0}); advance();
-                route.push({goal:[x,z],at:[...source.latestProjection().entities[0].position],tick:Number(source.latestProjection().tick)});
+                route.push({goal:[x,z],at:[...window.__valeDebug.complete(source.latestProjection()).entities[0].position],tick:Number(source.latestProjection().tick)});
                 arrived = true; break;
               }
               const facing = (Math.round(Math.atan2(dx,dz)*65536/(2*Math.PI))+65536)%65536;
               source.sendCommand({kind:'move',forward:1,strafe:0,facing}); advance();
-              const next = source.latestProjection().entities[0].position;
+              const next = window.__valeDebug.complete(source.latestProjection()).entities[0].position;
               stalled = next[0] === at[0] && next[2] === at[2] ? stalled+1 : 0;
               if (stalled > 60) throw Error('Stalled on action route');
             }
@@ -2445,7 +2445,7 @@ class BrowserAcceptance(unittest.TestCase):
 
     def creature_action_frame(self, identity):
         return self.page.evaluate("""id => {
-          const d = window.__valeDebug, p = d.worldSource().latestProjection();
+          const d = window.__valeDebug, p = d.complete(d.worldSource().latestProjection());
           return {tick:Number(p.tick), health:p.viewer.health, nodes:window.__acceptanceNodes(`unit-creature-${id}`),
             target:p.entities.find(e => e.kind === 'creature' && e.entityId === id)?.healthPercent,
             events:p.events.filter(e => (e.source?.kind === 'creature' && e.source.id === id) || e.kind === 'error'),
@@ -2716,7 +2716,7 @@ class BrowserAcceptance(unittest.TestCase):
           window.__fortressQueue = [];
           source.advance = () => window.__fortressQueue.splice(0);
           const feet = () => {
-            const projection = source.latestProjection();
+            const projection = window.__valeDebug.complete(source.latestProjection());
             const self = projection.entities.find(e => e.kind === 'player' && e.entityId === projection.viewerId);
             return [self.position[0] / 100, (self.position[1] - 90) / 100, self.position[2] / 100];
           };

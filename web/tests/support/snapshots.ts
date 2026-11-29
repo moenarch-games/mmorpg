@@ -1,5 +1,4 @@
-import { UnitRecords, wireCatalog, type ChatLine, type EntityFlags, type EntityState, type ProjectionView, type QuestSheet, type ViewerState, type Vector3, type ZoneEvent, type ZoneSnapshot } from "../../src/replication";
-import { wasm } from "../../src/wasm";
+import { completeProjection, standInView, wireCatalog, type ChatLine, type EntityFlags, type EntityState, type ProjectionView, type QuestSheet, type ViewerState, type Vector3, type ZoneEvent, type ZoneSnapshot } from "../../src/replication";
 
 export const NO_FLAGS: EntityFlags = {
   dead: false, inCombat: false, weaponDrawn: false, hostile: false, attackable: false, tappedByOther: false, evading: false, targetsViewer: false, lootable: false,
@@ -55,7 +54,8 @@ export function testSnapshot(
  * still is, like any projection no session ingested.
  */
 export function pageView(snapshot: ZoneSnapshot): ProjectionView {
-  return { ...snapshot, feedback: snapshot.events, units: UnitRecords.of(snapshot.entities) } as unknown as ProjectionView;
+  // A fresh copy each time: tests change their fixtures between views.
+  return standInView({ ...snapshot });
 }
 
 /** Every unit of `view` as a whole record, for assertions; the page itself reads the packed records. */
@@ -65,10 +65,10 @@ export function entitiesOf(view: ProjectionView): EntityState[] {
 
 /** Every event of `view`'s projection, in order: the view itself carries only its panels' `feedback` (#1084). */
 export function eventsOf(view: ProjectionView | null | undefined): ZoneEvent[] | undefined {
-  return view ? wasm.completeProjection(view).events : undefined;
+  return view ? completeProjection(view).events : undefined;
 }
 
 /** The chat lines of `view`'s projection: the view leaves them in WASM, where the chat log reads them (#1084). */
 export function chatOf(view: ProjectionView | null | undefined): ChatLine[] | undefined {
-  return view ? wasm.completeProjection(view).chat : undefined;
+  return view ? completeProjection(view).chat : undefined;
 }

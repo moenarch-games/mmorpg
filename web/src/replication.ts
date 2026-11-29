@@ -141,3 +141,28 @@ export function findEntity(view: ProjectionView, entity: EntityRef | null): numb
 export function viewerIndex(view: ProjectionView): number {
   return view.units.find("player", view.viewerId);
 }
+
+/**
+ * The complete projection a view stands for (#1084): its units' whole records, its chat and every event, which the
+ * view leaves in WASM. For tools and acceptance scripts, never a frame's hot path; a view of an ingested projection
+ * reads it while its session's store retains it (two seconds of ticks).
+ */
+export function completeProjection(view: ProjectionView | ZoneSnapshot): ZoneSnapshot {
+  return wasm.completeProjection(view);
+}
+
+const STAND_INS = new WeakMap<ZoneSnapshot, ProjectionView>();
+
+/**
+ * The page's view of a complete projection no session ingested, such as a fixture (#1084): its units packed as an
+ * ingest packs them and its events as the panels' `feedback`. It carries no `frame`, so the client rules read the
+ * complete projection it still is. The same projection always yields the same view.
+ */
+export function standInView(snapshot: ZoneSnapshot): ProjectionView {
+  let view = STAND_INS.get(snapshot);
+  if (!view) {
+    view = { ...snapshot, feedback: snapshot.events, units: UnitRecords.of(snapshot.entities) } as unknown as ProjectionView;
+    STAND_INS.set(snapshot, view);
+  }
+  return view;
+}
