@@ -114,7 +114,7 @@ marker = "none"
 kind = "position"
 bot = "alice"
 tick = 66
-position = [-1769, 90, 1031]
+position = [-1759, 90, 1041]
 
 [[expect]]
 kind = "event"

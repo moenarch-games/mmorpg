@@ -273,6 +273,8 @@ fn slice(triangles: &[[V; 3]], y: f64) -> Vec<[f64; 2]> {
 fn walls_at_body_height_stay_on_their_collider() {
     let scenery = greyhaven_vale_scenery();
     let definition = greyhaven_vale_definition();
+    // What collides as its art (#683) also has a placement, which its stand-in is drawn in.
+    let placements = mmorpg_core::greyhaven_vale::placements(definition.colliders());
     // Loose dressing (the barn's hay bales, the inn's barrels) may stand outside; walls may not.
     for kind in [
         PropKind::House,
@@ -285,13 +287,24 @@ fn walls_at_body_height_stay_on_their_collider() {
         PropKind::Cliff,
     ] {
         let prop = first(&scenery, kind);
-        let collider = definition
-            .colliders()
-            .iter()
-            .find(|collider| Some(collider.id) == prop.collider)
-            .unwrap();
-        let centre = collider.position.map(|v| f64::from(v) / 100.);
-        let half = collider.half_extents.map(|v| f64::from(v) / 100.);
+        // Its collision's bounds, or for a stand-in drawn under a kit prop (a waystone under its
+        // standing stone, #683) its placement.
+        let boxes: Vec<_> = [definition.colliders(), &placements[..]]
+            .into_iter()
+            .filter_map(|colliders| {
+                colliders
+                    .iter()
+                    .find(|collider| Some(collider.id) == prop.collider)
+            })
+            .map(|collider| {
+                (
+                    collider.position.map(|v| f64::from(v) / 100.),
+                    collider.half_extents.map(|v| f64::from(v) / 100.),
+                )
+            })
+            .collect();
+        assert!(!boxes.is_empty(), "{kind:?} has no collider");
+        let centre = boxes[0].0;
         let scene = only(vec![prop]);
         let ground = scene.surface_y(centre[0], centre[2]);
         let triangles = prop_triangles(&scene);
@@ -299,8 +312,13 @@ fn walls_at_body_height_stay_on_their_collider() {
         for lift in [0.5, 1.0, 1.6] {
             for [x, z] in slice(&triangles, ground + lift) {
                 crossed += 1;
-                assert!((x - centre[0]).abs() <= half[0] + 0.35, "{kind:?} x {x}");
-                assert!((z - centre[2]).abs() <= half[2] + 0.35, "{kind:?} z {z}");
+                assert!(
+                    boxes.iter().any(|(centre, half)| {
+                        (x - centre[0]).abs() <= half[0] + 0.35
+                            && (z - centre[2]).abs() <= half[2] + 0.35
+                    }),
+                    "{kind:?} at {x} {z}"
+                );
             }
         }
         assert!(crossed > 0, "{kind:?} has no walls at body height");

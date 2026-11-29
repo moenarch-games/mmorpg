@@ -54,6 +54,20 @@ impl Walker {
     }
 }
 
+/// The top of the loading dock's plank deck: the top of its generated collision (#683).
+fn dock_top() -> f32 {
+    let dock = greyhaven_vale::content()
+        .definition()
+        .static_meshes()
+        .iter()
+        .find(|mesh| mesh.id == ids::MILL_DOCK)
+        .cloned()
+        .expect("the dock collides as its art");
+    #[allow(clippy::cast_precision_loss)]
+    let top = (dock.position[1] + dock.vertices.iter().map(|v| v[1]).max().unwrap()) as f32;
+    top
+}
+
 #[test]
 fn a_player_walks_up_the_cart_ramp_onto_the_dock_and_back_down() {
     let ramp = MILL_RAMPS[0];
@@ -74,10 +88,12 @@ fn a_player_walks_up_the_cart_ramp_onto_the_dock_and_back_down() {
             );
         }
     }
+    // On the dock's plank deck, which collides as its art draws it (#683).
+    let deck = dock_top();
     let [x, y, _] = *path.last().unwrap();
     assert!(
-        x > 8_150.0 && (y - TERRACE - 240.0).abs() < 0.5,
-        "on the dock: {x} {y}"
+        x > 8_150.0 && (y - 90.0 - deck).abs() < 0.5,
+        "on the dock: {x} {y}, deck {deck}"
     );
     // And back down to the ground.
     let [x, y, _] = *walker
@@ -137,9 +153,14 @@ fn the_ramps_stand_flush_against_the_dock_and_clear_of_everything_else() {
         } else {
             assert_eq!(high_end[1], dock_side[1]);
         }
-        assert_eq!(
-            ramp.position[1] + ramp.half_extents[1],
-            dock.position[1] + dock.half_extents[1]
+        // Its top meets the dock's deck, which the art draws on the terrain a few centimetres
+        // below the ramp's top: a step down, never up.
+        let step =
+            ramp.position[1] + ramp.half_extents[1] - dock.position[1] - dock.half_extents[1];
+        assert!(
+            (0..=10).contains(&step),
+            "ramp {} tops out {step} above the dock",
+            ramp.body
         );
         for collider in content.definition().colliders() {
             let overlaps = (0..3).all(|axis| {

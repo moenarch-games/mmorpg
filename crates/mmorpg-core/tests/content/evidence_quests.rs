@@ -265,10 +265,15 @@ fn every_evidence_spot_has_its_art_and_its_quest() {
     assert_eq!(content.evidence().len(), 42);
     // The top of the climbable dressing rock a spot stands on (#1019, Westmere's lookout rock),
     // or the ground.
+    let climbable: Vec<u32> = greyhaven_vale::fort::dressing_grips()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
     let rocks = greyhaven_vale::fort::dressing_meshes();
     let floor = |at: [i32; 3]| {
         rocks
             .iter()
+            .filter(|mesh| climbable.contains(&mesh.id))
             .filter(|mesh| {
                 let (dx, dz) = (mesh.position[0] - at[0], mesh.position[2] - at[2]);
                 f64::from(dx).hypot(f64::from(dz)) <= 150.0
