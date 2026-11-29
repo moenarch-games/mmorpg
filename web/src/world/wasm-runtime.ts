@@ -59,7 +59,7 @@ export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () 
   await figureFirst;
   markStartup("world-build");
   // The zone content (built once, the catalog's source): its costly base parts are seeded, from the cache or from the
-  // worker, before the rest is built; then let the art downloads `wasmReady` started issue their follow-up requests
+  // worker, before the rest is built; then yield to the page once
   // before the scenery's turn.
   if (!(cachedSeed && generated.LocalZone.seedHostedContent(cachedSeed))) {
     const content = await derived.content;
