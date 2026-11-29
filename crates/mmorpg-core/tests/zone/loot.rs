@@ -227,6 +227,8 @@ fn starter_tables_are_pinned_and_cover_every_hosted_template() {
         ([1, 4], vec![item(3, FUR, [1, 2]), nothing(1)]),
         // The Bog Toad (#1000): a little coin.
         ([1, 4], vec![nothing(1)]),
+        // Westmere's Old Tarnjaw (#1019): a little more coin.
+        ([4, 9], vec![nothing(1)]),
     ];
     let content = greyhaven_vale::content();
     // Breakable props (#288) drop nothing and have no table.

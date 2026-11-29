@@ -83,6 +83,7 @@ pub mod traps;
 pub mod units;
 pub mod vale;
 pub mod village_props;
+pub mod westmere;
 pub mod wilds;
 
 /// The fixed simulation seed, independent of the content revision, so content and economy
@@ -2307,6 +2308,8 @@ fn content_with_spawns(
             .with_raid(raid::millbrook_barn())?
             // The western hamlet's granary, a quest's defence site (#1019).
             .with_raid(granary::site())?
+            // Westmere Lodge, a quest's night-only defence site (#1019).
+            .with_raid(westmere::site())?
             .with_dens(dens::dens())?
             .with_hunt(hunt::outing())?
             .with_cart(cart::journey())?
@@ -2321,7 +2324,13 @@ fn content_with_spawns(
             // Carter Aldo's crossing of Fenford's ford and the crayfish lure's casting stakes
             // (#1019), after the supply patrol, the evidence and the quests.
             .with_crossings(vec![fenford::crossing()])?
-            .with_lures(fenford::lures())?
+            // Brann's lure at Westmere's beck mouth raises Old Tarnjaw (#1019).
+            .with_lures(
+                fenford::lures()
+                    .into_iter()
+                    .chain(westmere::lures())
+                    .collect(),
+            )?
             // Who leaves a character's world after its decision (#1019), after the quests.
             .with_departures(quests::departures())?
             .with_caches(discoveries::caches())?

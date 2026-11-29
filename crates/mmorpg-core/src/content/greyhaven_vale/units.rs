@@ -71,6 +71,8 @@ pub mod templates {
     pub const HIGHLAND_RAM: CreatureTemplateId = CreatureTemplateId::new(32);
     /// The Heron Pool's bog toad (#1000): it spits at range and hops in close.
     pub const BOG_TOAD: CreatureTemplateId = CreatureTemplateId::new(33);
+    /// Westmere Tarn's great lurker (#1019): it rises only for Brann's lure at the beck's mouth.
+    pub const OLD_TARNJAW: CreatureTemplateId = CreatureTemplateId::new(34);
 }
 
 /// Default respawn time: 60 s.
@@ -124,6 +126,8 @@ const RAM: [i32; 3] = [49, 50, 49];
 const TOAD: [i32; 3] = [34, 18, 34];
 const HUMANOID: [i32; 3] = [30, 90, 30];
 const LURKER: [i32; 3] = [35, 80, 35];
+/// Old Tarnjaw (#1019): a lurker grown half again as large.
+const TARNJAW: [i32; 3] = [52, 110, 52];
 /// A 1.4 m rolling boulder (#299).
 const BOULDER_BOX: [i32; 3] = [70, 70, 70];
 const GARRICK: [i32; 3] = [40, 100, 40];
@@ -155,7 +159,7 @@ type TemplateRow = (
 );
 
 #[rustfmt::skip]
-const TEMPLATES: [TemplateRow; 32] = {
+const TEMPLATES: [TemplateRow; 33] = {
     use CreatureBehaviour::{Aggressive, Neutral, Prop};
     use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Ram, Redbrand, Spider, Stag, Toad, Vermin, Wolf};
     use crate::PropKind;
@@ -220,6 +224,9 @@ const TEMPLATES: [TemplateRow; 32] = {
         // The Heron Pool's bog toad (#1000): the marsh's level, a soft body, a slam every 2.4 s up
         // close and its Bog Spit at range.
         (BOG_TOAD, "Bog Toad", Toad, Aggressive, [3, 3], false, 52, 0, [3, 6], 0, crate::ticks_from_ms(2_400), RESPAWN_TICKS, TOAD),
+        // Westmere Tarn's great lurker (#1019): a level 4 lurker three times the tarn lurkers'
+        // health with a heavier, slower bite; it stands only when Brann's lure raises it.
+        (OLD_TARNJAW, "Old Tarnjaw", Mirefin, Aggressive, [4, 4], false, 210, 0, [5, 9], 0, crate::ticks_from_ms(2_600), RESPAWN_TICKS, TARNJAW),
     ]
 };
 
@@ -598,6 +605,8 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
         .chain(super::downs::spawns())
         // Fenford's crossing raiders, standing only while Carter Aldo crosses (#1019).
         .chain(super::fenford::spawns())
+        // Westmere Lodge's night raiders and Old Tarnjaw, standing only when called (#1019).
+        .chain(super::westmere::spawns())
         .collect()
 }
 
@@ -627,6 +636,8 @@ pub(super) fn npcs() -> Vec<Npc> {
         // Fenford's watchman at the ford, the boatman above it, the carter on the south bank and
         // the reed-cutter on the Marsh Lake's island (#1019).
         .chain(super::fenford::npcs())
+        // Westmere's lost angler, the pedlar and the lodge hands (#1019).
+        .chain(super::westmere::npcs())
         .collect()
 }
 

@@ -324,7 +324,7 @@
           "name": "confrontations_checked",
           "unit": "confrontations",
           "signal": "operation-count",
-          "notes": "ZoneTickWork::confrontations_checked: the content's confrontations (one here), every tick.",
+          "notes": "ZoneTickWork::confrontations_checked: the content's confrontations (one here) and its lures' risen creatures (none here), every tick.",
           "budget": { "max": 1 },
           "growth": [
             { "dimension": "escorts", "bound": "constant" },
@@ -335,7 +335,7 @@
     },
     {
       "id": "defence-step",
-      "description": "Advance a defence of Millbrook Farm one tick (#1019): the raid step visits each of the content's raid sites once (Millbrook and the granary), sorting the living raiders to their sites once, and each raider on the assault once, striking the nearest standing civilian of at most four before its site's objective; the construction step visits each of the content's construction sites once (raise, stand or take down). Nothing iterates the zone's idle players. Measured by mmorpg-core's defence_step_work example and defence_step test.",
+      "description": "Advance a defence of Millbrook Farm one tick (#1019): the raid step visits each of the content's raid sites once (Millbrook, the granary and Westmere Lodge), sorting the living raiders to their sites once, and each raider on the assault once, striking the nearest standing civilian of at most four before its site's objective; the construction step visits each of the content's construction sites once (raise, stand or take down). Nothing iterates the zone's idle players. Measured by mmorpg-core's defence_step_work example and defence_step test.",
       "dimensions": {
         "raiders": {
           "description": "Greyhaven's reserved raiders standing at the barn's walls beside the farmfolk in a running defence, round its approaches"
@@ -378,8 +378,8 @@
           "name": "raid_sites_visited",
           "unit": "sites",
           "signal": "operation-count",
-          "notes": "ZoneTickWork::raid_sites_visited: the content's raid sites (Greyhaven's Millbrook Farm and the western hamlet's granary), every tick, whichever is raided.",
-          "budget": { "max": 2 },
+          "notes": "ZoneTickWork::raid_sites_visited: the content's raid sites (Greyhaven's Millbrook Farm, the western hamlet's granary and Westmere Lodge), every tick, whichever is raided.",
+          "budget": { "max": 3 },
           "growth": [
             { "dimension": "raiders", "bound": "constant" },
             { "dimension": "idle", "bound": "constant" }

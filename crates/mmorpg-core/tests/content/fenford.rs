@@ -300,13 +300,13 @@ fn fenfords_spots_stand_on_their_ground_and_its_people_at_their_posts() {
     for item in [quests::ROPE_BLOCK, quests::SMUGGLERS_TOKEN] {
         assert_eq!(sell_price(item), 0);
     }
-    // The catalogue holds IDs 1-79 since slice 6b (`fenford_crossings`).
+    // The catalogue holds IDs 1-86 since slice 7 (`westmere`).
     let ids: Vec<u32> = content
         .quests()
         .iter()
         .map(|quest| quest.id.get())
         .collect();
-    assert_eq!(ids, (1..=79).collect::<Vec<_>>(), "79 quests");
+    assert_eq!(ids, (1..=86).collect::<Vec<_>>(), "86 quests");
 }
 
 #[test]
