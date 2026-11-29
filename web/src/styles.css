@@ -633,6 +633,7 @@ kbd {
   grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
   gap: .45rem;
 }
+.face-presets { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
 .face-option { display: grid; gap: .25rem; min-width: 0; color: #9fa9a3; font-size: .67rem; font-weight: 650; }
 .face-option select {
   min-width: 0;

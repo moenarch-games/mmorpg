@@ -16,6 +16,7 @@ import {
   hatOption,
   HAIR_COLOR_OPTIONS,
   HAIR_OPTIONS,
+  HAT_OPTIONS,
   isHairColor,
   isHairStyle,
   isHatStyle,
@@ -34,6 +35,7 @@ import {
   isCharacterSex,
   type CharacterCreationDraft,
   type CharacterPreview,
+  type CharacterSex,
   type EntryState,
 } from "./character-selection";
 import "./styles.css";
@@ -910,7 +912,11 @@ function showFaceFeatures(features: readonly FaceFeature[] | null, female = fals
       identities.push(button);
     }
   }
-  faceOptions.replaceChildren(...identities, ...faceSelects.map(({ select }) => select.parentElement!));
+  // The presets take a row of their own above the feature selects (#1331): mixed into the selects' grid they stretched.
+  const presets = document.createElement("div");
+  presets.className = "face-presets";
+  presets.append(...identities);
+  faceOptions.replaceChildren(...(identities.length > 0 ? [presets] : []), ...faceSelects.map(({ select }) => select.parentElement!));
   faceStatus.textContent = features
     ? "Close-up shows eyes, nose and mouth; face shape also reads in the world."
     : "This character model has no face options; the base face is shown.";
@@ -1025,8 +1031,11 @@ function entryNote(character: CharacterPreview): string {
   if (joining) {
     return server ? `Connecting to ${server.label}…` : `Joining with ${character.name}…`;
   }
+  // Joined: the world's first frame is being prepared, with the selection screen still showing (#1331).
+  if (preparingWorld) { return "Preparing the world…"; }
   if (worldFailure) { return worldFailure; }
-  const start = server ? `Join ${server.label} with ${character.name}` : `Start ${character.name} in Greyhaven Outpost`;
+  const place = continuationLabel().place;
+  const start = server ? `Join ${server.label} with ${character.name}` : `Start ${character.name}${place ? ` in ${place}` : ""}`;
   return artReady() ? start : `${start} · art loading ${loaded} of ${total}`;
 }
 
@@ -1037,7 +1046,7 @@ function updateEntryButton(): void {
   }
   const server = chosenServer();
   if (artReady()) { markStartup("art-settled"); }
-  enterWorldButton.disabled = chosenWorld() === null || joining !== null || !entryArtReady();
+  enterWorldButton.disabled = chosenWorld() === null || joining !== null || preparingWorld || !entryArtReady();
   if (!enterWorldButton.disabled) {
     markStartup("enter-enabled");
     // The local zone's terrain physics, so joining it does not prepare that on the way in (#855).
@@ -1046,7 +1055,7 @@ function updateEntryButton(): void {
   prebuildEntry();
   let entryLabel = "Enter World";
   if (arenaEntry.selected) { entryLabel = practiceWorld ? "Start practice" : "Join Battle Royale"; }
-  if (joining) { entryLabel = "Entering…"; }
+  if (joining || preparingWorld) { entryLabel = "Entering…"; }
   enterWorldLabel.textContent = entryLabel;
   enterWorldNote.textContent = entryNote(selectedCharacter());
   playOnlineInput.disabled = joining !== null;
@@ -1190,7 +1199,8 @@ function refreshSelectionPresentation(): void {
 }
 
 function selectCharacter(characterId: string): void {
-  if (creationDraft || joining) {
+  // A joined world still preparing (#1331) has left selection: its roster no longer chooses.
+  if (creationDraft || joining || entryState.phase === "world") {
     return;
   }
   const character = characters.find((candidate) => candidate.id === characterId);
@@ -1240,11 +1250,62 @@ function showCreationStep(step: number): void {
   creationStatus.textContent = "";
 }
 
+/** The choices the current creation step offers: the class, then the sex; the name step has none. */
+function creationChoices(): HTMLInputElement[] {
+  return creationStep === 0 ? classInputs : creationStep === 1 ? sexInputs : [];
+}
+
+/** Focuses the current step's own control, so Enter, the pad and Tab carry on from there (#1331). */
+function focusCreationStep(): void {
+  if (creationStep === 2) { creationName.focus(); return; }
+  creationChoices().find((input) => input.checked)?.focus();
+}
+
 function advanceCreation(): void {
   if (!creationDraft || creationStep === CREATION_STAGES.length - 1) { return; }
   showCreationStep(creationStep + 1);
-  if (creationStep === 2) { creationName.focus(); }
-  else { appearanceToggle.focus(); }
+  focusCreationStep();
+}
+
+function retreatCreation(): void {
+  if (!creationDraft || creationStep === 0) { return; }
+  showCreationStep(creationStep - 1);
+  focusCreationStep();
+}
+
+/** The pad's d-pad on a creation step: the next or previous class or sex, wrapping (#1331). */
+function stepCreationChoice(delta: number): void {
+  const choices = creationChoices();
+  if (!creationDraft || choices.length === 0) { return; }
+  const current = Math.max(0, choices.findIndex((input) => input.checked));
+  const next = choices[(current + delta + choices.length) % choices.length]!;
+  next.checked = true;
+  next.focus();
+  syncCreationDraft();
+}
+
+/** The pad's d-pad on the roster: the next or previous character, wrapping (#1331). */
+function stepCharacter(delta: number): void {
+  if (creationDraft || joining || characters.length < 2) { return; }
+  const current = Math.max(0, characters.findIndex((character) => character.id === selectedCharacterId()));
+  const next = characters[(current + delta + characters.length) % characters.length]!;
+  selectCharacter(next.id);
+  rosterContainer.querySelector<HTMLButtonElement>(`[data-character-id="${next.id}"]`)?.focus();
+}
+
+/**
+ * Headwear or hair a draft's new body cannot draw becomes the first choice it can (#1331): a new character has made
+ * no choice the body could keep. Saved characters keep theirs, shown disabled (#635).
+ */
+function fitDraftAppearance(sex: CharacterSex): void {
+  const supported = worldView.appearanceOptions(sex);
+  if (!supported) { return; }
+  const can = (list: readonly string[], id: string) => list.some((key) => key === id);
+  const hat = can(supported.headwear, characterAppearance.hat)
+    ? characterAppearance.hat : HAT_OPTIONS.find((option) => can(supported.headwear, option.id))?.id;
+  const hair = can(supported.hair, characterAppearance.hair)
+    ? characterAppearance.hair : HAIR_OPTIONS.find((option) => can(supported.hair, option.id))?.id;
+  characterAppearance = { ...characterAppearance, ...(hat ? { hat } : {}), ...(hair ? { hair } : {}) };
 }
 
 function setCreationMode(active: boolean): void {
@@ -1276,15 +1337,17 @@ function syncCreationDraft(): void {
     return;
   }
   const classChanged = creationDraft.classId !== classId;
+  const sexChanged = creationDraft.sex !== sex;
   creationDraft = { name: creationName.value, classId, sex };
   if (classChanged) {
     characterAppearance = { ...defaultAppearanceForClass(classId), face: characterAppearance.face };
   }
+  if (classChanged || sexChanged) { fitDraftAppearance(sex); }
   refreshSelectionPresentation();
 }
 
 function openCharacterCreation(): void {
-  if (joining) {
+  if (joining || entryState.phase === "world") {
     return;
   }
   if (characters.length >= MAX_CHARACTER_SLOTS) {
@@ -1606,7 +1669,8 @@ function frame(now: number) {
       showScenarioStatus();
       updateActionLab();
       if (loading.entry !== null && loading.playableMs === null) {
-        loading.playableMs = Math.round(now - loading.entry);
+        // The clock after the frame, not its rAF timestamp: that is taken before a main thread busy with entry (#1331).
+        loading.playableMs = Math.round(performance.now() - loading.entry);
         loading.firstFramePrograms = programsBefore === null ? null : programCount() - programsBefore;
         markStartup("first-frame");
         console.info(`Greyhaven playable ${loading.playableMs} ms after Enter World; ${loading.bytesBeforeEntry} bytes fetched before entry.`);
@@ -1655,7 +1719,7 @@ const OUTPOST_AREA = 1;
  * outpost for a first entry, or neutral copy where the page cannot know it (online, before load).
  * It never chooses where Enter World spawns.
  */
-function continuationLabel(): { area: string; copy: string } {
+function continuationLabel(): { area: string; copy: string; place?: string } {
   const neutral = { area: "Your last location", copy: "Continue where you left off" };
   if (practiceWorld) { return { area: "Battle Royale practice", copy: "Training targets, nothing saved" }; }
   if (arenaEntry.selected) { return { area: "Battle Royale", copy: "Join a hosted match" }; }
@@ -1669,7 +1733,8 @@ function continuationLabel(): { area: string; copy: string } {
   }
   const area = world.catalog.areas.get(committed ?? OUTPOST_AREA);
   if (!area) { return neutral; }
-  return committed === null ? { area, copy: "Begin your journey" } : { area, copy: "Continue where you left off" };
+  // `place`: the area Enter World's note names, the same one this label shows (#1331).
+  return committed === null ? { area, copy: "Begin your journey", place: area } : { area, copy: "Continue where you left off", place: area };
 }
 
 /** The area the selected character enters in: its committed location's, else the outpost. */
@@ -1725,6 +1790,17 @@ function entryArtReady(): boolean {
   const area = startArea();
   prefetchSelection(area);
   return worldView.entryArtReady(area);
+}
+
+/**
+ * Resolves after the browser painted a frame, so a status set just before it shows before long synchronous work; at
+ * most 100 ms later in a hidden tab, which paints no frames.
+ */
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0));
+    setTimeout(resolve, 100);
+  });
 }
 
 /** Joins the chosen world, then switches the page to it. Never rejects: failures are shown on the selection screen. */
@@ -1787,6 +1863,10 @@ async function enterWorld(): Promise<void> {
   // Compile the first world frame's shaders and upload its textures while selection still
   // shows (#547); the canvas keeps its last selection frame meanwhile.
   preparingWorld = true;
+  // Enter World keeps saying it is entering until the world shows, and gets a frame to say so before the page builds
+  // and compiles (#1331): the join alone used to be the only feedback, then the button read Enter World again.
+  updateEntryButton();
+  await nextPaint();
   try {
     // A click before the worker derived the static scene waits for it rather than building it on the page (#855), and
     // builds what the prebuild left of it while the worker still packs the far levels and derives the grass; the ground
@@ -2049,16 +2129,16 @@ for (const button of cancelCreationButtons) {
   button.addEventListener("click", cancelCharacterCreation);
 }
 creationName.addEventListener("input", syncCreationDraft);
-creationBack.addEventListener("click", () => {
-  if (creationDraft && creationStep > 0) {
-    showCreationStep(creationStep - 1);
-    if (creationStep === 0) { classInputs.find((input) => input.checked)?.focus(); }
-    else { sexInputs.find((input) => input.checked)?.focus(); }
-  }
-});
+creationBack.addEventListener("click", retreatCreation);
 creationNext.addEventListener("click", advanceCreation);
 for (const input of [...classInputs, ...sexInputs]) {
   input.addEventListener("change", syncCreationDraft);
+  // A radio never submits its form: Enter on a class or sex continues, as it does on the name (#1331).
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+    event.preventDefault();
+    advanceCreation();
+  });
 }
 creationForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -2206,6 +2286,26 @@ function runAction(action: GameAction): void {
       if (joining) {
         // Cancelling rejects the pending join, which says so under Enter World.
         joining.source.leave();
+      } else {
+        cancelCharacterCreation();
+      }
+      return;
+    case "ui.previousCharacter":
+    case "ui.nextCharacter":
+      stepCharacter(action === "ui.nextCharacter" ? 1 : -1);
+      return;
+    case "ui.previousOption":
+    case "ui.nextOption":
+      stepCreationChoice(action === "ui.nextOption" ? 1 : -1);
+      return;
+    case "ui.creationContinue":
+      if (creationStep < CREATION_STAGES.length - 1) { advanceCreation(); } else { finishCharacterCreation(); }
+      return;
+    case "ui.creationBack":
+      if (joining) {
+        joining.source.leave();
+      } else if (creationStep > 0) {
+        retreatCreation();
       } else {
         cancelCharacterCreation();
       }

@@ -150,7 +150,8 @@ describe("MMORPG semantic controls", () => {
     expect(GAME_ACTION_REGISTRY.actions.slice(0, shared.length)).toEqual(shared);
     expect([...ids].sort()).toEqual([...GAME_ACTIONS].sort());
     expect(ids.slice(shared.length).sort()).toEqual(
-      ["ui.cancelCreation", "ui.closePanel", "ui.enterWorld", "ui.gameMenu", "ui.leaveWorld", "ui.talk", "ui.toggleDebug", "ui.toggleVendor"],
+      ["ui.cancelCreation", "ui.closePanel", "ui.creationBack", "ui.creationContinue", "ui.enterWorld", "ui.gameMenu", "ui.leaveWorld",
+        "ui.nextCharacter", "ui.nextOption", "ui.previousCharacter", "ui.previousOption", "ui.talk", "ui.toggleDebug", "ui.toggleVendor"],
     );
     expect(GAME_ACTION_REGISTRY_VERSION).toBe(sharedCatalog.registryVersion);
     // Saved profiles name default bindings by id: the browser's `{action}.{index}` ids stay.
@@ -235,6 +236,24 @@ describe("MMORPG semantic controls", () => {
     app.window.emit("keyup", key("Enter"));
     app.window.emit("keydown", key("Enter"));
     expect(app.actions.at(-1)).toBe("ui.enterWorld");
+  });
+
+  test("a pad walks the picker: the d-pad steps the roster or a creation step, A continues, B goes back (#1331)", () => {
+    const app = harness({ phase: "selection", creating: false });
+    for (const pressed of [13, 12, 9]) {
+      app.pad([0, 0], [pressed]);
+      app.pad([0, 0], []);
+    }
+    expect(app.actions).toEqual(["ui.nextCharacter", "ui.previousCharacter", "ui.enterWorld"]);
+    const creating = harness({ phase: "selection", creating: true });
+    for (const pressed of [13, 12, 0, 1, 9]) {
+      creating.pad([0, 0], [pressed]);
+      creating.pad([0, 0], []);
+    }
+    // Start does not enter the world while creating: the creation layer blocks selection.
+    expect(creating.actions).toEqual(["ui.nextOption", "ui.previousOption", "ui.creationContinue", "ui.creationBack"]);
+    creating.window.emit("keydown", key("Escape"));
+    expect(creating.actions.at(-1)).toBe("ui.cancelCreation");
   });
 
   test("native controls keep their own keys; focusing them releases held movement", () => {
