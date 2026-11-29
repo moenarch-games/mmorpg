@@ -1367,6 +1367,90 @@ mod tests {
         });
     }
 
+    /// A camera-aimed swing drawn natively (#1319): the viewer's Warden swings its sword with the
+    /// camera level, looking down and looking up, through the zone, the projection's
+    /// `StrikeBegan` aim and the shared presenter, and each is shot from the side at its
+    /// contact, as `strike-<aim>.png` in `MMORPG_STRIKE_SHOTS`.
+    #[test]
+    #[ignore = "requires a GPU; manual strike aim evidence"]
+    fn strike_aim_shots() {
+        use mmorpg_core::ZoneCommand;
+        let Some(directory) = std::env::var_os("MMORPG_STRIKE_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            for (name, aim) in [
+                ("level", 0_i16),
+                ("down", -mmorpg_core::trace::MAX_AIM_DOWN * 2 / 3),
+                ("up", mmorpg_core::trace::MAX_AIM_UP),
+            ] {
+                let mut zone =
+                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                zone.add_player(1).unwrap();
+                zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
+                    .unwrap();
+                zone.advance_tick().unwrap();
+                let start = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                presentation.set_reduced_motion(true);
+                let tick = Duration::from_secs(1) / u32::from(mmorpg_core::TICK_HZ);
+                let mut now = start;
+                let mut projection = zone.snapshot_for_player(1).unwrap();
+                presentation.push(projection.clone(), now).unwrap();
+                let facing = projection.entities[0].facing;
+                zone.apply_command(
+                    1,
+                    2,
+                    ZoneCommand::Swing {
+                        facing,
+                        aim: Some(aim),
+                    },
+                )
+                .unwrap();
+                // To the contact: the sword's first strike, plus the tick it begins on.
+                let contact = mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::Sword).chain
+                    [0]
+                .contact_ticks;
+                for _ in 0..=contact {
+                    zone.advance_tick().unwrap();
+                    now += tick;
+                    projection = zone.snapshot_for_player(1).unwrap();
+                    presentation.push(projection.clone(), now).unwrap();
+                }
+                let at =
+                    mmorpg_presentation::geometry::position_f32(projection.entities[0].position);
+                let yaw = f32::from(facing) / 65_536. * std::f32::consts::TAU;
+                let (ahead, right) = ([yaw.sin(), yaw.cos()], [yaw.cos(), -yaw.sin()]);
+                let view = CameraView {
+                    field_of_view_degrees: 55.0,
+                    eye: [at[0] + right[0] * 3.2, at[1] + 0.6, at[2] + right[1] * 3.2],
+                    target: [at[0] + ahead[0] * 0.6, at[1] + 0.3, at[2] + ahead[1] * 0.6],
+                };
+                // The bend eases in over the wind-up; shoot it at the contact.
+                let frame = presentation.frame(&world, now, view);
+                let size = [960, 720];
+                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                let path = directory.join(format!("strike-{name}.png"));
+                image::save_buffer(
+                    &path,
+                    &pixels,
+                    size[0],
+                    size[1],
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+                println!("saved {}", path.display());
+            }
+        });
+    }
+
     /// Close-up garment evidence (#1053): the viewer's male Warden in its class outfit and
     /// plates and Tanner Hilda Brook in her skirt and belt, from the front and the side, as
     /// `<unit>-<side>.png` in `MMORPG_GARMENT_SHOTS`.
