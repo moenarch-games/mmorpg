@@ -10,6 +10,8 @@ mod hosted;
 #[cfg(feature = "postgres")]
 pub(crate) mod postgres;
 mod replication;
+#[cfg(test)]
+mod transfer_tests;
 mod zone_lifecycle;
 
 use mmorpg_characters::CharacterLease;
@@ -148,6 +150,24 @@ pub(crate) struct CharacterWrite {
     pub record: CharacterRecord,
     pub grants: BTreeSet<GrantId>,
     pub release: bool,
+}
+
+/// A handoff one tick begins (#1139): its source zone froze the character
+/// held under `lease` toward `to` with `transfer`.
+#[derive(Clone)]
+pub(crate) struct HandoffBegin {
+    pub lease: CharacterLease,
+    pub transfer: mmorpg_core::CharacterTransfer,
+    pub to: mmorpg_characters::LeaseHolder,
+}
+
+/// The transfer steps one tick commits with its journal row and character
+/// writes, under the same zone-grant fence (#1139).
+#[derive(Clone, Default)]
+pub(crate) struct TickTransfers {
+    /// Taken-back handoffs, cancelled before any write.
+    pub cancels: Vec<(mmorpg_core::CharacterId, mmorpg_core::TransferId)>,
+    pub begins: Vec<HandoffBegin>,
 }
 
 #[cfg(test)]

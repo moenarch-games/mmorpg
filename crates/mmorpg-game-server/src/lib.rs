@@ -28,6 +28,7 @@ pub mod handoff_schedule;
 pub mod instance;
 pub mod party;
 pub mod transfer_link;
+pub mod transit;
 pub mod world_seed;
 pub use fenced_runtime::{FencedRuntimeError, FencedZoneRuntime};
 

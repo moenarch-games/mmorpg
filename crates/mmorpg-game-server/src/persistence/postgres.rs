@@ -1,7 +1,7 @@
 //! Synchronous PostgreSQL composition; callers run this on owned blocking workers.
 //! Epoch installation belongs to a separately privileged coordinator, after an
 //! actual grant/confirmed retirement. This module never chooses a zone owner.
-use super::{CharacterWrite, GrantId, replication::ReplicaBarrier};
+use super::{CharacterWrite, GrantId, TickTransfers, replication::ReplicaBarrier};
 use game_server::{
     ReconnectToken, RecoverableSession, RecoveryImage, ReplayLog, SessionRecoverySnapshot,
     SnapshotCommitBatch,
@@ -417,6 +417,26 @@ impl PostgresJournal {
         Ok(journal)
     }
 
+    /// Production's zone-grant fencing (`ensure_writer_in` in every
+    /// transaction) without a standby to confirm on: the transfer crash
+    /// tests (#1139) need one PostgreSQL only.
+    #[cfg(test)]
+    pub(crate) fn connect_fenced(
+        url: &str,
+        fence: StreamFence,
+        timeout: Duration,
+        limits: JournalLimits,
+    ) -> Result<Self, StoreError> {
+        let mut journal = Self::connect_development(url, fence, timeout, limits)?;
+        journal.directory_fencing = true;
+        journal.entries.transaction(|store| {
+            store.backend().with_sql(|transaction| {
+                check_fence(transaction, &journal.fence, false, true).map(|_| ())
+            })
+        })?;
+        Ok(journal)
+    }
+
     pub(super) fn ensure_uninitialized(&mut self) -> Result<(), StoreError> {
         self.entries.transaction(|store| {
             store.backend().with_sql(|transaction| {
@@ -474,13 +494,40 @@ impl PostgresJournal {
         self.confirm_commit()?;
         Ok(result)
     }
+    /// A tick without transfer steps ([`Self::commit_tick_with`]).
+    #[cfg(test)]
     pub(crate) fn commit_tick(
         &mut self,
         expected_position: u64,
         batch: &SnapshotCommitBatch,
         writes: &[CharacterWrite],
     ) -> Result<u64, StoreError> {
+        self.commit_tick_with(expected_position, batch, writes, &TickTransfers::default())
+            .map(|(position, _)| position)
+    }
+
+    /// Commits one tick: its journal row, the transfer steps that go with it
+    /// (#1139) and its character writes, in one transaction fenced by the
+    /// zone's grant. Taken-back handoffs are cancelled first, so a player put
+    /// back live has its record written after the cancellation; then the
+    /// tick's begun handoffs record the frozen transfers under their leases.
+    /// Returns the journal position and, per cancellation, whether its handoff
+    /// was still pending (a retried commit reports none).
+    pub(crate) fn commit_tick_with(
+        &mut self,
+        expected_position: u64,
+        batch: &SnapshotCommitBatch,
+        writes: &[CharacterWrite],
+        transfers: &TickTransfers,
+    ) -> Result<(u64, Vec<bool>), StoreError> {
         self.check_cancelled()?;
+        for begin in &transfers.begins {
+            if begin.lease.holder.zone_id != self.fence.lease.zone_id
+                || begin.lease.holder.zone_epoch != self.fence.lease.epoch
+            {
+                return Err(failure("a begun handoff's lease is not this zone writer's"));
+            }
+        }
         let mut previous = None;
         for write in writes {
             if previous.is_some_and(|id| id >= &write.lease.character_id)
@@ -510,7 +557,7 @@ impl PostgresJournal {
             &replay,
             &sessions,
         );
-        let commit_digest = digest_commit(payload_digest, writes)?;
+        let commit_digest = digest_commit(payload_digest, writes, transfers)?;
         let bytes = (replay.len() as u64)
             .checked_add(sessions.len() as u64)
             .and_then(|count| count.checked_add(64))
@@ -519,7 +566,7 @@ impl PostgresJournal {
             return Err(failure("journal batch byte limit reached"));
         }
         let limits = self.limits;
-        self.entries.transaction(|store| {
+        let cancelled = self.entries.transaction(|store| {
             let row = store.backend().with_sql(|transaction| check_fence(transaction, &self.fence, true, self.directory_fencing))?;
             let last_position = unsigned(row.get("last_position"))?;
             if last_position == position {
@@ -527,7 +574,7 @@ impl PostgresJournal {
                     &i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.timeline)?, &integer(position)?,
                 ]).map_err(sql)?.is_some_and(|row| row.get::<_, Vec<u8>>(0) == commit_digest)))?;
                 if !same { return Err(failure("conflicting or pruned journal retry")); }
-                return Ok(position);
+                return Ok(Vec::new());
             }
             if last_position != expected_position { return Err(failure("journal position changed")); }
             let last_tick = unsigned(row.get("last_tick"))?;
@@ -537,6 +584,14 @@ impl PostgresJournal {
             let count = unsigned(row.get("retained_batches"))?.checked_add(1).ok_or_else(|| failure("journal count overflow"))?;
             if retained > limits.max_retained_bytes || count > limits.max_retained_batches
                 || batch.snapshot.tick.checked_sub(unsigned(checkpoint_tick)?).is_none_or(|ticks| ticks > limits.max_replay_ticks) { return Err(failure("retained journal/replay limit reached")); }
+            // Transfer steps (#1139) under the same stream lock and grant fence as the writes.
+            let mut cancelled = Vec::with_capacity(transfers.cancels.len());
+            for (id, transfer) in &transfers.cancels {
+                cancelled.push(store.cancel_handoff(id, *transfer)?);
+            }
+            for begin in &transfers.begins {
+                store.begin_handoff(&begin.lease, &begin.transfer, begin.to)?;
+            }
             let mut previous: Option<&CharacterId> = None;
             for write in writes {
                 if previous.is_some_and(|id| id >= &write.lease.character_id) || write.lease.holder.zone_id != self.fence.lease.zone_id || write.lease.holder.zone_epoch != self.fence.lease.epoch {
@@ -572,10 +627,10 @@ impl PostgresJournal {
                 ]).map_err(sql)?;
                 Ok(())
             })?;
-            Ok(position)
+            Ok(cancelled)
         })?;
         self.confirm_commit()?;
-        Ok(position)
+        Ok((position, cancelled))
     }
 
     /// The object upload/readback verifier is the only production caller. This
@@ -835,8 +890,32 @@ fn digest_payload(
     }
     digest.finalize().into()
 }
-fn digest_commit(payload: [u8; 32], writes: &[CharacterWrite]) -> Result<[u8; 32], StoreError> {
+fn digest_commit(
+    payload: [u8; 32],
+    writes: &[CharacterWrite],
+    transfers: &TickTransfers,
+) -> Result<[u8; 32], StoreError> {
     let mut digest = Sha256::new();
+    // A tick without transfer steps keeps the digest it always had.
+    if !transfers.cancels.is_empty() || !transfers.begins.is_empty() {
+        digest.update(b"mmorpg/character-journal-transfers/v1\0");
+        digest.update((transfers.cancels.len() as u64).to_be_bytes());
+        for (id, transfer) in &transfers.cancels {
+            digest.update((id.as_str().len() as u64).to_be_bytes());
+            digest.update(id.as_str().as_bytes());
+            digest.update(transfer.get().to_be_bytes());
+        }
+        digest.update((transfers.begins.len() as u64).to_be_bytes());
+        for begin in &transfers.begins {
+            let encoded =
+                mmorpg_protocol::encode_character_transfer(&begin.transfer).map_err(sql)?;
+            digest.update(begin.lease.generation.to_be_bytes());
+            digest.update(begin.to.zone_id.get().to_be_bytes());
+            digest.update(begin.to.zone_epoch.to_be_bytes());
+            digest.update((encoded.len() as u64).to_be_bytes());
+            digest.update(encoded);
+        }
+    }
     digest.update(b"mmorpg/character-journal-commit/v1\0");
     digest.update(payload);
     digest.update((writes.len() as u64).to_be_bytes());

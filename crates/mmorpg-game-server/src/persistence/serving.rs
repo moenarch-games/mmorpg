@@ -4,7 +4,10 @@ use super::{
     backend::{BackendConfig, GlobalBackend},
     checkpoints::{CheckpointLimits, CheckpointObjects, S3Config},
     global_worker::BackendWorker,
-    hosted::{Durability, HostedPersistence, HostedPersistenceConfig, PersistenceWorker, Startup},
+    hosted::{
+        CheckpointStore, Durability, HostedPersistence, HostedPersistenceConfig, PersistenceWorker,
+        Startup,
+    },
     postgres::JournalLimits,
     zone_lifecycle::ZoneLifecycle,
 };
@@ -485,13 +488,14 @@ pub async fn serve_postgres_character_host(
                 database_timeout,
                 fence: grant.fence,
                 journal_limits: limits,
-                s3: s3_config()?,
+                objects: CheckpointStore::S3(s3_config()?),
                 checkpoint_limits: object_limits,
                 checkpoint_interval_ticks: interval,
                 content: mmorpg_core::content_for_zone(zone),
                 match_id: id.clone(),
                 startup,
                 authority: Some(Arc::clone(&grant.permit)),
+                handoffs: false,
             })
             .await?;
             workers.push(worker);

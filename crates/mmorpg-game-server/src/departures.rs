@@ -133,6 +133,15 @@ pub fn decline_input() -> Vec<u8> {
     vec![1, DECLINE]
 }
 
+/// The transfer a host input freezes its player toward, when it is a freeze
+/// (a durable zone's storage worker reads it from the tick's journal, #1139).
+pub(crate) fn frozen_transfer(payload: &[u8]) -> Option<TransferId> {
+    match payload {
+        [1, FREEZE, body @ ..] => transfer_id(body).ok(),
+        _ => None,
+    }
+}
+
 fn transfer_id(body: &[u8]) -> Result<TransferId, SimulationError> {
     let bytes = <[u8; 8]>::try_from(body)
         .map_err(|_| SimulationError::new("transfer input needs a transfer ID"))?;
