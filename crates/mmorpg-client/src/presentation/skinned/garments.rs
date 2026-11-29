@@ -373,7 +373,12 @@ mod tests {
             eprintln!("SKIPPED: the garment library is not fetched");
             return;
         }
+        // Advisory only (no timing gates correctness): a look's first merge, its scenes and
+        // textures decoded already, is the cost of an equipment change.
+        let _ = dressed(Some(PlayerClass::Ranger), Some(Some(Hat::Cap)));
+        let started = std::time::Instant::now();
         let hooded = dressed(Some(PlayerClass::Ranger), None).expect("the Ranger is dressed");
+        eprintln!("garment re-merge: {:.2} ms", started.elapsed().as_secs_f64() * 1e3);
         let again = dressed(None, Some(Some(Hat::Hood))).expect("the unclassed look is dressed");
         assert!(
             std::ptr::eq(hooded.model, again.model),
@@ -383,8 +388,8 @@ mod tests {
         let bare = dressed(Some(PlayerClass::Ranger), Some(None)).expect("bare-headed");
         assert!(!bare.hair_forced_off);
         assert!(dressed(Some(PlayerClass::Warden), None).is_none());
-        // Two looks (hooded, bare-headed), each merged at most once whatever asked first.
-        assert!(work().merges <= 2);
+        // Three looks (capped, hooded, bare-headed), each merged at most once whatever asked first.
+        assert!(work().merges <= 3);
         let garments: Vec<_> = hooded
             .model
             .primitives
