@@ -940,7 +940,10 @@ mod tests {
             host.submit(
                 player,
                 sequence,
-                &encode_command(ZoneCommand::Swing { facing: 0 }),
+                &encode_command(ZoneCommand::Swing {
+                    facing: 0,
+                    aim: None,
+                }),
             )
             .unwrap();
             for _ in 0..10 {
@@ -1450,9 +1453,15 @@ mod tests {
             .unwrap();
         let player = local.join().unwrap();
         let commands = [
-            ZoneCommand::Swing { facing: 0 },
+            ZoneCommand::Swing {
+                facing: 0,
+                aim: None,
+            },
             ZoneCommand::SelectTarget(Some(EntityRef::Npc(NpcId::new(1)))),
-            ZoneCommand::Swing { facing: 0 },
+            ZoneCommand::Swing {
+                facing: 0,
+                aim: None,
+            },
             ZoneCommand::ReleaseSpirit,
             ZoneCommand::SelectTarget(None),
         ];

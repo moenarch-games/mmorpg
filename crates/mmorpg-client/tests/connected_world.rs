@@ -205,7 +205,7 @@ async fn corpse_loot_crosses_real_transport_and_resume_without_double_credit() {
         for _ in 0..mmorpg_core::golden::t30(90) {
             // The wolf stands 75 units toward -X: swing that way (#517) until it falls.
             session
-                .send_swing(3 * mmorpg_core::trig::YAW_QUARTER_TURN)
+                .send_swing(3 * mmorpg_core::trig::YAW_QUARTER_TURN, 0)
                 .await?;
             let snapshot = session.receive_snapshot().await?;
             if let Some(view) = snapshot.loot {

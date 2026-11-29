@@ -70,6 +70,8 @@ pub struct PendingStrike {
     /// Ticks a jumping strike has stood on the ground since its last touchdown (saturating),
     /// so its landing can be timed against its wind-up (#928); `0` while airborne.
     pub grounded: u8,
+    /// The camera aim the strike was pressed with (#1319); `None` aims at each body.
+    pub aim: Option<i16>,
 }
 
 impl PendingStrike {
@@ -227,6 +229,7 @@ impl ZoneSimulation {
         let profile = strike_profile(state, family, variant);
         let interval = crate::aura::hasted_swing(profile.interval_ticks, &state.auras);
         let target = state.target;
+        let state_aim = state.swing_aim;
         // The Warden's stance is read as the strike begins: a jump strike lands as an
         // airborne blow, and lengthens its landing (#155).
         let stance = self.melee_stance(player_id, target)?;
@@ -235,6 +238,7 @@ impl ZoneSimulation {
                 player.landing.attacked_airborne = true;
             }
             player.swing_queued = false;
+            player.swing_aim = None;
             // A jumping strike's recovery begins when it lands.
             player.swing_timer = if variant == StrikeVariant::Jumping {
                 0
@@ -255,6 +259,7 @@ impl ZoneSimulation {
                     contact: PendingStrike::countdown(family, variant),
                     stance,
                     grounded: 0,
+                    aim: state_aim,
                 }),
                 last: None,
             };
@@ -268,6 +273,7 @@ impl ZoneSimulation {
                 family,
                 variant,
                 contact: profile.contact_ticks,
+                aim: state_aim,
             },
         );
         Ok(())
@@ -377,7 +383,13 @@ impl ZoneSimulation {
                 row.band,
             )?
         } else {
-            self.trace_coverage(player_id, facing, pending.family, pending.variant, profile)?
+            self.trace_coverage(
+                player_id,
+                facing,
+                (pending.family, pending.variant),
+                pending.aim,
+                profile,
+            )?
         };
         if !victims.is_empty() {
             // A first or second chain strike that connects opens the follow-up (#928), unless

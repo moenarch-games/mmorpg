@@ -681,9 +681,14 @@ impl ClientSession {
         self.send_command(ZoneCommand::SelectTarget(target)).await
     }
 
-    /// Swings the weapon toward `facing` (#517); the zone resolves what it hits.
-    pub async fn send_swing(&mut self, facing: u16) -> Result<(), SessionError> {
-        self.send_command(ZoneCommand::Swing { facing }).await
+    /// Swings the weapon toward `facing` (#517), aimed at the camera's `aim` (#1319); the zone
+    /// resolves what it hits.
+    pub async fn send_swing(&mut self, facing: u16, aim: i16) -> Result<(), SessionError> {
+        self.send_command(ZoneCommand::Swing {
+            facing,
+            aim: Some(aim),
+        })
+        .await
     }
 
     /// Asks a dead character to return to the graveyard.

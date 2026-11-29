@@ -185,14 +185,14 @@ pub fn swing_at(
         if stepping {
             Some(stand(facing))
         } else {
-            (distance <= strike.pow(2)).then_some(ZoneCommand::Swing { facing })
+            (distance <= strike.pow(2)).then_some(ZoneCommand::Swing { facing, aim: None })
         }
     } else if distance > strike.pow(2) {
         Some(walk(facing))
     } else if stepping {
         Some(stand(facing))
     } else {
-        Some(ZoneCommand::Swing { facing })
+        Some(ZoneCommand::Swing { facing, aim: None })
     }
 }
 

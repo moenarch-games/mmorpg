@@ -73,6 +73,12 @@ impl OrbitCameraHandle {
         self.0.look_along(heading);
     }
 
+    /// A swing's aim from this view (#1319): yaw units, positive up, within the zone's bounds.
+    #[wasm_bindgen(getter, js_name = swingAim)]
+    pub fn swing_aim(&self) -> i16 {
+        self.0.swing_aim()
+    }
+
     /// The view's heading in radians: 0 toward +Z, increasing toward +X.
     #[wasm_bindgen(getter)]
     pub fn heading(&self) -> f64 {

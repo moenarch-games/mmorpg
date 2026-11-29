@@ -443,8 +443,10 @@ pub enum ZoneCommand {
     /// Swings the weapon once toward `facing` (#517): the player turns to it and begins the
     /// strike its movement picks (#885); on its contact every attackable unit inside the
     /// strike's arc is hit, and a strike that covers nobody whiffs. A press while the previous
-    /// strike recovers waits for it.
-    Swing { facing: u16 },
+    /// strike recovers waits for it. `aim` is the camera's pitch (#1319, yaw units, positive up):
+    /// the slash aims that high or low within `trace`'s bounds; `None` (bots, scripts) aims
+    /// it at each body it meets (#1315).
+    Swing { facing: u16, aim: Option<i16> },
     /// Returns a dead player to the graveyard with half health.
     ReleaseSpirit,
     /// Moves a quantity between the player's own bag slots on the next tick.

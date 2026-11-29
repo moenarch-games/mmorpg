@@ -118,6 +118,11 @@ export class OrbitCamera {
     return this.#camera?.heading ?? 0;
   }
 
+  /** A swing's aim from this view (#1319): yaw units, positive up; looking down aims low. */
+  get swingAim(): number {
+    return this.#camera?.swingAim ?? 0;
+  }
+
   /** The heading a character takes while moving under this camera. */
   facing(): number {
     return this.#camera?.facing() ?? 0;

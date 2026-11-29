@@ -1179,6 +1179,10 @@ pub enum ZoneEvent {
         family: WeaponFamily,
         variant: StrikeVariant,
         contact: u16,
+        /// The camera aim it was pressed with (#1319, yaw units, positive up); absent aims at each body.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[tsify(optional)]
+        aim: Option<i16>,
     },
     /// The viewer's strike earned a timing `reward` (#928) lasting `ticks`.
     StrikeRewarded {
@@ -1378,11 +1382,13 @@ impl From<core::ZoneEvent> for ZoneEvent {
                 family,
                 variant,
                 contact,
+                aim,
             } => Self::StrikeBegan {
                 source: source.into(),
                 family: family.into(),
                 variant: variant.into(),
                 contact,
+                aim,
             },
             E::StrikeRewarded {
                 source,
@@ -1627,11 +1633,13 @@ impl From<ZoneEvent> for core::ZoneEvent {
                 family,
                 variant,
                 contact,
+                aim,
             } => Self::StrikeBegan {
                 source: source.into(),
                 family: family.into(),
                 variant: variant.into(),
                 contact,
+                aim,
             },
             E::StrikeRewarded {
                 source,
@@ -2438,9 +2446,13 @@ pub enum WorldCommand {
     SelectTarget {
         target: Option<EntityRef>,
     },
-    /// Swings the weapon once toward `facing` (u16 yaw, #517); the zone hits every unit in the arc.
+    /// Swings the weapon once toward `facing` (u16 yaw, #517); the zone hits what its slash meets,
+    /// aimed at the camera's pitch `aim` (yaw units, positive up, #1319) when given.
     Swing {
         facing: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[tsify(optional)]
+        aim: Option<i16>,
     },
     ReleaseSpirit,
     MoveItem {
@@ -2635,7 +2647,10 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
             C::Roll => Self::Roll,
             C::Rise { rise } => Self::Rise(axis(rise)?),
             C::SelectTarget { target } => Self::SelectTarget(core_entity(target)),
-            C::Swing { facing } => Self::Swing { facing },
+            C::Swing { facing, aim } => Self::Swing {
+                facing,
+                aim: aim.map(mmorpg_core::trace::clamp_aim),
+            },
             C::ReleaseSpirit => Self::ReleaseSpirit,
             C::MoveItem {
                 source,

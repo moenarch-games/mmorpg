@@ -338,6 +338,7 @@ impl KitEffects {
                     family,
                     variant,
                     contact,
+                    ..
                 } => {
                     let Some(a) = anchors.get(&source) else {
                         continue;

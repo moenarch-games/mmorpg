@@ -72,8 +72,10 @@ pub struct PlayerInput {
     /// The latest requested selection (`None` clears it).
     pub target: Option<EntityRef>,
     pub selections: u32,
-    /// Weapon swings (#517); each goes toward the latest `facing`.
+    /// Weapon swings (#517); each goes toward the latest `facing`, aimed at `swing_aim`.
     pub swings: u32,
+    /// The camera's aim for the latest swing (#1319): yaw units, positive up.
+    pub swing_aim: i16,
     pub releases: u32,
     /// The latest requested ability ID.
     pub ability: u32,
@@ -134,7 +136,7 @@ pub enum NetworkUpdate {
 struct Outgoing {
     choose: Option<(u8, u8)>,
     select: Option<Option<EntityRef>>,
-    swing: Option<u16>,
+    swing: Option<(u16, i16)>,
     release: bool,
     cancel: bool,
     ability: Option<(u32, u16)>,
@@ -152,8 +154,8 @@ impl Outgoing {
         if let Some(target) = self.select {
             session.send_select_target(target).await?;
         }
-        if let Some(facing) = self.swing {
-            session.send_swing(facing).await?;
+        if let Some((facing, aim)) = self.swing {
+            session.send_swing(facing, aim).await?;
         }
         if self.release {
             session.send_release_spirit().await?;
@@ -290,7 +292,7 @@ impl Outbox {
             // The heartbeat alone retries the class choice.
             choose: None,
             select: (pressed.selections != handled.selections).then_some(input.target),
-            swing: (pressed.swings != handled.swings).then_some(input.facing),
+            swing: (pressed.swings != handled.swings).then_some((input.facing, input.swing_aim)),
             release: pressed.releases != handled.releases,
             cancel: pressed.cancels != handled.cancels,
             ability: (pressed.ability_uses != handled.ability_uses)
@@ -715,7 +717,7 @@ mod tests {
         assert_eq!(
             outbox.changes(swung, now),
             Outgoing {
-                swing: Some(900),
+                swing: Some((900, 0)),
                 ..only_move(0, 0, 900)
             }
         );
@@ -886,7 +888,7 @@ mod tests {
             outbox.changes(input, now),
             Outgoing {
                 select: Some(wolf),
-                swing: Some(0),
+                swing: Some((0, 0)),
                 ..Outgoing::default()
             },
             "merged selections send the latest target once, then the swing"

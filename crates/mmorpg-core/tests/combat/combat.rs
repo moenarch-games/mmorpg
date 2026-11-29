@@ -231,7 +231,10 @@ fn a_player_hunts_a_wolf_from_approach_to_respawn() {
         mmorpg_core::physics::to_units(corpse.position)
     );
     // A swing at the corpse whiffs once the swing timer allows (#517).
-    session.send(ZoneCommand::Swing { facing: NORTHWARD });
+    session.send(ZoneCommand::Swing {
+        facing: NORTHWARD,
+        aim: None,
+    });
     session.until(LONGEST_INTERVAL, |session| {
         session.events.iter().any(|(_, event)| {
             *event
@@ -336,7 +339,10 @@ fn assist_death_release_spirit_and_evade() {
     let corpse =
         mmorpg_core::physics::to_units(session.zone.snapshot().unwrap().players[0].position);
     session.send(arena::walk(NORTHWARD));
-    session.send(ZoneCommand::Swing { facing: NORTHWARD });
+    session.send(ZoneCommand::Swing {
+        facing: NORTHWARD,
+        aim: None,
+    });
     session.send(ZoneCommand::SelectTarget(None));
     session.tick();
     assert_eq!(
@@ -531,6 +537,7 @@ fn leashed_creatures_evade_and_ignore_damage() {
             contact: 1,
             stance: None,
             grounded: 0,
+            aim: None,
         }),
         ..mmorpg_core::MeleeState::default()
     };
@@ -661,7 +668,10 @@ fn refused_intents_are_events_not_errors() {
     session.send(ZoneCommand::SelectTarget(Some(EntityRef::Npc(NpcId::new(
         3,
     )))));
-    session.send(ZoneCommand::Swing { facing: WEST });
+    session.send(ZoneCommand::Swing {
+        facing: WEST,
+        aim: None,
+    });
     session.send(ZoneCommand::SelectTarget(Some(PLAYER)));
     // Beyond the interest radius, unknown or not yet present.
     session.send(ZoneCommand::SelectTarget(Some(EntityRef::Creature(FIRST))));
@@ -693,6 +703,7 @@ fn refused_intents_are_events_not_errors() {
             family: WeaponFamily::Unarmed,
             variant: mmorpg_core::StrikeVariant::First,
             contact: FISTS.chain[0].contact_ticks,
+            aim: None,
         })
     );
     assert_eq!(view.events.len(), 5, "events stay in state for one tick");
@@ -783,7 +794,10 @@ fn a_swing_hits_everything_in_its_arc_and_whiffs_without_anyone() {
     session.send(ZoneCommand::ChooseClass { class: 0, sex: 0 });
     session.tick();
     session.send(ZoneCommand::SelectTarget(Some(third)));
-    session.send(ZoneCommand::Swing { facing: WEST });
+    session.send(ZoneCommand::Swing {
+        facing: WEST,
+        aim: None,
+    });
     // The strike winds up and lands on its contact tick (#885).
     let contact = u64::from(SWORD.chain[0].contact_ticks);
     session.ticks(contact + 1);
@@ -812,6 +826,7 @@ fn a_swing_hits_everything_in_its_arc_and_whiffs_without_anyone() {
     // away from every boar, on its own contact tick.
     session.send(ZoneCommand::Swing {
         facing: WEST.wrapping_add(32_768),
+        aim: None,
     });
     let whiffed = session.until(LONGEST_INTERVAL * 2, |session| {
         session.events.iter().any(|(_, event)| {

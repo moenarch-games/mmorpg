@@ -524,6 +524,7 @@ pub fn event_token(event: &ZoneEvent, name: impl Fn(EntityRef) -> String) -> Str
             family,
             variant,
             contact,
+            ..
         } => format!(
             "strike:{}:{}:{}+{contact}",
             name(source),

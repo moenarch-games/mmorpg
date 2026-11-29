@@ -134,7 +134,10 @@ fn began(events: &[ZoneEvent]) -> bool {
 #[test]
 fn a_standing_strike_winds_up_and_hits_on_its_contact_tick() {
     let mut warden = Striker::new(0, SOUTH);
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (strikes, _) = warden.run(120, contact);
     let [first] = &strikes[..] else {
         panic!("one strike: {strikes:?}");
@@ -157,7 +160,10 @@ fn pressing_again_in_the_window_chains_first_second_and_finisher() {
     let mut strikes = Vec::new();
     for _ in 0..4 {
         // Presses while a strike recovers wait for it, so pressing early chains on time.
-        warden.send(ZoneCommand::Swing { facing: SOUTH });
+        warden.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
         let (mut next, _) = warden.run(240, began);
         strikes.append(&mut next);
     }
@@ -183,13 +189,19 @@ fn pressing_again_in_the_window_chains_first_second_and_finisher() {
 #[test]
 fn a_press_after_the_window_starts_the_chain_over() {
     let mut warden = Striker::new(0, SOUTH);
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     warden.run(120, began);
     let wait = SWORD.chain[0].interval_ticks + CHAIN_WINDOW_TICKS;
     for _ in 0..wait {
         warden.tick();
     }
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (strikes, _) = warden.run(120, began);
     assert_eq!(strikes[0].variant, StrikeVariant::First);
 }
@@ -202,7 +214,10 @@ fn a_running_strike_lunges_its_distance_and_ends_the_chain() {
     for _ in 0..20 {
         warden.tick();
     }
-    warden.send(ZoneCommand::Swing { facing: NORTH });
+    warden.send(ZoneCommand::Swing {
+        facing: NORTH,
+        aim: None,
+    });
     let (strikes, _) = warden.run(10, began);
     assert_eq!(strikes[0].variant, StrikeVariant::Running);
     warden.send(arena::stand(NORTH));
@@ -229,7 +244,10 @@ fn a_jumping_strike_lands_its_blow_on_touchdown_then_recovers() {
     let mut warden = Striker::new(0, SOUTH);
     warden.send(ZoneCommand::Jump);
     warden.tick();
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (strikes, _) = warden.run(10, began);
     assert_eq!(strikes[0].variant, StrikeVariant::Jumping);
     let mut airborne_ticks = 0;
@@ -261,7 +279,10 @@ fn every_class_strikes_with_its_weapon_family() {
         (5, WeaponFamily::Mace),
     ] {
         let mut striker = Striker::new(class, SOUTH);
-        striker.send(ZoneCommand::Swing { facing: SOUTH });
+        striker.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
         let (strikes, _) = striker.run(10, began);
         let profile = FamilyMelee::of(family).chain[0];
         assert_eq!(
@@ -274,7 +295,10 @@ fn every_class_strikes_with_its_weapon_family() {
     let mut warden = Striker::new(0, SOUTH);
     warden.send(ZoneCommand::EquipItem { bag_slot: 1 });
     warden.tick();
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (strikes, _) = warden.run(10, began);
     assert_eq!(strikes[0].family, WeaponFamily::Dagger);
 }
@@ -282,10 +306,16 @@ fn every_class_strikes_with_its_weapon_family() {
 #[test]
 fn a_zone_restored_mid_chain_continues_exactly() {
     let mut original = Striker::new(0, SOUTH);
-    original.send(ZoneCommand::Swing { facing: SOUTH });
+    original.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     original.run(120, contact);
     // Mid-chain, the second strike pending: press, begin, then restore during its wind-up.
-    original.send(ZoneCommand::Swing { facing: SOUTH });
+    original.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     original.run(120, began);
     original.tick();
     let snapshot = original.zone.snapshot().unwrap();
@@ -312,7 +342,10 @@ fn a_zone_restored_mid_chain_continues_exactly() {
     );
     // The next press continues the restored chain with its finisher.
     for striker in [&mut original, &mut restored] {
-        striker.send(ZoneCommand::Swing { facing: SOUTH });
+        striker.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
         let (strikes, _) = striker.run(120, began);
         assert_eq!(strikes[0].variant, StrikeVariant::Finisher);
     }
@@ -327,7 +360,10 @@ fn a_jumping_strike_in_a_long_fall_lands_in_the_air() {
     let content = Arc::clone(warden.zone.content());
     warden.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
     warden.tick();
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (strikes, _) = warden.run(10, began);
     assert_eq!(strikes[0].variant, StrikeVariant::Jumping);
     warden.run(240, contact);
@@ -378,7 +414,10 @@ fn a_jumping_strike_timed_with_its_landing_halves_its_recovery() {
         for _ in 0..delay {
             warden.tick();
         }
-        warden.send(ZoneCommand::Swing { facing: SOUTH });
+        warden.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
         let (strikes, _) = warden.run(10, began);
         assert_eq!(strikes[0].variant, StrikeVariant::Jumping);
         let windup_end = strikes[0].tick + windup;
@@ -412,7 +451,10 @@ fn a_jumping_strike_timed_with_its_landing_halves_its_recovery() {
 #[test]
 fn a_press_inside_the_follow_up_window_swings_at_once() {
     let mut warden = Striker::new(0, SOUTH);
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (strikes, _) = warden.run(120, contact);
     let first = &strikes[0];
     let contact_tick = warden.ticks;
@@ -424,7 +466,10 @@ fn a_press_inside_the_follow_up_window_swings_at_once() {
     for _ in 0..4 {
         warden.tick();
     }
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (next, _) = warden.run(2, began);
     assert_eq!(next[0].variant, StrikeVariant::Second);
     assert_eq!(next[0].tick, contact_tick + 5);
@@ -434,7 +479,10 @@ fn a_press_inside_the_follow_up_window_swings_at_once() {
 #[test]
 fn a_press_after_the_follow_up_window_waits_out_the_recovery() {
     let mut warden = Striker::new(0, SOUTH);
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (strikes, _) = warden.run(120, contact);
     let first = &strikes[0];
     for _ in 0..FOLLOW_UP_WINDOW_TICKS {
@@ -443,7 +491,10 @@ fn a_press_after_the_follow_up_window_waits_out_the_recovery() {
     let combat = warden.zone.snapshot().unwrap().players[0].combat.clone();
     assert_eq!(combat.melee.follow_up, 0);
     assert!(combat.swing_timer > 0, "still recovering");
-    warden.send(ZoneCommand::Swing { facing: SOUTH });
+    warden.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     let (next, _) = warden.run(120, began);
     assert_eq!(next[0].variant, StrikeVariant::Second);
     assert_eq!(
@@ -456,7 +507,10 @@ fn a_press_after_the_follow_up_window_waits_out_the_recovery() {
 fn a_whiff_or_a_press_already_waiting_opens_no_follow_up() {
     // Facing away from the creature, the strike covers nobody.
     let mut whiff = Striker::new(0, NORTH);
-    whiff.send(ZoneCommand::Swing { facing: NORTH });
+    whiff.send(ZoneCommand::Swing {
+        facing: NORTH,
+        aim: None,
+    });
     whiff.run(120, contact);
     let events = whiff.zone.snapshot_for_player(1).unwrap().events;
     assert!(!rewarded(&events, StrikeReward::FollowUp));
@@ -469,9 +523,15 @@ fn a_whiff_or_a_press_already_waiting_opens_no_follow_up() {
     );
     // A press during the wind-up keeps the ordinary chain after the recovery.
     let mut eager = Striker::new(0, SOUTH);
-    eager.send(ZoneCommand::Swing { facing: SOUTH });
+    eager.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     eager.run(2, began);
-    eager.send(ZoneCommand::Swing { facing: SOUTH });
+    eager.send(ZoneCommand::Swing {
+        facing: SOUTH,
+        aim: None,
+    });
     eager.run(120, contact);
     assert_eq!(
         eager.zone.snapshot().unwrap().players[0]
@@ -590,7 +650,10 @@ mod graph {
     fn a_standing_strike_runs_through_its_wind_up_recovery_and_chain_window() {
         let mut warden = Striker::new(0, SOUTH);
         assert_eq!(warden.offense().action, None);
-        warden.send(ZoneCommand::Swing { facing: SOUTH });
+        warden.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
         warden.run(10, began);
         let offense = warden.offense();
         assert_eq!(
@@ -634,7 +697,10 @@ mod graph {
         let mut warden = Striker::new(0, SOUTH);
         warden.send(ZoneCommand::Jump);
         warden.tick();
-        warden.send(ZoneCommand::Swing { facing: SOUTH });
+        warden.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
         warden.run(10, began);
         // In the air the swing timer is still idle: the wind-up alone runs.
         let offense = warden.offense();
@@ -664,7 +730,10 @@ mod graph {
             Consequence::Suspend,
         ] {
             let mut warden = duel();
-            warden.send(ZoneCommand::Swing { facing: SOUTH });
+            warden.send(ZoneCommand::Swing {
+                facing: SOUTH,
+                aim: None,
+            });
             let (strikes, _) = warden.run(10, began);
             warden.stun(10, stun_graph(consequence));
             let inspection = warden.zone.action_inspection(1).unwrap();
@@ -705,7 +774,10 @@ mod graph {
     #[test]
     fn a_zone_restored_mid_recovery_reports_the_same_strike() {
         let mut original = Striker::new(0, SOUTH);
-        original.send(ZoneCommand::Swing { facing: SOUTH });
+        original.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
         original.run(120, contact);
         original.tick();
         let snapshot = original.zone.snapshot().unwrap();
@@ -729,7 +801,10 @@ mod graph {
         for _ in 0..20 {
             warden.tick();
         }
-        warden.send(ZoneCommand::Swing { facing: NORTH });
+        warden.send(ZoneCommand::Swing {
+            facing: NORTH,
+            aim: None,
+        });
         let (strikes, _) = warden.run(10, began);
         assert_eq!(strikes[0].variant, StrikeVariant::Running);
         warden.send(arena::stand(NORTH));
@@ -789,7 +864,10 @@ mod graph {
         for _ in 0..20 {
             warden.tick();
         }
-        warden.send(ZoneCommand::Swing { facing: NORTH });
+        warden.send(ZoneCommand::Swing {
+            facing: NORTH,
+            aim: None,
+        });
         let (strikes, _) = warden.run(10, began);
         assert_eq!(strikes[0].variant, StrikeVariant::First);
         let from = warden.position();
@@ -805,7 +883,10 @@ mod graph {
         for _ in 0..20 {
             warden.tick();
         }
-        warden.send(ZoneCommand::Swing { facing: NORTH });
+        warden.send(ZoneCommand::Swing {
+            facing: NORTH,
+            aim: None,
+        });
         let (strikes, _) = warden.run(10, began);
         assert_eq!(strikes[0].variant, StrikeVariant::Running);
         warden.send(arena::stand(NORTH));
@@ -824,7 +905,10 @@ mod graph {
         warden.zone.set_action_graph(graph).unwrap();
         warden.send(ZoneCommand::Jump);
         warden.tick();
-        warden.send(ZoneCommand::Swing { facing: NORTH });
+        warden.send(ZoneCommand::Swing {
+            facing: NORTH,
+            aim: None,
+        });
         let (strikes, _) = warden.run(10, began);
         assert_eq!(strikes[0].variant, StrikeVariant::Jumping);
         warden.send(arena::walk(NORTH));

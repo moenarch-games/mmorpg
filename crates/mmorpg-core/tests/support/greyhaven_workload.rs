@@ -322,7 +322,7 @@ pub fn commands(
                 zone.apply_command(
                     player.player_id,
                     sequence + 3,
-                    ZoneCommand::Swing { facing },
+                    ZoneCommand::Swing { facing, aim: None },
                 )?;
             }
         }

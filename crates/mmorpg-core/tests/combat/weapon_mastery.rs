@@ -163,7 +163,10 @@ impl Warden {
         while arena::aim_at(&self.zone, 1, FOE).is_some_and(|(_, distance)| distance > 260 * 260) {
             self.tick();
         }
-        self.send(ZoneCommand::Swing { facing: SOUTH });
+        self.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
         let mut began = None;
         for _ in 0..90 {
             for event in self.tick() {
@@ -260,7 +263,10 @@ impl Warden {
         self.ticks(120);
         self.send(ZoneCommand::Jump);
         self.ticks(6);
-        self.send(ZoneCommand::Swing { facing: EAST });
+        self.send(ZoneCommand::Swing {
+            facing: EAST,
+            aim: None,
+        });
         let movement = |zone: &ZoneSimulation| {
             zone.action_inspection(1).unwrap().regions
                 [mmorpg_core::action::Region::Movement as usize]
@@ -355,7 +361,10 @@ fn real_fights_unlock_the_leaping_slash_and_reload_keeps_it() {
     assert_eq!(again.iter().position(|o| *o == leaping), Some(opens));
     reloaded.send(ZoneCommand::Jump);
     reloaded.ticks(6);
-    reloaded.send(ZoneCommand::Swing { facing: EAST });
+    reloaded.send(ZoneCommand::Swing {
+        facing: EAST,
+        aim: None,
+    });
     while reloaded.zone.action_inspection(1).unwrap().regions
         [mmorpg_core::action::Region::Movement as usize]
         .action
@@ -384,7 +393,10 @@ fn swinging_at_air_an_unkilled_foe_or_trivial_foes_earns_nothing() {
     let mut warden = Warden::new(1);
     warden.send(arena::stand(EAST));
     for _ in 0..240 {
-        warden.send(ZoneCommand::Swing { facing: EAST });
+        warden.send(ZoneCommand::Swing {
+            facing: EAST,
+            aim: None,
+        });
         warden.ticks(30);
     }
     assert_eq!(warden.banked(), 0, "whiffs bank nothing");

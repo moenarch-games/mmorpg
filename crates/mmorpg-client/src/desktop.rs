@@ -794,8 +794,12 @@ impl App {
     fn swing(&mut self) {
         if self.connected() && !self.dead() {
             self.drop_power_draw();
-            self.input
-                .send_modify(|input| input.swings = input.swings.wrapping_add(1));
+            // The camera's pitch aims the slash high or low (#1319).
+            let aim = self.camera.swing_aim();
+            self.input.send_modify(|input| {
+                input.swings = input.swings.wrapping_add(1);
+                input.swing_aim = aim;
+            });
         }
     }
 

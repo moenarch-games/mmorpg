@@ -1555,7 +1555,13 @@ mod tests {
     fn a_scenario_replays_deterministically_and_compares() {
         let scenario = scenario(&[
             (2, ZoneCommand::Jump),
-            (10, ZoneCommand::Swing { facing: 0 }),
+            (
+                10,
+                ZoneCommand::Swing {
+                    facing: 0,
+                    aim: None,
+                },
+            ),
         ]);
         let baseline = Config::baseline();
         let first = run(&scenario, &baseline, &Network::LOCAL).unwrap();

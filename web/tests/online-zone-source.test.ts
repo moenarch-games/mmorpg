@@ -136,7 +136,7 @@ describe("OnlineZoneSource", () => {
       await frame(clock, source);
     }
     expect(host.applied.map(({ sequence, payload }) => [sequence, payload])).toEqual([
-      [1, CLASS_CHOICE], [2, `${P}030200000007`], [3, `${P}044000`], [4, `${P}048000`], [5, `${P}06`],
+      [1, CLASS_CHOICE], [2, `${P}030200000007`], [3, `${P}0440008000`], [4, `${P}0480008000`], [5, `${P}06`],
     ]);
   });
 
