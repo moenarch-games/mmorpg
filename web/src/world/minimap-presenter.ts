@@ -141,8 +141,8 @@ export class MinimapPresenter {
       this.#platform.whenIdle(() => this.#buildOnPage(scenery));
     };
     const source = minimapTerrainSource(scenery, this.#environment);
-    const heights = Int32Array.from(scenery.terrain.heights);
-    const biomes = Uint8Array.from(scenery.terrain.biomes);
+    const heights = scenery.terrain.heights.slice();
+    const biomes = scenery.terrain.biomes.slice();
     worker.postMessage({ source: { ...source, heights, biomes }, frame, vectors }, [heights.buffer, biomes.buffer]);
   }
 

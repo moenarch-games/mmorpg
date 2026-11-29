@@ -1,5 +1,6 @@
 import init, * as generated from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { DerivedWorldMessage, DerivedWorldRequest } from "./derived-world";
+import { sceneryExportParts } from "./scenery";
 
 /**
  * Derives the presented world's scenery, static scene and grass away from the page (#855), in this worker's own
@@ -43,7 +44,11 @@ async function derive(module: WebAssembly.Module): Promise<void> {
   generated.reliefAt(0, 0);
   if (grids) { generated.seedTerrainGrids(grids); }
   const terrain = generated.terrainGridCache();
-  scope.postMessage({ kind: "scenery", grids: terrain, scenery: generated.scenery() }, [terrain.buffer]);
+  const scenery = sceneryExportParts(generated.scenery());
+  scope.postMessage({ kind: "scenery", grids: terrain, scenery }, [
+    terrain.buffer, scenery.terrainHeights.buffer, scenery.terrainBiomes.buffer, scenery.farTerrainHeights.buffer,
+    scenery.farTerrainBiomes.buffer, scenery.props.buffer, scenery.structures.buffer,
+  ]);
   const vertices = generated.staticSceneVertices();
   const indices = generated.staticSceneIndices();
   const models = generated.staticSceneModels();

@@ -8,12 +8,13 @@ import "./wasm";
 const { ENVIRONMENT, environmentAt, skyAt } = await import("../../src/world/environment");
 const { zoneConstants } = await import("../../src/zone-constants");
 const { decodeScenery } = await import("../../src/world/scenery");
+const { exportParts } = await import("./scenery-fixture");
 const { SceneryFrame, buildSceneryScene } = await import("../../src/world/scenery-nodes");
 const { localZoneModule } = await import("./local-zone-module");
 const { lightingTables } = await import("../../src/world/lighting");
 
 const input = JSON.parse(await Bun.stdin.text());
-const scenery = decodeScenery(JSON.stringify(input.scenery));
+const scenery = decodeScenery(exportParts(input.scenery));
 const resources: Record<string, unknown> = {};
 const resourceObjects = new WeakMap<object, string>();
 const wasm = await localZoneModule();

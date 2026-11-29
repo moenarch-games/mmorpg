@@ -790,10 +790,65 @@ pub fn present_zone(zone: u32) -> u64 {
     scenery::hosted_scenery().content_revision
 }
 
-/// The versioned JSON scenery export of the presented content revision.
+/// The versioned scenery export of the presented content revision (#1085).
 #[wasm_bindgen]
-pub fn scenery() -> String {
-    scenery::hosted_scenery_json().to_owned()
+#[must_use]
+pub fn scenery() -> SceneryExport {
+    SceneryExport(std::borrow::Cow::Borrowed(scenery::hosted_scenery_export()))
+}
+
+/// A scenery export (`mmorpg.scenery`, #1085): its small metadata as JSON and its bulk fields as
+/// typed arrays, each read once by the browser's decoder.
+#[wasm_bindgen]
+pub struct SceneryExport(pub(crate) std::borrow::Cow<'static, scenery::SceneryExport>);
+
+#[wasm_bindgen]
+impl SceneryExport {
+    /// Every field but the bulk arrays, as JSON ([`scenery::SceneryExport::metadata_json`]).
+    #[must_use]
+    pub fn metadata(&self) -> String {
+        self.0.metadata_json()
+    }
+
+    /// The terrain grid's presentation heights in units, row-major (Z outer).
+    #[wasm_bindgen(js_name = terrainHeights)]
+    #[must_use]
+    pub fn terrain_heights(&self) -> Vec<i32> {
+        self.0.terrain.heights.clone()
+    }
+
+    /// The terrain grid's biome IDs, row-major.
+    #[wasm_bindgen(js_name = terrainBiomes)]
+    #[must_use]
+    pub fn terrain_biomes(&self) -> Vec<u8> {
+        self.0.terrain.biomes.clone()
+    }
+
+    /// The far ring's heights in units, row-major.
+    #[wasm_bindgen(js_name = farTerrainHeights)]
+    #[must_use]
+    pub fn far_terrain_heights(&self) -> Vec<i32> {
+        self.0.far_terrain.heights.clone()
+    }
+
+    /// The far ring's biome IDs, row-major.
+    #[wasm_bindgen(js_name = farTerrainBiomes)]
+    #[must_use]
+    pub fn far_terrain_biomes(&self) -> Vec<u8> {
+        self.0.far_terrain.biomes.clone()
+    }
+
+    /// The prop records, nine numbers each ([`scenery::PropRecord`]).
+    #[must_use]
+    pub fn props(&self) -> Vec<i32> {
+        self.0.prop_records()
+    }
+
+    /// The structures, eight numbers each ([`scenery::SceneryExport::structure_records`]).
+    #[must_use]
+    pub fn structures(&self) -> Vec<i32> {
+        self.0.structure_records()
+    }
 }
 
 /// The versioned JSON content catalog of the hosted content revision:
@@ -1035,14 +1090,6 @@ pub fn terrain_grid_cache() -> Vec<u8> {
 #[must_use]
 pub fn seed_terrain_grids(bytes: &[u8]) -> bool {
     scenery::seed_terrain_grids(bytes)
-}
-
-/// Reuses the [`scenery`] export another instance of this module derived (#855: the page's
-/// derivation worker): false, nothing seeded, for another content revision's or once built.
-#[wasm_bindgen(js_name = seedScenery)]
-#[must_use]
-pub fn seed_scenery(json: String) -> bool {
-    scenery::seed_scenery_json(json)
 }
 
 /// The hosted static scene without its geometry (`StaticScene::skeleton`, #855), for
@@ -1640,79 +1687,6 @@ impl WalkInSet {
     }
 }
 
-/// The Outpost kit buildings' asset-tooling entries (#420), `outpost.kit.<part>` with
-/// `/<variant>` unless it is `default`, placed by the presentation the native client shares.
-#[wasm_bindgen(js_name = outpostKitEntries)]
-#[must_use]
-pub fn outpost_kit_entries() -> Vec<String> {
-    mmorpg_presentation::outpost_kit::entries(scenery::hosted_scenery())
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The kit entry of each placed Outpost kit module, in [`outpost_kit_models`] order.
-#[wasm_bindgen(js_name = outpostKitKeys)]
-#[must_use]
-pub fn outpost_kit_keys() -> Vec<String> {
-    mmorpg_presentation::outpost_kit::parts(scenery::hosted_scenery())
-        .iter()
-        .map(|part| part.entry.to_owned())
-        .collect()
-}
-
-/// 16 column-major model floats per placed Outpost kit module.
-#[wasm_bindgen(js_name = outpostKitModels)]
-#[must_use]
-pub fn outpost_kit_models() -> Vec<f32> {
-    mmorpg_presentation::outpost_kit::parts(scenery::hosted_scenery())
-        .iter()
-        .flat_map(|part| part.model)
-        .collect()
-}
-
-/// Each placed Outpost kit module's building wear in [0, 1], in [`outpost_kit_models`] order: the
-/// browser blends it from the kit's wear masks.
-#[wasm_bindgen(js_name = outpostKitWear)]
-#[must_use]
-pub fn outpost_kit_wear() -> Vec<f32> {
-    mmorpg_presentation::outpost_kit::parts(scenery::hosted_scenery())
-        .iter()
-        .map(|part| part.wear)
-        .collect()
-}
-
-/// The market square's asset-tooling settlement-prop entries (#421), placed by the
-/// presentation the native client shares.
-#[wasm_bindgen(js_name = settlementPropEntries)]
-#[must_use]
-pub fn settlement_prop_entries() -> Vec<String> {
-    mmorpg_presentation::settlement_props::entries()
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The entry of each placed settlement prop, in [`settlement_prop_models`] order.
-#[wasm_bindgen(js_name = settlementPropKeys)]
-#[must_use]
-pub fn settlement_prop_keys() -> Vec<String> {
-    mmorpg_presentation::settlement_props::parts(scenery::hosted_scenery())
-        .iter()
-        .map(|part| part.entry.to_owned())
-        .collect()
-}
-
-/// 16 column-major model floats per placed settlement prop.
-#[wasm_bindgen(js_name = settlementPropModels)]
-#[must_use]
-pub fn settlement_prop_models() -> Vec<f32> {
-    mmorpg_presentation::settlement_props::parts(scenery::hosted_scenery())
-        .iter()
-        .flat_map(|part| part.model)
-        .collect()
-}
-
 /// A bundle drawn at fixed placements through the shared level selection: `"nature"`, the
 /// `greyhaven-nature` trees and bushes (#49), `"climbing"`, the climbing kit's ladders, ropes
 /// and ivy (#621), `"crag"`, the crag kit's rock modules (#668), `"gather"`, the ore veins
@@ -1837,14 +1811,103 @@ mod mixed_derivations {
     }
 }
 
-/// The bundle entries `kit` (`"nature"` or `"climbing"`) is drawn from (#49, #621).
+/// One placement as the generic kit API serves it: its bundle entry, model and building wear.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct KitPart {
+    entry: &'static str,
+    /// Column-major entry-to-world matrix, metres.
+    model: [f32; 16],
+    /// The building's wear in [0, 1] (the Outpost kit, #420); 0 for every other kit.
+    wear: f32,
+}
+
+/// A kit's bundle entries and placements for [`kit_entries`], [`kit_keys`], [`kit_models`] and
+/// [`kit_wear`] (#1085): every kit [`placed_kit`] knows, `"outpost"`, the Outpost kit buildings
+/// (#420, entries `outpost.kit.<part>` with `/<variant>` unless it is `default`), `"settlement"`,
+/// the market square's settlement props (#421), and `"ambient"`, Greyhaven's ambient animals
+/// (#419) at rest on their first waypoints (their poses come from [`ambient_animal_frame`]).
+fn kit_parts(
+    kit: &str,
+) -> Result<
+    (
+        &'static [&'static str],
+        std::borrow::Cow<'static, [KitPart]>,
+    ),
+    JsError,
+> {
+    use std::borrow::Cow;
+    type Parts = (Vec<&'static str>, Vec<KitPart>);
+    static OUTPOST: scenery::PerZone<Parts> = scenery::PerZone::new();
+    static SETTLEMENT: scenery::PerZone<Parts> = scenery::PerZone::new();
+    static AMBIENT: scenery::PerZone<Parts> = scenery::PerZone::new();
+    let parts = match kit {
+        "outpost" => OUTPOST.get(|_| {
+            let scenery = scenery::hosted_scenery();
+            let parts = mmorpg_presentation::outpost_kit::parts(scenery);
+            let parts = parts.iter().map(|part| KitPart {
+                entry: part.entry,
+                model: part.model,
+                wear: part.wear,
+            });
+            (
+                mmorpg_presentation::outpost_kit::entries(scenery),
+                parts.collect(),
+            )
+        }),
+        "settlement" => SETTLEMENT.get(|_| {
+            let parts = mmorpg_presentation::settlement_props::parts(scenery::hosted_scenery());
+            let parts = parts.iter().map(|part| KitPart {
+                entry: part.entry,
+                model: part.model,
+                wear: 0.,
+            });
+            (
+                mmorpg_presentation::settlement_props::entries(),
+                parts.collect(),
+            )
+        }),
+        "ambient" => AMBIENT.get(|_| {
+            let scenery = scenery::hosted_scenery();
+            if !scenery.greyhaven() {
+                return (Vec::new(), Vec::new());
+            }
+            let poses = mmorpg_presentation::ambient::poses(scenery, 0., false);
+            let parts: Vec<_> = poses
+                .iter()
+                .map(|pose| KitPart {
+                    entry: pose.key,
+                    model: pose.model,
+                    wear: 0.,
+                })
+                .collect();
+            let entries = parts
+                .iter()
+                .map(|part| part.entry)
+                .collect::<std::collections::BTreeSet<_>>();
+            (entries.into_iter().collect(), parts)
+        }),
+        lod => {
+            let (entries, placements) = placed_kit(lod)?;
+            let parts = placements.iter().map(|placement| KitPart {
+                entry: placement.entry,
+                model: placement.model,
+                wear: 0.,
+            });
+            return Ok((entries, Cow::Owned(parts.collect())));
+        }
+    };
+    Ok((&parts.0, Cow::Borrowed(&parts.1)))
+}
+
+/// The bundle entries `kit` is drawn from ([`kit_parts`]: a placed kit, `"outpost"`,
+/// `"settlement"` or `"ambient"`).
 ///
 /// # Errors
 ///
 /// For an unknown kit.
 #[wasm_bindgen(js_name = kitEntries)]
 pub fn kit_entries(kit: &str) -> Result<Vec<String>, JsError> {
-    Ok(placed_kit(kit)?
+    Ok(kit_parts(kit)?
         .0
         .iter()
         .map(|entry| (*entry).to_owned())
@@ -1858,10 +1921,10 @@ pub fn kit_entries(kit: &str) -> Result<Vec<String>, JsError> {
 /// For an unknown kit.
 #[wasm_bindgen(js_name = kitKeys)]
 pub fn kit_keys(kit: &str) -> Result<Vec<String>, JsError> {
-    Ok(placed_kit(kit)?
+    Ok(kit_parts(kit)?
         .1
         .iter()
-        .map(|placement| placement.entry.to_owned())
+        .map(|part| part.entry.to_owned())
         .collect())
 }
 
@@ -1872,11 +1935,22 @@ pub fn kit_keys(kit: &str) -> Result<Vec<String>, JsError> {
 /// For an unknown kit.
 #[wasm_bindgen(js_name = kitModels)]
 pub fn kit_models(kit: &str) -> Result<Vec<f32>, JsError> {
-    Ok(placed_kit(kit)?
+    Ok(kit_parts(kit)?
         .1
         .iter()
-        .flat_map(|placement| placement.model)
+        .flat_map(|part| part.model)
         .collect())
+}
+
+/// Each placement's building wear in [0, 1], in [`kit_models`] order: the browser blends the
+/// Outpost kit's from its wear masks (#420); 0 for every other kit's.
+///
+/// # Errors
+///
+/// For an unknown kit.
+#[wasm_bindgen(js_name = kitWear)]
+pub fn kit_wear(kit: &str) -> Result<Vec<f32>, JsError> {
+    Ok(kit_parts(kit)?.1.iter().map(|part| part.wear).collect())
 }
 
 /// A placed kit's layered surface (#732) from its bundle's descriptor, as JSON: the mask
@@ -2005,16 +2079,6 @@ pub(crate) fn shown_floats(shown: &[mmorpg_presentation::lod::Shown]) -> Vec<f32
         .collect()
 }
 
-/// Greyhaven's ambient animal entries (#419), in [`ambient_animal_frame`] order.
-#[wasm_bindgen(js_name = ambientAnimalEntries)]
-#[must_use]
-pub fn ambient_animal_entries() -> Vec<String> {
-    mmorpg_presentation::ambient::entries()
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
 /// The farm animal entry the zone's livestock (#1019) is drawn with: the farm sheep.
 #[wasm_bindgen(js_name = livestockSpecies)]
 #[must_use]
@@ -2032,20 +2096,7 @@ pub fn ambient_animal_clips() -> Vec<String> {
         .collect()
 }
 
-/// Feet of each ambient animal's first waypoint in units, `x, z` pairs.
-#[wasm_bindgen(js_name = ambientAnimalAnchors)]
-#[must_use]
-pub fn ambient_animal_anchors() -> Vec<i32> {
-    if !scenery::hosted_scenery().greyhaven() {
-        return Vec::new();
-    }
-    mmorpg_presentation::ambient::anchors()
-        .into_iter()
-        .flatten()
-        .collect()
-}
-
-/// Per ambient animal at `seconds`: 16 column-major model floats, the clip index and the clip
+/// Per ambient animal (`kitKeys("ambient")` order) at `seconds`: 16 column-major model floats, the clip index and the clip
 /// time. Without `animate` (reduced motion) each holds still.
 #[wasm_bindgen(js_name = ambientAnimalFrame)]
 #[must_use]
@@ -2171,7 +2222,7 @@ impl ArenaMovementPrediction {
     }
 }
 
-/// The walk-in cottages' roof parts among the Outpost kit placements ([`outpost_kit_keys`]):
+/// The walk-in cottages' roof parts among the Outpost kit placements (`kitKeys("outpost")`):
 /// per part, its placement index then its cottage's house collider, flat (#843).
 #[wasm_bindgen(js_name = cottageRoofs)]
 #[must_use]
@@ -2185,6 +2236,66 @@ pub fn cottage_roofs() -> Vec<u32> {
 #[cfg(test)]
 mod placed_kit_tests {
     use super::*;
+
+    /// The Outpost kit, the settlement props and the ambient animals (#1085) serve the generic kit
+    /// API what their bespoke exports served: the same entries, placements, models and wear, and
+    /// each animal rests on its first waypoint.
+    #[test]
+    fn folded_kits_serve_their_former_exports() {
+        use mmorpg_presentation::{ambient, outpost_kit, settlement_props};
+        let scenery = scenery::hosted_scenery();
+        let outpost = outpost_kit::parts(scenery);
+        assert_eq!(
+            kit_parts("outpost").unwrap().0,
+            outpost_kit::entries(scenery)
+        );
+        assert_eq!(
+            kit_parts("outpost")
+                .unwrap()
+                .1
+                .iter()
+                .map(|part| (part.entry, part.model, part.wear))
+                .collect::<Vec<_>>(),
+            outpost
+                .iter()
+                .map(|part| (part.entry, part.model, part.wear))
+                .collect::<Vec<_>>()
+        );
+        let settlement = settlement_props::parts(scenery);
+        assert_eq!(
+            kit_parts("settlement").unwrap().0,
+            settlement_props::entries()
+        );
+        assert_eq!(
+            kit_parts("settlement")
+                .unwrap()
+                .1
+                .iter()
+                .map(|part| (part.entry, part.model))
+                .collect::<Vec<_>>(),
+            settlement
+                .iter()
+                .map(|part| (part.entry, part.model))
+                .collect::<Vec<_>>()
+        );
+        let (entries, animals) = kit_parts("ambient").unwrap();
+        assert_eq!(
+            animals.iter().map(|part| part.entry).collect::<Vec<_>>(),
+            ambient::entries()
+        );
+        assert!(entries.is_sorted() && animals.iter().all(|part| entries.contains(&part.entry)));
+        let anchors: Vec<_> = animals
+            .iter()
+            .map(|part| {
+                [part.model[12], part.model[14]].map(|metres| (f64::from(metres) * 100.).round())
+            })
+            .collect();
+        let expected: Vec<_> = ambient::anchors()
+            .into_iter()
+            .map(|anchor| anchor.map(f64::from))
+            .collect();
+        assert_eq!(anchors, expected);
+    }
 
     /// The nature kit and the inventory's limestone, river and meadow kits share one derivation
     /// of the presented zone's mixed inventory whatever order they are first asked in (#1010),

@@ -1345,6 +1345,43 @@
       ]
     },
     {
+      "id": "scenery-decode",
+      "description": "Browser startup decode of the scenery export (#1085): the page reads the SceneryExport handle's parts once (or takes them from its derivation worker, #855), parses only the small metadata JSON and keeps the terrain grids' typed arrays as the decoded grids, so it creates no JS object or string per terrain sample. Measured over decodeScenery with the fixture export's near grid resized by web/tests/support/work/scenery-decode.ts: asserted by web/tests/scenery.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": { "terrain_samples": { "description": "samples of the near terrain grid (a square grid)" } },
+      "scalePoints": [{ "terrain_samples": 81 }, { "terrain_samples": 4096 }, { "terrain_samples": 65536 }],
+      "metrics": [
+        {
+          "name": "objects_per_terrain_sample",
+          "unit": "objects",
+          "signal": "operation-count",
+          "notes": "JS objects and strings the decoded scenery holds per near terrain sample beyond a 2 × 2 grid's.",
+          "budget": { "max": 0 }
+        },
+        {
+          "name": "terrain_sample_copies",
+          "unit": "samples",
+          "signal": "operation-count",
+          "notes": "Terrain heights and biomes (both grids) the decoded scenery holds anywhere but in the export's own typed arrays; the JSON decoder before #1085 copied every one and built a string per sample.",
+          "budget": { "max": 0 }
+        },
+        {
+          "name": "decoded_objects",
+          "unit": "objects",
+          "signal": "operation-count",
+          "notes": "JS objects and strings the decoded scenery holds: props, structures, roads, water, areas and the grids' shapes.",
+          "growth": [{ "dimension": "terrain_samples", "bound": "constant" }]
+        },
+        {
+          "name": "export_reads",
+          "unit": "calls",
+          "signal": "operation-count",
+          "notes": "SceneryExport handle reads: the metadata and six typed arrays, once each.",
+          "budget": { "max": 7 },
+          "growth": [{ "dimension": "terrain_samples", "bound": "constant" }]
+        }
+      ]
+    },
+    {
       "id": "hud-texts",
       "description": "Browser HUD texts (#1278): the combat HUD's status and feedback lines and the class HUD's target name come from mmorpg-client-model's texts through one mmorpg-wasm hudTexts call per projection, shared by both HUDs and every frame that shows the projection (Atlas 7.1.i1256). Measured over CombatHud and the shared reader by web/tests/support/work/hud-texts.ts: asserted by web/tests/hud-texts.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "frames": { "description": "frames that show each projection, each asking both HUDs" } },

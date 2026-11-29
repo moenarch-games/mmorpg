@@ -2,7 +2,7 @@ import { TICK_HZ } from "../replication";
 import { decodeCatalog, type ContentCatalog } from "./catalog";
 import type { LocalCharacters } from "./local-characters";
 import { LocalZoneSource, type LocalZoneHandle } from "./local-zone-source";
-import { createSceneryProvider, type SceneryContent, type SceneryProvider } from "./scenery";
+import { createSceneryProvider, type SceneryContent, type SceneryExportParts, type SceneryProvider } from "./scenery";
 
 /** The initialised wasm-bindgen module surface the local world needs. */
 export type LocalZoneModule = SceneryContent & {
@@ -24,23 +24,24 @@ export type LocalWorld = { source: LocalZoneSource; scenery: SceneryProvider; ca
 /**
  * The page's local zone source (resuming the browser's saved world on entry)
  * plus the scenery and content catalog of the same content revision.
- * Mismatched content stops entry instead of drawing or naming a different world.
+ * Mismatched content stops entry instead of drawing or naming a different world. `scenery` is the scenery export's parts
+ * when the page's derivation worker already read them (#855, #1085).
  */
-export function createLocalWorld(module: LocalZoneModule, characters: LocalCharacters): LocalWorld {
+export function createLocalWorld(module: LocalZoneModule, characters: LocalCharacters, scenery?: SceneryExportParts): LocalWorld {
   if (module.tickHz() !== TICK_HZ) {
     throw new Error(`The local zone runs at ${module.tickHz()} Hz, not the browser's ${TICK_HZ} Hz.`);
   }
-  const scenery = createSceneryProvider(module);
+  const provider = createSceneryProvider(module, scenery);
   const catalog = decodeCatalog(module.catalog());
   const revision = module.LocalZone.hostedContentRevision();
-  for (const [name, found] of [["Scenery", scenery.scenery.contentRevision], ["Catalog", catalog.contentRevision]] as const) {
+  for (const [name, found] of [["Scenery", provider.scenery.contentRevision], ["Catalog", catalog.contentRevision]] as const) {
     if (found !== revision) {
       throw new Error(`${name} content revision ${found} does not match zone revision ${revision}.`);
     }
   }
   const createZone = (checkpoint: Uint8Array | undefined) =>
     checkpoint ? module.LocalZone.fromCheckpoint(checkpoint) : module.LocalZone.withWorldSeed(freshWorldSeed());
-  return { source: new LocalZoneSource(createZone, characters), scenery, catalog };
+  return { source: new LocalZoneSource(createZone, characters), scenery: provider, catalog };
 }
 
 /**
