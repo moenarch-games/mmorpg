@@ -1031,10 +1031,14 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         content_revision: content.revision(),
         props: Vec::new(),
         surfaces: content.surfaces().to_vec(),
+        // The Outpost kit draws its buildings over their collision (#683), which is no surface.
         collision_surfaces: definition
             .static_meshes()
             .iter()
-            .filter(|mesh| !greyhaven_vale::is_boundary_wall(mesh))
+            .filter(|mesh| {
+                !greyhaven_vale::is_boundary_wall(mesh)
+                    && !greyhaven_vale::kit_buildings::is_part(mesh.id)
+            })
             .cloned()
             .collect(),
         roads,

@@ -57,8 +57,9 @@ mod tests {
         // river crayfish (#996), the Southwood stags (#997), the highland crags' outcrop
         // groups (#1195), the Redbrand Hollow's re-modelled cliffs (#1195) and its quarry (#1195), the
         // Sunken Shrine's sealed vault (#1019), the village basin rim's rock band (#1195) and the
-        // one biome palette the clients draw (#1268).
-        assert_eq!(before.stable_hash(), 0x8b4e_9321_328b_5559);
+        // one biome palette the clients draw (#1268) and the Outpost kit buildings' collision generated
+        // from their art (#683).
+        assert_eq!(before.stable_hash(), 0x1291_8b7c_2d17_6541);
         let original: Vec<_> = before
             .props
             .iter()

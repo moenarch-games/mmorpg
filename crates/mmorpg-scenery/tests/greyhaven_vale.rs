@@ -688,3 +688,85 @@ fn the_far_ring_continues_the_same_relief_into_distant_ranges() {
         assert!((beyond - edge).abs() <= 200, "z {z}: {edge} -> {beyond}");
     }
 }
+
+/// The Outpost kit's buildings collide as they are drawn (#683): every module the world dressing
+/// places for a closed house, the smithy, a walk-in cottage or a farmhouse stands exactly where
+/// its composition puts it in the frame the zone places the composition's generated collision
+/// at, turned with it.
+#[test]
+fn outpost_kit_buildings_are_drawn_where_they_collide() {
+    use greyhaven_vale::{cottages, kit_buildings};
+    let definition = greyhaven_vale_definition();
+    let mut frames = BTreeMap::new();
+    for mesh in definition.static_meshes() {
+        if kit_buildings::is_closed(mesh.id) {
+            let frame = kit_buildings::Frame {
+                origin: mesh.position,
+                quarters: kit_buildings::closed_quarters(mesh.id, mesh.position[2]),
+            };
+            frames.insert(mesh.id, (kit_buildings::closed_template(mesh.id), frame));
+        }
+    }
+    for cottage in cottages::cottages() {
+        frames.insert(cottage.house, (cottage.plan.template(), cottage.frame()));
+    }
+    let compositions: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../content/greyhaven/authoring/outpost-buildings.json"
+    ))
+    .unwrap();
+    let mut checked = 0;
+    for file in [
+        include_str!("../../../content/greyhaven/dressing/outpost.json"),
+        include_str!("../../../content/greyhaven/dressing/settlements.json"),
+    ] {
+        let dressing: serde_json::Value = serde_json::from_str(file).unwrap();
+        for placement in dressing["placements"].as_array().unwrap() {
+            if !placement["asset"]
+                .as_str()
+                .unwrap()
+                .starts_with("outpost.kit.")
+            {
+                continue;
+            }
+            let house = u32::try_from(placement["fallbackCollider"].as_u64().unwrap()).unwrap();
+            let (template, frame) = frames
+                .get(&house)
+                .unwrap_or_else(|| panic!("{placement}: no kit building {house} collides"));
+            let id = placement["id"].as_str().unwrap();
+            let module = compositions["templates"][*template]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|module| id.ends_with(&format!("-{}", module["id"].as_str().unwrap())))
+                .unwrap_or_else(|| panic!("{id}: not in the {template} composition"));
+            let local: Vec<i32> = module["position"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| i32::try_from(value.as_i64().unwrap()).unwrap())
+                .collect();
+            let turned = frame.turn([local[0], local[1], local[2]]);
+            let expected: [i32; 3] = std::array::from_fn(|axis| frame.origin[axis] + turned[axis]);
+            let position: Vec<i64> = placement["position"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value.as_i64().unwrap())
+                .collect();
+            assert_eq!(
+                position,
+                expected.map(i64::from).to_vec(),
+                "{id} is drawn away from its collision"
+            );
+            let quarters = (module["quarters"].as_u64().unwrap() + u64::from(frame.quarters)) % 4;
+            assert_eq!(
+                placement["yaw"].as_u64().unwrap(),
+                quarters * 16_384,
+                "{id}"
+            );
+            checked += 1;
+        }
+    }
+    // Seven closed buildings, sixteen cottages and six farmhouses.
+    assert_eq!(checked, 6 * 29 + 28 + 16 * 28 + 6 * 31);
+}
