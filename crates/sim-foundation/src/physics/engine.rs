@@ -1098,14 +1098,15 @@ impl World {
         self.engine
             .cast_shape(cast, filter, hits)
             .map_err(|failure| engine_error("grounded cast", failure))?;
-        let min_up = libm::cosf(self.settings.max_slope);
         let open = self.open_floor(body);
         Ok(hits
             .iter()
             .find(|hit| {
                 Some(hit.body) != open
                     && (hit.starts_overlapping || hit.normal.1 > 0.0)
-                    && hit.normal.1 >= min_up
+                    // Up within the slope limit and, on a mesh, some face at the touched point
+                    // too, so a palisade stake's tip is no ground (physics-engine #603, #683).
+                    && self.engine.walkable_support(hit, self.settings.max_slope)
                     && self
                         .games
                         .get(&hit.body.to_bits())
