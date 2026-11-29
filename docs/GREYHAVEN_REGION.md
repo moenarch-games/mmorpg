@@ -191,7 +191,11 @@ clip leaves the hands empty.
   the ford, Netter Ilsa mends nets in the square, and Trader Maren keeps a stall with the
   region's gear by day (#826): padded armour, the buckler and shortsword, and the level 6 mace,
   jerkin and cowl.
-- **Westmere Lodge:** Fisher Brann fishes the tarn and eats at the fire at noon.
+- **Westmere Lodge:** Fisher Brann fishes the tarn and eats at the fire at noon. Netmender Gerda
+  and Lodge Hand Orm work by the hall, and Drifter Ivo, a wary stranger, warms himself at the
+  fire (#1019). Angler Dunn is lost in the woods up the beck until a player leads him home, and
+  a climbable grey lookout rock stands beside the Crown Track where the woods give way to the
+  foothills.
 - **The hunters' camp:** Huntsman Edric Vale keeps the fire; Trapper Sela walks her lines in
   Southwood each morning. At 14:00 she goes back out with her spear to hunt at the far end of
   her line (#991). On a quiet day she comes home with her catch in a game bag. On a

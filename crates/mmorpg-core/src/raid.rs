@@ -320,6 +320,9 @@ pub struct RaidSite {
     pub civilians: Vec<Civilian>,
     /// The NPC whose [`crate::QuestObjective::Defend`] starts its defence (#1019), if any.
     pub steward: Option<NpcId>,
+    /// Its defence starts only at night, from dusk to dawn (#1019, *The Tarn's Quiet Night*);
+    /// by day the steward refuses with [`crate::ErrorCode::NotNight`].
+    pub night_only: bool,
 }
 
 impl RaidSite {

@@ -185,6 +185,9 @@ pub fn refusal_text(code: ErrorCode, resource: Option<ResourceKind>) -> String {
         ErrorCode::RewardsWithheld => {
             "Too many rewards are waiting to be paid here; one owed to you was withheld."
         }
+        ErrorCode::NotNight => {
+            "\"They come after dark, not before. Come back to keep watch once dusk falls.\""
+        }
     };
     text.into()
 }

@@ -255,6 +255,7 @@ pub fn lures() -> Vec<Lure> {
             spot,
             item: CRAYFISH_LURE,
             template: RIVER_CRAYFISH,
+            rises: None,
         })
         .collect()
 }

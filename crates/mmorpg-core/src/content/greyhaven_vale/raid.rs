@@ -128,6 +128,7 @@ pub fn millbrook_barn() -> RaidSite {
         civilians: super::millbrook_defence::civilians(),
         // Farmer Osric Mill starts its defence (#1019).
         steward: Some(super::quests::OSRIC_MILL),
+        night_only: false,
     }
 }
 

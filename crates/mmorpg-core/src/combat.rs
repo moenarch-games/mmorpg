@@ -1897,7 +1897,8 @@ impl ZoneSimulation {
                 || content.is_confrontation_foe(creature_id)
                 || content.is_prowler(creature_id)
                 || content.supply_patrol_of(creature_id).is_some()
-                || content.crossing_of(creature_id).is_some();
+                || content.crossing_of(creature_id).is_some()
+                || content.is_lure_risen(creature_id);
             if let Life::Despawned { died_at } = creature.life
                 && !waits_for_incident
                 && now >= died_at.saturating_add(u64::from(template.respawn_ticks))

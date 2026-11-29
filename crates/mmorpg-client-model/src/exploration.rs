@@ -332,7 +332,9 @@ fn quest_hints(content: &ZoneContent, sheet: &QuestSheet, areas: &[MapArea]) -> 
                 | QuestObjective::Recruit { npc }
                 | QuestObjective::Sight { npc }
                 | QuestObjective::Ambush { npc }
-                | QuestObjective::Crossing { npc } => content
+                | QuestObjective::Crossing { npc }
+                // Westmere's pedlar (#1019): a lead hints at where its NPC stands.
+                | QuestObjective::Lead { npc, .. } => content
                     .npc(npc)
                     .and_then(|npc| content.areas().area_at(npc.position[0], npc.position[1]))
                     .map(Area::id),

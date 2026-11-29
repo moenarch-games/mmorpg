@@ -31,6 +31,10 @@ pub struct Lure {
     pub spot: EvidenceId,
     pub item: ItemId,
     pub template: CreatureTemplateId,
+    /// A creature of `template` reserved for the bait (#1019, *Something in the Deep*): a cast
+    /// stands it while it is out of the world, and it goes for the caster. It never respawns on
+    /// its own, and one out of its fight leaves the world again.
+    pub rises: Option<CreatureId>,
 }
 
 /// A lure lying at its spot (#1019), canonical.
@@ -54,20 +58,30 @@ impl crate::ZoneSimulation {
         &mut self,
         player_id: PlayerId,
         lure: Lure,
-    ) -> Option<(ErrorCode, Option<crate::EntityRef>)> {
+    ) -> Result<Option<(ErrorCode, Option<crate::EntityRef>)>, ZoneError> {
         if !self
             .players
             .get(&player_id)
             .is_some_and(|player| player.inventory.count(lure.item) > 0)
         {
-            return Some((ErrorCode::MissingMaterials, None));
+            return Ok(Some((ErrorCode::MissingMaterials, None)));
         }
         let until = self.tick.saturating_add(u64::from(LURE_TICKS));
         self.lures.entry(lure.spot).or_insert(LureState {
             spot: lure.spot,
             until,
         });
-        None
+        // The bait raises its reserved creature (#1019) while that is out of the world.
+        if let Some(risen) = lure.rises
+            && self
+                .creatures
+                .get(&risen)
+                .is_some_and(|state| matches!(state.life, crate::creature::Life::Despawned { .. }))
+        {
+            self.spawn_creature(risen)?;
+            self.engage(risen, crate::EntityRef::Player(player_id), false)?;
+        }
+        Ok(None)
     }
 
     /// The facing toward the nearest lying lure drawing creature `id` standing at `here` (#1019),

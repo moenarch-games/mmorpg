@@ -18,7 +18,7 @@ fn defence_work_follows_the_raiders_and_not_the_idle_population() {
         // Greyhaven's two barricades, the fold's two hurdles, the mill's brake wheel and the ford's
         // barricade (#1019), every tick.
         assert_eq!(run.constructions_visited, 6, "{raiders}/{idle}: {run:?}");
-        // Millbrook and the granary (#1019), every tick, whichever is raided.
-        assert_eq!(run.raid_sites_visited, 2, "{raiders}/{idle}: {run:?}");
+        // Millbrook, the granary and Westmere Lodge (#1019), every tick, whichever is raided.
+        assert_eq!(run.raid_sites_visited, 3, "{raiders}/{idle}: {run:?}");
     }
 }

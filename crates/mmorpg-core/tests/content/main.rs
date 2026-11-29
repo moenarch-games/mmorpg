@@ -54,4 +54,5 @@ mod shrine_ledger;
 mod southwood_stag;
 mod starter_acceptance;
 mod sunken_shrine;
+mod westmere;
 mod wildlife_dens;

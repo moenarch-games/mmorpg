@@ -254,6 +254,22 @@ describe("quest state", () => {
     );
   });
 
+  test("labels Westmere's lead, keeps the stash's directions until it is heard and casts Brann's lure (#1019)", () => {
+    // *A Familiar Face* (quest 85): Interact at Drifter Ivo (NPC 67) asks for the lead; the stash's
+    // landmark directions show only once he told them, though it can be found without them.
+    const lead = "Learn where the net-cutters' stash is from Drifter Ivo, or find it yourself";
+    expect(objectiveViews(85, [0, 0]).map((objective) => objective.text)).toEqual([lead, "Find Netcutter's Hook: 0/1"]);
+    expect(objectiveViews(85, [1, 0]).map((objective) => objective.text)).toEqual([
+      `${lead} (done)`,
+      "Find Netcutter's Hook wrapped in oilcloth under the alders on the outflow's north bank, below the tarn: 0/1",
+    ]);
+    expect(questActionAt(sheet({ entries: [{ quest: 85, progress: [0, 0, 0] }] }), 67)).toBe(lead);
+    // *Something in the Deep* (quest 82): the lure is cast at the beck mouth's stake.
+    const stake = [-80600, -1911 + 90, -2300];
+    expect(evidenceInReach(sheet({ entries: [{ quest: 82, progress: [0, 0, 0] }] }), stake)).toBe(38);
+    expect(evidenceInReach(sheet({ entries: [{ quest: 81, progress: [0, 0, 0] }] }), stake)).toBeNull();
+  });
+
   test("labels the delivery and finds the load Interact lifts through the shared rule (#1077)", () => {
     // Hilda's *The Last Sack* (quest 43): the sack on the Wolfrun cart, carried to Osric.
     expect(objectiveViews(43, [0]).map((objective) => objective.text)).toEqual([

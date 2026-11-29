@@ -190,6 +190,8 @@ pub enum ErrorCode {
     /// A payout the zone owed this player found the zone's waiting-payout backlog full (#1153):
     /// it is withheld, its receipt unspent, so the same reward may be earned again.
     RewardsWithheld,
+    /// The steward keeps watch only at night (#1019): ask again after dusk.
+    NotNight,
 }
 
 /// One feedback event addressed to a player.

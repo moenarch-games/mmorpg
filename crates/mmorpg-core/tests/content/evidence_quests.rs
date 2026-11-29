@@ -259,9 +259,24 @@ fn every_evidence_spot_has_its_art_and_its_quest() {
     // shrine and ledger (47–50), slice 4a's farmland stories (51, 52, 54, 56–58), slice 4b's
     // flock (53, 55), slice 4c's missing family and granary (59–62), slice 5a's ring and
     // barrow (63–66), slice 5b's debt and Downs road (67–70), slice 6a's village and river (71,
-    // 72, 74, 75, 77) and slice 6b's crossings under threat (73, 76, 78, 79).
-    assert_eq!(content.quests().len(), 79);
-    assert_eq!(content.evidence().len(), 34);
+    // 72, 74, 75, 77), slice 6b's crossings under threat (73, 76, 78, 79) and slice 7's Westmere
+    // Tarn (80–86).
+    assert_eq!(content.quests().len(), 86);
+    assert_eq!(content.evidence().len(), 42);
+    // The top of the climbable dressing rock a spot stands on (#1019, Westmere's lookout rock),
+    // or the ground.
+    let rocks = greyhaven_vale::fort::dressing_meshes();
+    let floor = |at: [i32; 3]| {
+        rocks
+            .iter()
+            .filter(|mesh| {
+                let (dx, dz) = (mesh.position[0] - at[0], mesh.position[2] - at[2]);
+                f64::from(dx).hypot(f64::from(dz)) <= 150.0
+            })
+            .map(|mesh| mesh.position[1] + mesh.vertices.iter().map(|v| v[1]).max().unwrap_or(0))
+            .max()
+            .unwrap_or_else(|| content.definition().ground_at(at[0], at[2]))
+    };
     for spot in content.evidence() {
         let art = placements.iter().find(|placement| {
             let (dx, dz) = (
@@ -277,7 +292,7 @@ fn every_evidence_spot_has_its_art_and_its_quest() {
             "{}: art within 1 m only when in plain sight",
             spot.name
         );
-        let ground = content.definition().ground_at(spot.at[0], spot.at[2]);
+        let ground = floor(spot.at);
         assert!(
             (spot.at[1] - ground).abs() <= 50,
             "{} ({:?}) floats off the ground at {ground}",

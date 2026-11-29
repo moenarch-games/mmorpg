@@ -43,7 +43,13 @@ fn tick_work_counts_real_ai_and_engine_work_without_entering_recovery() {
             .crossings()
             .iter()
             .map(|crossing| crossing.raiders.len())
-            .sum::<usize>();
+            .sum::<usize>()
+        // Old Tarnjaw (#1019) until Brann's lure raises it.
+        + content
+            .lures()
+            .iter()
+            .filter(|lure| lure.rises.is_some())
+            .count();
     // Far-away idle creatures sleep and near ones decide on their staggered tick (#814).
     let thinking = content.creature_spawns().len() - props - raiders;
     assert!(0 < work.creature_ai_evaluations && work.creature_ai_evaluations < thinking);

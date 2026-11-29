@@ -807,6 +807,77 @@
       "prerequisite": 73,
       "objectives": [{"build": {"piece": 11}}, {"crossing": {"npc": 64}}],
       "rewards": {"experience": 500, "copper": 35, "choices": []}
+    },
+    {
+      "id": 80,
+      "name": "Brann's Torn Nets",
+      "text": "Someone's been at my nets. Look over the one on the drying frame by the shore and the one still caught on my stake in the shallows north of the jetty, and tell me what did it.",
+      "giver": 31,
+      "ender": 31,
+      "prerequisite": 20,
+      "objectives": [{"inspect": {"spot": 35}}, {"inspect": {"spot": 36}}],
+      "rewards": {"experience": 250, "copper": 15, "choices": []}
+    },
+    {
+      "id": 81,
+      "name": "The Weight Beneath",
+      "text": "Whatever bit that net dragged its lead weight down with it. It lies on the tarn's bed past the jetty, deep where the lurkers keep. Hold your breath, dive and bring it up.",
+      "giver": 31,
+      "ender": 31,
+      "prerequisite": 80,
+      "objectives": [{"find": {"spot": 37, "item": 52}}],
+      "rewards": {"experience": 300, "copper": 20, "choices": []}
+    },
+    {
+      "id": 82,
+      "name": "Something in the Deep",
+      "text": "Those were no lurker's teeth. Cast this gut-baited lure at the stake where the beck runs into the tarn, and kill what rises for it. My father called it Old Tarnjaw.",
+      "giver": 31,
+      "ender": 31,
+      "prerequisite": 81,
+      "objectives": [{"kill": {"template": 34, "count": 1}}],
+      "supplies": [{"item": 53}],
+      "rewards": {"experience": 450, "copper": 30, "choices": [6, 9]}
+    },
+    {
+      "id": 83,
+      "name": "The Crown Track",
+      "text": "If men come down on the lodge, they come by the Crown Track. A grey rock stands beside it where the woods give way to the foothills. Climb it, sketch the track from the top and bring me the sketch.",
+      "giver": 31,
+      "ender": 31,
+      "prerequisite": 20,
+      "objectives": [{"transcribe": {"spot": 39, "item": 54}}],
+      "rewards": {"experience": 350, "copper": 25, "choices": []}
+    },
+    {
+      "id": 84,
+      "name": "The Lost Angler",
+      "text": "Dunn went fishing on the north shore yesterday and never came back. Find where he left the water, follow him up the beck's east side, and lead him home to the lodge.",
+      "giver": 31,
+      "ender": 31,
+      "prerequisite": 20,
+      "objectives": [{"inspect": {"spot": 40}}, {"inspect": {"spot": 41}}, {"escort": {"npc": 66, "area": 16}}],
+      "rewards": {"experience": 400, "copper": 25, "choices": []}
+    },
+    {
+      "id": 85,
+      "name": "A Familiar Face",
+      "text": "That drifter by my fire: I know his face, and he knows who cut my nets. He talks only to those the hunters trust, or a friend of theirs. Or find the cutters' stash yourself, along the outflow.",
+      "giver": 31,
+      "ender": 31,
+      "prerequisite": 80,
+      "objectives": [{"lead": {"npc": 67, "spot": 42}}, {"find": {"spot": 42, "item": 55}}],
+      "rewards": {"experience": 400, "copper": 25, "choices": []}
+    },
+    {
+      "id": 86,
+      "name": "The Tarn's Quiet Night",
+      "text": "Found out, they'll come for the lodge. Come back after dusk and keep watch with Gerda and Orm until the Redbrands give up, then help mend what they wrecked.",
+      "giver": 31,
+      "ender": 31,
+      "prerequisite": 85,
+      "objectives": [{"defend": {"npc": 31}}, {"aid": {"chore": "mend", "count": 1}}],
+      "rewards": {"experience": 550, "copper": 40, "choices": [8, 5]}
     }
   ],
   "departures": [
@@ -816,7 +887,8 @@
   "attitudes": [
     {"npc": 13, "distrusts": ["arcanist", "necromancer"], "sponsor": true, "recommendation": 36},
     {"npc": 49, "distrusts": ["necromancer"], "sponsor": true, "recommendation": 58},
-    {"npc": 24, "distrusts": [], "arcane": true, "sponsor": true, "recommendation": 15}
+    {"npc": 24, "distrusts": [], "arcane": true, "sponsor": true, "recommendation": 15},
+    {"npc": 67, "distrusts": [], "wary": true, "sponsor": true, "recommendation": 24}
   ],
   "confrontations": [
     {"npc": 45, "evidence": 41, "foe": 2930},
@@ -856,7 +928,15 @@
     {"id": 31, "name": "the alder roots", "at": [103200, 518, 26500], "reach": 200, "directions": "in sailcloth among the alder roots, upstream of the boatman's mooring"},
     {"id": 32, "name": "the casting stake by the first crayfish", "at": [93351, 487, 24371], "reach": 200},
     {"id": 33, "name": "the casting stake by the second crayfish", "at": [95351, 507, 24791], "reach": 200},
-    {"id": 34, "name": "the casting stake by the third crayfish", "at": [97351, 487, 25211], "reach": 200}
+    {"id": 34, "name": "the casting stake by the third crayfish", "at": [97351, 487, 25211], "reach": 200},
+    {"id": 35, "name": "the cut net on the drying frame", "at": [-70050, -1829, 4250], "reach": 200},
+    {"id": 36, "name": "the bitten net on Brann's stake", "at": [-71200, -2031, 2800], "reach": 250},
+    {"id": 37, "name": "the tarn's deep bed", "at": [-77000, -2377, 3500], "reach": 200, "directions": "on the tarn's bed some fifty paces straight out from the jetty's end, in the deep water"},
+    {"id": 38, "name": "the casting stake at the beck's mouth", "at": [-80600, -1911, -2300], "reach": 200},
+    {"id": 39, "name": "the lookout rock's crown", "at": [-71960, 3030, -29260], "reach": 120},
+    {"id": 40, "name": "Dunn's creel on the north shore", "at": [-77500, -997, -3600], "reach": 250},
+    {"id": 41, "name": "a cold fire up the beck's east side", "at": [-77800, 464, -14000], "reach": 250},
+    {"id": 42, "name": "the net-cutters' stash", "at": [-94600, -1512, 6700], "reach": 200, "directions": "wrapped in oilcloth under the alders on the outflow's north bank, below the tarn"}
   ],
   "loads": [
     {"id": 1, "name": "the last sack", "kind": "sack", "at": [-6210, 1049, 1030], "reach": 300},

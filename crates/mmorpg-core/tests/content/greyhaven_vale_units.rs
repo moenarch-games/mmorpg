@@ -468,6 +468,19 @@ fn templates_follow_the_design_contract() {
                 2400,
                 60000
             ),
+            // Westmere Tarn's great lurker (#1019), raised only by Brann's lure.
+            (
+                "Old Tarnjaw",
+                Mirefin,
+                Aggressive,
+                [4, 4],
+                false,
+                210,
+                0,
+                [5, 9],
+                2600,
+                60000
+            ),
         ]
     );
     let wolf = content
@@ -495,6 +508,8 @@ fn spawns_populate_their_subzones() {
             || content.supply_patrol_of(spawn.id).is_some()
             // Fenford's crossing raiders (#1019) only while Carter Aldo crosses.
             || content.crossing_of(spawn.id).is_some()
+            // Old Tarnjaw (#1019) only once Brann's lure raises it.
+            || content.is_lure_risen(spawn.id)
         {
             continue;
         }
@@ -900,6 +915,28 @@ fn npcs_stand_at_their_posts() {
                 NpcRole::Resident,
                 Some(greyhaven_vale::marsh::MARSH_LAKE_WETLANDS)
             ),
+            // Westmere's lost angler up the beck, the pedlar at the lodge's fire and the two
+            // lodge hands (#1019).
+            (
+                "Angler Dunn",
+                NpcRole::Resident,
+                Some(greyhaven_vale::wilds::WESTMERE_WOODS)
+            ),
+            (
+                "Drifter Ivo",
+                NpcRole::Resident,
+                Some(greyhaven_vale::settlements::WESTMERE_LODGE)
+            ),
+            (
+                "Netmender Gerda",
+                NpcRole::Resident,
+                Some(greyhaven_vale::settlements::WESTMERE_LODGE)
+            ),
+            (
+                "Lodge Hand Orm",
+                NpcRole::Resident,
+                Some(greyhaven_vale::settlements::WESTMERE_LODGE)
+            ),
         ])
         .collect::<Vec<_>>()
     );
@@ -938,6 +975,8 @@ fn the_hosted_zone_spawns_every_creature_and_rests_deterministically() {
             || content.supply_patrol_of(spawn.id).is_some()
             // Fenford's crossing raiders (#1019) only while Carter Aldo crosses.
             || content.crossing_of(spawn.id).is_some()
+            // Old Tarnjaw (#1019) only once Brann's lure raises it.
+            || content.is_lure_risen(spawn.id)
         {
             assert!(matches!(
                 creature.life,
@@ -1059,6 +1098,8 @@ fn the_hosted_zone_spawns_every_creature_and_rests_deterministically() {
             || content.supply_patrol_of(spawn.id).is_some()
             // Fenford's crossing raiders (#1019) only while Carter Aldo crosses.
             || content.crossing_of(spawn.id).is_some()
+            // Old Tarnjaw (#1019) only once Brann's lure raises it.
+            || content.is_lure_risen(spawn.id)
             || content
                 .dens()
                 .iter()

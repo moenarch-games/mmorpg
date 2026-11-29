@@ -41,7 +41,7 @@ pub struct ItemTemplate {
 /// Starter catalog, in stable ID order. Equippable items stack to one;
 /// consumable effects, prices and loot tables are separate rules. Quest
 /// items are plain bag items that quest content names as collect objectives.
-pub const ITEM_CATALOG: [ItemTemplate; 51] = [
+pub const ITEM_CATALOG: [ItemTemplate; 55] = [
     ItemTemplate {
         id: ItemId::new(1),
         name: "Torn Fur",
@@ -530,6 +530,42 @@ pub const ITEM_CATALOG: [ItemTemplate; 51] = [
     ItemTemplate {
         id: ItemId::new(51),
         name: "Crayfish Lure",
+        max_stack: 1,
+        slot: None,
+        weapon: None,
+        stats: ItemStats::NONE,
+    },
+    // Westmere Tarn's quest items (#1019), all worth nothing to a vendor: the lead weight off
+    // Brann's bitten net, found on the tarn's bed; his gut-baited lure that raises Old Tarnjaw;
+    // the sketch of the Crown Track made on the lookout rock; and the hook knife from the
+    // net-cutters' stash.
+    ItemTemplate {
+        id: ItemId::new(52),
+        name: "Brann's Net Weight",
+        max_stack: 1,
+        slot: None,
+        weapon: None,
+        stats: ItemStats::NONE,
+    },
+    ItemTemplate {
+        id: ItemId::new(53),
+        name: "Tarn Lure",
+        max_stack: 1,
+        slot: None,
+        weapon: None,
+        stats: ItemStats::NONE,
+    },
+    ItemTemplate {
+        id: ItemId::new(54),
+        name: "Crown Track Sketch",
+        max_stack: 1,
+        slot: None,
+        weapon: None,
+        stats: ItemStats::NONE,
+    },
+    ItemTemplate {
+        id: ItemId::new(55),
+        name: "Netcutter's Hook",
         max_stack: 1,
         slot: None,
         weapon: None,
