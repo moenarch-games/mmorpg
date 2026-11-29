@@ -31,6 +31,21 @@ The zone only ever reads the committed file, so a new art release never changes 
 on its own. The asset meshes are closed and outward wound and leave the apron and rubble out,
 so characters walk onto them.
 
+`outpost-buildings.json` is generated the same way for the Outpost kit's buildings (#683, owner
+decision 2026-11-29: structures collide as their models are drawn). `python3
+content/greyhaven/authoring/building_collision.py` turns each module of the house, smithy and
+farmhouse compositions (`content/greyhaven/authoring/outpost-buildings.json`) into the
+composition's frame as its descriptor's collision proxies: walls round the doorway, corner posts,
+triangular gables, the roof's pitched prisms, the chimney and the door leaf, each marked as inside
+the footprint, outside it or the door. `greyhaven_vale::kit_buildings` places them at every
+building's frame. A walk-in cottage or farmhouse is one mesh per module with its door left out
+(`ids::COTTAGE_MODULES`); a closed Outpost house, a layout house or the smithy is one mesh with
+the house's own ID for its footprint and shut door (so its bounds stay its footprint up to the
+ridge) plus its corner posts, chimney and verges (`ids::OUTPOST_HOUSE_PARTS`). The layout moves
+and copies the houses' boxes and its compile places their collision where they end up, and a
+scenery test checks that every module the world dressing draws stands in the frame its collision
+does. The kit draws these meshes, so scenery leaves them out of its drawn collision surfaces.
+
 `cave::collision_meshes()` embeds the JSON at compile time; `base_definition()`
 adds it through `ZoneDefinition::with_static_meshes()`. Outpost layout compilation
 preserves those meshes. Validation rejects duplicate/overlapping IDs, invalid

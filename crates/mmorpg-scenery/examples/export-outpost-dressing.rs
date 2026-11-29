@@ -1,5 +1,8 @@
 //! Offline Outpost layout + composition data → committed world dressing (#683).
-//! Runtime clients read only the committed result; hosts read only existing core collision.
+//! Runtime clients read only the committed result; hosts read only core collision, which places
+//! each composition's collision generated from the kit's art in the same frame
+//! (`greyhaven_vale::kit_buildings`).
+use mmorpg_core::greyhaven_vale::kit_buildings;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -39,7 +42,7 @@ fn turn([x, z]: [i32; 2], quarters: u8) -> [i32; 2] {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (_, scenery) = mmorpg_scenery::layout::exporter_input(std::env::args().nth(1))?;
+    let (definition, scenery) = mmorpg_scenery::layout::exporter_input(std::env::args().nth(1))?;
     let mut compositions: Compositions = serde_json::from_str(include_str!(
         "../../../content/greyhaven/authoring/outpost-buildings.json"
     ))?;
@@ -52,41 +55,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 collider,
                 template: "house".to_owned(),
                 half: [400, 300],
-                quarters: if prop.position[2] >= 2800 { 2 } else { 0 },
+                quarters: kit_buildings::closed_quarters(collider, prop.position[2]),
             })
         }));
     let mut placements = Vec::new();
     for building in compositions.buildings {
-        let Some(prop) = scenery
-            .props
+        // Each building is drawn in the frame its kit collision stands in (#683): its mesh's
+        // position is the frame's origin.
+        let Some(mesh) = definition
+            .static_meshes()
             .iter()
-            .find(|p| p.collider == Some(building.collider))
+            .find(|mesh| mesh.id == building.collider)
         else {
             // Layout tombstones suppress base houses.
             continue;
         };
-        let [hx, _, hz] = prop.half_extents;
-        if [hx, hz] != turn(building.half, building.quarters).map(i32::abs) {
+        let frame = kit_buildings::Frame {
+            origin: mesh.position,
+            quarters: kit_buildings::closed_quarters(mesh.id, mesh.position[2]),
+        };
+        if building.template != kit_buildings::closed_template(building.collider)
+            || building.quarters != frame.quarters
+        {
+            return Err(format!(
+                "{}: composition or turn differs from its collision",
+                building.collider
+            )
+            .into());
+        }
+        let half = turn(building.half, building.quarters).map(i32::abs);
+        let bounds = mesh.bounds()?;
+        if half != [bounds.half_extents[0], bounds.half_extents[2]] {
             return Err(format!(
                 "{}: composition footprint differs from collision",
                 building.collider
             )
             .into());
         }
-        let [cx, cy, cz] = prop.position;
-        let cy = cy + scenery.height_at(cx, cz);
         let modules = compositions
             .templates
             .get(&building.template)
             .ok_or("unknown Outpost composition")?;
         let wear = (building.collider.wrapping_mul(0x9E37_79B1) >> 24) as u8;
         for module in modules {
-            let [x, y, z] = module.position;
-            let [dx, dz] = turn([x, z], building.quarters);
+            let [dx, dy, dz] = frame.turn(module.position);
+            let [cx, cy, cz] = frame.origin;
             placements.push(json!({
                 "id": format!("outpost-{}-{}", building.collider, module.id),
                 "asset": module.asset,
-                "position": [cx + dx, cy + y, cz + dz],
+                "position": [cx + dx, cy + dy, cz + dz],
                 "yaw": u16::from((module.quarters + building.quarters) % 4) * mmorpg_core::trig::YAW_QUARTER_TURN,
                 "scale": [1000, 1000, 1000],
                 "fallbackCollider": building.collider,

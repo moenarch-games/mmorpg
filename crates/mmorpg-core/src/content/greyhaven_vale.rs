@@ -52,6 +52,7 @@ pub mod highland_bandits;
 pub mod highlands;
 pub mod hunt;
 pub mod inn;
+pub mod kit_buildings;
 pub mod landmarks;
 pub mod landscape;
 pub mod layout;
@@ -328,6 +329,14 @@ pub mod ids {
     /// The village basin's rim rock band (#1195): its segments round the basin, in
     /// [`super::basin_rim`] order.
     pub const BASIN_RIM: RangeInclusive<u32> = 45_000..=45_099;
+    /// The walk-in cottages' and farmhouses' Outpost kit modules (#683): 32 IDs each, in
+    /// [`super::cottages::cottages`] order, generated from the kit's art
+    /// ([`super::kit_buildings`]).
+    pub const COTTAGE_MODULES: RangeInclusive<u32> = 46_000..=46_999;
+    /// The closed Outpost houses' and the smithy's corner posts, chimneys and verges outside
+    /// their footprints (#683): eight IDs each, the smithy's, houses 104–106's, then the layout
+    /// houses' from 60 000 ([`super::kit_buildings`]).
+    pub const OUTPOST_HOUSE_PARTS: RangeInclusive<u32> = 47_000..=47_999;
 }
 
 /// One region's tables (#542): its named areas' footprints, its roads and its own colliders.
@@ -2151,9 +2160,15 @@ static VALE_DEFINITION: LazyLock<ZoneDefinition> =
     LazyLock::new(|| layout::compile(layout::SOURCE).expect("committed Outpost layout is valid"));
 
 fn build_base_definition() -> ZoneDefinition {
-    ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, COLLIDERS.clone())
-        .and_then(|definition| definition.with_terrain(TERRAIN.clone()))
-        .and_then(|definition| {
+    // The closed Outpost houses and the smithy collide as their kit draws them (#683).
+    let mut colliders = COLLIDERS.clone();
+    kit_buildings::replace_closed(&mut colliders)
+        .and_then(|houses| {
+            ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders)
+                .and_then(|definition| definition.with_terrain(TERRAIN.clone()))
+                .map(|definition| (definition, houses))
+        })
+        .and_then(|(definition, houses)| {
             definition.with_static_meshes(
                 cave::collision_meshes()
                     .into_iter()
@@ -2161,11 +2176,22 @@ fn build_base_definition() -> ZoneDefinition {
                     .chain(fort::meshes())
                     .chain(shrine::collision_meshes())
                     .chain(roofs::meshes())
+                    .chain(cottages::meshes())
+                    .chain(houses)
                     .chain(boundary_walls())
                     .collect(),
             )
         })
         .expect("built-in Greyhaven Vale content is valid")
+}
+
+/// The closed Outpost houses' and the smithy's boxes (#683) the base content replaced with their
+/// kit's collision: the footprints a layout moves and copies.
+fn closed_house_boxes() -> impl Iterator<Item = StaticCollider> {
+    COLLIDERS
+        .iter()
+        .filter(|collider| kit_buildings::is_closed(collider.id))
+        .cloned()
 }
 
 pub fn greyhaven_vale_definition() -> ZoneDefinition {

@@ -160,7 +160,8 @@ is in `manifest.json`. Set the served path with `--tiles-url`.
 
 The validated Blender export also writes `content/greyhaven/dressing/outpost.json`
 from the candidate layout before either file is replaced. Review and commit both
-files together. It preserves the existing closed-building gameplay collision;
+files together. The houses and the smithy collide as their kit draws them: the zone places
+each composition's collision, generated from the kit's art, where the layout puts the house (#683);
 `fallbackCollider` only hides each blockout while the kit is drawn, and `wear`
 is cosmetic. Clients read the committed placements through shared world dressing,
 without composing module transforms from collider footprints at runtime.
@@ -176,9 +177,11 @@ cargo run --quiet --locked -p mmorpg-scenery --example export-outpost-dressing >
 
 The command accepts an optional layout path for offline candidate generation.
 It emits persistent per-building/module IDs, exact unit transforms and the original
-wear values. The committed dressing is its generated output; make durable prefab
+wear values, in the frames the houses' collision stands in. The committed dressing is its
+generated output; make durable prefab
 edits in the authoring templates rather than editing that output before an export.
-Art regeneration never changes authoritative collision. The editor's existing
+Art regeneration never changes authoritative collision: after a template edit, also rerun
+`python3 content/greyhaven/authoring/building_collision.py` and review its diff. The editor's existing
 layout JSON and core validator contract remain unchanged.
 
 ## Market kit dressing
