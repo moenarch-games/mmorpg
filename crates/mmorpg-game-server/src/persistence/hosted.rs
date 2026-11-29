@@ -840,7 +840,10 @@ impl State {
         }
         // Transfer steps that commit with this tick (#1139): take-backs first,
         // then the begun handoffs of the characters this tick has frozen.
-        let frozen = transit::freezes(&batch.journal, &mut TransitWork::default());
+        // Bookkeeping work per tick: one look per journal record, one step
+        // per binding (`zone-transit-tick` in .performance/contract.json).
+        let mut work = TransitWork::default();
+        let frozen = transit::freezes(batch.journal.records(), &mut work);
         let mut transfers = TickTransfers::default();
         let mut cancel_replies = Vec::new();
         let mut begin_requests = Vec::new();
@@ -874,6 +877,7 @@ impl State {
                 binding.seen,
                 presence,
                 frozen.get(&binding.player).copied(),
+                &mut work,
             )
             .map_err(error)?;
             binding.transit = transit;

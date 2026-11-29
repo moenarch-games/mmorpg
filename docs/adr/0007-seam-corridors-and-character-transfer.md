@@ -70,6 +70,23 @@ Formats: command tag 30 (`UseWaystone`), canonical intent 23, error codes 36 and
 
 **The journey.** `scripts/smoke-handoff.py` starts PostgreSQL 17 in Docker, two handoff hosts for Seam Test West and East, and the native client's headless `--autopilot`: the character unlocks West's stone, walks through the seam to East, unlocks East's stone and teleports back to West, each time following the redirect to the other host.
 
+## Durable zone worker (#1139, part 1)
+
+The persistence host's storage worker (`persistence::hosted`) keeps its characters as bindings it writes inside each tick's `commit_tick` transaction, not in the handoff host's storage. Part 1 lets the handoff steps run against that worker; host modes are unchanged until part 2 joins them.
+
+**One store seam.** The handoff steps reach the character store through `handoff::HandoffStore` (begin, complete, cancel, pending, retire). `CharacterStore` and the handoff host's `DevCharacterStorage` implement it, so the trusted-LAN handoff host behaves as before. The worker implements it through `HostedHandoffs`, a blocking client of the worker thread.
+
+**Phases journalled with ticks.** Each binding has a transit state (`transit::Transit`: Resident, Frozen, Departing, Returning), decided per tick by the pure `transit::step`. Frozen and staged transfers stay host-phase state; the canonical layout does not change.
+
+- **Freeze:** the tick whose journal applied the freeze host input (`transit::freezes`) holds the binding: neither written nor released, so the source's lease stays current. `begin_handoff` is queued and commits in the same transaction as a tick's journal row, never on its own.
+- **Take-back:** `cancel_handoff` commits with the next tick, before the restored player's next record write.
+- **Acceptance:** the destination's `complete_handoff` runs fenced through the worker's characters under the destination's grant and records an arrival. A claim adopts it, and the activating tick writes it. An arrival nobody claims is released (`release_arrival`).
+- **Retirement:** drops the source's binding without a write.
+
+Every transfer step runs under the worker's fence check (`ensure_writer_in` when directory fencing is on) and its local permit. Suspension is refused while the zone holds transfers in flight. Recovery is unchanged: whoever next claims the character runs `resolve_pending_handoff`. With `handoffs` set in its config, the worker's recovery validation replays waystone departures. Serving passes `false` until part 2.
+
+**Evidence.** `persistence/transfer_tests.rs` drives the handoff steps against two fenced workers on PostgreSQL, one crash per phase: source after the freeze tick, after begin, after prepare and after acceptance; destination before acceptance (the source takes the transfer back), after acceptance, after the lease move and after activation; plus the release of an unclaimed arrival. The bookkeeping is one step per binding and one look per journal record each tick (`zone-transit-tick` in `.performance/contract.json`).
+
 ## Not covered here
 
 Hosts without a handoff service (the browser's local host, the file-mode development host and the journaled PostgreSQL host) keep refusing travel to another zone's stone with error 37. Production admission, transfer credentials and routing remain TECH-007's open items, and terminal handoff records had no retention policy (#1146 replaced this: hosts delete records settled more than a week ago, and a destination releases an accepted arrival nobody claimed within two minutes once its source retired). Without TECH-007's routing API a new entry still starts at the route the client was configured with, not at the zone holding the character. Peer hosts share one certificate trust (the native client pins one certificate hash for every route it follows).

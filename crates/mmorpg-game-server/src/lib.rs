@@ -3,7 +3,7 @@
 mod character_admission;
 mod claim_waits;
 mod departures;
-pub use departures::{HandoffChannel, Redirect, arrival_input};
+pub use departures::{HandoffChannel, Redirect, arrival_input, freeze_input};
 mod dev_characters;
 mod dev_host;
 pub mod guest_access;

@@ -27,7 +27,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use game_server::{ReplayLog, ReplayRecord};
+use game_server::ReplayRecord;
 use mmorpg_core::{PlayerId, TransferId};
 
 /// Where a bound character stands in a transfer.
@@ -95,8 +95,6 @@ pub struct TransitWork {
     pub bindings_visited: u64,
     /// Journal records looked at for freezes.
     pub replay_records_scanned: u64,
-    /// Begun and taken-back handoffs the tick's transaction carries.
-    pub store_operations: u64,
 }
 
 /// One binding's next transit state and what the tick commits for it.
@@ -107,7 +105,9 @@ pub fn step(
     seen: bool,
     presence: Presence,
     frozen: Option<TransferId>,
+    work: &mut TransitWork,
 ) -> Result<(Transit, Action), TransitError> {
+    work.bindings_visited += 1;
     Ok(match (transit, presence) {
         (Transit::Departing(_), Presence::Live | Presence::Parked) => {
             return Err(TransitError(
@@ -130,10 +130,10 @@ pub fn step(
     })
 }
 
-/// The players a tick's journal froze, with the transfer of each.
-pub fn freezes(journal: &ReplayLog, work: &mut TransitWork) -> BTreeMap<PlayerId, TransferId> {
+/// The players a tick's journal records froze, with the transfer of each.
+pub fn freezes(journal: &[ReplayRecord], work: &mut TransitWork) -> BTreeMap<PlayerId, TransferId> {
     let mut frozen = BTreeMap::new();
-    for record in journal.records() {
+    for record in journal {
         work.replay_records_scanned += 1;
         if let ReplayRecord::HostInputApplied {
             player_id, payload, ..
@@ -149,6 +149,15 @@ pub fn freezes(journal: &ReplayLog, work: &mut TransitWork) -> BTreeMap<PlayerId
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn step(
+        transit: Transit,
+        seen: bool,
+        presence: Presence,
+        frozen: Option<TransferId>,
+    ) -> Result<(Transit, Action), TransitError> {
+        super::step(transit, seen, presence, frozen, &mut TransitWork::default())
+    }
 
     fn transfer() -> TransferId {
         TransferId::new(7).unwrap()
