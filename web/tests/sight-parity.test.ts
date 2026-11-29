@@ -47,7 +47,7 @@ function runNativeSessions(): { sight: string; physical: Map<string, string> } {
 }
 
 // The arcanist turns toward the crates before each Firebolt: missiles fly where it faces (#517).
-const MOVES = new Map<number, [number, number]>([[0, [1, 24_576]], [160, [0, 13_725]], [290, [1, 24_576]], [340, [0, 11_649]]]);
+const MOVES = new Map<number, [number, number]>([[0, [1, 24_576]], [160, [0, 13_937]], [290, [1, 24_576]], [340, [0, 11_649]]]);
 const TARGETS = new Map<number, number>([[4, 901], [342, 900]]);
 const INN_CAST = 344;
 const CASTS = [162, INN_CAST];
