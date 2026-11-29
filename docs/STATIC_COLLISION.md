@@ -113,18 +113,13 @@ placements that are climbing aids or rough rock themselves: the ladders, the rop
 Vale's rough rocks. Buildings, towers and palisades are sheer. A palisade collides as its
 pointed stakes, so its top offers no ledge to mantle onto and stands beyond a jump.
 
-**Known limit: a body can perch on a stake's point.** A capsule dropped from above whose
-centre comes to rest over one stake's apex touches it at a single point. The contact normal
-there points straight up, so physics-engine's support test (a contact normal within the
-walkable slope) counts it as ground, and an idle body stays. No shape of the stake tops avoids
-this: every convex top has a highest point, and its contact normal is vertical. Testing a
-normal threshold in the zone's adapter (`physics/engine.rs`, `support_hit`) would not help
-either. Its normal is still vertical, and the adapter's test only answers for bodies placed
-since their last move: physics-engine's character move decides `grounded` itself. A fix needs
-physics-engine's controller to accept only a walkable surface feature under a vertex contact,
-or a minimum support area. Only a body dropped from above, such as one jumping off a tower walk,
-perches. Any step slides it off, and nobody climbs or mantles onto a palisade
-(`climbing::nobody_walks_along_the_outpost_palisade`).
+**No perching on a stake's point.** A capsule resting on one stake's apex touches it at a single
+point whose contact normal is vertical. physics-engine's character move judges support by the
+touched mesh feature, not only the contact normal: some face at the touched point must face up
+within the slope limit (physics-engine #603), so a stake's point is no ground and the body slides
+off. The zone's own support cast (`physics/engine.rs`, `support_hit`, behind `grounded` for
+placed or restored bodies) applies the same test through `World::walkable_support`. Nobody
+climbs or mantles onto a palisade either (`climbing::nobody_walks_along_the_outpost_palisade`).
 
 **Still hand-written** (#683): these structures still collide as boxes or bodies that core
 defines, with their art drawn from or over them:
