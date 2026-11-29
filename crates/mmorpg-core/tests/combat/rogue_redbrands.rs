@@ -6,7 +6,9 @@
 //! is contested by its wariness (#1024), while switching to another bandit, or striking the one a
 //! Gouge holds, still opens a flank; once the Rogue's opening focus is spent its strikes come
 //! slower than the wariness lasts. Gouge holds one bandit 2 s, so all three hurt the Rogue. The
-//! fight replays exactly.
+//! fight replays exactly. The trickster's Smoke Bomb (Atlas 5.2.i949-6) clouds the bandits: those
+//! inside lose the Rogue until it strikes them, so it chooses which one fights it and takes a
+//! third less damage for the same strikes.
 use crate::support;
 
 use std::sync::Arc;
@@ -94,6 +96,8 @@ fn content() -> Arc<ZoneContent> {
 enum Step {
     /// Gouge this bandit.
     Gouge(u32),
+    /// Throw the Smoke Bomb onto this bandit (#949), after the global cooldown.
+    Smoke(u32),
     /// After the global cooldown, Sinister Strike this bandit, first circling it (strafing to
     /// this side while aiming at it) until the Rogue stands on its flank, for at most
     /// [`PATIENCE`], when given a side.
@@ -113,8 +117,11 @@ struct Outcome {
 #[derive(Debug, PartialEq)]
 struct Fight {
     strikes: Vec<Outcome>,
-    /// Damage each bandit (north, west, east) dealt the Rogue.
+    /// Damage each bandit (north, west, east) dealt the Rogue …
     taken: [u32; 3],
+    /// … and of it, while a smoke cloud stood (#949), and for how many ticks one stood.
+    in_smoke: [u32; 3],
+    smoke_ticks: u32,
     /// The zone tick the fight ended on.
     ticks: u64,
     rogue_health: u32,
@@ -186,7 +193,7 @@ fn fight(plan: &[Step], paying: Focus) -> Fight {
         target: Some(bandit(target)),
         facing: Some(facing),
     };
-    let mut log = Vec::new();
+    let mut log = Log::default();
     send(&mut zone, arena::stand(NORTHWARD));
     advance(&mut zone, &mut log);
     let mut strikes = Vec::new();
@@ -206,6 +213,27 @@ fn fight(plan: &[Step], paying: Focus) -> Fight {
                 let facing = arena::aim_at(&zone, 1, bandit(target)).unwrap().0;
                 send(&mut zone, cast(ids::GOUGE, target, facing));
                 advance(&mut zone, &mut log);
+            }
+            Step::Smoke(target) => {
+                while zone.snapshot().unwrap().players[0]
+                    .combat
+                    .abilities
+                    .global_cooldown
+                    > 0
+                {
+                    let facing = arena::aim_at(&zone, 1, bandit(target)).unwrap().0;
+                    send(&mut zone, arena::stand(facing));
+                    advance(&mut zone, &mut log);
+                }
+                let facing = arena::aim_at(&zone, 1, bandit(target)).unwrap().0;
+                send(&mut zone, cast(ids::SMOKE_BOMB, target, facing));
+                // Until it bursts.
+                let mut flown = 0;
+                while zone.smoke_clouds().is_empty() {
+                    assert!(flown < 120, "the smoke bomb never burst");
+                    advance(&mut zone, &mut log);
+                    flown += 1;
+                }
             }
             Step::Strike(target, side) => {
                 // Wait out the global cooldown and for the strike's focus facing the bandit,
@@ -247,11 +275,12 @@ fn fight(plan: &[Step], paying: Focus) -> Fight {
                 let facing = arena::aim_at(&zone, 1, bandit(target)).unwrap().0;
                 send(&mut zone, arena::stand(facing));
                 send(&mut zone, cast(ids::SINISTER_STRIKE, target, facing));
-                let from = log.len();
+                let from = log.events.len();
                 for _ in 0..2 {
                     advance(&mut zone, &mut log);
                 }
-                let events = &log[from..];
+                let events: Vec<ZoneEvent> =
+                    log.events[from..].iter().map(|&(_, event)| event).collect();
                 let damage = events
                     .iter()
                     .find_map(|event| match *event {
@@ -276,33 +305,51 @@ fn fight(plan: &[Step], paying: Focus) -> Fight {
             }
         }
     }
-    let taken = [NORTH, WEST, EAST].map(|id| {
-        log.iter()
-            .filter_map(|event| match *event {
-                ZoneEvent::DamageTaken {
-                    source,
-                    target: EntityRef::Player(1),
-                    amount,
-                    ..
-                } if source == bandit(id) => Some(u32::from(amount)),
-                _ => None,
-            })
-            .sum()
-    });
+    let taken_while = |smoky: bool| {
+        [NORTH, WEST, EAST].map(|id| {
+            log.events
+                .iter()
+                .filter(|&&(during, _)| during || !smoky)
+                .filter_map(|&(_, event)| match event {
+                    ZoneEvent::DamageTaken {
+                        source,
+                        target: EntityRef::Player(1),
+                        amount,
+                        ..
+                    } if source == bandit(id) => Some(u32::from(amount)),
+                    _ => None,
+                })
+                .sum()
+        })
+    };
     let state = zone.snapshot().unwrap();
     Fight {
         strikes,
-        taken,
+        taken: taken_while(false),
+        in_smoke: taken_while(true),
+        smoke_ticks: log.smoke_ticks,
         ticks: state.tick,
         rogue_health: state.players[0].combat.health,
         state,
     }
 }
 
-/// One tick, keeping the Rogue's events.
-fn advance(zone: &mut ZoneSimulation, log: &mut Vec<ZoneEvent>) {
+/// The Rogue's events, each with whether a smoke cloud stood through its tick, and how many
+/// ticks one stood.
+#[derive(Default)]
+struct Log {
+    events: Vec<(bool, ZoneEvent)>,
+    smoke_ticks: u32,
+}
+
+/// One tick, keeping the Rogue's events and whether a smoke cloud stood through it.
+fn advance(zone: &mut ZoneSimulation, log: &mut Log) {
+    let smoky = !zone.smoke_clouds().is_empty();
     zone.advance_tick().unwrap();
-    log.extend(zone.snapshot_for_player(1).unwrap().events);
+    log.smoke_ticks += u32::from(smoky);
+    let events = zone.snapshot_for_player(1).unwrap().events;
+    log.events
+        .extend(events.into_iter().map(|event| (smoky, event)));
 }
 
 #[test]
@@ -407,4 +454,177 @@ fn circling_one_redbrand_is_contested_but_a_gouge_or_a_switch_opens_a_flank() {
     let flanks = earned.flanks();
     assert_eq!(flanks[..6], [true, false, true, false, true, false]);
     assert!(flanks[6..].iter().all(|&flanked| flanked), "{flanks:?}");
+}
+
+#[test]
+fn a_smoke_bomb_keeps_two_redbrands_out_while_the_rogue_takes_the_third() {
+    use Step::{Gouge, Smoke, Strike};
+    // The opportunist baseline of Atlas 5.2.i949-3: Gouge the blocker, then four strikes on the
+    // side bandits, two of them flanks.
+    let baseline = fight(
+        &[
+            Gouge(NORTH),
+            Strike(EAST, None),
+            Strike(WEST, Some(1)),
+            Strike(WEST, Some(1)),
+            Strike(EAST, Some(-1)),
+        ],
+        Focus::Full,
+    );
+    // The trickster (Atlas 5.2.i949-6): a Smoke Bomb onto the blocker clouds all three
+    // bandits. Striking the east one gives the Rogue away to it alone, so it fights the Rogue
+    // while the north and west ones stand blind. As the cloud fades the Rogue gouges the
+    // blocker and flanks the west bandit, then the east one again.
+    let plan = [
+        Smoke(NORTH),
+        Strike(EAST, None),
+        Strike(EAST, Some(-1)),
+        Gouge(NORTH),
+        Strike(WEST, Some(1)),
+        Strike(EAST, Some(-1)),
+    ];
+    let smoked = fight(&plan, Focus::Full);
+    let total = |fight: &Fight| fight.taken.iter().sum::<u32>();
+    let dealt = |fight: &Fight| {
+        fight
+            .strikes
+            .iter()
+            .map(|strike| strike.damage)
+            .sum::<u32>()
+    };
+    eprintln!(
+        "baseline: {:?}, taken {:?} = {} in {} ticks",
+        baseline.strikes,
+        baseline.taken,
+        total(&baseline),
+        baseline.ticks
+    );
+    eprintln!(
+        "smoke: {:?}, taken {:?} = {} in {} ticks; {:?} of it in {} ticks of smoke",
+        smoked.strikes,
+        smoked.taken,
+        total(&smoked),
+        smoked.ticks,
+        smoked.in_smoke,
+        smoked.smoke_ticks
+    );
+    // The cloud stands its 4 s, and while it does only the bandit the Rogue struck hurts it.
+    assert_eq!(smoked.smoke_ticks, u32::from(cloud_ticks()));
+    assert_eq!(smoked.in_smoke[..2], [0, 0], "{:?}", smoked.in_smoke);
+    assert!(smoked.in_smoke[2] > 0, "{:?}", smoked.in_smoke);
+    // The same four strikes' worth of fight costs the Rogue a third less health, and it lands
+    // as much damage with more flanks.
+    assert!(
+        total(&smoked) * 3 <= total(&baseline) * 2,
+        "{} vs {}",
+        total(&smoked),
+        total(&baseline)
+    );
+    assert!(dealt(&smoked) >= dealt(&baseline));
+    assert!(
+        smoked.flanks().iter().filter(|&&flank| flank).count()
+            > baseline.flanks().iter().filter(|&&flank| flank).count()
+    );
+    // The cloud goes through every snapshot round trip of the plan; the fight replays exactly.
+    assert_eq!(fight(&plan, Focus::Full), smoked);
+}
+
+/// How long a Smoke Bomb's cloud stands.
+fn cloud_ticks() -> u16 {
+    mmorpg_core::ability::smoke_bomb_ticks()
+}
+
+#[test]
+fn smoke_hides_only_its_thrower_and_only_inside_the_cloud() {
+    let content = content();
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
+    zone.add_player(1).unwrap();
+    zone.add_player(2).unwrap();
+    let mut zone = support::classes::at_level(zone, 1, 8);
+    zone.apply_command(
+        1,
+        1,
+        ZoneCommand::ChooseClass {
+            class: ROGUE,
+            sex: 0,
+        },
+    )
+    .unwrap();
+    zone.advance_tick().unwrap();
+    // The Rogue at the origin and a second player 1 m south of it, both on every bandit's
+    // threat table, the Rogue leading. The east bandit stands 6 m off, outside a cloud on the
+    // north one; the west bandit has only the Rogue on its table.
+    let mut state = zone.snapshot().unwrap();
+    state.players[0].position = [0.0, 90.0, 0.0];
+    state.players[1].position = [0.0, 90.0, -100.0];
+    for creature in &mut state.creatures {
+        let id = creature.creature_id.get();
+        if id == EAST {
+            creature.position[0] = 600.0;
+        }
+        creature.ai = mmorpg_core::CreatureAi::Engaged;
+        creature.threat = vec![mmorpg_core::ThreatEntry {
+            entity: EntityRef::Player(1),
+            threat: 50,
+        }];
+        if id != WEST {
+            creature.threat.push(mmorpg_core::ThreatEntry {
+                entity: EntityRef::Player(2),
+                threat: 10,
+            });
+        }
+    }
+    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    // Whom a bandit targets, as the players' projections show it.
+    let target_of = |zone: &ZoneSimulation, id: u32| {
+        [1, 2].into_iter().find_map(|viewer| {
+            zone.snapshot_for_player(viewer)
+                .unwrap()
+                .entities
+                .iter()
+                .any(|entity| entity.entity() == bandit(id) && entity.flags.targets_viewer)
+                .then_some(EntityRef::Player(viewer))
+        })
+    };
+    for id in [NORTH, WEST, EAST] {
+        assert_eq!(target_of(&zone, id), Some(EntityRef::Player(1)));
+    }
+    let facing = arena::aim_at(&zone, 1, bandit(NORTH)).unwrap().0;
+    zone.apply_command(
+        1,
+        2,
+        ZoneCommand::UseAbility {
+            ability: ids::SMOKE_BOMB.get(),
+            target: Some(bandit(NORTH)),
+            facing: Some(facing),
+        },
+    )
+    .unwrap();
+    let mut flown = 0;
+    while zone.smoke_clouds().is_empty() {
+        assert!(flown < 120, "the smoke bomb never burst");
+        zone.advance_tick().unwrap();
+        flown += 1;
+    }
+    zone.advance_tick().unwrap();
+    // Inside the cloud the north bandit fights the other player and the west one, which has
+    // nobody else, stands blind instead of evading; the east bandit outside still sees the Rogue.
+    assert_eq!(target_of(&zone, NORTH), Some(EntityRef::Player(2)));
+    assert_eq!(target_of(&zone, WEST), None);
+    assert_eq!(target_of(&zone, EAST), Some(EntityRef::Player(1)));
+    let state = zone.snapshot().unwrap();
+    let west = state
+        .creatures
+        .iter()
+        .find(|record| record.creature_id == CreatureId::new(WEST))
+        .unwrap();
+    assert_eq!(west.ai, mmorpg_core::CreatureAi::Engaged);
+    // Once it fades every bandit takes the Rogue back.
+    for _ in 0..cloud_ticks() {
+        zone.advance_tick().unwrap();
+    }
+    assert!(zone.smoke_clouds().is_empty());
+    for id in [NORTH, WEST, EAST] {
+        assert_eq!(target_of(&zone, id), Some(EntityRef::Player(1)), "{id}");
+    }
 }

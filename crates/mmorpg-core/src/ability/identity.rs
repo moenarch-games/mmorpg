@@ -300,6 +300,7 @@ pub(crate) fn catalog_bytes() -> Vec<u8> {
             AbilityEffect::Shapeshift { speed, duration } => {
                 vec![33, speed.into(), duration.into()]
             }
+            AbilityEffect::Smoke { radius, duration } => vec![34, radius, duration.into()],
         };
         bytes.extend_from_slice(&u32::try_from(fields.len()).unwrap_or(0).to_be_bytes());
         for field in fields {

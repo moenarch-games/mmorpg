@@ -1001,6 +1001,10 @@ impl ZoneSimulation {
             encounter.contribute(player_id);
         }
         let dead = creature.health == 0;
+        // Damage gives the thrower away: the creature sees through their smoke (#949).
+        if !prop && !self.smoke.is_empty() && source == EntityRef::Player(player_id) {
+            self.release_from_smoke(player_id, creature_id);
+        }
         self.gain_faith(player_id, dealt);
         self.notify(
             player_id,
@@ -1252,8 +1256,8 @@ impl ZoneSimulation {
         )
     }
 
-    /// The living player or minion (#295) a creature fights: its top threat, or `only` when
-    /// that is still its top threat or on its table.
+    /// The living player or minion (#295) a creature fights: the top threat it sees, or `only`
+    /// when that is still on its table; smoke hides its thrower from both (#949).
     fn creature_victim(
         &self,
         creature_id: CreatureId,
@@ -1261,12 +1265,10 @@ impl ZoneSimulation {
     ) -> Option<(EntityRef, Result<PlayerId, crate::MinionId>)> {
         let creature = self.creatures.get(&creature_id)?;
         let target = match only {
-            Some(only) => creature
-                .threat
-                .iter()
-                .any(|entry| entry.entity == only)
-                .then_some(only)?,
-            None => creature.top_threat()?,
+            Some(only) => (creature.threat.iter().any(|entry| entry.entity == only)
+                && !self.smoke_hides_now(creature_id, only))
+            .then_some(only)?,
+            None => self.smoke_view(creature_id)?,
         };
         match target {
             EntityRef::Player(player_id)

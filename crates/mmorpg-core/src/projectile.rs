@@ -119,6 +119,9 @@ pub enum ProjectileKind {
     Flask,
     /// A Rogue's bomb (#290): lobbed, bounces and rolls, bursts on its fuse.
     Bomb,
+    /// A Rogue's smoke bomb (#949): lobbed like a flask, shatters on impact into a cloud that
+    /// stays visible for as long as it stands.
+    Smoke,
 }
 
 impl ProjectileKind {
@@ -134,6 +137,7 @@ impl ProjectileKind {
             Self::Knife => 7,
             Self::Flask => 8,
             Self::Bomb => 9,
+            Self::Smoke => 10,
         }
     }
 
@@ -149,6 +153,7 @@ impl ProjectileKind {
             7 => Some(Self::Knife),
             8 => Some(Self::Flask),
             9 => Some(Self::Bomb),
+            10 => Some(Self::Smoke),
             _ => None,
         }
     }
@@ -165,13 +170,14 @@ impl ProjectileKind {
             Self::Knife => "knife",
             Self::Flask => "flask",
             Self::Bomb => "bomb",
+            Self::Smoke => "smoke",
         }
     }
 
-    /// Whether it is lobbed by hand in a high arc (#290): a flask or a bomb.
+    /// Whether it is lobbed by hand in a high arc (#290): a flask, a bomb or a smoke bomb.
     #[must_use]
     pub const fn is_thrown(self) -> bool {
-        matches!(self, Self::Flask | Self::Bomb)
+        matches!(self, Self::Flask | Self::Bomb | Self::Smoke)
     }
 
     /// Whether it is a spell missile: no gravity, homing and flying at body height.
@@ -190,7 +196,7 @@ impl ProjectileKind {
             Self::Bolt => BOLT_SPEED_UNITS,
             Self::Missile | Self::Shadow | Self::Holy | Self::Nature => MISSILE_SPEED_UNITS,
             Self::Knife => KNIFE_SPEED_UNITS,
-            Self::Flask | Self::Bomb => THROW_SPEED_UNITS,
+            Self::Flask | Self::Bomb | Self::Smoke => THROW_SPEED_UNITS,
         }
     }
 
@@ -199,7 +205,7 @@ impl ProjectileKind {
     #[must_use]
     pub const fn gravity(self) -> f32 {
         match self {
-            Self::Arrow | Self::Bolt | Self::Knife | Self::Flask | Self::Bomb => {
+            Self::Arrow | Self::Bolt | Self::Knife | Self::Flask | Self::Bomb | Self::Smoke => {
                 PROJECTILE_GRAVITY_UNITS
             }
             Self::Missile | Self::Shadow | Self::Holy | Self::Nature => 0.0,
@@ -713,11 +719,16 @@ impl ZoneSimulation {
     }
 
     /// A flask or bomb bursts where it is (#290): it stays visible there for [`BURST_TICKS`] and
-    /// its ability's splash or blast spreads from just above that point.
+    /// its ability's splash or blast spreads from just above that point. A smoke bomb's burst
+    /// (#949) stays visible as long as its cloud stands.
     fn burst(&mut self, mut projectile: Projectile, now: u64) -> Result<(), ZoneError> {
         projectile.velocity = [0.0; 3];
         projectile.flight = Flight::Burst {
-            remaining: BURST_TICKS,
+            remaining: if projectile.kind == ProjectileKind::Smoke {
+                crate::ability::smoke_bomb_ticks()
+            } else {
+                BURST_TICKS
+            },
         };
         self.projectiles.insert(projectile.id, projectile);
         let EntityRef::Player(player_id) = projectile.owner else {

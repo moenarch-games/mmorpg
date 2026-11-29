@@ -263,8 +263,14 @@ impl CreatureState {
 }
 
 pub(crate) fn top_threat(threat: &[ThreatEntry]) -> Option<EntityRef> {
-    threat
-        .iter()
+    top_threat_of(threat.iter())
+}
+
+/// [`top_threat`] among `entries`.
+pub(crate) fn top_threat_of<'a>(
+    entries: impl Iterator<Item = &'a ThreatEntry>,
+) -> Option<EntityRef> {
+    entries
         .max_by(|left, right| {
             left.threat
                 .cmp(&right.threat)

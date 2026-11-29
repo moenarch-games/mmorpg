@@ -120,10 +120,12 @@ pub mod ids {
     pub const SAVAGE_BITE: AbilityId = AbilityId::new(59);
     /// The bog toad's spat glob (#1000), a creature's shot.
     pub const BOG_SPIT: AbilityId = AbilityId::new(60);
+    /// The Rogue's thrown smoke cloud (#949).
+    pub const SMOKE_BOMB: AbilityId = AbilityId::new(61);
 }
 
 /// Every ability, ordered by ID; row `i` has ID `i + 1`.
-pub const ABILITY_CATALOG: [Ability; 60] = [
+pub const ABILITY_CATALOG: [Ability; 61] = [
     ability(
         1,
         "Heroic Strike",
@@ -1118,5 +1120,24 @@ pub const ABILITY_CATALOG: [Ability; 60] = [
             },
         ),
         crate::ProjectileKind::Nature,
+    ),
+    // The Rogue's Smoke Bomb (#949, Atlas 5.2.i949-5): lobbed like the venom flask, it shatters
+    // into a 3 m cloud that stands 4 s; creatures inside it lose the Rogue (`smoke.rs`).
+    shot(
+        ability(
+            61,
+            "Smoke Bomb",
+            ROGUE,
+            7,
+            20,
+            CastTime::Instant,
+            ticks_from_ms(20_000),
+            RANGED,
+            AbilityEffect::Smoke {
+                radius: 300,
+                duration: ticks_from_ms(4_000),
+            },
+        ),
+        crate::ProjectileKind::Smoke,
     ),
 ];

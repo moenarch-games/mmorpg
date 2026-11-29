@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json` (#138, #645, #855, #1009, #1057, #1058, #1086, #1120, #1141, #1146, #1148, #1149, #1152, #1019, #1077).
+"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json` (#138, #645, #855, #1009, #1057, #1058, #1086, #1120, #1141, #1146, #1148, #1149, #1152, #1019, #1077, #949).
 
 Runs the deterministic zone (`mmorpg-protocol`, `mmorpg-core`, `sim-foundation`) and client presentation
 (`mmorpg-presentation`, `mmorpg-wasm`) work examples and the browser operations' Bun entry
@@ -19,6 +19,7 @@ EXAMPLES = [
     ("mmorpg-core", "creature_tick_work"),
     ("mmorpg-core", "escort_step_work"),
     ("mmorpg-core", "carry_step_work"),
+    ("mmorpg-core", "smoke_step_work"),
     ("mmorpg-core", "defence_step_work"),
     ("mmorpg-core", "seal_step_work"),
     ("mmorpg-core", "flock_step_work"),

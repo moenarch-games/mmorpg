@@ -90,6 +90,7 @@ mod routine;
 mod seat;
 mod shapes;
 mod signal;
+mod smoke;
 mod snapshot;
 mod stance;
 mod strike;
@@ -344,6 +345,7 @@ pub use sim_movement::{
     JUMP_VELOCITY_SUBUNITS_PER_TICK, JUMP_VELOCITY_UNITS_PER_SECOND, PLAYER_HALF_EXTENTS_UNITS,
     RUN_SPEED_SUBUNITS_PER_TICK, RUN_SPEED_UNITS_PER_SECOND, climb, roll, surface,
 };
+pub use smoke::{MAX_SMOKE_CLOUDS, MAX_SMOKE_RELEASED, SmokeCloud};
 pub use snapshot::{
     CanonicalCreatureAbilities, CanonicalCreatureSnapshot, CanonicalPlayerAbilities,
     CanonicalPlayerCombat, CanonicalPlayerSnapshot, CanonicalZoneSnapshot, CreatureAi,

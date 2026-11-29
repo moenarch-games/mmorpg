@@ -942,6 +942,7 @@ impl ZoneSimulation {
             | AbilityEffect::Stomp { .. }
             | AbilityEffect::Smash { .. }
             | AbilityEffect::Splash { .. }
+            | AbilityEffect::Smoke { .. }
             | AbilityEffect::SignalCall => {}
         }
         Ok(())
@@ -1006,6 +1007,11 @@ impl ZoneSimulation {
                     };
                     self.hostile_aura(player_id, victim, aura)?;
                 }
+                Ok(())
+            }
+            // A smoke bomb (#949) leaves its cloud where it shattered.
+            AbilityEffect::Smoke { radius, duration } => {
+                self.raise_smoke(player_id, centre, radius, duration, now);
                 Ok(())
             }
             _ => Ok(()),

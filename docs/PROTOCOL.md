@@ -774,6 +774,19 @@ The player projection's projectile flag byte becomes a state: 0 flying, 1 stuck,
 flask or bomb showing its burst for 0.3 s where it happened). Canonical snapshots add flight 4,
 burst (remaining ticks `u16`). The protocol ID is rerolled; former payloads and checkpoints fail
 closed.
+
+### The Smoke Bomb (#949)
+
+Projectile kind 10 is a smoke bomb: Smoke Bomb (61, effect fields code 34: radius, duration) is
+lobbed like the venom flask and shatters on the first thing it meets. Its burst (projection state
+2) shows for as long as its cloud stands, 4 s, instead of 0.3 s; clients draw the cloud from it.
+The cloud itself is canonical only: the canonical snapshot ends, after the lying lures, with the
+standing clouds, a count (`u8`, at most 16), then per cloud oldest first its caster (`u32`),
+centre (three `i32`), radius (`i32`), end tick (`u64`) and the creatures the caster has damaged
+since, which see through it (count `u8`, at most 16, then each creature ID `u32` ascending). A
+projected creature's `targets viewer` flag follows the leader it can see, so a creature the
+cloud hides its thrower from no longer shows as targeting that player. The protocol ID derives
+anew from the re-recorded layout and fixtures.
 ## Summoned minions (#295)
 
 A Necromancer's skeletons are units of entity kind 4 (minion): projected like other units, with

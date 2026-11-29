@@ -140,7 +140,81 @@ pub fn encode_canonical_snapshot(
     encode_site_raids(&mut payload, &snapshot.site_raids)?;
     encode_supply_runs(&mut payload, &snapshot.supply_runs)?;
     encode_crossings(&mut payload, &snapshot.crossing_runs, &snapshot.lures)?;
+    encode_smoke(&mut payload, &snapshot.smoke)?;
     Ok(payload)
+}
+
+/// The standing smoke clouds (#949): a count (`u8`, at most [`mmorpg_core::MAX_SMOKE_CLOUDS`]),
+/// then per cloud oldest first its caster (`u32`), centre (three `i32`), radius (`i32`), end
+/// tick (`u64`) and released creatures (count `u8`, at most
+/// [`mmorpg_core::MAX_SMOKE_RELEASED`], then each creature ID `u32` in ascending order).
+fn encode_smoke(
+    payload: &mut Vec<u8>,
+    clouds: &[mmorpg_core::SmokeCloud],
+) -> Result<(), ProtocolError> {
+    let count = u8::try_from(clouds.len())
+        .ok()
+        .filter(|count| usize::from(*count) <= mmorpg_core::MAX_SMOKE_CLOUDS)
+        .ok_or_else(|| ProtocolError::new("smoke clouds exceed their count"))?;
+    payload.push(count);
+    for cloud in clouds {
+        payload.extend_from_slice(&cloud.caster.to_be_bytes());
+        for axis in cloud.centre {
+            payload.extend_from_slice(&axis.to_be_bytes());
+        }
+        payload.extend_from_slice(&cloud.radius.to_be_bytes());
+        payload.extend_from_slice(&cloud.until.to_be_bytes());
+        let released = u8::try_from(cloud.released.len())
+            .ok()
+            .filter(|count| usize::from(*count) <= mmorpg_core::MAX_SMOKE_RELEASED)
+            .ok_or_else(|| ProtocolError::new("a smoke cloud's releases exceed their count"))?;
+        payload.push(released);
+        for creature in &cloud.released {
+            payload.extend_from_slice(&creature.get().to_be_bytes());
+        }
+    }
+    Ok(())
+}
+
+fn decode_smoke(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<Vec<mmorpg_core::SmokeCloud>, ProtocolError> {
+    let [count] = take(payload, offset)?;
+    if usize::from(count) > mmorpg_core::MAX_SMOKE_CLOUDS {
+        return Err(ProtocolError::new("smoke clouds exceed their count"));
+    }
+    (0..count)
+        .map(|_| {
+            let caster = u32::from_be_bytes(take(payload, offset)?);
+            let mut centre = [0; 3];
+            for axis in &mut centre {
+                *axis = i32::from_be_bytes(take(payload, offset)?);
+            }
+            let radius = i32::from_be_bytes(take(payload, offset)?);
+            let until = u64::from_be_bytes(take(payload, offset)?);
+            let [released] = take(payload, offset)?;
+            if usize::from(released) > mmorpg_core::MAX_SMOKE_RELEASED {
+                return Err(ProtocolError::new(
+                    "a smoke cloud's releases exceed their count",
+                ));
+            }
+            let released = (0..released)
+                .map(|_| {
+                    Ok(mmorpg_core::CreatureId::new(u32::from_be_bytes(take(
+                        payload, offset,
+                    )?)))
+                })
+                .collect::<Result<_, ProtocolError>>()?;
+            Ok(mmorpg_core::SmokeCloud {
+                caster,
+                centre,
+                radius,
+                until,
+                released,
+            })
+        })
+        .collect()
 }
 
 /// The ford crossings and the lying lures (#1019): a crossing count (`u8`, at most
@@ -1628,6 +1702,7 @@ pub fn decode_canonical_snapshot(payload: &[u8]) -> Result<CanonicalZoneSnapshot
     let site_raids = decode_site_raids(payload, &mut offset)?;
     let supply_runs = decode_supply_runs(payload, &mut offset)?;
     let (crossing_runs, lures) = decode_crossings(payload, &mut offset)?;
+    let smoke = decode_smoke(payload, &mut offset)?;
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
         rewards,
@@ -1662,6 +1737,7 @@ pub fn decode_canonical_snapshot(payload: &[u8]) -> Result<CanonicalZoneSnapshot
         supply_runs,
         crossing_runs,
         lures,
+        smoke,
         loads,
         constructions,
         seals,
@@ -3644,6 +3720,13 @@ pub(crate) mod tests {
             lures: vec![mmorpg_core::LureState {
                 spot: mmorpg_core::EvidenceId::new(32),
                 until: 900,
+            }],
+            smoke: vec![mmorpg_core::SmokeCloud {
+                caster: 1,
+                centre: [-150, 15, 75],
+                radius: 300,
+                until: 240,
+                released: vec![mmorpg_core::CreatureId::new(3)],
             }],
             loads: vec![
                 mmorpg_core::LoadState {

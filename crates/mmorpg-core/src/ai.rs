@@ -424,8 +424,20 @@ impl ZoneSimulation {
 
         // Read the chase target before mutating; dead or departed players
         // already left every threat table.
+        // Smoke (#949) hides its thrower: the creature chases the leader it can see, and one
+        // that sees none of its table holds where it is instead of evading.
+        let blinded = self.smoke_blinds(id, here);
+        if !self.smoke.is_empty() {
+            self.tick_work.smoke_entries_checked += self
+                .creatures
+                .get(&id)
+                .filter(|creature| creature.ai == CreatureAi::Engaged)
+                .map_or(0, |creature| creature.threat.len());
+        }
         let chase = match self.creatures.get(&id) {
-            Some(creature) if creature.ai == CreatureAi::Engaged => match creature.top_threat() {
+            Some(creature) if creature.ai == CreatureAi::Engaged => match self
+                .seen_threat_leader(id, here)
+            {
                 Some(target @ EntityRef::Player(player)) => {
                     let position = self.player_position(player)?;
                     Some((target, [position.x, position.z]))
@@ -505,7 +517,13 @@ impl ZoneSimulation {
         let Some(creature) = self.creatures.get_mut(&id) else {
             return Ok(());
         };
-        if creature.ai == CreatureAi::Engaged && (chase.is_none() || leashed) {
+        // Blinded by smoke (#949), it lowers its weapon: once it sees a target again its first
+        // swing waits a full swing time, and a bite it was winding up is lost.
+        if blinded && creature.ai == CreatureAi::Engaged {
+            creature.swing_timer = template.swing_ticks;
+            creature.attack = None;
+        }
+        if creature.ai == CreatureAi::Engaged && ((chase.is_none() && !blinded) || leashed) {
             creature.ai = CreatureAi::Evading { ticks: 0 };
             creature.reset();
             // A boss's attempt ends here (#276, 5.1.77): its profile and contributors go, and

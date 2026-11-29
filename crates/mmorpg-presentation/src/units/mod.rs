@@ -2541,7 +2541,7 @@ impl UnitPresenter {
         });
         for projectile in &snapshot.projectiles {
             let (length, width, shaft, head) = match projectile.kind {
-                ProjectileKind::Flask | ProjectileKind::Bomb => {
+                ProjectileKind::Flask | ProjectileKind::Bomb | ProjectileKind::Smoke => {
                     self.thrown(draws, projectile, snapshot.tick);
                     continue;
                 }
@@ -2613,6 +2613,10 @@ impl UnitPresenter {
     ) {
         let [x, y, z] = self.rendered(projectile.position).map(f64::from);
         let id = format!("projectile-{}", projectile.id);
+        if projectile.kind == ProjectileKind::Smoke {
+            self.smoke(draws, projectile, tick, [x, y, z], &id);
+            return;
+        }
         let bomb = projectile.kind == ProjectileKind::Bomb;
         if projectile.burst {
             let first = *self.bursts.entry(projectile.id).or_insert(tick);
@@ -2682,6 +2686,79 @@ impl UnitPresenter {
                     q: IQ,
                 },
             ));
+        }
+    }
+
+    /// A Rogue's smoke bomb (#949): a small grey bomb with a pale cap in flight, and once it
+    /// bursts a billowing grey cloud of the zone's 3 m that swells at once, stands for as long as
+    /// the zone keeps its burst (the cloud's 4 s) and thins out over its last second.
+    fn smoke(
+        &mut self,
+        draws: &mut Vec<Draw>,
+        projectile: &mmorpg_core::ProjectileView,
+        tick: u64,
+        [x, y, z]: [f64; 3],
+        id: &str,
+    ) {
+        if !projectile.burst {
+            let radius = 0.1;
+            draws.push(self.resources.primitive(
+                format!("{id}-body"),
+                Primitive::Ball(radius),
+                0x55585c,
+                Frame {
+                    p: [x, y + radius, z],
+                    q: IQ,
+                },
+            ));
+            draws.push(self.resources.primitive(
+                format!("{id}-cap"),
+                Primitive::Box([0.06, 0.04, 0.06]),
+                0xd8d4c8,
+                Frame {
+                    p: [x, y + 2. * radius + 0.01, z],
+                    q: IQ,
+                },
+            ));
+            return;
+        }
+        let first = *self.bursts.entry(projectile.id).or_insert(tick);
+        let age = tick.saturating_sub(first);
+        let lasts = u64::from(mmorpg_core::ability::smoke_bomb_ticks());
+        let swell_ticks = u64::from(mmorpg_core::BURST_TICKS);
+        #[allow(clippy::cast_precision_loss)]
+        let swell = (age as f64 / swell_ticks as f64).clamp(0., 1.);
+        // Four sizes keep the shared mesh cache small.
+        let swell = (swell * 4.).ceil().max(1.) / 4.;
+        let fade_ticks = lasts.min(60);
+        #[allow(clippy::cast_precision_loss)]
+        let thin = (lasts.saturating_sub(age) as f64 / fade_ticks as f64).clamp(0., 1.);
+        // A tall middle puff and six around it, the outer ones reaching the cloud's 3 m.
+        let puffs: [([f64; 3], f64); 7] = [
+            ([0., 1.1, 0.], 1.8),
+            ([1.6, 0.8, 0.], 1.4),
+            ([-1.6, 0.8, 0.], 1.4),
+            ([0.8, 0.75, 1.4], 1.35),
+            ([-0.8, 0.75, 1.4], 1.35),
+            ([0.8, 0.75, -1.4], 1.35),
+            ([-0.8, 0.75, -1.4], 1.35),
+        ];
+        for (index, ([dx, dy, dz], radius)) in puffs.into_iter().enumerate() {
+            let mut puff = self.resources.primitive(
+                format!("{id}-smoke-{index}"),
+                Primitive::Ball(radius * swell),
+                if index == 0 { 0xc4c2bd } else { 0xa9a7a2 },
+                Frame {
+                    p: [x + dx * swell, y - 0.15 + dy * swell, z + dz * swell],
+                    q: IQ,
+                },
+            );
+            // Unlit, so the puffs show no specular rim and overlap into a soft, denser middle.
+            puff.material.unlit = true;
+            #[allow(clippy::cast_possible_truncation)]
+            let opacity = (0.05 + 0.4 * thin) as f32;
+            puff.material.opacity = opacity;
+            draws.push(puff);
         }
     }
 
