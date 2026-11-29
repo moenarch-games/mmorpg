@@ -251,13 +251,17 @@ pub fn walk_in_houses_keep_the_roof_solid_when_hidden_indoors() {
             ((800. - above.fraction * 800.) - ridge as f32).abs() < 2.,
             "roof {id} must follow its ridge: {above:?}"
         );
+        // It collides as its bundle draws it (#683): halfway down each slope it stands between the
+        // eaves and the ridge, facing out of that side.
         for side in [-1, 1] {
             let slope = roof(
                 [(x + 100) as f32, 800., (z + side * half_z / 2) as f32],
                 [0., -800., 0.],
             );
+            let height = 800. - slope.fraction * 800.;
             assert!(
-                ((800. - slope.fraction * 800.) - ((eave + ridge) / 2) as f32).abs() < 3.,
+                (eave as f32..ridge as f32).contains(&height)
+                    && slope.normal[2] * side as f32 > 0.3,
                 "roof {id} needs pitched collision on both sides: {slope:?}"
             );
         }

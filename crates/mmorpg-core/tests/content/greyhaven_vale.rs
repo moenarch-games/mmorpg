@@ -356,11 +356,10 @@ fn brook_mill_keeps_its_water_channel_and_bank_crossing_clear() {
         let mut world = World::with_backend(Vec3i::ZERO, backend);
         #[cfg(not(feature = "physics-ab"))]
         let mut world = World::new(Vec3i::ZERO);
-        for collider in definition
-            .colliders()
-            .iter()
-            .filter(|c| [124, 125].contains(&c.id))
-        {
+        // The west gate's posts collide as the fort art draws them (#683): meshes, added below.
+        for collider in definition.colliders().iter().filter(|c| {
+            [124, 125].contains(&c.id) && !definition.static_meshes().iter().any(|m| m.id == c.id)
+        }) {
             world
                 .add_body(RigidBody::fixed(
                     BodyId(u64::from(collider.id)),
@@ -674,7 +673,9 @@ fn named_areas_are_ordered_tile_the_zone_and_contain_their_landmarks() {
 fn structures_and_boundary_walls_block_movement() {
     let mut zone =
         ZoneSimulation::with_definition(ZoneId::new(1), greyhaven_vale_definition()).unwrap();
-    // Slot 0 stands at (−15.5 m, 12.5 m); the keep's south face is at z = 7 m.
+    // Slot 0 stands at (−15.5 m, 12.5 m); the keep's south face is at z = 7 m, and it collides
+    // as the fort art draws it (#683): the portal's eastern jamb, standing out of the face beside
+    // the door, turns the runner a little east before it stops.
     zone.add_player(1).unwrap();
     zone.apply_command(1, 1, run(FACE_NORTH)).unwrap();
     for _ in 0..mmorpg_core::golden::t30(40) {
@@ -683,7 +684,7 @@ fn structures_and_boundary_walls_block_movement() {
     let player = &zone.snapshot().unwrap().players[0];
     assert_eq!(
         mmorpg_core::physics::to_units(player.position),
-        [-1_550, 90, 730]
+        [-1_533, 90, 735]
     );
     assert_eq!(mmorpg_core::physics::to_units(player.velocity), [0, 0, 0]);
 

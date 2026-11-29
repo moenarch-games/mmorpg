@@ -111,8 +111,9 @@ pub fn locked_cells(scenery: &Scenery) -> Vec<bool> {
         }
     }
     // The base colliders: the Outpost layout's own overrides stand on already-locked ground.
+    // The structures that collide as they are drawn (#683) lock the ground at their placements.
     let definition = greyhaven_vale::base_definition();
-    for collider in definition.colliders() {
+    for collider in &greyhaven_vale::placements(definition.colliders()) {
         if ids::TREES.contains(&collider.id)
             || ids::LOOSE_ROCKS.contains(&collider.id)
             || is_dressing(collider.id)

@@ -78,6 +78,7 @@ pub mod settlements;
 pub mod shrine;
 pub mod signal_post;
 pub mod stag;
+pub mod structures;
 pub mod toad;
 pub mod traps;
 pub mod units;
@@ -1878,49 +1879,43 @@ fn ladder((id, (min, max, height)): (u32, ([i32; 2], [i32; 2], i32))) -> StaticC
     collider
 }
 
-/// Which collision is climbable (#490). Rough rock (crags, the Redbrand cliffs, boulders and
-/// shore rocks), timber (the palisades and fences), the ladders and the ropes (#621) climb;
-/// buildings, towers,
-/// standing stones and cave walls do not. Each kind keeps unclimbable variants: the Redbrand
-/// Hollow's sheer back wall, the highland crags' spires and their two sheer crags, and the
-/// stronghold's smooth-planked northern palisade. The world dressing's rocks and the Hollow's
-/// cliffs climb by their authored grip (#1195, [`fort::dressing_grips`] and
-/// [`cave::climbable_rock`]), not by collider ID. The village basin's cliffs are its rim rock
-/// band (#1195, [`basin_rim`]): each segment climbs by its authored grip, rough rock except
-/// the sheer cliff under Stillwater's terrace. No terrain climbs: the steep ridges round the
-/// region are walked or not at all (#816, owner Q4).
+/// Which collision is climbable (#490): a property of what is drawn, in the art's data
+/// (#683, owner decision 2026-11-29), never a list of collider IDs. Rough rock, timber, the
+/// ladders and the ropes (#621) climb; everything else is sheer.
+///
+/// - The generated collision ([`fort::dressing_grips`]): each world dressing placement's grip,
+///   or its asset's (a kit's declared `climb.grip` or ladder, `asset-grips.json`): the crags'
+///   buttresses and talus but not their spires or the two sheer crags, the Greyfang lookout's
+///   ladder (#913), and the timber fences the settlement props' fence stands over. The
+///   structures collide as they are drawn ([`structures`]) and are all sheer: buildings,
+///   towers, standing stones and palisades, whose pointed stakes nobody climbs or stands on
+///   (superseding #490's climbing palisades).
+/// - The authored rock ([`cave::climbable_rock`], [`basin_rim::climbable_rock`]): each segment
+///   by its authored grip (#1195), rough rock but the Hollow's sheer back wall and the cliff
+///   under Stillwater's terrace.
+/// - The placements that are climbing aids or rough rock themselves: every ladder
+///   ([`LADDER_TOWERS`]) and rope ([`ROPES`]), and the Vale's rough rocks
+///   ([`vale::rock_grip`]).
+///
+/// No terrain climbs: the steep ridges round the region are walked or not at all (#816, owner
+/// Q4).
 #[must_use]
 pub fn climbing() -> crate::ClimbSurfaces {
-    use crate::Grip::{Ladder, Rock, Rope, Timber};
-    let range = |ids: std::ops::RangeInclusive<u32>, grip| ids.map(move |id| (id, grip));
-    // The stronghold's northern palisade (its second structure) is smooth-planked.
-    let palisades = highlands::BUILDINGS
+    use crate::Grip::{Ladder, Rope};
+    let ladders = (*ids::LADDERS.start()..)
+        .zip(LADDER_TOWERS)
+        .map(|(id, _)| (id, Ladder));
+    let ropes = (*ids::ROPES.start()..).zip(ROPES).map(|(id, _)| (id, Rope));
+    let rocks = vale::STRUCTURES
         .iter()
-        .zip(*ids::HIGHLAND_BUILDINGS.start()..)
-        .filter(|((building, ..), id)| {
-            *building == highlands::Building::Palisade && *id != ids::HIGHLAND_BUILDINGS.start() + 1
-        })
-        .map(|(_, id)| (id, Timber));
-    let colliders = range(ids::PALISADE, Timber)
-        .chain(range(65050..=65059, Timber))
-        // The world dressing's rocks whose placement climbs (#1195): the basin crags and the
-        // highland crags' buttresses and talus, but not their spires or the two sheer crags.
-        .chain(fort::dressing_grips())
-        .chain(range(ids::FENCES, Timber))
-        .chain(range(ids::RUIN_FENCES, Timber))
-        .chain(range(ids::FARMLAND_FENCES, Timber).take(farmland::fences().len()))
-        .chain(palisades)
-        .chain(range(ids::SHORE_ROCKS, Rock))
-        .chain(range(ids::BOULDERS, Rock))
-        // The Redbrand Hollow's cliffs whose authored rock climbs (#1195): all but its sheer
-        // back wall.
+        .filter_map(|&(id, ..)| Some((id, vale::rock_grip(id)?)));
+    let colliders = fort::dressing_grips()
+        .into_iter()
         .chain(cave::climbable_rock())
-        // The basin rim's rock band, segment by segment (#1195).
         .chain(basin_rim::climbable_rock())
-        .chain(range(ids::LADDERS, Ladder))
-        // The Greyfang lookout's ladder (#913).
-        .chain([(discoveries::LOOKOUT_LADDER, Ladder)])
-        .chain(range(ids::ROPES, Rope))
+        .chain(ladders)
+        .chain(ropes)
+        .chain(rocks)
         .collect();
     crate::ClimbSurfaces::new(colliders, Vec::new()).expect("Greyhaven climbing is valid")
 }
@@ -2161,8 +2156,10 @@ static VALE_DEFINITION: LazyLock<ZoneDefinition> =
     LazyLock::new(|| layout::compile(layout::SOURCE).expect("committed Outpost layout is valid"));
 
 fn build_base_definition() -> ZoneDefinition {
-    // The closed Outpost houses and the smithy collide as their kit draws them (#683).
+    // The closed Outpost houses and the smithy collide as their kit draws them, and every other
+    // structure as its art draws it: their boxes are only placements (#683).
     let mut colliders = COLLIDERS.clone();
+    colliders.retain(|collider| !structures::contains(collider.id));
     kit_buildings::replace_closed(&mut colliders)
         .and_then(|houses| {
             ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders)
@@ -2193,6 +2190,34 @@ fn closed_house_boxes() -> impl Iterator<Item = StaticCollider> {
         .iter()
         .filter(|collider| kit_buildings::is_closed(collider.id))
         .cloned()
+}
+
+/// The placements of the structures that collide as they are drawn (#683,
+/// [`structures::footprints`]), in ID order: the footprints scenery draws them at, levels and
+/// keeps clear, where the zone's colliders hold their generated meshes' bounds.
+#[must_use]
+pub fn structure_footprints() -> Vec<StaticCollider> {
+    structures::footprints(&COLLIDERS)
+}
+
+/// A definition's `colliders` as placements, in ID order: each structure that collides as it is
+/// drawn stands at its footprint ([`structure_footprints`]) instead of its generated mesh's
+/// bounds, which reach out to the eaves and turrets the art draws.
+#[must_use]
+pub fn placements(colliders: &[StaticCollider]) -> Vec<StaticCollider> {
+    let footprints = structure_footprints();
+    let mut placed: Vec<_> = colliders
+        .iter()
+        .filter(|collider| {
+            !footprints
+                .iter()
+                .any(|footprint| footprint.id == collider.id)
+        })
+        .chain(&footprints)
+        .cloned()
+        .collect();
+    placed.sort_by_key(|collider| collider.id);
+    placed
 }
 
 pub fn greyhaven_vale_definition() -> ZoneDefinition {

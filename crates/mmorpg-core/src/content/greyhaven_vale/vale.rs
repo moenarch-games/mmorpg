@@ -48,6 +48,14 @@ fn colliders() -> Vec<StaticCollider> {
     colliders
 }
 
+/// How a placement of [`STRUCTURES`] climbs (#490, #683): its rough rocks (the Stillwater shore
+/// rocks and the Hollowpine boulders, which clients draw as climbing rock with worn handholds)
+/// climb as rock. Its structures collide as they are drawn and are sheer.
+#[must_use]
+pub fn rock_grip(id: u32) -> Option<crate::Grip> {
+    (ids::SHORE_ROCKS.contains(&id) || ids::BOULDERS.contains(&id)).then_some(crate::Grip::Rock)
+}
+
 /// The Vale's named areas as `(id, name, half-open bounds)`. Bounds are disjoint.
 pub const AREAS: &[(AreaId, &str, XzBounds)] = &[
     (

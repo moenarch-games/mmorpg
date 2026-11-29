@@ -923,10 +923,11 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         })
         .collect();
     let house = marshal_house_anchor();
+    // The structures that collide as they are drawn (#683) stand at their placements.
+    let placements = greyhaven_vale::placements(definition.colliders());
     // In their former collider order, the inn right after the keep and Elden's house after the
     // smithy, so placement and hashes stay put.
-    let structures: Vec<_> = definition
-        .colliders()
+    let structures: Vec<_> = placements
         .iter()
         .filter_map(|collider| visual_kind(collider).map(|kind| (collider, kind)))
         .flat_map(|structure| {
@@ -1031,13 +1032,17 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         content_revision: content.revision(),
         props: Vec::new(),
         surfaces: content.surfaces().to_vec(),
-        // The Outpost kit draws its buildings over their collision (#683), which is no surface.
+        // The Outpost kit draws its buildings over their collision (#683), which is no surface,
+        // and the procedural structures' models are drawn over theirs; the authored fort's stay
+        // its fallback while its bundle is not drawn.
         collision_surfaces: definition
             .static_meshes()
             .iter()
             .filter(|mesh| {
                 !greyhaven_vale::is_boundary_wall(mesh)
                     && !greyhaven_vale::kit_buildings::is_part(mesh.id)
+                    && (!greyhaven_vale::structures::contains(mesh.id)
+                        || greyhaven_vale::fort::dresses(mesh.id))
             })
             .cloned()
             .collect(),

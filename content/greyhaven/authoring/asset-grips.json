@@ -1,0 +1,6 @@
+{
+"note":"Climbing grips of kit assets whose descriptors do not declare one (#683): rock, timber, ladder, rope or sheer; an asset not named here, with no climb.grip or ladder proxy of its own, is sheer. A dressing placement's grip overrides its asset's.",
+"grips":{
+"settlement.props.fence":"timber"
+}
+}

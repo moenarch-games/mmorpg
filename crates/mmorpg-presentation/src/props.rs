@@ -49,9 +49,14 @@ struct Part {
     g: Geometry,
     a: Affine,
     cull: Cull,
+    /// Trim: a door, window, banner or moulding on a face, drawn but not part of the structure's
+    /// mass, which collides (#683).
+    trim: bool,
 }
 struct Model {
     parts: Vec<Part>,
+    /// Whether the parts put now are trim ([`Part::trim`]).
+    trim: bool,
     /// Worn handhold pieces (#512): colour, shape and unit-cube transform, drawn in the shared
     /// handhold batch rather than with the prop's own (possibly instanced) parts.
     handholds: Vec<(u32, crate::handholds::Shape, Affine)>,
@@ -63,6 +68,7 @@ impl Model {
             parts: Vec::new(),
             handholds: Vec::new(),
             cull,
+            trim: false,
         }
     }
     fn put(&mut self, c: u32, g: Geometry, a: Affine) {
@@ -71,6 +77,7 @@ impl Model {
             g,
             a,
             cull: self.cull,
+            trim: self.trim,
         });
     }
     fn box_at(&mut self, c: u32, p: V, h: V) {
@@ -95,6 +102,27 @@ impl Model {
     fn cylinder(&mut self, c: u32, sides: usize, top: f64, a: Affine) {
         self.put(c, frustum(sides, top, true, true, 0.), a);
     }
+}
+/// One part of a prop's procedural model's mass, drawn as its final art (#683): a convex primitive
+/// (box, frustum, prism, blob) as its world-space vertices, metres. Trim (doors, windows, banners,
+/// mouldings) is drawn but no part of the mass. The offline collision generator
+/// (`content/greyhaven/authoring/collision.py`) makes structures collide as these parts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawnPart {
+    pub collider: u32,
+    pub kind: PropKind,
+    pub points: Vec<V>,
+}
+
+/// Every part the props on `s` draw as procedural final art, in draw order: not the kits'
+/// fallbacks or stand-ins, which the kits' own art replaces. Offline tooling only.
+#[must_use]
+pub fn drawn_parts(s: &Scenery) -> Vec<DrawnPart> {
+    let grid = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
+    let mut b = Batcher::default();
+    b.drawn = Some(Vec::new());
+    build(&mut b, s, &grid);
+    b.drawn.take().unwrap_or_default()
 }
 fn half(p: &Prop) -> V {
     p.half_extents.map(metres)
@@ -213,6 +241,7 @@ fn windows(
     skip: bool,
     rotation: Affine,
 ) {
+    let trim = std::mem::replace(&mut m.trim, true);
     let count = (span * 2. / spacing).floor().max(1.) as usize;
     for i in 0..count {
         let offset =
@@ -233,14 +262,17 @@ fn windows(
             );
         }
     }
+    m.trim = trim;
 }
 fn door(m: &mut Model, d: f64, w: f64, h: f64) {
+    let trim = std::mem::replace(&mut m.trim, true);
     m.box_at(
         TIMBER,
         [0., h / 2. + 0.05, d + 0.05],
         [w / 2. + 0.14, h / 2. + 0.1, 0.06],
     );
     m.box_at(DOOR, [0., h / 2., d + 0.09], [w / 2., h / 2., 0.06]);
+    m.trim = trim;
 }
 fn chimney(m: &mut Model, c: u32, x: f64, z: f64, base: f64, top: f64) {
     m.box_at(
@@ -287,22 +319,55 @@ fn house(m: &mut Model, w: f64, d: f64, h: f64, c: u32, lit: bool) {
         windows(m, glass, d, w, h * 0.58, 3.2, false, ry(side * PI / 2.));
     }
 }
-fn keep(m: &mut Model, w: f64, d: f64, h: f64) {
+/// Where the ladders (#490) and ropes (#621) against keep `p` drawn at `f` top out: their XZ in
+/// the model's frame.
+fn climbs_up(s: &Scenery, p: &Prop, f: Affine) -> Vec<[f64; 2]> {
+    let [hx, _, hz] = p.half_extents;
+    s.props
+        .iter()
+        .filter(|q| {
+            matches!(q.kind, PropKind::Ladder | PropKind::Rope)
+                && (q.position[0] - p.position[0]).abs() <= hx + 50
+                && (q.position[2] - p.position[2]).abs() <= hz + 50
+        })
+        .map(|q| {
+            // The frame turns about +Y only: its inverse is its transpose.
+            let [dx, dz] = [
+                metres(q.position[0]) - f.t[0],
+                metres(q.position[2]) - f.t[2],
+            ];
+            [f.m[0] * dx + f.m[6] * dz, f.m[2] * dx + f.m[8] * dz]
+        })
+        .collect()
+}
+/// A keep or tower `w` × `d` (half extents) and `h` tall. Where a ladder or rope tops out
+/// (`gaps`, in the model's XZ), its battlements leave a crenel, so the climber steps through onto
+/// the top (#683).
+fn keep(m: &mut Model, w: f64, d: f64, h: f64, gaps: &[[f64; 2]]) {
+    let crenel = |x: f64, z: f64| gaps.iter().any(|[gx, gz]| (x - gx).hypot(z - gz) < 1.);
     m.box_at(STONE, [0., h / 2., 0.], [w, h / 2., d]);
+    // Its plinth, string course and cornice are mouldings on its walls: trim, as its door,
+    // windows and banners are, so a ladder up a face (#490) climbs clear of them.
+    m.trim = true;
     m.box_at(STONE_DARK, [0., 0.35, 0.], [w + 0.08, 0.35, d + 0.08]);
     m.box_at(STONE_DARK, [0., h * 0.62, 0.], [w + 0.12, 0.14, d + 0.12]);
     m.box_at(STONE_DARK, [0., h + 0.25, 0.], [w + 0.3, 0.25, d + 0.3]);
+    m.trim = false;
     let mut x = -w + 0.6;
     while x <= w - 0.5 {
         for z in [d + 0.02, -d - 0.02] {
-            m.box_at(STONE, [x, h + 0.95, z], [0.42, 0.45, 0.42]);
+            if !crenel(x, z) {
+                m.box_at(STONE, [x, h + 0.95, z], [0.42, 0.45, 0.42]);
+            }
         }
         x += 1.6;
     }
     let mut z = -d + 0.6;
     while z <= d - 0.5 {
         for x in [w + 0.02, -w - 0.02] {
-            m.box_at(STONE, [x, h + 0.95, z], [0.42, 0.45, 0.42]);
+            if !crenel(x, z) {
+                m.box_at(STONE, [x, h + 0.95, z], [0.42, 0.45, 0.42]);
+            }
         }
         z += 1.6;
     }
@@ -335,6 +400,7 @@ fn keep(m: &mut Model, w: f64, d: f64, h: f64) {
             );
         }
     }
+    m.trim = true;
     m.box_at(IRON, [w - r, top + 4.9, d - r], [0.05, 1.6, 0.05]);
     m.box_at(BANNER, [w - r + 0.75, top + 5.8, d - r], [0.7, 0.42, 0.03]);
     m.box_at(STONE_LIGHT, [0., 2.3, d + 0.08], [2.1, 2.3, 0.1]);
@@ -358,6 +424,7 @@ fn keep(m: &mut Model, w: f64, d: f64, h: f64) {
             m.box_at(WINDOW, [x, h * 0.8, z], [0.14, 0.6, 0.05]);
         }
     }
+    m.trim = false;
 }
 fn barn(m: &mut Model, w: f64, d: f64, h: f64) {
     m.box_at(BARN, [0., h / 2., 0.], [w, h / 2., d]);
@@ -1152,7 +1219,7 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
             (f, w, d, h, door_yaw) = building(s, g, p);
         }
         match p.kind {
-            PropKind::Keep => keep(&mut m, w, d, h),
+            PropKind::Keep => keep(&mut m, w, d, h, &climbs_up(s, p, f)),
             PropKind::Inn | PropKind::ShrineKit => {
                 unreachable!("the inn and the shrine are drawn from their bundles")
             }
@@ -1791,6 +1858,16 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
         );
         for (c, shape, a) in m.handholds {
             crate::handholds::draw(b, c, shape, compose(&[f, a]));
+        }
+        if let (Some(drawn), Some(collider)) = (b.drawn.as_mut(), p.collider) {
+            drawn.extend(m.parts.iter().filter(|part| !part.trim).map(|part| {
+                let a = compose(&[f, part.a]);
+                DrawnPart {
+                    collider,
+                    kind: p.kind,
+                    points: part.g.p.iter().map(|&v| point(a, v)).collect(),
+                }
+            }));
         }
         for part in m.parts {
             b.put(

@@ -266,28 +266,137 @@ fn a_player_mantles_the_mill_dock_from_the_yard() {
     assert!((feet[1] - top(&dock)).abs() < 2.0, "on its deck: {feet:?}");
 }
 
+/// A generated structure's collision (#683).
+fn drawn(id: u32) -> mmorpg_core::StaticMesh {
+    greyhaven_vale::content()
+        .definition()
+        .static_meshes()
+        .iter()
+        .find(|mesh| mesh.id == id)
+        .unwrap_or_else(|| panic!("no generated collision for {id}"))
+        .clone()
+}
+
+/// Palisades are sheer and pointed (#683, owner decision 2026-11-29, superseding #490's
+/// climbing timber): the Outpost's and the stronghold's collide as their stakes are drawn, so a
+/// player walking into one and jumping grabs nothing and mantles onto nothing: no stake top is
+/// a ledge to pull up onto, and the crowns stand beyond a jump.
 #[test]
-fn a_running_jump_grabs_the_smooth_palisade_and_pulls_up_onto_it() {
-    // The stronghold's northern palisade, 3 m high, is smooth-planked: it cannot be climbed,
-    // but its top is in reach of a jump.
-    let palisade = collider(ids::HIGHLAND_BUILDINGS.start() + 1);
-    let mut player = Player::at([2_000, -55_600]);
+fn a_palisade_cannot_be_climbed_or_mantled() {
+    let climbing = greyhaven_vale::climbing();
+    // The Outpost's north wall between its inner braces, from inside; the stronghold's
+    // southern wall, from the south.
+    for (id, start) in [
+        (*ids::PALISADE.start(), [-1_350, -800]),
+        (ids::HIGHLAND_BUILDINGS.start() + 1, [2_000, -55_600]),
+    ] {
+        assert_eq!(climbing.collider(id), None, "palisade {id} climbs");
+        let mut player = Player::at(start);
+        player.walk_into(NORTH);
+        let foot = player.feet()[1];
+        let stakes = drawn(id).bounds().unwrap();
+        let top = (stakes.position[1] + stakes.half_extents[1]) as f32;
+        assert!(top - foot > 300.0, "palisade {id}'s crowns within reach");
+        player.refused(NORTH);
+    }
+}
+
+/// The Outpost's palisade top is no walk (#683): a body dropped onto its stakes' crowns from
+/// above slides off them at its first steps along the wall.
+#[test]
+fn nobody_walks_along_the_outpost_palisade() {
+    const WEST: u16 = 49_152;
+    let id = *ids::PALISADE.start();
+    let stakes = drawn(id).bounds().unwrap();
+    let top = stakes.position[1] + stakes.half_extents[1];
+    let mut player = Player::at([-1_350, -800]);
+    let mut state = player.zone.snapshot().unwrap();
+    state.players[0].position = mmorpg_core::physics::from_units([-1_350, top + 150, -1_000]);
+    player.zone = ZoneSimulation::from_snapshot(state, Arc::clone(player.zone.content())).unwrap();
+    player.ticks(150);
+    player.hold(1, WEST);
+    player.ticks(90);
+    let feet = player.feet();
+    assert!(
+        feet[1] < (top - 150) as f32,
+        "walked along the palisade (top {top}): {feet:?}"
+    );
+}
+
+/// Buildings are sheer (#683): Millbrook's barn, drawn by the authored fort, offers no climb, and
+/// its 7 m wall no mantle.
+#[test]
+fn a_barn_wall_cannot_be_climbed() {
+    assert_eq!(greyhaven_vale::climbing().collider(ids::BARN), None);
+    // From the farmyard north of the barn, between its doors and its west corner, facing south.
+    const SOUTH: u16 = 0;
+    let mut player = Player::at([7_600, 3_300]);
+    player.walk_into(SOUTH);
+    player.refused(SOUTH);
+}
+
+/// A barn's roof collides as it is drawn (#683): a ray down onto the authored fort's barn and
+/// onto a procedural farmland barn meets the roof over the walls' top, up to the ridge, not
+/// the walls' flat top or nothing.
+#[test]
+fn a_barns_roof_is_solid_up_to_its_ridge() {
+    use mmorpg_core::physics::{BodyId, RigidBody, Vec3i, World};
+    let farm_barn = greyhaven_vale::farmland::BUILDINGS
+        .iter()
+        .zip(*ids::FARMLAND_BUILDINGS.start()..)
+        .find(|(building, _)| building.0 == greyhaven_vale::farmland::Building::Barn)
+        .map(|(_, id)| id)
+        .unwrap();
+    let placements = greyhaven_vale::structure_footprints();
+    // The fort art's barn roof is a body of its own over the barn's walls.
+    for (id, bodies) in [
+        (ids::BARN, vec![ids::BARN, 65_060]),
+        (farm_barn, vec![farm_barn]),
+    ] {
+        let footprint = placements.iter().find(|placed| placed.id == id).unwrap();
+        let walls = footprint.position[1] + footprint.half_extents[1];
+        let mut world = World::new(Vec3i::new(0, -64, 0));
+        for &body in &bodies {
+            world
+                .add_body(RigidBody::static_mesh(&drawn(body)).unwrap())
+                .unwrap();
+        }
+        let [x, _, z] = footprint.position;
+        let from = (walls + 2_000) as f32;
+        let hit = world
+            .cast_ray([x as f32, from, z as f32], [0., -4_000., 0.], |body| {
+                bodies.iter().any(|&id| body == BodyId(u64::from(id)))
+            })
+            .unwrap_or_else(|| panic!("barn {id} has no roof"));
+        let height = from - hit.fraction * 4_000.;
+        assert!(
+            height > (walls + 150) as f32,
+            "barn {id}'s roof at {height} over walls at {walls}"
+        );
+    }
+}
+
+/// Low fences stay climbable timber (#490, #683): the settlement props' fence over Millbrook's
+/// field fence climbs as its asset, and a player jumping at it gets over.
+#[test]
+fn a_player_vaults_a_field_fence() {
+    let fence = collider(*ids::FENCES.start());
+    assert_eq!(
+        greyhaven_vale::climbing().collider(fence.id),
+        Some(Grip::Timber)
+    );
+    let [x, _, z] = fence.position;
+    let mut player = Player::at([x, z + 200]);
     player.walk_into(NORTH);
     player.jump();
-    player.ticks(1);
-    assert_eq!(player.traversal(), Traversal::Free, "out of standing reach");
-    assert!(player.until(1, NORTH, 60, |p| matches!(
-        p.traversal(),
-        Traversal::Mantling { .. }
-    )));
-    assert!(player.until(0, NORTH, 120, |p| p.traversal() == Traversal::Free));
-    player.ticks(30);
-    let feet = player.feet();
-    assert!(over(&palisade, feet), "on the palisade: {feet:?}");
     assert!(
-        (feet[1] - top(&palisade)).abs() < 2.0,
-        "{} {feet:?} {palisade:?}",
-        top(&palisade)
+        player.until(1, NORTH, 90, |p| !matches!(p.traversal(), Traversal::Free)),
+        "nothing grabbed the fence at {:?}",
+        player.feet()
+    );
+    assert!(
+        player.until(1, NORTH, 300, |p| p.feet()[2] < (z - 30) as f32
+            || p.feet()[1] > top(&fence) - 10.0)
     );
 }
 
@@ -303,7 +412,11 @@ fn a_wall_out_of_reach_refuses_a_mantle() {
 
 #[test]
 fn a_player_climbs_a_ladder_onto_the_lookout_tower() {
-    let tower = collider(ids::HIGHLAND_BUILDINGS.start() + 21);
+    // The tower collides as it is drawn (#683); its placement is its walls' footprint and top.
+    let tower = greyhaven_vale::structure_footprints()
+        .into_iter()
+        .find(|placed| placed.id == ids::HIGHLAND_BUILDINGS.start() + 21)
+        .unwrap();
     let ladder = collider(ids::LADDERS.start() + 1);
     let [x, _, z] = ladder.position;
     let mut player = Player::at([x, z + 200]);
