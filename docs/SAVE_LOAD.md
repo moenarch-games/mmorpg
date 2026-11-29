@@ -38,8 +38,8 @@ for a TypeScript-owned position and waystone flag; those controls are gone.
 
 - the local character roster (`mmorpg.offline-roster.v1`) persists, see
   [character creation](CHARACTER_CREATION.md);
-- **Appearance-only saves** (hat style) remain in the collapsed section of character
-  selection under `mmorpg.preview-character.v1.<characterId>`;
+- **Appearance** (headwear, hair, hair colour, face) saves on every change in character
+  selection (#1331, Atlas 6.4.i1331), under `mmorpg.preview-character.v1.<characterId>`;
 - old checkpoints under `mmorpg.offline-demo.v1.<characterId>` are neither read nor
   written nor migrated. Their bytes are left untouched, and a character ID that still
   has one, or a stored character entry, is never issued to a new character.

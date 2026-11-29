@@ -1375,8 +1375,8 @@ class BrowserAcceptance(unittest.TestCase):
         self.open()
         expect(self.page.locator("#roster-status")).to_contain_text("could not be read")
         self.open_appearance()
-        self.page.locator(".appearance-storage summary").click()
-        self.page.get_by_role("button", name="Save appearance").click()
+        # Appearance saves on every change (#1331); without storage the change says it lasts for this visit.
+        self.page.locator('[data-hair-color="blond"]').click()
         expect(self.page.locator("#save-status")).to_contain_text("storage is unavailable")
         self.enter_world()
         expect(self.page.locator("#area-name")).to_have_text("Greyhaven Outpost")

@@ -512,6 +512,8 @@ export class WorldView {
   /** The shared Interact ladder's answer for the touch button (#1252), kept per projection and quest sheet. */
   #touchNext: { projection: ZoneSnapshot | null; sheet: QuestSheet | null; next: InteractPress | null } = { projection: null, sheet: null, next: null };
   #restClip: (kind: ImportedModelKind) => string = () => { throw new Error("No world is loaded."); };
+  /** Whether the player figure's rest clips are known (`prefetchPlayer` or a loaded world), so the stage can draw it (#1331). */
+  #figureKnown = false;
   /** Models loaded so far with their clip lengths, replayed into each new presenter. */
   readonly #loadedModels: [ImportedModelKind, [string, number][], string | null][] = [];
   /** The shared unit presenter (#184) of the current viewer. */
@@ -865,6 +867,7 @@ export class WorldView {
    */
   prefetchPlayer(restClip: (kind: ImportedModelKind) => string, look?: ViewerLook): void {
     if (!this.#loadedScenery) { this.#restClip = restClip; }
+    this.#figureKnown = true;
     // The selected figure and its look lead the download (#979).
     if (look) { this.#selectPlayer(look); }
     void this.#models.preload("Ranger");
@@ -938,6 +941,7 @@ export class WorldView {
       ...this.#kits.map((kit, index) => ({ kit, source: world.scenery.kits[index]!, requested: false })),
     ];
     this.#restClip = (kind) => world.scenery.importedRestClip(kind);
+    this.#figureKnown = true;
     this.#inn = zone.own(new WalkInBuildings(world.scenery.buildings.set()));
     const fortEntry = (key: string) => key.startsWith("greyhaven.fort.");
     this.#outpost = zone.own(new KitModules(OUTPOST_BUNDLE, "Outpost kit", world.scenery.outpost.entries.filter((key) => !fortEntry(key)), world.scenery.outpost.placements.filter(({ key }) => !fortEntry(key)), { wear: true }));
@@ -1694,8 +1698,9 @@ export class WorldView {
   /**
    * The selection turntable (#362): the real Ranger in its idle clip standing at `feet`, dressed as
    * the viewer would enter (class loadout, headwear, hair), through the same imported-model path as
-   * the world. Absent before a world loaded, while the model loads or after it failed; the page then
-   * keeps its stage veiled (see `selectionPreviewStatus`). Entering the world drops it like any unit
+   * the world. No world is needed (#1331: the figure shows before any world loads). Absent before `prefetchPlayer`
+   * named the figure, while the model loads or after it failed; the page then keeps its stage veiled (see
+   * `selectionPreviewStatus`). Entering the world drops it like any unit
    * no longer projected. Its first frame is prepared with the `stage` nodes (#855: the programs compile in parallel
    * instead of stalling the page for seconds on its first draw). False while that runs: the caller then draws nothing,
    * which would evict what is being prepared.
@@ -1703,7 +1708,7 @@ export class WorldView {
   selectionPreview(look: ViewerLook, feet: [number, number, number], yaw: number, height: number, seconds: number,
     camera: RendererCamera, stage: RendererSceneNode[]): boolean {
     if (this.#selectionStage.length !== stage.length) { this.#selectionStage = stage.map((node) => ({ ...node, visible: false })); }
-    if (!this.#regions || !this.#selectPlayer(look)) { return true; }
+    if (!this.#figureKnown || !this.#selectPlayer(look)) { return true; }
     const clip = this.#restClip("Ranger");
     const length = this.#models.clipLength("Ranger", clip) ?? 1;
     // Reduced motion holds the idle pose, as it does for the procedural figure.
@@ -1740,7 +1745,7 @@ export class WorldView {
    * `ready`, with whether the class outfit `look` wears can be drawn yet (it pops in otherwise).
    */
   selectionPreviewStatus(look: ViewerLook): { model: "loading" | "ready" | "failed"; outfit: boolean } {
-    if (!this.#regions) { return { model: "loading", outfit: false }; }
+    if (!this.#figureKnown) { return { model: "loading", outfit: false }; }
     const status = this.#models.playerStatus(look.sex);
     // Ready once drawn: not while its first frame is still being prepared.
     const model = status === "ready" && this.#previewPrepared !== "ready" ? "loading" : status;

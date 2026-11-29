@@ -150,8 +150,10 @@ describe("MMORPG semantic controls", () => {
     expect(GAME_ACTION_REGISTRY.actions.slice(0, shared.length)).toEqual(shared);
     expect([...ids].sort()).toEqual([...GAME_ACTIONS].sort());
     expect(ids.slice(shared.length).sort()).toEqual(
-      ["ui.cancelCreation", "ui.closePanel", "ui.creationBack", "ui.creationContinue", "ui.enterWorld", "ui.gameMenu", "ui.leaveWorld",
-        "ui.nextCharacter", "ui.nextOption", "ui.previousCharacter", "ui.previousOption", "ui.talk", "ui.toggleDebug", "ui.toggleVendor"],
+      ["ui.cancelCreation", "ui.closePanel", "ui.creationAppearance", "ui.creationBack", "ui.creationContinue", "ui.enterWorld", "ui.gameMenu",
+        "ui.keyDelete", "ui.keyDone", "ui.keyDown", "ui.keyLeft", "ui.keyPress", "ui.keyRight", "ui.keyUp", "ui.leaveWorld",
+        "ui.nextCharacter", "ui.nextOption", "ui.panelClose", "ui.panelLess", "ui.panelMore", "ui.panelNext", "ui.panelPress", "ui.panelPrevious",
+        "ui.previousCharacter", "ui.previousOption", "ui.talk", "ui.toggleAppearance", "ui.toggleDebug", "ui.toggleEquipment", "ui.toggleVendor"],
     );
     expect(GAME_ACTION_REGISTRY_VERSION).toBe(sharedCatalog.registryVersion);
     // Saved profiles name default bindings by id: the browser's `{action}.{index}` ids stay.
@@ -254,6 +256,31 @@ describe("MMORPG semantic controls", () => {
     expect(creating.actions).toEqual(["ui.nextOption", "ui.previousOption", "ui.creationContinue", "ui.creationBack"]);
     creating.window.emit("keydown", key("Escape"));
     expect(creating.actions.at(-1)).toBe("ui.cancelCreation");
+  });
+
+  test("the on-screen name keyboard and an open section take the pad from the layers below (#1331)", () => {
+    const typing = harness({ phase: "selection", creating: true, nameKeyboard: true });
+    for (const pressed of [12, 13, 14, 15, 0, 1, 9]) {
+      typing.pad([0, 0], [pressed]);
+      typing.pad([0, 0], []);
+    }
+    typing.pad([0.9, 0], []);
+    typing.pad([0, 0], []);
+    expect(typing.actions).toEqual(["ui.keyUp", "ui.keyDown", "ui.keyLeft", "ui.keyRight", "ui.keyPress", "ui.keyDelete", "ui.keyDone", "ui.keyRight"]);
+
+    const picker = harness({ phase: "selection", creating: false });
+    for (const pressed of [2, 3]) {
+      picker.pad([0, 0], [pressed]);
+      picker.pad([0, 0], []);
+    }
+    expect(picker.actions).toEqual(["ui.toggleAppearance", "ui.toggleEquipment"]);
+    picker.setScreen({ phase: "selection", creating: false, padPanel: true });
+    for (const pressed of [12, 13, 14, 15, 0, 1]) {
+      picker.pad([0, 0], [pressed]);
+      picker.pad([0, 0], []);
+    }
+    // The open section blocks the roster's d-pad and Start.
+    expect(picker.actions.slice(2)).toEqual(["ui.panelPrevious", "ui.panelNext", "ui.panelLess", "ui.panelMore", "ui.panelPress", "ui.panelClose"]);
   });
 
   test("native controls keep their own keys; focusing them releases held movement", () => {

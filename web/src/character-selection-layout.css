@@ -186,9 +186,6 @@
 #vendor-toggle:focus-visible,
 #quest-log-toggle:focus-visible,
 #game-menu-toggle:focus-visible,
-.appearance-storage summary:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
-.appearance-storage { margin-top: .8rem; font-size: .75rem; color: #aabbb1; }
-.appearance-storage summary { cursor: pointer; padding: .4rem 0; }
 .world-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
 /*
  * The stage loader: until the real character can stand on the stage, a veil covers the 3D scene
@@ -299,3 +296,5 @@
 }
 .game-menu button:hover { background: #30453d; }
 .game-menu button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+/* A section the pad walks (#1331) marks the control it is on, which a programmatic focus does not always show. */
+.pad-panel .section-panel :is(button, select, input):focus { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
