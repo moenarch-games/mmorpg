@@ -16,6 +16,8 @@ use std::{
 const CHARACTER: &str = "humanoid.ranger.male";
 /// The female figure (#493, `imported::Figure::Female`).
 const FEMALE: &str = "humanoid.ranger.female";
+/// The man's generic body in underwear (#1332, `imported::Figure::body`).
+const BODY: &str = "humanoid.body.male";
 /// The figures' weapons, throwables and headwear (asset-tooling #517).
 const EQUIPMENT: &str = "humanoid.equipment";
 /// The loadout items whose sockets the native client poses specially: the Ranger's longbow
@@ -143,6 +145,18 @@ fn main() {
         "redbrand-descriptor",
         "redbrand",
         "the bandits keep the soldier's outfit",
+    );
+    // The man's generic body in underwear (#1332, asset-tooling #846) and the garment library
+    // he is dressed from (#1338). The body is his default entry alone: he plays the Ranger's
+    // clips by joint name, so its own clip files are not embedded twice. Both optional: without
+    // them players keep the Ranger figure.
+    body_bundle(&characters);
+    optional_kit(
+        &characters,
+        "humanoid.clothing",
+        "humanoid-clothing-descriptor",
+        "clothing",
+        "players keep the Ranger figure",
     );
     // The hair and beard kit (#677). Optional: without it the figures keep the Ranger's hair.
     optional_kit(
@@ -316,6 +330,46 @@ fn placed_kits(manifest_dir: &Path) {
         code,
     )
     .expect("OUT_DIR is writable");
+}
+
+/// The man's generic body (#1332) as `body_bundle.rs`: `BODY`, the glTF path of his default
+/// entry, and its files and textures; `BODY` is empty when the release was not fetched.
+fn body_bundle(characters: &Path) {
+    let directory = characters.join(BODY);
+    if !directory
+        .join(format!("{}.index.json", BODY.replace('.', "-")))
+        .is_file()
+    {
+        println!("cargo:rerun-if-changed={}", characters.display());
+        println!(
+            "cargo:warning=the {BODY} release is not fetched; players keep the Ranger figure (run scripts/fetch-bundles.sh)"
+        );
+        write(
+            "body_bundle.rs",
+            characters,
+            "pub const BODY: &str = \"\";\n".into(),
+            Vec::new(),
+        );
+        return;
+    }
+    let body = Downloads::read(characters, BODY);
+    let entry = body
+        .entry(BODY, "default")
+        .unwrap_or_else(|| panic!("{BODY} declares its default entry"));
+    let files = ["files", "textures"]
+        .iter()
+        .flat_map(|list| entry[*list].as_array().into_iter().flatten())
+        .filter_map(serde_json::Value::as_str)
+        .filter(|name| !name.ends_with(".json"))
+        .map(|name| format!("{BODY}/{name}"))
+        .collect();
+    let path = body.gltf(BODY, "default");
+    write(
+        "body_bundle.rs",
+        characters,
+        format!("pub const BODY: &str = {path:?};\n"),
+        files,
+    );
 }
 
 /// The optional kit `directory` beside the figures, as `<module>_bundle.rs` and

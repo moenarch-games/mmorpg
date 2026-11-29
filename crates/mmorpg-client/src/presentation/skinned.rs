@@ -27,6 +27,7 @@ use three_d_core::{Color3, Mesh, Vec2, Vec3, VertexAttributes};
 
 #[cfg(test)]
 mod blade_sweeps;
+pub(super) mod garments;
 mod packed;
 mod residents;
 pub(super) use residents::{resident_look, residents_drawable};
@@ -398,6 +399,9 @@ pub(super) struct Model {
     pub centre: [f32; 2],
     /// The `Head` joint, and the rest head centre's offset from it with the head's radius.
     head: Option<(usize, [f32; 3], f32)>,
+    /// A humanoid figure on the one rig (parsed with the shared clips): drawn at the one figure
+    /// scale, the collision height over the man's stature (#1332), not fitted by its own bounds.
+    figure: bool,
 }
 
 /// A declared sway chain (`sway::Chain`) this model has: the nodes of its joints from the root
@@ -709,6 +713,7 @@ impl Model {
             height: 1.,
             centre: [0.; 2],
             head: None,
+            figure: library.is_some(),
         };
         let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
         let rest_pose = model.globals(&[Layer::single(rest_clip, 0.)]);
@@ -787,9 +792,14 @@ impl Model {
         Some((std::array::from_fn(|i| at[12 + i] + offset[i]), radius))
     }
 
-    /// Model-to-world placement: scaled to `height` metres, lowest rest point on `root`.
+    /// Model-to-world placement: scaled to `height` metres, lowest rest point on `root`. A
+    /// humanoid figure takes the one figure scale (#1332), so the woman keeps her stature.
     pub fn placement(&self, root: Frame, height: f64) -> three_d_animation::Mat4 {
-        let scale = height / f64::from(self.height);
+        let scale = if self.figure {
+            mmorpg_presentation::units::garments::figure_scale(height)
+        } else {
+            height / f64::from(self.height)
+        };
         let mut placement = three_d_animation::Mat4 {
             elements: model(root, [scale; 3]),
         };
@@ -1238,6 +1248,7 @@ impl Model {
             height: self.height,
             centre: self.centre,
             head: None,
+            figure: false,
         }
     }
 
