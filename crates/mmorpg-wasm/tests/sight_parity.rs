@@ -265,10 +265,9 @@ fn check_coverage(name: &str, seen: &Seen) {
             seen.struck,
             seen.struck_by
         ),
-        // Up the cutting, a cone that hits and a melee fight to the wolf's death.
+        // On the plateau (#1322), a cone that hits and a melee fight to the wolf's death.
         "wolf-pack" => assert!(
-            climbed(0) > 300.0
-                && seen.cones == 1
+            seen.cones == 1
                 && seen.cone_hits > 0
                 && seen.struck > seen.cone_hits
                 && seen.struck_by > 0

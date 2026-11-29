@@ -151,13 +151,13 @@ describe("Action Lab experiments (#382)", () => {
     const late = copyConfig(sample, "Late");
     late.edges[3]!.openAfterMs = 600;
     expect(check(late).error).toContain("OutlastsSource");
-    // Run east, jump, let go: production stops at once, the sample flies on its momentum.
+    // Run west over the plateau (#1322), jump, let go: production stops at once, the sample flies on its momentum.
     const source = new ScenarioSource(zone(null));
     void source.join();
     for (let tick = 0; tick < 50; tick += 1) {
-      if (tick === 1) { source.sendCommand({ kind: "move", forward: 1, strafe: 0, facing: 16_384 }); }
+      if (tick === 1) { source.sendCommand({ kind: "move", forward: 1, strafe: 0, facing: 49_152 }); }
       if (tick === 20) { source.sendCommand({ kind: "jump" }); }
-      if (tick === 22) { source.sendCommand({ kind: "move", forward: 0, strafe: 0, facing: 16_384 }); }
+      if (tick === 22) { source.sendCommand({ kind: "move", forward: 0, strafe: 0, facing: 49_152 }); }
       source.advance(TICK_SECONDS);
     }
     const recording = source.recording();
