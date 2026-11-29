@@ -75,9 +75,11 @@ import runtime_budget
 
 ROOT = Path(__file__).resolve().parents[1]
 ANGLE_ARGS = {
-    # Reaches the host GPU headless, as in review-shots.py.
+    # Reaches the host GPU headless, as in review-shots.py, but composites in software: every frame is read back with a
+    # synchronous ReadPixels on the page's main thread, so rAF pacing is not a GPU-composited browser's (#1113).
     "vulkan": ["--use-angle=vulkan", "--enable-features=Vulkan"],
-    # Falls back to SwiftShader without a display; for `--headed` runs.
+    # Hardware compositing, as desktop Chromium on Linux. Needs a display (headless is fine while one is there);
+    # without one it falls back to SwiftShader, which stops the run.
     "gl": ["--use-angle=gl"],
 }
 # Renderer strings of software rasterizers: their frame times say nothing about the game on a GPU.

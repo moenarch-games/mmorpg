@@ -6,6 +6,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { LitMaterial } from "@moritzbrantner/three-lighting";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
+import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import { characterVisualProfile } from "../../character-visuals";
 import type { CharacterClassId } from "../../character-selection";
@@ -2096,7 +2097,10 @@ export class QuaterniusUnits {
     const posable = asset.instantiate(dress);
     const { model } = posable;
     // One draw per material class rather than per mesh (#615); throwables and the bolt show and hide, so stay apart.
-    const merged = mergeUnitMeshes(model, toggledHolders(model), (mesh) => !FACE_DETAIL.test(mesh.name));
+    const toggled = toggledHolders(model);
+    const merged = mergeUnitMeshes(model, toggled, (mesh) => !FACE_DETAIL.test(mesh.name));
+    // Mostly hidden (every chore item rides every resident): out of the frame's matrix walk until shown (#1113).
+    for (const holder of toggled) { holdWhileHidden(holder); }
     const materials: Instance["materials"] = [];
     model.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) { return; }
