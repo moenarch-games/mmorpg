@@ -206,6 +206,21 @@ Since #1222 (cell culling) a frame draws 12–13k WebGL draws at `idle`, not 33k
 
 `idle` holds vsync at p95 in both runs, where main missed it in all three. `move-rotate` held it in one run of two. Its slow frames are spikes in the render phase (p95 16.5 ms against 11 ms p50) while the camera turns. They have not been profiled on their own. A likely cause is that the cell-culled batches change which instances they show (`CellCulledBatch`), and three then rebuilds each changed batch's draw list over all of its instances. What remains of the `idle` frame is three's per-draw issue (about 580 calls), three-lighting's work between passes (2.7 ms issue) and the NPCs' skeletons. The 19 residents carry 125 skeletons (11.7k bones), because their skins bind the same joints with different inverse bind matrices.
 
+## Masked foliage depth pass (#1114, 2026-11-29)
+
+The nature kit's leaf cards (`alphaMode: 'mask'`) were the largest GPU cost of the dense views. The profiler now splits `main-opaque:nature` into its masked leaves (`nature-leaves`), their depth pass (`nature-depth`) and the rest (bark, `nature`). The leaves cost 7.5 of the 8.4 ms in `dense-woods`. Drawn unlit with the same `discard` they cost 0.8 ms, so nearly all of it was lighting (cascaded shadows, environment light, fog) of overdrawn layers: `discard` costs a draw its early depth test, so every overlapping card was lit and then drawn over. Alpha-to-coverage instead of `discard` measured worse (10.4 ms), because it lights the cards' cut-out texels too.
+
+`InstancedLevels` (`web/src/world/instanced-levels.ts`) now draws each masked part's settled instances twice, from the same instance buffer. First a depth pass among the opaque draws: the material's alpha cut-out, no colour, no shadow. Then the lit pass, which three-lighting draws after the opaque draws (Bevy's AlphaMask3d), tests for equal depth and writes none. It lights each visible sample once. Both passes declare `invariant gl_Position`. The output matches main: review shots at the woods and hub viewpoints differ from main by sparse speckles of a few levels in the foliage, close to the run-to-run noise. The lit part keeps the masked shadows. The cross-fading instances stay single-pass.
+
+Interleaved builds of main `e23d75d3` and this change, three rounds each (headless Chromium `--angle gl`, RTX 3060 Ti, 1440×900, pixel ratio 1), p50 GPU ms per frame:
+
+| Location | nature (bark + leaves + depth) | of which leaves | GPU frame |
+| --- | --- | --- | --- |
+| `dense-woods` | 8.4 → 2.7 | 7.5 → 1.2 (+ 0.6 depth) | 13.9 → 9.6 |
+| `dense-hub` | 3.5 → 1.5 | 3.2 → 0.7 (+ 0.4 depth) | 12.3 → 10.5 |
+
+A `--no-sweep` run, compared with an earlier one of main (not interleaved), lowered every view's GPU p50 (`western-lake` 13.5 → 7.7 ms, `overview` 13.0 → 10.3 ms) for 85–280 more draws a frame. The depth passes cost the CPU nothing measurable. Terrain (1.9 ms in `dense-woods`) is now the largest main-pass cost there.
+
 ## Greyhaven through render-engine in the browser (#1291)
 
 Evidence for Atlas 6.3.5, not an adoption: the path `outpost_frame_time` runs natively (zone simulation, scenery, `WorldScene`, `Presentation`, `SceneRenderer`) compiled to `wasm32-unknown-unknown` and drawn through render-engine on WebGPU (`mmorpg_client::graphics::browser`, exported by `mmorpg-webgpu-spike`, run by `scripts/webgpu-spike.py`). On `wasm32` `mmorpg-client` builds only its presentation and rendering modules; the assets are embedded as natively (a 341 MB module), meshoptimizer's decoders are their Rust port (`meshopt-rs`; its quaternion filter decoded the figures' clips wrongly and is replaced by a port of meshoptimizer's own) and the clock is the page's. There is no input, interface, audio or network.
