@@ -59,7 +59,6 @@ pub const SUN_SHADOWS: SunShadows = SunShadows {
     normal_bias: 1.8,
     min_caster_texels: shadow::MIN_CASTER_TEXELS,
     cascade_update_intervals: shadow::CASCADE_UPDATE_INTERVALS,
-    ..SunShadows::DEFAULT
 };
 const NEAR_PLANE_METRES: f32 = 0.2;
 

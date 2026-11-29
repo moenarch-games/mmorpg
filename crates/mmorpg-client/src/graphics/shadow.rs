@@ -127,7 +127,7 @@ fn simplified(
     ratio: f32,
     error: f32,
 ) -> Option<Vec<u32>> {
-    if indices.len() < 3 || indices.len() % 3 != 0 {
+    if indices.len() < 3 || !indices.len().is_multiple_of(3) {
         return None;
     }
     let target = ((indices.len() as f32 * ratio / 3.) as usize * 3).clamp(3, indices.len());
