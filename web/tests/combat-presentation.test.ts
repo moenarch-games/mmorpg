@@ -6,13 +6,13 @@ import { CombatHud, FEEDBACK_MS } from "../src/world/units/combat-hud";
 import { hudTexts } from "../src/world/units/hud-texts";
 import { CLICK_SLOP_PIXELS, TOUCH_CLICK_SLOP_PIXELS, PointerClick, SecondaryClick, combatFocus, nextTabTarget } from "../src/world/units/targeting";
 import { catalogJson } from "./support/catalog";
-import { HEALTHY_VIEWER, NO_FLAGS, playerEntity, testSnapshot } from "./support/snapshots";
+import { HEALTHY_VIEWER, NO_FLAGS, playerEntity, testSnapshot, pageView } from "./support/snapshots";
 
 const catalog = decodeCatalog(JSON.stringify(catalogJson()));
 const WOLF = { kind: "creature", id: 108 } as const;
 /** The combat HUD's status line and one event's line, from the shared texts (#1278). */
-const status = (snapshot: ZoneSnapshot) => hudTexts(snapshot).status;
-const line = (event: ZoneEvent, snapshot: ZoneSnapshot) => hudTexts({ ...snapshot, events: [event] }).feedback;
+const status = (snapshot: ZoneSnapshot) => hudTexts(pageView(snapshot)).status;
+const line = (event: ZoneEvent, snapshot: ZoneSnapshot) => hudTexts(pageView({ ...snapshot, events: [event] })).feedback;
 
 function creature(entityId: number, x: number, z: number, flags: Partial<EntityState["flags"]> = {}): EntityState {
   return {
@@ -22,10 +22,10 @@ function creature(entityId: number, x: number, z: number, flags: Partial<EntityS
 }
 
 function view(entities: EntityState[], viewer: Partial<ZoneSnapshot["viewer"]> = {}, events: ZoneEvent[] = []): ZoneSnapshot {
-  return testSnapshot({
+  return pageView(testSnapshot({
     zoneId: 1, tick: 5n, contentRevision: 3n, acknowledgedSequence: 1, viewerId: 7,
     entities: [playerEntity(7, [0, 90, 0]), ...entities], viewer: { ...HEALTHY_VIEWER, ...viewer }, events,
-  });
+  }));
 }
 
 describe("content catalog", () => {
@@ -180,12 +180,12 @@ describe("targeting input", () => {
   test("camera focus requires a living projected opponent and never picks a replacement", () => {
     const first = creature(108, 100, 0);
     const second = creature(300, 200, 0);
-    expect(combatFocus(view([first, second], { target: WOLF }))).toEqual(WOLF);
-    expect(combatFocus(view([first, second], { target: { kind: "creature", id: 300 } }))).toEqual({ kind: "creature", id: 300 });
-    expect(combatFocus(view([creature(108, 100, 0, { dead: true }), second], { target: WOLF }))).toBeNull();
-    expect(combatFocus(view([second], { target: WOLF }))).toBeNull();
-    expect(combatFocus(view([first], { target: WOLF, dead: true }))).toBeNull();
-    expect(combatFocus(view([first], { target: { kind: "npc", id: 1 } }))).toBeNull();
+    expect(combatFocus(pageView(view([first, second], { target: WOLF })))).toEqual(WOLF);
+    expect(combatFocus(pageView(view([first, second], { target: { kind: "creature", id: 300 } })))).toEqual({ kind: "creature", id: 300 });
+    expect(combatFocus(pageView(view([creature(108, 100, 0, { dead: true }), second], { target: WOLF })))).toBeNull();
+    expect(combatFocus(pageView(view([second], { target: WOLF })))).toBeNull();
+    expect(combatFocus(pageView(view([first], { target: WOLF, dead: true })))).toBeNull();
+    expect(combatFocus(pageView(view([first], { target: { kind: "npc", id: 1 } })))).toBeNull();
   });
   test("Tab selects the nearest attackable creature, then cycles outward", () => {
     const entities = [
@@ -271,8 +271,8 @@ describe("combat HUD text", () => {
     // Spent breath (#274) shows while it refills or runs down, and drowning at zero.
     expect(status(view([], { breath: 15 * TICK_HZ }))).toBe("Health 50/50 · Level 1 · Breath 15 s");
     expect(status(view([], { breath: 0 }))).toBe("Health 50/50 · Level 1 · Drowning!");
-    expect(hudTexts(view([], { target: { kind: "npc", id: 5 } })).targetName).toBe("Brother Aldous");
-    expect(hudTexts(view([], { target: { kind: "player", id: 7 } })).targetName).toBe("you");
+    expect(hudTexts(pageView(view([], { target: { kind: "npc", id: 5 } }))).targetName).toBe("Brother Aldous");
+    expect(hudTexts(pageView(view([], { target: { kind: "player", id: 7 } }))).targetName).toBe("you");
   });
 
   test("describes every event from the viewer's side", () => {

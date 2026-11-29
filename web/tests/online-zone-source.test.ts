@@ -12,6 +12,7 @@ import {
 import { FakeZoneHost, ManualClock, TICK_MS, type FakeZoneHostOptions } from "./support/fake-zone-host";
 import { worldSourceContract } from "./support/world-source-contract";
 import { PROTOCOL_BYTE } from "./support/wire";
+import { entitiesOf } from "./support/snapshots";
 
 /** The protocol byte every command leads with, as hex. */
 const P = PROTOCOL_BYTE.toString(16).padStart(2, "0");
@@ -47,7 +48,7 @@ async function frame(clock: ManualClock, source: OnlineZoneSource, milliseconds 
 
 function self(source: OnlineZoneSource): EntityState {
   const projection = source.latestProjection();
-  const entity = projection?.entities.find((candidate) => candidate.entityId === projection.viewerId);
+  const entity = projection && entitiesOf(projection).find((candidate) => candidate.entityId === projection.viewerId);
   if (!entity) throw new Error("The viewer is missing from its projection");
   return entity;
 }
@@ -389,7 +390,7 @@ describe("OnlineZoneSource", () => {
     const watcher = connect();
     const moverId = await clock.until(mover.join());
     await clock.until(watcher.join());
-    const seen = () => watcher.latestProjection()?.entities.find((entity) => entity.entityId === moverId);
+    const seen = () => { const view = watcher.latestProjection(); return view && entitiesOf(view).find((entity) => entity.entityId === moverId); };
     const start = seen()!.position[0];
     mover.sendCommand(MOVE_EAST);
     await frame(clock, mover, 10 * TICK_MS);

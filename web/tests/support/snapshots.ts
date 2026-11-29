@@ -1,4 +1,5 @@
-import { wireCatalog, type EntityFlags, type EntityState, type QuestSheet, type ViewerState, type Vector3, type ZoneSnapshot } from "../../src/replication";
+import { UnitRecords, wireCatalog, type ChatLine, type EntityFlags, type EntityState, type ProjectionView, type QuestSheet, type ViewerState, type Vector3, type ZoneEvent, type ZoneSnapshot } from "../../src/replication";
+import { wasm } from "../../src/wasm";
 
 export const NO_FLAGS: EntityFlags = {
   dead: false, inCombat: false, weaponDrawn: false, hostile: false, attackable: false, tappedByOther: false, evading: false, targetsViewer: false, lootable: false,
@@ -46,4 +47,28 @@ export function testSnapshot(
     // The quest sheet travels exactly with the bag sheet.
     quests: fields.inventory ? NO_QUESTS : null, ...fields,
   };
+}
+
+/**
+ * `snapshot` as the page's view of it (#1084): its units packed as an ingest packs them and its events as the
+ * view's `feedback`. It carries no `frame`, so the client rules read it by deserialising the complete projection it
+ * still is, like any projection no session ingested.
+ */
+export function pageView(snapshot: ZoneSnapshot): ProjectionView {
+  return { ...snapshot, feedback: snapshot.events, units: UnitRecords.of(snapshot.entities) } as unknown as ProjectionView;
+}
+
+/** Every unit of `view` as a whole record, for assertions; the page itself reads the packed records. */
+export function entitiesOf(view: ProjectionView): EntityState[] {
+  return Array.from({ length: view.units.count }, (_, index) => view.units.record(index));
+}
+
+/** Every event of `view`'s projection, in order: the view itself carries only its panels' `feedback` (#1084). */
+export function eventsOf(view: ProjectionView | null | undefined): ZoneEvent[] | undefined {
+  return view ? wasm.completeProjection(view).events : undefined;
+}
+
+/** The chat lines of `view`'s projection: the view leaves them in WASM, where the chat log reads them (#1084). */
+export function chatOf(view: ProjectionView | null | undefined): ChatLine[] | undefined {
+  return view ? wasm.completeProjection(view).chat : undefined;
 }

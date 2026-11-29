@@ -13,10 +13,7 @@ describe("combat sounds (#447)", () => {
   test("the presenter's plays and fades reach the game-audio handle", () => {
     const { handle, calls } = recording();
     const sound = new WorldSound(handle);
-    sound.apply(JSON.stringify([
-      { play: { key: "1/10/0", kind: "combat.hit", entity: 8589934599, position: [7, 1, 0] } },
-      { stop: { entity: 8589934599 } },
-    ]));
+    sound.apply({ words: Float64Array.of(0, 8589934599, 7, 1, 0, 1, 8589934599), strings: ["combat.hit", "1/10/0", ""] });
     expect(calls).toEqual([
       ["trigger", { key: "1/10/0", kind: "combat.hit", entity: 8589934599, position: [7, 1, 0] }],
       ["stopEntity", 8589934599],

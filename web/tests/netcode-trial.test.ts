@@ -23,7 +23,8 @@ function trial(option: NetcodeOption, roundTripMs: number): NetcodeTrialSource {
 function ownZ(source: NetcodeTrialSource, viewer: number): number {
   const shown = source.shown();
   if (shown.kind === "interpolated" && shown.ownBody) { return shown.ownBody[2]!; }
-  return source.latestProjection()!.entities.find((entity) => entity.kind === "player" && entity.entityId === viewer)!.position[2];
+  const units = source.latestProjection()!.units;
+  return units.z(units.find("player", viewer));
 }
 
 describe("arena netcode trial (#680)", () => {
@@ -58,7 +59,7 @@ describe("arena netcode trial (#680)", () => {
       for (let tick = 0; tick < 30; tick += 1) { source.advance(TICK); }
       // At rest the prediction and the zone's own answer agree.
       const latest = source.latestProjection()!;
-      const zoneZ = latest.entities.find((entity) => entity.kind === "player" && entity.entityId === viewer)!.position[2];
+      const zoneZ = latest.units.z(latest.units.find("player", viewer));
       expect(Math.abs(ownZ(source, viewer) - zoneZ)).toBeLessThanOrEqual(1);
       source.leave();
     }
@@ -75,9 +76,10 @@ describe("arena netcode trial (#680)", () => {
     const source = trial("rewind", 150);
     const viewer = await source.join();
     const partnerDistance = () => {
-      const [own, partner] = [viewer, viewer + 1].map((id) =>
-        source.latestProjection()!.entities.find((entity) => entity.kind === "player" && entity.entityId === id)!);
-      return Math.hypot(own!.position[0] - partner!.position[0], own!.position[2] - partner!.position[2]);
+      const units = source.latestProjection()!.units;
+      const [own, partner] = [units.find("player", viewer), units.find("player", viewer + 1)];
+      expect(Math.min(own, partner)).toBeGreaterThanOrEqual(0);
+      return Math.hypot(units.x(own) - units.x(partner), units.z(own) - units.z(partner));
     };
     const before = partnerDistance();
     for (let tick = 0; tick < 120; tick += 1) { source.advance(TICK); }
