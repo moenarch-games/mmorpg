@@ -354,6 +354,9 @@ impl ZoneSimulation {
                 resource_ticks: record.resource_ticks,
                 mana_delay: record.mana_delay,
                 global_cooldown: record.global_cooldown,
+                // The record keeps only what remains, and admission resumes it as the whole
+                // length (#985); without it a record saved mid-cooldown never enters again.
+                global_cooldown_total: record.global_cooldown,
                 cooldowns: record.cooldowns.clone(),
                 ..CanonicalPlayerAbilities::default()
             },

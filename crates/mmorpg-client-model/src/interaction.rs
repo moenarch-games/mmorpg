@@ -9,13 +9,16 @@
 //!    in reach (#532), even with the lookout selected;
 //! 3. inspect the quest evidence in reach an active quest needs (#1019), even beside its giver;
 //! 4. lift the viewer's set-down load, or a delivery's load at its source, in reach (#1077);
-//! 5. at a selected NPC, perform its open quest action (#1019), otherwise talk to it;
+//! 5. at a selected NPC in talk reach, perform its open quest action (#1019), otherwise talk to
+//!    it;
 //! 6. skin the selected corpse in reach that has something to skin (#917);
 //! 7. with a load in both arms, set it down (#1077);
 //! 8. swing the door in reach (#158), 9. take or leave the seat in reach (#619), 10. repair a
 //!    damaged structure piece in reach (#305), 11. help the night raid's aftermath in reach
 //!    (#531), 12. mine the full ore vein in reach (#917);
-//! 13. talk to the nearest NPC in quest or vendor reach.
+//! 13. at a selected NPC out of reach, do as step 5 (the zone refuses the reach): a selection
+//!     left behind never takes the press from what is in reach, and never yields to another
+//!     NPC (#985); otherwise talk to the nearest NPC in quest or vendor reach.
 //!
 //! Every step but the glyph needs free hands: with the weapon drawn, Interact asks to sheathe
 //! it instead. Nothing here decides an outcome; the zone checks reach and everything else again.
@@ -126,8 +129,14 @@ pub fn next_interaction(
     {
         return command(lift);
     }
+    let selected_npc = match snapshot.viewer.target {
+        Some(EntityRef::Npc(npc)) => Some(npc),
+        _ => None,
+    };
     match snapshot.viewer.target {
-        Some(EntityRef::Npc(npc)) => {
+        // A selection left behind out of talk reach (#985) no longer takes the press from the
+        // vein, door or seat in reach; it still wins over talking to another NPC below.
+        Some(EntityRef::Npc(npc)) if npc_in_reach(snapshot, at, npc) => {
             return Some(
                 if crate::quest::quest_action_at(content, quests, npc).is_some() {
                     Interaction::Command(ZoneCommand::QuestAction { npc })
@@ -185,9 +194,45 @@ pub fn next_interaction(
     {
         return command(ZoneCommand::Gather { node });
     }
+    if let Some(npc) = selected_npc {
+        // Never another NPC instead of the selected one: its reach feedback follows.
+        return Some(
+            if crate::quest::quest_action_at(content, quests, npc).is_some() {
+                Interaction::Command(ZoneCommand::QuestAction { npc })
+            } else {
+                Interaction::Talk {
+                    npc,
+                    selected: true,
+                }
+            },
+        );
+    }
     nearest_npc(snapshot, at).map(|npc| Interaction::Talk {
         npc,
         selected: false,
+    })
+}
+
+/// The NPC's talk reach: quest or vendor reach, as [`nearest_npc`] measures it.
+fn npc_reach() -> i64 {
+    i64::from(mmorpg_core::QUEST_REACH_UNITS.max(mmorpg_core::VENDOR_REACH_UNITS))
+}
+
+/// The squared horizontal distance from `at` to `entity`.
+fn planar_distance(entity: &EntitySnapshot, at: [i32; 3]) -> i64 {
+    let (dx, dz) = (
+        i64::from(entity.position[0]) - i64::from(at[0]),
+        i64::from(entity.position[2]) - i64::from(at[2]),
+    );
+    dx * dx + dz * dz
+}
+
+/// Whether the projected `npc` stands within talk reach of `at`.
+fn npc_in_reach(snapshot: &ZoneSnapshot, at: [i32; 3], npc: NpcId) -> bool {
+    snapshot.entities.iter().any(|entity| {
+        entity.kind == EntityKind::Npc
+            && entity.id == npc.get()
+            && planar_distance(entity, at) <= npc_reach().pow(2)
     })
 }
 
@@ -278,20 +323,12 @@ fn raid_aid(snapshot: &ZoneSnapshot, content: &ZoneContent, at: [i32; 3]) -> Opt
 
 /// The nearest projected NPC within quest or vendor reach of `at`, the lower ID on a tie.
 fn nearest_npc(snapshot: &ZoneSnapshot, at: [i32; 3]) -> Option<NpcId> {
-    let reach = mmorpg_core::QUEST_REACH_UNITS.max(mmorpg_core::VENDOR_REACH_UNITS);
-    let distance = |entity: &EntitySnapshot| {
-        let (dx, dz) = (
-            i64::from(entity.position[0]) - i64::from(at[0]),
-            i64::from(entity.position[2]) - i64::from(at[2]),
-        );
-        dx * dx + dz * dz
-    };
     snapshot
         .entities
         .iter()
         .filter(|entity| entity.kind == EntityKind::Npc)
-        .map(|entity| (distance(entity), entity.id))
-        .filter(|&(distance, _)| distance <= i64::from(reach).pow(2))
+        .map(|entity| (planar_distance(entity, at), entity.id))
+        .filter(|&(distance, _)| distance <= npc_reach().pow(2))
         .min()
         .map(|(_, id)| NpcId::new(id))
 }
@@ -408,6 +445,47 @@ mod tests {
                 selected: false
             })
         );
+    }
+
+    #[test]
+    fn a_selection_left_out_of_reach_yields_the_vein_but_not_another_npc() {
+        // The #985 playtest: the smith stays selected after trading, and E at a vein mined
+        // nothing.
+        let content = greyhaven_vale::content();
+        let node = &content.gather_nodes()[0];
+        let at = [node.at[0] + 100, 0, node.at[1]];
+        let (selected, beside) = (content.npcs()[0].id, content.npcs()[1].id);
+        let mut snapshot = viewer_at(at);
+        snapshot.viewer.target = Some(EntityRef::Npc(selected));
+        snapshot.entities.push(unit(
+            EntityKind::Npc,
+            selected.get(),
+            [at[0] + 3_000, 0, at[2]],
+        ));
+        assert_eq!(
+            next_interaction(&snapshot, &content, &[]),
+            Some(Interaction::Command(ZoneCommand::Gather { node: 0 }))
+        );
+        // With nothing in reach, the selected NPC is still the one talked to, never a nearer
+        // one, and whether or not it is projected at all.
+        let mut away = viewer_at([i32::MAX / 2, 0, i32::MAX / 2]);
+        away.viewer.target = Some(EntityRef::Npc(selected));
+        away.entities.push(unit(
+            EntityKind::Npc,
+            beside.get(),
+            [i32::MAX / 2 + 300, 0, i32::MAX / 2],
+        ));
+        let talks = Some(Interaction::Talk {
+            npc: selected,
+            selected: true,
+        });
+        assert_eq!(next_interaction(&away, &content, &[]), talks);
+        away.entities.push(unit(
+            EntityKind::Npc,
+            selected.get(),
+            [i32::MAX / 2 + 3_000, 0, i32::MAX / 2],
+        ));
+        assert_eq!(next_interaction(&away, &content, &[]), talks);
     }
 
     #[test]
