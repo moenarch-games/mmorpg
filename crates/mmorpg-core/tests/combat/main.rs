@@ -43,6 +43,7 @@ mod movement_strikes;
 mod powder_watch;
 mod projectiles;
 mod pvp;
+mod rogue_redbrands;
 mod shapes;
 mod shield_guard;
 mod signal_call;
