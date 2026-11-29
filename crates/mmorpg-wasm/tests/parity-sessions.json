@@ -12,15 +12,15 @@
         { "tick": 40, "player": 0, "command": { "kind": "move", "forward": 1, "strafe": 0, "facing": 16384 } },
         { "tick": 75, "player": 0, "command": { "kind": "move", "forward": 0, "strafe": 0, "facing": 16384 } },
         { "tick": 76, "player": 0, "command": { "kind": "select-target", "target": { "kind": "creature", "id": 401 } } },
-        { "tick": 90, "player": 0, "command": { "kind": "swing", "facing": 16384 } },
-        { "tick": 120, "player": 0, "command": { "kind": "swing", "facing": 16384 } },
-        { "tick": 150, "player": 0, "command": { "kind": "swing", "facing": 16384 } },
-        { "tick": 180, "player": 0, "command": { "kind": "swing", "facing": 16384 } },
-        { "tick": 210, "player": 0, "command": { "kind": "swing", "facing": 16384 } },
-        { "tick": 240, "player": 0, "command": { "kind": "swing", "facing": 16384 } },
-        { "tick": 270, "player": 0, "command": { "kind": "swing", "facing": 16384 } },
-        { "tick": 300, "player": 0, "command": { "kind": "swing", "facing": 16384 } },
-        { "tick": 330, "player": 0, "command": { "kind": "swing", "facing": 16384 } }
+        { "tick": 90, "player": 0, "command": { "kind": "swing", "facing": 35467 } },
+        { "tick": 120, "player": 0, "command": { "kind": "swing", "facing": 35467 } },
+        { "tick": 150, "player": 0, "command": { "kind": "swing", "facing": 35467 } },
+        { "tick": 180, "player": 0, "command": { "kind": "swing", "facing": 35467 } },
+        { "tick": 210, "player": 0, "command": { "kind": "swing", "facing": 35467 } },
+        { "tick": 240, "player": 0, "command": { "kind": "swing", "facing": 35467 } },
+        { "tick": 270, "player": 0, "command": { "kind": "swing", "facing": 35467 } },
+        { "tick": 300, "player": 0, "command": { "kind": "swing", "facing": 35467 } },
+        { "tick": 330, "player": 0, "command": { "kind": "swing", "facing": 35467 } }
       ]
     },
     {

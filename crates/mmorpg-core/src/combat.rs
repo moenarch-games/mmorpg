@@ -39,6 +39,24 @@ fn swing_quiet(creature: &crate::creature::CreatureState) -> bool {
             && creature.ai != CreatureAi::Engaged)
 }
 
+/// How far past a strike's reach a body's centre may stand and still meet one of its trace's
+/// balls: a large creature's half width and a ball's radius.
+const TRACE_BROAD_UNITS: i32 = 300;
+
+/// How an item trait stretches a strike's trace (#1315): its reach and arc against the
+/// family's own strike, in permille.
+pub(crate) fn trace_scale(
+    family: crate::WeaponFamily,
+    variant: crate::StrikeVariant,
+    profile: crate::StrikeProfile,
+) -> sim_combat::trace::TraceScale {
+    let base = crate::FamilyMelee::of(family).strike(variant);
+    sim_combat::trace::TraceScale {
+        reach_permille: profile.reach_units * 1_000 / base.reach_units.max(1),
+        radius_permille: i32::from(profile.half_width) * 1_000 / i32::from(base.half_width.max(1)),
+    }
+}
+
 impl ZoneSimulation {
     /// Step 1: every player's queued intents in `(player id, sequence)` order.
     pub(crate) fn consume_intents(&mut self) -> Result<(), ZoneError> {
@@ -657,6 +675,70 @@ impl ZoneSimulation {
         band: [i32; 2],
     ) -> Result<Vec<EntityRef>, ZoneError> {
         self.coverage(player_id, facing, reach, half_width, Some(band), false)
+    }
+
+    /// Every attackable living unit a basic strike's weapon trace covers (#1315), in
+    /// `EntityRef` order: one of `sim-combat`'s trace balls of `family`'s `variant`, turned to
+    /// `facing`, aimed high or low at that unit and stretched as `profile` (an item trait)
+    /// stretches the strike's reach and arc, overlaps its body; another player only in line of
+    /// sight, as melee always required.
+    pub(crate) fn trace_coverage(
+        &self,
+        player_id: PlayerId,
+        facing: u16,
+        family: crate::WeaponFamily,
+        variant: crate::StrikeVariant,
+        profile: crate::StrikeProfile,
+    ) -> Result<Vec<EntityRef>, ZoneError> {
+        let trace = sim_combat::trace::strike_trace(family, variant);
+        let scale = trace_scale(family, variant, profile);
+        let [x, y, z] = self.player_feet(player_id)?;
+        let feet = Vec3i::new(x, y, z);
+        let mut covered = Vec::new();
+        for (entity, centre, half) in self.trace_candidates(player_id, feet, profile)? {
+            let pitch = sim_combat::trace::aim_pitch(
+                &trace,
+                centre.y - half.y - feet.y,
+                centre.y + half.y - feet.y,
+            );
+            if !sim_combat::trace::trace_covers(feet, facing, &trace, pitch, scale, centre, half) {
+                continue;
+            }
+            if matches!(entity, EntityRef::Player(_))
+                && !self.line_of_sight(EntityRef::Player(player_id), entity)?
+            {
+                continue;
+            }
+            covered.push(entity);
+        }
+        covered.sort_unstable();
+        Ok(covered)
+    }
+
+    /// Every unit the player may attack near enough for a strike of `profile` to trace, with
+    /// its body's centre and half extents, in `EntityRef` order.
+    pub(crate) fn trace_candidates(
+        &self,
+        player_id: PlayerId,
+        feet: Vec3i,
+        profile: crate::StrikeProfile,
+    ) -> Result<Vec<(EntityRef, Vec3i, Vec3i)>, ZoneError> {
+        let mut candidates = Vec::new();
+        let mut near = self
+            .interest
+            .near(feet.x, feet.z, profile.reach_units + TRACE_BROAD_UNITS);
+        near.sort_unstable();
+        for entity in near {
+            if !self.attackable_by_player(player_id, entity) {
+                continue;
+            }
+            let body = self
+                .world
+                .body(body_id(entity))
+                .ok_or_else(|| ZoneError::new("unit physics body is missing"))?;
+            candidates.push((entity, body.position(), body.half_extents()));
+        }
+        Ok(candidates)
     }
 
     /// Every unit the player may attack within `reach` (XZ centre distance)

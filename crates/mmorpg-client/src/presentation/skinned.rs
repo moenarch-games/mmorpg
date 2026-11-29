@@ -6,11 +6,12 @@ use crate::world::{DrawMaterial, DrawSkin, DrawTexture, Influences, SceneDraw};
 use mmorpg_presentation::units::{
     chores::Chore,
     imported::{
-        BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_SCALE, BOW_DRAW_AXIS, BOW_HAND_SOCKET, BOW_NOCK_JOINT,
-        BOW_STOWED_SOCKET, Bolt, BowShot, CROSSBOW_LEFT_JOINT, CROSSBOW_SOCKET, Carry,
-        CrossbowCarry, DAGGER_SHEATH_SOCKETS, DROP_ARMOR_OUTFIT, Figure, HAIR_SOCKET, HAIR_VARIANT,
-        Joint, Kind, Layer, Loadout, Mask, Outfit, STARTER_HAIR, THROWABLE_BELT_SOCKET,
-        THROWABLE_SOCKET, Throwable, UPPER_BODY_ROOT, draw_meters, gripped, stow_socket,
+        BEND_CLIP, BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_SCALE, BOW_DRAW_AXIS, BOW_HAND_SOCKET,
+        BOW_NOCK_JOINT, BOW_STOWED_SOCKET, Bolt, BowShot, CROSSBOW_LEFT_JOINT, CROSSBOW_SOCKET,
+        Carry, CrossbowCarry, DAGGER_SHEATH_SOCKETS, DROP_ARMOR_OUTFIT, Figure, HAIR_SOCKET,
+        HAIR_VARIANT, Joint, Kind, Layer, Loadout, Mask, Outfit, STARTER_HAIR,
+        THROWABLE_BELT_SOCKET, THROWABLE_SOCKET, Throwable, UPPER_BODY_ROOT, draw_meters, gripped,
+        stow_socket,
     },
     kit::{self, Frame, model},
     player::Hat,
@@ -865,6 +866,28 @@ impl Model {
         (local, globals)
     }
 
+    /// Turns [`UPPER_BODY_ROOT`] `radians` up about the model's +X axis (its facing is +Z),
+    /// as the browser's `bendUpperBody` does (#1315).
+    fn bend(&self, local: &mut [Rest], radians: f32) {
+        let Some(spine) = self
+            .names
+            .iter()
+            .position(|name| name.as_deref() == Some(UPPER_BODY_ROOT))
+        else {
+            return;
+        };
+        let Some(parent) = self.parents[spine] else {
+            return;
+        };
+        let parent = rotation_of(&self.globals_of(local)[parent]);
+        let half = -radians / 2.;
+        let turn = [half.sin(), 0., 0., half.cos()];
+        let delta = kit::qm(kit::qm(qconj(parent), turn), parent);
+        let turned = kit::qm(delta, local[spine].r);
+        let len = turned.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+        local[spine].r = turned.map(|v| v / len);
+    }
+
     /// Joint transforms for each node's local transform.
     fn globals_of(&self, local: &[Rest]) -> Vec<M4> {
         let mut globals = vec![IDENTITY; self.rest.len()];
@@ -877,6 +900,17 @@ impl Model {
 
     /// Each node's local transform in a layered pose.
     fn locals(&self, pose: &[Layer]) -> Vec<Rest> {
+        // A strike's bend (#1315) turns the upper body about the model's +X once posed.
+        if let Some(bend) = pose.iter().find(|layer| layer.clip == BEND_CLIP) {
+            let rest: Vec<Layer> = pose
+                .iter()
+                .filter(|layer| layer.clip != BEND_CLIP)
+                .copied()
+                .collect();
+            let mut local = self.locals(&rest);
+            self.bend(&mut local, bend.time);
+            return local;
+        }
         let mut local = self.rest.clone();
         if let [layer] = pose
             && layer.weight >= 1.

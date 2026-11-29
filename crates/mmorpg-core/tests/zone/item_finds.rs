@@ -96,8 +96,9 @@ fn two_finds_of_one_base_item_play_differently() {
     // The fine blade hits harder; the balanced one recovers 15% sooner at the base's strength.
     assert!(fine_strength > base_strength && fine == base);
     assert!(balanced < base && balanced_strength == base_strength);
-    // The hunter's long haft reaches 2.63 m, past the militia spear's 2.33 m thrust (#1249).
-    let far = [0, -250];
+    // The hunter's long haft stretches the thrust's slash 13% further than the militia spear's
+    // (#1249, #1315): a body 2.75 m ahead is in its reach only.
+    let far = [0, -275];
     assert!(!strike(SPEAR, far).1 && strike(LONG_SPEAR, far).1);
     // Replay gives the same outcomes.
     assert_eq!(strike(BALANCED_SHORTSWORD, ahead).0, balanced);

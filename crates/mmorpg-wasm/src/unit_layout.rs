@@ -22,8 +22,8 @@
 //!   lower clip, loadout, resident, figure, variety, outfit (`preset;socket,socket`), bow clip,
 //!   throwable, belted, crossbow bolt, channel joint, chore item, chore socket, layer count, then
 //!   per layer its clip and mask; `numbers` feet `[x, y, z]`, yaw, pitch, height, upper time,
-//!   lower time, per layer its time and weight, then tint (3), swing (4), chains (6), bow time
-//!   and channel point (3), each only when its flag is set;
+//!   lower time, per layer its time and weight, then tint (3), swing (4), chains (6), bow time,
+//!   channel point (3) and strike aim (1, radians up, #1315), each only when its flag is set;
 //! - platform: `words` platform id; `numbers` base `[x, y, z]`;
 //! - effect: `words` key, clip; `numbers` time, tint `[r, g, b]` (`NaN` as authored), model (16).
 
@@ -61,6 +61,8 @@ pub const IMPORTED_CROSSBOW: u32 = 1 << 9;
 pub const IMPORTED_CROSSBOW_LEFT_HAND: u32 = 1 << 10;
 pub const IMPORTED_CROSSBOW_CRANK: u32 = 1 << 11;
 pub const IMPORTED_CHANNEL: u32 = 1 << 12;
+/// A basic strike bends the upper body (#1315): one number, radians up, after the channel's.
+pub const IMPORTED_AIM: u32 = 1 << 13;
 
 /// The header's words, before the first record.
 #[derive(Clone, Copy)]
@@ -375,6 +377,7 @@ impl UnitLayout {
             IMPORTED_CROSSBOW_CRANK,
         );
         flag(animation.channel.is_some(), IMPORTED_CHANNEL);
+        flag(unit.aim != 0., IMPORTED_AIM);
         let words = [
             strings.id(&unit.id),
             strings.id(unit.kind.name()),
@@ -435,6 +438,9 @@ impl UnitLayout {
         }
         if let Some(channel) = animation.channel {
             self.numbers.extend(channel.point);
+        }
+        if unit.aim != 0. {
+            self.numbers.push(unit.aim);
         }
     }
 }

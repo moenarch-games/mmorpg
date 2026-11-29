@@ -135,8 +135,9 @@ fn strike_with(
 fn a_warden_swapping_sword_for_spear_changes_reach_arc_and_timing() {
     // 2 m straight ahead: beyond the sword's 1.55 m, inside the spear's 2.33 m thrust (#1249).
     let ahead = [0, -200];
-    // 1.2 m away, 30° off the facing: inside the sword's 51° arc, outside the spear's 10°.
-    let aside = [60, -104];
+    // 1.25 m away, 0.75 m to the right of the facing: inside the sword chop's slash, outside the
+    // spear's straight thrust (#1315).
+    let aside = [-75, -100];
     let (refusal, sword_far) = strike(0, ahead, false);
     assert_eq!(refusal, None);
     let (refusal, spear_far) = strike(0, ahead, true);

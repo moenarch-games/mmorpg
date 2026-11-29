@@ -8,6 +8,7 @@
 pub mod class;
 pub mod melee;
 pub mod swing;
+pub mod trace;
 pub mod unit;
 
 #[cfg(test)]

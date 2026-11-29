@@ -764,10 +764,11 @@ fn a_swing_hits_everything_in_its_arc_and_whiffs_without_anyone() {
             Default::default(),
             vec![arena::boar()],
             vec![
-                // West, south-west and due south of the player at the origin, within a sword's
-                // reach (#1249): a fist's narrow jab never covers two boars.
-                arena::spawn(1, BOAR, [-140, 0]),
-                arena::spawn(2, BOAR, [-99, -99]),
+                // West of the player at the origin, and west and a little north, both where a
+                // westward sword chop's slash passes (#1315), and due south, beside it: a fist's
+                // narrow jab never covers two boars.
+                arena::spawn(1, BOAR, [-160, -20]),
+                arena::spawn(2, BOAR, [-90, 80]),
                 arena::spawn(3, BOAR, [0, -140]),
             ],
             vec![],
@@ -807,9 +808,11 @@ fn a_swing_hits_everything_in_its_arc_and_whiffs_without_anyone() {
     );
 
     // Pressed again right after the hit, inside the follow-up window (#928), the next strike
-    // begins at once instead of waiting out the first one's interval, then whiffs to the north
-    // on its own contact tick.
-    session.send(ZoneCommand::Swing { facing: NORTHWARD });
+    // begins at once instead of waiting out the first one's interval, then whiffs to the east,
+    // away from every boar, on its own contact tick.
+    session.send(ZoneCommand::Swing {
+        facing: WEST.wrapping_add(32_768),
+    });
     let whiffed = session.until(LONGEST_INTERVAL * 2, |session| {
         session.events.iter().any(|(_, event)| {
             *event

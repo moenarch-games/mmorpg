@@ -152,6 +152,8 @@ export type ImportedRequest = {
   channel: SpellChannel | null;
   /** The chore item a resident holds on its routine (#904); null or absent for empty hands. */
   chore?: ChoreCarry | null;
+  /** A basic strike's high or low aim (#1315): the upper body's bend about `spine_01`, radians up; absent or 0 upright. */
+  aim?: number;
 };
 
 /** A caster clip's `cast.channelJoint` and `cast.channelPoint` (asset-tooling #420). */
@@ -217,6 +219,7 @@ const DRAW_DOUBLE_SIDED = 1 << 1;
 const IMPORTED = {
   headwear: 1, sheathedLeft: 1 << 1, sheathedRight: 1 << 2, weaponMode: 1 << 3, weaponDrawn: 1 << 4, tint: 1 << 5, swing: 1 << 6,
   chains: 1 << 7, bow: 1 << 8, crossbow: 1 << 9, crossbowLeftHand: 1 << 10, crossbowCrank: 1 << 11, channel: 1 << 12,
+  aim: 1 << 13,
 } as const;
 /** The directory's buffers, each `[pointer, capacity, length]`. */
 const SLOT = { words: 0, numbers: 1, models: 2, vertices: 3, indices: 4 } as const;
@@ -673,6 +676,7 @@ export class SharedUnits {
       const chains = has(IMPORTED.chains) ? take(6) : null;
       const bowTime = has(IMPORTED.bow) ? take(1)[0]! : 0;
       const channelPoint = has(IMPORTED.channel) ? take(3) as [number, number, number] : null;
+      const aim = has(IMPORTED.aim) ? take(1)[0]! : 0;
       const variety = words[w + 10]!;
       const chore = text(w + 17);
       requests.push({
@@ -689,6 +693,7 @@ export class SharedUnits {
           : null,
         channel: channelPoint ? { joint: text(w + 16) as SpellChannel["joint"], point: channelPoint } : null,
         chore: chore === null ? null : { item: chore, socket: text(w + 18)! },
+        aim,
       });
       cursor.word = w + 20 + layerCount * 2;
       cursor.number = n;
