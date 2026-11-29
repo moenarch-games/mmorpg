@@ -1069,6 +1069,7 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         scenery: &scenery,
         blockers: &blockers,
         props: &mut props,
+        roads: RoadBounds::new(&scenery.roads),
     };
     placer.fixed_props();
     placer.decorations();
@@ -1782,6 +1783,46 @@ struct Placer<'a> {
     scenery: &'a Scenery,
     blockers: &'a Blockers,
     props: &'a mut Vec<Prop>,
+    roads: RoadBounds<'a>,
+}
+
+/// The scenery's roads with their bounds (#855): the scatter asks every candidate how near the
+/// roads it lies, and a road whose box is out of reach needs no segment measured.
+struct RoadBounds<'a> {
+    roads: Vec<(&'a Road, Rect)>,
+}
+
+impl<'a> RoadBounds<'a> {
+    fn new(roads: &'a [Road]) -> Self {
+        let roads = roads
+            .iter()
+            .filter_map(|road| {
+                let first = *road.points.first()?;
+                let bounds = road.points.iter().fold(
+                    Rect {
+                        min: first,
+                        max: first,
+                    },
+                    |bounds, point| Rect {
+                        min: [bounds.min[0].min(point[0]), bounds.min[1].min(point[1])],
+                        max: [bounds.max[0].max(point[0]), bounds.max[1].max(point[1])],
+                    },
+                );
+                Some((road, bounds))
+            })
+            .collect();
+        Self { roads }
+    }
+
+    /// Whether `point` lies within `reach` units of a road's edge: exactly
+    /// `Scenery::road_distance(point) <= reach`. The box is never farther than the road, so a
+    /// box beyond reach rules its road out.
+    fn within(&self, point: [i32; 2], reach: i64) -> bool {
+        self.roads.iter().any(|(road, bounds)| {
+            let limit = reach + i64::from(road.half_width);
+            bounds.distance(point) <= limit && polyline_distance(point, &road.points) <= limit
+        })
+    }
 }
 
 impl Placer<'_> {
@@ -1823,7 +1864,7 @@ impl Placer<'_> {
                 min: SPAWN_PLAZA.min,
                 max: SPAWN_PLAZA.max,
             };
-            if self.scenery.road_distance(point) <= reach
+            if self.roads.within(point, reach)
                 || self.scenery.water_distance(point) <= reach
                 || plaza.intersects(footprint)
             {
@@ -1906,7 +1947,7 @@ impl Placer<'_> {
             ];
             let yaw = angle.wrapping_mul(7);
             let scale = u16::try_from(rng.range(800, 1_300)).unwrap_or(1_000);
-            if self.scenery.road_distance(at) > 50
+            if !self.roads.within(at, 50)
                 && self.place(PropKind::Reeds, at, yaw, scale, Ground::Shore)
             {
                 placed += 1;
@@ -2057,7 +2098,7 @@ impl Placer<'_> {
                 ];
                 let yaw = angle.wrapping_mul(7);
                 let scale = u16::try_from(rng.range(800, 1_400)).unwrap_or(1_000);
-                if self.scenery.road_distance(at) > 50
+                if !self.roads.within(at, 50)
                     && self.place(PropKind::Reeds, at, yaw, scale, Ground::Shore)
                 {
                     placed += 1;
@@ -2182,6 +2223,29 @@ mod tests {
         };
         // (100 + 20) / √2 ≈ 84.9, rounded up.
         assert_eq!(eighth.footprint(), Rect::around([0, 0], [85, 85]));
+    }
+
+    /// The placer's road test answers exactly what `road_distance` does (#855), on and off the
+    /// roads and far outside them.
+    #[test]
+    fn road_bounds_answer_like_road_distance() {
+        let scenery = base_scenery();
+        let roads = RoadBounds::new(&scenery.roads);
+        let mut rng = Rng::new(855);
+        for _ in 0..20_000 {
+            let point = [rng.range(-40_000, 40_000), rng.range(-40_000, 40_000)];
+            let reach = i64::from(rng.range(-200, 3_000));
+            assert_eq!(
+                roads.within(point, reach),
+                scenery.road_distance(point) <= reach,
+                "{point:?} within {reach}"
+            );
+        }
+        for road in &scenery.roads {
+            for &point in &road.points {
+                assert!(roads.within(point, 0), "{} at {point:?}", road.name);
+            }
+        }
     }
 
     #[test]

@@ -217,6 +217,7 @@ pub fn cliff(g: &Geometry, seed: f64, put: &mut impl FnMut(u32, Shape, Affine)) 
         let flat = n[0].hypot(n[2]);
         sites.push((centre, [n[0] / flat, 0., n[2] / flat]));
     }
+    let placed = facets(g, super::geometry::ID);
     for (index, (centre, out)) in sites.into_iter().enumerate() {
         let seed = hash(&[seed, index as f64]);
         // Skip some sites so the routes do not fall into a rhythm.
@@ -226,8 +227,7 @@ pub fn cliff(g: &Geometry, seed: f64, put: &mut impl FnMut(u32, Shape, Affine)) 
         let into = out.map(|v| -v);
         let hit_at = |y: f64| {
             let origin = [centre[0] + out[0] * 2., y, centre[2] + out[2] * 2.];
-            hit(g, super::geometry::ID, origin, into)
-                .filter(|(_, n)| n[1].abs() < 0.75 && dot(*n, into) > 0.3)
+            hit(&placed, origin, into).filter(|(_, n)| n[1].abs() < 0.75 && dot(*n, into) > 0.3)
         };
         let hits: Vec<_> = (-24..=30)
             .map(|k| hit_at(centre[1] + f64::from(k) * 0.5))
@@ -267,6 +267,7 @@ fn surface_routes(
     let low = ((0.1 - centre[1]) / radii[1]).clamp(-0.9, 0.5).asin();
     let high = 1.15;
     let steps = (((high - low) * radii[1]) / 0.5).round().max(2.) as usize;
+    let placed = facets(g, a);
     for r in 0..routes as usize {
         let yaw = TAU * (r as f64 + hash(&[seed, r as f64]) * 0.6) / routes;
         let hit_at = |k: usize| {
@@ -276,7 +277,7 @@ fn surface_routes(
                 pitch.sin() * radii[1],
                 pitch.cos() * yaw.cos() * radii[2],
             ];
-            hit(g, a, centre, dir)
+            hit(&placed, centre, dir)
         };
         let hits: Vec<_> = (0..=steps).map(hit_at).collect();
         for (k, pair) in hits.windows(2).enumerate() {
@@ -380,12 +381,22 @@ pub fn terrain(
     }
 }
 
-/// The nearest point where the ray from `origin` along `dir` leaves the mesh `g` placed by
-/// `a`, with that facet's outward normal.
-fn hit(g: &Geometry, a: Affine, origin: V, dir: V) -> Option<(V, V)> {
+/// The triangles of the mesh `g` placed by `a`, placed once for every ray [`hit`] casts at them
+/// (#855: placing them again for each ray was most of the cliffs' routing time).
+fn facets(g: &Geometry, a: Affine) -> Vec<[V; 3]> {
+    g.indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|tri| tri.map(|i| point(a, g.p[i as usize])))
+        .collect()
+}
+
+/// The nearest point where the ray from `origin` along `dir` leaves the placed `facets`, with
+/// that facet's outward normal.
+fn hit(facets: &[[V; 3]], origin: V, dir: V) -> Option<(V, V)> {
     let mut best: Option<(f64, V)> = None;
-    for tri in g.indices.as_chunks::<3>().0 {
-        let [p0, p1, p2] = tri.map(|i| point(a, g.p[i as usize]));
+    for &[p0, p1, p2] in facets {
         let e1: V = std::array::from_fn(|i| p1[i] - p0[i]);
         let e2: V = std::array::from_fn(|i| p2[i] - p0[i]);
         let h = cross(dir, e2);
