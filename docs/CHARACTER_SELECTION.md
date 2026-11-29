@@ -53,7 +53,7 @@ The UI identifies the selected character through the highlighted roster row and 
 | Section | Initial | Expanded contents | Collapsed contents |
 | --- | --- | --- | --- |
 | Characters | Expanded | Roster rows (portrait or initials fallback, name, level/class), create-character action, existing status/error feedback | Header and optional count/selected-name summary |
-| Appearance | Collapsed | Existing headwear choices and appearance-only save/load; immediate 3D preview update | Current appearance summary |
+| Appearance | Collapsed | Headwear, hair, face and physique choices; immediate 3D preview update; appearance saves on every change (Atlas 6.4.i1331) | Current appearance summary |
 | Equipment & Loadout | Collapsed | Existing six-slot equipment preview moved from removed character-details card | Concise equipment summary |
 
 A section-header click/tap toggles **only that section**. Collapse does not mutate character, appearance, equipment, saves, or preview yaw. Use a real disclosure element or a header button with aria-expanded, aria-controls, visible focus and keyboard operation. Keep relevant loading/errors announced; never intercept text editing or browser-reserved shortcuts.
@@ -80,7 +80,7 @@ Existing browser edit surfaces: web/index.html; web/src/main.ts; web/src/charact
 
 - Real browser screen reflects the two-column schematic with the approved mood, and displays an actual in-game humanoid instead of the primitive-only preview. Rotation visibly works.
 - Characters start expanded, Appearance and Equipment collapsed; independently toggle by pointer and keyboard without changing character/saves. Switching characters updates correct preview and continuation target.
-- Headwear choice and appearance save/load work; equipment preview is correct and read-only. Creation and Settings remain functional.
+- Headwear choice works and saves on change; equipment preview is correct and read-only. Creation and Settings remain functional.
 - **Enter World** resumes the existing saved character/location, or the existing first-entry spawn; no destination selection. Loading and errors remain honest.
 - On desktop and mobile viewports, controls are reachable, focus is visible, and no horizontal overflow hides the primary action. Capture one real browser screenshot of the result.
 - Extend a relevant existing regression path (web/tests/character-selection.test.mjs or scripts/smoke-browser.py), then use the narrow happy-path check mandated by AGENTS.md. No new test framework, extra ratchet or full-suite gate by default.

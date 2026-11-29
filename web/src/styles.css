@@ -795,26 +795,6 @@ kbd {
   box-shadow: 0 .92rem 0 .42rem rgb(95 104 107 / 42%);
 }
 
-.save-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: .45rem;
-  margin-top: .7rem;
-}
-
-.save-actions button {
-  padding: .58rem .5rem;
-  border: 1px solid rgb(218 195 129 / 24%);
-  background: rgb(255 255 255 / 4%);
-  color: #d9dfdb;
-  font-size: .69rem;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.save-actions button:hover { background: rgb(183 148 70 / 12%); }
-.save-actions button:focus-visible { outline: 2px solid #e5cf86; outline-offset: 2px; }
-
 .save-status {
   min-height: 1.2rem;
   margin: .55rem .1rem 0;

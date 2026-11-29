@@ -127,8 +127,6 @@ const onlineServerLabel = requireElement<HTMLElement>("#online-server");
 const selectionNote = requireElement<HTMLElement>("#selection-note");
 const worldMode = requireElement<HTMLElement>("#world-mode");
 const connectionStatus = requireElement<HTMLElement>("#connection-status");
-const saveCharacterButton = requireElement<HTMLButtonElement>("#save-character");
-const loadCharacterButton = requireElement<HTMLButtonElement>("#load-character");
 const saveStatus = requireElement<HTMLElement>("#save-status");
 const equipmentList = requireElement<HTMLElement>("#equipment-list");
 const characterName = requireElement<HTMLElement>("#character-name");
@@ -233,7 +231,7 @@ let entryState: EntryState = initialEntryState(PREVIEW_CHARACTER);
 let creationDraft: CharacterCreationDraft | null = null;
 let creationStep = 0;
 let characterAppearance: CharacterAppearance = savedAppearance(PREVIEW_CHARACTER) ?? { ...DEFAULT_CHARACTER_APPEARANCE };
-// Unsaved appearance edits survive switching characters within this page session.
+// Each character's look this visit, which stays when browser storage cannot keep it.
 const appearanceByCharacterId = new Map<string, CharacterAppearance>();
 const turntable = installCharacterTurntable(previewSurface, {
   left: requireElement<HTMLButtonElement>("#rotate-left"),
@@ -889,7 +887,7 @@ function showFaceFeatures(features: readonly FaceFeature[] | null, female = fals
       const option = feature.options.find((candidate) => candidate.id === select.value);
       if (!option) { return; }
       applyAppearance({ ...characterAppearance, face: { ...characterAppearance.face, [feature.id]: option.id } },
-        `Unsaved change · ${feature.label}: ${option.label}`);
+        `${feature.label}: ${option.label}`);
     });
     label.append(name, select);
     return { feature, select };
@@ -908,7 +906,7 @@ function showFaceFeatures(features: readonly FaceFeature[] | null, female = fals
       button.type = "button";
       button.className = "hair-option";
       button.textContent = preset.name;
-      button.addEventListener("click", () => applyAppearance({ ...characterAppearance, face: preset.face }, `Unsaved face · ${preset.name}`));
+      button.addEventListener("click", () => applyAppearance({ ...characterAppearance, face: preset.face }, `${preset.name} face`));
       identities.push(button);
     }
   }
@@ -924,33 +922,25 @@ function showFaceFeatures(features: readonly FaceFeature[] | null, female = fals
   syncAppearanceButtons();
 }
 
-function applyAppearance(nextAppearance: CharacterAppearance, message: string) {
+/**
+ * Shows `nextAppearance` and keeps it at once (owner decision, Atlas 6.4.i1331): a stored character's look is saved
+ * on every change, with no Save button. A draft's look is saved when Create makes the character.
+ */
+function applyAppearance(nextAppearance: CharacterAppearance, change: string) {
   characterAppearance = { ...nextAppearance };
   characterSelect.dataset.hat = characterAppearance.hat;
   renderCharacterDetails(previewCharacter(), characterAppearance);
   syncAppearanceButtons();
-  saveStatus.textContent = message;
-}
-
-function saveCurrentCharacter() {
-  try {
-    const saved = saveCharacter(localStorage, selectedCharacter().id, characterAppearance);
-    saveStatus.textContent = `Saved locally · ${hatOption(saved.appearance.hat).name}`;
-  } catch {
-    saveStatus.textContent = "Browser storage is unavailable; character was not saved.";
+  if (creationDraft) {
+    saveStatus.textContent = `${change} · saved when you create the character`;
+    return;
   }
-}
-
-function loadSavedCharacter() {
+  rememberAppearance();
   try {
-    const saved = loadCharacter(localStorage, selectedCharacter().id);
-    if (!saved) {
-      saveStatus.textContent = "No local save exists for this character yet.";
-      return;
-    }
-    applyAppearance(saved.appearance, `Loaded local save · ${hatOption(saved.appearance.hat).name}`);
+    saveCharacter(localStorage, selectedCharacter().id, characterAppearance);
+    saveStatus.textContent = `Saved · ${change}`;
   } catch {
-    saveStatus.textContent = "Local save is invalid and was not loaded.";
+    saveStatus.textContent = `${change} · browser storage is unavailable, so this look lasts for this visit`;
   }
 }
 
@@ -1196,6 +1186,7 @@ function refreshSelectionPresentation(): void {
   // A new selection's figure and look load first (#979), even before the world has.
   const look = prefetchLook();
   if (look) { worldView.selectPlayer(look); }
+  saveStatus.textContent = creationDraft ? "Create saves the new character's look." : "Changes save as you make them.";
 }
 
 function selectCharacter(characterId: string): void {
@@ -1219,7 +1210,6 @@ function selectCharacter(characterId: string): void {
 
 const appearanceSection = requireElement<HTMLElement>('section[aria-label="Appearance"]');
 const equipmentSection = requireElement<HTMLElement>('section[aria-label="Equipment and loadout"]');
-const appearanceStorage = requireElement<HTMLElement>(".appearance-storage");
 const appearanceToggle = requireElement<HTMLButtonElement>("#appearance-toggle");
 const appearancePanel = requireElement<HTMLElement>("#appearance-panel");
 let previousAppearanceExpanded = false;
@@ -1324,7 +1314,6 @@ function setCreationMode(active: boolean): void {
     appearanceToggle.setAttribute("aria-expanded", String(previousAppearanceExpanded));
     appearancePanel.hidden = !previousAppearanceExpanded;
   }
-  appearanceStorage.hidden = active;
 }
 
 function syncCreationDraft(): void {
@@ -2044,19 +2033,19 @@ for (const button of hatButtons) {
     if (!isHatStyle(style)) {
       return;
     }
-    applyAppearance({ ...characterAppearance, hat: style }, `Unsaved change · ${hatOption(style).name}`);
+    applyAppearance({ ...characterAppearance, hat: style }, hatOption(style).name);
   });
 }
 for (const button of hairButtons) {
   button.addEventListener("click", () => {
     const hair = button.dataset.hairStyle;
-    if (isHairStyle(hair)) { applyAppearance({ ...characterAppearance, hair }, `Unsaved change · ${button.textContent} hair`); }
+    if (isHairStyle(hair)) { applyAppearance({ ...characterAppearance, hair }, `${button.textContent} hair`); }
   });
 }
 for (const button of hairColorButtons) {
   button.addEventListener("click", () => {
     const hairColor = button.dataset.hairColor;
-    if (isHairColor(hairColor)) { applyAppearance({ ...characterAppearance, hairColor }, `Unsaved change · ${button.title} hair`); }
+    if (isHairColor(hairColor)) { applyAppearance({ ...characterAppearance, hairColor }, `${button.title} hair`); }
   });
 }
 faceCloseUpButton.addEventListener("click", () => {
@@ -2064,8 +2053,6 @@ faceCloseUpButton.addEventListener("click", () => {
   faceCloseUpButton.setAttribute("aria-pressed", String(previewCloseUp));
   layoutPreview();
 });
-saveCharacterButton.addEventListener("click", saveCurrentCharacter);
-loadCharacterButton.addEventListener("click", loadSavedCharacter);
 enterWorldButton.addEventListener("click", () => void enterWorld());
 /**
  * The game menu (#636, Atlas 5.2.i636-3): Escape opens it when no panel is open, and so does the
