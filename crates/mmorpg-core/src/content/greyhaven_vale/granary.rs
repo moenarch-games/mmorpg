@@ -134,5 +134,6 @@ pub fn site() -> RaidSite {
             })
             .collect(),
         steward: Some(GOODWIFE_ENA),
+        night_only: false,
     }
 }

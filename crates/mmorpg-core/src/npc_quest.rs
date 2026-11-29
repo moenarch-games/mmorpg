@@ -13,7 +13,10 @@
 //! - **Interview**: an NPC with an [`NpcAttitude`] hears only a player it trusts: one whose class
 //!   it does not distrust, one who turned in its recommendation quest, or one whose party mate it
 //!   trusts stands within reach of it to speak for them (the sponsor). Otherwise it refuses with
-//!   [`crate::ErrorCode::Distrusted`]. Sponsoring completes nothing for the sponsor. An NPC that
+//!   [`crate::ErrorCode::Distrusted`]. A sponsor is a mate it would hear on their own, trusted or
+//!   recommended. A wary NPC ([`NpcAttitude::wary`]) distrusts every stranger, so only its
+//!   recommendation or such a sponsor admits. Sponsoring completes nothing for the sponsor. A
+//!   lead ([`crate::QuestObjective::Lead`]) is heard as an interview is. An NPC that
 //!   distrusts obvious arcane equipment ([`NpcAttitude::arcane`]) also distrusts anyone with a
 //!   staff in the main hand, read from what is equipped; when only the staff stands between them it
 //!   refuses with [`crate::ErrorCode::StaffShown`], and putting the staff away is enough.
@@ -117,6 +120,9 @@ pub struct NpcAttitude {
     /// It distrusts obvious arcane equipment (#1019): a staff in the main hand, whatever the class.
     /// Putting the staff away conceals it.
     pub arcane: bool,
+    /// It distrusts every stranger (#1019), whatever the class: only its recommendation or a
+    /// sponsor admits.
+    pub wary: bool,
     /// A trusted party mate within reach may speak for a player it distrusts.
     pub sponsor: bool,
     /// Having turned in this quest is a recommendation it accepts.
@@ -235,30 +241,36 @@ impl ZoneSimulation {
                         .is_some_and(|template| template.weapon == Some(crate::WeaponFamily::Staff))
                 })
         };
-        let distrusted = |player: PlayerId| class_distrusted(player) || staff_shown(player);
-        let player = self
-            .players
-            .get(&player_id)
-            .ok_or_else(|| ZoneError::new("interviewing player is absent"))?;
+        // A wary NPC (#1019) distrusts every stranger.
+        let distrusted =
+            |player: PlayerId| attitude.wary || class_distrusted(player) || staff_shown(player);
+        let recommended = |player: PlayerId| {
+            attitude.recommendation.is_some_and(|quest| {
+                self.players
+                    .get(&player)
+                    .is_some_and(|state| state.quests.is_completed(quest))
+            })
+        };
+        if !self.players.contains_key(&player_id) {
+            return Err(ZoneError::new("interviewing player is absent"));
+        }
         if !distrusted(player_id) {
             return Ok(Admission::Trusted);
         }
-        if attitude
-            .recommendation
-            .is_some_and(|quest| player.quests.is_completed(quest))
-        {
+        if recommended(player_id) {
             return Ok(Admission::Recommended);
         }
+        // A sponsor is a party mate it would hear on their own: trusted or recommended.
         if attitude.sponsor
             && let Some(mate) = self
                 .party_mates_near(player_id, npc)?
                 .into_iter()
-                .find(|&mate| !distrusted(mate))
+                .find(|&mate| !distrusted(mate) || recommended(mate))
         {
             return Ok(Admission::Sponsored(mate));
         }
         // Put away, the staff would not stand between them (#1019).
-        Ok(if class_distrusted(player_id) {
+        Ok(if attitude.wary || class_distrusted(player_id) {
             Admission::Refused
         } else {
             Admission::StaffShown
@@ -355,7 +367,8 @@ impl ZoneSimulation {
                     self.confront(*confrontation, player_id)?;
                 }
             }
-            QuestObjective::Interview { .. } => {
+            // A lead (#1019) is heard as an interview is; finding the spot without it also counts.
+            QuestObjective::Interview { .. } | QuestObjective::Lead { .. } => {
                 if let Some(code) = self.admission(player_id, npc)?.refusal() {
                     return Ok(Some((code, target)));
                 }
@@ -471,6 +484,14 @@ impl ZoneSimulation {
             }
             // A defence (#1019) starts at its NPC; it completes when it holds.
             QuestObjective::Defend { npc } => {
+                // A night watch (#1019) is kept only from dusk to dawn.
+                let by_day = content
+                    .raid_of_steward(npc)
+                    .is_some_and(|(_, site)| site.night_only)
+                    && !crate::is_night(crate::time_of_day(self.tick));
+                if by_day {
+                    return Ok(Some((ErrorCode::NotNight, target)));
+                }
                 if !self.begin_defence(npc)? {
                     return Ok(Some((ErrorCode::SiteNotReady, target)));
                 }
@@ -813,6 +834,20 @@ impl ZoneSimulation {
                 .is_some_and(|foe| foe.is_alive() && foe.out_of_fight())
             {
                 self.retire_raider(confrontation.foe, now)?;
+            }
+        }
+        // A lure's risen creature out of its fight (#1019) sinks back out of the world.
+        for index in 0..self.content.lures().len() {
+            let Some(risen) = self.content.lures()[index].rises else {
+                continue;
+            };
+            self.tick_work.confrontations_checked += 1;
+            if self
+                .creatures
+                .get(&risen)
+                .is_some_and(|creature| creature.is_alive() && creature.out_of_fight())
+            {
+                self.retire_raider(risen, now)?;
             }
         }
         Ok(())

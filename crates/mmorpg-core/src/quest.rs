@@ -205,6 +205,12 @@ pub enum QuestObjective {
         template: CreatureTemplateId,
         count: u8,
     },
+    /// Learn where hidden evidence `spot` lies (#1019): be heard by `npc` with
+    /// [`crate::ZoneCommand::QuestAction`] (an NPC with an [`crate::NpcAttitude`] may refuse the
+    /// player, as for an interview), or find the spot without the lead, which completes this
+    /// objective with the find. A later objective of the same quest inspects or takes from the
+    /// spot; clients show its directions once the lead is heard. The log stores it.
+    Lead { npc: NpcId, spot: crate::EvidenceId },
 }
 
 impl QuestObjective {
@@ -241,7 +247,8 @@ impl QuestObjective {
             | Self::Recruit { .. }
             | Self::Sight { .. }
             | Self::Ambush { .. }
-            | Self::Crossing { .. } => 1,
+            | Self::Crossing { .. }
+            | Self::Lead { .. } => 1,
         }
     }
 
@@ -249,7 +256,7 @@ impl QuestObjective {
     /// 7 inspect, 8 use item, 9 escort, 10 interview, 11 defeat with a loan, 12 crush,
     /// 13 demolish, 14 deliver a load, 15 build, 16 defend, 17 aid, 18 transcribe, 19 unseal,
     /// 20 decide, 21 herd, 22 watch, 23 lay, 24 escort home, 25 recruit, 26 work in order,
-    /// 27 sight, 28 ambush, 29 crossing, 30 outflank.
+    /// 27 sight, 28 ambush, 29 crossing, 30 outflank, 31 lead.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
@@ -283,6 +290,7 @@ impl QuestObjective {
             Self::Ambush { .. } => 28,
             Self::Crossing { .. } => 29,
             Self::Outflank { .. } => 30,
+            Self::Lead { .. } => 31,
         }
     }
 
@@ -302,7 +310,8 @@ impl QuestObjective {
             | Self::Recruit { npc }
             | Self::Sight { npc }
             | Self::Ambush { npc }
-            | Self::Crossing { npc } => Some(npc),
+            | Self::Crossing { npc }
+            | Self::Lead { npc, .. } => Some(npc),
             _ => None,
         }
     }
@@ -728,6 +737,19 @@ pub(crate) fn validate_quests(
                         && item_template(item).is_some_and(|template| template.slot.is_none())
                         && !quest.objectives[..index].iter().any(|earlier| {
                             matches!(*earlier, QuestObjective::Lay { spot: other, .. } if other == spot)
+                        })
+                }
+                // A lead (#1019) points at a known spot that a later objective of the quest
+                // inspects or takes from, once per spot, at a known NPC.
+                QuestObjective::Lead { npc, spot } => {
+                    content.npc(npc).is_some()
+                        && content.evidence_spot(spot).is_some()
+                        && quest.objectives[index + 1..].iter().any(|later| {
+                            matches!(*later, QuestObjective::Inspect { spot: other }
+                                | QuestObjective::Transcribe { spot: other, .. } if other == spot)
+                        })
+                        && !quest.objectives[..index].iter().any(|earlier| {
+                            matches!(*earlier, QuestObjective::Lead { spot: other, .. } if other == spot)
                         })
                 }
                 // An ordered sequence (#1019): a known one, its whole length, once per quest.
@@ -1706,7 +1728,8 @@ impl ZoneSimulation {
                         | QuestObjective::Sight { .. }
                         | QuestObjective::Ambush { .. }
                         | QuestObjective::Crossing { .. }
-                        | QuestObjective::Outflank { .. } => false,
+                        | QuestObjective::Outflank { .. }
+                        | QuestObjective::Lead { .. } => false,
                     };
                     if done {
                         reached.push((slot, index));

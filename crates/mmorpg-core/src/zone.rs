@@ -517,6 +517,7 @@ impl ZoneSimulation {
                 || zone.content.is_prowler(id)
                 || zone.content.supply_patrol_of(id).is_some()
                 || zone.content.crossing_of(id).is_some()
+                || zone.content.is_lure_risen(id)
             {
                 zone.reserve_raider(id)?;
             } else {

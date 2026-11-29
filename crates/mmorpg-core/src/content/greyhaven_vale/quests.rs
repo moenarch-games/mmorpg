@@ -255,6 +255,35 @@ pub const LURE_STONES: [EvidenceId; 3] = [
 /// Fenford's netter, whose sister is stranded on the lake's island.
 pub const NETTER_ILSA: NpcId = NpcId::new(30);
 
+/// Westmere Tarn (#1019, slice 7): Brann's cut and bitten nets, the weight on the tarn's deep bed,
+/// the creature his lure raises at the beck's mouth, the Crown Track sketched from a climbed rock,
+/// Dunn the angler led home, the drifter's lead to the net-cutters' stash and the lodge held through
+/// a night ([`super::westmere`]).
+pub const BRANNS_TORN_NETS: QuestId = QuestId::new(80);
+pub const THE_WEIGHT_BENEATH: QuestId = QuestId::new(81);
+pub const SOMETHING_IN_THE_DEEP: QuestId = QuestId::new(82);
+pub const THE_CROWN_TRACK: QuestId = QuestId::new(83);
+pub const THE_LOST_ANGLER: QuestId = QuestId::new(84);
+pub const A_FAMILIAR_FACE: QuestId = QuestId::new(85);
+pub const THE_TARNS_QUIET_NIGHT: QuestId = QuestId::new(86);
+/// Their items, all worth nothing to a vendor: the net's lead weight from the tarn's bed, Brann's
+/// gut-baited lure, the sketch made on the lookout rock and the hook knife from the cutters' stash.
+pub const NET_WEIGHT: ItemId = ItemId::new(52);
+pub const TARN_LURE: ItemId = ItemId::new(53);
+pub const CROWN_TRACK_SKETCH: ItemId = ItemId::new(54);
+pub const NETCUTTERS_HOOK: ItemId = ItemId::new(55);
+/// Their spots: the cut net, the bitten net on its stake, the weight on the tarn's bed (hidden),
+/// the beck mouth's casting stake, the lookout rock's crown, Dunn's creel and cold fire, and the
+/// cutters' stash on the outflow (hidden).
+pub const CUT_NET: EvidenceId = EvidenceId::new(35);
+pub const BITTEN_NET: EvidenceId = EvidenceId::new(36);
+pub const TARN_BED: EvidenceId = EvidenceId::new(37);
+pub const BECK_MOUTH_STAKE: EvidenceId = EvidenceId::new(38);
+pub const LOOKOUT_CROWN: EvidenceId = EvidenceId::new(39);
+pub const ANGLERS_CREEL: EvidenceId = EvidenceId::new(40);
+pub const ANGLERS_FIRE: EvidenceId = EvidenceId::new(41);
+pub const CUTTERS_STASH: EvidenceId = EvidenceId::new(42);
+
 pub const THE_MISSING_EWE: QuestId = QuestId::new(53);
 pub const THE_HEDGES_AT_DUSK: QuestId = QuestId::new(55);
 /// Their supplies: the bait and the snare, worth nothing to a vendor.
@@ -362,6 +391,9 @@ struct AttitudeSource {
     /// Distrusts a staff shown in the main hand (#1019).
     #[serde(default)]
     arcane: bool,
+    /// Distrusts every stranger, whatever the class (#1019).
+    #[serde(default)]
+    wary: bool,
     sponsor: bool,
     #[serde(default)]
     recommendation: Option<u32>,
@@ -568,6 +600,10 @@ enum ObjectiveSource {
         template: u32,
         count: u8,
     },
+    Lead {
+        npc: u32,
+        spot: u32,
+    },
 }
 
 /// An aid objective's chore (#1019).
@@ -726,6 +762,11 @@ impl From<ObjectiveSource> for QuestObjective {
                 template: CreatureTemplateId::new(template),
                 count,
             },
+            // Westmere's stranger (#1019).
+            ObjectiveSource::Lead { npc, spot } => Self::Lead {
+                npc: NpcId::new(npc),
+                spot: crate::EvidenceId::new(spot),
+            },
         }
     }
 }
@@ -785,6 +826,7 @@ fn parse(source: &str) -> Result<Parsed, String> {
                 npc: NpcId::new(attitude.npc),
                 distrusts: classes(attitude.distrusts)?,
                 arcane: attitude.arcane,
+                wary: attitude.wary,
                 sponsor: attitude.sponsor,
                 recommendation: attitude.recommendation.map(QuestId::new),
             })

@@ -305,6 +305,7 @@ mirror!(
         CartLost,
         TooDeep,
         RewardsWithheld,
+        NotNight,
     }
 );
 mirror!(

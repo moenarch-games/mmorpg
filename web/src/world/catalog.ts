@@ -92,7 +92,7 @@ export type AbilityRecord = {
  * (escort_to) and an NPC won to a muster (recruit). The ring's measure (#1019): a mechanism sequence worked in its
  * order (work_in_order). The Downs road (#1019): the lookout who calls the supply patrol out (sight, ambush). The
  * ford (#1019): the carter whose cart is seen over (crossing) and a creature template killed from outside its front arc
- * (outflank).
+ * (outflank). Westmere (#1019): the NPC who tells where evidence spot `source` lies (lead).
  */
 export type QuestObjectiveRecord =
   | {
@@ -122,7 +122,12 @@ export type QuestObjectiveRecord =
       target: number;
       count: number;
     }
-  | { kind: "collect" | "retrieve" | "use_item" | "escort" | "escort_to" | "deliver" | "transcribe" | "lay"; target: number; source: number; count: number };
+  | {
+      kind: "collect" | "retrieve" | "use_item" | "escort" | "escort_to" | "deliver" | "transcribe" | "lay" | "lead";
+      target: number;
+      source: number;
+      count: number;
+    };
 
 export type QuestRecord = {
   id: number;
@@ -195,6 +200,7 @@ const OBJECTIVE_KINDS = [
   "ambush",
   "crossing",
   "outflank",
+  "lead",
 ] as const;
 const CLASS_NAMES: readonly ClassName[] = ["warden", "ranger", "arcanist", "necromancer", "rogue", "cleric", "druid"];
 const RESOURCES = ["rage", "focus", "mana", "faith"] as const;
@@ -496,6 +502,14 @@ export function decodeCatalog(json: string): ContentCatalog {
         }
         return { kind, target, source: item, count };
       }
+      // A lead (#1019): the NPC who tells where evidence spot `source` lies.
+      if (kind === "lead") {
+        const spot = int(objective.source, `${label} spot`, 1, 0xffff_ffff);
+        if (!npcsById.has(target)) {
+          fail(`${label} names an unknown NPC`);
+        }
+        return { kind, target, source: spot, count };
+      }
       // A delivery (#1077): the NPC taking a load from a load source.
       if (kind === "deliver") {
         const source = int(objective.source, `${label} load source`, 1, 0xffff_ffff);
@@ -505,7 +519,7 @@ export function decodeCatalog(json: string): ContentCatalog {
         return { kind, target, source, count };
       }
       if (objective.source !== null) {
-        fail(`${label} has a source only when it collects, retrieves, gives an item, escorts, leads home, delivers, transcribes or lays`);
+        fail(`${label} has a source only when it collects, retrieves, gives an item, escorts, leads home, delivers, transcribes, lays or leads`);
       }
       // Farm defence (#1019): a defence starts at a known NPC; an aid chore is 1 mend or 2 tend.
       // The flock (#1019): a stray is herded, a watch starts at a known NPC.

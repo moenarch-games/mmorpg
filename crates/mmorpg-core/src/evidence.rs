@@ -167,9 +167,26 @@ impl ZoneSimulation {
             let Some(quest) = content.quest(entry.quest) else {
                 continue;
             };
+            let found = taken.iter().any(|&(taker, ..)| taker == quest.id);
             for (index, objective) in quest.objectives.iter().enumerate() {
                 if *objective == (QuestObjective::Inspect { spot }) && entry.progress[index] == 0 {
                     credited = true;
+                    entry.set_progress(index, 1, &mut player.events);
+                }
+            }
+            // A spot found or inspected without its lead (#1019) completes the lead with it.
+            let inspected = quest
+                .objectives
+                .iter()
+                .enumerate()
+                .any(|(index, objective)| {
+                    *objective == (QuestObjective::Inspect { spot }) && entry.progress[index] > 0
+                });
+            for (index, objective) in quest.objectives.iter().enumerate() {
+                if matches!(*objective, QuestObjective::Lead { spot: wanted, .. } if wanted == spot)
+                    && (found || inspected)
+                    && entry.progress[index] == 0
+                {
                     entry.set_progress(index, 1, &mut player.events);
                 }
             }
@@ -179,7 +196,7 @@ impl ZoneSimulation {
         }
         // A lure spot (#1019) no objective needs casts the supplied bait there.
         if let Some(lure) = content.lure(spot) {
-            return Ok(self.cast_lure(player_id, lure));
+            return self.cast_lure(player_id, lure);
         }
         Ok(Some((ErrorCode::InvalidQuest, None)))
     }

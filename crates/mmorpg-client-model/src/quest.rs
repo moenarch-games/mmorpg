@@ -280,6 +280,15 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
                 .creature_template(template)
                 .map_or("them", |template| template.name.as_str())
         ),
+        // Westmere's pedlar (#1019): "Learn where the net-cutters' stash is from Pedlar Ivo, or
+        // find it yourself"; Interact at the NPC asks for the lead.
+        QuestObjective::Lead { npc, spot } => format!(
+            "Learn where {} is from {}, or find it yourself",
+            content
+                .evidence_spot(spot)
+                .map_or("it", |spot| spot.name.as_str()),
+            objective_npc(content, npc)
+        ),
     }
 }
 
@@ -358,7 +367,8 @@ pub const fn counted(objective: QuestObjective) -> bool {
         | QuestObjective::Recruit { .. }
         | QuestObjective::Sight { .. }
         | QuestObjective::Ambush { .. }
-        | QuestObjective::Crossing { .. } => false,
+        | QuestObjective::Crossing { .. }
+        | QuestObjective::Lead { .. } => false,
     }
 }
 
@@ -417,6 +427,25 @@ pub fn quest_view(quest: &Quest, progress: &[u8], content: &ZoneContent) -> Ques
                 && let Some(order) = sequence_order(content, sequence)
             {
                 view.label = format!("{}: {order}", view.label);
+                view.text = format!(
+                    "{}: {}/{}",
+                    view.label,
+                    view.current.min(view.required),
+                    view.required
+                );
+            }
+            // A hidden find behind a lead (#1019) keeps its landmark directions until the lead is
+            // heard; until then the player searches by the quest text alone.
+            if let QuestObjective::Transcribe { spot, item } = *objective
+                && quest.objectives.iter().enumerate().any(|(lead, earlier)| {
+                    matches!(*earlier, QuestObjective::Lead { spot: other, .. } if other == spot)
+                        && count(lead) == 0
+                })
+            {
+                view.label = format!(
+                    "Find {}",
+                    item_template(item).map_or("Item", |item| item.name)
+                );
                 view.text = format!(
                     "{}: {}/{}",
                     view.label,
@@ -1059,7 +1088,8 @@ mod tests {
                     | QuestObjective::Recruit { .. }
                     | QuestObjective::Sight { .. }
                     | QuestObjective::Ambush { .. }
-                    | QuestObjective::Crossing { .. } => {
+                    | QuestObjective::Crossing { .. }
+                    | QuestObjective::Lead { .. } => {
                         assert_eq!(view.text, format!("{} (done)", view.label));
                     }
                 }

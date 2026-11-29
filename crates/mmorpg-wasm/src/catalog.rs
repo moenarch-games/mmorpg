@@ -90,7 +90,8 @@ pub struct QuestExport {
 /// `work_in_order` (`target` is a mechanism sequence worked in its order), or for the Downs road
 /// (#1019) `sight` or `ambush` (`target` is the lookout who calls the supply patrol out), or for
 /// the ford (#1019) `crossing` (`target` is the carter whose cart is seen over) or `outflank`
-/// (`target` is a creature template killed from outside its front arc).
+/// (`target` is a creature template killed from outside its front arc), or for Westmere (#1019)
+/// `lead` (`target` is the NPC who tells where evidence spot `source` lies).
 /// `questActionAt` picks the action Interact performs at an NPC.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct ObjectiveExport {
@@ -148,6 +149,8 @@ fn objective(objective: mmorpg_core::QuestObjective) -> ObjectiveExport {
         // The ford's crossings under threat (#1019).
         QuestObjective::Crossing { npc } => ("crossing", npc.get(), None),
         QuestObjective::Outflank { template, .. } => ("outflank", template.get(), None),
+        // Westmere's pedlar (#1019).
+        QuestObjective::Lead { npc, spot } => ("lead", npc.get(), Some(spot.get())),
     };
     ObjectiveExport {
         kind,
@@ -604,6 +607,10 @@ mod tests {
                 item(49, "Rope Block", Value::Null, stats(0, 0, 0, 0)),
                 item(50, "Smuggler's Token", Value::Null, stats(0, 0, 0, 0)),
                 item(51, "Crayfish Lure", Value::Null, stats(0, 0, 0, 0)),
+                item(52, "Brann's Net Weight", Value::Null, stats(0, 0, 0, 0)),
+                item(53, "Tarn Lure", Value::Null, stats(0, 0, 0, 0)),
+                item(54, "Crown Track Sketch", Value::Null, stats(0, 0, 0, 0)),
+                item(55, "Netcutter's Hook", Value::Null, stats(0, 0, 0, 0)),
             ])
         );
         let quests = value["quests"].as_array().unwrap();

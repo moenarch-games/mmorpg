@@ -2955,7 +2955,26 @@ impl ZoneContent {
                     _ => false,
                 })
         };
+        // A lure's risen creature (#1019) is a spawn of its template reserved for it alone.
+        let reserved_elsewhere = |creature: CreatureId| {
+            self.is_raider(creature)
+                || self.is_depths_creature(creature)
+                || self.is_hunt_beast(creature)
+                || self.is_cart_bandit(creature)
+                || self.is_confrontation_foe(creature)
+                || self.is_prowler(creature)
+                || self.supply_patrol_of(creature).is_some()
+                || self.crossing_of(creature).is_some()
+                || self
+                    .dens
+                    .iter()
+                    .any(|den| den.pack.contains(&creature) || den.prey.contains(&creature))
+        };
+        let mut risen: Vec<CreatureId> = lures.iter().filter_map(|lure| lure.rises).collect();
+        risen.sort_unstable();
+        let distinct = risen.windows(2).all(|pair| pair[0] < pair[1]);
         let valid = lures.len() <= crate::MAX_LURES
+            && distinct
             && lures.windows(2).all(|pair| pair[0].spot < pair[1].spot)
             && lures.iter().all(|lure| {
                 self.evidence_spot(lure.spot).is_some()
@@ -2963,6 +2982,12 @@ impl ZoneContent {
                     && crate::item_template(lure.item)
                         .is_some_and(|template| template.slot.is_none())
                     && self.creature_template(lure.template).is_some()
+                    && lure.rises.is_none_or(|creature| {
+                        !reserved_elsewhere(creature)
+                            && self.creature_spawns().iter().any(|spawn| {
+                                spawn.id == creature && spawn.template == lure.template
+                            })
+                    })
             });
         if !valid {
             return Err(ZoneError::new("lures are invalid"));
@@ -2970,6 +2995,13 @@ impl ZoneContent {
         self.lures = lures;
         self.fingerprint = self.compute_fingerprint();
         Ok(self)
+    }
+
+    /// Whether `creature` is a lure's risen creature (#1019): it stands only when the bait is
+    /// cast and never respawns on its own.
+    #[must_use]
+    pub fn is_lure_risen(&self, creature: CreatureId) -> bool {
+        self.lures.iter().any(|lure| lure.rises == Some(creature))
     }
 
     /// The lure cast at evidence spot `spot` (#1019), if it is a lure spot.
@@ -3017,6 +3049,11 @@ impl ZoneContent {
             hash.u32(lure.spot.get());
             hash.u32(lure.item.get());
             hash.u32(lure.template.get());
+            // A risen creature (#1019), only where authored.
+            if let Some(creature) = lure.rises {
+                hash.bytes(b"rises");
+                hash.u32(creature.get());
+            }
         }
         hash.finish()
     }
@@ -3139,6 +3176,10 @@ impl ZoneContent {
             // Distrust of a staff shown in hand (#1019), only where authored.
             if attitude.arcane {
                 hash.bytes(b"arcane");
+            }
+            // Distrust of every stranger (#1019), only where authored.
+            if attitude.wary {
+                hash.bytes(b"wary");
             }
         }
         hash.len(self.confrontations.len());
@@ -3579,6 +3620,10 @@ impl ZoneContent {
             hash.bytes(b"steward");
             hash.u32(steward.get());
         }
+        // A night-only defence (#1019), where authored.
+        if site.night_only {
+            hash.bytes(b"night-only");
+        }
         hash.finish()
     }
 
@@ -3965,6 +4010,10 @@ impl ZoneContent {
                     crate::QuestObjective::Outflank { template, count } => {
                         hash.u32(template.get());
                         hash.u8(count);
+                    }
+                    crate::QuestObjective::Lead { npc, spot } => {
+                        hash.u32(npc.get());
+                        hash.u32(spot.get());
                     }
                 }
             }
