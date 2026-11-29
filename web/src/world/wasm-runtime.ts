@@ -32,9 +32,11 @@ function contentSeed(bytes: Uint8Array | null): Int32Array | null {
 /**
  * Fetches and instantiates the generated `mmorpg-wasm` module, then builds the
  * local world over this browser's character storage. `wasmReady` runs as soon as the module is
- * usable, before the world build, so art downloads can start beside it (#855).
+ * usable, before the world build, so the player figure can start downloading (#855). The world build on the page waits
+ * for `figureFirst` (#1331, owner decision: the selected character loads and shows before any of the world does); the
+ * worker that derives the scenery starts at once, off the page's thread, and fetches nothing.
  */
-export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () => void = () => {}): Promise<LocalWorld> {
+export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () => void = () => {}, figureFirst: Promise<unknown> = Promise.resolve()): Promise<LocalWorld> {
   markStartup("wasm-fetch");
   // The terrain grids and the zone content's base parts are the slowest pure derivations; a later visit reuses them per
   // release (#526, #855), here and in the worker. Read beside the module's download, so neither waits for the other.
@@ -53,6 +55,9 @@ export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () 
   const derived = deriveWorld(module);
   const { release, grids: cached, content: cachedSeed } = await reuse;
   derived.supplyCached(cached, cachedSeed);
+  // The worker has what it needs to go on; the page's own world build waits for the figure.
+  await figureFirst;
+  markStartup("world-build");
   // The zone content (built once, the catalog's source): its costly base parts are seeded, from the cache or from the
   // worker, before the rest is built; then let the art downloads `wasmReady` started issue their follow-up requests
   // before the scenery's turn.

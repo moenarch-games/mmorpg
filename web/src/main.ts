@@ -225,6 +225,19 @@ const renderer = (() => {
 let lastTime = performance.now();
 /** While Enter World prepares the first world frame (#547): no frame draws. */
 let preparingWorld = false;
+/**
+ * Whether the stage revealed the selected figure, or gave up on it (#1331): the world loads after it, and Enter World
+ * is enabled only once it has.
+ */
+let figureSettled = false;
+let settleFigureShown: () => void = () => {};
+const figureShown = new Promise<void>((resolve) => { settleFigureShown = resolve; });
+function settleFigure(): void {
+  if (figureSettled) { return; }
+  figureSettled = true;
+  settleFigureShown();
+  updateEntryButton();
+}
 let rosterStorageHealthy = true;
 let characters: CharacterPreview[] = [PREVIEW_CHARACTER, ...loadCreatedRoster()];
 let entryState: EntryState = initialEntryState(PREVIEW_CHARACTER);
@@ -995,7 +1008,13 @@ function chosenWorld(): ZoneWorld | null {
   return chosenServer() ? onlineWorld : world;
 }
 
+/** Whether the selected figure has settled on the stage, which Enter World waits for (#1331); scenarios skip selection. */
+function figureReady(): boolean {
+  return figureSettled || scenario !== null;
+}
+
 function entryNote(character: CharacterPreview): string {
+  if (!figureReady() && !worldLoadError && online.kind !== "invalid") { return "Preparing your character…"; }
   if (arenaEntry.selected) {
     if (!world) { return worldLoadError ?? "Loading characters…"; }
     if (arenaError) { return arenaError; }
@@ -1036,7 +1055,7 @@ function updateEntryButton(): void {
   }
   const server = chosenServer();
   if (artReady()) { markStartup("art-settled"); }
-  enterWorldButton.disabled = chosenWorld() === null || joining !== null || preparingWorld || !entryArtReady();
+  enterWorldButton.disabled = chosenWorld() === null || joining !== null || preparingWorld || !figureReady() || !entryArtReady();
   if (!enterWorldButton.disabled) {
     markStartup("enter-enabled");
     // The local zone's terrain physics, so joining it does not prepare that on the way in (#855).
@@ -1570,7 +1589,8 @@ const OUTFIT_GRACE_MS = 1500;
 /**
  * The stage stays veiled by a loading animation until the real character can stand on it in its
  * class outfit, so the first thing the player sees is their character, never a stand-in. If the
- * model cannot load at all, the veil lifts on the empty stage and says so.
+ * model cannot load at all, the veil lifts on the empty stage and says so. Either way the figure has settled: the world
+ * starts loading and Enter World can be enabled (#1331).
  */
 function revealStage(look: ViewerLook): void {
   if (stageLoader.dataset.state !== "loading") { return; }
@@ -1578,6 +1598,7 @@ function revealStage(look: ViewerLook): void {
   if (status.model === "failed") {
     stageLoader.dataset.state = "failed";
     stageLoaderText.textContent = "The character model could not load. You can still enter the world.";
+    settleFigure();
     return;
   }
   if (status.model !== "ready") { return; }
@@ -1590,6 +1611,7 @@ function revealStage(look: ViewerLook): void {
   stageLoaderText.textContent = "Character ready";
   // The veil fades out (CSS); hide it once faded so it never takes a pointer.
   window.setTimeout(() => { stageLoader.hidden = true; }, 600);
+  settleFigure();
 }
 
 /**
@@ -1795,7 +1817,7 @@ function nextPaint(): Promise<void> {
 /** Joins the chosen world, then switches the page to it. Never rejects: failures are shown on the selection screen. */
 async function enterWorld(): Promise<void> {
   const target = chosenWorld();
-  if (creationDraft || !target || entryState.phase === "world" || joining || !entryArtReady()) {
+  if (creationDraft || !target || entryState.phase === "world" || joining || !figureReady() || !entryArtReady()) {
     return;
   }
   markStartup("entry-click");
@@ -2450,14 +2472,26 @@ function prefetchLook(): ViewerLook | undefined {
     return undefined;
   }
 }
+/**
+ * At most this long after the page starts, the world builds even if the figure has not shown (#1331), so a figure that
+ * never settles cannot keep the world from loading.
+ */
+const FIGURE_FIRST_LIMIT_MS = 20_000;
+
 function loadPageWorld(): Promise<LocalWorld> {
   // Without browser storage the characters still follow the record and lease rules, for this visit only.
   const characters = new LocalCharacters(browserStorage() ?? new VisitStorage(), navigator.locks);
-  // The player figure downloads beside the world build (#855).
-  return loadLocalWorld(characters, () => worldView.prefetchPlayer(importedRestClip, prefetchLook())).then((loaded) => {
+  // The selected figure loads and shows first (#1331, owner decision): the page builds the world, and every world
+  // and area download starts, only once the stage has revealed it. A review scenario skips selection and does not wait.
+  const figureFirst = scenario
+    ? Promise.resolve()
+    : Promise.race([figureShown, new Promise((resolve) => { window.setTimeout(resolve, FIGURE_FIRST_LIMIT_MS); })]);
+  return loadLocalWorld(characters, () => {
+    // The stored characters and their physique are readable now, so the figure shows with its saved body.
     localCharacters = characters;
-    return loaded;
-  });
+    installPhysiqueEditor();
+    worldView.prefetchPlayer(importedRestClip, prefetchLook());
+  }, figureFirst);
 }
 worldView.onArtProgress = updateEntryButton;
 void loadPageWorld().then((loaded) => {
@@ -2482,7 +2516,6 @@ void loadPageWorld().then((loaded) => {
     prebuildEntry();
   });
   refreshSelectionPresentation();
-  installPhysiqueEditor();
   renderRoster();
   markStartup("picker-ready");
   onlineWorld = online.kind === "online" ? createOnlineWorld(loaded, online.server) : null;
