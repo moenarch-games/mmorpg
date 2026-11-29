@@ -196,7 +196,7 @@ pub fn shot_keys(kind: ProjectileKind) -> Option<(&'static str, Option<&'static 
             "spell.effects.bolt-nature",
             Some("spell.effects.impact-nature"),
         ),
-        ProjectileKind::Flask | ProjectileKind::Bomb => return None,
+        ProjectileKind::Flask | ProjectileKind::Bomb | ProjectileKind::Smoke => return None,
     })
 }
 

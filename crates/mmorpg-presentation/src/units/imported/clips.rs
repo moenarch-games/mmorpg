@@ -1451,7 +1451,10 @@ impl Kind {
             Some(ids::ADRENALINE_RUSH | ids::RAPID_FIRE) => dagger.flourish,
             Some(ids::THROWING_KNIFE) => return Some((dagger.throw_knife, Some(Throwable::Knife))),
             Some(ids::VENOM_FLASK) => return Some((dagger.throw_lob, Some(Throwable::Flask))),
-            Some(ids::BLASTING_BOMB) => return Some((dagger.throw_lob, Some(Throwable::Bomb))),
+            // The smoke bomb (#949) is lobbed with the bomb in hand.
+            Some(ids::BLASTING_BOMB | ids::SMOKE_BOMB) => {
+                return Some((dagger.throw_lob, Some(Throwable::Bomb)));
+            }
             _ => return None,
         };
         Some((clip, None))
@@ -2144,6 +2147,7 @@ mod tests {
             (ids::THROWING_KNIFE, "Throw_Knife"),
             (ids::VENOM_FLASK, "Throw_Lob"),
             (ids::BLASTING_BOMB, "Throw_Lob"),
+            (ids::SMOKE_BOMB, "Throw_Lob"),
         ] {
             assert_eq!(strike(twin, Some(ability), 0), Some(clip));
             assert_eq!(Kind::Ranger.strike_region(clip), Region::Upper);

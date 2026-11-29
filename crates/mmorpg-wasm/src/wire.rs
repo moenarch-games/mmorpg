@@ -338,7 +338,8 @@ mirror!(
         Nature,
         Knife,
         Flask,
-        Bomb
+        Bomb,
+        Smoke
     }
 );
 mirror!(

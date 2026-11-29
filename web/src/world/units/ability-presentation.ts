@@ -30,6 +30,7 @@ const FLAKE = "M11 2 13 2 13 10 19 6 20 8 14 12 20 16 19 18 13 14 13 22 11 22 11
 const ORB = "M12 2C18 2 22 6 22 12 22 18 18 22 12 22 6 22 2 18 2 12 2 6 6 2 12 2ZM12 6C9 6 6 9 6 12 6 15 9 18 12 18 15 18 18 15 18 12 18 9 15 6 12 6Z";
 const SHARDS = "M4 2 8 10 3 12ZM11 2 15 12 9 14ZM18 2 22 10 17 14ZM7 15 11 22 4 20ZM15 16 19 22 12 22Z";
 const BANDAGE = "M3 9 15 3 21 15 9 21ZM10 10 14 12 12 16 8 14Z";
+const CLOUD = "M7 18C4.2 18 2 15.8 2 13.2 2 10.8 3.9 8.8 6.3 8.6 7.2 5.9 9.8 4 12.8 4 16.6 4 19.7 7 19.9 10.8 21.7 11.5 23 13.2 23 15.1 23 16.7 21.7 18 20.1 18Z";
 const SPLAT = "M12 3L15 3 17 6 20 7 22 10 19 13 19 16 17 19 14 18 12 21 9 19 6 20 5 16 3 13 4 10 6 8 8 5 10 4Z";
 const SKULL = "M12 2C17 2 20 5 20 10 20 13 18 15 17 16L17 19 15 19 15 21 13 21 13 19 11 19 11 21 9 21 9 19 7 19 7 16C6 15 4 13 4 10 4 5 7 2 12 2ZM9 9C8 9 7 10 7 11 7 12 8 13 9 13 10 13 11 12 11 11 11 10 10 9 9 9ZM15 9C14 9 13 10 13 11 13 12 14 13 15 13 16 13 17 12 17 11 17 10 16 9 15 9Z";
 const PAW = "M12 13C15 13 18 16 18 19 18 21 16 22 12 21 8 22 6 21 6 19 6 16 9 13 12 13ZM5 8C6.7 8 8 9.6 8 11.5 8 13 7 14 5.8 14 4.2 14 3 12.4 3 10.5 3 9 3.9 8 5 8ZM19 8C20.1 8 21 9 21 10.5 21 12.4 19.8 14 18.2 14 17 14 16 13 16 11.5 16 9.6 17.3 8 19 8ZM9 3C10.7 3 12 4.6 12 6.5 12 8.4 10.9 10 9.4 10 7.9 10 7 8.6 7 6.8 7 4.7 7.9 3 9 3ZM15 3C16.1 3 17 4.7 17 6.8 17 8.6 16.1 10 14.6 10 13.1 10 12 8.4 12 6.5 12 4.6 13.3 3 15 3Z";
@@ -107,6 +108,8 @@ export const ABILITY_PRESENTATION: ReadonlyMap<number, AbilityPresentation> = ne
   [59, { description: "Wolf form only: a savage bite at the enemy in front of you for twice your weapon damage.", glyph: PAW, accent: "#c9563a" }],
   // The bog toad's spit (#1000): a creature ability whose glob flies to its target.
   [60, { description: "A glob of bog slime spat at its target; it hurts where it lands, and walls and raised shields stop it.", glyph: SPLAT, accent: "#6f9a3a" }],
+  // The Rogue's Smoke Bomb (#949): the cloud hides only you, and only from enemies inside it.
+  [61, { description: "Lobs a smoke bomb that bursts into a 3 m cloud for 4 s: enemies inside it lose you as their target and stand blind until they leave it, it fades or you strike them.", glyph: CLOUD, accent: "#b4b2ae" }],
 ]);
 
 export function presentationOf(ability: number): AbilityPresentation | undefined {

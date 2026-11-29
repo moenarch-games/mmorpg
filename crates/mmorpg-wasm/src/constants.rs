@@ -159,6 +159,10 @@ pub fn ability_facts(ability: &core::Ability) -> AbilityFacts {
             unbreakable_ticks, ..
         } => facts.seconds.push(seconds(unbreakable_ticks)),
         Effect::Blizzard { radius, .. } => facts.metres.push(metres(radius)),
+        Effect::Smoke { radius, duration } => {
+            facts.metres.push(metres(radius));
+            facts.seconds.push(seconds(duration));
+        }
         Effect::Blast {
             radius, knockback, ..
         }
