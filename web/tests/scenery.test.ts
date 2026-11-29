@@ -3,7 +3,7 @@ import { TICK_HZ } from "../src/replication";
 import { createLocalWorld, type LocalZoneModule } from "../src/world/local-world";
 import { PROP_KINDS, createSceneryProvider, decodeScenery } from "../src/world/scenery";
 import { catalogJson } from "./support/catalog";
-import { fixtureExport, fixtureScenery } from "./support/scenery-fixture";
+import { exportHandle, exportParts, fixtureExport, fixtureScenery } from "./support/scenery-fixture";
 
 const decode = (patch: Record<string, unknown> = {}) => fixtureScenery(patch);
 
@@ -56,10 +56,8 @@ describe("scenery export boundary (format v3)", () => {
       { props: [[0, 0, 0, 0, 65_536, 1_000, 1, 1, 1]] },
       { props: [[0, 0, 0, 0, 0, 0, 1, 1, 1]] },
       { props: [[0, 0, 0, 0, 0, 1_000, 1, 1]] },
-      { props: [[0, 0.5, 0, 0, 0, 1_000, 1, 1, 1]] },
       { props: [record], structures: [structure, structure] },
       { structures: [{ ...structure, prop: 999 }] },
-      { structures: [{ ...structure, extra: 1 }] },
       { roads: [{ name: "Stub", halfWidth: 150, points: [[0, 0]] }] },
       { roads: [{ name: "Thin", halfWidth: 0, points: [[0, 0], [1, 1]] }] },
       { terrain: { ...terrain, heights: [0] } },
@@ -70,33 +68,45 @@ describe("scenery export boundary (format v3)", () => {
     ]) {
       expect(() => decode(patch), JSON.stringify(patch).slice(0, 80)).toThrow("Invalid scenery");
     }
-    expect(() => decodeScenery("{")).toThrow("Invalid scenery");
+    const parts = exportParts(base);
+    for (const broken of [
+      { metadata: "{" },
+      { structures: parts.structures.subarray(1) },
+      { props: parts.props.subarray(1) },
+      { terrainHeights: new Int32Array(1) },
+      { farTerrainBiomes: Uint8Array.from(parts.farTerrainBiomes, () => 42) },
+      { terrainHeights: Array.from(parts.terrainHeights) as unknown as Int32Array },
+    ]) {
+      expect(() => decodeScenery({ ...parts, ...broken }), Object.keys(broken)[0]).toThrow("Invalid scenery");
+    }
+  });
+
+  test("keeps the terrain arrays it was handed instead of copying them per sample (#1085)", () => {
+    const parts = exportParts(fixtureExport());
+    const scenery = decodeScenery(parts);
+    expect(scenery.terrain.heights).toBe(parts.terrainHeights);
+    expect(scenery.terrain.biomes).toBe(parts.terrainBiomes);
+    expect(scenery.farTerrain.heights).toBe(parts.farTerrainHeights);
+    expect(scenery.farTerrain.biomes).toBe(parts.farTerrainBiomes);
   });
 });
 
 describe("scenery provider and local world", () => {
   const content = (areaId: number | undefined) => ({
-    scenery: () => JSON.stringify(fixtureExport()),
+    scenery: () => exportHandle(fixtureExport()),
     areaAt: () => areaId,
     reliefAt: (x: number, z: number) => x + z,
     regionModels: () => JSON.stringify([{ area: 1, models: [] }, { area: 2, models: ["Wolf", "Pig"] }]),
-    outpostKitEntries: () => [],
-    outpostKitKeys: () => [],
-    outpostKitModels: () => new Float32Array(),
-    outpostKitWear: () => new Float32Array(),
     cottageRoofs: () => new Uint32Array(),
-    settlementPropEntries: () => [],
-    settlementPropKeys: () => [],
-    settlementPropModels: () => new Float32Array(),
-    kitEntries: () => [],
-    kitKeys: () => [],
-    kitModels: () => new Float32Array(),
+    // The ambient cat rests at (18 m, 6 m) (#419); every other kit is empty.
+    kitEntries: (kit: string) => kit === "ambient" ? ["greyhaven.ambient.cat"] : [],
+    kitKeys: (kit: string) => kit === "ambient" ? ["greyhaven.ambient.cat"] : [],
+    kitModels: (kit: string) => kit === "ambient" ? Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 18, 0, 6, 1) : new Float32Array(),
+    kitWear: () => new Float32Array(),
     KitLods: class { variants() { return []; } update() { return new Float32Array(); } },
     kitSurface: () => undefined,
     placedKits: () => JSON.stringify([{ name: "den", bundle: "scenery/wolf-den.kit", descriptor: "wolf-den-descriptor", label: "wolf-den.kit" }]),
-    ambientAnimalEntries: () => ["greyhaven.ambient.cat"],
     ambientAnimalClips: () => ["Idle", "Walk"],
-    ambientAnimalAnchors: () => Int32Array.from([1_800, 600]),
     ambientAnimalFrame: () => new Float32Array(18),
     livestockSpecies: () => "greyhaven.farm.sheep",
     raidArea: () => new Int32Array(),

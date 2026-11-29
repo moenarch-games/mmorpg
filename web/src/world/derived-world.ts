@@ -1,3 +1,5 @@
+import type { SceneryExportParts } from "./scenery";
+
 /**
  * The zone content's costly base parts and the presented world's derived scenery, static scene, terrain far levels and
  * grass, built in a
@@ -14,8 +16,8 @@ export type DerivedWorldRequest =
   | { kind: "module"; module: WebAssembly.Module }
   | { kind: "cached"; grids: Uint8Array | null; content: Int32Array | null };
 
-/** The terrain grids (`terrainGridCache`) and the scenery export (`scenery`). */
-export type DerivedScenery = { grids: Uint8Array; scenery: string };
+/** The terrain grids (`terrainGridCache`) and the scenery export's parts (`scenery`, #1085). */
+export type DerivedScenery = { grids: Uint8Array; scenery: SceneryExportParts };
 
 /**
  * The static scene's layout (`staticSceneLayout`: its JSON as UTF-8, handed to the page's instance without decoding),

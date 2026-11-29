@@ -1,4 +1,4 @@
-import { PROP_KINDS, decodeScenery, type PropKind, type Scenery } from "../../src/world/scenery";
+import { PROP_KINDS, decodeScenery, type PropKind, type Scenery, type SceneryExportHandle, type SceneryExportParts } from "../../src/world/scenery";
 
 /**
  * A small `mmorpg.scenery` v2 export: a 9 × 9 terrain grid every 4 m with a
@@ -94,6 +94,46 @@ export function fixtureExport(patch: Record<string, unknown> = {}): Record<strin
   };
 }
 
+/**
+ * The `SceneryExport` handle's parts (#1085) of an export in its serde form (one JSON document, as `fixtureExport`
+ * builds it or `hosted_scenery_json` writes it): the bulk fields as typed arrays, the rest as the metadata.
+ */
+export function exportParts(value: Record<string, unknown>): SceneryExportParts {
+  const { props, structures, ...rest } = value;
+  const grid = (key: "terrain" | "farTerrain") => {
+    const { heights, biomes, ...shape } = (rest[key] ?? {}) as Record<string, unknown>;
+    return { shape, heights: Int32Array.from((heights ?? []) as number[]), biomes: Uint8Array.from((biomes ?? []) as number[]) };
+  };
+  const terrain = grid("terrain");
+  const farTerrain = grid("farTerrain");
+  const metadata = { ...rest, terrain: rest.terrain === undefined ? undefined : terrain.shape, farTerrain: rest.farTerrain === undefined ? undefined : farTerrain.shape };
+  return {
+    metadata: JSON.stringify(metadata),
+    terrainHeights: terrain.heights,
+    terrainBiomes: terrain.biomes,
+    farTerrainHeights: farTerrain.heights,
+    farTerrainBiomes: farTerrain.biomes,
+    props: Int32Array.from(((props ?? []) as number[][]).flat()),
+    structures: Int32Array.from(((structures ?? []) as { prop: number; colliderId: number; center: number[]; halfExtents: number[] }[])
+      .flatMap(({ prop, colliderId, center, halfExtents }) => [prop, colliderId, ...center, ...halfExtents])),
+  };
+}
+
+/** The WASM `SceneryExport` handle of an export in its serde form. */
+export function exportHandle(value: Record<string, unknown>): SceneryExportHandle {
+  const parts = exportParts(value);
+  return {
+    metadata: () => parts.metadata,
+    terrainHeights: () => parts.terrainHeights,
+    terrainBiomes: () => parts.terrainBiomes,
+    farTerrainHeights: () => parts.farTerrainHeights,
+    farTerrainBiomes: () => parts.farTerrainBiomes,
+    props: () => parts.props,
+    structures: () => parts.structures,
+    free: () => {},
+  };
+}
+
 export function fixtureScenery(patch: Record<string, unknown> = {}): Scenery {
-  return decodeScenery(JSON.stringify(fixtureExport(patch)));
+  return decodeScenery(exportParts(fixtureExport(patch)));
 }

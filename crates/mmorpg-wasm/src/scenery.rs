@@ -1,8 +1,12 @@
 //! Presentation scenery for the browser's `SceneryProvider`.
 //!
-//! The export is JSON (format [`SCENERY_FORMAT`]) to keep the presentation schema outside `mmorpg-core`. It maps
-//! the hosted content's `mmorpg-scenery` value, the same one the native
-//! client draws, onto that format:
+//! The export (format [`SCENERY_FORMAT`]) keeps the presentation schema outside `mmorpg-core`. The
+//! browser reads it through the `SceneryExport` handle (#1085): small metadata as JSON
+//! ([`SceneryExport::metadata_json`]) and every bulk field (terrain heights and biomes, prop
+//! records, structures) as a typed array, so decoding creates nothing per terrain sample. Its
+//! serde form, the same fields in one JSON document, stays the fingerprint's input and the
+//! native world reference's. It maps the hosted content's `mmorpg-scenery` value, the same one
+//! the native client draws, onto that format:
 //!
 //! - **terrain**: [`Scenery::terrain_grid`] every [`TERRAIN_STEP_UNITS`]
 //!   over the region round its boundary walls (#810), with one biome ID per sample, and **farTerrain**: the
@@ -360,28 +364,119 @@ pub fn hosted_export() -> SceneryExport {
     )
 }
 
-/// The serialized export. Serializing plain data cannot fail.
+/// The presented content's export, built once per zone.
+#[must_use]
+pub fn hosted_scenery_export() -> &'static SceneryExport {
+    static EXPORT: PerZone<SceneryExport> = PerZone::new();
+    EXPORT.get(|_| hosted_export())
+}
+
+/// The export's serde form as one JSON document (the native world reference's input). Serializing
+/// plain data cannot fail.
 #[must_use]
 pub fn hosted_scenery_json() -> &'static str {
-    SCENERY_JSON.get(|_| {
-        serde_json::to_string(&hosted_export()).expect("scenery export is plain serializable data")
+    static JSON: PerZone<String> = PerZone::new();
+    JSON.get(|_| {
+        serde_json::to_string(hosted_scenery_export())
+            .expect("scenery export is plain serializable data")
     })
 }
 
-static SCENERY_JSON: PerZone<String> = PerZone::new();
+/// A terrain grid's shape without its samples: the metadata's `terrain` and `farTerrain`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TerrainShape {
+    origin_xz: [i32; 2],
+    step: i32,
+    columns: u32,
+    rows: u32,
+}
 
-/// Reuses the serialized export another instance of this module derived for the presented
-/// content (#855: the page's derivation worker): false, nothing seeded, for another content
-/// revision's or once the export was built.
-#[must_use]
-pub fn seed_scenery_json(json: String) -> bool {
-    let revision = format!(
-        "\"contentRevision\":\"{}\"",
-        hosted_scenery().content_revision
-    );
-    json.starts_with(&format!("{{\"format\":\"{SCENERY_FORMAT}\""))
-        && json.contains(&revision)
-        && SCENERY_JSON.seed(json)
+impl From<&Terrain> for TerrainShape {
+    fn from(terrain: &Terrain) -> Self {
+        Self {
+            origin_xz: terrain.origin_xz,
+            step: terrain.step,
+            columns: terrain.columns,
+            rows: terrain.rows,
+        }
+    }
+}
+
+/// Every field of the export but its bulk arrays, in the serde form's field order.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Metadata<'a> {
+    format: &'static str,
+    source: &'static str,
+    content_revision: &'a str,
+    presentation_fingerprint: &'a str,
+    units_per_metre: i32,
+    player_half_extents: [i32; 3],
+    terrain: TerrainShape,
+    far_terrain: TerrainShape,
+    biomes: &'a [Biome],
+    prop_kinds: &'a [&'static str],
+    roads: &'a [RoadExport],
+    water: &'a [Water],
+    areas: &'a [AreaExport],
+}
+
+/// Fields per [`SceneryExport::structure_records`] record.
+pub const STRUCTURE_RECORD_FIELDS: usize = 8;
+
+impl SceneryExport {
+    /// The small metadata as JSON (#1085): every field but the terrain samples, prop records and
+    /// structures, with each grid's shape (`originXz`, `step`, `columns`, `rows`) in place of its
+    /// grid.
+    #[must_use]
+    pub fn metadata_json(&self) -> String {
+        serde_json::to_string(&Metadata {
+            format: self.format,
+            source: self.source,
+            content_revision: &self.content_revision,
+            presentation_fingerprint: &self.presentation_fingerprint,
+            units_per_metre: self.units_per_metre,
+            player_half_extents: self.player_half_extents,
+            terrain: (&self.terrain).into(),
+            far_terrain: (&self.far_terrain).into(),
+            biomes: &self.biomes,
+            prop_kinds: &self.prop_kinds,
+            roads: &self.roads,
+            water: &self.water,
+            areas: &self.areas,
+        })
+        .expect("scenery metadata is plain serializable data")
+    }
+
+    /// The prop records ([`PropRecord`]) one after another.
+    #[must_use]
+    pub fn prop_records(&self) -> Vec<i32> {
+        self.props.as_flattened().to_vec()
+    }
+
+    /// Per structure `[prop, colliderId, centreX, centreY, centreZ, halfX, halfY, halfZ]`.
+    #[must_use]
+    pub fn structure_records(&self) -> Vec<i32> {
+        let int = |value: u32| i32::try_from(value).expect("prop indices and collider IDs fit i32");
+        self.structures
+            .iter()
+            .flat_map(|structure| {
+                let [cx, cy, cz] = structure.center;
+                let [hx, hy, hz] = structure.half_extents;
+                [
+                    int(structure.prop),
+                    int(structure.collider_id),
+                    cx,
+                    cy,
+                    cz,
+                    hx,
+                    hy,
+                    hz,
+                ]
+            })
+            .collect()
+    }
 }
 
 pub(crate) fn export(
@@ -460,12 +555,27 @@ pub(crate) fn export(
 fn refresh_presentation_fingerprint(export: &mut SceneryExport) {
     export.presentation_fingerprint.clear();
     let revision = std::mem::take(&mut export.content_revision);
-    let bytes = serde_json::to_vec(export).expect("scenery export is plain serializable data");
+    // FNV-1a over the serde form's bytes as they are written, without holding the document.
+    let mut hash = Fnv1a(0xcbf2_9ce4_8422_2325);
+    serde_json::to_writer(&mut hash, export).expect("scenery export is plain serializable data");
     export.content_revision = revision;
-    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    });
-    export.presentation_fingerprint = format!("{hash:016x}");
+    export.presentation_fingerprint = format!("{:016x}", hash.0);
+}
+
+/// A 64-bit FNV-1a hash fed by [`std::io::Write`].
+struct Fnv1a(u64);
+
+impl std::io::Write for Fnv1a {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for byte in bytes {
+            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 fn terrain(grid: &TerrainGrid) -> Terrain {
@@ -729,6 +839,36 @@ mod tests {
             original.presentation_fingerprint
         );
         assert_eq!(revised.content_revision, "1");
+    }
+
+    /// The handle's metadata and typed arrays (#1085) carry exactly the serde form's values.
+    #[test]
+    fn metadata_and_records_reassemble_the_whole_export() {
+        let export = hosted_scenery_export();
+        let mut value: Value = serde_json::from_str(&export.metadata_json()).unwrap();
+        for (key, terrain) in [
+            ("terrain", &export.terrain),
+            ("farTerrain", &export.far_terrain),
+        ] {
+            value[key]["heights"] = serde_json::json!(terrain.heights);
+            value[key]["biomes"] = serde_json::json!(terrain.biomes);
+        }
+        let props = export.prop_records();
+        value["props"] = serde_json::json!(props.as_chunks::<9>().0);
+        let structures = export.structure_records();
+        let structures: Vec<Value> = structures
+            .as_chunks::<STRUCTURE_RECORD_FIELDS>()
+            .0
+            .iter()
+            .map(|[prop, collider, cx, cy, cz, hx, hy, hz]| {
+                serde_json::json!({
+                    "prop": prop, "colliderId": collider, "center": [cx, cy, cz], "halfExtents": [hx, hy, hz],
+                })
+            })
+            .collect();
+        value["structures"] = Value::Array(structures);
+        let whole: Value = serde_json::from_str(hosted_scenery_json()).unwrap();
+        assert_eq!(value, whole);
     }
 
     #[test]

@@ -51,7 +51,8 @@ export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () 
   const module = await loadWasm();
   markStartup("wasm-ready");
   wasmReady();
-  // A worker derives the scenery export and the static scene meanwhile (#855); this instance seeds them.
+  // A worker derives the scenery export and the static scene meanwhile (#855); this instance seeds the scene and decodes
+  // the export's parts as the worker read them (#1085).
   const derived = deriveWorld(module);
   const { release, grids: cached, content: cachedSeed } = await reuse;
   derived.supplyCached(cached, cachedSeed);
@@ -75,7 +76,6 @@ export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () 
   await nextTask();
   const scenery = await derived.scenery;
   const seeded = reused || (scenery !== null && generated.seedTerrainGrids(scenery.grids));
-  if (scenery) { generated.seedScenery(scenery.scenery); }
   sceneDerived = derived.scene.then((scene) => {
     if (scene) { generated.seedStaticScene(scene.skeleton, scene.layout, scene.vertices, scene.indices, scene.models); }
     markStartup("scene-derived");
@@ -88,7 +88,8 @@ export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () 
     if (grass) { generated.seedGrass(grass); }
     markStartup("grass-derived");
   });
-  const world = createLocalWorld(generated, characters);
+  markStartup("world-create");
+  const world = createLocalWorld(generated, characters, scenery?.scenery);
   markStartup("world-created");
   if (release && !reused) {
     void writeDerived(storage, location.origin, release, TERRAIN_GRIDS, seeded && scenery ? scenery.grids : generated.terrainGridCache());

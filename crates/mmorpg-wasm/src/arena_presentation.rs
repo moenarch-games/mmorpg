@@ -286,14 +286,14 @@ impl ArenaPresentation {
             .expect("the pinned battle-royale fortress content is valid")
             .revision()
     }
-    pub fn scenery(&self) -> String {
+    #[must_use]
+    pub fn scenery(&self) -> crate::SceneryExport {
         // Fortress boxes export their exact colliders, so the camera treats them as structures.
-        let export = crate::scenery::export(
+        crate::SceneryExport(std::borrow::Cow::Owned(crate::scenery::export(
             &shared_scenery(),
             fortress().definition().colliders(),
             &mmorpg_core::ZoneAreas::default(),
-        );
-        serde_json::to_string(&export).expect("scenery export is serializable data")
+        )))
     }
     pub fn catalog(&self) -> String {
         serde_json::to_string(&crate::catalog::catalog(&content()))

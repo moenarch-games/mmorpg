@@ -2,7 +2,7 @@ import { ArenaMovementPrediction, ArenaPresentation, LocalZone, UnitPresenter } 
 import { decodeCatalog } from "../catalog";
 import { FORTRESS_BUNDLE, type CompositionDressing } from "../composition-kit";
 import type { LocalWorld } from "../local-world";
-import { decodeScenery, type SceneryProvider } from "../scenery";
+import { decodeScenery, sceneryExportParts, type SceneryProvider } from "../scenery";
 import type { ZoneServer } from "../online-config";
 import { ScenarioSource } from "../scenario-source";
 import { webTransportConnector } from "../../session/webtransport";
@@ -36,7 +36,7 @@ export function equipmentSlots(ids: ArrayLike<number>): ArenaEquipment {
 function arenaScenery(local: LocalWorld, presentation: ArenaPresentation): SceneryProvider {
   const emptyMotion = new Float32Array();
   return {
-    scenery: decodeScenery(presentation.scenery()),
+    scenery: decodeScenery(sceneryExportParts(presentation.scenery())),
     staticScene: {
       staticScene: () => presentation.staticScene(),
       staticSceneVertices: () => presentation.staticSceneVertices(),

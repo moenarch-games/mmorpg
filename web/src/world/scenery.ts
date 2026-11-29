@@ -11,8 +11,11 @@ import { raidSites, type RaidSiteSpots } from "./raid-aid";
  * client draws: a terrain grid and a coarse far ring of the same relief,
  * props as compact records (kind, feet anchor, yaw, scale, body box) with the
  * exact collider box of every structure, roads, water and named areas. The
- * render loop consumes only the decoded `Scenery`. Relief and area lookups
- * call back into Rust so both clients share one owner for them.
+ * export is a `SceneryExport` handle (#1085): small metadata as JSON and every
+ * bulk field as a typed array, which the decoded terrain keeps as it is, so
+ * decoding creates no JS object or string per terrain sample. The render loop
+ * consumes only the decoded `Scenery`. Relief and area lookups call back into
+ * Rust so both clients share one owner for them.
  */
 export type Color = `#${string}`;
 export type XZ = readonly [number, number];
@@ -25,10 +28,55 @@ export type TerrainGrid = {
   columns: number;
   rows: number;
   /** Row-major (Z outer) presentation heights in units. */
-  heights: readonly number[];
+  heights: Int32Array;
   /** Row-major biome IDs. */
-  biomes: readonly number[];
+  biomes: Uint8Array;
 };
+
+/**
+ * The scenery export's parts, each read once from the WASM `SceneryExport` handle (#1085) or handed over by the page's
+ * derivation worker (#855): every field but the bulk arrays as JSON (each grid's shape in place of its samples), each
+ * grid's heights and biomes, the prop records (`[kind, x, feetY, z, yaw, scalePermille, halfX, halfY, halfZ]` each) and
+ * the structures (`[prop, colliderId, centreX, centreY, centreZ, halfX, halfY, halfZ]` each).
+ */
+export type SceneryExportParts = {
+  metadata: string;
+  terrainHeights: Int32Array;
+  terrainBiomes: Uint8Array;
+  farTerrainHeights: Int32Array;
+  farTerrainBiomes: Uint8Array;
+  props: Int32Array;
+  structures: Int32Array;
+};
+
+/** The WASM `SceneryExport` handle (`mmorpg-wasm`, #1085). */
+export type SceneryExportHandle = {
+  metadata(): string;
+  terrainHeights(): Int32Array;
+  terrainBiomes(): Uint8Array;
+  farTerrainHeights(): Int32Array;
+  farTerrainBiomes(): Uint8Array;
+  props(): Int32Array;
+  structures(): Int32Array;
+  free(): void;
+};
+
+/** Reads every part of `handle` once, then frees it. */
+export function sceneryExportParts(handle: SceneryExportHandle): SceneryExportParts {
+  try {
+    return {
+      metadata: handle.metadata(),
+      terrainHeights: handle.terrainHeights(),
+      terrainBiomes: handle.terrainBiomes(),
+      farTerrainHeights: handle.farTerrainHeights(),
+      farTerrainBiomes: handle.farTerrainBiomes(),
+      props: handle.props(),
+      structures: handle.structures(),
+    };
+  } finally {
+    handle.free();
+  }
+}
 
 export type Biome = { id: number; name: string; color: Color };
 
@@ -81,40 +129,31 @@ export type Scenery = {
 
 /** What the WASM module exposes about static zone content. */
 export type SceneryContent = StaticSceneContent & {
-  scenery(): string;
-  /** Review-only presentation; the host never calls this. */
+  scenery(): SceneryExportHandle;
   /** The shared unit presenter (#184) of one joined player. */
   UnitPresenter: new (player: number) => UnitPresenterHandle;
   /** The shared walk-in building presenters (#158, #1286): door swings and interior looks of every building at once. */
   WalkInSet: new () => WalkInSetHandle;
-  /** The Outpost kit buildings (#420): their entries (`<key>` or `<key>/<variant>`), and per placed module its entry and 16 model floats. */
-  outpostKitEntries(): string[];
-  outpostKitKeys(): string[];
-  outpostKitModels(): Float32Array;
   /** The walk-in cottages' roof parts among the Outpost kit placements: index, then house collider (#843). */
   cottageRoofs(): Uint32Array;
-  /** Per placed Outpost kit module its building's wear in [0, 1], blended from the kit's wear masks. */
-  outpostKitWear(): Float32Array;
-  /** The market square's settlement props (#421): their entries, and per placed prop its entry and 16 model floats. */
-  settlementPropEntries(): string[];
-  settlementPropKeys(): string[];
-  settlementPropModels(): Float32Array;
   /**
-   * Greyhaven's trees, rocks and bushes (#49) and its ladders, ropes and ivy (#621): a placed kit's bundle entries, per
-   * placement its entry and 16 model floats, and the shared level selection.
+   * The one kit API (#1085): a kit's bundle entries, per placement its entry, 16 model floats and building wear, and for
+   * the placed kits the shared level selection. Kits are Greyhaven's trees, rocks and bushes (`nature`, #49), its
+   * ladders, ropes and ivy (`climbing`, #621), crags (`crag`), ore veins (`gather`), every ordinary placed kit, the
+   * Outpost kit buildings (`outpost`, #420, entries `<key>` or `<key>/<variant>`, wear blended from the kit's wear
+   * masks), the market square's settlement props (`settlement`, #421) and the ambient animals at rest (`ambient`, #419).
    */
   kitEntries(kit: string): string[];
   kitKeys(kit: string): string[];
   kitModels(kit: string): Float32Array;
+  kitWear(kit: string): Float32Array;
   KitLods: new (kit: string, descriptor: string) => KitLodsHandle;
   /** The ordinary placed kits of the shared inventory (#683) as JSON: per kit its name, bundle directory, descriptor and label. */
   placedKits(): string;
   /** A placed kit descriptor's layered surface (#732) as JSON at Greyhaven's weathering, or undefined for a baked kit. */
   kitSurface(descriptor: string): string | undefined;
-  /** Greyhaven's ambient animals (#419): entries, clip names, first-waypoint anchors (x, z units) and per animal 16 model floats, clip index and clip time. */
-  ambientAnimalEntries(): string[];
+  /** Greyhaven's ambient animals (#419) in `kitKeys("ambient")` order: clip names and per animal 16 model floats, clip index and clip time. */
   ambientAnimalClips(): string[];
-  ambientAnimalAnchors(): Int32Array;
   ambientAnimalFrame(seconds: number, animate: boolean): Float32Array;
   /** The farm animal entry the zone's livestock (#1019) is drawn with. */
   livestockSpecies(): string;
@@ -233,8 +272,9 @@ const MAX_PROPS = 1 << 16;
 const MAX_AREAS = 64;
 const MAX_ROADS = 64;
 const MAX_ROAD_POINTS = 256;
-/** `[kind, x, feetY, z, yaw, scalePermille, halfX, halfY, halfZ]`. */
+/** `[kind, x, feetY, z, yaw, scalePermille, halfX, halfY, halfZ]` per prop and `[prop, colliderId, centre, halfExtents]` per structure. */
 const PROP_RECORD_FIELDS = 9;
+const STRUCTURE_RECORD_FIELDS = 8;
 const KNOWN_KINDS: ReadonlySet<string> = new Set(PROP_KINDS);
 
 type Json = Record<string, unknown>;
@@ -301,33 +341,27 @@ function color(value: unknown, name: string): Color {
   return value as Color;
 }
 
-function decodeTerrain(value: unknown, biomeIds: ReadonlySet<number>): TerrainGrid {
-  const terrain = object(value, ["originXz", "step", "columns", "rows", "heights", "biomes"], "terrain");
-  const columns = int(terrain.columns, "terrain columns", 2, 4096);
-  const rows = int(terrain.rows, "terrain rows", 2, 4096);
+/**
+ * A grid's shape from the metadata over its sample arrays, kept as they are: every sample's biome is checked against
+ * the export's biome table (`known`, 1 per listed ID) without creating anything per sample (#1085).
+ */
+function decodeTerrain(value: unknown, heights: Int32Array, biomes: Uint8Array, known: Uint8Array, name: string): TerrainGrid {
+  const terrain = object(value, ["originXz", "step", "columns", "rows"], name);
+  const columns = int(terrain.columns, `${name} columns`, 2, 4096);
+  const rows = int(terrain.rows, `${name} rows`, 2, 4096);
   const samples = columns * rows;
   if (samples > MAX_TERRAIN_SAMPLES) {
-    fail("terrain has too many samples");
+    fail(`${name} has too many samples`);
   }
-  const heights = list(terrain.heights, "terrain heights", samples).map((height, index) => int(height, `height ${index}`));
-  const biomes = list(terrain.biomes, "terrain biomes", samples).map((biome, index) => {
-    const id = int(biome, `biome ${index}`, 0, 255);
-    if (!biomeIds.has(id)) {
-      fail(`terrain sample ${index} uses unknown biome ${id}`);
+  if (!(heights instanceof Int32Array) || !(biomes instanceof Uint8Array) || heights.length !== samples || biomes.length !== samples) {
+    fail(`${name} arrays must hold columns × rows samples`);
+  }
+  for (let index = 0; index < samples; index += 1) {
+    if (known[biomes[index]!] !== 1) {
+      fail(`${name} sample ${index} uses unknown biome ${biomes[index]}`);
     }
-    return id;
-  });
-  if (heights.length !== samples || biomes.length !== samples) {
-    fail("terrain arrays must hold columns × rows samples");
   }
-  return {
-    originXz: xz(terrain.originXz, "terrain origin"),
-    step: int(terrain.step, "terrain step", 1),
-    columns,
-    rows,
-    heights,
-    biomes,
-  };
+  return { originXz: xz(terrain.originXz, `${name} origin`), step: int(terrain.step, `${name} step`, 1), columns, rows, heights, biomes };
 }
 
 function decodePropKinds(value: unknown): PropKind[] {
@@ -344,51 +378,82 @@ function decodePropKinds(value: unknown): PropKind[] {
   return kinds;
 }
 
-function decodeProp(value: unknown, index: number, kinds: readonly PropKind[]): Prop {
-  const name = `prop ${index}`;
-  const [kind = 0, x = 0, y = 0, z = 0, yaw = 0, scale = 0, halfX = 0, halfY = 0, halfZ = 0] =
-    integers(value, PROP_RECORD_FIELDS, name);
-  const propKind = kinds[kind];
-  if (propKind === undefined) {
-    fail(`${name} has no kind ${kind}`);
+/** Whether every one of `count` record fields from `at` is at least `min`. */
+function atLeast(records: Int32Array, at: number, count: number, min: number): boolean {
+  for (let field = at; field < at + count; field += 1) {
+    if (records[field]! < min) { return false; }
   }
-  return {
-    kind: propKind,
-    position: [x, y, z],
-    yaw: int(yaw, `${name} yaw`, 0, 65_535),
-    scale: int(scale, `${name} scale`, 1, 65_535) / 1_000,
-    halfExtents: [int(halfX, `${name} half x`, 1), int(halfY, `${name} half y`, 1), int(halfZ, `${name} half z`, 1)],
-    collider: null,
-  };
+  return true;
+}
+
+/** The prop records, `PROP_RECORD_FIELDS` numbers each. */
+function decodeProps(records: Int32Array, kinds: readonly PropKind[]): Prop[] {
+  if (!(records instanceof Int32Array) || records.length % PROP_RECORD_FIELDS !== 0 || records.length / PROP_RECORD_FIELDS > MAX_PROPS) {
+    fail(`props must be whole records of ${PROP_RECORD_FIELDS} numbers, at most ${MAX_PROPS}`);
+  }
+  const props: Prop[] = [];
+  for (let at = 0; at < records.length; at += PROP_RECORD_FIELDS) {
+    const index = at / PROP_RECORD_FIELDS;
+    const kind = kinds[records[at]!];
+    if (kind === undefined) {
+      fail(`prop ${index} has no kind ${records[at]}`);
+    }
+    const yaw = records[at + 4]!;
+    const scale = records[at + 5]!;
+    if (yaw < 0 || yaw > 65_535) {
+      fail(`prop ${index} yaw must be a u16`);
+    }
+    if (scale < 1 || scale > 65_535) {
+      fail(`prop ${index} scale must be in [1, 65535] permille`);
+    }
+    if (!atLeast(records, at + 6, 3, 1)) {
+      fail(`prop ${index} half extents must be positive`);
+    }
+    props.push({
+      kind,
+      position: [records[at + 1]!, records[at + 2]!, records[at + 3]!],
+      yaw,
+      scale: scale / 1_000,
+      halfExtents: [records[at + 6]!, records[at + 7]!, records[at + 8]!],
+      collider: null,
+    });
+  }
+  return props;
 }
 
 /** Attaches every structure's exact collider box to its prop; each prop and collider appears once. */
-function attachStructures(value: unknown, props: Prop[]): void {
+function attachStructures(records: Int32Array, props: Prop[]): void {
+  if (!(records instanceof Int32Array) || records.length % STRUCTURE_RECORD_FIELDS !== 0) {
+    fail(`structures must be whole records of ${STRUCTURE_RECORD_FIELDS} numbers`);
+  }
   const colliders = new Set<number>();
-  list(value, "structures", MAX_PROPS).forEach((entry, index) => {
-    const structure = object(entry, ["prop", "colliderId", "center", "halfExtents"], `structure ${index}`);
-    const propIndex = int(structure.prop, `structure ${index} prop`, 0);
-    const prop = props[propIndex];
+  for (let at = 0; at < records.length; at += STRUCTURE_RECORD_FIELDS) {
+    const index = at / STRUCTURE_RECORD_FIELDS;
+    const propIndex = records[at]!;
+    const prop = propIndex >= 0 ? props[propIndex] : undefined;
     if (!prop) {
       fail(`structure ${index} names missing prop ${propIndex}`);
     }
     if (prop.collider) {
       fail(`prop ${propIndex} has two structures`);
     }
-    const id = int(structure.colliderId, `structure ${index} collider`, 0);
-    if (colliders.has(id)) {
-      fail(`collider ${id} has two structures`);
+    const id = records[at + 1]!;
+    if (id < 0 || colliders.has(id)) {
+      fail(`collider ${id} has two structures or is negative`);
+    }
+    if (!atLeast(records, at + 5, 3, 1)) {
+      fail(`structure ${index} half extents must be positive`);
     }
     colliders.add(id);
     props[propIndex] = {
       ...prop,
       collider: {
         id,
-        center: xyz(structure.center, `structure ${index} centre`),
-        halfExtents: xyz(structure.halfExtents, `structure ${index} half extents`, 1),
+        center: [records[at + 2]!, records[at + 3]!, records[at + 4]!],
+        halfExtents: [records[at + 5]!, records[at + 6]!, records[at + 7]!],
       },
     };
-  });
+  }
 }
 
 function decodeRoad(value: unknown, index: number): Road {
@@ -401,17 +466,20 @@ function decodeRoad(value: unknown, index: number): Road {
   return { name: text(road.name, `road ${index} name`), halfWidth: int(road.halfWidth, `road ${index} half width`, 1), points };
 }
 
-/** Strictly decodes the export at the WASM boundary; unknown shapes fail closed. */
-export function decodeScenery(json: string): Scenery {
+/**
+ * Strictly decodes the export at the WASM boundary; unknown shapes fail closed. The metadata is checked field by field,
+ * the bulk arrays by length and range only, and the terrain arrays become the grids as they are (#1085).
+ */
+export function decodeScenery(parts: SceneryExportParts): Scenery {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(json);
+    parsed = JSON.parse(parts.metadata);
   } catch {
-    fail("not JSON");
+    fail("metadata is not JSON");
   }
   const root = object(parsed, [
     "format", "source", "contentRevision", "presentationFingerprint", "unitsPerMetre", "playerHalfExtents",
-    "terrain", "farTerrain", "biomes", "propKinds", "props", "structures", "roads", "water", "areas",
+    "terrain", "farTerrain", "biomes", "propKinds", "roads", "water", "areas",
   ], "export");
   if (root.format !== FORMAT) {
     fail(`unsupported format ${String(root.format)}`);
@@ -430,9 +498,12 @@ export function decodeScenery(json: string): Scenery {
     const biome = object(value, ["id", "name", "color"], `biome ${index}`);
     return { id: int(biome.id, `biome ${index} id`, 0, 255), name: text(biome.name, `biome ${index} name`), color: color(biome.color, `biome ${index} colour`) };
   });
-  const biomeIds = new Set(biomes.map((biome) => biome.id));
-  if (biomeIds.size !== biomes.length) {
-    fail("biome IDs must be unique");
+  const known = new Uint8Array(256);
+  for (const biome of biomes) {
+    if (known[biome.id] === 1) {
+      fail("biome IDs must be unique");
+    }
+    known[biome.id] = 1;
   }
   const areas = list(root.areas, "areas", MAX_AREAS).map((value, index) => {
     const area = object(value, ["id", "name", "minXz", "maxXz"], `area ${index}`);
@@ -446,17 +517,16 @@ export function decodeScenery(json: string): Scenery {
   if (new Set(areas.map((area) => area.id)).size !== areas.length) {
     fail("area IDs must be unique");
   }
-  const kinds = decodePropKinds(root.propKinds);
-  const props = list(root.props, "props", MAX_PROPS).map((value, index) => decodeProp(value, index, kinds));
-  attachStructures(root.structures, props);
+  const props = decodeProps(parts.props, decodePropKinds(root.propKinds));
+  attachStructures(parts.structures, props);
   return {
     source: text(root.source, "source"),
     contentRevision,
     presentationFingerprint: root.presentationFingerprint,
     unitsPerMetre: int(root.unitsPerMetre, "units per metre", 1),
     playerHalfExtents: xyz(root.playerHalfExtents, "player half extents", 1),
-    terrain: decodeTerrain(root.terrain, biomeIds),
-    farTerrain: decodeTerrain(root.farTerrain, biomeIds),
+    terrain: decodeTerrain(root.terrain, parts.terrainHeights, parts.terrainBiomes, known, "terrain"),
+    farTerrain: decodeTerrain(root.farTerrain, parts.farTerrainHeights, parts.farTerrainBiomes, known, "far terrain"),
     biomes,
     props,
     roads: list(root.roads, "roads", MAX_ROADS).map(decodeRoad),
@@ -472,14 +542,19 @@ export function decodeScenery(json: string): Scenery {
   };
 }
 
+/** A kit's placements from the generic kit API (#1085): per placement its entry and column-major matrix in metres. */
+function kitPlacements(content: SceneryContent, kit: string): { key: string; matrix: Float32Array }[] {
+  const models = content.kitModels(kit);
+  return content.kitKeys(kit).map((key, index) => ({ key, matrix: models.slice(index * 16, index * 16 + 16) }));
+}
+
 /** A bundle the shared presentation places (#49, #621): its entries, placements and level selection. */
 function placedKit(content: SceneryContent, kit: string, bundle?: KitBundle): PlacedKitSource {
-  const models = content.kitModels(kit);
   return {
     kit,
     ...(bundle ? { bundle } : {}),
     entries: content.kitEntries(kit),
-    placements: content.kitKeys(kit).map((key, index) => ({ key, matrix: models.slice(index * 16, index * 16 + 16) })),
+    placements: kitPlacements(content, kit),
     lods: (descriptor: string) => new content.KitLods(kit, descriptor),
     surface: (descriptor: string) => {
       const surface = content.kitSurface(descriptor);
@@ -488,9 +563,12 @@ function placedKit(content: SceneryContent, kit: string, bundle?: KitBundle): Pl
   };
 }
 
-/** Decodes the export once and routes relief/area queries to the Rust owners. */
-export function createSceneryProvider(content: SceneryContent): SceneryProvider {
-  const scenery = decodeScenery(content.scenery());
+/**
+ * Decodes the export once and routes relief/area queries to the Rust owners. `exported` is the export's parts when the
+ * page's derivation worker already read them (#855); otherwise they are read from `content`.
+ */
+export function createSceneryProvider(content: SceneryContent, exported?: SceneryExportParts): SceneryProvider {
+  const scenery = decodeScenery(exported ?? sceneryExportParts(content.scenery()));
   const areasById = new Map(scenery.areas.map((area) => [area.id, area]));
   const regionModels = new Map((JSON.parse(content.regionModels()) as { area: number; models: string[] }[])
     .map((region) => [region.area, region.models]));
@@ -503,24 +581,17 @@ export function createSceneryProvider(content: SceneryContent): SceneryProvider 
       set: () => new content.WalkInSet(),
     },
     outpost: (() => {
-      const models = content.outpostKitModels();
-      const wear = content.outpostKitWear();
+      const wear = content.kitWear("outpost");
       // The walk-in cottages' roof parts (#843): placement index, then its cottage's house.
       const roofs = content.cottageRoofs();
       const cottage = new Map<number, number>();
       for (let at = 0; at + 1 < roofs.length; at += 2) { cottage.set(roofs[at]!, roofs[at + 1]!); }
       return {
-        entries: content.outpostKitEntries(),
-        placements: content.outpostKitKeys().map((key, index) => ({ key, matrix: models.slice(index * 16, index * 16 + 16), wear: wear[index] ?? 0, ...(cottage.has(index) ? { cottage: cottage.get(index)! } : {}) })),
+        entries: content.kitEntries("outpost"),
+        placements: kitPlacements(content, "outpost").map((placement, index) => ({ ...placement, wear: wear[index] ?? 0, ...(cottage.has(index) ? { cottage: cottage.get(index)! } : {}) })),
       };
     })(),
-    settlement: (() => {
-      const models = content.settlementPropModels();
-      return {
-        entries: content.settlementPropEntries(),
-        placements: content.settlementPropKeys().map((key, index) => ({ key, matrix: models.slice(index * 16, index * 16 + 16) })),
-      };
-    })(),
+    settlement: { entries: content.kitEntries("settlement"), placements: kitPlacements(content, "settlement") },
     fortress: null,
     nature: placedKit(content, "nature"),
     climbing: placedKit(content, "climbing"),
@@ -539,11 +610,13 @@ export function createSceneryProvider(content: SceneryContent): SceneryProvider 
         ...(standIn ? { standIn } : {}),
       })),
     ambient: (() => {
-      const anchors = content.ambientAnimalAnchors();
+      // Each animal at rest on its first waypoint (`kitModels("ambient")`): the anchor is the model's translation in units.
+      const models = content.kitModels("ambient");
+      const anchor = (index: number, axis: number) => Math.round(models[index * 16 + axis]! * scenery.unitsPerMetre);
       return {
-        entries: content.ambientAnimalEntries(),
+        entries: content.kitKeys("ambient"),
         clips: content.ambientAnimalClips(),
-        anchors: Array.from({ length: anchors.length / 2 }, (_, index) => [anchors[index * 2]!, anchors[index * 2 + 1]!] as const),
+        anchors: Array.from({ length: models.length / 16 }, (_, index) => [anchor(index, 12), anchor(index, 14)] as const),
         frame: (seconds: number, animate: boolean) => content.ambientAnimalFrame(seconds, animate),
       };
     })(),
