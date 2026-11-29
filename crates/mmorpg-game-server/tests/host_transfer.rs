@@ -307,8 +307,10 @@ fn a_transfer_moves_the_live_character_and_its_lease_once() {
 
     retire_outbound(
         &mut world.west,
+        &mut world.store,
         &mut world.control.authority(),
         &world.west_lease,
+        &character(),
         transfer_id(1),
     )
     .unwrap();
@@ -359,8 +361,10 @@ fn an_altered_offer_is_refused_and_the_committed_copy_goes_live() {
     assert_eq!(world.east.staged_transfer(transfer_id(1)), Some(&transfer));
     retire_outbound(
         &mut world.west,
+        &mut world.store,
         &mut world.control.authority(),
         &world.west_lease,
+        &character(),
         transfer_id(1),
     )
     .unwrap();
@@ -505,8 +509,10 @@ fn a_destination_whose_lease_move_failed_retries_from_the_handoff_record() {
     assert_eq!(world.leased_by(), Some(holder(&world.east_lease)));
     retire_outbound(
         &mut world.west,
+        &mut world.store,
         &mut world.control.authority(),
         &world.west_lease,
+        &character(),
         transfer_id(6),
     )
     .unwrap();
@@ -688,7 +694,7 @@ impl TransferLinkHandler for EastHost {
         let mut control = self.control.lock().unwrap();
         accept_inbound(
             &mut *self.zone.lock().unwrap(),
-            &mut self.store.lock().unwrap(),
+            &mut *self.store.lock().unwrap(),
             &mut control.authority(),
             &self.lease,
             transfer,
@@ -744,7 +750,7 @@ async fn two_hosts_hand_a_character_over_the_lan_link() {
     };
     let transfer = begin_outbound(
         &mut west,
-        &mut store.lock().unwrap(),
+        &mut *store.lock().unwrap(),
         &mut control.lock().unwrap().authority(),
         &OutboundRequest {
             player: WALKER,
@@ -765,8 +771,10 @@ async fn two_hosts_hand_a_character_over_the_lan_link() {
     link.offer(&transfer).await.unwrap();
     retire_outbound(
         &mut west,
+        &mut *store.lock().unwrap(),
         &mut control.lock().unwrap().authority(),
         &west_lease,
+        &character(),
         transfer_id(10),
     )
     .unwrap();

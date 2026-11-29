@@ -210,7 +210,7 @@ mod tests {
     use crate::{
         persistence::{
             checkpoints::{CheckpointLimits, S3Config},
-            hosted::{Durability, HostedPersistenceConfig, Startup},
+            hosted::{CheckpointStore, Durability, HostedPersistenceConfig, Startup},
             postgres::{JournalLimits, install_writer, migrate},
         },
         zone_match_id,
@@ -287,12 +287,12 @@ mod tests {
                 max_retained_batches: 100,
                 max_replay_ticks: 100,
             },
-            s3: S3Config {
+            objects: CheckpointStore::S3(S3Config {
                 endpoint,
                 bucket,
                 region: "us-east-1".into(),
                 allow_http: true,
-            },
+            }),
             checkpoint_limits: CheckpointLimits {
                 max_compressed_bytes: 1024 * 1024,
                 max_decoded_bytes: 4 * 1024 * 1024,
@@ -303,6 +303,7 @@ mod tests {
             match_id: id.clone(),
             startup: Startup::Bootstrap(image),
             authority: Some(Arc::clone(&permit)),
+            handoffs: false,
         })
         .await
         .unwrap();

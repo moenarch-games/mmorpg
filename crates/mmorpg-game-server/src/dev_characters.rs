@@ -170,6 +170,43 @@ impl DevCharacterStorage<FileEntries> {
     }
 }
 
+/// The trusted-LAN handoff host's side of the handoff steps' store seam
+/// (#1139): the shared store itself. Its leases stay with the host, which
+/// takes a departing character out of its live set while the transfer runs.
+impl<B: EntryBackend> crate::handoff::HandoffStore for DevCharacterStorage<B> {
+    fn begin_handoff(
+        &mut self,
+        lease: &CharacterLease,
+        transfer: &mmorpg_core::CharacterTransfer,
+        to: LeaseHolder,
+    ) -> Result<(), StoreError> {
+        self.store.begin_handoff(lease, transfer, to)
+    }
+
+    fn complete_handoff(
+        &mut self,
+        id: &CharacterId,
+        transfer_id: mmorpg_core::TransferId,
+    ) -> Result<mmorpg_characters::Acquired, StoreError> {
+        self.store.complete_handoff(id, transfer_id)
+    }
+
+    fn cancel_handoff(
+        &mut self,
+        id: &CharacterId,
+        transfer_id: mmorpg_core::TransferId,
+    ) -> Result<bool, StoreError> {
+        self.store.cancel_handoff(id, transfer_id)
+    }
+
+    fn pending_handoff(
+        &mut self,
+        id: &CharacterId,
+    ) -> Result<Option<mmorpg_characters::PendingHandoff>, StoreError> {
+        self.store.pending_handoff(id)
+    }
+}
+
 impl<B: EntryBackend> DevCharacterStorage<B> {
     /// A store shared by several hosts: each zone's leases use that zone's
     /// control-plane epoch. A held lease of an older epoch of the same zone

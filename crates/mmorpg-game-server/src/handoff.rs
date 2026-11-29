@@ -28,6 +28,12 @@
 //! hosts over a private network. The destination never trusts the copy the
 //! link delivers: it stages the one the source committed to the store under
 //! its lease, and refuses an offer that differs from it (#1143).
+//!
+//! The steps reach the character store through one seam, [`HandoffStore`]
+//! (#1139): the store itself ([`CharacterStore`], as the trusted-LAN handoff
+//! host's [`crate::DevCharacterStorage`] uses it), or a durable zone's
+//! storage worker, which commits a freeze and a take-back with the zone's
+//! tick under the zone's grant (`crate::persistence`).
 
 use std::fmt;
 
@@ -171,6 +177,77 @@ impl TransferZone for ZoneSimulation {
     }
 }
 
+/// The character store as the handoff steps use it (#1139). Every method
+/// has [`CharacterStore`]'s meaning; an implementation may commit a step
+/// later than the call, but it returns only once the step is durable.
+pub trait HandoffStore {
+    /// [`CharacterStore::begin_handoff`]: the character held under `lease`
+    /// leaves with `transfer`, which its zone has just frozen.
+    fn begin_handoff(
+        &mut self,
+        lease: &CharacterLease,
+        transfer: &CharacterTransfer,
+        to: LeaseHolder,
+    ) -> Result<(), StoreError>;
+    /// [`CharacterStore::complete_handoff`].
+    fn complete_handoff(
+        &mut self,
+        id: &CharacterId,
+        transfer_id: TransferId,
+    ) -> Result<Acquired, StoreError>;
+    /// [`CharacterStore::cancel_handoff`]: the source keeps the character,
+    /// which its zone is about to put back live.
+    fn cancel_handoff(
+        &mut self,
+        id: &CharacterId,
+        transfer_id: TransferId,
+    ) -> Result<bool, StoreError>;
+    /// [`CharacterStore::pending_handoff`].
+    fn pending_handoff(&mut self, id: &CharacterId) -> Result<Option<PendingHandoff>, StoreError>;
+    /// The source retired its frozen copy for good: the destination holds the
+    /// character. Nothing is written; a store that tracks the characters its
+    /// zone holds forgets this one.
+    fn retire_handoff(
+        &mut self,
+        id: &CharacterId,
+        transfer_id: TransferId,
+    ) -> Result<(), StoreError> {
+        let _ = (id, transfer_id);
+        Ok(())
+    }
+}
+
+impl<B: EntryBackend> HandoffStore for CharacterStore<B> {
+    fn begin_handoff(
+        &mut self,
+        lease: &CharacterLease,
+        transfer: &CharacterTransfer,
+        to: LeaseHolder,
+    ) -> Result<(), StoreError> {
+        Self::begin_handoff(self, lease, transfer, to)
+    }
+
+    fn complete_handoff(
+        &mut self,
+        id: &CharacterId,
+        transfer_id: TransferId,
+    ) -> Result<Acquired, StoreError> {
+        Self::complete_handoff(self, id, transfer_id)
+    }
+
+    fn cancel_handoff(
+        &mut self,
+        id: &CharacterId,
+        transfer_id: TransferId,
+    ) -> Result<bool, StoreError> {
+        Self::cancel_handoff(self, id, transfer_id)
+    }
+
+    fn pending_handoff(&mut self, id: &CharacterId) -> Result<Option<PendingHandoff>, StoreError> {
+        Self::pending_handoff(self, id)
+    }
+}
+
 /// The control plane's handoff identity of a transfer.
 #[must_use]
 pub fn handoff_id(transfer_id: TransferId) -> mmorpg_control_plane::TransferId {
@@ -225,15 +302,15 @@ pub struct OutboundRequest<'a> {
 /// with the character's lease and prepares the handoff. Returns the transfer
 /// to send to the destination. A refused step undoes the earlier ones, so
 /// the player is live at the source again.
-pub fn begin_outbound<Z, B, A>(
+pub fn begin_outbound<Z, S, A>(
     zone: &mut Z,
-    store: &mut CharacterStore<B>,
+    store: &mut S,
     authority: &mut A,
     request: &OutboundRequest<'_>,
 ) -> Result<CharacterTransfer, HandoffError>
 where
     Z: TransferZone + ?Sized,
-    B: EntryBackend,
+    S: HandoffStore + ?Sized,
     A: HandoffAuthority + ?Sized,
 {
     if request.source.zone_id != zone.zone_id()
@@ -292,16 +369,16 @@ where
 /// [`HandoffError::OfferMismatch`] and changes nothing. A resent offer of a
 /// handoff that already completed returns the destination's lease without
 /// staging anything.
-pub fn accept_inbound<Z, B, A>(
+pub fn accept_inbound<Z, S, A>(
     zone: &mut Z,
-    store: &mut CharacterStore<B>,
+    store: &mut S,
     authority: &mut A,
     destination: &ZoneLease,
     offered: CharacterTransfer,
 ) -> Result<Acquired, HandoffError>
 where
     Z: TransferZone + ?Sized,
-    B: EntryBackend,
+    S: HandoffStore + ?Sized,
     A: HandoffAuthority + ?Sized,
 {
     if destination.zone_id != zone.zone_id() {
@@ -343,19 +420,24 @@ where
 }
 
 /// Source, once the destination accepted: confirms the retirement and drops
-/// the frozen copy for good.
-pub fn retire_outbound<Z, A>(
+/// the frozen copy for good, in the zone and in the store's view of what the
+/// zone holds ([`HandoffStore::retire_handoff`]).
+pub fn retire_outbound<Z, S, A>(
     zone: &mut Z,
+    store: &mut S,
     authority: &mut A,
     source: &ZoneLease,
+    character: &CharacterId,
     transfer_id: TransferId,
 ) -> Result<(), HandoffError>
 where
     Z: TransferZone + ?Sized,
+    S: HandoffStore + ?Sized,
     A: HandoffAuthority + ?Sized,
 {
     authority.commit(handoff_id(transfer_id), source)?;
     zone.retire(transfer_id);
+    store.retire_handoff(character, transfer_id)?;
     Ok(())
 }
 
@@ -416,9 +498,9 @@ pub enum OutboundOutcome {
 /// handoff record. Aborts it while nobody accepted it (the abort races the
 /// destination's acceptance in the control plane, and exactly one wins),
 /// otherwise retires.
-pub fn reconcile_outbound<Z, B, A>(
+pub fn reconcile_outbound<Z, S, A>(
     zone: &mut Z,
-    store: &mut CharacterStore<B>,
+    store: &mut S,
     authority: &mut A,
     source: &ZoneLease,
     character: &CharacterId,
@@ -426,7 +508,7 @@ pub fn reconcile_outbound<Z, B, A>(
 ) -> Result<OutboundOutcome, HandoffError>
 where
     Z: TransferZone + ?Sized,
-    B: EntryBackend,
+    S: HandoffStore + ?Sized,
     A: HandoffAuthority + ?Sized,
 {
     let id = handoff_id(transfer_id);
@@ -450,7 +532,7 @@ where
             Ok(OutboundOutcome::Restored(restored))
         }
         Some(HandoffPhase::Accepted | HandoffPhase::Committed) => {
-            retire_outbound(zone, authority, source, transfer_id)?;
+            retire_outbound(zone, store, authority, source, character, transfer_id)?;
             Ok(OutboundOutcome::Retired)
         }
         Some(HandoffPhase::Prepared) => unreachable!("a prepared transfer was aborted above"),
@@ -470,9 +552,9 @@ pub enum InboundOutcome {
 
 /// Destination, after a failed or timed-out step: settles its staged
 /// transfer from the handoff record.
-pub fn reconcile_inbound<Z, B, A>(
+pub fn reconcile_inbound<Z, S, A>(
     zone: &mut Z,
-    store: &mut CharacterStore<B>,
+    store: &mut S,
     authority: &mut A,
     destination: &ZoneLease,
     character: &CharacterId,
@@ -480,7 +562,7 @@ pub fn reconcile_inbound<Z, B, A>(
 ) -> Result<InboundOutcome, HandoffError>
 where
     Z: TransferZone + ?Sized,
-    B: EntryBackend,
+    S: HandoffStore + ?Sized,
     A: HandoffAuthority + ?Sized,
 {
     let id = handoff_id(transfer_id);
@@ -525,14 +607,14 @@ pub enum Resolution {
 /// unaccepted one is taken back only by a newer epoch of the source zone,
 /// which proves the source host that began it is fenced and can no longer
 /// prepare or accept it.
-pub fn resolve_pending_handoff<B, A>(
-    store: &mut CharacterStore<B>,
+pub fn resolve_pending_handoff<S, A>(
+    store: &mut S,
     authority: &mut A,
     resolver: &ZoneLease,
     character: &CharacterId,
 ) -> Result<Resolution, HandoffError>
 where
-    B: EntryBackend,
+    S: HandoffStore + ?Sized,
     A: HandoffAuthority + ?Sized,
 {
     authority.ensure_current(resolver)?;

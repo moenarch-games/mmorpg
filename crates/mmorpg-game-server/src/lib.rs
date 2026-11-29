@@ -3,7 +3,7 @@
 mod character_admission;
 mod claim_waits;
 mod departures;
-pub use departures::{HandoffChannel, Redirect, arrival_input};
+pub use departures::{HandoffChannel, Redirect, arrival_input, freeze_input};
 mod dev_characters;
 mod dev_host;
 pub mod guest_access;
@@ -28,6 +28,7 @@ pub mod handoff_schedule;
 pub mod instance;
 pub mod party;
 pub mod transfer_link;
+pub mod transit;
 pub mod world_seed;
 pub use fenced_runtime::{FencedRuntimeError, FencedZoneRuntime};
 

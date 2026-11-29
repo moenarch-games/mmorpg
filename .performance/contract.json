@@ -865,6 +865,43 @@
       ]
     },
     {
+      "id": "zone-transit-tick",
+      "description": "A durable zone's storage worker deciding one committed tick's transfer bookkeeping (#1139): it reads the tick's journal for freezes once and steps every character binding once, so frozen characters cost only their freeze records.",
+      "dimensions": {
+        "bindings": { "description": "characters the zone's storage worker holds bindings for" },
+        "frozen": { "description": "of them, characters the tick's journal froze toward a transfer" }
+      },
+      "scalePoints": [
+        { "bindings": 16, "frozen": 1 },
+        { "bindings": 128, "frozen": 1 },
+        { "bindings": 1024, "frozen": 1 },
+        { "bindings": 128, "frozen": 16 },
+        { "bindings": 128, "frozen": 64 }
+      ],
+      "metrics": [
+        {
+          "name": "bindings_visited",
+          "unit": "bindings",
+          "signal": "operation-count",
+          "notes": "transit::step calls (transit::TransitWork); crates/mmorpg-game-server/examples/zone_transit_work.rs.",
+          "growth": [
+            { "dimension": "bindings", "bound": "linear" },
+            { "dimension": "frozen", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "replay_records_scanned",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Journal records transit::freezes looks at: one per command or host input the tick applied.",
+          "growth": [
+            { "dimension": "bindings", "bound": "linear" },
+            { "dimension": "frozen", "bound": "constant" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "camera-only-frames",
       "description": "Greyhaven client presentation (#645): camera-only frames around a standing viewer over settled static residency build, upload and evict no static scenery, whatever the authored scenery.",
       "dimensions": {
