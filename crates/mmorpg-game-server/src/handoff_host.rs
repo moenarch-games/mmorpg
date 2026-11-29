@@ -155,7 +155,7 @@ pub struct HandoffHost<
     arrivals: Mutex<ArrivalDeadlines<TransferId>>,
     /// Accepted departures whose retirement this host could not confirm yet
     /// (#1096): the zone and the redirect their frozen sessions still wait for.
-    unretired: Mutex<BTreeMap<TransferId, (ZoneId, Redirect)>>,
+    unretired: Mutex<BTreeMap<TransferId, (ZoneId, CharacterId, Redirect)>>,
     link_timeout: Duration,
     next_transfer: AtomicU64,
     /// Departure polls and the destination links that failed to connect (#1152).
@@ -293,7 +293,7 @@ impl<B: EntryBackend, Z: ZoneInputs, L: TransferLinks> HandoffHost<B, Z, L> {
             .ok_or("this host does not run the zone")?;
         let holder = storage.holder(zone_id);
         let mut authority = lock(&self.authority)?;
-        match resolve_pending_handoff(&mut storage.store, &mut **authority, &zone.lease, character)
+        match resolve_pending_handoff(&mut *storage, &mut **authority, &zone.lease, character)
             .map_err(message)?
         {
             Resolution::Completed(acquired) if acquired.lease.holder == holder => Ok(acquired),
@@ -371,15 +371,23 @@ impl<B: EntryBackend, Z: ZoneInputs, L: TransferLinks> HandoffHost<B, Z, L> {
         let Ok(pending) = lock(&self.unretired).map(|unretired| unretired.clone()) else {
             return;
         };
-        for (transfer_id, (zone_id, redirect)) in pending {
+        for (transfer_id, (zone_id, character, redirect)) in pending {
             let Some(zone) = self.zones.get(&zone_id) else {
                 continue;
             };
             let mut live = self.live(zone, None);
             live.redirect = Some(redirect);
-            let retired = lock(&self.authority).and_then(|mut authority| {
-                retire_outbound(&mut live, &mut **authority, &zone.lease, transfer_id)
-                    .map_err(message)
+            let retired = lock(&self.storage).and_then(|mut storage| {
+                let mut authority = lock(&self.authority)?;
+                retire_outbound(
+                    &mut live,
+                    &mut *storage,
+                    &mut **authority,
+                    &zone.lease,
+                    &character,
+                    transfer_id,
+                )
+                .map_err(message)
             });
             if retired.is_ok()
                 && let Ok(mut unretired) = lock(&self.unretired)
@@ -488,16 +496,15 @@ impl<B: EntryBackend, Z: ZoneInputs, L: TransferLinks> HandoffHost<B, Z, L> {
             transfer_id,
             arrival: due.destination,
         };
-        let transfer =
-            match begin_outbound(&mut live, &mut storage.store, &mut **authority, &request) {
-                Ok(transfer) => transfer,
-                // The zone refused the freeze (climbing, rolling, uncommitted
-                // rewards): the player stays live and departs on a later poll.
-                Err(HandoffError::Host(_)) if live.zone.channel.frozen(transfer_id).is_none() => {
-                    return Ok(());
-                }
-                Err(error) => return Err(error.to_string()),
-            };
+        let transfer = match begin_outbound(&mut live, &mut *storage, &mut **authority, &request) {
+            Ok(transfer) => transfer,
+            // The zone refused the freeze (climbing, rolling, uncommitted
+            // rewards): the player stays live and departs on a later poll.
+            Err(HandoffError::Host(_)) if live.zone.channel.frozen(transfer_id).is_none() => {
+                return Ok(());
+            }
+            Err(error) => return Err(error.to_string()),
+        };
         // A destination on this host is accepted in place, under the guards held here.
         let remote = !self.zones.contains_key(&destination_zone);
         let offered = if remote {
@@ -527,11 +534,18 @@ impl<B: EntryBackend, Z: ZoneInputs, L: TransferLinks> HandoffHost<B, Z, L> {
             self.accept_local(&mut storage, &mut **authority, &transfer)
         };
         let outcome = match offered {
-            Ok(()) => retire_outbound(&mut live, &mut **authority, &zone.lease, transfer_id)
-                .map(|()| OutboundOutcome::Retired),
+            Ok(()) => retire_outbound(
+                &mut live,
+                &mut *storage,
+                &mut **authority,
+                &zone.lease,
+                &lease.character_id,
+                transfer_id,
+            )
+            .map(|()| OutboundOutcome::Retired),
             Err(_) => reconcile_outbound(
                 &mut live,
-                &mut storage.store,
+                &mut *storage,
                 &mut **authority,
                 &zone.lease,
                 &lease.character_id,
@@ -551,7 +565,10 @@ impl<B: EntryBackend, Z: ZoneInputs, L: TransferLinks> HandoffHost<B, Z, L> {
             && let Some(redirect) = live.redirect.clone()
         {
             // Accepted, but the retirement is unconfirmed: confirm it on a later poll.
-            lock(&self.unretired)?.insert(transfer_id, (zone.lease.zone_id, redirect));
+            lock(&self.unretired)?.insert(
+                transfer_id,
+                (zone.lease.zone_id, lease.character_id.clone(), redirect),
+            );
         }
         drop(authority);
         drop(storage);
@@ -592,7 +609,7 @@ impl<B: EntryBackend, Z: ZoneInputs, L: TransferLinks> HandoffHost<B, Z, L> {
         let mut live = self.live(zone, None);
         let accepted = accept_inbound(
             &mut live,
-            &mut storage.store,
+            &mut *storage,
             authority,
             &zone.lease,
             transfer.clone(),
