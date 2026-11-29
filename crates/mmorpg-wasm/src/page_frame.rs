@@ -58,8 +58,11 @@ pub mod flag {
     pub const LOOTABLE: i32 = 1 << 9;
 }
 
+/// Reads one boolean flag of a unit.
+type FlagRead = fn(&core::EntityFlags) -> bool;
+
 /// The flag bits paired with their record fields, in bit order.
-const FLAGS: [(i32, fn(&core::EntityFlags) -> bool); 10] = [
+const FLAGS: [(i32, FlagRead); 10] = [
     (flag::DEAD, |flags| flags.dead),
     (flag::IN_COMBAT, |flags| flags.in_combat),
     (flag::WEAPON_DRAWN, |flags| flags.weapon_drawn),
