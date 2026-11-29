@@ -156,8 +156,14 @@ fn brook_bridge_ford_gate_culvert_and_recovery() {
     );
     ford.walk(16384);
     ford.ticks(60);
+    // Out of the water onto the bank, up to house 105's chimney (#683), which stands out of its
+    // west gable at x 718 on this line.
     assert!(
-        ford.feet()[0] > 700.,
+        ford.feet()[0] > 650.
+            && WaterMode::of_feet(
+                ford.zone.content().waters(),
+                ford.feet().map(|v| v.round() as i32)
+            ) == WaterMode::Dry,
         "leave the shallow brook: {:?}",
         ford.feet()
     );
