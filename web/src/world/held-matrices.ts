@@ -33,6 +33,24 @@ function sameSkin(a: THREE.Skeleton, b: THREE.Skeleton): boolean {
   return true;
 }
 
+/**
+ * Leaves `holder`'s subtree out of the scene's matrix walk while it is hidden (#1113). three's `updateMatrixWorld` walks
+ * hidden nodes like any other: every figure carries each chore item, throwable and bolt it may show on a hand or belt
+ * joint, hidden, and the joints move every frame, so each frame recomposed about 2,500 hidden item nodes at Greyhaven's
+ * hub, half of the scene's walk. A hidden holder only marks itself, so the first walk after it is shown recomputes it and
+ * everything below, before any pass draws it. Presentation only: nothing reads a hidden item's world matrix.
+ */
+export function holdWhileHidden(holder: THREE.Object3D): void {
+  const update = Object.getPrototypeOf(holder).updateMatrixWorld as THREE.Object3D["updateMatrixWorld"];
+  holder.updateMatrixWorld = function updateMatrixWorld(this: THREE.Object3D, force?: boolean): void {
+    if (!this.visible) {
+      this.matrixWorldNeedsUpdate = true;
+      return;
+    }
+    update.call(this, force);
+  };
+}
+
 /** Per held skeleton, the hold of the root it belongs to. */
 const holds = new WeakMap<THREE.Skeleton, HeldMatrices>();
 
