@@ -1,4 +1,4 @@
-import { ProjectionDecoder, type ZoneSnapshot } from "../../../src/replication";
+import { decodeSnapshot, ProjectionDecoder, type ProjectionView, type ZoneSnapshot } from "../../../src/replication";
 import { wasm } from "../../../src/wasm";
 import { combatTexts, viewerInterrupted } from "../../../src/world/units/combat-text";
 import { shrineStatus } from "../../../src/world/units/quest-state";
@@ -11,7 +11,7 @@ import { encodeSnapshot } from "../wire";
 // decoded instead of deserialising the page object again, which cost thousands of calls into the page per rule.
 
 /** The rules each tick's view goes through here, as the HUD hands it to them. */
-export const RULES: readonly ((view: ZoneSnapshot) => unknown)[] = [viewerInterrupted, combatTexts, shrineStatus];
+export const RULES: readonly ((view: ProjectionView | ZoneSnapshot) => unknown)[] = [viewerInterrupted, combatTexts, shrineStatus];
 
 function projection(tick: number): Uint8Array {
   return encodeSnapshot(testSnapshot({ zoneId: 1, contentRevision: 7n, viewerId: 1, tick: BigInt(tick), acknowledgedSequence: 0,
@@ -38,10 +38,10 @@ export function ingestedRuleReads(ticks: number): { deserialisations: number; re
   return { deserialisations: deserialised() - before, reads };
 }
 
-/** The same rules over a copy no store handed out: each read deserialises it. */
+/** The same rules over a complete projection no store handed out: each read deserialises it. */
 export function copiedRuleReads(): number {
-  const view = new ProjectionDecoder().decode(projection(1));
+  const copy = decodeSnapshot(projection(1));
   const before = deserialised();
-  for (const rule of RULES) { rule(structuredClone(view)); }
+  for (const rule of RULES) { rule(copy); }
   return deserialised() - before;
 }

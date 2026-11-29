@@ -1,7 +1,7 @@
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
-import { ProjectionDecoder, ticksFromMs, type ZoneSnapshot } from "../replication";
+import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
 import type { CharacterEntries, LocalCharacters } from "./local-characters";
 import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 
@@ -60,7 +60,7 @@ export class LocalZoneSource implements WorldSource {
   #cancelled = false;
   #sequence = 0;
   #ticksSinceSave = 0;
-  #latest: ZoneSnapshot | null = null;
+  #latest: ProjectionView | null = null;
   /** The joined session's projections, decoded once in WASM (#1009). */
   #projections: ProjectionDecoder | null = null;
 
@@ -204,13 +204,13 @@ export class LocalZoneSource implements WorldSource {
     return this.#sequence;
   }
 
-  advance(deltaSeconds: number): readonly ZoneSnapshot[] {
+  advance(deltaSeconds: number): readonly ProjectionView[] {
     const player = this.#player;
     const due = this.#clock.advance(deltaSeconds);
     if (player === null) {
       return [];
     }
-    const received: ZoneSnapshot[] = [];
+    const received: ProjectionView[] = [];
     for (let tick = 0; tick < due; tick += 1) {
       this.#requireZone().tick();
       received.push(this.#publish(player));
@@ -227,7 +227,7 @@ export class LocalZoneSource implements WorldSource {
     return this.#zone?.hitboxDebug?.() ?? null;
   }
 
-  latestProjection(): ZoneSnapshot | null {
+  latestProjection(): ProjectionView | null {
     return this.#latest;
   }
 
@@ -254,7 +254,7 @@ export class LocalZoneSource implements WorldSource {
     return this.#player;
   }
 
-  #publish(player: number): ZoneSnapshot {
+  #publish(player: number): ProjectionView {
     this.#projections ??= new ProjectionDecoder();
     const snapshot = this.#projections.local(this.#requireZone(), player);
     if (snapshot.viewerId !== player) {

@@ -1,4 +1,5 @@
-import type { DepthsLootRow, WorldCommand, ZoneSnapshot } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { DepthsLootRow, WorldCommand } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { ProjectionView } from "../../replication";
 import { panelViews } from "./panel-views";
 
 export type DepthsLootElements = {
@@ -39,7 +40,7 @@ export class DepthsLootPanel {
     this.#elements.list.replaceChildren();
   }
 
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     const loot = panelViews(snapshot).depthsLoot;
     if (loot === null) {
       if (!this.#elements.panel.hidden) { this.reset(); }

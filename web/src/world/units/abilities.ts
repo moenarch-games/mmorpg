@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { ZoneSnapshot } from "../../replication";
+import { viewerIndex, type ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 import type { AbilityRecord, ContentCatalog } from "../catalog";
 
@@ -8,7 +8,7 @@ import type { AbilityRecord, ContentCatalog } from "../catalog";
  * (`mmorpg-client-model`, #543). The zone validates class, level, cooldowns, resource, target and
  * range; this module only names the ability.
  */
-export function abilitySlots(snapshot: ZoneSnapshot, catalog: ContentCatalog): readonly AbilityRecord[] {
+export function abilitySlots(snapshot: ProjectionView, catalog: ContentCatalog): readonly AbilityRecord[] {
   const classId = snapshot.viewer.classChoice?.classId;
   if (classId === undefined) {
     return [];
@@ -22,13 +22,13 @@ export function abilitySlots(snapshot: ZoneSnapshot, catalog: ContentCatalog): r
  * zone's facing. The zone picks the unit: the selection when it lies in the ability's aim cone,
  * otherwise the nearest unit in front.
  */
-export function useAbilitySlot(slot: number, snapshot: ZoneSnapshot, catalog: ContentCatalog, facing: number | null = null): WorldCommand | null {
+export function useAbilitySlot(slot: number, snapshot: ProjectionView, catalog: ContentCatalog, facing: number | null = null): WorldCommand | null {
   const ability = abilitySlots(snapshot, catalog)[slot - 1];
   return ability ? { kind: "use-ability", ability: ability.id, target: null, facing } : null;
 }
 
 /** Cancels the viewer's own cast or channel; nothing to send without one. */
-export function cancelCast(snapshot: ZoneSnapshot): WorldCommand | null {
+export function cancelCast(snapshot: ProjectionView): WorldCommand | null {
   return snapshot.viewer.cast ? { kind: "cancel-cast" } : null;
 }
 
@@ -40,15 +40,15 @@ export type MinionAction = "attack" | "defend" | "follow" | "retreat";
  * viewer stands, follow or retreat. Nothing to send for an attack without a selection; the zone
  * checks summoner, target and range.
  */
-export function minionCommand(action: MinionAction, snapshot: ZoneSnapshot): WorldCommand | null {
+export function minionCommand(action: MinionAction, snapshot: ProjectionView): WorldCommand | null {
   switch (action) {
     case "attack": {
       const target = snapshot.viewer.target;
       return target ? { kind: "command-minions", order: { order: "attack", target } } : null;
     }
     case "defend": {
-      const me = snapshot.entities.find((entity) => entity.kind === "player" && entity.entityId === snapshot.viewerId);
-      return me ? { kind: "command-minions", order: { order: "defend", point: [me.position[0], me.position[2]] } } : null;
+      const me = viewerIndex(snapshot);
+      return me >= 0 ? { kind: "command-minions", order: { order: "defend", point: [snapshot.units.x(me), snapshot.units.z(me)] } } : null;
     }
     case "follow":
     case "retreat":

@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { InventorySlot, StatTotals, ZoneSnapshot } from "../../replication";
+import type { InventorySlot, StatTotals, ProjectionView } from "../../replication";
 import { panelRefusal } from "./hud-texts";
 
 /** The kind of item intent awaiting the zone's answer. */
@@ -54,7 +54,7 @@ export class BagState {
     return "Select a stack, then its destination.";
   }
 
-  reset(snapshot: ZoneSnapshot | null = null): void {
+  reset(snapshot: ProjectionView | null = null): void {
     this.#identity = snapshot ? `${snapshot.zoneId}:${snapshot.contentRevision}:${snapshot.viewerId}` : null;
     this.#tick = -1n;
     this.#revision = 0n;
@@ -70,7 +70,7 @@ export class BagState {
     this.#changes += 1;
   }
 
-  update(snapshot: ZoneSnapshot): boolean {
+  update(snapshot: ProjectionView): boolean {
     const identity = `${snapshot.zoneId}:${snapshot.contentRevision}:${snapshot.viewerId}`;
     if ((this.#identity !== null && this.#identity !== identity) || snapshot.tick <= this.#tick ||
         snapshot.inventoryRevision < this.#revision) {
@@ -92,7 +92,7 @@ export class BagState {
         this.#pending = null;
       }
     }
-    for (const event of snapshot.events) {
+    for (const event of snapshot.feedback) {
       // Bag and equipment refusals concern no unit; a targeted error answers another intent (a loot
       // claim, a trade), and nothing reinterprets errors once the pending intent was answered.
       if (event.kind !== "error" || event.target !== null || this.#pending === null) {

@@ -1,4 +1,4 @@
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { hudTexts } from "./hud-texts";
 
 /**
@@ -38,7 +38,7 @@ export class CombatHud {
   }
 
   /** Reads one projection; its events are read once, however many frames show it. */
-  update(snapshot: ZoneSnapshot, now: number): void {
+  update(snapshot: ProjectionView, now: number): void {
     const texts = hudTexts(snapshot);
     write(this.#status, texts.status);
     if (snapshot.tick !== this.#tick) {

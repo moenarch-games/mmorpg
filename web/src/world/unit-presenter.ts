@@ -1,7 +1,9 @@
 import type { IndexedMeshGeometry, Matrix4Values, RendererSceneNode } from "@moritzbrantner/three-d-renderer";
-import type { EntityKind, EntityRef, EntityState, IngestedProjection, StrikeAim, ZoneSnapshot } from "../replication";
+import type { EntityRef, IngestedProjection, StrikeAim, ProjectionView } from "../replication";
+import { KIND_CODE, KINDS, UnitRecords } from "../unit-records";
 import type { ImpactFamily } from "./impact-effects";
 import type { ShownUnits } from "./world-source";
+import type { SoundOps } from "./world-sound";
 import type { Color } from "./scenery";
 import { freeHandle } from "./zone-lifecycle";
 
@@ -30,8 +32,10 @@ export type UnitPresenterHandle = {
   aimPreparation(aim: StrikeAim): void;
   preparedSent(seconds: number): void;
   abandonPreparation(): void;
-  /** Sound cues and fades of the projections pushed since the last call (#447), as JSON. */
-  takeAudio(): string;
+  /** Sound cues and fades of the projections pushed since the last call (#447, #1084): `[0, entity, x, y, z]` per play, `[1, entity]` per fade. */
+  takeAudio(): Float64Array;
+  /** The cue kind and key of each play the last `takeAudio` took, one per line (each ended by `\n`). */
+  takeAudioStrings(): string;
   /** The livestock among the last frame's units (#1019): per sheep 16 model floats, the clip index and the clip time. */
   livestockFrame(seconds: number, animate: boolean): Float32Array;
   /**
@@ -73,8 +77,8 @@ export type ClassOutfit = { preset: string; replaced: readonly string[] };
 /** Where a presented unit stands, in metres and radians. */
 export type PresentedUnit = {
   entity: EntityRef;
-  /** The sampled unit it presents; null for one the presenter still shows without a sample. */
-  state: EntityState | null;
+  /** Its record in the frame's `records` (#1084); -1 for one the presenter still shows without a sample. */
+  record: number;
   /** `unit-<kind>-<id>`, the prefix of its node IDs. */
   identity: string;
   feet: readonly [number, number, number];
@@ -192,6 +196,8 @@ export type UnitFrameNodes = {
   /** The presenter's spell and strike effect draws (`fx-` ids). */
   effectNodes: readonly RendererSceneNode[];
   units: readonly PresentedUnit[]; imported: ImportedRequest[]; platforms: PlatformBase[]; effects: PresentedEffect[];
+  /** The projected units the presented units' `record`s index (#1084). */
+  records: UnitRecords;
   /** The viewer's camera kick from a blow it struck or took (#900), metres; zero under reduced motion. */
   kick: readonly [number, number, number];
 };
@@ -231,10 +237,11 @@ type UnitNode = {
 };
 type MutableUnit = Omit<PresentedUnit, "feet" | "label" | "body"> & { feet: [number, number, number]; label: [number, number, number]; body: RendererSceneNode[] };
 
-const KIND_CODE: Readonly<Record<EntityKind, number>> = { player: 0, creature: 1, npc: 2, minion: 3 };
-const KINDS: readonly EntityKind[] = ["player", "creature", "npc", "minion"];
 /** No predicted own body. */
 const NO_BODY = new Float64Array(0);
+/** No projected units yet. */
+const NO_RECORDS = new UnitRecords(new Int32Array(0));
+const NO_STRINGS: readonly string[] = [];
 /** A unit's number key: its kind code above its 32-bit id. */
 function entityNumber(kindCode: number, id: number): number {
   return kindCode * 0x1_0000_0000 + id;
@@ -279,15 +286,16 @@ export class SharedUnits {
   /** Renderer nodes and presented units by draw-id and node index, kept and updated in place with the frame each was last seen in. */
   #nodes = new Map<number, { node: UnitNode; frame: number }>();
   #units = new Map<number, { unit: MutableUnit; frame: number }>();
-  /** The records presented units take their state from, by {@link entityNumber}, and the projection they index. */
-  #sampled = new Map<number, EntityState>();
-  #indexed: ZoneSnapshot | null = null;
+  /** The record index of each sampled unit by {@link entityNumber}, in the records (and the projection) indexed (#1084). */
+  #sampled = new Map<number, number>();
+  #indexed: UnitRecords | null = null;
   #byEntity = new Map<number, PresentedUnit>();
   #frameNumber = 0;
+  #sounds: { words: Float64Array; strings: readonly string[] } = { words: new Float64Array(0), strings: NO_STRINGS };
   #input = new Float64Array(0);
   #draws: RendererSceneNode[] = [];
   #frame: UnitFrameNodes & { nodes: RendererSceneNode[]; effectNodes: RendererSceneNode[]; units: PresentedUnit[]; kick: [number, number, number] } = {
-    nodes: [], effectNodes: [], units: [], imported: [], platforms: [], effects: [], kick: [0, 0, 0],
+    nodes: [], effectNodes: [], units: [], imported: [], platforms: [], effects: [], records: NO_RECORDS, kick: [0, 0, 0],
   };
   /** Views over the layout's buffers in WASM memory, rebuilt when memory grows or a buffer moves. */
   #memory: WebAssembly.Memory | null = null;
@@ -305,12 +313,13 @@ export class SharedUnits {
     this.#handle = handle;
   }
 
-  /** Indexes `records` by entity, once per projection; a scrubbed frame's exact units (`projection` null) every frame. */
-  #index(records: readonly EntityState[], projection: ZoneSnapshot | null): void {
-    if (projection !== null && projection === this.#indexed) { return; }
-    this.#indexed = projection;
+  /** Indexes `records` by entity, once per projection (or scrubbed frame) its records belong to. */
+  #index(records: UnitRecords): void {
+    if (records === this.#indexed) { return; }
+    this.#indexed = records;
+    this.#frame.records = records;
     this.#sampled.clear();
-    for (const record of records) { this.#sampled.set(entityNumber(KIND_CODE[record.kind], record.entityId), record); }
+    for (let index = 0; index < records.count; index += 1) { this.#sampled.set(entityNumber(records.kindCode(index), records.id(index)), index); }
   }
 
   /** Frees the presenter's WASM handle (#1005); the presenter is not used afterwards. */
@@ -407,9 +416,17 @@ export class SharedUnits {
     this.#handle.abandonPreparation();
   }
 
-  /** The shared presenter's sound operations since the last call, for `WorldSound.apply`. */
-  takeAudio(): string {
-    return this.#handle.takeAudio();
+  /**
+   * The shared presenter's sound operations since the last call, for `WorldSound.apply` (#1084): one number stream,
+   * and the plays' cue kinds and keys, which cross only when a cue plays. The returned object is reused.
+   */
+  takeAudio(): SoundOps {
+    const ops = this.#sounds;
+    ops.words = this.#handle.takeAudio();
+    let plays = false;
+    for (let at = 0; at < ops.words.length; at += ops.words[at] === 0 ? 5 : 2) { plays ||= ops.words[at] === 0; }
+    ops.strings = plays ? this.#handle.takeAudioStrings().split("\n") : NO_STRINGS;
+    return ops;
   }
 
   /** The livestock among the last frame's units (#1019), for `Livestock.update`: per sheep 16 model floats, clip and time. */
@@ -436,25 +453,24 @@ export class SharedUnits {
    * nodes and units by draw id and updating them without parsing, matrix copies or new node objects. Each interpolated
    * unit's `state` is its record in `projection`, the newest the page holds.
    */
-  frame(shown: ShownUnits, projection: ZoneSnapshot, options: { seconds: number; dt: number; reducedMotion: boolean; barYaw: number;
+  frame(shown: ShownUnits, projection: ProjectionView, options: { seconds: number; dt: number; reducedMotion: boolean; barYaw: number;
     look: ViewerLook; previewYaw?: number }): UnitFrameNodes {
     const { seconds, dt, reducedMotion, barYaw, look } = options;
     const previewYaw = options.previewYaw ?? Number.NaN;
     if (shown.kind === "exact") {
       const units = shown.units;
-      if (this.#input.length < units.length * 6) { this.#input = new Float64Array(units.length * 12); }
+      if (this.#input.length < units.count * 6) { this.#input = new Float64Array(units.count * 12); }
       const input = this.#input;
-      this.#index(units, null);
-      for (let index = 0; index < units.length; index += 1) {
-        const entity = units[index]!;
+      this.#index(units);
+      for (let index = 0; index < units.count; index += 1) {
         const at = index * 6;
-        input[at] = KIND_CODE[entity.kind]; input[at + 1] = entity.entityId;
-        input[at + 2] = entity.position[0]; input[at + 3] = entity.position[1]; input[at + 4] = entity.position[2];
-        input[at + 5] = entity.facing;
+        input[at] = units.kindCode(index); input[at + 1] = units.id(index);
+        input[at + 2] = units.x(index); input[at + 3] = units.y(index); input[at + 4] = units.z(index);
+        input[at + 5] = units.facing(index);
       }
-      this.#handle.frameAt(input.subarray(0, units.length * 6), seconds, dt, reducedMotion, barYaw, appearanceCode(look), look.headwear ?? "", previewYaw);
+      this.#handle.frameAt(input.subarray(0, units.count * 6), seconds, dt, reducedMotion, barYaw, appearanceCode(look), look.headwear ?? "", previewYaw);
     } else {
-      this.#index(projection.entities, projection);
+      this.#index(projection.units);
       this.#handle.frame(shown.elapsedTicks, shown.ownBody ?? NO_BODY, seconds, dt, reducedMotion, barYaw, appearanceCode(look),
         look.headwear ?? "", previewYaw);
     }
@@ -625,18 +641,18 @@ export class SharedUnits {
       const kind = words[word]!;
       const id = words[word + 1]!;
       const nodeId = words[word + 2]!;
-      const state = this.#sampled.get(entityNumber(kind, id)) ?? null;
+      const record = this.#sampled.get(entityNumber(kind, id)) ?? -1;
       let entry = this.#units.get(nodeId);
       if (!entry) {
         entry = {
-          unit: { entity: { kind: KINDS[kind]!, id }, state, identity: this.#strings[nodeId]!, feet: [0, 0, 0], centreY: 0, yaw: 0, label: [0, 0, 0], body: [] },
+          unit: { entity: { kind: KINDS[kind]!, id }, record, identity: this.#strings[nodeId]!, feet: [0, 0, 0], centreY: 0, yaw: 0, label: [0, 0, 0], body: [] },
           frame: 0,
         };
         this.#units.set(nodeId, entry);
       }
       entry.frame = this.#frameNumber;
       const unit = entry.unit;
-      unit.state = state;
+      unit.record = record;
       unit.feet[0] = numbers[at]!; unit.feet[1] = numbers[at + 1]!; unit.feet[2] = numbers[at + 2]!;
       unit.centreY = numbers[at + 3]!;
       unit.yaw = numbers[at + 4]!;

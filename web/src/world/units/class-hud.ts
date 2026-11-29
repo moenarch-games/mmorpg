@@ -1,4 +1,4 @@
-import { findEntity, TICK_HZ, type ResourceKind, type StrikeAim, type StrikeHeight, type StrikeSide, type ZoneSnapshot } from "../../replication";
+import { findEntity, TICK_HZ, type ResourceKind, type StrikeAim, type StrikeHeight, type StrikeSide, type ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { artworkOf, glyphOf } from "./ability-presentation";
 import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState } from "./ability-state";
@@ -105,7 +105,7 @@ export class ClassHud {
   /** The shared combat-text rules (#1234), made with the first projection, once Wasm is loaded. */
   #feed: CombatTextFeed | null = null;
   #catalog: ContentCatalog | null = null;
-  #latest: ZoneSnapshot | null = null;
+  #latest: ProjectionView | null = null;
   /** Labels of the directed-strike action's working bindings; empty when unbound. */
   #directedLabels: readonly string[] = [];
   #tooltipIndex: number | null = null;
@@ -246,7 +246,7 @@ export class ClassHud {
   }
 
   /** Reads one received projection's events once, however many frames show it. */
-  receive(snapshot: ZoneSnapshot, now: number): void {
+  receive(snapshot: ProjectionView, now: number): void {
     if (snapshot.tick <= this.#tick) {
       return;
     }
@@ -261,7 +261,7 @@ export class ClassHud {
   }
 
   /** Redraws the frames, bars and slots from the newest projection. */
-  update(snapshot: ZoneSnapshot, catalog: ContentCatalog, now: number): void {
+  update(snapshot: ProjectionView, catalog: ContentCatalog, now: number): void {
     this.#catalog = catalog;
     this.#latest = snapshot;
     this.#updateBar(snapshot, catalog);
@@ -273,7 +273,7 @@ export class ClassHud {
   }
 
   /** Shows the lane the zone holds and whether it protects, is suspended (airborne, stunned) or broken. */
-  #updateGuard(snapshot: ZoneSnapshot): void {
+  #updateGuard(snapshot: ProjectionView): void {
     const shown = guardDisplay(snapshot.viewer.guard);
     this.#guard.root.hidden = shown === null;
     setData(this.#guard.root, "state", shown?.state ?? null);
@@ -286,7 +286,7 @@ export class ClassHud {
     setText(this.#guard.label, words);
   }
 
-  #updateBar(snapshot: ZoneSnapshot, catalog: ContentCatalog): void {
+  #updateBar(snapshot: ProjectionView, catalog: ContentCatalog): void {
     if (catalog !== this.#barCatalog) {
       this.#barCatalog = catalog;
       this.#barStates.reset();
@@ -499,7 +499,7 @@ export class ClassHud {
     }
   }
 
-  #updatePlayer(snapshot: ZoneSnapshot): void {
+  #updatePlayer(snapshot: ProjectionView): void {
     const viewer = snapshot.viewer;
     const className = viewer.classChoice?.classId;
     setText(this.#player.name, `${className ? className[0]!.toUpperCase() + className.slice(1) : "Adventurer"} · Lv ${viewer.level}`);
@@ -522,9 +522,10 @@ export class ClassHud {
     fill.parentElement?.setAttribute("aria-valuemax", String(max));
   }
 
-  #updateTarget(snapshot: ZoneSnapshot, catalog: ContentCatalog): void {
+  #updateTarget(snapshot: ProjectionView, catalog: ContentCatalog): void {
     const target = snapshot.viewer.target;
-    const record = target ? findEntity(snapshot, target) : undefined;
+    const units = snapshot.units;
+    const record = findEntity(snapshot, target);
     const frame = this.#target;
     frame.root.hidden = target === null;
     if (target === null) {
@@ -532,11 +533,13 @@ export class ClassHud {
     }
     const name = hudTexts(snapshot).targetName ?? "";
     const shown = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
-    setText(frame.name, record ? `${shown} · Lv ${record.level}` : shown);
-    const percent = record ? (record.flags.dead ? 0 : record.healthPercent) : 0;
+    const seen = record >= 0;
+    const dead = seen && units.has(record, "dead");
+    setText(frame.name, seen ? `${shown} · Lv ${units.level(record)}` : shown);
+    const percent = seen && !dead ? units.healthPercent(record) : 0;
     setStyle(frame.health, "--fill", `${percent}%`);
     frame.health.parentElement?.setAttribute("aria-valuenow", String(percent));
-    setText(frame.healthText, record ? (record.flags.dead ? "Dead" : `${percent}%`) : "Out of sight");
+    setText(frame.healthText, seen ? (dead ? "Dead" : `${percent}%`) : "Out of sight");
     this.#renderAuras(frame.buffs, frame.debuffs, panelViews(snapshot).targetAuras);
     const cast = snapshot.targetDetail.cast;
     frame.cast.hidden = cast === null;
@@ -548,7 +551,7 @@ export class ClassHud {
     }
   }
 
-  #updateCast(snapshot: ZoneSnapshot, catalog: ContentCatalog, now: number): void {
+  #updateCast(snapshot: ProjectionView, catalog: ContentCatalog, now: number): void {
     const cast = snapshot.viewer.cast;
     const flashing = now < this.#interruptUntil;
     const view = this.#cast;

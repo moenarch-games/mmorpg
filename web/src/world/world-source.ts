@@ -1,7 +1,7 @@
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { WorldCommand } from "../command-wire";
 import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
-import type { EntityState, ZoneSnapshot } from "../replication";
+import type { ProjectionView, UnitRecords } from "../replication";
 import type { ContentCatalog } from "./catalog";
 import type { SceneryProvider } from "./scenery";
 
@@ -22,7 +22,7 @@ export type LinkState = "connected" | "reconnecting" | "travelling";
  */
 export type ShownUnits =
   | { kind: "interpolated"; elapsedTicks: number; ownBody: Float64Array | null }
-  | { kind: "exact"; units: readonly EntityState[] };
+  | { kind: "exact"; units: UnitRecords };
 
 /** The interpolated frame `elapsedTicks` past the newest projection, without prediction. */
 export function interpolated(elapsedTicks: number, ownBody: Float64Array | null = null): ShownUnits {
@@ -87,9 +87,9 @@ export type WorldSource = {
    * call in tick order; intermediate sheets/events are retained. Local catch-up is bounded to four
    * ticks. Throws, leaving the source unjoined, when the session failed closed since the last call.
    */
-  advance(deltaSeconds: number): readonly ZoneSnapshot[];
+  advance(deltaSeconds: number): readonly ProjectionView[];
   /** The newest decoded projection addressed to the joined player, if any. */
-  latestProjection(): ZoneSnapshot | null;
+  latestProjection(): ProjectionView | null;
   /** Which units the frame draws now (#1058). */
   shown(): ShownUnits;
   /** `reconnecting` while the source restores its connection; always `connected` for a local zone. */

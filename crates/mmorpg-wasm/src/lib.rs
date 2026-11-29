@@ -34,6 +34,7 @@ pub mod client_model;
 pub mod constants;
 pub mod front_end;
 pub mod hitboxes;
+pub mod page_frame;
 pub mod panels;
 pub mod party;
 pub mod projections;
@@ -49,7 +50,6 @@ pub mod world_map;
 use mmorpg_characters::{CharacterStore, EntryBackend, EntryChange, LeaseHolder, StoreError};
 use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex};
 use tsify::Tsify as _;
-use wasm_bindgen::JsCast as _;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 use crate::host::{LOCAL_ZONE_ID, LocalZoneHost, SubmitOutcome};
@@ -68,12 +68,6 @@ extern "C" {
 
     #[wasm_bindgen(method, catch)]
     fn write(this: &CharacterEntries, key: &str, entry: &[u8]) -> Result<(), JsValue>;
-
-    /// A [`wire::IngestedProjection`] as the page receives it.
-    type IngestedView;
-
-    #[wasm_bindgen(method, getter)]
-    fn snapshot(this: &IngestedView) -> JsValue;
 }
 
 struct PageEntries<'a>(&'a CharacterEntries);
@@ -1250,20 +1244,17 @@ impl ProjectionStore {
         self.view(ingested)
     }
 
-    /// The page's view of `ingested`, remembered with its decoded projection: the client rules
-    /// the page hands the view to read the decoded projection instead of deserialising the view
-    /// again, once per rule and tick (#1257).
+    /// The page's view of `ingested` and its packed units (#1084), its decoded projection
+    /// remembered by the view's `frame`: the client rules the page hands the view to read the
+    /// decoded projection instead of deserialising the view, once per rule and tick (#1257).
     fn view(
         &self,
         ingested: projections::Ingested,
     ) -> Result<tsify::Ts<wire::IngestedProjection>, JsError> {
-        let decoded = self.0.get(ingested.id);
-        let view = wire::IngestedProjection::from(ingested).into_ts()?;
-        if let Some(decoded) = decoded {
-            let snapshot = view.js_value().unchecked_into::<IngestedView>().snapshot();
-            client_model::remember_view(snapshot, decoded);
+        if let Some(decoded) = self.0.get(ingested.id) {
+            client_model::remember_view(ingested.id, decoded);
         }
-        Ok(view)
+        Ok(wire::IngestedProjection::from(ingested).into_ts()?)
     }
 
     /// Encoded command bytes wrapped with the sheet revisions held.
@@ -1440,10 +1431,18 @@ impl UnitPresenter {
         self.0.presenter_mut().abandon_preparation();
     }
 
-    /// Sound cues and fades of the projections pushed since the last call (#447), as JSON.
+    /// Sound cues and fades of the projections pushed since the last call (#447), as one number
+    /// stream (#1084): `[0, entity, x, y, z]` per cue played (metres), `[1, entity]` per fade.
     #[wasm_bindgen(js_name = takeAudio)]
-    pub fn take_audio(&mut self) -> String {
+    pub fn take_audio(&mut self) -> Vec<f64> {
         self.0.take_audio()
+    }
+
+    /// The cue kind and key of each cue the last `takeAudio` played, one per line (each ended
+    /// by `\n`); the page asks only when that played any.
+    #[wasm_bindgen(js_name = takeAudioStrings)]
+    pub fn take_audio_strings(&mut self) -> String {
+        self.0.take_audio_strings()
     }
 
     /// The confirmed impacts of the projections pushed since the last call (#52, #1058):

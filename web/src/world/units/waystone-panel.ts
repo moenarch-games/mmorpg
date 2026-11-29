@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { panelViews } from "./panel-views";
 
 export type WaystoneElements = {
@@ -25,7 +25,7 @@ export class WaystonePanel {
     this.#send = send;
   }
 
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     const offer = panelViews(snapshot).waystone;
     const key = offer === null
       ? ""

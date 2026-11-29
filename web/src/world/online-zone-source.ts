@@ -1,5 +1,5 @@
 import { encodeCommand, encodeObservedCommand, isTimingSensitive, type WorldCommand } from "../command-wire";
-import { ProjectionDecoder, TICK_HZ, decodeRedirectNotice, isRedirectNotice, type ZoneSnapshot } from "../replication";
+import { ProjectionDecoder, TICK_HZ, decodeRedirectNotice, isRedirectNotice, type ProjectionView } from "../replication";
 import { browserClock, type SessionClock, type SessionConnection, type SessionConnector, type SessionEnd } from "../session/connection";
 import { decodeWelcome, type SnapshotFrame, type Welcome } from "../session/frames";
 import { parseSessionRoute, reconnectUrl, type SessionRoute } from "../session/route";
@@ -35,7 +35,7 @@ export type ActivityProtocol = {
   encodeCommand(command: WorldCommand, sheets: ProjectionDecoder): Uint8Array;
   initialCommand(character: JoinCharacter): Uint8Array;
   /** `sheets` is the session's decoder, which keeps the sheets the host sent earlier. */
-  decodeProjection(payload: Uint8Array, sheets: ProjectionDecoder): { snapshot: ZoneSnapshot; finished: boolean };
+  decodeProjection(payload: Uint8Array, sheets: ProjectionDecoder): { snapshot: ProjectionView; finished: boolean };
 };
 
 export type OnlineZoneOptions = {
@@ -145,7 +145,7 @@ export class OnlineZoneSource implements WorldSource {
   #outbox = new SequencedOutbox();
   /** The zone's sheets as last received (#544); every command echoes their revisions. */
   #sheets = new ProjectionDecoder();
-  #latest: ZoneSnapshot | null = null;
+  #latest: ProjectionView | null = null;
   #latestAt = 0;
   /** The facing of the last move sent; a resume starts stopped with it. */
   #facing = 0;
@@ -156,7 +156,7 @@ export class OnlineZoneSource implements WorldSource {
   /** The class and sex the joining player chooses with its first command. */
   #character: JoinCharacter = DEFAULT_JOIN_CHARACTER;
   /** Projections accepted since the last `advance`, in tick order. */
-  #received: ZoneSnapshot[] = [];
+  #received: ProjectionView[] = [];
   /** The sequence the class choice went out under, until a projection acknowledges it. */
   #classSequence: number | null = null;
   #classAcknowledged = false;
@@ -245,7 +245,7 @@ export class OnlineZoneSource implements WorldSource {
     return sequence;
   }
 
-  advance(): readonly ZoneSnapshot[] {
+  advance(): readonly ProjectionView[] {
     if (this.#phase.kind === "connected" && !this.#finished) {
       if (this.#clock.now() - this.#latestAt > SNAPSHOT_TIMEOUT_MS) {
         this.#resume("No projection arrived from the zone host for five seconds.");
@@ -275,7 +275,7 @@ export class OnlineZoneSource implements WorldSource {
     } catch { /* Parties are simply unavailable without a service. */ }
   }
 
-  latestProjection(): ZoneSnapshot | null {
+  latestProjection(): ProjectionView | null {
     return this.#latest;
   }
 

@@ -1,6 +1,6 @@
 import { encodeCommand, encodeObservedCommand, isTimingSensitive, type WorldCommand } from "../../command-wire";
 import { FixedTickClock } from "../../demo-clock";
-import { decodeSnapshot, ProjectionDecoder, ticksFromMs, type EntityState, type ZoneSnapshot } from "../../replication";
+import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../../replication";
 import type { ScenarioZoneHandle } from "../scenario-source";
 import { interpolated, type LinkState, type ShownUnits, type WorldSource } from "../world-source";
 
@@ -86,14 +86,13 @@ export class OwnBodyPrediction {
   step(): void { this.#handle.step(); }
 
   /** Every projection received, in order: each acknowledges, the newest reconciles. */
-  receive(snapshots: readonly ZoneSnapshot[]): void {
+  receive(snapshots: readonly ProjectionView[]): void {
     for (const snapshot of snapshots) { this.#handle.acknowledge(snapshot.tick, snapshot.acknowledgedSequence); }
     const newest = snapshots.at(-1);
-    const own = newest && ownEntity(newest, newest.viewerId);
-    if (!newest || !own) { return; }
-    const [x, y, z] = own.position;
-    const [vx, vy, vz] = own.velocity;
-    this.#handle.reconcile(newest.tick, x, y, z, vx, vy, vz, own.facing);
+    const own = newest ? ownEntity(newest, newest.viewerId) : -1;
+    if (!newest || own < 0) { return; }
+    const units = newest.units;
+    this.#handle.reconcile(newest.tick, units.x(own), units.y(own), units.z(own), units.vx(own), units.vy(own), units.vz(own), units.facing(own));
     this.#reconciled = true;
   }
 
@@ -134,8 +133,9 @@ function yawToward(dx: number, dz: number): number {
   return ((yaw % YAW_STEPS) + YAW_STEPS) % YAW_STEPS;
 }
 
-function ownEntity(snapshot: ZoneSnapshot, id: number): EntityState | undefined {
-  return snapshot.entities.find((entity) => entity.kind === "player" && entity.entityId === id);
+/** The record of player `id` in `view`, or -1 when it is not projected. */
+function ownEntity(view: ProjectionView, id: number): number {
+  return view.units.find("player", id);
 }
 
 /**
@@ -162,9 +162,11 @@ export class NetcodeTrialSource implements WorldSource {
   #ticks = 0;
   #uplink: { due: number; sequence: number; bytes: Uint8Array }[] = [];
   #downlink: { due: number; bytes: Uint8Array }[] = [];
-  #latest: ZoneSnapshot | null = null;
+  #latest: ProjectionView | null = null;
   /** The joined session's projections as its delayed downlink delivers them, decoded once in WASM (#1009). */
   #projections: ProjectionDecoder | null = null;
+  /** The sparring partner's own projections, which drive it (#1084: read as packed units, not decoded again). */
+  #partnerProjections = new ProjectionDecoder();
 
   constructor(createZone: () => TrialZoneHandle, createPrediction: () => PredictionHandle, trial: NetcodeTrial) {
     this.#createZone = createZone;
@@ -189,6 +191,7 @@ export class NetcodeTrialSource implements WorldSource {
     this.#player = player;
     this.#clock.reset();
     this.#projections = new ProjectionDecoder();
+    this.#partnerProjections = new ProjectionDecoder();
     this.#sequence = 0;
     this.#partnerSequence = 0;
     this.#ticks = 0;
@@ -227,16 +230,16 @@ export class NetcodeTrialSource implements WorldSource {
     return this.#sequence;
   }
 
-  advance(deltaSeconds: number): readonly ZoneSnapshot[] {
+  advance(deltaSeconds: number): readonly ProjectionView[] {
     const due = this.#clock.advance(deltaSeconds);
-    const received: ZoneSnapshot[] = [];
+    const received: ProjectionView[] = [];
     for (let tick = 0; tick < due && this.#zone; tick += 1) {
       received.push(...this.#tickOnce());
     }
     return received;
   }
 
-  #tickOnce(): ZoneSnapshot[] {
+  #tickOnce(): ProjectionView[] {
     const zone = this.#zone!;
     const player = this.#player!;
     this.#ticks += 1;
@@ -248,7 +251,7 @@ export class NetcodeTrialSource implements WorldSource {
     zone.tick();
     this.#downlink.push({ due: this.#ticks + this.#down, bytes: zone.projection(player) });
     this.#prediction?.step();
-    const received: ZoneSnapshot[] = [];
+    const received: ProjectionView[] = [];
     while (this.#downlink.length > 0 && this.#downlink[0]!.due <= this.#ticks) {
       received.push(this.#receive(this.#downlink.shift()!.bytes));
     }
@@ -257,7 +260,7 @@ export class NetcodeTrialSource implements WorldSource {
     return received;
   }
 
-  #receive(bytes: Uint8Array): ZoneSnapshot {
+  #receive(bytes: Uint8Array): ProjectionView {
     this.#projections ??= new ProjectionDecoder();
     const snapshot = this.#projections.decode(bytes);
     this.#latest = snapshot;
@@ -269,12 +272,13 @@ export class NetcodeTrialSource implements WorldSource {
     const partner = this.#partner;
     const player = this.#player;
     if (partner === null || player === null || this.#ticks % 6 !== 0) { return; }
-    const view = decodeSnapshot(zone.projection(partner));
+    const view = this.#partnerProjections.local(zone, partner);
+    const units = view.units;
     const self = ownEntity(view, partner);
     const target = ownEntity(view, player);
-    if (view.viewer.dead || !self || !target) { return; }
-    const dx = target.position[0] - self.position[0];
-    const dz = target.position[2] - self.position[2];
+    if (view.viewer.dead || self < 0 || target < 0) { return; }
+    const dx = units.x(target) - units.x(self);
+    const dz = units.z(target) - units.z(self);
     const distance = Math.hypot(dx, dz);
     const facing = yawToward(dx, dz);
     const strafe = Math.floor(this.#ticks / PARTNER_STRAFE_TICKS) % 2 === 0 ? 1 : -1;
@@ -290,7 +294,7 @@ export class NetcodeTrialSource implements WorldSource {
     }
   }
 
-  latestProjection(): ZoneSnapshot | null {
+  latestProjection(): ProjectionView | null {
     return this.#latest;
   }
 

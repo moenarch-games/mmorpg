@@ -1,7 +1,7 @@
 import type { WorldCommand } from "../../src/command-wire";
-import type { ZoneSnapshot } from "../../src/replication";
+import type { ProjectionView } from "../../src/replication";
 import { DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type LinkState, type ShownUnits, type WorldSource } from "../../src/world/world-source";
-import { playerEntity, testSnapshot } from "./snapshots";
+import { pageView, playerEntity, testSnapshot } from "./snapshots";
 
 /** An in-memory world that honours the `WorldSource` contract without any rules. */
 export class FakeWorldSource implements WorldSource {
@@ -11,7 +11,7 @@ export class FakeWorldSource implements WorldSource {
   #nextPlayer = 1;
   #player: number | null = null;
   #tick = 0n;
-  #latest: ZoneSnapshot | null = null;
+  #latest: ProjectionView | null = null;
 
   /** Class choices of every accepted join, in order. */
   readonly joinedAs: JoinCharacter[] = [];
@@ -44,7 +44,7 @@ export class FakeWorldSource implements WorldSource {
     }
   }
 
-  latestProjection(): ZoneSnapshot | null {
+  latestProjection(): ProjectionView | null {
     return this.#latest;
   }
 
@@ -59,9 +59,9 @@ export class FakeWorldSource implements WorldSource {
   #publish(): void {
     const player = this.#player;
     if (player === null) return;
-    this.#latest = testSnapshot({
+    this.#latest = pageView(testSnapshot({
       zoneId: 1, tick: this.#tick, contentRevision: 1n, acknowledgedSequence: 0, viewerId: player,
       entities: [playerEntity(player, [0, 90, 0])],
-    });
+    }));
   }
 }

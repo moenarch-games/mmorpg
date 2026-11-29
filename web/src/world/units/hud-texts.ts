@@ -1,4 +1,4 @@
-import type { ErrorCode, ZoneSnapshot } from "../../replication";
+import type { ErrorCode, ProjectionView } from "../../replication";
 import type { HudTexts, RefusalContext } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../../wasm";
 
@@ -10,11 +10,11 @@ export type { HudTexts, RefusalContext };
  * projection, however many frames show it (Atlas 7.1.i1256): every HUD asking about the same
  * projection object shares one call.
  */
-let latest: { snapshot: ZoneSnapshot; texts: HudTexts } | null = null;
+let latest: { snapshot: ProjectionView; texts: HudTexts } | null = null;
 let reads = 0;
 
 /** The combat HUD's status and feedback lines and the target's name for `snapshot`. */
-export function hudTexts(snapshot: ZoneSnapshot): HudTexts {
+export function hudTexts(snapshot: ProjectionView): HudTexts {
   if (latest?.snapshot !== snapshot) {
     reads += 1;
     latest = { snapshot, texts: wasm.hudTexts(snapshot) };

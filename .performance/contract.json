@@ -1262,6 +1262,36 @@
       ]
     },
     {
+      "id": "page-frame",
+      "description": "Browser per-tick page frame (#1084): each ingested projection reaches the page as a slim view (the viewer's own state, its sheets and its panels' feedback events) with the units packed into one Int32Array that every page reader indexes, instead of the complete projection as nested objects. Measured through the real WASM module by web/tests/support/work/page-frame.ts: asserted by web/tests/page-frame.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": { "entities": { "description": "units in each ingested projection, the viewer included (one projection's byte budget holds about 30)" } },
+      "scalePoints": [{ "entities": 4 }, { "entities": 8 }, { "entities": 16 }, { "entities": 28 }],
+      "metrics": [
+        {
+          "name": "largest_view_objects",
+          "unit": "nodes",
+          "signal": "operation-count",
+          "notes": "JS objects (objects, arrays and typed arrays, the packed unit table included) reachable from one tick's page view, the most over four ticks; the complete projection object every tick made before #1084 grew by four per unit.",
+          "budget": { "max": 20 },
+          "growth": [{ "dimension": "entities", "bound": "constant" }]
+        },
+        {
+          "name": "unit_record_bytes",
+          "unit": "bytes",
+          "signal": "size",
+          "notes": "The packed unit records copied out of WASM once per projection: 60 bytes a unit.",
+          "growth": [{ "dimension": "entities", "bound": "linear" }]
+        },
+        {
+          "name": "complete_projection_objects",
+          "unit": "nodes",
+          "signal": "operation-count",
+          "notes": "Advisory: the same projection as the complete page object, what each tick materialised before #1084.",
+          "growth": [{ "dimension": "entities", "bound": "linear" }]
+        }
+      ]
+    },
+    {
       "id": "sun-shadow-casters",
       "description": "Browser sun shadows (#1083): a camera walking and turning through Greyhaven redraws at most two of the three sun cascades a frame (the far two take turns, three-lighting cascadeUpdateIntervals), a skinned unit's shadow proxy draws a simplified share of its body's triangles in each cascade, and the placed kits keep off-screen casters whose shadow reaches the view (#1038) for a bounded share more placements. Measured without a GPU by web/tests/support/work/sun-shadow-casters.ts: asserted by web/tests/shadow-lod.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "frames": { "description": "frames of a fixed camera walk (6 m/s, a quarter turn every four seconds) after the first" } },

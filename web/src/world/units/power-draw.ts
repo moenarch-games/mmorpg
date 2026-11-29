@@ -1,4 +1,4 @@
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 
 /** What the world view does when a held draw starts, is released or drops. */
@@ -32,7 +32,7 @@ export class PowerDrawInput {
   }
 
   /** A held input (with a release) pressed `slot` holding `ability`; `true` when it started a draw. */
-  press(slot: number, ability: number, projection: ZoneSnapshot, interfaceOpen: boolean): boolean {
+  press(slot: number, ability: number, projection: ProjectionView, interfaceOpen: boolean): boolean {
     const drawing = this.#model.press(slot, ability, projection, interfaceOpen);
     if (drawing) {
       this.#effects.prepare(ability);
@@ -62,7 +62,7 @@ export class PowerDrawInput {
   }
 
   /** Follows a projection: a draw that became unusable, or that an opened panel interrupts, drops. */
-  observe(projection: ZoneSnapshot, interfaceOpen: boolean): void {
+  observe(projection: ProjectionView, interfaceOpen: boolean): void {
     if (this.#draw && this.#draw.drawing() !== undefined && this.#draw.observe(projection, interfaceOpen)) {
       this.#effects.abandon();
     }

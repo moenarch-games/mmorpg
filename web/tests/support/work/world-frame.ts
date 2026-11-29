@@ -11,19 +11,19 @@ import {
   type FrameWork,
   type RootPresenter,
 } from "../../../src/world/frame-stages";
-import type { ZoneSnapshot } from "../../../src/replication";
+import type { ProjectionView } from "../../../src/replication";
 import { BagState } from "../../../src/world/units/bag-state";
 import { ActionBarCache } from "../../../src/world/units/ability-state";
-import { playerEntity, testSnapshot } from "../snapshots";
+import { pageView, playerEntity, testSnapshot } from "../snapshots";
 
 // The `world-frame` measurement (#1060, #1120): `web/tests/frame-stages.test.ts` asserts its bounds and
 // `web/scripts/work-evidence.ts` emits it as work evidence. The frame below wires the same pieces `WorldView.frame()`
 // does: one presenter per stage, received projections fanned out to the panels, the latest one gated by projection and
 // bag revision, and the render roots kept in the registry.
 
-export function projection(tick: number): ZoneSnapshot {
-  return testSnapshot({ zoneId: 1, contentRevision: 4n, viewerId: 1, tick: BigInt(tick), acknowledgedSequence: 0,
-    entities: [playerEntity(1, [0, 90, 0])], inventoryRevision: 1n, inventory: Array<null>(16).fill(null) });
+export function projection(tick: number): ProjectionView {
+  return pageView(testSnapshot({ zoneId: 1, contentRevision: 4n, viewerId: 1, tick: BigInt(tick), acknowledgedSequence: 0,
+    entities: [playerEntity(1, [0, 90, 0])], inventoryRevision: 1n, inventory: Array<null>(16).fill(null) }));
 }
 
 /** A root owner that streams in: its root set changes only when it loads or drops a root. */
@@ -34,18 +34,18 @@ export class Owner implements RootPresenter {
   collectRoots(into: THREE.Object3D[]): void { for (const root of this.#roots) { into.push(root); } }
 }
 
-type Frame = { stopped: boolean; received: ZoneSnapshot[]; latest: ZoneSnapshot | null; submitted: number };
+type Frame = { stopped: boolean; received: ProjectionView[]; latest: ProjectionView | null; submitted: number };
 
 export function world() {
   const work = emptyFrameWork();
   const bags = new BagState();
-  const gate = new PanelGate<ZoneSnapshot>();
+  const gate = new PanelGate<ProjectionView>();
   const registry = new RootRegistry(work);
   const models = new Owner();
   const kits = new Owner();
   const ground = { root: new THREE.Group() };
   registry.register([rootEntry("inhabitant", () => models), rootEntry("world", () => kits), fixedRootEntry("ground", () => ground)]);
-  const inbox: ZoneSnapshot[] = [];
+  const inbox: ProjectionView[] = [];
   const stage = (name: (typeof WORLD_FRAME_STAGES)[number], update: (frame: Frame) => void): FramePresenter<Frame> => ({ stage: name, update });
   const stages = new FrameStages<Frame>([
     stage("input", () => {}),

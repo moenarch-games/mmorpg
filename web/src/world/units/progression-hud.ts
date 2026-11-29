@@ -1,4 +1,4 @@
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { FEEDBACK_MS, type HudLine } from "./combat-hud";
 
 type ProgressBar = { max: number; value: number };
@@ -28,7 +28,7 @@ export class ProgressionHud {
     this.#feedback.textContent = "";
   }
 
-  update(snapshot: ZoneSnapshot, now: number): void {
+  update(snapshot: ProjectionView, now: number): void {
     if (snapshot.tick > this.#tick) {
       this.#tick = snapshot.tick;
       const viewer = snapshot.viewer;

@@ -1,5 +1,5 @@
 import type { EntityRef } from "../../entity-ref";
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 
 /**
@@ -7,16 +7,17 @@ import { wasm } from "../../wasm";
  * projection; pressing again while one of them is selected cycles outward to the next. Read once per press. Selection
  * is only intent; the zone validates it.
  */
-export function nextTabTarget(snapshot: ZoneSnapshot): EntityRef | null {
+export function nextTabTarget(snapshot: ProjectionView): EntityRef | null {
   return wasm.nextTabTarget(snapshot) ?? null;
 }
 
 /** Only a living, projected opponent can own combat camera focus. NPC dialogue is not focus. */
-export function combatFocus(snapshot: ZoneSnapshot): EntityRef | null {
+export function combatFocus(snapshot: ProjectionView): EntityRef | null {
   const selected = snapshot.viewer.target;
   if (!selected || snapshot.viewer.dead) { return null; }
-  const entity = snapshot.entities.find((candidate) => candidate.kind === selected.kind && candidate.entityId === selected.id);
-  return entity && (entity.kind === "creature" || entity.kind === "player") && entity.flags.attackable && !entity.flags.dead
+  const units = snapshot.units;
+  const entity = units.indexOf(selected);
+  return entity >= 0 && (selected.kind === "creature" || selected.kind === "player") && units.has(entity, "attackable") && !units.has(entity, "dead")
     ? selected : null;
 }
 

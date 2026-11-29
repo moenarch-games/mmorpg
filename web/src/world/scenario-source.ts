@@ -1,7 +1,7 @@
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
-import { ProjectionDecoder, ticksFromMs, type ZoneSnapshot } from "../replication";
+import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
 import { interpolated, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 import { LAB_SCENARIO, labSetupFromQuery, type LabSetup } from "./action-lab";
 import { hex, type LabCommand } from "./lab-experiment";
@@ -27,7 +27,7 @@ export type ScenarioZoneHandle = {
 };
 
 /** One recorded tick of a scenario: the projection and, in the Action Lab, the graph inspection JSON. */
-export type ScenarioFrame = { tick: bigint; snapshot: ZoneSnapshot; inspection: string | null };
+export type ScenarioFrame = { tick: bigint; snapshot: ProjectionView; inspection: string | null };
 
 /** Recorded ticks kept for stepping back and scrubbing: 30 s. */
 export const SCENARIO_HISTORY_TICKS = ticksFromMs(30_000);
@@ -70,7 +70,7 @@ export class ScenarioSource implements WorldSource {
   #player: number | null = null;
   readonly #clock = new FixedTickClock();
   #sequence = 0;
-  #latest: ZoneSnapshot | null = null;
+  #latest: ProjectionView | null = null;
   /** The joined session's projections, decoded once in WASM (#1009). */
   #projections: ProjectionDecoder | null = null;
   #frames: ScenarioFrame[] = [];
@@ -239,7 +239,7 @@ export class ScenarioSource implements WorldSource {
   }
 
   /** Applies the replayed commands due before the next tick, runs it and publishes it. */
-  #tickOnce(player: number): ZoneSnapshot {
+  #tickOnce(player: number): ProjectionView {
     const script = this.#script;
     if (script !== null) {
       const now = Number(this.#requireZone().currentTick());
@@ -252,7 +252,7 @@ export class ScenarioSource implements WorldSource {
     return this.#publish(player);
   }
 
-  advance(deltaSeconds: number): readonly ZoneSnapshot[] {
+  advance(deltaSeconds: number): readonly ProjectionView[] {
     const player = this.#player;
     let due: number;
     if (this.#paused) {
@@ -264,7 +264,7 @@ export class ScenarioSource implements WorldSource {
     if (player === null) {
       return [];
     }
-    const received: ZoneSnapshot[] = [];
+    const received: ProjectionView[] = [];
     for (let tick = 0; tick < due; tick += 1) {
       received.push(this.#tickOnce(player));
     }
@@ -276,7 +276,7 @@ export class ScenarioSource implements WorldSource {
     return this.#zone?.hitboxDebug?.() ?? null;
   }
 
-  latestProjection(): ZoneSnapshot | null {
+  latestProjection(): ProjectionView | null {
     return this.#latest;
   }
 
@@ -287,7 +287,7 @@ export class ScenarioSource implements WorldSource {
   shown(): ShownUnits {
     const latest = this.#latest;
     if (latest && this.#scrub !== null) {
-      return { kind: "exact", units: this.shownFrame()?.snapshot.entities ?? latest.entities };
+      return { kind: "exact", units: this.shownFrame()?.snapshot.units ?? latest.units };
     }
     // A paused or stepped world shows exactly its last tick.
     return interpolated(this.#paused ? Number.POSITIVE_INFINITY : this.#clock.fraction);
@@ -307,7 +307,7 @@ export class ScenarioSource implements WorldSource {
     return this.#player;
   }
 
-  #publish(player: number): ZoneSnapshot {
+  #publish(player: number): ProjectionView {
     this.#projections ??= new ProjectionDecoder();
     const snapshot = this.#projections.local(this.#requireZone(), player);
     if (snapshot.viewerId !== player) {

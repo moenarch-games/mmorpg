@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import type { BagState } from "./bag-state";
 import { nearestVendor, vendorSales, VendorState, type NearbyVendor } from "./vendor-state";
@@ -98,7 +98,7 @@ export class VendorPanel {
 
   load(catalog: ContentCatalog): void { this.#catalog = catalog; }
 
-  reset(snapshot: ZoneSnapshot | null = null): void {
+  reset(snapshot: ProjectionView | null = null): void {
     this.#state.reset();
     this.#vendor = null;
     this.#elements.panel.hidden = true;
@@ -142,7 +142,7 @@ export class VendorPanel {
   }
 
   /** Takes a projection the shared bag cache already accepted. */
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     this.#state.update(snapshot, this.#bag);
     this.#vendor = this.#catalog ? nearestVendor(snapshot, this.#catalog) : null;
     this.#render();

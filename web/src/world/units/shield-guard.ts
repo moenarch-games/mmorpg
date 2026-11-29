@@ -1,6 +1,6 @@
 import type { WorldCommand } from "../../command-wire";
 import { GUARD_LANE_RULE } from "../../input/game-controls";
-import type { GuardState, StrikeHeight, ZoneSnapshot } from "../../replication";
+import type { GuardState, StrikeHeight, ProjectionView } from "../../replication";
 
 /**
  * The Warden's held shield guard input (#156, Atlas 5.2.29/5.2.31/5.2.37): holding the separately
@@ -43,7 +43,7 @@ export function padGuardLane(pads: readonly (GuardPad | null)[]): StrikeHeight |
 }
 
 /** Whether the viewer can raise a shield guard: a living Warden. */
-export function canGuard(snapshot: ZoneSnapshot): boolean {
+export function canGuard(snapshot: ProjectionView): boolean {
   return !snapshot.viewer.dead && snapshot.viewer.classChoice?.classId === "warden";
 }
 

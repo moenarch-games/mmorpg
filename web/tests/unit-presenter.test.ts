@@ -6,6 +6,7 @@ import { expectValidMesh } from "./support/geometry";
 import { testCharacters } from "./support/local-characters";
 import { localZoneModule } from "./support/local-zone-module";
 import { encodeSnapshot } from "./support/wire";
+import { entitiesOf, testSnapshot } from "./support/snapshots";
 
 // The shared Rust unit presenter (#184) through the real WASM export; its models, poses and
 // effects are tested in crates/mmorpg-presentation and the native client.
@@ -29,7 +30,7 @@ describe("the shared unit presenter in the browser", () => {
     const { world, projection, units } = await joined();
     const shown = world.source.shown();
     const frame = units.frame(shown, projection, { seconds: 0, dt: 0, reducedMotion: false, barYaw: 0, look });
-    expect(frame.units.map((unit) => unit.identity).sort()).toEqual(projection.entities.map((e) => `unit-${e.kind}-${e.entityId}`).sort());
+    expect(frame.units.map((unit) => unit.identity).sort()).toEqual(entitiesOf(projection).map((e) => `unit-${e.kind}-${e.entityId}`).sort());
     expect(frame.imported).toEqual([]);
     const viewer = frame.units.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId)!;
     expect(viewer.body.length).toBeGreaterThan(5);
@@ -63,10 +64,10 @@ describe("the shared unit presenter in the browser", () => {
     }
     // Each presented unit carries its record in the newest projection, and is found by entity without a search.
     for (const unit of next.units) {
-      expect(unit.state).not.toBeNull();
+      expect(unit.record).toBeGreaterThanOrEqual(0);
       expect(units.unitOf(unit.entity)).toBe(unit);
     }
-    expect(units.unitOf({ kind: "player", id: projection.viewerId })?.state?.entityId).toBe(projection.viewerId);
+    expect(next.records.id(units.unitOf({ kind: "player", id: projection.viewerId })!.record)).toBe(projection.viewerId);
   });
 
   test("a ready model is requested with its chosen clip, sword and shield and headwear", async () => {
@@ -135,7 +136,7 @@ describe("the shared unit presenter in the browser", () => {
     const decoder = new ProjectionDecoder();
     // The strict test encoder refuses what a host's packing would leave for a later tick: the
     // events need the room of the farther units, so the struck projection keeps only the viewer.
-    const struck = decoder.decode(encodeSnapshot({ ...projection, tick: projection.tick + 1n, events, entities: projection.entities.slice(0, 1) }));
+    const struck = decoder.decode(encodeSnapshot(testSnapshot({ ...projection, tick: projection.tick + 1n, events, entities: [projection.units.record(0)] })));
     units.push(ingestedProjection(struck)!, 0);
     expect(units.takeImpacts()).toEqual([{ family: "puff", target: wolf }, { family: "ring", target: me }]);
     expect(units.takeImpacts()).toEqual([]);

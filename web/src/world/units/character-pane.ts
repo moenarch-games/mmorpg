@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { StatTotals, ViewerState, ZoneSnapshot } from "../../replication";
+import type { StatTotals, ViewerState, ProjectionView } from "../../replication";
 import type { ContentCatalog, ItemStats } from "../catalog";
 import type { BagState } from "./bag-state";
 
@@ -154,7 +154,7 @@ export class CharacterPane {
   }
 
   /** Closes the pane and forgets the viewer; the shared bag cache is reset by its owner. */
-  reset(snapshot: ZoneSnapshot | null = null): void {
+  reset(snapshot: ProjectionView | null = null): void {
     this.#viewer = snapshot?.viewer ?? null;
     this.#elements.panel.hidden = true;
     this.#elements.toggle.setAttribute("aria-expanded", "false");
@@ -188,7 +188,7 @@ export class CharacterPane {
   }
 
   /** Takes the viewer of a projection the shared bag cache already accepted. */
-  update(snapshot: ZoneSnapshot): void {
+  update(snapshot: ProjectionView): void {
     this.#viewer = snapshot.viewer;
     this.render();
   }

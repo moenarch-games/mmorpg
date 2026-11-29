@@ -32,10 +32,11 @@ SOURCE = "window.__valeDebug.worldSource()"
 # Signed yaw units (65536 per turn) from the viewer's facing to its selected target.
 AIM_ERROR = f"""(() => {{
   const p = {SOURCE}.latestProjection();
-  const self = p.entities.find((e) => e.entityId === p.viewerId);
-  const target = p.entities.find((e) => e.entityId === p.viewer.target.id);
-  const bearing = Math.atan2(target.position[0] - self.position[0], target.position[2] - self.position[2]) / (2 * Math.PI) * 65536;
-  return ((Math.round(bearing - self.facing) % 65536) + 98304) % 65536 - 32768;
+  const u = p.units;
+  const self = u.find("player", p.viewerId);
+  const target = u.indexOf(p.viewer.target);
+  const bearing = Math.atan2(u.x(target) - u.x(self), u.z(target) - u.z(self)) / (2 * Math.PI) * 65536;
+  return ((Math.round(bearing - u.facing(self)) % 65536) + 98304) % 65536 - 32768;
 }})()"""
 
 

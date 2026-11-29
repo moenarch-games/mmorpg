@@ -1,4 +1,4 @@
-import { TICK_HZ, type ResourceKind, type ZoneSnapshot } from "../../replication";
+import { TICK_HZ, type ResourceKind, type ProjectionView } from "../../replication";
 import type { SlotState } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../../wasm";
 import type { AbilityRecord, ContentCatalog } from "../catalog";
@@ -11,7 +11,7 @@ export type { SlotCooldown, SlotState } from "../../generated/mmorpg-wasm/mmorpg
  * slot rules (`mmorpg-client-model`, #543), the same the native client draws. None of it decides
  * whether a use succeeds; the zone answers every `UseAbility` itself.
  */
-export function actionBar(snapshot: ZoneSnapshot): SlotState[] {
+export function actionBar(snapshot: ProjectionView): SlotState[] {
   return wasm.actionBar(snapshot);
 }
 
@@ -20,11 +20,11 @@ export function actionBar(snapshot: ZoneSnapshot): SlotState[] {
  * that shows the same projection again (a frame rate above the tick rate, a paused zone) reuses what the bar shows.
  */
 export class ActionBarCache {
-  #snapshot: ZoneSnapshot | null = null;
+  #snapshot: ProjectionView | null = null;
   #decodes = 0;
 
   /** The slots of `snapshot` when it is not the projection last asked about; null when the bar shows it already. */
-  changed(snapshot: ZoneSnapshot): SlotState[] | null {
+  changed(snapshot: ProjectionView): SlotState[] | null {
     if (snapshot === this.#snapshot) {
       return null;
     }

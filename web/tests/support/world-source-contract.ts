@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import type { WorldCommand } from "../../src/command-wire";
-import type { EntityState, ZoneSnapshot } from "../../src/replication";
+import type { ProjectionView } from "../../src/replication";
 import type { WorldSource } from "../../src/world/world-source";
 
-const ownUnit = (entities: readonly EntityState[], player: number) =>
-  entities.find((entity) => entity.kind === "player" && entity.entityId === player);
+const ownUnit = (projection: ProjectionView | null, player: number) =>
+  projection && projection.units.find("player", player) >= 0 ? player : undefined;
 
 /**
  * A source under test plus control of its zone's time. A local zone advances
@@ -46,7 +46,7 @@ export function worldSourceContract(
     const player = await subject.settle(source.join());
     const projection = source.latestProjection();
     expect(projection?.viewerId).toBe(player);
-    expect(ownUnit(projection?.entities ?? [], player)).toBeDefined();
+    expect(ownUnit(projection ?? null, player)).toBeDefined();
     expect(source.shown().kind).toBe("interpolated");
     expect(source.linkState()).toBe("connected");
     source.leave();
@@ -71,7 +71,7 @@ export function worldSourceContract(
     const { source } = subject;
     await subject.settle(source.join());
     const ticks: bigint[] = [];
-    const record = () => ticks.push((source.latestProjection() as ZoneSnapshot).tick);
+    const record = () => ticks.push((source.latestProjection() as ProjectionView).tick);
     record();
     for (const seconds of [0, 0.01, 0.05, 0.05, 0.2]) {
       await pass(subject, seconds);
@@ -98,8 +98,9 @@ export function worldSourceContract(
     const projection = source.latestProjection();
     expect(projection?.viewerId).toBe(player);
     // The refused entry left no unit behind in the world.
-    const players = projection?.entities.filter((entity) => entity.kind === "player");
-    expect(players?.map((entity) => entity.entityId)).toEqual([player]);
+    const units = projection?.units;
+    const players = units ? Array.from({ length: units.count }, (_, index) => index).filter((index) => units.kind(index) === "player") : [];
+    expect(players.map((index) => units!.id(index))).toEqual([player]);
     source.sendCommand({ kind: "jump" });
     source.leave();
   });
@@ -117,7 +118,7 @@ export function worldSourceContract(
     expect(second).not.toBe(first);
     const projection = source.latestProjection();
     expect(projection?.viewerId).toBe(second);
-    expect(ownUnit(projection?.entities ?? [], first)).toBeUndefined();
+    expect(ownUnit(projection ?? null, first)).toBeUndefined();
     source.leave();
   });
 }

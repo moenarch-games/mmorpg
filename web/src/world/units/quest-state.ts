@@ -1,6 +1,6 @@
 import type { WorldCommand } from "../../command-wire";
 import type { ObjectiveView, QuestView as ModelQuestView, TrackerRow } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
-import { questCompleted, ticksFromMs, type QuestMarkerKind, type QuestSheet, type RaidSignal, type SetDownLoad, type ZoneSnapshot } from "../../replication";
+import { questCompleted, ticksFromMs, type QuestMarkerKind, type QuestSheet, type RaidSignal, type SetDownLoad, type ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 import { panelRefusal } from "./hud-texts";
 import type { ContentCatalog, QuestRecord } from "../catalog";
@@ -59,7 +59,7 @@ export function objectiveAt(quest: number, objective: number, count: number): Ob
  * The quest NPC Talk addresses: an explicitly selected NPC only, even without quests; otherwise
  * the nearest projected quest NPC. The zone checks reach.
  */
-export function dialogNpc(snapshot: ZoneSnapshot, catalog: ContentCatalog): QuestNpc | null {
+export function dialogNpc(snapshot: ProjectionView, catalog: ContentCatalog): QuestNpc | null {
   const npc = wasm.dialogNpc(snapshot);
   return npc && { npc: npc.npc, name: catalog.npcs.get(npc.npc)?.name ?? "Quest giver", inReach: npc.inReach };
 }
@@ -122,7 +122,7 @@ export function mechanismInReach(at: readonly number[]): { id: number; name: str
  * The HUD lines of the shrine's seals and wards (#1019): "The shrine's seal: 1 of 2 glyphs set", "The shrine's
  * seal stands open", "Shrine Warden's weak point bared: 12 s" (the shared client model's text).
  */
-export function shrineStatus(snapshot: ZoneSnapshot): string[] {
+export function shrineStatus(snapshot: ProjectionView): string[] {
   return wasm.shrineStatus(snapshot);
 }
 
@@ -240,7 +240,7 @@ export class QuestState {
   }
 
   /** Takes a newer projection: its sheet, if any, and this tick's quest feedback. */
-  update(snapshot: ZoneSnapshot, catalog: ContentCatalog): void {
+  update(snapshot: ProjectionView, catalog: ContentCatalog): void {
     if (snapshot.tick <= this.#tick) {
       return;
     }
@@ -275,7 +275,7 @@ export class QuestState {
         }
       }
     }
-    for (const event of snapshot.events) {
+    for (const event of snapshot.feedback) {
       if (event.kind === "quest-completed") {
         this.#feedback = `${catalog.quests.get(event.quest)?.name ?? "Quest"} completed.`;
         this.#pending = null;

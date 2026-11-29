@@ -1884,18 +1884,218 @@ pub struct ZoneSnapshot {
     pub loads: Vec<SetDownLoad>,
 }
 
+/// The page's per-tick view of an ingested projection (#1009, #1084): the viewer's own state,
+/// its sheets and the events its panels answer. Its units cross beside it as packed records
+/// ([`crate::page_frame`]); projectiles, debris, traps, chat and the other events stay in the
+/// session's store, where the presenters and client rules read them, so the JS objects a tick
+/// materialises do not grow with what the viewer sees.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+#[tsify(missing_as_null, large_number_types_as_bigints)]
+pub struct ProjectionPage {
+    pub zone_id: u32,
+    #[tsify(type = "bigint")]
+    pub tick: u64,
+    #[tsify(type = "bigint")]
+    pub content_revision: u64,
+    pub acknowledged_sequence: u32,
+    /// The player this projection is addressed to ("self").
+    pub viewer_id: u32,
+    /// The projection's id in the page, unique across sessions: the client rules read the
+    /// decoded projection it names instead of the page object (#1257).
+    pub frame: u32,
+    pub viewer: ViewerState,
+    /// Running cooldowns in ability order.
+    pub cooldowns: Vec<CooldownState>,
+    /// The viewer's auras in slot order.
+    pub auras: Vec<AuraState>,
+    /// The viewer's target's own target.
+    pub target_of_target: Option<EntityRef>,
+    pub target_detail: TargetDetail,
+    #[tsify(type = "bigint")]
+    pub inventory_revision: u64,
+    /// Complete self bag; null when unchanged since the previous view, and until an online
+    /// session receives its first bag sheet (#544).
+    pub inventory: Option<Vec<Option<ItemStack>>>,
+    /// Item IDs by equipment slot (0 main hand … 5 feet), null when empty; present exactly with the bag.
+    pub equipment: Option<Vec<Option<u32>>>,
+    /// The equipment's stat totals, present exactly with the equipment.
+    pub stats: Option<StatTotals>,
+    /// Quest log, turned-in quests and NPC markers; null when unchanged since the previous view.
+    pub quests: Option<QuestSheet>,
+    /// Complete eligible selected corpse sheet; null means no current sheet.
+    pub loot: Option<LootView>,
+    /// Every content door's state in ID order, the same for every viewer (#158).
+    pub doors: Vec<DoorState>,
+    /// The ore veins spent at this tick, by their index in `veinSlots()` order (#917).
+    pub depleted_veins: Vec<u32>,
+    /// The night raid's signals while the viewer is near its target (#530); null otherwise.
+    pub raid: Option<RaidSignal>,
+    /// The viewer's party frame and any pending invite (#404); null before it has one.
+    pub party: Option<crate::party::PartyView>,
+    /// The viewer's copy of the boss loot pool (#404); null unless it is eligible.
+    pub depths_loot: Option<DepthsLootView>,
+    /// The events that answer the viewer's own intents, in event order: errors and quest
+    /// progress and completion, which the page's panels read.
+    pub feedback: Vec<ZoneEvent>,
+}
+
 impl From<&core::ZoneSnapshot> for ZoneSnapshot {
     fn from(snapshot: &core::ZoneSnapshot) -> Self {
-        Self::view(snapshot, true, true)
+        let ProjectionPage {
+            zone_id,
+            tick,
+            content_revision,
+            acknowledged_sequence,
+            viewer_id,
+            frame: _,
+            viewer,
+            cooldowns,
+            auras,
+            target_of_target,
+            target_detail,
+            inventory_revision,
+            inventory,
+            equipment,
+            stats,
+            quests,
+            loot,
+            doors,
+            depleted_veins,
+            raid,
+            party,
+            depths_loot,
+            feedback: _,
+        } = ProjectionPage::view(snapshot, true, true, 0);
+        Self {
+            zone_id,
+            tick,
+            content_revision,
+            acknowledged_sequence,
+            viewer_id,
+            viewer,
+            cooldowns,
+            auras,
+            target_of_target,
+            target_detail,
+            inventory_revision,
+            inventory,
+            equipment,
+            stats,
+            quests,
+            loot,
+            doors,
+            pieces: snapshot
+                .pieces
+                .iter()
+                .map(|piece| PieceState {
+                    piece: piece.piece.get(),
+                    stage: piece.stage.into(),
+                })
+                .collect(),
+            depleted_veins,
+            seals: snapshot
+                .seals
+                .iter()
+                .map(|seal| SealState {
+                    piece: seal.piece.get(),
+                    set: seal.set,
+                    open: seal.open,
+                })
+                .collect(),
+            wards: snapshot
+                .wards
+                .iter()
+                .map(|ward| WardState {
+                    mechanism: ward.mechanism.get(),
+                    exposed_until: ward.exposed_until,
+                })
+                .collect(),
+            summoned: snapshot
+                .summoned
+                .iter()
+                .map(|view| SummonedState {
+                    id: view.id,
+                    kind: view.kind.into(),
+                    centre: view.centre,
+                    facing: view.facing,
+                    health_percent: view.health_percent,
+                })
+                .collect(),
+            traps: snapshot
+                .traps
+                .iter()
+                .map(|view| TrapState {
+                    id: view.id.get(),
+                    age: view.age,
+                })
+                .collect(),
+            raid,
+            party,
+            depths_loot,
+            events: snapshot.events.iter().copied().map(Into::into).collect(),
+            chat: snapshot.chat.iter().map(Into::into).collect(),
+            entities: snapshot.entities.iter().map(Into::into).collect(),
+            projectiles: snapshot
+                .projectiles
+                .iter()
+                .map(|projectile| {
+                    let [x, y, z] = projectile.position;
+                    ProjectileState {
+                        id: projectile.id,
+                        kind: projectile.kind.into(),
+                        x,
+                        y,
+                        z,
+                        yaw: projectile.yaw,
+                        pitch: projectile.pitch,
+                        stuck: projectile.stuck,
+                        burst: projectile.burst,
+                    }
+                })
+                .collect(),
+            debris: snapshot
+                .debris
+                .iter()
+                .map(|debris| {
+                    let [x, y, z] = debris.position;
+                    DebrisState {
+                        id: debris.id,
+                        kind: debris.kind.into(),
+                        piece: debris.piece,
+                        x,
+                        y,
+                        z,
+                        rotation: debris.rotation,
+                        age: debris.age,
+                    }
+                })
+                .collect(),
+            loads: snapshot
+                .loads
+                .iter()
+                .map(|load| {
+                    let [x, y, z] = load.at;
+                    SetDownLoad {
+                        kind: load.kind.into(),
+                        own: load.own,
+                        x,
+                        y,
+                        z,
+                        facing: load.facing,
+                    }
+                })
+                .collect(),
+        }
     }
 }
 
-impl ZoneSnapshot {
-    /// The page's view of `snapshot` (#1009): without the bag sheet (inventory, equipment and
-    /// stats null) unless `bag`, and without the quest sheet unless `quests`, so a sheet the
-    /// page already holds is not converted again.
+impl ProjectionPage {
+    /// The page's view of `snapshot`, projection `frame` of the page (#1009, #1084): without the
+    /// bag sheet (inventory, equipment and stats null) unless `bag`, and without the quest sheet
+    /// unless `quests`, so a sheet the page already holds is not converted again.
     #[must_use]
-    pub fn view(snapshot: &core::ZoneSnapshot, bag: bool, quests: bool) -> Self {
+    pub fn view(snapshot: &core::ZoneSnapshot, bag: bool, quests: bool, frame: u32) -> Self {
         let viewer = &snapshot.viewer;
         let [min, max] = viewer.damage;
         Self {
@@ -1904,6 +2104,7 @@ impl ZoneSnapshot {
             content_revision: snapshot.content_revision,
             acknowledged_sequence: snapshot.acknowledged_sequence,
             viewer_id: snapshot.viewer_id,
+            frame,
             viewer: ViewerState {
                 copper: viewer.copper,
                 experience: viewer.experience,
@@ -2033,51 +2234,7 @@ impl ZoneSnapshot {
                     open: door.open,
                 })
                 .collect(),
-            pieces: snapshot
-                .pieces
-                .iter()
-                .map(|piece| PieceState {
-                    piece: piece.piece.get(),
-                    stage: piece.stage.into(),
-                })
-                .collect(),
             depleted_veins: snapshot.depleted_veins.clone(),
-            seals: snapshot
-                .seals
-                .iter()
-                .map(|seal| SealState {
-                    piece: seal.piece.get(),
-                    set: seal.set,
-                    open: seal.open,
-                })
-                .collect(),
-            wards: snapshot
-                .wards
-                .iter()
-                .map(|ward| WardState {
-                    mechanism: ward.mechanism.get(),
-                    exposed_until: ward.exposed_until,
-                })
-                .collect(),
-            summoned: snapshot
-                .summoned
-                .iter()
-                .map(|view| SummonedState {
-                    id: view.id,
-                    kind: view.kind.into(),
-                    centre: view.centre,
-                    facing: view.facing,
-                    health_percent: view.health_percent,
-                })
-                .collect(),
-            traps: snapshot
-                .traps
-                .iter()
-                .map(|view| TrapState {
-                    id: view.id.get(),
-                    age: view.age,
-                })
-                .collect(),
             party: snapshot
                 .party
                 .as_ref()
@@ -2093,58 +2250,19 @@ impl ZoneSnapshot {
                 scouted: raid.scouted,
                 standing: raid.standing,
             }),
-            events: snapshot.events.iter().copied().map(Into::into).collect(),
-            chat: snapshot.chat.iter().map(Into::into).collect(),
-            entities: snapshot.entities.iter().map(Into::into).collect(),
-            projectiles: snapshot
-                .projectiles
+            feedback: snapshot
+                .events
                 .iter()
-                .map(|projectile| {
-                    let [x, y, z] = projectile.position;
-                    ProjectileState {
-                        id: projectile.id,
-                        kind: projectile.kind.into(),
-                        x,
-                        y,
-                        z,
-                        yaw: projectile.yaw,
-                        pitch: projectile.pitch,
-                        stuck: projectile.stuck,
-                        burst: projectile.burst,
-                    }
+                .filter(|event| {
+                    matches!(
+                        event,
+                        core::ZoneEvent::Error { .. }
+                            | core::ZoneEvent::QuestProgress { .. }
+                            | core::ZoneEvent::QuestCompleted { .. }
+                    )
                 })
-                .collect(),
-            debris: snapshot
-                .debris
-                .iter()
-                .map(|debris| {
-                    let [x, y, z] = debris.position;
-                    DebrisState {
-                        id: debris.id,
-                        kind: debris.kind.into(),
-                        piece: debris.piece,
-                        x,
-                        y,
-                        z,
-                        rotation: debris.rotation,
-                        age: debris.age,
-                    }
-                })
-                .collect(),
-            loads: snapshot
-                .loads
-                .iter()
-                .map(|load| {
-                    let [x, y, z] = load.at;
-                    SetDownLoad {
-                        kind: load.kind.into(),
-                        own: load.own,
-                        x,
-                        y,
-                        z,
-                        facing: load.facing,
-                    }
-                })
+                .copied()
+                .map(Into::into)
                 .collect(),
         }
     }
@@ -2908,9 +3026,10 @@ pub fn decode_snapshot_js(payload: &[u8]) -> Result<Ts<ZoneSnapshot>, JsError> {
     Ok(decode_snapshot(payload).map_err(js_error)?.into_ts()?)
 }
 
-/// A projection a session's `ProjectionStore` ingested (#1009): the id the unit presenter
-/// reads it by, and the page's view, whose bag and quest sheets are left null when unchanged.
-#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+/// A projection a session's `ProjectionStore` ingested (#1009, #1084): the id the unit presenter
+/// reads it by, the page's view, whose bag and quest sheets are left null when unchanged, and
+/// its units as packed records ([`crate::page_frame`]).
+#[derive(Clone, Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null, large_number_types_as_bigints)]
 pub struct IngestedProjection {
@@ -2920,7 +3039,12 @@ pub struct IngestedProjection {
     pub bag: bool,
     /// Whether `snapshot` carries the quest sheet; otherwise the page keeps its last copy.
     pub quests: bool,
-    pub snapshot: ZoneSnapshot,
+    pub snapshot: ProjectionPage,
+    /// The projection's units in priority order (the viewer, its target, then nearest first),
+    /// `page_frame::UNIT_WORDS` words each, copied out once.
+    #[serde(with = "serde_wasm_bindgen::preserve")]
+    #[tsify(type = "Int32Array")]
+    pub units: JsValue,
 }
 
 impl From<crate::projections::Ingested> for IngestedProjection {
@@ -2930,8 +3054,28 @@ impl From<crate::projections::Ingested> for IngestedProjection {
             bag: ingested.bag,
             quests: ingested.quests,
             snapshot: ingested.view,
+            units: JsValue::from(ingested.units),
         }
     }
+}
+
+/// `records`' units packed as one ingest packs them (#1084): the page's stand-in for units it
+/// did not ingest, such as a test's.
+#[wasm_bindgen(js_name = packUnits)]
+pub fn pack_units_js(
+    #[wasm_bindgen(unchecked_param_type = "readonly EntityState[]")] records: JsValue,
+) -> Result<Vec<i32>, JsError> {
+    let records: Vec<EntityState> = serde_wasm_bindgen::from_value(records)?;
+    let units: Vec<core::EntitySnapshot> = records.iter().map(Into::into).collect();
+    Ok(crate::page_frame::pack_units(&units))
+}
+
+/// The whole unit one packed record describes (#1084), for the page's rare read of a record.
+#[wasm_bindgen(js_name = unitRecord)]
+pub fn unit_record_js(record: &[i32]) -> Result<Ts<EntityState>, JsError> {
+    Ok(crate::page_frame::unpack_unit(record)
+        .map_err(|error| JsError::new(&error))?
+        .into_ts()?)
 }
 
 /// Encodes a projection with the Rust encoder (tests feed the browser real bytes with it).

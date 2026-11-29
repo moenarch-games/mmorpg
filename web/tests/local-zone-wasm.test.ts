@@ -17,6 +17,7 @@ import { buildSceneryScene } from "../src/world/scenery-nodes";
 import { MemoryLocks, MemoryStorage, testCharacters } from "./support/local-characters";
 import { localZoneModule } from "./support/local-zone-module";
 import { immediate, worldSourceContract } from "./support/world-source-contract";
+import { chatOf, entitiesOf, eventsOf } from "./support/snapshots";
 
 // Builds crates/mmorpg-wasm for wasm32 and runs wasm-bindgen, like `bun run build`.
 const wasm = await localZoneModule();
@@ -32,7 +33,7 @@ const mapTest = test.skip;
 
 function self(source: LocalZoneSource): EntityState {
   const projection = source.latestProjection();
-  const entity = projection?.entities.find((candidate) => candidate.kind === "player" && candidate.entityId === projection.viewerId);
+  const entity = projection && entitiesOf(projection).find((candidate) => candidate.kind === "player" && candidate.entityId === projection.viewerId);
   if (!entity) {
     throw new Error("The viewer is missing from its projection");
   }
@@ -46,9 +47,9 @@ const CAVE_SPIDERS = [656, 657, 658];
 const t30 = (ticks: number) => (ticks * TICK_HZ) / 30;
 
 /** The yaw (65 536 steps a turn, 0 toward +Z, a quarter toward +X) from the viewer to creature `id`, or 0 out of view. */
-function yawToward(projection: ZoneSnapshot, id: number): number {
-  const me = projection.entities[0];
-  const unit = projection.entities.find((entity) => entity.kind === "creature" && entity.entityId === id);
+function yawToward(entities: readonly EntityState[], id: number): number {
+  const me = entities[0];
+  const unit = entities.find((entity) => entity.kind === "creature" && entity.entityId === id);
   if (!me || !unit) {
     return 0;
   }
@@ -97,7 +98,7 @@ describe("WASM local zone host", () => {
             && Math.hypot(entity.position[0] - me.position[0], entity.position[2] - me.position[2]) < 160);
           if (foe && tick % 15 === 0) {
             walking = false;
-            send({ kind: "swing", facing: yawToward(view, foe.entityId) });
+            send({ kind: "swing", facing: yawToward(view.entities, foe.entityId) });
           } else if (!foe && !walking) {
             walking = true;
             send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
@@ -148,7 +149,7 @@ describe("WASM local zone host", () => {
       }
       // Keep pressing attack at the wolf (#517), aimed where the viewer sees it.
       if (tick >= 1514 && tick < 2730 && (tick - 1514) % 30 === 0) {
-        source.sendCommand({ kind: "swing", facing: yawToward(source.latestProjection()!, 108) });
+        source.sendCommand({ kind: "swing", facing: yawToward(entitiesOf(source.latestProjection()!), 108) });
       }
       run(source, 1);
     }
@@ -162,7 +163,7 @@ describe("WASM local zone host", () => {
     expect(sheet).toEqual({ creatureId: 108, diedAt: 2715n, money: 2, item: { itemId: 1, quantity: 2 }, questItem: null });
     source.sendCommand({ kind: "loot", creatureId: sheet.creatureId, diedAt: sheet.diedAt + 1n });
     run(source, 1);
-    expect(source.latestProjection()?.events).toContainEqual({ kind: "error", code: "invalid-loot", target: { kind: "creature", id: 108 } });
+    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "invalid-loot", target: { kind: "creature", id: 108 } });
     expect(source.latestProjection()?.loot).toEqual(sheet);
     loot.update(source.latestProjection()!);
     const claim = loot.claimIntent();
@@ -193,7 +194,7 @@ describe("WASM local zone host", () => {
     expect(bag.slots?.[0]).toEqual({ itemId: 1, quantity: 5 });
     source.sendCommand({ kind: "loot", creatureId: sheet.creatureId, diedAt: sheet.diedAt });
     run(source, 1);
-    expect(source.latestProjection()?.events).toContainEqual({ kind: "error", code: "empty-loot", target: { kind: "creature", id: 108 } });
+    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "empty-loot", target: { kind: "creature", id: 108 } });
     expect(source.latestProjection()?.viewer.copper).toBe(2);
     source.leave();
     loot.reset();
@@ -251,8 +252,8 @@ describe("WASM local zone host", () => {
     // Feedback answers the bag's own pending intent.
     source.sendCommand(bag.move(15, 1, 1)!);
     const refused = source.advance(4 / TICK_HZ);
-    expect(refused[0]?.events).toContainEqual({ kind: "error", code: "invalid-inventory-move", target: null });
-    expect(refused[3]?.events).toEqual([]);
+    expect(eventsOf(refused[0])).toContainEqual({ kind: "error", code: "invalid-inventory-move", target: null });
+    expect(eventsOf(refused[3])).toEqual([]);
     for (const view of refused) {
       bag.update(view);
     }
@@ -274,7 +275,7 @@ describe("WASM local zone host", () => {
     expect(changed?.inventory?.[15]).toEqual({ itemId: 1, quantity: 2 });
     source.sendCommand({ kind: "move-item", source: 15, destination: 1, quantity: 1 });
     run(source, 1);
-    expect(source.latestProjection()?.events).toContainEqual({ kind: "error", code: "invalid-inventory-move", target: null });
+    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "invalid-inventory-move", target: null });
     // The refusal leaves the bag and its revision; the local host sends the bag every tick (#544).
     expect(source.latestProjection()?.inventoryRevision).toBe(2n);
     expect(source.latestProjection()?.inventory).toEqual(changed?.inventory);
@@ -299,7 +300,7 @@ describe("WASM local zone host", () => {
     expect(equipped?.viewer.damage).toEqual({ min: 4, max: 7 });
     source.sendCommand({ kind: "equip-item", bagSlot: 0 });
     run(source, 1);
-    expect(source.latestProjection()?.events).toContainEqual({ kind: "error", code: "not-equippable", target: null });
+    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "not-equippable", target: null });
     source.sendCommand({ kind: "unequip-item", equipmentSlot: 0 });
     run(source, 1);
     expect(source.latestProjection()?.equipment).toEqual(Array(6).fill(null));
@@ -311,10 +312,10 @@ describe("WASM local zone host", () => {
     source.sendCommand({ kind: "chat", channel: "say", text: "Hail, Greyhaven!" });
     source.sendCommand({ kind: "chat", channel: "yell", text: "Too soon" });
     run(source, 1);
-    expect(source.latestProjection()?.chat).toEqual([{ speaker: player, channel: "say", text: "Hail, Greyhaven!" }]);
-    expect(source.latestProjection()?.events).toContainEqual({ kind: "error", code: "chat-throttled", target: null });
+    expect(chatOf(source.latestProjection())).toEqual([{ speaker: player, channel: "say", text: "Hail, Greyhaven!" }]);
+    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "chat-throttled", target: null });
     run(source, 1);
-    expect(source.latestProjection()?.chat).toEqual([]);
+    expect(chatOf(source.latestProjection())).toEqual([]);
   });
 
   test("the real vendor sells and buys back at the inn's counter", async () => {
@@ -325,7 +326,7 @@ describe("WASM local zone host", () => {
     // Out of reach on the spawn plaza.
     source.sendCommand({ kind: "sell-item", npc: 3, bagSlot: 0, quantity: 3 });
     run(source, 1);
-    expect(source.latestProjection()?.events).toContainEqual({ kind: "error", code: "out-of-range", target: { kind: "npc", id: 3 } });
+    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "out-of-range", target: { kind: "npc", id: 3 } });
     // The vendor-resume scenario's route: east along the plaza, north to the inn door, open it,
     // then in and along the room to Bram Tolliver behind his bar.
     const walk = (facing: number, ticks: number) => {
@@ -350,7 +351,7 @@ describe("WASM local zone host", () => {
     expect(source.latestProjection()?.inventory?.[0]).toBeNull();
     source.sendCommand({ kind: "buy-item", npc: 3, offer: 0, quantity: 1 });
     run(source, 1);
-    expect(source.latestProjection()?.events).toContainEqual({ kind: "error", code: "not-enough-money", target: { kind: "npc", id: 3 } });
+    expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "not-enough-money", target: { kind: "npc", id: 3 } });
     source.sendCommand({ kind: "sell-item", npc: 3, bagSlot: 1, quantity: 1 });
     source.sendCommand({ kind: "buy-item", npc: 3, offer: 0, quantity: 1 });
     run(source, 1);
@@ -652,7 +653,7 @@ describe("WASM local zone combat intents", () => {
       source.sendCommand(useAbilitySlot(slot, projection, catalog)!);
     }
     run(source, 1);
-    expect(source.latestProjection()?.events).toEqual([
+    expect(eventsOf(source.latestProjection())).toEqual([
       { kind: "cast-started", source: { kind: "player", id: 1 }, target: null, ability: 9, ticks: ticksFromMs(2_000) },
       { kind: "error", code: "not-learned", target: null },
     ]);
@@ -666,7 +667,7 @@ describe("WASM local zone combat intents", () => {
       // A fresh Warden has no Rage yet; the zone, not the client, refuses the swing.
       source.sendCommand({ kind: "directed-strike", ability: 1, facing: 0, aim: { side: "left", height: "high" } });
       run(source, 1);
-      expect(source.latestProjection()?.events).toEqual([{ kind: "error", code, target: null }]);
+      expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code, target: null }]);
     }
   });
 
@@ -674,10 +675,10 @@ describe("WASM local zone combat intents", () => {
     const { source, catalog } = createLocalWorld(wasm, testCharacters());
     await source.join();
     const projection = source.latestProjection();
-    const npcs = projection?.entities.filter((entity) => entity.kind === "npc") ?? [];
+    const npcs = entitiesOf(projection!).filter((entity) => entity.kind === "npc");
     expect(npcs.length).toBeGreaterThan(0);
     // Only breakable props (#288) stand near the plaza; no creature that fights.
-    expect(projection?.entities.some((entity) => entity.kind === "creature" && catalog.creatureTemplates.get(entity.appearance)?.prop === null)).toBe(false);
+    expect(entitiesOf(projection!).some((entity) => entity.kind === "creature" && catalog.creatureTemplates.get(entity.appearance)?.prop === null)).toBe(false);
     const guard = npcs[0]!;
     expect(catalog.npcs.has(guard.entityId)).toBe(true);
     expect(guard.flags.attackable).toBe(false);
@@ -691,17 +692,17 @@ describe("WASM local zone combat intents", () => {
     const viewer = { kind: "player", id: refused!.viewerId } as const;
     // The basic strike winds up first and lands on its contact tick (#885).
     const contact = 15;
-    expect(refused?.events).toEqual([{ kind: "strike-began", source: viewer, family: "sword", variant: "first", contact }]);
+    expect(eventsOf(refused)).toEqual([{ kind: "strike-began", source: viewer, family: "sword", variant: "first", contact }]);
     const landed: ZoneSnapshot["events"][number][] = [];
     for (let tick = 0; tick < contact; tick += 1) {
       run(source, 1);
-      landed.push(...(source.latestProjection()?.events ?? []));
+      landed.push(...(eventsOf(source.latestProjection()) ?? []));
     }
     expect(landed).toEqual([{ kind: "attack-performed", source: viewer, target: null }]);
     source.sendCommand({ kind: "release-spirit" });
     source.sendCommand({ kind: "select-target", target: null });
     run(source, 1);
-    expect(source.latestProjection()?.events).toEqual([{ kind: "error", code: "not-dead", target: null }]);
+    expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "not-dead", target: null }]);
     expect(source.latestProjection()?.viewer.target).toBeNull();
   });
 
@@ -735,7 +736,7 @@ describe("WASM local zone combat intents", () => {
     expect(trackerRows(quests.sheet!).map((row) => row.text)).toEqual(["The Wolfrun Cart", "  · Explore Wolfrun Woods", "  · Supply Sack: 0/3"]);
     source.sendCommand({ kind: "complete-quest", npc: 1, quest: 1, choice: 0 });
     run(source, 1);
-    expect(source.latestProjection()?.events).toEqual([{ kind: "error", code: "invalid-quest", target: { kind: "npc", id: 1 } }]);
+    expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "invalid-quest", target: { kind: "npc", id: 1 } }]);
     source.sendCommand(quests.abandon(1)!);
     run(source, 1);
     quests.update(source.latestProjection()!, catalog);
@@ -751,10 +752,10 @@ describe("WASM local zone combat intents", () => {
       expect(() => source.sendCommand({ kind: "cancel-cast" })).not.toThrow();
     }
     run(source, 1);
-    expect(source.latestProjection()?.events).toEqual([{ kind: "error", code: "too-many-intents", target: null }]);
+    expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "too-many-intents", target: null }]);
     source.sendCommand({ kind: "cancel-cast" });
     run(source, 1);
-    expect(source.latestProjection()?.events).toEqual([]);
+    expect(eventsOf(source.latestProjection())).toEqual([]);
   });
 });
 

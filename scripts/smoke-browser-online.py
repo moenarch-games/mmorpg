@@ -383,10 +383,10 @@ class OnlineAcceptance(unittest.TestCase):
                 return projections;
               };
               const record = () => {
-                const d = window.__valeDebug, p = d.worldSource().latestProjection();
+                const d = window.__valeDebug, p = d.complete(d.worldSource().latestProjection());
                 if (p) window.__actionSamples.push({
                   tick: Number(p.tick), viewerId: p.viewerId, health: p.viewer.health,
-                  inCombat: p.viewer.inCombat, events: observed.splice(0).flatMap(snapshot => snapshot.events.map(e => ({...e}))),
+                  inCombat: p.viewer.inCombat, events: observed.splice(0).flatMap(snapshot => window.__valeDebug.complete(snapshot).events.map(e => ({...e}))),
                   nodes: window.__acceptanceNodes(`unit-player-${window.__observedActor ?? p.viewerId}`),
                   effects: d.presentationFrame().effectNodes,
                   combatText: [...document.querySelectorAll('.combat-text-entry')].map(e => e.textContent),
@@ -501,7 +501,7 @@ class OnlineAcceptance(unittest.TestCase):
           source.advance = (...args) => { const projections = advance(...args); observed.push(...projections); return projections; };
           const record = () => {
             window.__windup.push({at: performance.now(), animation: window.__valeDebug.viewerAnimation(),
-              events: observed.splice(0).flatMap(snapshot => snapshot.events.filter(e => e.kind === 'error' || e.kind === 'ability-used').map(e => ({...e})))});
+              events: observed.splice(0).flatMap(snapshot => window.__valeDebug.complete(snapshot).events.filter(e => e.kind === 'error' || e.kind === 'ability-used').map(e => ({...e})))});
             if (window.__windup.length > 4000) window.__windup.shift();
             requestAnimationFrame(record);
           };

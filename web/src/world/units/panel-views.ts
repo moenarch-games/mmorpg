@@ -1,4 +1,4 @@
-import type { ZoneSnapshot } from "../../replication";
+import type { ProjectionView } from "../../replication";
 import type { MinimapRules, PanelViews } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../../wasm";
 
@@ -13,11 +13,11 @@ export type {
  * derived once per projection, however many frames and panels show it (Atlas 7.1.i1256): every panel asking about
  * the same projection object shares one call.
  */
-let latest: { snapshot: ZoneSnapshot; views: PanelViews } | null = null;
+let latest: { snapshot: ProjectionView; views: PanelViews } | null = null;
 let reads = 0;
 
 /** The panel views of `snapshot`. */
-export function panelViews(snapshot: ZoneSnapshot): PanelViews {
+export function panelViews(snapshot: ProjectionView): PanelViews {
   if (latest?.snapshot !== snapshot) {
     reads += 1;
     latest = { snapshot, views: wasm.panelViews(snapshot) };

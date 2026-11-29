@@ -11,7 +11,7 @@ import type {
 import type { WorldCommand } from "../command-wire";
 import { entityKey, sameEntity } from "../entity-ref";
 import type { EntityRef } from "../entity-ref";
-import { ingestedProjection, type EntityState, type QuestSheet, type StrikeHeight, type ZoneSnapshot } from "../replication";
+import { ingestedProjection, viewerIndex, type QuestSheet, type StrikeHeight, type ProjectionView, type UnitRecords } from "../replication";
 import { DebugOverlay, FrameRate } from "./debug-overlay";
 import { ENVIRONMENT, environmentAt } from "./environment";
 import { wasm } from "../wasm";
@@ -145,7 +145,7 @@ function readWheelUsage(): string | null {
 }
 
 /** A targeting or attack intent, resolved against the latest projection when it is sent. */
-export type Intent = (projection: ZoneSnapshot) => WorldCommand | null;
+export type Intent = (projection: ProjectionView) => WorldCommand | null;
 
 /** Outside every named area the HUD names the zone itself. */
 const ZONE_NAME = "Greyhaven Vale";
@@ -250,9 +250,9 @@ const NO_DRESSED = new Uint32Array();
 const STREAM_RADIUS_UNITS = 6_000;
 
 /** The viewer's feet XZ in a projection. */
-function entitiesSelf(projection: ZoneSnapshot): [number, number] | null {
-  const self = projection.entities.find((entity) => entity.kind === "player" && entity.entityId === projection.viewerId);
-  return self ? [self.position[0], self.position[2]] : null;
+function entitiesSelf(projection: ProjectionView): [number, number] | null {
+  const self = viewerIndex(projection);
+  return self >= 0 ? [projection.units.x(self), projection.units.z(self)] : null;
 }
 
 type Bounds = { minXz: readonly [number, number]; maxXz: readonly [number, number] };
@@ -400,9 +400,9 @@ class WorldFrame {
   now = 0;
   scene!: SceneryScene;
   sceneryFrame!: SceneryFrame;
-  received: readonly ZoneSnapshot[] = [];
+  received: readonly ProjectionView[] = [];
   connected = false;
-  projection!: ZoneSnapshot;
+  projection!: ProjectionView;
   /** The zone tick whose hour lights the frame. */
   tick = 0n;
   animate = false;
@@ -502,7 +502,7 @@ export class WorldView {
   readonly #raidSmoke = new RaidSmoke();
   readonly #raidSigns = new RaidSigns();
   /** The latest projection's minimap dot classes by entity key (#1280). */
-  #dots: { projection: ZoneSnapshot | null; classes: ReadonlyMap<string, MinimapDotClass> } = { projection: null, classes: new Map() };
+  #dots: { projection: ProjectionView | null; classes: ReadonlyMap<string, MinimapDotClass> } = { projection: null, classes: new Map() };
   /** The raided barn's roof centre and smoke span in metres, by objective (#530). */
   #raidRoof: { key: string; top: [number, number, number]; span: [number, number] } | null = null;
   /** The raid sites (#530, #1019): disturbance circles and aftermath aid task spots (#531), from the scenery. */
@@ -510,14 +510,14 @@ export class WorldView {
   /** The night raid target's forewarning spots (#532), from the scenery. */
   #raidPrep: RaidPrepSpots | null = null;
   /** The shared Interact ladder's answer for the touch button (#1252), kept per projection and quest sheet. */
-  #touchNext: { projection: ZoneSnapshot | null; sheet: QuestSheet | null; next: InteractPress | null } = { projection: null, sheet: null, next: null };
+  #touchNext: { projection: ProjectionView | null; sheet: QuestSheet | null; next: InteractPress | null } = { projection: null, sheet: null, next: null };
   #restClip: (kind: ImportedModelKind) => string = () => { throw new Error("No world is loaded."); };
   /** Whether the player figure's rest clips are known (`prefetchPlayer` or a loaded world), so the stage can draw it (#1331). */
   #figureKnown = false;
   /** Models loaded so far with their clip lengths, replayed into each new presenter. */
   readonly #loadedModels: [ImportedModelKind, [string, number][], string | null][] = [];
   /** The shared unit presenter (#184) of the current viewer. */
-  #units: { viewerId: number; units: SharedUnits; pushed: ZoneSnapshot | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean } | null = null;
+  #units: { viewerId: number; units: SharedUnits; pushed: ProjectionView | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean } | null = null;
   /** Combat sounds (#447), once the bundle loaded; silent until then. */
   #sound: WorldSound | null = null;
   #audioPreferences: AudioPreferences | null = null;
@@ -671,7 +671,7 @@ export class WorldView {
   /** The viewer's projected unit as last drawn, for debug readouts. */
   #lastSelf: { x: number; z: number; facing: number } | null = null;
   /** The projection the last frame drew, for debug readouts. */
-  #lastProjection: ZoneSnapshot | null = null;
+  #lastProjection: ProjectionView | null = null;
   /** The first frame of a session picks a heading whose view is not inside a building. */
   #framePending = false;
   /** The staged frame (#1060): its work counters, render-root registry, panel gate and reused context. */
@@ -679,7 +679,7 @@ export class WorldView {
   readonly #rootRegistry = new RootRegistry(this.#frameWork);
   /** The registry rebuilt since its roots were last compared with the submitted set. */
   #rootsStale = true;
-  readonly #panelGate = new PanelGate<ZoneSnapshot>();
+  readonly #panelGate = new PanelGate<ProjectionView>();
   readonly #frame = new WorldFrame();
   readonly #stages = new FrameStages<WorldFrame>([
     { stage: "input", update: (frame) => this.#inputStage(frame) },
@@ -1485,7 +1485,7 @@ export class WorldView {
   }
 
   /** The aim's expected landing (#649), drawn over the ground ahead: a non-authoritative aid. */
-  #showAimLanding(projection: ZoneSnapshot, unitsPerMetre: number): void {
+  #showAimLanding(projection: ProjectionView, unitsPerMetre: number): void {
     if (this.#mouse.owner() !== "aim") { return; }
     const landing = this.#mouse.aimLanding(projection, this.#orbit.facing());
     if (!landing) { return; }
@@ -1570,7 +1570,7 @@ export class WorldView {
   }
 
   /** Starts a session: fresh camera, intent and animation state. */
-  enter(input: WorldInput, projection: ZoneSnapshot | null): void {
+  enter(input: WorldInput, projection: ProjectionView | null): void {
     // Whatever the selection screen prebuilt stays (#855); nothing more is built for it in the world.
     this.#prebuild.pause();
     this.#selectionKeep = null;
@@ -1581,8 +1581,8 @@ export class WorldView {
     this.#cameraMode = { kind: "free-look" };
     this.#updatePointerOwner();
     // Keep the zone's facing: the first intent must not turn a character that entered facing elsewhere.
-    const own = projection?.entities.find((entity) => entity.kind === "player" && entity.entityId === projection.viewerId);
-    this.#movementFacing = own?.facing ?? this.#orbit.facing();
+    const own = projection ? viewerIndex(projection) : -1;
+    this.#movementFacing = projection && own >= 0 ? projection.units.facing(own) : this.#orbit.facing();
     this.#endDrag();
     this.#outbox.reset(this.#input(input));
     this.#resetUnits();
@@ -1876,7 +1876,7 @@ export class WorldView {
       return;
     }
     const target: EntityRef = { kind: "npc", id: npc };
-    this.queueIntent((projection) => projection.entities.some((entity) => entity.kind === "npc" && entity.entityId === npc)
+    this.queueIntent((projection) => projection.units.find("npc", npc) >= 0
       ? { kind: "select-target", target } : null, (sequence) => {
       if (sequence !== null) {
         this.#pendingNpc = { target, sequence };
@@ -2207,17 +2207,18 @@ export class WorldView {
     const anchors = frame.anchors;
     anchors.clear();
     let self: FrameSelf | null = null;
+    const records = presented.records;
     for (const unit of presented.units) {
-      const entity = unit.state;
-      if (!entity) { continue; }
+      const record = unit.record;
+      if (record < 0) { continue; }
       const placement = { x: unit.feet[0], feetY: unit.feet[1], z: unit.feet[2], yawRadians: unit.yaw };
       anchors.set(entityKey(unit.entity), placement);
-      projected.push(projectedUnit(entity, placement, catalog));
-      if (entity.kind === "player" && entity.entityId === projection.viewerId) {
+      projected.push(projectedUnit(records, record, placement, catalog));
+      if (records.is(record, "player", projection.viewerId)) {
         self = { focus: [unit.feet[0], unit.centreY, unit.feet[2]], x: unit.feet[0], feetY: unit.feet[1], z: unit.feet[2], facing: unit.yaw };
-        this.#showArea(scenery.areaAt(entity.position[0], entity.position[2])?.name ?? this.#zoneName);
+        this.#showArea(scenery.areaAt(records.x(record), records.z(record))?.name ?? this.#zoneName);
       } else {
-        others.push(this.#minimapUnit(entity, unitsPerMetre, dots));
+        others.push(this.#minimapUnit(records, record, unitsPerMetre, dots));
       }
     }
     frame.others = others;
@@ -2231,7 +2232,7 @@ export class WorldView {
       if (unit) { this.#impacts.spawn(cue.family, intensity, [unit.feet[0], unit.centreY, unit.feet[2]], now); }
     }
     this.#impacts.update(now);
-    const roof = this.#roofOf(projection.raid ? (this.#raidSite(projection.entities[0]?.position)?.area ?? null) : null, scenery.scenery);
+    const roof = this.#roofOf(projection.raid ? (this.#raidSite(projection.units.count > 0 ? projection.units.position(0) : null)?.area ?? null) : null, scenery.scenery);
     this.#raidSmoke.update(projection.raid, roof?.top ?? null, roof?.span ?? [0, 0], now);
     frame.unitNodes = this.#plan ? NO_NODES : presented.nodes;
     profilePhase("units");
@@ -2463,7 +2464,7 @@ export class WorldView {
     this.#sound?.reset();
   }
 
-  #pushProjection(units: SharedUnits, projection: ZoneSnapshot): void {
+  #pushProjection(units: SharedUnits, projection: ProjectionView): void {
     const ingested = ingestedProjection(projection);
     if (ingested && this.#units) {
       units.push(ingested, this.#seconds);
@@ -2472,23 +2473,27 @@ export class WorldView {
   }
 
   /** Screen anchors above every projected NPC, from the camera this frame drew with. */
-  #markerPoints(anchors: ReadonlyMap<string, { x: number; feetY: number; z: number }>, projection: ZoneSnapshot): MarkerPoint[] {
+  #markerPoints(anchors: ReadonlyMap<string, { x: number; feetY: number; z: number }>, projection: ProjectionView): MarkerPoint[] {
     const canvas = this.#elements.canvas;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const point = new THREE.Vector3();
-    return projection.entities.flatMap((entity) => {
-      if (entity.kind !== "npc") {
-        return [];
+    const units = projection.units;
+    const points: MarkerPoint[] = [];
+    for (let index = 0; index < units.count; index += 1) {
+      if (units.kind(index) !== "npc") {
+        continue;
       }
-      const anchor = anchors.get(entityKey({ kind: "npc", id: entity.entityId }));
+      const npc = units.id(index);
+      const anchor = anchors.get(entityKey({ kind: "npc", id: npc }));
       if (!anchor) {
-        return [];
+        continue;
       }
       point.set(anchor.x, anchor.feetY + MARKER_HEIGHT_METRES, anchor.z).project(this.#camera);
       const onScreen = point.z > -1 && point.z < 1 && Math.abs(point.x) <= 1.05 && Math.abs(point.y) <= 1.05;
-      return [{ npc: entity.entityId, x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height, onScreen }];
-    });
+      points.push({ npc, x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height, onScreen });
+    }
+    return points;
   }
 
   /** The raid site a player whose position is `at` (units) sees (#1019): the nearest; the night raid target without one. */
@@ -2519,13 +2524,13 @@ export class WorldView {
     return this.#raidRoof;
   }
 
-  #minimapUnit(entity: EntityState, unitsPerMetre: number, dots: ReadonlyMap<string, MinimapDotClass>): MinimapUnit {
-    const dot = dots.get(entityKey({ kind: entity.kind, id: entity.entityId })) ?? (entity.flags.dead ? "dead" : "neutral");
-    return { x: entity.position[0] / unitsPerMetre, z: entity.position[2] / unitsPerMetre, dot };
+  #minimapUnit(units: UnitRecords, index: number, unitsPerMetre: number, dots: ReadonlyMap<string, MinimapDotClass>): MinimapUnit {
+    const dot = dots.get(entityKey({ kind: units.kind(index), id: units.id(index) })) ?? (units.has(index, "dead") ? "dead" : "neutral");
+    return { x: units.x(index) / unitsPerMetre, z: units.z(index) / unitsPerMetre, dot };
   }
 
   /** Each projected unit's minimap dot class (`mmorpg-client-model`'s `minimap::dot_class`, #1280), once per projection. */
-  #minimapDots(projection: ZoneSnapshot): ReadonlyMap<string, MinimapDotClass> {
+  #minimapDots(projection: ProjectionView): ReadonlyMap<string, MinimapDotClass> {
     if (this.#dots.projection !== projection) {
       this.#dots = { projection, classes: new Map(panelViews(projection).minimapDots.map(({ entity, class: dot }) => [entityKey(entity), dot])) };
     }
@@ -2684,7 +2689,7 @@ export class WorldView {
     this.#showWheel();
   }
 
-  #syncCameraMode(_projection: ZoneSnapshot): void {
+  #syncCameraMode(_projection: ProjectionView): void {
     // The camera stays in free look whatever is targeted (#1318): a target never locks the view.
     const target: EntityRef | null = null;
     if (!target && this.#cameraMode.kind === "free-look") { return; }
@@ -2796,9 +2801,11 @@ export class WorldView {
     );
     // Every other living player is selectable: a foe to attack or a friend to heal and shield (#303).
     const viewerId = this.#lastProjection?.viewerId;
-    const selectablePlayers = new Set(this.#lastProjection?.entities
-      .filter((entity) => entity.kind === "player" && entity.entityId !== viewerId && !entity.flags.dead)
-      .map((entity) => entity.entityId) ?? []);
+    const selectablePlayers = new Set<number>();
+    const units = this.#lastProjection?.units;
+    for (let index = 0; units && index < units.count; index += 1) {
+      if (units.kind(index) === "player" && units.id(index) !== viewerId && !units.has(index, "dead")) { selectablePlayers.add(units.id(index)); }
+    }
     const picked = this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#inn?.pickables() ?? []), ...[this.#outpost, this.#fortifications, this.#settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
     this.#pendingNpc = null;
     // A click on the door leaf asks the zone to swing it; the zone checks reach (#158).
@@ -2812,7 +2819,7 @@ export class WorldView {
       this.queueIntent(() => ({ kind: "select-target", target: null }));
     }
     if (target) {
-      this.queueIntent((projection) => projection.entities.some((entity) => entity.kind === target.kind && entity.entityId === target.id)
+      this.queueIntent((projection) => projection.units.indexOf(target) >= 0
         ? { kind: "select-target", target } : null, (sequence) => {
         if (target.kind === "npc" && sequence !== null) {
           if (this.weaponDrawn) { this.#requireFreeHands(); }
@@ -2999,7 +3006,9 @@ export class WorldView {
         return projection && {
           tick: Number(projection.tick),
           viewerId: projection.viewerId,
-          entities: projection.entities.map(({ kind, entityId, position, facing }) => ({ kind, id: entityId, position: [...position], facing })),
+          entities: Array.from({ length: projection.units.count }, (_, index) => ({
+            kind: projection.units.kind(index), id: projection.units.id(index), position: projection.units.position(index), facing: projection.units.facing(index),
+          })),
         };
       },
     };
@@ -3007,7 +3016,7 @@ export class WorldView {
 }
 
 /** The `use-door` that flips `door` from its latest projected state. */
-function doorToggle(projection: ZoneSnapshot, door: number): WorldCommand {
+function doorToggle(projection: ProjectionView, door: number): WorldCommand {
   return { kind: "use-door", door, open: !projection.doors.some((view) => view.door === door && view.open) };
 }
 

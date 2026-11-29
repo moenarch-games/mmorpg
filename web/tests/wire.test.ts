@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { encodeCommand, encodeObservedCommand, type WorldCommand } from "../src/command-wire";
 import { decodeSnapshot, ingestedProjection, ProjectionDecoder, type EntityState, type InventorySlot, type ZoneSnapshot } from "../src/replication";
-import { NO_EQUIPMENT, NO_QUESTS, NO_STATS, playerEntity, testSnapshot } from "./support/snapshots";
+import { entitiesOf, NO_EQUIPMENT, NO_QUESTS, NO_STATS, playerEntity, testSnapshot } from "./support/snapshots";
 import { encodeSnapshot } from "./support/wire";
 
 const player = (entityId: number, x: number, facing = 0): EntityState => playerEntity(entityId, [x, 90, 0], [21, 0, 0], facing);
@@ -34,8 +34,14 @@ describe("the mmorpg-wasm wire boundary (#541)", () => {
     const sent = snapshot(5);
     const bytes = encodeSnapshot(sent);
     const decoded = sheets.decode(bytes);
-    expect(decoded).toEqual({ ...sent, stats: null, party: null, depthsLoot: null });
-    expect(ingestedProjection(decoded)?.id).toBe(0);
+    // The view carries the viewer's own state and sheets; its units cross packed, and of the events only its panels' feedback (#1084).
+    const { units: _units, frame, feedback, ...page } = decoded;
+    const { entities, events, chat: _chat, pieces: _pieces, seals: _seals, wards: _wards, summoned: _summoned, traps: _traps,
+      projectiles: _projectiles, debris: _debris, loads: _loads, ...expected } = sent;
+    expect(page).toEqual({ ...expected, stats: null, party: null, depthsLoot: null });
+    expect(entitiesOf(decoded)).toEqual(entities);
+    expect(feedback).toEqual(events);
+    expect(ingestedProjection(decoded)?.id).toBe(frame);
     // Now it holds the sheets it received: the held mask names them and a nonzero revision follows for each.
     const held = sheets.acknowledge(jump);
     const mask = (held[2]! << 8) | held[3]!;
