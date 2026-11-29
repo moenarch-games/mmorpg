@@ -386,17 +386,18 @@ impl ZoneSimulation {
                 && pending.variant.next_chain() > 0
                 && state.melee.chain > 0;
             // A spear master's running strike that connects is a Running Thrust (#915): it
-            // opens the chain at its second thrust and the follow-up, so a fresh press thrusts
-            // again at once.
+            // opens the chain at its second thrust, so the next press thrusts again instead of
+            // starting over, and like a chain strike the follow-up, so a fresh press does so at
+            // once; a press already waiting thrusts after the recovery.
             let thrust = crate::mastery::running_thrust(state, pending.family, pending.variant);
             let follow_up = (chained || thrust) && !state.swing_queued;
             self.update_player(player_id, |player| {
                 player.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
+                if thrust {
+                    player.melee.chain = 1;
+                    player.melee.window = player.swing_timer.saturating_add(CHAIN_WINDOW_TICKS);
+                }
                 if follow_up {
-                    if thrust {
-                        player.melee.chain = 1;
-                        player.melee.window = player.swing_timer.saturating_add(CHAIN_WINDOW_TICKS);
-                    }
                     player.melee.follow_up = FOLLOW_UP_WINDOW_TICKS;
                 }
             });

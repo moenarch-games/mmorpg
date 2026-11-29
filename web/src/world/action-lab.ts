@@ -21,6 +21,8 @@ export type LabSetup = {
   mainHand: number;
   /** The class resource at the start, or null for the level's usual start. */
   resource: number | null;
+  /** The sword's and spear's mastery level (#915), to try their techniques at once; 0 untrained. */
+  mastery?: number;
 };
 
 export type LabOptions = { maxLevel: number; mainHand: readonly { id: number; name: string }[] };
@@ -151,6 +153,8 @@ export const LAB_SCENARIO = "action-lab";
 export const LAB_PRESETS: readonly { name: string; setup: LabSetup }[] = [
   { name: "Warden combo", setup: { className: "warden", level: 6, gear: "standard", mainHand: 0, resource: 60 } },
   { name: "Fresh Warden", setup: { className: "warden", level: 1, gear: "starter", mainHand: 0, resource: null } },
+  // A spear master (#915): the Militia Spear and mastery 1, for the Running Thrust.
+  { name: "Spear master", setup: { className: "warden", level: 6, gear: "standard", mainHand: 23, resource: 60, mastery: 1 } },
   { name: "Ranger", setup: { className: "ranger", level: 6, gear: "standard", mainHand: 0, resource: null } },
   { name: "Arcanist", setup: { className: "arcanist", level: 8, gear: "standard", mainHand: 0, resource: null } },
 ];
@@ -176,6 +180,7 @@ export function labSetupFromQuery(search: string): LabSetup {
     gear: gear as LabGear,
     mainHand: integer(query.get("weapon"), "weapon", 0),
     resource: resource === null || resource === "" ? null : integer(resource, "resource", 0),
+    mastery: integer(query.get("mastery"), "mastery", 0),
   };
 }
 
@@ -184,6 +189,7 @@ export function labQuery(setup: LabSetup, seed: bigint): string {
   const query = new URLSearchParams({ scenario: LAB_SCENARIO, class: setup.className, level: String(setup.level), gear: setup.gear });
   if (setup.mainHand !== 0) { query.set("weapon", String(setup.mainHand)); }
   if (setup.resource !== null) { query.set("resource", String(setup.resource)); }
+  if (setup.mastery) { query.set("mastery", String(setup.mastery)); }
   if (seed !== 0n) { query.set("seed", String(seed)); }
   return `?${query}`;
 }

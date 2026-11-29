@@ -71,6 +71,9 @@ pub struct LabSetup {
     pub main_hand: Option<ItemId>,
     /// The class resource; `None` keeps the level's starting value. Clamped to its maximum.
     pub resource: Option<u16>,
+    /// The sword's and spear's mastery level (#915), so a technique such as the Leaping Slash or
+    /// the Running Thrust can be tried at once; 0 untrained. Clamped to the highest level.
+    pub mastery: u8,
 }
 
 impl LabSetup {
@@ -98,7 +101,17 @@ impl LabSetup {
             gear,
             main_hand,
             resource,
+            mastery: 0,
         })
+    }
+
+    /// The setup with both weapon masteries at `level` (#915), clamped to the highest.
+    #[must_use]
+    pub fn with_mastery(self, level: u8) -> Self {
+        Self {
+            mastery: level.min(mmorpg_core::MAX_MASTERY_LEVEL),
+            ..self
+        }
     }
 
     const fn choice(self) -> ClassChoice {
@@ -139,6 +152,14 @@ impl LabSetup {
         record.resource = self.resource.map_or(resource.start(self.level), |value| {
             value.min(resource.max(self.level))
         });
+        let mastery = mmorpg_core::Mastery {
+            level: self.mastery,
+            progress: 0,
+        };
+        record.mastery = mmorpg_core::WeaponMastery {
+            sword: mastery,
+            spear: mastery,
+        };
         restore_health(&mut record);
         Ok(record)
     }

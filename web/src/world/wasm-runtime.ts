@@ -205,7 +205,8 @@ export const labExperiments: LabExperiments = {
   compare: (scenario, a, b, network) =>
     JSON.parse(generated.actionLabCompare(JSON.stringify(scenario), JSON.stringify(a), JSON.stringify(b), JSON.stringify(network))) as LabComparison,
   zoneFactory: (setup, seed, config) => () => generated.LocalZone.forActionLab(
-    setup.className, setup.level, setup.gear, setup.mainHand, setup.resource ?? undefined, seed, config ? JSON.stringify(config) : undefined),
+    setup.className, setup.level, setup.gear, setup.mainHand, setup.resource ?? undefined, seed, config ? JSON.stringify(config) : undefined,
+    setup.mastery || undefined),
   contentRevision: () => {
     const zone = new generated.LocalZone();
     try { return String(zone.contentRevision()); } finally { zone.free(); }
