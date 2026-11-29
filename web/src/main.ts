@@ -38,6 +38,7 @@ import {
   type CharacterSex,
   type EntryState,
 } from "./character-selection";
+import { NameKeyboard, NameKeyboardView, type NameKeyResult } from "./name-keyboard";
 import "./styles.css";
 import { frameDeltaSeconds } from "./demo-clock";
 import { markStartup, startupMarks } from "./startup-marks";
@@ -163,6 +164,10 @@ const creationReview = requireElement<HTMLElement>("#creation-review");
 const creationBack = requireElement<HTMLButtonElement>("#creation-back");
 const creationNext = requireElement<HTMLButtonElement>("#creation-next");
 const creationAppearanceSlot = requireElement<HTMLElement>("#creation-appearance-slot");
+const nameKeyboardPanel = requireElement<HTMLElement>("#name-keyboard-panel");
+const creationDiscard = requireElement<HTMLElement>("#creation-discard");
+const creationDiscardConfirm = requireElement<HTMLButtonElement>("#creation-discard-confirm");
+const creationDiscardStay = requireElement<HTMLButtonElement>("#creation-discard-stay");
 const creationSteps = [...document.querySelectorAll<HTMLElement>("[data-creation-step]")];
 const cancelCreationButtons = [
   requireElement<HTMLButtonElement>("#cancel-character-creation"),
@@ -610,7 +615,7 @@ const controls = new GameControls({
       // The game menu is modal like Settings: it blocks game keys and retires held ones (#636).
       ? { phase: "world", panelOpen: worldView.panelOpen, weaponDrawn: Boolean(activeWorld?.source.latestProjection()?.viewer.weaponDrawn), casting: Boolean(activeWorld?.source.latestProjection()?.viewer.cast), settingsOpen: settingsOpen || gameMenu.open }
       // A pending join is modal like creation: Escape cancels it.
-      : { phase: "selection", creating: creationDraft !== null || joining !== null, settingsOpen },
+      : { phase: "selection", creating: creationDraft !== null || joining !== null, nameKeyboard: nameKeyboardShown(), padPanel: padPanel !== null, settingsOpen },
   onAction: (action) => runAction(action),
   onHold: (action, phase) => runHold(action, phase),
   onRelease: (action, phase) => runRelease(action, phase),
@@ -1231,6 +1236,8 @@ const appearanceSection = requireElement<HTMLElement>('section[aria-label="Appea
 const equipmentSection = requireElement<HTMLElement>('section[aria-label="Equipment and loadout"]');
 const appearanceToggle = requireElement<HTMLButtonElement>("#appearance-toggle");
 const appearancePanel = requireElement<HTMLElement>("#appearance-panel");
+const equipmentToggle = requireElement<HTMLButtonElement>("#equipment-toggle");
+const equipmentPanel = requireElement<HTMLElement>("#equipment-panel");
 let previousAppearanceExpanded = false;
 
 const CREATION_STAGES = [
@@ -1257,6 +1264,7 @@ function showCreationStep(step: number): void {
     creationReview.textContent = `${character.className} · ${character.sex === "male" ? "Male" : "Female"} · Ready for Greyhaven Outpost`;
   }
   creationStatus.textContent = "";
+  syncNameKeyboard();
 }
 
 /** The choices the current creation step offers: the class, then the sex; the name step has none. */
@@ -1302,6 +1310,140 @@ function stepCharacter(delta: number): void {
   rosterContainer.querySelector<HTMLButtonElement>(`[data-character-id="${next.id}"]`)?.focus();
 }
 
+// The on-screen name keyboard (#1331, owner decision 2026-11-29): shown on the name step while a gamepad is in use.
+const nameKeyboard = new NameKeyboard();
+const nameKeyboardView = new NameKeyboardView(requireElement<HTMLElement>("#name-keyboard"), nameKeyboard, (row, column) => {
+  nameKeyboard.point(row, column);
+  pressNameKey();
+});
+/** Whether the pad was used last on the selection screen: a pad press sets it, a physical key press clears it. */
+let padInUse = false;
+
+function nameKeyboardShown(): boolean {
+  return creationDraft !== null && creationStep === 2 && padInUse && !discardAsked;
+}
+
+function syncNameKeyboard(): void {
+  const shown = nameKeyboardShown();
+  if (shown && nameKeyboardPanel.hidden) { nameKeyboard.reset(creationName.value); }
+  nameKeyboardPanel.hidden = !shown;
+  if (shown) { nameKeyboardView.render(); }
+}
+
+/** Notes a pad in use on the selection screen once any of its buttons or sticks moves (sampled each frame). */
+function samplePadUse(): void {
+  if (padInUse || !creationDraft || typeof navigator.getGamepads !== "function") { return; }
+  for (const pad of navigator.getGamepads()) {
+    if (pad && (pad.buttons.some((button) => button.pressed) || pad.axes.some((axis) => Math.abs(axis) > 0.5))) {
+      padInUse = true;
+      syncNameKeyboard();
+      return;
+    }
+  }
+}
+
+/** Applies a key the on-screen keyboard pressed to the name field: a refusal says why, Done creates. */
+function applyNameKey(result: NameKeyResult): void {
+  if (result.text !== creationName.value) {
+    creationName.value = result.text;
+    syncCreationDraft();
+  }
+  creationStatus.textContent = result.refused ?? "";
+  nameKeyboardView.render();
+  if (result.done) { finishCharacterCreation(); }
+}
+
+function pressNameKey(): void {
+  applyNameKey(nameKeyboard.press(creationName.value));
+}
+
+/** B on the name keyboard: deletes the last character, or goes back a step once the name is empty. */
+function deleteNameKey(): void {
+  if (creationName.value === "") {
+    retreatCreation();
+    return;
+  }
+  applyNameKey(nameKeyboard.delete(creationName.value));
+}
+
+/** The side section a pad opened and walks (#1331): Appearance or Equipment, opened with X or Y; null otherwise. */
+let padPanel: { toggle: HTMLButtonElement; panel: HTMLElement } | null = null;
+
+/** The section's enabled, shown controls in page order: what the pad's d-pad walks. */
+function padPanelControls(panel: HTMLElement): HTMLElement[] {
+  return [...panel.querySelectorAll<HTMLElement>("button, select, input")]
+    .filter((control) => !(control as HTMLButtonElement).disabled && control.getClientRects().length > 0);
+}
+
+function focusPadControl(control: HTMLElement): void {
+  control.focus({ preventScroll: true });
+  control.scrollIntoView({ block: "nearest" });
+}
+
+/** X or Y: opens the section and puts the pad on its first control; again on the open section, closes it. */
+function togglePadPanel(toggle: HTMLButtonElement, panel: HTMLElement): void {
+  if (padPanel?.panel === panel) { closePadPanel(); return; }
+  if (toggle.getAttribute("aria-expanded") !== "true") { toggle.click(); }
+  padPanel = { toggle, panel };
+  characterSelect.classList.add("pad-panel");
+  focusPadControl(padPanelControls(panel)[0] ?? toggle);
+}
+
+/** B: leaves the section; outside creation it collapses again, as the pad found it. */
+function closePadPanel(): void {
+  const open = padPanel;
+  padPanel = null;
+  characterSelect.classList.remove("pad-panel");
+  if (!open) { return; }
+  if (creationDraft) { focusCreationStep(); return; }
+  if (open.toggle.getAttribute("aria-expanded") === "true") { open.toggle.click(); }
+  open.toggle.focus({ preventScroll: true });
+}
+
+/** Up or down: the section's previous or next control, wrapping. */
+function stepPadControl(delta: number): void {
+  if (!padPanel) { return; }
+  const controls = padPanelControls(padPanel.panel);
+  if (controls.length === 0) { return; }
+  const at = controls.indexOf(document.activeElement as HTMLElement);
+  focusPadControl(controls[at < 0 ? 0 : (at + delta + controls.length) % controls.length]!);
+}
+
+/** Left or right: a select's previous or next option, a slider's step down or up; on a button, the neighbour. */
+function adjustPadControl(delta: number): void {
+  const control = document.activeElement;
+  if (control instanceof HTMLSelectElement && padPanel?.panel.contains(control)) {
+    const count = control.options.length;
+    if (count === 0) { return; }
+    control.selectedIndex = (control.selectedIndex + delta + count) % count;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+    return;
+  }
+  if (control instanceof HTMLInputElement && control.type === "range" && padPanel?.panel.contains(control)) {
+    if (delta > 0) { control.stepUp(); } else { control.stepDown(); }
+    control.dispatchEvent(new Event("input", { bubbles: true }));
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+    return;
+  }
+  stepPadControl(delta);
+}
+
+function pressPadControl(): void {
+  const control = document.activeElement;
+  if (control instanceof HTMLButtonElement && padPanel?.panel.contains(control)) { control.click(); }
+}
+
+/** Whether B on the first creation step asked to discard the draft (#1331): A confirms, B stays. */
+let discardAsked = false;
+
+function askDiscard(ask: boolean): void {
+  if (!creationDraft) { ask = false; }
+  discardAsked = ask;
+  creationDiscard.hidden = !ask;
+  syncNameKeyboard();
+  if (ask) { creationDiscardConfirm.focus(); } else if (creationDraft) { focusCreationStep(); }
+}
+
 /**
  * Headwear or hair a draft's new body cannot draw becomes the first choice it can (#1331): a new character has made
  * no choice the body could keep. Saved characters keep theirs, shown disabled (#635).
@@ -1319,6 +1461,11 @@ function fitDraftAppearance(sex: CharacterSex): void {
 
 function setCreationMode(active: boolean): void {
   creationPanel.hidden = !active;
+  discardAsked = false;
+  creationDiscard.hidden = true;
+  nameKeyboardPanel.hidden = true;
+  padPanel = null;
+  characterSelect.classList.remove("pad-panel");
   rosterPanel.hidden = active;
   selectionActions.hidden = active;
   // The one Appearance section (#411) joins the Create form while drafting; its per-character
@@ -1695,6 +1842,7 @@ function frame(now: number) {
     }
     return;
   }
+  samplePadUse();
   renderSelection();
 }
 
@@ -2139,6 +2287,14 @@ for (const button of cancelCreationButtons) {
 }
 creationName.addEventListener("input", syncCreationDraft);
 creationBack.addEventListener("click", retreatCreation);
+creationDiscardConfirm.addEventListener("click", cancelCharacterCreation);
+creationDiscardStay.addEventListener("click", () => askDiscard(false));
+// A physical key press hands the name back to the keyboard: the on-screen one hides until the pad is used again.
+window.addEventListener("keydown", () => {
+  if (!padInUse) { return; }
+  padInUse = false;
+  syncNameKeyboard();
+}, { capture: true });
 creationNext.addEventListener("click", advanceCreation);
 for (const input of [...classInputs, ...sexInputs]) {
   input.addEventListener("change", syncCreationDraft);
@@ -2305,19 +2461,60 @@ function runAction(action: GameAction): void {
       return;
     case "ui.previousOption":
     case "ui.nextOption":
-      stepCreationChoice(action === "ui.nextOption" ? 1 : -1);
+      if (!discardAsked) { stepCreationChoice(action === "ui.nextOption" ? 1 : -1); }
       return;
     case "ui.creationContinue":
+      if (discardAsked) { cancelCharacterCreation(); return; }
       if (creationStep < CREATION_STAGES.length - 1) { advanceCreation(); } else { finishCharacterCreation(); }
       return;
     case "ui.creationBack":
       if (joining) {
         joining.source.leave();
+      } else if (discardAsked) {
+        askDiscard(false);
       } else if (creationStep > 0) {
         retreatCreation();
       } else {
-        cancelCharacterCreation();
+        // B on the first step asks before discarding the draft (#1331); Escape still cancels outright.
+        askDiscard(true);
       }
+      return;
+    case "ui.keyUp":
+    case "ui.keyDown":
+    case "ui.keyLeft":
+    case "ui.keyRight":
+      nameKeyboard.move(action === "ui.keyLeft" ? -1 : action === "ui.keyRight" ? 1 : 0, action === "ui.keyUp" ? -1 : action === "ui.keyDown" ? 1 : 0);
+      nameKeyboardView.render();
+      return;
+    case "ui.keyPress":
+      pressNameKey();
+      return;
+    case "ui.keyDelete":
+      deleteNameKey();
+      return;
+    case "ui.toggleAppearance":
+    case "ui.creationAppearance":
+      togglePadPanel(appearanceToggle, appearancePanel);
+      return;
+    case "ui.toggleEquipment":
+      togglePadPanel(equipmentToggle, equipmentPanel);
+      return;
+    case "ui.panelPrevious":
+    case "ui.panelNext":
+      stepPadControl(action === "ui.panelNext" ? 1 : -1);
+      return;
+    case "ui.panelLess":
+    case "ui.panelMore":
+      adjustPadControl(action === "ui.panelMore" ? 1 : -1);
+      return;
+    case "ui.panelPress":
+      pressPadControl();
+      return;
+    case "ui.panelClose":
+      closePadPanel();
+      return;
+    case "ui.keyDone":
+      finishCharacterCreation();
       return;
   }
 }

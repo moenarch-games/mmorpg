@@ -137,6 +137,10 @@
                 <input id="new-character-name" name="characterName" type="text" minlength="2" maxlength="24"
                   autocomplete="off" spellcheck="false" placeholder="Character name" required />
               </label>
+              <div id="name-keyboard-panel" class="name-keyboard-panel" hidden>
+                <div id="name-keyboard" class="name-keyboard" role="group" aria-label="On-screen keyboard"></div>
+                <p class="name-keyboard-hint">D-pad or stick moves · <kbd>A</kbd> types · <kbd>B</kbd> deletes · <kbd>Start</kbd> creates</p>
+              </div>
 
               <fieldset class="creation-options" data-creation-step="0">
                 <legend>Class</legend>
@@ -186,6 +190,13 @@
               <p id="creation-review" class="creation-review" data-creation-step="2" hidden></p>
 
               <p id="character-creation-status" class="creation-status" role="alert" aria-live="polite"></p>
+              <div id="creation-discard" class="creation-discard" role="alertdialog" aria-labelledby="creation-discard-title" hidden>
+                <p id="creation-discard-title">Discard this character?</p>
+                <div class="creation-discard-actions">
+                  <button id="creation-discard-confirm" type="button">Discard <kbd>A</kbd></button>
+                  <button id="creation-discard-stay" type="button">Keep creating <kbd>B</kbd></button>
+                </div>
+              </div>
               <div class="creation-actions">
                 <button id="cancel-character-creation-secondary" type="button">Cancel</button>
                 <button id="creation-back" type="button" hidden>Back</button>

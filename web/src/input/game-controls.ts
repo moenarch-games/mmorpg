@@ -79,11 +79,29 @@ export const GAME_ACTIONS = [
   "ui.nextOption",
   "ui.creationContinue",
   "ui.creationBack",
+  "ui.keyUp",
+  "ui.keyDown",
+  "ui.keyLeft",
+  "ui.keyRight",
+  "ui.keyPress",
+  "ui.keyDelete",
+  "ui.keyDone",
+  "ui.toggleAppearance",
+  "ui.toggleEquipment",
+  "ui.creationAppearance",
+  "ui.panelPrevious",
+  "ui.panelNext",
+  "ui.panelLess",
+  "ui.panelMore",
+  "ui.panelPress",
+  "ui.panelClose",
 ] as const;
 export type GameAction = (typeof GAME_ACTIONS)[number];
 
 /**
- * - `selection` / `creation`: character selection, with creation as a modal layer;
+ * - `selection` / `creation` / `nameKeyboard`: character selection, with creation as a modal layer, and the on-screen
+ *   name keyboard a gamepad types with (#1331) above it, or `selectionPanel`: the Appearance or Equipment section a
+ *   pad opened and walks (#1331);
  * - `world` < `gameplay` < `casting` < `panels`: while the viewer casts, Escape cancels the cast
  *   instead of leaving; bags, the character pane, loot, the vendor or the quest dialog and log open as a non-blocking overlay
  *   that claims Escape first but
@@ -91,18 +109,19 @@ export type GameAction = (typeof GAME_ACTIONS)[number];
  * - `settings`: the Settings modal blocks every lower context on either screen, so no game key
  *   resolves (or suppresses a browser default) while it is open; the dialog owns its keys.
  */
-export type GameContext = "selection" | "creation" | "world" | "gameplay" | "exploration" | "combat" | "casting" | "panels" | "settings";
+export type GameContext = "selection" | "creation" | "nameKeyboard" | "selectionPanel" | "world" | "gameplay" | "exploration" | "combat" | "casting" | "panels" | "settings";
 
 export type ControlScreen =
-  | { phase: "selection"; creating: boolean; settingsOpen?: boolean }
+  | { phase: "selection"; creating: boolean; nameKeyboard?: boolean; padPanel?: boolean; settingsOpen?: boolean }
   | { phase: "world"; panelOpen: boolean; weaponDrawn?: boolean; casting?: boolean; settingsOpen?: boolean };
 
 export function contextStack(screen: ControlScreen): ContextLayer[] {
   const settings: ContextLayer[] = screen.settingsOpen ? [{ id: "settings", blocksLower: true }] : [];
   if (screen.phase === "selection") {
+    const panel: ContextLayer[] = screen.padPanel ? [{ id: "selectionPanel", blocksLower: true }] : [];
     return screen.creating
-      ? [{ id: "selection" }, { id: "creation", blocksLower: true }, ...settings]
-      : [{ id: "selection" }, ...settings];
+      ? [{ id: "selection" }, { id: "creation", blocksLower: true }, ...(screen.nameKeyboard ? [{ id: "nameKeyboard", blocksLower: true }] : []), ...panel, ...settings]
+      : [{ id: "selection" }, ...panel, ...settings];
   }
   return [
     { id: "world" },
@@ -133,6 +152,7 @@ export const SHARED_ACTIONS = sharedCatalog.actions as unknown as ActionRegistry
 
 const key = (code: string): InputStroke => ({ key: { kind: "physical", value: code } });
 const button = (index: number): InputStroke => ({ device: "gamepadButton", button: index, threshold: 50 });
+const stick = (axis: number, direction: "negative" | "positive"): InputStroke => ({ device: "gamepadAxis", axis, direction, threshold: 50, deadzone: 20 });
 
 /** A browser-only screen or menu action; every one is an interface action. */
 function action(
@@ -186,6 +206,27 @@ export const GAME_ACTION_REGISTRY: ActionRegistry = {
     action("ui.nextOption", "Next creation choice", "creation", [button(13)]),
     action("ui.creationContinue", "Continue character creation", "creation", [button(0)]),
     action("ui.creationBack", "Back a creation step", "creation", [button(1)]),
+    // The on-screen name keyboard (#1331): the d-pad or left stick moves over the keys, A presses one, B deletes and
+    // Start finishes; it shows on the name step while a pad is in use. A keyboard types into the name field instead.
+    action("ui.keyUp", "Name keyboard: up", "nameKeyboard", [button(12), stick(1, "negative")]),
+    action("ui.keyDown", "Name keyboard: down", "nameKeyboard", [button(13), stick(1, "positive")]),
+    action("ui.keyLeft", "Name keyboard: left", "nameKeyboard", [button(14), stick(0, "negative")]),
+    action("ui.keyRight", "Name keyboard: right", "nameKeyboard", [button(15), stick(0, "positive")]),
+    action("ui.keyPress", "Name keyboard: press key", "nameKeyboard", [button(0)]),
+    action("ui.keyDelete", "Name keyboard: delete", "nameKeyboard", [button(1)]),
+    action("ui.keyDone", "Name keyboard: done", "nameKeyboard", [button(9)]),
+    // The pad reaches the side sections (#1331): X opens Appearance and Y Equipment (X opens Appearance while creating
+    // too); in an open section the d-pad or stick walks its controls, left and right change a choice or slider, A
+    // presses and B closes. The mouse and keyboard keep the section headers.
+    action("ui.toggleAppearance", "Open Appearance", "selection", [button(2)]),
+    action("ui.toggleEquipment", "Open Equipment", "selection", [button(3)]),
+    action("ui.creationAppearance", "Open Appearance while creating", "creation", [button(2)]),
+    action("ui.panelPrevious", "Section: previous control", "selectionPanel", [button(12), stick(1, "negative")]),
+    action("ui.panelNext", "Section: next control", "selectionPanel", [button(13), stick(1, "positive")]),
+    action("ui.panelLess", "Section: previous choice or less", "selectionPanel", [button(14), stick(0, "negative")]),
+    action("ui.panelMore", "Section: next choice or more", "selectionPanel", [button(15), stick(0, "positive")]),
+    action("ui.panelPress", "Section: press", "selectionPanel", [button(0)]),
+    action("ui.panelClose", "Section: close", "selectionPanel", [button(1)]),
   ],
 };
 

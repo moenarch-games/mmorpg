@@ -296,3 +296,5 @@
 }
 .game-menu button:hover { background: #30453d; }
 .game-menu button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+/* A section the pad walks (#1331) marks the control it is on, which a programmatic focus does not always show. */
+.pad-panel .section-panel :is(button, select, input):focus { outline: 2px solid var(--gold-bright); outline-offset: 2px; }

@@ -156,13 +156,24 @@ export function starterEquipmentForClass(classId: CharacterClassId): EquipmentIt
 export function normalizeCharacterName(value: string): string {
   const normalized = value.trim().replace(/\s+/g, " ");
   const length = Array.from(normalized).length;
-  if (length < 2 || length > 24) {
+  if (length < 2 || length > CHARACTER_NAME_MAX_LENGTH) {
     throw new Error("Character name must be between 2 and 24 characters.");
   }
-  if (!/^\p{Alphabetic}[\p{Alphabetic}\p{M} '\u2019-]*$/u.test(normalized)) {
+  if (!CHARACTER_NAME_PATTERN.test(normalized)) {
     throw new Error("Character name may contain letters, spaces, apostrophes, and hyphens.");
   }
   return normalized;
+}
+
+export const CHARACTER_NAME_MAX_LENGTH = 24;
+const CHARACTER_NAME_PATTERN = /^\p{Alphabetic}[\p{Alphabetic}\p{M} '\u2019-]*$/u;
+
+/**
+ * Whether `value` can still grow into a name the policy accepts (#1331, the on-screen keyboard): empty, or a letter
+ * first and only letters, marks, spaces, apostrophes and hyphens after it, within the length limit.
+ */
+export function isCharacterNamePrefix(value: string): boolean {
+  return value === "" || (Array.from(value).length <= CHARACTER_NAME_MAX_LENGTH && CHARACTER_NAME_PATTERN.test(value));
 }
 
 /** The form two names are compared in: NFKC, then lowercase. */

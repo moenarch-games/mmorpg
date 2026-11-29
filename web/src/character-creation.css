@@ -248,6 +248,57 @@
   line-height: 1.4;
 }
 
+/* The on-screen name keyboard a gamepad types with (#1331): the pad's cursor key is lit. */
+.name-keyboard-panel { margin-top: .7rem; }
+.name-keyboard { display: grid; gap: .3rem; }
+.name-keyboard-row { display: flex; gap: .3rem; justify-content: center; }
+.name-key {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.2rem;
+  border: 1px solid rgb(218 195 129 / 22%);
+  background: rgb(255 255 255 / 4%);
+  color: #e4e9e5;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.name-keyboard-controls .name-key { font-size: .68rem; }
+.name-keyboard-controls .name-key--space { flex-grow: 2.4; }
+.name-key[aria-pressed="true"] { border-color: rgb(212 183 109 / 70%); color: #fff4d7; }
+.name-key--done { border-color: #d4b76d; background: linear-gradient(#89713a, #5f4b25); color: #fff4d7; }
+.name-key.is-focused { outline: 2px solid var(--gold-bright); outline-offset: 1px; background: rgb(183 148 70 / 28%); }
+.name-keyboard-hint { margin: .45rem 0 0; color: #87958d; font-size: .65rem; text-align: center; }
+
+/* B on the first creation step asks before discarding the draft (#1331). */
+.creation-discard {
+  margin-top: .7rem;
+  padding: .7rem .8rem;
+  border: 1px solid rgb(212 183 109 / 55%);
+  background: rgb(33 26 14 / 92%);
+}
+.creation-discard p { margin: 0 0 .55rem; color: #fff4d7; font-size: .8rem; font-weight: 650; }
+.creation-discard-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.creation-discard-actions button {
+  min-height: 2.4rem;
+  border: 1px solid rgb(218 195 129 / 24%);
+  background: rgb(255 255 255 / 4%);
+  color: #e4e9e5;
+  font: inherit;
+  font-size: .74rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.creation-discard-actions button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.character-creation kbd, .name-keyboard-hint kbd {
+  padding: 0 .3rem;
+  border: 1px solid rgb(218 195 129 / 35%);
+  border-radius: 3px;
+  font: inherit;
+  font-size: .9em;
+}
+
 /* Continue stays in reach below the long appearance step (#1331): it sticks to the scrolling sidebar's bottom. */
 .creation-actions {
   position: sticky;
