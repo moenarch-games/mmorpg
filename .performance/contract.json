@@ -967,6 +967,73 @@
       ]
     },
     {
+      "id": "garment-dress",
+      "description": "Players dressed from the garment library (#1332, #1338 e): the shared resolver, merge and appearance cache over a crowd in the Ranger outfit in a few cloth colours. Merges follow the distinct looks, not the crowd; each character costs one cache lookup and one draw per material family; re-merging happens only on an appearance change.",
+      "dimensions": {
+        "characters": {
+          "description": "players dressed in the outfit"
+        },
+        "looks": {
+          "description": "distinct cloth colours among them"
+        }
+      },
+      "scalePoints": [
+        { "characters": 8, "looks": 2 },
+        { "characters": 16, "looks": 2 },
+        { "characters": 32, "looks": 2 },
+        { "characters": 64, "looks": 2 },
+        { "characters": 32, "looks": 1 },
+        { "characters": 32, "looks": 4 }
+      ],
+      "metrics": [
+        {
+          "name": "merges",
+          "unit": "merges",
+          "signal": "operation-count",
+          "growth": [
+            { "dimension": "characters", "bound": "constant" },
+            { "dimension": "looks", "bound": "linear" }
+          ]
+        },
+        {
+          "name": "cache_hits",
+          "unit": "lookups",
+          "signal": "operation-count",
+          "growth": [
+            { "dimension": "characters", "bound": "linear" }
+          ]
+        },
+        {
+          "name": "garment_draws",
+          "unit": "draws",
+          "signal": "operation-count",
+          "growth": [
+            { "dimension": "characters", "bound": "linear" },
+            { "dimension": "looks", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "draws_per_character",
+          "unit": "draws",
+          "signal": "operation-count",
+          "notes": "One merged mesh per material family (cloth, leather, metal) in the browser's grouping; the native client splits a family by texture layer.",
+          "budget": {
+            "max": 3
+          }
+        },
+        {
+          "name": "merged_vertices",
+          "unit": "vertices",
+          "signal": "operation-count",
+          "notes": "Vertices copied by every merge together: once per look, never per character or frame.",
+          "growth": [
+            { "dimension": "characters", "bound": "constant" },
+            { "dimension": "looks", "bound": "linear" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "client-interpolate",
       "description": "Snapshot interpolation both clients draw units with (#1058, mmorpg-client-model's SnapshotHistory, measured through the browser's mmorpg-wasm adapter): one frame sampled 2 ticks behind the newest projection walks the two bracketing projections once.",
       "dimensions": { "entities": { "description": "projected units, the viewer included" } },

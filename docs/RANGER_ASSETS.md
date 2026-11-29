@@ -12,6 +12,34 @@ The rolling releases are read at whatever they currently hold, unpinned (#507). 
 
 Tanner Hilda Brook is drawn on the female figure (#493), asset-tooling's rolling [`humanoid-ranger-female` release](https://github.com/moritzbrantner/asset-tooling/releases/tag/humanoid-ranger-female) (#378), fetched the same way into the ignored `web/public/characters/humanoid.ranger.female/`. It is read unpinned like the male release. `imported::Figure` names the two figures and `Resident::figure` puts Hilda on the female. Both clients load each figure as its own bundle, with its own skeleton, clips, sockets and `humanoid-appearance`. The female bundle has no headwear, beards, painted head skins or variety options, so her look simply has none. `presets::figure_appearance` adds the enemy presets to the male figure only.
 
+## Generic bodies and the garment library (#1332)
+
+The character architecture of [#1338](https://github.com/moenarch-games/mmorpg/issues/1338) (Atlas 6.3.i1332): one humanoid rig, one shared clip set, and clothing as garments with three independent axes, a **mesh** (fitted to the rig and both bodies, split into material zones), a **texture** per zone (a layer of its material family's texture array) and a **colour** per zone (a palette tint). `scripts/fetch-bundles.sh` fetches asset-tooling's generic bodies in underwear, `humanoid-body-male` and `humanoid-body-female`, file by file into `web/public/characters/humanoid.body.{male,female}/`, and the `humanoid-clothing` garment library (a rolling kit) into `web/public/characters/humanoid.clothing/` ([asset-tooling humanoid-bodies.md](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/humanoid-bodies.md), [humanoid-clothing.md](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/humanoid-clothing.md)). The bodies share the Ranger figures' joints, clips and sockets, so held items, grips, sway and every clip work on them unchanged.
+
+**One runtime path** (`mmorpg_presentation::units::garments`, pure and renderer-neutral, used by both clients):
+
+1. **Resolver** (`resolve`): the body, its morph weights (the viewer's physique) and the worn items → the garment meshes in the body's fit, per zone a texture layer, a tile scale and a palette colour, and the body regions (`hides`) and parts (`forcesOff`: the hood takes the hair off) to hide. One mesh per slot; a later item replaces an earlier one. Its `AppearanceKey` hashes everything that shapes the merge, with morph weights kept to 1/256.
+2. **Merge** (`merge`): the worn zones become one skinned mesh per material family. Each vertex carries its zone's texture-array layer and palette colour, `TEXCOORD_0` is scaled to tiles (`/ metresPerTile`), the morphs are baked into positions and normals once, and the joints are bound to the rig by name. A client may also merge the visible skin.
+3. **Cache** (`AppearanceCache`): merges by key, so everyone wearing the same look shares one merge and one upload; a character re-merges only when what it wears or its shape changes.
+
+What a character wears is game data (`garments::items`): an item names its mesh, a texture per zone and a palette colour per zone, and loot may change a zone's colour (`Worn::with_colour`; nothing projects a dyed item yet, #1338 f). A class starter outfit is a list of items. The library has the Ranger's and the Peasant's meshes so far:
+
+| Look | Drawn on | Garments |
+| --- | --- | --- |
+| Ranger class, and the unclassed look | the man's or woman's body | `ranger.hood` (dropped under the viewer's cap, helm or no headwear), `.tunic`, `.pauldron`, `.bracers`, `.belts`, `.trousers`, `.boots`: wool in forest green, saddle leather, iron |
+| The woman in any class but the Warden (browser) | her body | the same Ranger items: her Ranger figure wore the archer outfit for these classes |
+| Warden, Arcanist, Necromancer, Rogue, Cleric, Druid (the man) | `humanoid-ranger-male` | their class outfits (asset-tooling #379); not in the library yet |
+| The woman Warden, and any player with equipped drop armour | `humanoid-ranger-*` | the knight's plates on their sockets |
+| Named residents, guards and humanoid enemies | `humanoid-ranger-*` | their presets (#418, #39, #380) |
+
+The Peasant items (`items::PEASANT_OUTFIT`, linen shirt, walnut wool trousers, leather boots) are data no starter outfit names yet. Without the bodies or the kit (nothing fetched), or until they have loaded, players keep the Ranger figure; the first look then swaps to the dressed body once its body and garments have loaded.
+
+**Browser.** `web/src/world/units/garment-wardrobe.ts` decodes each garment scene once with three.js and hands its primitives to the shared wardrobe (`mmorpg-wasm`'s `GarmentWardrobe`), stacks each family's textures (`humanoid-clothing.textures.<family>`, KTX2) level by level into one compressed array texture, and uploads each key's merged parts once, shared by every character wearing them. A family draws with one `LitMaterial` patched to sample its array at the vertex's layer and UV and multiply it by the vertex colour: three garment draws per dressed character (cloth, leather, metal), plus the merged skin, eyes, brows, hair and held items as before. The textures' normal maps are not drawn yet. `?debug` exposes `__valeDebug.garments()`: the cache's hits, merges and evictions and the dressed characters' draws.
+
+**Native.** `presentation/skinned/garments.rs` embeds the man's body entry (he plays the Ranger's embedded clips) and the kit, decodes the garment scenes with the `gltf` importer into the same source primitives and builds one `Model` per look: the body's skeleton, clips and sockets, the covered regions dropped, and the merged parts added. render-engine samples one 2D texture per draw and has no texture arrays, so the native merge groups by family and texture layer (`Grouping::FamilyLayer`): the Ranger is still three garment draws, each with its layer's texture. The native client draws no woman player, so it embeds no woman's body.
+
+**Stature.** Both clients used to fit each figure's own rest bounds to the collision height, which drew the woman as tall as the man, her head and held items about 10 % larger. Every humanoid figure is now drawn at one scale, the collision height over the man's barefoot stature (`garments::MALE_STATURE_METRES`, 1.8196 m, `figureScale` in the browser), so the woman stands her `stature.ofMale` (0.93) of him, residents included; animals still fit their own bounds.
+
 ## Browser
 
 ### Player physique (#635)
