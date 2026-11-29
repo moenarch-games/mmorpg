@@ -2888,6 +2888,8 @@ export class WorldView {
     return {
       /** The staged frame's work since the last call (#1060): stage calls, panel redraws and root-list rebuilds. */
       takeFrameWork: () => this.takeFrameWork(),
+      /** The garment library's cache work and the dressed characters' draws (#1332). */
+      garments: () => this.#models.garmentWork(),
       setPresentationTime: (seconds: number | null) => {
         if (seconds !== null && !Number.isFinite(seconds)) {
           throw new Error("Presentation time must be finite");

@@ -80,6 +80,101 @@ fn report(scene: &StaticScene) {
     }
 }
 
+/// What dressing a crowd from the garment library did (#1332).
+struct DressWork {
+    merges: usize,
+    hits: usize,
+    draws: usize,
+    most_draws: usize,
+    vertices: usize,
+}
+
+/// Dresses `characters` players in the Ranger outfit, cycling through `looks` cloth colours,
+/// through the shared resolver, merge and cache (#1338 e), over a library whose every zone is one
+/// triangle: merges follow the looks, not the crowd, and each character costs one cache lookup
+/// and one draw per material family.
+fn garment_dress(characters: usize, looks: usize) -> DressWork {
+    use mmorpg_presentation::units::garments::{
+        self, AppearanceCache, Grouping, Library, SourcePrimitive, SourceScene, Worn, items,
+    };
+    use mmorpg_presentation::units::imported::Figure;
+    const ZONES: [&str; 3] = ["cloth", "leather", "metal"];
+    const COLOURS: [&str; 4] = ["forest", "woad", "madder", "moss"];
+    let meshes: Vec<String> = items::RANGER_OUTFIT
+        .iter()
+        .map(|item| {
+            format!(
+                r#"{{"id":"{0}","entry":"humanoid-clothing.{0}","slot":"{0}","zones":[{1}],
+                "variants":[{{"figure":"humanoid.body.male","variant":"male","hides":["body.torso"]}}]}}"#,
+                item.mesh,
+                ZONES
+                    .map(|zone| format!(r#"{{"id":"{zone}","family":"{zone}","material":"{zone}"}}"#))
+                    .join(",")
+            )
+        })
+        .collect();
+    let library = Library::parse(&format!(
+        r#"{{"schema":"humanoid-garment-library-v1",
+        "families":[{{"id":"cloth","entry":"c","textures":["wool"],"tint":1}},{{"id":"leather","entry":"l","textures":["leather"],"tint":2}},{{"id":"metal","entry":"m","textures":["iron"],"tint":3}}],
+        "textures":[{{"id":"wool","family":"cloth","index":0,"metresPerTile":0.7}},{{"id":"leather","family":"leather","index":0,"metresPerTile":0.5}},{{"id":"iron","family":"metal","index":0,"metresPerTile":0.5}}],
+        "palette":[{}],"meshes":[{}]}}"#,
+        ["forest", "woad", "madder", "moss", "saddle", "iron"]
+            .iter()
+            .enumerate()
+            .map(|(i, id)| format!(r#"{{"id":"{id}","rgb":[0.{i},0.1,0.1]}}"#))
+            .collect::<Vec<_>>()
+            .join(","),
+        meshes.join(",")
+    ))
+    .expect("a valid synthetic library");
+    let scene = SourceScene {
+        primitives: ZONES
+            .map(|zone| SourcePrimitive {
+                node: "garment".to_owned(),
+                material: zone.to_owned(),
+                positions: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+                normals: vec![[0., 0., 1.]; 3],
+                uvs: vec![[0., 0.]; 3],
+                joints: vec![[0; 4]; 3],
+                weights: vec![[1., 0., 0., 0.]; 3],
+                indices: vec![0, 1, 2],
+                joint_names: vec!["pelvis".to_owned()],
+                ..SourcePrimitive::default()
+            })
+            .to_vec(),
+    };
+    let rig = ["pelvis".to_owned()];
+    let mut cache = AppearanceCache::default();
+    let (mut draws, mut most_draws, mut vertices) = (0, 0, 0);
+    for character in 0..characters {
+        let colour = COLOURS[character % looks];
+        let worn: Vec<Worn> = items::dressed(&items::RANGER_OUTFIT, None)
+            .into_iter()
+            .map(|worn| worn.with_colour("cloth", colour))
+            .collect();
+        let resolved = garments::resolve(&library, Figure::Male, &worn, &Default::default())
+            .expect("the outfit resolves");
+        let merged = cache
+            .get_or_merge(resolved.key(), || {
+                let merged =
+                    garments::merge(&resolved, &rig, |_, _| Some(&scene), None, Grouping::Family)?;
+                vertices += merged.work.vertices;
+                Ok::<_, garments::GarmentError>(merged)
+            })
+            .expect("the outfit merges");
+        draws += merged.parts.len();
+        most_draws = most_draws.max(merged.parts.len());
+    }
+    let work = cache.work();
+    DressWork {
+        merges: work.merges,
+        hits: work.hits,
+        draws,
+        most_draws,
+        vertices,
+    }
+}
+
 fn main() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
@@ -122,10 +217,27 @@ fn main() {
             )
         })
         .collect();
+    let dress: Vec<_> = [(8, 2), (16, 2), (32, 2), (64, 2), (32, 1), (32, 4)]
+        .into_iter()
+        .map(|(characters, looks)| {
+            let work = garment_dress(characters, looks);
+            sample(
+                &[("characters", characters), ("looks", looks)],
+                &[
+                    ("merges", work.merges),
+                    ("cache_hits", work.hits),
+                    ("garment_draws", work.draws),
+                    ("draws_per_character", work.most_draws),
+                    ("merged_vertices", work.vertices),
+                ],
+            )
+        })
+        .collect();
     let operations = [
         ("camera-only-frames", camera),
         ("region-walk", walk),
         ("unit-frame", unit_frames),
+        ("garment-dress", dress),
     ]
     .into_iter()
     .map(|(id, samples)| format!("{{\"id\":\"{id}\",\"samples\":[{}]}}", samples.join(",")))

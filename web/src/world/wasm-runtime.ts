@@ -174,6 +174,27 @@ export function swordArmPose(name: string, progress: number, weight: number, fra
   return generated.swordArmPose(name, progress, weight, frames, height, floor);
 }
 
+/** The shared garment wardrobe (#1332, `mmorpg_wasm::garments::GarmentWardrobe`). */
+export type GarmentWardrobeHandle = generated.GarmentWardrobe;
+
+/**
+ * The garment library's wardrobe over its `humanoid-clothing-descriptor` JSON (#1338 e): the shared resolver, merge
+ * and cache both clients dress players through; call after the module loaded.
+ */
+export function garmentWardrobe(descriptor: string): GarmentWardrobeHandle {
+  return new generated.GarmentWardrobe(descriptor);
+}
+
+/** The model scale every humanoid figure is drawn at for a collision height (#1332): one factor for all figures. */
+export function figureScale(height: number): number {
+  return generated.figureScale(height);
+}
+
+/** Whether a player of class `classId` (empty: unclassed) is dressed from the garment library (#1332). */
+export function wearsGarments(classId: string): boolean {
+  return generated.wearsGarments(classId);
+}
+
 /**
  * A unit's own seeded variation of the preset `id` (asset-tooling #380) over `appearance`: the
  * same man the native client draws; call after the module loaded.

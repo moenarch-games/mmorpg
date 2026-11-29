@@ -226,6 +226,12 @@ fetch_rolling_files() {
 fetch_rolling_files humanoid-ranger-male characters/humanoid.ranger.male
 fetch_rolling_files humanoid-ranger-female characters/humanoid.ranger.female
 fetch_rolling_files humanoid-equipment characters/humanoid.equipment
+# The generic bodies in underwear on the one humanoid rig (#1332, asset-tooling #846), file by
+# file like the Ranger figures, and the garment library they are dressed from (#1338): meshes
+# with material zones, one texture array per material family and a palette.
+fetch_rolling_files humanoid-body-male characters/humanoid.body.male
+fetch_rolling_files humanoid-body-female characters/humanoid.body.female
+fetch_rolling humanoid-clothing humanoid-clothing.kit characters/humanoid.clothing
 # The Redbrand faction kit (#675, asset-tooling#522): the bandits' figures on the male rig and
 # their belt and bracers, with KTX2 textures; they play the male figure's clips by joint name.
 fetch_rolling redbrand-kit redbrand.kit characters/redbrand.kit

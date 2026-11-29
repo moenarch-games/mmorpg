@@ -1,5 +1,10 @@
 # First asset-tooling avatar
 
+> Players are now drawn on asset-tooling's generic bodies dressed from its garment library
+> through one shared runtime path (#1332, Atlas 6.3.i1332), or on the Ranger figures where the
+> library has no pieces yet: [RANGER_ASSETS.md](RANGER_ASSETS.md#generic-bodies-and-the-garment-library-1332).
+> This OBJ avatar is the procedural fallback described below.
+
 The browser Ranger uses asset-tooling's `medieval.archer` OBJ at revision
 `d0585174de734ba3e0ff407197dcdaa06a252c4d`. The deliberately packaged
 `web/assets/medieval-character-kit/` contains the OBJ, its selected SHA-256

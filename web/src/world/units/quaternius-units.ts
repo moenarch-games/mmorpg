@@ -10,7 +10,8 @@ import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import { characterVisualProfile } from "../../character-visuals";
 import type { CharacterClassId } from "../../character-selection";
-import { declaredChains, equipmentTables, figureAppearance, loadoutAttachments, swordArmPose, varyPreset } from "../wasm-runtime";
+import { declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset, wearsGarments } from "../wasm-runtime";
+import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
 import type { BowShot, ChoreCarry, ClassOutfit, ClipLayer, CrossbowCarry, ImportedModelKind, ImportedRequest, LayerMask, Loadout as CarriedLoadout, Throwable } from "../unit-presenter";
@@ -82,6 +83,11 @@ type Dress = {
   physique: PhysiqueLook | null;
   /** The load a player carries in both arms (#1077), hung on its chest socket; null for empty arms and residents. */
   load: ChoreCarry | null;
+  /**
+   * A player dressed from the garment library on a generic body (#1332): its body and the class whose starter
+   * outfit it wears (empty: unclassed), once the body and every garment have loaded; null keeps the Ranger figure.
+   */
+  garments?: { sex: "male" | "female"; classId: string } | null;
 };
 /** Physique sliders (#633) by canonical key, normalized to [0, 1] with 0.5 neutral. */
 export type PhysiqueLook = Readonly<Record<string, number>>;
@@ -208,6 +214,14 @@ const animalUrl = (kind: Exclude<QuaterniusKind, "Ranger">) =>
 const MALE = "humanoid.ranger.male";
 const FEMALE = "humanoid.ranger.female";
 const FIGURES = [MALE, FEMALE] as const;
+/**
+ * The generic bodies in underwear on the one humanoid rig (#1332, `imported::Figure::body`): the same joints, clips
+ * and sockets as the Ranger figures, dressed from the garment library ({@link Wardrobe}).
+ */
+const BODY_MALE = "humanoid.body.male";
+const BODY_FEMALE = "humanoid.body.female";
+/** The figures whose head the male hair kit and headwear fit. */
+const MALE_HEADS: ReadonlySet<string> = new Set([MALE, BODY_MALE]);
 /** The figures' equipment release (asset-tooling #517), fetched beside them (#866). */
 const EQUIPMENT = "humanoid.equipment";
 
@@ -246,6 +260,8 @@ type Asset = {
   playerReady?: (figure: string) => boolean;
   playerOptions?: (figure: string) => PlayerAppearanceOptions | undefined;
   knightReady?: () => boolean;
+  /** Whether a player can be dressed from the garment library (#1332); the first ask starts loading it. */
+  garmentsReady?: (sex: "male" | "female", classId: string, hat: Headwear | null) => boolean;
   playerFailed?: (figure: string) => boolean;
   playerFace?: (figure: string) => FaceLook | null | undefined;
   physiqueSupport?: (figure: string) => readonly string[];
@@ -854,7 +870,9 @@ function headLook(appearance: unknown): HeadLook {
   const value = appearance as { parts?: Named[]; tints?: Named[]; hair?: Named[]; headwear?: Named[]; eyebrows?: Named & { followsHairTint?: unknown } };
   const strings = (list: unknown): string[] => (Array.isArray(list) && list.every((item) => typeof item === "string") ? list : []);
   const hood = value.parts?.find((part) => part.id === "outfit.hood");
-  if (!hood || strings(hood.nodes).length === 0) {
+  // A generic body (#1332) has no outfit and so no hood part: the garment library's hood is a garment.
+  const body = Array.isArray(value.parts) && value.parts.length === 0;
+  if (!body && (!hood || strings(hood.nodes).length === 0)) {
     throw new Error("The Ranger's humanoid-appearance has no outfit.hood part.");
   }
   const tints = new Map((value.tints ?? []).flatMap((tint) => {
@@ -865,7 +883,7 @@ function headLook(appearance: unknown): HeadLook {
   const eyebrows = value.eyebrows?.followsHairTint === true
     ? { nodes: strings(value.eyebrows.nodes), materials: strings(value.eyebrows.tintMaterials) } : { nodes: [], materials: [] };
   const hides = new Map((value.headwear ?? []).flatMap((item) => (typeof item.entry === "string" ? [[item.entry, strings(item.hides)] as const] : [])));
-  return { hood: strings(hood.nodes), tints, hairMaterials, eyebrows, hides };
+  return { hood: strings(hood?.nodes), tints, hairMaterials, eyebrows, hides };
 }
 
 /** Gives `object`'s meshes their own copies of the `names` materials, coloured `color` (linear). */
@@ -1027,7 +1045,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   // male head (#677), ride with the male's entries; their metadata loads beside his own.
   const kits = Promise.all([
     character === MALE ? loadKit(REDBRAND_KIT, "redbrand-descriptor", "the bandits keep the soldier's outfit.") : null,
-    character === MALE ? loadKit(HAIR_KIT, "hair-descriptor", "the figure has only the hair and beards the Ranger bundle still offers.") : null,
+    MALE_HEADS.has(character) ? loadKit(HAIR_KIT, "hair-descriptor", "the figure has only the hair and beards the Ranger bundle still offers.") : null,
   ]);
   const [manifest, equipment] = await Promise.all([
     json(`${character.replaceAll(".", "-")}.index.json`),
@@ -1061,7 +1079,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const load = async (key: string, variant?: string) => {
     const path = (variant !== undefined ? kitScene(`${key}/${variant}`) : undefined) ?? entryUrl(key, variant);
     const scene = (await loader.loadAsync(path)).scene;
-    if (character === MALE && key === "hair.long") {
+    if (MALE_HEADS.has(character) && key === "hair.long") {
       // The male long locks are authored lower than the buzzed scalp in the same asset.
       // Lift only the locks so the scalp stays seated on the head.hair socket.
       const locks = scene.getObjectByName("Hair_Long");
@@ -1286,6 +1304,8 @@ type RangerFigures = {
   /** Whether `character` has loaded; the first ask starts it. */
   playerReady(character: string): boolean;
   first: Promise<FigureBundle>;
+  /** The garment library (#1332): undefined while loading (the first ask starts it), null without the kit. */
+  garments(): Wardrobe | null | undefined;
 };
 
 function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
@@ -1306,10 +1326,13 @@ function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
     let pending = loadingFigures.get(character);
     if (!pending) {
       // The headwear is fitted to one figure's head (`HEADWEAR_FIGURE`); the other figures carry the rest.
-      const carried = character === tables.headwearFigure ? keys : keys.filter((key) => !headwear.includes(key));
-      pending = loadFigure(loader, character, carried, character === MALE ? Object.values(tables.hair) : [], rest()).then((loaded) => {
+      // The man's body (#1332) wears the headwear and hair fitted to his head too.
+      const maleHead = character === tables.headwearFigure || character === BODY_MALE;
+      const carried = maleHead ? keys : keys.filter((key) => !headwear.includes(key));
+      pending = loadFigure(loader, character, carried, maleHead ? Object.values(tables.hair) : [], rest()).then((loaded) => {
         figures.set(character, loaded);
-        settleFirst(loaded);
+        // The bodies (#1332) dress players once loaded; the first drawable figure is a Ranger figure.
+        if ((FIGURES as readonly string[]).includes(character)) { settleFirst(loaded); }
         return loaded;
       }, (error: unknown) => {
         failed.add(character);
@@ -1326,7 +1349,14 @@ function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
     if (!failed.has(character)) { figure(character).catch(() => {}); }
     return false;
   };
-  return { figures, failed, figure, playerReady, first };
+  // The garment library (#1332), loaded on first ask: undefined while loading, null without it.
+  let wardrobe: Wardrobe | null | undefined;
+  let loadingWardrobe: Promise<void> | null = null;
+  const garments = (): Wardrobe | null | undefined => {
+    loadingWardrobe ??= Wardrobe.load(loader).then((loaded) => { wardrobe = loaded; });
+    return wardrobe;
+  };
+  return { figures, failed, figure, playerReady, first, garments };
 }
 
 /**
@@ -1454,6 +1484,56 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     });
     return false;
   };
+  /**
+   * A player on a generic body dressed from the garment library (#1332, #1338 e): the shared wardrobe's merged
+   * garments (one mesh per material family, shared by everyone wearing the same look), the body regions they cover
+   * hidden, the loadout and headwear on the body's sockets, and the physique on the body's own meshes (the garments'
+   * is baked into their merge).
+   */
+  const dressGarments = (dress: Dress, { sex, classId }: { sex: "male" | "female"; classId: string }): Posable => {
+    const { loadout, headwear, hair, face: chosen } = dress;
+    const body = figures.get(sex === "female" ? BODY_FEMALE : BODY_MALE);
+    const wardrobe = set.garments();
+    if (!body || !wardrobe) { throw new Error(`The ${sex} body or the garment library has not loaded.`); }
+    const model = cloneSkinned(body.gltf.scene);
+    if (body.face && chosen) { applyFace(model, body.face, chosen); }
+    const shape = dress.physique ? physiqueShape(dress.physique, body.physique.heights, body.physique.controls) : null;
+    const hat = headwear === null ? undefined : headwear;
+    const look = wardrobe.dress(model, sex, classId, hat, shape?.build ?? {});
+    if (!look) { throw new Error(`The garment library has no look for ${sex} ${classId || "unclassed"}.`); }
+    for (const region of look.hidden) {
+      const node = model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(region));
+      if (node) { node.visible = false; }
+    }
+    const headItems = headwear && body.options.headwear.includes(headwear) ? headwearItems(headwear) : [];
+    const worn = [...loadoutItems(loadout), ...headItems];
+    const hairHidden = look.forcesOff.includes("hair") || worn.some(({ key }) => body.look.hides.get(key)?.includes("hair"));
+    // The woman's body authors long hair and buns; the man's every hair-kit style.
+    const style = hair && hair.style !== "bald" && !hairHidden ? hair.style : null;
+    const hairKey = style && (sex === "male" || style === "long") ? equipmentOf().hair[style] : null;
+    body.wear(model, worn, hairKey, hair ? body.look.tints.get(`tint.${hair.color}`) : undefined);
+    if (dress.load) { body.carryChores(model, [dress.load]); }
+    const scale = dress.physique ? applyPhysique(model, dress.physique, body.physique) : 1;
+    const posable = mixerPosable(model, body.sources, () => { wardrobe.release(look.key); });
+    posable.scale = scale;
+    posable.bounds = body.bounds;
+    return posable;
+  };
+  /**
+   * Whether a player of `sex` and class `classId` (empty: unclassed) can be dressed from the garment library under
+   * the headwear `hat` (#1332): the library has the look, and the body and every garment have loaded (the first ask
+   * starts them). False without the kit: the player keeps the Ranger figure.
+   */
+  const wearing = new Map<string, boolean>();
+  const garmentsReady = (sex: "male" | "female", classId: string, hat: Headwear | null): boolean => {
+    let wears = wearing.get(classId);
+    if (wears === undefined) { wearing.set(classId, wears = wearsGarments(classId)); }
+    if (!wears) { return false; }
+    const wardrobe = set.garments();
+    const body = sex === "female" ? BODY_FEMALE : BODY_MALE;
+    if (!wardrobe || failedFigures.has(body) || !playerReady(body)) { return false; }
+    return wardrobe.ready(sex, classId, hat ?? undefined);
+  };
   const instantiate = (dress: Dress): Posable => {
     const { loadout, headwear, hair, face: chosen, resident } = dress;
     // A player's physique (#635) shapes the dressed model, so outfit, plates and hair follow it.
@@ -1467,6 +1547,9 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
       posable.bounds = male.bounds;
       return posable;
     };
+    if (resident === null && dress.garments) {
+      return dressGarments(dress, dress.garments);
+    }
     if (resident === null && dress.figure === FEMALE) {
       const female = figures.get(FEMALE);
       if (!female) { throw new Error("The female player figure has not loaded."); }
@@ -1590,7 +1673,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const itemsReady = (character: string, wanted: readonly string[]): boolean =>
     playerReady(character) && (figures.get(character)?.itemsReady(wanted) ?? false);
   return { clips, get motions() { return figures.get(MALE)?.motions ?? lead.motions; }, worldReady, itemsReady,
-    instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady,
+    instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady,
     playerFailed: (character) => failedFigures.has(character),
     playerOptions: (character) => figures.get(character)?.options,
     playerFace: (character) => figures.get(character)?.face,
@@ -2059,9 +2142,19 @@ export class QuaterniusUnits {
           outfit = unit.outfit;
         }
       }
+      // A player whose look the garment library has wears it on a generic body once it has loaded (#1332): the
+      // Ranger and the unclassed look, and the woman in any class but the Warden's knight (her Ranger figure wears
+      // the archer outfit for them). Equipped drop armour keeps the Ranger figure's plates for now (#1338 f).
+      const sex = playerFigure === FEMALE ? "female" : "male";
+      const classId = unit.outfit?.preset.startsWith("class.") ? unit.outfit.preset.slice("class.".length) : "";
+      const garmentClass = sex === "female" && classId !== "warden" ? (classId === "ranger" ? classId : "") : classId;
+      const garments = unit.kind === "Ranger" && !unit.resident && (unit.outfit?.replaced.length ?? 0) === 0 &&
+        asset.garmentsReady?.(sex, garmentClass, dressed ? viewer.headwear : null) ? { sex, classId: garmentClass } as const : null;
       const dress: Dress = {
         loadout: unit.loadout, headwear: dressed ? viewer.headwear : null, hair: dressed ? viewer.hair : null,
-        face: dressed ? viewer.face : null, physique: dressed ? viewer.physique ?? null : null, resident, figure: resident !== null ? unit.figure : playerFigure, outfit,
+        face: dressed ? viewer.face : null, physique: dressed ? viewer.physique ?? null : null, resident,
+        figure: garments ? (sex === "female" ? BODY_FEMALE : BODY_MALE) : resident !== null ? unit.figure : playerFigure,
+        outfit: garments ? null : outfit, garments,
         // Until a guard's own look has built, he wears the plain preset.
         variety: resident !== null && unit.variety !== null && asset.variedReady?.(resident, unit.variety, unit.figure ?? MALE) ? unit.variety : null,
         // A player's carried load (#1077): lifting or setting it down redresses the figure with its holder.
@@ -2098,7 +2191,9 @@ export class QuaterniusUnits {
     const { model } = posable;
     // One draw per material class rather than per mesh (#615); throwables and the bolt show and hide, so stay apart.
     const toggled = toggledHolders(model);
-    const merged = mergeUnitMeshes(model, toggled, (mesh) => !FACE_DETAIL.test(mesh.name));
+    // The garment library's family meshes (#1332) are merged already, shared between units and drawn with their texture arrays.
+    const garments = model.children.filter((child) => child instanceof THREE.SkinnedMesh && isGarmentMaterial(child.material as THREE.Material));
+    const merged = mergeUnitMeshes(model, new Set([...toggled, ...garments]), (mesh) => !FACE_DETAIL.test(mesh.name));
     // Mostly hidden (every chore item rides every resident): out of the frame's matrix walk until shown (#1113).
     for (const holder of toggled) { holdWhileHidden(holder); }
     const materials: Instance["materials"] = [];
@@ -2120,7 +2215,8 @@ export class QuaterniusUnits {
       if (object.userData.shadowOnly === true) { return; }
       // Each unit its own LitMaterials (#600), so its tint is its own.
       const own = (material: THREE.Material): THREE.Material => {
-        const copy = LitMaterial.fromGltf(material);
+        // A garment family samples its texture array at each vertex's layer (#1332).
+        const copy = isGarmentMaterial(material) ? garmentLitMaterial(material) : LitMaterial.fromGltf(material);
         copy.name = material.name;
         const base = copy.uniforms.baseColor!.value as THREE.Vector4;
         materials.push({ material: copy, base: new THREE.Color(base.x, base.y, base.z) });
@@ -2163,7 +2259,10 @@ export class QuaterniusUnits {
     const { root } = instance;
     root.position.set(unit.feet[0], unit.feet[1], unit.feet[2]);
     root.rotation.set(unit.pitch, unit.yaw, 0, "YXZ");
-    root.scale.setScalar((unit.heightMetres / (instance.posable.bounds ?? asset).height) * (instance.posable.scale ?? 1));
+    // Every humanoid figure at one scale, the collision height over the man's stature (#1332): the woman stays her
+    // `stature.ofMale` of him instead of being fitted to the same height. Animals fit their own rest bounds.
+    const fit = instance.kind === "Ranger" ? figureScale(unit.heightMetres) : unit.heightMetres / (instance.posable.bounds ?? asset).height;
+    root.scale.setScalar(fit * (instance.posable.scale ?? 1));
     poseBow(instance.posable.model, unit.bow, unit.weaponDrawn, asset.motions);
     poseDaggers(instance.posable.model, unit.sheathed, unit.throwable, unit.belted);
     poseCrossbow(instance.posable.model, unit.crossbow);
@@ -2249,5 +2348,31 @@ export class QuaterniusUnits {
 
   clear(): void {
     for (const [id, instance] of this.#instances) { this.#drop(id, instance); }
+  }
+
+  /**
+   * The garment library's work (#1332), for the debug API and the profile: the shared cache's hits, merges and
+   * evictions, how many drawn characters wear it, and their garment draws (one per material family) and other
+   * visible meshes (body skin, face, hair and held items). Null before the library has loaded.
+   */
+  garmentWork(): { hits: number; merges: number; evictions: number; cached: number; dressed: number; garmentDraws: number; otherDraws: number } | null {
+    const wardrobe = this.#figures?.garments();
+    if (!wardrobe) { return null; }
+    let dressed = 0;
+    let garmentDraws = 0;
+    let otherDraws = 0;
+    for (const instance of this.#instances.values()) {
+      let garments = 0;
+      let others = 0;
+      instance.root.traverseVisible((object) => {
+        if (!(object instanceof THREE.Mesh) || object.userData.shadowOnly === true) { return; }
+        if (object.name.startsWith("garments:")) { garments += 1; } else { others += 1; }
+      });
+      if (garments === 0) { continue; }
+      dressed += 1;
+      garmentDraws += garments;
+      otherDraws += others;
+    }
+    return { ...wardrobe.work(), dressed, garmentDraws, otherDraws };
   }
 }

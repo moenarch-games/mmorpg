@@ -1262,6 +1262,50 @@ fn dressed(
     Vec<crate::world::SceneDraw>,
 ) {
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
+    let hat = imported.headwear.map(|look| look.hat);
+    // A player whose look the garment library has (the Ranger) wears it on the man's generic
+    // body (#1332); equipped drop armour keeps the Ranger figure's plates for now (#1338 f).
+    if ranger
+        && imported
+            .outfit
+            .is_none_or(|outfit| outfit.replaced().is_empty())
+        && let Some(look) =
+            skinned::garments::dressed(imported.outfit.map(|outfit| outfit.class), hat)
+    {
+        let asset = look.model;
+        let placement = asset.placement(imported.root, imported.height);
+        let mut body = asset.draws(
+            &imported.id,
+            imported.root,
+            imported.height,
+            &imported.animation.layers,
+            imported.tint,
+            &[],
+            imported.swing,
+        );
+        if hat.is_some_and(|hat| !skinned::hides_hair(hat)) && !look.hair_forced_off {
+            body.extend(skinned::Equipment::hair().draws_swung(
+                &format!("{}-hair", imported.id),
+                asset,
+                placement,
+                &imported.animation.layers,
+                imported.tint,
+                imported.swing,
+                None,
+                Default::default(),
+            ));
+        }
+        if let Some(items) = hat.flatten().and_then(skinned::Equipment::headwear) {
+            body.extend(items.draws(
+                &format!("{}-head", imported.id),
+                asset,
+                placement,
+                &imported.animation.layers,
+                imported.tint,
+            ));
+        }
+        return (asset, placement, body);
+    }
     // A player wears their class starter outfit (asset-tooling #379).
     let outfit = imported
         .outfit
@@ -1274,7 +1318,6 @@ fn dressed(
     // The viewer's chosen headwear (#374): an authored item on `head.armor`, the
     // Ranger's own hood, or none; everyone else keeps the bundle's hooded default, or in
     // a class outfit its own headwear.
-    let hat = imported.headwear.map(|look| look.hat);
     let mut hidden: Vec<String> = Vec::new();
     let mut plates = Vec::new();
     let shows_hair = if let Some((outfit, worn)) = outfit {
