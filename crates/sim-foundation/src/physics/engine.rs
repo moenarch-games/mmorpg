@@ -1157,13 +1157,38 @@ impl World {
 
     /// The first ray hit on a body accepted by `accept`, in the engine's order (fraction, then
     /// body order). The common case, an accepted first hit, needs no hit list.
+    ///
+    /// Where the terrain dips below the floor half-space (a lake basin or low land, #274), only
+    /// the heightfield is ground, as for moves ([`Self::open_floor`]): a floor hit over such
+    /// terrain is no hit, so a ray from low ground is not stopped at its start by the solid
+    /// below y = 0 (#1019: an NPC on ground below 0 was out of every player's sight).
     fn first_ray_hit(
         &self,
-        ray: RayCast,
+        origin: [f32; 3],
+        translation: [f32; 3],
         accept: &impl Fn(BodyId) -> bool,
     ) -> Option<(BodyId, physics_engine::approximate::RayHit)> {
+        let ray = RayCast::new(vector(origin), vector(translation));
+        let floor = self
+            .ground
+            .as_ref()
+            .and_then(|ground| Some((ground, *self.handles.get(&ground.floor)?)));
+        let open_floor = |hit: &physics_engine::approximate::RayHit| {
+            floor.is_some_and(|(ground, floor)| {
+                // Heights and coordinates stay within ±2³⁰ units, far inside `i32`.
+                #[allow(clippy::cast_possible_truncation)]
+                let (x, z) = (
+                    (origin[0] + translation[0] * hit.fraction).round() as i32,
+                    (origin[2] + translation[2] * hit.fraction).round() as i32,
+                );
+                hit.body == floor && ground.terrain.low_within(x, z, 1) < 0
+            })
+        };
         let game = |hit: &physics_engine::approximate::RayHit| {
-            self.games.get(&hit.body.to_bits()).copied()
+            self.games
+                .get(&hit.body.to_bits())
+                .copied()
+                .filter(|_| !open_floor(hit))
         };
         let first = match self.engine.cast_ray_first(ray, QueryFilter::default()) {
             Ok(first) => first?,
@@ -1193,8 +1218,7 @@ impl World {
         if translation == Vec3i::ZERO {
             return false;
         }
-        let ray = RayCast::new(vector(exact(origin)), vector(exact(translation)));
-        self.first_ray_hit(ray, &blocks)
+        self.first_ray_hit(exact(origin), exact(translation), &blocks)
             .is_some_and(|(_, hit)| hit.fraction < 1.0)
     }
 
@@ -1207,12 +1231,12 @@ impl World {
         if translation == [0.0; 3] {
             return None;
         }
-        let ray = RayCast::new(vector(origin), vector(translation));
-        self.first_ray_hit(ray, &hits).map(|(body, hit)| RayHit {
-            body,
-            fraction: hit.fraction,
-            normal: array(hit.normal),
-        })
+        self.first_ray_hit(origin, translation, &hits)
+            .map(|(body, hit)| RayHit {
+                body,
+                fraction: hit.fraction,
+                normal: array(hit.normal),
+            })
     }
 
     pub fn cast_shape(
