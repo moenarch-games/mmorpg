@@ -25,7 +25,7 @@ Blender source is `content/greyhaven/authoring/sunken_shore.py`.
 
 World structures collide as their art draws them, through one path (#683, owner decision
 2026-11-29). **One generator**, `python3 content/greyhaven/authoring/collision.py` (after
-`scripts/fetch-bundles.sh`), reads the art and writes three committed files here. The zone
+`scripts/fetch-bundles.sh`), reads the art and writes four committed files here. The zone
 only places them. Neither core nor any host links presentation, and the zone reads only the
 committed output, so a new art release changes no collision until the generator is rerun and
 its diff reviewed. Each mesh or part is one line, and each file's header names the
@@ -34,7 +34,13 @@ descriptor, bundle and art digests it came from.
 - `greyhaven-dressing.json`: each world dressing placement (`content/greyhaven/dressing/*.json`)
   that names a `collider` collides as its kit asset's `collisionMesh` (or its solid
   `collisionProxies` boxes), scaled and turned by the placement. The asset meshes are closed
-  and outward wound and leave the apron and rubble out, so characters walk onto them.
+  and outward wound and leave the apron and rubble out, so characters walk onto them. A solid
+  box named `ramp…` is the wedge inside it, rising toward the asset's origin along the axis it
+  is offset on: the footbridge's sloped ends, the hen coop's ramp. The settlement props placed
+  over a structure's box collide so too, scaled to it, and the box stays their placement: the
+  farm and settlement wells, the standing stones and waystones, the settlements' barrels,
+  crates and carts, the Vale's fixed signposts, barrels and carts, and the Delving Run
+  footbridge (`crossings`), whose deck and sloped ends players walk.
 - `outpost-buildings.json`: the Outpost kit's house, smithy and farmhouse compositions
   (`content/greyhaven/authoring/outpost-buildings.json`) as their modules' collision proxies in
   the composition's frame: walls round the doorway, corner posts, triangular gables, the roof's
@@ -49,6 +55,15 @@ descriptor, bundle and art digests it came from.
 
   The layout moves and copies the houses' boxes, and its compile places their collision where
   they end up.
+- `settlement-props.json`: each `settlement.props` asset's solid proxies, one closed part each
+  in its own frame (a rug's paper-thin one has none: it is walked over). Core places them
+  where its own content stands the props (`greyhaven_vale::settlement_props`), one collider per
+  part with the IDs the props always had:
+  - the villages' clutter and trades (`village_props`), the well windlass over the well's curb;
+  - the market square (`market`), turned exactly, following house 106 where the layout puts it;
+  - the walk-in cottages' and farmhouses' furniture (`cottages`);
+  - the Outpost layout's lamps and signposts (`dressing::Piece::kit_mesh`), where the layout
+    stands them, under their dressing's lantern posts and signposts.
 - `structures.json`: every structure no kit declares collision for collides as the convex hulls
   of the objects it draws (`greyhaven_vale::structures`):
   - The authored fort bundle (`web/public/authored/greyhaven-fort`, from `fortifications.py`)
@@ -57,13 +72,20 @@ descriptor, bundle and art digests it came from.
     hulls each one. Each object goes to the body whose region in
     `content/greyhaven/fort-bodies.json` holds it, which keeps the bodies' IDs.
   - The procedural models (keeps and towers, barns, windmills, wells, tents, campfires,
-    palisades, gate posts, gravestones and ruins) are hulled from the parts presentation draws
-    as final art. `mmorpg-presentation`'s `export-structure-parts` example records them, and the
-    generator runs it. Trim (doors, windows, banners, mouldings) is drawn but adds no
-    collision, and a tower leaves a crenel where its ladder or rope tops out.
+    palisades, gate posts, gravestones, ruins, the mine entrances, the Lakeshore dock and the
+    mill's loading dock) and the rock faces drawn round a placed cliff (the Delving Workings'
+    rock) are hulled from the parts presentation draws as final art. `mmorpg-presentation`'s
+    `export-structure-parts` example records them, and the generator runs it. Trim (doors,
+    windows, banners, mouldings) is drawn but adds no collision, and a tower leaves a crenel
+    where its ladder or rope tops out. A dock's planks are its deck and its mooring posts stand
+    above them; the loading dock's deck stands where the art draws it on the terrain, a few
+    centimetres under its ramps' tops.
   - The walk-in inn's and Elden's house's roofs are one hull each of their bundles' `roof` and
     ceiling-board entries, in the building's frame (`roofs`). They are solid from the ceiling
-    up to the ridge and out to the eaves, so nobody jumps up through them.
+    up to the ridge and out to the eaves, so nobody jumps up through them. Their walls and
+    furniture are their descriptors' collision boxes (`colliders` tagged `wall` or
+    `furniture`), one part each with the IDs they had (`inn::meshes`,
+    `marshal_house::meshes`); the doorway stays open and the door leaf is the zone's door.
 
   Paper-thin decals (under 3 cm) do not collide. Neither does a post, beam or jamb under 25 cm
   thick on the face of a 1 m mass: whoever walks along a timber-framed wall slides along it.
@@ -90,6 +112,34 @@ collider IDs. It reads these grips, the authored rock's (`cave`, `basin_rim`), a
 placements that are climbing aids or rough rock themselves: the ladders, the ropes and the
 Vale's rough rocks. Buildings, towers and palisades are sheer. A palisade collides as its
 pointed stakes, so its top offers no ledge to mantle onto and stands beyond a jump.
+
+**Known limit: a body can perch on a stake's point.** A capsule dropped from above whose
+centre comes to rest over one stake's apex touches it at a single point. The contact normal
+there points straight up, so physics-engine's support test (a contact normal within the
+walkable slope) counts it as ground, and an idle body stays. No shape of the stake tops avoids
+this: every convex top has a highest point, and its contact normal is vertical. Testing a
+normal threshold in the zone's adapter (`physics/engine.rs`, `support_hit`) would not help
+either. Its normal is still vertical, and the adapter's test only answers for bodies placed
+since their last move: physics-engine's character move decides `grounded` itself. A fix needs
+physics-engine's controller to accept only a walkable surface feature under a vertex contact,
+or a minimum support area. Only a body dropped from above, such as one jumping off a tower walk,
+perches. Any step slides it off, and nobody climbs or mantles onto a palisade
+(`climbing::nobody_walks_along_the_outpost_palisade`).
+
+**Still hand-written** (#683): these structures still collide as boxes or bodies that core
+defines, with their art drawn from or over them:
+
+- the field and settlement fences (their kit modules stand over the boxes, which vault and
+  climb as timber);
+- the Sunken Shrine's ruins, cave walls and vault walls (the shrine kit's modules are placed
+  without collider links);
+- the village brook's crossing, rails, culvert and drain stones, and its sink rock (680–687,
+  690);
+- the ramps (the mill's, the Lakeshore dock's step and the brook's), drawn from their own
+  wedges;
+- the ladders and ropes, which are climbing aids;
+- the inn's and Elden's house's door leaves, whose closed and open boxes copy their
+  descriptors.
 
 `cave::collision_meshes()` embeds the JSON at compile time; `base_definition()`
 adds it through `ZoneDefinition::with_static_meshes()`. Outpost layout compilation
