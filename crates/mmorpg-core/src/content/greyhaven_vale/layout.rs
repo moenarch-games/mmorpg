@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::dressing::{self, Piece};
-use super::{GRAVITY, SPAWN_GRID, SPAWN_PLAZA, base_definition, clear_of_roads, ids, market};
+use super::{
+    GRAVITY, SPAWN_GRID, SPAWN_PLAZA, base_definition, clear_of_roads, closed_house_boxes, ids,
+    kit_buildings, market,
+};
 use crate::{StaticCollider, XzBounds, ZoneDefinition, ZoneError};
 
 pub const SOURCE: &str = include_str!(concat!(
@@ -150,7 +153,15 @@ fn overlaps(min: [i32; 2], max: [i32; 2], collider: &StaticCollider) -> bool {
 pub fn compile(source: &str) -> Result<ZoneDefinition, ZoneError> {
     let layout = parse(source)?;
     let base = base_definition();
-    let mut colliders = base.colliders().to_vec();
+    // The closed houses stand as their boxes while the layout moves and copies them; their kit's
+    // collision replaces them where they end up (#683).
+    let mut colliders: Vec<_> = base
+        .colliders()
+        .iter()
+        .filter(|collider| !kit_buildings::is_closed_part(collider.id))
+        .cloned()
+        .chain(closed_house_boxes())
+        .collect();
     let mut seen = BTreeSet::new();
     for edit in &layout.collision {
         if !seen.insert(edit.id)
@@ -170,9 +181,7 @@ pub fn compile(source: &str) -> Result<ZoneDefinition, ZoneError> {
         if !edit.removed {
             // Reuse an existing 8 × 6 m house definition, including its exact collision footprint
             // (house 104: house 103 is Elden's walk-in home, #158).
-            let template = base
-                .colliders()
-                .iter()
+            let template = closed_house_boxes()
                 .find(|collider| collider.id == 104)
                 .ok_or_else(|| ZoneError::new("layout house source conflict"))?;
             let collider = StaticCollider {
@@ -260,14 +269,17 @@ pub fn compile(source: &str) -> Result<ZoneDefinition, ZoneError> {
         }
     }
     colliders.extend(dressing.iter().map(|(_, piece)| piece.collider()));
-    colliders.retain(|collider| {
-        !base
-            .static_meshes()
-            .iter()
-            .any(|mesh| mesh.id == collider.id)
-    });
+    // The base's meshes but its closed houses', which stand where the layout put their boxes.
+    let mut meshes: Vec<_> = base
+        .static_meshes()
+        .iter()
+        .filter(|mesh| !kit_buildings::is_closed_part(mesh.id))
+        .cloned()
+        .collect();
+    colliders.retain(|collider| !meshes.iter().any(|mesh| mesh.id == collider.id));
+    meshes.extend(kit_buildings::replace_closed(&mut colliders)?);
     let definition = ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders)?
-        .with_static_meshes(base.static_meshes().to_vec())?;
+        .with_static_meshes(meshes)?;
     match base.terrain() {
         Some(terrain) => definition.with_terrain(terrain.clone()),
         None => Ok(definition),

@@ -987,3 +987,64 @@ fn a_player_stops_at_the_sandstone_cottage_door_and_cannot_climb_it() {
     );
     player.refused(inward);
 }
+
+/// Yaw toward a frame direction (+X or −Z of an Outpost kit composition) in the zone.
+fn frame_yaw(quarters: u8, yaw: u16) -> u16 {
+    yaw.wrapping_add(u16::from(quarters) * 16_384)
+}
+
+/// A walk-in cottage's chimney (#683, owner decision 2026-11-29) collides as the Outpost kit draws
+/// it, standing 0.82 m out of its +X gable: a player walking at it from the side stops at the
+/// chimney's face, not at the wall behind it, and cannot climb it; through the doorway the
+/// cottage still walks in, to the middle of the room.
+#[test]
+fn a_player_stops_at_a_cottage_chimney_and_walks_in_through_its_doorway() {
+    use greyhaven_vale::cottages;
+    let cottage = cottages::cottages()[0];
+    let local = |feet: [f32; 3]| {
+        let [x, z] = [
+            feet[0] - cottage.centre[0] as f32,
+            feet[2] - cottage.centre[1] as f32,
+        ];
+        if cottage.quarters == 2 {
+            [-x, -z]
+        } else {
+            [x, z]
+        }
+    };
+    let mut player = Player::at(cottage.spot([700, 0]));
+    // Facing the frame's −X.
+    let west = frame_yaw(cottage.quarters, 49_152);
+    player.walk_into(west);
+    let [x, z] = local(player.feet());
+    assert!(
+        (482.0..560.0).contains(&x) && z.abs() < 20.0,
+        "stopped at frame ({x}, {z}), not at the chimney's face (x 482)"
+    );
+    player.refused(west);
+
+    let mut walker = Player::at(cottage.spot(cottages::DOORSTEP));
+    let inward = frame_yaw(cottage.quarters, NORTH);
+    assert!(
+        walker.until(1, inward, 300, |p| local(p.feet())[1]
+            < cottages::MIDROOM[1] as f32),
+        "never got in past {:?}",
+        local(walker.feet())
+    );
+}
+
+/// An Outpost house's chimney (#683) collides as drawn too: house 104 is turned half a turn, its
+/// chimney 0.82 m out of its west gable. A player walking east at it stops at its face.
+#[test]
+fn a_player_stops_at_an_outpost_house_chimney() {
+    let house = collider(104);
+    let [x, _, z] = house.position;
+    let mut player = Player::at([x - 700, z]);
+    player.walk_into(16_384);
+    let feet = player.feet();
+    assert!(
+        feet[0] < (x - 482) as f32 && feet[0] > (x - 560) as f32,
+        "stopped at {feet:?}, not at the chimney's face (x {})",
+        x - 482
+    );
+}

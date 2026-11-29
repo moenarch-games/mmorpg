@@ -2,7 +2,8 @@
 //! farmland's hamlets (#424, #847) is the Outpost kit's timber-framed house
 //! (`content/greyhaven/dressing/settlements.json`), and its body is no longer one solid box but the
 //! kit's walls round an open doorway and its furniture: a bed, a hearth, a table with a chair and
-//! a chest (asset-tooling's `settlement.props`).
+//! a chest (asset-tooling's `settlement.props`). The walls collide as the kit draws them, with
+//! their corner posts, gables, roof and chimney ([`meshes`], generated from the kit's art, #683).
 //!
 //! The six 8 × 7 m farmhouses (#886) — the Barrow Rest, the Ford Inn, Millbrook's and the three
 //! hamlets' — are the kit's two-room farmhouse ([`Plan::Farmhouse`]): a hall with the hearth on
@@ -20,18 +21,10 @@ use crate::StaticCollider;
 pub const HALF: [i32; 2] = [400, 300];
 /// A farmhouse's (#886).
 pub const FARMHOUSE_HALF: [i32; 2] = [400, 350];
-/// The kit's walls: their thickness inside the footprint's edge and their height.
+/// The kit's walls: their thickness inside the footprint's edge and their height. Their collision
+/// is the kit's own ([`super::kit_buildings`]); these size the room a camera stands in.
 pub const WALL: i32 = 32;
 pub const WALL_HEIGHT: i32 = 360;
-/// The doorway in the +Z wall: half its width and its height.
-pub const DOOR_HALF: i32 = 60;
-pub const DOOR_HEIGHT: i32 = 220;
-/// The farmhouse's partition (asset-tooling's `partition-door`): its middle on X, half its
-/// thickness, its doorway's Z span and its doorway's height.
-pub const PARTITION_X: i32 = 100;
-pub const PARTITION_HALF: i32 = 7;
-pub const PARTITION_DOOR: [i32; 2] = [-240, -140];
-pub const PARTITION_DOOR_HEIGHT: i32 = 225;
 
 /// What a walk-in house is built as.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -158,59 +151,6 @@ pub const FARMHOUSE_FURNITURE: [Furniture; 7] = [
         boxes: &[([272, 0, 34], [364, 55, 86])],
     },
 ];
-
-/// A cottage's walls round the doorway, `(min, max)` in the frame.
-const WALLS: [([i32; 3], [i32; 3]); 6] = [
-    (
-        [-HALF[0], 0, -HALF[1]],
-        [HALF[0], WALL_HEIGHT, -HALF[1] + WALL],
-    ),
-    (
-        [-HALF[0], 0, -HALF[1] + WALL],
-        [-HALF[0] + WALL, WALL_HEIGHT, HALF[1] - WALL],
-    ),
-    (
-        [HALF[0] - WALL, 0, -HALF[1] + WALL],
-        [HALF[0], WALL_HEIGHT, HALF[1] - WALL],
-    ),
-    (
-        [-HALF[0], 0, HALF[1] - WALL],
-        [-DOOR_HALF, WALL_HEIGHT, HALF[1]],
-    ),
-    (
-        [DOOR_HALF, 0, HALF[1] - WALL],
-        [HALF[0], WALL_HEIGHT, HALF[1]],
-    ),
-    (
-        [-DOOR_HALF, DOOR_HEIGHT, HALF[1] - WALL],
-        [DOOR_HALF, WALL_HEIGHT, HALF[1]],
-    ),
-];
-
-/// A farmhouse's walls (#886), as the kit modules' collision proxies: the outer walls round the
-/// front doorway, the hearth standing out of the −X gable (`wall-hearth`), and the partition
-/// either side of and over its doorway (`partition-door`). Both doorways stay free.
-const FARMHOUSE_WALLS: [([i32; 3], [i32; 3]); 10] = {
-    let [hx, hz] = FARMHOUSE_HALF;
-    let [x0, x1] = [PARTITION_X - PARTITION_HALF, PARTITION_X + PARTITION_HALF];
-    let [d0, d1] = PARTITION_DOOR;
-    [
-        ([-hx, 0, -hz], [hx, WALL_HEIGHT, -hz + WALL]),
-        ([-hx, 0, -hz + WALL], [-hx + WALL, WALL_HEIGHT, hz - WALL]),
-        ([hx - WALL, 0, -hz + WALL], [hx, WALL_HEIGHT, hz - WALL]),
-        ([-hx, 0, hz - WALL], [-DOOR_HALF, WALL_HEIGHT, hz]),
-        ([DOOR_HALF, 0, hz - WALL], [hx, WALL_HEIGHT, hz]),
-        (
-            [-DOOR_HALF, DOOR_HEIGHT, hz - WALL],
-            [DOOR_HALF, WALL_HEIGHT, hz],
-        ),
-        // The hearth: 1.8 m wide, from the gable's inner face to 0.84 m inside its outer face.
-        ([-hx + WALL, 0, -90], [-hx + 84, WALL_HEIGHT, 90]),
-        ([x0, 0, d1], [x1, WALL_HEIGHT, hz - WALL]),
-        ([x0, 0, -hz + WALL], [x1, WALL_HEIGHT, d0]),
-        ([x0, PARTITION_DOOR_HEIGHT, d0], [x1, WALL_HEIGHT, d1]),
-    ]
-};
 
 /// Where a resident goes: outside the doorway, in it, a step inside, the room's middle, beside the bed (facing it)
 /// and before the hearth (facing it), in the frame.
@@ -374,21 +314,24 @@ impl Plan {
         }
     }
 
-    /// The walls' and furniture's boxes `(min, max)` in the frame, in collider order.
+    /// The furniture's boxes `(min, max)` in the frame, in collider order.
+    #[must_use]
+    pub fn furniture_boxes(self) -> Vec<([i32; 3], [i32; 3])> {
+        self.furniture()
+            .iter()
+            .flat_map(|piece| piece.boxes.iter().copied())
+            .collect()
+    }
+
+    /// What a camera in the room must not see through, `(min, max)` in the frame: the bounds of
+    /// the kit's walls, corner posts, hearth and partition up to the eaves (the roof, gables and
+    /// chimney above them hide indoors), then the furniture's boxes.
     #[must_use]
     pub fn boxes(self) -> Vec<([i32; 3], [i32; 3])> {
-        let walls: &[_] = match self {
-            Self::Cottage => &WALLS,
-            Self::Farmhouse => &FARMHOUSE_WALLS,
-        };
-        walls
-            .iter()
-            .copied()
-            .chain(
-                self.furniture()
-                    .iter()
-                    .flat_map(|piece| piece.boxes.iter().copied()),
-            )
+        super::kit_buildings::walk_in_bounds(self.template())
+            .into_iter()
+            .filter(|(_, max)| max[1] <= WALL_HEIGHT)
+            .chain(self.furniture_boxes())
             .collect()
     }
 
@@ -401,14 +344,19 @@ impl Plan {
         }
     }
 
-    /// Collider IDs each house reserves, and their range.
-    const fn ids(self) -> (u32, u32) {
+    /// Collider IDs each house reserves, their range, and how many of them its hand-authored
+    /// walls held before the kit's own collision replaced them (#683): the furniture keeps its IDs
+    /// after them.
+    const fn ids(self) -> (u32, u32, u32) {
         match self {
-            Self::Cottage => (16, *ids::COTTAGES.start()),
-            Self::Farmhouse => (24, *ids::FARMHOUSES.start()),
+            Self::Cottage => (16, *ids::COTTAGES.start(), 6),
+            Self::Farmhouse => (24, *ids::FARMHOUSES.start(), 10),
         }
     }
 }
+
+/// The module IDs each walk-in house reserves in [`ids::COTTAGE_MODULES`].
+const MODULE_IDS: u32 = 32;
 
 impl Cottage {
     /// A frame point in the zone, units.
@@ -443,14 +391,23 @@ impl Cottage {
         }
     }
 
-    /// Its walls and furniture, with IDs from `first`.
+    /// Its furniture, with IDs from `first`.
     fn colliders(&self, first: u32) -> Vec<StaticCollider> {
         self.plan
-            .boxes()
+            .furniture_boxes()
             .into_iter()
             .zip(first..)
             .map(|(bounds, id)| self.collider(id, bounds))
             .collect()
+    }
+
+    /// The frame its Outpost kit composition stands in.
+    #[must_use]
+    pub const fn frame(&self) -> super::kit_buildings::Frame {
+        super::kit_buildings::Frame {
+            origin: [self.centre[0], self.floor, self.centre[1]],
+            quarters: self.quarters,
+        }
     }
 }
 
@@ -511,26 +468,54 @@ pub fn home_of(end: [i32; 2]) -> Option<Cottage> {
     })
 }
 
-/// Every walk-in house's walls and furniture: a cottage's 16 IDs apart in [`ids::COTTAGES`], a
-/// farmhouse's 24 apart in [`ids::FARMHOUSES`].
+/// Every walk-in house's furniture: a cottage's 16 IDs apart in [`ids::COTTAGES`], a
+/// farmhouse's 24 apart in [`ids::FARMHOUSES`], after the slots its walls held.
 pub(super) fn colliders() -> Vec<StaticCollider> {
     let mut next = [Plan::Cottage, Plan::Farmhouse].map(|plan| plan.ids().1);
     cottages()
         .iter()
         .flat_map(|cottage| {
-            let (parts, _) = cottage.plan.ids();
+            let (parts, _, walls) = cottage.plan.ids();
             let slot = &mut next[cottage.plan as usize];
             let first = *slot;
             *slot += parts;
-            cottage.colliders(first)
+            cottage.colliders(first + walls)
         })
         .collect()
+}
+
+/// Every walk-in house's walls, corner posts, gables, roof and chimney: its Outpost kit
+/// composition's collision generated from the kit's art, doorway open ([`super::kit_buildings`]),
+/// [`MODULE_IDS`] apart in [`ids::COTTAGE_MODULES`].
+pub(super) fn meshes() -> Vec<crate::StaticMesh> {
+    cottages()
+        .iter()
+        .zip((*ids::COTTAGE_MODULES.start()..).step_by(MODULE_IDS as usize))
+        .flat_map(|(cottage, first)| {
+            let template = cottage.plan.template();
+            assert!(
+                super::kit_buildings::walk_in_parts(template) <= MODULE_IDS as usize
+                    && first + MODULE_IDS - 1 <= *ids::COTTAGE_MODULES.end(),
+                "the walk-in houses' modules need more IDs than they reserve"
+            );
+            super::kit_buildings::walk_in(template, cottage.frame(), first)
+        })
+        .collect()
+}
+
+/// The module IDs of the `index`th walk-in house in [`cottages`] order.
+#[must_use]
+pub fn module_ids(index: usize) -> std::ops::Range<u32> {
+    let first = ids::COTTAGE_MODULES.start() + MODULE_IDS * u32::try_from(index).unwrap_or(0);
+    first..first + MODULE_IDS
 }
 
 /// Whether collider `id` is part of a walk-in house.
 #[must_use]
 pub fn is_cottage(id: u32) -> bool {
-    ids::COTTAGES.contains(&id) || ids::FARMHOUSES.contains(&id)
+    ids::COTTAGES.contains(&id)
+        || ids::FARMHOUSES.contains(&id)
+        || ids::COTTAGE_MODULES.contains(&id)
 }
 
 /// Whether collider `id` is a walk-in house's own box, which no longer collides.
