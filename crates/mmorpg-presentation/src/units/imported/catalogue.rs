@@ -663,6 +663,25 @@ impl Figure {
             .copied()
             .find(|figure| figure.character() == character)
     }
+
+    /// The generic body in underwear on the one humanoid rig (#1332, asset-tooling #846): its
+    /// character key and acquisition directory, which the garment library's meshes fit.
+    #[must_use]
+    pub const fn body(self) -> &'static str {
+        match self {
+            Self::Male => "humanoid.body.male",
+            Self::Female => "humanoid.body.female",
+        }
+    }
+
+    /// The figure whose body key is `body`.
+    #[must_use]
+    pub fn of_body(body: &str) -> Option<Self> {
+        Self::VARIANTS
+            .iter()
+            .copied()
+            .find(|figure| figure.body() == body)
+    }
 }
 
 /// A character drawn on a Ranger figure in a `humanoid-appearance` preset: a named Greyhaven

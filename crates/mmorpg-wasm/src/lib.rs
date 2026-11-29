@@ -33,6 +33,7 @@ pub mod catalog;
 pub mod client_model;
 pub mod constants;
 pub mod front_end;
+pub mod garments;
 pub mod hitboxes;
 pub mod page_frame;
 pub mod panels;
@@ -339,7 +340,10 @@ pub fn figure_appearance(
     kit: Option<String>,
     hair_kit: Option<String>,
 ) -> Result<String, JsError> {
-    let figure = mmorpg_presentation::units::imported::Figure::of_character(character)
+    use mmorpg_presentation::units::imported::Figure;
+    // The generic bodies (#1332) take the same hair kit as the Ranger figures.
+    let figure = Figure::of_character(character)
+        .or_else(|| Figure::of_body(character))
         .ok_or_else(|| JsError::new(&format!("no Ranger figure {character}")))?;
     let appearance: serde_json::Value = serde_json::from_str(appearance)?;
     let kit: Option<serde_json::Value> = kit.as_deref().map(serde_json::from_str).transpose()?;

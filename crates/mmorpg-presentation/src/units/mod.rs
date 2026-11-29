@@ -14,6 +14,7 @@ pub mod chores;
 pub mod contact;
 pub mod creatures;
 pub mod effects;
+pub mod garments;
 pub mod imported;
 pub mod kit;
 pub mod kit_effects;
