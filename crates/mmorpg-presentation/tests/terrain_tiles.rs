@@ -169,10 +169,9 @@ fn lake_beds_follow_the_actual_terrace_instead_of_world_zero() {
         .find(|draw| draw.id.ends_with("water-0"))
         .expect("Stillwater's authored water surface");
     assert!(lake.geometry.p.len() > 65, "the shallows are subdivided");
-    assert_eq!(
-        lake.geometry.p.len(),
-        lake.geometry.colors.len(),
-        "depth tint reaches both clients as vertex colours"
+    assert!(
+        lake.geometry.colors.is_empty(),
+        "the water material reads the depth behind the surface; no baked depth tint (#1342)"
     );
     for &[x, _, z] in &lake.geometry.p {
         assert!(
