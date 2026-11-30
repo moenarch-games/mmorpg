@@ -233,15 +233,34 @@ pub fn rolls_as(base: ItemId, item: ItemId) -> bool {
     item == base || item_find(item).is_some_and(|find| find.base == Some(base))
 }
 
-/// The basic strike `variant` of `family` as `main_hand` shapes it: its trait applies only
-/// while the main-hand weapon is of the striking family.
+/// The basic strike `variant` of `family` drawn with `main_hand`, before any trait: the family
+/// row's timing and damage, reaching as the weapon's look sweeps (#1378).
+#[must_use]
+pub fn looked_strike(
+    family: WeaponFamily,
+    variant: StrikeVariant,
+    main_hand: Option<ItemId>,
+) -> StrikeProfile {
+    let mut profile = FamilyMelee::of(family).strike(variant);
+    let look = crate::WeaponLook::of_item(main_hand);
+    if look.is_some_and(|look| look.family() == family) {
+        let (sweep, _) = crate::strike_geometry(family, variant, look);
+        profile.reach_units = sweep.reach_units();
+        profile.half_width = sweep.half_width();
+    }
+    profile
+}
+
+/// The basic strike `variant` of `family` as `main_hand` shapes it: reaching as its look sweeps
+/// ([`looked_strike`], #1378), and its trait applies only while the main-hand weapon is of the
+/// striking family.
 #[must_use]
 pub fn shaped_strike(
     family: WeaponFamily,
     variant: StrikeVariant,
     main_hand: Option<ItemId>,
 ) -> StrikeProfile {
-    let profile = FamilyMelee::of(family).strike(variant);
+    let profile = looked_strike(family, variant, main_hand);
     main_hand
         .filter(|&item| item_template(item).and_then(|template| template.weapon) == Some(family))
         .and_then(item_find)

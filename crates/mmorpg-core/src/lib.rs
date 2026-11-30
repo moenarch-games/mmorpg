@@ -104,6 +104,7 @@ pub mod trap;
 mod vendor;
 pub mod water;
 mod waystone;
+pub mod weapon_look;
 mod zone;
 mod zone_views;
 
@@ -208,7 +209,7 @@ pub use evidence::{
 };
 pub use finds::{
     ITEM_FINDS, ItemFind, ItemQuality, ItemTrait, NamedWeapon, STANDARD_FIND_WEIGHT, find_text,
-    item_find, roll_variant, rolls_as, shaped_strike,
+    item_find, looked_strike, roll_variant, rolls_as, shaped_strike,
 };
 pub use flank::{
     CREATURE_TURN_PER_TICK, FLANK_DAMAGE_PERCENT, FLANK_FRONT_HALF_ARC, FLANK_WARY_TICKS,
@@ -388,6 +389,7 @@ pub use waystone::{
     WAYSTONE_DISCOVERY_UNITS, WAYSTONES, WESTMERE_LODGE, WaystoneId, WaystoneSet, WaystoneSite,
     waystone, waystone_within_reach,
 };
+pub use weapon_look::{WeaponLook, strike_geometry};
 pub use zone::{MAX_PENDING_INTENTS, MAX_SEQUENCE_GAP, ZoneSimulation, ZoneTickWork};
 
 /// Gravity of the authored zones and the test arenas: 9 m/s² down, in subunits per tick².

@@ -195,6 +195,13 @@ pub(crate) fn weapon_family(state: &PlayerState) -> WeaponFamily {
 }
 
 impl ZoneSimulation {
+    /// The player's main-hand item, whose look a strike reaches with (#1378).
+    pub(crate) fn main_hand(&self, player_id: PlayerId) -> Option<crate::ItemId> {
+        self.players
+            .get(&player_id)
+            .and_then(|state| state.equipment.item(crate::EquipmentSlot::MainHand))
+    }
+
     /// Whether the grounded player runs forward: forward intent held, and the body moving at
     /// least at [`RUNNING_SPEED_SUBUNITS_PER_TICK`] within 45° of its facing.
     fn runs_forward(&self, player_id: PlayerId, state: &PlayerState) -> Result<bool, ZoneError> {

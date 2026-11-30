@@ -71,23 +71,23 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Spear_Jump_Strike
         (Spear, Jumping) => BladeSweep::new(127, 8, -18, 85),
         // Bow_Bash_A
-        (Bow, First) => BladeSweep::new(58, 47, 127, 136),
+        (Bow, First) => BladeSweep::new(93, 65, 176, 200),
         // Bow_Bash_A
-        (Bow, Second) => BladeSweep::new(58, 47, 127, 136),
+        (Bow, Second) => BladeSweep::new(93, 65, 176, 200),
         // Bow_Bash_B
-        (Bow, Finisher) => BladeSweep::new(55, 45, 129, 135),
+        (Bow, Finisher) => BladeSweep::new(77, 58, 179, 200),
         // Bow_Run_Strike
-        (Bow, Running) => BladeSweep::new(61, 36, 131, 144),
+        (Bow, Running) => BladeSweep::new(87, 60, 59, 208),
         // Bow_Jump_Strike
-        (Bow, Jumping) => BladeSweep::new(60, 36, 98, 165),
+        (Bow, Jumping) => BladeSweep::new(86, 17, 30, 95),
         // TwoHand_Swing_A
         (TwoHanded, First) => BladeSweep::new(156, 34, -8, 249),
         // TwoHand_Swing_B
         (TwoHanded, Second) => BladeSweep::new(164, 71, 102, 130),
         // TwoHand_Swing_C
         (TwoHanded, Finisher) => BladeSweep::new(170, 11, -10, 272),
-        // TwoHand_Run_Strike
-        (TwoHanded, Running) => BladeSweep::new(182, 24, 16, 269),
+        // TwoHand_Sword_Run_Strike
+        (TwoHanded, Running) => BladeSweep::new(186, 89, 86, 220),
         // TwoHand_Jump_Strike
         (TwoHanded, Jumping) => BladeSweep::new(170, 25, -23, 279),
     }

@@ -358,7 +358,24 @@ impl KitEffects {
                         key: strike_key(family, variant),
                         backhand: variant == StrikeVariant::Second,
                         slam: variant == StrikeVariant::Jumping,
-                        tip: metres(mmorpg_core::blade_sweep(family, variant).tip_units),
+                        // The tip of the weapon drawn (#1378): a named or great weapon's own.
+                        tip: metres(
+                            mmorpg_core::strike_geometry(
+                                family,
+                                variant,
+                                s.entities
+                                    .iter()
+                                    .find(|unit| unit.entity() == source)
+                                    .and_then(|unit| {
+                                        mmorpg_core::WeaponLook::of(
+                                            unit.flags.named_weapon,
+                                            unit.flags.great_weapon,
+                                        )
+                                    }),
+                            )
+                            .0
+                            .tip_units,
+                        ),
                         at: now + f64::from(contact) / f64::from(TICK_HZ),
                     });
                 }

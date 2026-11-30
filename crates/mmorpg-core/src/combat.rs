@@ -43,14 +43,15 @@ fn swing_quiet(creature: &crate::creature::CreatureState) -> bool {
 /// balls: a large creature's half width and a ball's radius.
 const TRACE_BROAD_UNITS: i32 = 300;
 
-/// How an item trait stretches a strike's trace (#1315): its reach and arc against the
-/// family's own strike, in permille.
+/// How an item trait stretches a strike's trace (#1315): its reach and arc against the strike
+/// its weapon's look reaches without one (#1378), in permille.
 pub(crate) fn trace_scale(
     family: crate::WeaponFamily,
     variant: crate::StrikeVariant,
+    main_hand: Option<crate::ItemId>,
     profile: crate::StrikeProfile,
 ) -> sim_combat::trace::TraceScale {
-    let base = crate::FamilyMelee::of(family).strike(variant);
+    let base = crate::looked_strike(family, variant, main_hand);
     sim_combat::trace::TraceScale {
         reach_permille: profile.reach_units * 1_000 / base.reach_units.max(1),
         radius_permille: i32::from(profile.half_width) * 1_000 / i32::from(base.half_width.max(1)),
@@ -691,8 +692,11 @@ impl ZoneSimulation {
         aim: Option<i16>,
         profile: crate::StrikeProfile,
     ) -> Result<Vec<EntityRef>, ZoneError> {
-        let trace = sim_combat::trace::strike_trace(family, variant);
-        let scale = trace_scale(family, variant, profile);
+        // The slash of the weapon drawn (#1378): its look's own, else its family's.
+        let main_hand = self.main_hand(player_id);
+        let look = crate::WeaponLook::of_item(main_hand);
+        let (_, trace) = crate::strike_geometry(family, variant, look);
+        let scale = trace_scale(family, variant, main_hand, profile);
         let [x, y, z] = self.player_feet(player_id)?;
         let feet = Vec3i::new(x, y, z);
         let mut covered = Vec::new();
