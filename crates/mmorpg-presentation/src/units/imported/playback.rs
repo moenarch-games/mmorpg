@@ -395,6 +395,8 @@ struct Strike {
     last: Option<(f32, &'static str)>,
     serial: u32,
     started: f64,
+    /// When it began, before any hold: a blow confirmed before then never holds it (#1378).
+    began: f64,
     until: f64,
     region: Region,
     /// The reaction it shows, if it is one.
@@ -430,6 +432,7 @@ impl Strike {
             last: None,
             serial,
             started,
+            began: started,
             until: started + f64::from(length.max(0.3)),
             region,
             reaction: None,
@@ -698,8 +701,9 @@ pub struct Playback {
     turning: Option<(bool, f64)>,
     /// The local player's wind-up, until the zone answers (Atlas 6.6.10).
     preparation: Option<Preparation>,
-    /// A confirmed blow's hitstop holds the strike and reaction clocks until this time (#900).
-    stop: Option<f64>,
+    /// A confirmed blow's hitstop (#900): from when, and until when, it holds the strike and
+    /// reaction clocks.
+    stop: Option<(f64, f64)>,
     /// The family guard a running or jumping strike settles into, until when (#900).
     settle: Option<(&'static str, f64)>,
     /// A great weapon's draw or sheathe being shown (#1073): its clip, whether it ends drawn,
@@ -906,7 +910,10 @@ impl Playback {
     /// unchanged; reduced motion ignores it.
     pub fn hitstop(&mut self, seconds: f32, now: f64) {
         let until = now + f64::from(seconds.max(0.));
-        self.stop = Some(self.stop.map_or(until, |stop| stop.max(until)));
+        self.stop = Some(match self.stop {
+            Some((from, stop)) if stop > now => (from.min(now), stop.max(until)),
+            _ => (now, until),
+        });
     }
 
     /// The strike (not a reaction) the unit is swinging at `now`, if any.
@@ -1579,12 +1586,18 @@ impl Playback {
         self.guarding = guarding;
         // A confirmed blow's hitstop (#900) holds the strike and reaction clocks for a moment; a
         // jumping strike holds its touchdown frame while the unit is still in the air.
-        self.stop = self.stop.filter(|&until| now < until);
+        // Only the part of this frame inside the hitstop is held (#1378): a frame spanning the
+        // confirmed blow's moment still reaches the contact frame on the zone's contact tick.
+        let held = self.stop.map_or(0., |(from, until)| {
+            (now.min(until) - (now - f64::from(dt)).max(from)).max(0.)
+        });
+        let blow = self.stop.map(|(from, _)| from);
+        self.stop = self.stop.filter(|&(_, until)| now < until);
         let stopped = !reduced && self.stop.is_some();
-        let stopping = if stopped {
-            f64::from(dt * (1. - crate::units::contact::HITSTOP_RATE))
-        } else {
+        let stopping = if reduced {
             0.
+        } else {
+            held * f64::from(1. - crate::units::contact::HITSTOP_RATE)
         };
         let aloft = matches!(
             self.flight,
@@ -1595,7 +1608,16 @@ impl Playback {
                 && strike
                     .land
                     .is_some_and(|land| strike.want(now).at.is_some_and(|at| at >= land));
-            let hold = if landing { f64::from(dt) } else { stopping };
+            // A strike begun after the blow, a follow-up (#928) inside its hitstop, plays on
+            // fitted to its own contact (#1378).
+            let struck = blow.is_some_and(|blow| strike.began <= blow + 1e-9);
+            let hold = if landing {
+                f64::from(dt)
+            } else if struck {
+                stopping
+            } else {
+                0.
+            };
             if hold > 0. {
                 strike.delay(hold);
             }
@@ -3979,6 +4001,13 @@ mod tests {
         // The contact frame shows on the zone's contact tick.
         assert_eq!(clean[27].0, "Mace_Swing_C");
         assert!((clean[27].1 - 0.4667).abs() < 1e-3, "{:?}", clean[27]);
+        // A blow confirmed on that tick holds only from it (#1378): the contact frame still
+        // shows on the contact tick.
+        assert!(
+            (struck[27].1 - clean[27].1).abs() < 1e-4,
+            "{:?}",
+            struck[27]
+        );
         // Through the hitstop the swing all but stops …
         assert!(struck[30].1 - struck[28].1 < 2. * dt * HITSTOP_RATE + 1e-4);
         // … and after it plays on, behind by the held time, which the weapon's weight sets.
@@ -3986,6 +4015,49 @@ mod tests {
         let held = stop * (1. - HITSTOP_RATE);
         assert!((behind - held).abs() <= dt, "{behind} behind, {held} held");
         assert!(stop > hitstop_seconds(weight("Dagger_Stab_R")));
+    }
+
+    /// A follow-up strike (#928) begun inside the previous blow's hitstop is not held by it
+    /// (#1378): its contact frame still shows on its own contact tick.
+    #[test]
+    fn a_follow_up_inside_a_hitstop_contacts_on_its_tick() {
+        use crate::units::contact::{hitstop_seconds, weight};
+        let clips = Kind::Ranger.clips();
+        let dt = 1. / 60.;
+        let zone = 15. / 60.;
+        let melee = |playback: &mut Playback, now: f64| {
+            let melee = Melee {
+                fit: Some(Fit::new(0.3167, zone)),
+                ..Melee::default()
+            };
+            playback.melee("Sword_Regular_B", 0.8, Region::Footwork, melee, now);
+        };
+        let mut playback = Playback::default();
+        melee(&mut playback, 0.);
+        let mut shown = Vec::new();
+        for frame in 1..=40 {
+            let now = f64::from(frame) * dt;
+            if frame == 15 {
+                playback.hitstop(hitstop_seconds(weight("Sword_Regular_A")), now);
+            }
+            // The follow-up begins two ticks after the blow, inside its hitstop.
+            if frame == 17 {
+                melee(&mut playback, now);
+            }
+            let cues = Cues {
+                now,
+                dt,
+                ..Cues::default()
+            };
+            shown.push(
+                playback
+                    .advance(clips, |_| 0.8, cues, Blend::default())
+                    .lower,
+            );
+        }
+        // Its contact frame is 15 ticks after it began: frame 32.
+        assert_eq!(shown[31].0, "Sword_Regular_B");
+        assert!((shown[31].1 - 0.3167).abs() < 1e-3, "{:?}", shown[31]);
     }
 
     /// One frame of a unit in `water`, travelling at `speed` m/s straight ahead and `vertical`.
