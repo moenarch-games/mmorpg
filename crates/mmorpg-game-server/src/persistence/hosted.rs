@@ -182,6 +182,11 @@ enum Request {
         id: CharacterId,
         reply: StoreReply<()>,
     },
+    ReturnArrival {
+        id: CharacterId,
+        player: game_server::PlayerId,
+        reply: StoreReply<bool>,
+    },
     Stop,
 }
 
@@ -286,6 +291,7 @@ impl HostedPersistence {
             | Request::CancelHandoff { .. }
             | Request::RetireHandoff { .. }
             | Request::ReleaseArrival { .. }
+            | Request::ReturnArrival { .. }
             | Request::Stop => true,
         };
         let mut pending = Pending {
@@ -447,6 +453,19 @@ impl HostedPersistence {
             reply,
         })
         .await
+    }
+    /// Destination: the session that claimed the arrival `id` never made it live
+    /// (its connection closed, or the source has not retired yet). The binding
+    /// becomes an arrival again, for another session's claim or its expiry.
+    /// `false` when there was nothing to return: no such binding, another
+    /// session's, or one already live.
+    pub(crate) async fn return_arrival(
+        &self,
+        id: CharacterId,
+        player: game_server::PlayerId,
+    ) -> Result<Result<bool, StoreError>, PersistenceError> {
+        self.request(|reply| Request::ReturnArrival { id, player, reply })
+            .await
     }
     /// Destination: returns an arrival nobody claimed to the store.
     pub(crate) async fn release_arrival(
@@ -697,6 +716,45 @@ impl State {
         {
             self.bindings.remove(id);
         }
+    }
+    /// A claimed arrival whose session never went live becomes an arrival
+    /// again. Only an unseen, resident binding of `player` qualifies: once a
+    /// tick had the character live, its session's own end releases it. The
+    /// store is not written: its lease was this zone's all along, and a tick
+    /// that wrote the binding meanwhile left its revision in `acquired`. Checked
+    /// against the zone's grant and permit before and after, as every step.
+    fn return_arrival(
+        &mut self,
+        id: &CharacterId,
+        player: game_server::PlayerId,
+    ) -> Result<bool, StoreError> {
+        let backend = |cause: PersistenceError| StoreError::Backend(cause.to_string());
+        self.ensure_authority().map_err(backend)?;
+        let Some(holder) = self
+            .bindings
+            .get(id)
+            .filter(|binding| {
+                binding.player == player && !binding.seen && binding.transit == Transit::Resident
+            })
+            .map(|binding| binding.acquired.lease.holder)
+        else {
+            return Ok(false);
+        };
+        // Read under the zone's fence: the store must still lease it here.
+        let leased = self
+            .journal
+            .characters(|store| store.committed(id))?
+            .and_then(|committed| committed.leased_by);
+        let Some(binding) = self.bindings.remove(id) else {
+            return Ok(false);
+        };
+        if leased != Some(holder) {
+            // Not this zone's any more: nothing to return, nor to keep bound.
+            return Ok(false);
+        }
+        self.arrivals.insert(id.clone(), binding.acquired);
+        self.ensure_authority().map_err(backend)?;
+        Ok(true)
     }
     fn release_arrival(&mut self, id: &CharacterId) -> Result<(), StoreError> {
         let Some(acquired) = self.arrivals.get(id).cloned() else {
@@ -1293,6 +1351,12 @@ fn run(
                         }
                         Request::ReleaseArrival { id, reply } => {
                             let result = state.release_arrival(&id);
+                            let fatal = store_fatal(&result);
+                            let _ = reply.send(Ok(result));
+                            fatal
+                        }
+                        Request::ReturnArrival { id, player, reply } => {
+                            let result = state.return_arrival(&id, player);
                             let fatal = store_fatal(&result);
                             let _ = reply.send(Ok(result));
                             fatal

@@ -172,6 +172,16 @@ pub trait HostCharacters: Send + 'static {
         player: PlayerId,
         lease: &CharacterLease,
     ) -> Result<Vec<Vec<u8>>, String>;
+    /// Destination: the session that adopted the arrival never made it live (its
+    /// connection closed, or the source has not retired yet). Undoes
+    /// [`Self::adopt_arrival`], so another session's claim, or the arrival's
+    /// expiry, still finds it.
+    fn return_arrival(
+        &mut self,
+        id: &MatchId,
+        player: PlayerId,
+        lease: &CharacterLease,
+    ) -> Result<(), String>;
     /// Destination: an accepted arrival nobody claimed goes back to the store.
     fn release_arrival(&mut self, zone: ZoneId, lease: &CharacterLease) -> Result<(), StoreError>;
 }
@@ -215,6 +225,16 @@ impl<B: EntryBackend + Send + 'static> HostCharacters for DevCharacterStorage<B>
     ) -> Result<Vec<Vec<u8>>, String> {
         self.leases.insert((id.clone(), player), lease.clone());
         Ok(Vec::new())
+    }
+
+    fn return_arrival(
+        &mut self,
+        id: &MatchId,
+        player: PlayerId,
+        _lease: &CharacterLease,
+    ) -> Result<(), String> {
+        self.leases.remove(&(id.clone(), player));
+        Ok(())
     }
 
     fn release_arrival(&mut self, _zone: ZoneId, lease: &CharacterLease) -> Result<(), StoreError> {
@@ -366,7 +386,9 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
                     .map_err(message)
             });
         if let Err(error) = activated {
-            storage.settle(id, context.player_id, None);
+            if let Err(undo) = storage.return_arrival(id, context.player_id, &lease) {
+                return Err(format!("{error}; the arrival was not returned: {undo}"));
+            }
             return Err(error);
         }
         crate::crash_point::reached("destination-activated");
@@ -1114,10 +1136,20 @@ mod postgres_host {
 
             // One migration behind: refused, and the database is left as it was.
             let behind = scratch.clone();
+            let lock_url = url.clone();
             tokio::task::spawn_blocking(move || {
+                // Migrations create cluster-wide roles: one test database at a time
+                // (the lock the transfer tests take, #1139).
+                let mut admin = mmorpg_postgres::connect(&lock_url).unwrap();
+                admin
+                    .batch_execute("SELECT pg_advisory_lock(1139)")
+                    .unwrap();
                 let mut client = mmorpg_postgres::connect(&behind).unwrap();
                 mmorpg_control_plane::postgres::migrate(&mut client).unwrap();
                 mmorpg_characters::postgres::migrate(&mut client).unwrap();
+                admin
+                    .batch_execute("SELECT pg_advisory_unlock(1139)")
+                    .unwrap();
                 client
                     .batch_execute(
                         "DELETE FROM mmorpg_coordination.migrations \

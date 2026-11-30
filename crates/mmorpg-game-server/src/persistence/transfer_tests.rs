@@ -1071,3 +1071,132 @@ fn a_destination_crash_after_activation_recovers_the_arrived_character() {
     // The source took part in none of it after retiring.
     assert!(world.west.holds_none());
 }
+
+impl World {
+    /// Destination: `player`'s claim binds the arrival, then its activation runs.
+    fn claim_and_activate(
+        &mut self,
+        character: &CharacterId,
+        player: PlayerId,
+    ) -> Result<(), HandoffError> {
+        self.east.claim(character, player).unwrap();
+        activate_inbound(
+            &mut self.east.live(Some(player)),
+            &mut self.authority,
+            transfer_id(),
+            player,
+        )
+    }
+
+    /// The handoff host's undo of a failed activation.
+    fn return_arrival(&self, character: &CharacterId, player: PlayerId) -> bool {
+        self.east
+            .handle
+            .block_on(self.east.service.return_arrival(character.clone(), player))
+            .unwrap()
+            .unwrap()
+    }
+}
+
+/// Review of #1366: the session that claimed an arrival closed before its arrival
+/// input. Until the binding is returned, another session's claim is refused; once
+/// returned, the next session claims the arrival and goes live with it.
+#[test]
+fn an_arrival_whose_session_closed_before_activation_waits_for_the_next_claim() {
+    let Some(mut world) = World::new() else {
+        return;
+    };
+    let walker = world.traveller("closed-walker");
+    let transfer = world.begin(&walker).unwrap();
+    world.accept(transfer.clone()).unwrap();
+    world.retire(&walker).unwrap();
+
+    // A session that is gone: the binding is taken, the arrival input fails.
+    let gone: PlayerId = 77;
+    assert!(matches!(
+        world.claim_and_activate(&walker.character, gone),
+        Err(HandoffError::Host(_))
+    ));
+    let (next, _) = world.east.session(3);
+    assert!(
+        world.east.claim(&walker.character, next).is_err(),
+        "bound to the closed session"
+    );
+    assert!(world.return_arrival(&walker.character, gone));
+    assert!(
+        !world.return_arrival(&walker.character, gone),
+        "returned once"
+    );
+
+    let player = world.arrive(&walker.character).unwrap();
+    assert!(
+        world
+            .east
+            .handle
+            .block_on(
+                world
+                    .east
+                    .service
+                    .admitted(player, walker.character.clone())
+            )
+            .unwrap()
+    );
+    assert_eq!(world.committed(&walker.character), Some(transfer.record));
+    assert_eq!(
+        world.leased_by(&walker.character),
+        Some(world.east.holder())
+    );
+}
+
+/// Review of #1366: activation is refused while the source has not retired. The
+/// returned arrival waits; once the source retired, a new session claims it.
+#[test]
+fn an_arrival_refused_before_its_source_retired_is_claimed_by_a_new_session() {
+    let Some(mut world) = World::new() else {
+        return;
+    };
+    let walker = world.traveller("early-walker");
+    let transfer = world.begin(&walker).unwrap();
+    world.accept(transfer).unwrap();
+
+    let (early, _) = world.east.session(4);
+    assert_eq!(
+        world.claim_and_activate(&walker.character, early),
+        Err(HandoffError::NotCommitted(transfer_id()))
+    );
+    assert!(world.return_arrival(&walker.character, early));
+    world.east.ticks(2);
+    assert!(!world.east.holds_none(), "the arrival waits for its claim");
+
+    world.retire(&walker).unwrap();
+    world.arrive(&walker.character).unwrap();
+    assert_eq!(
+        world.leased_by(&walker.character),
+        Some(world.east.holder())
+    );
+}
+
+/// Review of #1366: a returned arrival nobody claims again still expires: its
+/// release returns the character to the store.
+#[test]
+fn a_returned_arrival_still_expires() {
+    let Some(mut world) = World::new() else {
+        return;
+    };
+    let walker = world.traveller("expiring-walker");
+    let transfer = world.begin(&walker).unwrap();
+    world.accept(transfer.clone()).unwrap();
+    world.retire(&walker).unwrap();
+    assert!(world.claim_and_activate(&walker.character, 77).is_err());
+    assert!(world.return_arrival(&walker.character, 77));
+
+    world
+        .east
+        .handle
+        .block_on(world.east.service.release_arrival(walker.character.clone()))
+        .unwrap()
+        .unwrap();
+    assert!(world.east.holds_none());
+    assert_eq!(world.leased_by(&walker.character), None);
+    assert_eq!(world.committed(&walker.character), Some(transfer.record));
+}

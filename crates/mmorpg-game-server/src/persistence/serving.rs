@@ -267,6 +267,20 @@ impl HostCharacters for DurableCharacters {
             .collect()
     }
 
+    fn return_arrival(
+        &mut self,
+        id: &MatchId,
+        player: PlayerId,
+        lease: &CharacterLease,
+    ) -> std::result::Result<(), String> {
+        let store = self.store(crate::match_zone(id)?)?;
+        self.runtime
+            .block_on(store.return_arrival(lease.character_id.clone(), player))
+            .map_err(message)?
+            .map(|_| ())
+            .map_err(message)
+    }
+
     fn release_arrival(
         &mut self,
         zone: ZoneId,

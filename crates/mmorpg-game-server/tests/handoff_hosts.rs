@@ -159,12 +159,10 @@ async fn control(connection: &Connection, payload: &[u8]) -> game_server::Contro
     .unwrap()
 }
 
-/// Connects to `route` once its host serves it, and claims `id`; a claim
-/// waiting for the cutover is retried.
-async fn join(
+/// Connects to `route` once its host serves it, as a new session.
+async fn connect(
     endpoint: &Endpoint<wtransport::endpoint::endpoint_side::Client>,
     route: &str,
-    id: &CharacterId,
 ) -> Connection {
     let connection = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
@@ -181,8 +179,24 @@ async fn join(
     stream.read_exact(&mut welcome).await.unwrap();
     game_server::decode_welcome(&welcome).unwrap();
     assert!(control(&connection, &[1, 0]).await.accepted);
+    connection
+}
+
+fn claim_request(id: &CharacterId) -> Vec<u8> {
     let mut claim = vec![1, 1, u8::try_from(CLASS.appearance()).unwrap()];
     claim.extend_from_slice(id.as_str().as_bytes());
+    claim
+}
+
+/// Connects to `route` once its host serves it, and claims `id`; a claim
+/// waiting for the cutover is retried.
+async fn join(
+    endpoint: &Endpoint<wtransport::endpoint::endpoint_side::Client>,
+    route: &str,
+    id: &CharacterId,
+) -> Connection {
+    let connection = connect(endpoint, route).await;
+    let claim = claim_request(id);
     for _ in 0..50 {
         let reply = control(&connection, &claim).await;
         if reply.accepted {
@@ -628,4 +642,64 @@ async fn a_source_crash_after_acceptance_lets_the_destination_go_live() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_destination_crash_after_activation_recovers_the_arrived_character() {
     crossing_survives_a_crash("destination-activated", EAST, Outcome::Activated).await;
+}
+
+/// Review of #1366: a source dies after the destination accepted, so the destination
+/// refuses to activate the arrival until the source retired. Each refused claim, and
+/// a session that closes meanwhile, gives the arrival back; once the source's restart
+/// retired it, a new session claims the character at the destination.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_arrival_refused_before_its_source_retired_is_claimed_by_a_new_session() {
+    let Some(hosts) = Hosts::new().await else {
+        return;
+    };
+    let (west, east) = (ZONES[WEST], ZONES[EAST]);
+    let walker = hosts.character("early-arrival");
+    seed(
+        &hosts.database.url,
+        vec![record(&walker, west, [5_200, 0], WaystoneSet::EMPTY)],
+    )
+    .await;
+    let mut dying = hosts.start(WEST, Some("source-accepted"), false);
+    let _east_host = hosts.start(EAST, None, false);
+    let source = hosts.join(WEST, &walker).await;
+    crashed(&mut dying).await;
+    drop((dying, source));
+
+    // West's grant is still current: East refuses to activate, and the session closes.
+    // The host logs why it refused each claim; the client only learns that it did.
+    let log = hosts.directory.0.join("east-serving.stderr");
+    let refusals = |reason: &str| {
+        // The line may land just after the answer.
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .matches(reason)
+            .count()
+    };
+    let not_retired = "has not retired its source yet";
+    let claim = claim_request(&walker);
+    let early = connect(&hosts.endpoint, &hosts.route(EAST)).await;
+    assert!(!control(&early, &claim).await.accepted);
+    assert_eq!(refusals(not_retired), 1);
+    early.close(0u32.into(), b"gone");
+    // Another session is refused for the same reason, not as bound to the first.
+    let second = connect(&hosts.endpoint, &hosts.route(EAST)).await;
+    assert!(!control(&second, &claim).await.accepted);
+    assert_eq!(
+        refusals(not_retired),
+        2,
+        "{}",
+        std::fs::read_to_string(&log).unwrap()
+    );
+    drop(second);
+
+    // West restarts under its host ID: its old grant is retired, East activates.
+    let _west_host = hosts.start(WEST, None, true);
+    let session = hosts.join(EAST, &walker).await;
+    arrived(&session, east).await;
+    assert_eq!(
+        hosts.holder(&walker).await.map(|held| held.zone_id),
+        Some(east)
+    );
 }
