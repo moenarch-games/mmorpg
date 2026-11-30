@@ -10,7 +10,7 @@ import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import { characterVisualProfile } from "../../character-visuals";
 import type { CharacterClassId } from "../../character-selection";
-import { declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset, wearsGarments } from "../wasm-runtime";
+import { declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset } from "../wasm-runtime";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
@@ -1492,7 +1492,9 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
    * is baked into their merge).
    */
   const dressGarments = (dress: Dress, { sex, classId, drops }: { sex: "male" | "female"; classId: string; drops: readonly number[] }): Posable => {
-    const { loadout, headwear, hair, face: chosen } = dress;
+    const { loadout, headwear, face: chosen } = dress;
+    // Everyone but the viewer wears the starter hair (parted, brown), as the native client draws it.
+    const hair: Hair = dress.hair ?? { style: "parted", color: "brown" };
     const body = figures.get(sex === "female" ? BODY_FEMALE : BODY_MALE);
     const wardrobe = set.garments();
     if (!body || !wardrobe) { throw new Error(`The ${sex} body or the garment library has not loaded.`); }
@@ -1510,9 +1512,9 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     const worn = [...loadoutItems(loadout), ...headItems];
     const hairHidden = look.forcesOff.includes("hair") || worn.some(({ key }) => body.look.hides.get(key)?.includes("hair"));
     // The woman's body authors long hair and buns; the man's every hair-kit style.
-    const style = hair && hair.style !== "bald" && !hairHidden ? hair.style : null;
+    const style = hair.style !== "bald" && !hairHidden ? hair.style : null;
     const hairKey = style && (sex === "male" || style === "long") ? equipmentOf().hair[style] : null;
-    body.wear(model, worn, hairKey, hair ? body.look.tints.get(`tint.${hair.color}`) : undefined);
+    body.wear(model, worn, hairKey, body.look.tints.get(`tint.${hair.color}`));
     if (dress.load) { body.carryChores(model, [dress.load]); }
     const scale = dress.physique ? applyPhysique(model, dress.physique, body.physique) : 1;
     const posable = mixerPosable(model, body.sources, () => { wardrobe.release(look.key); });
@@ -1522,14 +1524,10 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   };
   /**
    * Whether a player of `sex` and class `classId` (empty: unclassed) can be dressed from the garment library under
-   * the headwear `hat` (#1332): the library has the look, and the body and every garment have loaded (the first ask
-   * starts them). False without the kit: the player keeps the Ranger figure.
+   * the headwear `hat` (#1332): the library has every drop's look, and the body and every garment have loaded (the
+   * first ask starts them). False without the kit: the player keeps the Ranger figure.
    */
-  const wearing = new Map<string, boolean>();
   const garmentsReady = (sex: "male" | "female", classId: string, drops: readonly number[], hat: Headwear | null): boolean => {
-    let wears = wearing.get(classId);
-    if (wears === undefined) { wearing.set(classId, wears = wearsGarments(classId)); }
-    if (!wears) { return false; }
     const wardrobe = set.garments();
     const body = sex === "female" ? BODY_FEMALE : BODY_MALE;
     if (!wardrobe || failedFigures.has(body) || !playerReady(body)) { return false; }
@@ -2143,16 +2141,13 @@ export class QuaterniusUnits {
           outfit = unit.outfit;
         }
       }
-      // A player whose look the garment library has wears it on a generic body once it has loaded (#1332): the
-      // Ranger and the unclassed look, and the woman in any class but the Warden's knight (her Ranger figure wears
-      // the archer outfit for them). Equipped drops whose looks the library has (the cloth and leather armour) are
-      // worn from it too; a plate drop keeps the Ranger figure's plates until the knight's are released (#1338 f).
+      // Every player wears their class outfit and equipped drops from the garment library on a generic body once it
+      // has loaded (#1332, #1338 f); until then, or without the kit, the Ranger figure in its class outfit.
       const sex = playerFigure === FEMALE ? "female" : "male";
       const classId = unit.outfit?.preset.startsWith("class.") ? unit.outfit.preset.slice("class.".length) : "";
-      const garmentClass = sex === "female" && classId !== "warden" ? (classId === "ranger" ? classId : "") : classId;
       const drops = unit.outfit?.drops ?? [];
       const garments = unit.kind === "Ranger" && !unit.resident &&
-        asset.garmentsReady?.(sex, garmentClass, drops, dressed ? viewer.headwear : null) ? { sex, classId: garmentClass, drops } as const : null;
+        asset.garmentsReady?.(sex, classId, drops, dressed ? viewer.headwear : null) ? { sex, classId, drops } as const : null;
       const dress: Dress = {
         loadout: unit.loadout, headwear: dressed ? viewer.headwear : null, hair: dressed ? viewer.hair : null,
         face: dressed ? viewer.face : null, physique: dressed ? viewer.physique ?? null : null, resident,

@@ -434,7 +434,6 @@ mod tests {
         assert!(hooded.hair_forced_off);
         let bare = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None)).expect("bare-headed");
         assert!(!bare.hair_forced_off);
-        assert!(dressed(Some(PlayerClass::Warden), NO_DROPS, None).is_none());
         // Three looks (capped, hooded, bare-headed), each merged at most once whatever asked first.
         assert!(work().merges <= 3);
         let garments: Vec<_> = hooded
@@ -487,16 +486,62 @@ mod tests {
                 .all(|p| p.node.as_deref() != Some("body.torso")),
             "the tunic covers the torso"
         );
-        // An equipped cloth drop is a look of a library mesh in its slot; a plate drop is not
-        // in the library yet, so its wearer keeps the figure.
-        let padded = dressed(
-            Some(PlayerClass::Ranger),
-            [None, Some(ItemId::new(7)), None, None],
-            None,
-        )
-        .expect("the Padded Tunic is a Peasant shirt");
-        assert!(!std::ptr::eq(padded.model, hooded.model));
-        let plate = [None, Some(ItemId::new(16)), None, None];
-        assert!(dressed(Some(PlayerClass::Ranger), plate, None).is_none());
+    }
+
+    /// Every class, on both bodies, under every headwear choice and with every armour drop, is
+    /// in the library; the man merges each class's outfit into at most three garment draws per
+    /// material family's layers.
+    #[test]
+    fn every_class_and_drop_is_dressed_from_the_library() {
+        let Some(library) = library() else {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the humanoid body or garment library is not fetched: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the garment library is not fetched");
+            return;
+        };
+        let classes =
+            std::iter::once(None).chain((0..=u8::MAX).map_while(PlayerClass::from_code).map(Some));
+        let drops: Vec<ItemId> = garments::items::DROP_GARMENTS
+            .iter()
+            .map(|drop| drop.item)
+            .collect();
+        for class in classes {
+            for figure in [Figure::Male, Figure::Female] {
+                for hat in [
+                    None,
+                    Some(None),
+                    Some(Some(Hat::Hood)),
+                    Some(Some(Hat::Cap)),
+                ] {
+                    for drop in std::iter::once(None).chain(drops.iter().copied().map(Some)) {
+                        let worn = garments::items::player_wardrobe(class, drop, hat)
+                            .expect("every drop has a library look");
+                        if let Err(error) =
+                            garments::resolve(library, figure, &worn, &BTreeMap::new())
+                        {
+                            panic!("{class:?} {figure:?} {hat:?} {drop:?}: {error}");
+                        }
+                    }
+                }
+            }
+            let dressed = dressed(class, NO_DROPS, None)
+                .unwrap_or_else(|| panic!("the man dresses as {class:?}"));
+            let garments = dressed
+                .model
+                .primitives
+                .iter()
+                .filter(|p| {
+                    p.node
+                        .as_deref()
+                        .is_some_and(|n| n.starts_with("garments:"))
+                })
+                .count();
+            assert!(garments > 0, "{class:?} wears garments");
+        }
+        let plate = [None, Some(ItemId::new(16)), None, Some(ItemId::new(18))];
+        assert!(dressed(Some(PlayerClass::Ranger), plate, None).is_some());
     }
 }

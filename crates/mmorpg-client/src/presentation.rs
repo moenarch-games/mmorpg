@@ -1263,9 +1263,9 @@ fn dressed(
 ) {
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
     let hat = imported.headwear.map(|look| look.hat);
-    // A player whose look the garment library has (the Ranger, with any cloth or leather drops
-    // equipped) wears it on the man's generic body (#1332, #1338 f); a class or drop the
-    // library lacks keeps the Ranger figure.
+    // Every player wears their class outfit and equipped drops from the garment library on the
+    // man's generic body (#1332, #1338 f); without the body or kit, the Ranger figure in its
+    // class outfit.
     if ranger
         && let Some(look) = skinned::garments::dressed(
             imported.outfit.map(|outfit| outfit.class),
@@ -1284,7 +1284,9 @@ fn dressed(
             &[],
             imported.swing,
         );
-        if hat.is_some_and(|hat| !skinned::hides_hair(hat)) && !look.hair_forced_off {
+        // The starter hair, unless a garment (a hood, helm or cowl) or the viewer's headwear
+        // hides it; everyone else wears their outfit's headwear.
+        if hat.is_none_or(|hat| !skinned::hides_hair(hat)) && !look.hair_forced_off {
             body.extend(skinned::Equipment::hair().draws_swung(
                 &format!("{}-hair", imported.id),
                 asset,

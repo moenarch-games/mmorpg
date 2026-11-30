@@ -339,10 +339,3 @@ fn worn(class: &str, drops: &[u32], hat: Option<&str>) -> Option<Vec<garments::W
 pub fn figure_scale(height: f64) -> f64 {
     garments::figure_scale(height)
 }
-
-/// Whether a player of class `class` (empty: unclassed) is dressed from the garment library.
-#[wasm_bindgen(js_name = wearsGarments)]
-#[must_use]
-pub fn wears_garments(class: &str) -> bool {
-    worn(class, &[], None).is_some()
-}
