@@ -754,6 +754,19 @@ impl LocalZone {
             .map_err(js_error)
     }
 
+    /// [`migrate_saved_look`] before entering (#1371): a stored character saved before the
+    /// durable look takes the page's old save's hair and face once.
+    #[wasm_bindgen(js_name = migrateSavedLook)]
+    pub fn migrate_saved_look(
+        &self,
+        entries: &CharacterEntries,
+        character: &str,
+        look: &[u8],
+        #[wasm_bindgen(js_name = zoneEpoch)] zone_epoch: u64,
+    ) -> Result<bool, JsError> {
+        migrate_saved_look(entries, character, look, zone_epoch)
+    }
+
     /// Commits the player's character; returns the committed revision.
     pub fn save(&mut self, entries: &CharacterEntries, player: u32) -> Result<u64, JsError> {
         self.host

@@ -37,7 +37,15 @@ export function interpolated(elapsedTicks: number, ownBody: Float64Array | null 
  * `physique` holds the fixed-point sliders a never-stored local character is
  * created with (#634); a stored one keeps its own.
  */
-export type JoinCharacter = { name?: string; id: string; classId: "warden" | "ranger" | "arcanist" | "necromancer" | "rogue" | "cleric" | "druid"; sex: "female" | "male"; physique?: readonly number[] };
+export type JoinCharacter = {
+  name?: string; id: string; classId: "warden" | "ranger" | "arcanist" | "necromancer" | "rogue" | "cleric" | "druid"; sex: "female" | "male"; physique?: readonly number[];
+  /**
+   * The page's saved look as appearance bytes (`appearanceFromSave`, #1371): a never-stored local character is created
+   * with it and a stored one saved before the durable look migrates it once; online it goes out as the session's edit
+   * when it changed since it last reached a host. Absent: the record's own look stands.
+   */
+  look?: Uint8Array | null;
+};
 
 /** The default entry character: a male Warden, like the native client. */
 export const DEFAULT_JOIN_CHARACTER: JoinCharacter = { id: "default-warden", classId: "warden", sex: "male" };

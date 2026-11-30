@@ -152,6 +152,8 @@ export function canSendCharacterCommand(command: WorldCommand, phase: MatchPhase
     case "rise":
     case "select-target":
     case "set-weapon-drawn":
+    // A look (#1371) is cosmetic: it changes nothing a match counts.
+    case "customize-appearance":
     case "chat":
     case "emote":
     // A release never acts by itself; it only ends a hold (#414).

@@ -280,6 +280,27 @@ export async function customizePhysique(characters: LocalCharacters, characterId
 }
 
 /**
+ * A character's look (#1371) as the appearance bytes every look call takes: the save's hairstyle, hair colour and face
+ * with the fixed-point `physique`. Ids the catalogue does not know read as that part's default.
+ */
+export function appearanceFromSave(hair: string, hairColor: string, face: Readonly<Record<string, string>>, physique: readonly number[]): Uint8Array {
+  return generated.appearanceFromSave(hair, hairColor, JSON.stringify(face), Uint16Array.from(physique));
+}
+
+/**
+ * Saves the look `look` (appearance bytes) to a stored local character under its lease while this tab holds it (#1371);
+ * rejects while another tab plays it. Resolves false, changing nothing, for a character never stored.
+ */
+export async function customizeAppearance(characters: LocalCharacters, characterId: string, look: Uint8Array): Promise<boolean> {
+  const release = await characters.hold(characterId);
+  try {
+    return generated.customizeAppearance(characters.entries, characterId, look, characters.nextZoneEpoch());
+  } finally {
+    release();
+  }
+}
+
+/**
  * The review scenario world (#371) over the loaded local world's scenery and
  * catalog: a fresh scenario zone per join, nothing stored. Throws for an
  * unknown scenario name.

@@ -2187,6 +2187,56 @@ pub(crate) mod tests {
         assert_eq!(stale, retargeted);
     }
 
+    /// Looks travel as a sheet (#1371): once a client holds it, an unchanged look costs nothing
+    /// per tick and its decoder keeps it; a changed look or another player in view sends it again.
+    #[test]
+    fn looks_travel_when_they_change_not_every_tick() {
+        let looks = 1 << Sheet::Looks.index();
+        let mut snapshot = fixture_snapshot();
+        let mut decoder = SnapshotDecoder::new();
+        let full = pack_snapshot(&snapshot).unwrap();
+        assert_ne!(sheet_mask(&full.payload) & looks, 0);
+        assert_eq!(decoder.decode(&full.payload).unwrap().looks, snapshot.looks);
+        let held = decoder.revisions();
+
+        let quiet = pack_snapshot_acknowledged(&snapshot, held).unwrap();
+        assert_eq!(sheet_mask(&quiet.payload) & looks, 0, "no look churn");
+        assert_eq!(
+            decoder.decode(&quiet.payload).unwrap().looks,
+            snapshot.looks,
+            "the decoder keeps the held looks"
+        );
+
+        snapshot.looks[0].look.hair = mmorpg_core::HairStyle::Bald;
+        let changed = pack_snapshot_acknowledged(&snapshot, held).unwrap();
+        assert_ne!(sheet_mask(&changed.payload) & looks, 0, "an edit travels");
+        assert_eq!(
+            decoder.decode(&changed.payload).unwrap().looks,
+            snapshot.looks
+        );
+
+        snapshot.looks.push(mmorpg_core::PlayerLook {
+            player: 9,
+            look: mmorpg_core::AppearanceView::DEFAULT,
+        });
+        let arrived = pack_snapshot_acknowledged(&snapshot, decoder.revisions()).unwrap();
+        assert_ne!(
+            sheet_mask(&arrived.payload) & looks,
+            0,
+            "a player came into view"
+        );
+        assert_eq!(decoder.decode(&arrived.payload).unwrap().looks.len(), 2);
+
+        // Out of player order or an unknown code fails closed.
+        let mut unordered = snapshot.clone();
+        unordered.looks.reverse();
+        assert!(pack_snapshot(&unordered).is_err());
+        let mut bytes = pack_snapshot(&snapshot).unwrap().payload;
+        let hair = LOOKS + 1 + 4;
+        bytes[hair] = 0x0f;
+        assert!(decode_snapshot(&bytes).is_err());
+    }
+
     #[test]
     fn acknowledged_commands_carry_the_held_revisions() {
         // The party sheet is not held, so its revision stays out of the held mask (#897).

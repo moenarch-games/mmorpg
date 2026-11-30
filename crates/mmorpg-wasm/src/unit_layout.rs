@@ -19,8 +19,9 @@
 //! - unit: `words` kind code, entity id, node, body start, body end; `numbers` feet `[x, y, z]`,
 //!   centre y, yaw, label `[x, y, z]`;
 //! - imported: `words` id, kind, entity kind code, entity id, flags (`IMPORTED_*`), upper clip,
-//!   lower clip, loadout, resident, figure, variety, outfit (`preset;socket,socket`), look
-//!   (`PlayerLook::key`, #1371), channel joint, chore item, chore socket, layer count, placement count, then per layer its clip and
+//!   lower clip, loadout, resident, figure, variety, outfit (`preset;socket,socket`), channel
+//!   joint, chore item, chore socket, layer count, placement count, look (`PlayerLook::key`,
+//!   #1371), then per layer its clip and
 //!   mask, then per placement (`imported::placements`, #1089) its item, the socket it was dressed
 //!   on, its place's code (`Place::code`) and the place's socket or joint ([`NONE`] for none);
 //!   `numbers` feet `[x, y, z]`, yaw, pitch, height, upper time, lower time, per layer its time
@@ -421,7 +422,6 @@ impl UnitLayout {
             strings.optional(unit.resident.map(|resident| resident.figure().character())),
             unit.variety.unwrap_or(NONE),
             unit.outfit.map_or(NONE, |outfit| strings.outfit(outfit)),
-            unit.look.map_or(NONE, |look| strings.look(look)),
             strings.optional(animation.channel.map(|channel| match channel.hand {
                 Hand::Left => "hand_l",
                 Hand::Right => "hand_r",
@@ -430,6 +430,7 @@ impl UnitLayout {
             strings.optional(carry.chore.map(|chore| chore.socket)),
             index(animation.layers.len()),
             index(placed.clone().count()),
+            unit.look.map_or(NONE, |look| strings.look(look)),
         ];
         self.words.extend(words);
         self.numbers.extend(unit.root.p);

@@ -97,17 +97,22 @@ impl PlayerLook {
         })
     }
 
-    /// The look as one line for the browser's unit frame: `figure body;hair or -;tint;face
-    /// options;morph bytes`, e.g. `humanoid.body.female;long;tint.blond;face.narrow,eyes.large,
-    /// nose.base,mouth.full;200,128,90,255`. Equal looks give equal lines.
+    /// The look as one line for the browser's unit frame: `figure body;hair or -;tint;feature=
+    /// option,…;morph key=normalized value,…`, e.g. `humanoid.body.female;long;tint.blond;
+    /// face=face.narrow,eyes=eyes.large,nose=nose.base,mouth=mouth.full;bustFullness=1,…`. Equal
+    /// looks give equal lines.
     #[must_use]
     pub fn key(&self) -> String {
-        let face: Vec<&str> = self
+        let face: Vec<String> = self
             .face_options()
             .iter()
-            .map(|(_, option)| *option)
+            .map(|(feature, option)| format!("{feature}={option}"))
             .collect();
-        let morphs: Vec<String> = self.morphs.iter().map(u8::to_string).collect();
+        let morphs: Vec<String> = self
+            .physique()
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect();
         format!(
             "{};{};{};{};{}",
             self.figure.body(),
@@ -231,7 +236,8 @@ mod tests {
         assert_eq!(unknown.tint(), "tint.brown");
         assert_eq!(
             woman.key(),
-            "humanoid.body.female;long;tint.blond;face.narrow,eyes.large,nose.base,mouth.full;255,128,0,128"
+            "humanoid.body.female;long;tint.blond;face=face.narrow,eyes=eyes.large,nose=nose.base,\
+             mouth=mouth.full;bustFullness=1,gluteFullness=0.5,jawWidth=0,jawProjection=0.5"
         );
     }
 
