@@ -434,17 +434,9 @@ pub(crate) fn build(
             .add(&box_shape(), at(0., -0.12, z, 1.95, 0.10, 0.12));
     }
     b.fallback = previous_fallback;
-    for c in content::colliders()
-        .iter()
-        .filter(|c| (content::CULVERT_POST..=content::CULVERT_TOP).contains(&c.id))
-    {
-        let p = c.position.map(metres);
-        let h = c.half_extents.map(metres);
-        b.global("brook-drain-stone", 0x77796c)
-            .add(&box_shape(), at(p[0], p[1], p[2], h[0], h[1], h[2]));
-    }
+    culvert(b);
     // The dark behind the sink's opening, where the brook goes underground under the limestone
-    // rocks of `crate::river`. The old drain's colliders stay, unseen behind that rock.
+    // rocks of `crate::river`.
     let course = village_drawn();
     let end = course[course.len() - 1].map(metres);
     b.global("brook-sink-void", 0x05060a).add(
@@ -543,6 +535,33 @@ pub(crate) fn build(
 }
 
 /// A short straight current animation must not sweep foam or glints over dry banks.
+/// The south palisade's culvert over the brook: its post and lintel stones, drawn at their
+/// placements. They are the culvert's final art, which it collides as (#683): with the
+/// batcher's `drawn` set, each stone is recorded as a drawn part of its collider.
+pub(crate) fn culvert(b: &mut Batcher) {
+    for c in content::placements()
+        .iter()
+        .filter(|c| (content::CULVERT_POST..=content::CULVERT_TOP).contains(&c.id))
+    {
+        let p = c.position.map(metres);
+        let h = c.half_extents.map(metres);
+        let shape = box_shape();
+        let a = at(p[0], p[1], p[2], h[0], h[1], h[2]);
+        b.global("brook-drain-stone", 0x77796c).add(&shape, a);
+        if let Some(drawn) = b.drawn.as_mut() {
+            drawn.push(crate::props::DrawnPart {
+                collider: c.id,
+                kind: mmorpg_scenery::PropKind::Cliff,
+                points: shape
+                    .p
+                    .iter()
+                    .map(|&v| crate::geometry::point(a, v))
+                    .collect(),
+            });
+        }
+    }
+}
+
 fn wet_flow(g: &TerrainGrid, shape: &Geometry, start: [f64; 3], end: [f64; 3], level: f64) -> bool {
     (0..=16).all(|step| {
         let t = f64::from(step) / 16.;

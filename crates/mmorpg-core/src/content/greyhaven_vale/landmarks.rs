@@ -46,7 +46,7 @@ pub fn landmarks() -> Vec<Landmark> {
         .iter()
         .find(|building| building.0 == super::marsh::Building::Tower)
         .map(|building| middle((building.1, building.2)));
-    let brook_bridge = super::brook::colliders()
+    let brook_bridge = super::brook::placements()
         .iter()
         .find(|collider| collider.id == super::brook::BRIDGE)
         .map_or([0, 0], |collider| {

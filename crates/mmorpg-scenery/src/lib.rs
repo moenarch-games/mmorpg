@@ -1029,8 +1029,8 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
                     0
                 },
                 scale_permille: 1_000,
-                // A ramp is no box collider; its box is given before its yaw.
-                collider: (*kind != PropKind::Ramp).then_some(collider.id),
+                // A ramp collides as its drawn wedge (#683); its box is given before its yaw.
+                collider: Some(collider.id),
                 half_extents: match (*kind, ramp_yaw(collider.id)) {
                     (PropKind::Ramp, 16_384 | 49_152) => {
                         let [x, y, z] = collider.half_extents;

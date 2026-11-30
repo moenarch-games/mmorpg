@@ -12,8 +12,8 @@ is rerun and its diff reviewed (TECH-008/TECH-009). It writes four files under
   `collisionProxies` boxes, its solid boxes as one such mesh), scaled by the placement's `scale`
   (thousandths per axis), turned by its `yaw` (65 536 per turn about +Y) and placed at its
   `position`. A solid box named `ramp…` is the wedge inside it (`wedge`): the footbridge's
-  sloped ends. Its `grips` name the colliders a placement only stands over (`fallbackCollider`)
-  that climb.
+  sloped ends. The placements that share a collider are one mesh at the first one's position:
+  a fence's modules, the brook sink's limestone.
 - `outpost-buildings.json`: each Outpost kit composition (house, smithy, farmhouse;
   `outpost-buildings.json` here) as its modules' `collisionProxies`, turned by each module's
   quarter turns into the composition's frame (origin at the footprint's floor centre, door in
@@ -30,17 +30,19 @@ is rerun and its diff reviewed (TECH-008/TECH-009). It writes four files under
   the Hollow camp) go to the body whose region in `content/greyhaven/fort-bodies.json` holds
   their centre; the procedural models' parts (`mmorpg-presentation`'s `export-structure-parts`
   example: keeps, barns, windmills, wells, tents, campfires, palisades, gate posts, gravestones,
-  ruins, mine entrances, docks and placed cliff rock) to their prop's collider; the walk-in inn's
-  and Elden's house's roofs (their bundles' `roof` entries and ceiling boards) are one hull each
-  in the building's frame, and their walls and furniture their descriptors' collision boxes,
-  which the zone places.
+  ruins, mine entrances, docks, placed cliff rock and the village brook's crossing) to their
+  prop's collider, and a climbing aid or a ramp (ladders, ropes, the mill's and the dock's ramps)
+  as one hull of everything it draws, a ladder or a rope with its grip; the walk-in inn's and
+  Elden's house's roofs (their bundles' `roof` entries and ceiling boards) are one hull each in
+  the building's frame, their walls and furniture their descriptors' collision boxes and their
+  door leaf its descriptor's closed and open boxes, which the zone places.
 
 Climbability is the asset's property (rock, timber, ladder, rope or sheer; sheer by default),
 which a placement's `grip` can set: a kit asset that declares a climbing grip (`climb.grip`, or a
 `ladder` proxy) climbs so, `asset-grips.json` names the grips of assets whose descriptors do not
-declare one yet, and a placement's `grip` overrides both. A generated collider that climbs
-carries its `grip`; the zone's climbing reads only these. Buildings, towers and palisades are
-sheer.
+declare one yet, and a placement's `grip` overrides both. A procedural ladder or rope climbs as
+one. A generated collider that climbs carries its `grip`; the zone's climbing reads only these.
+Buildings, towers and palisades are sheer.
 
 Run after `scripts/fetch-bundles.sh`, from anywhere, with the standard library and cargo:
 
@@ -65,7 +67,13 @@ KITS = {
     'settlement.props.': (ROOT / 'web/public/scenery/settlement.props', 'settlement-descriptor'),
     'discoveries.kit.': (ROOT / 'web/public/scenery/discoveries.kit', 'discoveries-descriptor'),
     'sandstone.kit.': (ROOT / 'web/public/buildings/sandstone.kit', 'sandstone-descriptor'),
+    'shrine.kit.': (ROOT / 'web/public/scenery/shrine.kit', 'shrine-descriptor'),
+    'limestone-rocks.kit.': (ROOT / 'web/public/scenery/limestone-rocks.kit',
+                             'limestone-rocks-descriptor'),
+    'climbing.kit.': (ROOT / 'web/public/scenery/climbing.kit', 'climbing-descriptor'),
 }
+# The procedural models walked as a whole: one hull of all they draw.
+WHOLE = ('Ramp',)
 OUTPOST_KIT = (ROOT / 'web/public/buildings/outpost.kit', 'outpost-descriptor')
 FORT = ROOT / 'web/public/authored/greyhaven-fort/settlement.gltf'
 # The walk-in buildings whose roofs are generated: bundle directory and the entries that close
@@ -242,17 +250,14 @@ def dressing():
     for path in sorted(DRESSING.glob('*.json')):
         placements += json.loads(path.read_text())['placements']
     asset_grips = json.loads((AUTHORING / 'asset-grips.json').read_text())['grips']
-    meshes, grips = [], {}
+    meshes = {}
     for placement in placements:
-        asset = placement['asset']
-        collider, stands_over = placement.get('collider'), placement.get('fallbackCollider')
-        if collider is None and stands_over is None:
+        asset, collider = placement['asset'], placement.get('collider')
+        if collider is None:
             continue
         prefix = next((p for p in KITS if asset.startswith(p)), None)
         if prefix is None:
-            if collider is not None:
-                raise SystemExit(f'{placement["id"]}: no kit draws {asset}')
-            continue
+            raise SystemExit(f'{placement["id"]}: no kit draws {asset}')
         if prefix not in kits:
             bundle, name = KITS[prefix]
             value, digest = descriptor(bundle, name)
@@ -262,49 +267,37 @@ def dressing():
         grip = placement.get('grip', asset_grips.get(asset, declared))
         if grip is not None and grip not in GRIPS:
             raise SystemExit(f'{placement["id"]}: unknown grip {grip!r}')
-        climbs = grip not in (None, 'sheer')
-        if collider is None:
-            # The placement stands over a collider that collides on its own (a fence's box): only
-            # its grip is the art's.
-            if climbs:
-                if grips.get(stands_over, grip) != grip:
-                    raise SystemExit(f'{placement["id"]}: {stands_over} climbs two ways')
-                grips[stands_over] = grip
-            continue
         if mesh is None or mesh.get('shape') != 'triangle-mesh':
             raise SystemExit(f'{placement["id"]}: {asset} has no triangle collisionMesh')
+        generated = meshes.get(collider)
+        if generated is None:
+            generated = {'id': collider, 'position': placement['position'], 'vertices': [],
+                         'triangles': []}
+            # A sheer placement says so for review; the zone climbs only the other grips.
+            if grip is not None:
+                generated['grip'] = grip
+            meshes[collider] = generated
+        elif generated.get('grip') != grip:
+            raise SystemExit(f'{placement["id"]}: collider {collider} climbs two ways')
+        # A placement sharing its collider with an earlier one joins that one's mesh.
+        offset = [p - o for p, o in zip(placement['position'], generated['position'])]
         sx, sy, sz = (s / 1000 for s in placement['scale'])
         turn = placement['yaw'] / 65536 * math.tau
         c, s = math.cos(turn), math.sin(turn)
-        vertices = []
+        base = len(generated['vertices'])
         for x, y, z in mesh['vertices']:
             x, y, z = x * sx, y * sy, z * sz
             # mmorpg_presentation::geometry::ry: +Z turns toward +X.
-            vertices.append([units(c * x + s * z), units(y), units(-s * x + c * z)])
-        generated = {
-            'id': collider,
-            'position': placement['position'],
-            'vertices': vertices,
-            'triangles': mesh['triangles'],
-        }
-        # A sheer placement says so for review; the zone climbs only the other grips.
-        if grip is not None:
-            generated['grip'] = grip
-        meshes.append(generated)
-    meshes.sort(key=lambda mesh: mesh['id'])
-    ids = [mesh['id'] for mesh in meshes]
-    if len(set(ids)) != len(ids):
-        raise SystemExit('two placements share a collider')
-    if set(grips) & set(ids):
-        raise SystemExit('a placement stands over a generated collider')
-    lines = header('dressing', sources) + ['"grips":[']
-    lines += lines_of([[id, grip] for id, grip in sorted(grips.items())])
-    lines += ['],', '"meshes":[']
+            generated['vertices'].append([units(c * x + s * z) + offset[0], units(y) + offset[1],
+                                          units(-s * x + c * z) + offset[2]])
+        generated['triangles'] += [[base + i for i in t] for t in mesh['triangles']]
+    meshes = [meshes[id] for id in sorted(meshes)]
+    lines = header('dressing', sources) + ['"meshes":[']
     lines += lines_of(meshes)
     lines += [']', '}']
     path = OUT / 'greyhaven-dressing.json'
     path.write_text('\n'.join(lines) + '\n')
-    print(f'{len(meshes)} dressing meshes and {len(grips)} grips into {path.relative_to(ROOT)}')
+    print(f'{len(meshes)} dressing meshes into {path.relative_to(ROOT)}')
 
 
 # --- The Outpost kit's buildings ----------------------------------------------------------------
@@ -585,7 +578,7 @@ def fort(sources):
         raise SystemExit(f'the fort art draws nothing for bodies {sorted(empty)}')
     print(f'fort: {sum(map(len, hulls.values()))} objects in {len(hulls)} bodies, '
           f'{loose} decorative objects outside every body')
-    return {id: merge(sorted(shapes)) for id, shapes in hulls.items()}
+    return {id: (merge(sorted(shapes)), None) for id, shapes in hulls.items()}
 
 
 def procedural(sources):
@@ -595,37 +588,115 @@ def procedural(sources):
          '--example', 'export-structure-parts'],
         cwd=ROOT, check=True, capture_output=True, text=True).stdout
     sources['export-structure-parts'] = hashlib.sha256(exported.encode()).hexdigest()
-    meshes = {}
+    meshes, kits = {}, {}
     for structure in json.loads(exported):
+        if 'kit' in structure:
+            meshes[structure['id']] = kit_structure(structure, kits, sources)
+            continue
         ground = units(structure['ground'])
-        shapes = []
+        whole = structure['kind'] in WHOLE
+        parts = []
         for part in structure['parts']:
             points = {tuple(units(c) for c in p) for p in part}
             # A part standing on the ground sinks its foot into it.
             low = min(y for _, y, _ in points)
             if low <= ground + 2:
                 points |= {(x, ground - FOOTING, z) for x, y, z in points if y <= ground + 2}
+            parts.append(points)
+        # A climbing aid is held, and a ramp walked, as a whole: one hull of all it draws.
+        if whole:
+            parts = [set().union(*parts)]
+        shapes = []
+        for points in parts:
             shape = hull(points)
             if shape is None or thin(shape[0]):
                 continue
             shapes.append(shape)
         if not shapes:
             raise SystemExit(f'structure {structure["id"]} draws no solid part')
-        meshes[structure['id']] = merge(sorted(shapes))
+        meshes[structure['id']] = (merge(sorted(shapes)), None)
     return meshes
+
+
+def kit_structure(structure, kits, sources):
+    """A structure drawn as kit pieces presentation places (the ladders' and ropes' climbing kit
+    sections, the brook sink's limestone): each piece's declared collision (its `collisionMesh`,
+    or its solid proxies) at its frame, with the grip the pieces declare. A climbing aid's pieces
+    (those that declare how they are climbed) tile one ladder or rope, held as one: the hull of
+    all their proxies, the rope's anchor beam with its rope, up to where a piece says the climb
+    tops out (a ladder cap's `topOut.parapetTop`: its rails hook over the parapet behind it)."""
+    vertices, triangles, grips, held = [], [], set(), set()
+
+    def place(m, t, p):
+        return [units(m[3 * i] * p[0] + m[3 * i + 1] * p[1] + m[3 * i + 2] * p[2] + t[i])
+                for i in range(3)]
+
+    for piece in structure['kit']:
+        asset = piece['asset']
+        prefix = next((p for p in KITS if asset.startswith(p)), None)
+        if prefix is None:
+            raise SystemExit(f'structure {structure["id"]}: no kit draws {asset}')
+        if prefix not in kits:
+            bundle, name = KITS[prefix]
+            value, digest = descriptor(bundle, name)
+            kits[prefix] = (kit_assets(value), aid_proxies(value))
+            sources[name] = {'descriptor': digest, 'bundle': release(bundle)}
+        mesh, grip = kits[prefix][0].get(asset, (None, None))
+        grips.add(grip)
+        m, t = piece['m'], piece['t']
+        aid = kits[prefix][1].get(asset)
+        if aid is not None:
+            proxies, top = aid
+            for proxy in proxies:
+                for x, y, z in boxes_mesh([dict(proxy, tag='solid')])['vertices']:
+                    held.add(tuple(place(m, t, (x, y if top is None else min(y, top), z))))
+            continue
+        if mesh is None or not mesh['triangles']:
+            raise SystemExit(f'structure {structure["id"]}: {asset} declares no collision')
+        base = len(vertices)
+        vertices += [place(m, t, p) for p in mesh['vertices']]
+        triangles += [[base + i for i in triangle] for triangle in mesh['triangles']]
+    if held:
+        hull_vertices, hull_triangles = hull(held)
+        base = len(vertices)
+        vertices += hull_vertices
+        triangles += [[base + i for i in triangle] for triangle in hull_triangles]
+    if len(grips) != 1:
+        raise SystemExit(f'structure {structure["id"]}: its pieces climb two ways')
+    return (vertices, triangles), grips.pop()
+
+
+def aid_proxies(value):
+    """Every climbing aid piece's solid and `climbable` collision proxies, by key, wherever the
+    descriptor lists it, with the height its climb tops out at (`climb.topOut.parapetTop`) or
+    `None`: the entries that declare how they are climbed (`climb.grip`)."""
+    found = {}
+    if isinstance(value, dict):
+        key = value.get('key')
+        climb = value.get('climb')
+        if isinstance(key, str) and isinstance(climb, dict) and climb.get('grip') in GRIPS:
+            proxies = [proxy for proxy in value.get('collisionProxies') or []
+                       if proxy.get('tag') in ('solid', 'climbable')]
+            found[key] = (proxies, (climb.get('topOut') or {}).get('parapetTop'))
+        for child in value.values():
+            found.update(aid_proxies(child))
+    elif isinstance(value, list):
+        for child in value:
+            found.update(aid_proxies(child))
+    return found
 
 
 def walk_in(sources):
     """Each walk-in building in its frame: its roof and ceiling as one hull, solid from the
     ceiling up to the ridge and out to the eaves, the attic between them included; and its walls
     and furniture as its descriptor's collision boxes (`colliders` tagged `wall` or `furniture`),
-    one part each in the descriptor's order. The door leaf is the zone's door, and the floor lies
-    on the ground."""
+    one part each in the descriptor's order; and its door leaf, the descriptor's leaf boxes swung
+    closed and open, which the zone's door moves between. The floor lies on the ground."""
     roofs = {}
     for bundle, entries in WALK_IN.items():
         directory = ROOT / 'web/public/buildings' / bundle
         manifest = json.loads((directory / 'manifest.json').read_text())
-        parts = []
+        parts, door = [], None
         for asset in manifest['assets']:
             for attachment in asset.get('attachments', []):
                 data = (directory / attachment['path']).read_bytes()
@@ -633,6 +704,9 @@ def walk_in(sources):
                 if not isinstance(building, dict) or 'colliders' not in building:
                     continue
                 sources[attachment['name']] = hashlib.sha256(data).hexdigest()
+                door = {swing: {end: [units(c) for c in building['door'][swing][end]]
+                                for end in ('min', 'max')}
+                        for swing in ('closed', 'open')}
                 for collider in building['colliders']:
                     if collider['tag'] not in ('wall', 'furniture'):
                         continue
@@ -642,8 +716,8 @@ def walk_in(sources):
                     parts.append({'name': f'{collider["tag"]} {collider["name"]}',
                                   'vertices': [[units(c) for c in v] for v in mesh['vertices']],
                                   'triangles': mesh['triangles']})
-        if not parts:
-            raise SystemExit(f'{bundle} attaches no descriptor with colliders')
+        if not parts or door is None:
+            raise SystemExit(f'{bundle} attaches no descriptor with colliders and a door')
         points = set()
         for entry in entries:
             asset = next(a for a in manifest['assets'] if a['key'] == entry)
@@ -658,21 +732,29 @@ def walk_in(sources):
                               if min(p[1] for p in positions) == boards]
             points |= {tuple(units(c) for c in p) for positions in primitives for p in positions}
         vertices, triangles = hull(points)
-        roofs[bundle] = {'roof': {'vertices': vertices, 'triangles': triangles}, 'parts': parts}
+        roofs[bundle] = {'roof': {'vertices': vertices, 'triangles': triangles}, 'door': door,
+                         'parts': parts}
     return roofs
+
+
+def structure_mesh(id, mesh):
+    (vertices, triangles), grip = mesh
+    generated = {'id': id, 'position': [0, 0, 0], 'vertices': vertices, 'triangles': triangles}
+    if grip is not None:
+        generated['grip'] = grip
+    return generated
 
 
 def write_structures(sources, roofs, meshes):
     lines = header('structures', sources) + ['"walkIn":{']
     for i, (bundle, building) in enumerate(roofs.items()):
         lines.append(f'"{bundle}":{{"roof":' +
-                     json.dumps(building['roof'], separators=(',', ':')) + ',"parts":[')
+                     json.dumps(building['roof'], separators=(',', ':')) + ',"door":' +
+                     json.dumps(building['door'], separators=(',', ':')) + ',"parts":[')
         lines += lines_of(building['parts'])
         lines.append(']}' + (',' if i + 1 < len(roofs) else ''))
     lines += ['},', '"meshes":[']
-    lines += lines_of([{'id': id, 'position': [0, 0, 0], 'vertices': vertices,
-                        'triangles': triangles}
-                       for id, (vertices, triangles) in sorted(meshes.items())])
+    lines += lines_of([structure_mesh(id, mesh) for id, mesh in sorted(meshes.items())])
     lines += [']', '}']
     path = OUT / 'structures.json'
     path.write_text('\n'.join(lines) + '\n')

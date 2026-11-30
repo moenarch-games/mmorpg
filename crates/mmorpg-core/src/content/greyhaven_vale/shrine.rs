@@ -1,11 +1,12 @@
 //! Stillwater's Sunken Shrine, placed with its lake northwest of Greyhaven.
-//! The authored module grid stays immutable; one core-owned half-turn places its
-//! collision, water, areas and client kit on the western shore with stable IDs.
+//! The authored module grid stays immutable; one core-owned half-turn places its rock cover,
+//! water and areas on the western shore with stable IDs. Its kit modules are world dressing
+//! placed there, which collides as generated from the art (#683).
 
 pub mod authored;
 pub mod vault;
 use super::{ids, lake};
-use crate::{AirPocket, StaticCollider, WaterVolume, XzBounds};
+use crate::{AirPocket, WaterVolume, XzBounds};
 pub use authored::{CELL, CLEAR, FLOOR_Y, ROOM_CLEAR, SHORE_Y, SUNKEN_SHRINE, facing};
 
 pub const PLAZA: ([i32; 2], [i32; 2]) = lake::place_bounds(authored::PLAZA);
@@ -38,25 +39,15 @@ pub fn cave_water() -> WaterVolume {
     water
 }
 
+/// Whether collider `id` is one of the shrine kit's placed modules (#683): its ruins and altar,
+/// its cave's cells and air-pocket room, and the sealed vault's passage, room and end. Each
+/// collides as its kit's declared proxies, generated from the art
+/// (`content/greyhaven/dressing/sunken-shrine.json`).
 #[must_use]
-pub fn ruins(first_id: u32) -> Vec<StaticCollider> {
-    authored::ruins(first_id)
-        .into_iter()
-        .map(placed_collider)
-        .collect()
-}
-
-#[must_use]
-pub fn walls(first_id: u32) -> Vec<StaticCollider> {
-    authored::walls(first_id)
-        .into_iter()
-        .map(placed_collider)
-        .collect()
-}
-
-fn placed_collider(mut collider: StaticCollider) -> StaticCollider {
-    collider.position = lake::place3(collider.position);
-    collider
+pub fn is_kit_module(id: u32) -> bool {
+    ids::SHRINE_RUINS.contains(&id)
+        || ids::SHRINE_CAVE_WALLS.contains(&id)
+        || ids::SHRINE_VAULT_WALLS.contains(&id)
 }
 
 #[must_use]
@@ -68,18 +59,13 @@ pub fn collision_meshes() -> Vec<crate::StaticMesh> {
         .collect()
 }
 
+/// The shrine's region adds no colliders: its kit modules collide as the art generates them
+/// (#683, [`is_kit_module`]).
 pub(super) const REGION: super::Region = super::Region {
     areas: AREAS,
     roads: &[],
-    colliders,
+    colliders: Vec::new,
 };
-fn colliders() -> Vec<StaticCollider> {
-    ruins(*ids::SHRINE_RUINS.start())
-        .into_iter()
-        .chain(walls(*ids::SHRINE_CAVE_WALLS.start()))
-        .chain(vault::walls())
-        .collect()
-}
 pub const AREAS: &[(crate::AreaId, &str, XzBounds)] = &[(
     SUNKEN_SHRINE,
     "Sunken Shrine",

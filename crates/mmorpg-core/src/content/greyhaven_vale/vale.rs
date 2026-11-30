@@ -44,7 +44,7 @@ fn colliders() -> Vec<StaticCollider> {
 
     colliders.push(cave::threshold(ids::CAVE_THRESHOLD));
     super::fort::apply(&mut colliders);
-    colliders.extend(super::brook::colliders());
+    colliders.extend(super::brook::placements());
     colliders
 }
 

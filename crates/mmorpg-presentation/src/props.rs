@@ -114,14 +114,18 @@ pub struct DrawnPart {
     pub points: Vec<V>,
 }
 
-/// Every part the props on `s` draw as procedural final art, in draw order: not the kits'
-/// fallbacks or stand-ins, which the kits' own art replaces. Offline tooling only.
+/// Every part the props on `s` draw as procedural final art, in draw order, then the village
+/// brook's culvert stones: not the kits' fallbacks or stand-ins, which the kits' own art
+/// replaces. Offline tooling only.
 #[must_use]
 pub fn drawn_parts(s: &Scenery) -> Vec<DrawnPart> {
     let grid = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
     let mut b = Batcher::default();
     b.drawn = Some(Vec::new());
     build(&mut b, s, &grid);
+    if s.greyhaven() {
+        crate::brook::culvert(&mut b);
+    }
     let mut drawn = b.drawn.take().unwrap_or_default();
     drawn.extend(crate::cliffs::drawn_rocks(s));
     drawn
@@ -1655,10 +1659,13 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
                 m.box_at(STONE, [0., hy - 0.03, 0.], [hx, hy - 0.03, hz]);
                 m.box_at(WOOD, [0., hy * 2. - 0.03, 0.], [hx, 0.03, hz]);
             }
-            // A ramp (#59): planks over a stone wedge, rising toward local +Z.
+            // A ramp (#59): planks over a stone wedge, rising toward local +Z. The planks are a
+            // veneer on its walked slope: trim, so the ramp collides as its wedge (#683).
             PropKind::Ramp => {
                 m.put(STONE, wedge(), at(0., 0., 0., hx, hy * 2., hz));
+                m.trim = true;
                 m.put(WOOD, wedge(), at(0., 0.03, 0., hx * 0.9, hy * 2., hz));
+                m.trim = false;
             }
             // Graybox level geometry (#552): the collider box with a lighter walkable top, and
             // plain wedges for ramps. Seen across a whole arena: never culled, in the largest batches.

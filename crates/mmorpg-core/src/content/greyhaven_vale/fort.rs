@@ -46,8 +46,6 @@ pub const BASIN_CRAGS: std::ops::RangeInclusive<u32> = 65030..=65032;
 /// descriptor and bundle digests) are for review only.
 #[derive(serde::Deserialize)]
 struct Generated {
-    /// The colliders a placement only stands over (a fence's box) that climb as its asset.
-    grips: Vec<(u32, GripName)>,
     meshes: Vec<GeneratedMesh>,
 }
 
@@ -108,23 +106,15 @@ pub fn dressing_meshes() -> Vec<StaticMesh> {
         .collect()
 }
 
-/// The climbable world dressing (#1195, #683): every generated collider, and every collider a
-/// placement stands over, that climbs by its placement's grip or its asset's, with that grip.
-/// The setting lives with the art's data, not in a collider-ID range, so what climbs is reviewed
-/// with the art and its layout.
+/// The climbable world dressing (#1195, #683): every generated collider that climbs by its
+/// placement's grip or its asset's, with that grip. The setting lives with the art's data, not
+/// in a collider-ID range, so what climbs is reviewed with the art and its layout.
 #[must_use]
 pub fn dressing_grips() -> Vec<(u32, crate::Grip)> {
-    let generated = generated();
-    generated
+    generated()
         .meshes
         .into_iter()
         .filter_map(|mesh| Some((mesh.id, mesh.grip?.climbs()?)))
-        .chain(
-            generated
-                .grips
-                .into_iter()
-                .filter_map(|(id, grip)| Some((id, grip.climbs()?))),
-        )
         .collect()
 }
 

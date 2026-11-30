@@ -3,12 +3,12 @@
 //!
 //! Each prop is scaled to its placement box and collides as the kit prop's own collision
 //! (`collider`, #683): the box stays only its placement, and the procedural model only its
-//! stand-in while the props are not drawn. The kit prop stands over (`fallbackCollider`) a fence,
-//! which keeps colliding as its box, vaulted and climbed as timber, and over the Outpost layout's
-//! lamps and signposts, which the layout makes collide as the kit prop where it stands them
-//! (`greyhaven_vale::dressing::Piece::kit_mesh`). Props another
-//! dressing file already stands over are left to it. A fence is tiled with the two-metre fence
-//! module along its length, each module on the ground under it.
+//! stand-in while the props are not drawn. A fence is tiled with the two-metre fence module along
+//! its length, each module on the ground under it, and its modules share its collider: the fence
+//! collides as all of them, vaulted and climbed as timber. The kit prop stands over
+//! (`fallbackCollider`) the Outpost layout's lamps and signposts, which the layout makes collide
+//! as the kit prop where it stands them (`greyhaven_vale::dressing::Piece::kit_mesh`). Props
+//! another dressing file already stands over are left to it.
 //!
 //! `cargo run --quiet --locked -p mmorpg-presentation --example export-prop-dressing
 //! > content/greyhaven/dressing/props.json`
@@ -53,10 +53,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => continue,
         };
         let at = |x: i32, z: i32| [x, scenery.surface_at(x, z), z];
-        // A fence keeps its box; the Outpost layout's lamps and signposts collide as their kit
-        // props where the layout stands them (`greyhaven_vale::layout`).
-        let own = p.kind != PropKind::Fence
-            && !greyhaven_vale::ids::LAYOUT_LAMPS.contains(&id)
+        // The Outpost layout's lamps and signposts collide as their kit props where the layout
+        // stands them (`greyhaven_vale::layout`).
+        let own = !greyhaven_vale::ids::LAYOUT_LAMPS.contains(&id)
             && !greyhaven_vale::ids::LAYOUT_SIGNPOSTS.contains(&id);
         let place = |id_suffix: String, position: [i32; 3], yaw: u16, scale: [u16; 3]| Placed {
             id: format!("{PREFIX}{id}-{name}{id_suffix}"),
