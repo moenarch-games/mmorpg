@@ -10,11 +10,11 @@ import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import { characterVisualProfile } from "../../character-visuals";
 import type { CharacterClassId } from "../../character-selection";
-import { declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset } from "../wasm-runtime";
+import { carriedPlacements, declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset } from "../wasm-runtime";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
-import type { BowShot, ChoreCarry, ClassOutfit, ClipLayer, CrossbowCarry, ImportedModelKind, ImportedRequest, LayerMask, Loadout as CarriedLoadout, Throwable } from "../unit-presenter";
+import { PLACE, type ChoreCarry, type ClassOutfit, type ClipLayer, type HeldPlacement, type ImportedModelKind, type ImportedRequest, type LayerMask, type Loadout as CarriedLoadout } from "../unit-presenter";
 
 type QuaterniusKind = ImportedModelKind;
 /**
@@ -46,6 +46,8 @@ type EquipmentTables = {
   /** Per hairstyle but bald, its `humanoid-appearance` entry, fetched in the tintable `hairVariant`. */
   hair: Readonly<Record<Exclude<Hair["style"], "bald">, string>>;
   hairVariant: string;
+  /** The socket a hairstyle rides (`imported::HAIR_SOCKET`). */
+  hairSocket: string;
   crossbow: { key: string; leftJoint: string };
   /** The arrow standing in for the crossbow's bolt, scaled by `scale`, and its rest in the groove (#607). */
   bolt: { key: string; handSocket: string; scale: number; groove: { translation: [number, number, number]; rotation: [number, number, number, number] } };
@@ -53,6 +55,16 @@ type EquipmentTables = {
   chores: readonly ChoreCarry[];
   /** The Redbrand signaler's horn (#952, `units::signal::HORN`). */
   signalHorn: ChoreCarry;
+  /** The bow's nock joint and the axis it draws along (`imported::BOW_NOCK_JOINT`, `BOW_DRAW_AXIS`, #556). */
+  bow: { nockJoint: string; drawAxis: [number, number, number] };
+  /** The throwables a dagger carrier (`carriers`, by loadout) holds hidden on `socket` for its throws (#611). */
+  throwables: { socket: string; items: readonly string[]; carriers: readonly string[] };
+  /** The sockets whose items hang loose and swing (`sway::HANGING_SOCKETS`, Atlas 6.6.39). */
+  hangingSockets: readonly string[];
+  /** The upper body's root joint (`imported::UPPER_BODY_ROOT`): spine, arms and head move under it. */
+  upperBodyRoot: string;
+  /** The bundle outfit whose plates an equipped drop wears (`imported::DROP_ARMOR_OUTFIT`, #379). */
+  dropArmorOutfit: string;
 };
 
 let equipment: EquipmentTables | null = null;
@@ -229,6 +241,8 @@ const EQUIPMENT = "humanoid.equipment";
 /** One drawn model of an asset, posed by weighted, masked clip layers (Atlas 6.6.45). */
 type Posable = {
   model: THREE.Object3D; pose(layers: readonly ClipLayer[]): void; dispose(): void;
+  /** The last pose played a stand-in for a clip still loading (#898): the same layers pose again once it has. */
+  standIn: boolean;
   /** A varied resident's height factor on the collision-height scale (asset-tooling #380). */
   scale?: number;
   /** The rest bounds of a look on another figure than the asset's (#493); the asset's otherwise. */
@@ -282,6 +296,23 @@ type Asset = {
   centre: [number, number];
 };
 
+/** A model loaded by other means than the bundles: its clip lengths, its instances and its rest bounds. */
+export type LoadedAsset = Pick<Asset, "clips" | "floor" | "height" | "centre"> & { instantiate(dress: unknown): Posable };
+
+/**
+ * Dresses a stand-in figure `model` with an empty holder per item on its `humanoid-sockets` `descriptor`'s sockets,
+ * shown as worn or hidden until a placement shows it, as a bundle figure's items are held (#1089).
+ */
+export function carryStandIns(model: THREE.Object3D, descriptor: unknown, items: readonly { key: string; socket: string; shown: boolean }[]): void {
+  const sockets = socketsOf(descriptor);
+  const held = heldOf(model, sockets);
+  for (const { key, socket, shown } of items) {
+    const place = sockets.get(socket);
+    if (!place) { throw new Error(`The stand-in has no socket ${socket}.`); }
+    carryItem(model, held, key, place, new THREE.Group(), new THREE.Matrix4(), shown);
+  }
+}
+
 type Instance = {
   kind: QuaterniusKind;
   dress: string;
@@ -301,9 +332,55 @@ type Instance = {
   entity: EntityRef;
   /** The unit's own merged meshes and joint palette (#615), freed when it is dropped. */
   merged: MergedUnit;
+  /** Its held items, and the joints the frame names (a spell's channel hand), each looked up once (#1089). */
+  held: HeldItems | null;
+  joints: Map<string, THREE.Object3D | null>;
+  /** Its sword arm and upper-body root, resolved when it is created (#1089). */
+  arm: SwordArm | null;
+  spine: THREE.Object3D | null;
+  /** The request it was last posed by: a frame asking the same pose poses nothing (#1089). */
+  posed: ImportedRequest | null;
 };
 
+/** Whether two optional number lists hold the same values. */
+function sameValues(a: readonly number[] | null, b: readonly number[] | null): boolean {
+  if (a === b) { return true; }
+  if (a === null || b === null || a.length !== b.length) { return false; }
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) { return false; }
+  }
+  return true;
+}
+
+/**
+ * Whether `now` asks the pose `was` posed (#1089): the same clip layers, strike aim, loose gear swing, chain drive,
+ * bow draw and held items' placements. The root's transform and tint are not part of it.
+ */
+function samePose(was: ImportedRequest, now: ImportedRequest): boolean {
+  if (was.bowDraw !== now.bowDraw || (was.aim ?? 0) !== (now.aim ?? 0) || !sameValues(was.swing, now.swing) || !sameValues(was.chains, now.chains)
+    || was.layers.length !== now.layers.length || was.placements.length !== now.placements.length) { return false; }
+  for (let index = 0; index < now.layers.length; index += 1) {
+    const a = was.layers[index]!;
+    const b = now.layers[index]!;
+    if (a.clip !== b.clip || a.mask !== b.mask || a.time !== b.time || a.weight !== b.weight) { return false; }
+  }
+  for (let index = 0; index < now.placements.length; index += 1) {
+    const a = was.placements[index]!;
+    const b = now.placements[index]!;
+    if (a.item !== b.item || a.socket !== b.socket || a.mode !== b.mode || a.place !== b.place) { return false; }
+  }
+  return true;
+}
+
+/** Whether colour factor `tint` is the one applied, `applied` (undefined before any): compared by value. */
+function sameTint(applied: readonly number[] | null | undefined, tint: readonly number[] | null): boolean {
+  if (applied === undefined) { return false; }
+  if (applied === null || tint === null) { return applied === tint; }
+  return applied[0] === tint[0] && applied[1] === tint[1] && applied[2] === tint[2];
+}
+
 const point = new THREE.Vector3();
+const channelPoint = new THREE.Vector3();
 
 /** Rest bounds of a model posed at the start of its idle clip. */
 function measure(posable: Posable, idle: string): Pick<Asset, "floor" | "height" | "centre"> {
@@ -325,36 +402,33 @@ function measure(posable: Posable, idle: string): Pick<Asset, "floor" | "height"
   return { floor: box.min.y, height: box.max.y - box.min.y, centre: [(box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2] };
 }
 
-/** The shared presenter's upper-body root (`imported::UPPER_BODY_ROOT`): spine, arms and head move under it. */
-const UPPER_BODY_ROOT = "spine_01";
-
 const BEND_AXIS = new THREE.Vector3(1, 0, 0);
 const bendModel = new THREE.Matrix4();
 const bendParent = new THREE.Quaternion();
+const bendParentInverse = new THREE.Quaternion();
 const bendTurn = new THREE.Quaternion();
 const bendScale = new THREE.Vector3();
 const bendPosition = new THREE.Vector3();
 
 /**
- * Bends the posed upper body `aim` radians up (#1315), about `spine_01` and the model's own +X axis (its
- * facing is +Z), as `mmorpg_core::trace` pitches a strike's slash: a strike aims high or low at what it meets.
+ * Bends the posed upper body `aim` radians up (#1315), about its root joint (`spine`, the shared presenter's
+ * `UPPER_BODY_ROOT`) and the model's own +X axis (its facing is +Z), as `mmorpg_core::trace` pitches a strike's
+ * slash: a strike aims high or low at what it meets.
  */
-function bendUpperBody(model: THREE.Object3D, aim: number): void {
-  if (aim === 0) { return; }
-  const spine = model.getObjectByName(UPPER_BODY_ROOT);
+function bendUpperBody(model: THREE.Object3D, spine: THREE.Object3D | null, aim: number): void {
   const parent = spine?.parent;
-  if (!spine || !parent) { return; }
+  if (aim === 0 || !spine || !parent) { return; }
   model.updateMatrixWorld(true);
   // The spine's parent frame in the model's: the bend about model +X, taken into that frame.
   bendModel.copy(model.matrixWorld).invert().multiply(parent.matrixWorld).decompose(bendPosition, bendParent, bendScale);
   bendTurn.setFromAxisAngle(BEND_AXIS, -aim);
-  spine.quaternion.premultiply(bendParent.clone().invert().multiply(bendTurn).multiply(bendParent));
+  spine.quaternion.premultiply(bendParentInverse.copy(bendParent).invert().multiply(bendTurn).multiply(bendParent));
 }
 
 /** The node names of `model`'s upper body, empty for a model without one. */
 function upperBody(model: THREE.Object3D): Set<string> {
   const names = new Set<string>();
-  model.getObjectByName(UPPER_BODY_ROOT)?.traverse((object) => { names.add(object.name); });
+  model.getObjectByName(equipmentOf().upperBodyRoot)?.traverse((object) => { names.add(object.name); });
   return names;
 }
 
@@ -435,23 +509,29 @@ function variant(clip: THREE.AnimationClip, mask: LayerMask, slot: number, upper
  * per layer, its tracks masked to the layer's region and weighted, so a joint averages the layers
  * driving it and rests for the remainder, like the native client's CPU skinning.
  */
-/** Clips by name: a plain map, or a Ranger figure's families that load on first use (#898). */
-type ClipSource = { get(name: string): THREE.AnimationClip | undefined };
+/**
+ * Clips by name: a plain map, or a Ranger figure's families that load on first use (#898), which say whether a clip
+ * has loaded or another stands in for it.
+ */
+type ClipSource = { get(name: string): THREE.AnimationClip | undefined; loaded?(name: string): boolean };
 
-function mixerPosable(model: THREE.Object3D, sources: ClipSource, dispose?: () => void): Posable {
+export function mixerPosable(model: THREE.Object3D, sources: ClipSource, dispose?: () => void): Posable {
   const mixer = new THREE.AnimationMixer(model);
   const upper = upperBody(model);
   const cloth = new Set([...secondaryJoints].filter((joint) => model.getObjectByName(joint)).sort());
   const playing = new Map<string, THREE.AnimationAction>();
-  return {
+  const posable: Posable = {
     model,
+    standIn: false,
     pose(layers) {
       const used = new Set<string>();
+      posable.standIn = false;
       // The hands whose fingers a grip layer owns (`imported::gripped`).
       const gripped = ["l", "r"].filter((hand) => layers.some((layer) => layer.mask === `fingers_${hand}`)).join("");
       for (const layer of layers) {
         const source = sources.get(layer.clip);
         if (!source) { continue; }
+        if (sources.loaded && !sources.loaded(layer.clip)) { posable.standIn = true; }
         let slot = 0;
         // Keyed by the clip actually played: a stand-in gives way to its clip once that family loads.
         while (used.has(`${source.name}|${layer.mask}|${gripped}|${slot}`)) { slot += 1; }
@@ -480,6 +560,7 @@ function mixerPosable(model: THREE.Object3D, sources: ClipSource, dispose?: () =
       dispose?.();
     },
   };
+  return posable;
 }
 
 async function loadAnimal(loader: GLTFLoader, kind: Exclude<QuaterniusKind, "Ranger">, rest: string): Promise<Asset> {
@@ -498,36 +579,57 @@ async function loadAnimal(loader: GLTFLoader, kind: Exclude<QuaterniusKind, "Ran
 /** A humanoid-sockets descriptor socket as a matrix in its joint's frame. */
 type Socket = { id: string; joint: string; matrix: THREE.Matrix4 };
 
-/** The sword fit uses the existing rig and weapon socket, after authored clip mixing. */
-const swordSockets = new WeakMap<THREE.Object3D, THREE.Matrix4>();
-function poseSword(model: THREE.Object3D, layers: readonly ClipLayer[], bounds: Pick<Asset, "height" | "floor">): void {
-  const layer = layers.find((layer) => layer.clip.startsWith("TimedSword_"));
-  const socket = swordSockets.get(model);
-  // Before the joint lookups, each a walk of the whole rig: most frames swing no sword (#1257).
-  if (!layer || !socket) { return; }
+/**
+ * A figure's sword arm (#1257): the right arm's parent, upper arm, forearm and hand, and the weapon socket's matrix in
+ * the hand's frame, resolved once per unit.
+ */
+type SwordArm = { joints: readonly [THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D]; socket: THREE.Matrix4 };
+
+/** `model`'s sword arm on a figure dressed with `sockets`, or null for one without the arm or the weapon socket. */
+function swordArmOf(model: THREE.Object3D, sockets: ReadonlyMap<string, Socket> | undefined): SwordArm | null {
+  const socket = sockets?.get("hand_r.weapon");
+  if (!socket) { return null; }
   const upper = model.getObjectByName("upperarm_r");
   const lower = model.getObjectByName("lowerarm_r");
   const hand = model.getObjectByName("hand_r");
   const parent = upper?.parent;
-  if (!layer || !socket || !upper || !lower || !hand || !parent) { return; }
+  return upper && lower && hand && parent ? { joints: [parent, upper, lower, hand], socket: socket.matrix } : null;
+}
+
+const swordFrames = new Float64Array(35);
+const swordInverse = new THREE.Matrix4();
+const swordJoint = new THREE.Matrix4();
+const swordPosition = new THREE.Vector3();
+const swordRotation = new THREE.Quaternion();
+const swordScale = new THREE.Vector3();
+
+/** Writes `matrix`'s translation and rotation as frame `index` of {@link swordFrames}. */
+function swordFrame(matrix: THREE.Matrix4, index: number): void {
+  matrix.decompose(swordPosition, swordRotation, swordScale);
+  swordPosition.toArray(swordFrames, index * 7);
+  swordRotation.toArray(swordFrames, index * 7 + 3);
+}
+
+/** The sword fit uses the existing rig and weapon socket, after authored clip mixing. */
+function poseSword(model: THREE.Object3D, arm: SwordArm | null, layers: readonly ClipLayer[], bounds: Pick<Asset, "height" | "floor">): void {
+  if (!arm) { return; }
+  let layer: ClipLayer | null = null;
+  for (const each of layers) {
+    if (each.clip.startsWith("TimedSword_")) { layer = each; break; }
+  }
+  // Most frames swing no sword (#1257).
+  if (!layer) { return; }
   model.updateWorldMatrix(true, true);
-  const inverse = model.matrixWorld.clone().invert();
-  const position = new THREE.Vector3();
-  const rotation = new THREE.Quaternion();
-  const scale = new THREE.Vector3();
-  const frames = new Float64Array(35);
-  const matrices = [parent, upper, lower, hand].map((joint) => new THREE.Matrix4().multiplyMatrices(inverse, joint.matrixWorld));
-  matrices.push(socket);
-  matrices.forEach((matrix, index) => {
-    matrix.decompose(position, rotation, scale);
-    frames.set([...position.toArray(), ...rotation.toArray()], index * 7);
-  });
-  const rotations = swordArmPose(layer.clip, layer.time, layer.weight, frames, bounds.height, bounds.floor);
+  swordInverse.copy(model.matrixWorld).invert();
+  for (let index = 0; index < 4; index += 1) { swordFrame(swordJoint.multiplyMatrices(swordInverse, arm.joints[index]!.matrixWorld), index); }
+  swordFrame(arm.socket, 4);
+  const rotations = swordArmPose(layer.clip, layer.time, layer.weight, swordFrames, bounds.height, bounds.floor);
   if (rotations.length !== 12) { return; }
-  [upper, lower, hand].forEach((joint, index) => {
+  for (let index = 0; index < 3; index += 1) {
+    const joint = arm.joints[index + 1]!;
     joint.quaternion.fromArray(rotations, index * 4);
     joint.updateMatrix();
-  });
+  }
   model.updateWorldMatrix(true, true);
 }
 
@@ -547,10 +649,10 @@ function socketsOf(descriptor: unknown): Map<string, Socket> {
 }
 
 /**
- * A clip's `humanoid-clips` motion data: its semantic role, the contact time of a strike and a bow
- * clip's draw (#556), one `meters` value per frame at `sampleRate`.
+ * A clip's `humanoid-clips` motion data: its semantic role and the contact time of a strike. A bow clip's draw reaches
+ * each unit through the unit frame (#1089).
  */
-export type ClipMotion = { role: string | null; contactSeconds: number | null; draw: { sampleRate: number; meters: readonly number[] } | null };
+export type ClipMotion = { role: string | null; contactSeconds: number | null };
 
 /** Reads the `humanoid-clips-v1` attachment by clip name. */
 export function clipMotionsOf(descriptor: unknown): Map<string, ClipMotion> {
@@ -558,26 +660,9 @@ export function clipMotionsOf(descriptor: unknown): Map<string, ClipMotion> {
   if (value?.schema !== "humanoid-clips-v1" || !Array.isArray(value.clips)) {
     throw new Error("The Ranger bundle's humanoid-clips attachment is not humanoid-clips-v1.");
   }
-  type Entry = { name: string; role?: string; contact?: { seconds?: number }; bow?: { sampleRate?: unknown; drawMeters?: unknown } };
-  return new Map((value.clips as Entry[]).map((clip) => {
-    const { sampleRate, drawMeters } = clip.bow ?? {};
-    const draw = typeof sampleRate === "number" && Array.isArray(drawMeters) && drawMeters.every((value) => typeof value === "number")
-      ? { sampleRate, meters: drawMeters as number[] } : null;
-    return [clip.name, { role: clip.role ?? null, contactSeconds: typeof clip.contact?.seconds === "number" ? clip.contact.seconds : null, draw }];
-  }));
-}
-
-/**
- * The draw in metres at `time` seconds of a clip's `bow.drawMeters` (`imported::draw_meters`):
- * linear between frames and held at either end; 0 for an empty table.
- */
-export function drawMeters(draw: { sampleRate: number; meters: readonly number[] }, time: number): number {
-  const last = draw.meters.length - 1;
-  if (last < 0) { return 0; }
-  const frame = Math.min(Math.max(time * draw.sampleRate, 0), last);
-  const below = Math.floor(frame);
-  const above = Math.min(below + 1, last);
-  return draw.meters[below]! + (draw.meters[above]! - draw.meters[below]!) * (frame - below);
+  type Entry = { name: string; role?: string; contact?: { seconds?: number } };
+  return new Map((value.clips as Entry[]).map((clip) =>
+    [clip.name, { role: clip.role ?? null, contactSeconds: typeof clip.contact?.seconds === "number" ? clip.contact.seconds : null }]));
 }
 
 /** A bundle item on a figure socket. */
@@ -594,28 +679,40 @@ function loadoutTableOf(): Readonly<Record<string, readonly SocketItem[]>> {
   return loadoutTable;
 }
 
+const carriedPlacementsByChoice = new Map<string, readonly HeldPlacement[]>();
+const NOTHING_PLACED: readonly HeldPlacement[] = [];
+
+/**
+ * Where `loadout`'s items ride with the weapon drawn, sheathed or unknown (null) and the bow in hand or not
+ * (`imported::placements`, #1089), for a figure the shared presenter does not pose: the picker's. Read from the module
+ * once per choice, so a frame asking the same choice asks the same pose.
+ */
+export function carriedItems(loadout: CarriedLoadout | null, weaponDrawn: boolean | null, bowInHand = false): readonly HeldPlacement[] {
+  if (!loadout) { return NOTHING_PLACED; }
+  const choice = `${loadout}|${weaponDrawn}|${bowInHand}`;
+  let placed = carriedPlacementsByChoice.get(choice);
+  if (!placed) {
+    placed = JSON.parse(carriedPlacements(loadout, weaponDrawn ?? undefined, bowInHand)) as HeldPlacement[];
+    carriedPlacementsByChoice.set(choice, placed);
+  }
+  return placed;
+}
+
+let holdersOfThrowables: ReadonlySet<string> | null = null;
+
+/** The items a dagger carrier holds on the throwables' socket (#611): beside one the right hand carries each throwable. */
+function throwableHolders(): ReadonlySet<string> {
+  const { socket, carriers } = equipmentOf().throwables;
+  holdersOfThrowables ??= new Set(carriers.flatMap((carrier) => loadoutItems(carrier)).filter((at) => at.socket === socket).map((at) => at.key));
+  return holdersOfThrowables;
+}
+
 /** The socket items `loadout` wears ([`loadoutTableOf`]); nothing for no loadout. */
 function loadoutItems(loadout: Loadout): readonly SocketItem[] {
   if (!loadout) { return []; }
   const items = loadoutTableOf()[loadout];
   if (!items) { throw new Error(`The shared presentation has no loadout ${loadout}.`); }
   return items;
-}
-
-/** Approved humanoid carry sockets; missing sockets retain the equipped pose (#802). */
-const WEAPON_STOW_SOCKETS: Readonly<Record<string, string>> = {
-  "hand_r.weapon": "hip_r.stowed",
-  "hand_l.weapon": "hip_l.stowed",
-  "hand_l.shield": "back.stowed",
-  "hand_r.staff": "back.stowed",
-  "hand_r.crossbow": "back.stowed",
-};
-
-/** The great weapons ride across the back while sheathed (#1073), whatever hand socket holds them: `stow_socket` in the shared presentation. */
-const GREAT_WEAPON_ITEMS: ReadonlySet<string> = new Set(["equipment.warhammer.maul", "equipment.hammer.great", "equipment.axe.great", "equipment.sword.great"]);
-
-function stowSocket(key: string, socket: string): string {
-  return GREAT_WEAPON_ITEMS.has(key) ? "back.stowed" : WEAPON_STOW_SOCKETS[socket] ?? "";
 }
 
 type DownloadEntry = { key: string; variant: string; files: string[]; clips?: string };
@@ -646,167 +743,147 @@ function attachItem(model: THREE.Object3D, item: THREE.Object3D, gripInverse: TH
   holder.matrixAutoUpdate = false;
   holder.add(item);
   joint.add(holder);
-  if (HANGING_SOCKETS.has(socket.id)) {
-    let held = hanging.get(model);
-    if (!held) { hanging.set(model, held = []); }
-    held.push({ holder, joint, base: holder.matrix.clone() });
-  }
   return holder;
 }
 
-/** The longbow and its sockets (`imported::BOW_STOWED_SOCKET`, `BOW_HAND_SOCKET`, #556). */
-const BOW_ITEM = "equipment.bow.long";
-const BOW_STOWED_SOCKET = "back.bow.stowed";
-const BOW_HAND_SOCKET = "hand_l.bow";
-/** The bow's draw contract (`imported::BOW_NOCK_JOINT`, `BOW_DRAW_AXIS`): the nock moves along -Z. */
-const BOW_NOCK_JOINT = "nock";
-const BOW_DRAW_AXIS = new THREE.Vector3(0, 0, -1);
-
-/** A carried bow (#556): its holder, where it rides stowed and in hand, and its nock with the braced rest. */
-type CarriedBow = {
-  holder: THREE.Group;
-  stowed: { joint: THREE.Object3D; matrix: THREE.Matrix4 };
-  hand: { joint: THREE.Object3D; matrix: THREE.Matrix4 };
-  nock: THREE.Object3D | null;
-  rest: THREE.Vector3;
-};
-const bows = new WeakMap<THREE.Object3D, CarriedBow>();
-
-/**
- * Puts `model`'s bow in the left hand with its nock drawn by the clip's `bow.drawMeters` through
- * the presenter's bow `shot`, or back on the back with the string braced for null. Call after
- * posing and before {@link swingHanging}.
- */
-function poseBow(model: THREE.Object3D, shot: BowShot | null, weaponDrawn: boolean | null, motions: ReadonlyMap<string, ClipMotion> | undefined): void {
-  const bow = bows.get(model);
-  if (!bow) { return; }
-  const place = shot || weaponDrawn === true ? bow.hand : bow.stowed;
-  if (bow.holder.parent !== place.joint) { place.joint.add(bow.holder); }
-  if (!bow.holder.matrix.equals(place.matrix)) { bow.holder.matrix.copy(place.matrix); }
-  const draw = shot ? motions?.get(shot.clip)?.draw : null;
-  bow.nock?.position.copy(bow.rest).addScaledVector(BOW_DRAW_AXIS, shot && draw ? drawMeters(draw, shot.time) : 0);
-}
-
-/** The dagger and the sockets a throw or bandage moves it between (`imported::DAGGER_SHEATH_SOCKETS`, #603). */
-const DAGGER_ITEM = "equipment.dagger.blackened";
-const DAGGER_SHEATHS: Readonly<Record<string, string>> = { "hand_l.weapon": "hip_l.stowed", "hand_r.weapon": "hip_r.stowed" };
-/**
- * The Rogue's throwables (`imported::Throwable::item`, asset-tooling #467), each with its origin at its
- * grip frame, and the sockets a throw moves its item between: `belt.throwable` until the draw
- * (`imported::THROWABLE_BELT_SOCKET`), `hand_r.weapon` from the draw to the release (`THROWABLE_SOCKET`).
- */
-export const THROWABLE_ITEMS: Readonly<Record<Throwable, string>> = {
-  knife: "equipment.throwing-knife", flask: "equipment.venom-flask", bomb: "equipment.blasting-bomb",
-};
-const THROWABLE_SOCKET = "hand_r.weapon";
-const THROWABLE_BELT_SOCKET = "belt.throwable";
+/** Where a holder rides: under a joint, at a matrix in its frame. */
 type Place = { joint: THREE.Object3D; matrix: THREE.Matrix4 };
-/** A dagger holder's daggers, left then right, in hand or sheathed, and a right-hand holder's throwables. */
-type CarriedDaggers = {
-  daggers: [{ holder: THREE.Group; hand: Place; sheath: Place } | null, { holder: THREE.Group; hand: Place; sheath: Place } | null];
-  throwables: Map<Throwable, { holder: THREE.Group; hand: Place; belt: Place | null }>;
-};
-const daggers = new WeakMap<THREE.Object3D, CarriedDaggers>();
-
-const stowedWeapons = new WeakMap<THREE.Object3D, { holder: THREE.Group; hand: Place; stowed: Place }[]>();
-
-function poseWeapons(model: THREE.Object3D, weaponDrawn: boolean | null): void {
-  for (const item of stowedWeapons.get(model) ?? []) {
-    const place = weaponDrawn === false ? item.stowed : item.hand;
-    if (item.holder.parent !== place.joint) { place.joint.add(item.holder); }
-    if (!item.holder.matrix.equals(place.matrix)) { item.holder.matrix.copy(place.matrix); }
-  }
-}
 
 /**
- * Sheathes `model`'s daggers by the presenter's carry (#603) and shows the throw's item on the belt
- * (`belted`) or in the right hand (`throwable`, #611). A bundle without the hip sheath keeps the dagger
- * in hand. Call after posing.
+ * One item a figure was dressed with on a socket (#1089): the unit frame's placements (`imported::placements`) move it
+ * to another socket or joint, show it or hide it; unplaced it rides as dressed.
  */
-function poseDaggers(model: THREE.Object3D, sheathed: readonly [boolean, boolean], throwable: Throwable | null,
-  belted: Throwable | null): void {
-  const carried = daggers.get(model);
-  if (!carried) { return; }
-  carried.daggers.forEach((dagger, hand) => {
-    if (!dagger) { return; }
-    const place = sheathed[hand] ? dagger.sheath : dagger.hand;
-    if (dagger.holder.parent !== place.joint) { place.joint.add(dagger.holder); }
-    if (!dagger.holder.matrix.equals(place.matrix)) { dagger.holder.matrix.copy(place.matrix); }
-  });
-  for (const [kind, item] of carried.throwables) {
-    const place = kind === throwable ? item.hand : kind === belted ? item.belt : null;
-    item.holder.visible = place !== null;
-    if (!place) { continue; }
-    if (item.holder.parent !== place.joint) { place.joint.add(item.holder); }
-    if (!item.holder.matrix.equals(place.matrix)) { item.holder.matrix.copy(place.matrix); }
-  }
-}
-
-/**
- * A crossbowman's crossbow: in the right hand or, through the reload's hand-off, the left; and the arrow standing in
- * for its bolt, placed by the shared `crossbow` and `bolt` tables (`imported::BOLT_SCALE`, `BOLT_GROOVE`, #607).
- */
-type CarriedCrossbow = {
+type HeldItem = {
+  item: string;
+  /** The socket it was dressed on: with `item`, what a placement names it by. */
+  socket: string;
   holder: THREE.Group;
-  hand: Place;
-  left: THREE.Object3D;
-  /** The crossbow's grip frame in its item origin. */
-  grip: THREE.Matrix4;
-  bolt: { holder: THREE.Group; hand: Place; groove: Place } | null;
+  /** Where it was dressed, and whether it shows there unplaced: a worn item does, one carried for showing (a throwable, a chore item) not. */
+  home: Place;
+  shown: boolean;
+  /** Its grip frame's inverse, which places it on another socket. */
+  gripInverse: THREE.Matrix4;
+  /** The sockets it has moved to, each resolved on first use; null for one the figure lacks (it then rides as dressed). */
+  places: Map<string, Place | null>;
+  /** The crossbow's groove for its bolt (#607), in the crossbow's holder. */
+  groove: Place | null;
+  /** A bow's nock joint and its braced rest (#556), drawn along the shared draw axis. */
+  nock: { joint: THREE.Object3D; rest: THREE.Vector3 } | null;
+  /** Hangs loose and swings while it rides as dressed (`sway::hangs`, Atlas 6.6.39). */
+  hangs: boolean;
+  /** Its visibility toggles, so its meshes stay out of the unit's merge: carried for showing, or the bolt. */
+  toggles: boolean;
+  /** Whether the last placing named it. */
+  placed: boolean;
 };
-const crossbows = new WeakMap<THREE.Object3D, CarriedCrossbow>();
+
+/** A dressed figure's sockets, its held items and its joints by name, each looked up once (#1089). */
+type HeldItems = { sockets: ReadonlyMap<string, Socket>; items: HeldItem[]; joints: Map<string, THREE.Object3D | null> };
+const heldItems = new WeakMap<THREE.Object3D, HeldItems>();
+
+/** `model`'s held items, dressed on `sockets`; a figure starts with none. */
+function heldOf(model: THREE.Object3D, sockets: ReadonlyMap<string, Socket>): HeldItems {
+  let held = heldItems.get(model);
+  if (!held) { heldItems.set(model, held = { sockets, items: [], joints: new Map() }); }
+  return held;
+}
+
+/** `model`'s joint `name`, looked up on first ask only. */
+function jointOf(model: THREE.Object3D, joints: Map<string, THREE.Object3D | null>, name: string): THREE.Object3D | null {
+  let joint = joints.get(name);
+  if (joint === undefined) { joints.set(name, joint = model.getObjectByName(name) ?? null); }
+  return joint;
+}
 
 /**
- * Places `model`'s crossbow and bolt by the presenter's carry (#607). Through the reload's hand-off the
- * crossbow rides the left hand where it was in the world when the hand-off began, then goes back to
- * `hand_r.crossbow`; the bolt rides `hand_r.arrow` once drawn, lies in the groove once laid there, and is
- * gone between the shot and the draw. Call after posing.
+ * Hangs `item` (cloned, with its grip's inverse) on `model`'s `socket` and keeps it among the figure's held items:
+ * shown as worn, or hidden until a placement shows it (`shown` false).
  */
-function poseCrossbow(model: THREE.Object3D, crossbow: CrossbowCarry | null): void {
-  const carried = crossbows.get(model);
-  if (!carried || !crossbow) { return; }
-  if (crossbow.leftHand) {
-    // Reparent keeping the world transform; `attach` brings the joints' world matrices up to date first.
-    if (carried.holder.parent !== carried.left) { carried.left.attach(carried.holder); }
-  } else {
-    if (carried.holder.parent !== carried.hand.joint) { carried.hand.joint.add(carried.holder); }
-    if (!carried.holder.matrix.equals(carried.hand.matrix)) { carried.holder.matrix.copy(carried.hand.matrix); }
+function carryItem(model: THREE.Object3D, held: HeldItems, key: string, socket: Socket, item: THREE.Object3D,
+  gripInverse: THREE.Matrix4, shown: boolean): HeldItem {
+  const holder = attachItem(model, item, gripInverse, socket);
+  holder.visible = shown;
+  const tables = equipmentOf();
+  const nock = item.getObjectByName(tables.bow.nockJoint) ?? null;
+  const carried: HeldItem = {
+    item: key, socket: socket.id, holder, home: { joint: holder.parent!, matrix: holder.matrix.clone() }, shown, gripInverse,
+    places: new Map(), groove: null, nock: nock && { joint: nock, rest: nock.position.clone() },
+    hangs: tables.hangingSockets.includes(socket.id), toggles: !shown || key === tables.bolt.key, placed: false,
+  };
+  held.items.push(carried);
+  return carried;
+}
+
+/** `held`'s item `key` dressed on `socket`, if it carries one. */
+function heldItem(held: HeldItems, key: string, socket: string): HeldItem | null {
+  for (const item of held.items) {
+    if (item.item === key && item.socket === socket) { return item; }
   }
-  const bolt = carried.bolt;
-  if (!bolt) { return; }
-  bolt.holder.visible = crossbow.bolt !== null;
-  const place = crossbow.bolt === "hand" ? bolt.hand : bolt.groove;
-  if (bolt.holder.parent !== place.joint) { place.joint.add(bolt.holder); }
-  if (!bolt.holder.matrix.equals(place.matrix)) { bolt.holder.matrix.copy(place.matrix); }
-}
-/**
- * Each figure's held items by `item@socket`: every resident carries each chore item hidden (the shared `chores`, #904)
- * and every Redbrand the signal horn (#952); its routine's chore or the call shows one.
- */
-const choreHolders = new WeakMap<THREE.Object3D, Map<string, THREE.Group>>();
-
-/** Shows `model`'s chore item the presenter asks for (#904); a figure without it keeps empty hands. */
-function poseChore(model: THREE.Object3D, chore: ChoreCarry | null | undefined): void {
-  const held = choreHolders.get(model);
-  if (!held) { return; }
-  const shown = chore ? `${chore.item}@${chore.socket}` : null;
-  for (const [key, holder] of held) { holder.visible = key === shown; }
+  return null;
 }
 
-/** `model`'s holders whose visibility poses toggle: the throwables, the crossbow's bolt and the chore items. */
-function toggledHolders(model: THREE.Object3D): Set<THREE.Object3D> {
-  const holders = new Set<THREE.Object3D>(choreHolders.get(model)?.values());
-  for (const item of daggers.get(model)?.throwables.values() ?? []) { holders.add(item.holder); }
-  const bolt = crossbows.get(model)?.bolt;
-  if (bolt) { holders.add(bolt.holder); }
-  return holders;
+/** Where `item` rides on `model`'s socket `id` by its grip, resolved on first use; null for a socket the figure lacks. */
+function socketPlace(model: THREE.Object3D, held: HeldItems, item: HeldItem, id: string): Place | null {
+  if (id === item.socket) { return item.home; }
+  let place = item.places.get(id);
+  if (place === undefined) {
+    const socket = held.sockets.get(id);
+    const joint = socket ? jointOf(model, held.joints, socket.joint) : null;
+    place = socket && joint ? { joint, matrix: new THREE.Matrix4().multiplyMatrices(socket.matrix, item.gripInverse) } : null;
+    item.places.set(id, place);
+  }
+  return place;
 }
+
+/** Puts `holder` under `place`'s joint at its matrix; nothing changes for one already there. */
+function ride(holder: THREE.Object3D, place: Place): void {
+  if (holder.parent !== place.joint) { place.joint.add(holder); }
+  if (!holder.matrix.equals(place.matrix)) { holder.matrix.copy(place.matrix); }
+}
+
+const drawAxis = new THREE.Vector3();
 
 /**
- * The sockets whose items hang loose and swing (Atlas 6.6.39): the shared presenter's
- * `sway::hangs`. Held items follow the hands and worn plates the body.
+ * Places `model`'s held items by the unit frame's `placements` (#1089): each named one where it says (a socket by its
+ * grip, a joint keeping its world transform, the crossbow's groove, or hidden), every other one as dressed; and draws
+ * a bow's nock `bowDraw` metres along the shared draw axis (#556). Call after posing and before {@link swingHanging}.
  */
-const HANGING_SOCKETS: ReadonlySet<string> = new Set(["back.quiver", "back.bow.stowed", "back.stowed", "hip_l.stowed"]);
+function placeHeld(model: THREE.Object3D, held: HeldItems, placements: readonly HeldPlacement[], bowDraw: number): void {
+  for (const item of held.items) { item.placed = false; }
+  for (const placement of placements) {
+    const item = heldItem(held, placement.item, placement.socket);
+    if (!item) { continue; }
+    item.placed = true;
+    const { holder } = item;
+    if (placement.mode === PLACE.hidden) {
+      holder.visible = false;
+      continue;
+    }
+    if (placement.mode === PLACE.joint) {
+      const joint = placement.place === null ? null : jointOf(model, held.joints, placement.place);
+      if (joint) {
+        holder.visible = true;
+        // Reparent keeping the world transform; `attach` brings the joints' world matrices up to date first.
+        if (holder.parent !== joint) { joint.attach(holder); }
+        continue;
+      }
+    }
+    const place = placement.mode === PLACE.groove ? item.groove
+      : placement.mode === PLACE.socket && placement.place !== null ? socketPlace(model, held, item, placement.place) : null;
+    // A place the figure lacks keeps the item as dressed.
+    holder.visible = place ? true : item.shown;
+    ride(holder, place ?? item.home);
+  }
+  const [x, y, z] = equipmentOf().bow.drawAxis;
+  drawAxis.set(x, y, z);
+  for (const item of held.items) {
+    if (!item.placed) {
+      item.holder.visible = item.shown;
+      if (item.shown) { ride(item.holder, item.home); }
+    }
+    item.nock?.joint.position.copy(item.nock.rest).addScaledVector(drawAxis, bowDraw);
+  }
+}
 
 /**
  * How far (model metres) a clip can carry a skin beyond its rest bounds: a swing's reach, a crouch or a fall (#615).
@@ -815,8 +892,6 @@ const HANGING_SOCKETS: ReadonlySet<string> = new Set(["back.quiver", "back.bow.s
 const SKIN_REACH_METRES = 1;
 /** Character meshes that cast no shadow (three-lighting's `notShadowCaster`): the eyes and eyebrows. */
 const FACE_DETAIL = /^Eye(s|brows)$/;
-/** Each model's hanging items: the holder, its joint and its authored socket matrix. */
-const hanging = new WeakMap<THREE.Object3D, { holder: THREE.Group; joint: THREE.Object3D; base: THREE.Matrix4 }[]>();
 const modelInverse = new THREE.Matrix4();
 const jointInModel = new THREE.Matrix4();
 const swungAt = new THREE.Vector3();
@@ -828,21 +903,19 @@ const swingTurn = new THREE.Quaternion();
  * Turns `model`'s hanging items about their grip by the shared presenter's `swing`, a quaternion
  * in the model's frame, or puts them back as authored for null. Call after posing and placing.
  */
-function swingHanging(model: THREE.Object3D, swing: readonly [number, number, number, number] | null): void {
-  const held = hanging.get(model);
-  if (!held) { return; }
+function swingHanging(model: THREE.Object3D, held: HeldItems, swing: readonly [number, number, number, number] | null): void {
   if (!swing) {
-    for (const { holder, joint, base } of held) {
-      if (holder.parent === joint && !holder.matrix.equals(base)) { holder.matrix.copy(base); }
+    for (const { holder, home: { joint, matrix: base }, hangs } of held.items) {
+      if (hangs && holder.parent === joint && !holder.matrix.equals(base)) { holder.matrix.copy(base); }
     }
     return;
   }
   swingTurn.set(swing[0], swing[1], swing[2], swing[3]);
   model.updateWorldMatrix(true, false);
   modelInverse.copy(model.matrixWorld).invert();
-  for (const { holder, joint, base } of held) {
+  for (const { holder, home: { joint, matrix: base }, hangs } of held.items) {
     // A bow taken in hand (#556) follows the hand, not the swing.
-    if (holder.parent !== joint) { continue; }
+    if (!hangs || holder.parent !== joint) { continue; }
     joint.updateWorldMatrix(true, false);
     // The socket in model space, turned about its own origin in the model's axes.
     jointInModel.multiplyMatrices(modelInverse, joint.matrixWorld);
@@ -979,7 +1052,7 @@ type FigureBundle = {
   /** Dresses `model`: socket items, then the hair tinted with its eyebrows. */
   wear(model: THREE.Object3D, worn: readonly { key: string; socket: string }[], hairKey: string | null,
     tint: readonly [number, number, number] | undefined): void;
-  /** Hangs every chore item (#904) the figure has hidden on its socket of `model`, for {@link poseChore}. */
+  /** Hangs every chore item (#904) the figure has hidden on its socket of `model`, until a placement shows one. */
   carryChores(model: THREE.Object3D, chores?: readonly { item: string; socket: string }[]): void;
   /**
    * Worn items load on demand (#979): true once each of `keys` the figure offers has settled
@@ -1160,9 +1233,9 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
       return clips;
     });
   const wear: FigureBundle["wear"] = (model, worn, hairKey, tint) => {
-    const weaponSocket = sockets.get("hand_r.weapon");
-    if (weaponSocket) { swordSockets.set(model, weaponSocket.matrix); }
-    for (const { key, socket } of [...worn, ...(hairKey ? [{ key: hairKey, socket: "head.hair" }] : [])]) {
+    const held = heldOf(model, sockets);
+    const tables = equipmentOf();
+    for (const { key, socket } of [...worn, ...(hairKey ? [{ key: hairKey, socket: tables.hairSocket }] : [])]) {
       const item = items.get(key);
       const place = sockets.get(socket);
       if (failedItems.has(key)) { continue; }
@@ -1172,79 +1245,29 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
       // The bow is skinned to its own grip/nock joints; SkeletonUtils clones those too.
       const clone = cloneSkinned(item.scene);
       if (key === hairKey && tint) { tintMaterials(clone, look.hairMaterials.get(key) ?? [], tint); }
-      const holder = attachItem(model, clone, item.gripInverse, place);
-      const stowedSocket = key !== DAGGER_ITEM && key !== BOW_ITEM ? sockets.get(stowSocket(key, socket)) : undefined;
-      const stowedJoint = stowedSocket && model.getObjectByName(stowedSocket.joint);
-      if (stowedSocket && stowedJoint) {
-        const carried = stowedWeapons.get(model) ?? [];
-        carried.push({
-          holder,
-          hand: { joint: holder.parent!, matrix: holder.matrix.clone() },
-          stowed: { joint: stowedJoint, matrix: new THREE.Matrix4().multiplyMatrices(stowedSocket.matrix, item.gripInverse) },
-        });
-        stowedWeapons.set(model, carried);
-      }
-      const hand = sockets.get(BOW_HAND_SOCKET);
-      const handJoint = hand && model.getObjectByName(hand.joint);
-      if (key === BOW_ITEM && socket === BOW_STOWED_SOCKET && hand && handJoint) {
-        // Through the bow cycle the bow moves to the left hand and its nock draws (#556).
-        const nock = clone.getObjectByName(BOW_NOCK_JOINT) ?? null;
-        bows.set(model, {
-          holder, stowed: { joint: holder.parent!, matrix: holder.matrix.clone() },
-          hand: { joint: handJoint, matrix: new THREE.Matrix4().multiplyMatrices(hand.matrix, item.gripInverse) },
-          nock, rest: nock ? nock.position.clone() : new THREE.Vector3(),
-        });
-      }
-      const sheath = key === DAGGER_ITEM ? sockets.get(DAGGER_SHEATHS[socket] ?? "") : undefined;
-      const sheathJoint = sheath && model.getObjectByName(sheath.joint);
-      if (sheath && sheathJoint) {
-        // A throw or bandage sheathes the dagger at the hip (#603); the right hand then takes the throwable.
-        let carried = daggers.get(model);
-        if (!carried) {
-          carried = { daggers: [null, null], throwables: new Map() };
-          daggers.set(model, carried);
-        }
-        carried.daggers[socket === "hand_l.weapon" ? 0 : 1] = {
-          holder, hand: { joint: holder.parent!, matrix: holder.matrix.clone() },
-          sheath: { joint: sheathJoint, matrix: new THREE.Matrix4().multiplyMatrices(sheath.matrix, item.gripInverse) },
-        };
-        const hand = sockets.get(THROWABLE_SOCKET);
-        const belt = sockets.get(THROWABLE_BELT_SOCKET);
-        const beltJoint = belt && model.getObjectByName(belt.joint);
-        if (socket === THROWABLE_SOCKET && hand) {
-          // The throw's item hangs on the belt until the draw, then rides in the hand (#611).
-          for (const [kind, key] of Object.entries(THROWABLE_ITEMS) as [Throwable, string][]) {
-            const thrown = items.get(key);
-            if (!thrown) { continue; }
-            const held = attachItem(model, cloneSkinned(thrown.scene), thrown.gripInverse, hand);
-            held.visible = false;
-            carried.throwables.set(kind, {
-              holder: held, hand: { joint: held.parent!, matrix: held.matrix.clone() },
-              belt: belt && beltJoint ? { joint: beltJoint, matrix: new THREE.Matrix4().multiplyMatrices(belt.matrix, thrown.gripInverse) } : null,
-            });
-          }
-        }
-      }
-      const { crossbow: crossbowItem, bolt: boltItem } = equipmentOf();
-      const left = key === crossbowItem.key ? model.getObjectByName(crossbowItem.leftJoint) : undefined;
-      if (left) {
-        // The reload hands the crossbow to the left hand and back (#607).
-        crossbows.set(model, {
-          holder, hand: { joint: holder.parent!, matrix: holder.matrix.clone() }, left, grip: item.gripInverse.clone().invert(), bolt: null,
-        });
-      }
-      const crossbow = key === boltItem.key && socket === boltItem.handSocket ? crossbows.get(model) : undefined;
+      const carried = carryItem(model, held, key, place, clone, item.gripInverse, true);
+      const crossbow = key === tables.bolt.key && socket === tables.bolt.handSocket
+        ? held.items.find((each) => each.item === tables.crossbow.key) : undefined;
       if (crossbow) {
         // The arrow stands in for the bolt, scaled to its length (#607).
-        const scale = new THREE.Matrix4().makeScale(boltItem.scale, boltItem.scale, boltItem.scale);
-        holder.matrix.multiplyMatrices(place.matrix, scale).multiply(item.gripInverse);
-        const [x, y, z] = boltItem.groove.translation;
-        const groove = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(...boltItem.groove.rotation), new THREE.Vector3(1, 1, 1));
+        const { bolt } = tables;
+        const scale = new THREE.Matrix4().makeScale(bolt.scale, bolt.scale, bolt.scale);
+        carried.holder.matrix.multiplyMatrices(place.matrix, scale).multiply(item.gripInverse);
+        carried.home.matrix.copy(carried.holder.matrix);
+        const [x, y, z] = bolt.groove.translation;
+        const groove = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(...bolt.groove.rotation), new THREE.Vector3(1, 1, 1));
         // The groove is in the crossbow's grip frame; the crossbow's holder is its item origin.
-        crossbow.bolt = {
-          holder, hand: { joint: holder.parent!, matrix: holder.matrix.clone() },
-          groove: { joint: crossbow.holder, matrix: crossbow.grip.clone().multiply(groove).multiply(scale).multiply(item.gripInverse) },
+        carried.groove = {
+          joint: crossbow.holder, matrix: crossbow.gripInverse.clone().invert().multiply(groove).multiply(scale).multiply(item.gripInverse),
         };
+      }
+      // A dagger carrier's right hand holds each throwable hidden until a throw shows it (#611).
+      const { throwables } = tables;
+      if (socket === throwables.socket && throwableHolders().has(key)) {
+        for (const thrown of throwables.items) {
+          const loaded = items.get(thrown);
+          if (loaded) { carryItem(model, held, thrown, place, cloneSkinned(loaded.scene), loaded.gripInverse, false); }
+        }
       }
     }
     if (tint) {
@@ -1255,16 +1278,13 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     }
   };
   const carryChores: FigureBundle["carryChores"] = (model, chores = equipmentOf().chores) => {
-    const held = new Map<string, THREE.Group>();
+    const held = heldOf(model, sockets);
     for (const { item: key, socket } of chores) {
       const item = items.get(key);
       const place = sockets.get(socket);
       if (!item || !place) { continue; }
-      const holder = attachItem(model, cloneSkinned(item.scene), item.gripInverse, place);
-      holder.visible = false;
-      held.set(`${key}@${socket}`, holder);
+      carryItem(model, held, key, place, cloneSkinned(item.scene), item.gripInverse, false);
     }
-    choreHolders.set(model, held);
   };
   const probe = mixerPosable(cloneSkinned(gltf.scene), sources);
   const bounds = measure(probe, rest);
@@ -1288,7 +1308,7 @@ export function lookItems(loadout: Loadout, headwear: Headwear | null, hair: Hai
     ...carried.map((item) => item.key),
     ...(headwear ? headwearItems(headwear).map((item) => item.key) : []),
     ...(hair && hair.style !== "bald" ? [equipmentOf().hair[hair.style]] : []),
-    ...(carried.some((item) => item.key === DAGGER_ITEM) ? Object.values(THROWABLE_ITEMS) : []),
+    ...(carried.some((item) => throwableHolders().has(item.key)) ? equipmentOf().throwables.items : []),
   ])];
 }
 
@@ -1313,7 +1333,7 @@ function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
   // The residents' headwear, the farmer's straw hat (#418), rides with the viewer's headwear choices.
   const tables = equipmentOf();
   const headwear = [...Object.values(tables.headwear), tables.residentHeadwear].flat().map((item) => item.key);
-  const keys = [...new Set([...Object.values(loadoutTableOf()).flat().map((item) => item.key), ...headwear, ...Object.values(THROWABLE_ITEMS), ...tables.chores.map((chore) => chore.item), tables.signalHorn.item])];
+  const keys = [...new Set([...Object.values(loadoutTableOf()).flat().map((item) => item.key), ...headwear, ...tables.throwables.items, ...tables.chores.map((chore) => chore.item), tables.signalHorn.item])];
   const figures = new Map<string, FigureBundle>();
   const loadingFigures = new Map<string, Promise<FigureBundle>>();
   const failed = new Set<string>();
@@ -1679,11 +1699,12 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     physiqueSupport: (character) => figures.get(character)?.physique.supported ?? [], ...lead.bounds };
 }
 
-/** The drop armour outfit's plates by socket (#379), from the bundle's `DROP_ARMOR_OUTFIT`. */
+/** The drop armour outfit's plates by socket (#379), from the bundle's outfit the shared `DROP_ARMOR_OUTFIT` names. */
 async function dropPieces(appearance: unknown, load: (key: string, variant: string) => Promise<THREE.Object3D>): Promise<Map<string, THREE.Object3D>> {
   const outfits = (appearance as { outfits?: OutfitValue[] }).outfits ?? [];
-  const armor = outfits.find((outfit) => outfit.id === DROP_ARMOR_OUTFIT)?.armor;
-  if (!armor || typeof armor.entry !== "string") { throw new Error(`The Ranger bundle has no ${DROP_ARMOR_OUTFIT} armour.`); }
+  const { dropArmorOutfit } = equipmentOf();
+  const armor = outfits.find((outfit) => outfit.id === dropArmorOutfit)?.armor;
+  if (!armor || typeof armor.entry !== "string") { throw new Error(`The Ranger bundle has no ${dropArmorOutfit} armour.`); }
   const scene = await load(armor.entry, "default");
   const pieces = new Map<string, THREE.Object3D>();
   for (const piece of armor.pieces ?? []) {
@@ -1694,9 +1715,6 @@ async function dropPieces(appearance: unknown, load: (key: string, variant: stri
   }
   return pieces;
 }
-
-/** The bundle outfit whose plates an equipped drop wears (`imported::DROP_ARMOR_OUTFIT`). */
-const DROP_ARMOR_OUTFIT = "outfit.knight";
 
 /** The class colour of a `class.<id>` preset's `classTrim` (#379): `character-visuals` accent, linear. */
 function classTrimColor(preset: string): [number, number, number] | null {
@@ -1940,8 +1958,10 @@ export class QuaterniusUnits {
   #player: PlayerSelection = { figure: MALE, keys: () => [] };
   #figures: RangerFigures | null = null;
 
-  constructor(rest: RestClip) {
+  /** `loaded` hands over models already loaded, by kind: stand-in figures for the `unit-pose-frame` work check. */
+  constructor(rest: RestClip, loaded: Iterable<[QuaterniusKind, LoadedAsset]> = []) {
     this.#rest = rest;
+    for (const [kind, asset] of loaded) { this.#assets.set(kind, asset); }
   }
 
   /** The Ranger figures, started on first ask: a selection starts its figure at once (#979). */
@@ -2159,8 +2179,8 @@ export class QuaterniusUnits {
         load: unit.kind === "Ranger" && !unit.resident && unit.chore?.item.startsWith("equipment.load.") ? unit.chore : null,
       };
       const changed = !instance || instance.kind !== unit.kind || instance.dress !== dressKey(dress);
-      const wanted = [...lookItems(dress.loadout, dress.headwear, dress.hair), ...(dress.load ? [dress.load.item] : [])];
-      if (changed && unit.kind === "Ranger" && asset.itemsReady && !asset.itemsReady(dress.figure ?? MALE, wanted)) {
+      if (changed && unit.kind === "Ranger" && asset.itemsReady &&
+        !asset.itemsReady(dress.figure ?? MALE, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...(dress.load ? [dress.load.item] : [])])) {
         // Its figure or worn items still load (#979): the previous look stays until they have.
         if (instance && instance.kind === unit.kind) { this.#pose(instance, asset, unit); }
         continue;
@@ -2171,11 +2191,12 @@ export class QuaterniusUnits {
       }
       instance ??= this.#create(unit, dress, asset);
       this.#pose(instance, asset, unit);
-      const hand = unit.channel && instance.posable.model.getObjectByName(unit.channel.joint);
+      const hand = unit.channel && jointOf(instance.posable.model, instance.joints, unit.channel.joint);
       if (unit.channel && hand) {
         hand.updateWorldMatrix(true, false);
-        const point = new THREE.Vector3(...unit.channel.point).applyMatrix4(hand.matrixWorld);
-        origins.push({ entity: unit.entity, point: [point.x, point.y, point.z] });
+        const [x, y, z] = unit.channel.point;
+        channelPoint.set(x, y, z).applyMatrix4(hand.matrixWorld);
+        origins.push({ entity: unit.entity, point: [channelPoint.x, channelPoint.y, channelPoint.z] });
       }
     }
     for (const [id, instance] of this.#instances) {
@@ -2187,8 +2208,9 @@ export class QuaterniusUnits {
   #create(unit: ImportedRequest, dress: Dress, asset: Asset): Instance {
     const posable = asset.instantiate(dress);
     const { model } = posable;
-    // One draw per material class rather than per mesh (#615); throwables and the bolt show and hide, so stay apart.
-    const toggled = toggledHolders(model);
+    // One draw per material class rather than per mesh (#615); throwables, chore items and the bolt show and hide, so stay apart.
+    const held = heldItems.get(model) ?? null;
+    const toggled = new Set<THREE.Object3D>(held?.items.filter((item) => item.toggles).map((item) => item.holder));
     // The garment library's family meshes (#1332) are merged already, shared between units and drawn with their texture arrays.
     const garments = model.children.filter((child) => child instanceof THREE.SkinnedMesh && isGarmentMaterial(child.material as THREE.Material));
     const merged = mergeUnitMeshes(model, new Set([...toggled, ...garments]), (mesh) => !FACE_DETAIL.test(mesh.name));
@@ -2230,6 +2252,7 @@ export class QuaterniusUnits {
     const instance: Instance = {
       kind: unit.kind, dress: dressKey(dress), root, posable,
       clip: "", time: 0, layers: [], materials, tint: undefined, head: model.getObjectByName("Head") ?? null, chains: ChainSway.of(model), entity: unit.entity, merged,
+      held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null,
     };
     this.#instances.set(unit.id, instance);
     this.#rootsChanged = true;
@@ -2242,32 +2265,34 @@ export class QuaterniusUnits {
     instance.clip = clip;
     instance.time = Math.min(unit.time, Math.max(0, (asset.clips.get(clip) ?? 0) - 1e-4));
     instance.layers = unit.layers;
-    instance.chains?.beforePose();
-    instance.posable.pose(unit.layers);
-    poseSword(instance.posable.model, unit.layers, instance.posable.bounds ?? asset);
-    bendUpperBody(instance.posable.model, unit.aim ?? 0);
     const tint = unit.tint;
-    if (instance.tint === undefined || String(instance.tint) !== String(tint)) {
+    if (!sameTint(instance.tint, tint)) {
       instance.tint = tint;
       for (const { material, base } of instance.materials) {
         const color = material.uniforms.baseColor!.value as THREE.Vector4;
         color.set(base.r * (tint?.[0] ?? 1), base.g * (tint?.[1] ?? 1), base.b * (tint?.[2] ?? 1), color.w);
       }
     }
-    const { root } = instance;
+    const { root, posable } = instance;
     root.position.set(unit.feet[0], unit.feet[1], unit.feet[2]);
     root.rotation.set(unit.pitch, unit.yaw, 0, "YXZ");
     // Every humanoid figure at one scale, the collision height over the man's stature (#1332): the woman stays her
     // `stature.ofMale` of him instead of being fitted to the same height. Animals fit their own rest bounds.
-    const fit = instance.kind === "Ranger" ? figureScale(unit.heightMetres) : unit.heightMetres / (instance.posable.bounds ?? asset).height;
-    root.scale.setScalar(fit * (instance.posable.scale ?? 1));
-    poseBow(instance.posable.model, unit.bow, unit.weaponDrawn, asset.motions);
-    poseDaggers(instance.posable.model, unit.sheathed, unit.throwable, unit.belted);
-    poseCrossbow(instance.posable.model, unit.crossbow);
-    poseChore(instance.posable.model, unit.chore);
-    poseWeapons(instance.posable.model, unit.weaponDrawn);
-    swingHanging(instance.posable.model, unit.swing);
-    instance.chains?.apply(instance.posable.model, unit.chains);
+    const fit = instance.kind === "Ranger" ? figureScale(unit.heightMetres) : unit.heightMetres / (posable.bounds ?? asset).height;
+    root.scale.setScalar(fit * (posable.scale ?? 1));
+    // A unit asking the pose it has keeps it (#1089): its joints and held items stay as they are, in the model's frame.
+    if (instance.posed && !posable.standIn && samePose(instance.posed, unit)) { return; }
+    instance.posed = unit;
+    const { model } = posable;
+    instance.chains?.beforePose();
+    posable.pose(unit.layers);
+    poseSword(model, instance.arm, unit.layers, posable.bounds ?? asset);
+    bendUpperBody(model, instance.spine, unit.aim ?? 0);
+    if (instance.held) {
+      placeHeld(model, instance.held, unit.placements, unit.bowDraw);
+      swingHanging(model, instance.held, unit.swing);
+    }
+    instance.chains?.apply(model, unit.chains);
   }
 
   #drop(id: string, instance: Instance): void {

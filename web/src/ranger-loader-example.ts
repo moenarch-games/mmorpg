@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createThreeSceneRenderer, type Matrix4Values } from "@moritzbrantner/three-d-renderer";
-import { QuaterniusUnits } from "./world/units/quaternius-units";
+import { carriedItems, QuaterniusUnits } from "./world/units/quaternius-units";
 import { GreyhavenLighting, presentationMaterial } from "./world/lighting";
 import { loadWasm } from "./wasm";
 
@@ -29,7 +29,7 @@ function matrix(matrix: THREE.Matrix4): Matrix4Values {
 }
 if (await models.preload("Ranger")) {
   // `?clip=Bow_Hold_Loop&time=0.4&yaw=1.57` poses one clip at a fixed time; a `Bow_` clip holds the
-  // bow in hand with its nock drawn (#556).
+  // bow in hand (#556), braced: the world's units get their draw from the shared presenter (#1089).
   const query = new URLSearchParams(location.search);
   const clip = query.get("clip") ?? "Walk_Loop";
   const fixed = query.has("time") ? Number(query.get("time")) : null;
@@ -47,7 +47,7 @@ if (await models.preload("Ranger")) {
       feet: [0, 0, 0], yaw, pitch: 0, heightMetres: 1.8, clip, time, lower: [clip, time],
       layers: [{ clip, time, weight: 1, mask: "all" }],
       tint: null, loadout: "bow-and-quiver", resident: null, figure: null, variety: null, outfit: null, headwear: false, swing: null, chains: null,
-      bow: clip.startsWith("Bow_") ? { clip, time } : null, sheathed: [false, false], weaponDrawn: null, throwable: null, belted: null, crossbow: null, channel: null }], { headwear: "none", hair: { style: "parted", color: "brown" }, face: {} });
+      placements: carriedItems("bow-and-quiver", null, clip.startsWith("Bow_")), bowDraw: 0, channel: null }],{ headwear: "none", hair: { style: "parted", color: "brown" }, face: {} });
     const view = { viewMatrix: matrix(camera.matrixWorldInverse), projectionMatrix: matrix(camera.projectionMatrix) };
     renderer.render({ camera: view, nodes: [] });
     renderer.renderImportedRoots({ camera: view, roots: models.roots().roots });

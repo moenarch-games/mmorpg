@@ -74,11 +74,16 @@ pub const DEFAULT_CHAIN_LIMIT_DEGREES: f32 = 20.;
 /// quiver, bow, shield and hip weapon. Held items follow the hands and worn plates the body.
 #[must_use]
 pub fn hangs(socket: &str) -> bool {
-    matches!(
-        socket,
-        "back.quiver" | "back.bow.stowed" | "back.stowed" | "hip_l.stowed"
-    )
+    HANGING_SOCKETS.contains(&socket)
 }
+
+/// The sockets whose items [`hangs`].
+pub const HANGING_SOCKETS: [&str; 4] = [
+    "back.quiver",
+    "back.bow.stowed",
+    "back.stowed",
+    "hip_l.stowed",
+];
 
 /// The swing to apply this frame, in radians in the model's own frame (+Z forward, +X to the
 /// side, +Y up): hanging items turn by `pitch` about +X, then `roll` about +Z, around their grip.

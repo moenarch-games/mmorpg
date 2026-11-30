@@ -19,10 +19,12 @@
 //! - unit: `words` kind code, entity id, node, body start, body end; `numbers` feet `[x, y, z]`,
 //!   centre y, yaw, label `[x, y, z]`;
 //! - imported: `words` id, kind, entity kind code, entity id, flags (`IMPORTED_*`), upper clip,
-//!   lower clip, loadout, resident, figure, variety, outfit (`preset;socket,socket`), bow clip,
-//!   throwable, belted, crossbow bolt, channel joint, chore item, chore socket, layer count, then
-//!   per layer its clip and mask; `numbers` feet `[x, y, z]`, yaw, pitch, height, upper time,
-//!   lower time, per layer its time and weight, then tint (3), swing (4), chains (6), bow time,
+//!   lower clip, loadout, resident, figure, variety, outfit (`preset;socket,socket`), channel
+//!   joint, chore item, chore socket, layer count, placement count, then per layer its clip and
+//!   mask, then per placement (`imported::placements`, #1089) its item, the socket it was dressed
+//!   on, its place's code (`Place::code`) and the place's socket or joint ([`NONE`] for none);
+//!   `numbers` feet `[x, y, z]`, yaw, pitch, height, upper time, lower time, per layer its time
+//!   and weight, then tint (3), swing (4), chains (6), the bow's draw in metres (`draw_meters`),
 //!   channel point (3) and strike aim (1, radians up, #1315), each only when its flag is set;
 //! - platform: `words` platform id; `numbers` base `[x, y, z]`;
 //! - effect: `words` key, clip; `numbers` time, tint `[r, g, b]` (`NaN` as authored), model (16).
@@ -34,7 +36,7 @@ use mmorpg_presentation::{
     Draw,
     units::{
         ImportedUnit, UnitFrame,
-        imported::{Bolt, Hand, Loadout, Outfit, Resident, Throwable},
+        imported::{Hand, Loadout, Outfit, Resident, draw_meters, placements},
     },
 };
 
@@ -48,21 +50,14 @@ pub const DRAW_UNLIT: u32 = 1;
 pub const DRAW_DOUBLE_SIDED: u32 = 1 << 1;
 
 pub const IMPORTED_HEADWEAR: u32 = 1;
-pub const IMPORTED_SHEATHED_LEFT: u32 = 1 << 1;
-pub const IMPORTED_SHEATHED_RIGHT: u32 = 1 << 2;
-/// The player's weapon mode is known; [`IMPORTED_WEAPON_DRAWN`] holds it.
-pub const IMPORTED_WEAPON_MODE: u32 = 1 << 3;
-pub const IMPORTED_WEAPON_DRAWN: u32 = 1 << 4;
-pub const IMPORTED_TINT: u32 = 1 << 5;
-pub const IMPORTED_SWING: u32 = 1 << 6;
-pub const IMPORTED_CHAINS: u32 = 1 << 7;
-pub const IMPORTED_BOW: u32 = 1 << 8;
-pub const IMPORTED_CROSSBOW: u32 = 1 << 9;
-pub const IMPORTED_CROSSBOW_LEFT_HAND: u32 = 1 << 10;
-pub const IMPORTED_CROSSBOW_CRANK: u32 = 1 << 11;
-pub const IMPORTED_CHANNEL: u32 = 1 << 12;
+pub const IMPORTED_TINT: u32 = 1 << 1;
+pub const IMPORTED_SWING: u32 = 1 << 2;
+pub const IMPORTED_CHAINS: u32 = 1 << 3;
+/// A bow shot (#556): one number, the nock's draw in metres.
+pub const IMPORTED_BOW: u32 = 1 << 4;
+pub const IMPORTED_CHANNEL: u32 = 1 << 5;
 /// A basic strike bends the upper body (#1315): one number, radians up, after the channel's.
-pub const IMPORTED_AIM: u32 = 1 << 13;
+pub const IMPORTED_AIM: u32 = 1 << 6;
 
 /// The header's words, before the first record.
 #[derive(Clone, Copy)]
@@ -196,10 +191,40 @@ pub struct UnitLayout {
     frame: u64,
     /// Each presented unit's position in the frame's `units`, for an imported unit's yaw.
     views: HashMap<EntityRef, usize>,
+    /// Each bow clip's `humanoid-clips` `bow.drawMeters` and its sample rate (#556), by clip.
+    bow_draws: HashMap<String, (f32, Vec<f32>)>,
     work: LayoutWork,
 }
 
 impl UnitLayout {
+    /// Keeps the bow clips' draw tables of a model's `humanoid-clips` descriptor (#556), whose
+    /// draw an imported unit's bow shot is laid out with; clips without one are left out.
+    ///
+    /// # Errors
+    ///
+    /// For a descriptor that is not JSON.
+    pub fn bow_draws(&mut self, descriptor: &str) -> Result<(), String> {
+        let value: serde_json::Value =
+            serde_json::from_str(descriptor).map_err(|error| error.to_string())?;
+        for clip in value["clips"].as_array().into_iter().flatten() {
+            let (Some(name), Some(rate), Some(table)) = (
+                clip["name"].as_str(),
+                clip["bow"]["sampleRate"].as_f64(),
+                clip["bow"]["drawMeters"].as_array(),
+            ) else {
+                continue;
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            let table = table
+                .iter()
+                .filter_map(|value| value.as_f64().map(|value| value as f32))
+                .collect();
+            #[allow(clippy::cast_possible_truncation)]
+            self.bow_draws.insert(name.to_owned(), (rate as f32, table));
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn work(&self) -> LayoutWork {
         self.work
@@ -361,26 +386,14 @@ impl UnitLayout {
             }
         };
         flag(unit.headwear.is_some(), IMPORTED_HEADWEAR);
-        flag(carry.sheathed[0], IMPORTED_SHEATHED_LEFT);
-        flag(carry.sheathed[1], IMPORTED_SHEATHED_RIGHT);
-        flag(carry.weapon_drawn.is_some(), IMPORTED_WEAPON_MODE);
-        flag(carry.weapon_drawn == Some(true), IMPORTED_WEAPON_DRAWN);
         flag(unit.tint.is_some(), IMPORTED_TINT);
         flag(!unit.swing.is_rest(), IMPORTED_SWING);
         let chains = unit.swing.chain_drive();
         flag(chains.is_some(), IMPORTED_CHAINS);
         flag(unit.bow.is_some(), IMPORTED_BOW);
-        flag(carry.crossbow.is_some(), IMPORTED_CROSSBOW);
-        flag(
-            carry.crossbow.is_some_and(|crossbow| crossbow.left_hand),
-            IMPORTED_CROSSBOW_LEFT_HAND,
-        );
-        flag(
-            carry.crossbow.is_some_and(|crossbow| crossbow.crank),
-            IMPORTED_CROSSBOW_CRANK,
-        );
         flag(animation.channel.is_some(), IMPORTED_CHANNEL);
         flag(unit.aim != 0., IMPORTED_AIM);
+        let placed = placements(unit.loadout, *carry, unit.bow.is_some());
         let words = [
             strings.id(&unit.id),
             strings.id(unit.kind.name()),
@@ -394,15 +407,6 @@ impl UnitLayout {
             strings.optional(unit.resident.map(|resident| resident.figure().character())),
             unit.variety.unwrap_or(NONE),
             unit.outfit.map_or(NONE, |outfit| strings.outfit(outfit)),
-            strings.optional(unit.bow.map(|shot| shot.clip)),
-            strings.optional(carry.throwable.map(Throwable::name)),
-            strings.optional(carry.belted.map(Throwable::name)),
-            strings.optional(
-                carry
-                    .crossbow
-                    .and_then(|crossbow| crossbow.bolt)
-                    .map(Bolt::name),
-            ),
             strings.optional(animation.channel.map(|channel| match channel.hand {
                 Hand::Left => "hand_l",
                 Hand::Right => "hand_r",
@@ -410,6 +414,7 @@ impl UnitLayout {
             strings.optional(carry.chore.map(|chore| chore.item)),
             strings.optional(carry.chore.map(|chore| chore.socket)),
             index(animation.layers.len()),
+            index(placed.clone().count()),
         ];
         self.words.extend(words);
         self.numbers.extend(unit.root.p);
@@ -427,6 +432,13 @@ impl UnitLayout {
             self.numbers
                 .extend([f64::from(layer.time), f64::from(layer.weight)]);
         }
+        for placement in placed {
+            let item = self.strings.id(placement.item);
+            let socket = self.strings.id(placement.socket);
+            let place = self.strings.optional(placement.place.name());
+            self.words
+                .extend([item, socket, placement.place.code(), place]);
+        }
         if let Some(tint) = unit.tint {
             self.numbers.extend(tint.map(f64::from));
         }
@@ -437,7 +449,11 @@ impl UnitLayout {
             self.numbers.extend(chains.map(f64::from));
         }
         if let Some(shot) = unit.bow {
-            self.numbers.push(f64::from(shot.time));
+            let draw = self
+                .bow_draws
+                .get(shot.clip)
+                .map_or(0., |(rate, table)| draw_meters(table, *rate, shot.time));
+            self.numbers.push(f64::from(draw));
         }
         if let Some(channel) = animation.channel {
             self.numbers.extend(channel.point);

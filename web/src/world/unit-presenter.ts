@@ -59,13 +59,13 @@ export type UnitPresenterHandle = {
 export type ImportedModelKind = "Ranger" | "Wolf" | "Rat" | "Boar" | "Bear" | "Spider" | "Lurker" | "Lynx" | "Adder" | "Bat" | "Crayfish" | "Stag" | "Badger" | "Ram" | "Toad";
 /** A shared presenter's `Loadout::name`; its socket items are `Loadout::attachments` (#1012). */
 export type Loadout = string;
-/** A drawn throwable in the right hand (`imported::Throwable`, #603). */
-export type Throwable = "knife" | "flask" | "bomb";
+/** How a placed item rides (`imported::Place::code`): on a socket, on a joint where it was in the world, in the crossbow's groove, or not drawn. */
+export const PLACE = { socket: 0, joint: 1, groove: 2, hidden: 3 } as const;
 /**
- * A crossbowman's crossbow (`imported::CrossbowCarry`, #607): in the left hand through the reload's
- * hand-off, the left hand on the crank, and the bolt in `hand_r.arrow`, in the groove or gone.
+ * One carried item away from how it was dressed this frame (`imported::Placement`, #1089): the item and the socket it
+ * was dressed on name its holder; `mode` ({@link PLACE}) and `place` (the socket or joint; null for none) where it rides.
  */
-export type CrossbowCarry = { leftHand: boolean; crank: boolean; bolt: "hand" | "groove" | null };
+export type HeldPlacement = { item: string; socket: string; mode: number; place: string | null };
 /** A resident's chore item on its routine (`imported::Carry::chore`, #904): its `humanoid-equipment` key and socket. */
 export type ChoreCarry = { item: string; socket: string };
 /**
@@ -133,22 +133,13 @@ export type ImportedRequest = {
    */
   chains: readonly number[] | null;
   /**
-   * A bow carrier's shot (#556): the bow cycle clip and time whose `bow.drawMeters` the nock
-   * follows, with the bow in the left hand (`hand_l.bow`); null keeps it on `back.bow.stowed`.
+   * Where its carried items ride this frame when not as dressed (`imported::placements`, #1089): a sheathed weapon,
+   * the bow in hand, the crossbow's hand-off and bolt, a throw's item and a chore's. A worn item not named rides the
+   * socket it was dressed on, shown; an item carried hidden for showing (a throwable, a chore item) stays hidden.
    */
-  bow: BowShot | null;
-  /**
-   * A dagger holder's carry (`imported::Carry`, #603): each hand's dagger sheathed (left on
-   * `hip_l.stowed`, right on `hip_r.stowed`) and the throwable drawn into `hand_r.weapon`; before
-   * the throw's draw its item hangs on `belt.throwable` (`belted`, #611).
-   */
-  sheathed: readonly [boolean, boolean];
-  /** Explicit player mode; null for non-player animation-driven carry. */
-  weaponDrawn: boolean | null;
-  throwable: Throwable | null;
-  belted: Throwable | null;
-  /** A crossbowman's crossbow (#607); null for anyone else. */
-  crossbow: CrossbowCarry | null;
+  placements: readonly HeldPlacement[];
+  /** A bow shot's nock draw in metres along the bow's draw axis (#556, `imported::draw_meters`); 0 braced. */
+  bowDraw: number;
   /**
    * Where the spell of the caster clip shown starts (`imported::Channel`, #609): `point` metres in
    * the `joint`'s glTF frame, the palm or the staff's head; null outside the caster clips. Its posed
@@ -163,9 +154,6 @@ export type ImportedRequest = {
 
 /** A caster clip's `cast.channelJoint` and `cast.channelPoint` (asset-tooling #420). */
 export type SpellChannel = { joint: "hand_l" | "hand_r"; point: readonly [number, number, number] };
-
-/** The bow cycle clip a unit's upper body shows and its time (`imported::BowShot`, #556). */
-export type BowShot = { clip: string; time: number };
 
 /** Which joints a layer drives: every joint, the `spine_01` subtree, the rest (pelvis, legs), or one hand's fingers (a grip, asset-tooling #285). */
 export type LayerMask = "all" | "upper" | "lower" | "fingers_l" | "fingers_r";
@@ -223,11 +211,7 @@ const NONE = 0xffff_ffff;
 const HEADER = { stringsReset: 0, freshStrings: 1, draws: 2, geometries: 3, units: 4, imported: 5, platforms: 6, effects: 7, words: 8 } as const;
 const DRAW_UNLIT = 1;
 const DRAW_DOUBLE_SIDED = 1 << 1;
-const IMPORTED = {
-  headwear: 1, sheathedLeft: 1 << 1, sheathedRight: 1 << 2, weaponMode: 1 << 3, weaponDrawn: 1 << 4, tint: 1 << 5, swing: 1 << 6,
-  chains: 1 << 7, bow: 1 << 8, crossbow: 1 << 9, crossbowLeftHand: 1 << 10, crossbowCrank: 1 << 11, channel: 1 << 12,
-  aim: 1 << 13,
-} as const;
+const IMPORTED = { headwear: 1, tint: 1 << 1, swing: 1 << 2, chains: 1 << 3, bow: 1 << 4, channel: 1 << 5, aim: 1 << 6 } as const;
 /** The directory's buffers, each `[pointer, capacity, length]`. */
 const SLOT = { words: 0, numbers: 1, models: 2, vertices: 3, indices: 4 } as const;
 
@@ -243,6 +227,8 @@ const NO_BODY = new Float64Array(0);
 /** No projected units yet. */
 const NO_RECORDS = new UnitRecords(new Int32Array(0));
 const NO_STRINGS: readonly string[] = [];
+/** Nothing carried away from how it was dressed: most units, every frame. */
+const NO_PLACEMENTS: readonly HeldPlacement[] = [];
 /** A unit's number key: its kind code above its 32-bit id. */
 function entityNumber(kindCode: number, id: number): number {
   return kindCode * 0x1_0000_0000 + id;
@@ -677,42 +663,45 @@ export class SharedUnits {
       let n = cursor.number;
       const flags = words[w + 4]!;
       const has = (bit: number): boolean => (flags & bit) !== 0;
-      const layerCount = words[w + 19]!;
+      const layerCount = words[w + 15]!;
+      const placementCount = words[w + 16]!;
       const layers: ClipLayer[] = [];
       const feet: [number, number, number] = [numbers[n]!, numbers[n + 1]!, numbers[n + 2]!];
       const yaw = numbers[n + 3]!; const pitch = numbers[n + 4]!; const heightMetres = numbers[n + 5]!;
       const time = numbers[n + 6]!; const lowerTime = numbers[n + 7]!;
       n += 8;
       for (let layer = 0; layer < layerCount; layer += 1, n += 2) {
-        const word = w + 20 + layer * 2;
+        const word = w + 17 + layer * 2;
         layers.push({ clip: strings[words[word]!]!, mask: strings[words[word + 1]!]! as LayerMask, time: numbers[n]!, weight: numbers[n + 1]! });
+      }
+      let placements: readonly HeldPlacement[] = NO_PLACEMENTS;
+      if (placementCount > 0) {
+        const placed: HeldPlacement[] = [];
+        for (let index = 0, word = w + 17 + layerCount * 2; index < placementCount; index += 1, word += 4) {
+          placed.push({ item: strings[words[word]!]!, socket: strings[words[word + 1]!]!, mode: words[word + 2]!, place: text(word + 3) });
+        }
+        placements = placed;
       }
       const take = (length: number): number[] => { const values = Array.from(numbers.subarray(n, n + length)); n += length; return values; };
       const tint = has(IMPORTED.tint) ? take(3) as [number, number, number] : null;
       const swing = has(IMPORTED.swing) ? take(4) as [number, number, number, number] : null;
       const chains = has(IMPORTED.chains) ? take(6) : null;
-      const bowTime = has(IMPORTED.bow) ? take(1)[0]! : 0;
+      const bowDraw = has(IMPORTED.bow) ? numbers[n++]! : 0;
       const channelPoint = has(IMPORTED.channel) ? take(3) as [number, number, number] : null;
-      const aim = has(IMPORTED.aim) ? take(1)[0]! : 0;
+      const aim = has(IMPORTED.aim) ? numbers[n++]! : 0;
       const variety = words[w + 10]!;
-      const chore = text(w + 17);
+      const chore = text(w + 13);
       requests.push({
         id: strings[words[w]!]!, kind: strings[words[w + 1]!]! as ImportedModelKind, entity: { kind: KINDS[words[w + 2]!]!, id: words[w + 3]! },
         feet, yaw, pitch, heightMetres, clip: strings[words[w + 5]!]!, time, lower: [strings[words[w + 6]!]!, lowerTime], layers, tint,
         loadout: text(w + 7), resident: text(w + 8), figure: text(w + 9), variety: variety === NONE ? null : variety,
         outfit: words[w + 11] === NONE ? null : this.#outfit(words[w + 11]!), headwear: has(IMPORTED.headwear), swing, chains,
-        bow: has(IMPORTED.bow) ? { clip: text(w + 12)!, time: bowTime } : null,
-        sheathed: [has(IMPORTED.sheathedLeft), has(IMPORTED.sheathedRight)],
-        weaponDrawn: has(IMPORTED.weaponMode) ? has(IMPORTED.weaponDrawn) : null,
-        throwable: text(w + 13) as Throwable | null, belted: text(w + 14) as Throwable | null,
-        crossbow: has(IMPORTED.crossbow)
-          ? { leftHand: has(IMPORTED.crossbowLeftHand), crank: has(IMPORTED.crossbowCrank), bolt: text(w + 15) as CrossbowCarry["bolt"] }
-          : null,
-        channel: channelPoint ? { joint: text(w + 16) as SpellChannel["joint"], point: channelPoint } : null,
-        chore: chore === null ? null : { item: chore, socket: text(w + 18)! },
+        placements, bowDraw,
+        channel: channelPoint ? { joint: text(w + 12) as SpellChannel["joint"], point: channelPoint } : null,
+        chore: chore === null ? null : { item: chore, socket: text(w + 14)! },
         aim,
       });
-      cursor.word = w + 20 + layerCount * 2;
+      cursor.word = w + 17 + layerCount * 2 + placementCount * 4;
       cursor.number = n;
     }
     return requests;

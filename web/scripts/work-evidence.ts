@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame` and `scenery-decode`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame` and `scenery-decode`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -24,6 +24,7 @@ const { pageFrameObjects } = await import("../tests/support/work/page-frame");
 const { walkInFrames } = await import("../tests/support/work/walk-in-frame");
 const { sceneMatrixFrames } = await import("../tests/support/work/scene-matrix-frame");
 const { heldItemFrames } = await import("../tests/support/work/unit-held-items");
+const { unitPoseFrames } = await import("../tests/support/work/unit-pose");
 const { hudTextReadsPerProjection } = await import("../tests/support/work/hud-texts");
 const { panelViewReadsPerProjection } = await import("../tests/support/work/panel-views");
 const { greyhavenScenery, warmSceneryFrames } = await import("../tests/support/work/scenery-frame");
@@ -89,6 +90,10 @@ const MEASUREMENTS: Record<string, Measure> = {
   "unit-held-items": (point) => {
     const { recomputed, hidden } = heldItemFrames(at(point, "carried"), at(point, "shown"), 16);
     return { largest_frame_item_nodes_recomputed: recomputed, largest_frame_hidden_item_nodes_recomputed: hidden };
+  },
+  "unit-pose-frame": (point) => {
+    const { lookups, matrices, poses } = unitPoseFrames(at(point, "still"), at(point, "moving"), 12);
+    return { largest_frame_name_lookups: lookups, largest_frame_matrix_allocations: matrices, largest_frame_poses: poses };
   },
   "projection-rules": (point) => ({ view_deserialisations: ingestedRuleReads(at(point, "ticks")).deserialisations }),
   "page-frame": (point) => {
