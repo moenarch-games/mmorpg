@@ -5,8 +5,18 @@ import type {
   RendererInstanceBatch,
   RendererSceneNode,
 } from "@moritzbrantner/three-d-renderer";
+import type { WaterParameters } from "@moritzbrantner/three-lighting";
 import type { CutawaySurface, TileDraw } from "./ground";
 import type { Color, PropKind, Scenery } from "./scenery";
+
+/**
+ * A stream or lake surface drawn with three-lighting's `WaterMaterial` (#1342), the native client's render-engine
+ * `WaterMaterial`: world-space positions with up normals and, for a stream, UVs in metres (u downstream).
+ */
+export type WaterSurface = {
+  id: string; water: WaterParameters; model: Matrix4Values;
+  positions: Float32Array; normals: Float32Array; uvs: Float32Array | null; indices: Uint32Array;
+};
 
 /**
  * The shared static world (#184): `mmorpg-presentation` builds terrain, roads,
@@ -105,7 +115,10 @@ export type SceneryScene = {
   /** Fixed rock roofs share the terrain material and the owning animated part's cutaway. */
   cutaways: readonly CutawaySurface[];
   instanceBatches: readonly InstanceBatch[];
+  /** Blended surfaces the renderer draws as nodes: the waterfall sheet, ice and tar. */
   water: readonly RendererSceneNode[];
+  /** Streams and lakes, drawn with the water material (#1342). */
+  waterSurfaces: readonly WaterSurface[];
   /** Nodes of each animated part; `motion` places them. */
   animated: readonly (readonly AnimatedNode[])[];
   /** One column-major matrix (16 floats) per animated part at a cosmetic clock. */
@@ -150,7 +163,10 @@ const THIN_BLADED = new Set(["greyhaven-brook-turf"]);
 type GeometryEntry = {
   resourceKey: string; vertexOffset: number; vertexCount: number; colored: boolean; textured: boolean; weighted: boolean; indexOffset: number; indexCount: number;
 };
-type DrawEntry = { id: string; geometry: number; model: number; color: Color; emissive: Color | null; opacity: number; ground?: { layer: string; overlay: boolean } };
+type DrawEntry = {
+  id: string; geometry: number; model: number; color: Color; emissive: Color | null; opacity: number; ground?: { layer: string; overlay: boolean };
+  water?: WaterParameters;
+};
 
 type GroupEntry = { cull: CullClass; instanced: boolean; fallback?: FallbackKit | null; min: [number, number]; max: [number, number]; draws: DrawEntry[] };
 type Layout = { format: string; prefix: string; geometries: GeometryEntry[]; groups: GroupEntry[]; water: DrawEntry[]; animated: DrawEntry[][] };
@@ -321,9 +337,21 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
     });
     instanceBatches.push({ ...bounds(group), group: groupIndex, batch });
   }
-  const water = layout.water.map((draw): RendererSceneNode => lazyGeometry({
+  const water = layout.water.filter((draw) => !draw.water).map((draw): RendererSceneNode => lazyGeometry({
     id: draw.id, color: draw.color, opacity: draw.opacity, modelMatrix: model(draw),
   }, draw) as unknown as RendererSceneNode);
+  // Streams and lakes (#1342): positions, normals, [colours,] [UVs and tangents,] as the layout writes them.
+  const waterSurfaces = layout.water.filter((draw) => draw.water).map((draw): WaterSurface => {
+    const entry = geometryEntry(draw);
+    const { vertexOffset: start, vertexCount: count } = entry;
+    const uvs = start + count * (entry.colored ? 9 : 6);
+    return {
+      id: draw.id, water: draw.water!, model: model(draw),
+      positions: vertices.subarray(start, start + count * 3), normals: vertices.subarray(start + count * 3, start + count * 6),
+      uvs: entry.textured ? vertices.subarray(uvs, uvs + count * 2) : null,
+      indices: indices.subarray(entry.indexOffset, entry.indexOffset + entry.indexCount),
+    };
+  });
   // Fixed textured roofs use their rest transform and shared cutaway visibility; moving
   // props (flames, doors, sails) retain the renderer's ordinary lit-material path.
   const cutaways: CutawaySurface[] = [];
@@ -347,6 +375,7 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
     cutaways,
     instanceBatches,
     water,
+    waterSurfaces,
     animated,
     motion: (seconds, animate) => content.staticSceneMotion(seconds, animate),
     interior: (viewer) => content.staticSceneInterior(Float64Array.from(viewer)),

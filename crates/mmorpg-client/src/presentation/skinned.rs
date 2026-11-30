@@ -1384,6 +1384,7 @@ impl Model {
             unlit: false,
             double_sided: p.double_sided,
             ground: None,
+            water: None,
             texture: p.texture.clone(),
         }
     }

@@ -115,6 +115,7 @@ impl Swing {
                 unlit: false,
                 double_sided: true,
                 ground: None,
+                water: None,
             },
         })
     }

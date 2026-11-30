@@ -2339,6 +2339,8 @@ export class WorldView {
       fog: environment.fog && !this.#plan ? String(environment.fog.color) : null,
       // Low world detail lights no lamps or fires: each local light is shaded on every lit pixel near it.
       pointLights: this.#worldDetail === "low" ? null : this.#inn?.pointLights(this.#scene?.pointLights(this.#seconds, animate) ?? new Float32Array()) ?? this.#scene?.pointLights(this.#seconds, animate) ?? null,
+      // Water ripples move with the presentation clock; reduced motion holds them still (#1342).
+      seconds: animate ? this.#seconds : 0,
     });
     this.#lastInstanceBatches = sceneFrame.instanceBatches;
     this.#lastCamera = camera;

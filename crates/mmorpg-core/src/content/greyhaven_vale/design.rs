@@ -201,7 +201,7 @@ const REACH_DROP_UNITS: i32 = 120;
 /// A river channel's bed lies this far below its surface.
 pub const RIVER_DEPTH_UNITS: i32 = 70;
 /// The current of every designed river (units per second).
-const RIVER_CURRENT: i32 = 60;
+pub const RIVER_CURRENT: i32 = 60;
 
 fn units(metres: f64) -> i32 {
     // Design coordinates stay far inside the content range.

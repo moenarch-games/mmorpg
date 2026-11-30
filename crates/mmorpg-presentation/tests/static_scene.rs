@@ -213,7 +213,45 @@ fn every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_sce
             draw.id
         );
     }
-    assert!(scene.water.iter().all(|draw| draw.material.opacity < 1.));
+    // Streams and lakes are water surfaces (#1342): flat, facing up, a stream's UVs and tangents
+    // per vertex for its current; the other surfaces on the water list (waterfall, ice, tar) blend.
+    for draw in &scene.water {
+        let g = &draw.geometry;
+        match draw.material.water {
+            Some(water) => {
+                assert!(g.n.iter().all(|n| *n == [0., 1., 0.]), "{}", draw.id);
+                let uvs = if water.along_uv { g.p.len() } else { 0 };
+                assert_eq!((g.uv.len(), g.tangents.len()), (uvs, uvs), "{}", draw.id);
+                // Stillwater's inflow and outlet stop at its edge: one water surface per bed.
+                if draw.id.starts_with("stillwater-") {
+                    let lake =
+                        mmorpg_core::greyhaven_vale::lake::CENTRE.map(|v| f64::from(v) / 100.);
+                    let radii =
+                        mmorpg_core::greyhaven_vale::lake::RADII.map(|v| f64::from(v) / 100.);
+                    assert!(!g.p.is_empty(), "{}", draw.id);
+                    assert!(
+                        g.p.iter().all(|p| {
+                            ((p[0] - lake[0]) / radii[0]).hypot((p[2] - lake[1]) / radii[1])
+                                >= 1. - 1e-3
+                        }),
+                        "{}",
+                        draw.id
+                    );
+                }
+            }
+            None => assert!(draw.material.opacity < 1., "{}", draw.id),
+        }
+    }
+    assert!(
+        scene
+            .water
+            .iter()
+            .any(|draw| draw.material.water.is_some_and(|w| w.along_uv))
+            && scene
+                .water
+                .iter()
+                .any(|draw| draw.material.water.is_some_and(|w| !w.along_uv))
+    );
     assert!(
         scene
             .groups

@@ -6,11 +6,11 @@ use crate::{
     colour::{mix, rgb},
     geometry::matrix,
     geometry::metres,
-    geometry::{Geometry, ID, at, blob, box_shape, frustum, norm},
+    geometry::{Geometry, ID, at, blob, box_shape, frustum},
     ground::{self, Ground, Layer},
     terrain::{noise, surface},
 };
-use mmorpg_core::greyhaven_vale::brook as content;
+use mmorpg_core::greyhaven_vale::{brook as content, lake};
 use mmorpg_scenery::{Scenery, TerrainGrid};
 use std::sync::Arc;
 
@@ -33,13 +33,13 @@ fn offset(points: &[[i32; 2]], i: usize, width: f64) -> [f64; 2] {
     [-dz / l * width, dx / l * width]
 }
 
-const WATER_OPACITY: f32 = 0.58;
-/// The water's colour at its margins, where the bed shows, and over the deepest bed.
-const WATER_SHALLOW: u32 = 0x86a58c;
-const WATER_DEEP: u32 = 0x215f69;
-const WATER_GLINT: u32 = 0x9cc2b0;
-/// How much of the bed's depth the margins of the water show, so the middle always reads deeper.
-const WATER_MARGIN_DEPTH: f64 = 0.3;
+/// A stream's surface drawn with the shared stream water (#1342) flowing at `current`, core's
+/// authored speed in units per second downstream.
+fn stream_draw(id: &str, g: Geometry, current: i32) -> Draw {
+    let mut d = draw(id, g, 0xffffff, 1.);
+    d.material.water = Some(crate::water::stream(metres(current) as f32));
+    d
+}
 
 /// The authored course with its corners cut (Chaikin, twice) and stations at most a metre apart,
 /// so the drawn water follows a curve. The polyline itself stays the physics lane and the bed.
@@ -65,9 +65,62 @@ pub(crate) fn water_course(points: &[[i32; 2]]) -> Vec<[f64; 2]> {
     stations
 }
 
-/// The water surface along `points`: three vertices across, so it is shallow and pale at the
-/// margins and deep in the middle. Presentation only; the authoritative water plane is unchanged.
-fn water_ribbon(points: &[[i32; 2]], half_width: f64, level: f64, g: &TerrainGrid) -> Geometry {
+/// A stream surface vertex: position, texture coordinates in metres and tangent.
+type Vertex = ([f64; 3], [f64; 2], [f64; 4]);
+
+/// The part of convex polygon `corners` where `kept` holds, its new corners found by bisection
+/// along the crossing edges with their attributes interpolated (Sutherland–Hodgman).
+fn clip(corners: &[Vertex], kept: impl Fn([f64; 3]) -> bool) -> Vec<Vertex> {
+    let lerp = |a: &Vertex, b: &Vertex, t: f64| -> Vertex {
+        (
+            std::array::from_fn(|k| a.0[k] + (b.0[k] - a.0[k]) * t),
+            std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * t),
+            std::array::from_fn(|k| a.2[k] + (b.2[k] - a.2[k]) * t),
+        )
+    };
+    let mut out = Vec::with_capacity(corners.len() + 2);
+    let mut previous = &corners[corners.len() - 1];
+    let mut was_kept = kept(previous.0);
+    for next in corners {
+        let is_kept = kept(next.0);
+        if was_kept != is_kept {
+            // `t` runs from the kept end towards the cut one.
+            let (from, to) = if was_kept {
+                (previous, next)
+            } else {
+                (next, previous)
+            };
+            let (mut inside, mut outside) = (0., 1.);
+            for _ in 0..10 {
+                let middle = (inside + outside) / 2.;
+                if kept(lerp(from, to, middle).0) {
+                    inside = middle;
+                } else {
+                    outside = middle;
+                }
+            }
+            out.push(lerp(from, to, inside));
+        }
+        if is_kept {
+            out.push(*next);
+        }
+        previous = next;
+        was_kept = is_kept;
+    }
+    out
+}
+
+/// The water surface along `points` at the authoritative level, three vertices across, cut where
+/// it meets the drawn ground and, for a stream joining a lake, at the lake's edge (`lake`: its
+/// centre and radii in metres); the water material shows the bed through it by depth (#1342).
+/// Presentation only; the authoritative water plane is unchanged.
+fn water_ribbon(
+    points: &[[i32; 2]],
+    half_width: f64,
+    level: f64,
+    g: &TerrainGrid,
+    lake: Option<([f64; 2], [f64; 2])>,
+) -> Geometry {
     let line = water_course(points);
     let row = |i: usize| {
         let (before, after) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
@@ -107,45 +160,50 @@ fn water_ribbon(points: &[[i32; 2]], half_width: f64, level: f64, g: &TerrainGri
         };
         [edge(1.), [centre[0], level, centre[1]], edge(-1.)]
     };
-    let colour = |point: [f64; 3], margin: bool| {
-        let depth = ((level - surface(g, point[0], point[2])) / 0.35).clamp(0., 1.);
-        let depth = if margin {
-            depth * WATER_MARGIN_DEPTH
-        } else {
-            depth
-        };
-        let current = noise(point[0], point[2], 3., 718.);
-        rgb(mix(
-            mix(WATER_SHALLOW, WATER_DEEP, depth),
-            WATER_GLINT,
-            current * 0.14,
-        ))
-        .map(f64::from)
+    // Texture coordinates in metres for the water material's current (#1342): u the distance
+    // downstream along the drawn course, v across it; tangents point downstream.
+    let mut along = vec![0.; line.len()];
+    for i in 1..line.len() {
+        along[i] = along[i - 1] + (line[i][0] - line[i - 1][0]).hypot(line[i][1] - line[i - 1][1]);
+    }
+    let downstream = |i: usize| {
+        let (before, after) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+        let (dx, dz) = (after[0] - before[0], after[1] - before[1]);
+        let length = dx.hypot(dz).max(1e-6);
+        [dx / length, 0., dz / length, 1.]
+    };
+    // Where the stream runs into a lake, the lake's own surface is the water (#1342): two water
+    // surfaces over one bed would show as a band.
+    let kept = |p: [f64; 3]| {
+        lake.is_none_or(|(c, r)| ((p[0] - c[0]) / r[0]).hypot((p[2] - c[1]) / r[1]) >= 1.)
     };
     let mut channel = Geometry::default();
     for i in 0..line.len() - 1 {
         let (near, far) = (row(i), row(i + 1));
-        for (a, b, a_margin, b_margin) in [(0, 1, true, false), (1, 2, false, true)] {
-            let corners = [near[a], far[a], far[b], near[b]];
-            channel.face(&corners);
-            channel.colors.extend([
-                colour(corners[0], a_margin),
-                colour(corners[1], a_margin),
-                colour(corners[2], b_margin),
-                colour(corners[3], b_margin),
-            ]);
+        for (a, b) in [(0, 1), (1, 2)] {
+            let corners = [near[a], far[a], far[b], near[b]]
+                .into_iter()
+                .zip([i, i + 1, i + 1, i]);
+            let corners: Vec<Vertex> = corners
+                .map(|(corner, station)| {
+                    let tangent = downstream(station);
+                    let centre = line[station];
+                    // Across: the offset from the centre line, perpendicular to downstream.
+                    let across = (corner[0] - centre[0]) * -tangent[2]
+                        + (corner[2] - centre[1]) * tangent[0];
+                    (corner, [along[station], across], tangent)
+                })
+                .collect();
+            let clipped = clip(&corners, kept);
+            if clipped.len() >= 3 {
+                channel.face(&clipped.iter().map(|v| v.0).collect::<Vec<_>>());
+                channel.uv.extend(clipped.iter().map(|v| v.1));
+                channel.tangents.extend(clipped.iter().map(|v| v.2));
+            }
         }
     }
-    // Apparent ripples affect lighting only.
-    for (point, normal) in channel.p.iter().zip(&mut channel.n) {
-        *normal = norm([
-            (noise(point[0], point[2], 0.65, 719.) - 0.5) * 0.2
-                + (noise(point[0], point[2], 1.9, 721.) - 0.5) * 0.12,
-            1.,
-            (noise(point[0], point[2], 0.85, 720.) - 0.5) * 0.16
-                + (noise(point[0], point[2], 2.3, 722.) - 0.5) * 0.1,
-        ]);
-    }
+    // A flat surface: the material's ripples are its only relief.
+    channel.n.fill([0., 1., 0.]);
     channel
 }
 
@@ -161,28 +219,34 @@ pub(crate) fn build(
     }
     let mut banks = Geometry::default();
     let mut shingle = Geometry::default();
-    for (name, points, half_width, water_surface) in [
+    for (name, points, half_width, water_surface, current) in [
         (
             "greyhaven-brook",
             village_drawn(),
             content::HALF_WIDTH,
             content::SURFACE,
+            content::CURRENT,
         ),
         (
             "stillwater-inflow",
             content::inflow(),
             content::UPPER_HALF_WIDTH,
             content::UPPER_SURFACE,
+            content::INFLOW_CURRENT,
         ),
         (
             "stillwater-outlet",
             content::outlet(),
             content::UPPER_HALF_WIDTH,
             content::UPPER_SURFACE,
+            content::OUTLET_CURRENT,
         ),
     ] {
         let half_width = metres(half_width);
         let level = metres(water_surface) + 0.012;
+        // The upper water runs into and out of Stillwater, at its level: the lake draws its mouths.
+        let joins = (water_surface == content::UPPER_SURFACE)
+            .then(|| (lake::CENTRE.map(metres), lake::RADII.map(metres)));
         for i in 0..points.len() - 1 {
             let a = points[i].map(metres);
             let z = points[i + 1].map(metres);
@@ -226,61 +290,11 @@ pub(crate) fn build(
                     }
                 }
             }
-            // Thin glints follow the current rather than painting white bars across every
-            // reach. The deeper centre runs faster than the margins. Every translated
-            // vertex stays over wet ground throughout its existing Flow animation.
-            let (dx, dz) = ((z[0] - a[0]) / length, (z[1] - a[1]) / length);
-            for lane in 0..2 {
-                let across = if lane == 0 { 0. } else { 0.42 } * half_width;
-                let mut streak = Geometry::default();
-                for segment in 0..7 {
-                    if (segment + lane + i) % 4 == 0 {
-                        continue;
-                    }
-                    let point = |j: usize, edge: f64| {
-                        let t = j as f64 / 7.;
-                        let along = (t - 0.5) * 0.6;
-                        let bend = (t * std::f64::consts::PI).sin() * 0.035;
-                        let width = 0.008 * (t * std::f64::consts::PI).sin().max(0.15) * edge;
-                        [
-                            -dz * (across + bend + width) + dx * along,
-                            0.,
-                            dx * (across + bend + width) + dz * along,
-                        ]
-                    };
-                    streak.face(&[
-                        point(segment, -1.),
-                        point(segment, 1.),
-                        point(segment + 1, 1.),
-                        point(segment + 1, -1.),
-                    ]);
-                }
-                let inset = 0.4_f64.min(length * 0.2);
-                let start = [a[0] + dx * inset, level + 0.004, a[1] + dz * inset];
-                let end = [z[0] - dx * inset, level + 0.004, z[1] - dz * inset];
-                if wet_flow(g, &streak, start, end, level) {
-                    animated.push(Animated {
-                        draws: vec![draw(
-                            &format!("{name}-current-{i}-{lane}"),
-                            streak,
-                            0xa5b9a7,
-                            0.26,
-                        )],
-                        motion: Motion::Flow {
-                            start,
-                            end,
-                            period: (length / if lane == 0 { 0.72 } else { 0.43 }).max(1.),
-                            phase: i as f64 * 0.31 + lane as f64 * 0.47,
-                        },
-                    });
-                }
-            }
         }
-        water.push(draw(
+        water.push(stream_draw(
             name,
-            water_ribbon(points, half_width, level, g),
-            0xffffff,
-            WATER_OPACITY,
+            water_ribbon(points, half_width, level, g, joins),
+            current,
         ));
     }
     let level = metres(content::SURFACE) + 0.012;
@@ -304,7 +318,7 @@ pub(crate) fn build(
     // The region's rivers (#816), each reach at its own surface.
     for river in &mmorpg_core::greyhaven_vale::design::data().rivers {
         for (index, reach) in river.reaches.iter().enumerate() {
-            water.push(draw(
+            water.push(stream_draw(
                 &format!(
                     "river-{}-{index}",
                     river.name.to_lowercase().replace(' ', "-")
@@ -314,9 +328,9 @@ pub(crate) fn build(
                     metres(river.half_width),
                     metres(reach.surface) + 0.012,
                     g,
+                    None,
                 ),
-                0xffffff,
-                WATER_OPACITY,
+                mmorpg_core::greyhaven_vale::design::RIVER_CURRENT,
             ));
         }
     }

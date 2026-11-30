@@ -439,8 +439,9 @@ fn ring_faces(
     }
 }
 
-/// Flat authoritative water level, with cosmetic depth tint and small-scale colour breakup.
-/// More than one radial sample is needed for translucent shallows to meet a raised bank.
+/// Flat authoritative water level, clipped where the drawn ground rises through it; the water
+/// material (#1342) shows the bed through it by depth. More than one radial sample is needed for
+/// the shallows to meet a raised bank.
 fn water_ellipse(g: &TerrainGrid, c: [f64; 2], r: [f64; 2], level: f64) -> Geometry {
     let mut out = Geometry::default();
     let segments = 96;
@@ -449,12 +450,6 @@ fn water_ellipse(g: &TerrainGrid, c: [f64; 2], r: [f64; 2], level: f64) -> Geome
         let x = c[0] + angle.sin() * r[0] * radius;
         let z = c[1] + angle.cos() * r[1] * radius;
         [x, level + 0.012, z]
-    };
-    let tint = |p: [f64; 3]| {
-        let depth = (level - surface(g, p[0], p[2])).max(0.);
-        let dark = (depth / 5.).sqrt().clamp(0., 1.);
-        let color = mix(0x579b92, 0x285b67, dark * 0.82);
-        rgb(mix(color, 0x8ab5a0, noise(p[0], p[2], 3.5, 719.) * 0.12)).map(f64::from)
     };
     let wet = |p: [f64; 3]| surface(g, p[0], p[2]) < level - 0.008;
     let face = |corners: &[[f64; 3]]| {
@@ -490,10 +485,11 @@ fn water_ellipse(g: &TerrainGrid, c: [f64; 2], r: [f64; 2], level: f64) -> Geome
         }
         if clipped.len() >= 3 {
             out.face(&clipped);
-            out.colors.extend(clipped.into_iter().map(&tint));
         }
     };
     ring_faces([0., 1.], rings, segments, point, face);
+    // A flat surface: the material's ripples are its only relief.
+    out.n.fill([0., 1., 0.]);
     out
 }
 /// `g` with every triangle on its own vertices, lit by its face normal softened towards the
@@ -595,7 +591,15 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
         }
         let mesh = water_ellipse(g, c, r, metres(w.surface));
         let mut mat = material(0xffffff, false);
-        mat.opacity = 0.86;
+        // The wetlands' waters are peat-stained pools; every other lake is clear (#1342).
+        let marsh = mmorpg_core::greyhaven_vale::marsh::WATERS
+            .iter()
+            .any(|marsh| marsh.name == w.name);
+        mat.water = Some(if marsh {
+            crate::water::POOL
+        } else {
+            crate::water::LAKE
+        });
         water.push(Draw {
             id: format!("water-{i}"),
             resource_key: format!("scenery:water:{i}"),

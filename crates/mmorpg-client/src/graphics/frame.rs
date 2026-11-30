@@ -17,10 +17,11 @@ use bytemuck::{Pod, Zeroable};
 use mmorpg_presentation::{
     ground::{Ground, Layer, MASK_CUTOFF, OVERLAY_ALPHA},
     lighting::{self, SceneLight},
+    water::Water,
 };
 use render_engine::{
     glam::{Mat4, Vec2, Vec3, Vec4},
-    material::{AlphaMode, StandardMaterial},
+    material::{AlphaMode, FlowSpace, StandardMaterial, WaterMaterial},
     mesh::MeshData,
     renderer::{Renderer, Viewport},
     scene::{
@@ -97,7 +98,7 @@ struct CachedMaterial {
 }
 
 /// A material's exact field bits.
-type MaterialKey = [u32; 14];
+type MaterialKey = ([u32; 14], Option<[u32; 15]>);
 
 /// A [`DrawBatch`] resolved into instances once (#588). It stays valid while the batch lives,
 /// drawn or culled, and is dropped with it; its meshes and materials stay resident until then.
@@ -225,7 +226,7 @@ fn mesh_data(mesh: &Mesh) -> MeshData {
 fn material_key(m: &DrawMaterial) -> MaterialKey {
     let [r, g, b] = m.color.map(f32::to_bits);
     let [er, eg, eb] = m.emissive.map(f32::to_bits);
-    [
+    let fields = [
         r,
         g,
         b,
@@ -247,7 +248,53 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
             .as_ref()
             .and_then(|t| t.normal.as_ref())
             .map_or(0, |n| n.id + 1),
+    ];
+    (fields, m.water.as_ref().map(water_key))
+}
+
+/// A water preset's exact field bits.
+fn water_key(w: &Water) -> [u32; 15] {
+    let [ar, ag, ab] = w.absorption.map(f32::to_bits);
+    let [sr, sg, sb] = w.scattering.map(f32::to_bits);
+    let [fu, fv] = w.flow.map(f32::to_bits);
+    [
+        ar,
+        ag,
+        ab,
+        sr,
+        sg,
+        sb,
+        fu,
+        fv,
+        u32::from(w.along_uv),
+        w.ripple_scale.to_bits(),
+        w.ripple_strength.to_bits(),
+        w.ripple_drift.to_bits(),
+        w.perceptual_roughness.to_bits(),
+        w.refraction.to_bits(),
+        w.fallback_depth.to_bits(),
     ]
+}
+
+/// render-engine's water material for a shared water preset (#1342).
+fn water_material(m: &DrawMaterial, w: &Water) -> WaterMaterial {
+    WaterMaterial {
+        absorption: Vec3::from(w.absorption),
+        scattering: Vec3::from(w.scattering),
+        flow: Vec2::from(w.flow),
+        flow_space: if w.along_uv {
+            FlowSpace::Uv
+        } else {
+            FlowSpace::World
+        },
+        ripple_scale: w.ripple_scale,
+        ripple_strength: w.ripple_strength,
+        ripple_drift: w.ripple_drift,
+        perceptual_roughness: w.perceptual_roughness,
+        refraction: w.refraction,
+        fallback_depth: w.fallback_depth,
+        double_sided: m.double_sided,
+    }
 }
 
 /// One ground layer's uploaded textures (#525).
@@ -435,6 +482,8 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
         }),
         // The HUD is drawn by egui over the frame, not as render-engine overlay quads.
         overlay: Vec::new(),
+        // The presentation clock water ripples move with; set per frame by `render`.
+        time: 0.,
     }
 }
 
@@ -927,6 +976,13 @@ impl FrameRenderer {
             ..
         } = self;
         let entry = materials.entry(key).or_insert_with(|| {
+            if let Some(water) = &material.water {
+                return CachedMaterial {
+                    id: world.add_water_material(&water_material(material, water)),
+                    used: true,
+                    batches: 0,
+                };
+            }
             let standard = match &material.ground {
                 Some(draw) => ground
                     .get_or_insert_with(|| GroundGpu::upload(world))
@@ -1250,7 +1306,11 @@ impl FrameRenderer {
         {
             self.profile.particle_step = particle_started.elapsed();
         }
-        let scene = scene(&frame.lighting, view);
+        let mut scene = scene(&frame.lighting, view);
+        // Water ripples move with the presentation clock; reduced motion holds them still.
+        if frame.particles_animated {
+            scene.time = frame.particle_seconds as f32;
+        }
         #[cfg(target_arch = "wasm32")]
         marks.push(web_time::Instant::now());
         #[cfg(test)]
@@ -1389,6 +1449,7 @@ mod tests {
                 unlit: false,
                 double_sided: false,
                 ground: None,
+                water: None,
                 texture: None,
             },
             skin: Some(crate::world::DrawSkin {

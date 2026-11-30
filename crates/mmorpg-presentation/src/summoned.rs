@@ -110,6 +110,7 @@ impl Summoned {
                 unlit: false,
                 double_sided: false,
                 ground: None,
+                water: None,
             };
             if let Some(gone) = seen.gone {
                 if reduced_motion {
