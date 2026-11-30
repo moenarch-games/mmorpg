@@ -1,5 +1,9 @@
 # Physique V1 browser evidence (#635)
 
+> **Superseded (#1370, Atlas 5.1.i1370):** appearance is cosmetic only. The build/height presets, the
+> stat effect and the stat preview recorded here were removed; only bust, glute and jaw morphs remain,
+> and both player bodies stand at one stature. This page is kept as the #635 evidence record.
+
 This records the supported body-morph stage and the completed published female knight check.
 The final release follow-up below resolves the publication prerequisite from
 [asset-tooling #630](https://github.com/moritzbrantner/asset-tooling/issues/630); #635 remains open
