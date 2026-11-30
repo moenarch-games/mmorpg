@@ -346,6 +346,58 @@ export function profileFacts(facts: FrameFacts): void { active?.facts(facts); }
 export function profileEnd(): void { active?.end(); }
 
 /**
+ * A drawn object's labels (#1113): its contributor key in the main pass and in a shadow view, and its draw kind, each
+ * computed once for the geometry, material and parent it was drawn with. Building them per draw (a walk up the tree, a
+ * string and a regular expression each) was about a tenth of the profiled frame's render phase.
+ */
+type DrawLabels = {
+  parent: THREE.Object3D | null;
+  main: { geometry: THREE.BufferGeometry; material: THREE.Material; key: string } | null;
+  shadow: { geometry: THREE.BufferGeometry; key: string } | null;
+  kind: { material: THREE.Material; kind: string } | null;
+};
+const drawLabels = new WeakMap<THREE.Object3D, DrawLabels>();
+
+function labelsOf(object: THREE.Object3D): DrawLabels {
+  let labels = drawLabels.get(object);
+  if (!labels || labels.parent !== object.parent) {
+    labels = { parent: object.parent, main: null, shadow: null, kind: null };
+    drawLabels.set(object, labels);
+  }
+  return labels;
+}
+
+/** `contributor`, cached per object. */
+function contributorKey(object: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material | null): string {
+  const labels = labelsOf(object);
+  if (material) {
+    const main = labels.main;
+    if (main?.geometry === geometry && main.material === material) { return main.key; }
+    labels.main = { geometry, material, key: contributor(object, geometry, material) };
+    return labels.main.key;
+  }
+  if (labels.shadow?.geometry === geometry) { return labels.shadow.key; }
+  labels.shadow = { geometry, key: contributor(object, geometry, null) };
+  return labels.shadow.key;
+}
+
+/** The GPU label of a main-pass draw: `pass:kind`, its kind cached per object and the label per pass and kind. */
+const passLabels = new Map<string, Map<string, string>>();
+function mainDrawLabel(pass: string, object: THREE.Object3D, material: THREE.Material): string {
+  const labels = labelsOf(object);
+  let kind = labels.kind?.material === material ? labels.kind.kind : null;
+  if (kind === null) {
+    kind = drawKind(object, material);
+    labels.kind = { material, kind };
+  }
+  let byKind = passLabels.get(pass);
+  if (!byKind) { passLabels.set(pass, byKind = new Map()); }
+  let label = byKind.get(kind);
+  if (label === undefined) { byKind.set(kind, label = `${pass}:${kind}`); }
+  return label;
+}
+
+/**
  * A drawn object's contributor key: the scene child it hangs under, its nearest name (digits folded, so units group, or
  * its geometry when nothing up the tree is named) and, in the main pass, its material (shadow passes draw with the
  * shadow material).
@@ -458,13 +510,13 @@ export function profileRenderPasses(renderer: THREE.WebGLRenderer, scene: THREE.
     if (last?.pass === pass) { last.calls += counted.calls; last.triangles += counted.triangles; } else { passes.push(counted); }
   };
   renderer.renderBufferDirect = function profiledDraw(this: THREE.WebGLRenderer, view, drawnScene, geometry, material, object, group): void {
-    if (mainPass !== null) { timer?.enter(`${mainPass}:${drawKind(object, material)}`); }
+    if (mainPass !== null && timer) { timer.enter(mainDrawLabel(mainPass, object, material)); }
     const into = grouped;
     if (!into) { direct.call(this, view, drawnScene, geometry, material, object, group); return; }
     const calls = info.render.calls;
     const triangles = info.render.triangles;
     direct.call(this, view, drawnScene, geometry, material, object, group);
-    const key = contributor(object, geometry, into === contributors.main ? material : null);
+    const key = contributorKey(object, geometry, into === contributors.main ? material : null);
     const entry = into.get(key) ?? { key, calls: 0, triangles: 0 };
     entry.calls += info.render.calls - calls;
     entry.triangles += info.render.triangles - triangles;
