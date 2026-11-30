@@ -448,6 +448,38 @@ static HEART_BOUNDS: LazyLock<[[i32; 2]; 2]> = LazyLock::new(|| {
     ]
 });
 
+/// The heart outline's closed edges, last point to first included.
+static HEART_EDGES: LazyLock<Vec<([i32; 2], [i32; 2])>> = LazyLock::new(|| {
+    let outline = &data().heart;
+    outline
+        .iter()
+        .zip(outline.iter().cycle().skip(1))
+        .map(|(&a, &b)| (a, b))
+        .collect()
+});
+
+/// Each of [`HEART_EDGES`]' bounding boxes, `[min, max]`.
+static HEART_EDGE_BOXES: LazyLock<Vec<[[i32; 2]; 2]>> = LazyLock::new(|| {
+    HEART_EDGES
+        .iter()
+        .map(|&(a, b)| {
+            [
+                [a[0].min(b[0]), a[1].min(b[1])],
+                [a[0].max(b[0]), a[1].max(b[1])],
+            ]
+        })
+        .collect()
+});
+
+/// The squared distance (units²) from `(x, z)` to the box `lo`..`hi`: no more than
+/// [`segment_distance2`] of a segment inside it, whose measured point stays in the box (its
+/// truncating steps lie between the ends).
+fn box_distance2(lo: [i32; 2], hi: [i32; 2], x: i32, z: i32) -> u64 {
+    let dx = (i64::from(lo[0]) - i64::from(x)).max(i64::from(x) - i64::from(hi[0])).max(0);
+    let dz = (i64::from(lo[1]) - i64::from(z)).max(i64::from(z) - i64::from(hi[1])).max(0);
+    (dx * dx + dz * dz).unsigned_abs()
+}
+
 /// Units from `(x, z)` to the hand-authored heart (#816): positive outside it, zero or negative
 /// inside. The heart is its rounded outline, swollen outwards by up to [`HEART_SWELL_UNITS`] in
 /// broad lobes so its edge never runs in one smooth line.
@@ -462,13 +494,18 @@ pub fn heart_distance(x: i32, z: i32) -> i64 {
     }
     let outline = &data().heart;
     // The square root is monotonic, so the nearest edge's root is the polyline distance's minimum
-    // at one root per sample instead of two per edge (#855).
-    let edge = outline
-        .iter()
-        .zip(outline.iter().cycle().skip(1))
-        .map(|(&a, &b)| segment_distance2(a, b, x, z).0)
-        .min()
-        .map_or(i64::MAX, root);
+    // at one root per sample instead of two per edge (#855). An edge's measured point never
+    // leaves its bounding box, so an edge whose box is no nearer than the best so far cannot
+    // lower the minimum and is not measured.
+    let mut nearest = None::<u64>;
+    for (&(a, b), &[lo, hi]) in HEART_EDGES.iter().zip(HEART_EDGE_BOXES.iter()) {
+        if nearest.is_some_and(|best| box_distance2(lo, hi, x, z) >= best) {
+            continue;
+        }
+        let distance2 = segment_distance2(a, b, x, z).0;
+        nearest = Some(nearest.map_or(distance2, |best| best.min(distance2)));
+    }
+    let edge = nearest.map_or(i64::MAX, root);
     if polygon_contains(outline, x, z) {
         return -edge;
     }
@@ -900,5 +937,41 @@ mod tests {
             polyline_distance(&[[0, 0], [1_000, 0]], 500, 300),
             (300, 500)
         );
+    }
+
+    /// The heart's edge search skips edges by their boxes (#855) and finds the same nearest
+    /// edge as measuring every one.
+    #[test]
+    fn the_hearts_nearest_edge_is_found_without_measuring_every_edge() {
+        use super::{HEART_BOUNDS, root, segment_distance2};
+        let outline = &data().heart;
+        let [min, max] = *HEART_BOUNDS;
+        let mut checked = 0;
+        for x in (min[0] - 3_000..max[0] + 3_000).step_by(137) {
+            for z in (min[1] - 3_000..max[1] + 3_000).step_by(149) {
+                let every = outline
+                    .iter()
+                    .zip(outline.iter().cycle().skip(1))
+                    .map(|(&a, &b)| segment_distance2(a, b, x, z).0)
+                    .min()
+                    .map_or(i64::MAX, root);
+                let inside = super::polygon_contains(outline, x, z);
+                let distance = super::heart_distance(x, z);
+                if inside {
+                    assert_eq!(distance, -every, "({x}, {z})");
+                } else {
+                    let swell = super::super::value_noise_q10(
+                        i64::from(x),
+                        i64::from(z),
+                        5_000,
+                        0x0048_4541_5254,
+                    ) * super::HEART_SWELL_UNITS
+                        / 1_024;
+                    assert_eq!(distance, (every - swell).max(1), "({x}, {z})");
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 1_000, "{checked}");
     }
 }
