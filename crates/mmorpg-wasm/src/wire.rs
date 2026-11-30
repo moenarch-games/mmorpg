@@ -2657,6 +2657,10 @@ pub enum WorldCommand {
     SetWeaponDrawn {
         drawn: bool,
     },
+    /// The player's own look (#1371): appearance bytes from `appearanceFromSave`.
+    CustomizeAppearance {
+        look: Vec<u8>,
+    },
     CancelCast,
     /// Class 0 Warden … 6 Druid; sex 0 female, 1 male. The zone refuses invalid values.
     ChooseClass {
@@ -2855,6 +2859,10 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
                 lane: lane.map(Into::into),
             },
             C::SetWeaponDrawn { drawn } => Self::SetWeaponDrawn(drawn),
+            C::CustomizeAppearance { look } => Self::CustomizeAppearance(
+                mmorpg_protocol::decode_appearance_bytes(&look)
+                    .map_err(|error| error.to_string())?,
+            ),
             C::CancelCast => Self::CancelCast,
             C::ChooseClass { class_id, sex } => Self::ChooseClass {
                 class: class_id,

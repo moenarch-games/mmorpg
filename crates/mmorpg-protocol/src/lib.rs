@@ -31,7 +31,8 @@ mod wire;
 
 pub use canonical::{decode_canonical_snapshot, encode_canonical_snapshot};
 pub use character::{
-    CHARACTER_RECORD_WIRE_VERSION, decode_character_record, encode_character_record,
+    CHARACTER_RECORD_WIRE_VERSION, decode_appearance_bytes, decode_character_record,
+    encode_appearance_bytes, encode_character_record,
 };
 pub use command::{
     CommandEnvelope, decode_command, decode_command_envelope, decode_observed_command,

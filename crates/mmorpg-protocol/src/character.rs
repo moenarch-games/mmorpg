@@ -344,6 +344,24 @@ pub(crate) fn encode_appearance(payload: &mut Vec<u8>, appearance: &Appearance) 
     payload.extend_from_slice(&face);
 }
 
+/// An appearance alone in its record layout ([`encode_appearance`]): the form the browser
+/// page hands its edited look to `mmorpg-wasm` in.
+#[must_use]
+pub fn encode_appearance_bytes(appearance: &Appearance) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(1 + 2 * PHYSIQUE_PARAMS + 3 + FACE_FEATURES);
+    encode_appearance(&mut bytes, appearance);
+    bytes
+}
+
+/// The appearance [`encode_appearance_bytes`] wrote; anything else, an unknown option code or
+/// trailing bytes, fails closed.
+pub fn decode_appearance_bytes(bytes: &[u8]) -> Result<Appearance, ProtocolError> {
+    let offset = &mut 0;
+    let appearance = decode_appearance(bytes, offset)?;
+    crate::wire::ensure_fully_consumed(bytes, *offset)?;
+    Ok(appearance)
+}
+
 pub(crate) fn decode_appearance(
     payload: &[u8],
     offset: &mut usize,

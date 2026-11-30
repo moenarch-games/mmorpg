@@ -19,8 +19,9 @@ use mmorpg_control_plane::instance::{
 };
 use mmorpg_core::redbrand_depths::{self, is_depths_zone};
 use mmorpg_core::{
-    CharacterId, CharacterLocation, ClassChoice, EphemeralCharacterBuild, Physique, PlayerId,
-    TransferId, ZoneContent, ZoneDefinition, ZoneError, ZoneId, ZoneSimulation, greyhaven_vale,
+    Appearance, CharacterId, CharacterLocation, ClassChoice, EphemeralCharacterBuild, Physique,
+    PlayerId, TransferId, ZoneContent, ZoneDefinition, ZoneError, ZoneId, ZoneSimulation,
+    greyhaven_vale,
 };
 use mmorpg_protocol::{
     ProtocolError, decode_boss_outcome, decode_canonical_snapshot, decode_observed_command,
@@ -516,6 +517,21 @@ impl LocalZoneHost {
         physique: Physique,
         holder: LeaseHolder,
     ) -> Result<PlayerId, LocalZoneError> {
+        let appearance = Appearance::DEFAULT.with_physique(physique);
+        self.enter_with_appearance(store, character_id, class, appearance, holder)
+    }
+
+    /// [`Self::enter`], creating a never-stored character with `appearance` (#1371: the look the
+    /// picker confirmed before the character's first entry; retired physique values are held
+    /// neutral). A stored character keeps its own.
+    pub fn enter_with_appearance<B: EntryBackend>(
+        &mut self,
+        store: &mut CharacterStore<B>,
+        character_id: CharacterId,
+        class: ClassChoice,
+        appearance: Appearance,
+        holder: LeaseHolder,
+    ) -> Result<PlayerId, LocalZoneError> {
         let player_id = self.next_player_id;
         let next = player_id
             .checked_add(1)
@@ -528,7 +544,7 @@ impl LocalZoneHost {
             None => self
                 .zone
                 .create_character(player_id, class)
-                .and_then(|()| self.zone.customize_physique(player_id, physique)),
+                .and_then(|()| self.zone.customize_appearance(player_id, appearance)),
         }
         .map_err(LocalZoneError::Zone)
         .and_then(|()| {
@@ -822,6 +838,73 @@ pub fn customize_stored_physique<B: EntryBackend>(
     physique: Physique,
     holder: LeaseHolder,
 ) -> Result<bool, LocalZoneError> {
+    edit_stored(store, character_id, holder, |record| {
+        record.customize_physique(physique);
+        true
+    })
+}
+
+/// The picker's look change (#1371) for a stored character outside any zone, like
+/// [`customize_stored_physique`] with `CharacterRecord::customize_appearance`.
+pub fn customize_stored_appearance<B: EntryBackend>(
+    store: &mut CharacterStore<B>,
+    character_id: &CharacterId,
+    appearance: Appearance,
+    holder: LeaseHolder,
+) -> Result<bool, LocalZoneError> {
+    edit_stored(store, character_id, holder, |record| {
+        record.customize_appearance(appearance);
+        true
+    })
+}
+
+/// The one-time migration of a browser appearance save into a stored record (#1371): a record
+/// saved before the durable look holds the default hair and face, so `saved`'s hair, hair colour
+/// and face replace them; the record's own physique (durable since #634) is kept. A record that
+/// already holds a chosen look is the authority and stays as it is. Returns whether the record
+/// changed; `false` too for a character never stored.
+pub fn migrate_stored_look<B: EntryBackend>(
+    store: &mut CharacterStore<B>,
+    character_id: &CharacterId,
+    saved: Appearance,
+    holder: LeaseHolder,
+) -> Result<bool, LocalZoneError> {
+    let unchosen = |look: &Appearance| {
+        (look.hair, look.hair_colour, look.face)
+            == (
+                Appearance::DEFAULT.hair,
+                Appearance::DEFAULT.hair_colour,
+                Appearance::DEFAULT.face,
+            )
+    };
+    if unchosen(&saved) {
+        return Ok(false);
+    }
+    let held = store
+        .committed(character_id)
+        .map_err(LocalZoneError::Store)?;
+    if held.is_none_or(|committed| !unchosen(&committed.record.appearance)) {
+        return Ok(false);
+    }
+    edit_stored(store, character_id, holder, |record| {
+        let migrated = Appearance {
+            physique: record.appearance.physique,
+            ..saved
+        };
+        record.customize_appearance(migrated);
+        true
+    })
+}
+
+/// Acquires a stored character's lease as `holder`, applies `edit` to its record and commits and
+/// releases it (only when `edit` reports a change). Returns `false`, changing nothing, for a
+/// character never stored.
+fn edit_stored<B: EntryBackend>(
+    store: &mut CharacterStore<B>,
+    character_id: &CharacterId,
+    holder: LeaseHolder,
+    edit: impl FnOnce(&mut mmorpg_core::CharacterRecord) -> bool,
+) -> Result<bool, LocalZoneError> {
     if store
         .committed(character_id)
         .map_err(LocalZoneError::Store)?
@@ -836,11 +919,11 @@ pub fn customize_stored_physique<B: EntryBackend>(
         let _ = store.release(&acquired.lease, None);
         return Ok(false);
     };
-    record.customize_physique(physique);
+    let changed = edit(&mut record);
     store
-        .release(&acquired.lease, Some(&record))
+        .release(&acquired.lease, changed.then_some(&record))
         .map_err(LocalZoneError::Store)?;
-    Ok(true)
+    Ok(changed)
 }
 
 #[cfg(test)]

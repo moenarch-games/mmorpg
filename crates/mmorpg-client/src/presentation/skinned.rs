@@ -4,6 +4,7 @@
 //! Presentation only; the authoritative body box still comes from content.
 use crate::world::{DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture, SceneDraw};
 use mmorpg_presentation::units::{
+    appearance::PlayerLook,
     chores::Chore,
     imported::{
         BEND_CLIP, BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_SCALE, BOW_DRAW_AXIS, BOW_HAND_SOCKET,
@@ -2376,6 +2377,88 @@ impl Equipment {
                 model.tint(&materials, tint);
             }
             hair
+        })
+    }
+
+    /// A player's chosen hair (#1371) on its body's [`HAIR_SOCKET`], in its colour: a hair kit
+    /// piece on the man (as [`Self::hair`]), the woman's own long hair on her; `None` when bald
+    /// or when the build lacks the piece. Imported once per figure, style and colour.
+    pub fn player_hair(look: &PlayerLook) -> Option<&'static Self> {
+        type Hairs = HashMap<(Figure, &'static str, &'static str), Option<&'static Equipment>>;
+        static HAIRS: OnceLock<Mutex<Hairs>> = OnceLock::new();
+        let entry = look.hair_entry()?;
+        let figure = look.figure;
+        *HAIRS
+            .get_or_init(Mutex::default)
+            .lock()
+            .expect("the hair cache is not poisoned")
+            .entry((figure, entry, look.tint()))
+            .or_insert_with(|| {
+                let (mut model, sockets, descriptor) = match figure {
+                    Figure::Male => (
+                        residents::kit_hair(entry)?,
+                        serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).ok()?,
+                        residents::look(Figure::Male),
+                    ),
+                    Figure::Female => {
+                        let path = garments::body_hair(figure, entry)?;
+                        let model =
+                            Model::parse(&bundle_glb(path, garments::body_files(figure)), "")
+                                .ok()?;
+                        (
+                            model,
+                            garments::sockets(figure)?.clone(),
+                            garments::descriptor(figure),
+                        )
+                    }
+                };
+                let materials = descriptor["hair"]
+                    .as_array()
+                    .and_then(|styles| styles.iter().find(|style| style["entry"] == entry))
+                    .map(|style| strings(&style["tintMaterials"]))
+                    .unwrap_or_default();
+                if let Some(colour) = garments::tint_colour(figure, look.tint()) {
+                    model.tint(&materials, colour);
+                }
+                let (joint, matrix) = socket_of(&sockets, HAIR_SOCKET)?;
+                Some(&*Box::leak(Box::new(Self {
+                    items: vec![(model, joint, matrix)],
+                    stowed: vec![None],
+                    hanging: vec![false],
+                    bow: None,
+                    sheaths: vec![None],
+                    throwables: None,
+                    crossbow: None,
+                })))
+            })
+    }
+
+    /// [`Self::loadout`] on `figure`'s generic body (#1371): the woman's weapons and props on her
+    /// own sockets, so they sit in her hands; the man's are the Ranger's.
+    pub fn loadout_on(figure: Figure, loadout: Loadout) -> &'static Self {
+        let Some(descriptor) = garments::sockets(figure).filter(|_| figure == Figure::Female)
+        else {
+            return Self::loadout(loadout);
+        };
+        static LOADOUTS: [OnceLock<Equipment>; Loadout::VARIANTS.len()] =
+            [const { OnceLock::new() }; Loadout::VARIANTS.len()];
+        let index = Loadout::VARIANTS
+            .iter()
+            .position(|&each| each == loadout)
+            .expect("every loadout is listed");
+        LOADOUTS[index].get_or_init(|| {
+            let items: Vec<_> = loadout
+                .attachments()
+                .iter()
+                .map(|at| (equipment_path(at.item), at.socket))
+                .collect();
+            let mut equipment = Self::on(descriptor, &items);
+            equipment.stowed = loadout
+                .attachments()
+                .iter()
+                .map(|at| stow_socket(at.item, at.socket).and_then(|id| socket_of(descriptor, id)))
+                .collect();
+            equipment
         })
     }
 }

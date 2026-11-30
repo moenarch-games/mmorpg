@@ -224,7 +224,7 @@ fn hood(figure: Figure) -> &'static [String] {
 }
 
 /// The clip library shared by `figure`'s outfit variants, its base family decoded once (#898).
-fn clips(figure: Figure) -> &'static ClipLibrary {
+pub(super) fn clips(figure: Figure) -> &'static ClipLibrary {
     static FEMALE: OnceLock<ClipLibrary> = OnceLock::new();
     match figure {
         Figure::Male => ranger_clips(),
@@ -239,7 +239,7 @@ fn clips(figure: Figure) -> &'static ClipLibrary {
 }
 
 /// `figure`'s cloth chain poses by clip (#500).
-fn secondary(figure: Figure) -> &'static BTreeMap<String, SecondaryPose> {
+pub(super) fn secondary(figure: Figure) -> &'static BTreeMap<String, SecondaryPose> {
     static POSES: OnceLock<Vec<BTreeMap<String, SecondaryPose>>> = OnceLock::new();
     let poses = POSES.get_or_init(|| {
         Figure::VARIANTS

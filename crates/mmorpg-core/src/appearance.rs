@@ -271,10 +271,12 @@ impl AppearanceView {
     pub const NEUTRAL_MORPH: u8 = 128;
 
     /// The normalized value of the cosmetic morph `index` (in [`crate::PhysiqueParam::COSMETIC`]
-    /// order).
+    /// order): [`Self::NEUTRAL_MORPH`] is exactly 0.5, 0 and 255 the ends.
     #[must_use]
     pub fn morph(&self, index: usize) -> f32 {
-        f32::from(self.morphs[index]) / 255.
+        let signed = ((f32::from(self.morphs[index]) - f32::from(Self::NEUTRAL_MORPH)) / 127.)
+            .clamp(-1., 1.);
+        0.5 + signed / 2.
     }
 }
 

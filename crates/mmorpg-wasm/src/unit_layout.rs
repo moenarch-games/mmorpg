@@ -19,8 +19,8 @@
 //! - unit: `words` kind code, entity id, node, body start, body end; `numbers` feet `[x, y, z]`,
 //!   centre y, yaw, label `[x, y, z]`;
 //! - imported: `words` id, kind, entity kind code, entity id, flags (`IMPORTED_*`), upper clip,
-//!   lower clip, loadout, resident, figure, variety, outfit (`preset;socket,socket`), channel
-//!   joint, chore item, chore socket, layer count, placement count, then per layer its clip and
+//!   lower clip, loadout, resident, figure, variety, outfit (`preset;socket,socket`), look
+//!   (`PlayerLook::key`, #1371), channel joint, chore item, chore socket, layer count, placement count, then per layer its clip and
 //!   mask, then per placement (`imported::placements`, #1089) its item, the socket it was dressed
 //!   on, its place's code (`Place::code`) and the place's socket or joint ([`NONE`] for none);
 //!   `numbers` feet `[x, y, z]`, yaw, pitch, height, upper time, lower time, per layer its time
@@ -36,6 +36,7 @@ use mmorpg_presentation::{
     Draw,
     units::{
         ImportedUnit, UnitFrame,
+        appearance::PlayerLook,
         imported::{Hand, Loadout, Outfit, Resident, draw_meters, placements},
     },
 };
@@ -95,6 +96,7 @@ pub struct LayoutWork {
 struct Strings {
     ids: HashMap<String, u32>,
     outfits: Vec<(Outfit, u32)>,
+    looks: Vec<(PlayerLook, u32)>,
     /// This frame's new strings, each followed by `\n`.
     fresh: String,
     fresh_count: u32,
@@ -112,6 +114,7 @@ impl Strings {
         if self.reset {
             self.ids.clear();
             self.outfits.clear();
+            self.looks.clear();
         }
     }
 
@@ -149,6 +152,17 @@ impl Strings {
             drops.join(",")
         ));
         self.outfits.push((outfit, id));
+        id
+    }
+
+    /// A player's look (#1371) as [`PlayerLook::key`], spelled out only the first time it is
+    /// seen.
+    fn look(&mut self, look: PlayerLook) -> u32 {
+        if let Some(&(_, id)) = self.looks.iter().find(|(seen, _)| *seen == look) {
+            return id;
+        }
+        let id = self.id(&look.key());
+        self.looks.push((look, id));
         id
     }
 }
@@ -407,6 +421,7 @@ impl UnitLayout {
             strings.optional(unit.resident.map(|resident| resident.figure().character())),
             unit.variety.unwrap_or(NONE),
             unit.outfit.map_or(NONE, |outfit| strings.outfit(outfit)),
+            unit.look.map_or(NONE, |look| strings.look(look)),
             strings.optional(animation.channel.map(|channel| match channel.hand {
                 Hand::Left => "hand_l",
                 Hand::Right => "hand_r",

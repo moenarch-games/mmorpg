@@ -21,6 +21,8 @@ const CHARACTER: &str = "humanoid.ranger.male";
 const FEMALE: &str = "humanoid.ranger.female";
 /// The man's generic body in underwear (#1332, `imported::Figure::body`).
 const BODY: &str = "humanoid.body.male";
+/// The woman's generic body (#1371): players of the female body base wear the garments on her.
+const FEMALE_BODY: &str = "humanoid.body.female";
 /// The figures' weapons, throwables and headwear (asset-tooling #517).
 const EQUIPMENT: &str = "humanoid.equipment";
 /// The loadout items whose sockets the native client poses specially: the Ranger's longbow
@@ -353,49 +355,87 @@ fn placed_kits(manifest_dir: &Path) {
     .expect("OUT_DIR is writable");
 }
 
-/// The man's generic body (#1332) as `body_bundle.rs`: `BODY`, the glTF path of his default
-/// entry, and its files and textures; `BODY` is empty when the release was not fetched.
+/// The man's generic body (#1332) as `body_bundle.rs` and the woman's (#1371) as
+/// `female_body_bundle.rs`.
 fn body_bundle(characters: &Path) {
-    let directory = characters.join(BODY);
+    generic_body(characters, BODY, "body_bundle.rs");
+    generic_body(characters, FEMALE_BODY, "female_body_bundle.rs");
+}
+
+/// The generic body `key` as `name`: `BODY`, the glTF path of its default entry, its
+/// `humanoid-appearance` and `humanoid-sockets`, `HAIR`, each hair entry the body authors itself
+/// (the woman's long hair and buns, #1371) in its tintable `hair-1` variant as `(key, glTF
+/// path)`, and their files and textures; `BODY` is empty when the release was not fetched.
+fn generic_body(characters: &Path, key: &str, name: &str) {
+    let directory = characters.join(key);
     if !directory
-        .join(format!("{}.index.json", BODY.replace('.', "-")))
+        .join(format!("{}.index.json", key.replace('.', "-")))
         .is_file()
     {
         println!("cargo:rerun-if-changed={}", characters.display());
         println!(
-            "cargo:warning=the {BODY} release is not fetched; players keep the Ranger figure (run scripts/fetch-bundles.sh)"
+            "cargo:warning=the {key} release is not fetched; players keep the Ranger figure (run scripts/fetch-bundles.sh)"
         );
         write(
-            "body_bundle.rs",
+            name,
             characters,
-            "pub const BODY: &str = \"\";\npub const APPEARANCE: &str = \"\";\n".into(),
+            "pub const BODY: &str = \"\";\npub const APPEARANCE: &str = \"\";\n\
+             pub const SOCKETS: &str = \"\";\npub const HAIR: &[(&str, &str)] = &[];\n"
+                .into(),
             Vec::new(),
         );
         return;
     }
-    let body = Downloads::read(characters, BODY);
-    let entry = body
-        .entry(BODY, "default")
-        .unwrap_or_else(|| panic!("{BODY} declares its default entry"));
-    let files = ["files", "textures"]
+    let body = Downloads::read(characters, key);
+    let hair: Vec<&serde_json::Value> = body
+        .entries
         .iter()
-        .flat_map(|list| entry[*list].as_array().into_iter().flatten())
+        .filter(|entry| {
+            entry["key"]
+                .as_str()
+                .is_some_and(|entry| entry.starts_with("hair."))
+                && entry["variant"] == "hair-1"
+        })
+        .collect();
+    let entry = body
+        .entry(key, "default")
+        .unwrap_or_else(|| panic!("{key} declares its default entry"));
+    let files = std::iter::once(entry)
+        .chain(hair.iter().copied())
+        .flat_map(|entry| {
+            ["files", "textures"]
+                .iter()
+                .flat_map(|list| entry[*list].as_array().into_iter().flatten())
+        })
         .filter_map(serde_json::Value::as_str)
         .filter(|name| !name.ends_with(".json"))
-        .map(|name| format!("{BODY}/{name}"))
+        .map(|name| format!("{key}/{name}"))
         .collect();
-    let path = body.gltf(BODY, "default");
-    // Its `humanoid-appearance`: the eyebrows that follow the hair tint, and the tints.
-    let appearance = directory
-        .join(format!("{BODY}.default.humanoid-appearance.json"))
-        .canonicalize()
-        .unwrap_or_else(|_| panic!("{BODY} carries its humanoid-appearance"));
+    let path = body.gltf(key, "default");
+    let hair: String = hair
+        .iter()
+        .map(|entry| {
+            let hair = entry["key"].as_str().expect("a hair entry has its key");
+            format!("({hair:?}, {:?}), ", body.gltf(hair, "hair-1"))
+        })
+        .collect();
+    // Its `humanoid-appearance` (eyebrows, tints, face and physique) and `humanoid-sockets`.
+    let descriptor = |kind: &str| {
+        directory
+            .join(format!("{key}.default.{kind}.json"))
+            .canonicalize()
+            .unwrap_or_else(|_| panic!("{key} carries its {kind}"))
+            .display()
+            .to_string()
+    };
     write(
-        "body_bundle.rs",
+        name,
         characters,
         format!(
-            "pub const BODY: &str = {path:?};\npub const APPEARANCE: &str = include_str!({:?});\n",
-            appearance.display().to_string()
+            "pub const BODY: &str = {path:?};\npub const APPEARANCE: &str = include_str!({:?});\n\
+             pub const SOCKETS: &str = include_str!({:?});\npub const HAIR: &[(&str, &str)] = &[{hair}];\n",
+            descriptor("humanoid-appearance"),
+            descriptor("humanoid-sockets"),
         ),
         files,
     );

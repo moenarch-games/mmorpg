@@ -303,6 +303,102 @@ pub fn customize_physique(
     host::customize_stored_physique(&mut store(entries), &id, physique, holder).map_err(js_error)
 }
 
+fn appearance(bytes: &[u8]) -> Result<mmorpg_core::Appearance, JsError> {
+    mmorpg_protocol::decode_appearance_bytes(bytes)
+        .map_err(|error| JsError::new(&error.to_string()))
+}
+
+/// A character's look (#1371) from the page's appearance save: hairstyle and hair colour ids
+/// (`parted`, `brown`), the face as a JSON object of feature id to option id, and the eleven
+/// fixed-point physique values. Returned as the durable appearance bytes every other call takes.
+/// An id the catalogue does not know (an older or foreign save) reads as that part's default, so
+/// a save always migrates; the physique must be valid.
+///
+/// # Errors
+///
+/// For a malformed physique or face object.
+#[wasm_bindgen(js_name = appearanceFromSave)]
+pub fn appearance_from_save(
+    hair: &str,
+    #[wasm_bindgen(js_name = hairColor)] hair_colour: &str,
+    face: &str,
+    physique: &[u16],
+) -> Result<Vec<u8>, JsError> {
+    use mmorpg_core::{Appearance, Face, FaceFeature, HairColour, HairStyle};
+    let chosen: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(face).map_err(|error| JsError::new(&error.to_string()))?;
+    let mut codes = Face::DEFAULT.codes();
+    for (feature, code) in FaceFeature::ALL.into_iter().zip(&mut codes) {
+        if let Some(option) = chosen.get(feature.key()) {
+            *code = feature.option_code(option).unwrap_or(0);
+        }
+    }
+    let look = Appearance {
+        physique: self::physique(physique)?,
+        hair: HairStyle::from_key(hair).unwrap_or_default(),
+        hair_colour: HairColour::from_key(hair_colour).unwrap_or_default(),
+        face: Face::from_codes(codes).map_err(|error| JsError::new(&error.to_string()))?,
+    };
+    Ok(mmorpg_protocol::encode_appearance_bytes(&look.cosmetic()))
+}
+
+/// The committed look of a stored character as appearance bytes, or `undefined` if it was never
+/// stored (#1371).
+#[wasm_bindgen(js_name = committedAppearance)]
+pub fn committed_appearance(
+    entries: &CharacterEntries,
+    character: &str,
+) -> Result<Option<Vec<u8>>, JsError> {
+    let id = character_id(character)?;
+    store(entries)
+        .committed(&id)
+        .map(|committed| {
+            committed.map(|committed| {
+                mmorpg_protocol::encode_appearance_bytes(&committed.record.appearance.cosmetic())
+            })
+        })
+        .map_err(|error| JsError::new(&error.to_string()))
+}
+
+/// Saves the editor's look `look` (appearance bytes) to a stored character outside any zone,
+/// under its lease at `zoneEpoch`, like [`customize_physique`] (#1371). Returns `false`, changing
+/// nothing, for a character never stored: its first entry creates it with the look.
+#[wasm_bindgen(js_name = customizeAppearance)]
+pub fn customize_appearance(
+    entries: &CharacterEntries,
+    character: &str,
+    look: &[u8],
+    #[wasm_bindgen(js_name = zoneEpoch)] zone_epoch: u64,
+) -> Result<bool, JsError> {
+    let id = character_id(character)?;
+    let look = appearance(look)?;
+    let holder = LeaseHolder {
+        zone_id: LOCAL_ZONE_ID,
+        zone_epoch,
+    };
+    host::customize_stored_appearance(&mut store(entries), &id, look, holder).map_err(js_error)
+}
+
+/// The one-time migration of the page's old appearance save (#1371) into a stored character
+/// saved before the durable look: its hair, hair colour and face replace the record's defaults
+/// and the record keeps its own physique. A record holding a chosen look is left as it is.
+/// Returns whether the record changed.
+#[wasm_bindgen(js_name = migrateSavedLook)]
+pub fn migrate_saved_look(
+    entries: &CharacterEntries,
+    character: &str,
+    look: &[u8],
+    #[wasm_bindgen(js_name = zoneEpoch)] zone_epoch: u64,
+) -> Result<bool, JsError> {
+    let id = character_id(character)?;
+    let look = appearance(look)?;
+    let holder = LeaseHolder {
+        zone_id: LOCAL_ZONE_ID,
+        zone_epoch,
+    };
+    host::migrate_stored_look(&mut store(entries), &id, look, holder).map_err(js_error)
+}
+
 /// The `combat-sounds` bundle's SoundManifest JSON with mmorpg's cues and distance curve
 /// added, the same manifest the native client plays (#447).
 #[wasm_bindgen(js_name = soundManifest)]
@@ -624,7 +720,8 @@ impl LocalZone {
     /// any earlier page. A never-stored character is created with its class
     /// (0 Warden, 1 Ranger, 2 Arcanist) and sex (0 female, 1 male); a stored
     /// one keeps its own. A never-stored character is created with the optional fixed-point
-    /// `physique` (#634), else neutral. Commands start at sequence 1. IDs are never reused.
+    /// `physique` (#634), else neutral, or with the whole optional `look` (appearance bytes,
+    /// #1371), which takes precedence. Commands start at sequence 1. IDs are never reused.
     pub fn enter(
         &mut self,
         entries: &CharacterEntries,
@@ -633,11 +730,16 @@ impl LocalZone {
         sex: u8,
         #[wasm_bindgen(js_name = zoneEpoch)] zone_epoch: u64,
         physique: Option<Vec<u16>>,
+        look: Option<Vec<u8>>,
     ) -> Result<u32, JsError> {
         let id = character_id(character)?;
         let physique = match physique {
             Some(values) => self::physique(&values)?,
             None => mmorpg_core::Physique::NEUTRAL,
+        };
+        let look = match look {
+            Some(bytes) => appearance(&bytes)?,
+            None => mmorpg_core::Appearance::DEFAULT.with_physique(physique),
         };
         let class = PlayerClass::from_code(class)
             .zip(Sex::from_code(sex))
@@ -648,7 +750,7 @@ impl LocalZone {
             zone_epoch,
         };
         self.host
-            .enter_with_physique(&mut store(entries), id, class, physique, holder)
+            .enter_with_appearance(&mut store(entries), id, class, look, holder)
             .map_err(js_error)
     }
 
@@ -1448,6 +1550,34 @@ impl UnitPresenter {
     #[wasm_bindgen(js_name = takeAudioStrings)]
     pub fn take_audio_strings(&mut self) -> String {
         self.0.take_audio_strings()
+    }
+
+    /// Draws the look `look` (bytes from [`appearance_from_save`]) on the viewer while the page
+    /// edits it (#1371); `undefined` draws the projected look again.
+    ///
+    /// # Errors
+    ///
+    /// For malformed appearance bytes.
+    #[wasm_bindgen(js_name = setViewerLook)]
+    pub fn set_viewer_look(&mut self, look: Option<Vec<u8>>) -> Result<(), JsError> {
+        let look = look.as_deref().map(appearance).transpose()?;
+        self.0.set_viewer_look(look);
+        Ok(())
+    }
+
+    /// Whether the viewer's projected look is the default one (#1371): `undefined` before its
+    /// looks sheet arrived. An online page migrates its old browser save only into a default look.
+    #[wasm_bindgen(js_name = ownLookIsDefault)]
+    #[must_use]
+    pub fn own_look_is_default(&self) -> Option<bool> {
+        self.0.own_look().map(|look| {
+            (look.hair, look.hair_colour, look.face)
+                == (
+                    mmorpg_core::AppearanceView::DEFAULT.hair,
+                    mmorpg_core::AppearanceView::DEFAULT.hair_colour,
+                    mmorpg_core::AppearanceView::DEFAULT.face,
+                )
+        })
     }
 
     /// The confirmed impacts of the projections pushed since the last call (#52, #1058):

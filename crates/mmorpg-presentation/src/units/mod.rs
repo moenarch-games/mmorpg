@@ -7,6 +7,7 @@
 //! Units stand on the shared presentation relief: a rendered position is the
 //! physics position plus `Scenery::height_at` at its XZ, never fed back.
 pub mod animation;
+pub mod appearance;
 pub mod archer;
 pub mod breakables;
 pub mod cart;
@@ -165,6 +166,9 @@ pub struct Viewer {
     pub choice: Option<ClassChoice>,
     pub headwear: Option<Hat>,
     pub preview_yaw: Option<f32>,
+    /// The look the viewer is editing (#1371): while choosing or customizing a character, the
+    /// page's own; `None` draws the projected one.
+    pub look: Option<mmorpg_core::AppearanceView>,
 }
 
 pub struct FrameInput<'a> {
@@ -217,6 +221,9 @@ pub struct ImportedUnit {
     pub outfit: Option<Outfit>,
     /// The living viewer wears their headwear on the posed head (see [`UnitPresenter::headwear`]).
     pub headwear: Option<Look>,
+    /// A player's resolved look (#1371): its body, hair, face and cosmetic morphs, the same for
+    /// every client and viewer; residents, animals and a shifted Druid have none.
+    pub look: Option<appearance::PlayerLook>,
     /// How far the loose gear on [`sway::hangs`] sockets swings this frame (Atlas 6.6.39); at
     /// rest it hangs as authored.
     pub swing: sway::Swing,
@@ -2249,6 +2256,25 @@ impl UnitPresenter {
                         EntityRef::Player(_) if !shifted => class.map(|c| {
                             Outfit::new(c.class, self.equipment.as_ref().filter(|_| viewer))
                         }),
+                        _ => None,
+                    },
+                    look: match entity {
+                        EntityRef::Player(id) if !shifted && kind == Kind::Ranger => {
+                            let body = if viewer {
+                                input.viewer.choice.or(class)
+                            } else {
+                                class
+                            };
+                            body.map(|body| {
+                                let projected = snapshot
+                                    .looks
+                                    .binary_search_by_key(&id, |look| look.player)
+                                    .ok()
+                                    .map(|at| &snapshot.looks[at].look);
+                                let edited = input.viewer.look.as_ref().filter(|_| viewer);
+                                appearance::PlayerLook::resolve(body.sex, edited.or(projected))
+                            })
+                        }
                         _ => None,
                     },
                     headwear: (viewer && !dead && !shifted).then(|| {
