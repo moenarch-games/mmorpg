@@ -242,7 +242,7 @@ fn floor_q10(x: i32, z: i32) -> i64 {
 fn ellipse_floor(x: i32, z: i32, radius_x: i64, radius_z: i64, shoulder: i64) -> i64 {
     let nx = i64::from(x) * 1_024 / radius_x;
     let nz = i64::from(z) * 1_024 / radius_z;
-    let distance = (nx * nx + nz * nz).isqrt();
+    let distance = crate::trig::isqrt((nx * nx + nz * nz).unsigned_abs()).cast_signed();
     let rise = ((distance - 1_024) * 1_024 / (shoulder - 1_024)).clamp(0, 1_024);
     // A shallow foot and shoulder frame a steeper middle rock face.
     let rock = if rise < 256 {
@@ -316,7 +316,7 @@ fn ridge(x: i32, z: i32, terrace: i32) -> i32 {
     let radius = |dx: i32, dz: i32, rx: i64, rz: i64| {
         let a = i64::from(dx) * 1024 / rx;
         let b = i64::from(dz) * 1024 / rz;
-        (a * a + b * b).isqrt()
+        crate::trig::isqrt((a * a + b * b).unsigned_abs()).cast_signed()
     };
     // Composed rock spurs give the basin an uneven skyline at the scale of the village.
     // Each tuple is a summit, its elliptical footprint and height above the old rim, in cm.

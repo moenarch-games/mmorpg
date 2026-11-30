@@ -82,7 +82,7 @@ pub fn waters() -> [WaterVolume; 3] {
 fn distance(points: &[[i32; 2]], x: i32, z: i32) -> i32 {
     let squared =
         crate::reach::polyline_distance_squared([x, z], points).unwrap_or(i128::MAX as u128);
-    squared.isqrt().min(i32::MAX as u128) as i32
+    crate::trig::isqrt_wide(squared).min(i32::MAX as u128) as i32
 }
 
 /// Clear scenery relief and trunk placement from the authored water banks too.

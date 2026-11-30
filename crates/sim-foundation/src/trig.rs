@@ -139,10 +139,27 @@ pub const fn checked_scale(magnitude: i32, unit: i32) -> Option<i32> {
 
 /// Floor of the square root: the largest `r` with `r² ≤ value`, exact for
 /// every `u64`. Integer normalisation divides by it, so no floating point
-/// decides a length.
+/// decides a length: the correctly rounded `f64` root only seeds it, within one
+/// of the answer, and integer steps settle it (#855: `u64::isqrt` is a software
+/// loop in WASM, a quarter of a second of the browser's world build).
 #[must_use]
-pub const fn isqrt(value: u64) -> u64 {
-    value.isqrt()
+pub fn isqrt(value: u64) -> u64 {
+    const MAX: u64 = u32::MAX as u64;
+    let mut root = ((value as f64).sqrt() as u64).min(MAX);
+    // `root ≤ 2³² − 1`, so neither square overflows.
+    while root * root > value {
+        root -= 1;
+    }
+    while root < MAX && (root + 1) * (root + 1) <= value {
+        root += 1;
+    }
+    root
+}
+
+/// [`isqrt`] for a `u128`: the same seeded root below 2⁶⁴, `u128::isqrt` above.
+#[must_use]
+pub fn isqrt_wide(value: u128) -> u128 {
+    u64::try_from(value).map_or_else(|_| value.isqrt(), |value| u128::from(isqrt(value)))
 }
 
 /// The XZ point `distance` units from `anchor` along `yaw`, saturating at the `i32` range (an
@@ -164,8 +181,8 @@ pub const fn point_along(anchor: [i32; 2], yaw: u16, distance: i32) -> [i32; 2] 
 pub const fn xz_length(x: i32, z: i32) -> u64 {
     let x = x.unsigned_abs() as u64;
     let z = z.unsigned_abs() as u64;
-    // Each square is at most 2^62, so the sum fits u64.
-    isqrt(x * x + z * z)
+    // Each square is at most 2^62, so the sum fits u64. `u64::isqrt`, as `const` callers need.
+    (x * x + z * z).isqrt()
 }
 
 /// The yaw whose [`direction`] is nearest to the XZ vector `(x, z)`, or `None`
@@ -234,6 +251,23 @@ mod tests {
             let root = u128::from(isqrt(value));
             assert!(root * root <= u128::from(value), "{value}");
             assert!((root + 1) * (root + 1) > u128::from(value), "{value}");
+        }
+        // Around every square the f64 seed rounds across, and spread over the whole range (#855).
+        let mut state = 0x855_u64;
+        for step in 0..200_000_u64 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let square = (state >> 32).pow(2);
+            let value = match step % 4 {
+                0 => state,
+                1 => square,
+                2 => square.saturating_sub(1),
+                _ => state >> (step % 64),
+            };
+            assert_eq!(isqrt(value), value.isqrt(), "{value}");
+            let wide = u128::from(value) << (step % 70);
+            assert_eq!(isqrt_wide(wide), wide.isqrt(), "{wide}");
         }
         assert_eq!(xz_length(3, -4), 5);
         assert_eq!(xz_length(i32::MIN, i32::MIN), 3_037_000_499);

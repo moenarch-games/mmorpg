@@ -99,7 +99,7 @@ impl Water {
         let dz = i128::from(z) - i128::from(self.centre[1]);
         let (rx, rz) = (i128::from(self.radii[0]), i128::from(self.radii[1]));
         let squared = (dx * dx * rz * rz + dz * dz * rx * rx) * (1 << 20) / (rx * rx * rz * rz);
-        i64::try_from(squared.isqrt()).unwrap_or(i64::MAX)
+        i64::try_from(crate::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i64::MAX)
     }
 
     /// How far (units) the bed lies below the shore at `(x, z)`.
@@ -361,7 +361,7 @@ fn wetlands(x: i32, z: i32) -> i64 {
         x64 - i64::from(LAKE.centre[0]),
         z64 - i64::from(LAKE.centre[1]),
     );
-    let radius = (dx * dx + dz * dz).isqrt();
+    let radius = crate::trig::isqrt((dx * dx + dz * dz).unsigned_abs()).cast_signed();
     let island = i64::from(ISLAND_Y) - (radius - ISLAND_RADIUS).max(0) / 2;
     ground.max(island)
 }

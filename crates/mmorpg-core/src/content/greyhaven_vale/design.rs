@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
+use crate::trig::isqrt;
 use crate::{Terrain, WaterChannel, WaterVolume};
 
 const DESIGN: &str = include_str!(concat!(
@@ -263,7 +264,7 @@ fn curved(points: &[[f64; 2]]) -> Vec<[i32; 2]> {
 
 fn length(a: [i32; 2], b: [i32; 2]) -> i64 {
     let (dx, dz) = (i64::from(b[0] - a[0]), i64::from(b[1] - a[1]));
-    i64::try_from((dx * dx + dz * dz).unsigned_abs().isqrt()).unwrap_or(0)
+    i64::try_from(isqrt((dx * dx + dz * dz).unsigned_abs())).unwrap_or(0)
 }
 
 /// A river cut into reaches of one surface each, the lowest along the reach so the water never
@@ -793,7 +794,7 @@ fn nearest_point(points: &[[i32; 2]], x: i32, z: i32) -> Option<(i64, [i32; 2])>
             ];
             let (dx, dz) = (i64::from(x - point[0]), i64::from(z - point[1]));
             (
-                i64::try_from((dx * dx + dz * dz).unsigned_abs().isqrt()).unwrap_or(i64::MAX),
+                i64::try_from(isqrt((dx * dx + dz * dz).unsigned_abs())).unwrap_or(i64::MAX),
                 point,
             )
         })
@@ -833,7 +834,7 @@ fn segment_distance2(a: [i32; 2], b: [i32; 2], x: i32, z: i32) -> (u64, i64) {
 
 /// The distance (units) of a squared distance from [`segment_distance2`].
 fn root(distance2: u64) -> i64 {
-    i64::try_from(distance2.isqrt()).unwrap_or(i64::MAX)
+    i64::try_from(isqrt(distance2)).unwrap_or(i64::MAX)
 }
 
 /// Polyline segments bucketed on a coarse grid, so a point finds the lines near it quickly.

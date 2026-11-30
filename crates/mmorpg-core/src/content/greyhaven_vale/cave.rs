@@ -161,7 +161,7 @@ pub fn climbable_rock() -> Vec<(u32, crate::Grip)> {
 pub fn approach_ground(x: i32, z: i32, base: i32) -> i32 {
     let dx = i64::from(x - 6400) * 1024 / 4200;
     let dz = i64::from(z + 13800) * 1024 / 3700;
-    let r = (dx * dx + dz * dz).isqrt();
+    let r = crate::trig::isqrt((dx * dx + dz * dz).unsigned_abs()).cast_signed();
     let weight = ((1400 - r) * 1024 / 376).clamp(0, 1024);
     base.max((i64::from(GREYFANG.floor_y) * weight / 1024) as i32)
 }

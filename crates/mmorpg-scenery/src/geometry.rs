@@ -57,11 +57,7 @@ fn segment_squared(point: [i32; 2], a: [i32; 2], b: [i32; 2]) -> u128 {
 
 /// The root of a squared distance, rounded down to whole units.
 fn root(squared: u128) -> i64 {
-    match u64::try_from(squared) {
-        Ok(narrow) => i64::try_from(narrow.isqrt()),
-        Err(_) => i64::try_from(squared.isqrt()),
-    }
-    .unwrap_or(i64::MAX)
+    i64::try_from(mmorpg_core::trig::isqrt_wide(squared)).unwrap_or(i64::MAX)
 }
 
 /// Distance from `point` to a polyline: the least of its segments' distances. The root rises
@@ -124,7 +120,7 @@ impl Ellipse {
         let rx = i128::from(self.radii[0]);
         let rz = i128::from(self.radii[1]);
         let squared = dx * dx * rz * rz + dz * dz * rx * rx;
-        i128::try_from(squared.unsigned_abs().isqrt()).unwrap_or(i128::MAX)
+        i128::try_from(mmorpg_core::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i128::MAX)
     }
 
     fn scale(self) -> i128 {
@@ -134,7 +130,7 @@ impl Ellipse {
 
 #[must_use]
 pub fn isqrt(value: i64) -> i64 {
-    i64::try_from(value.unsigned_abs().isqrt()).unwrap_or(i64::MAX)
+    i64::try_from(mmorpg_core::trig::isqrt(value.unsigned_abs())).unwrap_or(i64::MAX)
 }
 
 /// SplitMix64: a fixed integer hash, identical on every platform (one owner, #1281).
