@@ -137,6 +137,7 @@ pub fn material(c: u32, glow: bool) -> Material {
         unlit: false,
         double_sided: false,
         ground: None,
+        water: None,
     }
 }
 pub fn emissive(c: u32) -> bool {

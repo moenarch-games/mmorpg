@@ -4869,7 +4869,7 @@ dependencies = [
 [[package]]
 name = "render-engine"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/render-engine.git?branch=main#c8e2c0339b2eb1d60becf8cc6a8fb9680c2a4a28"
+source = "git+https://github.com/moritzbrantner/render-engine.git?branch=main#dd819042f3f07bbae527ced7c36137707216bba2"
 dependencies = [
  "bevy_mikktspace",
  "bytemuck",

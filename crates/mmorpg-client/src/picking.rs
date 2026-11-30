@@ -311,6 +311,7 @@ mod tests {
                 unlit: false,
                 double_sided: true,
                 ground: None,
+                water: None,
                 texture: None,
             },
             skin: None,

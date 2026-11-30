@@ -46,6 +46,7 @@ mod terrain;
 pub mod terrain_patch;
 pub mod tiles;
 pub mod units;
+pub mod water;
 pub mod world_dressing;
 
 use std::sync::Arc;
@@ -69,6 +70,9 @@ pub struct Material {
     pub double_sided: bool,
     /// The textured ground layer this terrain draw shows, or `None` for a plain material.
     pub ground: Option<ground::Ground>,
+    /// A water surface (#1342): drawn with the renderer's water material, which shows the
+    /// opaque bed through it by depth; `color` and `opacity` are then unused.
+    pub water: Option<water::Water>,
 }
 
 /// One draw: immutable shared geometry, a column-major model matrix and a material.

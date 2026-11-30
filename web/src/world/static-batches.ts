@@ -3,6 +3,7 @@ import { LitMaterial } from "@moritzbrantner/three-lighting";
 import type { RendererMaterialRequest, RendererSceneNode } from "@moritzbrantner/three-d-renderer";
 import { presentationMaterial } from "./lighting";
 import type { GroupBuffers, GroupStreamSource, SceneryScene, StaticBatch } from "./scenery-nodes";
+import { WaterSurfaces } from "./water";
 import { freeHandle } from "./zone-lifecycle";
 
 /**
@@ -579,7 +580,8 @@ function groupGeometry({ positions, normals, colors, indices }: GroupBuffers): T
  * [`GrowingBatch`]es as the shared Rust `GroupStream` says, a few per frame: a group's draw is one instance, its colour an
  * instance colour over a white `presentationMaterial`, its opaque casters in the shared shadow batches, so the few
  * materials left are the emissive and double-sided variants. Animated parts are built once in [`StaticBatches`] and only
- * their matrices move. Only water, which blends, stays a renderer node. [`show`] follows a `SceneryFrame`'s nodes: its
+ * their matrices move. Streams and lakes are [`WaterSurfaces`] (#1342); only the other blended surfaces (waterfall,
+ * ice, tar) stay renderer nodes. [`show`] follows a `SceneryFrame`'s nodes: its
  * distance and kit culling, and where the animated parts move.
  */
 export class BatchedScenery {
@@ -597,12 +599,13 @@ export class BatchedScenery {
   readonly #animated = new StaticBatches("static-scene:animated");
   readonly #animatedDraws: BatchedDraw[];
   readonly #water: number;
+  readonly #waterSurfaces: WaterSurfaces;
   /** Per animated node the model matrix it was last drawn at. */
   readonly #placed: Float32Array;
   readonly #matrix = new THREE.Matrix4();
   #disposed = false;
 
-  constructor(scene: Pick<SceneryScene, "batches" | "instanceBatches" | "water" | "animated">, stream: GroupStreamSource) {
+  constructor(scene: Pick<SceneryScene, "batches" | "instanceBatches" | "water" | "animated"> & Partial<Pick<SceneryScene, "waterSurfaces">>, stream: GroupStreamSource) {
     this.#scene = scene;
     this.#stream = stream;
     this.root.name = "static-scene";
@@ -624,6 +627,9 @@ export class BatchedScenery {
     this.#placed = new Float32Array(this.#animatedDraws.length * 16).fill(Number.NaN);
     this.#animated.build();
     this.root.add(this.#animated.root);
+    // Streams and lakes (#1342): the water material's own meshes, drawn after the opaque scene they show through.
+    this.#waterSurfaces = new WaterSurfaces(scene.waterSurfaces ?? []);
+    this.root.add(this.#waterSurfaces.root);
   }
 
   /**
@@ -758,6 +764,7 @@ export class BatchedScenery {
     for (const material of this.#materials.values()) { material.dispose(); }
     this.#materials.clear();
     freeHandle(this.#stream);
+    this.#waterSurfaces.dispose();
     this.root.clear();
   }
 }

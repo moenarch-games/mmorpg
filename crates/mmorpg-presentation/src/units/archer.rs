@@ -187,6 +187,7 @@ pub fn nodes(_resources: &mut Resources, id: &str, root: Frame, l: Look, bob: f6
                     unlit: false,
                     double_sided: false,
                     ground: None,
+                    water: None,
                 },
             }
         })

@@ -7,14 +7,14 @@
 //! - **geometries**: one entry per distinct resource, with offsets into
 //!   [`vertices`] (positions, then normals, then linear vertex colours when
 //!   `colored`, three floats per vertex each; then, for a textured ground layer (#525),
-//!   texture coordinates and tangents when `textured`, two and four floats per vertex, and
-//!   weights when `weighted`, one per vertex) and [`indices`];
+//!   or a stream's water surface (#1342), texture coordinates and tangents when `textured`,
+//!   two and four floats per vertex, and weights when `weighted`, one per vertex) and [`indices`];
 //! - **groups**: static colour batches (`instanced: false`, one draw) and
 //!   instance groups (one draw per placement), with their cull class and XZ
 //!   bounds; each draw names its geometry, a model matrix index into
 //!   [`models`] (16 column-major floats) and its material;
-//! - **water** draws and **animated** parts, whose matrices [`motion`]
-//!   computes per frame.
+//! - **water** draws (a water surface's draw carries its `water` material, #1342) and
+//!   **animated** parts, whose matrices [`motion`] computes per frame.
 //!
 //! Geometry is built once per page; nothing here is gameplay, and the local
 //! zone host never reads it.
@@ -246,6 +246,27 @@ struct DrawEntry<'a> {
     /// The textured ground layer a terrain draw shows (#525).
     #[serde(skip_serializing_if = "Option::is_none")]
     ground: Option<GroundEntry>,
+    /// A water surface's material (#1342), as three-lighting `WaterParameters`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    water: Option<WaterEntry>,
+}
+
+/// `mmorpg_presentation::water::Water` as three-lighting `WaterParameters`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WaterEntry {
+    absorption: [f32; 3],
+    scattering: [f32; 3],
+    flow: [f32; 2],
+    /// `"uv"` or `"world"`.
+    flow_space: &'static str,
+    ripple_scale: f32,
+    ripple_strength: f32,
+    ripple_drift: f32,
+    perceptual_roughness: f32,
+    refraction: f32,
+    fallback_depth: f32,
+    double_sided: bool,
 }
 
 #[derive(Serialize)]
@@ -325,6 +346,19 @@ impl<'a> Buffers<'a> {
             ground: material.ground.map(|ground| GroundEntry {
                 layer: ground.layer.name(),
                 overlay: ground.overlay,
+            }),
+            water: material.water.map(|w| WaterEntry {
+                absorption: w.absorption,
+                scattering: w.scattering,
+                flow: w.flow,
+                flow_space: if w.along_uv { "uv" } else { "world" },
+                ripple_scale: w.ripple_scale,
+                ripple_strength: w.ripple_strength,
+                ripple_drift: w.ripple_drift,
+                perceptual_roughness: w.perceptual_roughness,
+                refraction: w.refraction,
+                fallback_depth: w.fallback_depth,
+                double_sided: material.double_sided,
             }),
         }
     }

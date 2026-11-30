@@ -20,6 +20,8 @@ pub struct DrawMaterial {
     /// An imported animal's glTF base-colour texture (#1001), sampled per fragment at the
     /// mesh's UVs; its vertex colours then hold only the material's colour factor.
     pub texture: Option<DrawTexture>,
+    /// A water surface (#1342): render-engine's `WaterMaterial` with this preset.
+    pub water: Option<mmorpg_presentation::water::Water>,
 }
 
 /// An imported model's base-colour texture and its material's authored roughness, uploaded
@@ -499,6 +501,7 @@ fn material(
             alpha: geometry.alpha.iter().map(|&a| a as f32).collect(),
         }),
         texture: None,
+        water: material.water,
     }
 }
 

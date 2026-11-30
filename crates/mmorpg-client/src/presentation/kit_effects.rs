@@ -326,6 +326,7 @@ impl Effect {
                     unlit: false,
                     double_sided: part.double_sided,
                     ground: None,
+                    water: None,
                     texture: None,
                 },
                 skin: None,

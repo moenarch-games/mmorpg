@@ -416,6 +416,7 @@ impl Tiles {
                             model: matrix(ID),
                             material: Material {
                                 ground: Some(ground),
+                                water: None,
                                 ..material(0xffffff, false)
                             },
                         }
@@ -528,6 +529,7 @@ impl Tiles {
             model: matrix(ID),
             material: Material {
                 ground: Some(ground),
+                water: None,
                 ..material(0xffffff, false)
             },
         }

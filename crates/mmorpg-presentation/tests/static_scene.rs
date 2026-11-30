@@ -213,7 +213,29 @@ fn every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_sce
             draw.id
         );
     }
-    assert!(scene.water.iter().all(|draw| draw.material.opacity < 1.));
+    // Streams and lakes are water surfaces (#1342): flat, facing up, a stream's UVs and tangents
+    // per vertex for its current; the other surfaces on the water list (waterfall, ice, tar) blend.
+    for draw in &scene.water {
+        let g = &draw.geometry;
+        match draw.material.water {
+            Some(water) => {
+                assert!(g.n.iter().all(|n| *n == [0., 1., 0.]), "{}", draw.id);
+                let uvs = if water.along_uv { g.p.len() } else { 0 };
+                assert_eq!((g.uv.len(), g.tangents.len()), (uvs, uvs), "{}", draw.id);
+            }
+            None => assert!(draw.material.opacity < 1., "{}", draw.id),
+        }
+    }
+    assert!(
+        scene
+            .water
+            .iter()
+            .any(|draw| draw.material.water.is_some_and(|w| w.along_uv))
+            && scene
+                .water
+                .iter()
+                .any(|draw| draw.material.water.is_some_and(|w| !w.along_uv))
+    );
     assert!(
         scene
             .groups

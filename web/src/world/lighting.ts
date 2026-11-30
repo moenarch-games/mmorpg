@@ -162,7 +162,8 @@ export function litObject<T extends THREE.Object3D>(root: T): T {
  * One frame's lighting inputs: the hour, whether the atmosphere draws the sky (the world) or the page shows through
  * (the selection stage), the fog colour (`#rrggbb`, null for none) and the point lights.
  */
-export type LightingFrame = { hour: number; sky: boolean; interior: number; fog: string | null; pointLights: Float32Array | null };
+/** `seconds`: the presentation clock water ripples move with (#1342, three-lighting `Lighting.time`); 0 when omitted. */
+export type LightingFrame = { hour: number; sky: boolean; interior: number; fog: string | null; pointLights: Float32Array | null; seconds?: number };
 
 const negate = ([x, y, z]: Vec3): Vec3 => [-x, -y, -z];
 
@@ -229,6 +230,7 @@ export class GreyhavenLighting {
     const light = sceneLight(sun[1], frame.interior, frame.sky);
     const { transmission } = light;
     lighting.ev100 = light.ev100;
+    lighting.time = frame.seconds ?? 0;
     const shadows = light.sunShadows ? SUN_SHADOWS : null;
     this.#sunShadow = null;
     if (this.drawsSky) {

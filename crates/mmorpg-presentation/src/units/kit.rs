@@ -191,6 +191,7 @@ impl Resources {
                 unlit: false,
                 double_sided: false,
                 ground: None,
+                water: None,
             },
         }
     }
@@ -227,6 +228,7 @@ impl Resources {
                 unlit: false,
                 double_sided: false,
                 ground: None,
+                water: None,
             },
         }
     }

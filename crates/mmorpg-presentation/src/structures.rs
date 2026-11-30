@@ -231,6 +231,7 @@ impl Structures {
                 unlit: false,
                 double_sided: false,
                 ground: None,
+                water: None,
             },
         }
     }
