@@ -9,6 +9,7 @@ pub mod audio;
 pub mod autopilot;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bindings;
+pub mod bundled;
 pub mod camera;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod controls;

@@ -1505,12 +1505,12 @@ pub(super) fn building_draws_of(bundle: &str) -> &'static [(&'static str, Vec<Sc
     static MONUMENTS: OnceLock<BuildingDraws> = OnceLock::new();
     match bundle {
         "monuments.kit" => MONUMENTS
-            .get_or_init(|| building_draws(monuments_bundle::ENTRIES, monuments_bundle::FILES)),
+            .get_or_init(|| building_draws(monuments_bundle::ENTRIES, monuments_bundle::files())),
         "greyhaven.inn" => {
-            INN.get_or_init(|| building_draws(inn_bundle::ENTRIES, inn_bundle::FILES))
+            INN.get_or_init(|| building_draws(inn_bundle::ENTRIES, inn_bundle::files()))
         }
         "greyhaven.marshal-house" => MARSHAL_HOUSE.get_or_init(|| {
-            building_draws(marshal_house_bundle::ENTRIES, marshal_house_bundle::FILES)
+            building_draws(marshal_house_bundle::ENTRIES, marshal_house_bundle::files())
         }),
         _ => &[],
     }
@@ -1525,7 +1525,7 @@ pub(super) fn outpost_draws(entry: &str) -> &'static [SceneDraw] {
     if entry.starts_with("greyhaven.fort.") {
         static FORT: OnceLock<BuildingDraws> = OnceLock::new();
         return FORT
-            .get_or_init(|| building_draws(fort_bundle::ENTRIES, fort_bundle::FILES))
+            .get_or_init(|| building_draws(fort_bundle::ENTRIES, fort_bundle::files()))
             .iter()
             .find(|(key, _)| *key == entry)
             .map_or(&[], |(_, draws)| draws.as_slice());
@@ -1536,7 +1536,7 @@ pub(super) fn outpost_draws(entry: &str) -> &'static [SceneDraw] {
             outpost_bundle::ENTRIES
                 .iter()
                 .map(|&(entry, path)| {
-                    let model = Model::parse(&bundle_glb(path, outpost_bundle::FILES), "")
+                    let model = Model::parse(&bundle_glb(path, outpost_bundle::files()), "")
                         .expect("an Outpost kit entry is valid glTF");
                     let draws =
                         model.draws_placed(entry, three_d_animation::Mat4::IDENTITY, &[], None);
@@ -1601,13 +1601,13 @@ pub(super) fn ambient_model(key: &str) -> Option<&'static AmbientModel> {
         .get_or_init(|| {
             let ambient = ambient_bundle::ENTRIES
                 .iter()
-                .map(|entry| (entry, ambient_bundle::FILES));
+                .map(|entry| (entry, ambient_bundle::files()));
             let farm = farm_bundle::ENTRIES
                 .iter()
-                .map(|entry| (entry, farm_bundle::FILES));
+                .map(|entry| (entry, farm_bundle::files()));
             let wild = wild_bundle::ENTRIES
                 .iter()
-                .map(|entry| (entry, wild_bundle::FILES));
+                .map(|entry| (entry, wild_bundle::files()));
             ambient
                 .chain(farm)
                 .chain(wild)
@@ -2343,7 +2343,9 @@ impl Equipment {
                         .iter()
                         .find(|(entry, _)| *entry == id)
                         .map(|&(_, path)| path)
-                        .filter(|&path| ranger_bundle::FILES.iter().any(|(file, _)| *file == path));
+                        .filter(|&path| {
+                            ranger_bundle::files().iter().any(|(file, _)| *file == path)
+                        });
                     legacy.map_or_else(|| Self::of(&[]), |path| Self::of(&[(path, HAIR_SOCKET)]))
                 },
                 Self::on_head_hair,
@@ -2701,7 +2703,7 @@ impl Equipment {
 }
 
 fn ranger_file(path: &str) -> &'static [u8] {
-    ranger_bundle::FILES
+    ranger_bundle::files()
         .iter()
         .find(|(name, _)| *name == path)
         .map(|(_, bytes)| *bytes)
@@ -2710,7 +2712,7 @@ fn ranger_file(path: &str) -> &'static [u8] {
 
 /// The male figure's (or an item's) published entry at glTF `path`, as one GLB (#866).
 fn ranger_model(path: &str) -> Vec<u8> {
-    bundle_glb(path, ranger_bundle::FILES)
+    bundle_glb(path, ranger_bundle::files())
 }
 
 /// The male figure's shared clip library (#898), its base family decoded once.
@@ -2735,7 +2737,7 @@ fn source(kind: Kind) -> std::borrow::Cow<'static, [u8]> {
         .iter()
         .find(|(entry, _)| *entry == key)
         .expect("the wildlife bundle carries every beast");
-    bundle_glb(path, wild_bundle::FILES).into()
+    bundle_glb(path, wild_bundle::files()).into()
 }
 
 /// The parsed model of `kind`, imported once per process on first use.

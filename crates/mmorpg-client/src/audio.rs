@@ -71,7 +71,7 @@ impl AudioSettingsAdapter for AudioPreferences {}
 ///
 /// The embedded bundle's manifest is malformed.
 pub fn manifest() -> Result<SoundManifest, String> {
-    let bundle = bundle::FILES
+    let bundle = bundle::files()
         .iter()
         .find(|(path, _)| *path == bundle::MANIFEST)
         .map(|(_, bytes)| String::from_utf8_lossy(bytes))
@@ -98,7 +98,7 @@ impl GameAudio {
         let backend = KiraBackend::new()
             .inspect_err(|error| eprintln!("audio disabled: {error}"))
             .ok()
-            .map(|backend| backend.with_embedded_clips(bundle::FILES.iter().copied()));
+            .map(|backend| backend.with_embedded_clips(bundle::files().iter().copied()));
         Some(Self {
             director: Director::new(manifest, DirectorConfig::default()),
             backend,
@@ -214,7 +214,10 @@ mod tests {
                 ..
             } = command
             {
-                assert!(bundle::FILES.iter().any(|(path, _)| *path == url), "{url}");
+                assert!(
+                    bundle::files().iter().any(|(path, _)| *path == url),
+                    "{url}"
+                );
             }
         }
     }

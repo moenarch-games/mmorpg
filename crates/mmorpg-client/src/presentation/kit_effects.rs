@@ -340,10 +340,10 @@ fn effects() -> &'static BTreeMap<&'static str, Effect> {
     EFFECTS.get_or_init(|| {
         let strikes = strike_bundle::ENTRIES
             .iter()
-            .map(|entry| (entry, strike_bundle::FILES));
+            .map(|entry| (entry, strike_bundle::files()));
         let spells = spell_bundle::ENTRIES
             .iter()
-            .map(|entry| (entry, spell_bundle::FILES));
+            .map(|entry| (entry, spell_bundle::files()));
         strikes
             .chain(spells)
             .map(|(&(key, path), files)| {

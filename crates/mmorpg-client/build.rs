@@ -5,6 +5,9 @@
 //! Outpost building kit (#420), the settlement props (#421) and Greyhaven's trees, rocks and bushes
 //! (#49), their ground layer materials (#525) and the strike and spell effects (#894) keep the
 //! manifest/resource embedding path.
+//!
+//! Release builds and wasm32 embed the bundle files; dev and test builds list them and read them
+//! from `web/public/` at first use (#1326, [`embed`]), so their binaries stay small.
 #[path = "build/warden_icons.rs"]
 mod warden_icons;
 
@@ -62,7 +65,25 @@ const CRAG: [&str; 5] = [
     "crag.kit.outcrop-talus-2",
 ];
 
+/// Forces embedding in a dev or test build when set to `1`.
+const EMBED_BUNDLES: &str = "MMORPG_EMBED_BUNDLES";
+
+/// Whether `FILES` embeds the bundle bytes (#1326): in release-based profiles (`release`, the
+/// packaged game's `dist`, `cargo test --release`), on wasm32, which has no file system, and when
+/// [`EMBED_BUNDLES`] is `1`. Dev and test builds otherwise read the files from `web/public/` on
+/// first use: every client test binary embedding the bundles made the debug build tens of GB.
+fn embed() -> bool {
+    env::var("PROFILE").as_deref() == Ok("release")
+        || env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
+        || env::var(EMBED_BUNDLES).as_deref() == Ok("1")
+}
+
 fn main() {
+    println!("cargo:rerun-if-env-changed={EMBED_BUNDLES}");
+    println!("cargo::rustc-check-cfg=cfg(mmorpg_embedded_bundles)");
+    if embed() {
+        println!("cargo:rustc-cfg=mmorpg_embedded_bundles");
+    }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let art = manifest_dir.join("../../web/assets/warden-icons");
     println!("cargo:rerun-if-changed={}", art.display());
@@ -320,7 +341,7 @@ fn placed_kits(manifest_dir: &Path) {
              mod descriptor_{index} {{ include!(concat!(env!(\"OUT_DIR\"), \"/placed_kit_{index}_descriptor.rs\")); }}\n"
         ));
         kits.push_str(&format!(
-            "    Kit {{ entries: bundle_{index}::ENTRIES, files: bundle_{index}::FILES, descriptor: descriptor_{index}::DESCRIPTOR }},\n"
+            "    Kit {{ entries: bundle_{index}::ENTRIES, files: bundle_{index}::files, descriptor: descriptor_{index}::DESCRIPTOR }},\n"
         ));
     }
     kits.push_str("];\n");
@@ -680,21 +701,37 @@ fn static_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: boo
     write(name, bundle, code, files);
 }
 
-/// Appends `FILES` (every bundle file, embedded) to `code` and writes it to `OUT_DIR/name`.
+/// Appends `files()` (every bundle file, `crate::bundled::Files`) to `code` and writes it to
+/// `OUT_DIR/name`: the files embedded when [`embed`], otherwise read on its first call.
 fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>) {
     files.sort();
     files.dedup();
-    code.push_str("pub const FILES: &[(&str, &[u8])] = &[\n");
+    let embed = embed();
+    code.push_str(if embed {
+        "const FILES: crate::bundled::Files = &[\n"
+    } else {
+        "static FILES: std::sync::OnceLock<crate::bundled::Files> = std::sync::OnceLock::new();\n\
+         const PATHS: &[(&str, &str)] = &[\n"
+    });
     for file in &files {
         let absolute = bundle.join(file).canonicalize().unwrap_or_else(|error| {
             panic!("bundle file {file} is missing ({error}); run scripts/fetch-bundles.sh")
         });
-        code.push_str(&format!(
-            "    ({file:?}, include_bytes!({:?})),\n",
-            absolute.display().to_string()
-        ));
+        let absolute = absolute.display().to_string();
+        code.push_str(&if embed {
+            format!("    ({file:?}, include_bytes!({absolute:?})),\n")
+        } else {
+            format!("    ({file:?}, {absolute:?}),\n")
+        });
     }
     code.push_str("];\n");
+    code.push_str(if embed {
+        "/// Every bundle file by its bundle path, embedded.\n\
+         pub fn files() -> crate::bundled::Files {\n    FILES\n}\n"
+    } else {
+        "/// Every bundle file by its bundle path, read from `web/public/` on the first call.\n\
+         pub fn files() -> crate::bundled::Files {\n    FILES.get_or_init(|| crate::bundled::read(PATHS))\n}\n"
+    });
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it")).join(name);
     fs::write(out, code).expect("OUT_DIR is writable");
 }
