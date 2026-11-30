@@ -601,6 +601,7 @@ impl Model {
                             id,
                             data,
                             roughness: pbr.roughness_factor(),
+                            metallic: 0.,
                             normal: None,
                         })
                     });
@@ -1279,10 +1280,18 @@ impl Model {
 
     /// Recolours the `names` materials by a linear base colour factor, like the browser's tint.
     fn tint(&mut self, names: &[String], factor: [f32; 3]) {
+        self.tint_nodes(None, names, factor);
+    }
+
+    /// [`Self::tint`] on the primitives of the glTF `nodes` only (all with None): the body's
+    /// eyebrows, which follow the hair tint (#1338).
+    fn tint_nodes(&mut self, nodes: Option<&[String]>, names: &[String], factor: [f32; 3]) {
         self.changed();
         let factor = factor.map(srgb);
         for p in &mut self.primitives {
-            if p.material.as_ref().is_some_and(|name| names.contains(name)) {
+            let in_node =
+                nodes.is_none_or(|nodes| p.node.as_ref().is_some_and(|n| nodes.contains(n)));
+            if in_node && p.material.as_ref().is_some_and(|name| names.contains(name)) {
                 for c in &mut p.colors {
                     *c = Color3::new(c.r * factor[0], c.g * factor[1], c.b * factor[2]);
                 }

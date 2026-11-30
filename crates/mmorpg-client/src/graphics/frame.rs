@@ -97,7 +97,7 @@ struct CachedMaterial {
 }
 
 /// A material's exact field bits.
-type MaterialKey = [u32; 13];
+type MaterialKey = [u32; 14];
 
 /// A [`DrawBatch`] resolved into instances once (#588). It stays valid while the batch lives,
 /// drawn or culled, and is dropped with it; its meshes and materials stay resident until then.
@@ -242,6 +242,7 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
         }),
         m.texture.as_ref().map_or(0, |t| t.id + 1),
         m.texture.as_ref().map_or(0, |t| t.roughness.to_bits()),
+        m.texture.as_ref().map_or(0, |t| t.metallic.to_bits()),
         m.texture
             .as_ref()
             .and_then(|t| t.normal.as_ref())
@@ -328,7 +329,8 @@ impl GroundGpu {
 }
 
 /// An imported animal's material (#1001): its base-colour texture sampled per fragment over the
-/// vertex colours' factor, with its authored roughness and no metal; a garment layer's normal
+/// vertex colours' factor, with its authored roughness and metalness (an animal is dielectric, a
+/// garment layer its library's, #1338); a garment layer's normal
 /// map (#1338) where the mesh has tangents (render-engine skips it on a mesh without).
 fn textured_material(
     m: &DrawMaterial,
@@ -340,7 +342,7 @@ fn textured_material(
         base_color_texture: Some(id),
         normal_map_texture: normal,
         perceptual_roughness: texture.roughness,
-        metallic: 0.,
+        metallic: texture.metallic,
         ..standard_material(m)
     }
 }

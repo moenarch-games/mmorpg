@@ -29,8 +29,11 @@ pub struct DrawTexture {
     /// Unique per imported image; draws sharing it share the upload.
     pub id: u32,
     pub data: Arc<render_engine::material::TextureData>,
-    /// The glTF material's `roughnessFactor`; the surface is dielectric.
+    /// The glTF material's `roughnessFactor`.
     pub roughness: f32,
+    /// Its metalness: 0 for an animal's hide, a garment layer's library `metallic` (1 for
+    /// the metal family, #1338).
+    pub metallic: f32,
     /// Its tangent-space normal map (a garment texture layer's, #1338), drawn when the mesh
     /// has tangents.
     pub normal: Option<NormalTexture>,
@@ -48,6 +51,7 @@ impl PartialEq for DrawTexture {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
             && self.roughness.to_bits() == other.roughness.to_bits()
+            && self.metallic.to_bits() == other.metallic.to_bits()
             && self.normal.as_ref().map(|n| n.id) == other.normal.as_ref().map(|n| n.id)
     }
 }

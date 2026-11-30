@@ -52,14 +52,35 @@ fn library() -> Option<&'static Library> {
 fn body() -> &'static Model {
     static BODY: OnceLock<Model> = OnceLock::new();
     BODY.get_or_init(|| {
-        Model::parse_with_clips(
+        let mut body = Model::parse_with_clips(
             &bundle_glb(body_bundle::BODY, body_bundle::FILES),
             Kind::Ranger.clips().idle,
             Some(ranger_clips()),
             false,
         )
         .expect("the embedded body is valid glTF")
-        .with_secondary(ranger_secondary())
+        .with_secondary(ranger_secondary());
+        // The eyebrows' material is the tintable (near-white) hair texture: they follow the
+        // starter hair's brown, as the native hair does and the browser tints both.
+        let appearance: serde_json::Value =
+            serde_json::from_str(body_bundle::APPEARANCE).unwrap_or_default();
+        let brows = &appearance["eyebrows"];
+        let brown = appearance["tints"]
+            .as_array()
+            .and_then(|tints| tints.iter().find(|tint| tint["id"] == "tint.brown"))
+            .and_then(|tint| tint["baseColorFactor"].as_array())
+            .map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap_or(1.) as f32));
+        if brows["followsHairTint"] == true
+            && let Some(brown) = brown
+        {
+            let nodes = super::strings(&brows["nodes"]);
+            body.tint_nodes(
+                Some(&nodes),
+                &super::strings(&brows["tintMaterials"]),
+                brown,
+            );
+        }
+        body
     })
 }
 
@@ -209,6 +230,7 @@ fn layers(library: &Library, family: &str) -> Layers {
                         id: next_texture_id(),
                         data: Arc::new(texture_data(image)?),
                         roughness: library.texture(family, id).map_or(0.9, |t| t.roughness),
+                        metallic: library.texture(family, id).map_or(0., |t| t.metallic),
                         normal,
                     })
                 })
@@ -428,6 +450,26 @@ mod tests {
         // Wool, leather and iron: one draw per family with one texture layer each.
         assert_eq!(garments.len(), 3);
         assert!(garments.iter().all(|p| p.texture.is_some()));
+        // The metal family draws as metal, cloth and leather as dielectrics.
+        let metallic = |family: &str| {
+            garments
+                .iter()
+                .find(|p| p.material.as_deref() == Some(family))
+                .and_then(|p| p.texture.as_ref())
+                .map(|t| t.metallic)
+        };
+        assert_eq!((metallic("cloth"), metallic("metal")), (Some(0.), Some(1.)));
+        // The eyebrows follow the starter hair's brown, not the white of the tintable texture.
+        let brows: Vec<_> = hooded
+            .model
+            .primitives
+            .iter()
+            .filter(|p| p.node.as_deref() == Some("Eyebrows"))
+            .flat_map(|p| &p.colors)
+            .collect();
+        assert!(!brows.is_empty(), "the body draws its eyebrows");
+        let shade = brows.iter().map(|c| c.r + c.g + c.b).sum::<f32>() / (3. * brows.len() as f32);
+        assert!(shade < 0.5, "the eyebrows are tinted (mean {shade})");
         // Each layer's normal map, drawn in the merge's tangent frame.
         assert!(garments.iter().all(|p| {
             p.texture.as_ref().is_some_and(|t| t.normal.is_some())
