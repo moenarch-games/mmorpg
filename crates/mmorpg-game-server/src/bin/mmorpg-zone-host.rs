@@ -138,9 +138,31 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
             return Err(ConfigError("PostgreSQL persistence cannot be combined with file character/recovery directories".into()).into());
         }
         eprintln!("PostgreSQL persistence selected; character claims are unauthenticated.");
+        // Cross-zone handoff (#1139) when this host has a transfer link.
+        let handoff = match read_optional_string("MMORPG_TRANSFER_LINK")? {
+            Some(link_address) => {
+                eprintln!(
+                    "Cross-zone handoff enabled: the transfer link is unauthenticated and unencrypted; run it on a private network only."
+                );
+                Some(mmorpg_game_server::persistence::HandoffSettings {
+                    link_address,
+                    routes: parse_zone_routes(&read_string("MMORPG_ZONE_ROUTES", "")?)?,
+                    timeout: Duration::from_millis(read_number(
+                        "MMORPG_HANDOFF_TIMEOUT_MS",
+                        DEFAULT_HANDOFF_TIMEOUT_MS,
+                    )?),
+                    depths_grace: Duration::from_millis(read_number(
+                        "MMORPG_DEPTHS_GRACE_MS",
+                        mmorpg_control_plane::instance::DEFAULT_RUN_GRACE_MS,
+                    )?),
+                })
+            }
+            None => None,
+        };
         mmorpg_game_server::persistence::serve_postgres_character_host(
             zone_ids,
             reconnect_grace_ticks,
+            handoff,
             transport_config,
             status_config,
             shutdown_receiver,
@@ -159,13 +181,15 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
     if let Some(database_url) = read_optional_string("MMORPG_HANDOFF_DATABASE_URL")? {
         if character_directory.is_some() || recovery_directory.is_some() {
             return Err(ConfigError(
-                "handoff hosts keep characters in PostgreSQL, not file directories".into(),
+                "handoff hosts keep characters and zones in PostgreSQL, not file directories"
+                    .into(),
             )
             .into());
         }
         eprintln!(
             "Trusted-LAN handoff host: character claims and the transfer link are unauthenticated and unencrypted; run them on a private network only."
         );
+        let checkpoint_directory = read_optional_path("MMORPG_CHECKPOINT_DIR")?;
         let config = mmorpg_game_server::handoff_host::HandoffHostConfig {
             database_url,
             host_id: mmorpg_control_plane::HostId::new(read_string("MMORPG_HOST_ID", "")?)
@@ -187,6 +211,7 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
                 mmorpg_control_plane::instance::DEFAULT_RUN_GRACE_MS,
             )?),
             confirmed_stopped: read_string("MMORPG_CONFIRM_SOURCE_STOPPED", "")? == "1",
+            checkpoint_directory,
         };
         mmorpg_game_server::handoff_host::serve_handoff_character_host(
             config,

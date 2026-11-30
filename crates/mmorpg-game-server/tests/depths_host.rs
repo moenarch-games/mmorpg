@@ -4,8 +4,10 @@
 //! the depths' exit, all through the fenced transfer and a directory shared over PostgreSQL. An
 //! unqualified character standing beside it is refused with a notice and stays put.
 //!
-//! Needs `MMORPG_CHARACTERS_POSTGRES_URL` (a database the test may migrate); without it the
-//! test does nothing.
+//! Needs `MMORPG_CHARACTERS_POSTGRES_URL` (a login that may create databases: the test runs in
+//! a database of its own); without it the test does nothing.
+mod support;
+
 use std::{
     path::PathBuf,
     process::{Child, Command},
@@ -261,9 +263,10 @@ async fn refused_with(connection: &Connection, code: ErrorCode) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_qualified_character_enters_the_depths_and_an_unqualified_one_is_refused() {
-    let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+    let Some(database) = support::Database::create("mmorpg_depths_host") else {
         return;
     };
+    let url = database.url.clone();
     let run = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -324,6 +327,7 @@ async fn a_qualified_character_enters_the_depths_and_an_unqualified_one_is_refus
             .env("MMORPG_KEY_PEM", &key)
             .env("MMORPG_TRANSFER_LINK", format!("127.0.0.1:{link}"))
             .env("MMORPG_ZONE_ROUTES", routes)
+            .env("MMORPG_CHECKPOINT_DIR", directory.0.join("checkpoints"))
             .stdout(std::fs::File::create(&log).unwrap())
             .stderr(std::fs::File::create(log.with_extension("stderr")).unwrap())
             .spawn()

@@ -1,8 +1,7 @@
 //! Development/LAN persistence. In file mode one process owns the shared
-//! directory for its lifetime; in handoff mode (#145) the characters live in
-//! a store several hosts share, under each zone's control-plane lease epoch.
+//! directory for its lifetime. The handoff host's in-process tests share one
+//! store between hosts, under each zone's control-plane lease epoch.
 use crate::ZoneGameServerAdapter;
-use crate::handoff_host::HandoffHost;
 use game_server::{
     ControlContext, ControlServiceError, LiveMatchHost, MatchControlService, MatchId,
 };
@@ -453,7 +452,6 @@ pub struct DevCharacterService<B: EntryBackend = FileEntries> {
     host: LiveMatchHost<ZoneGameServerAdapter>,
     storage: Arc<Mutex<DevCharacterStorage<B>>>,
     runtime: tokio::runtime::Handle,
-    handoffs: Option<Arc<HandoffHost<B>>>,
 }
 
 impl<B: EntryBackend> Clone for DevCharacterService<B> {
@@ -462,7 +460,6 @@ impl<B: EntryBackend> Clone for DevCharacterService<B> {
             host: self.host.clone(),
             storage: Arc::clone(&self.storage),
             runtime: self.runtime.clone(),
-            handoffs: self.handoffs.clone(),
         }
     }
 }
@@ -472,19 +469,17 @@ impl<B: EntryBackend> DevCharacterService<B> {
         host: LiveMatchHost<ZoneGameServerAdapter>,
         storage: DevCharacterStorage<B>,
     ) -> Self {
-        Self::with_shared_storage(host, Arc::new(Mutex::new(storage)), None)
+        Self::with_shared_storage(host, Arc::new(Mutex::new(storage)))
     }
 
     pub(crate) fn with_shared_storage(
         host: LiveMatchHost<ZoneGameServerAdapter>,
         storage: Arc<Mutex<DevCharacterStorage<B>>>,
-        handoffs: Option<Arc<HandoffHost<B>>>,
     ) -> Self {
         Self {
             host,
             storage,
             runtime: tokio::runtime::Handle::current(),
-            handoffs,
         }
     }
 
@@ -562,21 +557,11 @@ impl<B: EntryBackend> DevCharacterService<B> {
                 Err("session already has a character".into())
             };
         }
-        if let Some(handoffs) = &self.handoffs
-            && handoffs.claim_arrival(&mut storage, id, context, &character, class)?
-        {
-            return Ok(vec![1, 1]);
-        }
         if mmorpg_core::redbrand_depths::is_depths_zone(zone) {
             return Err("the depths admit characters only through their threshold".into());
         }
         let holder = storage.holder(zone);
-        let acquired = match (storage.store.acquire(&character, holder), &self.handoffs) {
-            (Err(StoreError::HandoffPending(_)), Some(handoffs)) => {
-                handoffs.resolve_pending(&mut storage, zone, &character)?
-            }
-            (acquired, _) => acquired.map_err(message)?,
-        };
+        let acquired = storage.store.acquire(&character, holder).map_err(message)?;
         let admission = (|| {
             let record = match acquired.record {
                 Some(record) => {
@@ -626,9 +611,6 @@ impl<B: EntryBackend + Send + 'static> MatchControlService for DevCharacterServi
         context: ControlContext,
         payload: &[u8],
     ) -> Result<Vec<u8>, ControlServiceError> {
-        if let Some(handoffs) = &self.handoffs {
-            handoffs.track_session(id, context);
-        }
         if let Ok(mut storage) = self.storage.lock() {
             storage.track_session(id, context);
         }

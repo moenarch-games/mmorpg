@@ -224,7 +224,9 @@ pub(super) fn install_writer_in(
         .map_err(sql)?;
     let old = transaction.query_opt("SELECT writer_epoch, retired FROM mmorpg_persistence.streams WHERE zone_id=$1 FOR UPDATE", &[&zone]).map_err(sql)?;
     match old {
-        None if expected_epoch == 0 => {
+        // No journal writer ever: a new zone, or one a host without zone persistence
+        // served before (#1139). The directory grant in this transaction fences it.
+        None => {
             transaction.execute("INSERT INTO mmorpg_persistence.streams (zone_id,writer_host,writer_epoch) VALUES ($1,$2,$3)", &[&zone, &lease.host_id.as_str(), &integer(lease.epoch)?]).map_err(sql)?;
         }
         Some(row) if unsigned(row.get(0))? == expected_epoch && row.get::<_, bool>(1) => {
@@ -418,9 +420,8 @@ impl PostgresJournal {
     }
 
     /// Production's zone-grant fencing (`ensure_writer_in` in every
-    /// transaction) without a standby to confirm on: the transfer crash
-    /// tests (#1139) need one PostgreSQL only.
-    #[cfg(test)]
+    /// transaction) without a standby to confirm on: the trusted-LAN host and
+    /// the transfer crash tests (#1139) run on one PostgreSQL.
     pub(crate) fn connect_fenced(
         url: &str,
         fence: StreamFence,
@@ -438,17 +439,21 @@ impl PostgresJournal {
     }
 
     pub(super) fn ensure_uninitialized(&mut self) -> Result<(), StoreError> {
+        if self.initialized()? {
+            return Err(failure(
+                "bootstrap requires a new stream; use recovery or explicit reset",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether the zone's stream holds a journal or a checkpoint.
+    pub(super) fn initialized(&mut self) -> Result<bool, StoreError> {
         self.entries.transaction(|store| {
             store.backend().with_sql(|transaction| {
                 let row = check_fence(transaction, &self.fence, false, self.directory_fencing)?;
-                if row.get::<_, i64>("last_position") != 0
-                    || row.get::<_, Option<Vec<u8>>>("checkpoint_ref").is_some()
-                {
-                    return Err(failure(
-                        "bootstrap requires a new stream; use recovery or explicit reset",
-                    ));
-                }
-                Ok(())
+                Ok(row.get::<_, i64>("last_position") != 0
+                    || row.get::<_, Option<Vec<u8>>>("checkpoint_ref").is_some())
             })
         })
     }

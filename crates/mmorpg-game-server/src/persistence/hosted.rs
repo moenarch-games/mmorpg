@@ -40,6 +40,10 @@ use tokio::sync::{mpsc, oneshot};
 type Reply<T> = oneshot::Sender<Result<T, PersistenceError>>;
 /// A transfer step's reply: the store's own error, typed, inside the worker's.
 type StoreReply<T> = Reply<Result<T, StoreError>>;
+/// How many committed ticks a begun handoff waits for its freeze to commit
+/// before it is refused (#1139): the live host freezes the player through a
+/// host input, which a tick already captured does not have yet.
+const BEGIN_WAIT_TICKS: u32 = 64;
 
 pub(crate) struct ClaimedCharacter {
     pub acquired: Acquired,
@@ -54,19 +58,25 @@ pub(crate) enum Durability {
     Production {
         standby_url: String,
     },
-    /// Production's zone-grant fencing on one PostgreSQL, without a standby.
-    #[cfg(test)]
+    /// Production's zone-grant fencing (`ensure_writer_in` in every
+    /// transaction) on one PostgreSQL without a standby: the trusted-LAN host
+    /// (#1139). A commit is as durable as that one database.
     Fenced,
 }
 /// Where verified checkpoints live.
 pub(crate) enum CheckpointStore {
     S3(S3Config),
+    /// A local directory (the trusted-LAN host, #1139).
+    Directory(std::path::PathBuf),
     #[cfg(test)]
     Memory(Arc<dyn object_store::ObjectStore>),
 }
 pub(crate) enum Startup {
     Bootstrap(RecoveryImage),
     Recover,
+    /// Bootstraps from the image while the zone's journal is new, otherwise
+    /// recovers (the trusted-LAN host, #1139: no separate bootstrap step).
+    Resume(RecoveryImage),
 }
 pub(crate) struct HostedPersistenceConfig {
     pub primary_url: String,
@@ -101,13 +111,6 @@ enum Cancel {
     Query,
     Stop,
 }
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "only tests send transfer steps until the durable handoff host does (#1139 part 2)"
-    )
-)]
 enum Request {
     Tick {
         batch: SnapshotCommitBatch,
@@ -116,7 +119,11 @@ enum Request {
     Claim {
         id: CharacterId,
         player: game_server::PlayerId,
-        reply: Reply<ClaimedCharacter>,
+        reply: StoreReply<ClaimedCharacter>,
+    },
+    SessionLease {
+        player: game_server::PlayerId,
+        reply: Reply<Option<CharacterLease>>,
     },
     Checkpoint {
         reply: Reply<()>,
@@ -263,6 +270,7 @@ impl HostedPersistence {
         let request = make(reply);
         let mutating = match &request {
             Request::AdmissionState { .. }
+            | Request::SessionLease { .. }
             | Request::ReleasedState { .. }
             | Request::PendingCharacter { .. }
             | Request::ColdRestore { .. }
@@ -290,12 +298,24 @@ impl HostedPersistence {
         pending.complete = true;
         result
     }
+    /// Binds `id` to `player`: the store's lease, an arrival a completed
+    /// handoff left here, or the binding the player already has. The store's
+    /// own refusal (another holder, a pending handoff) comes back typed.
     pub(crate) async fn claim(
         &self,
         id: CharacterId,
         player: game_server::PlayerId,
-    ) -> Result<ClaimedCharacter, PersistenceError> {
+    ) -> Result<Result<ClaimedCharacter, StoreError>, PersistenceError> {
         self.request(|reply| Request::Claim { id, player, reply })
+            .await
+    }
+    /// The lease of the character `player` plays here, while it is resident
+    /// (#1139): what a departure hands over.
+    pub(crate) async fn session_lease(
+        &self,
+        player: game_server::PlayerId,
+    ) -> Result<Option<CharacterLease>, PersistenceError> {
+        self.request(|reply| Request::SessionLease { player, reply })
             .await
     }
     pub(crate) fn is_fenced(&self) -> bool {
@@ -360,15 +380,8 @@ impl HostedPersistence {
     }
 }
 
-/// Transfer steps (#1139). Only tests call them until the durable host takes
-/// part in handoff (#1139 part 2).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the durable handoff host composes these (#1139 part 2)"
-    )
-)]
+/// Transfer steps (#1139), which the durable handoff host drives through
+/// [`HostedHandoffs`].
 impl HostedPersistence {
     /// Source: the zone froze the character held under `lease`. Returns once
     /// the pending handoff committed with a tick that has the player frozen,
@@ -448,25 +461,11 @@ impl HostedPersistence {
 /// The worker as the handoff steps' store (#1139): each step blocks on the
 /// worker's answer, so it runs off the async executor, as the handoff steps
 /// always do. A worker that is fenced or gone answers with a backend error.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the durable handoff host composes it (#1139 part 2)"
-    )
-)]
 pub(crate) struct HostedHandoffs {
     pub service: Arc<HostedPersistence>,
     pub runtime: tokio::runtime::Handle,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the durable handoff host composes it (#1139 part 2)"
-    )
-)]
 impl HostedHandoffs {
     fn wait<T>(
         &self,
@@ -569,6 +568,8 @@ enum Queued {
     Begin {
         begin: Box<HandoffBegin>,
         reply: StoreReply<()>,
+        /// Committed ticks that did not have the freeze yet.
+        waited: u32,
     },
     Cancel {
         id: CharacterId,
@@ -649,7 +650,11 @@ impl State {
             Some(answer) => {
                 let _ = reply.send(Ok(answer));
             }
-            None => self.queued.push(Queued::Begin { begin, reply }),
+            None => self.queued.push(Queued::Begin {
+                begin,
+                reply,
+                waited: 0,
+            }),
         }
     }
     /// A departing character's take-back commits with the next tick; any
@@ -860,7 +865,11 @@ impl State {
                     transfers.cancels.push((id, transfer_id));
                     cancel_replies.push(reply);
                 }
-                Queued::Begin { begin, reply } => begin_requests.push((begin, reply)),
+                Queued::Begin {
+                    begin,
+                    reply,
+                    waited,
+                } => begin_requests.push((begin, reply, waited)),
             }
         }
         for (id, binding) in &mut self.bindings {
@@ -928,7 +937,8 @@ impl State {
             return Err(error("reward recipient has no active storage lease"));
         }
         let mut begin_replies = Vec::new();
-        for (begin, reply) in begin_requests {
+        let mut waiting = Vec::new();
+        for (begin, reply, waited) in begin_requests {
             let transfer_id = begin.transfer.transfer_id;
             match self.bindings.get(&begin.lease.character_id) {
                 Some(binding)
@@ -940,6 +950,19 @@ impl State {
                 }
                 Some(binding) if binding.transit == Transit::Departing(transfer_id) => {
                     let _ = reply.send(Ok(Ok(())));
+                }
+                // The live host froze the player after this tick was captured: the
+                // freeze commits with a later tick, which the begin waits for.
+                Some(binding)
+                    if binding.acquired.lease == begin.lease
+                        && binding.transit == Transit::Resident
+                        && waited < BEGIN_WAIT_TICKS =>
+                {
+                    waiting.push(Queued::Begin {
+                        begin,
+                        reply,
+                        waited: waited + 1,
+                    });
                 }
                 _ => {
                     let _ = reply.send(Ok(Err(StoreError::InvalidHandoff(
@@ -962,6 +985,7 @@ impl State {
         for reply in begin_replies {
             let _ = reply.send(Ok(Ok(())));
         }
+        self.queued.extend(waiting);
         for (index, reply) in cancel_replies.into_iter().enumerate() {
             let _ = reply.send(Ok(Ok(cancelled.get(index).copied().unwrap_or(false))));
         }
@@ -1095,7 +1119,6 @@ fn run(
             config.database_timeout,
             config.journal_limits,
         ),
-        #[cfg(test)]
         Durability::Fenced => PostgresJournal::connect_fenced(
             &config.primary_url,
             config.fence.clone(),
@@ -1156,12 +1179,20 @@ fn run(
                         }
                         Request::Claim { id, player, reply } => {
                             let result = state.claim(id, player);
-                            let failed = matches!(
-                                &result,
-                                Err(StoreError::Backend(_) | StoreError::Corrupt(_))
-                            );
-                            let _ = reply.send(result.map_err(error));
+                            let failed = store_fatal(&result);
+                            let _ = reply.send(Ok(result));
                             failed
+                        }
+                        Request::SessionLease { player, reply } => {
+                            let lease = state
+                                .bindings
+                                .values()
+                                .find(|binding| {
+                                    binding.player == player && binding.transit == Transit::Resident
+                                })
+                                .map(|binding| binding.acquired.lease.clone());
+                            let _ = reply.send(Ok(lease));
+                            false
                         }
                         Request::AdmissionState {
                             player,
@@ -1326,6 +1357,9 @@ fn initialize(
 ) -> Result<State, PersistenceError> {
     let objects = match config.objects {
         CheckpointStore::S3(s3) => CheckpointObjects::s3(s3, config.checkpoint_limits),
+        CheckpointStore::Directory(path) => {
+            CheckpointObjects::directory(&path, config.checkpoint_limits)
+        }
         #[cfg(test)]
         CheckpointStore::Memory(store) => CheckpointObjects::new(store, config.checkpoint_limits),
     }
@@ -1334,12 +1368,17 @@ fn initialize(
         .enable_all()
         .build()
         .map_err(error)?;
-    let (position, image, bootstrap) = match config.startup {
-        Startup::Bootstrap(image) => {
+    let genesis = match config.startup {
+        Startup::Bootstrap(image) => Some(image),
+        Startup::Recover => None,
+        Startup::Resume(image) => (!journal.initialized().map_err(error)?).then_some(image),
+    };
+    let (position, image, bootstrap) = match genesis {
+        Some(image) => {
             journal.ensure_uninitialized().map_err(error)?;
             (0, image, true)
         }
-        Startup::Recover => {
+        None => {
             let reference = journal.checkpoint_reference().map_err(error)?;
             let image = object_io(
                 &runtime,
@@ -1367,8 +1406,10 @@ fn initialize(
     )
     .map_err(error)?;
     if config.handoffs {
-        // Replays waystone departures as the live zone, which a handoff host serves, ran them.
+        // Replays waystone departures and depths thresholds as the live zone, which a
+        // handoff host serves, ran them.
         adapter.attach_handoffs(crate::HandoffChannel::default());
+        adapter.attach_instances(crate::instance::InstanceChannel::default());
     }
     let restored = MatchRuntime::restore_from_recovery(adapter, image.clone()).map_err(error)?;
     let snapshot = restored.snapshot().map_err(error)?;
@@ -1552,13 +1593,14 @@ mod tests {
         assert_eq!(ready, initial);
         let character =
             CharacterId::new(format!("hosted-worker-{}", fence.lease.zone_id.get())).unwrap();
-        let acquired = storage.claim(character.clone(), 1).await.unwrap();
+        let acquired = storage.claim(character.clone(), 1).await.unwrap().unwrap();
         assert!(acquired.acquired.record.is_none());
         assert!(acquired.receipts.is_empty());
         assert_eq!(
             storage
                 .claim(character.clone(), 1)
                 .await
+                .unwrap()
                 .unwrap()
                 .acquired
                 .lease,

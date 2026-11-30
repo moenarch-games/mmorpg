@@ -1,27 +1,37 @@
-//! Opt-in trusted-LAN host composition over the production durability adapters.
+//! The durable zone host (#1139): zone grants, journals and checkpoints, character
+//! commits fenced by the zone grant in each tick's transaction, and, when configured,
+//! cross-zone handoff with its peer hosts. Two storage setups share it: production's
+//! (physical standbys, S3 checkpoints, `MMORPG_PERSISTENCE_MODE`) and the trusted-LAN
+//! host's (one PostgreSQL, a checkpoint directory, `MMORPG_HANDOFF_DATABASE_URL`).
 //! Public authentication/routing remains outside this local application boundary.
 use super::{
-    backend::{BackendConfig, GlobalBackend},
+    backend::{BackendConfig, BackendStandby, GlobalBackend, OwnGrant},
     checkpoints::{CheckpointLimits, CheckpointObjects, S3Config},
     global_worker::BackendWorker,
     hosted::{
-        CheckpointStore, Durability, HostedPersistence, HostedPersistenceConfig, PersistenceWorker,
-        Startup,
+        CheckpointStore, Durability, HostedHandoffs, HostedPersistence, HostedPersistenceConfig,
+        PersistenceWorker, Startup,
     },
     postgres::JournalLimits,
     zone_lifecycle::ZoneLifecycle,
 };
-use crate::{ZoneGameServerAdapter, zone_match_id};
+use crate::handoff::HandoffStore;
+use crate::handoff_host::{HandoffHost, HostCharacters, LocalZone, ZoneRoute};
+use crate::instance::{InstanceChannel, InstanceService, InstanceZone};
+use crate::{HandoffChannel, ZoneGameServerAdapter, zone_match_id};
 use game_server::{
     ControlContext, ControlServiceError, LiveMatchHost, MatchControlService, MatchHost,
-    MatchHostStatusConfig, MatchHostWebTransportConfig, MatchId, MatchRuntime, SnapshotCommitBatch,
-    SnapshotCommitFuture, SnapshotCommitter, SnapshotPersistence,
+    MatchHostStatusConfig, MatchHostWebTransportConfig, MatchId, MatchRuntime, PlayerId,
+    SnapshotCommitBatch, SnapshotCommitFuture, SnapshotCommitter, SnapshotPersistence,
 };
+use mmorpg_characters::{CharacterLease, StoreError};
+use mmorpg_control_plane::postgres::{PostgresHandoffs, PostgresInstances, PostgresParties};
 use mmorpg_core::{CharacterId, CharacterRecord, ZoneId, long_ticks_from_ms};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
     error::Error,
+    path::PathBuf,
     str::FromStr,
     sync::{Arc, Mutex},
     time::Duration,
@@ -61,8 +71,10 @@ fn millis(name: &str, default: u64) -> Result<Duration> {
 fn backend_config() -> Result<BackendConfig> {
     Ok(BackendConfig {
         coordinator_primary_url: required("MMORPG_COORDINATOR_DATABASE_URL")?,
-        coordinator_standby_url: required("MMORPG_COORDINATOR_STANDBY_URL")?,
-        character_standby_url: required("MMORPG_CHARACTER_STANDBY_URL")?,
+        standby: Some(BackendStandby {
+            coordinator_url: required("MMORPG_COORDINATOR_STANDBY_URL")?,
+            character_url: required("MMORPG_CHARACTER_STANDBY_URL")?,
+        }),
         timeout: millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?,
     })
 }
@@ -81,6 +93,30 @@ fn checkpoint_limits() -> Result<CheckpointLimits> {
         timeout: millis("MMORPG_CHECKPOINT_TIMEOUT_MS", 5000)?,
     })
 }
+fn journal_limits() -> Result<JournalLimits> {
+    Ok(JournalLimits {
+        max_batch_bytes: number("MMORPG_JOURNAL_MAX_BATCH_BYTES", 16 * 1024 * 1024)?,
+        max_retained_bytes: number("MMORPG_JOURNAL_MAX_RETAINED_BYTES", 64 * 1024 * 1024)?,
+        max_retained_batches: number("MMORPG_JOURNAL_MAX_BATCHES", 900)?,
+        max_replay_ticks: number(
+            "MMORPG_JOURNAL_MAX_REPLAY_TICKS",
+            u64::from(long_ticks_from_ms(30_000)),
+        )?,
+    })
+}
+/// Reward bookkeeping bounds; defaults derive from the zone's player capacity (#1112).
+fn reward_limits() -> Result<(u32, u16)> {
+    Ok((
+        number(
+            "MMORPG_MAX_REWARD_RECEIPTS",
+            mmorpg_core::DEFAULT_MAX_KNOWN_RECEIPTS,
+        )?,
+        number(
+            "MMORPG_MAX_TICK_GRANTS",
+            mmorpg_core::DEFAULT_MAX_TICK_GRANTS,
+        )?,
+    ))
+}
 fn genesis(
     zone: ZoneId,
     grace: u64,
@@ -98,6 +134,69 @@ fn genesis(
     Ok(MatchRuntime::new_with_replay_capture(adapter, grace).checkpoint_replay()?)
 }
 
+/// Cross-zone handoff for a durable host (#1139).
+pub struct HandoffSettings {
+    /// Where this host's transfer link listens, `host:port`.
+    pub link_address: String,
+    /// How to reach the hosts of other zones.
+    pub routes: BTreeMap<ZoneId, ZoneRoute>,
+    /// Bounds every handoff-record statement and link request.
+    pub timeout: Duration,
+    /// How long an emptied Redbrand Depths run stays resumable (#404).
+    pub depths_grace: Duration,
+}
+
+/// How zones start: production names it (`bootstrap`/`recover`); the trusted-LAN
+/// host bootstraps a new zone and recovers it afterwards.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum StartupKind {
+    Bootstrap,
+    Recover,
+    Resume,
+}
+
+/// Everything a durable host is composed from.
+pub(crate) struct DurableHost {
+    pub zones: Vec<ZoneId>,
+    pub grace: u64,
+    pub host_id: mmorpg_control_plane::HostId,
+    pub backend: BackendConfig,
+    pub own_grant: OwnGrant,
+    pub ttl: Duration,
+    pub renew: Duration,
+    /// The zones' journals and characters.
+    pub zone_primary: String,
+    /// `Some`: production's standby confirms every commit; `None`: one PostgreSQL.
+    pub zone_standby: Option<String>,
+    pub checkpoints: Checkpoints,
+    pub startup: StartupKind,
+    pub handoff: Option<HandoffSettings>,
+}
+
+/// Where a durable host's checkpoints live.
+#[derive(Clone)]
+pub(crate) enum Checkpoints {
+    S3(S3Config),
+    Directory(PathBuf),
+}
+impl Checkpoints {
+    fn store(&self, zone: ZoneId) -> CheckpointStore {
+        match self {
+            Self::S3(s3) => CheckpointStore::S3(s3.clone()),
+            Self::Directory(path) => {
+                CheckpointStore::Directory(path.join(format!("zone-{}", zone.get())))
+            }
+        }
+    }
+    fn validate(&self, limits: CheckpointLimits) -> Result<()> {
+        match self {
+            Self::S3(s3) => drop(CheckpointObjects::s3(s3.clone(), limits)?),
+            Self::Directory(path) => drop(CheckpointObjects::directory(path, limits)?),
+        }
+        Ok(())
+    }
+}
+
 struct Stores(BTreeMap<MatchId, Arc<HostedPersistence>>);
 impl SnapshotCommitter for Stores {
     fn commit<'a>(&'a self, batch: &'a SnapshotCommitBatch) -> SnapshotCommitFuture<'a> {
@@ -110,6 +209,78 @@ impl SnapshotCommitter for Stores {
         })
     }
 }
+
+/// The durable zones' workers as a handoff host's characters (#1139): every
+/// transfer step commits through the zone's worker, with its ticks and under
+/// its grant.
+pub(crate) struct DurableCharacters {
+    stores: BTreeMap<ZoneId, Arc<HostedPersistence>>,
+    runtime: tokio::runtime::Handle,
+}
+impl DurableCharacters {
+    fn store(&self, zone: ZoneId) -> std::result::Result<&Arc<HostedPersistence>, String> {
+        self.stores
+            .get(&zone)
+            .ok_or_else(|| format!("zone {} has no persistence owner", zone.get()))
+    }
+}
+impl HostCharacters for DurableCharacters {
+    fn with_store<T>(
+        &mut self,
+        zone: ZoneId,
+        step: impl FnOnce(&mut dyn HandoffStore) -> T,
+    ) -> std::result::Result<T, String> {
+        let mut handoffs = HostedHandoffs {
+            service: Arc::clone(self.store(zone)?),
+            runtime: self.runtime.clone(),
+        };
+        Ok(step(&mut handoffs))
+    }
+
+    fn session_lease(
+        &mut self,
+        id: &MatchId,
+        player: PlayerId,
+    ) -> std::result::Result<Option<CharacterLease>, String> {
+        let store = self.store(crate::match_zone(id)?)?;
+        self.runtime
+            .block_on(store.session_lease(player))
+            .map_err(message)
+    }
+
+    fn adopt_arrival(
+        &mut self,
+        id: &MatchId,
+        player: PlayerId,
+        lease: &CharacterLease,
+    ) -> std::result::Result<Vec<Vec<u8>>, String> {
+        let store = self.store(crate::match_zone(id)?)?;
+        let claimed = self
+            .runtime
+            .block_on(store.claim(lease.character_id.clone(), player))
+            .map_err(message)?
+            .map_err(message)?;
+        claimed
+            .receipts
+            .into_iter()
+            .map(|key| ZoneGameServerAdapter::reward_receipt_input(key).map_err(message))
+            .collect()
+    }
+
+    fn release_arrival(
+        &mut self,
+        zone: ZoneId,
+        lease: &CharacterLease,
+    ) -> std::result::Result<(), StoreError> {
+        let store = self.store(zone).map_err(StoreError::Backend)?;
+        self.runtime
+            .block_on(store.release_arrival(lease.character_id.clone()))
+            .map_err(|cause| StoreError::Backend(cause.to_string()))?
+    }
+}
+
+type Handoffs = HandoffHost<DurableCharacters>;
+
 #[derive(Clone)]
 struct Characters {
     host: LiveMatchHost<ZoneGameServerAdapter>,
@@ -117,6 +288,8 @@ struct Characters {
     serial: Arc<BTreeMap<MatchId, Mutex<()>>>,
     runtime: tokio::runtime::Handle,
     timeout: Duration,
+    /// Cross-zone handoff (#1139), with the characters it shares with claims.
+    handoffs: Option<(Arc<Handoffs>, Arc<Mutex<DurableCharacters>>)>,
 }
 impl Characters {
     async fn current(
@@ -180,47 +353,78 @@ impl Characters {
         }
         Ok(())
     }
-    async fn claim(
+    /// Claims `character` for the session. Runs on a blocking worker: the
+    /// handoff steps block on the zone's worker themselves.
+    fn claim(
         &self,
         id: &MatchId,
         context: ControlContext,
         payload: &[u8],
     ) -> std::result::Result<Vec<u8>, String> {
         let (class, character) = crate::decode_character_claim(payload)?;
+        let zone = crate::match_zone(id)?;
         let store = self.stores.0.get(id).ok_or("unknown zone persistence")?;
-        if let Some(current) = self.current(id, context.player_id).await?
+        let runtime = &self.runtime;
+        if let Some(current) = runtime.block_on(self.current(id, context.player_id))?
             && !current.parked
         {
             if current.record.character_id != character || current.record.class != class {
                 return Err("session already has a different character".into());
             }
-            self.wait(store, context.player_id, Some(character)).await?;
+            runtime.block_on(self.wait(store, context.player_id, Some(character)))?;
             return Ok(vec![1, 1]);
         }
-        if store
-            .pending_character(context.player_id)
-            .await
+        if runtime
+            .block_on(store.pending_character(context.player_id))
             .map_err(message)?
             .is_some_and(|pending| pending != character)
         {
-            self.clear_pending(id, context, store).await?;
+            runtime.block_on(self.clear_pending(id, context, store))?;
         }
-        let acquired = store
-            .claim(character.clone(), context.player_id)
-            .await
-            .map_err(message)?;
-        let admission = async {
-            let record = if let Some(record) = acquired.acquired.record {
+        if let Some((handoffs, characters)) = &self.handoffs {
+            let mut characters = characters.lock().map_err(message)?;
+            // An accepted arrival goes live for the session that claims it.
+            if handoffs.claim_arrival(&mut characters, id, context, &character, class)? {
+                drop(characters);
+                runtime.block_on(self.wait(store, context.player_id, Some(character)))?;
+                return Ok(vec![1, 1]);
+            }
+            if mmorpg_core::redbrand_depths::is_depths_zone(zone) {
+                return Err("the depths admit characters only through their threshold".into());
+            }
+        }
+        let claimed = match self
+            .runtime
+            .block_on(store.claim(character.clone(), context.player_id))
+            .map_err(message)?
+        {
+            Err(StoreError::HandoffPending(_)) if self.handoffs.is_some() => {
+                // A transfer the character was in when a host stopped: settled first.
+                if let Some((handoffs, characters)) = &self.handoffs {
+                    let mut characters = characters.lock().map_err(message)?;
+                    handoffs.resolve_pending(&mut characters, zone, &character)?;
+                }
+                self.runtime
+                    .block_on(store.claim(character.clone(), context.player_id))
+                    .map_err(message)?
+            }
+            claimed => claimed,
+        }
+        .map_err(|error| match error {
+            StoreError::Leased(_) => "the character is in another zone".to_string(),
+            error => error.to_string(),
+        })?;
+        let admission = self.runtime.block_on(async {
+            let record = if let Some(record) = claimed.acquired.record {
                 if record.class != class {
                     return Err("stored character does not match selected class/sex".into());
                 }
                 record
             } else {
-                let zone = crate::match_zone(id)?;
                 let content = mmorpg_core::content_for_zone(zone);
                 CharacterRecord::fresh(zone, content, class, character.clone()).map_err(message)?
             };
-            for key in acquired.receipts {
+            for key in claimed.receipts {
                 let input = ZoneGameServerAdapter::reward_receipt_input(key).map_err(message)?;
                 self.host
                     .submit_host_input(id, context.player_id, context.connection_epoch, &input)
@@ -235,12 +439,32 @@ impl Characters {
                 .map_err(message)?;
             self.wait(store, context.player_id, Some(character)).await?;
             Ok(vec![1, 1])
-        }
-        .await;
+        });
         if admission.is_err() {
-            let _ = self.clear_pending(id, context, store).await;
+            let _ = runtime.block_on(self.clear_pending(id, context, store));
         }
         admission
+    }
+    async fn log_out(
+        &self,
+        id: &MatchId,
+        context: ControlContext,
+    ) -> std::result::Result<Vec<u8>, String> {
+        let store = self.stores.0.get(id).ok_or("unknown zone persistence")?;
+        if self
+            .current(id, context.player_id)
+            .await?
+            .is_some_and(|stored| !stored.parked)
+        {
+            self.host
+                .submit_host_input(id, context.player_id, context.connection_epoch, &[1, 2])
+                .await
+                .map_err(message)?;
+            self.wait(store, context.player_id, None).await?;
+        } else {
+            self.clear_pending(id, context, store).await?;
+        }
+        Ok(vec![1, 2])
     }
 }
 impl MatchControlService for Characters {
@@ -254,40 +478,20 @@ impl MatchControlService for Characters {
             if payload == [1, 0] {
                 return Ok(vec![1, 1]);
             }
+            if let Some((handoffs, _)) = &self.handoffs {
+                handoffs.track_session(id, context);
+            }
             let _serial = self
                 .serial
                 .get(id)
                 .ok_or("unknown zone")?
                 .lock()
                 .map_err(message)?;
-            self.runtime.block_on(async {
-                match payload {
-                    [1, 1, claim @ ..] => self.claim(id, context, claim).await,
-                    [1, 2] => {
-                        let store = self.stores.0.get(id).ok_or("unknown zone persistence")?;
-                        if self
-                            .current(id, context.player_id)
-                            .await?
-                            .is_some_and(|stored| !stored.parked)
-                        {
-                            self.host
-                                .submit_host_input(
-                                    id,
-                                    context.player_id,
-                                    context.connection_epoch,
-                                    &[1, 2],
-                                )
-                                .await
-                                .map_err(message)?;
-                            self.wait(store, context.player_id, None).await?;
-                        } else {
-                            self.clear_pending(id, context, store).await?;
-                        }
-                        Ok(vec![1, 2])
-                    }
-                    _ => Err("unsupported character control request".into()),
-                }
-            })
+            match payload {
+                [1, 1, claim @ ..] => self.claim(id, context, claim),
+                [1, 2] => self.runtime.block_on(self.log_out(id, context)),
+                _ => Err("unsupported character control request".into()),
+            }
         })();
         result.map_err(ControlServiceError::new)
     }
@@ -333,14 +537,16 @@ pub async fn migrate_postgres_schemas() -> Result<()> {
     Ok(())
 }
 
-/// Explicit opt-in application composition. The storage roles/standby and S3
-/// destination come from environment configuration; there is no local fallback.
+/// Production's composition (`MMORPG_PERSISTENCE_MODE`). The storage roles/standby
+/// and S3 destination come from environment configuration; there is no local
+/// fallback. With `handoff` the host also hands characters to its peers (#1139).
 pub async fn serve_postgres_character_host(
     zones: Vec<ZoneId>,
     grace: u64,
+    handoff: Option<HandoffSettings>,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
-    mut shutdown: mpsc::Receiver<()>,
+    shutdown: mpsc::Receiver<()>,
 ) -> Result<()> {
     let mode = required("MMORPG_PERSISTENCE_MODE")?;
     if mode == "migrate" {
@@ -386,15 +592,7 @@ pub async fn serve_postgres_character_host(
                 .into(),
         );
     }
-    // Defaults derive from the zone's player capacity (#1112): a full zone fits.
-    let known = number(
-        "MMORPG_MAX_REWARD_RECEIPTS",
-        mmorpg_core::DEFAULT_MAX_KNOWN_RECEIPTS,
-    )?;
-    let tick_grants = number(
-        "MMORPG_MAX_TICK_GRANTS",
-        mmorpg_core::DEFAULT_MAX_TICK_GRANTS,
-    )?;
+    let (known, tick_grants) = reward_limits()?;
     let object_limits = checkpoint_limits()?;
     if mode == "reset" {
         if env::var("MMORPG_CONFIRM_SOURCE_STOPPED").ok().as_deref() != Some("1") {
@@ -432,70 +630,171 @@ pub async fn serve_postgres_character_host(
         })
         .await??;
     }
-    let zone_primary = required("MMORPG_ZONE_DATABASE_URL")?;
-    let zone_standby = required("MMORPG_ZONE_STANDBY_URL")?;
+    let host = DurableHost {
+        zones,
+        grace,
+        host_id: mmorpg_control_plane::HostId::new(required("MMORPG_HOST_ID")?)?,
+        backend,
+        own_grant: OwnGrant::Refuse,
+        ttl: millis("MMORPG_GRANT_TTL_MS", 30000)?,
+        renew: millis("MMORPG_GRANT_RENEW_MS", 10000)?,
+        zone_primary: required("MMORPG_ZONE_DATABASE_URL")?,
+        zone_standby: Some(required("MMORPG_ZONE_STANDBY_URL")?),
+        checkpoints: Checkpoints::S3(s3_config()?),
+        startup: if mode == "bootstrap" {
+            StartupKind::Bootstrap
+        } else {
+            StartupKind::Recover
+        },
+        handoff,
+    };
+    serve_durable(host, transport, status, shutdown).await
+}
+
+/// The trusted-LAN durable host (#145, #1139): one PostgreSQL holds the zone
+/// grants, journals, characters and handoff records it shares with its peers;
+/// checkpoints go to `checkpoints` (or S3 when `MMORPG_CHECKPOINT_S3_ENDPOINT` is
+/// set). A restart takes its own expired grant back and recovers its zones.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn serve_trusted_lan_host(
+    database_url: String,
+    host_id: mmorpg_control_plane::HostId,
+    zones: Vec<ZoneId>,
+    grace: u64,
+    grant_ttl: Duration,
+    confirmed_stopped: bool,
+    checkpoints: Option<PathBuf>,
+    handoff: HandoffSettings,
+    transport: MatchHostWebTransportConfig,
+    status: MatchHostStatusConfig,
+    shutdown: mpsc::Receiver<()>,
+) -> Result<()> {
+    let checkpoints = match (env::var_os("MMORPG_CHECKPOINT_S3_ENDPOINT"), checkpoints) {
+        (Some(_), _) => Checkpoints::S3(s3_config()?),
+        (None, Some(directory)) => Checkpoints::Directory(directory),
+        (None, None) => {
+            return Err(
+                "the handoff host keeps zone checkpoints in MMORPG_CHECKPOINT_DIR (or S3); configure one"
+                    .into(),
+            );
+        }
+    };
+    let host = DurableHost {
+        zones,
+        grace,
+        host_id,
+        backend: BackendConfig {
+            coordinator_primary_url: database_url.clone(),
+            standby: None,
+            timeout: handoff.timeout,
+        },
+        own_grant: OwnGrant::TakeBack { confirmed_stopped },
+        ttl: grant_ttl,
+        renew: grant_ttl / 3,
+        zone_primary: database_url,
+        zone_standby: None,
+        checkpoints,
+        startup: StartupKind::Resume,
+        handoff: Some(handoff),
+    };
+    serve_durable(host, transport, status, shutdown).await
+}
+
+/// Serves `config`'s zones until shutdown or until storage or ownership fails.
+async fn serve_durable(
+    config: DurableHost,
+    transport: MatchHostWebTransportConfig,
+    status: MatchHostStatusConfig,
+    mut shutdown: mpsc::Receiver<()>,
+) -> Result<()> {
+    let DurableHost {
+        zones,
+        grace,
+        host_id,
+        backend,
+        own_grant,
+        ttl,
+        renew,
+        zone_primary,
+        zone_standby,
+        checkpoints,
+        startup,
+        handoff,
+    } = config;
+    let unique: BTreeSet<_> = zones.iter().copied().collect();
+    if zones.is_empty() || unique.len() != zones.len() {
+        return Err("a durable host requires unique configured zones".into());
+    }
+    let (known, tick_grants) = reward_limits()?;
+    let object_limits = checkpoint_limits()?;
+    let limits = journal_limits()?;
     let database_timeout = millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?;
     let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", 25000)?;
-    let policy = crate::lifecycle::SuspensionPolicy::new(
-        Duration::from_secs(1),
-        Duration::from_secs(30),
-        Duration::from_secs(300),
-    )
-    .ok_or("invalid zone suspension policy")?;
-    let proposed_grace = match env::var("MMORPG_EMPTY_ZONE_GRACE_MS") {
-        Ok(value) => Some(Duration::from_millis(value.parse().map_err(message)?)),
-        Err(env::VarError::NotPresent) => None,
-        Err(cause) => return Err(cause.into()),
-    };
-    let ttl = millis("MMORPG_GRANT_TTL_MS", 30000)?;
-    let renew = millis("MMORPG_GRANT_RENEW_MS", 10000)?;
     let interval = number(
         "MMORPG_CHECKPOINT_INTERVAL_TICKS",
         u64::from(long_ticks_from_ms(10_000)),
     )?;
-    let limits = JournalLimits {
-        max_batch_bytes: number("MMORPG_JOURNAL_MAX_BATCH_BYTES", 16 * 1024 * 1024)?,
-        max_retained_bytes: number("MMORPG_JOURNAL_MAX_RETAINED_BYTES", 64 * 1024 * 1024)?,
-        max_retained_batches: number("MMORPG_JOURNAL_MAX_BATCHES", 900)?,
-        max_replay_ticks: number(
-            "MMORPG_JOURNAL_MAX_REPLAY_TICKS",
-            u64::from(long_ticks_from_ms(30_000)),
-        )?,
+    // A handoff host keeps its zones loaded, as its peers may hand characters to them at
+    // any time; a host without handoff suspends empty zones.
+    let suspension = if handoff.is_none() {
+        let policy = crate::lifecycle::SuspensionPolicy::new(
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+            Duration::from_secs(300),
+        )
+        .ok_or("invalid zone suspension policy")?;
+        let proposed_grace = match env::var("MMORPG_EMPTY_ZONE_GRACE_MS") {
+            Ok(value) => Some(Duration::from_millis(value.parse().map_err(message)?)),
+            Err(env::VarError::NotPresent) => None,
+            Err(cause) => return Err(cause.into()),
+        };
+        Some((policy, proposed_grace))
+    } else {
+        None
     };
-    let host_id = mmorpg_control_plane::HostId::new(required("MMORPG_HOST_ID")?)?;
-    // Validate the S3 destination before granting any ownership.
-    let _ = CheckpointObjects::s3(s3_config()?, object_limits)?;
-    let (mut backend, grants) = BackendWorker::start(backend, zones, host_id, ttl, renew).await?;
+    // Validate the checkpoint destination before granting any ownership.
+    checkpoints.validate(object_limits)?;
+    let coordinator_url = backend.coordinator_primary_url.clone();
+    let (mut backend, grants) =
+        BackendWorker::start(backend, zones, host_id, ttl, renew, own_grant).await?;
     let mut workers = Vec::<PersistenceWorker>::new();
     let mut stores = BTreeMap::new();
     let mut matches = MatchHost::new(grants.len())?;
     let mut party_zones = BTreeMap::new();
+    let mut local_zones = Vec::new();
+    let mut instance_zones = BTreeMap::new();
     let mut permits = Vec::new();
     let prepared = async {
         for grant in grants {
             let zone = grant.fence.lease.zone_id;
+            let lease = grant.fence.lease.clone();
             let id = zone_match_id(zone)?;
-            let startup = if mode == "bootstrap" {
-                Startup::Bootstrap(genesis(zone, grace, known, tick_grants)?)
-            } else {
-                Startup::Recover
+            let startup = match startup {
+                StartupKind::Bootstrap => {
+                    Startup::Bootstrap(genesis(zone, grace, known, tick_grants)?)
+                }
+                StartupKind::Recover => Startup::Recover,
+                StartupKind::Resume => Startup::Resume(genesis(zone, grace, known, tick_grants)?),
             };
             let (store, image, worker) = HostedPersistence::start(HostedPersistenceConfig {
                 primary_url: zone_primary.clone(),
-                durability: Durability::Production {
-                    standby_url: zone_standby.clone(),
+                durability: match &zone_standby {
+                    Some(standby) => Durability::Production {
+                        standby_url: standby.clone(),
+                    },
+                    None => Durability::Fenced,
                 },
                 database_timeout,
                 fence: grant.fence,
                 journal_limits: limits,
-                objects: CheckpointStore::S3(s3_config()?),
+                objects: checkpoints.store(zone),
                 checkpoint_limits: object_limits,
                 checkpoint_interval_ticks: interval,
                 content: mmorpg_core::content_for_zone(zone),
                 match_id: id.clone(),
                 startup,
                 authority: Some(Arc::clone(&grant.permit)),
-                handoffs: false,
+                handoffs: handoff.is_some(),
             })
             .await?;
             workers.push(worker);
@@ -506,11 +805,30 @@ pub async fn serve_postgres_character_host(
             adapter.require_durable_character_claims();
             let channel = crate::party::PartyChannel::default();
             adapter.attach_parties(channel.clone());
+            if handoff.is_some() {
+                let handoffs = HandoffChannel::default();
+                adapter.attach_handoffs(handoffs.clone());
+                let instances = InstanceChannel::default();
+                adapter.attach_instances(instances.clone());
+                local_zones.push(LocalZone {
+                    match_id: id.clone(),
+                    lease: lease.clone(),
+                    channel: handoffs,
+                });
+                instance_zones.insert(
+                    id.clone(),
+                    InstanceZone {
+                        zone,
+                        lease: Some(lease.clone()),
+                        channel: instances,
+                    },
+                );
+            }
             party_zones.insert(
                 id.clone(),
                 crate::party::PartyZone {
                     zone,
-                    lease: None,
+                    lease: handoff.as_ref().map(|_| lease),
                     channel,
                 },
             );
@@ -533,20 +851,31 @@ pub async fn serve_postgres_character_host(
         commit_timeout,
         usize::try_from(limits.max_batch_bytes)?,
     )?;
-    let lifecycle = Arc::new(ZoneLifecycle::new(
-        stores.0.clone(),
-        permits
-            .iter()
-            .map(|permit| zone_match_id(permit.lease().zone_id).map(|id| (id, Arc::clone(permit))))
-            .collect::<std::result::Result<BTreeMap<_, _>, _>>()?,
-        policy,
-        proposed_grace,
-        commit_timeout,
-    ));
-    let host = LiveMatchHost::with_persistence(matches, persistence)?
-        .with_cold_admission(lifecycle.clone(), commit_timeout)?;
+    let mut host = LiveMatchHost::with_persistence(matches, persistence)?;
+    let lifecycle = match suspension {
+        Some((policy, proposed_grace)) => {
+            let lifecycle = Arc::new(ZoneLifecycle::new(
+                stores.0.clone(),
+                permits
+                    .iter()
+                    .map(|permit| {
+                        zone_match_id(permit.lease().zone_id).map(|id| (id, Arc::clone(permit)))
+                    })
+                    .collect::<std::result::Result<BTreeMap<_, _>, _>>()?,
+                policy,
+                proposed_grace,
+                commit_timeout,
+            ));
+            host = host.with_cold_admission(lifecycle.clone(), commit_timeout)?;
+            Some(lifecycle)
+        }
+        None => None,
+    };
     let upkeep_host = host.clone();
     let upkeep = async move {
+        let Some(lifecycle) = lifecycle else {
+            return std::future::pending().await;
+        };
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -563,18 +892,111 @@ pub async fn serve_postgres_character_host(
             .map(|id| (id, Mutex::new(())))
             .collect(),
     );
-    let parties = crate::party::PartyService::new(
-        host.clone(),
-        Box::new(mmorpg_control_plane::party::LocalParties::new()),
-        party_zones,
-    );
+
+    // Parties: shared with the peer hosts through the coordinator database when this host
+    // hands characters over, local otherwise.
+    let handoff_databases = match &handoff {
+        Some(settings) => {
+            let url = coordinator_url.clone();
+            let timeout = settings.timeout;
+            Some(
+                tokio::task::spawn_blocking(move || -> std::result::Result<_, String> {
+                    Ok((
+                        PostgresHandoffs::connect(&url, timeout).map_err(message)?,
+                        PostgresHandoffs::connect(&url, timeout).map_err(message)?,
+                        PostgresParties::connect(&url, timeout).map_err(message)?,
+                        PostgresInstances::connect(&url, timeout).map_err(message)?,
+                    ))
+                })
+                .await
+                .map_err(message)
+                .and_then(|connected| connected),
+            )
+        }
+        None => None,
+    };
+    let handoff_databases = match handoff_databases.transpose() {
+        Ok(connected) => connected,
+        Err(cause) => {
+            for worker in workers {
+                let _ = worker.shutdown().await;
+            }
+            let _ = backend.shutdown().await;
+            return Err(cause.into());
+        }
+    };
+    let (party_authority, handoff_parts): (
+        Box<dyn mmorpg_control_plane::party::PartyAuthority + Send>,
+        _,
+    ) = match handoff_databases {
+        Some((records, purger, parties, instances)) => {
+            (Box::new(parties), Some((records, purger, instances)))
+        }
+        None => (
+            Box::new(mmorpg_control_plane::party::LocalParties::new()),
+            None,
+        ),
+    };
+    let parties = crate::party::PartyService::new(host.clone(), party_authority, party_zones);
     tokio::spawn(Arc::clone(&parties).run());
+
+    let (handoffs, links) = match (handoff, handoff_parts) {
+        (Some(settings), Some((records, purger, instances))) => {
+            let listener = match tokio::net::TcpListener::bind(settings.link_address.as_str()).await
+            {
+                Ok(listener) => listener,
+                Err(cause) => {
+                    for worker in workers {
+                        let _ = worker.shutdown().await;
+                    }
+                    let _ = backend.shutdown().await;
+                    return Err(cause.into());
+                }
+            };
+            let characters = Arc::new(Mutex::new(DurableCharacters {
+                stores: stores
+                    .0
+                    .iter()
+                    .map(|(id, store)| crate::match_zone(id).map(|zone| (zone, Arc::clone(store))))
+                    .collect::<std::result::Result<_, _>>()?,
+                runtime: tokio::runtime::Handle::current(),
+            }));
+            let instances = InstanceService::new(
+                host.clone(),
+                Box::new(instances),
+                instance_zones,
+                settings.depths_grace,
+            );
+            let handoffs = Arc::new(HandoffHost::new(
+                host.clone(),
+                crate::transfer_link::TcpLinks,
+                Arc::clone(&characters),
+                Box::new(records),
+                local_zones,
+                settings.routes,
+                settings.timeout,
+                Some(instances),
+            ));
+            let links = tokio::spawn({
+                let handoffs = Arc::clone(&handoffs);
+                async move {
+                    tokio::select! {
+                        result = handoffs.run(listener) => result,
+                        () = crate::handoff_host::purge_settled_handoffs(purger) => Ok(()),
+                    }
+                }
+            });
+            (Some((handoffs, characters)), Some(links))
+        }
+        _ => (None, None),
+    };
     let controls = Characters {
         host: host.clone(),
         stores: Arc::clone(&stores),
         serial,
         runtime: tokio::runtime::Handle::current(),
         timeout: commit_timeout,
+        handoffs,
     };
     let (stop, requests) = mpsc::channel(1);
     let serving = game_server::serve_live_match_host_with_status_and_control_and_shutdown(
@@ -588,6 +1010,18 @@ pub async fn serve_postgres_character_host(
         requests,
     );
     tokio::pin!(serving);
+    let link_abort = links.as_ref().map(tokio::task::JoinHandle::abort_handle);
+    let link_stopped = async move {
+        match links {
+            Some(links) => match links.await {
+                Ok(Ok(())) => "the transfer link stopped".to_string(),
+                Ok(Err(cause)) => format!("the transfer link stopped: {cause}"),
+                Err(cause) => format!("the transfer link stopped: {cause}"),
+            },
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(link_stopped);
     let mut health = tokio::time::interval(Duration::from_millis(100));
     health.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stopping = false;
@@ -595,6 +1029,7 @@ pub async fn serve_postgres_character_host(
     loop {
         tokio::select! {
             ()=&mut upkeep=>{failure=Some("zone lifecycle worker stopped".into());stopping=true;let _=stop.try_send(());},
+            cause=&mut link_stopped, if !stopping=>{failure=Some(cause);stopping=true;let _=stop.try_send(());},
             result=&mut serving=>{if let Err(cause)=result{failure.get_or_insert_with(||cause.to_string());}break;},
             _=shutdown.recv(),if !stopping=>{stopping=true;let _=stop.try_send(());},
             result=backend.faults.changed(),if !stopping=>{failure=Some(if result.is_err(){"global backend worker stopped".into()}else{backend.faults.borrow().clone().unwrap_or_else(||"global backend failed".into())});stopping=true;let _=stop.try_send(());},
@@ -604,6 +1039,9 @@ pub async fn serve_postgres_character_host(
                 }
             }
         }
+    }
+    if let Some(links) = link_abort {
+        links.abort();
     }
     // Transport/tick writers have stopped. Final capture uses only the worker's
     // last committed image; uncertain private state is never saved over it.

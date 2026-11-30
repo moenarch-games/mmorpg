@@ -2,6 +2,7 @@
 
 mod character_admission;
 mod claim_waits;
+mod crash_point;
 mod departures;
 pub use departures::{HandoffChannel, Redirect, arrival_input, freeze_input};
 mod dev_characters;

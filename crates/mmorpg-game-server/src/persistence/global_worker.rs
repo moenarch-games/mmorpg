@@ -1,10 +1,10 @@
 //! One owned global-backend worker: grant renewal remains independent of zone
 //! ticks and checkpoint uploads. Only a stopped/joined host may request retirement.
 use super::{
-    backend::{BackendConfig, ConfirmedZoneGrant, GlobalBackend},
+    backend::{BackendConfig, ConfirmedZoneGrant, GlobalBackend, OwnGrant},
     postgres::StreamFence,
 };
-use mmorpg_control_plane::{HostId, LocalZonePermit};
+use mmorpg_control_plane::{HostId, LocalZonePermit, ZoneLease};
 use mmorpg_core::ZoneId;
 use std::{
     sync::{
@@ -44,6 +44,7 @@ impl BackendWorker {
         host: HostId,
         ttl: Duration,
         renew_every: Duration,
+        own_grant: OwnGrant,
     ) -> Result<(Self, Vec<ZoneGrant>), String> {
         if renew_every.is_zero() || renew_every >= ttl {
             return Err("renewal interval must be positive and shorter than grant lifetime".into());
@@ -92,10 +93,17 @@ impl BackendWorker {
                         if worker_flag.load(Ordering::Acquire) {
                             return Err("global backend startup cancelled".into());
                         }
-                        let previous = backend
+                        let stored = backend
                             .assignment(zone)
-                            .map_err(|cause| cause.to_string())?
-                            .map_or(0, |stored| stored.lease.epoch);
+                            .map_err(|cause| cause.to_string())?;
+                        if let (Some(stored), OwnGrant::TakeBack { confirmed_stopped }) =
+                            (&stored, own_grant)
+                            && !stored.retired
+                            && stored.lease.host_id == host
+                        {
+                            take_back(&mut backend, &stored.lease, ttl, confirmed_stopped)?;
+                        }
+                        let previous = stored.map_or(0, |stored| stored.lease.epoch);
                         let grant = backend
                             .grant(zone, host.clone(), previous, ttl)
                             .map_err(|cause| cause.to_string())?;
@@ -205,6 +213,66 @@ impl BackendWorker {
         Ok(())
     }
 }
+/// How often a starting host looks whether its previous grant has expired.
+const OWN_GRANT_POLL: Duration = Duration::from_millis(250);
+
+/// Takes back the unretired grant `previous` of this host ID's earlier process
+/// ([`GlobalBackend::retire_own`]): at once when the operator vouches that it
+/// stopped, otherwise once it expired unrenewed. A grant that changes meanwhile
+/// (renewed, or taken by another process) has a live holder: refused.
+fn take_back(
+    backend: &mut GlobalBackend,
+    previous: &ZoneLease,
+    ttl: Duration,
+    confirmed_stopped: bool,
+) -> Result<(), String> {
+    let zone = previous.zone_id;
+    let started = std::time::Instant::now();
+    let mut announced = false;
+    loop {
+        if backend
+            .retire_own(previous, confirmed_stopped)
+            .map_err(|cause| cause.to_string())?
+        {
+            return Ok(());
+        }
+        match backend
+            .assignment(zone)
+            .map_err(|cause| cause.to_string())?
+        {
+            // Its previous process retired it on its way out.
+            Some(current) if current.retired && current.lease.epoch == previous.epoch => {
+                return Ok(());
+            }
+            Some(current) if !current.retired && current.lease == *previous => {}
+            _ => {
+                return Err(format!(
+                    "zone {} is being served by another process with host ID {}; stop it first",
+                    zone.get(),
+                    previous.host_id.as_str()
+                ));
+            }
+        }
+        if started.elapsed() > ttl + Duration::from_secs(1) {
+            return Err(format!(
+                "zone {}: the previous grant of host ID {} did not expire",
+                zone.get(),
+                previous.host_id.as_str()
+            ));
+        }
+        if !announced {
+            announced = true;
+            eprintln!(
+                "zone {}: waiting for this host ID's previous grant to expire (at most {} s); \
+                 set MMORPG_CONFIRM_SOURCE_STOPPED=1 if its process is known to be stopped",
+                zone.get(),
+                ttl.as_secs()
+            );
+        }
+        thread::sleep(OWN_GRANT_POLL);
+    }
+}
+
 impl Drop for BackendWorker {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
@@ -215,5 +283,66 @@ impl Drop for BackendWorker {
         }
         let _ = self.cancellation.try_send(Cancel::Query);
         let _ = self.stop.try_send(Stop::Abandon);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::transfer_tests::Database;
+    use super::*;
+
+    /// #1097: a restarted host takes its own grant back, with its journal
+    /// writer, only when the previous process is provably gone. Decided by
+    /// grant states, not by how long anything took. Needs PostgreSQL
+    /// (`MMORPG_CHARACTERS_POSTGRES_URL`); skipped without it.
+    #[test]
+    fn a_restart_takes_its_own_grant_back_only_once_it_expired_unrenewed() {
+        let Some(database) = Database::create() else {
+            return;
+        };
+        let mut backend = GlobalBackend::connect(BackendConfig {
+            coordinator_primary_url: database.url.clone(),
+            standby: None,
+            timeout: Duration::from_secs(5),
+        })
+        .unwrap();
+        let host = HostId::new("restarting-host").unwrap();
+        let zone = ZoneId::new(901);
+        let long = Duration::from_secs(30);
+
+        // Crashed: the grant expires unrenewed, and the restart takes it back.
+        let short = Duration::from_millis(50);
+        let crashed = backend.grant(zone, host.clone(), 0, short).unwrap();
+        let crashed = crashed.fence().lease.clone();
+        take_back(&mut backend, &crashed, short, false).unwrap();
+        let live = backend
+            .grant(zone, host.clone(), crashed.epoch, long)
+            .unwrap();
+        assert_eq!(live.fence().lease.epoch, crashed.epoch + 1);
+
+        // Still valid: never taken back by expiry.
+        assert!(!backend.retire_own(&live.fence().lease, false).unwrap());
+
+        // Hung, not stopped: renewed after the restart read it, so the restart refuses.
+        let mut live = live;
+        let read = live.fence().lease.clone();
+        backend.renew(&mut live, 2 * long).unwrap();
+        let refused = take_back(&mut backend, &read, long, false).unwrap_err();
+        assert!(refused.contains("another process"), "{refused}");
+
+        // Another host's live grant is never granted over.
+        let other = HostId::new("other-host").unwrap();
+        assert!(
+            backend
+                .grant(zone, other, live.fence().lease.epoch, long)
+                .is_err()
+        );
+
+        // The operator vouches that it stopped: taken back at once, journal writer included.
+        take_back(&mut backend, &live.fence().lease, long, true).unwrap();
+        let vouched = backend
+            .grant(zone, host, live.fence().lease.epoch, long)
+            .unwrap();
+        assert_eq!(vouched.fence().lease.epoch, live.fence().lease.epoch + 1);
     }
 }

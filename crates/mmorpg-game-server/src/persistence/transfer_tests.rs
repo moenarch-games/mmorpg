@@ -51,14 +51,14 @@ const WEST: ZoneId = seam_test::WEST_ZONE;
 const EAST: ZoneId = seam_test::EAST_ZONE;
 
 /// A database of the test's own, dropped afterwards.
-struct Database {
+pub(super) struct Database {
     admin: String,
     name: String,
-    url: String,
+    pub(super) url: String,
 }
 
 impl Database {
-    fn create() -> Option<Self> {
+    pub(super) fn create() -> Option<Self> {
         let admin = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL").ok()?;
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
@@ -317,6 +317,7 @@ impl Zone {
     fn claim(&self, character: &CharacterId, player: PlayerId) -> Result<Acquired, String> {
         self.handle
             .block_on(self.service.claim(character.clone(), player))
+            .map_err(|error| error.to_string())?
             .map(|claimed| claimed.acquired)
             .map_err(|error| error.to_string())
     }
