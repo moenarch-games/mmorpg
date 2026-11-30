@@ -81,6 +81,7 @@ pub(crate) mod test_support {
             raid: None,
             party: None,
             depths_loot: None,
+            looks: Vec::new(),
         }
     }
 }

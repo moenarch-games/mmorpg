@@ -227,14 +227,16 @@ impl crate::ZoneSimulation {
             .players
             .get_mut(&player_id)
             .ok_or_else(|| crate::ZoneError::new("unknown player"))?;
-        player.physique = physique.cosmetic();
+        player.appearance.physique = physique.cosmetic();
         Ok(())
     }
 
     /// `player_id`'s physique values.
     #[must_use]
     pub fn player_physique(&self, player_id: crate::PlayerId) -> Option<Physique> {
-        self.players.get(&player_id).map(|player| player.physique)
+        self.players
+            .get(&player_id)
+            .map(|player| player.appearance.physique)
     }
 }
 
@@ -244,7 +246,7 @@ impl crate::CharacterRecord {
     /// also migrates a legacy record (#1370): retired values neutral, health capped at the fixed
     /// maximum and never raised.
     pub fn customize_physique(&mut self, physique: Physique) {
-        self.physique = physique.cosmetic();
+        self.appearance.physique = physique.cosmetic();
         self.health = self
             .health
             .min(crate::equipment::max_health(self.level, &self.equipment));

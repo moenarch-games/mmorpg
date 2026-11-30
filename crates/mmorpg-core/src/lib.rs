@@ -13,6 +13,7 @@
 pub mod ability;
 pub mod action;
 mod ai;
+mod appearance;
 mod areas;
 mod aura;
 mod boss;
@@ -112,6 +113,10 @@ pub use ability::{
     ABILITY_CATALOG, Ability, AbilityEffect, AbilityId, AbilityRange, AbilityUser, AuraKind,
     AuraSpec, CORPSE_WINDOW_TICKS, CastTime, GLOBAL_COOLDOWN_TICKS, MAX_AURAS, MAX_COOLDOWNS, Shot,
     ability_by_id,
+};
+pub use appearance::{
+    Appearance, AppearanceView, FACE_FEATURES, Face, FaceFeature, HairColour, HairStyle,
+    InvalidAppearance,
 };
 pub use areas::{Area, AreaId, MAX_AREA_NAME_BYTES, ZoneAreas};
 pub use aura::{Aura, CastState, Cooldown};
@@ -294,8 +299,8 @@ pub use projectile::{
     THROW_SPEED_UNITS, THROWN_FLIGHT_TICKS,
 };
 pub use projection::{
-    AuraView, CastView, EntityFlags, EntitySnapshot, GuardView, ProjectionWork, ResourceView,
-    SheetStamp, SheetStamps, TargetDetail, ViewerState, ZoneSnapshot,
+    AuraView, CastView, EntityFlags, EntitySnapshot, GuardView, PlayerLook, ProjectionWork,
+    ResourceView, SheetStamp, SheetStamps, TargetDetail, ViewerState, ZoneSnapshot,
 };
 pub use quest::{
     DecisionOption, MAX_DECISION_BYTES, MAX_DECISION_COPPER, MAX_DECISION_OPTIONS,
@@ -487,6 +492,9 @@ pub enum ZoneCommand {
     Guard { lane: Option<StrikeHeight> },
     /// Explicit exploration (sheathed) or fight (drawn) mode (#802).
     SetWeaponDrawn(bool),
+    /// Replaces the sender's own cosmetic appearance (#1371): stable option codes only, no
+    /// meshes, paths or modifiers. Applied on arrival like movement; no gameplay effect.
+    CustomizeAppearance(Appearance),
     /// Opens (`open`) or closes a door (#158). Asking for the state it
     /// already has changes nothing; reach and blocking bodies are checked in
     /// the tick.

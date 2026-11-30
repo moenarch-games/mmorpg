@@ -9,8 +9,9 @@
 use std::borrow::Cow;
 
 use mmorpg_core::{
-    AbilityId, AuraKind, AuraView, Cooldown, EntityRef, Equipment, Inventory, LootView, MAX_AURAS,
-    MAX_COOLDOWNS, QuestSheet, SheetStamp, SheetStamps, ZoneSnapshot, ability_by_id,
+    AbilityId, AppearanceView, AuraKind, AuraView, Cooldown, EntityRef, Equipment, Face,
+    HairColour, HairStyle, Inventory, LootView, MAX_AURAS, MAX_COOLDOWNS, PlayerLook, QuestSheet,
+    SheetStamp, SheetStamps, ZoneSnapshot, ability_by_id,
 };
 
 use crate::ProtocolError;
@@ -43,6 +44,9 @@ pub(crate) enum Sheet {
     World,
     /// The viewer's unlocked waystones (#145, #882) and discovered areas (#916, #983).
     Waystones,
+    /// The public looks of the projected players, the viewer's among them (#1371): sent when a
+    /// look changes or a player comes into view, never every tick.
+    Looks,
 }
 
 impl Sheet {
@@ -55,6 +59,7 @@ impl Sheet {
         Self::DepthsLoot,
         Self::World,
         Self::Waystones,
+        Self::Looks,
     ];
 
     /// The slot of a sheet the core stamps (#1056), in [`SheetStamps`] field order.
@@ -64,7 +69,7 @@ impl Sheet {
             Self::Quests => Some(1),
             Self::World => Some(2),
             Self::Waystones => Some(3),
-            Self::Loot | Self::Abilities | Self::Party | Self::DepthsLoot => None,
+            Self::Loot | Self::Abilities | Self::Party | Self::DepthsLoot | Self::Looks => None,
         }
     }
 
@@ -73,7 +78,7 @@ impl Sheet {
     }
 }
 
-pub(crate) const SHEET_COUNT: usize = 8;
+pub(crate) const SHEET_COUNT: usize = 9;
 // The projection's sheet mask and the acknowledgement's held mask are `u16` (#897).
 const _: () = assert!(SHEET_COUNT <= 16);
 
@@ -114,6 +119,14 @@ const _: () = assert!(
 );
 // A full party sheet waits for a tick with room for it alone.
 const _: () = assert!(crate::party::MAX_PARTY_SHEET_BYTES <= MAX_BUDGETED_SHEET_BYTES);
+// So does a full looks sheet (#1371): every visible unit a player with a class.
+const _: () = assert!(MAX_LOOKS_SHEET_BYTES <= MAX_BUDGETED_SHEET_BYTES);
+
+/// A look on the wire (#1371): player ID (`u32`), hair (style in the low, colour in the high
+/// nibble), the four face codes two to a byte and the four cosmetic morphs to a byte.
+const LOOK_RECORD_BYTES: usize = 4 + 1 + 2 + 4;
+/// The count byte and a look for every visible unit.
+const MAX_LOOKS_SHEET_BYTES: usize = 1 + mmorpg_core::MAX_VISIBLE_ENTITIES * LOOK_RECORD_BYTES;
 
 /// The sheet revisions a client holds, `0` for a sheet it has none of. A host sends a sheet
 /// only while the client's revision differs from the current one.
@@ -449,6 +462,9 @@ fn encode_sheet(sheet: Sheet, snapshot: &ZoneSnapshot) -> Result<Option<Vec<u8>>
             crate::wire::encode_discoveries(&mut waystones, &snapshot.viewer.discoveries)?;
             budgeted(waystones)
         }
+        // Absent without a classed player in view, like the party sheet.
+        Sheet::Looks if snapshot.looks.is_empty() => Ok(None),
+        Sheet::Looks => encode_looks(&snapshot.looks).map(Some),
     }
 }
 
@@ -535,8 +551,70 @@ pub(crate) fn read_sheet<'a>(
             crate::wire::decode_waystones(payload, offset)?;
             crate::wire::decode_discoveries(payload, offset)?;
         }
+        Sheet::Looks => {
+            read_looks(payload, offset)?;
+        }
     }
     Ok(&payload[start..*offset])
+}
+
+/// The looks sheet (#1371): a count, then each look in ascending player ID; see
+/// [`LOOK_RECORD_BYTES`].
+fn encode_looks(looks: &[PlayerLook]) -> Result<Vec<u8>, ProtocolError> {
+    let mut bytes = Vec::with_capacity(1 + looks.len() * LOOK_RECORD_BYTES);
+    bytes.push(encode_u8_count(
+        looks.len(),
+        mmorpg_core::MAX_VISIBLE_ENTITIES,
+        "player projection has too many looks",
+    )?);
+    let mut last = None;
+    for PlayerLook { player, look } in looks {
+        if last.is_some_and(|last| last >= *player) {
+            return Err(ProtocolError::new("looks are not in player order"));
+        }
+        last = Some(*player);
+        bytes.extend_from_slice(&player.to_be_bytes());
+        bytes.push(look.hair.code() | look.hair_colour.code() << 4);
+        let [face, eyes, nose, mouth] = look.face.codes();
+        bytes.extend_from_slice(&[face | eyes << 4, nose | mouth << 4]);
+        bytes.extend_from_slice(&look.morphs);
+    }
+    Ok(bytes)
+}
+
+fn read_looks(payload: &[u8], offset: &mut usize) -> Result<Vec<PlayerLook>, ProtocolError> {
+    let count = decode_u8_count(
+        payload,
+        offset,
+        mmorpg_core::MAX_VISIBLE_ENTITIES,
+        "snapshot has too many looks",
+    )?;
+    let unknown = || ProtocolError::new("look option is unknown");
+    let mut looks: Vec<PlayerLook> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let player = u32::from_be_bytes(take(payload, offset)?);
+        if looks.last().is_some_and(|last| last.player >= player) {
+            return Err(ProtocolError::new("looks are not in player order"));
+        }
+        let hair = read_u8(payload, offset)?;
+        let [a, b]: [u8; 2] = take(payload, offset)?;
+        let morphs: [u8; 4] = take(payload, offset)?;
+        let look = AppearanceView {
+            hair: HairStyle::from_code(hair & 0x0f).ok_or_else(unknown)?,
+            hair_colour: HairColour::from_code(hair >> 4).ok_or_else(unknown)?,
+            face: Face::from_codes([a & 0x0f, a >> 4, b & 0x0f, b >> 4]).map_err(|_| unknown())?,
+            morphs,
+        };
+        looks.push(PlayerLook { player, look });
+    }
+    Ok(looks)
+}
+
+pub(crate) fn decode_looks_sheet(bytes: &[u8]) -> Result<Vec<PlayerLook>, ProtocolError> {
+    let mut offset = 0;
+    let looks = read_looks(bytes, &mut offset)?;
+    ensure_fully_consumed(bytes, offset)?;
+    Ok(looks)
 }
 
 /// The bag sheet: inventory revision, bag and equipment.

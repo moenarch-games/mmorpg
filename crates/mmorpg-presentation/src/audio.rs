@@ -305,6 +305,7 @@ mod tests {
             raid: None,
             party: None,
             depths_loot: None,
+            looks: Vec::new(),
             content_revision: 6,
             acknowledged_sequence: 1,
             viewer_id: 1,

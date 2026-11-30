@@ -163,6 +163,7 @@ pub fn exhaustive_projection(
         raid: None,
         party: None,
         depths_loot: None,
+        looks: Vec::new(),
     }
 }
 

@@ -49,6 +49,7 @@ fn viewer_of(class: PlayerClass) -> ZoneSnapshot {
         raid: None,
         party: None,
         depths_loot: None,
+        looks: Vec::new(),
         content_revision: greyhaven_vale::content().revision(),
         acknowledged_sequence: 1,
         viewer_id: 1,

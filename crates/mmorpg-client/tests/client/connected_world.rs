@@ -815,6 +815,7 @@ async fn fragmented_projection_reaches_the_native_client() {
     let snapshot = ZoneSnapshot {
         party: None,
         depths_loot: None,
+        looks: Vec::new(),
         doors: Vec::new(),
         projectiles: Vec::new(),
         debris: Vec::new(),

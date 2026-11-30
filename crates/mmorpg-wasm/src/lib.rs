@@ -270,7 +270,15 @@ pub fn committed_physique(
     store(entries)
         .committed(&id)
         .map(|committed| {
-            committed.map(|committed| committed.record.physique.cosmetic().fixed().to_vec())
+            committed.map(|committed| {
+                committed
+                    .record
+                    .appearance
+                    .physique
+                    .cosmetic()
+                    .fixed()
+                    .to_vec()
+            })
         })
         .map_err(|error| JsError::new(&error.to_string()))
 }

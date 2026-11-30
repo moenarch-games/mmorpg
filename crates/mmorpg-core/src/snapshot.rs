@@ -345,8 +345,8 @@ pub struct CanonicalPlayerSnapshot {
     /// The durable character this session plays and its depths receipts (#404).
     pub character: Option<crate::CharacterId>,
     pub depths: crate::DepthsRecord,
-    /// Physique sliders (#633).
-    pub physique: crate::Physique,
+    /// Cosmetic appearance (#1371).
+    pub appearance: crate::Appearance,
 }
 
 /// A creature; `position` is its body or corpse, zero once despawned, and
@@ -653,7 +653,7 @@ impl ZoneSimulation {
                     caches: state.caches.clone(),
                     character: state.character.clone(),
                     depths: *state.depths,
-                    physique: state.physique,
+                    appearance: state.appearance,
                 })
             })
             .collect::<Result<Vec<_>, ZoneError>>()?;
@@ -1160,7 +1160,7 @@ impl ZoneSimulation {
                 caches: player.caches,
                 character: player.character,
                 depths: player.depths.into(),
-                physique: player.physique,
+                appearance: player.appearance,
             },
         );
         Ok(())
