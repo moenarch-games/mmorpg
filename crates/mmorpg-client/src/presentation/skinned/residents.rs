@@ -547,12 +547,14 @@ pub(in crate::presentation) fn resident_look(
     }
     .unwrap_or_else(|| panic!("the appearance declares the preset {id}"));
     let built: &'static ResidentLook = Box::leak(Box::new(dress(figure, &preset)));
-    LOOKS
+    // The first look built wins: a thread that dressed the same look meanwhile draws that one,
+    // so every presentation in the process shares one model per look (and its upload keys).
+    let mut looks = LOOKS
         .get_or_init(Mutex::default)
         .lock()
-        .expect("the look cache is not poisoned")
-        .insert(key, built);
-    built
+        .expect("the look cache is not poisoned");
+    looks.entry(key).or_insert(built);
+    looks[&key]
 }
 
 /// Dresses `figure` in `preset`, as the browser's `residentLooks` and resident `instantiate`.
