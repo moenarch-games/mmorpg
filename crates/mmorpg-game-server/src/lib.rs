@@ -5,6 +5,7 @@ mod claim_waits;
 mod crash_point;
 mod departures;
 pub use departures::{HandoffChannel, Redirect, arrival_input, freeze_input};
+pub mod dedicated_world;
 mod dev_characters;
 mod dev_host;
 pub mod guest_access;

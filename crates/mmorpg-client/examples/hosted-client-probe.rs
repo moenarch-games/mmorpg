@@ -236,6 +236,79 @@ async fn main() -> Result<(), ClientError> {
                 session.release_character().await?;
             }
         }
+        // A dedicated world's guest (#1353): `visit SLOT INVITATION SECONDS` joins as the
+        // local roster slot SLOT, claims a hostile ID (the host substitutes the slot key's
+        // entitlement), walks for SECONDS while watching for another moving player, then
+        // logs out. `refused SLOT INVITATION` expects the world to refuse that key.
+        "visit" => {
+            let [_, slot, invitation, seconds] = args.as_slice() else {
+                return Err("usage: visit SLOT INVITATION SECONDS".into());
+            };
+            let invitation = JoinInvite::parse(invitation)?;
+            let seconds: u64 = seconds.parse().map_err(|_| "Invalid visit duration")?;
+            let mut session =
+                ClientSession::connect_invite(&invitation, slot, |message| eprintln!("{message}"))
+                    .await?;
+            session
+                .claim_character(&CharacterId::new("owner-probe")?, class())
+                .await?;
+            session.party_hello(slot).await?;
+            let initial = session.receive_snapshot().await?;
+            let player = session.player_id();
+            let start = own(&initial)?;
+            report(
+                serde_json::json!({"event":"guest_ready", "slot":slot, "player":player, "position":start, "tick":initial.tick}),
+            );
+            let deadline = Instant::now() + Duration::from_secs(seconds);
+            let mut peers = std::collections::BTreeMap::new();
+            let mut peer_moved = false;
+            let mut step = 0_u32;
+            let mut last = initial;
+            while Instant::now() < deadline {
+                if step.is_multiple_of(30) {
+                    let direction = if (step / 30).is_multiple_of(2) { 1 } else { -1 };
+                    session.send_move(direction, 0, 0).await?;
+                }
+                step += 1;
+                last = session.receive_snapshot().await?;
+                for entity in last
+                    .entities
+                    .iter()
+                    .filter(|e| e.kind == EntityKind::Player && e.id != last.viewer_id)
+                {
+                    let first = *peers.entry(entity.id).or_insert(entity.position);
+                    peer_moved |= first != entity.position;
+                }
+            }
+            session.send_move(0, 0, 0).await?;
+            for _ in 0..10 {
+                last = session.receive_snapshot().await?;
+            }
+            let metrics = session
+                .connectivity_metrics()
+                .await
+                .ok_or("Missing actual WebRTC path")?;
+            let position = own(&last)?;
+            if position == start {
+                return Err("Authoritative guest movement did not advance".into());
+            }
+            session.release_character().await?;
+            report(
+                serde_json::json!({"event":"guest_left", "slot":slot, "player":player, "position":position, "tick":last.tick, "peerMoved":peer_moved, "peers":peers.len(), "relayed":metrics.relayed}),
+            );
+        }
+        "refused" => {
+            let [_, slot, invitation] = args.as_slice() else {
+                return Err("usage: refused SLOT INVITATION".into());
+            };
+            let invitation = JoinInvite::parse(invitation)?;
+            match ClientSession::connect_invite(&invitation, slot, |_| {}).await {
+                Ok(_) => return Err("The world admitted a guest it should refuse".into()),
+                Err(error) => report(
+                    serde_json::json!({"event":"guest_refused", "slot":slot, "error":error.to_string()}),
+                ),
+            }
+        }
         "start" => {
             let world = local_world::start(&directory()?, &executable()?)?;
             report(
