@@ -56,6 +56,7 @@ Units include the viewer and the NPCs and creatures its projection already shows
 | `page-frame` | units a projection carries | JS objects one tick's page view materialises constant (at most 20); packed unit bytes linear |
 | `sun-shadow-casters` | frames of a camera walk | at most 2 sun cascades redrawn a frame; a unit's shadow proxy at most 33 % of its triangles near and 12 % further out; the placed kits keep off-screen shadow casters (#1038) for at most 20 % more placements |
 | `seeded-content-entry` | content seeds a fresh page applies | no seeded base part (terrain heights, colliders, solid dressing) built again on the way to entry |
+| `static-scene-batching` | Greyhaven props the static scene is batched over | one name formatted per batch, not per piece, and no instance geometry compared and found unequal: a piece's geometry is found among those sharing its fingerprint (#855) |
 | `scenery-decode` | near terrain samples | no JS object or string and no copied sample per terrain sample: the decoded grids are the `SceneryExport` typed arrays; at most 7 handle reads, decoded objects constant in samples (#1085) |
 | `hud-texts` | frames showing each projection | at most 1 `hudTexts` call into WASM a projection, shared by the combat and class HUDs, constant in frames (#1278) |
 | `panel-views` | frames showing each projection | at most 1 `panelViews` call into WASM a projection, shared by the minimap, unit frames, waystone panel and depths loot window, constant in frames (#1280) |

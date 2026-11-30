@@ -51,7 +51,7 @@ pub mod world_dressing;
 use std::sync::Arc;
 
 use geometry::{Affine, Geometry, compose, ry, rz, scale, translate};
-use mmorpg_scenery::Scenery;
+use mmorpg_scenery::{Scenery, TerrainGrid};
 
 pub use batching::Cull;
 pub use props::{DrawnPart, drawn_parts};
@@ -184,7 +184,9 @@ pub enum Motion {
 }
 
 /// An asset-tooling bundle the clients draw over a procedural fallback.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
 pub enum Kit {
     /// The Outpost kit buildings (#420); their blockouts are the fallback.
     Outpost,
@@ -269,6 +271,15 @@ pub struct StaticScene {
     pub terrain: tiles::Tiles,
 }
 
+/// [`StaticScene::new`]'s batched parts.
+struct Batched {
+    groups: Vec<Group>,
+    water: Vec<Draw>,
+    animated: Vec<Animated>,
+    brook_groups: Vec<Group>,
+    work: batching::BatchWork,
+}
+
 /// [`StaticScene::skeleton`]'s serialized form; `W` borrows the weights to serialize them.
 #[derive(serde::Deserialize, serde::Serialize)]
 struct Skeleton<W = ground::Weights> {
@@ -292,14 +303,13 @@ impl StaticScene {
     #[must_use]
     pub fn new(scenery: &Scenery) -> Self {
         let grid = scenery.terrain_grid(TERRAIN_STEP_UNITS);
-        let mut batcher = batching::Batcher::default();
-        let mut water = terrain::build(&mut batcher, scenery, &grid);
-        let mut animated = props::build(&mut batcher, scenery, &grid);
-        props::ground_cover(&mut batcher, scenery, &grid);
-        let brook_groups = brook::build(&mut batcher, scenery, &grid, &mut water, &mut animated);
-        lights::cave_torches(&mut batcher, scenery);
-        quarry::build(&mut batcher, scenery);
-        let mut groups = batcher.finish();
+        let Batched {
+            mut groups,
+            mut water,
+            mut animated,
+            brook_groups,
+            ..
+        } = Self::batched(scenery, &grid);
         groups.extend(cliffs::groups(scenery));
         groups.extend(brook_groups);
         groups.extend(outpost_kit::fallbacks(scenery));
@@ -320,8 +330,8 @@ impl StaticScene {
             .chain(&mut water)
             .chain(animated.iter_mut().flat_map(|part| &mut part.draws))
         {
-            draw.resource_key = draw.resource_key.replacen("scenery", &prefix, 1);
-            draw.id = draw.id.replacen("scenery", &prefix, 1);
+            reprefix(&mut draw.resource_key, &prefix);
+            reprefix(&mut draw.id, &prefix);
         }
         terrain.set_prefix(&prefix);
         Self {
@@ -331,6 +341,33 @@ impl StaticScene {
             animated,
             terrain,
         }
+    }
+
+    /// The terrain's water, the props, ground cover, brook, cave torches and quarry, batched.
+    fn batched(scenery: &Scenery, grid: &TerrainGrid) -> Batched {
+        let mut batcher = batching::Batcher::default();
+        let mut water = terrain::build(&mut batcher, scenery, grid);
+        let mut animated = props::build(&mut batcher, scenery, grid);
+        props::ground_cover(&mut batcher, scenery, grid);
+        let brook_groups = brook::build(&mut batcher, scenery, grid, &mut water, &mut animated);
+        lights::cave_torches(&mut batcher, scenery);
+        quarry::build(&mut batcher, scenery);
+        let (groups, work) = batcher.finish_counted();
+        Batched {
+            groups,
+            water,
+            animated,
+            brook_groups,
+            work,
+        }
+    }
+
+    /// What batching `scenery`'s static scene does (#855): the work counters of
+    /// `.performance/contract.json`'s `static-scene-batching`, from the same batching as
+    /// [`Self::new`].
+    #[must_use]
+    pub fn batch_work(scenery: &Scenery) -> batching::BatchWork {
+        Self::batched(scenery, &scenery.terrain_grid(TERRAIN_STEP_UNITS)).work
     }
 
     /// The scene without its geometry (#855), serialized: the prefix, every group's cull class,
@@ -538,6 +575,14 @@ fn motion(motion: Motion, t: f64, animate: bool) -> Affine {
 
 /// A hash over every draw's identity, placement, material and unique geometry, then the
 /// terrain's near-level inputs ([`tiles::Tiles::hash`]).
+/// `text` with its first `scenery` replaced by `prefix`, in place (#855): as
+/// `text.replacen("scenery", prefix, 1)`, without building a new string for every draw.
+pub(crate) fn reprefix(text: &mut String, prefix: &str) {
+    if let Some(at) = text.find("scenery") {
+        text.replace_range(at..at + "scenery".len(), prefix);
+    }
+}
+
 fn identity<'a>(draws: impl Iterator<Item = &'a Draw>, terrain: &tiles::Tiles) -> u64 {
     let mut hash = Identity(0xcbf2_9ce4_8422_2325);
     let mut seen = std::collections::BTreeSet::new();

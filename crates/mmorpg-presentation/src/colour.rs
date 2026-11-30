@@ -11,8 +11,23 @@ pub fn rgb(c: u32) -> [f32; 3] {
 #[must_use]
 pub fn shade(c: u32, f: f64) -> u32 {
     [16, 8, 0].into_iter().fold(0, |out, shift| {
-        out | (((f64::from((c >> shift) & 255) * f).round().clamp(0., 255.) as u32) << shift)
+        out | ((round(f64::from((c >> shift) & 255) * f).clamp(0., 255.) as u32) << shift)
     })
+}
+
+/// `x.round()`, halves away from zero, exactly, from `trunc` (#855): wasm has no instruction
+/// for it, and its library call cost the browser's scene derivation ~40 ms. `x - x.trunc()` is
+/// exact, as is the step to the next whole number below 2⁵³; larger values are whole already.
+fn round(x: f64) -> f64 {
+    let whole = x.trunc();
+    let part = x - whole;
+    if part >= 0.5 {
+        whole + 1.
+    } else if part <= -0.5 {
+        whole - 1.
+    } else {
+        whole
+    }
 }
 
 /// `a` blended towards `b` by `t`, clamped to `[0, 1]`, each channel rounded to the nearest
@@ -23,7 +38,7 @@ pub fn mix(a: u32, b: u32, t: f64) -> u32 {
     [16, 8, 0].into_iter().fold(0, |out, shift| {
         let x = f64::from((a >> shift) & 255);
         let y = f64::from((b >> shift) & 255);
-        out | (((x + (y - x) * t).round() as u32) << shift)
+        out | ((round(x + (y - x) * t) as u32) << shift)
     })
 }
 
@@ -40,5 +55,31 @@ mod tests {
         assert_eq!(mix(0x000000, 0xffffff, 0.5), 0x808080);
         assert_eq!(mix(0x102030, 0xffffff, 2.), 0xffffff);
         assert_eq!(mix(0x102030, 0xffffff, -1.), 0x102030);
+    }
+
+    #[test]
+    fn rounding_matches_the_library() {
+        let mut values = vec![
+            0.,
+            -0.,
+            0.5,
+            -0.5,
+            1.5,
+            -2.5,
+            0.499_999_999_999_999_94,
+            -0.499_999_999_999_999_94,
+            4_503_599_627_370_495.5,
+            9_007_199_254_740_993.,
+            f64::MAX,
+            f64::MIN_POSITIVE,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        values.extend((-4000..4000).map(|i| f64::from(i) * 0.125 + f64::from(i % 7) * 1e-9));
+        values.extend((0..2000).map(|i| f64::from(i) * 0.317 * f64::from(i % 3 * 2 - 1)));
+        for x in values {
+            assert_eq!(round(x).to_bits(), x.round().to_bits(), "{x}");
+        }
+        assert!(round(f64::NAN).is_nan());
     }
 }

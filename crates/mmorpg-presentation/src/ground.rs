@@ -383,24 +383,31 @@ impl Weights {
 /// Box blur of a per-vertex field over `(2 radius + 1)²` samples, clamped at the edges.
 fn blur(g: &TerrainGrid, field: &[f64], radius: isize) -> Vec<f64> {
     let (columns, rows) = (g.columns as isize, g.rows as isize);
-    let pass = |source: &[f64], horizontal: bool| -> Vec<f64> {
-        (0..source.len())
-            .map(|i| {
-                let (c, r) = ((i as isize) % columns, (i as isize) / columns);
-                let mut sum = 0.;
-                for d in -radius..=radius {
-                    let (c, r) = if horizontal {
-                        ((c + d).clamp(0, columns - 1), r)
-                    } else {
-                        (c, (r + d).clamp(0, rows - 1))
-                    };
-                    sum += source[(r * columns + c) as usize];
-                }
-                sum / (2 * radius + 1) as f64
-            })
-            .collect()
-    };
-    pass(&pass(field, true), false)
+    let taps = (2 * radius + 1) as f64;
+    // Row by row, each sum in tap order (#855: the same sums as per sample with its grid
+    // position divided out, at a fraction of the cost).
+    let mut across = vec![0.; field.len()];
+    for r in 0..rows {
+        let row = &field[(r * columns) as usize..((r + 1) * columns) as usize];
+        for c in 0..columns {
+            let mut sum = 0.;
+            for d in -radius..=radius {
+                sum += row[(c + d).clamp(0, columns - 1) as usize];
+            }
+            across[(r * columns + c) as usize] = sum / taps;
+        }
+    }
+    let mut out = vec![0.; field.len()];
+    for r in 0..rows {
+        for c in 0..columns {
+            let mut sum = 0.;
+            for d in -radius..=radius {
+                sum += across[((r + d).clamp(0, rows - 1) * columns + c) as usize];
+            }
+            out[(r * columns + c) as usize] = sum / taps;
+        }
+    }
+    out
 }
 
 /// The grid overlays [`weights`] derives, in draw order.
@@ -457,6 +464,7 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         0x827154,
         0x8b877e,
     ];
+    let roads = mmorpg_scenery::RoadBounds::new(&s.roads);
     let mut layers: [Vec<f64>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0.; count]);
     let mut colors: [Vec<u32>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0; count]);
     for i in 0..count {
@@ -477,14 +485,27 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         // Steep ground turns to rock over 30°–46° (#1195), through broad seeded patches at
         // nine and 23 metres, so grass and rock meet in soft, irregular tongues rather than
         // along a contour; the layer's height blend breaks the edge up below the grid.
-        let rocky = noise(x, z, 23., 61.) * 0.6 + noise(x, z, 9., 67.) * 0.4 - 0.5;
-        let rock = smoothstep(0.13, 0.30, slope[i] + 0.14 * rocky).max(bare[i]);
+        // The patches move the slope by 0.07 at most, so ground under 0.05 takes none (#855:
+        // most of the terrain, spared two noise samples). Likewise below, where a factor is
+        // exactly zero (no hollow, no track within 3.8 m), the noise it scales is not sampled.
+        let rock = if slope[i] < 0.05 {
+            0.
+        } else {
+            let rocky = noise(x, z, 23., 61.) * 0.6 + noise(x, z, 9., 67.) * 0.4 - 0.5;
+            smoothstep(0.13, 0.30, slope[i] + 0.14 * rocky)
+        }
+        .max(bare[i]);
         let gravel = smoothstep(0.07, 0.15, slope[i] + 0.05 * breakup).max(smoothstep(
             0.35,
             0.8,
             highland[i] * (0.55 + breakup),
         ));
-        let gravel = gravel.max(hollow[i] * 0.78 * smoothstep(0.55, 0.80, noise(x, z, 6., 549.)));
+        let hollow = hollow[i];
+        let gravel = gravel.max(if hollow > 0. {
+            hollow * 0.78 * smoothstep(0.55, 0.80, noise(x, z, 6., 549.))
+        } else {
+            0.
+        });
         // Exposed soil and washed grit break up the brook slice's flat turf. These
         // reuse existing masked layers; roads and physical support remain unchanged.
         let brook_slice = s.greyhaven() && (-54. ..40.).contains(&x) && (12. ..65.).contains(&z);
@@ -518,23 +539,34 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         // The narrow ribbon still defines the path; this uses the existing masked material.
         let local = s.greyhaven() && x.abs() < 125. && (-170. ..115.).contains(&z);
         let verge = if local {
-            let from_track = metres_of(s.road_distance([ux, uz]) as f64);
-            (1. - smoothstep(0., 3.8, from_track.max(0.)))
-                * smoothstep(0.38, 0.68, noise(x, z, 4.5, 527.))
-                * 0.85
+            // Nothing past 3.8 m from a track takes the verge (#855: its exact distance is
+            // measured only nearer).
+            let from_track = metres_of(roads.distance_within([ux, uz], 380) as f64);
+            let near = 1. - smoothstep(0., 3.8, from_track.max(0.));
+            if near > 0. {
+                near * smoothstep(0.38, 0.68, noise(x, z, 4.5, 527.)) * 0.85
+            } else {
+                0.
+            }
         } else {
             0.
         };
         // The camp is a used clearing in grass, not one solid rectangle of dirt. Main
         // tracks draw separately; broad seeded wear leaves turf between the tents.
-        let camp_wear = hollow[i] * (0.18 + 0.50 * smoothstep(0.30, 0.70, noise(x, z, 8., 547.)));
-        let hearth = if s.greyhaven() {
-            hollow[i] * (1. - smoothstep(1.6, 3.3, (x + 5.).hypot(z + 114.5)))
+        let (camp_wear, hearth) = if hollow > 0. {
+            (
+                hollow * (0.18 + 0.50 * smoothstep(0.30, 0.70, noise(x, z, 8., 547.))),
+                if s.greyhaven() {
+                    hollow * (1. - smoothstep(1.6, 3.3, (x + 5.).hypot(z + 114.5)))
+                } else {
+                    0.
+                },
+            )
         } else {
-            0.
+            (0., 0.)
         };
         let path = camp_wear.max(hearth).max(verge);
-        let recipe = crate::terrain_patch::weights(s, ux, uz);
+        let recipe = crate::terrain_patch::weights_near(s, &roads, ux, uz);
         let gravel = gravel.max(recipe[0]);
         let rock = rock.max(recipe[1]);
         for (at, (weight, color)) in [forest, gravel, mud, sand, path, rock]

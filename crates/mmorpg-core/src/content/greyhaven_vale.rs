@@ -689,7 +689,8 @@ pub mod lake {
     pub fn shore_ground(x: i32, z: i32, base: i32) -> i32 {
         let a = i64::from(x - CENTRE[0]) * 1024 / i64::from(RADII[0] + 400);
         let b = i64::from(z - CENTRE[1]) * 1024 / i64::from(RADII[1] + 400);
-        let fade = ((a * a + b * b).isqrt() - 1024).clamp(0, 256);
+        let fade =
+            (crate::trig::isqrt((a * a + b * b).unsigned_abs()).cast_signed() - 1024).clamp(0, 256);
         if fade == 256 || super::basin::lane_height(x, z).is_some() {
             return base;
         }
@@ -714,7 +715,8 @@ pub fn lake_depth(x: i32, z: i32) -> i32 {
     let (rx, rz) = (i128::from(lake::RADII[0]), i128::from(lake::RADII[1]));
     // The normalised ellipse distance in Q10.
     let squared = (dx * dx * rz * rz + dz * dz * rx * rx) * (1 << 20) / (rx * rx * rz * rz);
-    let distance = i64::try_from(squared.isqrt()).unwrap_or(i64::MAX);
+    let distance =
+        i64::try_from(crate::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i64::MAX);
     if distance >= lake::RIM_Q10 {
         return 0;
     }
@@ -1127,7 +1129,8 @@ fn in_grove(x: i32, z: i32, origin: [i32; 2], cells: [i32; 2], seed: u64) -> boo
     let dz = (i64::from(z) - i64::from(origin[1]) - half[1]) * 1_024 / half[1];
     let wobble =
         (value_noise_q10(i64::from(x), i64::from(z), 2_400, seed ^ 0x0043_4c55_4d50) - 512) * 2 / 5;
-    beyond_core(x, z) <= 0 && (dx * dx + dz * dz).isqrt() <= 1_100 + wobble
+    beyond_core(x, z) <= 0
+        && crate::trig::isqrt((dx * dx + dz * dz).unsigned_abs()).cast_signed() <= 1_100 + wobble
 }
 
 /// Whether a trunk `half` wide at `(x, z)`, with a little room round it, would stand in the

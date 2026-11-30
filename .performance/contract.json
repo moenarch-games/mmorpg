@@ -1479,6 +1479,28 @@
       ]
     },
     {
+      "id": "static-scene-batching",
+      "description": "Browser world build (#855): the world-build worker's static scene batches every prop, ground-cover and brook piece into colour buckets and instance batches keyed by value, names each batch once when it finishes, and finds a piece's instance geometry among those sharing its fingerprint; before, every piece formatted its batch's name and scanned every instance geometry. Measured by `StaticScene::batch_work` over Greyhaven's first `props` props in `cargo run --release -p mmorpg-presentation --example presentation_work --locked`.",
+      "dimensions": { "props": { "description": "Greyhaven's scenery props, the first this many, the scene is batched over" } },
+      "scalePoints": [{ "props": 1000 }, { "props": 4000 }, { "props": 16000 }],
+      "metrics": [
+        {
+          "name": "extra_batch_names",
+          "unit": "names",
+          "signal": "operation-count",
+          "notes": "Batch names formatted beyond one per batch; per piece before.",
+          "budget": { "max": 0 }
+        },
+        {
+          "name": "failed_geometry_comparisons",
+          "unit": "comparisons",
+          "signal": "operation-count",
+          "notes": "Instance geometries compared with a piece's and found unequal; a scan of every geometry before.",
+          "budget": { "max": 0 }
+        }
+      ]
+    },
+    {
       "id": "scenery-decode",
       "description": "Browser startup decode of the scenery export (#1085): the page reads the SceneryExport handle's parts once (or takes them from its derivation worker, #855), parses only the small metadata JSON and keeps the terrain grids' typed arrays as the decoded grids, so it creates no JS object or string per terrain sample. Measured over decodeScenery with the fixture export's near grid resized by web/tests/support/work/scenery-decode.ts: asserted by web/tests/scenery.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "terrain_samples": { "description": "samples of the near terrain grid (a square grid)" } },

@@ -128,9 +128,26 @@ pub(crate) fn noise(x: f64, z: f64, cell: f64, seed: f64) -> f64 {
     let (x0, z0) = (gx.floor(), gz.floor());
     let smooth = |t: f64| t * t * (3. - 2. * t);
     let (fx, fz) = (smooth(gx - x0), smooth(gz - z0));
-    let a = |x, z| hash(&[seed, x0 + x, z0 + z]);
-    let near = a(0., 0.) + (a(1., 0.) - a(0., 0.)) * fx;
-    let far = a(0., 1.) + (a(1., 1.) - a(0., 1.)) * fx;
+    // The corners are whole numbers, which `hash` takes as they are, so below 2⁵² hash their
+    // integers, from the seed's state once (#855): the same values, about half the work. The
+    // world's noise runs per terrain sample, ~0.18 s of the browser's scene derivation.
+    const WHOLE: f64 = 4_503_599_627_370_496.;
+    let [a00, a10, a01, a11] = if x0.abs() < WHOLE && z0.abs() < WHOLE {
+        let s = hash_step(HASH_START, hash_word(seed));
+        let (ix, iz) = (x0 as i64 as u32, z0 as i64 as u32);
+        let [near, far] = [ix, ix.wrapping_add(1)].map(|x| hash_step(s, x));
+        [
+            (near, iz),
+            (far, iz),
+            (near, iz.wrapping_add(1)),
+            (far, iz.wrapping_add(1)),
+        ]
+        .map(|(s, z)| hashed(hash_step(s, z)))
+    } else {
+        [(0., 0.), (1., 0.), (0., 1.), (1., 1.)].map(|(x, z)| hash(&[seed, x0 + x, z0 + z]))
+    };
+    let near = a00 + (a10 - a00) * fx;
+    let far = a01 + (a11 - a01) * fx;
     near + (far - near) * fz
 }
 pub(crate) fn tone(b: Biome, x: f64, z: f64) -> u32 {
@@ -609,4 +626,46 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
         });
     }
     water
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`noise`] as it hashed every corner before its integer path (#855).
+    fn reference(x: f64, z: f64, cell: f64, seed: f64) -> f64 {
+        let (gx, gz) = (x / cell, z / cell);
+        let (x0, z0) = (gx.floor(), gz.floor());
+        let smooth = |t: f64| t * t * (3. - 2. * t);
+        let (fx, fz) = (smooth(gx - x0), smooth(gz - z0));
+        let a = |x, z| hash(&[seed, x0 + x, z0 + z]);
+        let near = a(0., 0.) + (a(1., 0.) - a(0., 0.)) * fx;
+        let far = a(0., 1.) + (a(1., 1.) - a(0., 1.)) * fx;
+        near + (far - near) * fz
+    }
+
+    #[test]
+    fn noise_hashes_corners_as_before() {
+        let mut checked = 0;
+        for (cell, seed) in [
+            (11., 41.),
+            (4., 43.),
+            (22., 17.),
+            (0.37, 549.),
+            (9., 51398.),
+        ] {
+            for i in -300..300 {
+                let (x, z) = (f64::from(i) * 1.37 - 0.5, f64::from(i * 7 % 401) * -2.11);
+                for (x, z) in [(x, z), (-0., z), (x, -0.), (x * 1e9, z * 3e7), (1e17, x)] {
+                    assert_eq!(
+                        noise(x, z, cell, seed).to_bits(),
+                        reference(x, z, cell, seed).to_bits(),
+                        "noise({x}, {z}, {cell}, {seed})"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 10_000);
+    }
 }

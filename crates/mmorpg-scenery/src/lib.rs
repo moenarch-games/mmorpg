@@ -1809,13 +1809,15 @@ struct Placer<'a> {
 }
 
 /// The scenery's roads with their bounds (#855): the scatter asks every candidate how near the
-/// roads it lies, and a road whose box is out of reach needs no segment measured.
-struct RoadBounds<'a> {
+/// roads it lies, as does the presentation's ground per terrain sample, and a road whose box is
+/// out of reach needs no segment measured.
+pub struct RoadBounds<'a> {
     roads: Vec<(&'a Road, Rect)>,
 }
 
 impl<'a> RoadBounds<'a> {
-    fn new(roads: &'a [Road]) -> Self {
+    #[must_use]
+    pub fn new(roads: &'a [Road]) -> Self {
         let roads = roads
             .iter()
             .filter_map(|road| {
@@ -1839,11 +1841,23 @@ impl<'a> RoadBounds<'a> {
     /// Whether `point` lies within `reach` units of a road's edge: exactly
     /// `Scenery::road_distance(point) <= reach`. The box is never farther than the road, so a
     /// box beyond reach rules its road out.
-    fn within(&self, point: [i32; 2], reach: i64) -> bool {
+    #[must_use]
+    pub fn within(&self, point: [i32; 2], reach: i64) -> bool {
         self.roads.iter().any(|(road, bounds)| {
             let limit = reach + i64::from(road.half_width);
             bounds.distance(point) <= limit && polyline_distance(point, &road.points) <= limit
         })
+    }
+
+    /// `Scenery::road_distance(point)` where it is below `limit`, and `limit` elsewhere: for
+    /// callers that treat everything that far from a road alike.
+    #[must_use]
+    pub fn distance_within(&self, point: [i32; 2], limit: i64) -> i64 {
+        self.roads
+            .iter()
+            .filter(|(road, bounds)| bounds.distance(point) - i64::from(road.half_width) < limit)
+            .map(|(road, _)| polyline_distance(point, &road.points) - i64::from(road.half_width))
+            .fold(limit, i64::min)
     }
 }
 
@@ -2261,6 +2275,11 @@ mod tests {
                 roads.within(point, reach),
                 scenery.road_distance(point) <= reach,
                 "{point:?} within {reach}"
+            );
+            assert_eq!(
+                roads.distance_within(point, reach),
+                scenery.road_distance(point).min(reach),
+                "{point:?} distance within {reach}"
             );
         }
         for road in &scenery.roads {

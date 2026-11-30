@@ -48,6 +48,18 @@ static MASKS: LazyLock<Masks> = LazyLock::new(|| {
 /// Linear scalar bilinear sampling; outside the bounded patch the old weights are unchanged.
 #[must_use]
 pub fn weights(s: &Scenery, x: i32, z: i32) -> [f64; 2] {
+    weights_near(s, &mmorpg_scenery::RoadBounds::new(&s.roads), x, z)
+}
+
+/// [`weights`] with `s`'s roads and their bounds made once, for a caller asking per terrain
+/// sample (#855).
+#[must_use]
+pub(crate) fn weights_near(
+    s: &Scenery,
+    roads: &mmorpg_scenery::RoadBounds,
+    x: i32,
+    z: i32,
+) -> [f64; 2] {
     if !s.greyhaven() {
         return [0.; 2];
     }
@@ -57,7 +69,7 @@ pub fn weights(s: &Scenery, x: i32, z: i32) -> [f64; 2] {
         || v < 0.
         || u >= (m.columns - 1) as f64
         || v >= (m.rows - 1) as f64
-        || s.road_distance([x, z]) <= 250
+        || roads.within([x, z], 250)
         || s.farmland().iter().any(|f| f.distance([x, z]) <= 200)
     {
         return [0.; 2];

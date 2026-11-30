@@ -58,6 +58,19 @@ pub struct FarChunk {
     pub far: Vec<Draw>,
 }
 
+/// `part`'s positions, normals, colours, texture coordinates, tangents, alphas and indices.
+const fn lengths(part: &Geometry) -> [usize; 7] {
+    [
+        part.p.len(),
+        part.n.len(),
+        part.colors.len(),
+        part.uv.len(),
+        part.tangents.len(),
+        part.alpha.len(),
+        part.indices.len(),
+    ]
+}
+
 /// Appends `part` to `out`, both with the same vertex attributes.
 fn append(out: &mut Geometry, part: &Geometry) {
     let base = out.p.len() as u32;
@@ -167,21 +180,59 @@ impl Tiles {
         let (columns, rows) = (cells_x.div_ceil(TILE_CELLS), cells_z.div_ceil(TILE_CELLS));
         let size = metres(g.step) * TILE_CELLS as f64;
         let origin = [metres(g.origin[0]), metres(g.origin[1])];
-        let mut pieces: BTreeMap<(usize, Layer), Geometry> = BTreeMap::new();
-        for (ground, geometry) in &extras {
-            for tri in geometry.indices.as_chunks::<3>().0 {
-                let centre = |axis: usize| {
-                    tri.iter()
-                        .map(|&i| geometry.p[i as usize][axis])
-                        .sum::<f64>()
-                        / 3.
+        // Each triangle's tile, by its centre.
+        let tile_of = |geometry: &Geometry, tri: &[u32; 3]| {
+            let centre = |axis: usize| {
+                tri.iter()
+                    .map(|&i| geometry.p[i as usize][axis])
+                    .sum::<f64>()
+                    / 3.
+            };
+            let column =
+                (((centre(0) - origin[0]) / size).floor().max(0.) as usize).min(columns - 1);
+            let row = (((centre(2) - origin[1]) / size).floor().max(0.) as usize).min(rows - 1);
+            row * columns + column
+        };
+        let tiled: Vec<Vec<usize>> = extras
+            .values()
+            .map(|geometry| {
+                geometry
+                    .indices
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|tri| tile_of(geometry, tri))
+                    .collect()
+            })
+            .collect();
+        // Every piece sized for three corners a triangle up front (#855).
+        let mut triangles: BTreeMap<(usize, Layer), usize> = BTreeMap::new();
+        for ((ground, _), tiles) in extras.iter().zip(&tiled) {
+            for &tile in tiles {
+                *triangles.entry((tile, ground.layer)).or_default() += 1;
+            }
+        }
+        let mut pieces: BTreeMap<(usize, Layer), Geometry> = triangles
+            .into_iter()
+            .map(|(key, triangles)| {
+                let corners = 3 * triangles;
+                let piece = Geometry {
+                    p: Vec::with_capacity(corners),
+                    n: Vec::with_capacity(corners),
+                    colors: Vec::with_capacity(corners),
+                    uv: Vec::with_capacity(corners),
+                    tangents: Vec::with_capacity(corners),
+                    alpha: Vec::with_capacity(corners),
+                    indices: Vec::with_capacity(corners),
                 };
-                let column =
-                    (((centre(0) - origin[0]) / size).floor().max(0.) as usize).min(columns - 1);
-                let row = (((centre(2) - origin[1]) / size).floor().max(0.) as usize).min(rows - 1);
+                (key, piece)
+            })
+            .collect();
+        for ((ground, geometry), tiles) in extras.iter().zip(&tiled) {
+            for (tri, &tile) in geometry.indices.as_chunks::<3>().0.iter().zip(tiles) {
                 let piece = pieces
-                    .entry((row * columns + column, ground.layer))
-                    .or_default();
+                    .get_mut(&(tile, ground.layer))
+                    .expect("counted above");
                 // A triangle's own corners, each copied once (#855: a map per triangle cost
                 // the page a third of this loop).
                 let mut remap: [(u32, u32); 3] = [(u32::MAX, 0); 3];
@@ -317,12 +368,41 @@ impl Tiles {
                             .map(move |c| r * self.columns + c)
                     })
                     .collect();
-                let mut merged: BTreeMap<Ground, Geometry> = BTreeMap::new();
-                for &tile in &tiles {
-                    for draw in &self.tiles[tile].far {
-                        let ground = draw.material.ground.expect("far draws are ground");
-                        append(merged.entry(ground).or_default(), &draw.geometry);
+                let draws = || {
+                    tiles
+                        .iter()
+                        .flat_map(|&tile| &self.tiles[tile].far)
+                        .map(|draw| {
+                            let ground = draw.material.ground.expect("far draws are ground");
+                            (ground, &*draw.geometry)
+                        })
+                };
+                // Sized up front (#855): growing them part by part cost the browser's scene
+                // derivation tens of milliseconds in copies.
+                let mut sizes: BTreeMap<Ground, [usize; 7]> = BTreeMap::new();
+                for (ground, part) in draws() {
+                    let size = sizes.entry(ground).or_default();
+                    for (total, len) in size.iter_mut().zip(lengths(part)) {
+                        *total += len;
                     }
+                }
+                let mut merged: BTreeMap<Ground, Geometry> = sizes
+                    .into_iter()
+                    .map(|(ground, [p, n, colors, uv, tangents, alpha, indices])| {
+                        let geometry = Geometry {
+                            p: Vec::with_capacity(p),
+                            n: Vec::with_capacity(n),
+                            colors: Vec::with_capacity(colors),
+                            uv: Vec::with_capacity(uv),
+                            tangents: Vec::with_capacity(tangents),
+                            alpha: Vec::with_capacity(alpha),
+                            indices: Vec::with_capacity(indices),
+                        };
+                        (ground, geometry)
+                    })
+                    .collect();
+                for (ground, part) in draws() {
+                    append(merged.get_mut(&ground).expect("reserved above"), part);
                 }
                 let far = merged
                     .into_iter()
@@ -411,8 +491,8 @@ impl Tiles {
                 .flatten()
                 .flat_map(|chunk| &mut chunk.far),
         ) {
-            draw.resource_key = draw.resource_key.replacen("scenery", prefix, 1);
-            draw.id = draw.id.replacen("scenery", prefix, 1);
+            crate::reprefix(&mut draw.resource_key, prefix);
+            crate::reprefix(&mut draw.id, prefix);
         }
         prefix.clone_into(&mut self.prefix);
     }
@@ -522,8 +602,16 @@ impl Tiles {
                 cover,
             )
         };
-        let mut out = Geometry::default();
-        let mut rocky = Vec::new();
+        // The grid's and its skirts' vertices, and at most their triangles, sized up front (#855).
+        let (grid, edges) = (rows.len() * columns.len(), rows.len() + columns.len());
+        let mut out = Geometry {
+            p: Vec::with_capacity(grid + 4 * edges),
+            n: Vec::with_capacity(grid + 4 * edges),
+            colors: Vec::with_capacity(grid + 4 * edges),
+            indices: Vec::with_capacity(6 * grid + 24 * edges),
+            ..Geometry::default()
+        };
+        let mut rocky = Vec::with_capacity(grid);
         for &r in &rows {
             for &c in &columns {
                 let sample = r * g.columns + c;

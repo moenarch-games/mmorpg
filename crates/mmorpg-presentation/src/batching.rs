@@ -51,17 +51,80 @@ impl Cull {
         }
     }
 }
-/// `(key, cull, fallback kit, geometry index, per-instance transform and color)`.
-type InstanceBatch = (String, Cull, Option<Kit>, usize, Vec<(Affine, u32)>);
+/// Where a colour bucket's pieces stand (#855: kept as values, named once per bucket by
+/// [`Batcher::finish`], where every piece used to format its name).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Chunk {
+    /// `all-{name}`, [`Batcher::global`]'s: the name's index in [`Batcher::names`].
+    All(usize),
+    /// `{size}m{x}_{z}`: the cell of `size` metres at `x` and `z` cells, each `f64` as its bits.
+    Cell([u64; 3]),
+}
+/// A colour bucket: its chunk, distance class, fallback kit and colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct BucketKey {
+    chunk: Chunk,
+    cull: Cull,
+    kit: Option<Kit>,
+    color: u32,
+}
+/// An instance batch: its cell (`size`, `x` and `z` as for [`Chunk::Cell`]), distance class,
+/// fallback kit, name (in [`Batcher::names`]) and geometry (in [`Batcher::geometries`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct InstanceKey {
+    cell: [u64; 3],
+    cull: Cull,
+    kit: Option<Kit>,
+    name: usize,
+    geometry: usize,
+}
+/// What tells geometries apart cheaply: every attribute's length and the first and last
+/// positions, `-0.0` as `0.0` since `==` takes them alike. Equal geometries share it.
+type Fingerprint = ([usize; 7], [u64; 6]);
+fn fingerprint(g: &Geometry) -> Fingerprint {
+    let ends = [g.p.first(), g.p.last()].map(|p| p.copied().unwrap_or_default());
+    (
+        [
+            g.p.len(),
+            g.n.len(),
+            g.colors.len(),
+            g.uv.len(),
+            g.tangents.len(),
+            g.alpha.len(),
+            g.indices.len(),
+        ],
+        std::array::from_fn(|i| (ends[i / 3][i % 3] + 0.).to_bits()),
+    )
+}
+/// What batching did (#855), counted for `.performance/contract.json`'s `static-scene-batching`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BatchWork {
+    /// Colour buckets and instance batches.
+    pub batches: usize,
+    /// Batch names formatted: one per batch, where every piece used to format its batch's.
+    pub names: usize,
+    /// Instance geometries compared with a piece's and found unequal: none while their
+    /// fingerprints tell them apart, where a scan compared every one before the match.
+    pub failed_comparisons: usize,
+}
 #[derive(Default)]
 pub struct Batcher {
     /// The kit whose fallback the following pieces are (#49): they batch apart from the rest.
     pub fallback: Option<Kit>,
-    buckets: BTreeMap<String, (u32, Cull, Option<Kit>, Geometry)>,
+    work: BatchWork,
+    /// Colour buckets in the order they were opened, each with its key.
+    buckets: Vec<(BucketKey, Geometry)>,
+    /// Each colour bucket's index in `buckets`, by key.
+    bucket_keys: BTreeMap<BucketKey, usize>,
+    /// The global buckets' and instance batches' names, in the order first used.
+    names: Vec<String>,
     geometries: Vec<Arc<Geometry>>,
-    instances: Vec<InstanceBatch>,
+    /// Indices into `geometries` by [`fingerprint`], ascending.
+    shapes: BTreeMap<Fingerprint, Vec<usize>>,
+    /// Instance batches in the order they were opened, with their placements.
+    instances: Vec<(InstanceKey, Vec<(Affine, u32)>)>,
     /// Each instance batch's index in `instances`, by key.
-    instance_keys: BTreeMap<String, usize>,
+    instance_keys: BTreeMap<InstanceKey, usize>,
     /// When set, every procedural part a structure draws as its final art is also recorded here
     /// (#683): the offline collision generator's view of what the models draw.
     pub(crate) drawn: Option<Vec<crate::props::DrawnPart>>,
@@ -81,19 +144,41 @@ pub fn emissive(c: u32) -> bool {
 }
 impl Batcher {
     pub fn global(&mut self, name: &str, c: u32) -> &mut Geometry {
-        self.bucket(format!("all-{name}"), c, Cull::Always)
+        let name = self.name(name);
+        self.bucket(Chunk::All(name), c, Cull::Always)
     }
-    fn bucket(&mut self, chunk: String, c: u32, cull: Cull) -> &mut Geometry {
-        let kit = self.fallback;
-        &mut self
-            .buckets
-            .entry(format!(
-                "{chunk}:{}{}:{c:06x}",
-                cull.name(),
-                fallback_name(kit)
-            ))
-            .or_insert_with(|| (c, cull, kit, Geometry::default()))
-            .3
+    /// `name`'s index in [`Self::names`], added if new; there are a handful.
+    fn name(&mut self, name: &str) -> usize {
+        self.names
+            .iter()
+            .position(|known| known == name)
+            .unwrap_or_else(|| {
+                self.names.push(name.to_owned());
+                self.names.len() - 1
+            })
+    }
+    fn bucket(&mut self, chunk: Chunk, color: u32, cull: Cull) -> &mut Geometry {
+        let key = BucketKey {
+            chunk,
+            cull,
+            kit: self.fallback,
+            color,
+        };
+        let buckets = &mut self.buckets;
+        let i = *self.bucket_keys.entry(key).or_insert_with(|| {
+            buckets.push((key, Geometry::default()));
+            buckets.len() - 1
+        });
+        &mut self.buckets[i].1
+    }
+    /// The cell of `size` metres holding `x` and `z` (metres).
+    fn cell(size: f64, x: f64, z: f64) -> [u64; 3] {
+        [size, (x / size).floor(), (z / size).floor()].map(f64::to_bits)
+    }
+    /// A cell's name in batch keys: `{size}m{x}_{z}`.
+    fn cell_name([size, x, z]: [u64; 3]) -> String {
+        let [size, x, z] = [size, x, z].map(f64::from_bits);
+        format!("{size}m{x}_{z}")
     }
     pub fn put(
         &mut self,
@@ -106,8 +191,7 @@ impl Batcher {
         instance: bool,
     ) {
         if !instance {
-            let size = cull.size();
-            let chunk = format!("{size}m{}_{}", (x / size).floor(), (z / size).floor());
+            let chunk = Chunk::Cell(Self::cell(cull.size(), x, z));
             self.bucket(chunk, c, cull).add(s, a);
             return;
         }
@@ -125,32 +209,71 @@ impl Batcher {
         at: [f64; 2],
         cull: Cull,
     ) {
-        let index = if let Some(i) = self.geometries.iter().position(|g| **g == *s) {
-            i
+        // The first equal geometry, as a scan of `geometries` finds it, among those that share
+        // its fingerprint (#855: the scan compared every one).
+        let geometries = &mut self.geometries;
+        let shapes = self.shapes.entry(fingerprint(s)).or_default();
+        let found = shapes.iter().position(|&i| *geometries[i] == *s);
+        self.work.failed_comparisons += found.unwrap_or(shapes.len());
+        let index = if let Some(at) = found {
+            shapes[at]
         } else {
-            let i = self.geometries.len();
-            self.geometries.push(Arc::new(s.clone()));
-            i
+            geometries.push(Arc::new(s.clone()));
+            shapes.push(geometries.len() - 1);
+            geometries.len() - 1
         };
-        let size = cull.size() * 2.;
-        let kit = self.fallback;
-        let key = format!(
-            "{size}m{}_{}:{}{}:{name}:instance-geometry:{index}",
-            (at[0] / size).floor(),
-            (at[1] / size).floor(),
-            cull.name(),
-            fallback_name(kit)
-        );
+        let key = InstanceKey {
+            cell: Self::cell(cull.size() * 2., at[0], at[1]),
+            cull,
+            kit: self.fallback,
+            name: self.name(name),
+            geometry: index,
+        };
         let instances = &mut self.instances;
-        let i = *self.instance_keys.entry(key).or_insert_with_key(|key| {
-            instances.push((key.clone(), cull, kit, index, Vec::new()));
+        let i = *self.instance_keys.entry(key).or_insert_with(|| {
+            instances.push((key, Vec::new()));
             instances.len() - 1
         });
-        self.instances[i].4.push((a, c));
+        self.instances[i].1.push((a, c));
     }
     pub fn finish(self) -> Vec<Group> {
+        self.finish_counted().0
+    }
+    /// [`Self::finish`] and what the batching did.
+    pub fn finish_counted(self) -> (Vec<Group>, BatchWork) {
+        let mut work = BatchWork {
+            batches: self.buckets.len() + self.instances.len(),
+            ..self.work
+        };
         let mut groups = Vec::new();
-        for (name, (c, cull, fallback, g)) in self.buckets {
+        // In the order of their names, as they were kept by name.
+        let mut buckets: Vec<_> = self
+            .buckets
+            .into_iter()
+            .map(|(key, g)| {
+                work.names += 1;
+                let chunk = match key.chunk {
+                    Chunk::All(name) => format!("all-{}", self.names[name]),
+                    Chunk::Cell(cell) => Self::cell_name(cell),
+                };
+                let name = format!(
+                    "{chunk}:{}{}:{:06x}",
+                    key.cull.name(),
+                    fallback_name(key.kit),
+                    key.color
+                );
+                (name, key, g)
+            })
+            .collect();
+        buckets.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        debug_assert!(buckets.windows(2).all(|pair| pair[0].0 != pair[1].0));
+        for (name, key, g) in buckets {
+            let BucketKey {
+                cull,
+                kit: fallback,
+                color: c,
+                ..
+            } = key;
             if g.indices.is_empty() {
                 continue;
             }
@@ -172,19 +295,35 @@ impl Batcher {
                 max,
             });
         }
-        for (key, cull, fallback, index, instances) in self.instances {
+        for (key, instances) in self.instances {
+            let InstanceKey {
+                cell,
+                cull,
+                kit: fallback,
+                name,
+                geometry: index,
+            } = key;
+            work.names += 1;
+            let key = format!(
+                "{}:{}{}:{}:instance-geometry:{index}",
+                Self::cell_name(cell),
+                cull.name(),
+                fallback_name(fallback),
+                self.names[name]
+            );
             let g = &self.geometries[index];
             let (min, max) = bounds(
                 instances
                     .iter()
                     .flat_map(|(a, _)| g.p.iter().map(move |p| point(*a, *p))),
             );
+            let resource_key = format!("scenery:instance-geometry:{index}");
             let draws = instances
                 .into_iter()
                 .enumerate()
                 .map(|(i, (a, c))| Draw {
                     id: format!("instances:{key}:{i}"),
-                    resource_key: format!("scenery:instance-geometry:{index}"),
+                    resource_key: resource_key.clone(),
                     geometry: Arc::clone(g),
                     model: matrix(a),
                     material: material(c, false),
@@ -199,7 +338,7 @@ impl Batcher {
                 max,
             });
         }
-        groups
+        (groups, work)
     }
 }
 /// A fallback kit's suffix in batch keys.
