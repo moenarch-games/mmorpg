@@ -129,7 +129,11 @@ fn contacts() -> BTreeMap<String, (String, f32)> {
         .filter_map(|clip| {
             let contact = &clip["contact"];
             let joint = contact["joint"].as_str()?.to_owned();
-            let seconds = contact["seconds"].as_f64()? as f32;
+            // The frame both clients fit to the zone's contact (#900, `traversal::Motions`): the
+            // authored strike contact, else the measured one (#1378).
+            let seconds = clip["strike"]["contactSeconds"]
+                .as_f64()
+                .or_else(|| contact["seconds"].as_f64())? as f32;
             Some((clip["name"].as_str()?.to_owned(), (joint, seconds)))
         })
         .collect()
