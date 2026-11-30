@@ -1564,6 +1564,371 @@ mod tests {
         });
     }
 
+    /// Combat congruence evidence (#1378): each listed class and main-hand weapon's strikes,
+    /// drawn by the shared presenter at the zone's contact tick, with the zone's own slash
+    /// (`hitbox_debug`, the segments the hit test reads) drawn over them in yellow and its tip
+    /// at the contact frame in red, as `<class>-<weapon>-<strike>-<view>.png` in
+    /// `MMORPG_COMBAT_SHOTS`. `MMORPG_COMBAT_ONLY` keeps the shots whose name contains it.
+    #[test]
+    #[ignore = "requires a GPU; manual combat congruence evidence"]
+    fn combat_congruence_shots() {
+        use mmorpg_core::{
+            CharacterId, CharacterRecord, ClassChoice, Equipment, GreatWeapon, ItemId, PlayerClass,
+            Sex, StrikeVariant, ZoneCommand,
+        };
+        use std::time::Duration;
+        let Some(directory) = std::env::var_os("MMORPG_COMBAT_SHOTS") else {
+            return;
+        };
+        let only = std::env::var("MMORPG_COMBAT_ONLY").unwrap_or_default();
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        use StrikeVariant::{Finisher, First, Running, Second};
+        let chain = [First, Second, Finisher];
+        // (class, main-hand item or none for the class's own, label, strikes)
+        let cases: Vec<(PlayerClass, Option<ItemId>, &str, Vec<StrikeVariant>)> = vec![
+            (PlayerClass::Warden, None, "sword", chain.to_vec()),
+            (PlayerClass::Druid, None, "staff", chain.to_vec()),
+            (PlayerClass::Arcanist, None, "staff", vec![Second]),
+            (PlayerClass::Rogue, None, "daggers", chain.to_vec()),
+            (PlayerClass::Ranger, None, "bow", vec![First, Finisher]),
+            (
+                PlayerClass::Ranger,
+                Some(ItemId::new(3)),
+                "shortsword",
+                vec![First],
+            ),
+            (
+                PlayerClass::Arcanist,
+                Some(ItemId::new(3)),
+                "shortsword",
+                vec![First],
+            ),
+            (
+                PlayerClass::Rogue,
+                Some(ItemId::new(3)),
+                "shortsword",
+                vec![First],
+            ),
+            (
+                PlayerClass::Cleric,
+                Some(ItemId::new(4)),
+                "wand",
+                vec![First],
+            ),
+            (
+                PlayerClass::Druid,
+                Some(ItemId::new(12)),
+                "mace",
+                vec![First],
+            ),
+            (
+                PlayerClass::Warden,
+                Some(ItemId::new(12)),
+                "mace",
+                vec![First],
+            ),
+            (
+                PlayerClass::Warden,
+                Some(ItemId::new(2)),
+                "dagger",
+                vec![Second],
+            ),
+            (
+                PlayerClass::Warden,
+                Some(ItemId::new(27)),
+                "cleaver",
+                vec![First],
+            ),
+            (
+                PlayerClass::Warden,
+                Some(ItemId::new(30)),
+                "hollowpine",
+                vec![First],
+            ),
+            (
+                PlayerClass::Warden,
+                Some(GreatWeapon::Maul.item()),
+                "maul",
+                vec![First, Running],
+            ),
+            (
+                PlayerClass::Warden,
+                Some(GreatWeapon::GreatAxe.item()),
+                "greataxe",
+                vec![Running],
+            ),
+            (
+                PlayerClass::Warden,
+                Some(GreatWeapon::Greatsword.item()),
+                "greatsword",
+                vec![First, Running],
+            ),
+        ];
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let size = [960, 960];
+            for (class, item, label, strikes) in cases {
+                for variant in strikes {
+                    let strike = format!("{variant:?}").to_lowercase();
+                    let name = format!("{}-{label}-{strike}", class.name().to_lowercase());
+                    if !name.contains(&only) {
+                        continue;
+                    }
+                    let mut zone =
+                        ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                    let choice = ClassChoice {
+                        class,
+                        sex: Sex::Male,
+                    };
+                    let mut record = CharacterRecord::fresh(
+                        ZoneId::new(1),
+                        Arc::clone(&content),
+                        choice,
+                        CharacterId::new(format!("combat-{name}")).unwrap(),
+                    )
+                    .unwrap();
+                    record.level = 10;
+                    if let Some(item) = item {
+                        let mut slots = *record.equipment.slots();
+                        slots[0] = Some(item);
+                        if GreatWeapon::of_item(item).is_some() {
+                            slots[1] = None;
+                        }
+                        record.equipment = Equipment::from_slots(slots).unwrap();
+                    }
+                    zone.admit_character(1, &record).unwrap();
+                    let start = Instant::now();
+                    let mut presentation =
+                        Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                    presentation.set_reduced_motion(false);
+                    presentation.set_default_appearance(class);
+                    let mut tick = 0u32;
+                    let at = |tick: u32| start + Duration::from_micros(u64::from(tick) * 16_667);
+                    let mut sequence = 1;
+                    let mut step = |zone: &mut ZoneSimulation,
+                                    presentation: &mut Presentation,
+                                    tick: &mut u32,
+                                    commands: &[ZoneCommand]| {
+                        for command in commands {
+                            zone.apply_command(1, sequence, *command).unwrap();
+                            sequence += 1;
+                        }
+                        zone.advance_tick().unwrap();
+                        *tick += 1;
+                        let snapshot = zone.snapshot_for_player(1).unwrap();
+                        let accepted = presentation.push(snapshot, at(*tick)).unwrap();
+                        assert!(accepted);
+                    };
+                    // Settle, draw the weapon with a first swing at nothing, and let it recover.
+                    for _ in 0..30 {
+                        step(&mut zone, &mut presentation, &mut tick, &[]);
+                    }
+                    let swing = ZoneCommand::Swing {
+                        facing: 0,
+                        aim: Some(0),
+                    };
+                    let presses = match variant {
+                        First | Running => 0,
+                        Second => 1,
+                        _ => 2,
+                    };
+                    let winding = |zone: &ZoneSimulation| {
+                        zone.hitbox_debug().strikes.iter().any(|s| s.player == 1)
+                    };
+                    // Each earlier chain strike: pressed (it waits out any recovery), wound up
+                    // and struck; the next press then waits for its recovery inside the window.
+                    for _ in 0..presses {
+                        step(&mut zone, &mut presentation, &mut tick, &[swing]);
+                        for _ in 0..120 {
+                            if winding(&zone) {
+                                break;
+                            }
+                            step(&mut zone, &mut presentation, &mut tick, &[]);
+                        }
+                        while winding(&zone) {
+                            step(&mut zone, &mut presentation, &mut tick, &[]);
+                        }
+                    }
+                    if variant == Running {
+                        let run = ZoneCommand::Move {
+                            forward: 1,
+                            strafe: 0,
+                            facing: 0,
+                        };
+                        for _ in 0..45 {
+                            step(&mut zone, &mut presentation, &mut tick, &[run]);
+                            let _ = presentation.frame(
+                                &world,
+                                at(tick),
+                                CameraView {
+                                    field_of_view_degrees: 60.,
+                                    eye: [0., 2., 0.],
+                                    target: [0., 1., 1.],
+                                },
+                            );
+                        }
+                    }
+                    step(&mut zone, &mut presentation, &mut tick, &[swing]);
+                    for _ in 0..120 {
+                        if winding(&zone) {
+                            break;
+                        }
+                        step(&mut zone, &mut presentation, &mut tick, &[]);
+                        let _ = presentation.frame(
+                            &world,
+                            at(tick),
+                            CameraView {
+                                field_of_view_degrees: 60.,
+                                eye: [0., 2., 0.],
+                                target: [0., 1., 1.],
+                            },
+                        );
+                    }
+                    let mut slash = None;
+                    let sequence_shots = std::env::var_os("MMORPG_COMBAT_SEQUENCE").is_some();
+                    let mut sequence = Vec::new();
+                    loop {
+                        let debug = zone.hitbox_debug();
+                        let Some(area) = debug.strikes.iter().find(|s| s.player == 1) else {
+                            break;
+                        };
+                        assert_eq!(area.variant, variant, "{name}");
+                        slash = Some((area.slash.clone(), area.feet, area.contact));
+                        if variant == Running {
+                            let run = ZoneCommand::Move {
+                                forward: 1,
+                                strafe: 0,
+                                facing: 0,
+                            };
+                            step(&mut zone, &mut presentation, &mut tick, &[run]);
+                        } else {
+                            step(&mut zone, &mut presentation, &mut tick, &[]);
+                        }
+                        let feet = area.feet.map(|u| u as f32 / 100.);
+                        let view = CameraView {
+                            field_of_view_degrees: 50.,
+                            eye: [feet[0] + 3.2, feet[1] + 1.45, feet[2] + 1.0],
+                            target: [feet[0], feet[1] + 1.0, feet[2] + 0.9],
+                        };
+                        let frame = presentation.frame(&world, at(tick), view);
+                        if sequence_shots && area.contact % 3 == 1 {
+                            sequence.push((format!("t-{}", area.contact - 1), frame, view));
+                        }
+                    }
+                    let (slash, feet_units, _) = slash.expect("the strike wound up");
+                    // The presenter lifts a unit by the scenery relief under it; the slash
+                    // rides with its striker.
+                    let lift = presentation.rendered(feet_units)[1] - feet_units[1] as f32 / 100.;
+                    let feet = [
+                        feet_units[0] as f32 / 100.,
+                        feet_units[1] as f32 / 100. + lift,
+                        feet_units[2] as f32 / 100.,
+                    ];
+                    for (label, frame, view) in sequence {
+                        let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                        let path = directory.join(format!("{name}-seq-{label}.png"));
+                        image::save_buffer(
+                            &path,
+                            &pixels,
+                            size[0],
+                            size[1],
+                            image::ExtendedColorType::Rgba8,
+                        )
+                        .unwrap();
+                        println!("saved {}", path.display());
+                    }
+                    for (side, eye, target) in [
+                        ("side", [3.2, 1.45, 1.0], [0., 1.0, 0.9]),
+                        ("front", [1.4, 1.7, 3.6], [0., 1.0, 0.7]),
+                    ] {
+                        let view = CameraView {
+                            field_of_view_degrees: 50.,
+                            eye: [feet[0] + eye[0], feet[1] + eye[1], feet[2] + eye[2]],
+                            target: [
+                                feet[0] + target[0],
+                                feet[1] + target[1],
+                                feet[2] + target[2],
+                            ],
+                        };
+                        let frame = presentation.frame(&world, at(tick), view);
+                        let mut pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                        let metres = |p: [i32; 3]| {
+                            [
+                                p[0] as f32 / 100.,
+                                p[1] as f32 / 100. + lift,
+                                p[2] as f32 / 100.,
+                            ]
+                        };
+                        let mut line = |a: [f32; 3], b: [f32; 3], colour: [u8; 3], width: i32| {
+                            let (Some(a), Some(b)) = (
+                                project_to_viewport(view, size, a),
+                                project_to_viewport(view, size, b),
+                            ) else {
+                                return;
+                            };
+                            let steps =
+                                ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()) as i32).max(1);
+                            for s in 0..=steps {
+                                let t = s as f32 / steps as f32;
+                                let [x, y] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                                for dx in -width..=width {
+                                    for dy in -width..=width {
+                                        let (px, py) = (x as i32 + dx, y as i32 + dy);
+                                        if px < 0
+                                            || py < 0
+                                            || px >= size[0] as i32
+                                            || py >= size[1] as i32
+                                        {
+                                            continue;
+                                        }
+                                        let i = ((py as u32 * size[0] + px as u32) * 4) as usize;
+                                        pixels[i..i + 3].copy_from_slice(&colour);
+                                    }
+                                }
+                            }
+                        };
+                        for (index, [grip, far]) in slash.segments.iter().enumerate() {
+                            let contact = index == 8;
+                            line(
+                                metres(*grip),
+                                metres(*far),
+                                if contact {
+                                    [255, 40, 40]
+                                } else {
+                                    [255, 220, 0]
+                                },
+                                if contact { 2 } else { 0 },
+                            );
+                        }
+                        if let Some(&[_, far]) = slash.segments.get(8) {
+                            let f = metres(far);
+                            line(
+                                [f[0] - 0.03, f[1], f[2]],
+                                [f[0] + 0.03, f[1], f[2]],
+                                [255, 40, 40],
+                                3,
+                            );
+                        }
+                        let path = directory.join(format!("{name}-{side}.png"));
+                        image::save_buffer(
+                            &path,
+                            &pixels,
+                            size[0],
+                            size[1],
+                            image::ExtendedColorType::Rgba8,
+                        )
+                        .unwrap();
+                        println!("saved {}", path.display());
+                    }
+                }
+            }
+        });
+    }
+
     /// Reviewable ground evidence (#525): the woods, vale, lake and hub debug viewpoints and a
     /// walking-height view of the Outpost road at noon, and the climbing kit (#621), as PNGs in
     /// `MMORPG_GROUND_SHOTS`.
