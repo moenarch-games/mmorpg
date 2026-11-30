@@ -142,9 +142,10 @@ impl GarmentWardrobe {
     }
 
     /// The garment scenes (`entry/variant`) `figure` wears for class `class` (its id; empty for
-    /// the unclassed look) under the headwear `hat` (`class`, `wayfarer-hood`, `ranger-cap`,
+    /// the unclassed look) with the armour `drops` (catalog item ids) under the headwear `hat`
+    /// (`class`, `wayfarer-hood`, `ranger-cap`,
     /// `ironcrest-helm`, `none`; undefined for anyone but the viewer). Empty when that look is
-    /// not in the library: the figure keeps its `humanoid-ranger-*` outfit.
+    /// or a drop is not in the library: the figure keeps its `humanoid-ranger-*` outfit.
     ///
     /// # Errors
     /// When `figure` is not `male` or `female`, or an item is missing from the library.
@@ -153,10 +154,11 @@ impl GarmentWardrobe {
         &self,
         figure: &str,
         class: &str,
+        drops: &[u32],
         hat: Option<String>,
     ) -> Result<Vec<String>, JsError> {
         let figure = figure_of(figure)?;
-        let Some(worn) = worn(class, hat.as_deref()) else {
+        let Some(worn) = worn(class, drops, hat.as_deref()) else {
             return Ok(Vec::new());
         };
         let resolved = garments::resolve(&self.library, figure, &worn, &BTreeMap::new())
@@ -180,11 +182,12 @@ impl GarmentWardrobe {
         &mut self,
         figure: &str,
         class: &str,
+        drops: &[u32],
         hat: Option<String>,
         morphs: &str,
     ) -> Result<Option<String>, JsError> {
         let figure = figure_of(figure)?;
-        let Some(worn) = worn(class, hat.as_deref()) else {
+        let Some(worn) = worn(class, drops, hat.as_deref()) else {
             return Ok(None);
         };
         let morphs: BTreeMap<String, f32> = serde_json::from_str(morphs)?;
@@ -310,9 +313,9 @@ impl GarmentWardrobe {
     }
 }
 
-/// What a player of class `class` (empty: unclassed) wears from the library under `hat`, or
-/// `None` when that look is not in it.
-fn worn(class: &str, hat: Option<&str>) -> Option<Vec<garments::Worn>> {
+/// What a player of class `class` (empty: unclassed) wears from the library with `drops`
+/// equipped under `hat`, or `None` when the class or a drop is not in it.
+fn worn(class: &str, drops: &[u32], hat: Option<&str>) -> Option<Vec<garments::Worn>> {
     let class = if class.is_empty() {
         None
     } else {
@@ -322,9 +325,12 @@ fn worn(class: &str, hat: Option<&str>) -> Option<Vec<garments::Worn>> {
                 .find(|candidate| candidate.name().eq_ignore_ascii_case(class))?,
         )
     };
-    let outfit = garments::items::starter_outfit(class)?;
     let hat = hat.map(Hat::of_name);
-    Some(garments::items::dressed(outfit, hat))
+    garments::items::player_wardrobe(
+        class,
+        drops.iter().copied().map(mmorpg_core::ItemId::new),
+        hat,
+    )
 }
 
 /// The model scale every humanoid figure is drawn at for a collision `height` (#1332).
@@ -338,5 +344,5 @@ pub fn figure_scale(height: f64) -> f64 {
 #[wasm_bindgen(js_name = wearsGarments)]
 #[must_use]
 pub fn wears_garments(class: &str) -> bool {
-    worn(class, None).is_some()
+    worn(class, &[], None).is_some()
 }

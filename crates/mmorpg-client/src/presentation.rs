@@ -1263,14 +1263,15 @@ fn dressed(
 ) {
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
     let hat = imported.headwear.map(|look| look.hat);
-    // A player whose look the garment library has (the Ranger) wears it on the man's generic
-    // body (#1332); equipped drop armour keeps the Ranger figure's plates for now (#1338 f).
+    // A player whose look the garment library has (the Ranger, with any cloth or leather drops
+    // equipped) wears it on the man's generic body (#1332, #1338 f); a class or drop the
+    // library lacks keeps the Ranger figure.
     if ranger
-        && imported
-            .outfit
-            .is_none_or(|outfit| outfit.replaced().is_empty())
-        && let Some(look) =
-            skinned::garments::dressed(imported.outfit.map(|outfit| outfit.class), hat)
+        && let Some(look) = skinned::garments::dressed(
+            imported.outfit.map(|outfit| outfit.class),
+            imported.outfit.map_or([None; 4], |outfit| outfit.items),
+            hat,
+        )
     {
         let asset = look.model;
         let placement = asset.placement(imported.root, imported.height);

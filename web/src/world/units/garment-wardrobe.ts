@@ -84,11 +84,11 @@ export class Wardrobe {
   readonly #readyLooks = new Set<string>();
 
   /** The garment scenes (`entry/variant`) a look wears: empty when its class is not in the library. */
-  scenesFor(figure: Sex, classId: string, hat: string | undefined): string[] {
-    const look = `${figure}|${classId}|${hat ?? ""}`;
+  scenesFor(figure: Sex, classId: string, drops: readonly number[], hat: string | undefined): string[] {
+    const look = `${figure}|${classId}|${drops.join(",")}|${hat ?? ""}`;
     let scenes = this.#lookScenes.get(look);
     if (!scenes) {
-      scenes = this.#wardrobe.scenesFor(figure, classId, hat);
+      scenes = this.#wardrobe.scenesFor(figure, classId, Uint32Array.from(drops), hat);
       this.#lookScenes.set(look, scenes);
     }
     return scenes;
@@ -98,10 +98,10 @@ export class Wardrobe {
    * Whether every scene and family array the look wears has loaded; the first ask starts them. False for good
    * when one failed: the look then keeps its Ranger figure.
    */
-  ready(figure: Sex, classId: string, hat: string | undefined): boolean {
-    const look = `${figure}|${classId}|${hat ?? ""}`;
+  ready(figure: Sex, classId: string, drops: readonly number[], hat: string | undefined): boolean {
+    const look = `${figure}|${classId}|${drops.join(",")}|${hat ?? ""}`;
     if (this.#readyLooks.has(look)) { return true; }
-    const scenes = this.scenesFor(figure, classId, hat);
+    const scenes = this.scenesFor(figure, classId, drops, hat);
     if (scenes.length === 0) { return false; }
     let ready = true;
     for (const id of [...scenes, ...this.#families.map((family) => `${family.entry}/${family.variant}`)]) {
@@ -158,14 +158,15 @@ export class Wardrobe {
   }
 
   /**
-   * Dresses `model` (a clone of the body `figure`) as class `classId` under headwear `hat` (the viewer's choice, or
-   * undefined for everyone else), shaped by `morphs`: the family meshes, bound to the model's own bones, and what
-   * they hide. Null when the look is not in the library or not loaded (see {@link ready}).
+   * Dresses `model` (a clone of the body `figure`) as class `classId` with the armour `drops` (catalog item ids)
+   * equipped under headwear `hat` (the viewer's choice, or undefined for everyone else), shaped by `morphs`: the
+   * family meshes, bound to the model's own bones, and what they hide. Null when the look is not in the library or
+   * not loaded (see {@link ready}).
    */
-  dress(model: THREE.Object3D, figure: Sex, classId: string, hat: string | undefined, morphs: Readonly<Record<string, number>>): DressedLook | null {
+  dress(model: THREE.Object3D, figure: Sex, classId: string, drops: readonly number[], hat: string | undefined, morphs: Readonly<Record<string, number>>): DressedLook | null {
     const rig = this.#rigs.get(figure);
-    if (!rig || !this.ready(figure, classId, hat)) { return null; }
-    const answer = this.#wardrobe.dress(figure, classId, hat, JSON.stringify(morphs));
+    if (!rig || !this.ready(figure, classId, drops, hat)) { return null; }
+    const answer = this.#wardrobe.dress(figure, classId, Uint32Array.from(drops), hat, JSON.stringify(morphs));
     if (answer === undefined) { return null; }
     const dressed = JSON.parse(answer) as { key: string; hidden: string[]; forcesOff: string[]; parts: { family: string; layer: number | null }[] };
     let uploaded = this.#uploads.get(dressed.key);

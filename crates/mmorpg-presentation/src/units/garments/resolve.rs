@@ -133,6 +133,12 @@ pub fn resolve(
             .meshes
             .get(item.item.mesh)
             .ok_or_else(|| GarmentError::Missing(format!("garment mesh {}", item.item.mesh)))?;
+        if mesh.slot != item.item.slot {
+            return Err(GarmentError::Missing(format!(
+                "{} in the {} slot",
+                mesh.id, item.item.slot
+            )));
+        }
         let fitted = mesh.fitted(figure).ok_or_else(|| {
             GarmentError::Missing(format!("{} fitted to {}", mesh.id, figure.body()))
         })?;

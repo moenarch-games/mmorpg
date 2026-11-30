@@ -140,15 +140,18 @@ impl Strings {
         text.map_or(NONE, |text| self.id(text))
     }
 
-    /// An outfit as `preset;socket,socket`, spelled out only the first time it is seen.
+    /// An outfit as `preset;socket,socket;item,item` (the replaced armour sockets and the
+    /// equipped drops' catalog ids), spelled out only the first time it is seen.
     fn outfit(&mut self, outfit: Outfit) -> u32 {
         if let Some(&(_, id)) = self.outfits.iter().find(|(seen, _)| *seen == outfit) {
             return id;
         }
+        let drops: Vec<String> = outfit.drops().map(|item| item.get().to_string()).collect();
         let id = self.id(&format!(
-            "{};{}",
+            "{};{};{}",
             outfit.preset(),
-            outfit.replaced().join(",")
+            outfit.replaced().join(","),
+            drops.join(",")
         ));
         self.outfits.push((outfit, id));
         id

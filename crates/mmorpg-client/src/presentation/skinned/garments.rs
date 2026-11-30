@@ -12,7 +12,7 @@ use super::{
     Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb,
     linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
 };
-use mmorpg_core::PlayerClass;
+use mmorpg_core::{ItemId, PlayerClass};
 use mmorpg_presentation::units::garments::{
     self, AppearanceCache, Grouping, Library, SourcePrimitive, SourceScene, SourceTarget,
 };
@@ -242,32 +242,38 @@ pub(in crate::presentation) fn work() -> garments::CacheWork {
         .work()
 }
 
-/// A player of class `class` (None: unclassed) dressed from the library under the viewer's
-/// headwear choice `hat` (None for everyone else): the man's body wearing the merged garments.
-/// None when the look is not in the library or the body or kit is missing.
+/// A player of class `class` (None: unclassed) with the armour `drops` equipped (the viewer's,
+/// head to feet) dressed from the library under the viewer's headwear choice `hat` (None for
+/// everyone else): the man's body wearing the merged garments. None when the class or a drop
+/// is not in the library or the body or kit is missing.
 pub(in crate::presentation) fn dressed(
     class: Option<PlayerClass>,
+    drops: [Option<ItemId>; 4],
     hat: Option<Option<Hat>>,
 ) -> Option<Dressed> {
     // Each ask resolves once: a frame then costs one lookup per player, not a resolve.
-    type Ask = (Option<u8>, Option<Option<&'static str>>);
+    type Ask = (Option<u8>, [Option<u32>; 4], Option<Option<&'static str>>);
     static ASKED: OnceLock<Mutex<HashMap<Ask, Option<Dressed>>>> = OnceLock::new();
     let ask = (
         class.map(PlayerClass::code),
+        drops.map(|drop| drop.map(ItemId::get)),
         hat.map(|hat| hat.map(Hat::name)),
     );
     let mut asked = ASKED
         .get_or_init(Mutex::default)
         .lock()
         .expect("the dressed looks are not poisoned");
-    *asked.entry(ask).or_insert_with(|| dress(class, hat))
+    *asked.entry(ask).or_insert_with(|| dress(class, drops, hat))
 }
 
 /// Resolves and merges (or finds in the cache) the look [`dressed`] asks for.
-fn dress(class: Option<PlayerClass>, hat: Option<Option<Hat>>) -> Option<Dressed> {
+fn dress(
+    class: Option<PlayerClass>,
+    drops: [Option<ItemId>; 4],
+    hat: Option<Option<Hat>>,
+) -> Option<Dressed> {
     let library = library()?;
-    let outfit = garments::items::starter_outfit(class)?;
-    let worn = garments::items::dressed(outfit, hat);
+    let worn = garments::items::player_wardrobe(class, drops.into_iter().flatten(), hat)?;
     let resolved = garments::resolve(library, Figure::Male, &worn, &BTreeMap::new()).ok()?;
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
     let dressed = cache
@@ -371,6 +377,8 @@ fn dress(class: Option<PlayerClass>, hat: Option<Option<Hat>>) -> Option<Dressed
 mod tests {
     use super::*;
 
+    const NO_DROPS: [Option<ItemId>; 4] = [None; 4];
+
     /// The Ranger on the man's body: the garments' families drawn as a few primitives instead
     /// of the covered regions, merged once per look and shared after.
     #[test]
@@ -387,22 +395,24 @@ mod tests {
         }
         // Advisory only (no timing gates correctness): a look's first merge, its scenes and
         // textures decoded already, is the cost of an equipment change.
-        let _ = dressed(Some(PlayerClass::Ranger), Some(Some(Hat::Cap)));
+        let _ = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(Some(Hat::Cap)));
         let started = std::time::Instant::now();
-        let hooded = dressed(Some(PlayerClass::Ranger), None).expect("the Ranger is dressed");
+        let hooded =
+            dressed(Some(PlayerClass::Ranger), NO_DROPS, None).expect("the Ranger is dressed");
         eprintln!(
             "garment re-merge: {:.2} ms",
             started.elapsed().as_secs_f64() * 1e3
         );
-        let again = dressed(None, Some(Some(Hat::Hood))).expect("the unclassed look is dressed");
+        let again =
+            dressed(None, NO_DROPS, Some(Some(Hat::Hood))).expect("the unclassed look is dressed");
         assert!(
             std::ptr::eq(hooded.model, again.model),
             "one look, one merge"
         );
         assert!(hooded.hair_forced_off);
-        let bare = dressed(Some(PlayerClass::Ranger), Some(None)).expect("bare-headed");
+        let bare = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None)).expect("bare-headed");
         assert!(!bare.hair_forced_off);
-        assert!(dressed(Some(PlayerClass::Warden), None).is_none());
+        assert!(dressed(Some(PlayerClass::Warden), NO_DROPS, None).is_none());
         // Three looks (capped, hooded, bare-headed), each merged at most once whatever asked first.
         assert!(work().merges <= 3);
         let garments: Vec<_> = hooded
@@ -435,5 +445,16 @@ mod tests {
                 .all(|p| p.node.as_deref() != Some("body.torso")),
             "the tunic covers the torso"
         );
+        // An equipped cloth drop is a look of a library mesh in its slot; a plate drop is not
+        // in the library yet, so its wearer keeps the figure.
+        let padded = dressed(
+            Some(PlayerClass::Ranger),
+            [None, Some(ItemId::new(7)), None, None],
+            None,
+        )
+        .expect("the Padded Tunic is a Peasant shirt");
+        assert!(!std::ptr::eq(padded.model, hooded.model));
+        let plate = [None, Some(ItemId::new(16)), None, None];
+        assert!(dressed(Some(PlayerClass::Ranger), plate, None).is_none());
     }
 }

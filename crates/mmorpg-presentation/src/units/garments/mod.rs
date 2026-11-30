@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn the_resolver_names_meshes_layers_colours_and_what_they_hide() {
         let library = library();
-        let mut worn = items::dressed(&[items::RANGER_HOOD, TUNIC], None);
+        let mut worn = items::wardrobe(&[items::RANGER_HOOD, TUNIC], [], None).unwrap();
         worn[1] = worn[1].clone().with_colour("cloth", "woad");
         let resolved = resolve(&library, Figure::Male, &worn, &BTreeMap::new()).expect("resolves");
         assert_eq!(resolved.garments.len(), 2);
@@ -307,8 +307,9 @@ mod tests {
         assert!((figure_scale(MALE_STATURE_METRES) - 1.).abs() < 1e-12);
         // The headwear choice the outfit dresses by: the viewer's hood keeps the hood.
         assert_eq!(
-            items::dressed(&items::RANGER_OUTFIT, Some(Some(Hat::Helm))).len(),
-            6
+            items::wardrobe(&items::RANGER_OUTFIT, [], Some(Some(Hat::Helm)))
+                .map(|worn| worn.len()),
+            Some(6)
         );
     }
 }
