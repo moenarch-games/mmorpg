@@ -52,9 +52,9 @@ any mismatches and fix them; GPU input mutations alone do not prove model parity
 Use an isolated `CARGO_TARGET_DIR`; never overwrite a running user's executable.
 
 ```sh
-cargo test -p mmorpg-client --test native_world_reference --locked -- --nocapture
-cargo test -p mmorpg-client --test native_draw_identity --test native_world_frame_parity --locked
-cargo test -p mmorpg-client --test native_presentation_parity --test native_unit_frame_parity --locked
+cargo test -p mmorpg-client --test presentation native_world_reference:: --locked -- --nocapture
+cargo test -p mmorpg-client --test presentation native_world_frame_parity:: --locked
+cargo test -p mmorpg-client --test presentation native_presentation_parity:: --locked
 MMORPG_SMOKE_FRAME_DIR=/tmp/mmorpg182-final-frames cargo test -p mmorpg-client --lib world_gpu_acceptance --locked -- --ignored --nocapture --test-threads=1
 ```
 
@@ -103,7 +103,7 @@ These require proportionate behavioral regression evidence, not new size budgets
 
 ### Actual session camera acceptance
 
-`cargo test -p mmorpg-client --test native_session_camera --locked` compares
+`cargo test -p mmorpg-client --test presentation native_session_camera:: --locked` compares
 first-session heading priority, published default pitch 0.36, actual spawn,
 rendered-terrain eye clearance, repeated projections and session reset against
 an independent browser-policy oracle. Expected production seams are
@@ -140,7 +140,7 @@ existing `projected_health_bars_change_gpu_pixels` test now renders actual
 `unit_draws` through `offscreen_frame_pixels`; its pixel-change assertion is
 unchanged.
 
-`cargo test -p mmorpg-client --test native_presentation_resources --locked`
+`cargo test -p mmorpg-client --test presentation native_presentation_resources:: --locked`
 checks dynamic Barrier radius geometry with Weak resource handles: old unused
 radius resources retire, authoritative aura removal retires expired resources,
 and session reset releases remaining resources. An accepted ability event alone

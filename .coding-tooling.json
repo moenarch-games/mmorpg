@@ -336,7 +336,7 @@
           { "path": "web/src/world/orbit-camera.ts" },
           { "path": "web/src/character-roster.ts" },
           { "path": "web/src/character-selection.ts" },
-          { "path": "crates/mmorpg-client/tests/native_presentation_parity.rs" },
+          { "path": "crates/mmorpg-client/tests/presentation/native_presentation_parity.rs" },
           { "path": "web/tests/camera-boom.test.ts" },
           { "path": "web/tests/quest-state.test.ts" }
         ]

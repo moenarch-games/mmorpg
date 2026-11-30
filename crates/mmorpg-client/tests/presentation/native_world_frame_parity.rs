@@ -1,9 +1,6 @@
-//! World-only differential; unit presentation remains a separate required binary.
-#[path = "support/draw_comparison.rs"]
-mod comparison;
-#[path = "support/world_reference.rs"]
-mod reference;
-use comparison::{close, compare_draws};
+//! World-only differential; unit presentation is `native_presentation_parity`.
+use crate::comparison::{close, compare_draws};
+use crate::reference;
 use mmorpg_client::world::WorldScene;
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};

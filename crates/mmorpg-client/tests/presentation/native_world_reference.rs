@@ -1,5 +1,5 @@
-#[path = "support/world_reference.rs"]
-mod reference;
+//! The Pages reference inventory the world parity compares against.
+use crate::reference;
 
 #[test]
 fn pages_reference_inventory_covers_current_world_scope() {

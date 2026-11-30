@@ -113,8 +113,8 @@ def main():
                 ], cwd=root, check=True, timeout=120)
                 # The inn journey (#158) over its own disposable zone host: two clients, one door.
                 subprocess.run([
-                    "cargo", "test", "--locked", "-p", "mmorpg-client", "--test", "connected_world",
-                    "the_inn_journey", "--", "--nocapture",
+                    "cargo", "test", "--locked", "-p", "mmorpg-client", "--test", "client",
+                    "connected_world::the_inn_journey", "--", "--nocapture",
                 ], cwd=root, check=True, timeout=300)
                 if args.window:
                     client_step(root, [*command, "--frames", "120"], "native client --frames 120", args.client_timeout)
