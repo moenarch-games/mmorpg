@@ -8,21 +8,64 @@ use mmorpg_presentation::{
     units::{
         chores::Chores,
         imported::{
-            BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_ITEM, BOLT_SCALE, CROSSBOW_ITEM,
-            CROSSBOW_LEFT_JOINT, HAIR_SOCKET, HAIR_VARIANT, HEADWEAR_FIGURE, HairStyle, Hat,
-            RESIDENT_HEADWEAR,
+            BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_ITEM, BOLT_SCALE, BOW_DRAW_AXIS, BOW_NOCK_JOINT,
+            CROSSBOW_ITEM, CROSSBOW_LEFT_JOINT, Carry, DROP_ARMOR_OUTFIT, HAIR_SOCKET,
+            HAIR_VARIANT, HEADWEAR_FIGURE, HairStyle, Hat, Loadout, RESIDENT_HEADWEAR,
+            THROWABLE_SOCKET, Throwable, UPPER_BODY_ROOT, placements,
         },
         signal,
+        sway::HANGING_SOCKETS,
     },
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use wasm_bindgen::prelude::wasm_bindgen;
+use strum::VariantArray;
+use wasm_bindgen::prelude::{JsError, wasm_bindgen};
+
+/// Where `loadout`'s items ride with the weapon drawn, sheathed or unknown (`weapon_drawn`)
+/// and the bow in hand or not (`imported::placements`, #1089), as JSON `[{"item", "socket",
+/// "mode", "place"}]`: for a figure the shared presenter does not pose, such as the character
+/// picker's.
+///
+/// # Errors
+///
+/// For an unknown loadout name.
+#[wasm_bindgen(js_name = carriedPlacements)]
+pub fn carried_placements(
+    loadout: &str,
+    weapon_drawn: Option<bool>,
+    bow_in_hand: bool,
+) -> Result<String, JsError> {
+    let loadout = Loadout::VARIANTS
+        .iter()
+        .copied()
+        .find(|known| known.name() == loadout)
+        .ok_or_else(|| {
+            JsError::new(&format!("the shared presentation has no loadout {loadout}"))
+        })?;
+    let carry = Carry {
+        weapon_drawn,
+        ..Carry::default()
+    };
+    let placed: Vec<_> = placements(Some(loadout), carry, bow_in_hand)
+        .map(|placement| {
+            json!({
+                "item": placement.item,
+                "socket": placement.socket,
+                "mode": placement.place.code(),
+                "place": placement.place.name(),
+            })
+        })
+        .collect();
+    Ok(Value::from(placed).to_string())
+}
 
 /// The equipment presentation tables, as JSON: per headwear name its items and sockets, the
 /// residents' headwear and the figure headwear is fitted to; per hairstyle its entry, with the
-/// tintable variant and slot; the crossbow and its bolt; every chore item on its socket; and
-/// the signal horn.
+/// tintable variant and slot; the crossbow and its bolt; every chore item on its socket; the
+/// signal horn; the bow's nock and draw axis; the throwables dagger carriers hold hidden; the
+/// sockets whose items hang and swing; the upper body's root joint; and the outfit whose plates
+/// an equipped drop wears.
 #[wasm_bindgen(js_name = equipmentTables)]
 #[must_use]
 pub fn equipment_tables() -> String {
@@ -69,6 +112,19 @@ fn tables() -> Value {
             .map(|(item, socket)| json!({ "item": item, "socket": socket }))
             .collect::<Vec<_>>(),
         "signalHorn": { "item": signal::HORN.item, "socket": signal::HORN.socket },
+        "bow": { "nockJoint": BOW_NOCK_JOINT, "drawAxis": BOW_DRAW_AXIS },
+        "throwables": {
+            "socket": THROWABLE_SOCKET,
+            "items": Throwable::ALL.map(Throwable::item),
+            "carriers": Loadout::VARIANTS
+                .iter()
+                .filter(|loadout| loadout.daggers())
+                .map(|loadout| loadout.name())
+                .collect::<Vec<_>>(),
+        },
+        "hangingSockets": HANGING_SOCKETS,
+        "upperBodyRoot": UPPER_BODY_ROOT,
+        "dropArmorOutfit": DROP_ARMOR_OUTFIT,
     })
 }
 
@@ -153,5 +209,25 @@ mod tests {
         assert_eq!(tables["signalHorn"]["item"], "equipment.tool.signal-horn");
         assert!(!tables["chores"].as_array().unwrap().is_empty());
         assert_eq!(scene_light(1.0, 0.0, true, 1.0).len(), 13);
+        assert_eq!(
+            tables["throwables"]["carriers"],
+            json!(["dagger", "dagger.twin"])
+        );
+        assert_eq!(tables["upperBodyRoot"], "spine_01");
+    }
+
+    #[test]
+    fn a_sheathed_loadout_names_where_its_weapons_ride() {
+        let placed: Value =
+            serde_json::from_str(&carried_placements("sword", Some(false), false).unwrap())
+                .unwrap();
+        assert_eq!(
+            placed,
+            json!([{ "item": "equipment.sword.arming", "socket": "hand_r.weapon", "mode": 0, "place": "hip_r.stowed" }])
+        );
+        assert_eq!(
+            carried_placements("sword", Some(true), false).unwrap(),
+            "[]"
+        );
     }
 }

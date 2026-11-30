@@ -87,7 +87,7 @@ import { nearestAnimal, projectedUnit, type ProjectedUnit } from "./units/projec
 import { ProgressionHud } from "./units/progression-hud";
 import { PointerClick } from "./units/targeting";
 import { WorldPicking } from "./units/world-picking";
-import { QuaterniusUnits, type FaceFeature, type Hair, type Headwear } from "./units/quaternius-units";
+import { carriedItems, QuaterniusUnits, type FaceFeature, type Hair, type Headwear } from "./units/quaternius-units";
 import type { ContentCatalog } from "./catalog";
 import type { Area } from "./scenery";
 import type { WorldSource, ZoneWorld } from "./world-source";
@@ -1717,9 +1717,8 @@ export class WorldView {
       id: "selection-preview", kind: "Ranger", entity: { kind: "player", id: 0 }, feet, yaw, pitch: 0, heightMetres: height,
       clip, time, lower: [clip, time], layers: [{ clip, time, weight: 1, mask: "all" }], tint: null,
       loadout: look.classId ? CLASS_LOADOUTS[look.classId] : null, resident: null, figure: null, variety: null,
-      outfit: look.classId ? { preset: `class.${look.classId}`, replaced: [], drops: [] } : null, headwear: true, swing: null, chains: null, bow: null,
-      sheathed: [false, false], throwable: null, belted: null, crossbow: null, channel: null,
-      weaponDrawn: false,
+      outfit: look.classId ? { preset: `class.${look.classId}`, replaced: [], drops: [] } : null, headwear: true, swing: null, chains: null,
+      placements: carriedItems(look.classId ? CLASS_LOADOUTS[look.classId] : null, false), bowDraw: 0, channel: null,
     }], { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, sex: look.sex });
     const { roots, changed } = this.#models.roots();
     if (this.#previewPrepared === "no") {

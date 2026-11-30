@@ -11,10 +11,12 @@ mod catalogue;
 mod clips;
 mod dress;
 mod layers;
+mod placement;
 mod playback;
 
 pub use catalogue::*;
 pub use clips::*;
 pub use dress::*;
 pub use layers::*;
+pub use placement::*;
 pub use playback::*;

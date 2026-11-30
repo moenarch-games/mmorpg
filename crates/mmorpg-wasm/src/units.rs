@@ -136,7 +136,8 @@ impl Units {
         let kind = Kind::from_name(kind).ok_or_else(|| format!("unknown model {kind}"))?;
         let motions = mmorpg_presentation::units::traversal::Motions::parse(descriptor)?;
         self.presenter.model_motions(kind, motions);
-        Ok(())
+        // The layout sends a bow shot's draw (#1089), so the page keeps no draw tables.
+        self.layout.bow_draws(descriptor)
     }
 
     /// The shared presenter, for the local wind-up (Atlas 6.6.10).

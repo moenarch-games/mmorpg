@@ -335,3 +335,12 @@ export function prewarmLocalZone(): void {
 export function equipmentTables(): string {
   return generated.equipmentTables();
 }
+
+/**
+ * Where a loadout's items ride with the weapon drawn, sheathed or unknown (`weaponDrawn` undefined) and the bow in hand
+ * or not (`imported::placements`, #1089), for a figure the shared presenter does not pose: the picker's. JSON
+ * `[{ item, socket, mode, place }]`; call after the module loaded.
+ */
+export function carriedPlacements(loadout: string, weaponDrawn: boolean | undefined, bowInHand: boolean): string {
+  return generated.carriedPlacements(loadout, weaponDrawn, bowInHand);
+}
