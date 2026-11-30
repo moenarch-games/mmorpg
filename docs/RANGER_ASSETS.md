@@ -22,16 +22,24 @@ The character architecture of [#1338](https://github.com/moenarch-games/mmorpg/i
 2. **Merge** (`merge`): the worn zones become one skinned mesh per material family. Each vertex carries its zone's texture-array layer and palette colour, `TEXCOORD_0` is scaled to tiles (`/ metresPerTile`), the morphs are baked into positions and normals once, and the joints are bound to the rig by name. A client may also merge the visible skin.
 3. **Cache** (`AppearanceCache`): merges by key, so everyone wearing the same look shares one merge and one upload; a character re-merges only when what it wears or its shape changes.
 
-What a character wears is game data (`garments::items`, #1338 f): an item names its library slot (the resolver checks it against the mesh's), its mesh, a texture per zone and a palette colour per zone. A class starter outfit (`starter_outfit`) and a resident's clothes (`resident_outfit`) are lists of items, and a catalog armour drop is a `DropGarment`: a library item and the colours the drop dyes it (`Worn::with_colour`), one mesh with many looks. `wardrobe` puts a player's equipped drops over the outfit, each replacing the item in its slot; a drop or class the library has no look for keeps the whole player on the Ranger figure. The library has the Ranger's and the Peasant's meshes so far:
+What a character wears is game data (`garments::items`, #1338 f): an item names its library slot (the resolver checks it against the mesh's), its mesh, and a texture and palette colour per zone. Each zone takes its own tint (`zones[].tint` in the descriptor, asset-tooling #850): cloth, `trim`, `lining`, `patch`, leather, `sole` and metal. An outfit's look gives every zone a texture and colour, and an item may override zones for its own mesh (`GarmentItem::overrides`; a mantle lined differently from its robe), as asset-tooling's review set (`review/humanoid-clothing/examples.json`) names them. A class starter outfit (`starter_outfit`) and a resident's clothes (`resident_outfit`) are lists of items. A catalog armour drop is a `DropGarment`: library items, which a chest plate makes two (its pauldrons), in a drop look, and any colours the drop dyes them (`Worn::with_colour`). `wardrobe` lays the equipped drops over the outfit, each replacing the item in its slot. The hood choice puts the Ranger's hood in the helm slot's place; a cap, the iron helm or no headwear takes the helm slot off.
 
-| Look | Drawn on | Garments |
-| --- | --- | --- |
-| Ranger class, and the unclassed look | the man's or woman's body | `ranger.hood` (dropped under the viewer's cap, helm or no headwear), `.tunic`, `.pauldron`, `.bracers`, `.belts`, `.trousers`, `.boots`: wool in forest green, saddle leather, iron |
-| The woman in any class but the Warden (browser) | her body | the same Ranger items: her Ranger figure wore the archer outfit for these classes |
-| Cloth and leather drops on those looks | the same body | Cloth Hood: the hood in coarse undyed linen; Padded Tunic and Trousers: the Peasant's shirt and trousers in coarse ash wool; Worn Boots: the Peasant's boots in dark leather; Greyfang Scout Jerkin: the Ranger tunic dyed moss and black; Hollow-Delver's Cowl: the hood dyed charcoal |
-| Warden, Arcanist, Necromancer, Rogue, Cleric, Druid (the man) | `humanoid-ranger-male` | their class outfits (asset-tooling #379); not in the library yet |
-| The woman Warden, and any player with a plate drop (Brigandine, Greaves) | `humanoid-ranger-*` | the knight's plates on their sockets; the knight's plates are not in the library yet |
-| Named residents, guards and humanoid enemies | `humanoid-ranger-*` | their presets (#418, #39, #380); the commoners' `resident_outfit` is the Peasant's (linen shirt, walnut wool trousers, leather boots), which the clients do not draw on the bodies yet |
+| Look | Garments |
+| --- | --- |
+| Ranger, and the unclassed look | `ranger.hood`, `.tunic`, `.pauldron`, `.bracers`, `.belts`, `.trousers`, `.boots`: wool in forest green, saddle leather, iron |
+| Warden (both bodies) | `plate.helm`, `.cuirass`, `.pauldrons`, `.vambraces`, `.gauntlets`, `.legs`, `.sabatons` in steel over an undyed coat, a teal `tabard` edged in ash |
+| Arcanist | indigo `robe` and `sleeves.bell` lined in lavender, a lavender `mantle` trimmed in weld, a weld `belt.sash`, `footwear.shoes`; gold brass |
+| Necromancer | a violet `hood`, charcoal `robe.tattered`, `sleeves.tattered` and violet `mantle.tattered` with bone horn, `belt`, `footwear.ankleboots` |
+| Rogue | a charcoal `cowl`, `jerkin`, ash `wraps.forearm`, a walnut `cape.shoulder`, an oxblood `belt.sash`, the Ranger's trousers and boots |
+| Cleric | an ivory `robe` and `sleeves.fitted`, a white `tabard` edged in weld, gold steel `plate.pauldrons`, `belt`, `footwear.sandals` |
+| Druid | `circlet.antler` in bone horn, a moss `robe` and `sleeves.tattered`, `mantle.leaves`, a straw `belt.rope`, `footwear.wraps` |
+| Cloth and leather drops | Cloth Hood: the hood in coarse undyed linen; Padded Tunic and Trousers: the Peasant's shirt and trousers in coarse ash wool; Worn Boots: the Peasant's boots in dark leather; Greyfang Scout Jerkin: the Ranger tunic dyed moss and black; Hollow-Delver's Cowl: the hood dyed charcoal |
+| Plate drops | Captain's Scarred Brigandine: `plate.cuirass` and `plate.pauldrons` in blackened steel over woad (`DROP_BLACKENED`); Marshal's Commendation Greaves: `plate.sabatons` in polished steel (`DROP_STEEL`); `DROP_IRON` is the third drop look |
+| Named residents, guards and humanoid enemies | still `humanoid-ranger-*` in their presets (#418, #39, #380): the library has no guard, marshal, healer, innkeeper or enemy clothes. The villagers' `resident_outfit` names the commoners' clothes (the labourer's, the farmwife's), which the clients do not draw on the bodies yet |
+
+The Necromancer's grey skin is a body variant the library does not cover; he is drawn on the default skin.
+
+The `humanoid-ranger-*` figures and their fetch stay: the browser draws the residents and humanoid enemies on them, the native body plays the shared clips embedded from the Ranger bundle, and both clients keep a player on them, in the class outfit and the knight's plates, while the body or the kit is missing or loading.
 
 The outfit a player's projection carries (`imported::Outfit`) holds the viewer's equipped drops' catalog ids; the browser receives them in the unit layout's outfit string (`preset;sockets;items`). Without the bodies or the kit (nothing fetched), or until they have loaded, players keep the Ranger figure; the first look then swaps to the dressed body once its body and garments have loaded.
 

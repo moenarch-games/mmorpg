@@ -1504,6 +1504,8 @@ mod tests {
             let mut presentation =
                 Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
             presentation.set_reduced_motion(true);
+            // The class's own headwear, as a new character starts.
+            presentation.set_default_appearance(class);
             presentation.push(projection, now).unwrap();
             let size = [960, 960];
             let mut index = 0;
