@@ -1564,131 +1564,292 @@ mod tests {
         });
     }
 
-    /// Combat congruence evidence (#1378): each listed class and main-hand weapon's strikes,
-    /// drawn by the shared presenter at the zone's contact tick, with the zone's own slash
-    /// (`hitbox_debug`, the segments the hit test reads) drawn over them in yellow and its tip
-    /// at the contact frame in red, as `<class>-<weapon>-<strike>-<view>.png` in
-    /// `MMORPG_COMBAT_SHOTS`. `MMORPG_COMBAT_ONLY` keeps the shots whose name contains it.
+    /// One GPU world reused across a clip's frames (#1378): render, then read the pixels back.
+    struct Recorder {
+        renderer: SceneRenderer,
+        texture: wgpu::Texture,
+        target: wgpu::TextureView,
+        size: [u32; 2],
+    }
+
+    impl Recorder {
+        async fn new(size: [u32; 2]) -> Self {
+            let instance = wgpu::Instance::default();
+            let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+            let renderer = SceneRenderer::new(
+                &adapter,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                size[0],
+                size[1],
+            )
+            .await
+            .unwrap();
+            let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("combat video"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let target = texture.create_view(&Default::default());
+            Self {
+                renderer,
+                texture,
+                target,
+                size,
+            }
+        }
+
+        fn shoot(&mut self, frame: &WorldFrame, camera: CameraView) -> Vec<u8> {
+            self.renderer
+                .render(&self.target, frame, &[], camera, None)
+                .unwrap();
+            texture_pixels(
+                &self.renderer,
+                &self.texture,
+                self.size,
+                Duration::from_secs(10),
+            )
+            .unwrap()
+        }
+    }
+
+    /// 3×5 digit glyphs, a bit per pixel row-major from the top left.
+    const DIGITS: [u16; 10] = [
+        0b111_101_101_101_111,
+        0b010_110_010_010_111,
+        0b111_001_111_100_111,
+        0b111_001_111_001_111,
+        0b101_101_111_001_001,
+        0b111_100_111_001_111,
+        0b111_100_111_101_111,
+        0b111_001_010_010_010,
+        0b111_101_111_101_111,
+        0b111_101_111_001_111,
+    ];
+
+    /// An RGBA image being annotated.
+    struct Canvas<'a> {
+        pixels: &'a mut [u8],
+        size: [u32; 2],
+    }
+
+    impl Canvas<'_> {
+        fn dot(&mut self, x: i32, y: i32, colour: [u8; 3]) {
+            if x < 0 || y < 0 || x >= self.size[0] as i32 || y >= self.size[1] as i32 {
+                return;
+            }
+            let i = ((y as u32 * self.size[0] + x as u32) * 4) as usize;
+            self.pixels[i..i + 3].copy_from_slice(&colour);
+        }
+
+        fn rect(&mut self, [x, y, w, h]: [i32; 4], colour: [u8; 3]) {
+            for dy in 0..h {
+                for dx in 0..w {
+                    self.dot(x + dx, y + dy, colour);
+                }
+            }
+        }
+
+        fn line(&mut self, a: [f32; 2], b: [f32; 2], colour: [u8; 3], width: i32) {
+            let steps = ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()) as i32).max(1);
+            for s in 0..=steps {
+                let t = s as f32 / steps as f32;
+                let [x, y] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                for dx in -width..=width {
+                    for dy in -width..=width {
+                        self.dot(x as i32 + dx, y as i32 + dy, colour);
+                    }
+                }
+            }
+        }
+
+        /// `value` in 3×5 digits scaled by `scale`, on a dark plate, from (`x`, `y`).
+        fn number(&mut self, value: u32, [x, y]: [i32; 2], scale: i32, colour: [u8; 3]) {
+            let text = value.to_string();
+            let width = text.len() as i32 * 4 * scale + scale;
+            self.rect(
+                [x - scale, y - scale, width + scale, 7 * scale],
+                [20, 20, 20],
+            );
+            for (n, digit) in text.bytes().enumerate() {
+                let glyph = DIGITS[usize::from(digit - b'0')];
+                for row in 0..5 {
+                    for column in 0..3 {
+                        if glyph >> (14 - (row * 3 + column)) & 1 == 1 {
+                            self.rect(
+                                [
+                                    x + (n as i32 * 4 + column) * scale,
+                                    y + row * scale,
+                                    scale,
+                                    scale,
+                                ],
+                                colour,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Combat congruence videos (#1378): each listed class and main-hand weapon's standing chain
+    /// (three strikes) or running strike, or a Ranger's shot with a sword in hand, drawn by the
+    /// real zone and shared presenter at the game's speed (one frame per 60 Hz tick) from three
+    /// cameras side by side (side, front three-quarter, the game's over-the-shoulder view), at a
+    /// second player standing in reach (free-for-all combat) so its hit reaction, the hitstop
+    /// and the hit effects show. Over each view: the winding strike's zone slash (yellow, its
+    /// contact segment red) and, top left, the tick since the clip began, a red plate on each
+    /// contact tick and a green one on each tick the zone dealt damage. Each clip is an H.264
+    /// MP4 `<case>.mp4` in `MMORPG_COMBAT_VIDEOS`, with its first contact frame `<case>.png`;
+    /// `MMORPG_COMBAT_ONLY` keeps the cases whose name contains it. Needs `ffmpeg`.
     #[test]
-    #[ignore = "requires a GPU; manual combat congruence evidence"]
-    fn combat_congruence_shots() {
+    #[ignore = "requires a GPU and ffmpeg; manual combat congruence evidence"]
+    fn combat_congruence_videos() {
         use mmorpg_core::{
-            CharacterId, CharacterRecord, ClassChoice, Equipment, GreatWeapon, ItemId, PlayerClass,
-            Sex, StrikeVariant, ZoneCommand,
+            CharacterId, CharacterRecord, ClassChoice, EntityRef, Equipment, GreatWeapon, ItemId,
+            PlayerClass, PlayerCombatPolicy, Sex, ZoneCommand, ZoneContent, ZoneEvent,
         };
         use std::time::Duration;
-        let Some(directory) = std::env::var_os("MMORPG_COMBAT_SHOTS") else {
+        let Some(directory) = std::env::var_os("MMORPG_COMBAT_VIDEOS") else {
             return;
         };
         let only = std::env::var("MMORPG_COMBAT_ONLY").unwrap_or_default();
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
-        use StrikeVariant::{Finisher, First, Running, Second};
-        let chain = [First, Second, Finisher];
-        // (class, main-hand item or none for the class's own, label, strikes)
-        let cases: Vec<(PlayerClass, Option<ItemId>, &str, Vec<StrikeVariant>)> = vec![
-            (PlayerClass::Warden, None, "sword", chain.to_vec()),
-            (PlayerClass::Druid, None, "staff", chain.to_vec()),
-            (PlayerClass::Arcanist, None, "staff", vec![Second]),
-            (PlayerClass::Rogue, None, "daggers", chain.to_vec()),
-            (PlayerClass::Ranger, None, "bow", vec![First, Finisher]),
-            (
-                PlayerClass::Ranger,
-                Some(ItemId::new(3)),
-                "shortsword",
-                vec![First],
-            ),
-            (
-                PlayerClass::Arcanist,
-                Some(ItemId::new(3)),
-                "shortsword",
-                vec![First],
-            ),
-            (
-                PlayerClass::Rogue,
-                Some(ItemId::new(3)),
-                "shortsword",
-                vec![First],
-            ),
-            (
-                PlayerClass::Cleric,
-                Some(ItemId::new(4)),
-                "wand",
-                vec![First],
-            ),
-            (
-                PlayerClass::Druid,
-                Some(ItemId::new(12)),
-                "mace",
-                vec![First],
-            ),
+        #[derive(Clone, Copy, PartialEq)]
+        enum Act {
+            Chain,
+            Running,
+            Shot,
+        }
+        use Act::{Chain, Running, Shot};
+        let shortsword = Some(ItemId::new(3));
+        let cases: Vec<(PlayerClass, Option<ItemId>, &str, Act)> = vec![
+            (PlayerClass::Warden, None, "sword", Chain),
+            (PlayerClass::Warden, None, "sword", Running),
+            (PlayerClass::Druid, None, "staff", Chain),
+            (PlayerClass::Druid, None, "staff", Running),
+            (PlayerClass::Arcanist, None, "staff", Chain),
+            (PlayerClass::Rogue, None, "daggers", Chain),
+            (PlayerClass::Rogue, None, "daggers", Running),
+            (PlayerClass::Ranger, None, "bow", Chain),
+            (PlayerClass::Ranger, None, "bow", Running),
+            (PlayerClass::Ranger, shortsword, "shortsword", Chain),
+            (PlayerClass::Ranger, shortsword, "shortsword", Shot),
+            (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Chain),
+            (PlayerClass::Arcanist, shortsword, "shortsword", Chain),
+            (PlayerClass::Rogue, shortsword, "shortsword", Chain),
+            (PlayerClass::Cleric, Some(ItemId::new(4)), "wand", Chain),
+            (PlayerClass::Druid, Some(ItemId::new(12)), "mace", Chain),
+            (PlayerClass::Warden, Some(ItemId::new(12)), "mace", Chain),
+            (PlayerClass::Warden, Some(ItemId::new(2)), "dagger", Chain),
+            (PlayerClass::Warden, Some(ItemId::new(27)), "cleaver", Chain),
             (
                 PlayerClass::Warden,
-                Some(ItemId::new(12)),
-                "mace",
-                vec![First],
-            ),
-            (
-                PlayerClass::Warden,
-                Some(ItemId::new(2)),
-                "dagger",
-                vec![Second],
-            ),
-            (
-                PlayerClass::Warden,
-                Some(ItemId::new(27)),
-                "cleaver",
-                vec![First],
+                Some(ItemId::new(30)),
+                "hollowpine",
+                Chain,
             ),
             (
                 PlayerClass::Warden,
                 Some(ItemId::new(30)),
                 "hollowpine",
-                vec![First],
+                Running,
             ),
             (
                 PlayerClass::Warden,
                 Some(GreatWeapon::Maul.item()),
                 "maul",
-                vec![First, Running],
+                Chain,
+            ),
+            (
+                PlayerClass::Warden,
+                Some(GreatWeapon::Maul.item()),
+                "maul",
+                Running,
+            ),
+            (
+                PlayerClass::Warden,
+                Some(GreatWeapon::GreatHammer.item()),
+                "greathammer",
+                Chain,
             ),
             (
                 PlayerClass::Warden,
                 Some(GreatWeapon::GreatAxe.item()),
                 "greataxe",
-                vec![Running],
+                Chain,
+            ),
+            (
+                PlayerClass::Warden,
+                Some(GreatWeapon::GreatAxe.item()),
+                "greataxe",
+                Running,
             ),
             (
                 PlayerClass::Warden,
                 Some(GreatWeapon::Greatsword.item()),
                 "greatsword",
-                vec![First, Running],
+                Chain,
+            ),
+            (
+                PlayerClass::Warden,
+                Some(GreatWeapon::Greatsword.item()),
+                "greatsword",
+                Running,
             ),
         ];
+        let content = Arc::new(
+            ZoneContent::clone(&greyhaven_vale::content())
+                .with_player_combat(PlayerCombatPolicy::FreeForAll),
+        );
+        let mut scenery = greyhaven_vale_scenery();
+        scenery.content_revision = content.revision();
+        let world = WorldScene::new(&scenery);
+        let view_size = [480, 480];
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let size = [960, 960];
-            for (class, item, label, strikes) in cases {
-                for variant in strikes {
-                    let strike = format!("{variant:?}").to_lowercase();
-                    let name = format!("{}-{label}-{strike}", class.name().to_lowercase());
-                    if !name.contains(&only) {
-                        continue;
-                    }
-                    let mut zone =
-                        ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-                    let choice = ClassChoice {
-                        class,
-                        sex: Sex::Male,
-                    };
+            let mut recorder = Recorder::new(view_size).await;
+            for (class, item, label, act) in cases {
+                let act_name = match act {
+                    Chain => "chain",
+                    Running => "running",
+                    Shot => "shot",
+                };
+                let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
+                if !name.contains(&only) {
+                    continue;
+                }
+                let mut zone =
+                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                // The striker stands at the open green west of the inn, facing +Z (yaw 0), the
+                // target in reach ahead facing it; a runner starts further back, a shooter 6 m.
+                let feet = [-1_550, 0, 1_250];
+                let gap = match act {
+                    Chain => std::env::var("MMORPG_COMBAT_GAP")
+                        .ok()
+                        .and_then(|g| g.parse().ok())
+                        .unwrap_or(130),
+                    Running => 650,
+                    Shot => 600,
+                };
+                let record = |id: &str, class, at: [i32; 3], facing: u16, item: Option<ItemId>| {
                     let mut record = CharacterRecord::fresh(
                         ZoneId::new(1),
                         Arc::clone(&content),
-                        choice,
-                        CharacterId::new(format!("combat-{name}")).unwrap(),
+                        ClassChoice {
+                            class,
+                            sex: Sex::Male,
+                        },
+                        CharacterId::new(id.to_owned()).unwrap(),
                     )
                     .unwrap();
                     record.level = 10;
@@ -1700,231 +1861,300 @@ mod tests {
                         }
                         record.equipment = Equipment::from_slots(slots).unwrap();
                     }
-                    zone.admit_character(1, &record).unwrap();
-                    let start = Instant::now();
-                    let mut presentation =
-                        Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
-                    presentation.set_reduced_motion(false);
-                    presentation.set_default_appearance(class);
-                    let mut tick = 0u32;
-                    let at = |tick: u32| start + Duration::from_micros(u64::from(tick) * 16_667);
-                    let mut sequence = 1;
-                    let mut step = |zone: &mut ZoneSimulation,
-                                    presentation: &mut Presentation,
-                                    tick: &mut u32,
-                                    commands: &[ZoneCommand]| {
-                        for command in commands {
-                            zone.apply_command(1, sequence, *command).unwrap();
-                            sequence += 1;
-                        }
-                        zone.advance_tick().unwrap();
-                        *tick += 1;
-                        let snapshot = zone.snapshot_for_player(1).unwrap();
-                        let accepted = presentation.push(snapshot, at(*tick)).unwrap();
-                        assert!(accepted);
-                    };
-                    // Settle, draw the weapon with a first swing at nothing, and let it recover.
-                    for _ in 0..30 {
-                        step(&mut zone, &mut presentation, &mut tick, &[]);
-                    }
-                    let swing = ZoneCommand::Swing {
-                        facing: 0,
-                        aim: Some(0),
-                    };
-                    let presses = match variant {
-                        First | Running => 0,
-                        Second => 1,
-                        _ => 2,
-                    };
-                    let winding = |zone: &ZoneSimulation| {
-                        zone.hitbox_debug().strikes.iter().any(|s| s.player == 1)
-                    };
-                    // Each earlier chain strike: pressed (it waits out any recovery), wound up
-                    // and struck; the next press then waits for its recovery inside the window.
-                    for _ in 0..presses {
-                        step(&mut zone, &mut presentation, &mut tick, &[swing]);
-                        for _ in 0..120 {
-                            if winding(&zone) {
-                                break;
-                            }
-                            step(&mut zone, &mut presentation, &mut tick, &[]);
-                        }
-                        while winding(&zone) {
-                            step(&mut zone, &mut presentation, &mut tick, &[]);
-                        }
-                    }
-                    if variant == Running {
-                        let run = ZoneCommand::Move {
-                            forward: 1,
-                            strafe: 0,
-                            facing: 0,
-                        };
-                        for _ in 0..45 {
-                            step(&mut zone, &mut presentation, &mut tick, &[run]);
-                            let _ = presentation.frame(
-                                &world,
-                                at(tick),
-                                CameraView {
-                                    field_of_view_degrees: 60.,
-                                    eye: [0., 2., 0.],
-                                    target: [0., 1., 1.],
-                                },
-                            );
-                        }
-                    }
-                    step(&mut zone, &mut presentation, &mut tick, &[swing]);
-                    for _ in 0..120 {
-                        if winding(&zone) {
-                            break;
-                        }
-                        step(&mut zone, &mut presentation, &mut tick, &[]);
-                        let _ = presentation.frame(
-                            &world,
-                            at(tick),
-                            CameraView {
-                                field_of_view_degrees: 60.,
-                                eye: [0., 2., 0.],
-                                target: [0., 1., 1.],
-                            },
-                        );
-                    }
-                    let mut slash = None;
-                    let sequence_shots = std::env::var_os("MMORPG_COMBAT_SEQUENCE").is_some();
-                    let mut sequence = Vec::new();
-                    loop {
-                        let debug = zone.hitbox_debug();
-                        let Some(area) = debug.strikes.iter().find(|s| s.player == 1) else {
-                            break;
-                        };
-                        assert_eq!(area.variant, variant, "{name}");
-                        slash = Some((area.slash.clone(), area.feet, area.contact));
-                        if variant == Running {
-                            let run = ZoneCommand::Move {
-                                forward: 1,
-                                strafe: 0,
-                                facing: 0,
-                            };
-                            step(&mut zone, &mut presentation, &mut tick, &[run]);
-                        } else {
-                            step(&mut zone, &mut presentation, &mut tick, &[]);
-                        }
-                        let feet = area.feet.map(|u| u as f32 / 100.);
-                        let view = CameraView {
-                            field_of_view_degrees: 50.,
-                            eye: [feet[0] + 3.2, feet[1] + 1.45, feet[2] + 1.0],
-                            target: [feet[0], feet[1] + 1.0, feet[2] + 0.9],
-                        };
-                        let frame = presentation.frame(&world, at(tick), view);
-                        if sequence_shots && area.contact % 3 == 1 {
-                            sequence.push((format!("t-{}", area.contact - 1), frame, view));
-                        }
-                    }
-                    let (slash, feet_units, _) = slash.expect("the strike wound up");
-                    // The presenter lifts a unit by the scenery relief under it; the slash
-                    // rides with its striker.
-                    let lift = presentation.rendered(feet_units)[1] - feet_units[1] as f32 / 100.;
-                    let feet = [
-                        feet_units[0] as f32 / 100.,
-                        feet_units[1] as f32 / 100. + lift,
-                        feet_units[2] as f32 / 100.,
+                    record.location.zone_id = ZoneId::new(1);
+                    record.location.position = [
+                        at[0],
+                        at[1] + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1],
+                        at[2],
                     ];
-                    for (label, frame, view) in sequence {
-                        let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                        let path = directory.join(format!("{name}-seq-{label}.png"));
-                        image::save_buffer(
-                            &path,
-                            &pixels,
-                            size[0],
-                            size[1],
-                            image::ExtendedColorType::Rgba8,
-                        )
-                        .unwrap();
-                        println!("saved {}", path.display());
+                    record.location.facing = facing;
+                    record
+                };
+                let striker = record(&format!("striker-{name}"), class, feet, 0, item);
+                zone.admit_character(1, &striker).unwrap();
+                let target_at = [feet[0], feet[1], feet[2] + gap];
+                zone.admit_character(
+                    2,
+                    &record(
+                        &format!("target-{name}"),
+                        PlayerClass::Cleric,
+                        target_at,
+                        32_768,
+                        None,
+                    ),
+                )
+                .unwrap();
+                let start = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                presentation.set_reduced_motion(false);
+                let at = |tick: u32| start + Duration::from_micros(u64::from(tick) * 16_667);
+                let mut tick = 0u32;
+                let mut sequence = 1;
+                // Advances one tick with `commands`; the zone's contact and damage this tick.
+                let mut step = |zone: &mut ZoneSimulation,
+                                presentation: &mut Presentation,
+                                tick: &mut u32,
+                                commands: &[ZoneCommand]| {
+                    for command in commands {
+                        zone.apply_command(1, sequence, *command).unwrap();
+                        sequence += 1;
                     }
-                    for (side, eye, target) in [
-                        ("side", [3.2, 1.45, 1.0], [0., 1.0, 0.9]),
-                        ("front", [1.4, 1.7, 3.6], [0., 1.0, 0.7]),
-                    ] {
-                        let view = CameraView {
-                            field_of_view_degrees: 50.,
-                            eye: [feet[0] + eye[0], feet[1] + eye[1], feet[2] + eye[2]],
-                            target: [
-                                feet[0] + target[0],
-                                feet[1] + target[1],
-                                feet[2] + target[2],
-                            ],
-                        };
-                        let frame = presentation.frame(&world, at(tick), view);
-                        let mut pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                        let metres = |p: [i32; 3]| {
-                            [
-                                p[0] as f32 / 100.,
-                                p[1] as f32 / 100. + lift,
-                                p[2] as f32 / 100.,
-                            ]
-                        };
-                        let mut line = |a: [f32; 3], b: [f32; 3], colour: [u8; 3], width: i32| {
-                            let (Some(a), Some(b)) = (
-                                project_to_viewport(view, size, a),
-                                project_to_viewport(view, size, b),
-                            ) else {
-                                return;
-                            };
-                            let steps =
-                                ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()) as i32).max(1);
-                            for s in 0..=steps {
-                                let t = s as f32 / steps as f32;
-                                let [x, y] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-                                for dx in -width..=width {
-                                    for dy in -width..=width {
-                                        let (px, py) = (x as i32 + dx, y as i32 + dy);
-                                        if px < 0
-                                            || py < 0
-                                            || px >= size[0] as i32
-                                            || py >= size[1] as i32
-                                        {
-                                            continue;
-                                        }
-                                        let i = ((py as u32 * size[0] + px as u32) * 4) as usize;
-                                        pixels[i..i + 3].copy_from_slice(&colour);
-                                    }
-                                }
+                    let winding = zone
+                        .hitbox_debug()
+                        .strikes
+                        .iter()
+                        .any(|strike| strike.player == 1);
+                    zone.advance_tick().unwrap();
+                    *tick += 1;
+                    let snapshot = zone.snapshot_for_player(1).unwrap();
+                    let contact = winding
+                        && !zone
+                            .hitbox_debug()
+                            .strikes
+                            .iter()
+                            .any(|strike| strike.player == 1);
+                    let hit = snapshot.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            ZoneEvent::DamageDealt {
+                                source: EntityRef::Player(1),
+                                ..
                             }
-                        };
-                        for (index, [grip, far]) in slash.segments.iter().enumerate() {
-                            let contact = index == 8;
-                            line(
-                                metres(*grip),
-                                metres(*far),
-                                if contact {
-                                    [255, 40, 40]
-                                } else {
-                                    [255, 220, 0]
-                                },
-                                if contact { 2 } else { 0 },
-                            );
-                        }
-                        if let Some(&[_, far]) = slash.segments.get(8) {
-                            let f = metres(far);
-                            line(
-                                [f[0] - 0.03, f[1], f[2]],
-                                [f[0] + 0.03, f[1], f[2]],
-                                [255, 40, 40],
-                                3,
-                            );
-                        }
-                        let path = directory.join(format!("{name}-{side}.png"));
-                        image::save_buffer(
-                            &path,
-                            &pixels,
-                            size[0],
-                            size[1],
-                            image::ExtendedColorType::Rgba8,
                         )
-                        .unwrap();
-                        println!("saved {}", path.display());
-                    }
+                    });
+                    assert!(presentation.push(snapshot, at(*tick)).unwrap());
+                    (contact, hit)
+                };
+                // Settle and draw the weapon with a first swing away from the target.
+                for _ in 0..20 {
+                    step(&mut zone, &mut presentation, &mut tick, &[]);
                 }
+                let away = ZoneCommand::Swing {
+                    facing: 32_768,
+                    aim: Some(0),
+                };
+                step(&mut zone, &mut presentation, &mut tick, &[away]);
+                for _ in 0..100 {
+                    step(&mut zone, &mut presentation, &mut tick, &[]);
+                }
+                let swing = ZoneCommand::Swing {
+                    facing: 0,
+                    aim: Some(0),
+                };
+                let run = ZoneCommand::Move {
+                    forward: 1,
+                    strafe: 0,
+                    facing: 0,
+                };
+                let stop = ZoneCommand::Move {
+                    forward: 0,
+                    strafe: 0,
+                    facing: 0,
+                };
+                let shot = ZoneCommand::UseAbility {
+                    ability: mmorpg_core::ability::ids::AIMED_SHOT.get(),
+                    target: Some(EntityRef::Player(2)),
+                    facing: Some(0),
+                };
+                let (frames, chain_presses): (u32, &[u32]) = match act {
+                    Chain => (
+                        3 * u32::from(
+                            mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::TwoHanded)
+                                .chain[2]
+                                .interval_ticks,
+                        ) + 30,
+                        &[0, 1, 2],
+                    ),
+                    Running | Shot => (110, &[]),
+                };
+                let cameras = |feet: [f32; 3]| {
+                    let view = |eye: [f32; 3], target: [f32; 3]| CameraView {
+                        field_of_view_degrees: 50.,
+                        eye: [feet[0] + eye[0], feet[1] + eye[1], feet[2] + eye[2]],
+                        target: [
+                            feet[0] + target[0],
+                            feet[1] + target[1],
+                            feet[2] + target[2],
+                        ],
+                    };
+                    [
+                        view([3.6, 1.45, 0.9], [0., 1.0, 0.8]),
+                        view([2.2, 1.7, 3.6], [0., 1.0, 0.6]),
+                        view([0.5, 2.4, -3.0], [0., 1.1, 1.4]),
+                    ]
+                };
+                let frames_dir = directory.join(format!("{name}.frames"));
+                let _ = std::fs::remove_dir_all(&frames_dir);
+                std::fs::create_dir_all(&frames_dir).unwrap();
+                let composite_size = [view_size[0] * 3, view_size[1]];
+                let mut still = None;
+                let mut slash: Option<mmorpg_core::trace::PlacedTrace> = None;
+                let mut resolved: Option<mmorpg_core::trace::PlacedTrace> = None;
+                let mut contact_left = 0u32;
+                let mut hit_left = 0u32;
+                let mut pressed = 0usize;
+                let mut since_press = 0u32;
+                // The cameras frame the striker, a runner where it strikes, 2 m before its target.
+                let lift = presentation.rendered(feet)[1] - feet[1] as f32 / 100.;
+                let camera_at = {
+                    let z = if act == Running {
+                        target_at[2] - 200
+                    } else {
+                        feet[2]
+                    };
+                    [
+                        feet[0] as f32 / 100.,
+                        feet[1] as f32 / 100. + lift,
+                        z as f32 / 100.,
+                    ]
+                };
+                for frame_index in 0..frames {
+                    let mut commands = Vec::new();
+                    match act {
+                        Chain => {
+                            // Each press once the previous strike has resolved.
+                            let winding = zone
+                                .hitbox_debug()
+                                .strikes
+                                .iter()
+                                .any(|strike| strike.player == 1);
+                            if pressed < chain_presses.len() && !winding && since_press > 8 {
+                                commands.push(swing);
+                                pressed += 1;
+                                since_press = 0;
+                            }
+                            if frame_index == 0 {
+                                commands.push(swing);
+                                pressed = 1;
+                                since_press = 0;
+                            }
+                        }
+                        Running => {
+                            commands.push(if frame_index < 40 { run } else { stop });
+                            if frame_index == 24 {
+                                commands.push(swing);
+                            }
+                        }
+                        Shot => {
+                            if frame_index == 5 {
+                                commands.push(shot);
+                            }
+                        }
+                    }
+                    since_press += 1;
+                    if let Some(area) = zone
+                        .hitbox_debug()
+                        .strikes
+                        .iter()
+                        .find(|strike| strike.player == 1)
+                    {
+                        slash = Some(area.slash.clone());
+                    }
+                    let (contact, hit) = step(&mut zone, &mut presentation, &mut tick, &commands);
+                    if contact {
+                        resolved = slash.clone();
+                        contact_left = 4;
+                    }
+                    if hit {
+                        hit_left = 4;
+                    }
+                    let winding_now = zone
+                        .hitbox_debug()
+                        .strikes
+                        .iter()
+                        .find(|strike| strike.player == 1)
+                        .map(|area| area.slash.clone());
+                    let mut composite =
+                        vec![0u8; (composite_size[0] * composite_size[1] * 4) as usize];
+                    let shown = if contact_left > 0 {
+                        resolved.clone()
+                    } else {
+                        winding_now.clone()
+                    };
+                    for (index, camera) in cameras(camera_at).into_iter().enumerate() {
+                        let frame = presentation.frame(&world, at(tick), camera);
+                        let mut pixels = recorder.shoot(&frame, camera);
+                        let mut canvas = Canvas {
+                            pixels: &mut pixels,
+                            size: view_size,
+                        };
+                        if let Some(trace) = &shown {
+                            let metres = |p: [i32; 3]| {
+                                [
+                                    p[0] as f32 / 100.,
+                                    p[1] as f32 / 100. + lift,
+                                    p[2] as f32 / 100.,
+                                ]
+                            };
+                            for (n, [grip, far]) in trace.segments.iter().enumerate() {
+                                let red = n == 8;
+                                let (Some(a), Some(b)) = (
+                                    project_to_viewport(camera, view_size, metres(*grip)),
+                                    project_to_viewport(camera, view_size, metres(*far)),
+                                ) else {
+                                    continue;
+                                };
+                                let resolved = contact_left > 0;
+                                let colour = match (red, resolved) {
+                                    (true, _) => [255, 40, 40],
+                                    (false, true) => [255, 140, 0],
+                                    (false, false) => [255, 220, 0],
+                                };
+                                canvas.line(a, b, colour, i32::from(red));
+                            }
+                        }
+                        canvas.number(tick, [12, 12], 4, [255, 255, 255]);
+                        if contact_left > 0 {
+                            canvas.rect([12, 48, 36, 20], [230, 30, 30]);
+                        }
+                        if hit_left > 0 {
+                            canvas.rect([54, 48, 36, 20], [30, 200, 60]);
+                        }
+                        for y in 0..view_size[1] {
+                            let from = (y * view_size[0] * 4) as usize;
+                            let to = ((y * composite_size[0] + index as u32 * view_size[0]) * 4)
+                                as usize;
+                            composite[to..to + (view_size[0] * 4) as usize]
+                                .copy_from_slice(&pixels[from..from + (view_size[0] * 4) as usize]);
+                        }
+                    }
+                    if contact && still.is_none() {
+                        still = Some(composite.clone());
+                    }
+                    contact_left = contact_left.saturating_sub(1);
+                    hit_left = hit_left.saturating_sub(1);
+                    let path = frames_dir.join(format!("{frame_index:05}.png"));
+                    image::save_buffer(
+                        &path,
+                        &composite,
+                        composite_size[0],
+                        composite_size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                }
+                if let Some(still) = still {
+                    image::save_buffer(
+                        directory.join(format!("{name}.png")),
+                        &still,
+                        composite_size[0],
+                        composite_size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                }
+                let video = directory.join(format!("{name}.mp4"));
+                let status = std::process::Command::new("ffmpeg")
+                    .args(["-loglevel", "error", "-y", "-framerate", "60", "-i"])
+                    .arg(frames_dir.join("%05d.png"))
+                    .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20"])
+                    .arg(&video)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "ffmpeg failed for {name}");
+                std::fs::remove_dir_all(&frames_dir).unwrap();
+                println!("saved {}", video.display());
             }
         });
     }
