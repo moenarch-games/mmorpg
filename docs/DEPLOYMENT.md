@@ -1,0 +1,172 @@
+# Deploy a persistent Greyhaven world
+
+An operator runs an invite-only persistent Greyhaven alpha on **one Linux server** with Docker: provision, start, stop, back up, restore and redeploy with repeatable commands, without Kubernetes or a cloud scheduler (#1355, [ADR 0014](adr/0014-single-server-greyhaven-deployment.md)). Everything is driven by [`deploy/greyhaven/greyhavenctl`](../deploy/greyhaven/greyhavenctl); `greyhavenctl help` lists the commands.
+
+The world is the [durable host](NATIVE_CLIENT.md#postgresql-journals-and-s3-checkpoints) (#1139) serving Greyhaven (zone 1) with [dedicated world invitations](NATIVE_CLIENT.md#dedicated-world-invitations) ([ADR 0013](adr/0013-dedicated-world-invitations.md)): guests join through the owner's `moenarch.com` link and the owner approves each one.
+
+## Topology
+
+One Docker Compose project per world ([`compose.yaml`](../deploy/greyhaven/compose.yaml)):
+
+| Service | Role | Listens on |
+| --- | --- | --- |
+| `primary` | PostgreSQL 17 primary: zone directory and grants, journal, characters | `127.0.0.1:MMORPG_PRIMARY_PORT` (15432) |
+| `standby` | PostgreSQL 17 physical standby, streaming through a replication slot. The host confirms every acknowledged write on it and reads committed profiles from it | `127.0.0.1:MMORPG_STANDBY_PORT` (15433) |
+| `objects` | RustFS 1.0.3 (S3-compatible), bucket `greyhaven-checkpoints` | `127.0.0.1:MMORPG_OBJECTS_PORT` (19000) |
+| `host` | `mmorpg-zone-host` in the production persistence mode with `MMORPG_WORLD_INVITES`, on the server's network | WebRTC (guests); WebTransport UDP `MMORPG_PORT` and status TCP `MMORPG_STATUS_PORT` on `MMORPG_BIND_IP` (loopback) |
+| `migrate`, `operator`, `objects-tool` | One-shot steps: schema migration, `retire`/`profile`, bucket copies | — |
+
+The zone host never restarts on its own (`restart: "no"`): after a crash an operator confirms the old process stopped before the world is served again. The storage containers restart with Docker.
+
+## Requirements
+
+- Linux x86-64 with Docker Engine and the Compose plugin (`docker compose`), `curl`, `openssl` and `git`. A small server is enough for one zone: 2 vCPUs, 4 GB RAM, disk for the database, checkpoints and backups. Building the release needs about 5 GB of Docker build cache; build elsewhere and `docker load` if the server is smaller.
+- Outbound HTTPS to `moenarch.com` (the setup service that registers the world and signals guests).
+- A user in the `docker` group to run `greyhavenctl` (`docker` group membership is root-equivalent; whoever has it can read the containers' environment, including credentials).
+
+## Network reachability
+
+| Traffic | Direction | Port | Needed |
+| --- | --- | --- | --- |
+| Setup service (`https://moenarch.com`) | outbound | TCP 443 | always: registration, guest signalling, TURN credentials |
+| Guests' WebRTC (DTLS) | inbound | UDP, the kernel's ephemeral range (`net.ipv4.ip_local_port_range`, usually 32768–60999) | for direct play; without it guests fall back to the setup service's TURN relay |
+| WebTransport `MMORPG_PORT` | inbound | UDP 4433 | not for invited guests; keep closed (loopback) |
+| Status `MMORPG_STATUS_PORT` | — | TCP 8080 | loopback only; `greyhavenctl status` reads it |
+| PostgreSQL, RustFS | — | 15432, 15433, 19000 | loopback only |
+
+WebRTC binds the interface holding the default route, or `MMORPG_WEBRTC_BIND_IP`. On a server with its public address on an interface, guests connect directly once the UDP range is open. Behind 1:1 NAT (most cloud VMs) the interface address is private and guests use the TURN relay unless the provider forwards UDP; the relay carries the same fenced session, never a second authority (Atlas 4.1.i145). The WebTransport listener still starts (it needs a certificate) but invited guests do not use it, and its claims need the owner's capability ([ADR 0013](adr/0013-dedicated-world-invitations.md)), so it stays on loopback. `provision` generates a self-signed certificate for it in `STATE/tls/`; replace `cert.pem`/`key.pem` with a CA-issued pair only if you deliberately expose WebTransport.
+
+**Setup-service dependency.** The world's link lasts while the host renews its lobby. Persistent lobbies (seven-day cap, seat reuse) need [multiplayer-setup-service #90](https://github.com/moritzbrantner/multiplayer-setup-service/pull/90) deployed at moenarch.com. Until that redeploy, the service gives ordinary one-hour lobbies; the host registers a new one when each ends, so **the link changes about hourly** and the owner re-reads it with `greyhavenctl owner link`. Admitted guests return through any current link.
+
+## Configuration and secrets
+
+Copy [`greyhaven.env.example`](../deploy/greyhaven/greyhaven.env.example) outside the checkout (for example `/etc/greyhaven/greyhaven.env`) and point `greyhavenctl` at it with `--config FILE` or `MMORPG_DEPLOY_CONFIG`. It accepts only the listed `MMORPG_*` settings; an unknown key, or anything that looks like a credential, is refused. Invalid values (ports, `MMORPG_INVITES`, a non-loopback bind without invitations) fail before anything starts; the host itself rejects invalid tuning values at startup.
+
+`provision` generates every credential into `MMORPG_STATE_DIR/secrets/` (directory 0700) and never prints them:
+
+| Secret | Used by |
+| --- | --- |
+| `postgres-superuser` | PostgreSQL superuser: `migrate` (schema changes) and the operator's `psql`; never the serving host |
+| `replication` | the standby's streaming login `greyhaven_replication` |
+| `login-coordinator`, `login-journal`, `login-profiles` | the serving host's logins `greyhaven_coordinator` (`mmorpg_zone_coordinator`), `greyhaven_journal` (`mmorpg_zone_journal`) and `greyhaven_profiles` (`mmorpg_character_profiles`, standby reads); none can change schemas |
+| `objects-access`, `objects-secret` | RustFS's key, used by the host and the backup copies |
+
+The `*.env` files beside them are rendered from these on `provision`/`restore`. To rotate a login, delete its file and run `provision` again (it re-sets every login's password), then `restart`. Supplying your own values works the same way: write the file before `provision`.
+
+## Release
+
+```sh
+git clone https://github.com/moenarch-games/mmorpg /opt/mmorpg && cd /opt/mmorpg
+git checkout <commit>                       # the release to deploy
+deploy/greyhaven/greyhavenctl build         # prints mmorpg-greyhaven:<commit>
+```
+
+The image builds `mmorpg-zone-host --features postgres` with `cargo build --release --locked` from the committed `Cargo.lock` and `rust-toolchain.toml` ([`Dockerfile`](../deploy/greyhaven/Dockerfile)); a dirty checkout is tagged `-dirty`. `mmorpg-zone-host --version` (and `greyhavenctl identity`) prints the release's commit, protocol ID and Greyhaven content revision; clients must match the protocol ID, and the content revision names the world content the checkpoints were written with. To build on another machine: `docker save mmorpg-greyhaven:<commit> | ssh server docker load`. Set `MMORPG_IMAGE` in the config to the tag.
+
+## First deployment
+
+```sh
+sudo install -d -o greyhaven /srv/greyhaven /etc/greyhaven
+cp deploy/greyhaven/greyhaven.env.example /etc/greyhaven/greyhaven.env   # set MMORPG_IMAGE
+export MMORPG_DEPLOY_CONFIG=/etc/greyhaven/greyhaven.env
+deploy/greyhaven/greyhavenctl provision      # secrets, TLS, primary + standby, bucket, migrate, logins
+deploy/greyhaven/greyhavenctl bootstrap      # a new world; waits for /readyz and the registered link
+deploy/greyhaven/greyhavenctl owner invite 24   # open the invitation for 24 h; prints the link
+deploy/greyhaven/greyhavenctl owner status      # guests waiting for approval and their codes
+deploy/greyhaven/greyhavenctl owner approve 49313ca20e0f
+```
+
+`provision` is idempotent. `bootstrap` refuses a world that already exists; every later start is `start`, which recovers the world and never silently creates or resets one. Optionally install [`systemd/greyhaven.service`](../deploy/greyhaven/systemd/greyhaven.service) (start at boot, graceful stop at shutdown) and [`greyhaven-backup.timer`](../deploy/greyhaven/systemd/greyhaven-backup.timer) (nightly backups), adjusting paths and user.
+
+**Invitation readiness.** `start` and `bootstrap` wait for `/readyz`, then for the world's link: the host registers with the setup service only once the zone serves. `greyhavenctl status` shows the containers, readiness, the zone grant, the journal stream, the standby's replay lag and the invitation (`owner status`: link, expiry, guests). A missing link with a `problem` means the setup service is unreachable; the host keeps retrying and never falls back to an anonymous or new world.
+
+## Daily operation
+
+| Command | Effect |
+| --- | --- |
+| `status` | everything above; exit status 0 even when degraded, read the lines |
+| `logs [-f]` | the host's log (no credentials; checked by the acceptance script) |
+| `stop` | graceful drain (`SIGTERM`, up to `MMORPG_STOP_TIMEOUT_S`): final checkpoint, storage workers joined, zone grant retired. Exit code 0 means clean |
+| `start` / `restart` | recover from checkpoint + journal and serve |
+| `owner …` | the [world-owner commands](NATIVE_CLIENT.md#dedicated-world-invitations) inside the host container |
+| `profile CHARACTER` | committed level, experience, copper and revision from the standby |
+
+## Crash recovery
+
+A host killed abruptly (OOM, power loss, `docker kill`) leaves its zone grant unretired. `start` then refuses — `zone grant changed or its previous writer is not retired` — and `greyhavenctl` names the next step. Recovery is manual by design (Atlas 7.2.2; automatic failover is separate):
+
+1. Make sure the old process is gone: `greyhavenctl status` shows the host `exited`, and no `mmorpg-zone-host` runs on the server (`ps -C mmorpg-zone-host`). After a reboot it is gone.
+2. `greyhavenctl retire --confirm-stopped` retires exactly the grant it reads (the expected epoch), with `MMORPG_CONFIRM_SOURCE_STOPPED=1`. It refuses while the host container runs.
+3. `greyhavenctl start` recovers the world at the next epoch from its last checkpoint and journal. Every acknowledged write was confirmed on the standby before the client saw it; in-flight, unacknowledged work is lost.
+
+A failed start (broken storage, bad config) retires the grants it took, so it needs no `retire`.
+
+## Backup and retention
+
+`greyhavenctl backup` writes `MMORPG_BACKUP_DIR/<UTC time>/` (default `STATE/backups`, 0700) and keeps the newest `MMORPG_BACKUP_KEEP` complete backups, deleting older ones. It runs while the world serves:
+
+| File | Contents |
+| --- | --- |
+| `database.dump` | `pg_dump` of the primary: one consistent snapshot of grants, journal, characters, parties and instances |
+| `roles.sql` | the migration's group roles and their memberships, without passwords or logins |
+| `streams.tsv` | each zone stream's checkpoint reference inside that snapshot |
+| `objects/` | the checkpoint bucket, copied **after** the snapshot. Checkpoint objects are immutable and verified in the store before the database references them, so every reference in the dump is present; the backup fails if one is missing |
+| `invites/guest-access.json` | guests' public keys and character entitlements (the per-run owner capability is excluded) |
+| `release.json`, `manifest`, `SHA256SUMS` | the release identity, instance, and checksums verified on restore |
+
+A backup contains no credentials. Copy backups to a second disk or another location: they are the disaster recovery; the standby on the same server is not (Atlas 3.3.i145). Checkpoint objects are never deleted by the host, so the bucket (and each backup's `objects/`) grows with the world's age; pruning old timelines' objects is not provided yet.
+
+## Restore
+
+`greyhavenctl restore DIRECTORY` restores a backup into an **empty** instance and refuses one that already holds a world. It verifies the checksums, starts fresh storage, restores roles and database, migrates forward to the configured release, re-creates the serving logins with this instance's secrets, copies the checkpoint objects and checks them against the backup, and restores the guest entitlements. The backed-up world's last grant is still unretired in the copy, so `start` refuses until `retire --confirm-stopped`; the restored host then continues the same world and timeline from the dump's journal, at a later epoch.
+
+- **Disaster recovery on the same server:** stop the host if it is running, `greyhavenctl destroy --yes-delete-world` (deletes the database and checkpoint volumes; secrets, invitation directory and backups stay), `restore`, `retire --confirm-stopped`, `start`. Progress after the backup is lost.
+- **Moving to a new server:** stop the old world for good first, then `restore` on the new server. Never run both: they are separate databases, so fencing cannot stop two copies of the world from diverging.
+- **Isolated restore drill:** a second config with its own `MMORPG_INSTANCE`, `MMORPG_STATE_DIR` and ports, and `MMORPG_INVITES=0` so the copy does not register a second public world (it then binds loopback only). `restore`, `retire --confirm-stopped`, `start`, compare `profile` and `status`, then `destroy --yes-delete-world`.
+
+## Redeploy and rollback
+
+```sh
+deploy/greyhaven/greyhavenctl build          # the new release; note its tag
+deploy/greyhaven/greyhavenctl backup         # the rollback point
+deploy/greyhaven/greyhavenctl stop
+# set MMORPG_IMAGE to the new tag in the config
+deploy/greyhaven/greyhavenctl migrate        # schema changes, with the superuser; serving logins cannot
+deploy/greyhaven/greyhavenctl start
+```
+
+Rollback constraints:
+
+- A host refuses a database at another schema version. After `migrate` has changed the schema, the old release cannot serve it: roll back by restoring the pre-upgrade backup (losing play since) with the old release, or roll forward with a fix.
+- Without a schema change, setting `MMORPG_IMAGE` back and `restart` works as long as the old release can read the newer checkpoints and journal; a content or checkpoint format it cannot decode fails recovery closed, never resets the world. `restore` notes when a backup's release differs from the configured one.
+- Clients must match the release's protocol ID (`identity`); guests update their game when it changes.
+- `MMORPG_PERSISTENCE_MODE=reset` (a new empty timeline, characters kept) is deliberately not wrapped by `greyhavenctl`; see [the host modes](NATIVE_CLIENT.md#postgresql-journals-and-s3-checkpoints).
+
+## Failure diagnostics
+
+| Symptom in `start` / `status` | Cause | Action |
+| --- | --- | --- |
+| `previous writer is not retired` | crashed host's grant | [crash recovery](#crash-recovery) |
+| `checkpoint storage unavailable: …` | RustFS down, wrong key, missing bucket | `status`, `docker compose logs objects`, `provision` (re-creates the bucket) |
+| `character storage failed: db error: …` | PostgreSQL primary or standby down, wrong login | `status` (standby `streaming`?), `provision` (re-sets logins) |
+| `schema … version` | release and database disagree | `migrate`, or restore the matching backup |
+| `the standby is not streaming` | standby down or its slot lost | `docker compose logs standby`; the host refuses to serve without it |
+| `config: …` | invalid or forbidden setting | fix the config; nothing was started |
+
+Database failover is manual and not scripted: promoting the standby requires fencing the old primary first so it can never accept writes again, and the host must then be pointed at the promoted server. The supported recovery from a lost primary is `restore` from the latest backup.
+
+## Verification
+
+`python3 scripts/smoke-deployment.py` runs this runbook in Docker on one machine with a loopback setup service and headless native guests (`hosted-client-probe`): provision a clean instance and bootstrap; a guest is admitted and its position survives a graceful restart; an abrupt kill is refused until `retire`, then recovers the same world at a later epoch; a backup taken while serving restores into an isolated instance that refuses to serve until retired, continues the same world and timeline from the backup (journal and checkpoints advancing), returns the guest's committed profile exactly as backed up and the guest to the backed-up position, without the later progress; broken object-store and database credentials and invalid configs refuse to serve with a diagnosis; retention keeps the configured count; and no generated secret appears in any log, command output or backup. It needs Docker, the setup service checkout beside this repository (or `MMORPG_TEST_SETUP_SERVICE_DIR`) and `scripts/fetch-bundles.sh` for the probe build; `--image TAG` reuses a built release. Its guests do not earn rewards, so the restored profile's rewards are the starting values. It runs over loopback only: it is no evidence of NAT traversal or of the public setup service.
+
+## On a rented server (not yet performed)
+
+The local acceptance above ran on one development machine. On a real server the owner still needs to:
+
+1. Rent a Linux x86-64 VM (2 vCPU, 4 GB, 40 GB+ disk) with a public IPv4, install Docker Engine + Compose, create the `greyhaven` user in the `docker` group.
+2. Open inbound UDP to the ephemeral port range for direct WebRTC (or accept relayed play); keep every other inbound port closed except SSH.
+3. Clone the repository at the release commit, `build` (or `docker load` an image built elsewhere), write `/etc/greyhaven/greyhaven.env`, `provision`, `bootstrap`, install the systemd units.
+4. Redeploy multiplayer-setup-service with persistent lobbies (#90) at moenarch.com.
+5. `owner invite`, join from a native client on another network through the link, approve, play; `restart`; join again.
+6. Take a backup, copy it off the server, restore it into an isolated drill instance (`MMORPG_INVITES=0`), compare `profile` and `status`, destroy the drill.
+7. Report the provider, region, whether guests connected directly or relayed, and any manual step that differed from this runbook.

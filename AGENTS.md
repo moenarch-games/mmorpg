@@ -68,6 +68,8 @@ MMORPG_SCENARIOS_UPDATE=1 cargo test -p mmorpg-scenarios --locked               
 MMORPG_UPDATE_FIXTURES=1 cargo nextest run --workspace --locked                                                 # regenerate every golden fixture (protocol hex, traces, scenarios); review the diff
 python3 scripts/smoke-native.py      # offscreen end-to-end: host + client + GPU frame
 python3 scripts/smoke-handoff.py     # two handoff hosts on PostgreSQL 17 (Docker): the native autopilot walks and teleports between them (#145)
+deploy/greyhaven/greyhavenctl help   # one persistent invite-only Greyhaven world on one Linux server: provision, start/stop, retire, backup/restore (docs/DEPLOYMENT.md)
+python3 scripts/smoke-deployment.py  # that runbook in Docker: restart, crash + retire, isolated restore, failure diagnostics, secret scan (#1355)
 ./scripts/dev-native.sh              # full local native dev environment
 ./scripts/run-native.sh              # build an optimised standalone game into dist/mmorpg-native and launch it (for playing; Host World starts its own host)
 python3 scripts/smoke-browser.py     # real Chromium against the built web/dist (needs Playwright)
