@@ -130,7 +130,8 @@ fn water_ribbon(points: &[[i32; 2]], half_width: f64, level: f64, g: &TerrainGri
                 let tangent = downstream(station);
                 let centre = line[station];
                 // Across: the offset from the centre line, perpendicular to downstream.
-                let across = (corner[0] - centre[0]) * -tangent[2] + (corner[2] - centre[1]) * tangent[0];
+                let across =
+                    (corner[0] - centre[0]) * -tangent[2] + (corner[2] - centre[1]) * tangent[0];
                 channel.uv.push([along[station], across]);
                 channel.tangents.push(tangent);
             }
