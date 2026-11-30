@@ -140,6 +140,13 @@ export class InstancedLevels {
    * frame the kit arrives rather than mid-walk, when a level first comes into reach (a hitch of tens of ms each).
    */
   #warm = true;
+  /**
+   * In how many [`settle`] calls the empty levels drawn warm are hidden (0: none are): the frame the kit arrives (before
+   * or with its warm selection) draws them, the next hides them. Until #1113 they stayed drawn while the selection held
+   * (a camera at rest, or a kit with nothing in reach), and every sun cascade and main pass set up a draw of each that
+   * drew no instance: about 1,100 a frame in Greyhaven.
+   */
+  #settleIn = 2;
 
   /**
    * `levels[entry][level]` is the level's glTF scene in the entry frame; `placements` name their entry and carry 16
@@ -255,7 +262,26 @@ export class InstancedLevels {
         if (place(part.fading, fadingCount, this.#warm)) { upload(part.fade, fadingCount); }
       }
     }));
+    this.#settleIn = this.#warm ? 1 : 0;
     this.#warm = false;
+  }
+
+  /**
+   * A frame whose selection is unchanged (no [`apply`]): once the kit's first frame drew its levels empty to compile
+   * their programs, the empty ones are hidden, so no pass sets up a draw of them.
+   */
+  settle(): void {
+    if (this.#settleIn === 0) { return; }
+    this.#settleIn -= 1;
+    if (this.#settleIn > 0) { return; }
+    this.#warm = false;
+    for (const parts of this.#levels.flat()) {
+      for (const { settled, depth, fading } of parts) {
+        settled.visible = settled.count > 0;
+        if (depth) { depth.visible = settled.visible; }
+        fading.visible = fading.count > 0;
+      }
+    }
   }
 
   /** Moves `placement` to `matrix` (16 column-major floats), uploading only its own instances. */
