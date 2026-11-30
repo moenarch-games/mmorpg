@@ -1,0 +1,656 @@
+#!/usr/bin/env bash
+# Operator commands for the invite-only persistent Greyhaven alpha on one Linux server
+# (#1355). The runbook is docs/DEPLOYMENT.md; `greyhavenctl help` lists the commands.
+#
+# Configuration is one non-secret file of MMORPG_* settings (greyhaven.env.example), named by
+# --config FILE or MMORPG_DEPLOY_CONFIG. Secrets are generated into the state directory's
+# secrets/ (0700) and never printed, logged or written to the config.
+set -euo pipefail
+umask 077
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+bucket=greyhaven-checkpoints
+zone=1
+
+die() { printf 'greyhavenctl: %s\n' "$*" >&2; exit 1; }
+say() { printf '%s\n' "$*" >&2; }
+
+usage() {
+  cat <<'EOF'
+usage: greyhavenctl [--config FILE] COMMAND [ARGUMENTS]
+
+Release
+  build                     build the server image from this checkout's lockfiles; prints its tag
+  identity                  the configured release's commit, protocol ID and content revision
+
+Lifecycle
+  check                     validate the config, secrets and release without changing anything
+  provision                 secrets, TLS, PostgreSQL primary + standby, RustFS bucket, migration
+                            and serving logins; safe to repeat
+  migrate                   apply the configured release's schema migrations (before start)
+  bootstrap                 first start of a new world (refuses an existing one)
+  start                     recover the world and serve it; waits for /readyz
+  stop                      graceful drain: final checkpoint, then the zone grant is retired
+  restart                   stop, then start
+  status                    containers, readiness, zone grant, journal, standby, invitation
+  logs [ARGS]               the zone host's log (docker compose logs ARGS)
+  retire --confirm-stopped  after a crash: retire the stopped host's unretired zone grant
+  down                      stop every container of this instance (data kept)
+  destroy --yes-delete-world  remove this instance's containers and volumes (state dir kept)
+
+Data
+  backup                    database, checkpoint objects and guest entitlements, with retention
+  restore DIRECTORY         a backup into this (empty) instance; then retire + start
+  profile CHARACTER_ID      a character's committed progression, from the standby
+
+Invitations (MMORPG_INVITES=1)
+  owner ARGS                mmorpg-zone-host --world-owner: status | link | invite [HOURS] |
+                            revoke | approve CODE | deny CODE | remove CODE | forget CODE | stop
+EOF
+}
+
+config=${MMORPG_DEPLOY_CONFIG:-}
+if [ "${1:-}" = "--config" ]; then
+  [ $# -ge 2 ] || die "--config needs a file"
+  config=$2
+  shift 2
+fi
+command=${1:-help}
+[ $# -gt 0 ] && shift
+
+# The settings a config may hold. Anything else, secrets especially, is refused.
+allowed=" MMORPG_INSTANCE MMORPG_STATE_DIR MMORPG_IMAGE MMORPG_HOST_ID MMORPG_INVITES
+  MMORPG_PRIMARY_PORT MMORPG_STANDBY_PORT MMORPG_OBJECTS_PORT MMORPG_PORT MMORPG_STATUS_PORT
+  MMORPG_BIND_IP MMORPG_WEBRTC_BIND_IP MMORPG_TLS_NAME MMORPG_BACKUP_DIR MMORPG_BACKUP_KEEP
+  MMORPG_STOP_TIMEOUT_S MMORPG_READY_TIMEOUT_S MMORPG_DRAIN_GRACE_MS MMORPG_RECONNECT_GRACE_TICKS
+  MMORPG_GRANT_TTL_MS MMORPG_GRANT_RENEW_MS MMORPG_CHECKPOINT_INTERVAL_TICKS
+  MMORPG_PERSISTENCE_TIMEOUT_MS MMORPG_CHECKPOINT_TIMEOUT_MS MMORPG_COMMIT_TIMEOUT_MS
+  MMORPG_TEST_SETUP_ENDPOINT "
+allowed=" $(printf '%s ' $allowed)"
+# Host settings copied into the host's environment when set.
+passthrough="MMORPG_WEBRTC_BIND_IP MMORPG_DRAIN_GRACE_MS MMORPG_RECONNECT_GRACE_TICKS
+  MMORPG_GRANT_TTL_MS MMORPG_GRANT_RENEW_MS MMORPG_CHECKPOINT_INTERVAL_TICKS
+  MMORPG_PERSISTENCE_TIMEOUT_MS MMORPG_CHECKPOINT_TIMEOUT_MS MMORPG_COMMIT_TIMEOUT_MS
+  MMORPG_TEST_SETUP_ENDPOINT"
+
+load_config() {
+  [ -n "$config" ] || die "name the config with --config FILE or MMORPG_DEPLOY_CONFIG (template: deploy/greyhaven/greyhaven.env.example)"
+  [ -f "$config" ] || die "config $config not found"
+  local line key value
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    case $line in '' | \#*) continue ;; esac
+    [[ $line == *=* ]] || die "config: '$line' is not KEY=VALUE"
+    key=${line%%=*}
+    value=${line#*=}
+    [[ $allowed == *" $key "* ]] || die "config: $key is not a deployment setting (secrets belong in the state directory's secrets/, never in the config)"
+    printf -v "$key" '%s' "$value"
+    export "${key?}"
+  done < "$config"
+  : "${MMORPG_INSTANCE:=greyhaven}" "${MMORPG_INVITES:=1}" "${MMORPG_HOST_ID:=greyhaven-1}"
+  : "${MMORPG_PRIMARY_PORT:=15432}" "${MMORPG_STANDBY_PORT:=15433}" "${MMORPG_OBJECTS_PORT:=19000}"
+  : "${MMORPG_PORT:=4433}" "${MMORPG_STATUS_PORT:=8080}" "${MMORPG_BIND_IP:=127.0.0.1}"
+  : "${MMORPG_BACKUP_KEEP:=7}" "${MMORPG_STOP_TIMEOUT_S:=120}" "${MMORPG_READY_TIMEOUT_S:=180}"
+  : "${MMORPG_TLS_NAME:=localhost}"
+  [ -n "${MMORPG_STATE_DIR:-}" ] || die "config: set MMORPG_STATE_DIR"
+  : "${MMORPG_BACKUP_DIR:=$MMORPG_STATE_DIR/backups}"
+  export MMORPG_INSTANCE MMORPG_INVITES MMORPG_HOST_ID MMORPG_PRIMARY_PORT MMORPG_STANDBY_PORT \
+    MMORPG_OBJECTS_PORT MMORPG_PORT MMORPG_STATUS_PORT MMORPG_BIND_IP MMORPG_BACKUP_KEEP \
+    MMORPG_STOP_TIMEOUT_S MMORPG_READY_TIMEOUT_S MMORPG_TLS_NAME MMORPG_BACKUP_DIR
+  export MMORPG_IMAGE=${MMORPG_IMAGE:-}
+  export MMORPG_UID MMORPG_GID
+  MMORPG_UID=$(id -u)
+  MMORPG_GID=$(id -g)
+  validate_config
+}
+
+is_port() { [[ $1 =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+is_loopback() { [[ $1 == 127.* || $1 == ::1 ]]; }
+
+validate_config() {
+  [[ $MMORPG_INSTANCE =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "config: MMORPG_INSTANCE must be lower-case letters, digits, - or _"
+  [[ $MMORPG_STATE_DIR == /* ]] || die "config: MMORPG_STATE_DIR must be an absolute path"
+  [[ $MMORPG_BACKUP_DIR == /* ]] || die "config: MMORPG_BACKUP_DIR must be an absolute path"
+  [[ $MMORPG_HOST_ID =~ ^[A-Za-z0-9._-]+$ ]] || die "config: MMORPG_HOST_ID must name this host ([A-Za-z0-9._-])"
+  local port
+  for port in MMORPG_PRIMARY_PORT MMORPG_STANDBY_PORT MMORPG_OBJECTS_PORT MMORPG_PORT MMORPG_STATUS_PORT; do
+    is_port "${!port}" || die "config: $port must be a port number"
+  done
+  [ "$(printf '%s\n' "$MMORPG_PRIMARY_PORT" "$MMORPG_STANDBY_PORT" "$MMORPG_OBJECTS_PORT" "$MMORPG_STATUS_PORT" | sort -u | wc -l)" = 4 ] \
+    || die "config: the PostgreSQL, RustFS and status ports must differ"
+  [[ $MMORPG_BACKUP_KEEP =~ ^[1-9][0-9]*$ ]] || die "config: MMORPG_BACKUP_KEEP must be a positive number"
+  [[ $MMORPG_STOP_TIMEOUT_S =~ ^[1-9][0-9]*$ ]] || die "config: MMORPG_STOP_TIMEOUT_S must be a positive number of seconds"
+  [[ $MMORPG_READY_TIMEOUT_S =~ ^[1-9][0-9]*$ ]] || die "config: MMORPG_READY_TIMEOUT_S must be a positive number of seconds"
+  case $MMORPG_INVITES in
+    1) ;;
+    0) is_loopback "$MMORPG_BIND_IP" \
+         || die "config: without invitations (MMORPG_INVITES=0) character claims are unauthenticated, so MMORPG_BIND_IP must be loopback" ;;
+    *) die "config: MMORPG_INVITES must be 1 (invitation-only world) or 0 (loopback drill)" ;;
+  esac
+}
+
+compose() {
+  ensure_env_files
+  docker compose --project-directory "$here" -f "$here/compose.yaml" "$@"
+}
+
+# Compose reads every service's env files when it loads the project.
+ensure_env_files() {
+  local file
+  install -d -m 0700 "$MMORPG_STATE_DIR" "$MMORPG_STATE_DIR/secrets" "$MMORPG_STATE_DIR/run" \
+    "$MMORPG_STATE_DIR/invites" "$MMORPG_STATE_DIR/tls"
+  for file in secrets/host.env secrets/migrate.env secrets/objects.env secrets/objects-tool.env \
+    run/host.env run/operator.env; do
+    [ -e "$MMORPG_STATE_DIR/$file" ] || install -m 0600 /dev/null "$MMORPG_STATE_DIR/$file"
+  done
+}
+
+# A one-shot container (`compose run --rm ARGS`): its output is shown, its status returned.
+operator_step() {
+  local output status=0
+  output=$(compose run --rm "$@" 2>&1) || status=$?
+  printf '%s\n' "$output" | grep -v -e '^Zone host serving' -e '^ *Container ' -e '^ *Network ' >&2 || true
+  return $status
+}
+
+secrets_dir() { printf '%s/secrets' "$MMORPG_STATE_DIR"; }
+secret() { cat "$(secrets_dir)/$1"; }
+
+require_image() {
+  [ -n "$MMORPG_IMAGE" ] || die "config: set MMORPG_IMAGE to a release tag printed by 'greyhavenctl build'"
+  docker image inspect "$MMORPG_IMAGE" > /dev/null 2>&1 \
+    || die "release image $MMORPG_IMAGE is not on this machine (build it, or docker load it)"
+}
+
+require_secrets() {
+  local name
+  for name in postgres-superuser replication login-coordinator login-journal login-profiles \
+    objects-access objects-secret; do
+    [ -s "$(secrets_dir)/$name" ] || die "secret $(secrets_dir)/$name is missing; run 'greyhavenctl provision'"
+  done
+  [ -s "$MMORPG_STATE_DIR/tls/cert.pem" ] && [ -s "$MMORPG_STATE_DIR/tls/key.pem" ] \
+    || die "TLS certificate missing in $MMORPG_STATE_DIR/tls; run 'greyhavenctl provision'"
+}
+
+# --- secrets, TLS and derived environment files --------------------------------------
+
+ensure_secrets() {
+  local directory name
+  directory=$(secrets_dir)
+  install -d -m 0700 "$MMORPG_STATE_DIR" "$directory" "$MMORPG_STATE_DIR/run" "$MMORPG_STATE_DIR/invites"
+  for name in postgres-superuser replication login-coordinator login-journal login-profiles \
+    objects-access objects-secret; do
+    if [ ! -s "$directory/$name" ]; then
+      od -An -tx1 -N24 /dev/urandom | tr -d ' \n' > "$directory/$name"
+      say "Generated secret $directory/$name"
+    fi
+  done
+  # PostgreSQL reads these two inside its container as its own user; the 0700 directory
+  # keeps them private on the server.
+  chmod 0644 "$directory/postgres-superuser" "$directory/replication"
+  render_secret_env
+}
+
+render_secret_env() {
+  local directory primary standby
+  directory=$(secrets_dir)
+  primary="127.0.0.1:$MMORPG_PRIMARY_PORT/mmorpg"
+  standby="127.0.0.1:$MMORPG_STANDBY_PORT/mmorpg"
+  {
+    echo "MMORPG_COORDINATOR_DATABASE_URL=postgres://greyhaven_coordinator:$(secret login-coordinator)@$primary"
+    echo "MMORPG_COORDINATOR_STANDBY_URL=postgres://greyhaven_coordinator:$(secret login-coordinator)@$standby"
+    echo "MMORPG_CHARACTER_STANDBY_URL=postgres://greyhaven_profiles:$(secret login-profiles)@$standby"
+    echo "MMORPG_ZONE_DATABASE_URL=postgres://greyhaven_journal:$(secret login-journal)@$primary"
+    echo "MMORPG_ZONE_STANDBY_URL=postgres://greyhaven_journal:$(secret login-journal)@$standby"
+    echo "AWS_ACCESS_KEY_ID=$(secret objects-access)"
+    echo "AWS_SECRET_ACCESS_KEY=$(secret objects-secret)"
+  } > "$directory/host.env"
+  echo "MMORPG_MIGRATION_DATABASE_URL=postgres://postgres:$(secret postgres-superuser)@$primary" > "$directory/migrate.env"
+  {
+    echo "RUSTFS_ACCESS_KEY=$(secret objects-access)"
+    echo "RUSTFS_SECRET_KEY=$(secret objects-secret)"
+  } > "$directory/objects.env"
+  {
+    echo "RCLONE_CONFIG_OBJ_TYPE=s3"
+    echo "RCLONE_CONFIG_OBJ_PROVIDER=Other"
+    echo "RCLONE_CONFIG_OBJ_ENDPOINT=http://127.0.0.1:$MMORPG_OBJECTS_PORT"
+    echo "RCLONE_CONFIG_OBJ_ACCESS_KEY_ID=$(secret objects-access)"
+    echo "RCLONE_CONFIG_OBJ_SECRET_ACCESS_KEY=$(secret objects-secret)"
+    echo "RCLONE_CONFIG_OBJ_FORCE_PATH_STYLE=true"
+  } > "$directory/objects-tool.env"
+  chmod 0600 "$directory"/*.env
+}
+
+ensure_tls() {
+  local directory=$MMORPG_STATE_DIR/tls
+  install -d -m 0700 "$directory"
+  [ -s "$directory/cert.pem" ] && [ -s "$directory/key.pem" ] && return
+  command -v openssl > /dev/null || die "openssl is needed to create the WebTransport certificate"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+    -keyout "$directory/key.pem" -out "$directory/cert.pem" -subj "/CN=$MMORPG_TLS_NAME" \
+    -addext "subjectAltName=DNS:$MMORPG_TLS_NAME,IP:127.0.0.1" 2> /dev/null
+  chmod 0600 "$directory/key.pem"
+  chmod 0644 "$directory/cert.pem"
+  say "Generated a self-signed WebTransport certificate for $MMORPG_TLS_NAME (replace $directory/*.pem with a CA-issued pair to expose WebTransport)"
+}
+
+# The host's non-secret environment, rendered from the config on every start.
+render_run_env() {
+  local name
+  {
+    echo "MMORPG_ZONE_IDS=$zone"
+    echo "MMORPG_HOST_ID=$MMORPG_HOST_ID"
+    echo "MMORPG_PORT=$MMORPG_PORT"
+    echo "MMORPG_STATUS_PORT=$MMORPG_STATUS_PORT"
+    echo "MMORPG_BIND_IP=$MMORPG_BIND_IP"
+    echo "MMORPG_CERT_PEM=/etc/mmorpg/tls/cert.pem"
+    echo "MMORPG_KEY_PEM=/etc/mmorpg/tls/key.pem"
+    echo "MMORPG_CHECKPOINT_S3_ENDPOINT=http://127.0.0.1:$MMORPG_OBJECTS_PORT"
+    echo "MMORPG_CHECKPOINT_S3_BUCKET=$bucket"
+    echo "MMORPG_CHECKPOINT_ALLOW_HTTP=1"
+    for name in $passthrough; do
+      [ -n "${!name:-}" ] && echo "$name=${!name}"
+    done
+  } > "$MMORPG_STATE_DIR/run/operator.env"
+  sed -i "s/^MMORPG_BIND_IP=.*/MMORPG_BIND_IP=127.0.0.1/" "$MMORPG_STATE_DIR/run/operator.env"
+  cp "$MMORPG_STATE_DIR/run/operator.env" "$MMORPG_STATE_DIR/run/host.env"
+  sed -i "s/^MMORPG_BIND_IP=.*/MMORPG_BIND_IP=$MMORPG_BIND_IP/" "$MMORPG_STATE_DIR/run/host.env"
+  if [ "$MMORPG_INVITES" = 1 ]; then
+    echo "MMORPG_WORLD_INVITES=/var/lib/mmorpg/invites" >> "$MMORPG_STATE_DIR/run/host.env"
+  fi
+}
+
+# --- storage --------------------------------------------------------------------------
+
+psql_primary() {
+  compose exec -T primary psql -v ON_ERROR_STOP=1 --quiet --no-align --tuples-only \
+    --username postgres --dbname mmorpg "$@"
+}
+
+storage_up() {
+  compose up -d --wait primary standby objects > /dev/null 2>&1 || {
+    compose ps -a primary standby objects >&2
+    die "PostgreSQL or RustFS did not become healthy; see 'docker compose logs' above"
+  }
+  for _ in $(seq 1 60); do
+    if [ "$(psql_primary -c "SELECT count(*) FROM pg_stat_replication WHERE application_name='greyhaven_standby' AND state='streaming'")" = 1 ]; then
+      return
+    fi
+    sleep 1
+  done
+  die "the standby is not streaming from the primary; the host refuses to serve without it"
+}
+
+ensure_bucket() {
+  for _ in $(seq 1 30); do
+    compose run --rm objects-tool mkdir "obj:$bucket" > /dev/null 2>&1 && return
+    sleep 1
+  done
+  die "could not create the checkpoint bucket in RustFS (is the objects container healthy?)"
+}
+
+has_world_schema() {
+  [ "$(psql_primary -c "SELECT count(*) FROM pg_namespace WHERE nspname='mmorpg_persistence'")" = 1 ]
+}
+
+run_migrate() {
+  require_image
+  operator_step migrate || die "migration failed"
+}
+
+# Serving logins: each holds only its migration-created group role.
+ensure_logins() {
+  {
+    echo "SET log_statement TO none; SET log_min_error_statement TO panic;"
+    local login role
+    for login in coordinator:mmorpg_zone_coordinator journal:mmorpg_zone_journal profiles:mmorpg_character_profiles; do
+      role=${login#*:}
+      login=greyhaven_${login%%:*}
+      echo "SELECT 'CREATE ROLE $login LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='$login') \\gexec"
+      echo "ALTER ROLE $login WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '$(secret "login-${login#greyhaven_}")';"
+      echo "GRANT $role TO $login;"
+    done
+  } | psql_primary > /dev/null
+}
+
+# --- the zone host --------------------------------------------------------------------
+
+host_container() { compose ps -a -q host 2> /dev/null || true; }
+
+host_running() {
+  local id
+  id=$(host_container)
+  [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$id")" = true ]
+}
+
+status_address() {
+  if [[ $MMORPG_BIND_IP == 0.0.0.0 || $MMORPG_BIND_IP == :: ]]; then echo 127.0.0.1; else echo "$MMORPG_BIND_IP"; fi
+}
+
+status_url() {
+  local address
+  address=$(status_address)
+  [[ $address == *:* ]] && address="[$address]"
+  printf 'http://%s:%s%s' "$address" "$MMORPG_STATUS_PORT" "$1"
+}
+
+# Why the host is not serving, from its own log, with the operator's next step.
+diagnose() {
+  local id log
+  id=$(host_container)
+  [ -n "$id" ] || { say "The zone host container does not exist."; return; }
+  say "Zone host: $(docker inspect -f '{{.State.Status}} (exit code {{.State.ExitCode}})' "$id")"
+  log=$(docker logs --tail 15 "$id" 2>&1 || true)
+  say "Last log lines:"
+  printf '%s\n' "$log" | sed 's/^/  /' >&2
+  case $log in
+    *"zone already assigned"* | *"zone epoch"* | *"not retired"* | *"unretired"* | *"already owned"*)
+      say "Hint: a previous host's zone grant is still unretired. Confirm that process has stopped, then run 'greyhavenctl retire --confirm-stopped'." ;;
+    *"schema"*"version"* | *"migrat"*)
+      say "Hint: the database schema does not match this release; run 'greyhavenctl migrate' (or restore the backup taken before an upgrade to roll back)." ;;
+    *"checkpoint"* | *"object"* | *"S3"* | *"s3"*)
+      say "Hint: the checkpoint store (RustFS) failed; check 'greyhavenctl status' and the objects container." ;;
+    *"db error"* | *"connect"* | *"standby"* | *"replication"*)
+      say "Hint: PostgreSQL (primary or standby) failed; check 'greyhavenctl status'." ;;
+  esac
+}
+
+wait_ready() {
+  local deadline id
+  deadline=$((SECONDS + MMORPG_READY_TIMEOUT_S))
+  while [ $SECONDS -lt $deadline ]; do
+    if curl -sf "$(status_url /readyz)" > /dev/null 2>&1; then
+      say "Zone host ready ($(status_url /readyz))."
+      return 0
+    fi
+    id=$(host_container)
+    if [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$id")" != true ]; then
+      diagnose
+      die "the zone host stopped before it was ready"
+    fi
+    sleep 1
+  done
+  diagnose
+  die "the zone host was not ready within ${MMORPG_READY_TIMEOUT_S}s"
+}
+
+start_host() {
+  local mode=$1
+  require_image
+  require_secrets
+  host_running && die "the zone host is already running; 'greyhavenctl stop' first"
+  storage_up
+  render_run_env
+  MMORPG_HOST_MODE=$mode compose up -d --no-deps --force-recreate host > /dev/null 2>&1 \
+    || die "could not start the zone host container"
+  wait_ready
+  [ "$MMORPG_INVITES" = 1 ] && invitation_readiness
+  return 0
+}
+
+# The invitation link appears once the world registered with the setup service.
+invitation_readiness() {
+  local deadline output
+  deadline=$((SECONDS + 60))
+  while [ $SECONDS -lt $deadline ]; do
+    if output=$(owner_command link 2> /dev/null); then
+      say "World link registered: $output"
+      return
+    fi
+    sleep 2
+  done
+  say "The world has not registered its link yet. 'greyhavenctl owner status' shows why (setup service unreachable, for example); the host keeps retrying."
+}
+
+owner_command() {
+  host_running || die "the zone host is not running"
+  compose exec -T host mmorpg-zone-host --world-owner /var/lib/mmorpg/invites "$@"
+}
+
+stop_host() {
+  local id code
+  id=$(host_container)
+  if [ -z "$id" ] || [ "$(docker inspect -f '{{.State.Running}}' "$id")" != true ]; then
+    say "The zone host is not running."
+    return
+  fi
+  say "Draining the zone host (up to ${MMORPG_STOP_TIMEOUT_S}s): final checkpoint, then its zone grant is retired."
+  compose stop -t "$MMORPG_STOP_TIMEOUT_S" host > /dev/null 2>&1
+  code=$(docker inspect -f '{{.State.ExitCode}}' "$id")
+  if [ "$code" = 0 ]; then
+    say "Stopped cleanly; 'greyhavenctl start' recovers the world."
+  else
+    diagnose
+    die "the zone host exited with code $code; its grant may still be unretired: confirm it stopped, then 'greyhavenctl retire --confirm-stopped'"
+  fi
+}
+
+assignment() {
+  psql_primary -F ' ' -c "SELECT epoch, host_id, retired, expires_at > now() FROM mmorpg_coordination.zones WHERE zone_id=$zone" 2> /dev/null || true
+}
+
+retire() {
+  [ "${1:-}" = --confirm-stopped ] \
+    || die "retire needs --confirm-stopped: you vouch that the previous zone host process has stopped (check 'greyhavenctl status' and the server's process list)"
+  require_image
+  require_secrets
+  host_running && die "the zone host is running; a running host is never retired. 'greyhavenctl stop' drains it"
+  storage_up
+  local row epoch holder retired
+  row=$(assignment)
+  [ -n "$row" ] || die "zone $zone has no assignment; nothing to retire"
+  read -r epoch holder retired _ <<< "$row"
+  if [ "$retired" = t ]; then
+    say "Zone $zone's grant (epoch $epoch) is already retired."
+    return
+  fi
+  say "Retiring zone $zone's grant at epoch $epoch, held by $holder."
+  render_run_env
+  operator_step -e MMORPG_PERSISTENCE_MODE=retire -e MMORPG_CONFIRM_SOURCE_STOPPED=1 \
+    -e "MMORPG_EXPECTED_ZONE_EPOCH=$epoch" operator || die "retire failed"
+}
+
+status() {
+  local id ready row stream lag
+  compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2> /dev/null || true
+  if curl -sf "$(status_url /readyz)" > /dev/null 2>&1; then ready=ready; else ready="not ready"; fi
+  echo "Zone host readiness: $ready ($(status_url /readyz))"
+  if [ "$ready" = ready ]; then
+    echo "Host status: $(curl -sf "$(status_url /status)" || echo unavailable)"
+  else
+    id=$(host_container)
+    [ -n "$id" ] && ! host_running && diagnose
+  fi
+  if compose exec -T primary true > /dev/null 2>&1 && has_world_schema; then
+    row=$(assignment)
+    echo "Zone $zone grant (epoch host retired valid): ${row:-none}"
+    stream=$(psql_primary -F ' ' -c "SELECT world_id, timeline, last_tick, checkpoint_tick, retained_batches FROM mmorpg_persistence.streams WHERE zone_id=$zone" 2> /dev/null || true)
+    echo "Zone $zone stream (world timeline last_tick checkpoint_tick journal_batches): ${stream:-none}"
+    lag=$(psql_primary -F ' ' -c "SELECT state, coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn), -1) FROM pg_stat_replication WHERE application_name='greyhaven_standby'" 2> /dev/null || true)
+    echo "Standby (state replay_lag_bytes): ${lag:-not connected}"
+  else
+    echo "PostgreSQL primary: unavailable or not provisioned"
+  fi
+  if [ "$MMORPG_INVITES" = 1 ] && host_running; then
+    echo "Invitation:"
+    owner_command status 2>&1 | sed 's/^/  /' || true
+  fi
+}
+
+# --- backup and restore -----------------------------------------------------------------
+
+backup() {
+  require_image
+  require_secrets
+  storage_up
+  has_world_schema || die "there is no world to back up yet"
+  install -d -m 0700 "$MMORPG_BACKUP_DIR"
+  local name directory partial
+  name=$(date -u +%Y%m%dT%H%M%SZ)
+  directory=$MMORPG_BACKUP_DIR/$name
+  partial=$directory.partial
+  [ -e "$directory" ] && die "backup $directory already exists"
+  install -d -m 0700 "$partial" "$partial/objects" "$partial/invites"
+  say "Backing up to $directory"
+  # 1. The database, one consistent snapshot of the primary (a running host keeps writing).
+  compose exec -T primary pg_dump --format custom --username postgres mmorpg > "$partial/database.dump" \
+    || die "pg_dump failed"
+  # Group roles and memberships the schema grants refer to; never passwords or logins.
+  compose exec -T primary pg_dumpall --roles-only --no-role-passwords --username postgres \
+    | grep -E '^(CREATE ROLE|ALTER ROLE|GRANT) ' | grep 'mmorpg_' | grep -v 'greyhaven_' > "$partial/roles.sql" \
+    || die "role export failed"
+  # The checkpoint references inside this snapshot.
+  compose exec -T primary pg_restore --data-only --schema mmorpg_persistence --table streams --file - \
+    < "$partial/database.dump" | awk '/^COPY /{copy=1; next} /^\\\.$/{copy=0} copy' > "$partial/streams.tsv"
+  # 2. Checkpoint objects, after the snapshot: objects are immutable and published before
+  #    the database references them, so every reference above is already in the store.
+  compose run --rm -v "$partial/objects:/backup" objects-tool copy "obj:$bucket" /backup > /dev/null 2>&1 \
+    || die "copying the checkpoint objects failed"
+  verify_references "$partial/streams.tsv" "$partial/objects" || die "the backup lacks a referenced checkpoint object"
+  # 3. Guest entitlements (public keys only); the owner capability is per run and excluded.
+  if [ -f "$MMORPG_STATE_DIR/invites/guest-access.json" ]; then
+    cp "$MMORPG_STATE_DIR/invites/guest-access.json" "$partial/invites/"
+  fi
+  docker run --rm "$MMORPG_IMAGE" --version > "$partial/release.json"
+  {
+    echo "created=$name"
+    echo "instance=$MMORPG_INSTANCE"
+    echo "image=$MMORPG_IMAGE"
+    echo "host_id=$MMORPG_HOST_ID"
+  } > "$partial/manifest"
+  (cd "$partial" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+  mv "$partial" "$directory"
+  say "Backup complete: $directory"
+  prune_backups
+  echo "$directory"
+}
+
+# Each stream's checkpoint object key: checkpoints/ZONE/WORLD/TIMELINE/POSITION-TICK-DIGEST.zst
+# (streams.tsv columns: zone world timeline host epoch retired last_position last_tick bytes
+# batches checkpoint_position checkpoint_tick checkpoint_ref).
+verify_references() {
+  local streams=$1 objects=$2 zone_id world timeline position tick missing=0
+  while IFS=$'\t' read -r zone_id world timeline _ _ _ _ _ _ _ position tick _; do
+    [ "$position" = '\N' ] && continue
+    if ! compgen -G "$objects/checkpoints/$zone_id/$world/$timeline/$position-$tick-*.zst" > /dev/null; then
+      say "Missing checkpoint object for zone $zone_id at position $position, tick $tick"
+      missing=1
+    fi
+  done < "$streams"
+  return $missing
+}
+
+prune_backups() {
+  local all count
+  mapfile -t all < <(find "$MMORPG_BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name '????????T??????Z' | sort)
+  count=${#all[@]}
+  while [ "$count" -gt "$MMORPG_BACKUP_KEEP" ]; do
+    say "Retention ($MMORPG_BACKUP_KEEP): removing ${all[0]}"
+    rm -rf -- "${all[0]}"
+    all=("${all[@]:1}")
+    count=${#all[@]}
+  done
+}
+
+restore() {
+  local source=${1:-}
+  [ -n "$source" ] || die "restore needs a backup directory"
+  source=$(cd "$source" && pwd) || die "backup $1 not found"
+  [ -f "$source/database.dump" ] && [ -f "$source/SHA256SUMS" ] || die "$source is not a complete backup"
+  (cd "$source" && sha256sum --quiet --check SHA256SUMS) || die "backup $source failed its checksum"
+  require_image
+  host_running && die "the zone host is running; restore needs an empty instance"
+  # A newer release migrates the restored schema forward and recovers the world, or refuses it
+  # (schema, checkpoint or content incompatibility); an older release refuses a newer schema.
+  if ! docker run --rm "$MMORPG_IMAGE" --version | cmp -s - "$source/release.json"; then
+    say "Note: the backup was taken with another release:"
+    sed 's/^/  /' "$source/release.json" >&2
+  fi
+  ensure_secrets
+  ensure_tls
+  storage_up
+  has_world_schema && die "instance $MMORPG_INSTANCE already holds a world; restore into a new MMORPG_INSTANCE (or 'destroy' this one first)"
+  ensure_bucket
+  say "Restoring $source into instance $MMORPG_INSTANCE"
+  psql_primary < "$source/roles.sql" > /dev/null || die "restoring the group roles failed"
+  compose exec -T primary pg_restore --exit-on-error --single-transaction --username postgres \
+    --dbname mmorpg < "$source/database.dump" || die "pg_restore failed"
+  run_migrate
+  ensure_logins
+  compose run --rm -v "$source/objects:/backup:ro" objects-tool copy /backup "obj:$bucket" > /dev/null 2>&1 \
+    || die "restoring the checkpoint objects failed"
+  compose run --rm -v "$source/objects:/backup:ro" objects-tool check --one-way /backup "obj:$bucket" > /dev/null 2>&1 \
+    || die "the restored checkpoint store does not match the backup's objects"
+  if [ -f "$source/invites/guest-access.json" ]; then
+    install -m 0600 "$source/invites/guest-access.json" "$MMORPG_STATE_DIR/invites/guest-access.json"
+  fi
+  local row
+  row=$(assignment)
+  say "Restored. Zone $zone grant (epoch host retired valid): ${row:-none}"
+  say "Next: confirm the backed-up world's host is stopped (or that this is an isolated drill), then"
+  say "  greyhavenctl retire --confirm-stopped && greyhavenctl start"
+}
+
+# --- commands -------------------------------------------------------------------------
+
+case $command in
+  help | -h | --help) usage ;;
+  build)
+    git -C "$repo" rev-parse HEAD > /dev/null 2>&1 || die "build from a git checkout of the repository"
+    commit=$(git -C "$repo" rev-parse --short=12 HEAD)
+    if [ -n "$(git -C "$repo" status --porcelain)" ]; then
+      say "Warning: the checkout has uncommitted changes; releases should come from a clean commit."
+      commit=$commit-dirty
+    fi
+    tag=${MMORPG_IMAGE_NAME:-mmorpg-greyhaven}:$commit
+    docker build -f "$here/Dockerfile" --build-arg "MMORPG_BUILD_COMMIT=$commit" \
+      ${CARGO_BUILD_JOBS:+--build-arg "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"} -t "$tag" "$repo" >&2
+    docker run --rm "$tag" --version >&2
+    say "Built $tag. Set MMORPG_IMAGE=$tag in the deployment config."
+    echo "$tag"
+    ;;
+  identity) load_config; require_image; docker run --rm "$MMORPG_IMAGE" --version ;;
+  check)
+    load_config
+    require_image
+    require_secrets
+    say "Config $config is valid; release $MMORPG_IMAGE:"
+    docker run --rm "$MMORPG_IMAGE" --version
+    ;;
+  provision)
+    load_config
+    require_image
+    ensure_secrets
+    ensure_tls
+    storage_up
+    ensure_bucket
+    run_migrate
+    ensure_logins
+    say "Provisioned instance $MMORPG_INSTANCE. A new world: 'greyhavenctl bootstrap'; an existing one: 'greyhavenctl start'."
+    ;;
+  migrate) load_config; require_secrets; host_running && die "stop the zone host before migrating"; storage_up; run_migrate ;;
+  bootstrap) load_config; start_host bootstrap ;;
+  start) load_config; start_host recover ;;
+  stop) load_config; stop_host ;;
+  restart) load_config; stop_host; start_host recover ;;
+  status) load_config; status ;;
+  logs) load_config; compose logs "$@" host ;;
+  retire) load_config; retire "$@" ;;
+  down) load_config; compose --profile ops down ;;
+  destroy)
+    [ "${1:-}" = --yes-delete-world ] || die "destroy deletes this instance's database and checkpoints; pass --yes-delete-world"
+    load_config
+    compose --profile ops down --volumes
+    ;;
+  backup) load_config; backup ;;
+  restore) load_config; restore "$@" ;;
+  profile)
+    [ $# = 1 ] || die "profile needs a character ID"
+    load_config; require_image; require_secrets; render_run_env
+    compose run --rm -e MMORPG_PERSISTENCE_MODE=profile -e "MMORPG_PROFILE_CHARACTER=$1" operator 2> /dev/null \
+      || die "profile failed (is the standby up?)"
+    ;;
+  owner) load_config; [ "$MMORPG_INVITES" = 1 ] || die "invitations are off (MMORPG_INVITES=0)"; owner_command "$@" ;;
+  *) usage >&2; exit 2 ;;
+esac

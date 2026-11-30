@@ -43,6 +43,10 @@ impl Error for ConfigError {}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
+    if arguments.len() == 1 && arguments[0] == "--version" {
+        println!("{}", serde_json::to_string_pretty(&build_identity())?);
+        return Ok(());
+    }
     if arguments
         .first()
         .is_some_and(|first| first == "--world-owner")
@@ -52,7 +56,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if !arguments.is_empty() {
         if arguments.len() != 2 || arguments[0] != "--local-world" {
             return Err(ConfigError(format!(
-                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY]\n       {WORLD_OWNER_USAGE}"
+                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --version]\n       {WORLD_OWNER_USAGE}"
             ))
             .into());
         }
@@ -75,6 +79,22 @@ fn main() -> Result<(), Box<dyn Error>> {
         return result;
     }
     tokio::runtime::Runtime::new()?.block_on(serve_configured_host())
+}
+
+/// What a release is (#1355): the compatibility identities a client must match and the
+/// commit it was built from (`MMORPG_BUILD_COMMIT` at build time, `deploy/greyhaven`).
+fn build_identity() -> serde_json::Value {
+    serde_json::json!({
+        "package": env!("CARGO_PKG_NAME"),
+        "version": env!("CARGO_PKG_VERSION"),
+        "commit": option_env!("MMORPG_BUILD_COMMIT").unwrap_or("unknown"),
+        "protocolId": format!("{:08x}", mmorpg_protocol::PROTOCOL_ID),
+        "greyhavenContentRevision": format!(
+            "{:016x}",
+            mmorpg_core::content_for_zone(ZoneId::new(1)).revision()
+        ),
+        "postgres": cfg!(feature = "postgres"),
+    })
 }
 
 const WORLD_OWNER_USAGE: &str = "mmorpg-zone-host --world-owner INVITATION_DIRECTORY status | link | invite [HOURS] | revoke | approve CODE | deny CODE | remove CODE | forget CODE | share | stop";

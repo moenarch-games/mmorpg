@@ -1,0 +1,129 @@
+# The invite-only persistent Greyhaven alpha on one Linux server (#1355, docs/DEPLOYMENT.md).
+# Drive it with `greyhavenctl`, which supplies the variables below from the operator's
+# config file and the generated state directory; do not run `docker compose up` by hand.
+#
+# PostgreSQL primary + designated physical standby, RustFS checkpoints and the durable zone
+# host. Storage ports bind loopback only; the zone host shares the machine's network so
+# invited guests' WebRTC reaches it directly.
+name: ${MMORPG_INSTANCE:?}
+
+x-zone-host: &zone-host
+  image: ${MMORPG_IMAGE:?set MMORPG_IMAGE to a release built by greyhavenctl build}
+  network_mode: host
+  user: "${MMORPG_UID:?}:${MMORPG_GID:?}"
+  env_file:
+    - ${MMORPG_STATE_DIR:?}/secrets/host.env
+    - ${MMORPG_STATE_DIR:?}/run/host.env
+  volumes:
+    - ${MMORPG_STATE_DIR:?}/tls:/etc/mmorpg/tls:ro
+    - ${MMORPG_STATE_DIR:?}/invites:/var/lib/mmorpg/invites
+  restart: "no"
+
+services:
+  primary:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: mmorpg
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-superuser
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=4
+      - -c
+      - max_replication_slots=4
+    secrets: [postgres-superuser, replication]
+    volumes:
+      - primary:/var/lib/postgresql/data
+      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
+    ports: ["127.0.0.1:${MMORPG_PRIMARY_PORT:?}:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "--quiet", "--username", "postgres", "--dbname", "mmorpg"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  standby:
+    image: postgres:17
+    entrypoint: ["/bin/bash", "/usr/local/bin/standby-entrypoint.sh"]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-superuser
+    secrets: [postgres-superuser, replication]
+    volumes:
+      - standby:/var/lib/postgresql/data
+      - ./postgres/standby-entrypoint.sh:/usr/local/bin/standby-entrypoint.sh:ro
+    ports: ["127.0.0.1:${MMORPG_STANDBY_PORT:?}:5432"]
+    depends_on:
+      primary: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "pg_isready", "--quiet", "--username", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  objects:
+    image: rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
+    env_file:
+      - ${MMORPG_STATE_DIR:?}/secrets/objects.env
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+    volumes:
+      - objects:/data
+    ports: ["127.0.0.1:${MMORPG_OBJECTS_PORT:?}:9000"]
+    restart: unless-stopped
+
+  # The world's one writer. It never restarts on its own: after a crash an operator confirms
+  # the old process stopped (`greyhavenctl retire`) before `greyhavenctl start` recovers.
+  host:
+    <<: *zone-host
+    environment:
+      MMORPG_PERSISTENCE_MODE: ${MMORPG_HOST_MODE:-recover}
+    stop_grace_period: ${MMORPG_STOP_TIMEOUT_S:-120}s
+
+  # One-shot operator steps with the serving logins (retire, profile); `greyhavenctl` sets the mode.
+  # They take no invitation directory, so they run beside a serving host.
+  operator:
+    <<: *zone-host
+    env_file:
+      - ${MMORPG_STATE_DIR:?}/secrets/host.env
+      - ${MMORPG_STATE_DIR:?}/run/operator.env
+    volumes: []
+    profiles: [ops]
+
+  # Schema migration with the superuser's connection; serving logins cannot change schemas.
+  migrate:
+    image: ${MMORPG_IMAGE:?}
+    network_mode: host
+    env_file:
+      - ${MMORPG_STATE_DIR:?}/secrets/migrate.env
+    environment:
+      MMORPG_PERSISTENCE_MODE: migrate
+    profiles: [ops]
+    restart: "no"
+
+  # S3 copies for bucket creation, backup and restore.
+  objects-tool:
+    image: rclone/rclone:1
+    network_mode: host
+    user: "${MMORPG_UID:?}:${MMORPG_GID:?}"
+    env_file:
+      - ${MMORPG_STATE_DIR:?}/secrets/objects-tool.env
+    profiles: [ops]
+    restart: "no"
+
+secrets:
+  postgres-superuser:
+    file: ${MMORPG_STATE_DIR:?}/secrets/postgres-superuser
+  replication:
+    file: ${MMORPG_STATE_DIR:?}/secrets/replication
+
+volumes:
+  primary:
+  standby:
+  objects:
