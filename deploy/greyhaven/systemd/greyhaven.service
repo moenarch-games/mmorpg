@@ -1,0 +1,22 @@
+# Starts the world when the server boots and drains it when the server shuts down (#1355).
+# Install: copy to /etc/systemd/system/, adjust the paths and user, `systemctl enable greyhaven`.
+# After an unclean shutdown the start fails closed until an operator runs
+# `greyhavenctl retire --confirm-stopped` (docs/DEPLOYMENT.md#crash-recovery).
+[Unit]
+Description=Greyhaven persistent world
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=greyhaven
+Environment=MMORPG_DEPLOY_CONFIG=/etc/greyhaven/greyhaven.env
+ExecStart=/opt/mmorpg/deploy/greyhaven/greyhavenctl start
+ExecStop=/opt/mmorpg/deploy/greyhaven/greyhavenctl stop
+TimeoutStartSec=300
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target

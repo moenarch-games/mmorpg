@@ -1,0 +1,11 @@
+# One backup of the world, pruned to MMORPG_BACKUP_KEEP (#1355); run by greyhaven-backup.timer.
+[Unit]
+Description=Greyhaven world backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=greyhaven
+Environment=MMORPG_DEPLOY_CONFIG=/etc/greyhaven/greyhaven.env
+ExecStart=/opt/mmorpg/deploy/greyhaven/greyhavenctl backup

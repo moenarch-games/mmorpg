@@ -1,0 +1,12 @@
+# The server build reads only the Cargo workspace, its content and protocol fixtures.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!clippy.toml
+!crates/
+!content/
+!fixtures/
+crates/**/target
+content/**/*.blend
+content/**/*.blend1
