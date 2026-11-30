@@ -584,8 +584,10 @@ pub const fn family_guard(family: WeaponFamily) -> Option<&'static str> {
 }
 
 /// The full-body standing strikes (asset-tooling #741): played on the whole skeleton while the
-/// unit stands, never as an upper-body layer over the idle legs (#900).
-pub const FULL_BODY_STRIKES: [&str; 14] = [
+/// unit stands, never as an upper-body layer over the idle legs (#900). The staff, dagger and
+/// bow chain strikes join them (#1378): the zone's slash is measured on the whole clip, and over
+/// the idle legs their weapons swung 0.2–0.6 m from it.
+pub const FULL_BODY_STRIKES: [&str; 22] = [
     "Sword_Regular_A",
     "Sword_Regular_B",
     "Sword_Regular_C",
@@ -600,6 +602,14 @@ pub const FULL_BODY_STRIKES: [&str; 14] = [
     "Unarmed_Jab",
     "Unarmed_Cross",
     "Unarmed_Hook",
+    "Staff_Strike_A",
+    "Staff_Strike_B",
+    "Staff_Strike_C",
+    "Dagger_Stab_R",
+    "Dagger_Slash_L",
+    "Dagger_Sinister",
+    "Bow_Bash_A",
+    "Bow_Bash_B",
 ];
 
 /// How far into its strike clip a local wind-up (Atlas 6.6.10) goes before it holds: this share
