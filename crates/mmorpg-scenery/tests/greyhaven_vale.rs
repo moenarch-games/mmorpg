@@ -168,9 +168,22 @@ fn every_structure_collider_has_exactly_one_visual_and_vice_versa() {
         .iter()
         .map(|collider| (collider.id, collider))
         .collect();
+    let ramps: Vec<u32> = greyhaven_vale::ramps()
+        .iter()
+        .map(|ramp| ramp.body)
+        .collect();
     for collider in vale_colliders() {
         let kinds = visuals.get(&collider.id);
-        if is_market(collider) {
+        if ramps.contains(&collider.id) {
+            // A ramp (#59) collides as its drawn wedge (#683): its placement is drawn as a ramp.
+            assert!(visual_kind(collider).is_none());
+            assert_eq!(
+                kinds.map(Vec::as_slice),
+                Some(&[PropKind::Ramp][..]),
+                "ramp {}",
+                collider.id
+            );
+        } else if is_market(collider) {
             assert!(visual_kind(collider).is_none());
             assert!(
                 kinds.is_none(),
@@ -223,7 +236,8 @@ fn every_structure_collider_has_exactly_one_visual_and_vice_versa() {
                     collider.position[1] - collider.half_extents[1]
                 );
             }
-        } else {
+        } else if prop.kind != PropKind::Ramp {
+            // A ramp's box is given before the yaw it rises along; its footprint is its box.
             assert_eq!(prop.half_extents, collider.half_extents);
             assert_eq!(prop.yaw, 0);
         }
@@ -578,10 +592,12 @@ fn prop_counts_stay_within_their_budgets() {
             );
         }
     }
+    // The structures, and the ramps that collide as their drawn wedges (#683).
     let structures = vale_colliders()
         .iter()
         .filter(|collider| visual_kind(collider).is_some())
-        .count();
+        .count()
+        + greyhaven_vale::ramps().len();
     let derived = scenery
         .props
         .iter()

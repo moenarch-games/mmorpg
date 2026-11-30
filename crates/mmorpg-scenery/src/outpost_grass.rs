@@ -58,8 +58,9 @@ mod tests {
         // groups (#1195), the Redbrand Hollow's re-modelled cliffs (#1195) and its quarry (#1195), the
         // Sunken Shrine's sealed vault (#1019), the village basin rim's rock band (#1195) and the
         // one biome palette the clients draw (#1268), the Outpost kit buildings' collision generated
-        // from their art (#683) and every other structure's from what it draws (#683).
-        assert_eq!(before.stable_hash(), 0xbd8b_3306_a174_055c);
+        // from their art (#683), every other structure's from what it draws (#683) and the last
+        // hand-written collision's: fences, the shrine, the brook crossing and the ramps (#683).
+        assert_eq!(before.stable_hash(), 0x36cc_f1f4_f9be_044f);
         let original: Vec<_> = before
             .props
             .iter()

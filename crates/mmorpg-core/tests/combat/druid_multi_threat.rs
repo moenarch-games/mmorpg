@@ -12,13 +12,15 @@ use mmorpg_core::{
     MinionId, MinionOrder, TICK_HZ, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
 };
 
-/// Three of the field marauders: the wolf's, the rooted one and the Druid's own.
-const HELD: CreatureId = CreatureId::new(220);
-const ROOTED: CreatureId = CreatureId::new(221);
-const FOUGHT: CreatureId = CreatureId::new(224);
-/// Open ground south of the fields, beyond every marauder's aggro radius and clear of the
-/// farmhouse.
-const START: [i32; 2] = [7_000, 4_900];
+/// Three of the field marauders: the wolf's (straight through the gate), the rooted one and the
+/// Druid's own.
+const HELD: CreatureId = CreatureId::new(222);
+const ROOTED: CreatureId = CreatureId::new(229);
+const FOUGHT: CreatureId = CreatureId::new(221);
+/// Open ground outside the fields' gate, beyond every marauder's aggro radius and clear of the
+/// farmhouse and the barn: the field fence stands where it is drawn (#683), and the Druid sees
+/// the marauders through the gate.
+const START: [i32; 2] = [7_200, 5_300];
 const WOLF: EntityRef = EntityRef::Minion(MinionId::new(1));
 const DRUID: EntityRef = EntityRef::Player(1);
 /// Entangling Roots: 6 s, unbreakable for its first second.
@@ -232,7 +234,9 @@ fn journey() -> Fight {
             xz(creature(&state, FOUGHT).position),
             xz(state.players[0].position)
         ) < 300.0,
-        "the third marauder fights the Druid at close range"
+        "the third marauder fights the Druid at close range: {:?} {:?}",
+        creature(&state, FOUGHT).position,
+        state.players[0].position
     );
 
     // Freed, the second marauder comes for the Druid while the wolf still holds the first.

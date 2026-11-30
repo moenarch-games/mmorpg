@@ -670,9 +670,18 @@ mod tests {
             .map(|structure| structure.collider_id)
             .collect();
         visualised.sort_unstable();
+        // The ramps (#59) collide as their drawn wedges (#683): their placements are drawn as
+        // ramps.
+        let ramps: Vec<u32> = greyhaven_vale::ramps()
+            .iter()
+            .map(|ramp| ramp.body)
+            .collect();
+        let kind_of = |collider: &StaticCollider| {
+            visual_kind(collider).or(ramps.contains(&collider.id).then_some(PropKind::Ramp))
+        };
         let structures: Vec<u32> = placements
             .iter()
-            .filter(|collider| visual_kind(collider).is_some())
+            .filter(|collider| kind_of(collider).is_some())
             .map(|collider| collider.id)
             .collect();
         assert_eq!(visualised, structures, "one structure per visual collider");
@@ -696,9 +705,10 @@ mod tests {
             );
             let prop = export.props[usize::try_from(structure.prop).unwrap()];
             let kind = PropKind::all()[usize::try_from(prop[0]).unwrap()];
-            assert_eq!(Some(kind), visual_kind(collider), "collider {id}");
-            // Solid dressing (#577) stands on the drawn relief, turned inside its box.
-            if mmorpg_scenery::is_dressing(id) {
+            assert_eq!(Some(kind), kind_of(collider), "collider {id}");
+            // Solid dressing (#577) stands on the drawn relief, turned inside its box, and a
+            // ramp's box is given before the yaw it rises along.
+            if mmorpg_scenery::is_dressing(id) || kind == PropKind::Ramp {
                 continue;
             }
             // The prop's feet are the bottom centre of its collider on flat relief.
