@@ -295,9 +295,14 @@ impl ZoneSimulation {
         state.caches = record.caches.clone();
         state.mastery = record.mastery;
         state.depths = record.depths.into();
-        state.physique = record.physique;
+        // The explicit migration to cosmetic-only appearance (#1370): retired physique values
+        // neutral, and legacy health capped at the fixed maximum, never raised.
+        state.physique = record.physique.cosmetic();
         state.character = Some(record.character_id.clone());
-        state.health = record.health;
+        state.health = record.health.min(crate::equipment::max_health(
+            record.level,
+            &record.equipment,
+        ));
         state.resource.value = record.resource;
         state.resource.ticks = record.resource_ticks;
         state.resource.delay = record.mana_delay;
@@ -332,10 +337,11 @@ impl ZoneSimulation {
                 "a class player needs content that binds the ability catalog",
             ));
         }
-        let max_health =
-            crate::physique::max_health(record.level, &record.equipment, &record.physique);
+        // A record saved before #1370 may hold up to the retired physique's +2 %: admission caps
+        // it at the fixed maximum.
+        let max_health = crate::equipment::max_health(record.level, &record.equipment);
         if !crate::progression::valid_progression(record.level, record.experience)
-            || record.health > max_health
+            || record.health > crate::physique::legacy_health_ceiling(max_health)
         {
             return Err(ZoneError::new("character unit state is out of range"));
         }

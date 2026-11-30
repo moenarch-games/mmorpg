@@ -1,5 +1,6 @@
-//! Physique V1 (#633) through the character store: every slider survives create, commit,
-//! reload, reconnect and later editing, and records saved before physique load neutral. Records
+//! Physique (#633) through the character store: the cosmetic morphs survive create, commit,
+//! reload, reconnect and later editing while the retired sliders are held neutral (#1370), and
+//! records saved before physique load neutral; legacy values still decode unchanged. Records
 //! saved before the turned-in quest set (#862) load with their `u32` mask migrated to it, and
 //! records saved before 32-bit content IDs (#882) load with their narrow IDs and waystone mask
 //! migrated.
@@ -7,9 +8,8 @@
 use mmorpg_characters::{CharacterStore, FileEntries, LeaseHolder};
 use mmorpg_core::{
     AbilityId, BARROWDOWN, CharacterId, CharacterRecord, ClassChoice, Cooldown, Equipment,
-    GREYHAVEN_OUTPOST, ItemId, PHYSIQUE_PARAMS, Physique, PhysiqueParam, PhysiquePreset,
-    PlayerClass, QuestEntry, QuestId, Sex, WaystoneId, WaystoneSet, ZoneId, ZoneSimulation,
-    greyhaven_vale,
+    GREYHAVEN_OUTPOST, ItemId, PHYSIQUE_PARAMS, Physique, PhysiqueParam, PlayerClass, QuestEntry,
+    QuestId, Sex, WaystoneId, WaystoneSet, ZoneId, ZoneSimulation, greyhaven_vale,
 };
 use mmorpg_protocol::{decode_character_record, encode_character_record};
 
@@ -53,7 +53,11 @@ fn physique_survives_create_save_reload_reconnect_and_edit() {
         .unwrap();
     first.customize_physique(1, custom()).unwrap();
     let created = first.capture_character(1, character.clone()).unwrap();
-    assert_eq!(created.physique, custom());
+    assert_eq!(
+        created.physique,
+        custom().cosmetic(),
+        "retired sliders held neutral (#1370)"
+    );
     let mut store = CharacterStore::new(FileEntries::open(&directory).unwrap());
     let lease = store.acquire(&character, holder(1)).unwrap().lease;
     store.release(&lease, Some(&created)).unwrap();
@@ -65,11 +69,12 @@ fn physique_survives_create_save_reload_reconnect_and_edit() {
     assert_eq!(loaded, created);
     let mut second = zone();
     second.admit_character(9, &loaded).unwrap();
-    assert_eq!(second.player_physique(9), Some(custom()));
+    assert_eq!(second.player_physique(9), Some(custom().cosmetic()));
 
     // Edit again in the zone: one cosmetic slider and a preset, then commit and reload.
-    let edited = PhysiquePreset::Stocky
-        .physique()
+    let edited = Physique::NEUTRAL
+        .with(PhysiqueParam::BustFullness, 2_500)
+        .unwrap()
         .with(PhysiqueParam::JawProjection, 10_000)
         .unwrap();
     second.customize_physique(9, edited).unwrap();
@@ -181,7 +186,7 @@ fn older_records_load_neutral_and_keep_everything_else() {
         .capture_character(1, CharacterId::new("before-physique").unwrap())
         .unwrap();
     let mut customized = record.clone();
-    customized.customize_physique(custom());
+    customized.physique = custom();
 
     let legacy = decode_character_record(&legacy_bytes(&customized, PRE_PHYSIQUE)).unwrap();
     assert_eq!(legacy.physique, Physique::NEUTRAL);
@@ -258,7 +263,7 @@ fn records_with_narrow_ids_load_with_their_items_quests_abilities_and_waystones(
     let mut record = zone
         .capture_character(1, CharacterId::new("before-wide-ids").unwrap())
         .unwrap();
-    record.customize_physique(custom());
+    record.physique = custom();
     record.quests.completed = [1, 2, 13].map(QuestId::new).into();
     record.quests.entries = vec![QuestEntry {
         quest: QuestId::new(14),

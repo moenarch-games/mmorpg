@@ -973,10 +973,11 @@ impl ZoneSimulation {
         if player.inventory_revision == 0 {
             return Err(ZoneError::new("player inventory revision is invalid"));
         }
-        let max_health =
-            crate::physique::max_health(combat.level, &player.equipment, &player.physique);
+        // A snapshot taken before #1370 may hold up to the retired physique's +2 %: restore caps
+        // it at the fixed maximum below.
+        let max_health = crate::equipment::max_health(combat.level, &player.equipment);
         if !crate::progression::valid_progression(combat.level, combat.experience)
-            || combat.health > max_health
+            || combat.health > crate::physique::legacy_health_ceiling(max_health)
         {
             return Err(ZoneError::new("player unit state is out of range"));
         }
@@ -1125,7 +1126,7 @@ impl ZoneSimulation {
                 equipment: player.equipment.into(),
                 level: combat.level,
                 experience: combat.experience,
-                health: combat.health,
+                health: combat.health.min(max_health),
                 target: combat.target,
                 swing_queued: combat.swing_queued,
                 swing_aim: combat.swing_aim,
@@ -1566,7 +1567,8 @@ fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
                 },
             ) => (1..=crate::ability::scaled(base, per_level, top)).contains(&aura.amount),
             Some(crate::AbilityEffect::HealOverTime { percent, .. }) => {
-                let most_health = crate::physique::most(
+                // Amounts saved before #1370 came from a maximum up to 2 % higher.
+                let most_health = crate::physique::legacy_health_ceiling(
                     player_max_health(top)
                         + u32::from(crate::MAX_EQUIPPED_STAMINA) * crate::HEALTH_PER_STAMINA,
                 );

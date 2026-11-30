@@ -1,31 +1,33 @@
-//! Physique V1 (#633): the zone applies the bounded physique modifier to the authoritative
-//! maximum health and melee damage, cosmetic sliders change nothing, and customization recomputes
-//! from the current values without stacking.
+//! Cosmetic-only appearance (#1370, Atlas 5.1.i1370): body choice, cosmetic morphs and legacy
+//! physique values leave every authoritative number alone, and characters saved under the retired
+//! stat effect (#633) migrate to the fixed baseline without losing progress or being healed.
 
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, ClassChoice, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique, PhysiqueParam,
-    PhysiquePreset, PlayerClass, Sex, ZoneId, ZoneSimulation, greyhaven_vale,
+    CharacterId, ClassChoice, PHYSIQUE_NEUTRAL, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique,
+    PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
 };
 
 const PLAYER: u32 = 7;
 
-/// A level-10 Warden at the level cap: large enough health for a 2 % change to show.
-fn veteran() -> ZoneSimulation {
+/// A level-10 Warden of `sex` carrying `physique` as a snapshot saved before #1370 would, with
+/// `health`.
+fn veteran(sex: Sex, physique: Physique, health: u32) -> ZoneSimulation {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
     zone.create_character(
         PLAYER,
         ClassChoice {
             class: PlayerClass::Warden,
-            sex: Sex::Male,
+            sex,
         },
     )
     .unwrap();
     let mut state = zone.snapshot().unwrap();
     state.players[0].combat.level = 10;
     state.players[0].combat.experience = 0;
-    state.players[0].combat.health = 185;
+    state.players[0].combat.health = health;
+    state.players[0].physique = physique;
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
 
@@ -35,103 +37,139 @@ fn stats(zone: &ZoneSimulation) -> (u32, [u16; 2]) {
     (viewer.max_health, viewer.damage)
 }
 
-fn with_stat_sliders(value: u16) -> Physique {
-    let mut physique = Physique::NEUTRAL;
-    for param in PhysiqueParam::ALL
-        .into_iter()
-        .filter(|param| param.affects_stats())
-    {
-        physique = physique.with(param, value).unwrap();
+fn every(value: u16) -> Physique {
+    Physique::from_fixed([value; PHYSIQUE_PARAMS]).unwrap()
+}
+
+/// Legacy extremes of every retired slider, and the cosmetic morphs at both limits.
+fn appearances() -> Vec<(Sex, Physique)> {
+    let mut bust_only = Physique::NEUTRAL;
+    for param in PhysiqueParam::COSMETIC {
+        bust_only = bust_only.with(param, PHYSIQUE_SCALE).unwrap();
     }
-    physique
-}
-
-#[test]
-fn neutral_physique_keeps_the_original_numbers_and_extremes_stay_within_two_percent() {
-    let mut zone = veteran();
-    let (health, damage) = stats(&zone);
-    assert_eq!(health, 185);
-
-    zone.customize_physique(PLAYER, with_stat_sliders(PHYSIQUE_SCALE))
-        .unwrap();
-    let (high_health, high_damage) = stats(&zone);
-    assert_eq!(high_health, 189, "+2 %, rounded");
-    // 12–15 moves by less than half a point at 2 %: rounded, it stays.
-    assert_eq!(high_damage, damage);
-    // Health followed the raised maximum.
-    assert_eq!(zone.snapshot().unwrap().players[0].combat.health, 189);
-
-    zone.customize_physique(PLAYER, with_stat_sliders(0))
-        .unwrap();
-    let (low_health, _) = stats(&zone);
-    assert_eq!(low_health, 181, "-2 %, rounded");
-
-    // Back to neutral: exactly the original numbers, nothing accumulated.
-    zone.customize_physique(PLAYER, Physique::NEUTRAL).unwrap();
-    assert_eq!(stats(&zone), (health, damage));
-    assert_eq!(zone.snapshot().unwrap().players[0].combat.health, 185);
-}
-
-#[test]
-fn cosmetic_sliders_at_their_limits_leave_authoritative_stats_unchanged() {
-    for preset in PhysiquePreset::ALL {
-        let mut zone = veteran();
-        zone.customize_physique(PLAYER, preset.physique()).unwrap();
-        let expected = stats(&zone);
-        for corner in 0..1u32 << (PHYSIQUE_PARAMS - 5) {
-            let mut physique = preset.physique();
-            for (bit, param) in PhysiqueParam::ALL[5..].iter().enumerate() {
-                let value = if corner >> bit & 1 == 1 {
-                    PHYSIQUE_SCALE
-                } else {
-                    0
-                };
-                physique = physique.with(*param, value).unwrap();
-            }
-            zone.customize_physique(PLAYER, physique).unwrap();
-            assert_eq!(stats(&zone), expected, "{preset:?} {corner:b}");
+    let mut looks = Vec::new();
+    for sex in [Sex::Male, Sex::Female] {
+        for physique in [
+            Physique::NEUTRAL,
+            every(0),
+            every(PHYSIQUE_SCALE),
+            bust_only,
+        ] {
+            looks.push((sex, physique));
         }
     }
+    looks
 }
 
 #[test]
-fn presets_round_trip_to_average_and_through_snapshots_and_records() {
-    let mut zone = veteran();
-    let original = stats(&zone);
-    for preset in PhysiquePreset::ALL {
-        zone.customize_physique(PLAYER, preset.physique()).unwrap();
-        assert_eq!(zone.player_physique(PLAYER), Some(preset.physique()));
-        // Snapshot recovery and character capture keep the sliders and the derived stats.
-        let restored =
-            ZoneSimulation::from_snapshot(zone.snapshot().unwrap(), Arc::clone(zone.content()))
-                .unwrap();
-        assert_eq!(stats(&restored), stats(&zone));
-        let record = zone
-            .capture_character(PLAYER, CharacterId::new("physique").unwrap())
-            .unwrap();
-        assert_eq!(record.physique, preset.physique());
-        let mut admitted =
-            ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-        admitted.admit_character(PLAYER, &record).unwrap();
-        assert_eq!(stats(&admitted), stats(&zone));
+fn body_choice_and_physique_leave_health_damage_movement_and_reach_identical() {
+    let mut runs = Vec::new();
+    for (sex, physique) in appearances() {
+        let mut zone = veteran(sex, physique, 185);
+        let before = stats(&zone);
+        // The same commands: run, jump, strafe and swing (melee reach and timing).
+        let commands = [
+            ZoneCommand::Move {
+                forward: 1,
+                strafe: 0,
+                facing: 16_384,
+            },
+            ZoneCommand::Jump,
+            ZoneCommand::Move {
+                forward: 1,
+                strafe: 1,
+                facing: 8_000,
+            },
+            ZoneCommand::Swing {
+                facing: 8_000,
+                aim: None,
+            },
+        ];
+        for (sequence, command) in (1..).zip(commands) {
+            zone.apply_command(PLAYER, sequence, command).unwrap();
+            for _ in 0..10 {
+                zone.advance_tick().unwrap();
+            }
+        }
+        let mut state = zone.snapshot().unwrap();
+        // Everything but the appearance fields themselves must match.
+        state.players[0].physique = Physique::NEUTRAL;
+        state.players[0].combat.abilities.class = None;
+        runs.push((sex, physique, before, stats(&zone), state));
     }
-    zone.customize_physique(PLAYER, PhysiquePreset::Average.physique())
+    let (_, _, before, after, state) = &runs[0];
+    assert_eq!(before.0, 185, "the fixed maximum");
+    for (sex, physique, other_before, other_after, other_state) in &runs[1..] {
+        assert_eq!(other_before, before, "{sex:?} {physique:?}");
+        assert_eq!(other_after, after, "{sex:?} {physique:?}");
+        assert_eq!(other_state, state, "{sex:?} {physique:?}");
+    }
+}
+
+#[test]
+fn customization_keeps_only_the_cosmetic_morphs_and_changes_no_stat() {
+    let mut zone = veteran(Sex::Female, Physique::NEUTRAL, 185);
+    let original = stats(&zone);
+    zone.customize_physique(PLAYER, every(PHYSIQUE_SCALE))
         .unwrap();
     assert_eq!(stats(&zone), original);
-}
-
-#[test]
-fn a_stored_record_is_customized_with_the_same_rule() {
-    let mut zone = veteran();
+    assert_eq!(zone.snapshot().unwrap().players[0].combat.health, 185);
+    let kept = zone.player_physique(PLAYER).unwrap();
+    for param in PhysiqueParam::ALL {
+        let expected = if param.is_cosmetic() {
+            PHYSIQUE_SCALE
+        } else {
+            PHYSIQUE_NEUTRAL
+        };
+        assert_eq!(kept.get(param), expected, "{param:?}");
+    }
+    // A stored record takes the same rule.
     let mut record = zone
         .capture_character(PLAYER, CharacterId::new("offline").unwrap())
         .unwrap();
-    record.customize_physique(PhysiquePreset::Heavyset.physique());
-    zone.customize_physique(PLAYER, PhysiquePreset::Heavyset.physique())
-        .unwrap();
+    record.customize_physique(every(0));
+    zone.customize_physique(PLAYER, every(0)).unwrap();
     assert_eq!(
         record,
         zone.capture_character(PLAYER, CharacterId::new("offline").unwrap())
             .unwrap()
     );
+}
+
+#[test]
+fn legacy_characters_migrate_without_losing_progress_or_a_free_heal() {
+    // Saved under the retired +2 %: 189 of 189. Restored and admitted at the fixed 185 of 185.
+    let raised = veteran(Sex::Male, every(PHYSIQUE_SCALE), 189);
+    assert_eq!(stats(&raised).0, 185);
+    assert_eq!(raised.snapshot().unwrap().players[0].combat.health, 185);
+    let mut record = raised
+        .capture_character(PLAYER, CharacterId::new("legacy").unwrap())
+        .unwrap();
+    record.health = 189;
+    record.physique = every(PHYSIQUE_SCALE);
+    let mut admitted =
+        ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+    admitted.admit_character(PLAYER, &record).unwrap();
+    let state = admitted.snapshot().unwrap();
+    assert_eq!(state.players[0].combat.level, 10, "progress is kept");
+    assert_eq!(state.players[0].combat.health, 185, "capped, not refused");
+    assert_eq!(
+        state.players[0].physique,
+        every(PHYSIQUE_SCALE).cosmetic(),
+        "retired values reset to neutral"
+    );
+
+    // Saved under the retired −2 % and wounded: 150 of 181 stays 150, never healed.
+    record.health = 150;
+    record.physique = every(0);
+    let mut lowered =
+        ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+    lowered.admit_character(PLAYER, &record).unwrap();
+    assert_eq!(lowered.snapshot().unwrap().players[0].combat.health, 150);
+
+    // Health past even the retired bound is still refused.
+    record.health = 190;
+    let mut refused =
+        ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+    assert!(refused.admit_character(PLAYER, &record).is_err());
 }

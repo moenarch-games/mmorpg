@@ -277,9 +277,7 @@ pub use party::{
 };
 pub use patrol::{PatrolMember, PatrolRole};
 pub use physique::{
-    InvalidPhysique, MAX_PHYSIQUE_MODIFIER_BP, PHYSIQUE_ATTRIBUTES, PHYSIQUE_COEFFICIENTS,
-    PHYSIQUE_NEUTRAL, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, PHYSIQUE_STAT_PARAMS, Physique,
-    PhysiqueAttribute, PhysiqueParam, PhysiquePreset,
+    InvalidPhysique, PHYSIQUE_NEUTRAL, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique, PhysiqueParam,
 };
 pub use platform::{Platform, PlatformId, PlatformPhase};
 pub use prediction::MovementPredictor;
