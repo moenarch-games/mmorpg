@@ -61,6 +61,21 @@ pub fn hosted_static_scene() -> &'static StaticScene {
     })
 }
 
+/// About the heap the world-build worker's whole derivation peaks at (#855): the zone content,
+/// terrain grids and scenery (~60 MB) and the static scene with its encoded buffers (~650 MB).
+const DERIVATION_HEAP: usize = 720 << 20;
+
+/// Grows the module's memory once to about the derivation's peak, which its allocator then
+/// keeps (#855). The allocator (dlmalloc) grows the memory by just the shortfall of each
+/// allocation it cannot place, a 64 KiB page at a time for small ones, and every grow is a call
+/// into the engine: the worker's derivation grew it thousands of times, ~270 ms of the static
+/// scene's ~1.9 s in wasm on V8. A block freed at the top of the heap stays the allocator's, as
+/// it never returns memory, so later allocations take it without growing. Pages stay untouched,
+/// so no physical memory, until used. A derivation that outgrows it grows as before.
+pub fn reserve_derivation_heap() {
+    drop(std::hint::black_box(Vec::<u8>::with_capacity(DERIVATION_HEAP)));
+}
+
 /// Reuses the scene another instance of this module derived for the presented content (#855:
 /// the page's derivation worker): its [`StaticScene::skeleton`] and its encoded buffers, so this
 /// instance builds only the terrain tiles, on first use. False, nothing seeded, for another

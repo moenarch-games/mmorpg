@@ -32,6 +32,8 @@ scope.onmessage = ({ data }) => {
 
 async function derive(module: WebAssembly.Module): Promise<void> {
   await init({ module_or_path: module });
+  // The whole derivation's heap in one grow, not thousands (#855).
+  generated.reserveDerivationHeap();
   const { grids, content: cachedContent } = await cached;
   // A cached seed of this release spares the content's costliest build here too; a damaged one is built as before.
   if (cachedContent && generated.LocalZone.seedHostedContent(cachedContent)) {

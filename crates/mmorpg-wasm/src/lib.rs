@@ -1007,6 +1007,13 @@ pub fn static_scene_layout() -> Vec<u8> {
     static_scene::layout().as_bytes().to_vec()
 }
 
+/// Reserves the heap the world-build worker's derivation peaks at, once, before it starts
+/// (#855; [`static_scene::reserve_derivation_heap`]).
+#[wasm_bindgen(js_name = reserveDerivationHeap)]
+pub fn reserve_derivation_heap() {
+    static_scene::reserve_derivation_heap();
+}
+
 /// Positions, normals and optional colours of every static-scene geometry.
 #[wasm_bindgen(js_name = staticSceneVertices)]
 pub fn static_scene_vertices() -> Vec<f32> {
