@@ -139,7 +139,7 @@ export class CompositionKit {
     const p = camera.position;
     // Unchanged (camera at rest, nothing fading, no lift moved): the instances stay uploaded as they are.
     const shown = this.#source.update(p.x, p.y, p.z, THREE.MathUtils.degToRad(camera.fov), this.#clipFloats, seconds, bias, fade);
-    if (shown) { levels.apply(shown); }
+    if (shown) { levels.apply(shown); } else { levels.settle(); }
   }
 
   /** The drawn root, and whether it changed since the last call. */

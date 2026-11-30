@@ -51,7 +51,7 @@ Prerequisites: build web/ (bun run build) and Playwright for Python (see smoke-b
 Run from the repository root:
     python scripts/profile-browser.py --out artifacts/profile/report.json --trace artifacts/profile
 Defaults: Playwright's full Chromium in new headless mode (`--channel chromium`) on the hardware GPU
-(ANGLE on Vulkan; `--angle gl` for ANGLE OpenGL, which needs a display), 1440x900 at pixel ratio 1, then a
+(ANGLE on Vulkan; `--angle gl` for ANGLE OpenGL, which needs a display, or `--angle gl-egl` without one), 1440x900 at pixel ratio 1, then a
 viewport/pixel-ratio sweep of `idle` and `overview`. A software renderer (SwiftShader, llvmpipe) stops the run.
 Not the default headless shell: while the page holds Pointer Lock (mouse-look), the shell stalls
 WebGL for 100 to 500 ms every few frames, which headed and new-headless Chrome never do (#727).
@@ -82,6 +82,9 @@ ANGLE_ARGS = {
     # Hardware compositing, as desktop Chromium on Linux. Needs a display (headless is fine while one is there);
     # without one it falls back to SwiftShader, which stops the run.
     "gl": ["--use-angle=gl"],
+    # OpenGL ES through EGL: reaches the GPU headless without a display (or while its screen is locked, when `gl` gets no
+    # WebGL context), as `gl` does with one (#1113).
+    "gl-egl": ["--use-angle=gl-egl"],
 }
 # Renderer strings of software rasterizers: their frame times say nothing about the game on a GPU.
 SOFTWARE_RENDERERS = re.compile(r"swiftshader|llvmpipe|softpipe|software", re.IGNORECASE)
@@ -651,7 +654,7 @@ def main():
     parser.add_argument("--activity", choices=["battle-royale"],
                         help="profile the Battle Royale practice arena (#552) instead of Greyhaven")
     parser.add_argument("--angle", choices=sorted(ANGLE_ARGS), default="vulkan",
-                        help="ANGLE backend (default vulkan; gl needs a display, headless it falls back to software)")
+                        help="ANGLE backend (default vulkan; gl needs a display, headless it falls back to software; gl-egl needs none)")
     parser.add_argument("--budgets", type=Path,
                         help="check the scenarios against this runtime budget file's browser section "
                              "(.performance/runtime.json, #1256): a ceiling crossed exits non-zero")

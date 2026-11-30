@@ -25,6 +25,7 @@ const { walkInFrames } = await import("../tests/support/work/walk-in-frame");
 const { sceneMatrixFrames } = await import("../tests/support/work/scene-matrix-frame");
 const { heldItemFrames } = await import("../tests/support/work/unit-held-items");
 const { unitPoseFrames } = await import("../tests/support/work/unit-pose");
+const { kitRestFrames } = await import("../tests/support/work/kit-rest-frames");
 const { hudTextReadsPerProjection } = await import("../tests/support/work/hud-texts");
 const { panelViewReadsPerProjection } = await import("../tests/support/work/panel-views");
 const { greyhavenScenery, warmSceneryFrames } = await import("../tests/support/work/scenery-frame");
@@ -94,6 +95,10 @@ const MEASUREMENTS: Record<string, Measure> = {
   "unit-pose-frame": (point) => {
     const { lookups, matrices, poses } = unitPoseFrames(at(point, "still"), at(point, "moving"), 12);
     return { largest_frame_name_lookups: lookups, largest_frame_matrix_allocations: matrices, largest_frame_poses: poses };
+  },
+  "kit-rest-frames": (point) => {
+    const { emptyMeshes, drawnMeshes } = kitRestFrames(at(point, "levels"), 16);
+    return { largest_rest_frame_empty_meshes: emptyMeshes, largest_rest_frame_drawn_meshes: drawnMeshes };
   },
   "projection-rules": (point) => ({ view_deserialisations: ingestedRuleReads(at(point, "ticks")).deserialisations }),
   "page-frame": (point) => {
