@@ -18,6 +18,7 @@
 //! and two blended overlays on the same triangles, soil and then moss, whose vertex alphas
 //! composite to the blend's weights; the vertex colours carry the cavity shade. Presentation
 //! only.
+use crate::bundled::Files;
 use std::{collections::BTreeMap, sync::OnceLock};
 
 use mmorpg_presentation::{
@@ -84,10 +85,10 @@ fn kit_entries() -> impl Iterator<Item = (&'static str, &'static str, Files)> {
     let outpost = outpost_bundle::ENTRIES
         .iter()
         .filter(|(key, _)| *key != OUTPOST_WEAR_MASKS)
-        .map(|&(key, path)| (key, path, outpost_bundle::FILES));
+        .map(|&(key, path)| (key, path, outpost_bundle::files()));
     let fort = fort_bundle::ENTRIES
         .iter()
-        .map(|&(key, path)| (key, path, fort_bundle::FILES));
+        .map(|&(key, path)| (key, path, fort_bundle::files()));
     outpost.chain(fort)
 }
 
@@ -103,21 +104,26 @@ mod placed_kits {
     /// One embedded ordinary kit: its glTF entries, files and descriptor JSON.
     pub struct Kit {
         pub entries: &'static [(&'static str, &'static str)],
-        pub files: super::Files,
+        pub files: fn() -> super::Files,
         pub descriptor: &'static str,
     }
     include!(concat!(env!("OUT_DIR"), "/placed_kits.rs"));
 }
 
-type Files = &'static [(&'static str, &'static [u8])];
-
 /// One embedded bundle: the entries the presentation places, its glTF entries and files.
 struct Source {
     keys: &'static [&'static str],
     entries: &'static [(&'static str, &'static str)],
-    files: Files,
+    files: fn() -> Files,
     /// The bundle's descriptor JSON, which may declare a layered surface.
     descriptor: &'static str,
+}
+
+impl Source {
+    /// The bundle's files, read on first use in dev and test builds (#1326).
+    fn files(&self) -> Files {
+        (self.files)()
+    }
 }
 
 /// The bundles with entries of their own, then every ordinary placed kit ([`sources`]).
@@ -125,31 +131,31 @@ const SOURCES: [Source; 5] = [
     Source {
         keys: &mmorpg_presentation::world_dressing::GATHERABLE_ENTRIES,
         entries: gatherables_bundle::ENTRIES,
-        files: gatherables_bundle::FILES,
+        files: gatherables_bundle::files,
         descriptor: gatherables_descriptor::DESCRIPTOR,
     },
     Source {
         keys: &mmorpg_presentation::nature::ENTRIES,
         entries: bundle::ENTRIES,
-        files: bundle::FILES,
+        files: bundle::files,
         descriptor: descriptor::DESCRIPTOR,
     },
     Source {
         keys: &mmorpg_presentation::climbing::ENTRIES,
         entries: climbing_bundle::ENTRIES,
-        files: climbing_bundle::FILES,
+        files: climbing_bundle::files,
         descriptor: climbing_descriptor::DESCRIPTOR,
     },
     Source {
         keys: &mmorpg_presentation::crag::KIT_ENTRIES,
         entries: crag_bundle::ENTRIES,
-        files: crag_bundle::FILES,
+        files: crag_bundle::files,
         descriptor: crag_descriptor::DESCRIPTOR,
     },
     Source {
         keys: &mmorpg_presentation::settlement_props::ENTRIES,
         entries: settlement_bundle::ENTRIES,
-        files: settlement_bundle::FILES,
+        files: settlement_bundle::files,
         descriptor: settlement_descriptor::DESCRIPTOR,
     },
 ];
@@ -311,7 +317,7 @@ pub fn library() -> &'static Library {
                             .find(|(name, _)| *name == key)
                             .map(|(_, path)| *path)
                             .unwrap_or_else(|| panic!("a bundle embeds {key}"));
-                        import(path, source.files, &mut textures, layered, None)
+                        import(path, source.files(), &mut textures, layered, None)
                     })
                     .collect()
             })
@@ -350,7 +356,7 @@ fn default_path(entry: usize) -> Option<(&'static str, Files)> {
                 .entries
                 .iter()
                 .find(|(name, _)| name == key)
-                .map(|(_, path)| (*path, source.files));
+                .map(|(_, path)| (*path, source.files()));
         }
         index += source.keys.len();
     }
@@ -666,7 +672,7 @@ impl Layered {
             .find(|(name, _)| *name == surface.library)
             .map(|(_, path)| *path)
             .unwrap_or_else(|| panic!("a layered bundle embeds {}", surface.library));
-        let gltf = parse(path, source.files);
+        let gltf = parse(path, source.files());
         let mut layer = |name: &str| {
             let material = gltf
                 .materials()
@@ -676,14 +682,14 @@ impl Layered {
             Textures {
                 base_color: slot(
                     textures,
-                    source.files,
+                    source.files(),
                     path,
                     pbr.base_color_texture().map(|t| t.texture()),
                     true,
                 ),
                 normal: slot(
                     textures,
-                    source.files,
+                    source.files(),
                     path,
                     material.normal_texture().map(|t| t.texture()),
                     false,

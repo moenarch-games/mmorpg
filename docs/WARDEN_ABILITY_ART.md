@@ -46,6 +46,6 @@ Native evidence uses the actual offscreen wgpu renderer and Greyhaven simulation
 
 ```sh
 python3 scripts/smoke-native.py
-cargo test -p mmorpg-client --locked --test native_ability_art --test native_ability_controls --test combat_hud
+cargo test -p mmorpg-client --locked --test client native_ability_ && cargo test -p mmorpg-client-model --locked --test combat_hud
 MMORPG_NATIVE_ABILITY_ART_EVIDENCE=1 MMORPG_NATIVE_ABILITY_ART_DPI=2 MMORPG_SMOKE_FRAME_DIR=artifacts/native-warden cargo test -p mmorpg-client --locked --lib the_egui_interface_paints_over_the_native_world -- --ignored --nocapture
 ```

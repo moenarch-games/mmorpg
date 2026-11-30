@@ -70,10 +70,10 @@ impl ResidentLook {
 }
 
 /// The embedded files of `figure`'s bundle.
-fn bundle(figure: Figure) -> &'static [(&'static str, &'static [u8])] {
+fn bundle(figure: Figure) -> crate::bundled::Files {
     match figure {
-        Figure::Male => ranger_bundle::FILES,
-        Figure::Female => ranger_female_bundle::FILES,
+        Figure::Male => ranger_bundle::files(),
+        Figure::Female => ranger_female_bundle::files(),
     }
 }
 
@@ -134,7 +134,7 @@ fn hair_kit() -> Option<&'static Value> {
 }
 
 /// The embedded files of a kit.
-type KitFiles = &'static [(&'static str, &'static [u8])];
+type KitFiles = crate::bundled::Files;
 
 /// The embedded kit glTF of entry `key` in `variant` for `figure`, with its kit's files, if a
 /// kit has it: the Redbrand kit, or the hair kit, whose pieces are fitted to the male head.
@@ -151,11 +151,11 @@ fn kit_file(figure: Figure, key: &str, variant: &str) -> Option<(&'static str, K
             .map(|(_, path)| *path)
     };
     path(redbrand_bundle::ENTRIES)
-        .map(|path| (path, redbrand_bundle::FILES))
+        .map(|path| (path, redbrand_bundle::files()))
         .or_else(|| {
             path(hair_bundle::ENTRIES)
                 .filter(|_| figure == Figure::Male)
-                .map(|path| (path, hair_bundle::FILES))
+                .map(|path| (path, hair_bundle::files()))
         })
 }
 
@@ -547,12 +547,14 @@ pub(in crate::presentation) fn resident_look(
     }
     .unwrap_or_else(|| panic!("the appearance declares the preset {id}"));
     let built: &'static ResidentLook = Box::leak(Box::new(dress(figure, &preset)));
-    LOOKS
+    // The first look built wins: a thread that dressed the same look meanwhile draws that one,
+    // so every presentation in the process shares one model per look (and its upload keys).
+    let mut looks = LOOKS
         .get_or_init(Mutex::default)
         .lock()
-        .expect("the look cache is not poisoned")
-        .insert(key, built);
-    built
+        .expect("the look cache is not poisoned");
+    looks.entry(key).or_insert(built);
+    looks[&key]
 }
 
 /// Dresses `figure` in `preset`, as the browser's `residentLooks` and resident `instantiate`.

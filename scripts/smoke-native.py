@@ -45,7 +45,7 @@ def main():
                         help="limit for each native client run (default 300)")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    # The client build embeds the asset-tooling Ranger and inn bundles; fetching is idempotent.
+    # The client build lists the asset-tooling bundles (a dev build reads them at run time, #1326); fetching is idempotent.
     subprocess.run([str(root / "scripts" / "fetch-bundles.sh")], cwd=root, check=True, timeout=600)
     if args.review_shots:
         environment = dict(os.environ, MMORPG_REVIEW_SHOTS=str(args.review_shots.resolve()))
@@ -113,8 +113,8 @@ def main():
                 ], cwd=root, check=True, timeout=120)
                 # The inn journey (#158) over its own disposable zone host: two clients, one door.
                 subprocess.run([
-                    "cargo", "test", "--locked", "-p", "mmorpg-client", "--test", "connected_world",
-                    "the_inn_journey", "--", "--nocapture",
+                    "cargo", "test", "--locked", "-p", "mmorpg-client", "--test", "client",
+                    "connected_world::the_inn_journey", "--", "--nocapture",
                 ], cwd=root, check=True, timeout=300)
                 if args.window:
                     client_step(root, [*command, "--frames", "120"], "native client --frames 120", args.client_timeout)

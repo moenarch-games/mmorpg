@@ -95,6 +95,8 @@ Started from a shell outside the desktop session (an SSH login, a service, an ag
 
 `run-native.sh` builds the current checkout once with the `dist` Cargo profile (release with fat LTO, one codegen unit, stripped; #1032), without Git updates, source watching or the disposable development host. `scripts/package-native.py` installs `mmorpg-client` and `mmorpg-zone-host` side by side with the host's optional art in `dist/mmorpg-native/` (`--out DIR` chooses another folder; each run replaces it), and the script starts the client from there. Choose a character and **Host World**: the client starts its sibling zone host itself and keeps the world in the configuration directory ([Host World](#host-world)). The folder is a complete game that runs without the repository; start `dist/mmorpg-native/mmorpg-client` directly next time. `--no-fetch` embeds the bundles already on disk, and arguments after `--` go to the client.
 
+Release-based builds (`release`, `dist`, `cargo test --release`) and wasm32 embed the fetched asset-tooling bundles `build.rs` lists, so the packaged game needs no `web/public/`. Dev and test builds list the same files but read each bundle from the checkout's `web/public/` on its first use (#1326), which keeps the client's debug binaries small; `MMORPG_EMBED_BUNDLES=1` embeds them in a dev build too. Either way a missing bundle fails the build with the `scripts/fetch-bundles.sh` hint.
+
 To exercise the exact launcher without leaving a window open:
 
 ```sh

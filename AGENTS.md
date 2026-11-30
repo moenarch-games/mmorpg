@@ -48,7 +48,7 @@ Lookup is read-only and does not replace the full completion gate or required na
 | `mmorpg-world-studio` | Local web app over the capture, paint-import and agent reconciliation workflow (tooling; links no game crate but runs `mmorpg-scenery`'s `export-world-layers` example as a separate program, loopback only; `docs/WORLD_STUDIO.md`) |
 | `web/` | GitHub Pages single-player tech demo over the WASM local host; no MMO authority |
 
-`mmorpg-core`'s integration tests are four themed binaries, `tests/{combat,world,zone,content}/main.rs` (#1087). Add a new test file as a `mod` of its theme, not as a new top-level `tests/*.rs` binary, and select a former file's tests by module (`cargo test -p mmorpg-core --test zone interest::`).
+`mmorpg-core`'s integration tests are four themed binaries, `tests/{combat,world,zone,content}/main.rs` (#1087), and `mmorpg-client`'s two, `tests/{client,presentation}/main.rs` (#1326). Add a new test file as a `mod` of its theme, not as a new top-level `tests/*.rs` binary, and select a former file's tests by module (`cargo test -p mmorpg-core --test zone interest::`, `cargo test -p mmorpg-client --test client connected_world::`). Dev and test builds of `mmorpg-client` read the fetched bundles from `web/public/` at run time instead of embedding them; release-based builds embed them (#1326, `docs/NATIVE_CLIENT.md`).
 
 ## Commands
 

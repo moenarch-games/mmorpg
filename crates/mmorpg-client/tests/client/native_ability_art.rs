@@ -1,5 +1,5 @@
 //! Native consumer rejects changed bytes before embedding approved artwork.
-#[path = "../build/warden_icons.rs"]
+#[path = "../../build/warden_icons.rs"]
 mod warden_icons;
 
 #[test]

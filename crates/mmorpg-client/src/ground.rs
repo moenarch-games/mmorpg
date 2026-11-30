@@ -30,7 +30,7 @@ pub struct LayerTextures {
 }
 
 fn file(path: &str) -> Option<&'static [u8]> {
-    bundle::FILES
+    bundle::files()
         .iter()
         .find(|(name, _)| *name == path)
         .map(|(_, bytes)| *bytes)

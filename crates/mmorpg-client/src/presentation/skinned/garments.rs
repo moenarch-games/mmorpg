@@ -53,7 +53,7 @@ fn body() -> &'static Model {
     static BODY: OnceLock<Model> = OnceLock::new();
     BODY.get_or_init(|| {
         let mut body = Model::parse_with_clips(
-            &bundle_glb(body_bundle::BODY, body_bundle::FILES),
+            &bundle_glb(body_bundle::BODY, body_bundle::files()),
             Kind::Ranger.clips().idle,
             Some(ranger_clips()),
             false,
@@ -95,7 +95,7 @@ fn kit_glb(key: &str, variant: &str) -> Option<Vec<u8>> {
         .iter()
         .find(|(entry, _)| *entry == id)
         .map(|(_, path)| *path)?;
-    Some(bundle_glb(path, clothing_bundle::FILES))
+    Some(bundle_glb(path, clothing_bundle::files()))
 }
 
 /// A decoded garment scene and its skin: joint names and inverse bind matrices in order.
