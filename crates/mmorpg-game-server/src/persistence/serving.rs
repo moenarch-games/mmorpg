@@ -171,6 +171,8 @@ pub(crate) struct DurableHost {
     pub checkpoints: Checkpoints,
     pub startup: StartupKind,
     pub handoff: Option<HandoffSettings>,
+    /// `Some`: guests join through the dedicated world's invitation (#1353).
+    pub invites: Option<crate::hosted_access::ManagedWorld>,
 }
 
 /// Where a durable host's checkpoints live.
@@ -511,6 +513,49 @@ impl MatchControlService for Characters {
     }
 }
 
+/// Drops its value on a plain thread. A blocking PostgreSQL client panics when it is
+/// dropped on a runtime thread, as the transfer link, party and sharing tasks are when
+/// they are aborted or the runtime shuts down, and character control is when serving ends.
+struct OffRuntimeDrop<T: Send + 'static>(Option<T>);
+impl<T: Send + 'static> Drop for OffRuntimeDrop<T> {
+    fn drop(&mut self) {
+        if let Some(value) = self.0.take() {
+            let _ = std::thread::spawn(move || drop(value)).join();
+        }
+    }
+}
+
+/// Spawns `future`, dropping it (and the PostgreSQL clients it owns) off the runtime.
+fn spawn_dropping_off_runtime<F>(future: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    let mut owned = OffRuntimeDrop(Some(Box::pin(future)));
+    tokio::spawn(async move {
+        let Some(future) = owned.0.as_mut() else {
+            return std::future::pending().await;
+        };
+        future.as_mut().await
+    })
+}
+
+/// A dedicated world's invitation serves one persistent Greyhaven zone (#1353): invited
+/// clients play zone 1, and a guest admitted over WebRTC cannot follow a redirect to a
+/// peer host's WebTransport route, so the host hands no characters to other hosts.
+fn invitation_scope(zones: &[ZoneId], handoff: Option<&HandoffSettings>) -> Result<()> {
+    if zones != [ZoneId::new(1)] {
+        return Err("world invitations serve exactly zone 1 (MMORPG_ZONE_IDS=1)".into());
+    }
+    if handoff.is_some_and(|settings| !settings.routes.is_empty()) {
+        return Err(
+            "world invitations serve one zone host: invited guests cannot follow MMORPG_ZONE_ROUTES to peer hosts"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// The repair step for the shared party and instance directories
 /// (`MMORPG_PERSISTENCE_MODE=repair-directories`, #1146) through
 /// `MMORPG_MIGRATION_DATABASE_URL`: a directory the build cannot decode gets its previous
@@ -553,11 +598,14 @@ pub async fn migrate_postgres_schemas() -> Result<()> {
 
 /// Production's composition (`MMORPG_PERSISTENCE_MODE`). The storage roles/standby
 /// and S3 destination come from environment configuration; there is no local
-/// fallback. With `handoff` the host also hands characters to its peers (#1139).
+/// fallback. With `handoff` the host also hands characters to its peers (#1139);
+/// with `invites`, guests join through the dedicated world's invitation (#1353).
+#[allow(clippy::too_many_arguments)]
 pub async fn serve_postgres_character_host(
     zones: Vec<ZoneId>,
     grace: u64,
     handoff: Option<HandoffSettings>,
+    invites: Option<crate::hosted_access::ManagedWorld>,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
@@ -661,6 +709,7 @@ pub async fn serve_postgres_character_host(
             StartupKind::Recover
         },
         handoff,
+        invites,
     };
     serve_durable(host, transport, status, shutdown).await
 }
@@ -679,6 +728,7 @@ pub(crate) async fn serve_trusted_lan_host(
     confirmed_stopped: bool,
     checkpoints: Option<PathBuf>,
     handoff: HandoffSettings,
+    invites: Option<crate::hosted_access::ManagedWorld>,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
@@ -710,6 +760,7 @@ pub(crate) async fn serve_trusted_lan_host(
         checkpoints,
         startup: StartupKind::Resume,
         handoff: Some(handoff),
+        invites,
     };
     serve_durable(host, transport, status, shutdown).await
 }
@@ -734,10 +785,14 @@ async fn serve_durable(
         checkpoints,
         startup,
         handoff,
+        invites,
     } = config;
     let unique: BTreeSet<_> = zones.iter().copied().collect();
     if zones.is_empty() || unique.len() != zones.len() {
         return Err("a durable host requires unique configured zones".into());
+    }
+    if invites.is_some() {
+        invitation_scope(&zones, handoff.as_ref())?;
     }
     let (known, tick_grants) = reward_limits()?;
     let object_limits = checkpoint_limits()?;
@@ -749,8 +804,9 @@ async fn serve_durable(
         u64::from(long_ticks_from_ms(10_000)),
     )?;
     // A handoff host keeps its zones loaded, as its peers may hand characters to them at
-    // any time; a host without handoff suspends empty zones.
-    let suspension = if handoff.is_none() {
+    // any time, and so does an invitation host, whose guests attach to the live zone; a
+    // host with neither suspends empty zones.
+    let suspension = if handoff.is_none() && invites.is_none() {
         let policy = crate::lifecycle::SuspensionPolicy::new(
             Duration::from_secs(1),
             Duration::from_secs(30),
@@ -952,7 +1008,7 @@ async fn serve_durable(
         ),
     };
     let parties = crate::party::PartyService::new(host.clone(), party_authority, party_zones);
-    tokio::spawn(Arc::clone(&parties).run());
+    spawn_dropping_off_runtime(Arc::clone(&parties).run());
 
     let (handoffs, links) = match (handoff, handoff_parts) {
         (Some(settings), Some((records, purger, instances))) => {
@@ -991,7 +1047,7 @@ async fn serve_durable(
                 settings.timeout,
                 Some(instances),
             ));
-            let links = tokio::spawn({
+            let links = spawn_dropping_off_runtime({
                 let handoffs = Arc::clone(&handoffs);
                 async move {
                     tokio::select! {
@@ -1012,13 +1068,32 @@ async fn serve_durable(
         timeout: commit_timeout,
         handoffs,
     };
-    let (stop, requests) = mpsc::channel(1);
-    let serving = game_server::serve_live_match_host_with_status_and_control_and_shutdown(
-        host,
+    // On an invitation host, WebTransport claims need the owner's capability and WebRTC
+    // guests claim only the character their admitted key is entitled to (#1353).
+    let control = Arc::new(crate::hosted_access::ScopedControl::new(
         crate::party::PartyControl {
             inner: controls,
             parties,
         },
+        invites.clone(),
+    ));
+    let mut sharing = invites.map(|invites| {
+        let host = host.clone();
+        let control = Arc::clone(&control);
+        spawn_dropping_off_runtime(async move { invites.run(host, control).await })
+    });
+    let sharing_abort = sharing.as_ref().map(tokio::task::JoinHandle::abort_handle);
+    let sharing = async move {
+        match &mut sharing {
+            Some(task) => drop(task.await),
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(sharing);
+    let (stop, requests) = mpsc::channel(1);
+    let serving = game_server::serve_live_match_host_with_status_and_control_and_shutdown(
+        host,
+        (*control).clone(),
         transport,
         status,
         requests,
@@ -1043,6 +1118,7 @@ async fn serve_durable(
     loop {
         tokio::select! {
             ()=&mut upkeep=>{failure=Some("zone lifecycle worker stopped".into());stopping=true;let _=stop.try_send(());},
+            ()=&mut sharing, if !stopping=>{failure=Some("the world invitation worker stopped".into());stopping=true;let _=stop.try_send(());},
             cause=&mut link_stopped, if !stopping=>{failure=Some(cause);stopping=true;let _=stop.try_send(());},
             result=&mut serving=>{if let Err(cause)=result{failure.get_or_insert_with(||cause.to_string());}break;},
             _=shutdown.recv(),if !stopping=>{stopping=true;let _=stop.try_send(());},
@@ -1054,6 +1130,12 @@ async fn serve_durable(
             }
         }
     }
+    // Serving has stopped: no new guest attaches. Character control owns blocking
+    // PostgreSQL clients.
+    if let Some(sharing) = sharing_abort {
+        sharing.abort();
+    }
+    drop(OffRuntimeDrop(Some(control)));
     if let Some(links) = link_abort {
         links.abort();
     }
@@ -1078,4 +1160,31 @@ async fn serve_durable(
         return Err(cause.into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod invitation_scope_tests {
+    use super::*;
+
+    #[test]
+    fn invitations_need_one_greyhaven_zone_without_peer_routes() {
+        let settings = |routes: BTreeMap<ZoneId, crate::handoff_host::ZoneRoute>| HandoffSettings {
+            link_address: "127.0.0.1:0".into(),
+            routes,
+            timeout: Duration::from_secs(1),
+            depths_grace: Duration::from_secs(1),
+        };
+        assert!(invitation_scope(&[ZoneId::new(1)], None).is_ok());
+        assert!(invitation_scope(&[ZoneId::new(1)], Some(&settings(BTreeMap::new()))).is_ok());
+        assert!(invitation_scope(&[ZoneId::new(2)], None).is_err());
+        assert!(invitation_scope(&[ZoneId::new(1), ZoneId::new(2)], None).is_err());
+        let peer = BTreeMap::from([(
+            ZoneId::new(2),
+            crate::handoff_host::ZoneRoute {
+                link: "127.0.0.1:4501".into(),
+                session: "https://127.0.0.1:4434/game/matches/zone-2".into(),
+            },
+        )]);
+        assert!(invitation_scope(&[ZoneId::new(1)], Some(&settings(peer))).is_err());
+    }
 }

@@ -38,6 +38,33 @@ The setup service retains its bounded lobby lifetime and renewal cap. Sharing ex
 
 The stage-five session/lifecycle path has its own opt-in real-process check, `python3 scripts/smoke-hosted-native.py`, requiring adjacent `multiplayer-setup-service` and coturn (`turnserver`, or `MMORPG_TEST_TURNSERVER`). It uses disposable saves/guest keys and loopback setup/TURN processes; `MMORPG_TEST_SETUP_ENDPOINT` accepts only loopback HTTP for this explicit harness, never an endpoint from an invitation. Native window interaction, Windows/macOS process/key permissions and real-network MMORPG NAT/TURN remain unverified by this local check.
 
+## Dedicated world invitations
+
+A durable host can serve a persistent world on its own and invite native guests through the same `moenarch.com` link, guest keys and owner approval as Host World ([ADR 0013](adr/0013-dedicated-world-invitations.md), #1353). It needs the `postgres` build, PostgreSQL (migrated, with a login holding `mmorpg_zone_coordinator` and `mmorpg_zone_journal`), a checkpoint directory or S3, and an invitation directory. For one machine, the trusted-LAN storage is the simplest ([handoff hosts](#trusted-lan-handoff-hosts-145)):
+
+```sh
+MMORPG_PERSISTENCE_MODE=migrate MMORPG_MIGRATION_DATABASE_URL=postgres://postgres:…@127.0.0.1/mmorpg \
+  mmorpg-zone-host
+MMORPG_HANDOFF_DATABASE_URL=postgres://mmorpg_world:…@127.0.0.1/mmorpg MMORPG_HOST_ID=my-world \
+  MMORPG_ZONE_IDS=1 MMORPG_CHECKPOINT_DIR=/var/lib/mmorpg/checkpoints \
+  MMORPG_WORLD_INVITES=/var/lib/mmorpg/invites MMORPG_CERT_PEM=cert.pem MMORPG_KEY_PEM=key.pem \
+  mmorpg-zone-host
+```
+
+The host serves zone 1 only, without `MMORPG_ZONE_ROUTES`. It registers the world with moenarch.com once the zone is ready and keeps running when every client, the owner's included, has left; stop it with `--world-owner … stop` or `SIGTERM`, which saves through the durable host's graceful shutdown. On the host's machine the owner runs:
+
+```sh
+mmorpg-zone-host --world-owner /var/lib/mmorpg/invites invite 24   # open to new guests for 24 h; prints the link
+mmorpg-zone-host --world-owner /var/lib/mmorpg/invites status      # link, invitation expiry, guests and their codes
+mmorpg-zone-host --world-owner /var/lib/mmorpg/invites approve 49313ca20e0f
+mmorpg-zone-host --world-owner /var/lib/mmorpg/invites revoke      # refuse new guests; admitted guests keep access
+mmorpg-zone-host --world-owner /var/lib/mmorpg/invites remove 49313ca20e0f  # disconnect and refuse one guest; keeps the character
+```
+
+Send the link to a friend. They paste it into **Join World** (or start `mmorpg-client --join-invite LINK`); their screen shows a 12-character guest code, which the owner approves within the minute the request waits (`deny` refuses it; `approve` after `remove` restores the same character). New guests can ask only while the invitation is open, at most 12 a minute; a closed invitation refuses them without asking the owner. Admitted guests return to their own character through any current link of the world, invitation open or not, until removed. The link changes when the host restarts or its setup lobby ends (after seven days, or when the setup service restarts); the host then registers a new one by itself, and `link` prints it. A guest whose session the lobby's end interrupted rejoins through the new link. `owner-control.json` in the invitation directory holds the owner's per-run capability (0600) and is removed when the host stops; `guest-access.json` holds the guests' public keys and character entitlements. Keep the directory with the world.
+
+Guests connect with WebRTC, direct first and through the setup service's TURN relay only when no direct path exists. The persistent lobby needs the setup service with persistent lobbies (multiplayer-setup-service #90) deployed at moenarch.com; an older service gives ordinary one-hour lobbies, which the host replaces as they end. `python3 scripts/smoke-dedicated-invite.py` runs the local journey (PostgreSQL 17 in Docker, a loopback setup service beside this checkout or at `MMORPG_TEST_SETUP_SERVICE_DIR`, one durable host, headless native guests): a closed invitation, the owner's session leaving, two guests in one world, revocation, removal and return after a restart through a new link with the old one refused. It runs over loopback only; play between separate networks is not covered by it.
+
 ## Optional hosted world detail
 
 The native binary embeds essential playable content and the dog/rodent, but **does not embed the Greyhaven cat's glTF or geometry**. The cat is optional cosmetic detail with no collision, unit identity or simulation authority. Package a built game with `python3 scripts/package-native.py DESTINATION`; both binaries stay together, and the host's approved raw art is installed at `assets/ambient`. `--without-optional-art` produces an installation that genuinely lacks those external files. Source development may explicitly set `MMORPG_SHARED_ART_DIR` to the acquired ambient bundle directory; there is no automatic checkout lookup. The managed child inherits this install-path setting, while development stores/routes remain excluded.
@@ -257,6 +284,8 @@ Native world selection queries the last drawn model parts and the uploaded terra
 | Host World | `--local-world SAVE_DIRECTORY` (started by the client) | the save's character directory | the save's `world.lock` | the save's recovery bundle ([Host World](#host-world)) |
 | Crash-durable persistence | `MMORPG_PERSISTENCE_MODE` (`postgres` build) | PostgreSQL | zone grants from the PostgreSQL directory | journal and S3 checkpoints ([below](#postgresql-journals-and-s3-checkpoints)); hands characters to peer zones when `MMORPG_TRANSFER_LINK` is set |
 | Trusted-LAN handoff | `MMORPG_HANDOFF_DATABASE_URL` (`postgres` build) | PostgreSQL, shared by the hosts | zone grants from the shared PostgreSQL directory | journal in the shared PostgreSQL, checkpoints in `MMORPG_CHECKPOINT_DIR` ([below](#trusted-lan-handoff-hosts-145)) |
+
+Either PostgreSQL mode adds `MMORPG_WORLD_INVITES` for a [dedicated world with invitations](#dedicated-world-invitations): guests then join through its link, and unauthenticated character claims are refused.
 
 Both PostgreSQL modes are the same durable host (#1139): zones journalled and checkpointed, character writes committed with each tick under the zone grant, and cross-zone handoff with the peer hosts. They differ in storage: production's standbys and S3, or the trusted LAN's one shared database and a checkpoint directory. When both variables are set, `MMORPG_PERSISTENCE_MODE` wins. Do not run two open or development hosts for the same zones: neither acquires a lease, so nothing stops two writers.
 

@@ -61,29 +61,11 @@ impl RunningWorld {
     }
 
     fn control_socket(&self, action: &str) -> Result<TcpStream> {
-        let mut socket = TcpStream::connect_timeout(&self.control, Duration::from_millis(300))?;
-        socket.set_read_timeout(Some(Duration::from_secs(1)))?;
-        socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-        writeln!(socket, "{} {action}", self.token)?;
-        let mut response = [0; 2];
-        socket.read_exact(&mut response)?;
-        if &response != b"OK" {
-            return Err("Local hosting action failed. Check local world status and retry.".into());
-        }
-        Ok(socket)
+        control_socket(self.control, &self.token, action)
     }
 
     pub fn share_status(&self) -> Result<crate::hosted_access::ShareStatus> {
-        let mut socket = self.control_socket("status")?;
-        let mut size = [0; 4];
-        socket.read_exact(&mut size)?;
-        let length = u32::from_be_bytes(size) as usize;
-        if length > 1_048_576 {
-            return Err("Invalid local hosting status".into());
-        }
-        let mut bytes = vec![0; length];
-        socket.read_exact(&mut bytes)?;
-        Ok(serde_json::from_slice(&bytes)?)
+        read_status(self.control_socket("status")?)
     }
 
     pub fn guest_decision(
@@ -122,6 +104,33 @@ impl RunningWorld {
         }
         Ok(())
     }
+}
+
+/// One owner-control request ([`crate::hosted_access::serve_owner_control`]); fails
+/// unless the host answers `OK`.
+pub(crate) fn control_socket(control: SocketAddr, token: &str, action: &str) -> Result<TcpStream> {
+    let mut socket = TcpStream::connect_timeout(&control, Duration::from_millis(300))?;
+    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
+    writeln!(socket, "{token} {action}")?;
+    let mut response = [0; 2];
+    socket.read_exact(&mut response)?;
+    if &response != b"OK" {
+        return Err("Local hosting action failed. Check local world status and retry.".into());
+    }
+    Ok(socket)
+}
+
+pub(crate) fn read_status(mut socket: TcpStream) -> Result<crate::hosted_access::ShareStatus> {
+    let mut size = [0; 4];
+    socket.read_exact(&mut size)?;
+    let length = u32::from_be_bytes(size) as usize;
+    if length > 1_048_576 {
+        return Err("Invalid local hosting status".into());
+    }
+    let mut bytes = vec![0; length];
+    socket.read_exact(&mut bytes)?;
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 fn lock_file(directory: &Path) -> Result<File> {
@@ -363,63 +372,12 @@ impl LocalWorldHost {
             .listener
             .take()
             .ok_or("local control already started")?;
-        listener.set_nonblocking(true)?;
-        let listener = tokio::net::TcpListener::from_std(listener)?;
-        let token = self.world.token.clone();
-        let managed = self.managed.clone();
-        tokio::spawn(async move {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            while let Ok((mut socket, _)) = listener.accept().await {
-                let mut bytes = [0; 256];
-                let request = tokio::time::timeout(Duration::from_secs(1), async {
-                    let mut length = 0;
-                    while length < bytes.len() {
-                        let read = socket.read(&mut bytes[length..]).await?;
-                        if read == 0 {
-                            break;
-                        }
-                        length += read;
-                        if bytes[..length].contains(&b'\n') {
-                            break;
-                        }
-                    }
-                    Ok::<_, std::io::Error>(
-                        String::from_utf8_lossy(&bytes[..length]).trim().to_owned(),
-                    )
-                })
-                .await;
-                if let Ok(Ok(request)) = request {
-                    if request == format!("{token} status") {
-                        if let Ok(bytes) = serde_json::to_vec(&managed.status()) {
-                            let mut response = b"OK".to_vec();
-                            response.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
-                            response.extend_from_slice(&bytes);
-                            let _ = socket.write_all(&response).await;
-                        }
-                    } else if request == format!("{token} share") {
-                        managed.request_share();
-                        let _ = socket.write_all(b"OK").await;
-                    } else if let Some(action) = request.strip_prefix(&format!("{token} "))
-                        && let Some((kind, key)) = action.split_once(' ')
-                        && let Some(decision) = crate::guest_access::GuestDecision::parse(kind)
-                    {
-                        let access = managed.access.clone();
-                        let key = key.to_owned();
-                        let success =
-                            tokio::task::spawn_blocking(move || access.decide(&key, decision))
-                                .await
-                                .is_ok_and(|r| r.is_ok());
-                        let _ = socket.write_all(if success { b"OK" } else { b"NO" }).await;
-                    } else if request == format!("{token} stop") {
-                        managed.clear(None);
-                        let _ = socket.write_all(b"OK").await;
-                        let _ = shutdown.send(()).await;
-                        break;
-                    }
-                }
-            }
-        });
-        Ok(())
+        Ok(crate::hosted_access::serve_owner_control(
+            listener,
+            self.world.token.clone(),
+            self.managed.clone(),
+            shutdown,
+        )?)
     }
 }
 

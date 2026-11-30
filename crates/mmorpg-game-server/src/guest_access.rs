@@ -151,7 +151,23 @@ impl GuestAccess {
         participant: String,
         proof: Vec<u8>,
     ) -> bool {
-        self.authorize_within(lobby, matched, participant, proof, WAIT_POLLS)
+        self.authorize_within(lobby, matched, participant, proof, WAIT_POLLS, || true)
+            .await
+    }
+
+    /// As [`Self::authorize`], but an unknown key may ask the owner only while
+    /// `new_guest` allows it (a dedicated world's open invitation, #1353). It is asked
+    /// once per request; admitted, removed and blocked keys never consult it, so a
+    /// closed invitation refuses only new guests.
+    pub async fn authorize_gated(
+        &self,
+        lobby: String,
+        matched: String,
+        participant: String,
+        proof: Vec<u8>,
+        new_guest: impl Fn() -> bool,
+    ) -> bool {
+        self.authorize_within(lobby, matched, participant, proof, WAIT_POLLS, new_guest)
             .await
     }
 
@@ -162,6 +178,7 @@ impl GuestAccess {
         participant: String,
         proof: Vec<u8>,
         polls: u32,
+        new_guest: impl Fn() -> bool,
     ) -> bool {
         if proof.len() != 96
             || UnparsedPublicKey::new(&ED25519, &proof[..32])
@@ -189,6 +206,9 @@ impl GuestAccess {
                 }
                 if wait.is_none() {
                     if !inner.pending.contains_key(&key) && inner.pending.len() >= MAX_PENDING {
+                        return false;
+                    }
+                    if !new_guest() {
                         return false;
                     }
                     inner.pending.entry(key.clone()).or_default().waiters += 1;
@@ -340,13 +360,16 @@ mod tests {
             hex(self.0.public_key().as_ref())
         }
         fn proof(&self, participant: &str) -> Vec<u8> {
+            self.proof_for(LOBBY, participant, MATCHED)
+        }
+        fn proof_for(&self, lobby: &str, participant: &str, matched: &str) -> Vec<u8> {
             let mut proof = self.0.public_key().as_ref().to_vec();
             proof.extend_from_slice(
                 self.0
                     .sign(&crate::invitation::admission_message(
-                        LOBBY,
+                        lobby,
                         participant,
-                        MATCHED,
+                        matched,
                     ))
                     .as_ref(),
             );
@@ -359,12 +382,37 @@ mod tests {
             participant: &str,
             polls: u32,
         ) -> tokio::task::JoinHandle<bool> {
+            self.ask_gated(
+                access,
+                participant,
+                polls,
+                &crate::invitation::Invitations::default(),
+                false,
+            )
+        }
+        /// As a dedicated world's authorizer runs it: new keys only through `invitations`.
+        fn ask_gated(
+            &self,
+            access: &GuestAccess,
+            participant: &str,
+            polls: u32,
+            invitations: &crate::invitation::Invitations,
+            gated: bool,
+        ) -> tokio::task::JoinHandle<bool> {
             let access = access.clone();
             let participant = participant.to_owned();
             let proof = self.proof(&participant);
+            let invitations = invitations.clone();
             tokio::spawn(async move {
                 access
-                    .authorize_within(LOBBY.into(), MATCHED.into(), participant, proof, polls)
+                    .authorize_within(
+                        LOBBY.into(),
+                        MATCHED.into(),
+                        participant,
+                        proof,
+                        polls,
+                        move || !gated || invitations.admit_new_request(),
+                    )
                     .await
             })
         }
@@ -503,5 +551,109 @@ mod tests {
         let reopened = GuestAccess::open(directory.path()).unwrap();
         assert!(guest.ask(&reopened, "return", 1).await.unwrap());
         assert_eq!(reopened.character("return"), Some(character));
+    }
+
+    /// An admitted guest whose entitlement is checked with a proof made for something
+    /// else: nothing but its own participant, lobby and world verifies (#1353).
+    #[tokio::test]
+    async fn invalid_replayed_and_wrong_world_proofs_never_reach_an_entitlement() {
+        let directory = tempfile::tempdir().unwrap();
+        let access = GuestAccess::open(directory.path()).unwrap();
+        let guest = Guest::new();
+        let admission = guest.ask(&access, "first", WAIT_POLLS);
+        until(|| waiting(&access) == [guest.key()]).await;
+        access.decide(&guest.key(), GuestDecision::Approve).unwrap();
+        assert!(admission.await.unwrap());
+
+        let attempt = |participant: &str, proof: Vec<u8>| {
+            let access = access.clone();
+            let participant = participant.to_owned();
+            async move {
+                access
+                    .authorize_within(LOBBY.into(), MATCHED.into(), participant, proof, 1, || true)
+                    .await
+            }
+        };
+        // A captured proof replayed by another signaling participant.
+        assert!(!attempt("thief", guest.proof("first")).await);
+        // Proofs for another world's lobby or match.
+        assert!(!attempt("other", guest.proof_for("other-lobby", "other", MATCHED)).await);
+        assert!(!attempt("other", guest.proof_for(LOBBY, "other", "zone-2")).await);
+        // Malformed: truncated, or another key's signature under the admitted key.
+        let mut truncated = guest.proof("other");
+        truncated.pop();
+        assert!(!attempt("other", truncated).await);
+        let mut forged = guest.proof("other");
+        forged[32..].copy_from_slice(&Guest::new().proof("other")[32..]);
+        assert!(!attempt("other", forged).await);
+        assert!(!attempt("other", Vec::new()).await);
+        for participant in ["thief", "other"] {
+            assert!(access.character(participant).is_none());
+        }
+        // The real holder still returns.
+        assert!(attempt("again", guest.proof("again")).await);
+        assert!(access.character("again").is_some());
+    }
+
+    #[tokio::test]
+    async fn a_closed_or_expired_invitation_refuses_new_keys_but_not_admitted_guests() {
+        let directory = tempfile::tempdir().unwrap();
+        let access = GuestAccess::open(directory.path()).unwrap();
+        let invitations = crate::invitation::Invitations::default();
+        let admitted = Guest::new();
+        let removed = Guest::new();
+
+        // Never issued: an unknown key is refused at once and never waits for the owner.
+        assert!(
+            !admitted
+                .ask_gated(&access, "early", WAIT_POLLS, &invitations, true)
+                .await
+                .unwrap()
+        );
+        assert!(access.guests().is_empty());
+
+        invitations.issue(3_600).unwrap();
+        for (guest, participant) in [(&admitted, "a"), (&removed, "r")] {
+            let admission = guest.ask_gated(&access, participant, WAIT_POLLS, &invitations, true);
+            until(|| waiting(&access) == [guest.key()]).await;
+            access.decide(&guest.key(), GuestDecision::Approve).unwrap();
+            assert!(admission.await.unwrap());
+        }
+        access.decide(&removed.key(), GuestDecision::Block).unwrap();
+
+        invitations.revoke();
+        let newcomer = Guest::new();
+        assert!(
+            !newcomer
+                .ask_gated(&access, "late", WAIT_POLLS, &invitations, true)
+                .await
+                .unwrap(),
+            "revocation stops new admissions"
+        );
+        assert!(waiting(&access).is_empty());
+        assert!(
+            admitted
+                .ask_gated(&access, "back", 1, &invitations, true)
+                .await
+                .unwrap(),
+            "an admitted guest keeps returning to its character"
+        );
+        assert_eq!(access.character("back"), access.character("a"));
+        assert!(
+            !removed
+                .ask_gated(&access, "removed", 1, &invitations, true)
+                .await
+                .unwrap(),
+            "individual removal still refuses that guest"
+        );
+
+        // Reissued: the owner admits new keys again; removal still holds.
+        invitations.issue(3_600).unwrap();
+        assert!(
+            !removed
+                .ask_gated(&access, "removed-again", 1, &invitations, true)
+                .await
+                .unwrap()
+        );
     }
 }

@@ -60,6 +60,116 @@ impl JoinInvite {
     }
 }
 
+/// How long `invite` opens a dedicated world to new guests when the owner names no
+/// duration, and the longest it may.
+pub const DEFAULT_INVITATION_SECONDS: u64 = 24 * 60 * 60;
+pub const MAX_INVITATION_SECONDS: u64 = 30 * 24 * 60 * 60;
+/// New (unknown-key) admission requests a dedicated world accepts per minute while its
+/// invitation is open; further requests are refused at once. Known keys are not counted.
+pub const NEW_GUEST_REQUESTS_PER_MINUTE: usize = 12;
+
+/// A dedicated world's owner-issued invitation (#1353): the window in which *new*
+/// guest keys may ask the owner for admission through the world's link. It never
+/// admits by itself (the owner still approves each key), and closing it, by revocation
+/// or expiry, refuses only new keys: admitted guests keep playing and returning
+/// (Atlas 3.1.i145-5); removing one guest is the separate per-key action.
+#[derive(Clone, Default)]
+pub struct Invitations(std::sync::Arc<std::sync::Mutex<Window>>);
+
+#[derive(Default)]
+struct Window {
+    open_until_ms: Option<u64>,
+    recent_requests_ms: std::collections::VecDeque<u64>,
+}
+
+/// The owner's view of the invitation, in Unix milliseconds.
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationView {
+    pub open: bool,
+    pub expires_at: Option<u64>,
+}
+
+#[must_use]
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(u64::MAX, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+impl Invitations {
+    /// Opens (or extends/shortens) the invitation for `seconds` from now; returns its expiry.
+    pub fn issue(&self, seconds: u64) -> Result<u64, String> {
+        self.issue_at(seconds, now_ms())
+    }
+
+    fn issue_at(&self, seconds: u64, now: u64) -> Result<u64, String> {
+        if !(1..=MAX_INVITATION_SECONDS).contains(&seconds) {
+            return Err(format!(
+                "An invitation lasts 1 to {MAX_INVITATION_SECONDS} seconds."
+            ));
+        }
+        let mut window = self.0.lock().map_err(|_| "Invitation unavailable")?;
+        let expires = now.saturating_add(seconds.saturating_mul(1000));
+        window.open_until_ms = Some(expires);
+        Ok(expires)
+    }
+
+    /// Closes the invitation to new guests. Admitted guests are unaffected.
+    pub fn revoke(&self) {
+        if let Ok(mut window) = self.0.lock() {
+            window.open_until_ms = None;
+        }
+    }
+
+    #[must_use]
+    pub fn view(&self) -> InvitationView {
+        self.view_at(now_ms())
+    }
+
+    fn view_at(&self, now: u64) -> InvitationView {
+        let Ok(window) = self.0.lock() else {
+            return InvitationView::default();
+        };
+        let expires_at = window.open_until_ms.filter(|until| now < *until);
+        InvitationView {
+            open: expires_at.is_some(),
+            expires_at,
+        }
+    }
+
+    /// Whether one more unknown key may ask for admission now; counts it if so.
+    /// Fails closed when the invitation is revoked, expired or saturated.
+    #[must_use]
+    pub fn admit_new_request(&self) -> bool {
+        self.admit_new_request_at(now_ms())
+    }
+
+    fn admit_new_request_at(&self, now: u64) -> bool {
+        let Ok(mut window) = self.0.lock() else {
+            return false;
+        };
+        if !window.open_until_ms.is_some_and(|until| now < until) {
+            return false;
+        }
+        let minute_ago = now.saturating_sub(60_000);
+        while window
+            .recent_requests_ms
+            .front()
+            .is_some_and(|at| *at <= minute_ago)
+        {
+            window.recent_requests_ms.pop_front();
+        }
+        if window.recent_requests_ms.len() >= NEW_GUEST_REQUESTS_PER_MINUTE {
+            return false;
+        }
+        window.recent_requests_ms.push_back(now);
+        true
+    }
+}
+
 /// Proof is public key plus a signature bound to this authenticated signaling participant.
 #[must_use]
 pub fn admission_message(lobby: &str, participant: &str, matched: &str) -> Vec<u8> {
@@ -132,5 +242,42 @@ mod tests {
         ] {
             assert!(JoinInvite::parse(&bad).is_err());
         }
+    }
+
+    #[test]
+    fn invitations_start_closed_expire_revoke_and_rate_limit_new_guests() {
+        let invitations = Invitations::default();
+        assert!(!invitations.view_at(0).open);
+        assert!(!invitations.admit_new_request_at(0), "closed until issued");
+        assert!(invitations.issue_at(0, 0).is_err());
+        assert!(invitations.issue_at(MAX_INVITATION_SECONDS + 1, 0).is_err());
+
+        assert_eq!(invitations.issue_at(120, 1_000).unwrap(), 121_000);
+        assert_eq!(
+            invitations.view_at(2_000),
+            InvitationView {
+                open: true,
+                expires_at: Some(121_000)
+            }
+        );
+        for _ in 0..NEW_GUEST_REQUESTS_PER_MINUTE {
+            assert!(invitations.admit_new_request_at(2_000));
+        }
+        assert!(
+            !invitations.admit_new_request_at(2_000),
+            "a burst of new keys is refused, not queued"
+        );
+        assert!(
+            invitations.admit_new_request_at(62_001),
+            "the minute's requests age out"
+        );
+        assert!(!invitations.admit_new_request_at(121_000), "expired");
+        assert!(!invitations.view_at(121_000).open);
+
+        invitations.issue_at(3_600, 100_000).unwrap();
+        assert!(invitations.admit_new_request_at(100_000));
+        invitations.revoke();
+        assert!(!invitations.admit_new_request_at(100_001), "revoked");
+        assert_eq!(invitations.view_at(100_001), InvitationView::default());
     }
 }

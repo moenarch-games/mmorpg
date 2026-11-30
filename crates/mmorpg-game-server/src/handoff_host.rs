@@ -980,6 +980,9 @@ mod postgres_host {
         /// Where the zones' checkpoints live (`MMORPG_CHECKPOINT_DIR`), one directory
         /// per zone; S3 instead when `MMORPG_CHECKPOINT_S3_ENDPOINT` is set.
         pub checkpoint_directory: Option<PathBuf>,
+        /// The dedicated world's invitation (`MMORPG_WORLD_INVITES`, #1353): guests
+        /// join through its link instead of unauthenticated claims.
+        pub invites: Option<crate::hosted_access::ManagedWorld>,
     }
 
     /// Serves the configured zones durably (journals, checkpoints, character
@@ -1006,6 +1009,7 @@ mod postgres_host {
                 timeout: config.timeout,
                 depths_grace: config.depths_grace,
             },
+            config.invites,
             transport,
             status,
             shutdown,
@@ -1108,6 +1112,7 @@ mod postgres_host {
                             std::env::temp_dir()
                                 .join(format!("mmorpg-unmigrated-{}", std::process::id())),
                         ),
+                        invites: None,
                     },
                     game_server::MatchHostWebTransportConfig {
                         bind_ip: None,

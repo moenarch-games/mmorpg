@@ -43,11 +43,17 @@ impl Error for ConfigError {}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
+    if arguments
+        .first()
+        .is_some_and(|first| first == "--world-owner")
+    {
+        return world_owner(&arguments[1..]);
+    }
     if !arguments.is_empty() {
         if arguments.len() != 2 || arguments[0] != "--local-world" {
-            return Err(ConfigError(
-                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY]".into(),
-            )
+            return Err(ConfigError(format!(
+                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY]\n       {WORLD_OWNER_USAGE}"
+            ))
             .into());
         }
         let directory = PathBuf::from(&arguments[1]);
@@ -69,6 +75,71 @@ fn main() -> Result<(), Box<dyn Error>> {
         return result;
     }
     tokio::runtime::Runtime::new()?.block_on(serve_configured_host())
+}
+
+const WORLD_OWNER_USAGE: &str = "mmorpg-zone-host --world-owner INVITATION_DIRECTORY status | link | invite [HOURS] | revoke | approve CODE | deny CODE | remove CODE | forget CODE | share | stop";
+
+/// The owner's commands to the dedicated world serving `MMORPG_WORLD_INVITES` (#1353),
+/// over its loopback owner control; run them on the host's machine.
+fn world_owner(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+    use mmorpg_game_server::{dedicated_world::DedicatedWorld, guest_access::GuestDecision};
+    let usage = || ConfigError(format!("usage: {WORLD_OWNER_USAGE}"));
+    let text: Vec<&str> = arguments
+        .iter()
+        .map(|argument| argument.to_str().ok_or_else(usage))
+        .collect::<Result<_, _>>()?;
+    let [directory, action, rest @ ..] = text.as_slice() else {
+        return Err(usage().into());
+    };
+    let world = DedicatedWorld::open(std::path::Path::new(directory))
+        .map_err(|error| ConfigError(error.to_string()))?;
+    let failed = |error: Box<dyn Error + Send + Sync>| ConfigError(error.to_string());
+    match (*action, rest) {
+        ("status", []) => {
+            let status = world.status().map_err(failed)?;
+            println!("{}", serde_json::to_string_pretty(&status)?);
+        }
+        ("link", []) => {
+            let status = world.status().map_err(failed)?;
+            let link = status.invitation.ok_or_else(|| {
+                ConfigError(status.problem.unwrap_or_else(|| {
+                    "The world has no registered link yet; check status again shortly.".into()
+                }))
+            })?;
+            println!("{link}");
+        }
+        ("invite", hours) => {
+            let hours = match hours {
+                [] => mmorpg_game_server::invitation::DEFAULT_INVITATION_SECONDS / 3_600,
+                [hours] => hours.parse().map_err(|_| usage())?,
+                _ => return Err(usage().into()),
+            };
+            world
+                .invite(u64::saturating_mul(hours, 3_600))
+                .map_err(failed)?;
+            let status = world.status().map_err(failed)?;
+            eprintln!(
+                "New guests may ask to join for {hours} h; approve each one's code with `approve CODE`."
+            );
+            match status.invitation {
+                Some(link) => println!("{link}"),
+                None => eprintln!("The world link is not registered yet; run `link` shortly."),
+            }
+        }
+        ("revoke", []) => {
+            world.revoke().map_err(failed)?;
+            eprintln!("New guests are refused; admitted guests keep their access.");
+        }
+        ("share", []) => world.share().map_err(failed)?,
+        ("stop", []) => world.stop().map_err(failed)?,
+        (word, [code]) => {
+            let decision = GuestDecision::parse(word).ok_or_else(usage)?;
+            let key = world.decide(code, decision).map_err(failed)?;
+            eprintln!("{word}: guest {}", &key[..12]);
+        }
+        _ => return Err(usage().into()),
+    }
+    Ok(())
 }
 
 async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
@@ -104,7 +175,18 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
     let route_prefix =
         BrowserRoutePrefix::new(read_string("MMORPG_ROUTE_PREFIX", DEFAULT_ROUTE_PREFIX)?)?;
     let bind_ip = parse_bind_ip(read_optional_string("MMORPG_BIND_IP")?.as_deref())?;
-    if env::var_os("MMORPG_PERSISTENCE_MODE").is_some() {
+    // A dedicated world's invitation (#1353): guests join through its link, and the
+    // durable host refuses unauthenticated character claims.
+    let invites = read_optional_path("MMORPG_WORLD_INVITES")?;
+    let durable = env::var_os("MMORPG_PERSISTENCE_MODE").is_some()
+        || env::var_os("MMORPG_HANDOFF_DATABASE_URL").is_some();
+    if invites.is_some() && !durable {
+        return Err(ConfigError(
+            "MMORPG_WORLD_INVITES needs the durable host (MMORPG_PERSISTENCE_MODE or MMORPG_HANDOFF_DATABASE_URL)".into(),
+        )
+        .into());
+    }
+    if env::var_os("MMORPG_PERSISTENCE_MODE").is_some() && invites.is_none() {
         require_claim_acknowledgement(
             bind_ip,
             read_string("MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS", "")? == "1",
@@ -113,14 +195,74 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
     eprintln!(
         "Zone host serving on {bind_ip} (WebTransport UDP {port}, status TCP {status_port})."
     );
-    if !bind_ip.is_loopback() {
+    if invites.is_some() {
+        eprintln!(
+            "World invitations: guests join through the owner's link; unauthenticated character claims are refused."
+        );
+    } else if !bind_ip.is_loopback() {
         eprintln!(
             "Reachable beyond this machine: character claims are unauthenticated until account authentication exists."
         );
     }
 
     let (shutdown_sender, shutdown_receiver) = mpsc::channel(4);
+    let mut world_owner = match &invites {
+        Some(directory) => {
+            let mut owner =
+                mmorpg_game_server::dedicated_world::DedicatedWorldOwner::acquire(directory)
+                    .map_err(|error| ConfigError(error.to_string()))?;
+            owner
+                .serve_control(shutdown_sender.clone())
+                .map_err(|error| ConfigError(error.to_string()))?;
+            eprintln!(
+                "Owner control: mmorpg-zone-host --world-owner {} status",
+                directory.display()
+            );
+            Some(owner)
+        }
+        None => None,
+    };
+    let invites = world_owner.as_ref().map(|owner| owner.managed.clone());
     install_shutdown_forwarder(shutdown_sender)?;
+    let served = serve_selected_host(
+        zone_ids,
+        port,
+        status_port,
+        reconnect_grace_ticks,
+        drain_grace_ms,
+        certificate_pem,
+        private_key_pem,
+        recovery_directory,
+        character_directory,
+        route_prefix,
+        bind_ip,
+        invites,
+        shutdown_receiver,
+    )
+    .await;
+    // The owner control and its directory lock outlive the final checkpoint.
+    world_owner.take();
+    served
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn serve_selected_host(
+    zone_ids: Vec<ZoneId>,
+    port: u16,
+    status_port: u16,
+    reconnect_grace_ticks: u64,
+    drain_grace_ms: u64,
+    certificate_pem: PathBuf,
+    private_key_pem: PathBuf,
+    recovery_directory: Option<PathBuf>,
+    character_directory: Option<PathBuf>,
+    route_prefix: BrowserRoutePrefix,
+    bind_ip: IpAddr,
+    #[cfg_attr(not(feature = "postgres"), allow(unused_variables))] invites: Option<
+        mmorpg_game_server::hosted_access::ManagedWorld,
+    >,
+    shutdown_receiver: mpsc::Receiver<()>,
+) -> Result<(), Box<dyn Error>> {
     let transport_config = MatchHostWebTransportConfig {
         bind_ip: Some(bind_ip),
         port,
@@ -137,7 +279,9 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
         if character_directory.is_some() || recovery_directory.is_some() {
             return Err(ConfigError("PostgreSQL persistence cannot be combined with file character/recovery directories".into()).into());
         }
-        eprintln!("PostgreSQL persistence selected; character claims are unauthenticated.");
+        if invites.is_none() {
+            eprintln!("PostgreSQL persistence selected; character claims are unauthenticated.");
+        }
         // Cross-zone handoff (#1139) when this host has a transfer link.
         let handoff = match read_optional_string("MMORPG_TRANSFER_LINK")? {
             Some(link_address) => {
@@ -163,6 +307,7 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
             zone_ids,
             reconnect_grace_ticks,
             handoff,
+            invites,
             transport_config,
             status_config,
             shutdown_receiver,
@@ -212,6 +357,7 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
             )?),
             confirmed_stopped: read_string("MMORPG_CONFIRM_SOURCE_STOPPED", "")? == "1",
             checkpoint_directory,
+            invites,
         };
         mmorpg_game_server::handoff_host::serve_handoff_character_host(
             config,
