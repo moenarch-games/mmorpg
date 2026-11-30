@@ -238,10 +238,14 @@ fn health_follows_the_gear_maximum_and_never_falls_below_one() {
         assert_eq!(health(&zone), [expected, base], "from {current}");
     }
 
-    // Recovery bounds health by the gear-aware maximum.
+    // Recovery bounds health by the gear-aware maximum. A snapshot saved before #1370 may hold the
+    // retired physique's +2 %: that is capped at the maximum, never refused or healed; more fails.
     let zone = restored(starter_bag(), &[TUNIC], None);
     let mut state = zone.snapshot().unwrap();
     state.players[0].combat.health = base + 11;
+    let capped = ZoneSimulation::from_snapshot(state.clone(), Arc::clone(zone.content())).unwrap();
+    assert_eq!(health(&capped), [base + 10, base + 10]);
+    state.players[0].combat.health = (base + 10) * 103 / 100 + 1;
     assert!(ZoneSimulation::from_snapshot(state.clone(), Arc::clone(zone.content())).is_err());
     state.players[0].combat.health = base + 10;
     state.players[0].equipment = Equipment::default();
