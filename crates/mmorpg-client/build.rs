@@ -347,7 +347,7 @@ fn body_bundle(characters: &Path) {
         write(
             "body_bundle.rs",
             characters,
-            "pub const BODY: &str = \"\";\n".into(),
+            "pub const BODY: &str = \"\";\npub const APPEARANCE: &str = \"\";\n".into(),
             Vec::new(),
         );
         return;
@@ -364,10 +364,18 @@ fn body_bundle(characters: &Path) {
         .map(|name| format!("{BODY}/{name}"))
         .collect();
     let path = body.gltf(BODY, "default");
+    // Its `humanoid-appearance`: the eyebrows that follow the hair tint, and the tints.
+    let appearance = directory
+        .join(format!("{BODY}.default.humanoid-appearance.json"))
+        .canonicalize()
+        .unwrap_or_else(|_| panic!("{BODY} carries its humanoid-appearance"));
     write(
         "body_bundle.rs",
         characters,
-        format!("pub const BODY: &str = {path:?};\n"),
+        format!(
+            "pub const BODY: &str = {path:?};\npub const APPEARANCE: &str = include_str!({:?});\n",
+            appearance.display().to_string()
+        ),
         files,
     );
 }

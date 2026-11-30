@@ -29,13 +29,30 @@ pub struct DrawTexture {
     /// Unique per imported image; draws sharing it share the upload.
     pub id: u32,
     pub data: Arc<render_engine::material::TextureData>,
-    /// The glTF material's `roughnessFactor`; the surface is dielectric.
+    /// The glTF material's `roughnessFactor`.
     pub roughness: f32,
+    /// Its metalness: 0 for an animal's hide, a garment layer's library `metallic` (1 for
+    /// the metal family, #1338).
+    pub metallic: f32,
+    /// Its tangent-space normal map (a garment texture layer's, #1338), drawn when the mesh
+    /// has tangents.
+    pub normal: Option<NormalTexture>,
+}
+
+/// A linear tangent-space normal map (OpenGL convention), uploaded once by `id`.
+#[derive(Clone, Debug)]
+pub struct NormalTexture {
+    /// Unique per imported image, from the same counter as [`DrawTexture::id`].
+    pub id: u32,
+    pub data: Arc<render_engine::material::TextureData>,
 }
 
 impl PartialEq for DrawTexture {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && self.roughness.to_bits() == other.roughness.to_bits()
+        self.id == other.id
+            && self.roughness.to_bits() == other.roughness.to_bits()
+            && self.metallic.to_bits() == other.metallic.to_bits()
+            && self.normal.as_ref().map(|n| n.id) == other.normal.as_ref().map(|n| n.id)
     }
 }
 
@@ -106,10 +123,18 @@ impl DrawSkin {
             .collect();
         let mut attributes = mesh.attributes().clone();
         if let Some(normals) = &mut attributes.normals {
-            for (n, (j, w)) in normals.iter_mut().zip(influences) {
+            for (n, (j, w)) in normals.iter_mut().zip(influences.clone()) {
                 let b = blend(*n, j, w, 0.);
                 let len = (b.x * b.x + b.y * b.y + b.z * b.z).sqrt().max(1e-6);
                 *n = Vec3::new(b.x / len, b.y / len, b.z / len);
+            }
+        }
+        // A normal-mapped garment's tangents turn with it; the bitangent sign stays.
+        if let Some(tangents) = &mut attributes.tangents {
+            for (t, (j, w)) in tangents.iter_mut().zip(influences) {
+                let b = blend(Vec3::new(t.x, t.y, t.z), j, w, 0.);
+                let len = (b.x * b.x + b.y * b.y + b.z * b.z).sqrt().max(1e-6);
+                *t = three_d_core::Tangent4::new(b.x / len, b.y / len, b.z / len, t.w);
             }
         }
         three_d_core::Mesh::with_attributes(positions, mesh.indices().to_vec(), attributes)

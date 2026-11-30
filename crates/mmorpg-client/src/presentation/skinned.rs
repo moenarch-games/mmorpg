@@ -2,7 +2,7 @@
 //! into joint palettes on the CPU. Each figure draws its model's shared bind-pose meshes with its
 //! palette, which the renderer skins on the GPU (#595); picking poses a clicked body itself.
 //! Presentation only; the authoritative body box still comes from content.
-use crate::world::{DrawMaterial, DrawSkin, DrawTexture, Influences, SceneDraw};
+use crate::world::{DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture, SceneDraw};
 use mmorpg_presentation::units::{
     chores::Chore,
     imported::{
@@ -23,7 +23,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 use strum::VariantArray;
-use three_d_core::{Color3, Mesh, Vec2, Vec3, VertexAttributes};
+use three_d_core::{Color3, Mesh, Tangent4, Vec2, Vec3, VertexAttributes};
 
 #[cfg(test)]
 mod blade_sweeps;
@@ -65,6 +65,18 @@ fn sample(image: &gltf::image::Data, [u, v]: [f32; 2]) -> [f32; 3] {
 
 /// `image` as an sRGB RGBA8 texture with its mip chain, for per-fragment sampling (#1001).
 fn texture_data(image: &gltf::image::Data) -> Option<render_engine::material::TextureData> {
+    rgba_texture(image, render_engine::wgpu::TextureFormat::Rgba8UnormSrgb)
+}
+
+/// `image` as a linear RGBA8 texture with its mip chain: a normal map (#1338).
+fn linear_texture_data(image: &gltf::image::Data) -> Option<render_engine::material::TextureData> {
+    rgba_texture(image, render_engine::wgpu::TextureFormat::Rgba8Unorm)
+}
+
+fn rgba_texture(
+    image: &gltf::image::Data,
+    format: render_engine::wgpu::TextureFormat,
+) -> Option<render_engine::material::TextureData> {
     use gltf::image::Format as F;
     let rgba = match image.format {
         F::R8G8B8A8 => image.pixels.clone(),
@@ -82,7 +94,7 @@ fn texture_data(image: &gltf::image::Data) -> Option<render_engine::material::Te
         image.width,
         image.height,
         rgba,
-        render_engine::wgpu::TextureFormat::Rgba8UnormSrgb,
+        format,
     ))
 }
 
@@ -361,6 +373,9 @@ struct Primitive {
     /// Its base-colour texture when sampled per fragment (an animal, #1001); `colors` then hold
     /// only the colour factor.
     texture: Option<DrawTexture>,
+    /// Per-vertex tangents (xyz, w the bitangent sign) for the texture's normal map: a merged
+    /// garment's (#1338); empty otherwise.
+    tangents: Arc<[[f32; 4]]>,
 }
 
 /// One named morph target of a primitive: per-vertex position and normal offsets.
@@ -586,6 +601,8 @@ impl Model {
                             id,
                             data,
                             roughness: pbr.roughness_factor(),
+                            metallic: 0.,
+                            normal: None,
                         })
                     });
                 let texture = texture.filter(|_| sampled.is_none());
@@ -646,6 +663,7 @@ impl Model {
                     uvs,
                     targets,
                     texture: sampled,
+                    tangents: Arc::from([]),
                 });
             }
         }
@@ -1054,7 +1072,15 @@ impl Model {
                                 .texture
                                 .as_ref()
                                 .map(|_| p.uvs.iter().map(|uv| Vec2::new(uv[0], uv[1])).collect()),
-                            ..Default::default()
+                            // A normal-mapped texture's frame (a merged garment's, #1338).
+                            tangents: (p.texture.as_ref().is_some_and(|t| t.normal.is_some())
+                                && p.tangents.len() == p.positions.len())
+                            .then(|| {
+                                p.tangents
+                                    .iter()
+                                    .map(|t| Tangent4::new(t[0], t[1], t[2], t[3]))
+                                    .collect()
+                            }),
                         },
                     )
                     .ok()?;
@@ -1254,10 +1280,18 @@ impl Model {
 
     /// Recolours the `names` materials by a linear base colour factor, like the browser's tint.
     fn tint(&mut self, names: &[String], factor: [f32; 3]) {
+        self.tint_nodes(None, names, factor);
+    }
+
+    /// [`Self::tint`] on the primitives of the glTF `nodes` only (all with None): the body's
+    /// eyebrows, which follow the hair tint (#1338).
+    fn tint_nodes(&mut self, nodes: Option<&[String]>, names: &[String], factor: [f32; 3]) {
         self.changed();
         let factor = factor.map(srgb);
         for p in &mut self.primitives {
-            if p.material.as_ref().is_some_and(|name| names.contains(name)) {
+            let in_node =
+                nodes.is_none_or(|nodes| p.node.as_ref().is_some_and(|n| nodes.contains(n)));
+            if in_node && p.material.as_ref().is_some_and(|name| names.contains(name)) {
                 for c in &mut p.colors {
                     *c = Color3::new(c.r * factor[0], c.g * factor[1], c.b * factor[2]);
                 }

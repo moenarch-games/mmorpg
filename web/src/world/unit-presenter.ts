@@ -70,9 +70,10 @@ export type CrossbowCarry = { leftHand: boolean; crank: boolean; bolt: "hand" | 
 export type ChoreCarry = { item: string; socket: string };
 /**
  * A class starter outfit (asset-tooling #379, the shared `Outfit`): the `class.<id>` appearance
- * preset and the armour sockets whose outfit pieces the viewer's equipped drops replace.
+ * preset, the armour sockets whose outfit pieces the viewer's equipped drops replace, and those drops' catalog
+ * item ids, which the garment library dresses (#1338 f).
  */
-export type ClassOutfit = { preset: string; replaced: readonly string[] };
+export type ClassOutfit = { preset: string; replaced: readonly string[]; drops: readonly number[] };
 
 /** Where a presented unit stands, in metres and radians. */
 export type PresentedUnit = {
@@ -731,12 +732,12 @@ export class SharedUnits {
     return color;
   }
 
-  /** A class outfit, `preset;socket,socket`, parsed once per interned string. */
+  /** A class outfit, `preset;socket,socket;item,item`, parsed once per interned string. */
   #outfit(id: number): ClassOutfit {
     let outfit = this.#outfits.get(id);
     if (!outfit) {
-      const [preset, sockets] = this.#strings[id]!.split(";") as [string, string];
-      outfit = { preset, replaced: sockets === "" ? [] : sockets.split(",") };
+      const [preset, sockets, drops] = this.#strings[id]!.split(";") as [string, string, string];
+      outfit = { preset, replaced: sockets === "" ? [] : sockets.split(","), drops: drops === "" ? [] : drops.split(",").map(Number) };
       this.#outfits.set(id, outfit);
     }
     return outfit;

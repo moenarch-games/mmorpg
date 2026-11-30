@@ -190,11 +190,6 @@ export function figureScale(height: number): number {
   return generated.figureScale(height);
 }
 
-/** Whether a player of class `classId` (empty: unclassed) is dressed from the garment library (#1332). */
-export function wearsGarments(classId: string): boolean {
-  return generated.wearsGarments(classId);
-}
-
 /**
  * A unit's own seeded variation of the preset `id` (asset-tooling #380) over `appearance`: the
  * same man the native client draws; call after the module loaded.

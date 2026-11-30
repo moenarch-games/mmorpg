@@ -9,10 +9,10 @@
 //! draw from its texture array. Without the body or the kit, players keep the Ranger figure.
 
 use super::{
-    Color3, DrawTexture, Kind, M4, Model, Primitive, bundle_glb, next_texture_id, ranger_clips,
-    ranger_secondary, srgb, texture_data,
+    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb,
+    linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
 };
-use mmorpg_core::PlayerClass;
+use mmorpg_core::{ItemId, PlayerClass};
 use mmorpg_presentation::units::garments::{
     self, AppearanceCache, Grouping, Library, SourcePrimitive, SourceScene, SourceTarget,
 };
@@ -52,14 +52,35 @@ fn library() -> Option<&'static Library> {
 fn body() -> &'static Model {
     static BODY: OnceLock<Model> = OnceLock::new();
     BODY.get_or_init(|| {
-        Model::parse_with_clips(
+        let mut body = Model::parse_with_clips(
             &bundle_glb(body_bundle::BODY, body_bundle::FILES),
             Kind::Ranger.clips().idle,
             Some(ranger_clips()),
             false,
         )
         .expect("the embedded body is valid glTF")
-        .with_secondary(ranger_secondary())
+        .with_secondary(ranger_secondary());
+        // The eyebrows' material is the tintable (near-white) hair texture: they follow the
+        // starter hair's brown, as the native hair does and the browser tints both.
+        let appearance: serde_json::Value =
+            serde_json::from_str(body_bundle::APPEARANCE).unwrap_or_default();
+        let brows = &appearance["eyebrows"];
+        let brown = appearance["tints"]
+            .as_array()
+            .and_then(|tints| tints.iter().find(|tint| tint["id"] == "tint.brown"))
+            .and_then(|tint| tint["baseColorFactor"].as_array())
+            .map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap_or(1.) as f32));
+        if brows["followsHairTint"] == true
+            && let Some(brown) = brown
+        {
+            let nodes = super::strings(&brows["nodes"]);
+            body.tint_nodes(
+                Some(&nodes),
+                &super::strings(&brows["tintMaterials"]),
+                brown,
+            );
+        }
+        body
     })
 }
 
@@ -197,10 +218,20 @@ fn layers(library: &Library, family: &str) -> Layers {
                     let material = document.materials().find(|m| m.name() == Some(id))?;
                     let info = material.pbr_metallic_roughness().base_color_texture()?;
                     let image = &images[info.texture().source().index()];
+                    // The layer's normal map, drawn in the merge's tangent frame.
+                    let normal = material.normal_texture().and_then(|normal| {
+                        let image = &images[normal.texture().source().index()];
+                        Some(NormalTexture {
+                            id: next_texture_id(),
+                            data: Arc::new(linear_texture_data(image)?),
+                        })
+                    });
                     Some(DrawTexture {
                         id: next_texture_id(),
                         data: Arc::new(texture_data(image)?),
                         roughness: library.texture(family, id).map_or(0.9, |t| t.roughness),
+                        metallic: library.texture(family, id).map_or(0., |t| t.metallic),
+                        normal,
                     })
                 })
                 .collect();
@@ -233,32 +264,38 @@ pub(in crate::presentation) fn work() -> garments::CacheWork {
         .work()
 }
 
-/// A player of class `class` (None: unclassed) dressed from the library under the viewer's
-/// headwear choice `hat` (None for everyone else): the man's body wearing the merged garments.
-/// None when the look is not in the library or the body or kit is missing.
+/// A player of class `class` (None: unclassed) with the armour `drops` equipped (the viewer's,
+/// head to feet) dressed from the library under the viewer's headwear choice `hat` (None for
+/// everyone else): the man's body wearing the merged garments. None when the class or a drop
+/// is not in the library or the body or kit is missing.
 pub(in crate::presentation) fn dressed(
     class: Option<PlayerClass>,
+    drops: [Option<ItemId>; 4],
     hat: Option<Option<Hat>>,
 ) -> Option<Dressed> {
     // Each ask resolves once: a frame then costs one lookup per player, not a resolve.
-    type Ask = (Option<u8>, Option<Option<&'static str>>);
+    type Ask = (Option<u8>, [Option<u32>; 4], Option<Option<&'static str>>);
     static ASKED: OnceLock<Mutex<HashMap<Ask, Option<Dressed>>>> = OnceLock::new();
     let ask = (
         class.map(PlayerClass::code),
+        drops.map(|drop| drop.map(ItemId::get)),
         hat.map(|hat| hat.map(Hat::name)),
     );
     let mut asked = ASKED
         .get_or_init(Mutex::default)
         .lock()
         .expect("the dressed looks are not poisoned");
-    *asked.entry(ask).or_insert_with(|| dress(class, hat))
+    *asked.entry(ask).or_insert_with(|| dress(class, drops, hat))
 }
 
 /// Resolves and merges (or finds in the cache) the look [`dressed`] asks for.
-fn dress(class: Option<PlayerClass>, hat: Option<Option<Hat>>) -> Option<Dressed> {
+fn dress(
+    class: Option<PlayerClass>,
+    drops: [Option<ItemId>; 4],
+    hat: Option<Option<Hat>>,
+) -> Option<Dressed> {
     let library = library()?;
-    let outfit = garments::items::starter_outfit(class)?;
-    let worn = garments::items::dressed(outfit, hat);
+    let worn = garments::items::player_wardrobe(class, drops.into_iter().flatten(), hat)?;
     let resolved = garments::resolve(library, Figure::Male, &worn, &BTreeMap::new()).ok()?;
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
     let dressed = cache
@@ -340,6 +377,7 @@ fn dress(class: Option<PlayerClass>, hat: Option<Option<Hat>>) -> Option<Dressed
                         })
                         .collect(),
                     uvs: part.uvs.into(),
+                    tangents: part.tangents.into(),
                     targets: Arc::from([]),
                     texture,
                     positions: part.positions,
@@ -361,6 +399,8 @@ fn dress(class: Option<PlayerClass>, hat: Option<Option<Hat>>) -> Option<Dressed
 mod tests {
     use super::*;
 
+    const NO_DROPS: [Option<ItemId>; 4] = [None; 4];
+
     /// The Ranger on the man's body: the garments' families drawn as a few primitives instead
     /// of the covered regions, merged once per look and shared after.
     #[test]
@@ -377,22 +417,23 @@ mod tests {
         }
         // Advisory only (no timing gates correctness): a look's first merge, its scenes and
         // textures decoded already, is the cost of an equipment change.
-        let _ = dressed(Some(PlayerClass::Ranger), Some(Some(Hat::Cap)));
+        let _ = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(Some(Hat::Cap)));
         let started = std::time::Instant::now();
-        let hooded = dressed(Some(PlayerClass::Ranger), None).expect("the Ranger is dressed");
+        let hooded =
+            dressed(Some(PlayerClass::Ranger), NO_DROPS, None).expect("the Ranger is dressed");
         eprintln!(
             "garment re-merge: {:.2} ms",
             started.elapsed().as_secs_f64() * 1e3
         );
-        let again = dressed(None, Some(Some(Hat::Hood))).expect("the unclassed look is dressed");
+        let again =
+            dressed(None, NO_DROPS, Some(Some(Hat::Hood))).expect("the unclassed look is dressed");
         assert!(
             std::ptr::eq(hooded.model, again.model),
             "one look, one merge"
         );
         assert!(hooded.hair_forced_off);
-        let bare = dressed(Some(PlayerClass::Ranger), Some(None)).expect("bare-headed");
+        let bare = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None)).expect("bare-headed");
         assert!(!bare.hair_forced_off);
-        assert!(dressed(Some(PlayerClass::Warden), None).is_none());
         // Three looks (capped, hooded, bare-headed), each merged at most once whatever asked first.
         assert!(work().merges <= 3);
         let garments: Vec<_> = hooded
@@ -408,6 +449,35 @@ mod tests {
         // Wool, leather and iron: one draw per family with one texture layer each.
         assert_eq!(garments.len(), 3);
         assert!(garments.iter().all(|p| p.texture.is_some()));
+        // The metal family draws as metal, cloth and leather as dielectrics.
+        let metallic = |family: &str| {
+            garments
+                .iter()
+                .find(|p| p.material.as_deref() == Some(family))
+                .and_then(|p| p.texture.as_ref())
+                .map(|t| t.metallic)
+        };
+        assert_eq!((metallic("cloth"), metallic("metal")), (Some(0.), Some(1.)));
+        // The eyebrows follow the starter hair's brown, not the white of the tintable texture.
+        let brows: Vec<_> = hooded
+            .model
+            .primitives
+            .iter()
+            .filter(|p| p.node.as_deref() == Some("Eyebrows"))
+            .flat_map(|p| &p.colors)
+            .collect();
+        assert!(!brows.is_empty(), "the body draws its eyebrows");
+        let shade = brows.iter().map(|c| c.r + c.g + c.b).sum::<f32>() / (3. * brows.len() as f32);
+        assert!(shade < 0.5, "the eyebrows are tinted (mean {shade})");
+        // Each layer's normal map, drawn in the merge's tangent frame.
+        assert!(garments.iter().all(|p| {
+            p.texture.as_ref().is_some_and(|t| t.normal.is_some())
+                && p.tangents.len() == p.positions.len()
+        }));
+        let bind = hooded.model.binds()[hooded.model.primitives.len() - 1]
+            .as_ref()
+            .expect("the last garment part uploads");
+        assert!(bind.mesh.attributes().tangents.is_some());
         assert!(
             hooded
                 .model
@@ -416,5 +486,62 @@ mod tests {
                 .all(|p| p.node.as_deref() != Some("body.torso")),
             "the tunic covers the torso"
         );
+    }
+
+    /// Every class, on both bodies, under every headwear choice and with every armour drop, is
+    /// in the library; the man merges each class's outfit into at most three garment draws per
+    /// material family's layers.
+    #[test]
+    fn every_class_and_drop_is_dressed_from_the_library() {
+        let Some(library) = library() else {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the humanoid body or garment library is not fetched: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the garment library is not fetched");
+            return;
+        };
+        let classes =
+            std::iter::once(None).chain((0..=u8::MAX).map_while(PlayerClass::from_code).map(Some));
+        let drops: Vec<ItemId> = garments::items::DROP_GARMENTS
+            .iter()
+            .map(|drop| drop.item)
+            .collect();
+        for class in classes {
+            for figure in [Figure::Male, Figure::Female] {
+                for hat in [
+                    None,
+                    Some(None),
+                    Some(Some(Hat::Hood)),
+                    Some(Some(Hat::Cap)),
+                ] {
+                    for drop in std::iter::once(None).chain(drops.iter().copied().map(Some)) {
+                        let worn = garments::items::player_wardrobe(class, drop, hat)
+                            .expect("every drop has a library look");
+                        if let Err(error) =
+                            garments::resolve(library, figure, &worn, &BTreeMap::new())
+                        {
+                            panic!("{class:?} {figure:?} {hat:?} {drop:?}: {error}");
+                        }
+                    }
+                }
+            }
+            let dressed = dressed(class, NO_DROPS, None)
+                .unwrap_or_else(|| panic!("the man dresses as {class:?}"));
+            let garments = dressed
+                .model
+                .primitives
+                .iter()
+                .filter(|p| {
+                    p.node
+                        .as_deref()
+                        .is_some_and(|n| n.starts_with("garments:"))
+                })
+                .count();
+            assert!(garments > 0, "{class:?} wears garments");
+        }
+        let plate = [None, Some(ItemId::new(16)), None, Some(ItemId::new(18))];
+        assert!(dressed(Some(PlayerClass::Ranger), plate, None).is_some());
     }
 }

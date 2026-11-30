@@ -104,12 +104,13 @@ fn garment_dress(characters: usize, looks: usize) -> DressWork {
         .iter()
         .map(|item| {
             format!(
-                r#"{{"id":"{0}","entry":"humanoid-clothing.{0}","slot":"{0}","zones":[{1}],
+                r#"{{"id":"{0}","entry":"humanoid-clothing.{0}","slot":"{2}","zones":[{1}],
                 "variants":[{{"figure":"humanoid.body.male","variant":"male","hides":["body.torso"]}}]}}"#,
                 item.mesh,
                 ZONES
                     .map(|zone| format!(r#"{{"id":"{zone}","family":"{zone}","material":"{zone}"}}"#))
-                    .join(",")
+                    .join(","),
+                item.slot,
             )
         })
         .collect();
@@ -148,7 +149,8 @@ fn garment_dress(characters: usize, looks: usize) -> DressWork {
     let (mut draws, mut most_draws, mut vertices) = (0, 0, 0);
     for character in 0..characters {
         let colour = COLOURS[character % looks];
-        let worn: Vec<Worn> = items::dressed(&items::RANGER_OUTFIT, None)
+        let worn: Vec<Worn> = items::wardrobe(&items::RANGER_OUTFIT, [], None)
+            .expect("the outfit has no drops")
             .into_iter()
             .map(|worn| worn.with_colour("cloth", colour))
             .collect();

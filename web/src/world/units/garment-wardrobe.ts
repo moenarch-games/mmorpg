@@ -19,8 +19,8 @@ import { garmentWardrobe, type GarmentWardrobeHandle } from "../wasm-runtime";
 /** The kit's directory under `characters/` (`garments::KIT`). */
 export const CLOTHING_KIT = "humanoid.clothing";
 
-/** A family's texture array and its material, shared by every character. */
-type FamilyLook = { material: THREE.MeshStandardMaterial; array: THREE.Texture };
+/** A family's texture arrays (base colour, and normal map when every layer has one) and its material, shared by every character. */
+type FamilyLook = { material: THREE.MeshStandardMaterial; array: THREE.Texture; normals: THREE.Texture | null };
 
 /** One key's uploaded parts, shared between the characters wearing it. */
 type Uploaded = { parts: { family: string; geometry: THREE.BufferGeometry }[]; users: number; hidden: string[]; forcesOff: string[] };
@@ -29,7 +29,7 @@ type Uploaded = { parts: { family: string; geometry: THREE.BufferGeometry }[]; u
 export type DressedLook = { key: string; hidden: readonly string[]; forcesOff: readonly string[]; meshes: THREE.SkinnedMesh[] };
 
 /** The marker a garment family's source material carries for {@link garmentLitMaterial}. */
-type GarmentUserData = { garmentArray?: THREE.Texture };
+type GarmentUserData = { garmentArray?: THREE.Texture; garmentNormals?: THREE.Texture | null };
 
 /**
  * The wardrobe: the library's descriptor and scenes, the family texture arrays and the uploaded merges. Scenes and
@@ -84,11 +84,11 @@ export class Wardrobe {
   readonly #readyLooks = new Set<string>();
 
   /** The garment scenes (`entry/variant`) a look wears: empty when its class is not in the library. */
-  scenesFor(figure: Sex, classId: string, hat: string | undefined): string[] {
-    const look = `${figure}|${classId}|${hat ?? ""}`;
+  scenesFor(figure: Sex, classId: string, drops: readonly number[], hat: string | undefined): string[] {
+    const look = `${figure}|${classId}|${drops.join(",")}|${hat ?? ""}`;
     let scenes = this.#lookScenes.get(look);
     if (!scenes) {
-      scenes = this.#wardrobe.scenesFor(figure, classId, hat);
+      scenes = this.#wardrobe.scenesFor(figure, classId, Uint32Array.from(drops), hat);
       this.#lookScenes.set(look, scenes);
     }
     return scenes;
@@ -98,10 +98,10 @@ export class Wardrobe {
    * Whether every scene and family array the look wears has loaded; the first ask starts them. False for good
    * when one failed: the look then keeps its Ranger figure.
    */
-  ready(figure: Sex, classId: string, hat: string | undefined): boolean {
-    const look = `${figure}|${classId}|${hat ?? ""}`;
+  ready(figure: Sex, classId: string, drops: readonly number[], hat: string | undefined): boolean {
+    const look = `${figure}|${classId}|${drops.join(",")}|${hat ?? ""}`;
     if (this.#readyLooks.has(look)) { return true; }
-    const scenes = this.scenesFor(figure, classId, hat);
+    const scenes = this.scenesFor(figure, classId, drops, hat);
     if (scenes.length === 0) { return false; }
     let ready = true;
     for (const id of [...scenes, ...this.#families.map((family) => `${family.entry}/${family.variant}`)]) {
@@ -158,14 +158,15 @@ export class Wardrobe {
   }
 
   /**
-   * Dresses `model` (a clone of the body `figure`) as class `classId` under headwear `hat` (the viewer's choice, or
-   * undefined for everyone else), shaped by `morphs`: the family meshes, bound to the model's own bones, and what
-   * they hide. Null when the look is not in the library or not loaded (see {@link ready}).
+   * Dresses `model` (a clone of the body `figure`) as class `classId` with the armour `drops` (catalog item ids)
+   * equipped under headwear `hat` (the viewer's choice, or undefined for everyone else), shaped by `morphs`: the
+   * family meshes, bound to the model's own bones, and what they hide. Null when the look is not in the library or
+   * not loaded (see {@link ready}).
    */
-  dress(model: THREE.Object3D, figure: Sex, classId: string, hat: string | undefined, morphs: Readonly<Record<string, number>>): DressedLook | null {
+  dress(model: THREE.Object3D, figure: Sex, classId: string, drops: readonly number[], hat: string | undefined, morphs: Readonly<Record<string, number>>): DressedLook | null {
     const rig = this.#rigs.get(figure);
-    if (!rig || !this.ready(figure, classId, hat)) { return null; }
-    const answer = this.#wardrobe.dress(figure, classId, hat, JSON.stringify(morphs));
+    if (!rig || !this.ready(figure, classId, drops, hat)) { return null; }
+    const answer = this.#wardrobe.dress(figure, classId, Uint32Array.from(drops), hat, JSON.stringify(morphs));
     if (answer === undefined) { return null; }
     const dressed = JSON.parse(answer) as { key: string; hidden: string[]; forcesOff: string[]; parts: { family: string; layer: number | null }[] };
     let uploaded = this.#uploads.get(dressed.key);
@@ -217,6 +218,7 @@ export class Wardrobe {
     const wardrobe = this.#wardrobe;
     geometry.setAttribute("position", new THREE.BufferAttribute(wardrobe.partFloats(key, part, "position"), 3));
     geometry.setAttribute("normal", new THREE.BufferAttribute(wardrobe.partFloats(key, part, "normal"), 3));
+    geometry.setAttribute("tangent", new THREE.BufferAttribute(wardrobe.partFloats(key, part, "tangent"), 4));
     geometry.setAttribute("uv", new THREE.BufferAttribute(wardrobe.partFloats(key, part, "uv"), 2));
     geometry.setAttribute("color", new THREE.BufferAttribute(wardrobe.partFloats(key, part, "color"), 3));
     geometry.setAttribute("garmentLayer", new THREE.BufferAttribute(wardrobe.partFloats(key, part, "layer"), 1));
@@ -276,25 +278,31 @@ function concat(attributes: readonly (THREE.BufferAttribute | THREE.InterleavedB
 }
 
 /**
- * A family's texture array from its textures entry: one quad per texture whose material is named after it, its base
- * colour map a layer (KTX2, all of one format), stacked level by level into one compressed array texture.
+ * A family's texture arrays from its textures entry: one quad per texture whose material is named after it, its base
+ * colour and normal maps a layer each (KTX2, all of one format), stacked level by level into one compressed array
+ * texture per map. The normal array is left out (and the family drawn without one) when a layer has no normal map.
  */
 function familyLook(scene: THREE.Object3D, family: { id: string; textures: string[]; roughness: number; metallic: number }): FamilyLook {
-  const maps = new Map<string, THREE.Texture>();
+  const maps = new Map<string, THREE.MeshStandardMaterial>();
   scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) { return; }
     const material = object.material as THREE.MeshStandardMaterial;
-    if (material.map) { maps.set(material.name, material.map); }
+    if (material.map) { maps.set(material.name, material); }
   });
-  const layers = family.textures.map((id) => {
-    const map = maps.get(id);
-    if (!map) { throw new Error(`The ${family.id} textures have no ${id}.`); }
-    return map;
+  const sources = family.textures.map((id) => {
+    const source = maps.get(id);
+    if (!source?.map) { throw new Error(`The ${family.id} textures have no ${id}.`); }
+    return source;
   });
-  const array = textureArray(layers);
+  const array = textureArray(sources.map((source) => source.map!));
+  const normalMaps = sources.map((source) => source.normalMap);
+  const normals = normalMaps.every((map) => map !== null) ? textureArray(normalMaps as THREE.Texture[]) : null;
   const material = new THREE.MeshStandardMaterial({ name: `garments.${family.id}`, vertexColors: true, roughness: family.roughness, metalness: family.metallic });
+  // `LitMaterial.fromGltf` turns a normal map on from the source's: the patched shader samples it as the array.
+  material.normalMap = normals;
   (material.userData as GarmentUserData).garmentArray = array;
-  return { material, array };
+  (material.userData as GarmentUserData).garmentNormals = normals;
+  return { material, array, normals };
 }
 
 /** `layers` (equal size and format) as one array texture, level by level. */
@@ -358,25 +366,35 @@ export function isGarmentMaterial(material: THREE.Material): boolean {
 
 /**
  * A unit's own `LitMaterial` for a garment family: the family's texture array sampled at the vertex's layer and UV
- * (in tiles), times the vertex's palette colour (`vColor`), lit like any other.
+ * (in tiles), times the vertex's palette colour (`vColor`), and its normal array at the same layer and UV applied in
+ * the merge's tangent frame (`tangent`), lit like any other.
  */
 export function garmentLitMaterial(source: THREE.Material): LitMaterial {
-  const array = (source.userData as GarmentUserData).garmentArray;
+  const { garmentArray: array, garmentNormals: normals } = source.userData as GarmentUserData;
   const material = LitMaterial.fromGltf(source);
   if (!array) { return material; }
   (material as unknown as THREE.ShaderMaterial).uniforms.garmentAlbedo = { value: array };
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace("void main() {", `in float garmentLayer;
+    shader.vertexShader = replaced(shader.vertexShader, "void main() {", `in float garmentLayer;
 flat out float vGarmentLayer;
 void main() {
     vGarmentLayer = garmentLayer;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("MaterialSample sampleMaterial() {", `flat in float vGarmentLayer;
+    shader.fragmentShader = replaced(replaced(shader.fragmentShader, "MaterialSample sampleMaterial() {", `flat in float vGarmentLayer;
 uniform highp sampler2DArray garmentAlbedo;
-MaterialSample sampleMaterial() {`)
-      .replace("    m.baseColor = vColor * baseColor;", `    m.baseColor = vColor * baseColor;
+MaterialSample sampleMaterial() {`), "    m.baseColor = vColor * baseColor;", `    m.baseColor = vColor * baseColor;
     m.baseColor.rgb *= texture(garmentAlbedo, vec3(vUv, vGarmentLayer)).rgb;`);
+    if (normals) {
+      // `normalMapTexture` (bound to the normal array by `fromGltf`) becomes the family's array, read at the layer.
+      shader.fragmentShader = replaced(replaced(shader.fragmentShader, "uniform sampler2D normalMapTexture;", "uniform highp sampler2DArray normalMapTexture;"),
+        "texture(normalMapTexture, vUv)", "texture(normalMapTexture, vec3(vUv, vGarmentLayer))");
+    }
   };
-  material.customProgramCacheKey = () => "garment-array";
+  material.customProgramCacheKey = () => (normals ? "garment-array-normals" : "garment-array");
   return material;
+}
+
+/** `source` with its one `from` replaced; throws when three-lighting's shader no longer has it. */
+function replaced(source: string, from: string, to: string): string {
+  if (!source.includes(from)) { throw new Error(`The garment shader patch expected \`${from}\` in LitMaterial's shader.`); }
+  return source.replace(from, to);
 }

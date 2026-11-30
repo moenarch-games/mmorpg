@@ -2,7 +2,7 @@
 //! it is.
 
 use super::GreatWeapon;
-use mmorpg_core::{Equipment, EquipmentSlot, NamedWeapon, PlayerClass, WeaponFamily};
+use mmorpg_core::{Equipment, EquipmentSlot, ItemId, NamedWeapon, PlayerClass, WeaponFamily};
 use strum::VariantArray;
 
 /// What an imported humanoid carries in its sockets: the class weapons and props (#156, #244,
@@ -576,9 +576,9 @@ pub const DROP_ARMOR_OUTFIT: &str = "outfit.knight";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Outfit {
     pub class: PlayerClass,
-    /// Which of [`ARMOR_SOCKETS`] hold an equipped item. Only the viewer's equipment is
+    /// The item equipped in each of [`ARMOR_SOCKETS`]' slots. Only the viewer's equipment is
     /// projected, so everyone else wears the starter outfit whole.
-    pub worn: [bool; 4],
+    pub items: [Option<ItemId>; 4],
 }
 
 impl Outfit {
@@ -587,9 +587,14 @@ impl Outfit {
     pub fn new(class: PlayerClass, equipment: Option<&Equipment>) -> Self {
         Self {
             class,
-            worn: ARMOR_SOCKETS
-                .map(|(slot, _)| equipment.is_some_and(|equipment| equipment.item(slot).is_some())),
+            items: ARMOR_SOCKETS
+                .map(|(slot, _)| equipment.and_then(|equipment| equipment.item(slot))),
         }
+    }
+
+    /// The equipped armour drops, head to feet.
+    pub fn drops(self) -> impl Iterator<Item = ItemId> {
+        self.items.into_iter().flatten()
     }
 
     /// The bundle's `humanoid-appearance.presets` id.
@@ -611,8 +616,8 @@ impl Outfit {
     pub fn replaced(self) -> Vec<&'static str> {
         ARMOR_SOCKETS
             .iter()
-            .zip(self.worn)
-            .filter(|(_, worn)| *worn)
+            .zip(self.items)
+            .filter(|(_, item)| item.is_some())
             .flat_map(|((_, sockets), _)| sockets.iter().copied())
             .collect()
     }
