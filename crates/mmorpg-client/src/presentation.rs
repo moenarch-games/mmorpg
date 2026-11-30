@@ -705,15 +705,13 @@ impl Presentation {
                     imported.tint,
                 ));
             }
-            // A resident's chore item rides its socket on its routine (#904).
+            // A resident's chore item rides its socket on its routine (#904); a player's carried
+            // load rides its own body's socket at the man's world size (#1077, #1371).
             if let Some(chore) = imported.animation.carry.chore.filter(|_| ranger)
-                && let Some(item) = skinned::Equipment::chore(
-                    imported.resident.map_or(
-                        mmorpg_presentation::units::imported::Figure::Male,
-                        mmorpg_presentation::units::imported::Resident::figure,
-                    ),
-                    chore,
-                )
+                && let Some(item) = match imported.resident {
+                    Some(resident) => skinned::Equipment::chore(resident.figure(), chore),
+                    None => skinned::Equipment::player_chore(figure, chore),
+                }
             {
                 body.extend(item.draws_swung(
                     &format!("{}-chore", imported.id),
@@ -1322,7 +1320,10 @@ fn dressed(
                 Default::default(),
             ));
         }
-        if let Some(items) = hat.flatten().and_then(skinned::Equipment::headwear) {
+        if let Some(items) = hat
+            .flatten()
+            .and_then(|hat| skinned::Equipment::headwear_on(player_look.figure, hat))
+        {
             body.extend(items.draws(
                 &format!("{}-head", imported.id),
                 asset,

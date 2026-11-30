@@ -37,7 +37,7 @@ describe("the mmorpg-wasm wire boundary (#541)", () => {
     // The view carries the viewer's own state and sheets; its units cross packed, and of the events only its panels' feedback (#1084).
     const { units: _units, frame, feedback, ...page } = decoded;
     const { entities, events, chat: _chat, pieces: _pieces, seals: _seals, wards: _wards, summoned: _summoned, traps: _traps,
-      projectiles: _projectiles, debris: _debris, loads: _loads, ...expected } = sent;
+      projectiles: _projectiles, debris: _debris, loads: _loads, looks: _looks, ...expected } = sent;
     expect(page).toEqual({ ...expected, stats: null, party: null, depthsLoot: null });
     expect(entitiesOf(decoded)).toEqual(entities);
     expect(feedback).toEqual(events);

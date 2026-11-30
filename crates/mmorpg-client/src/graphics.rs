@@ -2176,6 +2176,13 @@ mod tests {
         };
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
+        // `MMORPG_APPEARANCE_CLASS` (a class code) dresses them in another class: 0 the Warden,
+        // sword in hand, shows her weapons at the man's world size.
+        let class = std::env::var("MMORPG_APPEARANCE_CLASS")
+            .ok()
+            .and_then(|code| code.parse().ok())
+            .and_then(PlayerClass::from_code)
+            .unwrap_or(PlayerClass::Arcanist);
         let chosen = |hair, hair_colour, face, glutes| Appearance {
             physique: Physique::NEUTRAL
                 .with(PhysiqueParam::GluteFullness, glutes)
@@ -2207,10 +2214,7 @@ mod tests {
                 ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
             for (index, (_, sex, look)) in looks.iter().enumerate() {
                 let player = u32::try_from(index).unwrap() + 1;
-                let choice = ClassChoice {
-                    class: PlayerClass::Arcanist,
-                    sex: *sex,
-                };
+                let choice = ClassChoice { class, sex: *sex };
                 zone.create_character(player, choice).unwrap();
                 zone.customize_appearance(player, *look).unwrap();
             }
@@ -2222,6 +2226,8 @@ mod tests {
                 let along = 130. * index as f32;
                 player.position = [origin[0] + along, origin[1], origin[2]];
                 player.facing = 0;
+                // Weapons in hand.
+                player.combat.weapon_drawn = true;
             }
             let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
             let projection = zone.snapshot_for_player(1).unwrap();
@@ -2251,6 +2257,16 @@ mod tests {
                     target: [centre[0], centre[1] + 0.6, centre[2]],
                 },
             )];
+            // From their right front: the right hands and what they hold.
+            shots.push((
+                "looks-row-right".to_owned(),
+                [1600, 900],
+                CameraView {
+                    field_of_view_degrees: 45.0,
+                    eye: [first[0] - 2.6, centre[1] + 1.0, centre[2] + 3.2],
+                    target: [centre[0], centre[1] + 0.3, centre[2]],
+                },
+            ));
             for (index, (name, _, _)) in looks.iter().enumerate() {
                 let head = at(u32::try_from(index).unwrap() + 1);
                 shots.push((
@@ -2274,7 +2290,7 @@ mod tests {
                 }
                 let frame = presentation.frame(&world, now, view);
                 let pixels = readback(&frame, &[], view, size, None).await.unwrap();
-                let path = directory.join(format!("native-{name}.png"));
+                let path = directory.join(format!("native-{}-{name}.png", class.name()));
                 image::save_buffer(
                     &path,
                     &pixels,

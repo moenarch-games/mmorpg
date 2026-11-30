@@ -203,6 +203,21 @@ impl PlayerLook {
     }
 }
 
+/// The scale a player body's held and carried items take about their grips (#1370, #1371): both
+/// player bodies stand at the one player stature, so the woman's body is lifted by one over her
+/// `stature.ofMale`; her weapons, throwables and carried loads take `ofMale` back and keep the
+/// man's world size. It is the body `humanoid-appearance` descriptor's `stature.ofMale` (the
+/// browser's `playerStatureScale` inverted), 1 for the man or a descriptor without one. Headwear,
+/// hair and garments follow the body and take none.
+#[must_use]
+pub fn held_item_scale(descriptor: &serde_json::Value) -> f32 {
+    #[allow(clippy::cast_possible_truncation)]
+    descriptor["stature"]["ofMale"]
+        .as_f64()
+        .filter(|of_male| of_male.is_finite() && *of_male > 0. && *of_male <= 2.)
+        .map_or(1., |of_male| of_male as f32)
+}
+
 /// A normalized morph in `[-1, 1]`, 0 neutral.
 fn signed(value: f32) -> f32 {
     ((value - 0.5) * 2.).clamp(-1., 1.)
@@ -238,6 +253,21 @@ mod tests {
             woman.key(),
             "humanoid.body.female;long;tint.blond;face=face.narrow,eyes=eyes.large,nose=nose.base,\
              mouth=mouth.full;bustFullness=1,gluteFullness=0.5,jawWidth=0,jawProjection=0.5"
+        );
+    }
+
+    #[test]
+    fn held_items_take_the_bodys_stature_back() {
+        let woman = serde_json::json!({"stature": {"ofMale": 0.93, "meters": 1.69}});
+        assert!((held_item_scale(&woman) - 0.93).abs() < 1e-6);
+        assert_eq!(
+            held_item_scale(&serde_json::json!({"stature": {"ofMale": 1}})),
+            1.
+        );
+        assert_eq!(held_item_scale(&serde_json::json!({})), 1.);
+        assert_eq!(
+            held_item_scale(&serde_json::json!({"stature": {"ofMale": 0}})),
+            1.
         );
     }
 

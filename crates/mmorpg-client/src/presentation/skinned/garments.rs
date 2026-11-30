@@ -105,6 +105,18 @@ pub(in crate::presentation) fn sockets(figure: Figure) -> Option<&'static serde_
         .as_ref()
 }
 
+/// The scale `figure`'s held and carried items take about their grips (#1371): the shared
+/// `appearance::held_item_scale` of the body's descriptor, so they keep the man's world size on
+/// the woman's body, drawn at the one player stature. 1 for the man.
+pub(in crate::presentation) fn held_scale(figure: Figure) -> f32 {
+    match figure {
+        Figure::Male => 1.,
+        Figure::Female => {
+            mmorpg_presentation::units::appearance::held_item_scale(descriptor(figure))
+        }
+    }
+}
+
 /// The embedded files of `figure`'s body bundle.
 pub(in crate::presentation) fn body_files(figure: Figure) -> crate::bundled::Files {
     (bundle(figure).files)()
@@ -137,7 +149,7 @@ fn body(figure: Figure) -> Option<&'static Model> {
                     super::residents::secondary(figure),
                 ),
             };
-            let body = Model::parse_with_clips(
+            let mut body = Model::parse_with_clips(
                 &bundle_glb(bundle.body, (bundle.files)()),
                 Kind::Ranger.clips().idle,
                 Some(clips),
@@ -145,6 +157,9 @@ fn body(figure: Figure) -> Option<&'static Model> {
             )
             .expect("the embedded body is valid glTF")
             .with_secondary(secondary);
+            // Both player bodies stand at the one player stature (#1370): the woman's is lifted by one
+            // over her `ofMale`, and her held items take it back ([`held_scale`]).
+            body.lift = 1. / held_scale(figure);
             Some(body)
         })
         .as_ref()
@@ -582,6 +597,103 @@ mod tests {
             Equipment::player_hair(&look(mmorpg_core::HairStyle::Buzzed, [128; 4]))
                 .is_some_and(|buzzed| std::ptr::eq(buzzed, hair)),
             "a style her body lacks shows her long hair"
+        );
+    }
+
+    /// Her weapons, throwables and carried loads keep the man's world size (#1370, #1371): her
+    /// body is drawn at the one player stature, lifted against his, and her held items take that
+    /// lift back about their grips by the shared `held_item_scale`, as the browser's do. Headwear
+    /// follows her body.
+    #[test]
+    fn her_held_items_keep_the_mans_world_size() {
+        use mmorpg_presentation::units::{chores::Chore, imported::Loadout, kit::Frame};
+        let (Some(man), Some(woman)) = (body(Figure::Male), body(Figure::Female)) else {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the humanoid bodies are not fetched: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the humanoid bodies are not fetched");
+            return;
+        };
+        let of_male = held_scale(Figure::Female);
+        assert!((of_male - 0.93).abs() < 0.01, "her ofMale: {of_male}");
+        assert!(
+            (woman.height / man.height - of_male).abs() < 0.02,
+            "she is drawn lifted by one over ofMale: {} vs {of_male}",
+            woman.height / man.height
+        );
+        let root = Frame {
+            p: [0.; 3],
+            q: [0., 0., 0., 1.],
+        };
+        // The world scale of a socket's item on a body: the placement's times the socket's.
+        let length = |m: &[f32; 16]| (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt();
+        let world = |model: &Model, socket: &three_d_animation::Mat4| {
+            length(&model.placement(root, 1.8).elements) * length(&socket.elements)
+        };
+        let same = |a: f32, b: f32, what: &str| {
+            assert!((a / b - 1.).abs() < 0.025, "{what}: hers {a} vs his {b}");
+        };
+        let identity = three_d_animation::Mat4::IDENTITY;
+        same(
+            woman.height * world(woman, &identity),
+            man.height * world(man, &identity),
+            "she stands at the one player stature",
+        );
+        for loadout in [
+            Loadout::SwordAndShield,
+            Loadout::TwinDaggers,
+            Loadout::BowAndQuiver,
+        ] {
+            let (hers, his) = (
+                Equipment::loadout_on(Figure::Female, loadout),
+                Equipment::loadout_on(Figure::Male, loadout),
+            );
+            for ((_, _, her), (_, _, him)) in hers.items.iter().zip(&his.items) {
+                same(world(woman, her), world(man, him), loadout.name());
+            }
+            for (her, him) in hers.stowed.iter().zip(&his.stowed) {
+                if let (Some((_, her)), Some((_, him))) = (her, him) {
+                    same(world(woman, her), world(man, him), "stowed");
+                }
+            }
+        }
+        let daggers = Equipment::loadout_on(Figure::Female, Loadout::TwinDaggers);
+        let thrown = daggers.throwables.as_ref().expect("the Rogue throws");
+        let his = Equipment::loadout_on(Figure::Male, Loadout::TwinDaggers)
+            .throwables
+            .as_ref()
+            .expect("the Rogue throws");
+        same(
+            world(woman, &thrown.hand.1),
+            world(man, &his.hand.1),
+            "thrown",
+        );
+        let sack = Chore {
+            item: "equipment.load.sack",
+            socket: "chest.carry",
+            idle: None,
+            walk: None,
+        };
+        let (Some(her_load), Some(his_load)) = (
+            Equipment::player_chore(Figure::Female, sack),
+            Equipment::player_chore(Figure::Male, sack),
+        ) else {
+            panic!("both bodies carry the sack");
+        };
+        same(
+            world(woman, &her_load.items[0].2),
+            world(man, &his_load.items[0].2),
+            "carried load",
+        );
+        // Headwear follows her body: lifted with her head, not taken back.
+        let cap = Equipment::headwear_on(Figure::Female, Hat::Cap).expect("the cap");
+        let his_cap = Equipment::headwear_on(Figure::Male, Hat::Cap).expect("the cap");
+        let ratio = world(woman, &cap.items[0].2) / world(man, &his_cap.items[0].2);
+        assert!(
+            (ratio * of_male - 1.).abs() < 0.025,
+            "her cap follows her head: {ratio}"
         );
     }
 
