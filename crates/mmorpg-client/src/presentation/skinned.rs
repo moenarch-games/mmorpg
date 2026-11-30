@@ -1080,7 +1080,6 @@ impl Model {
                                     .map(|t| Tangent4::new(t[0], t[1], t[2], t[3]))
                                     .collect()
                             }),
-                            ..Default::default()
                         },
                     )
                     .ok()?;
