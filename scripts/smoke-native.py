@@ -45,7 +45,7 @@ def main():
                         help="limit for each native client run (default 300)")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    # The client build embeds the asset-tooling Ranger and inn bundles; fetching is idempotent.
+    # The client build lists the asset-tooling bundles (a dev build reads them at run time, #1326); fetching is idempotent.
     subprocess.run([str(root / "scripts" / "fetch-bundles.sh")], cwd=root, check=True, timeout=600)
     if args.review_shots:
         environment = dict(os.environ, MMORPG_REVIEW_SHOTS=str(args.review_shots.resolve()))
