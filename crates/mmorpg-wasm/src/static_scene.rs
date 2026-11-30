@@ -20,6 +20,7 @@
 //! zone host never reads it.
 
 use mmorpg_presentation::tiles::{BUILDS_PER_FRAME, Level, Streamer};
+use mmorpg_presentation::geometry::Geometry;
 use mmorpg_presentation::{Draw, StaticScene};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -193,19 +194,19 @@ pub fn seed_far_levels(prefix: String, levels: Vec<f32>) -> bool {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Layout {
+struct Layout<'a> {
     format: &'static str,
-    prefix: String,
-    geometries: Vec<GeometryEntry>,
-    groups: Vec<GroupEntry>,
-    water: Vec<DrawEntry>,
-    animated: Vec<Vec<DrawEntry>>,
+    prefix: &'a str,
+    geometries: Vec<GeometryEntry<'a>>,
+    groups: Vec<GroupEntry<'a>>,
+    water: Vec<DrawEntry<'a>>,
+    animated: Vec<Vec<DrawEntry<'a>>>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct GeometryEntry {
-    resource_key: String,
+struct GeometryEntry<'a> {
+    resource_key: &'a str,
     vertex_offset: usize,
     vertex_count: usize,
     colored: bool,
@@ -219,7 +220,7 @@ struct GeometryEntry {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct GroupEntry {
+struct GroupEntry<'a> {
     cull: &'static str,
     instanced: bool,
     /// `"nature"` for the procedural trees and bushes the nature bundle replaces (#49),
@@ -227,13 +228,13 @@ struct GroupEntry {
     fallback: Option<&'static str>,
     min: [f64; 2],
     max: [f64; 2],
-    draws: Vec<DrawEntry>,
+    draws: Vec<DrawEntry<'a>>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct DrawEntry {
-    id: String,
+struct DrawEntry<'a> {
+    id: &'a str,
     geometry: usize,
     model: usize,
     color: String,
@@ -254,12 +255,17 @@ struct GroundEntry {
     overlay: bool,
 }
 
-struct Buffers {
+/// The layout's entries and the buffers' sizes, gathered before any buffer is written (#855):
+/// the buffers are then filled once at their final size, not grown and copied draw by draw.
+struct Buffers<'a> {
     /// Each geometry's index by resource key.
-    keys: HashMap<String, usize>,
-    geometries: Vec<GeometryEntry>,
-    vertices: Vec<f32>,
-    indices: Vec<u32>,
+    keys: HashMap<&'a str, usize>,
+    geometries: Vec<GeometryEntry<'a>>,
+    /// Each geometry entry's geometry.
+    sources: Vec<&'a Geometry>,
+    /// Floats and indices of the geometries so far.
+    vertices: usize,
+    indices: usize,
     models: Vec<f32>,
 }
 
@@ -273,37 +279,27 @@ fn hex(color: [f32; 3]) -> String {
     )
 }
 
-impl Buffers {
-    fn draw(&mut self, draw: &Draw) -> DrawEntry {
-        let geometry = if let Some(&index) = self.keys.get(&draw.resource_key) {
+impl<'a> Buffers<'a> {
+    fn draw(&mut self, draw: &'a Draw) -> DrawEntry<'a> {
+        let geometry = if let Some(&index) = self.keys.get(draw.resource_key.as_str()) {
             index
         } else {
-            let g = &draw.geometry;
-            let vertex_offset = self.vertices.len();
-            for values in [&g.p, &g.n] {
-                self.vertices
-                    .extend(values.iter().flatten().map(|value| *value as f32));
-            }
+            let g = &*draw.geometry;
             let colored = !g.colors.is_empty();
-            self.vertices
-                .extend(g.colors.iter().flatten().map(|value| *value as f32));
             // Ground layers (#525): texture coordinates, tangents and per-vertex weights.
             let textured = !g.uv.is_empty();
-            if textured {
-                self.vertices
-                    .extend(g.uv.iter().flatten().map(|value| *value as f32));
-                self.vertices
-                    .extend(g.tangents.iter().flatten().map(|value| *value as f32));
-            }
             let weighted = !g.alpha.is_empty();
-            self.vertices
-                .extend(g.alpha.iter().map(|value| *value as f32));
-            let index_offset = self.indices.len();
-            self.indices.extend(&g.indices);
-            self.keys
-                .insert(draw.resource_key.clone(), self.geometries.len());
+            let vertex_offset = self.vertices;
+            self.vertices += 3 * (g.p.len() + g.n.len() + g.colors.len()) + g.alpha.len();
+            if textured {
+                self.vertices += 2 * g.uv.len() + 4 * g.tangents.len();
+            }
+            let index_offset = self.indices;
+            self.indices += g.indices.len();
+            self.keys.insert(&draw.resource_key, self.geometries.len());
+            self.sources.push(g);
             self.geometries.push(GeometryEntry {
-                resource_key: draw.resource_key.clone(),
+                resource_key: &draw.resource_key,
                 vertex_offset,
                 vertex_count: g.p.len(),
                 colored,
@@ -318,7 +314,7 @@ impl Buffers {
         self.models.extend(draw.model);
         let material = &draw.material;
         DrawEntry {
-            id: draw.id.clone(),
+            id: &draw.id,
             geometry,
             model,
             color: hex(material.color),
@@ -339,12 +335,20 @@ fn buffers() -> &'static SceneBuffers {
 }
 
 pub(crate) fn encode(scene: &StaticScene) -> SceneBuffers {
+    let draws = scene.groups.iter().map(|group| group.draws.len()).sum::<usize>()
+        + scene.water.len()
+        + scene
+            .animated
+            .iter()
+            .map(|part| part.draws.len())
+            .sum::<usize>();
     let mut buffers = Buffers {
         keys: HashMap::new(),
         geometries: Vec::new(),
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        models: Vec::new(),
+        sources: Vec::new(),
+        vertices: 0,
+        indices: 0,
+        models: Vec::with_capacity(16 * draws),
     };
     let groups = scene
         .groups
@@ -364,18 +368,33 @@ pub(crate) fn encode(scene: &StaticScene) -> SceneBuffers {
         .iter()
         .map(|part| part.draws.iter().map(|draw| buffers.draw(draw)).collect())
         .collect();
+    // Each geometry once, in entry order, into buffers of their final size.
+    let mut vertices = Vec::with_capacity(buffers.vertices);
+    let mut indices = Vec::with_capacity(buffers.indices);
+    for (g, entry) in buffers.sources.iter().zip(&buffers.geometries) {
+        for values in [&g.p, &g.n, &g.colors] {
+            vertices.extend(values.as_flattened().iter().map(|&value| value as f32));
+        }
+        if entry.textured {
+            vertices.extend(g.uv.as_flattened().iter().map(|&value| value as f32));
+            vertices.extend(g.tangents.as_flattened().iter().map(|&value| value as f32));
+        }
+        vertices.extend(g.alpha.iter().map(|&value| value as f32));
+        indices.extend_from_slice(&g.indices);
+    }
+    debug_assert_eq!((vertices.len(), indices.len()), (buffers.vertices, buffers.indices));
     let layout = Layout {
         format: STATIC_SCENE_FORMAT,
-        prefix: scene.prefix.clone(),
-        geometries: std::mem::take(&mut buffers.geometries),
+        prefix: &scene.prefix,
+        geometries: buffers.geometries,
         groups,
         water,
         animated,
     };
     (
         serde_json::to_string(&layout).expect("the static scene layout is plain data"),
-        buffers.vertices,
-        buffers.indices,
+        vertices,
+        indices,
         buffers.models,
     )
 }

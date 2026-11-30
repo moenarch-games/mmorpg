@@ -184,7 +184,9 @@ pub enum Motion {
 }
 
 /// An asset-tooling bundle the clients draw over a procedural fallback.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
 pub enum Kit {
     /// The Outpost kit buildings (#420); their blockouts are the fallback.
     Outpost,
@@ -320,8 +322,8 @@ impl StaticScene {
             .chain(&mut water)
             .chain(animated.iter_mut().flat_map(|part| &mut part.draws))
         {
-            draw.resource_key = draw.resource_key.replacen("scenery", &prefix, 1);
-            draw.id = draw.id.replacen("scenery", &prefix, 1);
+            reprefix(&mut draw.resource_key, &prefix);
+            reprefix(&mut draw.id, &prefix);
         }
         terrain.set_prefix(&prefix);
         Self {
@@ -538,6 +540,14 @@ fn motion(motion: Motion, t: f64, animate: bool) -> Affine {
 
 /// A hash over every draw's identity, placement, material and unique geometry, then the
 /// terrain's near-level inputs ([`tiles::Tiles::hash`]).
+/// `text` with its first `scenery` replaced by `prefix`, in place (#855): as
+/// `text.replacen("scenery", prefix, 1)`, without building a new string for every draw.
+pub(crate) fn reprefix(text: &mut String, prefix: &str) {
+    if let Some(at) = text.find("scenery") {
+        text.replace_range(at..at + "scenery".len(), prefix);
+    }
+}
+
 fn identity<'a>(draws: impl Iterator<Item = &'a Draw>, terrain: &tiles::Tiles) -> u64 {
     let mut hash = Identity(0xcbf2_9ce4_8422_2325);
     let mut seen = std::collections::BTreeSet::new();

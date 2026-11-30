@@ -369,13 +369,23 @@ pub fn disc(n: usize) -> Geometry {
     g
 }
 pub fn hash(values: &[f64]) -> f64 {
-    let mut s = 0x9e3779b9u32;
-    for v in values {
-        s = (s ^ ((v + 0.5).floor() as i64 as u32)).wrapping_mul(0x85ebca6b);
-        s ^= s >> 13;
-        s = s.wrapping_mul(0xc2b2ae35);
-        s ^= s >> 16;
-    }
+    hashed(values.iter().fold(HASH_START, |s, &v| hash_step(s, hash_word(v))))
+}
+/// [`hash`]'s state before its first value.
+pub(crate) const HASH_START: u32 = 0x9e3779b9;
+/// The word [`hash`] mixes in for `v`: `v` rounded half up, wrapped to 32 bits.
+pub(crate) fn hash_word(v: f64) -> u32 {
+    (v + 0.5).floor() as i64 as u32
+}
+/// [`hash`]'s state after mixing `word` into `s`.
+pub(crate) const fn hash_step(s: u32, word: u32) -> u32 {
+    let mut s = (s ^ word).wrapping_mul(0x85ebca6b);
+    s ^= s >> 13;
+    s = s.wrapping_mul(0xc2b2ae35);
+    s ^ (s >> 16)
+}
+/// [`hash`]'s value for the final state `s`.
+pub(crate) fn hashed(s: u32) -> f64 {
     f64::from(s) / 4294967296.
 }
 /// A jittered icosphere, memoized ([`memo`]).
