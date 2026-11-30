@@ -18,7 +18,7 @@ use mmorpg_presentation::units::garments::{
     self, AppearanceCache, Grouping, Library, SourcePrimitive, SourceScene, SourceTarget,
 };
 use mmorpg_presentation::units::imported::{Figure, Hat};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The man's body entry and its files, embedded by `build.rs`; `BODY` is empty without it.
@@ -709,9 +709,12 @@ mod tests {
                     for drop in std::iter::once(None).chain(drops.iter().copied().map(Some)) {
                         let worn = garments::items::player_wardrobe(class, drop, hat)
                             .expect("every drop has a library look");
-                        if let Err(error) =
-                            garments::resolve(library, figure, &worn, &BTreeMap::new())
-                        {
+                        if let Err(error) = garments::resolve(
+                            library,
+                            figure,
+                            &worn,
+                            &std::collections::BTreeMap::new(),
+                        ) {
                             panic!("{class:?} {figure:?} {hat:?} {drop:?}: {error}");
                         }
                     }
