@@ -26,8 +26,6 @@ pub struct Family {
     pub variant: String,
     /// Texture ids in array order: layer `i` is the entry's material named `textures[i]`.
     pub textures: Vec<String>,
-    /// The tint channel (1–3) the family's zones are coloured through.
-    pub tint: u8,
 }
 
 /// One texture: a layer of its family's array.
@@ -122,7 +120,6 @@ struct FamilyJson {
     #[serde(default = "default_variant")]
     variant: String,
     textures: Vec<String>,
-    tint: u8,
 }
 
 fn default_variant() -> String {
@@ -208,7 +205,6 @@ impl Library {
                 entry: family.entry,
                 variant: family.variant,
                 textures: family.textures,
-                tint: family.tint,
             })
             .collect();
         let textures = descriptor
