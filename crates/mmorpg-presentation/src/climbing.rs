@@ -5,8 +5,12 @@
 //!   meets the tower's top; the lowest section sinks into the ground to absorb the remainder, so
 //!   the rungs keep their 0.30 m pitch from the top down ([`Rungs`]).
 //! - **Ropes.** Each rope collider ([`PropKind::Rope`], `Grip::Rope`) is a `rope-end`, 1.2 m
-//!   `rope-section`s and a `rope-anchor` whose beam sits just under the face's top, the rope's
-//!   axis 0.30 m in front of the face (the collider's front). The end hangs clear of the ground.
+//!   `rope-section`s and a `rope-anchor` whose beam tops out level with the face's top, the
+//!   rope's axis 0.30 m in front of the face (the collider's front). The end reaches the ground,
+//!   the lowest section sinking into it.
+//!
+//! The ladders and ropes collide as these kit parts' declared collision ([`aids`], #683): each
+//! one's climbable proxies held as one, and the anchor's beam.
 //! - **Ivy.** The climbable faces [`COVERS`] lists (none since the palisades became sheer,
 //!   #683) and the boundary climbing routes on the terrain wear climbing ivy, a `vine-3m` cover on a low face
 //!   or `vine-strip`s capped by a `vine-top`, so a climbable route reads from about 20 m. A few
@@ -55,11 +59,11 @@ const SECTION: f64 = 1.2;
 const FIRST_RUNG: f64 = 0.15;
 const PARAPET_TOP: f64 = 1.0;
 /// A rope section tiles every 1.2 m, the end reaches 0.6 m up to its joint and the anchor's
-/// beam tops out 0.425 m above its joint, which sits this far under the face's top.
+/// beam tops out 0.425 m above its joint, level with the face's top: a climber holding the
+/// rope pulls over its beam onto the top (#683).
 const ROPE_TILE: f64 = 1.2;
 const ROPE_END_HEIGHT: f64 = 0.6;
 const ANCHOR_HEIGHT: f64 = 0.425;
-const ANCHOR_BELOW_TOP: f64 = 0.15;
 /// Ivy strips tile every 2 m, 1 m wide; the ragged top is 1 m tall and ends this far under the
 /// face's top; a face at most this tall wears one rooted `vine-3m` stretched to fit.
 const VINE_PITCH: f64 = 2.;
@@ -128,40 +132,59 @@ fn cap_base(p: &Prop) -> f64 {
     top(p) - PARAPET_TOP
 }
 
-fn ladder(p: &Prop, out: &mut Vec<Placement>) {
+fn ladder(p: &Prop, out: &mut Vec<(&'static str, Affine)>) {
     let cap = cap_base(p);
-    out.push(placement(LADDER_TOP, prop_face(p, cap), 1.));
+    out.push((LADDER_TOP, prop_face(p, cap)));
     let sections = ((cap - metres(p.position[1])) / SECTION).ceil().max(0.) as usize;
     for k in 1..=sections {
-        out.push(placement(
-            LADDER_SECTION,
-            prop_face(p, cap - SECTION * k as f64),
-            1.,
-        ));
+        out.push((LADDER_SECTION, prop_face(p, cap - SECTION * k as f64)));
     }
 }
 
-fn rope(p: &Prop, g: &TerrainGrid, out: &mut Vec<Placement>) {
-    let joint = top(p) - ANCHOR_BELOW_TOP - ANCHOR_HEIGHT;
-    out.push(placement(ROPE_ANCHOR, prop_face(p, joint), 1.));
+fn rope(p: &Prop, g: &TerrainGrid, out: &mut Vec<(&'static str, Affine)>) {
+    let joint = top(p) - ANCHOR_HEIGHT;
+    out.push((ROPE_ANCHOR, prop_face(p, joint)));
     // The rope's axis, where it meets the ground.
     let axis = crate::geometry::point(prop_face(p, 0.), [0., 0., 0.3]);
     let ground = surface(g, axis[0], axis[2]);
+    // The end reaches the ground, the lowest section sinking into it, so a climber at its foot
+    // holds the rope, as a ladder's foot.
     let sections = ((joint - ROPE_END_HEIGHT - ground) / ROPE_TILE)
-        .floor()
+        .ceil()
         .max(0.) as usize;
     for k in 1..=sections {
-        out.push(placement(
-            ROPE_SECTION,
-            prop_face(p, joint - ROPE_TILE * k as f64),
-            1.,
-        ));
+        out.push((ROPE_SECTION, prop_face(p, joint - ROPE_TILE * k as f64)));
     }
-    out.push(placement(
+    out.push((
         ROPE_END,
         prop_face(p, joint - ROPE_TILE * sections as f64 - ROPE_END_HEIGHT),
-        1.,
     ));
+}
+
+/// Every ladder's and rope's kit parts on `s`, in prop order: `(collider, entry, frame)`. They
+/// are the climbing aids' final art, which their collision is generated from (#683, the offline
+/// `examples/export-structure-parts.rs`).
+#[must_use]
+pub fn aids(s: &Scenery) -> Vec<(Option<u32>, &'static str, Affine)> {
+    let mut aids = Vec::new();
+    if !s.props.iter().any(draws) {
+        return aids;
+    }
+    let g = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
+    for p in &s.props {
+        let mut parts = Vec::new();
+        match p.kind {
+            PropKind::Ladder => ladder(p, &mut parts),
+            PropKind::Rope => rope(p, &g, &mut parts),
+            _ => continue,
+        }
+        aids.extend(
+            parts
+                .into_iter()
+                .map(|(entry, frame)| (p.collider, entry, frame)),
+        );
+    }
+    aids
 }
 
 /// Ivy up a vertical face from `ground` to `top` at `base` (XZ on the face, metres).
@@ -320,18 +343,14 @@ fn routes(g: &TerrainGrid, parts: &mut Vec<Placement>) {
 /// Only Greyhaven Vale has them.
 #[must_use]
 pub fn placements(s: &Scenery) -> Vec<Placement> {
-    let mut parts = Vec::new();
     if !s.props.iter().any(draws) {
-        return parts;
+        return Vec::new();
     }
+    let mut parts: Vec<_> = aids(s)
+        .into_iter()
+        .map(|(_, entry, frame)| placement(entry, frame, 1.))
+        .collect();
     let g = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
-    for p in &s.props {
-        match p.kind {
-            PropKind::Ladder => ladder(p, &mut parts),
-            PropKind::Rope => rope(p, &g, &mut parts),
-            _ => {}
-        }
-    }
     covers(s, &g, &mut parts);
     routes(&g, &mut parts);
     // The ivy the world dressing places on the climbable highland crags (#1195).
@@ -450,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn every_rope_hangs_its_axis_off_its_face_from_an_anchor_under_the_top() {
+    fn every_rope_hangs_its_axis_off_its_face_from_an_anchor_at_the_top() {
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let parts = placements(&scenery);
         let ropes: Vec<_> = scenery
@@ -463,8 +482,13 @@ mod tests {
         let ends: Vec<_> = parts.iter().filter(|p| p.entry == ROPE_END).collect();
         assert_eq!((anchors.len(), ends.len()), (ropes.len(), ropes.len()));
         for ((rope, anchor), end) in ropes.iter().zip(&anchors).zip(&ends) {
+            // The anchor's beam tops out level with the face's top (#683).
             let beam = origin(anchor)[1] + ANCHOR_HEIGHT;
-            assert!(beam < top(rope) && beam > top(rope) - 0.5);
+            assert!(
+                (beam - top(rope)).abs() < 1e-3,
+                "beam {beam}, top {}",
+                top(rope)
+            );
             // The rope's axis is the collider's front, 0.3 m out of the face.
             let model = anchor.model.map(f64::from);
             let axis = point(

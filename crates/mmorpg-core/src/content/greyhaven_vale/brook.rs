@@ -1,6 +1,6 @@
 //! Stillwater's connected inflow, rim outlet and Greyhaven brook (#513): cascade, crossing and
 //! low drainage culverts. Immutable content shared by physics and both presentations.
-use crate::{Ramp, RampRise, StaticCollider, WaterChannel, WaterVolume};
+use crate::{StaticCollider, WaterChannel, WaterVolume};
 
 pub const SURFACE: i32 = -5;
 pub const HALF_WIDTH: i32 = 90;
@@ -28,12 +28,15 @@ pub fn outlet() -> &'static [[i32; 2]] {
     &super::landscape::data().watercourses.outlet
 }
 
+/// The timber crossing's deck and approaches, and its rails: bodies of the authored fort bundle,
+/// which draws the crossing (`content/greyhaven/fort-bodies.json`, #683).
 pub const BRIDGE: u32 = 680;
 pub const RAILS: [u32; 2] = [681, 682];
+/// The south palisade's culvert, drawn as its stones ([`placements`]).
 pub const CULVERT_POST: u32 = 683;
 pub const CULVERT_TOP: u32 = 684;
-pub const DRAIN_STONES: [u32; 3] = [685, 686, 687];
-/// The rock the brook sinks under: the end of the watercourse for the player.
+/// The rock the brook sinks under: the end of the watercourse for the player, drawn as the
+/// limestone over the sink.
 pub const SINK_ROCK: u32 = 690;
 
 #[must_use]
@@ -133,7 +136,12 @@ pub fn bed_depth(x: i32, z: i32) -> i32 {
     BED_DEPTH * (550 - distance) / 550
 }
 
-pub fn colliders() -> Vec<StaticCollider> {
+/// The crossing's, culvert's and sink's placements: where they stand, which scenery levels and
+/// keeps clear. Each collides as its art draws it (#683, `content/greyhaven/authoring/collision.py`):
+/// the crossing as the fort bundle's deck, approaches and rails, the culvert as the stones drawn
+/// at its boxes, the sink rock as its limestone.
+#[must_use]
+pub fn placements() -> Vec<StaticCollider> {
     vec![
         StaticCollider {
             id: BRIDGE,
@@ -163,40 +171,9 @@ pub fn colliders() -> Vec<StaticCollider> {
             half_extents: [150, 112, 30],
         },
         StaticCollider {
-            id: DRAIN_STONES[0],
-            position: [-1000, 60, 8780],
-            half_extents: [50, 90, 80],
-        },
-        StaticCollider {
-            id: DRAIN_STONES[1],
-            position: [-600, 60, 8780],
-            half_extents: [50, 90, 80],
-        },
-        StaticCollider {
-            id: DRAIN_STONES[2],
-            position: [-800, 125, 8780],
-            half_extents: [150, 25, 80],
-        },
-        StaticCollider {
             id: SINK_ROCK,
             position: [-880, 225, 8405],
             half_extents: [600, 225, 285],
-        },
-    ]
-}
-pub fn ramps() -> [Ramp; 2] {
-    [
-        Ramp {
-            body: 688,
-            position: [0, 6, 2900],
-            half_extents: [150, 6, 100],
-            rises: RampRise::PosZ,
-        },
-        Ramp {
-            body: 689,
-            position: [0, 6, 3500],
-            half_extents: [150, 6, 100],
-            rises: RampRise::NegZ,
         },
     ]
 }

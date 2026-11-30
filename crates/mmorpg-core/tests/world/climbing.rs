@@ -376,8 +376,9 @@ fn a_barns_roof_is_solid_up_to_its_ridge() {
     }
 }
 
-/// Low fences stay climbable timber (#490, #683): the settlement props' fence over Millbrook's
-/// field fence climbs as its asset, and a player jumping at it gets over.
+/// Low fences stay climbable timber (#490, #683): Millbrook's field fence collides as the
+/// settlement props' fence modules drawn along it and climbs as their asset. It stops a walker,
+/// and a player jumping at it gets over.
 #[test]
 fn a_player_vaults_a_field_fence() {
     let fence = collider(*ids::FENCES.start());
@@ -388,15 +389,16 @@ fn a_player_vaults_a_field_fence() {
     let [x, _, z] = fence.position;
     let mut player = Player::at([x, z + 200]);
     player.walk_into(NORTH);
-    player.jump();
     assert!(
-        player.until(1, NORTH, 90, |p| !matches!(p.traversal(), Traversal::Free)),
-        "nothing grabbed the fence at {:?}",
+        player.feet()[2] > (z + fence.half_extents[2]) as f32,
+        "walked through the fence to {:?}",
         player.feet()
     );
+    player.jump();
     assert!(
-        player.until(1, NORTH, 300, |p| p.feet()[2] < (z - 30) as f32
-            || p.feet()[1] > top(&fence) - 10.0)
+        player.until(1, NORTH, 300, |p| p.feet()[2] < (z - 30) as f32),
+        "never got over the fence: {:?}",
+        player.feet()
     );
 }
 

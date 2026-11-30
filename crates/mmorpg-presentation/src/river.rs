@@ -3,8 +3,9 @@
 //!
 //! The stones are placed along the same rounded course the water is drawn on
 //! ([`crate::brook::water_course`]) and clear of the bridge, the mill and the palisade gate. They
-//! are presentation only and do not obstruct wading. The sink dresses the brook's drain, whose
-//! colliders stay authoritative, with limestone rocks over a dark opening.
+//! are presentation only and do not obstruct wading. The sink is limestone rocks over a dark
+//! opening where the brook drains; the brook's sink rock collides as these rocks' kit collision
+//! (#683, [`sink_parts`]).
 use mmorpg_core::greyhaven_vale::brook as content;
 use mmorpg_scenery::{Scenery, TerrainGrid};
 
@@ -13,7 +14,7 @@ use crate::{
     brook::{village_drawn, water_course},
     geometry::matrix,
     geometry::metres,
-    geometry::{compose, ry, scale, translate},
+    geometry::{Affine, compose, ry, scale, translate},
     lod::Placement,
     terrain::{noise, surface},
 };
@@ -261,6 +262,33 @@ fn dress_course(
 /// The limestone over the drain at the village brook's last point: jambs either side of the
 /// opening, a lintel across it and a rock mass behind, so the water runs in under the rock.
 fn sink(out: &mut Vec<Placement>, g: &TerrainGrid) {
+    for (entry, frame, size) in sink_rocks(g) {
+        out.push(Placement {
+            entry,
+            model: matrix(frame),
+            scale: size,
+            cull: Cull::Far,
+        });
+    }
+}
+
+/// The sink's limestone pieces on `s`, `(entry, frame)`: the final art the brook's sink rock
+/// collides as, which the offline `examples/export-structure-parts.rs` records with the sink
+/// rock's collider (#683). None outside Greyhaven.
+#[must_use]
+pub fn sink_parts(s: &Scenery) -> Vec<(&'static str, Affine)> {
+    if !s.greyhaven() {
+        return Vec::new();
+    }
+    let g = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
+    sink_rocks(&g)
+        .into_iter()
+        .map(|(entry, frame, _)| (entry, frame))
+        .collect()
+}
+
+/// The sink's limestone pieces as `(entry, frame, size)`.
+fn sink_rocks(g: &TerrainGrid) -> Vec<(&'static str, Affine, f64)> {
     let course = village_drawn();
     let end = course[course.len() - 1].map(metres);
     let on_ground = |x: f64, z: f64| [x, surface(g, x, z), z];
@@ -303,9 +331,13 @@ fn sink(out: &mut Vec<Placement>, g: &TerrainGrid) {
             0.52,
         ),
     ];
-    for (entry, at, yaw, size) in pieces {
-        place_scaled(out, entry, at, yaw, size, Cull::Far);
-    }
+    pieces
+        .into_iter()
+        .map(|(entry, [x, y, z], yaw, size)| {
+            let frame = compose(&[translate(x, y, z), ry(yaw), scale(size, size, size)]);
+            (entry, frame, size)
+        })
+        .collect()
 }
 
 /// Every stone and sink rock on `s`, or none outside Greyhaven.

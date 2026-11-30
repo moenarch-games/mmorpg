@@ -40,7 +40,13 @@ descriptor, bundle and art digests it came from.
   over a structure's box collide so too, scaled to it, and the box stays their placement: the
   farm and settlement wells, the standing stones and waystones, the settlements' barrels,
   crates and carts, the Vale's fixed signposts, barrels and carts, and the Delving Run
-  footbridge (`crossings`), whose deck and sloped ends players walk.
+  footbridge (`crossings`), whose deck and sloped ends players walk. Placements that share a
+  collider are one mesh at the first one's position: every field and settlement fence collides
+  as the two-metre fence modules drawn along its box, low enough to hop and climbed as timber.
+  The Sunken Shrine is the shrine kit's modules placed on its 4 m grid
+  (`sunken-shrine.json`): its arch, broken walls, pillars, fallen blocks and altar, its cave's
+  mouth, tunnel cells and air-pocket room, and the sealed vault's passage, room and end cell,
+  each colliding as the kit's solid proxies under the authored rock cover.
 - `outpost-buildings.json`: the Outpost kit's house, smithy and farmhouse compositions
   (`content/greyhaven/authoring/outpost-buildings.json`) as their modules' collision proxies in
   the composition's frame: walls round the doorway, corner posts, triangular gables, the roof's
@@ -68,24 +74,37 @@ descriptor, bundle and art digests it came from.
   of the objects it draws (`greyhaven_vale::structures`):
   - The authored fort bundle (`web/public/authored/greyhaven-fort`, from `fortifications.py`)
     draws the Outpost's keep, palisade, towers and gates, Millbrook's barn and windmill, the
-    brook mill and the Hollow camp. The generator splits the art into its separate objects and
-    hulls each one. Each object goes to the body whose region in
-    `content/greyhaven/fort-bodies.json` holds it, which keeps the bodies' IDs.
+    brook mill, the Hollow camp and the village brook's timber crossing (its deck, sloped
+    approaches and abutments as 680, each side's posts and rails as 681 and 682). The generator
+    splits the art into its separate objects and hulls each one. Each object goes to the body
+    whose region in `content/greyhaven/fort-bodies.json` holds it, which keeps the bodies' IDs.
   - The procedural models (keeps and towers, barns, windmills, wells, tents, campfires,
-    palisades, gate posts, gravestones, ruins, the mine entrances, the Lakeshore dock and the
-    mill's loading dock) and the rock faces drawn round a placed cliff (the Delving Workings'
-    rock) are hulled from the parts presentation draws as final art. `mmorpg-presentation`'s
-    `export-structure-parts` example records them, and the generator runs it. Trim (doors,
-    windows, banners, mouldings) is drawn but adds no collision, and a tower leaves a crenel
-    where its ladder or rope tops out. A dock's planks are its deck and its mooring posts stand
-    above them; the loading dock's deck stands where the art draws it on the terrain, a few
-    centimetres under its ramps' tops.
+    palisades, gate posts, gravestones, ruins, the mine entrances, the Lakeshore dock, the
+    mill's loading dock, the brook culvert's stones and the ramps) and the rock faces drawn
+    round a placed cliff (the Delving Workings' rock) are hulled from the parts presentation
+    draws as final art. `mmorpg-presentation`'s `export-structure-parts` example records them,
+    and the generator runs it. Trim (doors, windows, banners, mouldings, a ramp's plank veneer)
+    is drawn but adds no collision, and a tower leaves a crenel where its ladder or rope tops
+    out. A ramp is one hull of its stone wedge, walked up where it is shallow enough (the mill's
+    cart ramp and the Lakeshore dock's plank step) and not where it is steep (the mill's chute):
+    `greyhaven_vale::ramps` are only its placements, and Greyhaven has no ramp bodies. A dock's
+    planks are its deck and its mooring posts stand above them; the loading dock's deck stands
+    where the art draws it on the terrain, a few centimetres under its ramps' tops.
+  - The structures whose art is kit pieces presentation places collide as those pieces'
+    declared collision at their frames: the ladders and ropes as the climbing kit's sections
+    (`climbing::aids`), and the village brook's sink rock as the limestone over the drain
+    (`river::sink_parts`). A climbing aid is held as one: the hull of all its pieces' solid and
+    climbable proxies, a rope's anchor beam with its rope, up to where a ladder cap's
+    `topOut.parapetTop` says the climb tops out. A rope's lowest section sinks into the ground,
+    as a ladder's does, and its anchor's beam tops out level with the face's top, so a climber
+    holds it from the ground and pulls over its beam onto the top.
   - The walk-in inn's and Elden's house's roofs are one hull each of their bundles' `roof` and
     ceiling-board entries, in the building's frame (`roofs`). They are solid from the ceiling
     up to the ridge and out to the eaves, so nobody jumps up through them. Their walls and
     furniture are their descriptors' collision boxes (`colliders` tagged `wall` or
     `furniture`), one part each with the IDs they had (`inn::meshes`,
-    `marshal_house::meshes`); the doorway stays open and the door leaf is the zone's door.
+    `marshal_house::meshes`); the doorway stays open, and the zone's door swings the
+    descriptor's door leaf (`door.closed` and `door.open`, `structures::walk_in_door`).
 
   Paper-thin decals (under 3 cm) do not collide. Neither does a post, beam or jamb under 25 cm
   thick on the face of a 1 m mass: whoever walks along a timber-framed wall slides along it.
@@ -106,12 +125,12 @@ sheer by default.
   not declare one yet: the settlement props' fence is timber.
 - A dressing placement's `grip` overrides both.
 
-A climbing collider carries its grip in `greyhaven-dressing.json`: on its mesh, or in `grips`
-for a box a placement only stands over, such as a fence. `greyhaven_vale::climbing()` lists no
-collider IDs. It reads these grips, the authored rock's (`cave`, `basin_rim`), and the
-placements that are climbing aids or rough rock themselves: the ladders, the ropes and the
-Vale's rough rocks. Buildings, towers and palisades are sheer. A palisade collides as its
-pointed stakes, so its top offers no ledge to mantle onto and stands beyond a jump.
+A climbing collider carries its grip on its generated mesh: in `greyhaven-dressing.json` (the
+crags, the fences, the Greyfang lookout's ladder) and in `structures.json` (the ladders and
+ropes, by their climbing kit pieces' grip). `greyhaven_vale::climbing()` lists no collider IDs.
+It reads these grips, the authored rock's (`cave`, `basin_rim`) and the Vale's rough rocks.
+Buildings, towers and palisades are sheer. A palisade collides as its pointed stakes, so its
+top offers no ledge to mantle onto and stands beyond a jump.
 
 **No perching on a stake's point.** A capsule resting on one stake's apex touches it at a single
 point whose contact normal is vertical. physics-engine's character move judges support by the
@@ -121,20 +140,11 @@ off. The zone's own support cast (`physics/engine.rs`, `support_hit`, behind `gr
 placed or restored bodies) applies the same test through `World::walkable_support`. Nobody
 climbs or mantles onto a palisade either (`climbing::nobody_walks_along_the_outpost_palisade`).
 
-**Still hand-written** (#683): these structures still collide as boxes or bodies that core
-defines, with their art drawn from or over them:
-
-- the field and settlement fences (their kit modules stand over the boxes, which vault and
-  climb as timber);
-- the Sunken Shrine's ruins, cave walls and vault walls (the shrine kit's modules are placed
-  without collider links);
-- the village brook's crossing, rails, culvert and drain stones, and its sink rock (680–687,
-  690);
-- the ramps (the mill's, the Lakeshore dock's step and the brook's), drawn from their own
-  wedges;
-- the ladders and ropes, which are climbing aids;
-- the inn's and Elden's house's door leaves, whose closed and open boxes copy their
-  descriptors.
+**No world structure is hand-written** any more (#683): every one collides as the generator
+writes it from its art. What core still defines as boxes is nature, whose art the nature and
+limestone kits compose over the boxes rather than the other way round: the trees, the Stillwater
+shore rocks and Hollowpine boulders, the loose rocks and the region's rock-field boulders. Doors,
+the mill hoist and the destructible structure pieces are gameplay bodies that move or break.
 
 `cave::collision_meshes()` embeds the JSON at compile time; `base_definition()`
 adds it through `ZoneDefinition::with_static_meshes()`. Outpost layout compilation

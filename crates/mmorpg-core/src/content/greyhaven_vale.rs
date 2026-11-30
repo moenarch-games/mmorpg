@@ -239,9 +239,10 @@ pub mod ids {
     pub const FOLD_HURDLES: RangeInclusive<u32> = 467..=468;
     /// Wynne's windmill brake wheel at Fenford (#1019), a construction site.
     pub const MILL_BRAKE_WHEEL: u32 = 469;
-    /// The guardian's vault beyond the seal (#1019): its walls, drawn as the shrine kit, and its
-    /// rock cover cells.
-    pub const SHRINE_VAULT_WALLS: RangeInclusive<u32> = 470..=478;
+    /// The guardian's vault beyond the seal (#1019): its shrine kit modules (the passage's tunnel
+    /// cell, the room and the end cell), which collide as the kit's art (#683), and its rock
+    /// cover cells.
+    pub const SHRINE_VAULT_WALLS: RangeInclusive<u32> = 470..=472;
     pub const SHRINE_VAULT_COVER: RangeInclusive<u32> = 479..=482;
     /// The barricade on Fenford's ford (#1019), a construction site.
     pub const FORD_BARRICADE: u32 = 483;
@@ -271,11 +272,13 @@ pub mod ids {
     pub const CAVE_ENTRANCE_DETAILS: RangeInclusive<u32> = 664..=665;
     /// The sealed threshold to Redbrand Hollow's deeper cave, in the inner chamber (#160).
     pub const CAVE_THRESHOLD: u32 = 548;
-    /// The Sunken Shrine (#274): its ruins and altar, its cave's rock walls and roof slabs,
-    /// drawn as asset-tooling's shrine kit (#431).
+    /// The Sunken Shrine (#274): asset-tooling's shrine kit's modules (#431), which collide as the
+    /// kit's art (#683): its ruins (the arch, the broken walls, the pillars and the fallen
+    /// blocks from 550) and altar, and its cave's mouth, tunnel cells and air-pocket room; then
+    /// the rock cover's roof slabs over the cave.
     pub const SHRINE_RUINS: RangeInclusive<u32> = 550..=564;
     pub const SHRINE_ALTAR: u32 = 564;
-    pub const SHRINE_CAVE_WALLS: RangeInclusive<u32> = 565..=574;
+    pub const SHRINE_CAVE_WALLS: RangeInclusive<u32> = 565..=579;
     pub const SHRINE_CAVE_ROOF: RangeInclusive<u32> = 580..=596;
 
     /// Trunks, numbered in generation order from the start: Wolfrun Woods
@@ -299,7 +302,7 @@ pub mod ids {
     /// Solid dressing (#577): the fixed signposts, barrels, carts and dock in
     /// [`super::dressing`] order …
     pub const DRESSING: RangeInclusive<u32> = 7_000..=7_089;
-    /// The plank step up onto the Lakeshore dock (#577), a ramp body.
+    /// The plank step up onto the Lakeshore dock (#577), a ramp that collides as its drawn wedge.
     pub const DOCK_RAMP: u32 = 7_090;
     /// … the Outpost layout's lamps and signposts, each in layout order …
     pub const LAYOUT_LAMPS: RangeInclusive<u32> = 7_100..=7_299;
@@ -1287,8 +1290,13 @@ fn trees() -> Vec<StaticCollider> {
     let shore: Vec<_> = (vale::REGION.colliders)()
         .into_iter()
         .filter(|body| ids::SHORE_ROCKS.contains(&body.id))
-        .chain(shrine::ruins(*ids::SHRINE_RUINS.start()))
-        .chain(shrine::walls(*ids::SHRINE_CAVE_WALLS.start()))
+        // The shrine's kit modules where they collide (#683).
+        .chain(
+            fort::dressing_meshes()
+                .into_iter()
+                .filter(|mesh| shrine::is_kit_module(mesh.id))
+                .map(|mesh| mesh.bounds().expect("valid shrine module bounds")),
+        )
         // Nothing grows out of the sealed vault's rock cover (#1019).
         .chain(
             shrine::collision_meshes()
@@ -1305,11 +1313,27 @@ fn trees() -> Vec<StaticCollider> {
                 .map(|mesh| mesh.bounds().expect("valid Redbrand camp bounds")),
         )
         .collect();
+    // Nor in the shrine's trench, which its kit's modules stand in (#683): no trunk grows under
+    // its rock cover from ground lower than the rooms' vaults.
+    let trench: Vec<_> = shrine::collision_meshes()
+        .into_iter()
+        .map(|mesh| mesh.bounds().expect("valid shrine rock cover bounds"))
+        .collect();
+    let in_trench = |tree: &StaticCollider| {
+        TERRAIN.height_at(tree.position[0], tree.position[2]) < shrine::FLOOR_Y + shrine::ROOM_CLEAR
+            && trench.iter().any(|cover| {
+                [0, 2].into_iter().all(|axis| {
+                    (tree.position[axis] - cover.position[axis]).abs()
+                        < tree.half_extents[axis] + cover.half_extents[axis]
+                })
+            })
+    };
     let [camp_min, camp_max] = landscape::data().redbrand_camp.clearing;
     trees.retain(|tree| {
         let in_camp = (camp_min[0]..=camp_max[0]).contains(&tree.position[0])
             && (camp_min[1]..=camp_max[1]).contains(&tree.position[2]);
         !in_camp
+            && !in_trench(tree)
             && !shore.iter().any(|body| {
                 (0..3).all(|axis| {
                     (i64::from(tree.position[axis]) - i64::from(body.position[axis])).abs()
@@ -1884,38 +1908,31 @@ fn ladder((id, (min, max, height)): (u32, ([i32; 2], [i32; 2], i32))) -> StaticC
 /// (#683, owner decision 2026-11-29), never a list of collider IDs. Rough rock, timber, the
 /// ladders and the ropes (#621) climb; everything else is sheer.
 ///
-/// - The generated collision ([`fort::dressing_grips`]): each world dressing placement's grip,
+/// - The world dressing's generated collision ([`fort::dressing_grips`]): each placement's grip,
 ///   or its asset's (a kit's declared `climb.grip` or ladder, `asset-grips.json`): the crags'
 ///   buttresses and talus but not their spires or the two sheer crags, the Greyfang lookout's
-///   ladder (#913), and the timber fences the settlement props' fence stands over. The
-///   structures collide as they are drawn ([`structures`]) and are all sheer: buildings,
-///   towers, standing stones and palisades, whose pointed stakes nobody climbs or stands on
-///   (superseding #490's climbing palisades).
+///   ladder (#913), and the settlement props' timber fences.
+/// - The structures' generated collision ([`structures::grips`]): every ladder
+///   ([`LADDER_TOWERS`]) and rope ([`ROPES`]) climbs as what it draws. Every other structure
+///   is sheer: buildings, towers, standing stones and palisades, whose pointed stakes nobody
+///   climbs or stands on (superseding #490's climbing palisades).
 /// - The authored rock ([`cave::climbable_rock`], [`basin_rim::climbable_rock`]): each segment
 ///   by its authored grip (#1195), rough rock but the Hollow's sheer back wall and the cliff
 ///   under Stillwater's terrace.
-/// - The placements that are climbing aids or rough rock themselves: every ladder
-///   ([`LADDER_TOWERS`]) and rope ([`ROPES`]), and the Vale's rough rocks
-///   ([`vale::rock_grip`]).
+/// - The Vale's rough rocks ([`vale::rock_grip`]).
 ///
 /// No terrain climbs: the steep ridges round the region are walked or not at all (#816, owner
 /// Q4).
 #[must_use]
 pub fn climbing() -> crate::ClimbSurfaces {
-    use crate::Grip::{Ladder, Rope};
-    let ladders = (*ids::LADDERS.start()..)
-        .zip(LADDER_TOWERS)
-        .map(|(id, _)| (id, Ladder));
-    let ropes = (*ids::ROPES.start()..).zip(ROPES).map(|(id, _)| (id, Rope));
     let rocks = vale::STRUCTURES
         .iter()
         .filter_map(|&(id, ..)| Some((id, vale::rock_grip(id)?)));
     let colliders = fort::dressing_grips()
         .into_iter()
+        .chain(structures::grips())
         .chain(cave::climbable_rock())
         .chain(basin_rim::climbable_rock())
-        .chain(ladders)
-        .chain(ropes)
         .chain(rocks)
         .collect();
     crate::ClimbSurfaces::new(colliders, Vec::new()).expect("Greyhaven climbing is valid")
@@ -1954,8 +1971,8 @@ pub const MILL_HOIST: crate::Platform = crate::Platform {
     dwell: crate::long_ticks_from_ms(5_000),
 };
 
-/// The mill's loading dock ramps (#59): a shallow cart ramp (17°) up the dock's west side
-/// and a steep stone chute (60°) on its north side that no unit can walk up.
+/// The mill's loading dock ramps' placements (#59): a shallow cart ramp (17°) up the dock's west
+/// side and a steep stone chute (60°) on its north side that no unit can walk up.
 pub const MILL_RAMPS: [crate::Ramp; 2] = [
     crate::Ramp {
         body: *ids::MILL_RAMPS.start(),
@@ -1971,8 +1988,10 @@ pub const MILL_RAMPS: [crate::Ramp; 2] = [
     },
 ];
 
-/// Every ramp: the mill's, then the plank step (22°) from the Lakeshore Path's end up onto the
-/// dock's deck (#577), against the deck's south side.
+/// Every ramp's placement: the mill's, then the plank step (22°) from the Lakeshore Path's end
+/// up onto the dock's deck (#577), against the deck's south side. Clients draw each as planks
+/// over a stone wedge in its box, rising as it says, and it collides as that drawing (#683,
+/// [`structures`]): a wedge, walked up where it is shallow enough.
 #[must_use]
 pub fn ramps() -> Vec<crate::Ramp> {
     let dock = dressing::dock();
@@ -1997,8 +2016,16 @@ pub fn ramps() -> Vec<crate::Ramp> {
         half_extents,
         rises,
     });
-    ramps.extend(brook::ramps());
     ramps
+}
+
+/// The ramps' boxes as placements (#683).
+fn ramp_boxes() -> impl Iterator<Item = StaticCollider> {
+    ramps().into_iter().map(|ramp| StaticCollider {
+        id: ramp.body,
+        position: ramp.position,
+        half_extents: ramp.half_extents,
+    })
 }
 
 /// Greyhaven's destructible sites (#305): the Redbrand camp, whose pieces rebuild after 5 min,
@@ -2218,10 +2245,12 @@ fn closed_house_boxes() -> impl Iterator<Item = StaticCollider> {
 
 /// The placements of the structures that collide as they are drawn (#683,
 /// [`structures::footprints`]), in ID order: the footprints scenery draws them at, levels and
-/// keeps clear, where the zone's colliders hold their generated meshes' bounds.
+/// keeps clear, where the zone's colliders hold their generated meshes' bounds. The ramps'
+/// boxes ([`ramps`]) are theirs.
 #[must_use]
 pub fn structure_footprints() -> Vec<StaticCollider> {
-    structures::footprints(&COLLIDERS)
+    let boxes: Vec<_> = COLLIDERS.iter().cloned().chain(ramp_boxes()).collect();
+    structures::footprints(&boxes)
 }
 
 /// Whether the art draws over collider `id`'s generated collision, so the collision itself is
@@ -2354,7 +2383,6 @@ fn content_with_spawns(
                 marshal_house::door(ids::MARSHAL_HOUSE_DOOR),
             ])?
             .with_platforms(vec![MILL_HOIST])?
-            .with_ramps(ramps())?
             .with_rocks(dressing::rock_shapes())?
             .with_structures(structure_sites(), structure_pieces())?
             // Quests after the structures their demolish objectives name (#1019).

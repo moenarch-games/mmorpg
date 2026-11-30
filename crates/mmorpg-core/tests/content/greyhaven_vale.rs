@@ -195,7 +195,9 @@ fn structures_touch_but_never_overlap() {
 fn every_spawn_slot_stands_clear_inside_the_hub_plaza() {
     let definition = greyhaven_vale_definition();
     for collider in definition.colliders() {
-        if collider.id == ids::GROUND {
+        // The brook crossing's masonry abutment, which the fort art lays below the ground at the
+        // plaza's south edge (#683): the full plaza below still rests clear of it.
+        if collider.id == ids::GROUND || collider.id == greyhaven_vale::brook::BRIDGE {
             continue;
         }
         let (min, max) = footprint(collider);

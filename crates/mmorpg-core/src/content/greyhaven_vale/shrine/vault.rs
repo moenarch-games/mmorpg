@@ -14,7 +14,7 @@ use super::super::{ids, lake};
 use super::authored::{self, CAVE_Z, FLOOR_Y, PASSAGE, VAULT, VAULT_END};
 use crate::{
     CreatureId, CreatureSpawn, Mechanism, MechanismId, PieceId, PieceMaterial, Seal,
-    StaticCollider, StructurePiece, StructureSite, Ward,
+    StructurePiece, StructureSite, Ward,
 };
 
 /// The shrine's structure site and its seal's piece.
@@ -31,18 +31,6 @@ pub const WARDEN: CreatureId = CreatureId::new(2_940);
 const fn at([x, z]: [i32; 2], height: i32) -> [i32; 3] {
     let [x, z] = lake::place([x, z]);
     [x, height, z]
-}
-
-/// The vault's walls, placed (#1019).
-#[must_use]
-pub fn walls() -> Vec<StaticCollider> {
-    authored::vault_walls(*ids::SHRINE_VAULT_WALLS.start())
-        .into_iter()
-        .map(|mut collider| {
-            collider.position = lake::place3(collider.position);
-            collider
-        })
-        .collect()
 }
 
 /// The shrine's structure site: its seal never regrows by itself, so the regrowth is moot.

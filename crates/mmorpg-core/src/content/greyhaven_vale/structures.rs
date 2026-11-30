@@ -36,7 +36,23 @@ struct Generated {
 #[serde(deny_unknown_fields)]
 struct WalkIn {
     roof: Shape,
+    door: DoorLeaf,
     parts: Vec<Part>,
+}
+
+/// A walk-in building's door leaf in its frame: its descriptor's leaf box swung closed and open.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DoorLeaf {
+    closed: Bounds,
+    open: Bounds,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bounds {
+    min: [i32; 3],
+    max: [i32; 3],
 }
 
 #[derive(serde::Deserialize)]
@@ -53,6 +69,17 @@ struct Mesh {
     position: [i32; 3],
     vertices: Vec<[i32; 3]>,
     triangles: Vec<[u32; 3]>,
+    /// A climbing aid's grip: the procedural ladders and ropes.
+    #[serde(default)]
+    grip: Option<AidGrip>,
+}
+
+/// The grip of a structure that is a climbing aid (#490, #621, #683).
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AidGrip {
+    Ladder,
+    Rope,
 }
 
 /// Which drawn objects of the authored fort are which body: each body's region.
@@ -100,6 +127,25 @@ pub fn meshes() -> Vec<StaticMesh> {
             position: mesh.position,
             vertices: mesh.vertices.clone(),
             triangles: mesh.triangles.clone(),
+        })
+        .collect()
+}
+
+/// The generated structures that are climbing aids, with their grips (#683): the ladders and
+/// ropes, climbed as what they draw.
+#[must_use]
+pub fn grips() -> Vec<(u32, crate::Grip)> {
+    GENERATED
+        .meshes
+        .iter()
+        .filter_map(|mesh| {
+            Some((
+                mesh.id,
+                match mesh.grip? {
+                    AidGrip::Ladder => crate::Grip::Ladder,
+                    AidGrip::Rope => crate::Grip::Rope,
+                },
+            ))
         })
         .collect()
 }
@@ -160,6 +206,22 @@ pub fn roof(bundle: &str, id: u32, origin: [i32; 3], half_turn: bool) -> StaticM
             .collect(),
         triangles: roof.triangles.clone(),
     }
+}
+
+/// A walk-in building's door leaf in its frame, `(closed, open)` as `(min, max)` boxes: its
+/// descriptor's leaf, generated from the art (#683).
+///
+/// # Panics
+///
+/// When the generated collision has no walk-in building `bundle`.
+#[must_use]
+pub fn walk_in_door(bundle: &str) -> [([i32; 3], [i32; 3]); 2] {
+    let door = &GENERATED
+        .walk_in
+        .get(bundle)
+        .unwrap_or_else(|| panic!("no generated walk-in building {bundle}"))
+        .door;
+    [door.closed, door.open].map(|bounds| (bounds.min, bounds.max))
 }
 
 /// A walk-in building's walls and furniture in its frame (origin at the footprint's base centre,

@@ -383,13 +383,17 @@ pub fn parse(sources: &[&str]) -> Result<Vec<Placed>, String> {
         placements.extend(dressing.placements);
     }
     let mut ids = BTreeSet::new();
-    let mut colliders = BTreeSet::new();
+    // The placements sharing a collider collide as one mesh (a fence's modules, #683): they
+    // climb one way.
+    let mut grips = BTreeMap::new();
     for placed in &placements {
         if !ids.insert(placed.id.as_str()) {
             return Err(format!("dressing {} is placed twice", placed.id));
         }
-        if placed.collider.is_some_and(|id| !colliders.insert(id)) {
-            return Err(format!("{}: another placement has its collider", placed.id));
+        if let Some(id) = placed.collider
+            && *grips.entry(id).or_insert(placed.grip) != placed.grip
+        {
+            return Err(format!("{}: its collider climbs two ways", placed.id));
         }
         if placed.grip.is_some() && placed.collider.is_none() {
             return Err(format!("{}: a grip without a collider", placed.id));
@@ -689,8 +693,13 @@ mod tests {
         let definition = mmorpg_core::greyhaven_vale::greyhaven_vale_definition();
         let placed = placed(&s);
         assert!(!placed.is_empty());
+        let mut seen = BTreeSet::new();
         for p in placed {
             let Some(id) = p.collider else { continue };
+            // Placements sharing a collider (a fence's modules) are one mesh at the first one.
+            if !seen.insert(id) {
+                continue;
+            }
             // Placed over a structure's box (#683), its collision is no drawn surface.
             let drawn_over = mmorpg_core::greyhaven_vale::drawn_over(id);
             let mesh = s
@@ -728,10 +737,11 @@ mod tests {
                 "sandstone"
             ]
         );
-        // The Sunken Shrine (#431): every one of the kit's 14 modules, 41 placed.
+        // The Sunken Shrine (#431): every one of the kit's 14 modules, 44 placed with the
+        // sealed vault's (#1019, #683).
         let shrine = placed_kit("shrine").unwrap();
         assert_eq!(shrine.entries.len(), 14);
-        assert_eq!(shrine.placements(&s, &mixed).len(), 41);
+        assert_eq!(shrine.placements(&s, &mixed).len(), 44);
         for kit in kits {
             assert!(
                 kit.entries.iter().all(|entry| kit.owns(entry)),

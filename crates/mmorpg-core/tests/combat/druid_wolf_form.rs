@@ -15,8 +15,9 @@ use mmorpg_core::{
 /// The rooted marauder and the one the wolf bites.
 const ROOTED: CreatureId = CreatureId::new(221);
 const BITTEN: CreatureId = CreatureId::new(224);
-/// Open ground south of the fields, beyond every marauder's aggro radius (#934).
-const START: [i32; 2] = [7_000, 4_900];
+/// Open ground outside the fields' gate, beyond every marauder's aggro radius (#934): the field
+/// fence stands where it is drawn (#683), and the Druid sees the marauders through the gate.
+const START: [i32; 2] = [7_200, 5_300];
 const DRUID: EntityRef = EntityRef::Player(1);
 
 struct Fight {

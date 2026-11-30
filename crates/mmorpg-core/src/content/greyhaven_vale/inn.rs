@@ -62,12 +62,14 @@ pub fn meshes(first_id: u32) -> Vec<StaticMesh> {
         .collect()
 }
 
-/// The front door: closed in the doorway, open swung inward against the left jamb.
+/// The front door: closed in the doorway, open swung inward against the left jamb, as its
+/// descriptor's leaf (#683).
 pub(super) fn door(body: u32) -> Door {
+    let [(closed_min, closed_max), (open_min, open_max)] = super::structures::walk_in_door(BUNDLE);
     Door {
         id: DOOR,
         body,
-        closed: to_zone([-59, 2, 442], [59, 220, 464]),
-        open: to_zone([-71, 2, 334], [-49, 220, 452]),
+        closed: to_zone(closed_min, closed_max),
+        open: to_zone(open_min, open_max),
     }
 }

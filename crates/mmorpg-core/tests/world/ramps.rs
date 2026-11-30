@@ -1,6 +1,6 @@
 //! Ramps (#59): Greyhaven's mill loading dock has a shallow cart ramp a player walks up and
 //! down, grounded on its slope, and a steep chute nobody can climb; both stand clear of every
-//! other collider, flush against the dock.
+//! other collider, flush against the dock, and collide as their drawn wedges (#683).
 
 use std::sync::Arc;
 
@@ -127,10 +127,33 @@ fn nobody_climbs_the_steep_chute() {
 #[test]
 fn the_ramps_stand_flush_against_the_dock_and_clear_of_everything_else() {
     let content = greyhaven_vale::content();
-    // ZoneContent canonicalizes by stable body ID; the brook ramps sort before the dock.
-    let mut expected = greyhaven_vale::ramps();
-    expected.sort_by_key(|ramp| ramp.body);
-    assert_eq!(content.ramps(), expected);
+    // Greyhaven's ramps are placements that collide as their drawn wedges (#683): no ramp
+    // bodies, but a generated mesh in each one's box, up to its top.
+    assert!(content.ramps().is_empty());
+    for ramp in greyhaven_vale::ramps() {
+        let mesh = content
+            .definition()
+            .static_meshes()
+            .iter()
+            .find(|mesh| mesh.id == ramp.body)
+            .unwrap_or_else(|| panic!("ramp {} collides as drawn", ramp.body));
+        let bounds = mesh.bounds().unwrap();
+        for axis in [0, 2] {
+            assert_eq!(bounds.position[axis], ramp.position[axis], "{}", ramp.body);
+            assert_eq!(
+                bounds.half_extents[axis], ramp.half_extents[axis],
+                "{}",
+                ramp.body
+            );
+        }
+        // Drawn on the terrain under it, a centimetre or two off its box's top.
+        let top = bounds.position[1] + bounds.half_extents[1];
+        assert!(
+            (top - ramp.position[1] - ramp.half_extents[1]).abs() <= 2,
+            "ramp {} tops out at {top}, not its box's",
+            ramp.body
+        );
+    }
     let dock = content
         .definition()
         .colliders()
@@ -163,6 +186,10 @@ fn the_ramps_stand_flush_against_the_dock_and_clear_of_everything_else() {
             ramp.body
         );
         for collider in content.definition().colliders() {
+            // Its own generated wedge's bounds.
+            if collider.id == ramp.body {
+                continue;
+            }
             let overlaps = (0..3).all(|axis| {
                 collider.position[axis] - collider.half_extents[axis]
                     < ramp.position[axis] + ramp.half_extents[axis]
