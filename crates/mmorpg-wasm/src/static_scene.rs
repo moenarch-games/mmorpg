@@ -19,8 +19,8 @@
 //! Geometry is built once per page; nothing here is gameplay, and the local
 //! zone host never reads it.
 
-use mmorpg_presentation::tiles::{BUILDS_PER_FRAME, Level, Streamer};
 use mmorpg_presentation::geometry::Geometry;
+use mmorpg_presentation::tiles::{BUILDS_PER_FRAME, Level, Streamer};
 use mmorpg_presentation::{Draw, StaticScene};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -74,7 +74,9 @@ const DERIVATION_HEAP: usize = 720 << 20;
 /// it never returns memory, so later allocations take it without growing. Pages stay untouched,
 /// so no physical memory, until used. A derivation that outgrows it grows as before.
 pub fn reserve_derivation_heap() {
-    drop(std::hint::black_box(Vec::<u8>::with_capacity(DERIVATION_HEAP)));
+    drop(std::hint::black_box(Vec::<u8>::with_capacity(
+        DERIVATION_HEAP,
+    )));
 }
 
 /// Reuses the scene another instance of this module derived for the presented content (#855:
@@ -335,7 +337,11 @@ fn buffers() -> &'static SceneBuffers {
 }
 
 pub(crate) fn encode(scene: &StaticScene) -> SceneBuffers {
-    let draws = scene.groups.iter().map(|group| group.draws.len()).sum::<usize>()
+    let draws = scene
+        .groups
+        .iter()
+        .map(|group| group.draws.len())
+        .sum::<usize>()
         + scene.water.len()
         + scene
             .animated
@@ -382,7 +388,10 @@ pub(crate) fn encode(scene: &StaticScene) -> SceneBuffers {
         vertices.extend(g.alpha.iter().map(|&value| value as f32));
         indices.extend_from_slice(&g.indices);
     }
-    debug_assert_eq!((vertices.len(), indices.len()), (buffers.vertices, buffers.indices));
+    debug_assert_eq!(
+        (vertices.len(), indices.len()),
+        (buffers.vertices, buffers.indices)
+    );
     let layout = Layout {
         format: STATIC_SCENE_FORMAT,
         prefix: &scene.prefix,

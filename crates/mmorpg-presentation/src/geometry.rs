@@ -369,7 +369,11 @@ pub fn disc(n: usize) -> Geometry {
     g
 }
 pub fn hash(values: &[f64]) -> f64 {
-    hashed(values.iter().fold(HASH_START, |s, &v| hash_step(s, hash_word(v))))
+    hashed(
+        values
+            .iter()
+            .fold(HASH_START, |s, &v| hash_step(s, hash_word(v))),
+    )
 }
 /// [`hash`]'s state before its first value.
 pub(crate) const HASH_START: u32 = 0x9e3779b9;

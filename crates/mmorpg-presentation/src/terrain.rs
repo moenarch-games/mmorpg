@@ -647,7 +647,13 @@ mod tests {
     #[test]
     fn noise_hashes_corners_as_before() {
         let mut checked = 0;
-        for (cell, seed) in [(11., 41.), (4., 43.), (22., 17.), (0.37, 549.), (9., 51398.)] {
+        for (cell, seed) in [
+            (11., 41.),
+            (4., 43.),
+            (22., 17.),
+            (0.37, 549.),
+            (9., 51398.),
+        ] {
             for i in -300..300 {
                 let (x, z) = (f64::from(i) * 1.37 - 0.5, f64::from(i * 7 % 401) * -2.11);
                 for (x, z) in [(x, z), (-0., z), (x, -0.), (x * 1e9, z * 3e7), (1e17, x)] {

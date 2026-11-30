@@ -233,11 +233,29 @@ fn main() {
             )
         })
         .collect();
+    // The static scene's batching over Greyhaven's first `props` props (#855).
+    let scenery = greyhaven_vale_scenery();
+    let batching: Vec<_> = [1_000, 4_000, 16_000]
+        .into_iter()
+        .map(|props| {
+            let mut part = scenery.clone();
+            part.props.truncate(props);
+            let work = StaticScene::batch_work(&part);
+            sample(
+                &[("props", props)],
+                &[
+                    ("extra_batch_names", work.names - work.batches),
+                    ("failed_geometry_comparisons", work.failed_comparisons),
+                ],
+            )
+        })
+        .collect();
     let operations = [
         ("camera-only-frames", camera),
         ("region-walk", walk),
         ("unit-frame", unit_frames),
         ("garment-dress", dress),
+        ("static-scene-batching", batching),
     ]
     .into_iter()
     .map(|(id, samples)| format!("{{\"id\":\"{id}\",\"samples\":[{}]}}", samples.join(",")))

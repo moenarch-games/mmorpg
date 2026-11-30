@@ -188,7 +188,8 @@ impl Tiles {
                     .sum::<f64>()
                     / 3.
             };
-            let column = (((centre(0) - origin[0]) / size).floor().max(0.) as usize).min(columns - 1);
+            let column =
+                (((centre(0) - origin[0]) / size).floor().max(0.) as usize).min(columns - 1);
             let row = (((centre(2) - origin[1]) / size).floor().max(0.) as usize).min(rows - 1);
             row * columns + column
         };
@@ -368,10 +369,13 @@ impl Tiles {
                     })
                     .collect();
                 let draws = || {
-                    tiles.iter().flat_map(|&tile| &self.tiles[tile].far).map(|draw| {
-                        let ground = draw.material.ground.expect("far draws are ground");
-                        (ground, &*draw.geometry)
-                    })
+                    tiles
+                        .iter()
+                        .flat_map(|&tile| &self.tiles[tile].far)
+                        .map(|draw| {
+                            let ground = draw.material.ground.expect("far draws are ground");
+                            (ground, &*draw.geometry)
+                        })
                 };
                 // Sized up front (#855): growing them part by part cost the browser's scene
                 // derivation tens of milliseconds in copies.

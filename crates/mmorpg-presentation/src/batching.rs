@@ -96,10 +96,22 @@ fn fingerprint(g: &Geometry) -> Fingerprint {
         std::array::from_fn(|i| (ends[i / 3][i % 3] + 0.).to_bits()),
     )
 }
+/// What batching did (#855), counted for `.performance/contract.json`'s `static-scene-batching`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BatchWork {
+    /// Colour buckets and instance batches.
+    pub batches: usize,
+    /// Batch names formatted: one per batch, where every piece used to format its batch's.
+    pub names: usize,
+    /// Instance geometries compared with a piece's and found unequal: none while their
+    /// fingerprints tell them apart, where a scan compared every one before the match.
+    pub failed_comparisons: usize,
+}
 #[derive(Default)]
 pub struct Batcher {
     /// The kit whose fallback the following pieces are (#49): they batch apart from the rest.
     pub fallback: Option<Kit>,
+    work: BatchWork,
     /// Colour buckets in the order they were opened, each with its key.
     buckets: Vec<(BucketKey, Geometry)>,
     /// Each colour bucket's index in `buckets`, by key.
@@ -201,8 +213,10 @@ impl Batcher {
         // its fingerprint (#855: the scan compared every one).
         let geometries = &mut self.geometries;
         let shapes = self.shapes.entry(fingerprint(s)).or_default();
-        let index = if let Some(&i) = shapes.iter().find(|&&i| *geometries[i] == *s) {
-            i
+        let found = shapes.iter().position(|&i| *geometries[i] == *s);
+        self.work.failed_comparisons += found.unwrap_or(shapes.len());
+        let index = if let Some(at) = found {
+            shapes[at]
         } else {
             geometries.push(Arc::new(s.clone()));
             shapes.push(geometries.len() - 1);
@@ -223,12 +237,21 @@ impl Batcher {
         self.instances[i].1.push((a, c));
     }
     pub fn finish(self) -> Vec<Group> {
+        self.finish_counted().0
+    }
+    /// [`Self::finish`] and what the batching did.
+    pub fn finish_counted(self) -> (Vec<Group>, BatchWork) {
+        let mut work = BatchWork {
+            batches: self.buckets.len() + self.instances.len(),
+            ..self.work
+        };
         let mut groups = Vec::new();
         // In the order of their names, as they were kept by name.
         let mut buckets: Vec<_> = self
             .buckets
             .into_iter()
             .map(|(key, g)| {
+                work.names += 1;
                 let chunk = match key.chunk {
                     Chunk::All(name) => format!("all-{}", self.names[name]),
                     Chunk::Cell(cell) => Self::cell_name(cell),
@@ -280,6 +303,7 @@ impl Batcher {
                 name,
                 geometry: index,
             } = key;
+            work.names += 1;
             let key = format!(
                 "{}:{}{}:{}:instance-geometry:{index}",
                 Self::cell_name(cell),
@@ -314,7 +338,7 @@ impl Batcher {
                 max,
             });
         }
-        groups
+        (groups, work)
     }
 }
 /// A fallback kit's suffix in batch keys.

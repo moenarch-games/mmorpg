@@ -51,7 +51,7 @@ pub mod world_dressing;
 use std::sync::Arc;
 
 use geometry::{Affine, Geometry, compose, ry, rz, scale, translate};
-use mmorpg_scenery::Scenery;
+use mmorpg_scenery::{Scenery, TerrainGrid};
 
 pub use batching::Cull;
 pub use props::{DrawnPart, drawn_parts};
@@ -271,6 +271,15 @@ pub struct StaticScene {
     pub terrain: tiles::Tiles,
 }
 
+/// [`StaticScene::new`]'s batched parts.
+struct Batched {
+    groups: Vec<Group>,
+    water: Vec<Draw>,
+    animated: Vec<Animated>,
+    brook_groups: Vec<Group>,
+    work: batching::BatchWork,
+}
+
 /// [`StaticScene::skeleton`]'s serialized form; `W` borrows the weights to serialize them.
 #[derive(serde::Deserialize, serde::Serialize)]
 struct Skeleton<W = ground::Weights> {
@@ -294,14 +303,13 @@ impl StaticScene {
     #[must_use]
     pub fn new(scenery: &Scenery) -> Self {
         let grid = scenery.terrain_grid(TERRAIN_STEP_UNITS);
-        let mut batcher = batching::Batcher::default();
-        let mut water = terrain::build(&mut batcher, scenery, &grid);
-        let mut animated = props::build(&mut batcher, scenery, &grid);
-        props::ground_cover(&mut batcher, scenery, &grid);
-        let brook_groups = brook::build(&mut batcher, scenery, &grid, &mut water, &mut animated);
-        lights::cave_torches(&mut batcher, scenery);
-        quarry::build(&mut batcher, scenery);
-        let mut groups = batcher.finish();
+        let Batched {
+            mut groups,
+            mut water,
+            mut animated,
+            brook_groups,
+            ..
+        } = Self::batched(scenery, &grid);
         groups.extend(cliffs::groups(scenery));
         groups.extend(brook_groups);
         groups.extend(outpost_kit::fallbacks(scenery));
@@ -333,6 +341,33 @@ impl StaticScene {
             animated,
             terrain,
         }
+    }
+
+    /// The terrain's water, the props, ground cover, brook, cave torches and quarry, batched.
+    fn batched(scenery: &Scenery, grid: &TerrainGrid) -> Batched {
+        let mut batcher = batching::Batcher::default();
+        let mut water = terrain::build(&mut batcher, scenery, grid);
+        let mut animated = props::build(&mut batcher, scenery, grid);
+        props::ground_cover(&mut batcher, scenery, grid);
+        let brook_groups = brook::build(&mut batcher, scenery, grid, &mut water, &mut animated);
+        lights::cave_torches(&mut batcher, scenery);
+        quarry::build(&mut batcher, scenery);
+        let (groups, work) = batcher.finish_counted();
+        Batched {
+            groups,
+            water,
+            animated,
+            brook_groups,
+            work,
+        }
+    }
+
+    /// What batching `scenery`'s static scene does (#855): the work counters of
+    /// `.performance/contract.json`'s `static-scene-batching`, from the same batching as
+    /// [`Self::new`].
+    #[must_use]
+    pub fn batch_work(scenery: &Scenery) -> batching::BatchWork {
+        Self::batched(scenery, &scenery.terrain_grid(TERRAIN_STEP_UNITS)).work
     }
 
     /// The scene without its geometry (#855), serialized: the prefix, every group's cull class,

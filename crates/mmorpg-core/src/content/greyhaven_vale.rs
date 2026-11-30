@@ -686,8 +686,8 @@ pub mod lake {
     pub fn shore_ground(x: i32, z: i32, base: i32) -> i32 {
         let a = i64::from(x - CENTRE[0]) * 1024 / i64::from(RADII[0] + 400);
         let b = i64::from(z - CENTRE[1]) * 1024 / i64::from(RADII[1] + 400);
-        let fade = (crate::trig::isqrt((a * a + b * b).unsigned_abs()).cast_signed() - 1024)
-            .clamp(0, 256);
+        let fade =
+            (crate::trig::isqrt((a * a + b * b).unsigned_abs()).cast_signed() - 1024).clamp(0, 256);
         if fade == 256 || super::basin::lane_height(x, z).is_some() {
             return base;
         }
@@ -712,7 +712,8 @@ pub fn lake_depth(x: i32, z: i32) -> i32 {
     let (rx, rz) = (i128::from(lake::RADII[0]), i128::from(lake::RADII[1]));
     // The normalised ellipse distance in Q10.
     let squared = (dx * dx * rz * rz + dz * dz * rx * rx) * (1 << 20) / (rx * rx * rz * rz);
-    let distance = i64::try_from(crate::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i64::MAX);
+    let distance =
+        i64::try_from(crate::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i64::MAX);
     if distance >= lake::RIM_Q10 {
         return 0;
     }

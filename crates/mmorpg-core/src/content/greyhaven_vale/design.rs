@@ -475,8 +475,12 @@ static HEART_EDGE_BOXES: LazyLock<Vec<[[i32; 2]; 2]>> = LazyLock::new(|| {
 /// [`segment_distance2`] of a segment inside it, whose measured point stays in the box (its
 /// truncating steps lie between the ends).
 fn box_distance2(lo: [i32; 2], hi: [i32; 2], x: i32, z: i32) -> u64 {
-    let dx = (i64::from(lo[0]) - i64::from(x)).max(i64::from(x) - i64::from(hi[0])).max(0);
-    let dz = (i64::from(lo[1]) - i64::from(z)).max(i64::from(z) - i64::from(hi[1])).max(0);
+    let dx = (i64::from(lo[0]) - i64::from(x))
+        .max(i64::from(x) - i64::from(hi[0]))
+        .max(0);
+    let dz = (i64::from(lo[1]) - i64::from(z))
+        .max(i64::from(z) - i64::from(hi[1]))
+        .max(0);
     (dx * dx + dz * dz).unsigned_abs()
 }
 
