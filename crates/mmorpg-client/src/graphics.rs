@@ -2159,6 +2159,135 @@ mod tests {
         });
     }
 
+    /// Projected looks evidence (#1371): four Arcanists (bare-headed in their outfit) in a row, a man
+    /// and a woman each in the
+    /// default look and in a chosen one (hair, colour, face and cosmetic morphs), as everyone
+    /// sees them through the projection, as `looks-row.png` and a close-up of each in
+    /// `MMORPG_APPEARANCE_SHOTS`.
+    #[test]
+    #[ignore = "requires a GPU; manual appearance evidence"]
+    fn appearance_shots() {
+        use mmorpg_core::{
+            Appearance, ClassChoice, Face, HairColour, HairStyle, Physique, PhysiqueParam,
+            PlayerClass, Sex,
+        };
+        let Some(directory) = std::env::var_os("MMORPG_APPEARANCE_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let chosen = |hair, hair_colour, face, glutes| Appearance {
+            physique: Physique::NEUTRAL
+                .with(PhysiqueParam::GluteFullness, glutes)
+                .unwrap()
+                .with(PhysiqueParam::JawWidth, 8_500)
+                .unwrap(),
+            hair,
+            hair_colour,
+            face: Face::from_codes(face).unwrap(),
+        };
+        let looks = [
+            ("man-default", Sex::Male, Appearance::DEFAULT),
+            (
+                "man-chosen",
+                Sex::Male,
+                chosen(HairStyle::Long, HairColour::Blond, [1, 2, 1, 1], 5_000),
+            ),
+            ("woman-default", Sex::Female, Appearance::DEFAULT),
+            (
+                "woman-chosen",
+                Sex::Female,
+                chosen(HairStyle::Long, HairColour::Black, [2, 1, 0, 1], 9_000),
+            ),
+        ];
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let mut zone =
+                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+            for (index, (_, sex, look)) in looks.iter().enumerate() {
+                let player = u32::try_from(index).unwrap() + 1;
+                let choice = ClassChoice {
+                    class: PlayerClass::Arcanist,
+                    sex: *sex,
+                };
+                zone.create_character(player, choice).unwrap();
+                zone.customize_appearance(player, *look).unwrap();
+            }
+            // In a row along x, 1.3 m apart, all facing +z.
+            let mut state = zone.snapshot().unwrap();
+            let origin = state.players[0].position;
+            for (index, player) in state.players.iter_mut().enumerate() {
+                // 130 units: 1.3 m.
+                let along = 130. * index as f32;
+                player.position = [origin[0] + along, origin[1], origin[2]];
+                player.facing = 0;
+            }
+            let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+            let projection = zone.snapshot_for_player(1).unwrap();
+            let at = |id: u32| {
+                let unit = projection
+                    .entities
+                    .iter()
+                    .find(|unit| unit.id == id)
+                    .expect("every player is projected");
+                mmorpg_presentation::geometry::position_f32(unit.position)
+            };
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let now = Instant::now();
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+            presentation.set_reduced_motion(true);
+            presentation.push(projection.clone(), now).unwrap();
+            let (first, last) = (at(1), at(4));
+            let centre = std::array::from_fn::<f32, 3, _>(|i| (first[i] + last[i]) / 2.);
+            let mut shots = vec![(
+                "looks-row".to_owned(),
+                [1600, 900],
+                CameraView {
+                    field_of_view_degrees: 45.0,
+                    eye: [centre[0], centre[1] + 1.2, centre[2] + 5.2],
+                    target: [centre[0], centre[1] + 0.6, centre[2]],
+                },
+            )];
+            for (index, (name, _, _)) in looks.iter().enumerate() {
+                let head = at(u32::try_from(index).unwrap() + 1);
+                shots.push((
+                    format!("{name}-face"),
+                    [800, 800],
+                    CameraView {
+                        field_of_view_degrees: 30.0,
+                        eye: [head[0], head[1] + 0.75, head[2] + 0.95],
+                        target: [head[0], head[1] + 0.68, head[2]],
+                    },
+                ));
+            }
+            for (index, (name, size, view)) in shots.into_iter().enumerate() {
+                let now = now + Duration::from_secs(2 * (index as u64 + 1));
+                for step in 0..4 {
+                    let _ = presentation.frame(
+                        &world,
+                        now - Duration::from_millis(250 * (4 - step)),
+                        view,
+                    );
+                }
+                let frame = presentation.frame(&world, now, view);
+                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                let path = directory.join(format!("native-{name}.png"));
+                image::save_buffer(
+                    &path,
+                    &pixels,
+                    size[0],
+                    size[1],
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+                println!("saved {}", path.display());
+            }
+        });
+    }
+
     /// Reviewable ground evidence (#525): the woods, vale, lake and hub debug viewpoints and a
     /// walking-height view of the Outpost road at noon, and the climbing kit (#621), as PNGs in
     /// `MMORPG_GROUND_SHOTS`.
