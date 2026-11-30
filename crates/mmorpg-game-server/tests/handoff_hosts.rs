@@ -703,3 +703,187 @@ async fn an_arrival_refused_before_its_source_retired_is_claimed_by_a_new_sessio
         Some(east)
     );
 }
+
+/// The traveller's nondefault look (#1371) as seeded: long blond hair, a narrow face with large
+/// eyes and full lips, and fuller glutes on the woman's body.
+fn seeded_look() -> mmorpg_core::Appearance {
+    mmorpg_core::Appearance {
+        physique: mmorpg_core::Physique::NEUTRAL
+            .with(mmorpg_core::PhysiqueParam::GluteFullness, 9_000)
+            .unwrap(),
+        hair: mmorpg_core::HairStyle::Long,
+        hair_colour: mmorpg_core::HairColour::Blond,
+        face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
+    }
+}
+
+/// The look the traveller's own session edits it to.
+fn edited_look() -> mmorpg_core::Appearance {
+    mmorpg_core::Appearance {
+        physique: mmorpg_core::Physique::NEUTRAL
+            .with(mmorpg_core::PhysiqueParam::JawWidth, 1_000)
+            .unwrap(),
+        hair: mmorpg_core::HairStyle::Bald,
+        hair_colour: mmorpg_core::HairColour::Black,
+        face: mmorpg_core::Face::from_codes([1, 2, 2, 0]).unwrap(),
+    }
+}
+
+/// Waits until `connection` sees another player wearing `look`, sending `command` meanwhile
+/// (sequence numbers from `sequence` on).
+async fn sees_look(
+    connection: &Connection,
+    look: mmorpg_core::AppearanceView,
+    command: Option<ZoneCommand>,
+) {
+    let mut reassembler = SnapshotReassembler::new();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let mut sequence = 0_u32;
+        loop {
+            if let Some(command) = command {
+                sequence += 1;
+                let payload = mmorpg_protocol::encode_command(command);
+                let _ = connection
+                    .send_datagram(game_server::encode_command(sequence, &payload).unwrap());
+            }
+            if let Frame::Projection(snapshot) = next_frame(connection, &mut reassembler).await
+                && snapshot
+                    .looks
+                    .iter()
+                    .any(|seen| seen.player != snapshot.viewer_id && seen.look == look)
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the look {look:?} was never seen"));
+}
+
+/// The session's own projected look once its looks sheet arrived in `zone`.
+async fn own_look(connection: &Connection, zone: ZoneId) -> mmorpg_core::AppearanceView {
+    let mut reassembler = SnapshotReassembler::new();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Frame::Projection(snapshot) = next_frame(connection, &mut reassembler).await
+                && snapshot.zone_id == zone
+                && let Some(own) = snapshot
+                    .looks
+                    .iter()
+                    .find(|seen| seen.player == snapshot.viewer_id)
+            {
+                return own.look;
+            }
+        }
+    })
+    .await
+    .expect("the session saw its own look")
+}
+
+/// #1371 acceptance: two hosted clients on real zone hosts see one durable look through an
+/// authorized edit, a reconnect and a cross-zone transfer. The traveller's record carries a
+/// nondefault look on the woman's body; a watcher in East sees it, then the traveller's own
+/// session edits it and the watcher sees the edit; the traveller reconnects and still wears it;
+/// it teleports to West, where a second watcher sees the same look, and the record the transfer
+/// committed holds it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_hosted_clients_see_one_look_through_an_edit_a_reconnect_and_a_transfer() {
+    let Some(hosts) = Hosts::new().await else {
+        return;
+    };
+    let (west, east) = (ZONES[WEST], ZONES[EAST]);
+    let traveller = hosts.character("look-traveller");
+    let east_watcher = hosts.character("look-east-watcher");
+    let west_watcher = hosts.character("look-west-watcher");
+    let both = WaystoneSet::EMPTY.with(SEAM_TEST_WEST).with(SEAM_TEST_EAST);
+    let east_stone = waystone(SEAM_TEST_EAST).unwrap().arrival;
+    let west_stone = waystone(SEAM_TEST_WEST).unwrap().arrival;
+    let mut dressed = record(&traveller, east, east_stone, both);
+    dressed.appearance = seeded_look();
+    let beside = |[x, z]: [i32; 2]| [x + 200, z];
+    seed(
+        &hosts.database.url,
+        vec![
+            dressed,
+            record(&east_watcher, east, beside(east_stone), WaystoneSet::EMPTY),
+            record(&west_watcher, west, beside(west_stone), WaystoneSet::EMPTY),
+        ],
+    )
+    .await;
+    let _west_host = hosts.start(WEST, None, false);
+    let _east_host = hosts.start(EAST, None, false);
+
+    // The seeded look, seen by another client.
+    let watcher = hosts.join(EAST, &east_watcher).await;
+    let session = hosts.join(EAST, &traveller).await;
+    assert_eq!(own_look(&session, east).await, seeded_look().view());
+    sees_look(&watcher, seeded_look().view(), None).await;
+
+    // The owner's own session edits it; the watcher sees the edit.
+    edit_look(&session, east, edited_look()).await;
+    let edited = edited_look().cosmetic().view();
+    sees_look(&watcher, edited, None).await;
+
+    // A reconnect keeps it: a new session for the same character wears the edit.
+    drop(session);
+    let session = hosts.join(EAST, &traveller).await;
+    assert_eq!(own_look(&session, east).await, edited);
+    sees_look(&watcher, edited, None).await;
+
+    // A cross-zone transfer keeps it: East → West by waystone, seen by West's watcher.
+    let far_watcher = hosts.join(WEST, &west_watcher).await;
+    let notice = redirected(
+        &session,
+        Some(ZoneCommand::UseWaystone {
+            waystone: SEAM_TEST_WEST,
+        }),
+    )
+    .await;
+    assert_eq!((notice.zone_id, notice.destination), (east, west));
+    let arrived_session = join(&hosts.endpoint, &notice.route, &traveller).await;
+    assert_eq!(own_look(&arrived_session, west).await, edited);
+    sees_look(&far_watcher, edited, None).await;
+    assert_eq!(
+        hosts.holder(&traveller).await.map(|held| held.zone_id),
+        Some(west)
+    );
+    // The record the transfer committed holds the edited look.
+    let url = hosts.database.url.clone();
+    let id = traveller.clone();
+    let stored = tokio::task::spawn_blocking(move || {
+        CharacterStore::new(PostgresEntries::connect(&url, Duration::from_secs(5)).unwrap())
+            .committed(&id)
+            .unwrap()
+            .unwrap()
+            .record
+            .appearance
+    })
+    .await
+    .unwrap();
+    assert_eq!(stored, edited_look().cosmetic());
+    drop((watcher, far_watcher, arrived_session));
+}
+
+/// Sends the session's own look edit until its projection shows it in `zone`.
+async fn edit_look(connection: &Connection, zone: ZoneId, look: mmorpg_core::Appearance) {
+    let mut reassembler = SnapshotReassembler::new();
+    let payload = mmorpg_protocol::encode_command(ZoneCommand::CustomizeAppearance(look));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let mut sequence = 0_u32;
+        loop {
+            sequence += 1;
+            let _ =
+                connection.send_datagram(game_server::encode_command(sequence, &payload).unwrap());
+            if let Frame::Projection(snapshot) = next_frame(connection, &mut reassembler).await
+                && snapshot.zone_id == zone
+                && snapshot.looks.iter().any(|seen| {
+                    seen.player == snapshot.viewer_id && seen.look == look.cosmetic().view()
+                })
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the session's edit reached its projection");
+}
