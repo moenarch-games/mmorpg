@@ -40,6 +40,28 @@ const BEFORE: Record<string, { key: string; socket: string }[]> = {
   "hammer.great": [{ key: "equipment.hammer.great", socket: "hand_r.weapon" }],
   "axe.great": [{ key: "equipment.axe.great", socket: "hand_r.weapon" }],
   "sword.great": [{ key: "equipment.sword.great", socket: "hand_r.weapon" }],
+  // The family loadouts (#1378): the Warden's shield beside a mace, the Ranger's bow and
+  // quiver beside a sword, daggers or spear.
+  "mace-and-shield": [
+    { key: "equipment.mace.flanged", socket: "hand_r.weapon" },
+    { key: "equipment.shield.heater", socket: "hand_l.shield" },
+  ],
+  "bow-and-quiver.sword": [
+    { key: "equipment.bow.long", socket: "back.bow.stowed" },
+    { key: "equipment.quiver.back", socket: "back.quiver" },
+    { key: "equipment.sword.arming", socket: "hand_r.weapon" },
+  ],
+  "bow-and-quiver.dagger.twin": [
+    { key: "equipment.bow.long", socket: "back.bow.stowed" },
+    { key: "equipment.quiver.back", socket: "back.quiver" },
+    { key: "equipment.dagger.blackened", socket: "hand_r.weapon" },
+    { key: "equipment.dagger.blackened", socket: "hand_l.weapon" },
+  ],
+  "bow-and-quiver.spear": [
+    { key: "equipment.bow.long", socket: "back.bow.stowed" },
+    { key: "equipment.quiver.back", socket: "back.quiver" },
+    { key: "equipment.spear.leaf", socket: "hand_r.staff" },
+  ],
 };
 
 describe("loadout attachments", () => {

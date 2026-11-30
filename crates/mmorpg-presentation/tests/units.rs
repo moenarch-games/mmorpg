@@ -502,7 +502,8 @@ fn a_twin_dagger_rogue_alternates_hands_once_per_swing() {
             },
         ];
         scene.presenter.push(&scene.snapshot, now + 0.05);
-        viewer_upper(&frame(scene, now + 0.1)).0
+        // Standing, the dagger strikes play on the whole body (#1378).
+        viewer_lower(&frame(scene, now + 0.1)).0
     };
     assert_eq!(viewer_upper(&frame(&mut scene, 0.)).0, "Dagger_Idle_Loop");
     assert_eq!(swing(&mut scene, StrikeVariant::First, 1.), "Dagger_Stab_R");

@@ -182,18 +182,26 @@ fn a_class_may_only_equip_the_weapon_families_it_wields() {
 
 #[test]
 fn a_warden_with_a_great_weapon_strikes_later_and_further_than_with_a_mace() {
-    // 1.6 m straight ahead: beyond the mace's 1.32 m, inside the great weapon's 1.86 m (#1249).
-    let ahead = [0, -160];
+    // 1.7 m straight ahead: beyond the mace's 1.32 m, inside the great weapon's 1.86 m (#1249);
+    // the maul, drawn 0.4 m shorter than the greatsword, reaches as its own head does (#1378).
+    let ahead = [0, -170];
     let brute_breaker = Some(ItemId::new(12));
+    let (_, mace) = strike_with(0, ahead, brute_breaker);
+    assert_eq!(mace.family, WeaponFamily::Mace);
+    assert!(!mace.reached, "the mace's reach");
     for great in <GreatWeapon as strum::VariantArray>::VARIANTS {
         let (refusal, heavy) = strike_with(0, ahead, Some(great.item()));
         assert_eq!(refusal, None, "the Warden wields {great:?}");
         assert_eq!(heavy.family, WeaponFamily::TwoHanded);
-        let (_, mace) = strike_with(0, ahead, brute_breaker);
-        assert_eq!(mace.family, WeaponFamily::Mace);
-        assert!(heavy.reached && !mace.reached, "reach");
+        assert_eq!(
+            heavy.reached,
+            *great != GreatWeapon::Maul,
+            "{great:?} reach"
+        );
         assert!(heavy.contact > mace.contact && heavy.recovery > mace.recovery);
     }
+    let (_, maul) = strike_with(0, [0, -130], Some(GreatWeapon::Maul.item()));
+    assert!(maul.reached, "the maul at 1.3 m");
     // No other class wields one: the Cleric (5) keeps its mace strikes.
     let (refusal, outcome) = strike_with(5, ahead, Some(GreatWeapon::Maul.item()));
     assert_eq!(refusal, Some(ErrorCode::NotEquippable));

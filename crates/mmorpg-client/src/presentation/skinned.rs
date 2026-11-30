@@ -1943,6 +1943,9 @@ pub(super) struct Bow {
     index: usize,
     hand: (&'static str, three_d_animation::Mat4),
     nock: Option<usize>,
+    /// Carried beside another hand weapon (#1378, `Loadout::bow_beside_weapon`): in hand only
+    /// through a shot, the other weapon stowed meanwhile.
+    beside: bool,
 }
 
 /// The male Ranger's `humanoid-clips` traversal data for the shared presenter (#500).
@@ -2108,6 +2111,9 @@ impl Equipment {
                 index,
                 hand: socket(descriptor, BOW_HAND_SOCKET),
                 nock: items_of[index].0.node(BOW_NOCK_JOINT),
+                beside: items
+                    .iter()
+                    .any(|&(_, socket_id)| socket_id.starts_with("hand_")),
             });
         // A dagger in either hand sheathes at that hip for a throw or a bandage (#603).
         let sheaths: Vec<_> = items
@@ -2648,8 +2654,10 @@ impl Equipment {
             }
             let bow = self.bow.as_ref().filter(|bow| bow.index == index);
             let in_hand = bow
-                .filter(|_| shot.is_some() || carry.weapon_drawn == Some(true))
+                .filter(|bow| shot.is_some() || (!bow.beside && carry.weapon_drawn == Some(true)))
                 .map(|bow| (bow, shot));
+            // Beside the bow, another hand weapon stows through a shot (#1378).
+            let shooting_beside = shot.is_some() && self.bow.as_ref().is_some_and(|bow| bow.beside);
             let sheath = self
                 .sheaths
                 .get(index)
@@ -2657,7 +2665,7 @@ impl Equipment {
                 .flatten()
                 .filter(|&(hand, _)| carry.sheathed[hand])
                 .map(|(_, sheath)| sheath);
-            let stowed = (carry.weapon_drawn == Some(false))
+            let stowed = (carry.weapon_drawn == Some(false) || shooting_beside)
                 .then(|| self.stowed.get(index).and_then(Option::as_ref))
                 .flatten();
             let (joint, matrix) = match (in_hand, &sheath, stowed) {

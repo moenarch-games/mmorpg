@@ -80,12 +80,10 @@ pub fn aim_of(
     else {
         return 0.;
     };
-    let strike = trace::strike_trace(family, variant);
-    let reach = i64::from(
-        mmorpg_core::FamilyMelee::of(family)
-            .strike(variant)
-            .reach_units,
-    ) + AIM_MARGIN_UNITS;
+    // The slash of the weapon it draws (#1378): a named or great weapon's own.
+    let look = mmorpg_core::WeaponLook::of(striker.flags.named_weapon, striker.flags.great_weapon);
+    let (sweep, strike) = mmorpg_core::strike_geometry(family, variant, look);
+    let reach = i64::from(sweep.reach_units()) + AIM_MARGIN_UNITS;
     let feet = striker.position[1] - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1];
     let (dx, dz) = mmorpg_core::trig::direction(striker.facing);
     let target = snapshot

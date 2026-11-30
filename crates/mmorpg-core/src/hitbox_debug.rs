@@ -170,7 +170,9 @@ impl ZoneSimulation {
         profile: crate::StrikeProfile,
     ) -> sim_combat::trace::PlacedTrace {
         let (family, variant) = (pending.family, pending.variant);
-        let trace = sim_combat::trace::strike_trace(family, variant);
+        let main_hand = self.main_hand(player_id);
+        let (_, trace) =
+            crate::strike_geometry(family, variant, crate::WeaponLook::of_item(main_hand));
         let Ok([x, y, z]) = self.player_feet(player_id) else {
             return sim_combat::trace::PlacedTrace::default();
         };
@@ -197,7 +199,7 @@ impl ZoneSimulation {
                 )
             });
         let pitch = pending.aim.unwrap_or(aimed);
-        let scale = crate::combat::trace_scale(family, variant, profile);
+        let scale = crate::combat::trace_scale(family, variant, main_hand, profile);
         sim_combat::trace::place(feet, facing, &trace, pitch, scale)
     }
 }

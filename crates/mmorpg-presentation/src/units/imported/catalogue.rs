@@ -1,7 +1,7 @@
 //! The catalogue: what an imported unit wears, carries and holds, and which resident or figure
 //! it is.
 
-use super::GreatWeapon;
+use super::{BOW_STOWED_SOCKET, GreatWeapon};
 use mmorpg_core::{Equipment, EquipmentSlot, ItemId, NamedWeapon, PlayerClass, WeaponFamily};
 use strum::VariantArray;
 
@@ -44,6 +44,13 @@ pub enum Loadout {
     GreatHammer,
     GreatAxe,
     Greatsword,
+    /// The flanged mace and the heater shield: a Warden striking with a mace (#1378).
+    MaceAndShield,
+    /// The Ranger's longbow and quiver on its back beside an arming sword, twin daggers or a
+    /// spear in hand (#1378): a Ranger striking with that family keeps its bow for its shots.
+    BowAndSword,
+    BowAndDaggers,
+    BowAndSpear,
 }
 
 impl Loadout {
@@ -83,12 +90,78 @@ impl Loadout {
             Self::GreatHammer => "hammer.great",
             Self::GreatAxe => "axe.great",
             Self::Greatsword => "sword.great",
+            Self::MaceAndShield => "mace-and-shield",
+            Self::BowAndSword => "bow-and-quiver.sword",
+            Self::BowAndDaggers => "bow-and-quiver.dagger.twin",
+            Self::BowAndSpear => "bow-and-quiver.spear",
+        }
+    }
+
+    /// The melee family whose weapon the loadout holds to strike with (#1378): the one whose
+    /// clips and slash it shows. `None` for the crossbow, which no player strikes with.
+    #[must_use]
+    pub const fn family(self) -> Option<WeaponFamily> {
+        Some(match self {
+            Self::SwordAndShield
+            | Self::SwordAndRedbrandShield
+            | Self::Sword
+            | Self::GarricksCleaver
+            | Self::BowAndSword => WeaponFamily::Sword,
+            Self::Dagger | Self::TwinDaggers | Self::BowAndDaggers => WeaponFamily::Dagger,
+            Self::BoneStaff | Self::CrystalStaffAndTome | Self::GnarledStaff => WeaponFamily::Staff,
+            Self::FlangedMace | Self::MaceAndShield => WeaponFamily::Mace,
+            Self::Spear | Self::HollowpineSpear | Self::BowAndSpear => WeaponFamily::Spear,
+            Self::BowAndQuiver => WeaponFamily::Bow,
+            Self::Maul | Self::GreatHammer | Self::GreatAxe | Self::Greatsword => {
+                WeaponFamily::TwoHanded
+            }
+            Self::Crossbow => return None,
+        })
+    }
+
+    /// Whether the loadout carries the Ranger's bow on its back beside another weapon in hand
+    /// (#1378): the bow comes to hand only through a shot, the other weapon stowing meanwhile.
+    #[must_use]
+    pub const fn bow_beside_weapon(self) -> bool {
+        matches!(
+            self,
+            Self::BowAndSword | Self::BowAndDaggers | Self::BowAndSpear
+        )
+    }
+
+    /// The loadout drawing `family`'s weapon in place of this class loadout's own (#1378), so
+    /// the weapon drawn is the one the strike's clip and the zone's slash were measured with:
+    /// the arming sword, the flanged mace (beside the Warden's shield), twin daggers (the dagger
+    /// clips strike with either hand), the gnarled staff, the leaf spear; the Ranger keeps its
+    /// bow and quiver on its back beside a sword, daggers or a spear.
+    #[must_use]
+    pub const fn drawing(self, family: WeaponFamily) -> Self {
+        if let Some(own) = self.family()
+            && own as u8 == family as u8
+        {
+            return self;
+        }
+        match (self, family) {
+            (Self::BowAndQuiver, WeaponFamily::Sword) => Self::BowAndSword,
+            (Self::BowAndQuiver, WeaponFamily::Dagger) => Self::BowAndDaggers,
+            (Self::BowAndQuiver, WeaponFamily::Spear) => Self::BowAndSpear,
+            (Self::SwordAndShield | Self::SwordAndRedbrandShield, WeaponFamily::Mace) => {
+                Self::MaceAndShield
+            }
+            (_, WeaponFamily::Sword) => Self::Sword,
+            (_, WeaponFamily::Mace) => Self::FlangedMace,
+            (_, WeaponFamily::Dagger) => ROGUE_LOADOUT,
+            (_, WeaponFamily::Staff) => Self::GnarledStaff,
+            (_, WeaponFamily::Spear) => Self::Spear,
+            (_, WeaponFamily::Bow) => Self::BowAndQuiver,
+            (_, WeaponFamily::TwoHanded) => Self::Greatsword,
+            (_, WeaponFamily::Unarmed) => self,
         }
     }
 
     /// What a player carries whose projected melee family is `weapon` (#914): its great weapon
-    /// in both hands (#1073), a named weapon's own model (#918), a spear in both hands for the
-    /// spear family, otherwise the class's own weapons.
+    /// in both hands (#1073), a named weapon's own model (#918), otherwise the weapon of its
+    /// family ([`Self::drawing`], #1378), the class's own when that is the family's.
     #[must_use]
     pub const fn holding(
         self,
@@ -104,8 +177,8 @@ impl Loadout {
             (Some(Great::Greatsword), ..) => Self::Greatsword,
             (None, Some(NamedWeapon::GarricksCleaver), _) => Self::GarricksCleaver,
             (None, Some(NamedWeapon::HollowpineHunter), _) => Self::HollowpineSpear,
-            (None, None, Some(WeaponFamily::Spear)) => Self::Spear,
-            _ => self,
+            (None, None, Some(family)) => self.drawing(family),
+            (None, None, None) => self,
         }
     }
 
@@ -116,14 +189,17 @@ impl Loadout {
     #[must_use]
     pub const fn hands(self) -> Hands {
         let (left, right) = match self {
-            Self::SwordAndShield | Self::SwordAndRedbrandShield => {
+            Self::SwordAndShield | Self::SwordAndRedbrandShield | Self::MaceAndShield => {
                 (Some(Held::Shield), Some(Held::Weapon))
             }
             Self::BowAndQuiver => (None, None),
-            Self::Sword | Self::Dagger | Self::FlangedMace | Self::GarricksCleaver => {
-                (None, Some(Held::Weapon))
-            }
-            Self::TwinDaggers => (Some(Held::Weapon), Some(Held::Weapon)),
+            Self::Sword
+            | Self::Dagger
+            | Self::FlangedMace
+            | Self::GarricksCleaver
+            | Self::BowAndSword => (None, Some(Held::Weapon)),
+            Self::TwinDaggers | Self::BowAndDaggers => (Some(Held::Weapon), Some(Held::Weapon)),
+            Self::BowAndSpear => (Some(Held::Staff), Some(Held::Staff)),
             Self::BoneStaff | Self::GnarledStaff => (None, Some(Held::Staff)),
             Self::CrystalStaffAndTome => (Some(Held::Book), Some(Held::Staff)),
             Self::Crossbow => (Some(Held::Crossbow), Some(Held::Crossbow)),
@@ -140,7 +216,13 @@ impl Loadout {
     /// Whether the loadout fights with daggers and so plays the dagger clips (#603).
     #[must_use]
     pub const fn daggers(self) -> bool {
-        matches!(self, Self::Dagger | Self::TwinDaggers)
+        matches!(self, Self::Dagger | Self::TwinDaggers | Self::BowAndDaggers)
+    }
+
+    /// Whether the loadout holds a dagger in each hand, whose strikes alternate (#603).
+    #[must_use]
+    pub const fn twin_daggers(self) -> bool {
+        matches!(self, Self::TwinDaggers | Self::BowAndDaggers)
     }
 
     /// The great weapon the loadout carries in both hands, if any (#1073).
@@ -268,6 +350,64 @@ impl Loadout {
                 item: "equipment.sword.great",
                 socket: "hand_r.weapon",
             }],
+            // The Warden's shield beside a mace (#1378).
+            Self::MaceAndShield => &[
+                Attachment {
+                    item: "equipment.mace.flanged",
+                    socket: "hand_r.weapon",
+                },
+                Attachment {
+                    item: "equipment.shield.heater",
+                    socket: "hand_l.shield",
+                },
+            ],
+            // The Ranger's bow and quiver beside another weapon (#1378).
+            Self::BowAndSword => &[
+                Attachment {
+                    item: "equipment.bow.long",
+                    socket: BOW_STOWED_SOCKET,
+                },
+                Attachment {
+                    item: "equipment.quiver.back",
+                    socket: "back.quiver",
+                },
+                Attachment {
+                    item: SWORD,
+                    socket: "hand_r.weapon",
+                },
+            ],
+            Self::BowAndDaggers => &[
+                Attachment {
+                    item: "equipment.bow.long",
+                    socket: BOW_STOWED_SOCKET,
+                },
+                Attachment {
+                    item: "equipment.quiver.back",
+                    socket: "back.quiver",
+                },
+                Attachment {
+                    item: DAGGER,
+                    socket: "hand_r.weapon",
+                },
+                Attachment {
+                    item: DAGGER,
+                    socket: "hand_l.weapon",
+                },
+            ],
+            Self::BowAndSpear => &[
+                Attachment {
+                    item: "equipment.bow.long",
+                    socket: BOW_STOWED_SOCKET,
+                },
+                Attachment {
+                    item: "equipment.quiver.back",
+                    socket: "back.quiver",
+                },
+                Attachment {
+                    item: "equipment.spear.leaf",
+                    socket: "hand_r.staff",
+                },
+            ],
             // The crossbow and the arrow standing in for its bolt (#607).
             Self::Crossbow => &[
                 Attachment {
@@ -920,6 +1060,62 @@ mod tests {
         );
     }
 
+    /// A player draws the weapon of the family it strikes with (#1378): its class's own when that
+    /// is the family's, otherwise the family's, keeping the Warden's shield and the Ranger's bow.
+    #[test]
+    fn a_player_draws_the_weapon_of_the_family_it_strikes_with() {
+        use crate::units::imported::{BOW_HAND_SOCKET, Carry, Place, placements};
+        use WeaponFamily::{Bow, Dagger, Mace, Spear, Staff, Sword};
+        let held = |class, family| Loadout::of_class(class).holding(Some(family), None, None);
+        for &class in PlayerClass::VARIANTS {
+            for family in WeaponFamily::ALL {
+                if family == WeaponFamily::Unarmed || !family.wielded_by(Some(class)) {
+                    continue;
+                }
+                let loadout = if family == WeaponFamily::TwoHanded {
+                    Loadout::of_class(class).holding(
+                        Some(family),
+                        None,
+                        Some(mmorpg_core::GreatWeapon::Maul),
+                    )
+                } else {
+                    held(class, family)
+                };
+                assert_eq!(loadout.family(), Some(family), "{class:?} {family:?}");
+            }
+        }
+        assert_eq!(held(PlayerClass::Warden, Mace), Loadout::MaceAndShield);
+        assert_eq!(held(PlayerClass::Ranger, Sword), Loadout::BowAndSword);
+        assert_eq!(held(PlayerClass::Ranger, Dagger), Loadout::BowAndDaggers);
+        assert_eq!(held(PlayerClass::Ranger, Spear), Loadout::BowAndSpear);
+        assert_eq!(held(PlayerClass::Ranger, Bow), Loadout::BowAndQuiver);
+        assert_eq!(held(PlayerClass::Cleric, Staff), Loadout::GnarledStaff);
+        assert_eq!(
+            held(PlayerClass::Arcanist, Staff),
+            Loadout::CrystalStaffAndTome
+        );
+        assert_eq!(held(PlayerClass::Arcanist, Sword), Loadout::Sword);
+        // Beside another weapon the bow stays on the back while drawn, and comes to hand only
+        // through a shot, the sword stowing meanwhile.
+        let carry = Carry {
+            weapon_drawn: Some(true),
+            ..Carry::default()
+        };
+        let placed = |bow_in_hand| -> Vec<_> {
+            placements(Some(Loadout::BowAndSword), carry, bow_in_hand)
+                .map(|placement| (placement.item, placement.place))
+                .collect()
+        };
+        assert!(placed(false).is_empty(), "{:?}", placed(false));
+        assert_eq!(
+            placed(true),
+            [
+                ("equipment.bow.long", Place::Socket(BOW_HAND_SOCKET)),
+                ("equipment.sword.arming", Place::Socket("hip_r.stowed")),
+            ]
+        );
+    }
+
     #[test]
     fn loadout_attachments_keep_the_pairs_both_clients_drew() {
         // The browser's former `LOADOUT_ITEMS` and the native `Equipment::loadout` match, which
@@ -991,6 +1187,40 @@ mod tests {
             ),
             ("axe.great", &[("equipment.axe.great", "hand_r.weapon")]),
             ("sword.great", &[("equipment.sword.great", "hand_r.weapon")]),
+            // The family loadouts of #1378: the Warden's shield beside a mace, the Ranger's bow
+            // and quiver beside a sword, daggers or spear.
+            (
+                "mace-and-shield",
+                &[
+                    ("equipment.mace.flanged", "hand_r.weapon"),
+                    ("equipment.shield.heater", "hand_l.shield"),
+                ],
+            ),
+            (
+                "bow-and-quiver.sword",
+                &[
+                    ("equipment.bow.long", "back.bow.stowed"),
+                    ("equipment.quiver.back", "back.quiver"),
+                    ("equipment.sword.arming", "hand_r.weapon"),
+                ],
+            ),
+            (
+                "bow-and-quiver.dagger.twin",
+                &[
+                    ("equipment.bow.long", "back.bow.stowed"),
+                    ("equipment.quiver.back", "back.quiver"),
+                    ("equipment.dagger.blackened", "hand_r.weapon"),
+                    ("equipment.dagger.blackened", "hand_l.weapon"),
+                ],
+            ),
+            (
+                "bow-and-quiver.spear",
+                &[
+                    ("equipment.bow.long", "back.bow.stowed"),
+                    ("equipment.quiver.back", "back.quiver"),
+                    ("equipment.spear.leaf", "hand_r.staff"),
+                ],
+            ),
             (
                 "crossbow",
                 &[

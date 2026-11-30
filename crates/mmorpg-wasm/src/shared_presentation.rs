@@ -211,7 +211,7 @@ mod tests {
         assert_eq!(scene_light(1.0, 0.0, true, 1.0).len(), 13);
         assert_eq!(
             tables["throwables"]["carriers"],
-            json!(["dagger", "dagger.twin"])
+            json!(["dagger", "dagger.twin", "bow-and-quiver.dagger.twin"])
         );
         assert_eq!(tables["upperBodyRoot"], "spine_01");
     }

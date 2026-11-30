@@ -15,8 +15,8 @@
 //! the sweep's, so a wind-up held overhead is no hitbox), its family's thickness, and the upper
 //! body's pivot (`spine_01`) and the tip at the contact frame.
 use super::*;
-use mmorpg_core::{StrikeVariant, WeaponFamily};
-use mmorpg_presentation::units::imported::melee_clips;
+use mmorpg_core::{StrikeVariant, WeaponFamily, WeaponLook};
+use mmorpg_presentation::units::imported::{GreatWeapon, melee_clips};
 
 const TABLE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -35,6 +35,11 @@ const TRACE_STEPS: [i32; 2] = [8, 4];
 const TRACES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../sim-combat/src/melee/traces.rs"
+);
+/// The weapon looks' generated table (#1378).
+const LOOKS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../mmorpg-core/src/weapon_look/looks.rs"
 );
 
 /// A slash's thickness in metres for `family` (#1315): forgiving, a hand's breadth either side
@@ -74,9 +79,43 @@ fn loadout(family: WeaponFamily) -> Option<Loadout> {
         WeaponFamily::Staff => Some(Loadout::GnarledStaff),
         WeaponFamily::Spear => Some(Loadout::Spear),
         WeaponFamily::TwoHanded => Some(Loadout::Greatsword),
-        // The Ranger's bow rests on its back through a bash; it strikes as a fist does.
-        WeaponFamily::Unarmed | WeaponFamily::Bow => None,
+        // The Ranger's bash strikes with the longbow, in hand while its weapon is drawn
+        // (#1378).
+        WeaponFamily::Bow => Some(Loadout::BowAndQuiver),
+        WeaponFamily::Unarmed => None,
     }
+}
+
+/// The loadout a weapon look is drawn with (#1378).
+fn look_loadout(look: WeaponLook) -> Loadout {
+    match look {
+        WeaponLook::Maul => Loadout::Maul,
+        WeaponLook::GreatHammer => Loadout::GreatHammer,
+        WeaponLook::GreatAxe => Loadout::GreatAxe,
+        WeaponLook::GarricksCleaver => Loadout::GarricksCleaver,
+        WeaponLook::HollowpineHunter => Loadout::HollowpineSpear,
+    }
+}
+
+/// The clip both clients play for `family`'s `variant` drawn with `loadout`: a great weapon's own
+/// running strike (#1073), else the family's.
+fn strike_clip(
+    character: &Model,
+    family: WeaponFamily,
+    variant: StrikeVariant,
+    loadout: Option<Loadout>,
+) -> &'static str {
+    loadout
+        .and_then(Loadout::great_weapon)
+        .filter(|_| variant == StrikeVariant::Running)
+        .map(GreatWeapon::run_strike)
+        .filter(|clip| character.clips.contains_key(clip))
+        .or_else(|| {
+            melee_clips(family, variant)
+                .into_iter()
+                .find(|&clip| character.clips.contains_key(clip))
+        })
+        .unwrap_or_else(|| panic!("no clip for {family:?} {variant:?}"))
 }
 
 /// The recorded contact of every clip that has one: its striking joint and seconds in.
@@ -90,7 +129,11 @@ fn contacts() -> BTreeMap<String, (String, f32)> {
         .filter_map(|clip| {
             let contact = &clip["contact"];
             let joint = contact["joint"].as_str()?.to_owned();
-            let seconds = contact["seconds"].as_f64()? as f32;
+            // The frame both clients fit to the zone's contact (#900, `traversal::Motions`): the
+            // authored strike contact, else the measured one (#1378).
+            let seconds = clip["strike"]["contactSeconds"]
+                .as_f64()
+                .or_else(|| contact["seconds"].as_f64())? as f32;
             Some((clip["name"].as_str()?.to_owned(), (joint, seconds)))
         })
         .collect()
@@ -100,27 +143,31 @@ fn contacts() -> BTreeMap<String, (String, f32)> {
 fn measure(
     family: WeaponFamily,
     variant: StrikeVariant,
+    loadout: Option<Loadout>,
     contacts: &BTreeMap<String, (String, f32)>,
 ) -> (&'static str, [i32; 4], Trace) {
     let character = &asset(Kind::Ranger).model;
-    let clip = melee_clips(family, variant)
-        .into_iter()
-        .find(|&clip| character.clips.contains_key(clip))
-        .unwrap_or_else(|| panic!("no clip for {family:?} {variant:?}"));
+    let clip = strike_clip(character, family, variant, loadout);
     let duration = character.clips[clip].duration;
     let (striker, contact) = contacts
         .get(clip)
         .cloned()
         .unwrap_or_else(|| panic!("{clip} records no contact"));
     // What strikes, as a joint's frame and two ends along it: the weapon the contact's hand
-    // holds, else that hand's fist, else the joint itself (a shoulder charge).
+    // holds, else that hand's fist, else the joint itself (a shoulder charge). The longbow rides
+    // its hand socket while drawn.
     let descriptor: serde_json::Value =
         serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).expect("sockets");
-    let item = loadout(family).and_then(|loadout| {
-        Equipment::loadout(loadout)
-            .items
+    let item = loadout.and_then(|loadout| {
+        let items = &Equipment::loadout(loadout).items;
+        if loadout == Loadout::BowAndQuiver {
+            let (joint, socket) = socket(&descriptor, BOW_HAND_SOCKET);
+            return (joint == striker).then(|| (&items[0].0, joint, socket));
+        }
+        items
             .iter()
             .find(|(_, joint, _)| *joint == striker)
+            .map(|(item, joint, socket)| (item, *joint, *socket))
     });
     let (joint, frame, ends): (&str, M4, [f32; 2]) = match (item, striker.as_str()) {
         (Some((item, joint, socket)), _) => (
@@ -209,27 +256,47 @@ fn measure(
     )
 }
 
-/// The generated `sim-combat` tables: the sweeps and the traces.
-fn tables() -> (String, String) {
+/// One measured strike's trace as a `StrikeTrace::new(…)` expression, indented by `pad`.
+fn trace_source(trace: &Trace, pad: &str) -> String {
+    let segments = trace
+        .segments
+        .iter()
+        .map(|[gx, gy, gz, fx, fy, fz]| format!("[{gx}, {gy}, {gz}, {fx}, {fy}, {fz}]"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let radius = trace.radius;
+    let ([pivot_y, pivot_z], [focus_y, focus_z]) = (trace.pivot, trace.focus);
+    format!(
+        "StrikeTrace::new(\n{pad}    [{pivot_y}, {pivot_z}],\n{pad}    [{focus_y}, {focus_z}],\n{pad}    {radius},\n{pad}    &[{segments}],\n{pad})"
+    )
+}
+
+/// The generated tables: `sim-combat`'s sweeps and traces of every family's reference weapon,
+/// and `mmorpg-core`'s of every weapon look (#1378).
+fn tables() -> (String, String, String) {
     let contacts = contacts();
     let mut arms = String::new();
     let mut traces = String::new();
     for family in WeaponFamily::ALL {
         for variant in StrikeVariant::ALL {
-            let (clip, [tip, arc, low, high], trace) = measure(family, variant, &contacts);
+            let (clip, [tip, arc, low, high], trace) =
+                measure(family, variant, loadout(family), &contacts);
             arms += &format!(
                 "        // {clip}\n        ({family:?}, {variant:?}) => BladeSweep::new({tip}, {arc}, {low}, {high}),\n"
             );
-            let segments = trace
-                .segments
-                .iter()
-                .map(|[gx, gy, gz, fx, fy, fz]| format!("[{gx}, {gy}, {gz}, {fx}, {fy}, {fz}]"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let radius = trace.radius;
-            let ([pivot_y, pivot_z], [focus_y, focus_z]) = (trace.pivot, trace.focus);
-            traces += &format!(
-                "        // {clip}\n        ({family:?}, {variant:?}) => StrikeTrace::new(\n            [{pivot_y}, {pivot_z}],\n            [{focus_y}, {focus_z}],\n            {radius},\n            &[{segments}],\n        ),\n"
+            let trace = trace_source(&trace, "        ");
+            traces +=
+                &format!("        // {clip}\n        ({family:?}, {variant:?}) => {trace},\n");
+        }
+    }
+    let mut looks = String::new();
+    for look in WeaponLook::ALL {
+        for variant in StrikeVariant::ALL {
+            let (clip, [tip, arc, low, high], trace) =
+                measure(look.family(), variant, Some(look_loadout(look)), &contacts);
+            let trace = trace_source(&trace, "            ");
+            looks += &format!(
+                "        // {clip}\n        ({look:?}, {variant:?}) => (\n            BladeSweep::new({tip}, {arc}, {low}, {high}),\n            {trace},\n        ),\n"
             );
         }
     }
@@ -269,18 +336,41 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
 }}
 "
     );
-    (sweeps, traces)
+    let looks = format!(
+        "//! Each weapon look's strikes (#1378): the blade sweep and slash of the clip both clients play
+//! with that look's own model in hand. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p
+//! mmorpg-client blade_sweeps` measures the clips again; do not edit by hand.
+
+use super::WeaponLook;
+use crate::StrikeVariant;
+use sim_combat::melee::BladeSweep;
+use sim_combat::trace::StrikeTrace;
+
+/// The sweep and slash of `look`'s `variant`.
+#[must_use]
+#[rustfmt::skip]
+pub const fn look_strike(look: WeaponLook, variant: StrikeVariant) -> (BladeSweep, StrikeTrace) {{
+    use StrikeVariant::{{Finisher, First, Jumping, Running, Second}};
+    use WeaponLook::{{GarricksCleaver, GreatAxe, GreatHammer, HollowpineHunter, Maul}};
+    match (look, variant) {{
+{looks}    }}
+}}
+"
+    );
+    (sweeps, traces, looks)
 }
 
 #[test]
 fn blade_sweeps_follow_the_strike_clips() {
-    let (sweeps, traces) = tables();
+    let (sweeps, traces, looks) = tables();
+    let tables = [(TABLE, sweeps), (TRACES, traces), (LOOKS, looks)];
     if std::env::var_os("MMORPG_UPDATE_FIXTURES").is_some() {
-        std::fs::write(TABLE, &sweeps).expect("the sweep table is writable");
-        std::fs::write(TRACES, &traces).expect("the trace table is writable");
+        for (path, generated) in tables {
+            std::fs::write(path, generated).expect("the generated table is writable");
+        }
         return;
     }
-    for (path, generated) in [(TABLE, sweeps), (TRACES, traces)] {
+    for (path, generated) in tables {
         let committed = std::fs::read_to_string(path).expect("the generated table");
         assert_eq!(
             committed, generated,
@@ -312,4 +402,177 @@ fn a_strike_bend_turns_the_upper_body_about_the_model_x_axis() {
     assert_eq!(at("foot_l", &pose), at("foot_l", &bent));
     let raised = at("hand_r", &[Layer::single(clip, 0.4), Layer::bend(0.4)]);
     assert!(raised[1] > hand[1], "{hand:?} {raised:?}");
+}
+
+/// Every strike is drawn where it hits (#1378): each class striking with each family it may
+/// wield, and each named and great weapon, posed as both clients draw it (the loadout the
+/// shared presenter carries, the clip it plays, upper body over the idle legs where it plays
+/// only that), holds its weapon at the clip's contact frame within 5 cm of the zone's slash
+/// segment at the contact tick, its look's own where it has one.
+#[test]
+fn every_strike_is_drawn_where_it_hits() {
+    use mmorpg_core::{GreatWeapon as CoreGreat, NamedWeapon, PlayerClass};
+    use mmorpg_presentation::units::imported::Region;
+    let character = &asset(Kind::Ranger).model;
+    let contacts = contacts();
+    let descriptor: serde_json::Value =
+        serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).expect("sockets");
+    let scale = HEIGHT / character.height;
+    let placed = |m: &M4| {
+        [
+            (m[12] - character.centre[0]) * scale,
+            (m[13] - character.floor) * scale,
+            (m[14] - character.centre[1]) * scale,
+        ]
+    };
+    let distance = |p: [f32; 3], q: [f32; 3]| {
+        ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
+    };
+    let idle = Kind::Ranger.clips().idle;
+    // Classed players strike with a weapon family, never bare hands.
+    let mut looks: Vec<(WeaponFamily, Option<NamedWeapon>, Option<CoreGreat>)> = WeaponFamily::ALL
+        .into_iter()
+        .filter(|&family| family != WeaponFamily::Unarmed && family != WeaponFamily::TwoHanded)
+        .map(|family| (family, None, None))
+        .collect();
+    looks.extend(
+        CoreGreat::VARIANTS
+            .iter()
+            .map(|&great| (WeaponFamily::TwoHanded, None, Some(great))),
+    );
+    looks.push((
+        WeaponFamily::Sword,
+        Some(NamedWeapon::GarricksCleaver),
+        None,
+    ));
+    looks.push((
+        WeaponFamily::Spear,
+        Some(NamedWeapon::HollowpineHunter),
+        None,
+    ));
+    let mut misses = Vec::new();
+    for &class in PlayerClass::VARIANTS {
+        for &(family, named, great) in &looks {
+            if !family.wielded_by(Some(class)) {
+                continue;
+            }
+            let loadout = Loadout::of_class(class).holding(Some(family), named, great);
+            for variant in StrikeVariant::ALL {
+                let clip = strike_clip(character, family, variant, Some(loadout));
+                let standing = !matches!(variant, StrikeVariant::Running | StrikeVariant::Jumping);
+                let (_, region) = Kind::Ranger
+                    .melee_strike(family, variant, |clip| character.clips.contains_key(clip))
+                    .expect("authored strikes");
+                let upper = standing && region == Region::Upper;
+                let (striker, contact) = contacts[clip].clone();
+                let items = &Equipment::loadout(loadout).items;
+                // The longbow is in hand while a bow-only loadout's weapon is drawn.
+                let item = if loadout == Loadout::BowAndQuiver {
+                    let (joint, socket) = socket(&descriptor, BOW_HAND_SOCKET);
+                    (joint == striker).then(|| (&items[0].0, joint, socket))
+                } else {
+                    items
+                        .iter()
+                        .find(|(_, joint, _)| *joint == striker)
+                        .map(|(item, joint, socket)| (item, *joint, *socket))
+                };
+                let (joint, frame, ends): (&str, M4, [f32; 2]) = match (item, striker.as_str()) {
+                    (Some((item, joint, socket)), _) => (
+                        joint,
+                        socket.elements,
+                        [item.floor, item.floor + item.height],
+                    ),
+                    (None, "hand_r" | "hand_l") => {
+                        let (joint, socket) = socket(&descriptor, &format!("{striker}.weapon"));
+                        (joint, socket.elements, [0., FIST])
+                    }
+                    (None, _) => (striker.as_str(), IDENTITY, [0., 0.]),
+                };
+                let time = contact.clamp(0., character.clips[clip].duration);
+                let pose = if upper {
+                    vec![
+                        Layer {
+                            clip: idle,
+                            time: 0.,
+                            weight: 1.,
+                            mask: Mask::Lower,
+                        },
+                        Layer {
+                            clip,
+                            time,
+                            weight: 1.,
+                            mask: Mask::Upper,
+                        },
+                    ]
+                } else {
+                    vec![Layer::single(clip, time)]
+                };
+                let held = mul(
+                    &character
+                        .joint(joint, &pose)
+                        .expect("the striking joint")
+                        .elements,
+                    &frame,
+                );
+                let [a, b] =
+                    ends.map(|y| placed(&mul(&held, &trs([0., y, 0.], [0., 0., 0., 1.], [1.; 3]))));
+                let (_, trace) =
+                    mmorpg_core::strike_geometry(family, variant, WeaponLook::of(named, great));
+                let [gx, gy, gz, fx, fy, fz] = trace.segments[TRACE_STEPS[0] as usize];
+                let metres = |x: i16, y: i16, z: i16| [x, y, z].map(|v| f32::from(v) / 100.);
+                let (grip, far) = (metres(gx, gy, gz), metres(fx, fy, fz));
+                // The segment's worse end, the drawn ends paired either way.
+                let gap = distance(a, grip)
+                    .max(distance(b, far))
+                    .min(distance(a, far).max(distance(b, grip)));
+                if gap > 0.05 {
+                    misses.push(format!(
+                        "{class:?} {family:?} {named:?} {great:?} {variant:?} ({clip}, {loadout:?}): {:.0} cm",
+                        gap * 100.
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        misses.is_empty(),
+        "drawn away from the zone's slash:\n{}",
+        misses.join("\n")
+    );
+}
+
+/// Every strike's contact frame lands on the zone's contact tick (#1378, #900): its clip's
+/// recorded contact is reached from the clip's start at a fitted rate within `FIT_RATES` over
+/// the family row's wind-up, so the presenter never holds early nor skips its wind-up. A
+/// jumping strike lands on touchdown instead.
+#[test]
+fn every_strike_clip_contacts_on_the_zones_tick() {
+    use mmorpg_presentation::units::imported::FIT_RATES;
+    let character = &asset(Kind::Ranger).model;
+    let contacts = contacts();
+    let mut loadouts: Vec<Option<Loadout>> = WeaponFamily::ALL.map(loadout).to_vec();
+    loadouts.extend(WeaponLook::ALL.map(|look| Some(look_loadout(look))));
+    for family in WeaponFamily::ALL {
+        for variant in StrikeVariant::ALL {
+            if variant == StrikeVariant::Jumping {
+                continue;
+            }
+            let zone = f32::from(
+                mmorpg_core::FamilyMelee::of(family)
+                    .strike(variant)
+                    .contact_ticks,
+            ) / f32::from(mmorpg_core::TICK_HZ);
+            for &loadout in &loadouts {
+                if loadout.is_some_and(|loadout| loadout.family() != Some(family)) {
+                    continue;
+                }
+                let clip = strike_clip(character, family, variant, loadout);
+                let rate = contacts[clip].1 / zone;
+                assert!(
+                    (FIT_RATES[0]..=FIT_RATES[1]).contains(&rate),
+                    "{family:?} {variant:?} {clip}: {rate:.2}"
+                );
+            }
+        }
+    }
 }
