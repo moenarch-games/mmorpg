@@ -110,9 +110,18 @@ fn worn_place(
     carry: Carry,
     bow_in_hand: bool,
 ) -> Option<Place> {
+    // Beside another weapon (#1378) the bow comes to hand only through a shot, and the other
+    // weapon rides its stow socket meanwhile, so the bow cycle has both hands.
+    let beside = loadout.is_some_and(Loadout::bow_beside_weapon);
     if at.socket == BOW_STOWED_SOCKET {
-        return (bow_in_hand || carry.weapon_drawn == Some(true))
+        return (bow_in_hand || (!beside && carry.weapon_drawn == Some(true)))
             .then_some(Place::Socket(BOW_HAND_SOCKET));
+    }
+    if beside
+        && bow_in_hand
+        && let Some(stowed) = stow_socket(at.item, at.socket)
+    {
+        return Some(Place::Socket(stowed));
     }
     if loadout.is_some_and(Loadout::daggers) {
         let hand = match at.socket {

@@ -1439,7 +1439,7 @@ impl Kind {
         let dagger = self.clips().dagger?;
         let clip = match ability {
             None if loadout.is_some_and(Loadout::daggers) => {
-                if loadout == Some(Loadout::TwinDaggers) && swing % 2 == 1 {
+                if loadout.is_some_and(Loadout::twin_daggers) && swing % 2 == 1 {
                     dagger.slash
                 } else {
                     dagger.stab
