@@ -1062,7 +1062,7 @@
           "name": "merged_vertices",
           "unit": "vertices",
           "signal": "operation-count",
-          "notes": "Vertices copied by every merge together: once per look, never per character or frame.",
+          "notes": "Vertices copied by every merge together, each given its tangent frame in the same pass: once per look, never per character or frame.",
           "growth": [
             { "dimension": "characters", "bound": "constant" },
             { "dimension": "looks", "bound": "linear" }

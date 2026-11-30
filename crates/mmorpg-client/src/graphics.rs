@@ -1453,15 +1453,21 @@ mod tests {
     }
 
     /// Close-up garment evidence (#1053): the viewer's male Warden in its class outfit and
-    /// plates and Tanner Hilda Brook in her skirt and belt, from the front and the side, as
-    /// `<unit>-<side>.png` in `MMORPG_GARMENT_SHOTS`.
+    /// plates (or the class whose code is `MMORPG_GARMENT_CLASS`: 1 draws the Ranger in the
+    /// garment library, #1338) and Tanner Hilda Brook in her skirt and belt, from the front and
+    /// the side, as `<unit>-<side>.png` in `MMORPG_GARMENT_SHOTS`.
     #[test]
     #[ignore = "requires a GPU; manual garment-fit evidence"]
     fn garment_fit_shots() {
-        use mmorpg_core::{EntityKind, ZoneCommand};
+        use mmorpg_core::{EntityKind, PlayerClass, ZoneCommand};
         let Some(directory) = std::env::var_os("MMORPG_GARMENT_SHOTS") else {
             return;
         };
+        let class = std::env::var("MMORPG_GARMENT_CLASS")
+            .ok()
+            .and_then(|code| code.parse().ok())
+            .and_then(PlayerClass::from_code)
+            .unwrap_or(PlayerClass::Warden);
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -1470,8 +1476,11 @@ mod tests {
             let mut zone =
                 ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
             zone.add_player(1).unwrap();
-            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
-                .unwrap();
+            let choice = ZoneCommand::ChooseClass {
+                class: class.code(),
+                sex: 1,
+            };
+            zone.apply_command(1, 1, choice).unwrap();
             zone.advance_tick().unwrap();
             let projection = zone.snapshot_for_player(1).unwrap();
             let units: Vec<(&str, [f32; 3])> = projection
@@ -1479,7 +1488,7 @@ mod tests {
                 .iter()
                 .filter_map(|unit| {
                     let name = match (unit.kind, unit.id) {
-                        (EntityKind::Player, 1) => "warden",
+                        (EntityKind::Player, 1) => class.name(),
                         (EntityKind::Npc, 2) => "hilda",
                         _ => return None,
                     };
