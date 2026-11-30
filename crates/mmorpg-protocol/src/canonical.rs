@@ -3458,7 +3458,11 @@ pub(crate) mod tests {
                     }],
                     character: None,
                     depths: mmorpg_core::DepthsRecord::default(),
-                    physique: mmorpg_core::PhysiquePreset::Heavyset.physique(),
+                    // The retired Heavyset vector (#633): legacy values round-trip unchanged.
+                    physique: mmorpg_core::Physique::from_fixed([
+                        7_500, 5_000, 8_500, 6_000, 5_000, 5_000, 5_000, 5_000, 5_000, 5_000, 5_000,
+                    ])
+                    .unwrap(),
                 },
                 CanonicalPlayerSnapshot {
                     chat_ready_at: 0,

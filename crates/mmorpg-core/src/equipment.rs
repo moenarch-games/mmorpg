@@ -310,6 +310,13 @@ impl crate::ZoneSimulation {
     }
 }
 
+/// A player's maximum health: level health plus the equipped stamina's bonus. The one definition
+/// live players, records and snapshots all use; appearance never changes it (#1370).
+#[must_use]
+pub(crate) fn max_health(level: u8, equipment: &Equipment) -> u32 {
+    crate::unit::player_max_health(level) + equipment.totals().bonus_health()
+}
+
 /// A living player's health after its maximum changes: it rises or falls
 /// by the same amount, never below 1.
 #[must_use]

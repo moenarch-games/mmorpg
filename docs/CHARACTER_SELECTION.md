@@ -53,7 +53,7 @@ The UI identifies the selected character through the highlighted roster row and 
 | Section | Initial | Expanded contents | Collapsed contents |
 | --- | --- | --- | --- |
 | Characters | Expanded | Roster rows (portrait or initials fallback, name, level/class), create-character action, existing status/error feedback | Header and optional count/selected-name summary |
-| Appearance | Collapsed | Headwear, hair, face and physique choices; immediate 3D preview update; appearance saves on every change (Atlas 6.4.i1331) | Current appearance summary |
+| Appearance | Collapsed | Headwear, hair, face and cosmetic body-shape choices; immediate 3D preview update; appearance saves on every change (Atlas 6.4.i1331) | Current appearance summary |
 | Equipment & Loadout | Collapsed | Existing six-slot equipment preview moved from removed character-details card | Concise equipment summary |
 
 A section-header click/tap toggles **only that section**. Collapse does not mutate character, appearance, equipment, saves, or preview yaw. Use a real disclosure element or a header button with aria-expanded, aria-controls, visible focus and keyboard operation. Keep relevant loading/errors announced; never intercept text editing or browser-reserved shortcuts.

@@ -102,63 +102,71 @@ type Dress = {
    */
   garments?: { sex: "male" | "female"; classId: string; drops: readonly number[] } | null;
 };
-/** Physique sliders (#633) by canonical key, normalized to [0, 1] with 0.5 neutral. */
+/** Cosmetic physique morphs (#633, #1370) by canonical key, normalized to [0, 1] with 0.5 neutral. */
 export type PhysiqueLook = Readonly<Record<string, number>>;
-type Heights = { min: number; max: number };
 export type PlayerAppearanceOptions = { headwear: readonly Headwear[]; hair: readonly Hair["style"][]; knight: boolean };
 type ShapeControl = { min: number; max: number; default: number; lower: string; upper: string };
-type PhysiqueSupport = { heights: Heights; controls: Readonly<Record<string, ShapeControl>>; supported: readonly string[] };
+type PhysiqueSupport = { controls: Readonly<Record<string, ShapeControl>>; supported: readonly string[]; stature: number };
 
-/** Read only controls whose declared targets really exist on the loaded base/LOD. */
+/**
+ * The bounded local cosmetic morphs a player still chooses (Atlas 5.1.i1370, `mmorpg-core`'s
+ * `PhysiqueParam::COSMETIC`): bust and glute fullness from the descriptor's controls, jaw width on
+ * the face keys and jaw projection. Build, height and proportion controls are retired and never drawn.
+ */
+const COSMETIC_MORPHS: ReadonlySet<string> = new Set(["bustFullness", "gluteFullness", "jawWidth", "jawProjection"]);
+
+/**
+ * The extra root scale that draws a player body at the one ordinary player stature (#1370): one over its
+ * descriptor's `stature.ofMale`, so the woman's body stands as tall as the man's instead of her NPC stature
+ * (0.93 of his). Sockets, held items and the rig follow the uniform scale. NPCs never take it.
+ */
+export function playerStatureScale(appearance: unknown): number {
+  const ofMale = (appearance as { stature?: { ofMale?: unknown } } | null)?.stature?.ofMale;
+  return typeof ofMale === "number" && Number.isFinite(ofMale) && ofMale > 0 ? 1 / ofMale : 1;
+}
+
+/** Read only cosmetic controls whose declared targets really exist on the loaded base/LOD. */
 export function physiqueSupport(appearance: unknown, variant: string, model: THREE.Object3D): PhysiqueSupport {
-  const value = appearance as { physique?: { variants?: string[]; controls?: Record<string, ShapeControl> }; heights?: Heights };
+  const value = appearance as { physique?: { variants?: string[]; controls?: Record<string, ShapeControl> } };
   const targets = new Set<string>();
   model.traverse((child) => {
     if (child instanceof THREE.Mesh) {
       for (const name of Object.keys(child.morphTargetDictionary ?? {})) { targets.add(name); }
     }
   });
-  const controls = Object.fromEntries(Object.entries(value.physique?.controls ?? {}).filter(([, control]) =>
-    value.physique?.variants?.includes(variant) && control.min === 0 && control.default === 0.5 && control.max === 1 &&
-    targets.has(control.lower) && targets.has(control.upper)));
+  const controls = Object.fromEntries(Object.entries(value.physique?.controls ?? {}).filter(([key, control]) =>
+    COSMETIC_MORPHS.has(key) && value.physique?.variants?.includes(variant) && control.min === 0 && control.default === 0.5 &&
+    control.max === 1 && targets.has(control.lower) && targets.has(control.upper)));
   const supported = Object.keys(controls);
-  if (targets.has("build.lean") && targets.has("build.heavy")) { supported.push("bodyFat"); }
   if (targets.has("face.broad") && targets.has("face.narrow")) { supported.push("jawWidth"); }
-  const heights = value.heights;
-  const heightSupported = heights && Number.isFinite(heights.min) && Number.isFinite(heights.max) && heights.min > 0 && heights.max > heights.min;
-  if (heightSupported) { supported.push("height"); }
-  return { controls, heights: heightSupported ? heights : { min: 1, max: 1 }, supported };
+  return { controls, supported, stature: playerStatureScale(appearance) };
 }
 
 /**
- * Continuous weights for the loaded base's authored shape descriptor (#635). Body fat and jaw
- * width retain the existing build/face keys; each new control names its actual lower/upper keys.
- * Only height uses the declared root scale. Capsule, reach and stats never read this result.
+ * Continuous weights for the loaded base's cosmetic morphs (#635, #1370). Jaw width retains the
+ * existing face keys; each cosmetic control names its actual lower/upper keys. No value changes
+ * the body's size: capsule, reach, stature and stats never read this result.
  */
-export function physiqueShape(physique: PhysiqueLook, heights: Heights, controls: Readonly<Record<string, ShapeControl>> = {}):
-  { build: Record<string, number>; jaw: Record<string, number>; scale: number } {
+export function physiqueShape(physique: PhysiqueLook, controls: Readonly<Record<string, ShapeControl>> = {}):
+  { build: Record<string, number>; jaw: Record<string, number> } {
   const signed = (key: string) => Math.max(-1, Math.min(1, ((physique[key] ?? 0.5) - 0.5) * 2));
-  const fat = signed("bodyFat");
   const jaw = signed("jawWidth");
-  const build: Record<string, number> = { "build.lean": Math.max(0, -fat), "build.heavy": Math.max(0, fat) };
+  const build: Record<string, number> = {};
   for (const [key, control] of Object.entries(controls)) {
+    if (!COSMETIC_MORPHS.has(key)) { continue; }
     const value = signed(key);
     build[control.lower] = Math.max(0, -value);
     build[control.upper] = Math.max(0, value);
   }
-  return {
-    build,
-    jaw: { "face.broad": Math.max(0, jaw), "face.narrow": Math.max(0, -jaw) },
-    scale: heights.min + (heights.max - heights.min) * (signed("height") + 1) / 2,
-  };
+  return { build, jaw: { "face.broad": Math.max(0, jaw), "face.narrow": Math.max(0, -jaw) } };
 }
 
 /**
- * Shapes a dressed player `model` (after its face and worn items) by `physique` and returns its
- * height scale. Set once when the look is built or edited, and baked into the merged meshes.
+ * Shapes a dressed player `model` (after its face and worn items) by its cosmetic `physique`. Set
+ * once when the look is built or edited, and baked into the merged meshes.
  */
-function applyPhysique(model: THREE.Object3D, physique: PhysiqueLook, support: PhysiqueSupport): number {
-  const { build, jaw, scale } = physiqueShape(physique, support.heights, support.controls);
+function applyPhysique(model: THREE.Object3D, physique: PhysiqueLook, support: PhysiqueSupport): void {
+  const { build, jaw } = physiqueShape(physique, support.controls);
   model.traverse((child) => {
     if (!(child instanceof THREE.Mesh) || !child.morphTargetInfluences || !child.morphTargetDictionary) { return; }
     const influences = child.morphTargetInfluences;
@@ -172,7 +180,6 @@ function applyPhysique(model: THREE.Object3D, physique: PhysiqueLook, support: P
       if (index !== undefined) { influences[index] = Math.min(1, influences[index]! + weight); }
     }
   });
-  return scale;
 }
 /** The viewer's face (#411): a `humanoid-appearance.face` feature id to one of its option ids. */
 export type FaceChoice = Readonly<Record<string, string>>;
@@ -668,6 +675,11 @@ export function clipMotionsOf(descriptor: unknown): Map<string, ClipMotion> {
 /** A bundle item on a figure socket. */
 type SocketItem = { key: string; socket: string };
 
+/** `items` held at `scale` about their grips (1: as authored). */
+function heldAt(items: readonly SocketItem[], scale: number): readonly (SocketItem & { scale?: number })[] {
+  return scale === 1 ? items : items.map((item) => ({ ...item, scale }));
+}
+
 let loadoutTable: Readonly<Record<string, readonly SocketItem[]>> | null = null;
 
 /**
@@ -732,14 +744,24 @@ function entryFile(entry: DownloadEntry, suffix: string): string {
   return files[0]!;
 }
 
-/** An item placed by its `grip` frame, as 3d-lab's attach did: holder = socket × grip⁻¹. */
-function attachItem(model: THREE.Object3D, item: THREE.Object3D, gripInverse: THREE.Matrix4, socket: Socket): THREE.Group {
+/** `socket` × scale(`scale`) × `gripInverse`: an item held by its grip, scaled about the grip. */
+function gripPlace(socket: THREE.Matrix4, scale: number, gripInverse: THREE.Matrix4): THREE.Matrix4 {
+  const place = new THREE.Matrix4().copy(socket);
+  if (scale !== 1) { place.multiply(new THREE.Matrix4().makeScale(scale, scale, scale)); }
+  return place.multiply(gripInverse);
+}
+
+/**
+ * An item placed by its `grip` frame, as 3d-lab's attach did: holder = socket × grip⁻¹. `scale` (about the grip)
+ * undoes a player body's stature lift (#1370), so a held item keeps its world size on every body.
+ */
+function attachItem(model: THREE.Object3D, item: THREE.Object3D, gripInverse: THREE.Matrix4, socket: Socket, scale = 1): THREE.Group {
   const joint = model.getObjectByName(socket.joint);
   if (!joint) {
     throw new Error(`The Ranger has no joint ${socket.joint}.`);
   }
   const holder = new THREE.Group();
-  holder.matrix.multiplyMatrices(socket.matrix, gripInverse);
+  holder.matrix.copy(gripPlace(socket.matrix, scale, gripInverse));
   holder.matrixAutoUpdate = false;
   holder.add(item);
   joint.add(holder);
@@ -763,6 +785,8 @@ type HeldItem = {
   shown: boolean;
   /** Its grip frame's inverse, which places it on another socket. */
   gripInverse: THREE.Matrix4;
+  /** Its scale about the grip on every socket: one over a player body's stature lift (#1370), else 1. */
+  scale: number;
   /** The sockets it has moved to, each resolved on first use; null for one the figure lacks (it then rides as dressed). */
   places: Map<string, Place | null>;
   /** The crossbow's groove for its bolt (#607), in the crossbow's holder. */
@@ -800,13 +824,13 @@ function jointOf(model: THREE.Object3D, joints: Map<string, THREE.Object3D | nul
  * shown as worn, or hidden until a placement shows it (`shown` false).
  */
 function carryItem(model: THREE.Object3D, held: HeldItems, key: string, socket: Socket, item: THREE.Object3D,
-  gripInverse: THREE.Matrix4, shown: boolean): HeldItem {
-  const holder = attachItem(model, item, gripInverse, socket);
+  gripInverse: THREE.Matrix4, shown: boolean, scale = 1): HeldItem {
+  const holder = attachItem(model, item, gripInverse, socket, scale);
   holder.visible = shown;
   const tables = equipmentOf();
   const nock = item.getObjectByName(tables.bow.nockJoint) ?? null;
   const carried: HeldItem = {
-    item: key, socket: socket.id, holder, home: { joint: holder.parent!, matrix: holder.matrix.clone() }, shown, gripInverse,
+    item: key, socket: socket.id, holder, home: { joint: holder.parent!, matrix: holder.matrix.clone() }, shown, gripInverse, scale,
     places: new Map(), groove: null, nock: nock && { joint: nock, rest: nock.position.clone() },
     hangs: tables.hangingSockets.includes(socket.id), toggles: !shown || key === tables.bolt.key, placed: false,
   };
@@ -829,7 +853,7 @@ function socketPlace(model: THREE.Object3D, held: HeldItems, item: HeldItem, id:
   if (place === undefined) {
     const socket = held.sockets.get(id);
     const joint = socket ? jointOf(model, held.joints, socket.joint) : null;
-    place = socket && joint ? { joint, matrix: new THREE.Matrix4().multiplyMatrices(socket.matrix, item.gripInverse) } : null;
+    place = socket && joint ? { joint, matrix: gripPlace(socket.matrix, item.scale, item.gripInverse) } : null;
     item.places.set(id, place);
   }
   return place;
@@ -1049,11 +1073,14 @@ type FigureBundle = {
   options: PlayerAppearanceOptions;
   /** A bundle entry's scene, loaded once: the residents', the class outfits' and the drops'. */
   scene(key: string, variant: string): Promise<THREE.Object3D>;
-  /** Dresses `model`: socket items, then the hair tinted with its eyebrows. */
-  wear(model: THREE.Object3D, worn: readonly { key: string; socket: string }[], hairKey: string | null,
+  /**
+   * Dresses `model`: socket items, then the hair tinted with its eyebrows. An item's `scale` (about its grip,
+   * default 1) keeps held items at their world size on a player body lifted to the player stature (#1370).
+   */
+  wear(model: THREE.Object3D, worn: readonly { key: string; socket: string; scale?: number }[], hairKey: string | null,
     tint: readonly [number, number, number] | undefined): void;
-  /** Hangs every chore item (#904) the figure has hidden on its socket of `model`, until a placement shows one. */
-  carryChores(model: THREE.Object3D, chores?: readonly { item: string; socket: string }[]): void;
+  /** Hangs every chore item (#904) the figure has hidden on its socket of `model`, until a placement shows one; `scale` as `wear`'s. */
+  carryChores(model: THREE.Object3D, chores?: readonly { item: string; socket: string }[], scale?: number): void;
   /**
    * Worn items load on demand (#979): true once each of `keys` the figure offers has settled
    * (loaded or failed), starting the others. Keys the figure does not offer count as settled.
@@ -1235,7 +1262,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const wear: FigureBundle["wear"] = (model, worn, hairKey, tint) => {
     const held = heldOf(model, sockets);
     const tables = equipmentOf();
-    for (const { key, socket } of [...worn, ...(hairKey ? [{ key: hairKey, socket: tables.hairSocket }] : [])]) {
+    for (const { key, socket, scale = 1 } of [...worn, ...(hairKey ? [{ key: hairKey, socket: tables.hairSocket }] : [])]) {
       const item = items.get(key);
       const place = sockets.get(socket);
       if (failedItems.has(key)) { continue; }
@@ -1245,20 +1272,20 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
       // The bow is skinned to its own grip/nock joints; SkeletonUtils clones those too.
       const clone = cloneSkinned(item.scene);
       if (key === hairKey && tint) { tintMaterials(clone, look.hairMaterials.get(key) ?? [], tint); }
-      const carried = carryItem(model, held, key, place, clone, item.gripInverse, true);
+      const carried = carryItem(model, held, key, place, clone, item.gripInverse, true, scale);
       const crossbow = key === tables.bolt.key && socket === tables.bolt.handSocket
         ? held.items.find((each) => each.item === tables.crossbow.key) : undefined;
       if (crossbow) {
         // The arrow stands in for the bolt, scaled to its length (#607).
         const { bolt } = tables;
-        const scale = new THREE.Matrix4().makeScale(bolt.scale, bolt.scale, bolt.scale);
-        carried.holder.matrix.multiplyMatrices(place.matrix, scale).multiply(item.gripInverse);
+        const boltScale = new THREE.Matrix4().makeScale(bolt.scale, bolt.scale, bolt.scale);
+        carried.holder.matrix.copy(gripPlace(place.matrix, scale * bolt.scale, item.gripInverse));
         carried.home.matrix.copy(carried.holder.matrix);
         const [x, y, z] = bolt.groove.translation;
         const groove = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(...bolt.groove.rotation), new THREE.Vector3(1, 1, 1));
         // The groove is in the crossbow's grip frame; the crossbow's holder is its item origin.
         carried.groove = {
-          joint: crossbow.holder, matrix: crossbow.gripInverse.clone().invert().multiply(groove).multiply(scale).multiply(item.gripInverse),
+          joint: crossbow.holder, matrix: crossbow.gripInverse.clone().invert().multiply(groove).multiply(boltScale).multiply(item.gripInverse),
         };
       }
       // A dagger carrier's right hand holds each throwable hidden until a throw shows it (#611).
@@ -1266,7 +1293,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
       if (socket === throwables.socket && throwableHolders().has(key)) {
         for (const thrown of throwables.items) {
           const loaded = items.get(thrown);
-          if (loaded) { carryItem(model, held, thrown, place, cloneSkinned(loaded.scene), loaded.gripInverse, false); }
+          if (loaded) { carryItem(model, held, thrown, place, cloneSkinned(loaded.scene), loaded.gripInverse, false, scale); }
         }
       }
     }
@@ -1277,13 +1304,13 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
       }
     }
   };
-  const carryChores: FigureBundle["carryChores"] = (model, chores = equipmentOf().chores) => {
+  const carryChores: FigureBundle["carryChores"] = (model, chores = equipmentOf().chores, scale = 1) => {
     const held = heldOf(model, sockets);
     for (const { item: key, socket } of chores) {
       const item = items.get(key);
       const place = sockets.get(socket);
       if (!item || !place) { continue; }
-      carryItem(model, held, key, place, cloneSkinned(item.scene), item.gripInverse, false);
+      carryItem(model, held, key, place, cloneSkinned(item.scene), item.gripInverse, false, scale);
     }
   };
   const probe = mixerPosable(cloneSkinned(gltf.scene), sources);
@@ -1520,7 +1547,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     if (!body || !wardrobe) { throw new Error(`The ${sex} body or the garment library has not loaded.`); }
     const model = cloneSkinned(body.gltf.scene);
     if (body.face && chosen) { applyFace(model, body.face, chosen); }
-    const shape = dress.physique ? physiqueShape(dress.physique, body.physique.heights, body.physique.controls) : null;
+    const shape = dress.physique ? physiqueShape(dress.physique, body.physique.controls) : null;
     const hat = headwear === null ? undefined : headwear;
     const look = wardrobe.dress(model, sex, classId, drops, hat, shape?.build ?? {});
     if (!look) { throw new Error(`The garment library has no look for ${sex} ${classId || "unclassed"}.`); }
@@ -1529,16 +1556,19 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
       if (node) { node.visible = false; }
     }
     const headItems = headwear && body.options.headwear.includes(headwear) ? headwearItems(headwear) : [];
-    const worn = [...loadoutItems(loadout), ...headItems];
+    // Held items keep their world size on a body lifted to the player stature (#1370); headwear fits the head.
+    const held = 1 / body.physique.stature;
+    const worn = [...heldAt(loadoutItems(loadout), held), ...headItems];
     const hairHidden = look.forcesOff.includes("hair") || worn.some(({ key }) => body.look.hides.get(key)?.includes("hair"));
     // The woman's body authors long hair and buns; the man's every hair-kit style.
     const style = hair.style !== "bald" && !hairHidden ? hair.style : null;
     const hairKey = style && (sex === "male" || style === "long") ? equipmentOf().hair[style] : null;
     body.wear(model, worn, hairKey, body.look.tints.get(`tint.${hair.color}`));
-    if (dress.load) { body.carryChores(model, [dress.load]); }
-    const scale = dress.physique ? applyPhysique(model, dress.physique, body.physique) : 1;
+    if (dress.load) { body.carryChores(model, [dress.load], held); }
+    if (dress.physique) { applyPhysique(model, dress.physique, body.physique); }
     const posable = mixerPosable(model, body.sources, () => { wardrobe.release(look.key); });
-    posable.scale = scale;
+    // Both player bodies stand at the one ordinary player stature (#1370).
+    posable.scale = body.physique.stature;
     posable.bounds = body.bounds;
     return posable;
   };
@@ -1555,14 +1585,14 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   };
   const instantiate = (dress: Dress): Posable => {
     const { loadout, headwear, hair, face: chosen, resident } = dress;
-    // A player's physique (#635) shapes the dressed model, so outfit, plates and hair follow it.
+    // A player's cosmetic morphs (#635, #1370) shape the dressed model, so outfit, plates and hair follow them.
     const shaped = (model: THREE.Object3D): Posable => {
       const male = maleFigure();
       // A carried load (#1077) hangs hidden on the chest until the presenter shows it.
       if (dress.load) { male.carryChores(model, [dress.load]); }
-      const scale = dress.physique ? applyPhysique(model, dress.physique, male.physique) : 1;
+      if (dress.physique) { applyPhysique(model, dress.physique, male.physique); }
       const posable = mixerPosable(model, male.sources);
-      if (scale !== 1) { posable.scale = scale; }
+      if (male.physique.stature !== 1) { posable.scale = male.physique.stature; }
       posable.bounds = male.bounds;
       return posable;
     };
@@ -1592,14 +1622,16 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
         if (node) { node.visible = hooded; }
       }
       const headItems = headwear && female.options.headwear.includes(headwear) ? headwearItems(headwear) : [];
-      const worn = [...loadoutItems(loadout), ...headItems];
+      const held = 1 / female.physique.stature;
+      const worn = [...heldAt(loadoutItems(loadout), held), ...headItems];
       // This base authors long hair and buns only. Unsupported saved styles remain saved.
       const hairKey = !hooded && !armoredHead && headItems.length === 0 && hair?.style === "long" ? equipmentOf().hair.long : null;
       female.wear(model, worn, hairKey, hair ? female.look.tints.get(`tint.${hair.color}`) : undefined);
-      if (dress.load) { female.carryChores(model, [dress.load]); }
-      const scale = dress.physique ? applyPhysique(model, dress.physique, female.physique) : 1;
+      if (dress.load) { female.carryChores(model, [dress.load], held); }
+      if (dress.physique) { applyPhysique(model, dress.physique, female.physique); }
       const posable = mixerPosable(model, female.sources);
-      posable.scale = scale;
+      // The player stands at the one ordinary player stature (#1370); female NPCs keep hers.
+      posable.scale = female.physique.stature;
       posable.bounds = female.bounds;
       return posable;
     }
@@ -2276,8 +2308,9 @@ export class QuaterniusUnits {
     const { root, posable } = instance;
     root.position.set(unit.feet[0], unit.feet[1], unit.feet[2]);
     root.rotation.set(unit.pitch, unit.yaw, 0, "YXZ");
-    // Every humanoid figure at one scale, the collision height over the man's stature (#1332): the woman stays her
-    // `stature.ofMale` of him instead of being fitted to the same height. Animals fit their own rest bounds.
+    // Every humanoid figure at one scale, the collision height over the man's stature (#1332): a female NPC stays her
+    // `stature.ofMale` of him. A player body's posable scale lifts it to the one player stature (#1370).
+    // Animals fit their own rest bounds.
     const fit = instance.kind === "Ranger" ? figureScale(unit.heightMetres) : unit.heightMetres / (posable.bounds ?? asset).height;
     root.scale.setScalar(fit * (posable.scale ?? 1));
     // A unit asking the pose it has keeps it (#1089): its joints and held items stay as they are, in the model's frame.

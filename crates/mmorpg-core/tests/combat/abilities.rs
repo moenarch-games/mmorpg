@@ -840,7 +840,8 @@ fn recovery_rejects_aura_amounts_no_player_level_reaches() {
     assert_eq!(checkpoint.players[0].combat.abilities.auras[0].amount, 44);
     assert!(restore(ids::ARCANE_BARRIER, t30u16(600) - 1, 92).is_ok());
     // Serpent Sting at level 10: 30 + 4 × 9 = 66; Rallying Cry: 30 % of
-    // 185 + 15 stamina × 5 = 260, +2 % physique (#633) = 265, rounded up: 80.
+    // 185 + 15 stamina × 5 = 260, +2 % for amounts saved under the retired
+    // physique (#633, #1370) = 265, rounded up: 80.
     // (Amounts are checked before reachability, so these Arcanist-borne
     // records still fail on their amount alone.)
     for (ability, remaining, amount) in [

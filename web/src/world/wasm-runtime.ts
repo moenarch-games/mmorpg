@@ -255,14 +255,9 @@ export function committedLevel(characters: LocalCharacters, characterId: string)
   return generated.committedLevel(characters.entries, characterId) ?? null;
 }
 
-/** `mmorpg-core`'s physique model (#634): sliders, bound and preset vectors; call after the module loaded. */
+/** `mmorpg-core`'s physique layout (#634, #1370): the values and which are cosmetic; call after the module loaded. */
 export function physiqueModel(): PhysiqueModel {
   return JSON.parse(generated.physiqueModel()) as PhysiqueModel;
-}
-
-/** `mmorpg-core`'s combined, clamped modifiers of `values` in basis points, in `PhysiqueModel.attributes` order. */
-export function physiqueModifiers(values: readonly number[]): number[] {
-  return Array.from(generated.physiqueModifiers(Uint16Array.from(values)));
 }
 
 /** The committed physique of a stored local character, or null if it was never played. */

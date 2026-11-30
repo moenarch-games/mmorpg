@@ -53,7 +53,7 @@ import {
 } from "./character-roster";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizePhysique, entryPreview, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, physiqueModifiers, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabDefinitions, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizePhysique, entryPreview, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { loadPendingPhysique, neutralPhysique, PhysiqueEditor, physiqueLook, savePendingPhysique, type PhysiqueModel } from "./physique";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -433,14 +433,13 @@ function savedAppearance(character: CharacterPreview): CharacterAppearance | nul
   }
 }
 
-// Physique (#634): built once the WASM module is loaded; every value and modifier is mmorpg-core's.
+// Physique (#634, #1370): the cosmetic morphs, built once the WASM module is loaded; the layout is mmorpg-core's.
 let physique: { model: PhysiqueModel; editor: PhysiqueEditor } | null = null;
 
 function installPhysiqueEditor(): void {
   const model = physiqueModel();
   const editor = new PhysiqueEditor(requireElement<HTMLElement>("#physique-editor"), {
     model,
-    modifiers: physiqueModifiers,
     confirm: confirmPhysique,
   });
   physique = { model, editor };

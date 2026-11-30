@@ -55,20 +55,27 @@ The outfit a player's projection carries (`imported::Outfit`) holds the viewer's
 
 ### Player physique (#635)
 
-The local browser picker and world use each selected player's real male or female Ranger base.
-The existing loader reads `humanoid-appearance.physique.controls` and enables a control only when
-its declared lower/upper morph targets exist on the loaded base and variant. Body fat uses
-`build.lean`/`build.heavy`, jaw width composes `face.narrow`/`face.broad` with the chosen face,
-and height uses the bundle's declared 0.91–1.09 root scale. Other controls interpolate the
-descriptor's named targets about the neutral midpoint. The six presets and stat preview remain
-the exact values supplied by core through WASM; the renderer owns no stat formula.
+The local browser picker and world use each selected player's real male or female base.
+Appearance is cosmetic only (Atlas 5.1.i1370): the loader reads `humanoid-appearance.physique.controls`
+and enables only the cosmetic morphs, bust and glute fullness and jaw projection, when their
+declared lower/upper targets exist on the loaded base and variant; jaw width composes
+`face.narrow`/`face.broad` with the chosen face. The retired frame, muscularity, body fat,
+shoulder, waist, hip and height controls (and the bundle's `heights` root scale) are never drawn
+for players; NPC build and height variety still use theirs.
 
-| Path/base | Real physique | Clothing and other limits |
+Both player bodies stand at the one player stature: every humanoid figure is fitted at the collision
+height over the man's stature (`figure_scale`, #1332), and a player body additionally takes one over
+its descriptor's `stature.ofMale` as a uniform root scale, so the woman (0.93 of him) is lifted to his
+height with her rig and sockets. Loadout and chore items held on her sockets are scaled back by
+`stature.ofMale` about their grips, so held weapons keep the man's world size; headwear, hair and
+armour plates follow her body. Female NPCs keep their authored stature.
+
+| Path/base | Cosmetic morphs | Clothing and other limits |
 | --- | --- | --- |
-| Browser local, male | Frame, muscularity, body fat, shoulders, height, waist, hips, glutes, jaw width and projection | Existing class outfits, armor and fitted hair; no bust target |
-| Browser local, female | All eleven controls, including bust fullness | Archer tunic/pants and published fitted knight armor (15 body plates, no bascinet); long hair or bald; no ranger cap, iron helm, buzzed or parted entries |
-| Browser online / Battle Royale | Average physique; editor unavailable | Physique is not carried by those sessions |
-| Native online | Average physique; no editor | Its existing importer bakes named morphs for resident looks, but player physique is not wired or carried online |
+| Browser local, male | Glutes, jaw width and projection | Existing class outfits, armor and fitted hair; no bust target |
+| Browser local, female | Bust, glutes, jaw width and projection | Archer tunic/pants and published fitted knight armor (15 body plates, no bascinet); long hair or bald; no ranger cap, iron helm, buzzed or parted entries |
+| Browser online / Battle Royale | Average body; editor unavailable | The morphs are not carried by those sessions |
+| Native | Average body; no editor | Every player is drawn on the male body at the player stature; player morphs are not wired or carried |
 
 The female Warden wears the actual `outfit.knight`/`skin.light` with the descriptor's
 `armor.knight` pieces when those entries are available. Other equipped armor uses the knight's
@@ -82,7 +89,7 @@ reuse the existing face, eye, nose and mouth targets and the same appearance sav
 Deformation is applied to the dressed look, including its fitted garments, plates and hair,
 before the existing mesh merger bakes it. It does not rebuild geometry each pose frame or
 change bind matrices, clips, sockets, distance/detail policy, collision, reach, authoritative
-stat coefficients or animation event timing. New physique targets are authored on the full
+stats or animation event timing. New physique targets are authored on the full
 detail variants; no additional physique LOD is adopted here. The capability table describes
 wiring and catalog support, not a substitute for the issue's in-game visual acceptance.
 

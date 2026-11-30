@@ -233,26 +233,20 @@ pub fn entry_preview(
     ])
 }
 
-/// Physique V1 (#633, #634) for the picker, as JSON: the fixed-point scale and neutral value, the
-/// ±modifier bound in basis points, the eleven sliders in canonical order (`key`, `affectsStats`),
-/// the attributes the modifier scales and the six presets' exact fixed-point vectors. All of it
-/// is `mmorpg-core`'s; the page holds only labels.
+/// The physique layout (#634, #1370) for the picker, as JSON: the fixed-point scale and neutral
+/// value and the eleven values in canonical order (`key`, `cosmetic`). Only the cosmetic morphs
+/// are player choices; the retired ones are held neutral. All of it is `mmorpg-core`'s; the page
+/// holds only labels.
 #[wasm_bindgen(js_name = physiqueModel)]
 #[must_use]
 pub fn physique_model() -> String {
-    use mmorpg_core::{PhysiqueParam, PhysiquePreset};
+    use mmorpg_core::PhysiqueParam;
     serde_json::json!({
         "scale": mmorpg_core::PHYSIQUE_SCALE,
         "neutral": mmorpg_core::PHYSIQUE_NEUTRAL,
-        "maxModifierBp": mmorpg_core::MAX_PHYSIQUE_MODIFIER_BP,
         "params": PhysiqueParam::ALL.iter().map(|param| serde_json::json!({
             "key": param.key(),
-            "affectsStats": param.affects_stats(),
-        })).collect::<Vec<_>>(),
-        "attributes": ["maxHealth", "meleeDamage"],
-        "presets": PhysiquePreset::ALL.iter().map(|preset| serde_json::json!({
-            "name": preset.name(),
-            "values": preset.physique().fixed(),
+            "cosmetic": param.is_cosmetic(),
         })).collect::<Vec<_>>(),
     })
     .to_string()
@@ -265,18 +259,8 @@ fn physique(values: &[u16]) -> Result<mmorpg_core::Physique, JsError> {
     mmorpg_core::Physique::from_fixed(values).map_err(|error| JsError::new(&error.to_string()))
 }
 
-/// The combined, clamped modifiers of fixed-point physique `values`, in basis points, in
-/// `physiqueModel().attributes` order: `mmorpg-core`'s own calculation (#634's live preview).
-#[wasm_bindgen(js_name = physiqueModifiers)]
-pub fn physique_modifiers(values: &[u16]) -> Result<Vec<i32>, JsError> {
-    let physique = physique(values)?;
-    Ok(mmorpg_core::PhysiqueAttribute::ALL
-        .iter()
-        .map(|&attribute| physique.modifier_bp(attribute))
-        .collect())
-}
-
-/// The committed physique of a stored character, or `undefined` if it was never stored.
+/// The committed physique of a stored character, or `undefined` if it was never stored. Retired
+/// legacy values read neutral (#1370), as the character enters with them.
 #[wasm_bindgen(js_name = committedPhysique)]
 pub fn committed_physique(
     entries: &CharacterEntries,
@@ -285,7 +269,9 @@ pub fn committed_physique(
     let id = character_id(character)?;
     store(entries)
         .committed(&id)
-        .map(|committed| committed.map(|committed| committed.record.physique.fixed().to_vec()))
+        .map(|committed| {
+            committed.map(|committed| committed.record.physique.cosmetic().fixed().to_vec())
+        })
         .map_err(|error| JsError::new(&error.to_string()))
 }
 

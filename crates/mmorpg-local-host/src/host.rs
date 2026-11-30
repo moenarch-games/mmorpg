@@ -505,8 +505,9 @@ impl LocalZoneHost {
         self.enter_with_physique(store, character_id, class, Physique::NEUTRAL, holder)
     }
 
-    /// [`Self::enter`], creating a never-stored character with `physique` (#634: the sliders the
-    /// picker confirmed before the character's first entry). A stored character keeps its own.
+    /// [`Self::enter`], creating a never-stored character with `physique` (#634: the cosmetic
+    /// morphs the picker confirmed before the character's first entry; retired values are held
+    /// neutral, #1370). A stored character keeps its own.
     pub fn enter_with_physique<B: EntryBackend>(
         &mut self,
         store: &mut CharacterStore<B>,
