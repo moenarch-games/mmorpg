@@ -1,6 +1,6 @@
 # Native hosted guest admission
 
-Status: implemented for #733 stage 5; complete missing-asset and two-network acceptance remain stage 6.
+Status: implemented for #733 stage 5; complete missing-asset and two-network acceptance remain stage 6. Dedicated durable worlds reuse this admission ([ADR 0013](0013-dedicated-world-invitations.md)).
 
 ## Context
 
