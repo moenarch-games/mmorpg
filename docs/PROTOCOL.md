@@ -902,7 +902,7 @@ Marshal Elden Greywatch's house (door 2) is a private home (Atlas 5.1.48). Error
 
 Once a source zone retired a departed character (seam crossing or waystone travel to another logical zone, [ADR 0007](adr/0007-seam-corridors-and-character-transfer.md)), the departed session receives a redirect notice in place of its player projection: the common prefix with scope 3 (the source zone and tick), then the destination zone (`u32`), the transfer ID (`u64`, nonzero), the cutover command sequence (`u32`: the destination applies only later sequences) and the destination's session route (length `u8`, 1–255, then UTF-8). The client reconnects to the route and claims its character there. Before the cutover the session keeps its last projection from the freeze. `mmorpg_protocol::is_redirect_notice` tells the two apart. A new scope changes the projection layout, so the protocol ID changed.
 
-The trusted-LAN handoff host (`MMORPG_HANDOFF_DATABASE_URL`) adds private host inputs, never client commands: `[1, 5, transfer…]` makes the claiming session the arriving character, `[1, 6, transfer ID u64]` freezes the session's departing player, `[1, 7, transfer ID u64]` puts a frozen player back and `[1, 8]` declines a departure.
+A durable host that hands characters over (the trusted-LAN handoff host, `MMORPG_HANDOFF_DATABASE_URL`, or a production host with `MMORPG_TRANSFER_LINK`, #1139) adds private host inputs, never client commands: `[1, 5, transfer…]` makes the claiming session the arriving character, `[1, 6, transfer ID u64]` freezes the session's departing player, `[1, 7, transfer ID u64]` puts a frozen player back and `[1, 8]` declines a departure.
 
 ## Private depths instances (#404, part 2)
 

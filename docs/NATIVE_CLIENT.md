@@ -253,10 +253,10 @@ Native world selection queries the last drawn model parts and the uploaded terra
 | Open host | default | anonymous sessions | none: no control-plane lease | optional graceful bundle (`MMORPG_RECOVERY_DIR`) |
 | Development/LAN characters | `MMORPG_CHARACTER_DIR` | [file records, unauthenticated claims](#durable-development-characters) | a process-held directory lock; no control-plane lease | graceful bundle, by default `<character-directory>/zone-recovery` |
 | Host World | `--local-world SAVE_DIRECTORY` (started by the client) | the save's character directory | the save's `world.lock` | the save's recovery bundle ([Host World](#host-world)) |
-| Crash-durable persistence | `MMORPG_PERSISTENCE_MODE` (`postgres` build) | PostgreSQL | zone grants from the PostgreSQL directory | journal and S3 checkpoints ([below](#postgresql-journals-and-s3-checkpoints)) |
-| Trusted-LAN handoff | `MMORPG_HANDOFF_DATABASE_URL` (`postgres` build) | PostgreSQL, shared by the hosts | zone grants from the shared PostgreSQL directory | no zone recovery; characters and pending transfers stay in PostgreSQL ([below](#trusted-lan-handoff-hosts-145)) |
+| Crash-durable persistence | `MMORPG_PERSISTENCE_MODE` (`postgres` build) | PostgreSQL | zone grants from the PostgreSQL directory | journal and S3 checkpoints ([below](#postgresql-journals-and-s3-checkpoints)); hands characters to peer zones when `MMORPG_TRANSFER_LINK` is set |
+| Trusted-LAN handoff | `MMORPG_HANDOFF_DATABASE_URL` (`postgres` build) | PostgreSQL, shared by the hosts | zone grants from the shared PostgreSQL directory | journal in the shared PostgreSQL, checkpoints in `MMORPG_CHECKPOINT_DIR` ([below](#trusted-lan-handoff-hosts-145)) |
 
-Cross-zone handoff and crash-durable zone persistence are separate modes today: a host either hands characters to its neighbours or journals and checkpoints its zones, never both. When both variables are set, `MMORPG_PERSISTENCE_MODE` wins. Do not run two open or development hosts for the same zones: neither acquires a lease, so nothing stops two writers.
+Both PostgreSQL modes are the same durable host (#1139): zones journalled and checkpointed, character writes committed with each tick under the zone grant, and cross-zone handoff with the peer hosts. They differ in storage: production's standbys and S3, or the trusted LAN's one shared database and a checkpoint directory. When both variables are set, `MMORPG_PERSISTENCE_MODE` wins. Do not run two open or development hosts for the same zones: neither acquires a lease, so nothing stops two writers.
 
 Provide a TLS certificate and key, then start one process hosting one or more zones:
 
@@ -310,6 +310,7 @@ remain server responsibilities.
 Build the host with `cargo run -p mmorpg-game-server --features postgres --locked --bin mmorpg-zone-host`.
 `MMORPG_PERSISTENCE_MODE` selects the storage composition; setting it on a build without that feature fails explicitly.
 It cannot be combined with `MMORPG_CHARACTER_DIR` or `MMORPG_RECOVERY_DIR`.
+With `MMORPG_TRANSFER_LINK` set the host also hands characters to and from its peer hosts' zones (#1139), configured as for the [trusted-LAN handoff hosts](#trusted-lan-handoff-hosts-145) (`MMORPG_ZONE_ROUTES`, `MMORPG_HANDOFF_TIMEOUT_MS`, `MMORPG_DEPTHS_GRACE_MS`), with the handoff records, parties and depths runs in the coordinator database; such a host keeps its zones loaded instead of suspending empty ones.
 Both clients keep their existing character-claim protocol. Identity remains the existing unauthenticated development/LAN contract; this does not select a public authentication service or deploy a fleet. The host serves loopback unless `MMORPG_BIND_IP` names another address, and then only with `MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS=1` ([bind address and claims](#zone-host-modes)).
 
 Configure distinct login roles granted the migration-created roles below, on one PostgreSQL deployment with a physical standby:
@@ -373,12 +374,13 @@ TLS always verifies the server's certificate and host name, stricter than libpq'
 
 ## Trusted-LAN handoff hosts (#145)
 
-Hosts of neighbouring logical zones hand characters to each other through seams and waystones when each runs the `postgres` build with `MMORPG_HANDOFF_DATABASE_URL`, one PostgreSQL database they share ([ADR 0007](adr/0007-seam-corridors-and-character-transfer.md#shared-control-plane-and-live-hosts-part-3b)). Migrate the database first ([below](#postgresql-migration-and-tls)); the host never changes schemas and refuses a database at another schema version. Its login needs only the `mmorpg_zone_directory` and `mmorpg_characters_store` roles. It cannot be combined with `MMORPG_CHARACTER_DIR` or `MMORPG_RECOVERY_DIR`. Claims and the transfer link are unauthenticated and unencrypted: run the hosts and their transfer links on a private network only. A destination stages the pending transfer from the shared store, never the offered copy, and refuses and logs an offer that differs from it (#1143). Hosts on separate machines set `MMORPG_BIND_IP` to their LAN address, and their transfer links and zone routes to addresses the peers reach. Each host deletes handoff records settled (committed or aborted) more than a week ago, every ten minutes; until then a lost step of a settled transfer can be retried (#1146). A destination gives up an accepted arrival whose client has not claimed it within two minutes, once its source retired: it releases the character's lease, and the character logs in again normally where the transfer left it.
+Hosts of neighbouring logical zones hand characters to each other through seams and waystones when each runs the `postgres` build with `MMORPG_HANDOFF_DATABASE_URL`, one PostgreSQL database they share ([ADR 0007](adr/0007-seam-corridors-and-character-transfer.md#shared-control-plane-and-live-hosts-part-3b)). Migrate the database first ([below](#postgresql-migration-and-tls)); the host never changes schemas and refuses a database at another schema version. Its login needs only the `mmorpg_zone_coordinator` and `mmorpg_zone_journal` roles. It cannot be combined with `MMORPG_CHARACTER_DIR` or `MMORPG_RECOVERY_DIR`. The hosts are durable (#1139): each journals its zones in the shared database and checkpoints them in `MMORPG_CHECKPOINT_DIR` (one subdirectory per zone; S3 instead when `MMORPG_CHECKPOINT_S3_ENDPOINT` is set, as [below](#postgresql-journals-and-s3-checkpoints)), commits character writes with each tick under its zone grant and recovers its zones when it restarts; a transfer it was in when it stopped settles when the character is next claimed. Keep the checkpoint directory with the host: a zone's journal cannot be recovered without it. Its zones stay loaded while it runs (no empty-zone suspension). Claims and the transfer link are unauthenticated and unencrypted: run the hosts and their transfer links on a private network only. A destination stages the pending transfer from the shared store, never the offered copy, and refuses and logs an offer that differs from it (#1143). Hosts on separate machines set `MMORPG_BIND_IP` to their LAN address, and their transfer links and zone routes to addresses the peers reach. Each host deletes handoff records settled (committed or aborted) more than a week ago, every ten minutes; until then a lost step of a settled transfer can be retried (#1146). A destination gives up an accepted arrival whose client has not claimed it within two minutes, once its source retired: it releases the character's lease, and the character logs in again normally where the transfer left it.
 
 | Environment variable | Meaning | Default |
 | --- | --- | --- |
 | `MMORPG_HOST_ID` | This host's identity. A restart under the same ID takes back its own zone grants: at once after a graceful stop, otherwise once the previous grant has expired unrenewed (up to the grant lifetime). It refuses to start while another process with this ID keeps renewing (#1097) | required |
 | `MMORPG_CONFIRM_SOURCE_STOPPED` | `1`: the operator vouches that this ID's previous process is stopped, so its unexpired grants are taken back without waiting | unset |
+| `MMORPG_CHECKPOINT_DIR` | Where the zones' checkpoints live (#1139) | required unless `MMORPG_CHECKPOINT_S3_ENDPOINT` is set |
 | `MMORPG_TRANSFER_LINK` | This host's transfer link address | `127.0.0.1:4500` |
 | `MMORPG_ZONE_ROUTES` | `zone=host:port@session-route,…`: each peer zone's transfer link and the route its clients connect to | none |
 | `MMORPG_GRANT_TTL_MS` | Zone grant lifetime; renewed every third. A host whose renewal fails, or goes unanswered for another third, stops serving | 30000 |
@@ -391,10 +393,12 @@ For example, Seam Test West and East on one machine (certificates as for any hos
 MMORPG_PERSISTENCE_MODE=migrate MMORPG_MIGRATION_DATABASE_URL=postgres://migrator@… \
   cargo run -p mmorpg-game-server --features postgres --locked --bin mmorpg-zone-host
 MMORPG_HANDOFF_DATABASE_URL=postgres://… MMORPG_HOST_ID=west MMORPG_ZONE_IDS=901 MMORPG_PORT=4433 \
+  MMORPG_CHECKPOINT_DIR=/var/lib/mmorpg/west-checkpoints \
   MMORPG_STATUS_PORT=9101 MMORPG_TRANSFER_LINK=127.0.0.1:4501 \
   MMORPG_ZONE_ROUTES=902=127.0.0.1:4502@https://127.0.0.1:4434/game/matches/zone-902 \
   cargo run -p mmorpg-game-server --features postgres --locked --bin mmorpg-zone-host
 MMORPG_HANDOFF_DATABASE_URL=postgres://… MMORPG_HOST_ID=east MMORPG_ZONE_IDS=902 MMORPG_PORT=4434 \
+  MMORPG_CHECKPOINT_DIR=/var/lib/mmorpg/east-checkpoints \
   MMORPG_STATUS_PORT=9102 MMORPG_TRANSFER_LINK=127.0.0.1:4502 \
   MMORPG_ZONE_ROUTES=901=127.0.0.1:4501@https://127.0.0.1:4433/game/matches/zone-901 \
   cargo run -p mmorpg-game-server --features postgres --locked --bin mmorpg-zone-host

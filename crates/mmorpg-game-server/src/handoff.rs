@@ -336,6 +336,7 @@ where
         undo(zone)?;
         return Err(error.into());
     }
+    crate::crash_point::reached("source-begun");
     let ticket = HandoffTicket {
         transfer_id: handoff_id(request.transfer_id),
         entity_id: character_entity(character),
@@ -416,7 +417,10 @@ where
         zone.discard(transfer_id);
         return Err(error.into());
     }
-    Ok(store.complete_handoff(&character, transfer_id)?)
+    crate::crash_point::reached("destination-accepted");
+    let acquired = store.complete_handoff(&character, transfer_id)?;
+    crate::crash_point::reached("destination-lease-moved");
+    Ok(acquired)
 }
 
 /// Source, once the destination accepted: confirms the retirement and drops

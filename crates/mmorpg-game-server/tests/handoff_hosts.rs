@@ -1,14 +1,20 @@
 #![cfg(feature = "postgres")]
 //! Two real zone-host processes hand characters to each other (#145 part 3b):
 //! Seam Test West (901) and East (902) share one PostgreSQL database for the
-//! characters, the zone grants and the handoff records, and talk over the
+//! zone grants, journals, characters and handoff records, and talk over the
 //! trusted-LAN transfer link. A walker crosses the seam West → East and a
 //! traveller teleports East → West by waystone; each session receives a
 //! redirect notice, reconnects to the destination's route and continues
 //! there, with the character's lease held by the destination zone.
 //!
-//! Needs `MMORPG_CHARACTERS_POSTGRES_URL` (a database the test may migrate);
-//! without it the test does nothing.
+//! The hosts are durable (#1139): each crash test kills one host at a transfer
+//! phase (`MMORPG_CRASH_AT`), restarts it under its host ID from its journal and
+//! checkpoints, and checks that the character ends up live in exactly one zone.
+//!
+//! Needs `MMORPG_CHARACTERS_POSTGRES_URL` (a login that may create databases);
+//! each test runs in a database of its own. Without it the tests do nothing.
+mod support;
+
 use std::{
     path::PathBuf,
     process::{Child, Command},
@@ -153,12 +159,10 @@ async fn control(connection: &Connection, payload: &[u8]) -> game_server::Contro
     .unwrap()
 }
 
-/// Connects to `route` once its host serves it, and claims `id`; a claim
-/// waiting for the cutover is retried.
-async fn join(
+/// Connects to `route` once its host serves it, as a new session.
+async fn connect(
     endpoint: &Endpoint<wtransport::endpoint::endpoint_side::Client>,
     route: &str,
-    id: &CharacterId,
 ) -> Connection {
     let connection = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
@@ -175,8 +179,24 @@ async fn join(
     stream.read_exact(&mut welcome).await.unwrap();
     game_server::decode_welcome(&welcome).unwrap();
     assert!(control(&connection, &[1, 0]).await.accepted);
+    connection
+}
+
+fn claim_request(id: &CharacterId) -> Vec<u8> {
     let mut claim = vec![1, 1, u8::try_from(CLASS.appearance()).unwrap()];
     claim.extend_from_slice(id.as_str().as_bytes());
+    claim
+}
+
+/// Connects to `route` once its host serves it, and claims `id`; a claim
+/// waiting for the cutover is retried.
+async fn join(
+    endpoint: &Endpoint<wtransport::endpoint::endpoint_side::Client>,
+    route: &str,
+    id: &CharacterId,
+) -> Connection {
+    let connection = connect(endpoint, route).await;
+    let claim = claim_request(id);
     for _ in 0..50 {
         let reply = control(&connection, &claim).await;
         if reply.accepted {
@@ -247,40 +267,185 @@ async fn arrived(connection: &Connection, zone: ZoneId) -> [i32; 3] {
     .expect("the character went live at the destination")
 }
 
+/// Whether the session stays live in `zone` for `period` without a redirect.
+async fn stays(connection: &Connection, zone: ZoneId, period: Duration) {
+    let mut reassembler = SnapshotReassembler::new();
+    let watched = tokio::time::timeout(period, async {
+        loop {
+            match next_frame(connection, &mut reassembler).await {
+                Frame::Projection(snapshot) => assert_eq!(snapshot.zone_id, zone),
+                Frame::Redirect(notice) => panic!("redirected to {notice:?}"),
+            }
+        }
+    })
+    .await;
+    assert!(watched.is_err(), "the session ended");
+}
+
+/// Seam Test West (901) and East (902) as two durable handoff hosts sharing one database,
+/// each restartable under the same host ID, and the client endpoint that plays them.
+struct Hosts {
+    database: support::Database,
+    directory: Directory,
+    cert: PathBuf,
+    key: PathBuf,
+    ports: [u16; 2],
+    links: [u16; 2],
+    endpoint: std::sync::Arc<Endpoint<wtransport::endpoint::endpoint_side::Client>>,
+    run: u128,
+}
+
+const WEST: usize = 0;
+const EAST: usize = 1;
+const ZONES: [ZoneId; 2] = [seam_test::WEST_ZONE, seam_test::EAST_ZONE];
+const NAMES: [&str; 2] = ["west", "east"];
+
+impl Hosts {
+    async fn new() -> Option<Self> {
+        let database = support::Database::create("mmorpg_handoff_hosts")?;
+        let run = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = Directory(
+            std::env::temp_dir().join(format!("mmorpg-handoff-hosts-{}-{run}", std::process::id())),
+        );
+        std::fs::create_dir_all(&directory.0).unwrap();
+        let identity = Identity::self_signed(["localhost", "127.0.0.1"]).unwrap();
+        let cert = directory.0.join("cert.pem");
+        let key = directory.0.join("key.pem");
+        identity
+            .certificate_chain()
+            .store_pemfile(&cert)
+            .await
+            .unwrap();
+        identity
+            .private_key()
+            .store_secret_pemfile(&key)
+            .await
+            .unwrap();
+        let endpoint = Endpoint::client(
+            ClientConfig::builder()
+                .with_bind_default()
+                .with_server_certificate_hashes([identity.certificate_chain().as_slice()[0].hash()])
+                .build(),
+        )
+        .unwrap()
+        .into();
+        Some(Self {
+            database,
+            directory,
+            cert,
+            key,
+            ports: [udp_port(), udp_port()],
+            links: [tcp_port(), tcp_port()],
+            endpoint,
+            run,
+        })
+    }
+
+    fn route(&self, host: usize) -> String {
+        session_route(self.ports[host], ZONES[host])
+    }
+
+    /// Starts `host`; `crash_at` names the crash point it dies at (`MMORPG_CRASH_AT`). A
+    /// restart vouches that its previous process stopped, so it takes its grant back at once.
+    fn start(&self, host: usize, crash_at: Option<&str>, restart: bool) -> Process {
+        let peer = 1 - host;
+        let name = NAMES[host];
+        let log = self
+            .directory
+            .0
+            .join(format!("{name}-{}.log", crash_at.unwrap_or("serving")));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mmorpg-zone-host"));
+        command
+            .env_remove("MMORPG_CHARACTER_DIR")
+            .env_remove("MMORPG_RECOVERY_DIR")
+            .env_remove("MMORPG_PERSISTENCE_MODE")
+            .env_remove("MMORPG_CRASH_AT")
+            .env_remove("MMORPG_CONFIRM_SOURCE_STOPPED")
+            .env("MMORPG_HANDOFF_DATABASE_URL", &self.database.url)
+            .env("MMORPG_HOST_ID", format!("seam-test-{name}"))
+            .env("MMORPG_ZONE_IDS", ZONES[host].get().to_string())
+            .env("MMORPG_PORT", self.ports[host].to_string())
+            .env("MMORPG_STATUS_PORT", "0")
+            .env("MMORPG_DRAIN_GRACE_MS", "0")
+            // A crashed session's unit leaves its recovered zone soon (one second).
+            .env("MMORPG_RECONNECT_GRACE_TICKS", "30")
+            .env("MMORPG_CERT_PEM", &self.cert)
+            .env("MMORPG_KEY_PEM", &self.key)
+            .env(
+                "MMORPG_CHECKPOINT_DIR",
+                self.directory.0.join(format!("{name}-checkpoints")),
+            )
+            .env(
+                "MMORPG_TRANSFER_LINK",
+                format!("127.0.0.1:{}", self.links[host]),
+            )
+            .env(
+                "MMORPG_ZONE_ROUTES",
+                format!(
+                    "{}=127.0.0.1:{}@{}",
+                    ZONES[peer].get(),
+                    self.links[peer],
+                    self.route(peer)
+                ),
+            );
+        if let Some(point) = crash_at {
+            command.env("MMORPG_CRASH_AT", point);
+        }
+        if restart {
+            command.env("MMORPG_CONFIRM_SOURCE_STOPPED", "1");
+        }
+        Process(
+            command
+                .stdout(std::fs::File::create(&log).unwrap())
+                .stderr(std::fs::File::create(log.with_extension("stderr")).unwrap())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    async fn join(&self, host: usize, id: &CharacterId) -> Connection {
+        join(&self.endpoint, &self.route(host), id).await
+    }
+
+    async fn holder(&self, id: &CharacterId) -> Option<LeaseHolder> {
+        holder(&self.database.url, id).await
+    }
+
+    fn character(&self, name: &str) -> CharacterId {
+        CharacterId::new(format!("{name}-{}", self.run)).unwrap()
+    }
+}
+
+/// Waits until a host that reached its crash point has died.
+async fn crashed(process: &mut Process) {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Some(status) = process.0.try_wait().unwrap() {
+                assert!(!status.success(), "the host stopped instead of crashing");
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the host reached its crash point");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_hosts_hand_characters_over_through_the_seam_and_by_waystone() {
-    let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+    let Some(hosts) = Hosts::new().await else {
         return;
     };
-    let run = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let directory = Directory(
-        std::env::temp_dir().join(format!("mmorpg-handoff-hosts-{}-{run}", std::process::id())),
-    );
-    std::fs::create_dir_all(&directory.0).unwrap();
-    let identity = Identity::self_signed(["localhost", "127.0.0.1"]).unwrap();
-    let cert = directory.0.join("cert.pem");
-    let key = directory.0.join("key.pem");
-    identity
-        .certificate_chain()
-        .store_pemfile(&cert)
-        .await
-        .unwrap();
-    identity
-        .private_key()
-        .store_secret_pemfile(&key)
-        .await
-        .unwrap();
-
-    let (west, east) = (seam_test::WEST_ZONE, seam_test::EAST_ZONE);
-    let walker = CharacterId::new(format!("seam-walker-{run}")).unwrap();
-    let traveller = CharacterId::new(format!("seam-traveller-{run}")).unwrap();
+    let (west, east) = (ZONES[WEST], ZONES[EAST]);
+    let walker = hosts.character("seam-walker");
+    let traveller = hosts.character("seam-traveller");
     let both = WaystoneSet::EMPTY.with(SEAM_TEST_WEST).with(SEAM_TEST_EAST);
     let east_stone = waystone(SEAM_TEST_EAST).unwrap().arrival;
     seed(
-        &url,
+        &hosts.database.url,
         vec![
             // Standing in West's crossing strip: it departs on its first tick.
             record(&walker, west, [5_200, 0], WaystoneSet::EMPTY),
@@ -288,78 +453,28 @@ async fn two_hosts_hand_characters_over_through_the_seam_and_by_waystone() {
         ],
     )
     .await;
-
-    let (west_port, east_port) = (udp_port(), udp_port());
-    let (west_link, east_link) = (tcp_port(), tcp_port());
-    let host = |name: &str,
-                zone: ZoneId,
-                port: u16,
-                link: u16,
-                peer: ZoneId,
-                peer_port: u16,
-                peer_link: u16| {
-        let log = directory.0.join(format!("{name}.log"));
-        Process(
-            Command::new(env!("CARGO_BIN_EXE_mmorpg-zone-host"))
-                .env_remove("MMORPG_CHARACTER_DIR")
-                .env_remove("MMORPG_RECOVERY_DIR")
-                .env_remove("MMORPG_PERSISTENCE_MODE")
-                .env("MMORPG_HANDOFF_DATABASE_URL", &url)
-                .env("MMORPG_HOST_ID", format!("seam-test-{name}"))
-                .env("MMORPG_ZONE_IDS", zone.get().to_string())
-                .env("MMORPG_PORT", port.to_string())
-                .env("MMORPG_STATUS_PORT", "0")
-                .env("MMORPG_DRAIN_GRACE_MS", "0")
-                .env("MMORPG_CERT_PEM", &cert)
-                .env("MMORPG_KEY_PEM", &key)
-                .env("MMORPG_TRANSFER_LINK", format!("127.0.0.1:{link}"))
-                .env(
-                    "MMORPG_ZONE_ROUTES",
-                    format!(
-                        "{}=127.0.0.1:{peer_link}@{}",
-                        peer.get(),
-                        session_route(peer_port, peer)
-                    ),
-                )
-                .stdout(std::fs::File::create(&log).unwrap())
-                .stderr(std::fs::File::create(log.with_extension("stderr")).unwrap())
-                .spawn()
-                .unwrap(),
-        )
-    };
-    let _west_host = host(
-        "west", west, west_port, west_link, east, east_port, east_link,
-    );
-    let _east_host = host(
-        "east", east, east_port, east_link, west, west_port, west_link,
-    );
-    let endpoint = Endpoint::client(
-        ClientConfig::builder()
-            .with_bind_default()
-            .with_server_certificate_hashes([identity.certificate_chain().as_slice()[0].hash()])
-            .build(),
-    )
-    .unwrap();
+    let _west_host = hosts.start(WEST, None, false);
+    let _east_host = hosts.start(EAST, None, false);
 
     // Walking through the seam: West → East.
-    let source = join(&endpoint, &session_route(west_port, west), &walker).await;
+    let source = hosts.join(WEST, &walker).await;
     let notice = redirected(&source, None).await;
     assert_eq!((notice.zone_id, notice.destination), (west, east));
-    assert_eq!(notice.route, session_route(east_port, east));
-    let destination = join(&endpoint, &notice.route, &walker).await;
+    assert_eq!(notice.route, hosts.route(EAST));
+    let destination = join(&hosts.endpoint, &notice.route, &walker).await;
     let position = arrived(&destination, east).await;
     assert!(
         (position[0] - (5_200 - seam_test::SHIFT)).abs() < 300,
         "the walker continues where it crossed: {position:?}"
     );
     assert_eq!(
-        holder(&url, &walker).await.map(|held| held.zone_id),
+        hosts.holder(&walker).await.map(|held| held.zone_id),
         Some(east)
     );
     drop(source);
 
     // Teleporting by waystone: East → West.
-    let source = join(&endpoint, &session_route(east_port, east), &traveller).await;
+    let source = hosts.join(EAST, &traveller).await;
     let notice = redirected(
         &source,
         Some(ZoneCommand::UseWaystone {
@@ -368,7 +483,7 @@ async fn two_hosts_hand_characters_over_through_the_seam_and_by_waystone() {
     )
     .await;
     assert_eq!((notice.zone_id, notice.destination), (east, west));
-    let destination = join(&endpoint, &notice.route, &traveller).await;
+    let destination = join(&hosts.endpoint, &notice.route, &traveller).await;
     let position = arrived(&destination, west).await;
     let arrival = waystone(SEAM_TEST_WEST).unwrap().arrival;
     assert!(
@@ -376,7 +491,215 @@ async fn two_hosts_hand_characters_over_through_the_seam_and_by_waystone() {
         "the traveller arrives at West's stone: {position:?}"
     );
     assert_eq!(
-        holder(&url, &traveller).await.map(|held| held.zone_id),
+        hosts.holder(&traveller).await.map(|held| held.zone_id),
         Some(west)
+    );
+}
+
+/// How a crossing West → East ends after a host died at a transfer phase and restarted.
+#[derive(Clone, Copy, Debug)]
+enum Outcome {
+    /// The source kept the character; rejoining West crosses again, to East.
+    CrossesAgain,
+    /// The source kept the character live: it stays at West.
+    StaysAtSource,
+    /// The redirect came: the character continues at East.
+    Redirected,
+    /// The source died after the acceptance: the character continues at East.
+    ContinuesAtDestination,
+    /// The destination died after the arrival went live: its restart has it at East.
+    Activated,
+}
+
+/// #1139: a crossing West → East between two durable handoff hosts, with one host killed at
+/// `point` (`MMORPG_CRASH_AT`) and restarted under its host ID. Whatever the phase, the
+/// character ends up live in exactly one zone, holding that zone's lease.
+async fn crossing_survives_a_crash(point: &str, crashing: usize, outcome: Outcome) {
+    let Some(hosts) = Hosts::new().await else {
+        return;
+    };
+    let (west, east) = (ZONES[WEST], ZONES[EAST]);
+    let walker = hosts.character(&format!("crash-{point}"));
+    seed(
+        &hosts.database.url,
+        vec![record(&walker, west, [5_200, 0], WaystoneSet::EMPTY)],
+    )
+    .await;
+    let mut running = [
+        Some(hosts.start(WEST, (crashing == WEST).then_some(point), false)),
+        Some(hosts.start(EAST, (crashing == EAST).then_some(point), false)),
+    ];
+
+    let source = hosts.join(WEST, &walker).await;
+    let mut claiming = None;
+    if let Outcome::Activated = outcome {
+        // The destination dies once the arriving client's claim made it live there.
+        let notice = redirected(&source, None).await;
+        let (endpoint, route, id) = (
+            std::sync::Arc::clone(&hosts.endpoint),
+            notice.route,
+            walker.clone(),
+        );
+        claiming = Some(tokio::spawn(async move {
+            join(&endpoint, &route, &id).await;
+        }));
+    }
+    let mut dying = running[crashing].take().unwrap();
+    crashed(&mut dying).await;
+    let log = std::fs::read_to_string(
+        hosts
+            .directory
+            .0
+            .join(format!("{}-{point}.stderr", NAMES[crashing])),
+    )
+    .unwrap();
+    assert!(
+        log.contains(&format!("crash point {point} reached")),
+        "the host died elsewhere: {log}"
+    );
+    if let Some(claiming) = claiming {
+        // Its claim got no answer: the host died under it.
+        let _ = claiming.await;
+    }
+    drop(dying);
+    running[crashing] = Some(hosts.start(crashing, None, true));
+
+    let session = match outcome {
+        Outcome::CrossesAgain => {
+            drop(source);
+            let source = hosts.join(WEST, &walker).await;
+            let notice = redirected(&source, None).await;
+            assert_eq!(notice.destination, east);
+            join(&hosts.endpoint, &notice.route, &walker).await
+        }
+        Outcome::StaysAtSource => {
+            stays(&source, west, Duration::from_secs(3)).await;
+            assert_eq!(
+                hosts.holder(&walker).await.map(|held| held.zone_id),
+                Some(west)
+            );
+            return;
+        }
+        Outcome::Redirected => {
+            let notice = redirected(&source, None).await;
+            assert_eq!(notice.destination, east);
+            join(&hosts.endpoint, &notice.route, &walker).await
+        }
+        Outcome::ContinuesAtDestination | Outcome::Activated => {
+            drop(source);
+            // The client goes to the destination it was sent to, or its old source's
+            // answer (the character is in another zone) would send it.
+            hosts.join(EAST, &walker).await
+        }
+    };
+    let position = arrived(&session, east).await;
+    assert!(
+        (position[0] - (5_200 - seam_test::SHIFT)).abs() < 300,
+        "the walker continues where it crossed: {position:?}"
+    );
+    assert_eq!(
+        hosts.holder(&walker).await.map(|held| held.zone_id),
+        Some(east)
+    );
+    drop(running);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_source_crash_after_the_freeze_keeps_the_character_at_the_source() {
+    crossing_survives_a_crash("source-frozen", WEST, Outcome::CrossesAgain).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_source_crash_after_the_handoff_began_is_taken_back_by_its_restart() {
+    crossing_survives_a_crash("source-begun", WEST, Outcome::CrossesAgain).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_source_crash_before_acceptance_aborts_the_transfer() {
+    crossing_survives_a_crash("source-prepared", WEST, Outcome::CrossesAgain).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_destination_crash_before_acceptance_keeps_the_player_at_the_source() {
+    crossing_survives_a_crash("destination-staged", EAST, Outcome::StaysAtSource).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_destination_crash_after_acceptance_completes_with_its_restart() {
+    crossing_survives_a_crash("destination-accepted", EAST, Outcome::Redirected).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_destination_crash_after_the_lease_moved_completes_with_its_restart() {
+    crossing_survives_a_crash("destination-lease-moved", EAST, Outcome::Redirected).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_source_crash_after_acceptance_lets_the_destination_go_live() {
+    crossing_survives_a_crash("source-accepted", WEST, Outcome::ContinuesAtDestination).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_destination_crash_after_activation_recovers_the_arrived_character() {
+    crossing_survives_a_crash("destination-activated", EAST, Outcome::Activated).await;
+}
+
+/// Review of #1366: a source dies after the destination accepted, so the destination
+/// refuses to activate the arrival until the source retired. Each refused claim, and
+/// a session that closes meanwhile, gives the arrival back; once the source's restart
+/// retired it, a new session claims the character at the destination.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_arrival_refused_before_its_source_retired_is_claimed_by_a_new_session() {
+    let Some(hosts) = Hosts::new().await else {
+        return;
+    };
+    let (west, east) = (ZONES[WEST], ZONES[EAST]);
+    let walker = hosts.character("early-arrival");
+    seed(
+        &hosts.database.url,
+        vec![record(&walker, west, [5_200, 0], WaystoneSet::EMPTY)],
+    )
+    .await;
+    let mut dying = hosts.start(WEST, Some("source-accepted"), false);
+    let _east_host = hosts.start(EAST, None, false);
+    let source = hosts.join(WEST, &walker).await;
+    crashed(&mut dying).await;
+    drop((dying, source));
+
+    // West's grant is still current: East refuses to activate, and the session closes.
+    // The host logs why it refused each claim; the client only learns that it did.
+    let log = hosts.directory.0.join("east-serving.stderr");
+    let refusals = |reason: &str| {
+        // The line may land just after the answer.
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .matches(reason)
+            .count()
+    };
+    let not_retired = "has not retired its source yet";
+    let claim = claim_request(&walker);
+    let early = connect(&hosts.endpoint, &hosts.route(EAST)).await;
+    assert!(!control(&early, &claim).await.accepted);
+    assert_eq!(refusals(not_retired), 1);
+    early.close(0u32.into(), b"gone");
+    // Another session is refused for the same reason, not as bound to the first.
+    let second = connect(&hosts.endpoint, &hosts.route(EAST)).await;
+    assert!(!control(&second, &claim).await.accepted);
+    assert_eq!(
+        refusals(not_retired),
+        2,
+        "{}",
+        std::fs::read_to_string(&log).unwrap()
+    );
+    drop(second);
+
+    // West restarts under its host ID: its old grant is retired, East activates.
+    let _west_host = hosts.start(WEST, None, true);
+    let session = hosts.join(EAST, &walker).await;
+    arrived(&session, east).await;
+    assert_eq!(
+        hosts.holder(&walker).await.map(|held| held.zone_id),
+        Some(east)
     );
 }

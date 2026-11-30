@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Two-host handoff smoke (#145): the native client walks and teleports between zone hosts.
 
-Starts a disposable PostgreSQL 17 container (or uses --database-url), two trusted-LAN
-handoff hosts for Seam Test West (901) and East (902) sharing it, and runs the native
+Starts a disposable PostgreSQL 17 container (or uses --database-url), two durable trusted-LAN
+handoff hosts for Seam Test West (901) and East (902) sharing it (zone journals in PostgreSQL,
+checkpoints in a temporary directory per host, #1139), and runs the native
 client's --autopilot against West: the character walks through the seam to East and
 teleports back to West by waystone, each time following the redirect notice to the
 other host. Requires Docker (unless --database-url), OpenSSL and the client's bundles;
@@ -156,9 +157,10 @@ def main():
                 port, container = start_postgres(directory / "database")
                 tls = f"sslmode=verify-full&sslrootcert={authority}"
                 migrate(binaries, suffix, root, f"postgres://postgres:smoke@127.0.0.1:{port}/mmorpg?{tls}", directory)
-                # The serving login holds the serving roles only: no rights to change schemas.
+                # The serving login holds the serving roles only: no rights to change schemas. The
+                # hosts are durable (#1139): zone grants and journals besides the characters.
                 psql(container, f"CREATE ROLE {SERVING_LOGIN} LOGIN PASSWORD 'serve' "
-                                "IN ROLE mmorpg_zone_directory, mmorpg_characters_store")
+                                "IN ROLE mmorpg_zone_coordinator, mmorpg_zone_journal")
                 url = f"postgres://{SERVING_LOGIN}:serve@127.0.0.1:{port}/mmorpg?{tls}"
             zones = {"west": 901, "east": 902}
             ports = {name: free_port(socket.SOCK_DGRAM) for name in zones}
@@ -177,6 +179,7 @@ def main():
                     MMORPG_STATUS_PORT=str(status[name]), MMORPG_DRAIN_GRACE_MS="0",
                     MMORPG_CERT_PEM=str(certificate), MMORPG_KEY_PEM=str(key),
                     MMORPG_TRANSFER_LINK=f"127.0.0.1:{links[name]}",
+                    MMORPG_CHECKPOINT_DIR=str(directory / f"{name}-checkpoints"),
                     MMORPG_ZONE_ROUTES=f"{zones[peer]}=127.0.0.1:{links[peer]}@{route(peer)}",
                 )
                 log = (directory / f"{name}.log").open("w+")

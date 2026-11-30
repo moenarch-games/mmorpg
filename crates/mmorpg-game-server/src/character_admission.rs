@@ -402,8 +402,12 @@ impl ZoneGameServerAdapter {
             }
         }
         self.zone = zone;
+        // Host-phase configuration, not canonical: a restored zone keeps its host's.
         if self.handoffs.is_some() {
             self.zone.enable_waystone_departures();
+        }
+        if self.instances.is_some() {
+            self.zone.enable_depths_entry();
         }
         self.characters = characters;
         self.parked_characters = parked_characters;

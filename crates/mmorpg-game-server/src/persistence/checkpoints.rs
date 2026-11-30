@@ -120,6 +120,7 @@ impl VerifiedCheckpoint {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct S3Config {
     pub endpoint: String,
     pub bucket: String,
@@ -156,6 +157,18 @@ impl CheckpointObjects {
             })
             .build()
             .map_err(invalid)?;
+        Self::new(Arc::new(store), limits)
+    }
+
+    /// Checkpoints in a local directory (#1139): the trusted-LAN host's store, so one
+    /// PostgreSQL and a disk are all it needs. Created when missing; only a host that
+    /// sees the same directory can recover the zone.
+    pub(crate) fn directory(
+        path: &std::path::Path,
+        limits: CheckpointLimits,
+    ) -> Result<Self, CheckpointError> {
+        std::fs::create_dir_all(path).map_err(invalid)?;
+        let store = object_store::local::LocalFileSystem::new_with_prefix(path).map_err(invalid)?;
         Self::new(Arc::new(store), limits)
     }
 

@@ -23,9 +23,26 @@ use std::{
 #[derive(Clone)]
 pub(crate) struct BackendConfig {
     pub coordinator_primary_url: String,
-    pub coordinator_standby_url: String,
-    pub character_standby_url: String,
+    /// Production's physical standby. Without one (the trusted-LAN host, #1139)
+    /// a grant is as durable as the primary, and profile reads are refused.
+    pub standby: Option<BackendStandby>,
     pub timeout: Duration,
+}
+
+#[derive(Clone)]
+pub(crate) struct BackendStandby {
+    pub coordinator_url: String,
+    pub character_url: String,
+}
+
+/// What a starting host does with an unretired grant its own host ID holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum OwnGrant {
+    /// Refuse: an operator retires it (`MMORPG_PERSISTENCE_MODE=retire`).
+    Refuse,
+    /// Take it back once it expired unrenewed by the database clock (#1097), or
+    /// at once when the operator vouches the previous process stopped.
+    TakeBack { confirmed_stopped: bool },
 }
 
 /// Constructed only after the directory grant and journal fence are committed
@@ -47,8 +64,8 @@ impl ConfirmedZoneGrant {
 pub(crate) struct GlobalBackend {
     coordinator: Client,
     coordinator_canceller: Canceller,
-    replication: ReplicaBarrier,
-    profiles: PostgresEntries,
+    replication: Option<ReplicaBarrier>,
+    profiles: Option<PostgresEntries>,
     cancelled: Arc<AtomicBool>,
     fenced: bool,
 }
@@ -83,13 +100,19 @@ impl GlobalBackend {
             postgres::SCHEMA_VERSION,
         )
         .map_err(error)?;
-        let mut replication = ReplicaBarrier::connect(
-            &config.coordinator_primary_url,
-            &config.coordinator_standby_url,
-            config.timeout,
-        )?;
-        replication.confirm(&AtomicBool::new(false))?;
-        let profiles = PostgresEntries::connect(&config.character_standby_url, config.timeout)?;
+        let (replication, profiles) = match &config.standby {
+            Some(standby) => {
+                let mut replication = ReplicaBarrier::connect(
+                    &config.coordinator_primary_url,
+                    &standby.coordinator_url,
+                    config.timeout,
+                )?;
+                replication.confirm(&AtomicBool::new(false))?;
+                let profiles = PostgresEntries::connect(&standby.character_url, config.timeout)?;
+                (Some(replication), Some(profiles))
+            }
+            None => (None, None),
+        };
         Ok(Self {
             coordinator,
             coordinator_canceller,
@@ -103,11 +126,11 @@ impl GlobalBackend {
         self.cancelled = flag;
     }
     pub(super) fn cancellers(&self) -> Vec<mmorpg_postgres::Canceller> {
-        let mut tokens = vec![
-            self.coordinator_canceller.clone(),
-            self.profiles.canceller(),
-        ];
-        tokens.extend(self.replication.cancellers());
+        let mut tokens = vec![self.coordinator_canceller.clone()];
+        tokens.extend(self.profiles.as_ref().map(PostgresEntries::canceller));
+        if let Some(replication) = &self.replication {
+            tokens.extend(replication.cancellers());
+        }
         tokens
     }
     pub(crate) fn assignment(
@@ -197,11 +220,65 @@ impl GlobalBackend {
         }
     }
     fn confirm(&mut self) -> Result<(), StoreError> {
-        if let Err(cause) = self.replication.confirm(&self.cancelled) {
+        let Some(replication) = &mut self.replication else {
+            return Ok(());
+        };
+        if let Err(cause) = replication.confirm(&self.cancelled) {
             self.fenced = true;
             return Err(cause);
         }
         Ok(())
+    }
+    /// Retires the unretired grant `previous` that this host ID's earlier
+    /// process left behind (#1097), its journal writer with it, under
+    /// [`OwnGrant::TakeBack`]. The matching ID alone proves nothing: that
+    /// process may be hung, not stopped, and would keep simulating the zone.
+    /// So unless the operator vouches that it stopped, the grant must first
+    /// expire unrenewed by the database clock. A running host stops serving
+    /// before its grant's deadline by its own clock (its permit lapses), so an
+    /// expired grant has no writer left; a grant renewed meanwhile has one.
+    /// `Ok(false)` while it is still valid.
+    pub(crate) fn retire_own(
+        &mut self,
+        previous: &mmorpg_control_plane::ZoneLease,
+        confirmed_stopped: bool,
+    ) -> Result<bool, StoreError> {
+        self.ready()?;
+        let zone = i64::from(previous.zone_id.get());
+        let mut transaction = self.coordinator.transaction().map_err(error)?;
+        let retired = if confirmed_stopped {
+            directory::retire_in(&mut transaction, previous).map_err(error)?;
+            true
+        } else {
+            directory::retire_expired_in(&mut transaction, previous).map_err(error)?
+        };
+        if !retired {
+            return Ok(false);
+        }
+        // Its journal writer, if it had one (a zone served without persistence had none).
+        let stream = transaction
+            .query_opt(
+                "SELECT world_id::text,timeline,writer_epoch,retired FROM mmorpg_persistence.streams WHERE zone_id=$1",
+                &[&zone],
+            )
+            .map_err(error)?;
+        if let Some(row) = stream
+            && !row.get::<_, bool>(3)
+            && row.get::<_, i64>(2) == i64::try_from(previous.epoch).map_err(error)?
+        {
+            let fence = StreamFence {
+                lease: previous.clone(),
+                world_id: row.get(0),
+                timeline: u64::try_from(row.get::<_, i64>(1)).map_err(error)?,
+            };
+            postgres::record_retirement_in(&mut transaction, &fence)?;
+        }
+        if let Err(cause) = transaction.commit() {
+            self.fenced = true;
+            return Err(error(cause));
+        }
+        self.confirm()?;
+        Ok(true)
     }
     pub(crate) fn grant(
         &mut self,
@@ -307,8 +384,10 @@ impl GlobalBackend {
         &mut self,
         id: &CharacterId,
     ) -> Result<Option<Committed>, StoreError> {
-        let replication = &self.replication;
-        self.profiles.transaction(|store| {
+        let (Some(replication), Some(profiles)) = (&self.replication, &mut self.profiles) else {
+            return Err(error("profile reads need the configured standby"));
+        };
+        profiles.transaction(|store| {
             store.backend().with_sql(|transaction| {
                 transaction
                     .batch_execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -351,8 +430,10 @@ mod tests {
         let zone = ZoneId::new(number.try_into().unwrap());
         let config = BackendConfig {
             coordinator_primary_url: role(&primary, "mmorpg_zone_coordinator"),
-            coordinator_standby_url: role(&standby, "mmorpg_zone_coordinator"),
-            character_standby_url: role(&standby, "mmorpg_character_profiles"),
+            standby: Some(BackendStandby {
+                coordinator_url: role(&standby, "mmorpg_zone_coordinator"),
+                character_url: role(&standby, "mmorpg_character_profiles"),
+            }),
             timeout: Duration::from_secs(5),
         };
         let mut backend = GlobalBackend::connect(config).unwrap();

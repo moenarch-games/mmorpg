@@ -144,14 +144,9 @@ impl PostgresZoneDirectory {
     /// a restarted host taking back the grant of its own previous process.
     pub fn retire_expired(&mut self, expected: &ZoneLease) -> Result<bool, DirectoryStoreError> {
         let mut transaction = self.client.transaction().map_err(backend)?;
-        transaction
-            .batch_execute("SET LOCAL synchronous_commit=on")
-            .map_err(backend)?;
-        let changed = transaction.execute("UPDATE mmorpg_coordination.zones SET retired=true WHERE zone_id=$1 AND epoch=$2 AND host_id=$3 AND NOT retired AND expires_at<=clock_timestamp()", &[
-            &i64::from(expected.zone_id.get()), &integer(expected.epoch)?, &expected.host_id.as_str(),
-        ]).map_err(backend)?;
+        let retired = retire_expired_in(&mut transaction, expected)?;
         transaction.commit().map_err(backend)?;
-        Ok(changed == 1)
+        Ok(retired)
     }
     #[must_use]
     pub fn canceller(&self) -> Canceller {
@@ -330,6 +325,21 @@ pub fn renew_in(
         requested_at,
         Duration::from_millis(millis.try_into().map_err(backend)?),
     )
+}
+
+/// [`PostgresZoneDirectory::retire_expired`] inside the caller's transaction, so a
+/// host can retire its own expired grant together with what it fences (#1139).
+pub fn retire_expired_in(
+    transaction: &mut Transaction<'_>,
+    expected: &ZoneLease,
+) -> Result<bool, DirectoryStoreError> {
+    transaction
+        .batch_execute("SET LOCAL synchronous_commit=on")
+        .map_err(backend)?;
+    let changed = transaction.execute("UPDATE mmorpg_coordination.zones SET retired=true WHERE zone_id=$1 AND epoch=$2 AND host_id=$3 AND NOT retired AND expires_at<=clock_timestamp()", &[
+        &i64::from(expected.zone_id.get()), &integer(expected.epoch)?, &expected.host_id.as_str(),
+    ]).map_err(backend)?;
+    Ok(changed == 1)
 }
 
 pub fn retire_in(

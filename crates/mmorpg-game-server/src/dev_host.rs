@@ -1,10 +1,6 @@
 //! Development character admission composed with the shared graceful-recovery host.
-use crate::handoff_host::HandoffHost;
-use crate::instance::InstanceChannel;
 use crate::party::{PartyChannel, PartyControl, PartyService, PartyZone};
-use crate::{
-    DevCharacterService, DevCharacterStorage, HandoffChannel, ZoneGameServerAdapter, zone_match_id,
-};
+use crate::{DevCharacterService, DevCharacterStorage, ZoneGameServerAdapter, zone_match_id};
 use game_server::{
     LiveMatchHost, MatchHostRecoveryConfig, MatchHostStatusConfig, MatchHostWebTransportConfig,
     MatchId, PreparedLiveMatchHost, RecoveryImage, ReplayRecord,
@@ -42,32 +38,10 @@ pub struct DevelopmentCharacterHostConfig {
     pub reconnect_grace_ticks: u64,
 }
 
-/// Live handoff between hosts (#145): each zone's channel to the service,
-/// the service's builder and its transfer link listener, plus the party store its peer
-/// hosts share and the zone leases that fence it.
-pub(crate) struct HandoffWiring<B: EntryBackend> {
-    pub channels: BTreeMap<MatchId, HandoffChannel>,
-    /// Zones the instance service resolves (#404): public thresholds and depths slots.
-    pub instance_channels: BTreeMap<MatchId, InstanceChannel>,
-    pub parties: Box<dyn mmorpg_control_plane::party::PartyAuthority + Send>,
-    pub leases: BTreeMap<MatchId, mmorpg_control_plane::ZoneLease>,
-    pub listener: tokio::net::TcpListener,
-    #[allow(clippy::type_complexity)]
-    pub build: Box<
-        dyn FnOnce(
-                LiveMatchHost<ZoneGameServerAdapter>,
-                Arc<Mutex<DevCharacterStorage<B>>>,
-            ) -> Arc<HandoffHost<B>>
-            + Send,
-    >,
-}
-
 async fn prepare(
     ids: Vec<MatchId>,
     ownership: Option<Arc<File>>,
-    channels: BTreeMap<MatchId, HandoffChannel>,
     party_channels: BTreeMap<MatchId, PartyChannel>,
-    instance_channels: BTreeMap<MatchId, InstanceChannel>,
     directory: PathBuf,
     grace: u64,
     world_seed: u64,
@@ -90,14 +64,8 @@ async fn prepare(
                 Some(ownership) => adapter.require_character_claims(Arc::clone(ownership)),
                 None => adapter.require_durable_character_claims(),
             }
-            if let Some(channel) = channels.get(id) {
-                adapter.attach_handoffs(channel.clone());
-            }
             if let Some(channel) = party_channels.get(id) {
                 adapter.attach_parties(channel.clone());
-            }
-            if let Some(channel) = instance_channels.get(id) {
-                adapter.attach_instances(channel.clone());
             }
             Ok(adapter)
         },
@@ -151,15 +119,15 @@ pub async fn serve_development_character_host(
         .into_iter()
         .map(zone_match_id)
         .collect::<Result<_, _>>()?;
-    serve_characters(
+    serve_characters_managed(
         storage,
         ids,
         recovery,
         config.reconnect_grace_ticks,
-        None,
         transport,
         status,
         shutdown,
+        None,
     )
     .await
 }
@@ -188,7 +156,6 @@ pub async fn serve_managed_character_host(
         ids,
         recovery,
         config.reconnect_grace_ticks,
-        None,
         transport,
         status,
         shutdown,
@@ -197,46 +164,19 @@ pub async fn serve_managed_character_host(
     .await
 }
 
-/// Serves `ids` with character claims against `storage`, and, with
-/// `handoffs`, live transfers to and from other hosts.
+/// Serves `ids` with character claims against `storage`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn serve_characters<B: EntryBackend + Send + 'static>(
-    storage: DevCharacterStorage<B>,
-    ids: Vec<MatchId>,
-    recovery: PathBuf,
-    grace: u64,
-    handoffs: Option<HandoffWiring<B>>,
-    transport: MatchHostWebTransportConfig,
-    status: MatchHostStatusConfig,
-    shutdown: mpsc::Receiver<()>,
-) -> HostResult<()> {
-    serve_characters_managed(
-        storage, ids, recovery, grace, handoffs, transport, status, shutdown, None,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
+async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
     mut storage: DevCharacterStorage<B>,
     ids: Vec<MatchId>,
     recovery: PathBuf,
     grace: u64,
-    mut handoffs: Option<HandoffWiring<B>>,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
     managed: Option<crate::hosted_access::ManagedWorld>,
 ) -> HostResult<()> {
     let ownership = storage.ownership();
-    let channels = handoffs
-        .as_ref()
-        .map(|wiring| wiring.channels.clone())
-        .unwrap_or_default();
-    let instance_channels = handoffs
-        .as_ref()
-        .map(|wiring| wiring.instance_channels.clone())
-        .unwrap_or_default();
     let party_channels: BTreeMap<MatchId, PartyChannel> = ids
         .iter()
         .map(|id| (id.clone(), PartyChannel::default()))
@@ -250,29 +190,15 @@ pub(crate) async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
     let prepared = prepare(
         ids.clone(),
         ownership.clone(),
-        channels,
         party_channels.clone(),
-        instance_channels,
         recovery.clone(),
         grace,
         world_seed,
     )
     .await?;
     let host = prepared.host();
-    let (party_authority, party_leases): (Box<dyn PartyAuthority + Send>, BTreeMap<_, _>) =
-        match &mut handoffs {
-            Some(wiring) => (
-                std::mem::replace(
-                    &mut wiring.parties,
-                    Box::new(mmorpg_control_plane::party::LocalParties::new()),
-                ),
-                wiring.leases.clone(),
-            ),
-            None => (
-                Box::new(mmorpg_control_plane::party::LocalParties::new()),
-                BTreeMap::new(),
-            ),
-        };
+    let party_authority: Box<dyn PartyAuthority + Send> =
+        Box::new(mmorpg_control_plane::party::LocalParties::new());
     let mut party_zones = BTreeMap::new();
     for (id, channel) in party_channels {
         let zone = crate::match_zone(&id)?;
@@ -280,7 +206,7 @@ pub(crate) async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
             id.clone(),
             PartyZone {
                 zone,
-                lease: party_leases.get(&id).cloned(),
+                lease: None,
                 channel,
             },
         );
@@ -295,16 +221,8 @@ pub(crate) async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         Ok::<_, String>(storage)
     })
     .await??;
-    let storage = Arc::new(Mutex::new(storage));
-    let (handoff_host, listener) = match handoffs {
-        Some(wiring) => (
-            Some((wiring.build)(host.clone(), Arc::clone(&storage))),
-            Some(wiring.listener),
-        ),
-        None => (None, None),
-    };
     let service =
-        DevCharacterService::with_shared_storage(host.clone(), storage, handoff_host.clone());
+        DevCharacterService::with_shared_storage(host.clone(), Arc::new(Mutex::new(storage)));
     let control = Arc::new(crate::hosted_access::ScopedControl::new(
         PartyControl {
             inner: service.clone(),
@@ -341,13 +259,6 @@ pub(crate) async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         stopping,
     );
     tokio::pin!(serving);
-    let links = async move {
-        match (handoff_host, listener) {
-            (Some(handoffs), Some(listener)) => handoffs.run(listener).await,
-            _ => std::future::pending().await,
-        }
-    };
-    tokio::pin!(links);
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut stopped_by: Option<String> = None;
@@ -355,9 +266,6 @@ pub(crate) async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         tokio::select! {
             result = &mut serving => { result?; break; }
             _ = &mut sharing => return Err("Hosted sharing worker ended".into()),
-            result = &mut links => {
-                return Err(format!("transfer link stopped: {}", result.err().unwrap_or_default()).into());
-            }
             _ = interval.tick(), if stopped_by.is_none() => {
                 if !host.is_serving() { continue; }
                 let service = service.clone();

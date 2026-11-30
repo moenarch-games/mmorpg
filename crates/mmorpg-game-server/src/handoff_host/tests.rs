@@ -319,7 +319,7 @@ impl TransferLinks for Links {
     }
 }
 
-type Host = HandoffHost<Entries, Zones, Links>;
+type Host = HandoffHost<DevCharacterStorage<Entries>, Zones, Links>;
 
 /// Hosts that share one authority, one store and one link.
 struct World {
