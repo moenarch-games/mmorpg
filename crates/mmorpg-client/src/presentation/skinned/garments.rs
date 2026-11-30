@@ -9,8 +9,8 @@
 //! draw from its texture array. Without the body or the kit, players keep the Ranger figure.
 
 use super::{
-    Color3, DrawTexture, Kind, M4, Model, Primitive, bundle_glb, next_texture_id, ranger_clips,
-    ranger_secondary, srgb, texture_data,
+    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb,
+    linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
 };
 use mmorpg_core::PlayerClass;
 use mmorpg_presentation::units::garments::{
@@ -197,10 +197,19 @@ fn layers(library: &Library, family: &str) -> Layers {
                     let material = document.materials().find(|m| m.name() == Some(id))?;
                     let info = material.pbr_metallic_roughness().base_color_texture()?;
                     let image = &images[info.texture().source().index()];
+                    // The layer's normal map, drawn in the merge's tangent frame.
+                    let normal = material.normal_texture().and_then(|normal| {
+                        let image = &images[normal.texture().source().index()];
+                        Some(NormalTexture {
+                            id: next_texture_id(),
+                            data: Arc::new(linear_texture_data(image)?),
+                        })
+                    });
                     Some(DrawTexture {
                         id: next_texture_id(),
                         data: Arc::new(texture_data(image)?),
                         roughness: library.texture(family, id).map_or(0.9, |t| t.roughness),
+                        normal,
                     })
                 })
                 .collect();
@@ -340,6 +349,7 @@ fn dress(class: Option<PlayerClass>, hat: Option<Option<Hat>>) -> Option<Dressed
                         })
                         .collect(),
                     uvs: part.uvs.into(),
+                    tangents: part.tangents.into(),
                     targets: Arc::from([]),
                     texture,
                     positions: part.positions,
@@ -408,6 +418,15 @@ mod tests {
         // Wool, leather and iron: one draw per family with one texture layer each.
         assert_eq!(garments.len(), 3);
         assert!(garments.iter().all(|p| p.texture.is_some()));
+        // Each layer's normal map, drawn in the merge's tangent frame.
+        assert!(garments.iter().all(|p| {
+            p.texture.as_ref().is_some_and(|t| t.normal.is_some())
+                && p.tangents.len() == p.positions.len()
+        }));
+        let bind = hooded.model.binds()[hooded.model.primitives.len() - 1]
+            .as_ref()
+            .expect("the last garment part uploads");
+        assert!(bind.mesh.attributes().tangents.is_some());
         assert!(
             hooded
                 .model

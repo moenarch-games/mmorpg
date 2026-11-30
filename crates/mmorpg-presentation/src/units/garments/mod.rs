@@ -221,6 +221,7 @@ mod tests {
         assert_eq!(cloth.positions[2], [0., 1.5, 0.]);
         assert_eq!(cloth.uvs[0], [1., 0.5]);
         assert_eq!(cloth.colors[0], [0.1, 0.2, 0.05]);
+        assert_eq!(cloth.tangents.len(), cloth.positions.len());
         assert_eq!((cloth.joints[0][0], cloth.joints[3][0]), (1, 2));
         assert_eq!(
             merged.work,

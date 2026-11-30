@@ -236,8 +236,8 @@ impl GarmentWardrobe {
         ))
     }
 
-    /// Part `part` of merge `key`: `attribute` is `position`, `normal`, `uv`, `color`, `layer`
-    /// or `weight` (floats), copied out once for the upload.
+    /// Part `part` of merge `key`: `attribute` is `position`, `normal`, `tangent`, `uv`, `color`,
+    /// `layer` or `weight` (floats), copied out once for the upload.
     ///
     /// # Errors
     /// When the merge is not held or has no such part or attribute.
@@ -252,6 +252,7 @@ impl GarmentWardrobe {
         Ok(match attribute {
             "position" => part.positions.as_flattened().to_vec(),
             "normal" => part.normals.as_flattened().to_vec(),
+            "tangent" => part.tangents.as_flattened().to_vec(),
             "uv" => part.uvs.as_flattened().to_vec(),
             "color" => part.colors.as_flattened().to_vec(),
             "layer" => part.layers.clone(),

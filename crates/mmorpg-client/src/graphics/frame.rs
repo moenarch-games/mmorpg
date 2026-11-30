@@ -97,7 +97,7 @@ struct CachedMaterial {
 }
 
 /// A material's exact field bits.
-type MaterialKey = [u32; 12];
+type MaterialKey = [u32; 13];
 
 /// A [`DrawBatch`] resolved into instances once (#588). It stays valid while the batch lives,
 /// drawn or culled, and is dropped with it; its meshes and materials stay resident until then.
@@ -242,6 +242,10 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
         }),
         m.texture.as_ref().map_or(0, |t| t.id + 1),
         m.texture.as_ref().map_or(0, |t| t.roughness.to_bits()),
+        m.texture
+            .as_ref()
+            .and_then(|t| t.normal.as_ref())
+            .map_or(0, |n| n.id + 1),
     ]
 }
 
@@ -324,10 +328,17 @@ impl GroundGpu {
 }
 
 /// An imported animal's material (#1001): its base-colour texture sampled per fragment over the
-/// vertex colours' factor, with its authored roughness and no metal.
-fn textured_material(m: &DrawMaterial, texture: &DrawTexture, id: TextureId) -> StandardMaterial {
+/// vertex colours' factor, with its authored roughness and no metal; a garment layer's normal
+/// map (#1338) where the mesh has tangents (render-engine skips it on a mesh without).
+fn textured_material(
+    m: &DrawMaterial,
+    texture: &DrawTexture,
+    id: TextureId,
+    normal: Option<TextureId>,
+) -> StandardMaterial {
     StandardMaterial {
         base_color_texture: Some(id),
+        normal_map_texture: normal,
         perceptual_roughness: texture.roughness,
         metallic: 0.,
         ..standard_material(m)
@@ -923,7 +934,12 @@ impl FrameRenderer {
                         let id = *textures
                             .entry(texture.id)
                             .or_insert_with(|| world.add_texture(&texture.data));
-                        textured_material(material, texture, id)
+                        let normal = texture.normal.as_ref().map(|normal| {
+                            *textures
+                                .entry(normal.id)
+                                .or_insert_with(|| world.add_texture(&normal.data))
+                        });
+                        textured_material(material, texture, id, normal)
                     }
                     None => standard_material(material),
                 },

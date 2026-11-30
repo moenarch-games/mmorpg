@@ -63,6 +63,10 @@ pub struct MergedPart {
     pub layer: Option<u32>,
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
+    /// Per vertex, the tangent frame the texture layer's normal map is applied in: xyz along
+    /// `+u`, w the bitangent sign (glTF `TANGENT`, `B = w · N × T`). Zero for the skin, which
+    /// draws no normal map.
+    pub tangents: Vec<[f32; 4]>,
     /// Garments: `TEXCOORD_0` in tiles. Skin: the authored UVs.
     pub uvs: Vec<[f32; 2]>,
     /// Linear: the zone's palette colour (times `COLOR_0`).
@@ -218,13 +222,22 @@ fn append(
             normal.iter_mut().for_each(|c| *c /= length);
         }
     }
+    let scale = zone.map_or(1., |zone| zone.tiles_per_metre);
+    let uvs: Vec<[f32; 2]> = (0..count)
+        .map(|i| {
+            let [u, v] = primitive.uvs.get(i).copied().unwrap_or_default();
+            [u * scale, v * scale]
+        })
+        .collect();
+    if zone.is_some() {
+        part.tangents
+            .extend(tangents(&positions, &normals, &uvs, &primitive.indices));
+    } else {
+        part.tangents.extend(std::iter::repeat_n([0.; 4], count));
+    }
     part.positions.extend(positions);
     part.normals.extend(normals);
-    let scale = zone.map_or(1., |zone| zone.tiles_per_metre);
-    part.uvs.extend((0..count).map(|i| {
-        let [u, v] = primitive.uvs.get(i).copied().unwrap_or_default();
-        [u * scale, v * scale]
-    }));
+    part.uvs.extend(uvs);
     let tint = zone.map_or([1.; 3], |zone| zone.colour);
     part.colors.extend((0..count).map(|i| {
         let authored = primitive.colors.get(i).copied().unwrap_or([1.; 3]);
@@ -263,4 +276,101 @@ fn append(
     work.vertices += count;
     work.triangles += primitive.indices.len() / 3;
     Ok(())
+}
+
+/// Per-vertex tangents of one primitive for its (tiled) `uvs`: each triangle's `+u` and `+v`
+/// directions summed at its corners (Lengyel), made orthogonal to the vertex normal, with the
+/// bitangent's sign in w. Normal maps on tiling textures need only a consistent frame, not
+/// MikkTSpace's bit-exact one, so both clients take these as the mesh's `TANGENT`. A vertex no
+/// triangle gives a `u` direction takes any direction across its normal.
+fn tangents(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+) -> Vec<[f32; 4]> {
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let count = positions.len();
+    let mut along_u = vec![[0_f32; 3]; count];
+    let mut along_v = vec![[0_f32; 3]; count];
+    for triangle in indices.as_chunks::<3>().0 {
+        let corners = triangle.map(|i| i as usize);
+        if corners.iter().any(|&i| i >= count || i >= uvs.len()) {
+            continue;
+        }
+        let [a, b, c] = corners;
+        let (e1, e2) = (
+            sub(positions[b], positions[a]),
+            sub(positions[c], positions[a]),
+        );
+        let (s1, t1) = (uvs[b][0] - uvs[a][0], uvs[b][1] - uvs[a][1]);
+        let (s2, t2) = (uvs[c][0] - uvs[a][0], uvs[c][1] - uvs[a][1]);
+        let r = s1 * t2 - s2 * t1;
+        if r.abs() < 1e-12 {
+            continue;
+        }
+        let u: [f32; 3] = std::array::from_fn(|k| (e1[k] * t2 - e2[k] * t1) / r);
+        let v: [f32; 3] = std::array::from_fn(|k| (e2[k] * s1 - e1[k] * s2) / r);
+        for i in corners {
+            for k in 0..3 {
+                along_u[i][k] += u[k];
+                along_v[i][k] += v[k];
+            }
+        }
+    }
+    (0..count)
+        .map(|i| {
+            let n = normals.get(i).copied().unwrap_or([0., 1., 0.]);
+            let mut t = sub(along_u[i], n.map(|c| c * dot(n, along_u[i])));
+            if dot(t, t) < 1e-12 {
+                // Any direction across the normal: the axis it leans on least.
+                let axis = if n[0].abs() < 0.9 {
+                    [1., 0., 0.]
+                } else {
+                    [0., 1., 0.]
+                };
+                t = sub(axis, n.map(|c| c * dot(n, axis)));
+            }
+            let length = dot(t, t).sqrt().max(1e-6);
+            let t = t.map(|c| c / length);
+            let w = if dot(cross(n, t), along_v[i]) < 0. {
+                -1.
+            } else {
+                1.
+            };
+            [t[0], t[1], t[2], w]
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tangents;
+
+    #[test]
+    fn tangents_follow_u_across_the_normal_with_the_bitangent_sign() {
+        // A quad in the xy plane facing +z, u along +x; v along +y, then mirrored.
+        let positions = [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]];
+        let normals = [[0., 0., 1.]; 4];
+        let indices = [0, 1, 2, 0, 2, 3];
+        let up = [[0., 0.], [2., 0.], [2., 2.], [0., 2.]];
+        for t in tangents(&positions, &normals, &up, &indices) {
+            assert_eq!(t, [1., 0., 0., 1.]);
+        }
+        let down = [[0., 2.], [2., 2.], [2., 0.], [0., 0.]];
+        for t in tangents(&positions, &normals, &down, &indices) {
+            assert_eq!(t, [1., 0., 0., -1.]);
+        }
+        // No u direction (collapsed UVs): still a unit tangent across the normal.
+        let t = tangents(&positions, &normals, &[[0.5, 0.5]; 4], &indices)[0];
+        assert!((t[0] * t[0] + t[1] * t[1] + t[2] * t[2] - 1.).abs() < 1e-6 && t[2] == 0.);
+    }
 }
