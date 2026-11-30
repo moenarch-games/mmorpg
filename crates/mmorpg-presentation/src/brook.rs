@@ -10,7 +10,7 @@ use crate::{
     ground::{self, Ground, Layer},
     terrain::{noise, surface},
 };
-use mmorpg_core::greyhaven_vale::brook as content;
+use mmorpg_core::greyhaven_vale::{brook as content, lake};
 use mmorpg_scenery::{Scenery, TerrainGrid};
 use std::sync::Arc;
 
@@ -65,10 +65,62 @@ pub(crate) fn water_course(points: &[[i32; 2]]) -> Vec<[f64; 2]> {
     stations
 }
 
+/// A stream surface vertex: position, texture coordinates in metres and tangent.
+type Vertex = ([f64; 3], [f64; 2], [f64; 4]);
+
+/// The part of convex polygon `corners` where `kept` holds, its new corners found by bisection
+/// along the crossing edges with their attributes interpolated (Sutherland–Hodgman).
+fn clip(corners: &[Vertex], kept: impl Fn([f64; 3]) -> bool) -> Vec<Vertex> {
+    let lerp = |a: &Vertex, b: &Vertex, t: f64| -> Vertex {
+        (
+            std::array::from_fn(|k| a.0[k] + (b.0[k] - a.0[k]) * t),
+            std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * t),
+            std::array::from_fn(|k| a.2[k] + (b.2[k] - a.2[k]) * t),
+        )
+    };
+    let mut out = Vec::with_capacity(corners.len() + 2);
+    let mut previous = &corners[corners.len() - 1];
+    let mut was_kept = kept(previous.0);
+    for next in corners {
+        let is_kept = kept(next.0);
+        if was_kept != is_kept {
+            // `t` runs from the kept end towards the cut one.
+            let (from, to) = if was_kept {
+                (previous, next)
+            } else {
+                (next, previous)
+            };
+            let (mut inside, mut outside) = (0., 1.);
+            for _ in 0..10 {
+                let middle = (inside + outside) / 2.;
+                if kept(lerp(from, to, middle).0) {
+                    inside = middle;
+                } else {
+                    outside = middle;
+                }
+            }
+            out.push(lerp(from, to, inside));
+        }
+        if is_kept {
+            out.push(*next);
+        }
+        previous = next;
+        was_kept = is_kept;
+    }
+    out
+}
+
 /// The water surface along `points` at the authoritative level, three vertices across, cut where
-/// it meets the drawn ground; the water material shows the bed through it by depth (#1342).
+/// it meets the drawn ground and, for a stream joining a lake, at the lake's edge (`lake`: its
+/// centre and radii in metres); the water material shows the bed through it by depth (#1342).
 /// Presentation only; the authoritative water plane is unchanged.
-fn water_ribbon(points: &[[i32; 2]], half_width: f64, level: f64, g: &TerrainGrid) -> Geometry {
+fn water_ribbon(
+    points: &[[i32; 2]],
+    half_width: f64,
+    level: f64,
+    g: &TerrainGrid,
+    lake: Option<([f64; 2], [f64; 2])>,
+) -> Geometry {
     let line = water_course(points);
     let row = |i: usize| {
         let (before, after) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
@@ -120,20 +172,33 @@ fn water_ribbon(points: &[[i32; 2]], half_width: f64, level: f64, g: &TerrainGri
         let length = dx.hypot(dz).max(1e-6);
         [dx / length, 0., dz / length, 1.]
     };
+    // Where the stream runs into a lake, the lake's own surface is the water (#1342): two water
+    // surfaces over one bed would show as a band.
+    let kept = |p: [f64; 3]| {
+        lake.is_none_or(|(c, r)| ((p[0] - c[0]) / r[0]).hypot((p[2] - c[1]) / r[1]) >= 1.)
+    };
     let mut channel = Geometry::default();
     for i in 0..line.len() - 1 {
         let (near, far) = (row(i), row(i + 1));
         for (a, b) in [(0, 1), (1, 2)] {
-            let corners = [near[a], far[a], far[b], near[b]];
-            channel.face(&corners);
-            for (corner, station) in corners.into_iter().zip([i, i + 1, i + 1, i]) {
-                let tangent = downstream(station);
-                let centre = line[station];
-                // Across: the offset from the centre line, perpendicular to downstream.
-                let across =
-                    (corner[0] - centre[0]) * -tangent[2] + (corner[2] - centre[1]) * tangent[0];
-                channel.uv.push([along[station], across]);
-                channel.tangents.push(tangent);
+            let corners = [near[a], far[a], far[b], near[b]]
+                .into_iter()
+                .zip([i, i + 1, i + 1, i]);
+            let corners: Vec<Vertex> = corners
+                .map(|(corner, station)| {
+                    let tangent = downstream(station);
+                    let centre = line[station];
+                    // Across: the offset from the centre line, perpendicular to downstream.
+                    let across = (corner[0] - centre[0]) * -tangent[2]
+                        + (corner[2] - centre[1]) * tangent[0];
+                    (corner, [along[station], across], tangent)
+                })
+                .collect();
+            let clipped = clip(&corners, kept);
+            if clipped.len() >= 3 {
+                channel.face(&clipped.iter().map(|v| v.0).collect::<Vec<_>>());
+                channel.uv.extend(clipped.iter().map(|v| v.1));
+                channel.tangents.extend(clipped.iter().map(|v| v.2));
             }
         }
     }
@@ -179,6 +244,9 @@ pub(crate) fn build(
     ] {
         let half_width = metres(half_width);
         let level = metres(water_surface) + 0.012;
+        // The upper water runs into and out of Stillwater, at its level: the lake draws its mouths.
+        let joins = (water_surface == content::UPPER_SURFACE)
+            .then(|| (lake::CENTRE.map(metres), lake::RADII.map(metres)));
         for i in 0..points.len() - 1 {
             let a = points[i].map(metres);
             let z = points[i + 1].map(metres);
@@ -225,7 +293,7 @@ pub(crate) fn build(
         }
         water.push(stream_draw(
             name,
-            water_ribbon(points, half_width, level, g),
+            water_ribbon(points, half_width, level, g, joins),
             current,
         ));
     }
@@ -260,6 +328,7 @@ pub(crate) fn build(
                     metres(river.half_width),
                     metres(reach.surface) + 0.012,
                     g,
+                    None,
                 ),
                 mmorpg_core::greyhaven_vale::design::RIVER_CURRENT,
             ));
