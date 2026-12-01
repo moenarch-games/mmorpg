@@ -95,6 +95,8 @@ jobs:
                   fixtures/*|web/public/*) rust_changed=true ;;
                   scripts/review-poses.json|scripts/fetch-bundles.sh|scripts/ci-*) rust_changed=true ;;
                   .config/*|clippy.toml|.performance/*) rust_changed=true ;;
+                  # This workflow defines the Rust jobs; a change to it runs them before it lands (#1417).
+                  .github/workflows/validate.yml) rust_changed=true ;;
                 esac
                 # Settings catalog changes affect the native client, but do not require the
                 # unrelated long-running zone journeys on an ordinary PR. Merge queue runs
