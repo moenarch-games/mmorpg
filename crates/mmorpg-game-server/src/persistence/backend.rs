@@ -192,6 +192,49 @@ impl GlobalBackend {
             u64::try_from(row.get::<_, i64>(1)).map_err(error)?,
         ))
     }
+    /// A zone's directory grant and journal stream for the operator (#1358): who writes
+    /// it at which epoch, whether that grant is still renewed, and where its journal and
+    /// checkpoint stand. Read-only; works for a peer host's zone too.
+    pub(crate) fn operator_zone(&mut self, zone: ZoneId) -> Result<serde_json::Value, StoreError> {
+        let id = i64::from(zone.get());
+        let grant = self
+            .coordinator
+            .query_opt(
+                "SELECT epoch,host_id,retired,expires_at>now(),GREATEST(0,extract(epoch FROM expires_at-now())*1000)::bigint FROM mmorpg_coordination.zones WHERE zone_id=$1",
+                &[&id],
+            )
+            .map_err(error)?
+            .map(|row| {
+                serde_json::json!({
+                    "epoch": row.get::<_, i64>(0),
+                    "host": row.get::<_, String>(1),
+                    "retired": row.get::<_, bool>(2),
+                    "renewed": row.get::<_, bool>(3),
+                    "expiresInMs": row.get::<_, i64>(4),
+                })
+            });
+        let stream = self
+            .coordinator
+            .query_opt(
+                "SELECT timeline,writer_host,writer_epoch,retired,last_position,last_tick,checkpoint_tick,retained_batches,retained_bytes FROM mmorpg_persistence.streams WHERE zone_id=$1",
+                &[&id],
+            )
+            .map_err(error)?
+            .map(|row| {
+                serde_json::json!({
+                    "timeline": row.get::<_, i64>(0),
+                    "writerHost": row.get::<_, String>(1),
+                    "writerEpoch": row.get::<_, i64>(2),
+                    "retired": row.get::<_, bool>(3),
+                    "lastPosition": row.get::<_, i64>(4),
+                    "lastTick": row.get::<_, i64>(5),
+                    "checkpointTick": row.get::<_, Option<i64>>(6),
+                    "retainedBatches": row.get::<_, i64>(7),
+                    "retainedBytes": row.get::<_, i64>(8),
+                })
+            });
+        Ok(serde_json::json!({"grant": grant, "stream": stream}))
+    }
     /// Explicit operator path after the source process is stopped. It cannot
     /// resume a persisted assignment or infer retirement from lease expiry.
     pub(crate) fn confirm_stopped_assignment(

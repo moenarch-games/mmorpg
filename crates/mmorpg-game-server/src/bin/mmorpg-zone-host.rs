@@ -53,10 +53,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         return world_owner(&arguments[1..]);
     }
+    if arguments.first().is_some_and(|first| first == "--operator") {
+        return operator(&arguments[1..]);
+    }
     if !arguments.is_empty() {
         if arguments.len() != 2 || arguments[0] != "--local-world" {
             return Err(ConfigError(format!(
-                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --version]\n       {WORLD_OWNER_USAGE}"
+                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}"
             ))
             .into());
         }
@@ -95,6 +98,84 @@ fn build_identity() -> serde_json::Value {
         ),
         "postgres": cfg!(feature = "postgres"),
     })
+}
+
+const OPERATOR_USAGE: &str = "mmorpg-zone-host --operator OPERATOR_DIRECTORY status | zone ZONE | character ID | audit [COUNT] | ledger | release CHARACTER ZONE EPOCH --actor NAME --reason TEXT [--operation ID] | drain --actor NAME --reason TEXT [--operation ID]";
+
+/// The operator's commands to the durable host serving `MMORPG_OPERATOR_DIR` (#1358,
+/// ADR 0016), over its loopback operator control; run them on the host's machine.
+fn operator(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+    use mmorpg_game_server::operations::{
+        Authorization, OperatorConsole, OperatorRequest, new_operation_id,
+    };
+    let usage = || ConfigError(format!("usage: {OPERATOR_USAGE}"));
+    let text: Vec<&str> = arguments
+        .iter()
+        .map(|argument| argument.to_str().ok_or_else(usage))
+        .collect::<Result<_, _>>()?;
+    let [directory, action, rest @ ..] = text.as_slice() else {
+        return Err(usage().into());
+    };
+    // `--actor`, `--reason` and `--operation` of a mutation; the rest stay positional.
+    let mut positional = Vec::new();
+    let (mut actor, mut reason, mut operation) = (None, None, None);
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        let slot = match *word {
+            "--actor" => &mut actor,
+            "--reason" => &mut reason,
+            "--operation" => &mut operation,
+            _ => {
+                positional.push(*word);
+                continue;
+            }
+        };
+        *slot = Some((*words.next().ok_or_else(usage)?).to_owned());
+    }
+    let authorization = || -> Result<Authorization, Box<dyn Error>> {
+        let authorization = Authorization {
+            actor: actor.clone().ok_or_else(usage)?,
+            reason: reason.clone().ok_or_else(usage)?,
+            operation: match &operation {
+                Some(operation) => operation.clone(),
+                None => new_operation_id().map_err(|error| ConfigError(error.to_string()))?,
+            },
+        };
+        authorization.validate().map_err(ConfigError)?;
+        Ok(authorization)
+    };
+    let number = |word: &str| word.parse::<u64>().map_err(|_| usage());
+    let request = match (*action, positional.as_slice()) {
+        ("status", []) => OperatorRequest::Status,
+        ("zone", [zone]) => OperatorRequest::Zone {
+            zone: u32::try_from(number(zone)?).map_err(|_| usage())?,
+        },
+        ("character", [id]) => OperatorRequest::Character {
+            character: (*id).to_owned(),
+        },
+        ("audit", []) => OperatorRequest::Audit { limit: 20 },
+        ("audit", [count]) => OperatorRequest::Audit {
+            limit: u32::try_from(number(count)?).map_err(|_| usage())?,
+        },
+        ("ledger", []) => OperatorRequest::Ledger,
+        ("release", [character, zone, epoch]) => OperatorRequest::Release {
+            character: (*character).to_owned(),
+            zone: u32::try_from(number(zone)?).map_err(|_| usage())?,
+            epoch: number(epoch)?,
+            authorization: authorization()?,
+        },
+        ("drain", []) => OperatorRequest::Drain {
+            authorization: authorization()?,
+        },
+        _ => return Err(usage().into()),
+    };
+    let console = OperatorConsole::open(std::path::Path::new(directory))
+        .map_err(|error| ConfigError(error.to_string()))?;
+    let answer = console
+        .request(&request)
+        .map_err(|error| ConfigError(error.to_string()))?;
+    println!("{}", serde_json::to_string_pretty(&answer)?);
+    Ok(())
 }
 
 const WORLD_OWNER_USAGE: &str = "mmorpg-zone-host --world-owner INVITATION_DIRECTORY status | link | invite [HOURS] | revoke | approve CODE | deny CODE | remove CODE | forget CODE | share | stop";

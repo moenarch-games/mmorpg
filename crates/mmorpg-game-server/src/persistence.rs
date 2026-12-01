@@ -9,6 +9,7 @@ pub use serving::{
     serve_postgres_character_host, upgrade_postgres_world,
 };
 mod hosted;
+mod operator;
 #[cfg(feature = "postgres")]
 pub(crate) mod postgres;
 mod replication;
