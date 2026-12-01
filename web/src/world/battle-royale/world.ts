@@ -6,6 +6,7 @@ import { decodeScenery, sceneryExportParts, type SceneryProvider } from "../scen
 import type { ZoneServer } from "../online-config";
 import { ScenarioSource } from "../scenario-source";
 import { webTransportConnector } from "../../session/webtransport";
+import { lobbyGuest, webRtcConnector } from "../../session/webrtc";
 import { classChoiceCodes, type JoinCharacter, type ZoneWorld } from "../world-source";
 import type { ArenaEquipment } from "./protocol";
 import { BattleRoyaleSource } from "./source";
@@ -97,7 +98,9 @@ export function createArenaWorld(
     equipmentSlots(presentation.standardEquipment(classChoiceCodes(character).classId));
   const source = new BattleRoyaleSource({
     route: server.route,
-    connector: webTransportConnector(server.certificateHash),
+    connector: server.lobby
+      ? webRtcConnector(lobbyGuest(server.lobby.setupOrigin, server.lobby.lobbyId))
+      : webTransportConnector(server.certificateHash),
     contentRevisions: { baseline: presentation.contentRevision(), hitRewind: presentation.hitRewindContentRevision() },
     equipment: (character) => selectedEquipment(character) ?? standardEquipment(character),
     ...(predicted ? { prediction: () => ArenaMovementPrediction.forHostedArena() } : {}),
