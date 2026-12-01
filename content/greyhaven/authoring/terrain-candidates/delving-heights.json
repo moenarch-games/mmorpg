@@ -18,7 +18,7 @@
     "deposition": 1.0,
     "maxIncision": 6.0,
     "maxDeposition": 3.0,
-    "slopeHardening": 0.0,
+    "slopeHardening": 2.0,
     "strata": 0.5,
     "strataWavelength": 60.0,
     "thermalIterations": 24,
