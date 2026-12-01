@@ -173,6 +173,9 @@ pub(crate) struct DurableHost {
     pub handoff: Option<HandoffSettings>,
     /// `Some`: guests join through the dedicated world's invitation (#1353).
     pub invites: Option<crate::hosted_access::ManagedWorld>,
+    /// `Some`: players authenticate with this OpenID Connect issuer and claim only
+    /// their account's characters (#1354, ADR 0017).
+    pub accounts: Option<crate::accounts::OidcSettings>,
 }
 
 /// Where a durable host's checkpoints live.
@@ -655,13 +658,15 @@ pub async fn upgrade_postgres_world(zones: Vec<ZoneId>) -> Result<()> {
 /// Production's composition (`MMORPG_PERSISTENCE_MODE`). The storage roles/standby
 /// and S3 destination come from environment configuration; there is no local
 /// fallback. With `handoff` the host also hands characters to its peers (#1139);
-/// with `invites`, guests join through the dedicated world's invitation (#1353).
+/// with `invites`, guests join through the dedicated world's invitation (#1353); with
+/// `accounts`, players authenticate with an OpenID Connect issuer (#1354, ADR 0017).
 #[allow(clippy::too_many_arguments)]
 pub async fn serve_postgres_character_host(
     zones: Vec<ZoneId>,
     grace: u64,
     handoff: Option<HandoffSettings>,
     invites: Option<crate::hosted_access::ManagedWorld>,
+    accounts: Option<crate::accounts::OidcSettings>,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
@@ -766,6 +771,7 @@ pub async fn serve_postgres_character_host(
         },
         handoff,
         invites,
+        accounts,
     };
     serve_durable(host, transport, status, shutdown).await
 }
@@ -817,6 +823,7 @@ pub(crate) async fn serve_trusted_lan_host(
         startup: StartupKind::Resume,
         handoff: Some(handoff),
         invites,
+        accounts: None,
     };
     serve_durable(host, transport, status, shutdown).await
 }
@@ -842,6 +849,7 @@ async fn serve_durable(
         startup,
         handoff,
         invites,
+        accounts,
     } = config;
     let unique: BTreeSet<_> = zones.iter().copied().collect();
     if zones.is_empty() || unique.len() != zones.len() {
@@ -850,11 +858,22 @@ async fn serve_durable(
     if invites.is_some() {
         invitation_scope(&zones, handoff.as_ref())?;
     }
+    if accounts.is_some() && invites.is_some() {
+        return Err("account authentication and world invitations are separate host modes".into());
+    }
     let (known, tick_grants) = reward_limits()?;
     let object_limits = checkpoint_limits()?;
     let limits = journal_limits()?;
     let database_timeout = millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?;
     let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", 25000)?;
+    // Account rosters live beside the characters (#1354). The guard drops their blocking
+    // PostgreSQL client off the runtime on every return.
+    let accounts = OffRuntimeDrop(match accounts {
+        Some(settings) => Some(Arc::new(
+            crate::accounts::connect(settings, zone_primary.clone(), database_timeout).await?,
+        )),
+        None => None,
+    });
     let interval = number(
         "MMORPG_CHECKPOINT_INTERVAL_TICKS",
         u64::from(long_ticks_from_ms(10_000)),
@@ -1162,7 +1181,7 @@ async fn serve_durable(
     // guests claim only the character their admitted key is entitled to (#1353).
     let control = Arc::new(crate::hosted_access::ScopedControl::new(
         crate::party::PartyControl {
-            inner: controls,
+            inner: crate::accounts::AccountControl::new(controls, accounts.0.clone()),
             parties,
         },
         invites.clone(),

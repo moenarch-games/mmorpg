@@ -7,6 +7,7 @@
 //! player-visible (one player's projection within a single-datagram byte
 //! budget). All multibyte fields are big-endian and every decoder is strict.
 
+pub mod account;
 mod canonical;
 mod character;
 mod chat;

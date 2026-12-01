@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod accounts;
 mod character_admission;
 mod claim_waits;
 mod crash_point;
