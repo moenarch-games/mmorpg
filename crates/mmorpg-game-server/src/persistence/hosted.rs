@@ -94,6 +94,8 @@ pub(crate) struct HostedPersistenceConfig {
     /// The zone takes part in cross-zone handoff: its journal may hold
     /// waystone departures, which recovery replays as the live zone ran them.
     pub handoffs: bool,
+    /// Where the worker records operator metrics (#1358).
+    pub ops: Option<Arc<crate::operations::ZoneOps>>,
 }
 
 pub(crate) struct HostedPersistence {
@@ -187,7 +189,31 @@ enum Request {
         player: game_server::PlayerId,
         reply: StoreReply<bool>,
     },
+    /// Operator reads and the audit (#1358).
+    Operator {
+        query: OperatorQuery,
+        reply: Reply<serde_json::Value>,
+    },
+    Audit {
+        entry: super::postgres::AuditEntry,
+        reply: Reply<super::postgres::AuditRecorded>,
+    },
+    FinishAudit {
+        operation: String,
+        outcome: String,
+        reply: Reply<()>,
+    },
     Stop,
+}
+/// What an operator reads through a zone's storage worker (#1358).
+pub(crate) enum OperatorQuery {
+    /// The character's binding here: its player, whether its session claimed it, and
+    /// where it stands in a transfer.
+    Binding(CharacterId),
+    /// Committed facts from the store.
+    Character(CharacterId),
+    Audit(u32),
+    Ledger,
 }
 
 /// Dropping any in-flight persistence request permanently fences this worker.
@@ -280,8 +306,11 @@ impl HostedPersistence {
             | Request::PendingCharacter { .. }
             | Request::ColdRestore { .. }
             | Request::CanSuspend { .. }
-            | Request::PendingHandoff { .. } => false,
+            | Request::PendingHandoff { .. }
+            | Request::Operator { .. } => false,
             Request::Tick { .. }
+            | Request::Audit { .. }
+            | Request::FinishAudit { .. }
             | Request::Claim { .. }
             | Request::Checkpoint { .. }
             | Request::Suspend { .. }
@@ -323,6 +352,33 @@ impl HostedPersistence {
     ) -> Result<Option<CharacterLease>, PersistenceError> {
         self.request(|reply| Request::SessionLease { player, reply })
             .await
+    }
+    /// An operator read (#1358); never mutates storage.
+    pub(crate) async fn operator_query(
+        &self,
+        query: OperatorQuery,
+    ) -> Result<serde_json::Value, PersistenceError> {
+        self.request(|reply| Request::Operator { query, reply })
+            .await
+    }
+    /// Records an operator intervention under this zone writer's fence before it runs.
+    pub(crate) async fn record_operation(
+        &self,
+        entry: super::postgres::AuditEntry,
+    ) -> Result<super::postgres::AuditRecorded, PersistenceError> {
+        self.request(|reply| Request::Audit { entry, reply }).await
+    }
+    pub(crate) async fn finish_operation(
+        &self,
+        operation: String,
+        outcome: String,
+    ) -> Result<(), PersistenceError> {
+        self.request(|reply| Request::FinishAudit {
+            operation,
+            outcome,
+            reply,
+        })
+        .await
     }
     pub(crate) fn is_fenced(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
@@ -617,6 +673,8 @@ struct State {
     queued: Vec<Queued>,
     cancelled: Arc<AtomicBool>,
     authority: Option<Arc<mmorpg_control_plane::LocalZonePermit>>,
+    ops: Option<Arc<crate::operations::ZoneOps>>,
+    ops_work: crate::operations::OpsWork,
 }
 impl State {
     fn holder(&self) -> LeaseHolder {
@@ -1029,11 +1087,21 @@ impl State {
                 }
             }
         }
+        let started = std::time::Instant::now();
         let (position, cancelled) = self
             .journal
             .commit_tick_with(self.position, &batch, &writes, &transfers)
             .map_err(error)?;
         self.position = position;
+        if let Some(ops) = &self.ops {
+            ops.committed(
+                batch.snapshot.tick,
+                position,
+                self.journal.retained(),
+                started.elapsed(),
+                &mut self.ops_work,
+            );
+        }
         self.ensure_authority()?;
         for begin in &transfers.begins {
             if let Some(binding) = self.bindings.get_mut(&begin.lease.character_id) {
@@ -1070,11 +1138,38 @@ impl State {
         {
             match self.checkpoint() {
                 Ok(()) => {}
-                Err(CheckpointFailure::Unavailable) => {} // retained durable journal remains bounded by PostgresJournal
+                Err(CheckpointFailure::Unavailable(_)) => {} // retained durable journal remains bounded by PostgresJournal
                 Err(CheckpointFailure::Fatal(error)) => return Err(error),
             }
         }
         self.ensure_authority()
+    }
+    /// Operator reads (#1358): bounded answers, never a mutation.
+    fn operator_query(&mut self, query: OperatorQuery) -> Result<serde_json::Value, StoreError> {
+        match query {
+            OperatorQuery::Binding(id) => Ok(match self.bindings.get(&id) {
+                Some(binding) => serde_json::json!({
+                    "player": binding.player,
+                    "claimed": binding.seen,
+                    "transit": match binding.transit {
+                        Transit::Resident => serde_json::Value::Null,
+                        Transit::Frozen(transfer) => serde_json::json!({"phase": "frozen", "transfer": transfer.get()}),
+                        Transit::Departing(transfer) => serde_json::json!({"phase": "departing", "transfer": transfer.get()}),
+                        Transit::Returning(transfer) => serde_json::json!({"phase": "returning", "transfer": transfer.get()}),
+                    },
+                }),
+                None if self.arrivals.contains_key(&id) => {
+                    serde_json::json!({"arrival": "accepted here, waiting for its claim"})
+                }
+                None => serde_json::Value::Null,
+            }),
+            OperatorQuery::Character(id) => Ok(self
+                .journal
+                .inspect_character(&id)?
+                .unwrap_or(serde_json::Value::Null)),
+            OperatorQuery::Audit(limit) => self.journal.operations(limit.clamp(1, 200)),
+            OperatorQuery::Ledger => self.journal.ledger(self.receipt_limit),
+        }
     }
     fn cold_restore(&mut self) -> Result<RecoveryImage, PersistenceError> {
         self.ensure_authority()?;
@@ -1106,7 +1201,20 @@ impl State {
         Ok(image)
     }
 
+    /// Publishes a checkpoint of the last committed image and prunes the journal before
+    /// it; the operator metrics (#1358) record the outcome.
     fn checkpoint(&mut self) -> Result<(), CheckpointFailure> {
+        let result = self.publish_checkpoint();
+        if let Some(ops) = &self.ops {
+            match &result {
+                Ok(()) => ops.checkpointed(self.last_image.current_tick, self.journal.retained()),
+                Err(CheckpointFailure::Unavailable(cause)) => ops.checkpoint_unavailable(cause),
+                Err(CheckpointFailure::Fatal(cause)) => ops.fenced(&cause.to_string()),
+            }
+        }
+        result
+    }
+    fn publish_checkpoint(&mut self) -> Result<(), CheckpointFailure> {
         self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
         self.last_attempt_tick = self.last_image.current_tick;
         let prepared = self
@@ -1136,12 +1244,12 @@ impl State {
     }
 }
 enum CheckpointFailure {
-    Unavailable,
+    Unavailable(String),
     Fatal(PersistenceError),
 }
 fn checkpoint_error(cause: CheckpointError) -> CheckpointFailure {
     match cause {
-        CheckpointError::Unavailable(_) => CheckpointFailure::Unavailable,
+        CheckpointError::Unavailable(message) => CheckpointFailure::Unavailable(message),
         CheckpointError::Invalid(_) => CheckpointFailure::Fatal(error(cause)),
     }
 }
@@ -1232,8 +1340,35 @@ fn run(
                         Request::Tick { batch, reply } => {
                             let result = state.tick(batch);
                             let failed = result.is_err();
+                            if let (Err(cause), Some(ops)) = (&result, &state.ops) {
+                                ops.fenced(&cause.to_string());
+                            }
                             let _ = reply.send(result);
                             failed
+                        }
+                        Request::Operator { query, reply } => {
+                            let _ = reply.send(state.operator_query(query).map_err(error));
+                            false
+                        }
+                        Request::Audit { entry, reply } => {
+                            let result = state
+                                .ensure_authority()
+                                .map_err(|cause| StoreError::Backend(cause.to_string()))
+                                .and_then(|()| state.journal.record_operation(&entry));
+                            // The audit is not gameplay: a refused or failed record stops the
+                            // intervention, never the zone. A stale writer fails its next tick.
+                            let _ = reply.send(result.map_err(error));
+                            false
+                        }
+                        Request::FinishAudit {
+                            operation,
+                            outcome,
+                            reply,
+                        } => {
+                            let result = state.journal.finish_operation(&operation, &outcome);
+                            // As for the record: the intervention's outcome is not gameplay.
+                            let _ = reply.send(result.map_err(error));
+                            false
                         }
                         Request::Claim { id, player, reply } => {
                             let result = state.claim(id, player);
@@ -1380,7 +1515,7 @@ fn run(
                                 let result = state.checkpoint();
                                 let failed = matches!(&result, Err(CheckpointFailure::Fatal(_)));
                                 let _ = reply.send(result.map_err(|cause| match cause {
-                                    CheckpointFailure::Unavailable => error(
+                                    CheckpointFailure::Unavailable(_) => error(
                                         "checkpoint object store unavailable; frozen zone retained",
                                     ),
                                     CheckpointFailure::Fatal(cause) => cause,
@@ -1392,7 +1527,7 @@ fn run(
                             let result = state.checkpoint();
                             let failed = matches!(&result, Err(CheckpointFailure::Fatal(_)));
                             let _ = reply.send(result.map_err(|cause| match cause {
-                                CheckpointFailure::Unavailable => {
+                                CheckpointFailure::Unavailable(_) => {
                                     error("checkpoint object store unavailable; journal retained")
                                 }
                                 CheckpointFailure::Fatal(cause) => cause,
@@ -1504,6 +1639,8 @@ fn initialize(
         arrivals: BTreeMap::new(),
         queued: Vec::new(),
         authority: config.authority,
+        ops: config.ops,
+        ops_work: Default::default(),
         cancelled,
     };
     if bootstrap && !records.is_empty() {
@@ -1526,11 +1663,29 @@ fn initialize(
     }
     if bootstrap {
         state.checkpoint().map_err(|cause| match cause {
-            CheckpointFailure::Unavailable => {
+            CheckpointFailure::Unavailable(_) => {
                 error("cannot bootstrap without a verified durable checkpoint")
             }
             CheckpointFailure::Fatal(cause) => cause,
         })?;
+    }
+    if let Some(ops) = &state.ops {
+        let limits = state.journal.limits();
+        ops.set_limits(
+            limits.max_retained_bytes,
+            limits.max_retained_batches,
+            limits.max_replay_ticks,
+        );
+        let checkpoint = state
+            .journal
+            .checkpoint_reference()
+            .map_or(tick, |reference| reference.tick);
+        ops.recovered(tick, checkpoint);
+        eprintln!(
+            "ops event=zone-recovered zone={} epoch={} tick={tick} checkpoint_tick={checkpoint} bootstrap={bootstrap}",
+            ops.zone(),
+            ops.epoch()
+        );
     }
     state.ensure_authority()?;
     Ok(state)
@@ -1646,6 +1801,7 @@ mod tests {
                 startup,
                 authority: Some(authority),
                 handoffs: false,
+                ops: None,
             }
         };
         let (storage, ready, worker) = HostedPersistence::start(make_config(

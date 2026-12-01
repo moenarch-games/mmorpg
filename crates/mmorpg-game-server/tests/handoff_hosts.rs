@@ -351,6 +351,17 @@ impl Hosts {
     /// Starts `host`; `crash_at` names the crash point it dies at (`MMORPG_CRASH_AT`). A
     /// restart vouches that its previous process stopped, so it takes its grant back at once.
     fn start(&self, host: usize, crash_at: Option<&str>, restart: bool) -> Process {
+        self.start_with(host, crash_at, restart, &[])
+    }
+
+    /// [`Self::start`] with further host settings, which override the defaults.
+    fn start_with(
+        &self,
+        host: usize,
+        crash_at: Option<&str>,
+        restart: bool,
+        settings: &[(&str, &str)],
+    ) -> Process {
         let peer = 1 - host;
         let name = NAMES[host];
         let log = self
@@ -397,6 +408,7 @@ impl Hosts {
         if restart {
             command.env("MMORPG_CONFIRM_SOURCE_STOPPED", "1");
         }
+        command.envs(settings.iter().copied());
         Process(
             command
                 .stdout(std::fs::File::create(&log).unwrap())
@@ -886,4 +898,332 @@ async fn edit_look(connection: &Connection, zone: ZoneId, look: mmorpg_core::App
     })
     .await
     .expect("the session's edit reached its projection");
+}
+
+/// Sets every directory under `root` (and `root`) to `mode`: the checkpoint directory
+/// store writes new objects into nested directories.
+#[cfg(unix)]
+fn set_directory_modes(root: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut pending = vec![root.to_owned()];
+    while let Some(directory) = pending.pop() {
+        if let Ok(entries) = std::fs::read_dir(&directory) {
+            for entry in entries.flatten() {
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    pending.push(entry.path());
+                }
+            }
+        }
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+}
+
+/// Asks West's operator control `request` (blocking client off the async runtime).
+async fn operate(
+    directory: &std::path::Path,
+    request: mmorpg_game_server::operations::OperatorRequest,
+    forged: bool,
+) -> Result<serde_json::Value, String> {
+    let directory = directory.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let console = mmorpg_game_server::operations::OperatorConsole::open(&directory)
+            .map_err(|error| error.to_string())?;
+        if forged {
+            console.request_forged(&request)
+        } else {
+            console.request(&request)
+        }
+        .map_err(|error| error.to_string())
+    })
+    .await
+    .unwrap()
+}
+
+/// Polls West's operator status until `done` holds for it.
+async fn status_until(
+    directory: &std::path::Path,
+    what: &str,
+    done: impl Fn(&serde_json::Value) -> bool,
+) -> serde_json::Value {
+    use mmorpg_game_server::operations::OperatorRequest;
+    let mut last = serde_json::Value::Null;
+    for _ in 0..300 {
+        if let Ok(status) = operate(directory, OperatorRequest::Status, false).await {
+            if done(&status) {
+                return status;
+            }
+            last = status;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("status never showed {what}: {last:#}");
+}
+
+/// #1358's incident exercise (ADR 0016, docs/DEPLOYMENT.md#incidents): an operator
+/// diagnoses storage backpressure and a stuck transfer from West's status and log,
+/// naming the zone and epoch, and releases a character stuck in a parked session through
+/// the audited, fenced release; a forged capability and a stale epoch change nothing, a
+/// repeated operation acts once, and an audited drain stops the host gracefully.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_operator_diagnoses_an_incident_and_intervenes_through_the_audit() {
+    use mmorpg_game_server::operations::{Authorization, OperatorRequest};
+    let Some(hosts) = Hosts::new().await else {
+        return;
+    };
+    let west = ZONES[WEST];
+    let operator = hosts.directory.0.join("west-operator");
+    let checkpoints = hosts.directory.0.join("west-checkpoints");
+    let log = hosts.directory.0.join("west-serving.stderr");
+    let resident = hosts.character("resident");
+    let traveller = hosts.character("traveller");
+    seed(
+        &hosts.database.url,
+        vec![
+            record(&resident, west, [2_000, 0], WaystoneSet::EMPTY),
+            record(&traveller, west, [5_200, 0], WaystoneSet::EMPTY),
+        ],
+    )
+    .await;
+    // Only West runs: East's zone has no host. A parked session keeps its character for
+    // ten minutes; checkpoints come every half second and the journal holds 300 batches.
+    let operator_dir = operator.to_str().unwrap().to_owned();
+    let mut west_host = hosts.start_with(
+        WEST,
+        None,
+        false,
+        &[
+            ("MMORPG_OPERATOR_DIR", &operator_dir),
+            ("MMORPG_RECONNECT_GRACE_TICKS", "18000"),
+            ("MMORPG_CHECKPOINT_INTERVAL_TICKS", "15"),
+            ("MMORPG_JOURNAL_MAX_BATCHES", "300"),
+        ],
+    );
+    let status = status_until(&operator, "a live, ready host", |status| {
+        status["live"] == true && status["ready"] == true
+    })
+    .await;
+    assert_eq!(status["phase"], "serving");
+    let epoch = status["zones"][0]["epoch"].as_u64().unwrap();
+    assert_eq!(status["zones"][0]["zone"], west.get());
+    let at = format!("zone={} epoch={epoch}", west.get());
+
+    // A forged capability gets no answer.
+    assert!(
+        operate(&operator, OperatorRequest::Status, true)
+            .await
+            .is_err()
+    );
+
+    // Storage backpressure: the checkpoint store refuses writes, the journal grows.
+    set_directory_modes(&checkpoints, 0o555);
+    let status = status_until(&operator, "failing checkpoints", |status| {
+        status["zones"][0]["storage"]["checkpoint"]["failingNow"]
+            .as_u64()
+            .is_some_and(|failing| failing >= 2)
+    })
+    .await;
+    let degraded = status["degraded"][0].as_str().unwrap();
+    assert!(
+        degraded.contains(&format!("zone {} epoch {epoch}", west.get())),
+        "{degraded}"
+    );
+    assert_eq!(status["ready"], true, "backpressure alone keeps serving");
+    assert!(
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .contains(&format!("ops event=checkpoint-unavailable {at}")),
+        "the log names the zone and epoch"
+    );
+    set_directory_modes(&checkpoints, 0o755);
+    status_until(&operator, "checkpoints again", |status| {
+        status["degraded"].as_array().is_some_and(Vec::is_empty)
+            && status["zones"][0]["storage"]["checkpoint"]["failingNow"] == 0
+    })
+    .await;
+    assert!(
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .contains(&format!("ops event=checkpoint-recovered {at}"))
+    );
+
+    // A stuck transfer: the traveller stands in the seam, but East's zone has no host.
+    let crossing = hosts.join(WEST, &traveller).await;
+    let status = status_until(&operator, "a failed departure", |status| {
+        status["transfers"]["departureFailures"]
+            .as_u64()
+            .is_some_and(|failures| failures > 0)
+    })
+    .await;
+    let failure = status["transfers"]["lastFailure"].as_str().unwrap();
+    assert!(failure.contains("toward zone 902"), "{failure}");
+    let east = operate(&operator, OperatorRequest::Zone { zone: 902 }, false)
+        .await
+        .unwrap();
+    assert!(
+        east["directory"]["grant"].is_null(),
+        "no host ever took zone 902: {east:#}"
+    );
+    drop(crossing);
+
+    // A stuck character: its session dropped and stays parked; a new session is refused.
+    let parked = hosts.join(WEST, &resident).await;
+    parked.close(0u32.into(), b"client crashed");
+    drop(parked);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let second = connect(&hosts.endpoint, &hosts.route(WEST)).await;
+    assert!(!control(&second, &claim_request(&resident)).await.accepted);
+    drop(second);
+    let inspected = operate(
+        &operator,
+        OperatorRequest::Character {
+            character: resident.as_str().to_owned(),
+        },
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(inspected["boundHere"]["zone"], west.get());
+    assert_eq!(inspected["committed"]["leasedBy"]["epoch"], epoch);
+
+    let release_in =
+        |zone: u32, epoch: u64, operation: &str, reason: &str| OperatorRequest::Release {
+            character: resident.as_str().to_owned(),
+            zone,
+            epoch,
+            authorization: Authorization {
+                actor: "ops-exercise".into(),
+                reason: reason.into(),
+                operation: operation.into(),
+            },
+        };
+    let stuck = "guest reports the character is stuck after a client crash";
+    let release = |epoch: u64, operation: &str| release_in(west.get(), epoch, operation, stuck);
+    // Fail closed: a forged capability, a stale epoch and another host's zone.
+    assert!(
+        operate(&operator, release(epoch, "op-incident-forged"), true)
+            .await
+            .is_err()
+    );
+    let stale = operate(&operator, release(epoch + 1, "op-incident-stale"), false)
+        .await
+        .unwrap_err();
+    assert!(stale.contains("stale epoch"), "{stale}");
+    let elsewhere = operate(
+        &operator,
+        release_in(902, epoch, "op-incident-east", stuck),
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert!(elsewhere.contains("does not write zone 902"), "{elsewhere}");
+    let unaudited = operate(
+        &operator,
+        release_in(west.get(), epoch, "op-incident-noreason", ""),
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert!(unaudited.contains("reason"), "{unaudited}");
+    assert!(
+        operate(
+            &operator,
+            OperatorRequest::Character {
+                character: resident.as_str().to_owned(),
+            },
+            false,
+        )
+        .await
+        .unwrap()["boundHere"]
+            .is_object(),
+        "nothing refused changed the character"
+    );
+
+    // The authorized release ends the parked session through the zone's own tick.
+    let released = operate(&operator, release(epoch, "op-incident-0001"), false)
+        .await
+        .unwrap();
+    assert_eq!(released["released"], true, "{released:#}");
+    let rejoined = hosts.join(WEST, &resident).await;
+    // A repeat of the same operation finds its record and does not act again.
+    let repeated = operate(&operator, release(epoch, "op-incident-0001"), false)
+        .await
+        .unwrap();
+    assert_eq!(repeated["repeat"], true, "{repeated:#}");
+    assert_eq!(repeated["released"], true);
+    arrived(&rejoined, west).await;
+
+    let audit = operate(&operator, OperatorRequest::Audit { limit: 10 }, false)
+        .await
+        .unwrap();
+    let rows = audit.as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "only the authorized release is recorded: {audit:#}"
+    );
+    assert_eq!(rows[0]["actor"], "ops-exercise");
+    assert_eq!(rows[0]["epoch"], epoch);
+    assert!(rows[0]["outcome"].as_str().unwrap().starts_with("released"));
+    let ledger = operate(&operator, OperatorRequest::Ledger, false)
+        .await
+        .unwrap();
+    assert!(
+        ledger["zones"][0]["anomalies"]
+            .as_array()
+            .is_some_and(Vec::is_empty),
+        "{ledger:#}"
+    );
+
+    // An audited drain stops the host gracefully.
+    let drained = operate(
+        &operator,
+        OperatorRequest::Drain {
+            authorization: Authorization {
+                actor: "ops-exercise".into(),
+                reason: "maintenance window".into(),
+                operation: "op-incident-drain".into(),
+            },
+        },
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(drained["repeat"], false);
+    drop(rejoined);
+    let exit = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Some(status) = west_host.0.try_wait().unwrap() {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the drained host stopped");
+    assert!(exit.success(), "{}", std::fs::read_to_string(&log).unwrap());
+    assert!(!operator.join("operator-control.json").exists());
+    let url = hosts.database.url.clone();
+    let actions = tokio::task::spawn_blocking(move || {
+        let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+        client
+            .query(
+                "SELECT action, zone_epoch, outcome IS NOT NULL FROM mmorpg_persistence.operator_audit ORDER BY requested_at",
+                &[],
+            )
+            .unwrap()
+            .iter()
+            .map(|row| (row.get::<_, String>(0), row.get::<_, i64>(1), row.get::<_, bool>(2)))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap();
+    let epoch = i64::try_from(epoch).unwrap();
+    assert_eq!(
+        actions,
+        vec![
+            ("release".into(), epoch, true),
+            ("drain".into(), epoch, true)
+        ]
+    );
 }

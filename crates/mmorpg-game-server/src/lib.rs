@@ -13,6 +13,7 @@ pub mod hosted_access;
 pub mod invitation;
 pub mod lifecycle;
 pub mod local_world;
+pub mod operations;
 #[cfg(feature = "postgres")]
 pub mod persistence;
 pub mod shared_assets;
@@ -123,6 +124,8 @@ pub struct ZoneGameServerAdapter {
     /// Sessions still waiting to claim a character, with the tick they expire at
     /// (#1141). Only kept while claims are required; never canonical state.
     claim_deadlines: claim_waits::ClaimWaits,
+    /// Sessions an operator asked to end at the next tick (#1358); live host state only.
+    releases: Option<Arc<operations::ReleaseQueue>>,
 }
 
 impl ZoneGameServerAdapter {
@@ -161,6 +164,11 @@ impl ZoneGameServerAdapter {
             self.claim_deadlines.insert(player, deadline);
         }
     }
+    /// Lets an operator end sessions of this zone at its next tick (#1358): the runtime
+    /// removes each requested player as an expired admission, which its journal records.
+    pub fn attach_releases(&mut self, releases: Arc<operations::ReleaseQueue>) {
+        self.releases = Some(releases);
+    }
     /// Claim-wait entries the per-tick expiry has visited since creation (#1141): one per
     /// expired session, none on a tick where no wait ends. A work counter.
     #[must_use]
@@ -185,6 +193,9 @@ impl ZoneGameServerAdapter {
     }
     fn remove_bound_player(&mut self, player_id: game_server::PlayerId) -> bool {
         self.claim_deadlines.remove(&player_id);
+        if let Some(releases) = &self.releases {
+            releases.settled(player_id);
+        }
         self.characters.remove(&player_id);
         self.held_back.remove(&player_id);
         self.threshold_held.release(player_id);
@@ -213,6 +224,7 @@ impl ZoneGameServerAdapter {
             instances: None,
             threshold_held: Default::default(),
             claim_deadlines: Default::default(),
+            releases: None,
         }
     }
 
@@ -249,6 +261,7 @@ impl ZoneGameServerAdapter {
             instances: None,
             threshold_held: Default::default(),
             claim_deadlines: Default::default(),
+            releases: None,
         })
     }
 
@@ -473,7 +486,12 @@ impl GameSimulation for ZoneGameServerAdapter {
     /// Sessions that did not claim a character within [`CLAIM_TIMEOUT_TICKS`] (#1141);
     /// the runtime removes them and closes their connections. Visits only those.
     fn expired_admissions(&self) -> Vec<game_server::PlayerId> {
-        self.claim_deadlines.expired(self.zone.current_tick())
+        let mut expired = self.claim_deadlines.expired(self.zone.current_tick());
+        // Sessions an operator released (#1358); one atomic load when there are none.
+        if let Some(releases) = &self.releases {
+            expired.extend(releases.due());
+        }
+        expired
     }
 
     fn snapshot_scope(&self) -> SnapshotScope {

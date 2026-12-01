@@ -304,6 +304,7 @@ mod tests {
             startup: Startup::Bootstrap(image),
             authority: Some(Arc::clone(&permit)),
             handoffs: false,
+            ops: None,
         })
         .await
         .unwrap();

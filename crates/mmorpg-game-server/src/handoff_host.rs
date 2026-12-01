@@ -268,6 +268,8 @@ pub struct HandoffHost<
     schedule: Mutex<DepartureSchedule>,
     /// Resolves threshold entries and binds private runs (#404).
     instances: Option<Arc<InstanceService>>,
+    /// Transfer outcomes for the operator status (#1358).
+    counters: Arc<crate::operations::TransferCounters>,
 }
 
 fn lock<T: ?Sized>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, String> {
@@ -306,7 +308,15 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             next_transfer: AtomicU64::new(RandomState::new().hash_one(std::process::id())),
             schedule: Mutex::default(),
             instances,
+            counters: Arc::default(),
         }
+    }
+
+    /// The operator's view of this host's transfers (#1358): outcome counters, the last
+    /// failure, and the transfers waiting on another host as of the last departure poll.
+    /// Shared apart from the host, which owns blocking PostgreSQL clients.
+    pub fn transfer_counters(&self) -> Arc<crate::operations::TransferCounters> {
+        Arc::clone(&self.counters)
     }
 
     fn fresh_transfer_id(&self) -> TransferId {
@@ -386,11 +396,21 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
                     .map_err(message)
             });
         if let Err(error) = activated {
+            self.counters
+                .arrival_refusals
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.counters.failed(
+                zone.lease.zone_id.get(),
+                &format!("arrival of transfer {} refused: {error}", transfer_id.get()),
+            );
             if let Err(undo) = storage.return_arrival(id, context.player_id, &lease) {
                 return Err(format!("{error}; the arrival was not returned: {undo}"));
             }
             return Err(error);
         }
+        self.counters
+            .arrivals
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::crash_point::reached("destination-activated");
         lock(&self.inbound)?.remove(&transfer_id);
         if let Some(deadline) = inbound.deadline {
@@ -432,6 +452,21 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         }
         self.retry_retirements();
         self.expire_arrivals(Instant::now());
+        // The operator's gauges (#1358): two stores per poll, off the zone tick.
+        for (gauge, waiting) in [
+            (
+                &self.counters.awaiting_retirement,
+                lock(&self.unretired).map(|u| u.len()),
+            ),
+            (
+                &self.counters.awaiting_claim,
+                lock(&self.inbound).map(|i| i.len()),
+            ),
+        ] {
+            if let Ok(waiting) = waiting {
+                gauge.store(waiting as u64, Ordering::Relaxed);
+            }
+        }
         let Ok(mut schedule) = lock(&self.schedule) else {
             return;
         };
@@ -456,11 +491,22 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         let run = |(link, departures): (Option<&str>, Vec<(&LocalZone, Departure)>)| {
             depart_toward(&self.schedule, link, departures, |(zone, due)| {
                 let mut reach = Reach::Untried;
+                let destination = due.destination.zone_id.get();
+                self.counters
+                    .departures
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 if let Err(error) = self.depart(zone, due, &mut reach) {
                     eprintln!(
                         "zone {}: handoff of player {} failed: {error}",
                         zone.lease.zone_id.get(),
                         due.player
+                    );
+                    self.counters
+                        .departure_failures
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    self.counters.failed(
+                        zone.lease.zone_id.get(),
+                        &format!("departure toward zone {destination} failed: {error}"),
                     );
                 }
                 reach

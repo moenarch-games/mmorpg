@@ -880,6 +880,21 @@ async fn serve_durable(
     };
     // Validate the checkpoint destination before granting any ownership.
     checkpoints.validate(object_limits)?;
+    // The operator's control (#1358): its directory is taken before any grant, so a
+    // second host on the same directory refuses to start instead of hiding the first.
+    let mut operator_control = match env::var_os("MMORPG_OPERATOR_DIR") {
+        Some(directory) => Some(crate::operations::OperatorControl::acquire(
+            std::path::Path::new(&directory),
+        )?),
+        None => None,
+    };
+    let operator_backend = backend.clone();
+    let startup_name = match startup {
+        StartupKind::Bootstrap => "bootstrap",
+        StartupKind::Recover => "recover",
+        StartupKind::Resume => "resume",
+    };
+    let host_name = host_id.as_str().to_owned();
     let coordinator_url = backend.coordinator_primary_url.clone();
     let (mut backend, grants) =
         BackendWorker::start(backend, zones, host_id, ttl, renew, own_grant).await?;
@@ -890,11 +905,14 @@ async fn serve_durable(
     let mut local_zones = Vec::new();
     let mut instance_zones = BTreeMap::new();
     let mut permits = Vec::new();
+    let mut operator_zones = Vec::new();
     let prepared = async {
         for grant in grants {
             let zone = grant.fence.lease.zone_id;
             let lease = grant.fence.lease.clone();
             let id = zone_match_id(zone)?;
+            let ops = Arc::new(crate::operations::ZoneOps::new(zone.get(), lease.epoch));
+            let releases = Arc::new(crate::operations::ReleaseQueue::default());
             let startup = match startup {
                 StartupKind::Bootstrap => {
                     Startup::Bootstrap(genesis(zone, grace, known, tick_grants)?)
@@ -921,14 +939,24 @@ async fn serve_durable(
                 startup,
                 authority: Some(Arc::clone(&grant.permit)),
                 handoffs: handoff.is_some(),
+                ops: Some(Arc::clone(&ops)),
             })
             .await?;
             workers.push(worker);
+            operator_zones.push(super::operator::OperatorZone {
+                match_id: id.clone(),
+                zone,
+                ops,
+                permit: Arc::clone(&grant.permit),
+                releases: Arc::clone(&releases),
+                store: Arc::clone(&store),
+            });
             stores.insert(id.clone(), store);
             let mut adapter =
                 ZoneGameServerAdapter::with_content(zone, mmorpg_core::content_for_zone(zone))?
                     .with_authority(Arc::clone(&grant.permit))?;
             adapter.require_durable_character_claims();
+            adapter.attach_releases(releases);
             let channel = crate::party::PartyChannel::default();
             adapter.attach_parties(channel.clone());
             if handoff.is_some() {
@@ -1116,6 +1144,12 @@ async fn serve_durable(
         }
         _ => (None, None),
     };
+    // Only the counters: the handoff host owns blocking PostgreSQL clients, which must
+    // never be dropped on the runtime the operator control runs on.
+    let transfer_report = handoffs.as_ref().map(|(handoffs, _)| {
+        let counters = handoffs.transfer_counters();
+        Box::new(move || counters.report()) as Box<dyn Fn() -> serde_json::Value + Send + Sync>
+    });
     let controls = Characters {
         host: host.clone(),
         stores: Arc::clone(&stores),
@@ -1146,6 +1180,31 @@ async fn serve_durable(
         }
     };
     tokio::pin!(sharing);
+    // The operator's status and audited interventions (#1358), over loopback with the
+    // per-run capability in MMORPG_OPERATOR_DIR.
+    let phase = Arc::new(std::sync::atomic::AtomicU8::new(
+        super::operator::Phase::Starting as u8,
+    ));
+    let (drain, mut drained) = mpsc::channel(1);
+    let watched = host.clone();
+    if let Some(control) = &mut operator_control {
+        let context = Arc::new(super::operator::OperatorContext {
+            host: host.clone(),
+            host_id: host_name.clone(),
+            startup: startup_name,
+            phase: Arc::clone(&phase),
+            zones: operator_zones,
+            transfers: transfer_report,
+            backend: operator_backend,
+            drain,
+        });
+        control.serve(Arc::new(move |request| {
+            let context = Arc::clone(&context);
+            Box::pin(async move { context.handle(request).await })
+        }))?;
+    } else {
+        drop((operator_zones, transfer_report, operator_backend, drain));
+    }
     let (stop, requests) = mpsc::channel(1);
     let serving = game_server::serve_live_match_host_with_status_and_control_and_shutdown(
         host,
@@ -1178,14 +1237,31 @@ async fn serve_durable(
             cause=&mut link_stopped, if !stopping=>{failure=Some(cause);stopping=true;let _=stop.try_send(());},
             result=&mut serving=>{if let Err(cause)=result{failure.get_or_insert_with(||cause.to_string());}break;},
             _=shutdown.recv(),if !stopping=>{stopping=true;let _=stop.try_send(());},
+            // An operator's audited drain (#1358): the same graceful stop.
+            Some(())=drained.recv(),if !stopping=>{stopping=true;let _=stop.try_send(());},
             result=backend.faults.changed(),if !stopping=>{failure=Some(if result.is_err(){"global backend worker stopped".into()}else{backend.faults.borrow().clone().unwrap_or_else(||"global backend failed".into())});stopping=true;let _=stop.try_send(());},
             _=health.tick(),if !stopping=>{
                 if stores.0.values().any(|store|store.is_fenced())||permits.iter().any(|permit|permit.ensure_current(permit.lease().zone_id).is_err()){
                     failure=Some("zone persistence or ownership stopped; recovering the last committed boundary is required".into());stopping=true;let _=stop.try_send(());
+                } else if watched.is_serving() && phase.compare_exchange(super::operator::Phase::Starting as u8, super::operator::Phase::Serving as u8, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire).is_ok() {
+                    let epochs: Vec<_> = permits.iter().map(|permit| format!("{}@{}", permit.lease().zone_id.get(), permit.lease().epoch)).collect();
+                    eprintln!("ops event=host-serving host={host_name} startup={startup_name} zones={}", epochs.join(","));
                 }
             }
         }
+        if stopping {
+            phase.store(
+                super::operator::Phase::Draining as u8,
+                std::sync::atomic::Ordering::Release,
+            );
+        }
     }
+    if let Some(cause) = &failure {
+        eprintln!("ops event=host-stopping host={host_name} failure={cause}");
+    } else {
+        eprintln!("ops event=host-stopping host={host_name} graceful=true");
+    }
+    drop(operator_control);
     // Serving has stopped: no new guest attaches. Character control owns blocking
     // PostgreSQL clients.
     if let Some(sharing) = sharing_abort {
