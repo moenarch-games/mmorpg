@@ -387,6 +387,16 @@ pub(crate) fn decode_appearance(
     decode_look(payload, offset, physique, true)
 }
 
+/// An appearance an earlier canonical layout wrote before facial hair (#1373, ADR 0015): its
+/// look ends at the face, so it reads clean-shaven with brows in the hair colour.
+pub(crate) fn decode_appearance_before_facial_hair(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<Appearance, ProtocolError> {
+    let physique = decode_physique(payload, offset)?;
+    decode_look(payload, offset, physique, false)
+}
+
 /// The look after a decoded `physique`: see [`encode_appearance`]. A look of a record before facial
 /// hair (`facial_hair` false) ends at the face: clean-shaven, brows in the hair colour.
 fn decode_look(

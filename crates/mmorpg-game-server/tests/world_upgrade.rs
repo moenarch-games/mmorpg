@@ -1,8 +1,9 @@
 //! A stopped Greyhaven world an earlier release saved, upgraded to this release (#1357,
-//! ADR 0015). `fixtures/persistence/greyhaven-365e56/` is the world protocol 365e56 (before
-//! #1371) left behind: its rows and checkpoint objects, recorded by `record_upgrade_fixture`
-//! on that release. The PostgreSQL half of the upgrade (fencing, publication, recovery,
-//! grants) is `persistence::upgrade_tests`; this half needs no database.
+//! ADR 0015). `fixtures/persistence/greyhaven-<id>/` is the world protocol `<id>` left behind
+//! (365e56 before #1371, e205cd before #1373's facial hair): its rows and checkpoint objects,
+//! recorded by `record_upgrade_fixture` on that release. The PostgreSQL half of the upgrade
+//! (fencing, publication, recovery, grants) is `persistence::upgrade_tests`; this half needs no
+//! database.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -13,14 +14,17 @@ use mmorpg_game_server::{
     world_upgrade::{CheckpointIdentity, convert_boundary},
 };
 
-const FIXTURE: &str = "greyhaven-365e56";
+/// Every earlier layout's fixture (`mmorpg_protocol::PREVIOUS_LAYOUTS`), newest first.
+const FIXTURES: [&str; 2] = ["greyhaven-e205cd", "greyhaven-365e56"];
+/// The oldest, which the content-carry and diagnosis cases read.
+const FIXTURE: &str = FIXTURES[1];
 const CREATURE: CreatureId = CreatureId::new(220);
 const WORLD_SEED: u64 = 0x1357_0000_0000_5eed;
 
-fn fixture() -> PathBuf {
+fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/persistence")
-        .join(FIXTURE)
+        .join(name)
 }
 
 fn hex(text: &str) -> Vec<u8> {
@@ -34,7 +38,12 @@ fn hex(text: &str) -> Vec<u8> {
 /// The stream's committed checkpoint reference and the image its object holds, read as the
 /// checkpoint store writes them: zstd over `MMOZ 1`, the context's length and JSON, the image.
 fn saved_world() -> (serde_json::Value, RecoveryImage) {
-    let rows = std::fs::read_to_string(fixture().join("database.sql")).unwrap();
+    saved_world_of(FIXTURE)
+}
+
+/// [`saved_world`] of the fixture `name`.
+fn saved_world_of(name: &str) -> (serde_json::Value, RecoveryImage) {
+    let rows = std::fs::read_to_string(fixture(name).join("database.sql")).unwrap();
     let stream: serde_json::Value = rows
         .lines()
         .find_map(|line| line.strip_prefix("mmorpg_persistence.streams\t"))
@@ -43,7 +52,7 @@ fn saved_world() -> (serde_json::Value, RecoveryImage) {
     let reference: serde_json::Value =
         serde_json::from_slice(&hex(stream["checkpoint_ref"].as_str().unwrap())).unwrap();
     let object = std::fs::read(
-        fixture()
+        fixture(name)
             .join("checkpoints")
             .join(reference["object_key"].as_str().unwrap()),
     )
@@ -72,7 +81,14 @@ fn baseline(image: &RecoveryImage) -> Vec<u8> {
 
 #[test]
 fn an_earlier_releases_stopped_world_upgrades_to_this_release() {
-    let (reference, image) = saved_world();
+    for name in FIXTURES {
+        upgrades(name);
+    }
+}
+
+/// The fixture `name`'s stopped world converts to this release and runs on.
+fn upgrades(name: &str) {
+    let (reference, image) = saved_world_of(name);
     let identity = identity(&reference);
     // A real cross-protocol upgrade: this release cannot serve the saved checkpoint as it is.
     assert_ne!(identity.protocol_id, mmorpg_protocol::PROTOCOL_ID);
