@@ -408,6 +408,7 @@ pub const fn resident_outfit(resident: Resident) -> Option<&'static [GarmentItem
         | Resident::RedbrandCrossbowman
         | Resident::RedbrandBrute
         | Resident::Thorn
+        | Resident::Deserter
         | Resident::Garrick => None,
     }
 }
@@ -471,7 +472,7 @@ impl DropGarment {
 
 /// The catalog's armour as library looks: the cloth and leather drops as looks of the Ranger
 /// and Peasant meshes, the plate drops as the knight's plates in a drop look.
-pub const DROP_GARMENTS: [DropGarment; 8] = [
+pub const DROP_GARMENTS: [DropGarment; 10] = [
     // Cloth Hood: the hood in coarse undyed linen.
     DropGarment {
         item: ItemId::new(6),
@@ -543,6 +544,45 @@ pub const DROP_GARMENTS: [DropGarment; 8] = [
         garments: &[wear("boots", "plate.sabatons", DROP_STEEL)],
         dyes: &[],
     },
+    // Ironback Hide Jerkin (#1388): the quilted jerkin in the boar's walnut bristle-hide, its
+    // tattered mantle of hide and tusk over the shoulders.
+    DropGarment {
+        item: ItemId::new(56),
+        garments: &[
+            wear("chest", "jerkin", DROP_IRONBACK),
+            wear("overgarment", "mantle.tattered", DROP_IRONBACK)
+                .with(&[look("leather", "horn", "bone")]),
+        ],
+        dyes: &[],
+    },
+    // Deserter's Faded Cowl (#1388): the cowl in Redbrand red faded to madder.
+    DropGarment {
+        item: ItemId::new(57),
+        garments: &[wear(HELM_SLOT, "cowl", DROP_DESERTER)],
+        dyes: &[],
+    },
+];
+
+/// Ironback's hide (#1388): walnut wool and dark leather, russet patches, iron fittings.
+const DROP_IRONBACK: &[ZoneLook] = &[
+    look("cloth", "wool.poor", "walnut"),
+    look("trim", "wool", "charcoal"),
+    look("lining", "linen", "ash"),
+    look("patch", "wool.poor", "russet"),
+    look("leather", "leather.dark", "walnut"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "iron", "iron"),
+];
+
+/// The Deserter's faded red (#1388): madder wool, oxblood patches, black leather.
+const DROP_DESERTER: &[ZoneLook] = &[
+    look("cloth", "wool.poor", "madder"),
+    look("trim", "wool", "charcoal"),
+    look("lining", "linen", "ash"),
+    look("patch", "wool.poor", "oxblood"),
+    look("leather", "leather.dark", "black"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "iron", "iron"),
 ];
 
 /// The garments an equipped armour drop wears, if the library has its look.

@@ -9,6 +9,7 @@ use maps_core::{
     LineLayout, LineMesh, MapCamera, ScreenCoordinate, ViewportSize, project_web_mercator,
 };
 use mmorpg_client_model::exploration::{ExplorationMap, PointKind};
+use mmorpg_client_model::journal::Journal;
 use mmorpg_client_model::world_map::{self as model, LonLat, WorldMap};
 use mmorpg_core::{EntityKind, ZoneSnapshot};
 
@@ -114,6 +115,7 @@ impl WorldMapWindow {
         ctx: &egui::Context,
         snapshot: Option<&ZoneSnapshot>,
         exploration: Option<&ExplorationMap>,
+        journal: Option<&Journal>,
     ) -> bool {
         let mut open = true;
         if !self.centred {
@@ -148,6 +150,9 @@ impl WorldMapWindow {
                         self.center = at;
                     }
                 });
+                if let Some(journal) = journal {
+                    journal_section(ui, journal);
+                }
                 let (response, painter) =
                     ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
                 self.paint(ui, &response, &painter, snapshot, exploration);
@@ -653,6 +658,34 @@ fn legend(painter: &egui::Painter, rect: Rect, map: &WorldMap) {
             Color32::from_rgb(237, 244, 238),
         );
     }
+}
+
+/// The adventurer's journal of rare enemies (#1388), folded under the map's header: each
+/// recorded rare's entry, then the rumours of the others.
+fn journal_section(ui: &mut egui::Ui, journal: &Journal) {
+    let heading = format!(
+        "{} · Rare encounters {} / {}",
+        journal.title, journal.recorded, journal.total
+    );
+    egui::CollapsingHeader::new(
+        egui::RichText::new(heading).color(Color32::from_rgb(255, 211, 77)),
+    )
+    .id_salt("world-map-journal")
+    .default_open(true)
+    .show(ui, |ui| {
+        for entry in &journal.entries {
+            let (label, colour) = if entry.recorded {
+                (entry.name.clone(), Color32::from_rgb(255, 211, 77))
+            } else {
+                (
+                    format!("{} (rumoured)", entry.name),
+                    Color32::from_gray(170),
+                )
+            };
+            ui.label(egui::RichText::new(label).strong().color(colour));
+            ui.label(egui::RichText::new(&entry.text).small());
+        }
+    });
 }
 
 /// The viewer's map point and compass bearing.
