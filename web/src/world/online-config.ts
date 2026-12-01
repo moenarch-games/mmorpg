@@ -7,6 +7,11 @@ export type ZoneServer = {
   certificateHash: Uint8Array | null;
   /** `host:port`, for the page to name where it plays. */
   label: string;
+  /**
+   * A match hosted on someone's computer and reached through this setup-service lobby
+   * over WebRTC (#1418), instead of WebTransport to `route`'s origin.
+   */
+  lobby?: { setupOrigin: string; lobbyId: string };
 };
 
 /** Where the page may play, from its URL and build configuration. */

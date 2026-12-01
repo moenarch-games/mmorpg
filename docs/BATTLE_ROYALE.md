@@ -133,7 +133,7 @@ Royale is in step with this checkout when both lockfiles are current (`cargo upd
 battle-royale-core` here, `cargo update -p mmorpg-core -p mmorpg-protocol` there). Use a
 battle-royale checkout of `main` whose lockfile names this checkout's MMORPG commit or a
 compatible one. The host and browser must agree on both
-`PROTOCOL_ID` and arena content revision. Mode protocol 2, schema 2 and ruleset 3 wrap the MMORPG snapshot
+`PROTOCOL_ID` and arena content revision. Mode protocol 3 (u32 build item ids, battle-royale #54), schema 2 and ruleset 3 wrap the MMORPG snapshot
 and command. Character commands echo the sheet revisions the session's decoder holds, and the
 host sends a sheet only until a command acknowledges it, as a zone host does. Ruleset 3's storm
 waits 60 s and closes over 120 s, so it reaches no spawn slot in the first two minutes of
@@ -157,6 +157,37 @@ The URL can preselect the activity and address:
 `certHash` has the same SHA-256 format as ordinary online play. Reconnect tokens remain
 in memory and never enter the URL. The native client has no activity entrance in this
 slice; this is the browser entrance using the shared native/browser presentation owner.
+
+## Invite a friend to a match on your computer (#1418)
+
+For the arena netcode trial (#680) between two home networks, the owner's own computer runs
+the match host and a friend joins from a link; no server is deployed and no router port is
+opened. With the battle-royale checkout beside this one:
+
+```sh
+BATTLE_ROYALE_ROOT=../battle-royale ./scripts/host-arena.sh
+```
+
+It builds the mode host and starts it in invite mode (`BATTLE_ROYALE_INVITE=1`) with match 1
+and match 2 with hit rewind (`BATTLE_ROYALE_MATCH_IDS` overrides). Each match registers a
+`moenarch.com` lobby and prints `Match 1: lobby <code> — make its invite link at
+https://moenarch.com/mmorpg-arena.html?…`. That page (multiplayer-setup-service) checks the
+lobby and makes the shareable link, with a QR code and Copy; the owner joins through the same
+link. The link opens this client at `?activity=battle-royale&arenaServer=https://moenarch.com/lobbies/<code>/matches/br-…&netcode=…`:
+a **Match server** of that form is an invited match. The page joins the lobby through the setup
+service (`web/src/session/webrtc.ts`) and connects to the host over game-server's WebRTC session
+transport, the one native Host World guests use: direct when ICE finds a path, through the setup
+service's TURN relay otherwise (ARCHITECTURE's direct-first refinement, Atlas 4.1.i145). The page
+logs the path it got (`Match connection: direct …` or `relayed through TURN`). The setup service
+only carries rendezvous, signaling and short-lived TURN credentials, never gameplay; the link
+holds only the public lobby code, match and netcode option.
+
+The match keeps its single writer: the WebRTC attachment joins the served match, and its
+WebTransport listener stays on loopback. The arena saves nothing, so every lobby participant
+may play, up to the lobby's 16 seats. A lobby that ends (expiry, lost signaling) is replaced by
+a new one with a new printed address; the old link stops working. A finished match needs its
+next match's link: **Change build / next match** keeps an invited route. A page served from
+loopback may name a loopback setup service with `setupApi=http://127.0.0.1:<port>` for local tests.
 
 ## Focused verification
 
