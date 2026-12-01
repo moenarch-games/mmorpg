@@ -36,6 +36,7 @@
 //! development and LAN hosts, the browser's `localStorage` in `mmorpg-wasm`,
 //! and [`PostgresEntries`] (feature `postgres`) for production (TECH-002).
 
+pub mod accounts;
 mod entry;
 #[cfg(not(target_arch = "wasm32"))]
 mod file;
@@ -47,11 +48,15 @@ use std::fmt;
 
 use mmorpg_core::{CharacterId, CharacterRecord, CharacterTransfer, TransferId, ZoneId};
 
+pub use accounts::{
+    AccountId, AccountRoster, AccountStatus, MAX_ACCOUNT_CHARACTERS, MemoryRoster, RosterCharacter,
+    RosterError,
+};
 pub use entry::{ENTRY_FORMAT_VERSION, decode_entry, encode_entry};
 #[cfg(not(target_arch = "wasm32"))]
 pub use file::FileEntries;
 #[cfg(feature = "postgres")]
-pub use postgres::PostgresEntries;
+pub use postgres::{PostgresEntries, PostgresRoster};
 
 /// A zone at one control-plane lease epoch: the only party that may hold a
 /// character lease.
