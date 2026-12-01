@@ -397,7 +397,10 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
         return Err(ProtocolError::new("command payload is truncated"));
     };
     if *version != PROTOCOL_BYTE {
-        return Err(ProtocolError::new("unsupported command protocol id"));
+        return Err(ProtocolError::new(format!(
+            "unsupported command protocol id {version:02x}: this build speaks {PROTOCOL_BYTE:02x}; \
+             the client and the world host must run the same release"
+        )));
     }
     let bare = |command| {
         if payload.len() == BARE_COMMAND_BYTES {
@@ -1613,9 +1616,11 @@ pub(crate) mod tests {
         for version in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] {
             let mut other = movement.clone();
             other[0] = version;
-            assert_eq!(
-                decode_command(&other).unwrap_err().to_string(),
-                "unsupported command protocol id"
+            assert!(
+                decode_command(&other)
+                    .unwrap_err()
+                    .to_string()
+                    .starts_with("unsupported command protocol id"),
             );
         }
         assert!(

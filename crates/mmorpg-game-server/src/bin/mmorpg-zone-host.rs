@@ -172,6 +172,16 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
             .map_err(|cause| ConfigError(cause.to_string()))?;
         return Ok(());
     }
+    // The upgrade step (#1357): converts each stopped zone's checkpoint an earlier release
+    // wrote to this release and exits; it never serves.
+    #[cfg(feature = "postgres")]
+    if env::var("MMORPG_PERSISTENCE_MODE").as_deref() == Ok("upgrade") {
+        let zones = parse_zone_ids(&read_string("MMORPG_ZONE_IDS", DEFAULT_ZONE_IDS)?)?;
+        mmorpg_game_server::persistence::upgrade_postgres_world(zones)
+            .await
+            .map_err(|cause| ConfigError(cause.to_string()))?;
+        return Ok(());
+    }
     // Restores a shared directory this build cannot decode (#1146) and exits.
     #[cfg(feature = "postgres")]
     if env::var("MMORPG_PERSISTENCE_MODE").as_deref() == Ok("repair-directories") {

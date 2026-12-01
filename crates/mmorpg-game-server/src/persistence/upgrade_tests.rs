@@ -11,7 +11,9 @@
 //! `MMORPG_RECORD_UPGRADE_FIXTURE=1` and runs on the release whose save it keeps.
 
 use super::checkpoints::CheckpointLimits;
-use super::hosted::{CheckpointStore, Durability, HostedPersistence, HostedPersistenceConfig, Startup};
+use super::hosted::{
+    CheckpointStore, Durability, HostedPersistence, HostedPersistenceConfig, Startup,
+};
 use super::postgres::{JournalLimits, StreamFence, install_writer_in, record_retirement_in};
 use super::transfer_tests::Database;
 use crate::{ZoneGameServerAdapter, zone_match_id};
@@ -160,9 +162,12 @@ pub(super) fn attack(zone: &ZoneSimulation, player: u32, target: EntityRef) -> Z
         .min()
         .unwrap_or(0)
         - 10;
-    let stepping = zone
-        .snapshot()
-        .is_ok_and(|state| state.players.iter().any(|p| p.player_id == player && p.forward > 0));
+    let stepping = zone.snapshot().is_ok_and(|state| {
+        state
+            .players
+            .iter()
+            .any(|p| p.player_id == player && p.forward > 0)
+    });
     if distance > i64::from(reach).pow(2) {
         ZoneCommand::Move {
             forward: 1,
@@ -285,15 +290,19 @@ async fn record_upgrade_fixture() {
     let mut completed = std::collections::BTreeSet::new();
     let mut open = vec![quest];
     while let Some(next) = open.pop() {
-        let next = content.quests().iter().find(|other| other.id == next).unwrap();
+        let next = content
+            .quests()
+            .iter()
+            .find(|other| other.id == next)
+            .unwrap();
         for before in next.prerequisite.iter().chain(&next.requires) {
             if completed.insert(*before) {
                 open.push(*before);
             }
         }
     }
-    let mut adapter = ZoneGameServerAdapter::with_world_seed(ZONE, Arc::clone(&content), WORLD_SEED)
-        .unwrap();
+    let mut adapter =
+        ZoneGameServerAdapter::with_world_seed(ZONE, Arc::clone(&content), WORLD_SEED).unwrap();
     adapter
         .zone_mut()
         .enable_reward_tracking(
@@ -359,8 +368,11 @@ async fn record_upgrade_fixture() {
         facing: 0,
     };
     for key in claimed.receipts {
-        live.submit_host_input(player, &ZoneGameServerAdapter::reward_receipt_input(key).unwrap())
-            .unwrap();
+        live.submit_host_input(
+            player,
+            &ZoneGameServerAdapter::reward_receipt_input(key).unwrap(),
+        )
+        .unwrap();
     }
     live.submit_host_input(
         player,
@@ -416,7 +428,10 @@ async fn record_upgrade_fixture() {
     for _ in 0..GRACE + 5 {
         tick(&mut live, &service).await;
     }
-    assert!(service.can_suspend().await.unwrap(), "the character is still bound");
+    assert!(
+        service.can_suspend().await.unwrap(),
+        "the character is still bound"
+    );
     // The graceful stop: a final checkpoint at the last committed tick, then retirement.
     service.checkpoint().await.unwrap();
     worker.shutdown().await.unwrap();
@@ -456,4 +471,269 @@ async fn record_upgrade_fixture() {
     .unwrap();
     let _ = std::fs::remove_dir_all(&scratch);
     eprintln!("recorded {}", target.display());
+}
+
+/// The world `greyhaven-365e56` (protocol 365e56, before #1371) saved, loaded into a database
+/// of the current schema with its checkpoint objects, as a backup restores it.
+const SAVED: &str = "greyhaven-365e56";
+
+fn backend(url: &str) -> super::backend::GlobalBackend {
+    super::backend::GlobalBackend::connect(super::backend::BackendConfig {
+        coordinator_primary_url: url.to_owned(),
+        standby: None,
+        timeout: TIMEOUT,
+    })
+    .unwrap()
+}
+
+fn objects(path: &Path) -> super::checkpoints::CheckpointObjects {
+    super::checkpoints::CheckpointObjects::directory(
+        path,
+        CheckpointLimits {
+            max_compressed_bytes: 16 * 1024 * 1024,
+            max_decoded_bytes: 64 * 1024 * 1024,
+            timeout: TIMEOUT,
+        },
+    )
+    .unwrap()
+}
+
+fn upgrade(url: &str, checkpoints: &Path) -> Result<super::upgrade::Outcome, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    super::upgrade::upgrade_zone(
+        &mut backend(url),
+        &objects(checkpoints),
+        &runtime,
+        ZONE,
+        &content_for_zone(ZONE),
+    )
+}
+
+fn grants(url: &str) -> Vec<(String, String)> {
+    let mut client = mmorpg_postgres::connect(url).unwrap();
+    client
+        .query(
+            "SELECT grant_id,world_id::text FROM mmorpg_persistence.grants ORDER BY grant_id",
+            &[],
+        )
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_world_upgrades_through_postgres_and_recovers_without_duplicate_grants() {
+    let Some(database) = tokio::task::spawn_blocking(Database::create).await.unwrap() else {
+        return;
+    };
+    let url = database.url.clone();
+    let saved = fixtures().join(SAVED);
+    let release: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(saved.join("release.json")).unwrap()).unwrap();
+    let scratch = std::env::temp_dir().join(format!("mmorpg-upgrade-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    copy_tree(&saved.join("checkpoints"), &scratch);
+    let checkpoints = scratch.clone();
+    let (mut coordinator, before) = {
+        let url = url.clone();
+        let rows = std::fs::read_to_string(saved.join("database.sql")).unwrap();
+        tokio::task::spawn_blocking(move || {
+            load(&url, &rows);
+            (
+                Coordinator(mmorpg_postgres::connect(&url).unwrap()),
+                grants(&url),
+            )
+        })
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        before.len(),
+        4,
+        "creation, discovery, kill experience and objective"
+    );
+
+    // This release refuses to serve the saved world and names the upgrade step.
+    let fence = tokio::task::spawn_blocking(move || {
+        let fence = coordinator.grant(ZONE, HOST, 1);
+        (coordinator, fence)
+    })
+    .await
+    .unwrap();
+    let (mut coordinator, fence) = fence;
+    let refused =
+        HostedPersistence::start(config(&url, fence.clone(), &checkpoints, Startup::Recover))
+            .await
+            .err()
+            .expect("an earlier release's checkpoint is refused")
+            .to_string();
+    assert!(refused.contains("run the upgrade step"), "{refused}");
+
+    // The upgrade step refuses a writer that was not retired, and a journal that does not
+    // end at its checkpoint (only the release that wrote it may replay it).
+    let (url_a, dir_a) = (url.clone(), checkpoints.clone());
+    let (mut coordinator, unretired, suffix) = tokio::task::spawn_blocking(move || {
+        let unretired = upgrade(&url_a, &dir_a).unwrap_err();
+        coordinator.retire(&fence);
+        let mut client = mmorpg_postgres::connect(&url_a).unwrap();
+        client
+            .execute(
+                "UPDATE mmorpg_persistence.streams SET last_position=last_position+1",
+                &[],
+            )
+            .unwrap();
+        let suffix = upgrade(&url_a, &dir_a).unwrap_err();
+        client
+            .execute(
+                "UPDATE mmorpg_persistence.streams SET last_position=last_position-1",
+                &[],
+            )
+            .unwrap();
+        (coordinator, unretired, suffix)
+    })
+    .await
+    .unwrap();
+    assert!(
+        unretired.contains("Stop its host gracefully first"),
+        "{unretired}"
+    );
+    assert!(suffix.contains("journal holds 1 batches"), "{suffix}");
+
+    // An upgrade interrupted after its upload, retried, then repeated: one new timeline.
+    let (url_b, dir_b) = (url.clone(), checkpoints.clone());
+    let (first, again) = tokio::task::spawn_blocking(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let interrupted = super::upgrade::prepare(
+            &mut backend(&url_b),
+            &objects(&dir_b),
+            &runtime,
+            ZONE,
+            &content_for_zone(ZONE),
+        )
+        .unwrap();
+        assert!(interrupted.is_some());
+        drop(interrupted);
+        (
+            upgrade(&url_b, &dir_b).unwrap(),
+            upgrade(&url_b, &dir_b).unwrap(),
+        )
+    })
+    .await
+    .unwrap();
+    eprintln!("{first}");
+    assert!(
+        matches!(first, super::upgrade::Outcome::Upgraded { timeline: 2, .. }),
+        "{first}"
+    );
+    assert!(matches!(again, super::upgrade::Outcome::Current), "{again}");
+
+    // The upgraded world recovers under this release, its world identity kept.
+    let fence = tokio::task::spawn_blocking(move || coordinator.grant(ZONE, HOST, 2))
+        .await
+        .unwrap();
+    assert_eq!(fence.timeline, 2);
+    let (service, image, worker) =
+        HostedPersistence::start(config(&url, fence.clone(), &checkpoints, Startup::Recover))
+            .await
+            .unwrap();
+    assert_eq!(image.current_tick, 63);
+    let mut live = MatchRuntime::restore_from_recovery(
+        ZoneGameServerAdapter::with_content(ZONE, content_for_zone(ZONE)).unwrap(),
+        image,
+    )
+    .unwrap();
+
+    // The warden returns with every item, experience, copper and quest it had.
+    let session = live.admit(ReconnectToken([58; 16])).unwrap();
+    let id = CharacterId::new(CHARACTER).unwrap();
+    let claimed = service
+        .claim(id.clone(), session.player_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let record = claimed
+        .acquired
+        .record
+        .clone()
+        .expect("the saved character");
+    assert_eq!(
+        u64::from(record.experience),
+        release["experience"].as_u64().unwrap()
+    );
+    assert_eq!(u64::from(record.level), release["level"].as_u64().unwrap());
+    assert_eq!(
+        u64::from(record.copper),
+        release["copper"].as_u64().unwrap()
+    );
+    assert_eq!(record.inventory.count(ItemId::new(1)), 7);
+    let quest =
+        mmorpg_core::QuestId::new(u32::try_from(release["quest"].as_u64().unwrap()).unwrap());
+    assert_eq!(record.quests.entry(quest).unwrap().progress[0], 1);
+    assert_eq!(
+        record
+            .quests
+            .completed
+            .iter()
+            .map(|quest| u64::from(quest.get()))
+            .collect::<Vec<_>>(),
+        release["completed_quests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|quest| quest.as_u64().unwrap())
+            .collect::<Vec<_>>()
+    );
+    // Records saved before #1371 keep their physique and take the default look.
+    assert_eq!(
+        record.appearance.hair,
+        mmorpg_core::Appearance::DEFAULT.hair
+    );
+    for key in claimed.receipts {
+        live.submit_host_input(
+            session.player_id,
+            &ZoneGameServerAdapter::reward_receipt_input(key).unwrap(),
+        )
+        .unwrap();
+    }
+    live.submit_host_input(
+        session.player_id,
+        &ZoneGameServerAdapter::character_admission_input(&record).unwrap(),
+    )
+    .unwrap();
+    for _ in 0..10 {
+        tick(&mut live, &service).await;
+    }
+    let played = live
+        .simulation()
+        .zone()
+        .capture_character(session.player_id, id)
+        .unwrap();
+    assert_eq!(
+        played.experience, record.experience,
+        "nothing was paid twice"
+    );
+    assert!(live.disconnect(session.player_id, session.connection_epoch));
+    for _ in 0..GRACE + 5 {
+        tick(&mut live, &service).await;
+    }
+    service.checkpoint().await.unwrap();
+    worker.shutdown().await.unwrap();
+    drop(service);
+    let after = tokio::task::spawn_blocking(move || {
+        let after = grants(&url);
+        drop(database);
+        after
+    })
+    .await
+    .unwrap();
+    // The committed grants are exactly the saved ones, under the same world identity.
+    assert_eq!(after, before);
+    let _ = std::fs::remove_dir_all(&scratch);
 }

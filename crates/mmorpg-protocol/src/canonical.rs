@@ -16,10 +16,10 @@ use crate::ProtocolError;
 use crate::codec::Codec;
 use crate::inventory::{decode_equipment, decode_inventory, encode_equipment, encode_inventory};
 use crate::wire::{
-    CANONICAL_SNAPSHOT_SCOPE, decode_common_header, decode_entity_ref, decode_optional_yaw,
-    decode_u8_count, decode_u16_count, encode_common_header, encode_entity_ref,
-    encode_optional_yaw, encode_u8_count, encode_u16_count, ensure_fully_consumed, read_bool,
-    read_f32_vector, read_u8, take,
+    CANONICAL_SNAPSHOT_SCOPE, decode_entity_ref, decode_optional_yaw, decode_u8_count,
+    decode_u16_count, encode_common_header, encode_entity_ref, encode_optional_yaw,
+    encode_u8_count, encode_u16_count, ensure_fully_consumed, read_bool, read_f32_vector, read_u8,
+    take,
 };
 
 const SELECT_TARGET_INTENT: u8 = 1;
@@ -783,6 +783,26 @@ impl Codec for CanonicalPlayerSnapshot {
     }
 
     fn decode(payload: &[u8], offset: &mut usize) -> Result<Self, ProtocolError> {
+        Self::decode_in(payload, offset, crate::upgrade::Layout::Current)
+    }
+}
+
+/// A record as an earlier canonical layout wrote it (#1357).
+trait DecodeIn: Sized {
+    fn decode_in(
+        payload: &[u8],
+        offset: &mut usize,
+        layout: crate::upgrade::Layout,
+    ) -> Result<Self, ProtocolError>;
+}
+
+impl DecodeIn for CanonicalPlayerSnapshot {
+    /// A player as `layout` wrote it (#1357), in the current shape.
+    fn decode_in(
+        payload: &[u8],
+        offset: &mut usize,
+        layout: crate::upgrade::Layout,
+    ) -> Result<Self, ProtocolError> {
         let player_id = u32::from_be_bytes(take(payload, offset)?);
         let position = read_f32_vector(payload, offset)?;
         let velocity = read_f32_vector(payload, offset)?;
@@ -1191,7 +1211,16 @@ impl Codec for CanonicalPlayerSnapshot {
         let practice = crate::wire::decode_practice(payload, offset)?;
         let character = crate::character::decode_optional_character(payload, offset)?;
         let depths = crate::character::decode_depths_record(payload, offset)?;
-        let appearance = crate::character::decode_appearance(payload, offset)?;
+        let appearance = match layout {
+            crate::upgrade::Layout::Current => {
+                crate::character::decode_appearance(payload, offset)?
+            }
+            // Before #1371 a player kept its physique alone: the default look.
+            crate::upgrade::Layout::PreAppearance => mmorpg_core::Appearance {
+                physique: crate::character::decode_physique(payload, offset)?,
+                ..mmorpg_core::Appearance::DEFAULT
+            },
+        };
         Ok(CanonicalPlayerSnapshot {
             quests,
             waystones,
@@ -1651,8 +1680,22 @@ impl Codec for CanonicalCreatureSnapshot {
 }
 
 pub fn decode_canonical_snapshot(payload: &[u8]) -> Result<CanonicalZoneSnapshot, ProtocolError> {
+    decode_canonical_in(payload, crate::upgrade::Layout::Current)
+}
+
+/// A canonical snapshot in `layout` (#1357): the current one, or one an earlier release wrote
+/// ([`crate::upgrade`]), decoded into the current shape.
+pub(crate) fn decode_canonical_in(
+    payload: &[u8],
+    layout: crate::upgrade::Layout,
+) -> Result<CanonicalZoneSnapshot, ProtocolError> {
     let mut offset = 0;
-    let (zone_id, tick) = decode_common_header(payload, &mut offset, CANONICAL_SNAPSHOT_SCOPE)?;
+    let (zone_id, tick) = crate::wire::decode_common_header_as(
+        payload,
+        &mut offset,
+        CANONICAL_SNAPSHOT_SCOPE,
+        layout.protocol_id(),
+    )?;
     let content_revision = u64::from_be_bytes(take(payload, &mut offset)?);
     let rng_state = u64::from_be_bytes(take(payload, &mut offset)?);
     let loot_rng_state = u64::from_be_bytes(take(payload, &mut offset)?);
@@ -1665,7 +1708,11 @@ pub fn decode_canonical_snapshot(payload: &[u8]) -> Result<CanonicalZoneSnapshot
     )?;
     let mut players = Vec::with_capacity(player_count);
     for _ in 0..player_count {
-        players.push(CanonicalPlayerSnapshot::decode(payload, &mut offset)?);
+        players.push(CanonicalPlayerSnapshot::decode_in(
+            payload,
+            &mut offset,
+            layout,
+        )?);
     }
     let creature_count = decode_u16_count(
         payload,
@@ -3966,10 +4013,10 @@ pub(crate) mod tests {
         ] {
             let mut invalid = encoded.clone();
             invalid[offset] = value;
-            assert_eq!(
-                decode_canonical_snapshot(&invalid).unwrap_err().to_string(),
-                message,
-                "byte {offset} = {value}"
+            let error = decode_canonical_snapshot(&invalid).unwrap_err().to_string();
+            assert!(
+                error.starts_with(message),
+                "byte {offset} = {value}: {error}"
             );
         }
         let mut no_cast = state;

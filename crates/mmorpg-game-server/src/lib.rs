@@ -32,6 +32,7 @@ pub mod party;
 pub mod transfer_link;
 pub mod transit;
 pub mod world_seed;
+pub mod world_upgrade;
 pub use fenced_runtime::{FencedRuntimeError, FencedZoneRuntime};
 
 use game_server::{

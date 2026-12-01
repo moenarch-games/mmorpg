@@ -165,6 +165,33 @@ impl GlobalBackend {
             timeline: u64::try_from(row.get::<_, i64>(3)).map_err(error)?,
         })
     }
+    /// The committed checkpoint reference of `fence`'s stream and its journal's last
+    /// position (#1357): the upgrade step converts only a checkpoint the journal ends at.
+    pub(crate) fn stream_checkpoint(
+        &mut self,
+        fence: &StreamFence,
+    ) -> Result<(postgres::CheckpointReference, u64), StoreError> {
+        let row = self
+            .coordinator
+            .query_one(
+                "SELECT checkpoint_ref,last_position,checkpoint_position FROM mmorpg_persistence.streams WHERE zone_id=$1",
+                &[&i64::from(fence.lease.zone_id.get())],
+            )
+            .map_err(error)?;
+        let reference: postgres::CheckpointReference = serde_json::from_slice(
+            &row.get::<_, Option<Vec<u8>>>(0)
+                .ok_or_else(|| error("the zone has no committed checkpoint"))?,
+        )
+        .map_err(error)?;
+        reference.validate(fence)?;
+        if row.get::<_, Option<i64>>(2) != Some(i64::try_from(reference.position).map_err(error)?) {
+            return Err(error("checkpoint reference differs from stream cursor"));
+        }
+        Ok((
+            reference,
+            u64::try_from(row.get::<_, i64>(1)).map_err(error)?,
+        ))
+    }
     /// Explicit operator path after the source process is stopped. It cannot
     /// resume a persisted assignment or infer retirement from lease expiry.
     pub(crate) fn confirm_stopped_assignment(

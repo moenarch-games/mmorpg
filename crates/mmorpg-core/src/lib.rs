@@ -106,6 +106,7 @@ mod vendor;
 pub mod water;
 mod waystone;
 pub mod weapon_look;
+mod world_carry;
 mod zone;
 mod zone_views;
 
@@ -395,6 +396,7 @@ pub use waystone::{
     waystone, waystone_within_reach,
 };
 pub use weapon_look::{WeaponLook, strike_geometry};
+pub use world_carry::CarryReport;
 pub use zone::{MAX_PENDING_INTENTS, MAX_SEQUENCE_GAP, ZoneSimulation, ZoneTickWork};
 
 /// Gravity of the authored zones and the test arenas: 9 m/s² down, in subunits per tick².

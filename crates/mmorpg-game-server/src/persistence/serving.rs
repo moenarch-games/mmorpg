@@ -596,6 +596,62 @@ pub async fn migrate_postgres_schemas() -> Result<()> {
     Ok(())
 }
 
+/// The upgrade step (`MMORPG_PERSISTENCE_MODE=upgrade`, #1357, ADR 0015): converts each
+/// stopped zone's checkpoint, written by an earlier release, to this release's protocol and
+/// content, through `MMORPG_MIGRATION_DATABASE_URL` and the checkpoint store
+/// (`MMORPG_CHECKPOINT_S3_*`, else `MMORPG_CHECKPOINT_DIR`). Run between `migrate` and the
+/// first start of the new release; it never serves. Repeating it is safe.
+pub async fn upgrade_postgres_world(zones: Vec<ZoneId>) -> Result<()> {
+    let unique: BTreeSet<_> = zones.iter().copied().collect();
+    if zones.is_empty() || unique.len() != zones.len() {
+        return Err("the upgrade step requires unique configured zones".into());
+    }
+    let config = BackendConfig {
+        coordinator_primary_url: required("MMORPG_MIGRATION_DATABASE_URL")?,
+        standby: None,
+        timeout: millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?,
+    };
+    let limits = checkpoint_limits()?;
+    let store = match (
+        env::var_os("MMORPG_CHECKPOINT_S3_ENDPOINT"),
+        env::var_os("MMORPG_CHECKPOINT_DIR"),
+    ) {
+        (Some(_), _) => Checkpoints::S3(s3_config()?),
+        (None, Some(directory)) => Checkpoints::Directory(PathBuf::from(directory)),
+        (None, None) => {
+            return Err(
+                "the upgrade step reads checkpoints from MMORPG_CHECKPOINT_S3_* or MMORPG_CHECKPOINT_DIR"
+                    .into(),
+            );
+        }
+    };
+    let lines = tokio::task::spawn_blocking(move || -> std::result::Result<Vec<String>, String> {
+        let mut backend = GlobalBackend::connect(config).map_err(message)?;
+        let objects = match store {
+            Checkpoints::S3(s3) => CheckpointObjects::s3(s3, limits),
+            Checkpoints::Directory(path) => CheckpointObjects::directory(&path, limits),
+        }
+        .map_err(message)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(message)?;
+        zones
+            .into_iter()
+            .map(|zone| {
+                let content = mmorpg_core::content_for_zone(zone);
+                super::upgrade::upgrade_zone(&mut backend, &objects, &runtime, zone, &content)
+                    .map(|outcome| format!("zone {}: {outcome}", zone.get()))
+            })
+            .collect()
+    })
+    .await??;
+    for line in lines {
+        eprintln!("{line}");
+    }
+    Ok(())
+}
+
 /// Production's composition (`MMORPG_PERSISTENCE_MODE`). The storage roles/standby
 /// and S3 destination come from environment configuration; there is no local
 /// fallback. With `handoff` the host also hands characters to its peers (#1139);
@@ -650,7 +706,7 @@ pub async fn serve_postgres_character_host(
     }
     if !matches!(mode.as_str(), "bootstrap" | "recover" | "reset") {
         return Err(
-            "MMORPG_PERSISTENCE_MODE must be bootstrap, recover, reset, migrate, profile or retire"
+            "MMORPG_PERSISTENCE_MODE must be bootstrap, recover, reset, migrate, upgrade, profile or retire"
                 .into(),
         );
     }

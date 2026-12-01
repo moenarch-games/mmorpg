@@ -1224,8 +1224,24 @@ pub(crate) fn decode_common_header(
     offset: &mut usize,
     expected_scope: u8,
 ) -> Result<(ZoneId, u64), ProtocolError> {
-    if take::<3>(payload, offset)? != protocol_id_bytes() {
-        return Err(ProtocolError::new("unsupported snapshot protocol id"));
+    decode_common_header_as(payload, offset, expected_scope, PROTOCOL_ID)
+}
+
+/// [`decode_common_header`] of a snapshot `protocol_id` wrote: the current ID, or an earlier
+/// release's for a canonical snapshot it upgrades (#1357). Another ID fails closed, naming both.
+pub(crate) fn decode_common_header_as(
+    payload: &[u8],
+    offset: &mut usize,
+    expected_scope: u8,
+    protocol_id: u32,
+) -> Result<(ZoneId, u64), ProtocolError> {
+    let found = take::<3>(payload, offset)?;
+    if found != id_bytes(protocol_id) {
+        return Err(ProtocolError::new(format!(
+            "unsupported snapshot protocol id {:06x}: this build reads {protocol_id:06x}; \
+             the client and the world host must run the same release",
+            u32::from_be_bytes([0, found[0], found[1], found[2]])
+        )));
     }
     if read_u8(payload, offset)? != expected_scope {
         return Err(ProtocolError::new("unexpected snapshot scope"));
@@ -1237,7 +1253,12 @@ pub(crate) fn decode_common_header(
 
 /// The 24-bit [`PROTOCOL_ID`] as it leads every snapshot.
 const fn protocol_id_bytes() -> [u8; 3] {
-    let [_, high, middle, low] = PROTOCOL_ID.to_be_bytes();
+    id_bytes(PROTOCOL_ID)
+}
+
+/// A 24-bit protocol ID as it leads a snapshot.
+const fn id_bytes(protocol_id: u32) -> [u8; 3] {
+    let [_, high, middle, low] = protocol_id.to_be_bytes();
     [high, middle, low]
 }
 

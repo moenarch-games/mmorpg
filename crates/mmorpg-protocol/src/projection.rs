@@ -1667,9 +1667,11 @@ pub(crate) mod tests {
         for at in 0..3 {
             let mut other = encoded.clone();
             other[at] ^= 1;
-            assert_eq!(
-                decode_snapshot(&other).unwrap_err().to_string(),
-                "unsupported snapshot protocol id"
+            assert!(
+                decode_snapshot(&other)
+                    .unwrap_err()
+                    .to_string()
+                    .starts_with("unsupported snapshot protocol id"),
             );
         }
     }
@@ -1710,10 +1712,10 @@ pub(crate) mod tests {
         ] {
             let mut invalid = encoded.clone();
             invalid[offset] = value;
-            assert_eq!(
-                decode_snapshot(&invalid).unwrap_err().to_string(),
-                message,
-                "byte {offset} = {value}"
+            let error = decode_snapshot(&invalid).unwrap_err().to_string();
+            assert!(
+                error.starts_with(message),
+                "byte {offset} = {value}: {error}"
             );
         }
     }
