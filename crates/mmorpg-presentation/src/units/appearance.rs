@@ -1,18 +1,22 @@
-//! The player appearance resolver both clients draw (#1371): a player's body base (the sex of its
-//! class choice) and its projected public look become the generic body to draw, the hairstyle that
-//! body shows, the hair tint, the face options and the cosmetic morph weights. Renderer-neutral:
-//! the native client applies the result to its models, the browser receives it through
-//! `mmorpg-wasm`'s unit frame as [`PlayerLook::key`].
+//! The player appearance resolver both clients draw (#1371, #1373): a player's body base (the sex
+//! of its class choice) and its projected public look become the generic body to draw, the
+//! hairstyle and facial hair that body shows, their tints, the face options and the cosmetic morph
+//! weights. Renderer-neutral: the native client applies the result to its models, the browser
+//! receives it through `mmorpg-wasm`'s unit frame as [`PlayerLook::key`].
 //!
 //! Equipment stays the source of what is worn (#1338): the garments come from the outfit and the
-//! equipped drops, never from here. A choice the drawn body does not offer shows that body's
-//! default and stays saved: the woman's body authors long hair (and buns) but no buzzed or parted
-//! hair, so those show her long hair.
+//! equipped drops, never from here, and a hood or helm among them hides the hair. A choice the
+//! drawn body does not offer ([`super::hair`]'s fit catalogue) shows that body's default and stays
+//! saved: the woman's body has no buzzed or parted hair, so those show her long hair, and no
+//! beards, so she shows clean-shaven.
 
 use std::collections::BTreeMap;
 
-use mmorpg_core::{AppearanceView, Face, FaceFeature, HairColour, HairStyle, PhysiqueParam, Sex};
+use mmorpg_core::{
+    AppearanceView, Face, FaceFeature, FacialHair, HairColour, HairStyle, PhysiqueParam, Sex,
+};
 
+use super::hair::{self, Fit};
 use super::imported::Figure;
 
 /// A player's resolved look.
@@ -26,6 +30,10 @@ pub struct PlayerLook {
     pub face: Face,
     /// The cosmetic morphs in [`PhysiqueParam::COSMETIC`] order, `0..=255` for `[0, 1]`.
     pub morphs: [u8; 4],
+    /// The stubble or beard the body shows (#1373); `None` is clean-shaven.
+    pub facial_hair: Option<FacialHair>,
+    /// The colour of the eyebrows, stubble and beard: their own or the hair's.
+    pub facial_colour: HairColour,
 }
 
 impl PlayerLook {
@@ -38,42 +46,76 @@ impl PlayerLook {
             Sex::Female => Figure::Female,
             Sex::Male => Figure::Male,
         };
-        let hair = match (figure, look.hair) {
-            (_, HairStyle::Bald) => None,
-            // The woman's body has no buzzed or parted hair: her default long hair shows.
-            (Figure::Female, _) => Some(HairStyle::Long),
-            (Figure::Male, style) => Some(style),
+        let hair = match look.hair {
+            HairStyle::Bald => None,
+            style if hair::hair_option(style).offered(figure) => Some(style),
+            // A style the body lacks shows its default (the woman's long hair).
+            _ => Some(hair::default_hair(figure)),
         };
+        let facial_hair = Some(look.facial_hair).filter(|option| {
+            *option != FacialHair::CleanShaven && hair::facial_hair_option(*option).offered(figure)
+        });
         Self {
             figure,
             hair,
             hair_colour: look.hair_colour,
             face: look.face,
             morphs: look.morphs,
+            facial_hair,
+            facial_colour: look.facial_colour(),
         }
     }
 
-    /// The bundles' tint id of the hair colour (`tint.brown`); the eyebrows follow it.
+    /// The kits' tint id of the hair colour (`tint.brown`).
     #[must_use]
     pub const fn tint(&self) -> &'static str {
-        match self.hair_colour {
-            HairColour::Brown => "tint.brown",
-            HairColour::Black => "tint.black",
-            HairColour::Blond => "tint.blond",
+        hair::colour_option(self.hair_colour).tint
+    }
+
+    /// The kits' tint id of the eyebrows', stubble's and beard's colour.
+    #[must_use]
+    pub const fn facial_tint(&self) -> &'static str {
+        hair::colour_option(self.facial_colour).tint
+    }
+
+    /// The kit entry of the drawn style (`hair.simple-parted`); `None` when bald.
+    #[must_use]
+    pub const fn hair_entry(&self) -> Option<&'static str> {
+        match self.hair {
+            Some(style) => hair::hair_option(style).entry,
+            None => None,
         }
     }
 
-    /// The bundles' hair entry of the drawn style (`hair.simple-parted`): a hair kit piece on the
-    /// man, the woman's own long hair; `None` when bald.
+    /// The drawn style's kit entry and its fit on this body; `None` when bald.
     #[must_use]
-    pub const fn hair_entry(&self) -> Option<&'static str> {
-        use super::imported::HairStyle as Drawn;
-        match self.hair {
-            Some(HairStyle::Parted) => Some(Drawn::Parted.entry()),
-            Some(HairStyle::Buzzed) => Some(Drawn::Buzzed.entry()),
-            Some(HairStyle::Long) => Some(Drawn::Long.entry()),
-            Some(HairStyle::Bald) | None => None,
+    pub const fn hair_piece(&self) -> Option<(&'static str, Fit)> {
+        let Some(style) = self.hair else {
+            return None;
+        };
+        let row = hair::hair_option(style);
+        match (row.entry, row.fit(self.figure)) {
+            (Some(entry), Some(fit)) => Some((entry, fit)),
+            _ => None,
         }
+    }
+
+    /// The hair kit beard entry this look wears (`beard.full`), if any.
+    #[must_use]
+    pub const fn beard_entry(&self) -> Option<&'static str> {
+        match self.facial_hair {
+            Some(option) => match hair::facial_hair_option(option).piece {
+                hair::FacialPiece::Beard(entry) => Some(entry),
+                hair::FacialPiece::None | hair::FacialPiece::Stubble => None,
+            },
+            None => None,
+        }
+    }
+
+    /// Whether the head shows the painted stubble.
+    #[must_use]
+    pub fn stubble(&self) -> bool {
+        self.facial_hair == Some(FacialHair::Stubble)
     }
 
     /// The chosen option id of each face feature, by feature id.
@@ -98,9 +140,9 @@ impl PlayerLook {
     }
 
     /// The look as one line for the browser's unit frame: `figure body;hair or -;tint;feature=
-    /// option,…;morph key=normalized value,…`, e.g. `humanoid.body.female;long;tint.blond;
-    /// face=face.narrow,eyes=eyes.large,nose=nose.base,mouth=mouth.full;bustFullness=1,…`. Equal
-    /// looks give equal lines.
+    /// option,…;morph key=normalized value,…;facial hair or -;facial tint`, e.g.
+    /// `humanoid.body.female;long;tint.blond;face=face.narrow,eyes=eyes.large,nose=nose.base,
+    /// mouth=mouth.full;bustFullness=1,…;-;tint.blond`. Equal looks give equal lines.
     #[must_use]
     pub fn key(&self) -> String {
         let face: Vec<String> = self
@@ -114,12 +156,14 @@ impl PlayerLook {
             .map(|(key, value)| format!("{key}={value}"))
             .collect();
         format!(
-            "{};{};{};{};{}",
+            "{};{};{};{};{};{};{}",
             self.figure.body(),
             self.hair.map_or("-", HairStyle::key),
             self.tint(),
             face.join(","),
-            morphs.join(",")
+            morphs.join(","),
+            self.facial_hair.map_or("-", FacialHair::key),
+            self.facial_tint()
         )
     }
 
@@ -233,6 +277,7 @@ mod tests {
             hair_colour: HairColour::Blond,
             face: Face::from_codes([2, 1, 0, 1]).unwrap(),
             morphs: [255, 128, 0, 128],
+            ..AppearanceView::DEFAULT
         }
     }
 
@@ -249,11 +294,60 @@ mod tests {
         let unknown = PlayerLook::resolve(Sex::Male, None);
         assert_eq!(unknown.hair, Some(HairStyle::Parted));
         assert_eq!(unknown.tint(), "tint.brown");
+        assert_eq!(unknown.facial_hair, None);
         assert_eq!(
             woman.key(),
             "humanoid.body.female;long;tint.blond;face=face.narrow,eyes=eyes.large,nose=nose.base,\
-             mouth=mouth.full;bustFullness=1,gluteFullness=0.5,jawWidth=0,jawProjection=0.5"
+             mouth=mouth.full;bustFullness=1,gluteFullness=0.5,jawWidth=0,jawProjection=0.5;-;\
+             tint.blond"
         );
+    }
+
+    #[test]
+    fn fitted_styles_and_facial_hair_follow_the_catalogue() {
+        let coils = |sex| PlayerLook::resolve(sex, Some(&view(HairStyle::ShortCoils)));
+        let man = coils(Sex::Male);
+        let woman = coils(Sex::Female);
+        assert_eq!(man.hair, Some(HairStyle::ShortCoils));
+        assert_eq!(
+            woman.hair,
+            Some(HairStyle::ShortCoils),
+            "fitted to her head too"
+        );
+        assert_eq!(man.hair_piece().map(|(_, fit)| fit.variant), Some("male"));
+        assert_eq!(
+            woman.hair_piece(),
+            Some((
+                "hair.short-coils",
+                hair::Fit {
+                    kit: hair::HairKit::Textured,
+                    variant: "female"
+                }
+            ))
+        );
+        let buns = PlayerLook::resolve(Sex::Male, Some(&view(HairStyle::Buns)));
+        assert_eq!(buns.hair, Some(HairStyle::Parted), "the man has no buns");
+        let bearded = AppearanceView {
+            facial_hair: FacialHair::FullBeard,
+            facial_hair_colour: Some(HairColour::Grey),
+            ..view(HairStyle::Receding)
+        };
+        let man = PlayerLook::resolve(Sex::Male, Some(&bearded));
+        assert_eq!(man.facial_hair, Some(FacialHair::FullBeard));
+        assert_eq!(man.beard_entry(), Some("beard.full"));
+        assert_eq!((man.tint(), man.facial_tint()), ("tint.blond", "tint.grey"));
+        assert!(man.key().ends_with(";full-beard;tint.grey"));
+        let woman = PlayerLook::resolve(Sex::Female, Some(&bearded));
+        assert_eq!(woman.facial_hair, None, "her body has no beards");
+        assert_eq!(woman.hair, Some(HairStyle::Long));
+        let stubble = AppearanceView {
+            facial_hair: FacialHair::Stubble,
+            ..view(HairStyle::Bald)
+        };
+        let man = PlayerLook::resolve(Sex::Male, Some(&stubble));
+        assert!(man.stubble());
+        assert_eq!(man.beard_entry(), None);
+        assert_eq!(man.facial_tint(), "tint.blond", "it follows the hair");
     }
 
     #[test]

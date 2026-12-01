@@ -6,11 +6,12 @@ use crate::world::{DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTextur
 use mmorpg_presentation::units::{
     appearance::PlayerLook,
     chores::Chore,
+    hair::{self as hair_catalogue, HairKit},
     imported::{
         BEND_CLIP, BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_SCALE, BOW_DRAW_AXIS, BOW_HAND_SOCKET,
         BOW_NOCK_JOINT, BOW_STOWED_SOCKET, Bolt, BowShot, CROSSBOW_LEFT_JOINT, CROSSBOW_SOCKET,
         Carry, CrossbowCarry, DAGGER_SHEATH_SOCKETS, DROP_ARMOR_OUTFIT, Figure, HAIR_SOCKET,
-        HAIR_VARIANT, Joint, Kind, Layer, Loadout, Mask, Outfit, STARTER_HAIR,
+        HAIR_VARIANT, HEADWEAR_SOCKET, Joint, Kind, Layer, Loadout, Mask, Outfit, STARTER_HAIR,
         THROWABLE_BELT_SOCKET, THROWABLE_SOCKET, Throwable, UPPER_BODY_ROOT, draw_meters, gripped,
         stow_socket,
     },
@@ -466,10 +467,13 @@ fn rotation_of(m: &M4) -> [f32; 4] {
 fn chain_table() -> &'static [sway::Chain] {
     static TABLE: OnceLock<Vec<sway::Chain>> = OnceLock::new();
     TABLE.get_or_init(|| {
-        sway::chains_of(&[
+        // The textured hair kit's braids (#1373) swing like the figures' own chains.
+        let mut looks = vec![
             residents::look(Figure::Male),
             residents::look(Figure::Female),
-        ])
+        ];
+        looks.extend(residents::textured_hair_looks());
+        sway::chains_of(&looks)
     })
 }
 
@@ -2294,6 +2298,15 @@ fn appearance() -> &'static serde_json::Value {
     })
 }
 
+/// The tint materials `appearance`'s hair `entry` declares; none when it lists no such hair.
+fn tint_materials(appearance: &serde_json::Value, entry: &str) -> Vec<String> {
+    appearance["hair"]
+        .as_array()
+        .and_then(|styles| styles.iter().find(|style| style["entry"] == entry))
+        .map(|style| strings(&style["tintMaterials"]))
+        .unwrap_or_default()
+}
+
 fn strings(value: &serde_json::Value) -> Vec<String> {
     value
         .as_array()
@@ -2386,13 +2399,15 @@ impl Equipment {
         })
     }
 
-    /// A player's chosen hair (#1371) on its body's [`HAIR_SOCKET`], in its colour: a hair kit
-    /// piece on the man (as [`Self::hair`]), the woman's own long hair on her; `None` when bald
-    /// or when the build lacks the piece. Imported once per figure, style and colour.
+    /// A player's chosen hair (#1371, #1373) on its body's [`HAIR_SOCKET`], in its colour, from
+    /// the fit catalogue (`units::hair`): a hair kit piece on the man (as [`Self::hair`]), the
+    /// woman's own long hair or buns on her, a textured hair kit piece in either head's fit, placed
+    /// by the kit's own fit socket; `None` when bald or when the build lacks the piece. Imported
+    /// once per figure, style and colour, never per frame.
     pub fn player_hair(look: &PlayerLook) -> Option<&'static Self> {
         type Hairs = HashMap<(Figure, &'static str, &'static str), Option<&'static Equipment>>;
         static HAIRS: OnceLock<Mutex<Hairs>> = OnceLock::new();
-        let entry = look.hair_entry()?;
+        let (entry, fit) = look.hair_piece()?;
         let figure = look.figure;
         *HAIRS
             .get_or_init(Mutex::default)
@@ -2400,13 +2415,15 @@ impl Equipment {
             .expect("the hair cache is not poisoned")
             .entry((figure, entry, look.tint()))
             .or_insert_with(|| {
-                let (mut model, sockets, descriptor) = match figure {
-                    Figure::Male => (
+                let (mut model, sockets, materials) = match fit.kit {
+                    HairKit::HairKit => (
                         residents::kit_hair(entry)?,
-                        serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).ok()?,
-                        residents::look(Figure::Male),
+                        garments::sockets(figure).cloned().or_else(|| {
+                            serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).ok()
+                        })?,
+                        tint_materials(residents::look(Figure::Male), entry),
                     ),
-                    Figure::Female => {
+                    HairKit::Body => {
                         let path = garments::body_hair(figure, entry)?;
                         let model =
                             Model::parse(&bundle_glb(path, garments::body_files(figure)), "")
@@ -2414,29 +2431,76 @@ impl Equipment {
                         (
                             model,
                             garments::sockets(figure)?.clone(),
-                            garments::descriptor(figure),
+                            tint_materials(garments::descriptor(figure), entry),
                         )
                     }
+                    HairKit::Textured => {
+                        let kit = residents::textured_hair_kit()?;
+                        let (translation, rotation) =
+                            hair_catalogue::kit_fit_socket(kit, fit.variant)?;
+                        let model = residents::textured_hair(entry, fit.variant)?;
+                        let materials = kit["hair"]
+                            .as_array()
+                            .and_then(|styles| styles.iter().find(|style| style["entry"] == entry))
+                            .map(|style| strings(&style["tintMaterials"]))
+                            .unwrap_or_default();
+                        // The kit's fit socket on the body's head joint: the piece's Head lands
+                        // on the figure's whatever height the kit fitted it at.
+                        let joint = socket_of(garments::sockets(figure)?, HAIR_SOCKET)?.0;
+                        let sockets = serde_json::json!({ "sockets": [{
+                            "id": HAIR_SOCKET, "joint": joint,
+                            "translation": translation, "rotation": rotation,
+                        }] });
+                        (model, sockets, materials)
+                    }
                 };
-                let materials = descriptor["hair"]
-                    .as_array()
-                    .and_then(|styles| styles.iter().find(|style| style["entry"] == entry))
-                    .map(|style| strings(&style["tintMaterials"]))
-                    .unwrap_or_default();
                 if let Some(colour) = garments::tint_colour(figure, look.tint()) {
                     model.tint(&materials, colour);
                 }
                 let (joint, matrix) = socket_of(&sockets, HAIR_SOCKET)?;
-                Some(&*Box::leak(Box::new(Self {
-                    items: vec![(model, joint, matrix)],
-                    stowed: vec![None],
-                    hanging: vec![false],
-                    bow: None,
-                    sheaths: vec![None],
-                    throwables: None,
-                    crossbow: None,
-                })))
+                Some(&*Box::leak(Box::new(Self::single(model, joint, matrix))))
             })
+    }
+
+    /// A player's beard (#1373): the hair kit piece of its facial hair on the body's
+    /// `head.armor` socket, in the facial hair colour; `None` for none, stubble (painted in the
+    /// head skin) or without the kit. Imported once per entry and colour.
+    pub fn player_beard(look: &PlayerLook) -> Option<&'static Self> {
+        type Beards = HashMap<(&'static str, &'static str), Option<&'static Equipment>>;
+        static BEARDS: OnceLock<Mutex<Beards>> = OnceLock::new();
+        let entry = look.beard_entry()?;
+        let figure = look.figure;
+        *BEARDS
+            .get_or_init(Mutex::default)
+            .lock()
+            .expect("the beard cache is not poisoned")
+            .entry((entry, look.facial_tint()))
+            .or_insert_with(|| {
+                let mut model = residents::kit_beard(entry)?;
+                let facial = &residents::look(Figure::Male)["facialHair"];
+                let option = facial["options"]
+                    .as_array()
+                    .and_then(|options| options.iter().find(|option| option["entry"] == entry))?;
+                if let Some(colour) = garments::tint_colour(figure, look.facial_tint()) {
+                    model.tint(&strings(&option["tintMaterials"]), colour);
+                }
+                let at = option["socket"].as_str().unwrap_or(HEADWEAR_SOCKET);
+                let (joint, matrix) = socket_of(garments::sockets(figure)?, at)?;
+                Some(&*Box::leak(Box::new(Self::single(model, joint, matrix))))
+            })
+    }
+
+    /// `model` alone on `joint` at `matrix`.
+    fn single(model: Model, joint: &'static str, matrix: three_d_animation::Mat4) -> Self {
+        Self {
+            items: vec![(model, joint, matrix)],
+            stowed: vec![None],
+            hanging: vec![false],
+            bow: None,
+            sheaths: vec![None],
+            throwables: None,
+            crossbow: None,
+        }
     }
 
     /// Scales every item about its grip (the socket's origin) by `scale`, on every socket it can

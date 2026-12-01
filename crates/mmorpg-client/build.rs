@@ -189,6 +189,15 @@ fn main() {
         "hair",
         "the figures keep the Ranger bundle's hair and beards",
     );
+    // The textured hair kit (#1373, asset-tooling #557): seven styles fitted to both bodies.
+    // Optional: without it players choosing them show their body's default hair.
+    optional_kit(
+        &characters,
+        "textured-hair.kit",
+        "textured-hair-descriptor",
+        "textured_hair",
+        "players with textured hair show their body's default hair",
+    );
     static_bundle(
         "inn_bundle.rs",
         &manifest_dir.join("../../web/public/buildings/greyhaven.inn"),
@@ -380,7 +389,8 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
             name,
             characters,
             "pub const BODY: &str = \"\";\npub const APPEARANCE: &str = \"\";\n\
-             pub const SOCKETS: &str = \"\";\npub const HAIR: &[(&str, &str)] = &[];\n"
+             pub const SOCKETS: &str = \"\";\npub const HAIR: &[(&str, &str)] = &[];\n\
+             pub const HEAD_SKIN: &str = \"\";\n"
                 .into(),
             Vec::new(),
         );
@@ -400,8 +410,11 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
     let entry = body
         .entry(key, "default")
         .unwrap_or_else(|| panic!("{key} declares its default entry"));
+    // The painted head skins (#1373: the man's stubble), when the body publishes them.
+    let head_skin = body.entry("skin.head", "default");
     let files = std::iter::once(entry)
         .chain(hair.iter().copied())
+        .chain(head_skin)
         .flat_map(|entry| {
             ["files", "textures"]
                 .iter()
@@ -433,9 +446,11 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
         characters,
         format!(
             "pub const BODY: &str = {path:?};\npub const APPEARANCE: &str = include_str!({:?});\n\
-             pub const SOCKETS: &str = include_str!({:?});\npub const HAIR: &[(&str, &str)] = &[{hair}];\n",
+             pub const SOCKETS: &str = include_str!({:?});\npub const HAIR: &[(&str, &str)] = &[{hair}];\n\
+             pub const HEAD_SKIN: &str = {:?};\n",
             descriptor("humanoid-appearance"),
             descriptor("humanoid-sockets"),
+            head_skin.map_or_else(String::new, |_| body.gltf("skin.head", "default")),
         ),
         files,
     );

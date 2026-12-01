@@ -61,6 +61,8 @@ struct Bundle {
     sockets: &'static str,
     /// The hair the body authors itself (the woman's), `(entry, glTF path)`.
     hair: &'static [(&'static str, &'static str)],
+    /// The painted head skins' glTF path (#1373: the man's stubble), empty without them.
+    head_skin: &'static str,
     files: fn() -> crate::bundled::Files,
 }
 
@@ -71,6 +73,7 @@ const fn bundle(figure: Figure) -> Bundle {
             appearance: body_bundle::APPEARANCE,
             sockets: body_bundle::SOCKETS,
             hair: body_bundle::HAIR,
+            head_skin: body_bundle::HEAD_SKIN,
             files: body_bundle::files,
         },
         Figure::Female => Bundle {
@@ -78,6 +81,7 @@ const fn bundle(figure: Figure) -> Bundle {
             appearance: female_body_bundle::APPEARANCE,
             sockets: female_body_bundle::SOCKETS,
             hair: female_body_bundle::HAIR,
+            head_skin: female_body_bundle::HEAD_SKIN,
             files: female_body_bundle::files,
         },
     }
@@ -174,16 +178,68 @@ pub(in crate::presentation) fn tint_colour(figure: Figure, tint: &str) -> Option
         .map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap_or(1.) as f32))
 }
 
-/// `body` shaped and coloured for `look` (#1371): the face options and cosmetic morphs baked in,
-/// and the eyebrows (the tintable near-white hair texture) in the hair colour, as the browser
-/// tints them.
+/// The head material and base-colour image of `figure`'s painted stubble (#1373) in the shade
+/// `facial_tint` takes, on the skin its default entry wears; None for a body without head skins
+/// (the woman's) or when they are not embedded. Decoded once per body and shade.
+fn stubble(
+    figure: Figure,
+    facial_tint: &str,
+) -> Option<(&'static str, &'static gltf::image::Data)> {
+    type Images = HashMap<(Figure, String), Option<&'static gltf::image::Data>>;
+    static IMAGES: OnceLock<Mutex<Images>> = OnceLock::new();
+    let skins = &descriptor(figure)["headSkins"];
+    let shade = skins["stubbleShades"][facial_tint].as_str()?;
+    // The skin the default entry wears.
+    let skin = descriptor(figure)["skins"]
+        .as_array()?
+        .iter()
+        .find(|skin| skin["variant"] == "default")?["id"]
+        .clone();
+    let painted = skins["textures"].as_array()?.iter().find(|texture| {
+        texture["skin"] == skin && texture["age"] == "base" && texture["stubble"] == shade
+    })?;
+    let name = painted["material"].as_str()?.to_owned();
+    let material = skins["material"].as_str()?;
+    let path = bundle(figure).head_skin;
+    if path.is_empty() {
+        return None;
+    }
+    let image = *IMAGES
+        .get_or_init(Mutex::default)
+        .lock()
+        .expect("the stubble cache is not poisoned")
+        .entry((figure, name.clone()))
+        .or_insert_with(|| {
+            let gltf = gltf::Gltf::from_slice(&bundle_glb(path, body_files(figure))).ok()?;
+            let buffers = gltf::import_buffers(&gltf.document, None, gltf.blob).ok()?;
+            let material = gltf
+                .document
+                .materials()
+                .find(|m| m.name() == Some(&name))?;
+            let texture = material.pbr_metallic_roughness().base_color_texture()?;
+            let image =
+                gltf::image::Data::from_source(texture.texture().source().source(), None, &buffers)
+                    .ok()?;
+            Some(&*Box::leak(Box::new(image)))
+        });
+    Some((material, image?))
+}
+
+/// `body` shaped and coloured for `look` (#1371, #1373): the face options and cosmetic morphs
+/// baked in, the painted stubble in its shade when chosen, and the eyebrows (the tintable
+/// near-white hair texture) in the facial hair colour, as the browser tints them.
 fn shaped(body: &Model, look: &PlayerLook) -> Model {
     let mut model = body.clone();
     let descriptor = descriptor(look.figure);
     model.morph(None, &look.morph_weights(descriptor));
+    if look.stubble()
+        && let Some((material, image)) = stubble(look.figure, look.facial_tint())
+    {
+        model.reskin(material, image);
+    }
     let brows = &descriptor["eyebrows"];
     if brows["followsHairTint"] == true
-        && let Some(colour) = tint_colour(look.figure, look.tint())
+        && let Some(colour) = tint_colour(look.figure, look.facial_tint())
     {
         let nodes = super::strings(&brows["nodes"]);
         model.tint_nodes(
@@ -564,6 +620,7 @@ mod tests {
                     hair_colour: mmorpg_core::HairColour::Blond,
                     face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
                     morphs,
+                    ..mmorpg_core::AppearanceView::DEFAULT
                 }),
             )
         };
@@ -598,6 +655,98 @@ mod tests {
                 .is_some_and(|buzzed| std::ptr::eq(buzzed, hair)),
             "a style her body lacks shows her long hair"
         );
+    }
+
+    /// Every fitted piece of the catalogue (#1373) is embedded and imported once per look: the
+    /// textured kit's styles on either head at the kit's fit socket, the woman's buns, the man's
+    /// hair kit styles and beards, and his painted stubble reskinning his head.
+    #[test]
+    fn fitted_hair_beards_and_stubble_are_drawn_from_the_kits() {
+        use mmorpg_core::{FacialHair, HairColour, HairStyle, Sex};
+        if crate::presentation::skinned::residents::textured_hair_kit().is_none()
+            || library().is_none()
+            || body(Figure::Female).is_none()
+        {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the textured hair kit or the bodies are not fetched: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the textured hair kit or the bodies are not fetched");
+            return;
+        }
+        let look = |sex, hair, facial_hair| {
+            PlayerLook::resolve(
+                sex,
+                Some(&mmorpg_core::AppearanceView {
+                    hair,
+                    hair_colour: HairColour::Black,
+                    facial_hair,
+                    facial_hair_colour: Some(HairColour::Grey),
+                    ..mmorpg_core::AppearanceView::DEFAULT
+                }),
+            )
+        };
+        for sex in [Sex::Male, Sex::Female] {
+            for row in mmorpg_presentation::units::hair::HAIR {
+                let resolved = look(sex, row.style, FacialHair::CleanShaven);
+                if row.entry.is_none() || row.fit(resolved.figure).is_none() {
+                    continue;
+                }
+                let hair = Equipment::player_hair(&resolved)
+                    .unwrap_or_else(|| panic!("{sex:?} {:?} is embedded", row.style));
+                assert!(
+                    Equipment::player_hair(&resolved)
+                        .is_some_and(|again| std::ptr::eq(again, hair)),
+                    "imported once per look"
+                );
+            }
+        }
+        // The textured pieces sit by the kit's fit socket: the woman's higher than her body's own.
+        let coils = Equipment::player_hair(&look(
+            Sex::Female,
+            HairStyle::ShortCoils,
+            FacialHair::CleanShaven,
+        ))
+        .expect("her short coils");
+        let long =
+            Equipment::player_hair(&look(Sex::Female, HairStyle::Long, FacialHair::CleanShaven))
+                .expect("her long hair");
+        assert_ne!(coils.items[0].2.elements, long.items[0].2.elements);
+        let bearded = look(Sex::Male, HairStyle::Receding, FacialHair::FullBeard);
+        assert!(
+            Equipment::player_beard(&bearded).is_some(),
+            "his full beard"
+        );
+        assert!(
+            Equipment::player_beard(&look(Sex::Female, HairStyle::Long, FacialHair::FullBeard))
+                .is_none(),
+            "her body has no beards"
+        );
+        let stubbled = look(Sex::Male, HairStyle::Buzzed, FacialHair::Stubble);
+        assert!(
+            Equipment::player_beard(&stubbled).is_none(),
+            "stubble is painted"
+        );
+        let plain = dressed(Some(PlayerClass::Arcanist), NO_DROPS, Some(None), man())
+            .expect("the man is dressed");
+        let rough = dressed(Some(PlayerClass::Arcanist), NO_DROPS, Some(None), stubbled)
+            .expect("the stubbled man is dressed");
+        let head = |model: &Model| {
+            model
+                .primitives
+                .iter()
+                .filter(|p| p.material.as_deref() == Some("MI_Superhero_Male"))
+                .map(|p| (p.texture.is_some(), p.colors.clone()))
+                .collect::<Vec<_>>()
+        };
+        let (plain_head, rough_head) = (head(plain.model), head(rough.model));
+        assert!(!rough_head.is_empty(), "his head material is drawn");
+        assert!(
+            rough_head.iter().all(|(textured, _)| !textured),
+            "the stubble texture is baked into the head"
+        );
+        assert_ne!(plain_head, rough_head, "stubble paints his head");
     }
 
     /// Her weapons, throwables and carried loads keep the man's world size (#1370, #1371): her

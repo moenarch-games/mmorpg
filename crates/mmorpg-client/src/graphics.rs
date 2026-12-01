@@ -2192,6 +2192,7 @@ mod tests {
             hair,
             hair_colour,
             face: Face::from_codes(face).unwrap(),
+            ..Appearance::DEFAULT
         };
         let looks = [
             ("man-default", Sex::Male, Appearance::DEFAULT),
@@ -2300,6 +2301,241 @@ mod tests {
                 )
                 .unwrap();
                 println!("saved {}", path.display());
+            }
+        });
+    }
+
+    /// Hair evidence (#1373): four men and four women in a row, each in a fitted nondefault
+    /// hairstyle, colour and facial hair (the hair kit's, the woman's own and the textured kit's in
+    /// either fit), as everyone sees them through the projection: `hair-row.png`, and a front and
+    /// a back close-up of each head, in `MMORPG_HAIR_SHOTS`. `MMORPG_APPEARANCE_CLASS` dresses them
+    /// in another class: 0 the Warden, whose plate helm hides the hair and keeps the beard. Then
+    /// one man and one woman walk a few metres (`walk-<body>.mp4`, side and back views, needs
+    /// `ffmpeg`) so the hair and braids follow the animation.
+    #[test]
+    #[ignore = "requires a GPU and ffmpeg; manual hair evidence"]
+    fn hair_shots() {
+        use mmorpg_core::{
+            Appearance, ClassChoice, FacialHair, HairColour, HairStyle, PlayerClass, Sex,
+            ZoneCommand,
+        };
+        let Some(directory) = std::env::var_os("MMORPG_HAIR_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let class = std::env::var("MMORPG_APPEARANCE_CLASS")
+            .ok()
+            .and_then(|code| code.parse().ok())
+            .and_then(PlayerClass::from_code)
+            .unwrap_or(PlayerClass::Arcanist);
+        let look = |hair, hair_colour, facial_hair, facial_hair_colour| Appearance {
+            hair,
+            hair_colour,
+            facial_hair,
+            facial_hair_colour,
+            ..Appearance::DEFAULT
+        };
+        use FacialHair::{CleanShaven, FullBeard, Moustache, Stubble};
+        use HairColour::{Black, Blond, Brown, Grey};
+        use HairStyle::{
+            Balding, BoxBraids, Buns, CurlyBun, LooseCurls, RoundedAfro, ShortCoils, Tied,
+        };
+        let looks = [
+            ("man-tied", Sex::Male, look(Tied, Black, Stubble, None)),
+            (
+                "man-balding",
+                Sex::Male,
+                look(Balding, Grey, FullBeard, Some(Grey)),
+            ),
+            (
+                "man-short-coils",
+                Sex::Male,
+                look(ShortCoils, Black, Moustache, None),
+            ),
+            (
+                "man-afro",
+                Sex::Male,
+                look(RoundedAfro, Brown, CleanShaven, None),
+            ),
+            (
+                "woman-buns",
+                Sex::Female,
+                look(Buns, Blond, CleanShaven, None),
+            ),
+            (
+                "woman-box-braids",
+                Sex::Female,
+                look(BoxBraids, Black, CleanShaven, Some(Brown)),
+            ),
+            (
+                "woman-loose-curls",
+                Sex::Female,
+                look(LooseCurls, Brown, CleanShaven, None),
+            ),
+            (
+                "woman-curly-bun",
+                Sex::Female,
+                look(CurlyBun, Grey, CleanShaven, None),
+            ),
+        ];
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            // A zone of `looks` in a row along x, 1.3 m apart, all facing +z.
+            let zone_of = |looks: &[(&str, Sex, Appearance)]| {
+                let mut zone =
+                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                for (index, (_, sex, look)) in looks.iter().enumerate() {
+                    let player = u32::try_from(index).unwrap() + 1;
+                    zone.create_character(player, ClassChoice { class, sex: *sex })
+                        .unwrap();
+                    zone.customize_appearance(player, *look).unwrap();
+                }
+                let mut state = zone.snapshot().unwrap();
+                let origin = state.players[0].position;
+                for (index, player) in state.players.iter_mut().enumerate() {
+                    player.position = [origin[0] + 130. * index as f32, origin[1], origin[2]];
+                    player.facing = 0;
+                }
+                ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap()
+            };
+            let zone = zone_of(&looks);
+            let projection = zone.snapshot_for_player(1).unwrap();
+            let at = |projection: &mmorpg_core::ZoneSnapshot, id: u32| {
+                let unit = projection
+                    .entities
+                    .iter()
+                    .find(|unit| unit.id == id)
+                    .expect("every player is projected");
+                mmorpg_presentation::geometry::position_f32(unit.position)
+            };
+            let now = Instant::now();
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+            presentation.set_reduced_motion(true);
+            presentation.push(projection.clone(), now).unwrap();
+            let (first, last) = (at(&projection, 1), at(&projection, 8));
+            let centre = std::array::from_fn::<f32, 3, _>(|i| (first[i] + last[i]) / 2.);
+            let mut shots = vec![(
+                "hair-row".to_owned(),
+                [1800, 800],
+                CameraView {
+                    field_of_view_degrees: 45.0,
+                    eye: [centre[0], centre[1] + 1.0, centre[2] + 7.0],
+                    target: [centre[0], centre[1] + 0.5, centre[2]],
+                },
+            )];
+            for (index, (name, _, _)) in looks.iter().enumerate() {
+                let head = at(&projection, u32::try_from(index).unwrap() + 1);
+                for (side, z) in [("face", 1.), ("back", -1.)] {
+                    shots.push((
+                        format!("{name}-{side}"),
+                        [700, 700],
+                        CameraView {
+                            field_of_view_degrees: 30.0,
+                            eye: [head[0] + 0.35 * z, head[1] + 0.8, head[2] + 1.05 * z],
+                            target: [head[0], head[1] + 0.62, head[2]],
+                        },
+                    ));
+                }
+            }
+            for (index, (name, size, view)) in shots.into_iter().enumerate() {
+                let now = now + Duration::from_secs(2 * (index as u64 + 1));
+                for step in 0..4 {
+                    let _ = presentation.frame(
+                        &world,
+                        now - Duration::from_millis(250 * (4 - step)),
+                        view,
+                    );
+                }
+                let frame = presentation.frame(&world, now, view);
+                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                let path = directory.join(format!("native-{}-{name}.png", class.name()));
+                image::save_buffer(
+                    &path,
+                    &pixels,
+                    size[0],
+                    size[1],
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+                println!("saved {}", path.display());
+            }
+            // A man and a woman walk 2 s forward; side and back views follow them.
+            let view_size = [480, 480];
+            let mut recorder = Recorder::new(view_size).await;
+            for walker in [looks[2], looks[5]] {
+                let (name, sex, _) = walker;
+                let body = if sex == Sex::Male { "man" } else { "woman" };
+                let mut zone = zone_of(&[walker]);
+                let start = Instant::now();
+                let at_tick = |tick: u32| start + Duration::from_micros(u64::from(tick) * 16_667);
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                presentation.set_reduced_motion(false);
+                let frames_dir = directory.join(format!("walk-{body}.frames"));
+                let _ = std::fs::remove_dir_all(&frames_dir);
+                std::fs::create_dir_all(&frames_dir).unwrap();
+                let composite = [view_size[0] * 2, view_size[1]];
+                for tick in 0..150u32 {
+                    let forward = i8::from((20..120).contains(&tick));
+                    let walk = ZoneCommand::Move {
+                        forward,
+                        strafe: 0,
+                        facing: 0,
+                    };
+                    zone.apply_command(1, tick + 1, walk).unwrap();
+                    zone.advance_tick().unwrap();
+                    let snapshot = zone.snapshot_for_player(1).unwrap();
+                    let feet = at(&snapshot, 1);
+                    presentation.push(snapshot, at_tick(tick + 1)).unwrap();
+                    let mut pixels = vec![0u8; (composite[0] * composite[1] * 4) as usize];
+                    let cameras = [
+                        CameraView {
+                            field_of_view_degrees: 40.,
+                            eye: [feet[0] + 3.2, feet[1] + 1.2, feet[2] + 0.4],
+                            target: [feet[0], feet[1] + 0.5, feet[2]],
+                        },
+                        CameraView {
+                            field_of_view_degrees: 40.,
+                            eye: [feet[0] + 1.0, feet[1] + 1.4, feet[2] - 2.8],
+                            target: [feet[0], feet[1] + 0.6, feet[2]],
+                        },
+                    ];
+                    for (index, camera) in cameras.into_iter().enumerate() {
+                        let frame = presentation.frame(&world, at_tick(tick + 1), camera);
+                        let view = recorder.shoot(&frame, camera);
+                        for row in 0..view_size[1] {
+                            let from = (row * view_size[0] * 4) as usize;
+                            let to =
+                                ((row * composite[0] + index as u32 * view_size[0]) * 4) as usize;
+                            let width = (view_size[0] * 4) as usize;
+                            pixels[to..to + width].copy_from_slice(&view[from..from + width]);
+                        }
+                    }
+                    image::save_buffer(
+                        frames_dir.join(format!("{tick:05}.png")),
+                        &pixels,
+                        composite[0],
+                        composite[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                }
+                let video = directory.join(format!("native-walk-{body}-{name}.mp4"));
+                let status = std::process::Command::new("ffmpeg")
+                    .args(["-loglevel", "error", "-y", "-framerate", "60", "-i"])
+                    .arg(frames_dir.join("%05d.png"))
+                    .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20"])
+                    .arg(&video)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "ffmpeg failed for {body}");
+                std::fs::remove_dir_all(&frames_dir).unwrap();
+                println!("saved {}", video.display());
             }
         });
     }
