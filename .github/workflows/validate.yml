@@ -28,6 +28,7 @@ jobs:
       clippy: ${{ steps.pages-scope.outputs.clippy }}
       work-contract: ${{ steps.pages-scope.outputs.work-contract }}
       runtime-budgets: ${{ steps.pages-scope.outputs.runtime-budgets }}
+      physics-ab: ${{ steps.pages-scope.outputs.physics-ab }}
       studio-frontend: ${{ steps.pages-scope.outputs.studio-frontend }}
       docs_only: ${{ steps.detect.outputs.docs_only }}
       rust_changed: ${{ steps.detect.outputs.rust_changed }}
@@ -221,6 +222,10 @@ jobs:
           code = os.environ.get("RUST_CHANGED") == "true" or not paths or any(
               path.startswith("web/") or path in ["scripts/runtime_budget.py", "scripts/operation-work.py"] for path in paths)
           selected["work-contract"] = os.environ.get("FULL_VALIDATION") == "true" or (pr and code and not relabelled)
+          # The Rapier A/B test runs only where its own inputs change (#1390; #1117 keeps it out of
+          # ordinary runs): its drivers and workloads, the bot scenarios it replays, and this file.
+          ab_inputs = ['crates/mmorpg-core/tests/physics_ab.rs', 'crates/mmorpg-core/tests/support/physics_ab.rs', 'crates/mmorpg-core/tests/support/greyhaven_workload.rs', 'crates/mmorpg-core/src/physics_ab.rs', 'crates/mmorpg-scenarios/scenarios/bots/**', '.github/workflows/validate.yml']
+          selected["physics-ab"] = pr and not relabelled and os.environ.get("FULL_VALIDATION") != "true" and any(included(path, ab_inputs) for path in paths)
           # Main's pushes record the runtime baseline the next PR and merge-queue runs warn against.
           selected["runtime-budgets"] = selected["work-contract"] or (os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ.get("DOCS_ONLY") != "true")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -369,6 +374,28 @@ jobs:
           path: artifacts/runtime-baseline/native.json
           key: runtime-baseline-${{ github.sha }}
 
+  physics-ab:
+    # Physics Engine against Rapier (docs/PHYSICS_AB.md) when a PR or merge-queue run changes the
+    # test's own inputs (#1390). Full validation already runs it through --all-features.
+    needs: scope
+    if: needs.scope.outputs.physics-ab == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: physics-ab
+      - name: Run the physics A/B test
+        run: cargo test -p mmorpg-core --features physics-ab --test physics_ab --locked
+
   seed-asset-cache:
     # Pull-request and merge-queue caches are scoped to their own ref; only main's cache reaches
     # every run. Not part of merge-ready: a run that misses the cache still fetches the bundles.
@@ -443,7 +470,7 @@ jobs:
       github.event.label.name == 'browser-evidence' || github.event.label.name == 'full-validation'))) &&
       'merge-ready' || 'validation-summary' }}
     if: ${{ always() }}
-    needs: [scope, rust, clippy, work-contract, runtime-budgets, studio-frontend, pages-validation]
+    needs: [scope, rust, clippy, work-contract, runtime-budgets, physics-ab, studio-frontend, pages-validation]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -451,5 +478,5 @@ jobs:
       - uses: moritzbrantner/reusable-workflows/.github/actions/merge-ready@858803b5ce092c1bc9981f215ceab43066bc1ca8
         with:
           needs: ${{ toJSON(needs) }}
-          required: '["scope", "rust", "clippy", "work-contract", "runtime-budgets", "studio-frontend", "pages-validation"]'
+          required: '["scope", "rust", "clippy", "work-contract", "runtime-budgets", "physics-ab", "studio-frontend", "pages-validation"]'
           allow-skipped: ${{ needs.scope.outputs.allow-skipped || '[]' }}
