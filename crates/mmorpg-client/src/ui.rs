@@ -492,13 +492,10 @@ impl GameUi {
                 self.sheets.quests.as_ref(),
             )
         });
-        let journal = self.world_map.is_some().then(|| {
-            mmorpg_client_model::journal::journal(
-                frame.content,
-                &snapshot.viewer.rares,
-                self.character_name.as_deref(),
-            )
-        });
+        let journal = self
+            .world_map
+            .is_some()
+            .then(|| mmorpg_client_model::journal::journal(frame.content, &snapshot.viewer.rares));
         if let Some(map) = &mut self.world_map
             && !map.show(ctx, Some(snapshot), exploration.as_ref(), journal.as_ref())
         {

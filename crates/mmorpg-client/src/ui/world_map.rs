@@ -665,7 +665,9 @@ fn legend(painter: &egui::Painter, rect: Rect, map: &WorldMap) {
 fn journal_section(ui: &mut egui::Ui, journal: &Journal) {
     let heading = format!(
         "{} · Rare encounters {} / {}",
-        journal.title, journal.recorded, journal.total
+        mmorpg_client_model::journal::JOURNAL_TITLE,
+        journal.recorded,
+        journal.total
     );
     egui::CollapsingHeader::new(
         egui::RichText::new(heading).color(Color32::from_rgb(255, 211, 77)),

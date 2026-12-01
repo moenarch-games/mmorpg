@@ -7,6 +7,9 @@ use std::collections::BTreeSet;
 
 use mmorpg_core::ZoneContent;
 
+/// The journal's heading.
+pub const JOURNAL_TITLE: &str = "Adventurer's journal";
+
 /// One rare enemy in the journal.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JournalEntry {
@@ -20,22 +23,15 @@ pub struct JournalEntry {
 /// The viewer's journal of rare enemies.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Journal {
-    /// "Mara's journal", or "Adventurer's journal" without a name.
-    pub title: String,
     /// Every rare in content order: the recorded ones first, then the rumoured.
     pub entries: Vec<JournalEntry>,
     pub recorded: usize,
     pub total: usize,
 }
 
-/// The journal of the viewer `adventurer` (its character name, if known) with `recorded` from the
-/// waystone sheet.
+/// The viewer's journal with `recorded` from the waystone sheet.
 #[must_use]
-pub fn journal(
-    content: &ZoneContent,
-    recorded: &BTreeSet<u32>,
-    adventurer: Option<&str>,
-) -> Journal {
+pub fn journal(content: &ZoneContent, recorded: &BTreeSet<u32>) -> Journal {
     let mut entries: Vec<JournalEntry> = content
         .rares()
         .iter()
@@ -51,10 +47,6 @@ pub fn journal(
         .collect();
     entries.sort_by_key(|entry| !entry.recorded);
     Journal {
-        title: adventurer.map_or_else(
-            || "Adventurer's journal".to_owned(),
-            |name| format!("{name}'s journal"),
-        ),
         recorded: entries.iter().filter(|entry| entry.recorded).count(),
         total: entries.len(),
         entries,
@@ -84,14 +76,12 @@ mod tests {
     #[test]
     fn the_journal_tells_a_recorded_rares_entry_and_the_others_rumours() {
         let content = greyhaven_vale::content();
-        let empty = journal(&content, &BTreeSet::new(), None);
+        let empty = journal(&content, &BTreeSet::new());
         assert_eq!((empty.recorded, empty.total), (0, 2));
-        assert_eq!(empty.title, "Adventurer's journal");
         assert!(empty.entries.iter().all(|entry| !entry.recorded));
 
         let recorded = BTreeSet::from([rares::DESERTER_RARE]);
-        let journal = journal(&content, &recorded, Some("Mara"));
-        assert_eq!(journal.title, "Mara's journal");
+        let journal = journal(&content, &recorded);
         assert_eq!((journal.recorded, journal.total), (1, 2));
         let first = &journal.entries[0];
         assert_eq!(
