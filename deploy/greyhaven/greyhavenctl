@@ -29,6 +29,8 @@ Lifecycle
   provision                 secrets, TLS, PostgreSQL primary + standby, RustFS bucket, migration
                             and serving logins; safe to repeat
   migrate                   apply the configured release's schema migrations (before start)
+  upgrade                   convert the stopped world to the configured release (after migrate,
+                            before start; ADR 0015)
   bootstrap                 first start of a new world (refuses an existing one)
   start                     recover the world and serve it; waits for /readyz
   stop                      graceful drain: final checkpoint, then the zone grant is retired
@@ -349,6 +351,10 @@ diagnose() {
       say "Hint: a previous host's zone grant is still unretired. Confirm that process has stopped, then run 'greyhavenctl retire --confirm-stopped'." ;;
     *"schema"*"version"* | *"migrat"*)
       say "Hint: the database schema does not match this release; run 'greyhavenctl migrate' (or restore the backup taken before an upgrade to roll back)." ;;
+    *"run the upgrade step"*)
+      say "Hint: another release saved this world. Run 'greyhavenctl backup', 'migrate' and 'upgrade' for this release, or set MMORPG_IMAGE back to the release that saved it (docs/DEPLOYMENT.md#upgrade-and-rollback)." ;;
+    *"journal holds"*)
+      say "Hint: the world's journal ends past its checkpoint; only the release that wrote it may replay it. Start that release once and stop it gracefully, then upgrade." ;;
     *"checkpoint"* | *"object"* | *"S3"* | *"s3"*)
       say "Hint: the checkpoint store (RustFS) failed; check 'greyhavenctl status' and the objects container." ;;
     *"db error"* | *"connect"* | *"standby"* | *"replication"*)
@@ -381,12 +387,25 @@ start_host() {
   require_secrets
   host_running && die "the zone host is already running; 'greyhavenctl stop' first"
   storage_up
+  [ "$mode" = recover ] && require_same_release_for_journal
   render_run_env
   MMORPG_HOST_MODE=$mode compose up -d --no-deps --force-recreate host > /dev/null 2>&1 \
     || die "could not start the zone host container"
   wait_ready
+  printf '%s\n' "$MMORPG_IMAGE" > "$MMORPG_STATE_DIR/run/serving-image"
   [ "$MMORPG_INVITES" = 1 ] && invitation_readiness
   return 0
+}
+
+# A journal that ends past its checkpoint (a host that did not stop cleanly) replays only under
+# the release that wrote it (ADR 0015): another release starts only from a checkpoint boundary.
+require_same_release_for_journal() {
+  local previous suffix
+  previous=$(cat "$MMORPG_STATE_DIR/run/serving-image" 2> /dev/null || true)
+  [ -n "$previous" ] && [ "$previous" != "$MMORPG_IMAGE" ] && has_world_schema || return 0
+  suffix=$(psql_primary -c "SELECT last_position - coalesce(checkpoint_position, 0) FROM mmorpg_persistence.streams WHERE zone_id=$zone" 2> /dev/null || true)
+  [ -n "$suffix" ] && [ "$suffix" != 0 ] || return 0
+  die "the world's journal holds $suffix batches after its checkpoint, written by $previous; only that release may replay them. Set MMORPG_IMAGE=$previous, start and stop it gracefully, then switch releases (docs/DEPLOYMENT.md#upgrade-and-rollback)"
 }
 
 # The invitation link appears once the world registered with the setup service.
@@ -630,6 +649,12 @@ case $command in
     say "Provisioned instance $MMORPG_INSTANCE. A new world: 'greyhavenctl bootstrap'; an existing one: 'greyhavenctl start'."
     ;;
   migrate) load_config; require_secrets; host_running && die "stop the zone host before migrating"; storage_up; run_migrate ;;
+  upgrade)
+    load_config; require_image; require_secrets
+    host_running && die "stop the zone host before upgrading ('greyhavenctl stop' drains it)"
+    storage_up; render_run_env
+    operator_step upgrade || die "upgrade failed; the world is unchanged and the step is safe to repeat once the cause is fixed"
+    ;;
   bootstrap) load_config; start_host bootstrap ;;
   start) load_config; start_host recover ;;
   stop) load_config; stop_host ;;

@@ -107,6 +107,19 @@ services:
     profiles: [ops]
     restart: "no"
 
+  # The upgrade step (#1357, ADR 0015): converts the stopped world's checkpoint to the configured
+  # release with the superuser's connection and the bucket's key; it never serves.
+  upgrade:
+    <<: *zone-host
+    env_file:
+      - ${MMORPG_STATE_DIR:?}/secrets/migrate.env
+      - ${MMORPG_STATE_DIR:?}/secrets/host.env
+      - ${MMORPG_STATE_DIR:?}/run/operator.env
+    environment:
+      MMORPG_PERSISTENCE_MODE: upgrade
+    volumes: []
+    profiles: [ops]
+
   # S3 copies for bucket creation, backup and restore.
   objects-tool:
     image: rclone/rclone:1

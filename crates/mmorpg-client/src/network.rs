@@ -856,7 +856,15 @@ impl ClientSession {
     fn decode_snapshot(&self, frame: SnapshotFrame) -> Result<ZoneSnapshot, ClientError> {
         let snapshot = self.sheets_mut().decode(&frame.payload)?;
         if snapshot.zone_id != self.zone_id || snapshot.content_revision != self.content_revision {
-            return Err("server zone or world content does not match this client".into());
+            return Err(format!(
+                "the world serves zone {} with content {:016x}, this client expects zone {} with \
+                 content {:016x}: the client and the world host must run the same release",
+                snapshot.zone_id.get(),
+                snapshot.content_revision,
+                self.zone_id.get(),
+                self.content_revision
+            )
+            .into());
         }
         if frame.tick != snapshot.tick {
             return Err("session and zone snapshot ticks disagree".into());
