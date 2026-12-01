@@ -4073,10 +4073,11 @@ pub(crate) mod tests {
         ] {
             let mut invalid = encoded.clone();
             invalid[offset] = value;
-            assert_eq!(
-                decode_canonical_snapshot(&invalid).unwrap_err().to_string(),
-                message,
-                "byte {offset} = {value}"
+            // A protocol ID mismatch goes on to name both IDs.
+            let error = decode_canonical_snapshot(&invalid).unwrap_err().to_string();
+            assert!(
+                error.starts_with(message),
+                "byte {offset} = {value}: {error}"
             );
         }
     }
