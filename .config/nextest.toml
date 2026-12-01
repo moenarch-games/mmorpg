@@ -4,6 +4,19 @@
 # beside the many short tests instead of after them. Higher priority starts earlier (default 0).
 
 [[profile.default.overrides]]
+# The longest single tests of a CI run (#1417, 1.5-5 minutes each on a hosted runner): the native
+# world parity and reference checks (they build the release WASM module for the Pages exporter),
+# the scenery geometry sweep and the Fenford crossing journey. CI splits the tests into nextest
+# partitions, so whichever partition gets one of these starts it first.
+filter = """
+test(~every_world_prop_region_and_day_phase_matches_pages_submitted_content)
+| test(~pages_reference_inventory_covers_current_world_scope)
+| test(~every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_scene)
+| test(~fenford_crossings::across_the_reeds_leads_nell_off_the_island)
+"""
+priority = 70
+
+[[profile.default.overrides]]
 # Whole-journey runs of minutes each. mmorpg-core's integration tests are grouped by theme
 # (#1087), so a former test file is a module of its theme's binary.
 filter = """
