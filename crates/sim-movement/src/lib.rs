@@ -5,6 +5,7 @@
 // No platform-libm float functions in authoritative code (clippy.toml, #1109).
 #![cfg_attr(not(test), warn(clippy::disallowed_methods))]
 
+pub mod approach;
 pub mod climb;
 pub mod roll;
 pub mod surface;
