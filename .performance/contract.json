@@ -913,6 +913,45 @@
       ]
     },
     {
+      "id": "zone-operations-tick",
+      "description": "Operator visibility on one committed tick of a durable zone (#1358): the storage worker records the commit into the zone's operator metrics, and the zone asks the release queue for operator releases. Neither grows with the characters the zone holds; status is computed only when an operator asks.",
+      "dimensions": {
+        "bindings": { "description": "characters the zone's storage worker holds bindings for" },
+        "releases": { "description": "operator release requests pending for the zone" }
+      },
+      "scalePoints": [
+        { "bindings": 16, "releases": 0 },
+        { "bindings": 128, "releases": 0 },
+        { "bindings": 1024, "releases": 0 },
+        { "bindings": 128, "releases": 1 },
+        { "bindings": 128, "releases": 4 }
+      ],
+      "metrics": [
+        {
+          "name": "metric_stores_per_tick",
+          "unit": "atomic stores",
+          "signal": "operation-count",
+          "notes": "operations::OpsWork::metric_stores from ZoneOps::committed; crates/mmorpg-game-server/examples/zone_operations_work.rs.",
+          "budget": { "max": 8 },
+          "growth": [
+            { "dimension": "bindings", "bound": "constant" },
+            { "dimension": "releases", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "release_requests_visited_per_tick",
+          "unit": "requests",
+          "signal": "operation-count",
+          "notes": "ReleaseQueue::visited: none while no release is pending (one atomic load), one per pending request otherwise.",
+          "budget": { "max": 4 },
+          "growth": [
+            { "dimension": "bindings", "bound": "constant" },
+            { "dimension": "releases", "bound": "linear" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "camera-only-frames",
       "description": "Greyhaven client presentation (#645): camera-only frames around a standing viewer over settled static residency build, upload and evict no static scenery, whatever the authored scenery.",
       "dimensions": {
