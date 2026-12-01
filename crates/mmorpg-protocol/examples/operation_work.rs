@@ -64,13 +64,41 @@ fn player(
         caches: std::collections::BTreeSet::new(),
         character: None,
         depths: mmorpg_core::DepthsRecord::default(),
-        physique: mmorpg_core::Physique::NEUTRAL,
+        appearance: mmorpg_core::Appearance::DEFAULT,
     })
 }
 
 /// A zone without content units holding `players`, in ID order.
 fn zone(players: Vec<CanonicalPlayerSnapshot>) -> Result<ZoneSimulation> {
     let empty = ZoneSimulation::with_definition(ZoneId::new(1), ZoneDefinition::default())?;
+    let mut canonical = empty.snapshot()?;
+    canonical.players = players;
+    Ok(ZoneSimulation::from_snapshot(
+        canonical,
+        Arc::clone(empty.content()),
+    )?)
+}
+
+/// [`zone`] with every player a classed Warden, so each projected player has a body and a look
+/// to list (#1371); the content binds the ability catalog classed players need. The unclassed
+/// zone stays the visibility oracle's.
+fn classed_zone(mut players: Vec<CanonicalPlayerSnapshot>) -> Result<ZoneSimulation> {
+    for player in &mut players {
+        player.combat.level = 1;
+        player.combat.health = 1;
+        player.combat.abilities.class = Some(mmorpg_core::ClassChoice {
+            class: mmorpg_core::PlayerClass::Warden,
+            sex: mmorpg_core::Sex::Female,
+        });
+    }
+    let bare = ZoneSimulation::with_definition(ZoneId::new(1), ZoneDefinition::default())?;
+    let content = Arc::new(
+        bare.content()
+            .as_ref()
+            .clone()
+            .with_creature_abilities(Vec::new())?,
+    );
+    let empty = ZoneSimulation::with_content(ZoneId::new(1), content)?;
     let mut canonical = empty.snapshot()?;
     canonical.players = players;
     Ok(ZoneSimulation::from_snapshot(
@@ -115,6 +143,8 @@ fn project(zone: &ZoneSimulation, viewer: u32) -> Result<(usize, usize)> {
 struct Publication {
     /// Entity records each viewer's projection built, in viewer order.
     records: Vec<usize>,
+    /// Looks each viewer's projection listed (#1371), in viewer order.
+    looks: Vec<usize>,
     zone_views_built: usize,
     sheets_built: usize,
 }
@@ -132,6 +162,7 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
         let views = zone.zone_view_builds();
         let mut publication = Publication {
             records: Vec::with_capacity(viewers.len()),
+            looks: Vec::with_capacity(viewers.len()),
             zone_views_built: 0,
             sheets_built: 0,
         };
@@ -150,6 +181,7 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
             publication
                 .records
                 .push(projection.work.entity_records_built);
+            publication.looks.push(projection.work.looks_listed);
             publication.sheets_built += projection.work.sheets_built;
         }
         publication.zone_views_built = usize::try_from(zone.zone_view_builds() - views)?;
@@ -185,9 +217,9 @@ fn project_one_viewer(population: usize, local: usize) -> Result<String> {
     for point in far_points().into_iter().take(population - 1 - local) {
         players.push(player(players.len(), point, 0, 0)?);
     }
-    let mut zone = zone(players)?;
+    let zone = zone(players.clone())?;
     let (tests, visible) = project(&zone, 1)?;
-    let published = publish(&mut zone, &[1])?;
+    let published = publish(&mut classed_zone(players)?, &[1])?;
     Ok(sample(
         &[("population", population), ("local", local)],
         &[
@@ -196,6 +228,7 @@ fn project_one_viewer(population: usize, local: usize) -> Result<String> {
             ("entity_records_built", published.records[0]),
             ("zone_views_built", published.zone_views_built),
             ("sheets_built", published.sheets_built),
+            ("looks_listed", published.looks[0]),
         ],
     ))
 }

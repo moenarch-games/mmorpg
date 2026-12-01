@@ -77,7 +77,7 @@ fn zone_at(positions: &[[i32; 3]], definition: ZoneDefinition) -> ZoneSimulation
             caches: std::collections::BTreeSet::new(),
             character: None,
             depths: mmorpg_core::DepthsRecord::default(),
-            physique: mmorpg_core::Physique::NEUTRAL,
+            appearance: mmorpg_core::Appearance::DEFAULT,
         })
         .collect();
     ZoneSimulation::from_snapshot(canonical, Arc::clone(empty.content())).unwrap()

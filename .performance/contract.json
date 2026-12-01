@@ -89,6 +89,17 @@
           "signal": "operation-count",
           "notes": "Bag, quest, world and waystone sheets built in a warm publication to an unchanged viewer (#1056).",
           "budget": { "max": 0 }
+        },
+        {
+          "name": "looks_listed",
+          "unit": "looks",
+          "signal": "operation-count",
+          "notes": "Public looks the projection lists for its looks sheet (#1371): one per projected classed player, read from the entity records already built, never the zone population; the sheet travels only when it changes.",
+          "budget": { "max": 64 },
+          "growth": [
+            { "dimension": "population", "bound": "constant" },
+            { "dimension": "local", "bound": "linear" }
+          ]
         }
       ]
     },

@@ -778,7 +778,7 @@ impl Codec for CanonicalPlayerSnapshot {
         crate::wire::encode_practice(payload, &player.practice)?;
         crate::character::encode_optional_character(payload, player.character.as_ref())?;
         crate::character::encode_depths_record(payload, player.depths);
-        crate::character::encode_physique(payload, &player.physique);
+        crate::character::encode_appearance(payload, &player.appearance);
         Ok(())
     }
 
@@ -1191,7 +1191,7 @@ impl Codec for CanonicalPlayerSnapshot {
         let practice = crate::wire::decode_practice(payload, offset)?;
         let character = crate::character::decode_optional_character(payload, offset)?;
         let depths = crate::character::decode_depths_record(payload, offset)?;
-        let physique = crate::character::decode_physique(payload, offset)?;
+        let appearance = crate::character::decode_appearance(payload, offset)?;
         Ok(CanonicalPlayerSnapshot {
             quests,
             waystones,
@@ -1201,7 +1201,7 @@ impl Codec for CanonicalPlayerSnapshot {
             practice,
             character,
             depths,
-            physique,
+            appearance,
             chat_ready_at,
             chat,
             player_id,
@@ -3458,11 +3458,17 @@ pub(crate) mod tests {
                     }],
                     character: None,
                     depths: mmorpg_core::DepthsRecord::default(),
-                    // The retired Heavyset vector (#633): legacy values round-trip unchanged.
-                    physique: mmorpg_core::Physique::from_fixed([
-                        7_500, 5_000, 8_500, 6_000, 5_000, 5_000, 5_000, 5_000, 5_000, 5_000, 5_000,
-                    ])
-                    .unwrap(),
+                    appearance: mmorpg_core::Appearance {
+                        // The retired Heavyset vector (#633): legacy values round-trip unchanged.
+                        physique: mmorpg_core::Physique::from_fixed([
+                            7_500, 5_000, 8_500, 6_000, 5_000, 5_000, 5_000, 5_000, 5_000, 5_000,
+                            5_000,
+                        ])
+                        .unwrap(),
+                        hair: mmorpg_core::HairStyle::Long,
+                        hair_colour: mmorpg_core::HairColour::Blond,
+                        face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
+                    },
                 },
                 CanonicalPlayerSnapshot {
                     chat_ready_at: 0,
@@ -3491,7 +3497,7 @@ pub(crate) mod tests {
                     practice: Vec::new(),
                     character: None,
                     depths: mmorpg_core::DepthsRecord::default(),
-                    physique: mmorpg_core::Physique::NEUTRAL,
+                    appearance: mmorpg_core::Appearance::DEFAULT,
                 },
             ],
             creatures: vec![

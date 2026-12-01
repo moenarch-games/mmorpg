@@ -13,11 +13,12 @@ use super::{
     linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
 };
 use mmorpg_core::{ItemId, PlayerClass};
+use mmorpg_presentation::units::appearance::PlayerLook;
 use mmorpg_presentation::units::garments::{
     self, AppearanceCache, Grouping, Library, SourcePrimitive, SourceScene, SourceTarget,
 };
 use mmorpg_presentation::units::imported::{Figure, Hat};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The man's body entry and its files, embedded by `build.rs`; `BODY` is empty without it.
@@ -48,39 +49,156 @@ fn library() -> Option<&'static Library> {
         .as_ref()
 }
 
-/// The man's body with the Ranger's shared clips, cloth chains and sockets, imported once.
-fn body() -> &'static Model {
-    static BODY: OnceLock<Model> = OnceLock::new();
-    BODY.get_or_init(|| {
-        let mut body = Model::parse_with_clips(
-            &bundle_glb(body_bundle::BODY, body_bundle::files()),
-            Kind::Ranger.clips().idle,
-            Some(ranger_clips()),
-            false,
-        )
-        .expect("the embedded body is valid glTF")
-        .with_secondary(ranger_secondary());
-        // The eyebrows' material is the tintable (near-white) hair texture: they follow the
-        // starter hair's brown, as the native hair does and the browser tints both.
-        let appearance: serde_json::Value =
-            serde_json::from_str(body_bundle::APPEARANCE).unwrap_or_default();
-        let brows = &appearance["eyebrows"];
-        let brown = appearance["tints"]
-            .as_array()
-            .and_then(|tints| tints.iter().find(|tint| tint["id"] == "tint.brown"))
-            .and_then(|tint| tint["baseColorFactor"].as_array())
-            .map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap_or(1.) as f32));
-        if brows["followsHairTint"] == true
-            && let Some(brown) = brown
-        {
-            let nodes = super::strings(&brows["nodes"]);
-            body.tint_nodes(
-                Some(&nodes),
-                &super::strings(&brows["tintMaterials"]),
-                brown,
-            );
+/// The woman's body entry, her own hair and their files (#1371); `BODY` is empty without it.
+mod female_body_bundle {
+    include!(concat!(env!("OUT_DIR"), "/female_body_bundle.rs"));
+}
+
+/// One generic body's embedded bundle.
+struct Bundle {
+    body: &'static str,
+    appearance: &'static str,
+    sockets: &'static str,
+    /// The hair the body authors itself (the woman's), `(entry, glTF path)`.
+    hair: &'static [(&'static str, &'static str)],
+    files: fn() -> crate::bundled::Files,
+}
+
+const fn bundle(figure: Figure) -> Bundle {
+    match figure {
+        Figure::Male => Bundle {
+            body: body_bundle::BODY,
+            appearance: body_bundle::APPEARANCE,
+            sockets: body_bundle::SOCKETS,
+            hair: body_bundle::HAIR,
+            files: body_bundle::files,
+        },
+        Figure::Female => Bundle {
+            body: female_body_bundle::BODY,
+            appearance: female_body_bundle::APPEARANCE,
+            sockets: female_body_bundle::SOCKETS,
+            hair: female_body_bundle::HAIR,
+            files: female_body_bundle::files,
+        },
+    }
+}
+
+const fn figure_index(figure: Figure) -> usize {
+    match figure {
+        Figure::Male => 0,
+        Figure::Female => 1,
+    }
+}
+
+/// `figure`'s body `humanoid-appearance`: eyebrows, tints, face options and physique controls.
+pub(in crate::presentation) fn descriptor(figure: Figure) -> &'static serde_json::Value {
+    static DESCRIPTORS: [OnceLock<serde_json::Value>; 2] = [const { OnceLock::new() }; 2];
+    DESCRIPTORS[figure_index(figure)]
+        .get_or_init(|| serde_json::from_str(bundle(figure).appearance).unwrap_or_default())
+}
+
+/// `figure`'s body `humanoid-sockets`: where its weapons, headwear and hair sit (#1371).
+pub(in crate::presentation) fn sockets(figure: Figure) -> Option<&'static serde_json::Value> {
+    static SOCKETS: [OnceLock<Option<serde_json::Value>>; 2] = [const { OnceLock::new() }; 2];
+    SOCKETS[figure_index(figure)]
+        .get_or_init(|| serde_json::from_str(bundle(figure).sockets).ok())
+        .as_ref()
+}
+
+/// The scale `figure`'s held and carried items take about their grips (#1371): the shared
+/// `appearance::held_item_scale` of the body's descriptor, so they keep the man's world size on
+/// the woman's body, drawn at the one player stature. 1 for the man.
+pub(in crate::presentation) fn held_scale(figure: Figure) -> f32 {
+    match figure {
+        Figure::Male => 1.,
+        Figure::Female => {
+            mmorpg_presentation::units::appearance::held_item_scale(descriptor(figure))
         }
-        body
+    }
+}
+
+/// The embedded files of `figure`'s body bundle.
+pub(in crate::presentation) fn body_files(figure: Figure) -> crate::bundled::Files {
+    (bundle(figure).files)()
+}
+
+/// The glTF path of the hair `entry` `figure`'s body authors itself (the woman's long hair).
+pub(in crate::presentation) fn body_hair(figure: Figure, entry: &str) -> Option<&'static str> {
+    bundle(figure)
+        .hair
+        .iter()
+        .find(|(key, _)| *key == entry)
+        .map(|(_, path)| *path)
+}
+
+/// `figure`'s generic body with its figure's shared clips, cloth chains and sockets, imported
+/// once; None when its release was not fetched. The man plays the Ranger's clips, the woman the
+/// female figure's (#1371), both by joint name on the one humanoid rig.
+fn body(figure: Figure) -> Option<&'static Model> {
+    static BODIES: [OnceLock<Option<Model>>; 2] = [const { OnceLock::new() }; 2];
+    BODIES[figure_index(figure)]
+        .get_or_init(|| {
+            let bundle = bundle(figure);
+            if bundle.body.is_empty() {
+                return None;
+            }
+            let (clips, secondary) = match figure {
+                Figure::Male => (ranger_clips(), ranger_secondary()),
+                Figure::Female => (
+                    super::residents::clips(figure),
+                    super::residents::secondary(figure),
+                ),
+            };
+            let mut body = Model::parse_with_clips(
+                &bundle_glb(bundle.body, (bundle.files)()),
+                Kind::Ranger.clips().idle,
+                Some(clips),
+                false,
+            )
+            .expect("the embedded body is valid glTF")
+            .with_secondary(secondary);
+            // Both player bodies stand at the one player stature (#1370): the woman's is lifted by one
+            // over her `ofMale`, and her held items take it back ([`held_scale`]).
+            body.lift = 1. / held_scale(figure);
+            Some(body)
+        })
+        .as_ref()
+}
+
+/// The linear colour of `figure`'s hair tint `tint` (`tint.brown`).
+pub(in crate::presentation) fn tint_colour(figure: Figure, tint: &str) -> Option<[f32; 3]> {
+    descriptor(figure)["tints"]
+        .as_array()
+        .and_then(|tints| tints.iter().find(|candidate| candidate["id"] == tint))
+        .and_then(|tint| tint["baseColorFactor"].as_array())
+        .map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap_or(1.) as f32))
+}
+
+/// `body` shaped and coloured for `look` (#1371): the face options and cosmetic morphs baked in,
+/// and the eyebrows (the tintable near-white hair texture) in the hair colour, as the browser
+/// tints them.
+fn shaped(body: &Model, look: &PlayerLook) -> Model {
+    let mut model = body.clone();
+    let descriptor = descriptor(look.figure);
+    model.morph(None, &look.morph_weights(descriptor));
+    let brows = &descriptor["eyebrows"];
+    if brows["followsHairTint"] == true
+        && let Some(colour) = tint_colour(look.figure, look.tint())
+    {
+        let nodes = super::strings(&brows["nodes"]);
+        model.tint_nodes(
+            Some(&nodes),
+            &super::strings(&brows["tintMaterials"]),
+            colour,
+        );
+    }
+    model
+}
+
+/// FNV-1a of `text`: stable across runs, to fold a look into a merge key.
+fn fxhash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
@@ -266,26 +384,36 @@ pub(in crate::presentation) fn work() -> garments::CacheWork {
 
 /// A player of class `class` (None: unclassed) with the armour `drops` equipped (the viewer's,
 /// head to feet) dressed from the library under the viewer's headwear choice `hat` (None for
-/// everyone else): the man's body wearing the merged garments. None when the class or a drop
-/// is not in the library or the body or kit is missing.
+/// everyone else) in its resolved `look` (#1371): the man's or the woman's body, shaped and
+/// coloured for the look, wearing the merged garments. None when the class or a drop is not in
+/// the library or the body or kit is missing.
 pub(in crate::presentation) fn dressed(
     class: Option<PlayerClass>,
     drops: [Option<ItemId>; 4],
     hat: Option<Option<Hat>>,
+    look: PlayerLook,
 ) -> Option<Dressed> {
     // Each ask resolves once: a frame then costs one lookup per player, not a resolve.
-    type Ask = (Option<u8>, [Option<u32>; 4], Option<Option<&'static str>>);
+    type Ask = (
+        Option<u8>,
+        [Option<u32>; 4],
+        Option<Option<&'static str>>,
+        PlayerLook,
+    );
     static ASKED: OnceLock<Mutex<HashMap<Ask, Option<Dressed>>>> = OnceLock::new();
     let ask = (
         class.map(PlayerClass::code),
         drops.map(|drop| drop.map(ItemId::get)),
         hat.map(|hat| hat.map(Hat::name)),
+        look,
     );
     let mut asked = ASKED
         .get_or_init(Mutex::default)
         .lock()
         .expect("the dressed looks are not poisoned");
-    *asked.entry(ask).or_insert_with(|| dress(class, drops, hat))
+    *asked
+        .entry(ask)
+        .or_insert_with(|| dress(class, drops, hat, &look))
 }
 
 /// Resolves and merges (or finds in the cache) the look [`dressed`] asks for.
@@ -293,13 +421,20 @@ fn dress(
     class: Option<PlayerClass>,
     drops: [Option<ItemId>; 4],
     hat: Option<Option<Hat>>,
+    look: &PlayerLook,
 ) -> Option<Dressed> {
     let library = library()?;
+    let body = body(look.figure)?;
     let worn = garments::items::player_wardrobe(class, drops.into_iter().flatten(), hat)?;
-    let resolved = garments::resolve(library, Figure::Male, &worn, &BTreeMap::new()).ok()?;
+    // The garments take the body's build morphs (bust, glutes); the face is the body's own.
+    let build = look.build_weights(descriptor(look.figure));
+    let resolved = garments::resolve(library, look.figure, &worn, &build).ok()?;
+    // The body's face, morphs and eyebrow colour are the look's too: one merged model per
+    // garments and look.
+    let key = garments::AppearanceKey(resolved.key().0.rotate_left(17) ^ fxhash(&look.key()));
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
     let dressed = cache
-        .get_or_merge(resolved.key(), || {
+        .get_or_merge(key, || {
             let first = resolved
                 .garments
                 .first()
@@ -313,7 +448,7 @@ fn dress(
                 Grouping::FamilyLayer,
             )
             .map_err(|error| eprintln!("The garment library could not dress a player: {error}"))?;
-            let mut model = body().clone();
+            let mut model = shaped(body, look);
             model.primitives.retain(|primitive| {
                 primitive
                     .node
@@ -398,8 +533,169 @@ fn dress(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presentation::skinned::Equipment;
 
     const NO_DROPS: [Option<ItemId>; 4] = [None; 4];
+
+    /// The default look on the man's body.
+    fn man() -> PlayerLook {
+        PlayerLook::resolve(mmorpg_core::Sex::Male, None)
+    }
+
+    /// A player of the female body base is dressed on the woman's body (#1371), her look baked
+    /// in: her own model, the face and build morphs moving its rest shape, her long hair on her
+    /// own head socket in the chosen colour; another look is another merge.
+    #[test]
+    fn a_woman_wears_the_library_on_her_own_body_in_her_look() {
+        if library().is_none() || body(Figure::Female).is_none() {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the humanoid bodies or garment library are not fetched: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the woman's body or the garment library is not fetched");
+            return;
+        }
+        let look = |hair, morphs| {
+            PlayerLook::resolve(
+                mmorpg_core::Sex::Female,
+                Some(&mmorpg_core::AppearanceView {
+                    hair,
+                    hair_colour: mmorpg_core::HairColour::Blond,
+                    face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
+                    morphs,
+                }),
+            )
+        };
+        let shaped_look = look(mmorpg_core::HairStyle::Long, [255, 128, 0, 200]);
+        let plain = PlayerLook::resolve(mmorpg_core::Sex::Female, None);
+        let woman = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None), shaped_look)
+            .expect("the woman is dressed");
+        let default = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None), plain)
+            .expect("her default look is dressed");
+        let man = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None), man())
+            .expect("the man is dressed");
+        assert!(!std::ptr::eq(woman.model, man.model), "her own body");
+        assert!(!std::ptr::eq(woman.model, default.model), "her own look");
+        assert!(
+            (woman.model.height - man.model.height).abs() > 0.01,
+            "the woman's body, not the man's: {} vs {}",
+            woman.model.height,
+            man.model.height
+        );
+        let moved = woman
+            .model
+            .primitives
+            .iter()
+            .zip(&default.model.primitives)
+            .any(|(a, b)| a.positions != b.positions);
+        assert!(moved, "the face and build morphs move her rest shape");
+        let hair = Equipment::player_hair(&shaped_look).expect("her long hair is embedded");
+        assert_eq!(hair.items.len(), 1);
+        assert!(Equipment::player_hair(&look(mmorpg_core::HairStyle::Bald, [128; 4])).is_none());
+        assert!(
+            Equipment::player_hair(&look(mmorpg_core::HairStyle::Buzzed, [128; 4]))
+                .is_some_and(|buzzed| std::ptr::eq(buzzed, hair)),
+            "a style her body lacks shows her long hair"
+        );
+    }
+
+    /// Her weapons, throwables and carried loads keep the man's world size (#1370, #1371): her
+    /// body is drawn at the one player stature, lifted against his, and her held items take that
+    /// lift back about their grips by the shared `held_item_scale`, as the browser's do. Headwear
+    /// follows her body.
+    #[test]
+    fn her_held_items_keep_the_mans_world_size() {
+        use mmorpg_presentation::units::{chores::Chore, imported::Loadout, kit::Frame};
+        let (Some(man), Some(woman)) = (body(Figure::Male), body(Figure::Female)) else {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the humanoid bodies are not fetched: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the humanoid bodies are not fetched");
+            return;
+        };
+        let of_male = held_scale(Figure::Female);
+        assert!((of_male - 0.93).abs() < 0.01, "her ofMale: {of_male}");
+        assert!(
+            (woman.height / man.height - of_male).abs() < 0.02,
+            "she is drawn lifted by one over ofMale: {} vs {of_male}",
+            woman.height / man.height
+        );
+        let root = Frame {
+            p: [0.; 3],
+            q: [0., 0., 0., 1.],
+        };
+        // The world scale of a socket's item on a body: the placement's times the socket's.
+        let length = |m: &[f32; 16]| (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt();
+        let world = |model: &Model, socket: &three_d_animation::Mat4| {
+            length(&model.placement(root, 1.8).elements) * length(&socket.elements)
+        };
+        let same = |a: f32, b: f32, what: &str| {
+            assert!((a / b - 1.).abs() < 0.025, "{what}: hers {a} vs his {b}");
+        };
+        let identity = three_d_animation::Mat4::IDENTITY;
+        same(
+            woman.height * world(woman, &identity),
+            man.height * world(man, &identity),
+            "she stands at the one player stature",
+        );
+        for loadout in [
+            Loadout::SwordAndShield,
+            Loadout::TwinDaggers,
+            Loadout::BowAndQuiver,
+        ] {
+            let (hers, his) = (
+                Equipment::loadout_on(Figure::Female, loadout),
+                Equipment::loadout_on(Figure::Male, loadout),
+            );
+            for ((_, _, her), (_, _, him)) in hers.items.iter().zip(&his.items) {
+                same(world(woman, her), world(man, him), loadout.name());
+            }
+            for (her, him) in hers.stowed.iter().zip(&his.stowed) {
+                if let (Some((_, her)), Some((_, him))) = (her, him) {
+                    same(world(woman, her), world(man, him), "stowed");
+                }
+            }
+        }
+        let daggers = Equipment::loadout_on(Figure::Female, Loadout::TwinDaggers);
+        let thrown = daggers.throwables.as_ref().expect("the Rogue throws");
+        let his = Equipment::loadout_on(Figure::Male, Loadout::TwinDaggers)
+            .throwables
+            .as_ref()
+            .expect("the Rogue throws");
+        same(
+            world(woman, &thrown.hand.1),
+            world(man, &his.hand.1),
+            "thrown",
+        );
+        let sack = Chore {
+            item: "equipment.load.sack",
+            socket: "chest.carry",
+            idle: None,
+            walk: None,
+        };
+        let (Some(her_load), Some(his_load)) = (
+            Equipment::player_chore(Figure::Female, sack),
+            Equipment::player_chore(Figure::Male, sack),
+        ) else {
+            panic!("both bodies carry the sack");
+        };
+        same(
+            world(woman, &her_load.items[0].2),
+            world(man, &his_load.items[0].2),
+            "carried load",
+        );
+        // Headwear follows her body: lifted with her head, not taken back.
+        let cap = Equipment::headwear_on(Figure::Female, Hat::Cap).expect("the cap");
+        let his_cap = Equipment::headwear_on(Figure::Male, Hat::Cap).expect("the cap");
+        let ratio = world(woman, &cap.items[0].2) / world(man, &his_cap.items[0].2);
+        assert!(
+            (ratio * of_male - 1.).abs() < 0.025,
+            "her cap follows her head: {ratio}"
+        );
+    }
 
     /// The Ranger on the man's body: the garments' families drawn as a few primitives instead
     /// of the covered regions, merged once per look and shared after.
@@ -417,22 +713,28 @@ mod tests {
         }
         // Advisory only (no timing gates correctness): a look's first merge, its scenes and
         // textures decoded already, is the cost of an equipment change.
-        let _ = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(Some(Hat::Cap)));
+        let _ = dressed(
+            Some(PlayerClass::Ranger),
+            NO_DROPS,
+            Some(Some(Hat::Cap)),
+            man(),
+        );
         let started = std::time::Instant::now();
-        let hooded =
-            dressed(Some(PlayerClass::Ranger), NO_DROPS, None).expect("the Ranger is dressed");
+        let hooded = dressed(Some(PlayerClass::Ranger), NO_DROPS, None, man())
+            .expect("the Ranger is dressed");
         eprintln!(
             "garment re-merge: {:.2} ms",
             started.elapsed().as_secs_f64() * 1e3
         );
-        let again =
-            dressed(None, NO_DROPS, Some(Some(Hat::Hood))).expect("the unclassed look is dressed");
+        let again = dressed(None, NO_DROPS, Some(Some(Hat::Hood)), man())
+            .expect("the unclassed look is dressed");
         assert!(
             std::ptr::eq(hooded.model, again.model),
             "one look, one merge"
         );
         assert!(hooded.hair_forced_off);
-        let bare = dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None)).expect("bare-headed");
+        let bare =
+            dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None), man()).expect("bare-headed");
         assert!(!bare.hair_forced_off);
         // Three looks (capped, hooded, bare-headed), each merged at most once whatever asked first.
         assert!(work().merges <= 3);
@@ -519,15 +821,18 @@ mod tests {
                     for drop in std::iter::once(None).chain(drops.iter().copied().map(Some)) {
                         let worn = garments::items::player_wardrobe(class, drop, hat)
                             .expect("every drop has a library look");
-                        if let Err(error) =
-                            garments::resolve(library, figure, &worn, &BTreeMap::new())
-                        {
+                        if let Err(error) = garments::resolve(
+                            library,
+                            figure,
+                            &worn,
+                            &std::collections::BTreeMap::new(),
+                        ) {
                             panic!("{class:?} {figure:?} {hat:?} {drop:?}: {error}");
                         }
                     }
                 }
             }
-            let dressed = dressed(class, NO_DROPS, None)
+            let dressed = dressed(class, NO_DROPS, None, man())
                 .unwrap_or_else(|| panic!("the man dresses as {class:?}"));
             let garments = dressed
                 .model
@@ -542,6 +847,6 @@ mod tests {
             assert!(garments > 0, "{class:?} wears garments");
         }
         let plate = [None, Some(ItemId::new(16)), None, Some(ItemId::new(18))];
-        assert!(dressed(Some(PlayerClass::Ranger), plate, None).is_some());
+        assert!(dressed(Some(PlayerClass::Ranger), plate, None, man()).is_some());
     }
 }

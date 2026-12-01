@@ -53,7 +53,7 @@ import {
 } from "./character-roster";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizePhysique, entryPreview, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabDefinitions, appearanceFromSave, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizeAppearance, customizePhysique, entryPreview, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { loadPendingPhysique, neutralPhysique, PhysiqueEditor, physiqueLook, savePendingPhysique, type PhysiqueModel } from "./physique";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -963,6 +963,46 @@ function applyAppearance(nextAppearance: CharacterAppearance, change: string) {
   } catch {
     saveStatus.textContent = `${change} · browser storage is unavailable, so this look lasts for this visit`;
   }
+  // The character record holds the look (#1371): a stored local character takes the edit now; online, the next entry
+  // sends it as the session's own edit.
+  const look = lookBytes(characterAppearance);
+  if (look && localCharacters && !chosenServer() && !arenaEntry.selected) {
+    void customizeAppearance(localCharacters, selectedCharacter().id, look).catch((error: unknown) => {
+      saveStatus.textContent = `${change} · the character record could not take it: ${errorMessage(error)}`;
+    });
+  }
+}
+
+/**
+ * The page's look as appearance bytes (#1371): the saved hairstyle, colour and face with `values` (fixed-point physique),
+ * by default the physique the editor last saved. Null before the WASM module loaded or for an unreadable save.
+ */
+function lookBytes(appearance: CharacterAppearance, values?: readonly number[] | null): Uint8Array | null {
+  if (!physique) { return null; }
+  try {
+    return appearanceFromSave(appearance.hair, appearance.hairColor, appearance.face, values ?? physique.editor.savedValues);
+  } catch (error) {
+    console.warn("The saved look could not be read; the record keeps its own.", error);
+    return null;
+  }
+}
+
+/** The look last sent to a host for a character (#1371), so an online entry sends only an edit made since. */
+const LOOK_SENT_PREFIX = "mmorpg.appearance-sent.v1.";
+const hexOf = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/** `look` if it changed since it last reached a host for `characterId`, else null. */
+function unsentLook(characterId: string, look: Uint8Array | null): Uint8Array | null {
+  if (!look) { return null; }
+  try {
+    return browserStorage()?.getItem(LOOK_SENT_PREFIX + characterId) === hexOf(look) ? null : look;
+  } catch {
+    return look;
+  }
+}
+
+function markLookSent(characterId: string, look: Uint8Array): void {
+  try { browserStorage()?.setItem(LOOK_SENT_PREFIX + characterId, hexOf(look)); } catch { /* sent again next time */ }
 }
 
 function renderRoster(): void {
@@ -1993,7 +2033,13 @@ async function enterWorld(): Promise<void> {
     const entryCharacter = arenaEntry.selected ? arenaEntry.character(character) : character;
     // A never-stored local character is created with its confirmed physique (#634).
     const pending = target === world ? pendingPhysique(entryCharacter.id) : null;
-    await target.source.join({ ...(entryCharacter.name ? { name: entryCharacter.name } : {}), id: entryCharacter.id, classId: entryCharacter.classId, sex: entryCharacter.sex, ...(pending ? { physique: pending } : {}) });
+    // The look (#1371): locally it creates a new character and migrates an old save once; online it goes out only when
+    // edited since it last reached a host. Battle Royale keeps its own entry.
+    const savedLook = arenaEntry.selected ? null : savedAppearance(character);
+    const saved = savedLook ? lookBytes(savedLook, pending) : null;
+    const look = server ? unsentLook(entryCharacter.id, saved) : saved;
+    await target.source.join({ ...(entryCharacter.name ? { name: entryCharacter.name } : {}), id: entryCharacter.id, classId: entryCharacter.classId, sex: entryCharacter.sex, ...(pending ? { physique: pending } : {}), ...(look ? { look } : {}) });
+    if (server && look) { markLookSent(entryCharacter.id, look); }
     markStartup("joined");
   } catch (error) {
     console.error(error);

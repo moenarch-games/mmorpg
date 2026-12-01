@@ -40,6 +40,9 @@ for a TypeScript-owned position and waystone flag; those controls are gone.
   [character creation](CHARACTER_CREATION.md);
 - **Appearance** (headwear, hair, hair colour, face) saves on every change in character
   selection (#1331, Atlas 6.4.i1331), under `mmorpg.preview-character.v1.<characterId>`;
+  the character record holds the durable look (hair, colour, face and body shape, #1371) and
+  takes each change too; an old save migrates into a record stored before the look once
+  ([character creation](CHARACTER_CREATION.md));
 - old checkpoints under `mmorpg.offline-demo.v1.<characterId>` are neither read nor
   written nor migrated. Their bytes are left untouched, and a character ID that still
   has one, or a stored character entry, is never issued to a new character.

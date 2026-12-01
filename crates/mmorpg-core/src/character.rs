@@ -30,7 +30,7 @@ use crate::{
 /// (`mmorpg_protocol::decode_character_record`) also reads each earlier schema it lists,
 /// filling the fields that schema lacked with their starting values; a record of any other
 /// schema is rejected rather than reinterpreted.
-pub const CHARACTER_RECORD_SCHEMA_VERSION: u16 = 0x1f36;
+pub const CHARACTER_RECORD_SCHEMA_VERSION: u16 = 0x8c0e;
 
 /// Longest [`CharacterId`] in bytes.
 pub const MAX_CHARACTER_ID_BYTES: usize = 64;
@@ -109,8 +109,9 @@ pub struct CharacterRecord {
     /// Running cooldowns in ability order.
     pub cooldowns: Vec<Cooldown>,
     pub location: CharacterLocation,
-    /// Physique sliders (#633); records saved before physique load neutral.
-    pub physique: crate::Physique,
+    /// Cosmetic appearance (#1371): physique morphs, hair and face; records saved before a
+    /// part of it load that part at its default.
+    pub appearance: crate::Appearance,
 }
 
 /// The durable receipts a character holds for its Redbrand Depths runs (#404 part 3), written in
@@ -214,7 +215,7 @@ impl ZoneSimulation {
                 position: [position.x, position.y, position.z],
                 facing: player.facing,
             },
-            physique: player.physique,
+            appearance: player.appearance,
         })
     }
 
@@ -297,7 +298,7 @@ impl ZoneSimulation {
         state.depths = record.depths.into();
         // The explicit migration to cosmetic-only appearance (#1370): retired physique values
         // neutral, and legacy health capped at the fixed maximum, never raised.
-        state.physique = record.physique.cosmetic();
+        state.appearance = record.appearance.cosmetic();
         state.character = Some(record.character_id.clone());
         state.health = record.health.min(crate::equipment::max_health(
             record.level,

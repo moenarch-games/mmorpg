@@ -5,8 +5,8 @@
 //! depths record (`thorn_defeated` u8, receipt run u64, credited u8, drops u8) ·
 //! health u32 · resource u16 · resource ticks u16 · mana delay u16 · global
 //! cooldown u16 · cooldown count u8 · (ability u32 · remaining u16)* · zone
-//! u32 · position 3 × i32 · facing u16 · physique · discovered areas · opened caches · sword
-//! mastery (level u8, progress u16)`, big-endian (physique: see [`encode_physique`]; quest log:
+//! u32 · position 3 × i32 · facing u16 · appearance · discovered areas · opened caches · sword
+//! mastery (level u8, progress u16)`, big-endian (appearance: see [`encode_appearance`]; quest log:
 //! turned-in quest count u16 and IDs, then entries; waystones, discovered areas and opened
 //! caches: count u16 and IDs). Every content ID is a `u32` (#882). The decoder is strict:
 //! another version or schema, a truncated or over-long payload or an invalid
@@ -14,9 +14,10 @@
 //! zone admits the record.
 
 use mmorpg_core::{
-    AbilityId, CHARACTER_RECORD_SCHEMA_VERSION, CharacterId, CharacterLocation, CharacterRecord,
-    ClassChoice, Cooldown, DepthsRecord, MAX_CHARACTER_ID_BYTES, MAX_COOLDOWNS, PHYSIQUE_PARAMS,
-    Physique, QuestLog, WaystoneId, WaystoneSet, ZoneId,
+    AbilityId, Appearance, CHARACTER_RECORD_SCHEMA_VERSION, CharacterId, CharacterLocation,
+    CharacterRecord, ClassChoice, Cooldown, DepthsRecord, FACE_FEATURES, Face, HairColour,
+    HairStyle, MAX_CHARACTER_ID_BYTES, MAX_COOLDOWNS, PHYSIQUE_PARAMS, Physique, QuestLog,
+    WaystoneId, WaystoneSet, ZoneId,
 };
 
 use crate::ProtocolError;
@@ -76,7 +77,7 @@ pub fn encode_character_record(record: &CharacterRecord) -> Result<Vec<u8>, Prot
         payload.extend_from_slice(&component.to_be_bytes());
     }
     payload.extend_from_slice(&location.facing.to_be_bytes());
-    encode_physique(&mut payload, &record.physique);
+    encode_appearance(&mut payload, &record.appearance);
     crate::wire::encode_discoveries(&mut payload, &record.discoveries)?;
     crate::wire::encode_caches(&mut payload, &record.caches)?;
     crate::wire::encode_mastery(&mut payload, record.mastery);
@@ -93,14 +94,19 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     let schema = u16::from_be_bytes(take(payload, offset)?);
     let has_outcomes = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_SPEAR_SCHEMA_VERSION
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_APPEARANCE_SCHEMA_VERSION | PRE_SPEAR_SCHEMA_VERSION
     );
-    let has_spear = schema == CHARACTER_RECORD_SCHEMA_VERSION;
+    let has_spear = matches!(
+        schema,
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_APPEARANCE_SCHEMA_VERSION
+    );
+    let has_look = schema == CHARACTER_RECORD_SCHEMA_VERSION;
     let (has_physique, quest_set, wide_ids, has_discoveries, has_caches, has_mastery) = match schema
     {
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_SPEAR_SCHEMA_VERSION | PRE_OUTCOME_SCHEMA_VERSION => {
-            (true, true, true, true, true, true)
-        }
+        CHARACTER_RECORD_SCHEMA_VERSION
+        | PRE_APPEARANCE_SCHEMA_VERSION
+        | PRE_SPEAR_SCHEMA_VERSION
+        | PRE_OUTCOME_SCHEMA_VERSION => (true, true, true, true, true, true),
         PRE_MASTERY_SCHEMA_VERSION => (true, true, true, true, true, false),
         PRE_CACHE_SCHEMA_VERSION => (true, true, true, true, false, false),
         PRE_DISCOVERY_SCHEMA_VERSION => (true, true, true, false, false, false),
@@ -187,6 +193,15 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     } else {
         Physique::NEUTRAL
     };
+    // Records saved before #1371 kept hair and face in the browser alone: the default look.
+    let appearance = if has_look {
+        decode_look(payload, offset, physique)?
+    } else {
+        Appearance {
+            physique,
+            ..Appearance::DEFAULT
+        }
+    };
     let discoveries = if has_discoveries {
         crate::wire::decode_discoveries(payload, offset)?
     } else {
@@ -232,9 +247,14 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
             position,
             facing,
         },
-        physique,
+        appearance,
     })
 }
+
+/// The record schema before the durable look (#1371): hair and face lived in the browser's own
+/// saves. Such records still load with the default look (the browser migrates its save into the
+/// record, docs/CHARACTER_CREATION.md); they are written again in the current schema.
+const PRE_APPEARANCE_SCHEMA_VERSION: u16 = 0x1f36;
 
 /// The record schema before spear mastery (#915): its mastery is the sword's alone. Such
 /// records still load with an untrained spear; they are written again in the current schema.
@@ -307,6 +327,75 @@ pub(crate) fn decode_physique(
         *value = u16::from_be_bytes(take(payload, offset)?);
     }
     Physique::from_fixed(values).map_err(|_| ProtocolError::new("physique value is out of range"))
+}
+
+/// The cosmetic appearance (#1371): the physique ([`encode_physique`]), then the look: `hair u8 ·
+/// hair colour u8 · face count u8 · face count × option u8`, each a stable code of
+/// [`mmorpg_core::Appearance`]. A shorter face list leaves the missing features at their
+/// defaults; an unknown code or more features than the catalogue has fail closed.
+pub(crate) fn encode_appearance(payload: &mut Vec<u8>, appearance: &Appearance) {
+    encode_physique(payload, &appearance.physique);
+    payload.push(appearance.hair.code());
+    payload.push(appearance.hair_colour.code());
+    let face = appearance.face.codes();
+    // Four features: always fits.
+    #[allow(clippy::cast_possible_truncation)]
+    payload.push(face.len() as u8);
+    payload.extend_from_slice(&face);
+}
+
+/// An appearance alone in its record layout ([`encode_appearance`]): the form the browser
+/// page hands its edited look to `mmorpg-wasm` in.
+#[must_use]
+pub fn encode_appearance_bytes(appearance: &Appearance) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(1 + 2 * PHYSIQUE_PARAMS + 3 + FACE_FEATURES);
+    encode_appearance(&mut bytes, appearance);
+    bytes
+}
+
+/// The appearance [`encode_appearance_bytes`] wrote; anything else, an unknown option code or
+/// trailing bytes, fails closed.
+pub fn decode_appearance_bytes(bytes: &[u8]) -> Result<Appearance, ProtocolError> {
+    let offset = &mut 0;
+    let appearance = decode_appearance(bytes, offset)?;
+    crate::wire::ensure_fully_consumed(bytes, *offset)?;
+    Ok(appearance)
+}
+
+pub(crate) fn decode_appearance(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<Appearance, ProtocolError> {
+    let physique = decode_physique(payload, offset)?;
+    decode_look(payload, offset, physique)
+}
+
+/// The look after a decoded `physique`: see [`encode_appearance`].
+fn decode_look(
+    payload: &[u8],
+    offset: &mut usize,
+    physique: Physique,
+) -> Result<Appearance, ProtocolError> {
+    let unknown = || ProtocolError::new("appearance option is unknown");
+    let hair = HairStyle::from_code(read_u8(payload, offset)?).ok_or_else(unknown)?;
+    let hair_colour = HairColour::from_code(read_u8(payload, offset)?).ok_or_else(unknown)?;
+    let count = decode_u8_count(
+        payload,
+        offset,
+        FACE_FEATURES,
+        "appearance has too many face features",
+    )?;
+    let mut codes = Face::DEFAULT.codes();
+    for code in codes.iter_mut().take(count) {
+        *code = read_u8(payload, offset)?;
+    }
+    let face = Face::from_codes(codes).map_err(|_| unknown())?;
+    Ok(Appearance {
+        physique,
+        hair,
+        hair_colour,
+        face,
+    })
 }
 
 /// `thorn_defeated` u8 · receipt run u64 · credited u8 · drops u8.

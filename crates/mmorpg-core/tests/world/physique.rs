@@ -27,7 +27,7 @@ fn veteran(sex: Sex, physique: Physique, health: u32) -> ZoneSimulation {
     state.players[0].combat.level = 10;
     state.players[0].combat.experience = 0;
     state.players[0].combat.health = health;
-    state.players[0].physique = physique;
+    state.players[0].appearance.physique = physique;
     ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap()
 }
 
@@ -93,7 +93,7 @@ fn body_choice_and_physique_leave_health_damage_movement_and_reach_identical() {
         }
         let mut state = zone.snapshot().unwrap();
         // Everything but the appearance fields themselves must match.
-        state.players[0].physique = Physique::NEUTRAL;
+        state.players[0].appearance.physique = Physique::NEUTRAL;
         state.players[0].combat.abilities.class = None;
         runs.push((sex, physique, before, stats(&zone), state));
     }
@@ -146,7 +146,7 @@ fn legacy_characters_migrate_without_losing_progress_or_a_free_heal() {
         .capture_character(PLAYER, CharacterId::new("legacy").unwrap())
         .unwrap();
     record.health = 189;
-    record.physique = every(PHYSIQUE_SCALE);
+    record.appearance.physique = every(PHYSIQUE_SCALE);
     let mut admitted =
         ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
     admitted.admit_character(PLAYER, &record).unwrap();
@@ -154,14 +154,14 @@ fn legacy_characters_migrate_without_losing_progress_or_a_free_heal() {
     assert_eq!(state.players[0].combat.level, 10, "progress is kept");
     assert_eq!(state.players[0].combat.health, 185, "capped, not refused");
     assert_eq!(
-        state.players[0].physique,
+        state.players[0].appearance.physique,
         every(PHYSIQUE_SCALE).cosmetic(),
         "retired values reset to neutral"
     );
 
     // Saved under the retired −2 % and wounded: 150 of 181 stays 150, never healed.
     record.health = 150;
-    record.physique = every(0);
+    record.appearance.physique = every(0);
     let mut lowered =
         ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
     lowered.admit_character(PLAYER, &record).unwrap();

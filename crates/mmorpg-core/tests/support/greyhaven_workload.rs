@@ -194,7 +194,7 @@ pub fn initial_zone(fixture: Fixture) -> Result<ZoneSimulation, Box<dyn Error>> 
             caches: std::collections::BTreeSet::new(),
             character: None,
             depths: mmorpg_core::DepthsRecord::default(),
-            physique: mmorpg_core::Physique::NEUTRAL,
+            appearance: mmorpg_core::Appearance::DEFAULT,
         });
     }
     Ok(ZoneSimulation::from_snapshot(state, content)?)

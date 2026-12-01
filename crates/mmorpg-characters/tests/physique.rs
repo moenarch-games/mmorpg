@@ -54,7 +54,7 @@ fn physique_survives_create_save_reload_reconnect_and_edit() {
     first.customize_physique(1, custom()).unwrap();
     let created = first.capture_character(1, character.clone()).unwrap();
     assert_eq!(
-        created.physique,
+        created.appearance.physique,
         custom().cosmetic(),
         "retired sliders held neutral (#1370)"
     );
@@ -85,7 +85,7 @@ fn physique_survives_create_save_reload_reconnect_and_edit() {
         .unwrap()
         .unwrap()
         .record;
-    assert_eq!(reloaded.physique, edited);
+    assert_eq!(reloaded.appearance.physique, edited);
     assert_eq!(reloaded.class, loaded.class);
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -162,7 +162,7 @@ fn legacy_bytes(record: &CharacterRecord, schema: u16) -> Vec<u8> {
     }
     bytes.extend_from_slice(&location.facing.to_be_bytes());
     if schema != PRE_PHYSIQUE {
-        let values = record.physique.fixed();
+        let values = record.appearance.physique.fixed();
         bytes.push(byte(u32::try_from(values.len()).unwrap()));
         for value in values {
             bytes.extend_from_slice(&value.to_be_bytes());
@@ -186,13 +186,13 @@ fn older_records_load_neutral_and_keep_everything_else() {
         .capture_character(1, CharacterId::new("before-physique").unwrap())
         .unwrap();
     let mut customized = record.clone();
-    customized.physique = custom();
+    customized.appearance.physique = custom();
 
     let legacy = decode_character_record(&legacy_bytes(&customized, PRE_PHYSIQUE)).unwrap();
-    assert_eq!(legacy.physique, Physique::NEUTRAL);
+    assert_eq!(legacy.appearance.physique, Physique::NEUTRAL);
     assert_eq!(
         CharacterRecord {
-            physique: customized.physique,
+            appearance: customized.appearance,
             ..legacy.clone()
         },
         customized
@@ -201,18 +201,21 @@ fn older_records_load_neutral_and_keep_everything_else() {
     // A shorter physique list (five sliders) leaves the rest neutral; values past 1.0 and more
     // than eleven values fail closed.
     let bytes = encode_character_record(&customized).unwrap();
-    // The discovered areas (#916) and opened caches (#913) follow the physique: a u16 count and
-    // a u32 per entry each; then the sword and spear mastery (#915): a u8 level and a u16
-    // progress each.
-    let after = 4 + 4 * (customized.discoveries.len() + customized.caches.len()) + 6;
+    // The look (#1371: hair, colour, face count and four face codes), the discovered areas
+    // (#916) and opened caches (#913) follow the physique: a u16 count and a u32 per entry each;
+    // then the sword and spear mastery (#915): a u8 level and a u16 progress each.
+    let after = LOOK_BYTES + 4 + 4 * (customized.discoveries.len() + customized.caches.len()) + 6;
     let tail = bytes.len() - after - 1 - 2 * PHYSIQUE_PARAMS;
     let mut five = bytes[..tail].to_vec();
     five.push(5);
     five.extend_from_slice(&bytes[tail + 1..tail + 11]);
     five.extend_from_slice(&bytes[bytes.len() - after..]);
     let five = decode_character_record(&five).unwrap();
-    assert_eq!(five.physique.fixed()[..5], custom().fixed()[..5]);
-    assert_eq!(five.physique.fixed()[5..], Physique::NEUTRAL.fixed()[5..]);
+    assert_eq!(five.appearance.physique.fixed()[..5], custom().fixed()[..5]);
+    assert_eq!(
+        five.appearance.physique.fixed()[5..],
+        Physique::NEUTRAL.fixed()[5..]
+    );
     let mut too_large = bytes.clone();
     too_large[tail + 1..tail + 3].copy_from_slice(&10_001_u16.to_be_bytes());
     assert!(decode_character_record(&too_large).is_err());
@@ -263,7 +266,7 @@ fn records_with_narrow_ids_load_with_their_items_quests_abilities_and_waystones(
     let mut record = zone
         .capture_character(1, CharacterId::new("before-wide-ids").unwrap())
         .unwrap();
-    record.physique = custom();
+    record.appearance.physique = custom();
     record.quests.completed = [1, 2, 13].map(QuestId::new).into();
     record.quests.entries = vec![QuestEntry {
         quest: QuestId::new(14),
@@ -294,6 +297,8 @@ fn records_with_narrow_ids_load_with_their_items_quests_abilities_and_waystones(
 
 /// The schema before spear mastery (#915): the sword's mastery alone ends the record.
 const PRE_SPEAR: u16 = 0xe26d;
+/// The look after the physique (#1371): hair, hair colour, the face count and four face codes.
+const LOOK_BYTES: usize = 3 + mmorpg_core::FACE_FEATURES;
 
 #[test]
 fn a_record_from_before_spear_mastery_keeps_the_sword_and_starts_the_spear_untrained() {
@@ -319,8 +324,11 @@ fn a_record_from_before_spear_mastery_keeps_the_sword_and_starts_the_spear_untra
     };
     let bytes = encode_character_record(&record).unwrap();
     assert_eq!(decode_character_record(&bytes).unwrap(), record);
-    // The old layout: the old schema token, and no spear bytes after the sword's.
-    let mut old = bytes[..bytes.len() - 3].to_vec();
+    // The old layout: the old schema token, no look (#1371) and no spear bytes after the sword's.
+    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6;
+    let look = bytes.len() - after - LOOK_BYTES;
+    let mut old = bytes[..look].to_vec();
+    old.extend_from_slice(&bytes[look + LOOK_BYTES..bytes.len() - 3]);
     old[1..3].copy_from_slice(&PRE_SPEAR.to_be_bytes());
     let loaded = decode_character_record(&old).unwrap();
     assert_eq!(loaded.mastery.sword, record.mastery.sword);

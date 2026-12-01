@@ -8,7 +8,9 @@ import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharac
 /** The subset of the wasm-bindgen `LocalZone` this source drives. */
 export type LocalZoneHandle = {
   /** Leases and spawns a stored character, creating it with the class choice if it was never stored. */
-  enter(entries: CharacterEntries, characterId: string, classId: number, sex: number, zoneEpoch: bigint, physique?: Uint16Array): number;
+  enter(entries: CharacterEntries, characterId: string, classId: number, sex: number, zoneEpoch: bigint, physique?: Uint16Array, look?: Uint8Array): number;
+  /** The one-time migration of the page's old look save into a stored character (#1371); whether it changed. */
+  migrateSavedLook?(entries: CharacterEntries, characterId: string, look: Uint8Array, zoneEpoch: bigint): boolean;
   /** Commits the player's character. */
   save(entries: CharacterEntries, player: number): bigint;
   /** Commits and releases the player's character and removes its unit. */
@@ -121,7 +123,10 @@ export class LocalZoneSource implements WorldSource {
         zone = this.#openWorld();
         const choice = classChoiceCodes(character);
         const physique = character.physique ? Uint16Array.from(character.physique) : undefined;
-        player = zone.enter(this.#characters.entries, character.id, choice.classId, choice.sex, this.#characters.nextZoneEpoch(), physique);
+        const look = character.look ?? undefined;
+        // A character stored before the durable look (#1371) takes the page's old save's hair and face once.
+        if (look) { zone.migrateSavedLook?.(this.#characters.entries, character.id, look, this.#characters.nextZoneEpoch()); }
+        player = zone.enter(this.#characters.entries, character.id, choice.classId, choice.sex, this.#characters.nextZoneEpoch(), physique, look);
       } catch (error) {
         releaseBoth();
         throw error;

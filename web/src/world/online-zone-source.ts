@@ -349,6 +349,12 @@ export class OnlineZoneSource implements WorldSource {
         if (!this.#durable) {
           this.#outbox.submit(this.#classChoice(), "reliable");
         }
+        // A look the page edited (or an old browser save to migrate) since it last reached a host goes out once, as
+        // the session's own edit (#1371); the host stores and projects it, and the page draws what it projects.
+        const look = this.#character.look;
+        if (look && !this.#activityProtocol) {
+          this.#outbox.submit(this.#encodeCommand({ kind: "customize-appearance", look: Array.from(look) }), "reliable");
+        }
         try { this.#flush(); } catch (error) {
           this.#linkFailed(link, new Error(describe(error)));
         }

@@ -20,7 +20,8 @@
 //!   centre y, yaw, label `[x, y, z]`;
 //! - imported: `words` id, kind, entity kind code, entity id, flags (`IMPORTED_*`), upper clip,
 //!   lower clip, loadout, resident, figure, variety, outfit (`preset;socket,socket`), channel
-//!   joint, chore item, chore socket, layer count, placement count, then per layer its clip and
+//!   joint, chore item, chore socket, layer count, placement count, look (`PlayerLook::key`,
+//!   #1371), then per layer its clip and
 //!   mask, then per placement (`imported::placements`, #1089) its item, the socket it was dressed
 //!   on, its place's code (`Place::code`) and the place's socket or joint ([`NONE`] for none);
 //!   `numbers` feet `[x, y, z]`, yaw, pitch, height, upper time, lower time, per layer its time
@@ -36,6 +37,7 @@ use mmorpg_presentation::{
     Draw,
     units::{
         ImportedUnit, UnitFrame,
+        appearance::PlayerLook,
         imported::{Hand, Loadout, Outfit, Resident, draw_meters, placements},
     },
 };
@@ -95,6 +97,7 @@ pub struct LayoutWork {
 struct Strings {
     ids: HashMap<String, u32>,
     outfits: Vec<(Outfit, u32)>,
+    looks: Vec<(PlayerLook, u32)>,
     /// This frame's new strings, each followed by `\n`.
     fresh: String,
     fresh_count: u32,
@@ -112,6 +115,7 @@ impl Strings {
         if self.reset {
             self.ids.clear();
             self.outfits.clear();
+            self.looks.clear();
         }
     }
 
@@ -149,6 +153,17 @@ impl Strings {
             drops.join(",")
         ));
         self.outfits.push((outfit, id));
+        id
+    }
+
+    /// A player's look (#1371) as [`PlayerLook::key`], spelled out only the first time it is
+    /// seen.
+    fn look(&mut self, look: PlayerLook) -> u32 {
+        if let Some(&(_, id)) = self.looks.iter().find(|(seen, _)| *seen == look) {
+            return id;
+        }
+        let id = self.id(&look.key());
+        self.looks.push((look, id));
         id
     }
 }
@@ -415,6 +430,7 @@ impl UnitLayout {
             strings.optional(carry.chore.map(|chore| chore.socket)),
             index(animation.layers.len()),
             index(placed.clone().count()),
+            unit.look.map_or(NONE, |look| strings.look(look)),
         ];
         self.words.extend(words);
         self.numbers.extend(unit.root.p);

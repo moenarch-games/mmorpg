@@ -191,8 +191,8 @@ pub(crate) struct PlayerState {
     /// depths receipts (#404).
     pub(crate) character: Option<crate::CharacterId>,
     pub(crate) depths: crate::revisioned::Revisioned<crate::DepthsRecord>,
-    /// Physique sliders (#633); their stat effect is derived, never stored.
-    pub(crate) physique: crate::Physique,
+    /// Cosmetic appearance (#1371): no gameplay effect.
+    pub(crate) appearance: crate::Appearance,
 }
 
 impl PlayerState {
@@ -282,7 +282,7 @@ impl PlayerState {
             caches: std::collections::BTreeSet::new(),
             character: None,
             depths: crate::DepthsRecord::default().into(),
-            physique: crate::Physique::NEUTRAL,
+            appearance: crate::Appearance::DEFAULT,
         }
     }
 
@@ -949,6 +949,12 @@ impl ZoneSimulation {
             // Queued so a guard pressed after a strike stays raised (5.2.37).
             ZoneCommand::Guard { lane } => Some(PlayerIntent::Guard(lane)),
             ZoneCommand::SetWeaponDrawn(drawn) => Some(PlayerIntent::SetWeaponDrawn(drawn)),
+            // The sender's own look (#1371), applied on arrival: a session only ever commands
+            // its own player, so the edit is the owner's. Cosmetic only.
+            ZoneCommand::CustomizeAppearance(appearance) => {
+                player.appearance = appearance.cosmetic();
+                None
+            }
             ZoneCommand::UseDoor { door, open } => Some(PlayerIntent::UseDoor { door, open }),
             ZoneCommand::Sit { seat } => Some(PlayerIntent::Sit(seat)),
             ZoneCommand::Repair { piece } => Some(PlayerIntent::Repair(piece)),

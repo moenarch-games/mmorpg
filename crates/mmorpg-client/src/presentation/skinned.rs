@@ -4,6 +4,7 @@
 //! Presentation only; the authoritative body box still comes from content.
 use crate::world::{DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture, SceneDraw};
 use mmorpg_presentation::units::{
+    appearance::PlayerLook,
     chores::Chore,
     imported::{
         BEND_CLIP, BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_SCALE, BOW_DRAW_AXIS, BOW_HAND_SOCKET,
@@ -417,6 +418,9 @@ pub(super) struct Model {
     /// A humanoid figure on the one rig (parsed with the shared clips): drawn at the one figure
     /// scale, the collision height over the man's stature (#1332), not fitted by its own bounds.
     figure: bool,
+    /// The extra root scale of a player body lifted to the one player stature (#1370, #1371):
+    /// one over its `stature.ofMale` on the woman's body, 1 otherwise.
+    pub(super) lift: f32,
 }
 
 /// A declared sway chain (`sway::Chain`) this model has: the nodes of its joints from the root
@@ -732,6 +736,7 @@ impl Model {
             centre: [0.; 2],
             head: None,
             figure: library.is_some(),
+            lift: 1.,
         };
         let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
         let rest_pose = model.globals(&[Layer::single(rest_clip, 0.)]);
@@ -811,10 +816,11 @@ impl Model {
     }
 
     /// Model-to-world placement: scaled to `height` metres, lowest rest point on `root`. A
-    /// humanoid figure takes the one figure scale (#1332), so the woman keeps her stature.
+    /// humanoid figure takes the one figure scale (#1332), so an NPC woman keeps her stature; a
+    /// player body is lifted by its `lift` to the one player stature (#1370, #1371).
     pub fn placement(&self, root: Frame, height: f64) -> three_d_animation::Mat4 {
         let scale = if self.figure {
-            mmorpg_presentation::units::garments::figure_scale(height)
+            mmorpg_presentation::units::garments::figure_scale(height) * f64::from(self.lift)
         } else {
             height / f64::from(self.height)
         };
@@ -1275,6 +1281,7 @@ impl Model {
             centre: self.centre,
             head: None,
             figure: false,
+            lift: 1.,
         }
     }
 
@@ -2376,6 +2383,175 @@ impl Equipment {
                 model.tint(&materials, tint);
             }
             hair
+        })
+    }
+
+    /// A player's chosen hair (#1371) on its body's [`HAIR_SOCKET`], in its colour: a hair kit
+    /// piece on the man (as [`Self::hair`]), the woman's own long hair on her; `None` when bald
+    /// or when the build lacks the piece. Imported once per figure, style and colour.
+    pub fn player_hair(look: &PlayerLook) -> Option<&'static Self> {
+        type Hairs = HashMap<(Figure, &'static str, &'static str), Option<&'static Equipment>>;
+        static HAIRS: OnceLock<Mutex<Hairs>> = OnceLock::new();
+        let entry = look.hair_entry()?;
+        let figure = look.figure;
+        *HAIRS
+            .get_or_init(Mutex::default)
+            .lock()
+            .expect("the hair cache is not poisoned")
+            .entry((figure, entry, look.tint()))
+            .or_insert_with(|| {
+                let (mut model, sockets, descriptor) = match figure {
+                    Figure::Male => (
+                        residents::kit_hair(entry)?,
+                        serde_json::from_slice(ranger_file(ranger_bundle::SOCKETS)).ok()?,
+                        residents::look(Figure::Male),
+                    ),
+                    Figure::Female => {
+                        let path = garments::body_hair(figure, entry)?;
+                        let model =
+                            Model::parse(&bundle_glb(path, garments::body_files(figure)), "")
+                                .ok()?;
+                        (
+                            model,
+                            garments::sockets(figure)?.clone(),
+                            garments::descriptor(figure),
+                        )
+                    }
+                };
+                let materials = descriptor["hair"]
+                    .as_array()
+                    .and_then(|styles| styles.iter().find(|style| style["entry"] == entry))
+                    .map(|style| strings(&style["tintMaterials"]))
+                    .unwrap_or_default();
+                if let Some(colour) = garments::tint_colour(figure, look.tint()) {
+                    model.tint(&materials, colour);
+                }
+                let (joint, matrix) = socket_of(&sockets, HAIR_SOCKET)?;
+                Some(&*Box::leak(Box::new(Self {
+                    items: vec![(model, joint, matrix)],
+                    stowed: vec![None],
+                    hanging: vec![false],
+                    bow: None,
+                    sheaths: vec![None],
+                    throwables: None,
+                    crossbow: None,
+                })))
+            })
+    }
+
+    /// Scales every item about its grip (the socket's origin) by `scale`, on every socket it can
+    /// ride (#1371): held, stowed, the bow's hand, the dagger sheaths and the throwables'.
+    fn hold_at(&mut self, scale: f32) {
+        if scale == 1. {
+            return;
+        }
+        let scaled = |matrix: &mut three_d_animation::Mat4| {
+            matrix.elements = mul(
+                &matrix.elements,
+                &trs([0.; 3], [0., 0., 0., 1.], [scale; 3]),
+            );
+        };
+        for (_, _, matrix) in &mut self.items {
+            scaled(matrix);
+        }
+        for (_, matrix) in self.stowed.iter_mut().flatten() {
+            scaled(matrix);
+        }
+        if let Some(bow) = &mut self.bow {
+            scaled(&mut bow.hand.1);
+        }
+        for (_, (_, matrix)) in self.sheaths.iter_mut().flatten() {
+            scaled(matrix);
+        }
+        if let Some(throwables) = &mut self.throwables {
+            scaled(&mut throwables.hand.1);
+            if let Some((_, matrix)) = &mut throwables.belt {
+                scaled(matrix);
+            }
+        }
+    }
+
+    /// A player's carried load or chore item (#1077, #1371) on its body: the man's as
+    /// [`Self::chore`] has it, the woman's on her own socket at the man's world size
+    /// (`appearance::held_item_scale`); `None` when the build has no such item or socket.
+    pub fn player_chore(figure: Figure, chore: Chore) -> Option<&'static Self> {
+        let Some(descriptor) = garments::sockets(figure).filter(|_| figure == Figure::Female)
+        else {
+            return Self::chore(Figure::Male, chore);
+        };
+        type Chores = HashMap<(&'static str, &'static str), Option<&'static Equipment>>;
+        static CHORES: OnceLock<Mutex<Chores>> = OnceLock::new();
+        *CHORES
+            .get_or_init(Mutex::default)
+            .lock()
+            .expect("the player chore cache is not poisoned")
+            .entry((chore.item, chore.socket))
+            .or_insert_with(|| {
+                let entry = format!("{}/default", chore.item);
+                let (_, path) = ranger_bundle::ENTRIES
+                    .iter()
+                    .find(|(key, _)| *key == entry)?;
+                socket_of(descriptor, chore.socket)?;
+                let mut item = Self::on(descriptor, &[(path, chore.socket)]);
+                item.hold_at(garments::held_scale(figure));
+                Some(&*Box::leak(Box::new(item)))
+            })
+    }
+
+    /// [`Self::headwear`] on `figure`'s generic body (#1371): on the woman's own head socket. It
+    /// follows her body, so it takes no held-item scale.
+    pub fn headwear_on(figure: Figure, hat: Hat) -> Option<&'static Self> {
+        let Some(descriptor) = garments::sockets(figure).filter(|_| figure == Figure::Female)
+        else {
+            return Self::headwear(hat);
+        };
+        static HEADWEAR: [OnceLock<Equipment>; Hat::ALL.len()] =
+            [const { OnceLock::new() }; Hat::ALL.len()];
+        let attachments = hat.attachments();
+        if attachments.is_empty() {
+            return None;
+        }
+        let index = Hat::ALL
+            .iter()
+            .position(|&each| each == hat)
+            .expect("every headwear is listed");
+        Some(HEADWEAR[index].get_or_init(|| {
+            let items: Vec<_> = attachments
+                .iter()
+                .map(|at| (equipment_path(at.item), at.socket))
+                .collect();
+            Self::on(descriptor, &items)
+        }))
+    }
+
+    /// [`Self::loadout`] on `figure`'s generic body (#1371): the woman's weapons and props on her
+    /// own sockets, so they sit in her hands, scaled about their grips to the man's world size
+    /// (`appearance::held_item_scale`); the man's are the Ranger's.
+    pub fn loadout_on(figure: Figure, loadout: Loadout) -> &'static Self {
+        let Some(descriptor) = garments::sockets(figure).filter(|_| figure == Figure::Female)
+        else {
+            return Self::loadout(loadout);
+        };
+        static LOADOUTS: [OnceLock<Equipment>; Loadout::VARIANTS.len()] =
+            [const { OnceLock::new() }; Loadout::VARIANTS.len()];
+        let index = Loadout::VARIANTS
+            .iter()
+            .position(|&each| each == loadout)
+            .expect("every loadout is listed");
+        LOADOUTS[index].get_or_init(|| {
+            let items: Vec<_> = loadout
+                .attachments()
+                .iter()
+                .map(|at| (equipment_path(at.item), at.socket))
+                .collect();
+            let mut equipment = Self::on(descriptor, &items);
+            equipment.stowed = loadout
+                .attachments()
+                .iter()
+                .map(|at| stow_socket(at.item, at.socket).and_then(|id| socket_of(descriptor, id)))
+                .collect();
+            equipment.hold_at(garments::held_scale(figure));
+            equipment
         })
     }
 }

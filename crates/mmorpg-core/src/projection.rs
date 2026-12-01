@@ -201,6 +201,17 @@ pub struct ProjectionWork {
     pub entity_records_built: usize,
     /// Stamped sheets (bag, quests, world, waystones) built because the held stamp differed.
     pub sheets_built: usize,
+    /// Looks listed for the appearance sheet (#1371): one per projected player with a class,
+    /// read from the entity records already built, never the zone population.
+    pub looks_listed: usize,
+}
+
+/// A projected player's public cosmetic appearance (#1371). Only the look travels: never
+/// account, inventory or other private state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlayerLook {
+    pub player: PlayerId,
+    pub look: crate::AppearanceView,
 }
 
 /// A projection addressed to `viewer_id`. Entities are in priority order: the
@@ -268,6 +279,10 @@ pub struct ZoneSnapshot {
     pub depths_loot: Option<crate::DepthsLootView>,
     /// The viewer's party standing, once the directory has sent one (#404).
     pub party: Option<crate::PartyState>,
+    /// The looks of the projected players with a class, the viewer's among them, in player ID
+    /// order (#1371). The protocol sends them as a sheet, so a look travels when it changes or
+    /// comes into view, not every tick.
+    pub looks: Vec<PlayerLook>,
 }
 
 impl ZoneSimulation {
@@ -341,7 +356,21 @@ impl ZoneSimulation {
         let mut work = ProjectionWork {
             entity_records_built: entities.len(),
             sheets_built: 0,
+            looks_listed: 0,
         };
+        let mut looks: Vec<PlayerLook> = entities
+            .iter()
+            .filter(|entity| entity.kind == EntityKind::Player)
+            .filter_map(|entity| {
+                let player = self.players.get(&entity.id)?;
+                player.class.map(|_| PlayerLook {
+                    player: entity.id,
+                    look: player.appearance.view(),
+                })
+            })
+            .collect();
+        looks.sort_unstable_by_key(|look| look.player);
+        work.looks_listed = looks.len();
 
         // Sheets (#1056): each is built only when its stamp differs from the held one.
         let (views, views_stamp) = self.zone_views();
@@ -511,6 +540,7 @@ impl ZoneSimulation {
                 raid,
                 party: self.parties.get(&player_id).cloned(),
                 depths_loot: self.depths_loot_view(player_id),
+                looks,
             },
             stats,
             work,

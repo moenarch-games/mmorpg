@@ -150,6 +150,22 @@ export type ImportedRequest = {
   chore?: ChoreCarry | null;
   /** A basic strike's high or low aim (#1315): the upper body's bend about `spine_01`, radians up; absent or 0 upright. */
   aim?: number;
+  /**
+   * A player's look (#1371): the shared resolver's body, hair, face and cosmetic morphs, the same in both clients and
+   * for every viewer; null or absent for residents, animals, a shifted Druid and the selection preview.
+   */
+  look?: UnitLook | null;
+};
+
+/** A player's resolved look (#1371, `mmorpg-presentation`'s `PlayerLook`). */
+export type UnitLook = {
+  sex: "female" | "male";
+  /** The hair this body shows: a style the body lacks is already its default; `bald` shows none. */
+  hair: { style: "buzzed" | "parted" | "long" | "bald"; color: "black" | "brown" | "blond" };
+  /** Bundle face feature id to option id. */
+  face: Readonly<Record<string, string>>;
+  /** The cosmetic morphs by canonical key, normalized to [0, 1] with 0.5 neutral. */
+  physique: Readonly<Record<string, number>>;
 };
 
 /** A caster clip's `cast.channelJoint` and `cast.channelPoint` (asset-tooling #420). */
@@ -265,6 +281,7 @@ export class SharedUnits {
   #nodeNames: (string | undefined)[] = [];
   #colors = new Map<number, Color>();
   #outfits = new Map<number, ClassOutfit>();
+  #looks = new Map<number, UnitLook>();
   /** Geometry by resource-key index: those drawn in the previous frame, which the presenter will not resend. */
   #geometries: (IndexedMeshGeometry | undefined)[] = [];
   #geometryFrame: number[] = [];
@@ -531,6 +548,7 @@ export class SharedUnits {
     this.#strings = [];
     this.#nodeNames = [];
     this.#outfits.clear();
+    this.#looks.clear();
     this.#geometries = [];
     this.#geometryFrame = [];
     this.#heldKeys.length = 0;
@@ -671,13 +689,13 @@ export class SharedUnits {
       const time = numbers[n + 6]!; const lowerTime = numbers[n + 7]!;
       n += 8;
       for (let layer = 0; layer < layerCount; layer += 1, n += 2) {
-        const word = w + 17 + layer * 2;
+        const word = w + 18 + layer * 2;
         layers.push({ clip: strings[words[word]!]!, mask: strings[words[word + 1]!]! as LayerMask, time: numbers[n]!, weight: numbers[n + 1]! });
       }
       let placements: readonly HeldPlacement[] = NO_PLACEMENTS;
       if (placementCount > 0) {
         const placed: HeldPlacement[] = [];
-        for (let index = 0, word = w + 17 + layerCount * 2; index < placementCount; index += 1, word += 4) {
+        for (let index = 0, word = w + 18 + layerCount * 2; index < placementCount; index += 1, word += 4) {
           placed.push({ item: strings[words[word]!]!, socket: strings[words[word + 1]!]!, mode: words[word + 2]!, place: text(word + 3) });
         }
         placements = placed;
@@ -700,8 +718,9 @@ export class SharedUnits {
         channel: channelPoint ? { joint: text(w + 12) as SpellChannel["joint"], point: channelPoint } : null,
         chore: chore === null ? null : { item: chore, socket: text(w + 14)! },
         aim,
+        look: words[w + 17] === NONE ? null : this.#look(words[w + 17]!),
       });
-      cursor.word = w + 17 + layerCount * 2 + placementCount * 4;
+      cursor.word = w + 18 + layerCount * 2 + placementCount * 4;
       cursor.number = n;
     }
     return requests;
@@ -719,6 +738,23 @@ export class SharedUnits {
       this.#colors.set(rgb, color);
     }
     return color;
+  }
+
+  /** A player's look (`PlayerLook::key`, #1371), `body;hair;tint;feature=option,…;morph=value,…`, parsed once per interned string. */
+  #look(id: number): UnitLook {
+    let look = this.#looks.get(id);
+    if (!look) {
+      const [body, hair, tint, face, morphs] = this.#strings[id]!.split(";") as [string, string, string, string, string];
+      const pairs = (text: string) => text.split(",").map((pair) => pair.split("=") as [string, string]);
+      look = {
+        sex: body.endsWith(".female") ? "female" : "male",
+        hair: { style: (hair === "-" ? "bald" : hair) as UnitLook["hair"]["style"], color: tint.slice("tint.".length) as UnitLook["hair"]["color"] },
+        face: Object.fromEntries(pairs(face)),
+        physique: Object.fromEntries(pairs(morphs).map(([key, value]) => [key, Number(value)])),
+      };
+      this.#looks.set(id, look);
+    }
+    return look;
   }
 
   /** A class outfit, `preset;socket,socket;item,item`, parsed once per interned string. */

@@ -1882,6 +1882,51 @@ pub struct ZoneSnapshot {
     #[serde(default)]
     #[tsify(optional)]
     pub loads: Vec<SetDownLoad>,
+    /// The public looks of the projected players with a class, in player order (#1371).
+    #[serde(default)]
+    #[tsify(optional)]
+    pub looks: Vec<PlayerLookState>,
+}
+
+/// A projected player's public look (#1371): `mmorpg-core`'s stable option codes and the
+/// cosmetic morphs to a byte.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerLookState {
+    pub player: u32,
+    pub hair: u8,
+    pub hair_colour: u8,
+    pub face: [u8; core::FACE_FEATURES],
+    pub morphs: [u8; 4],
+}
+
+impl From<&core::PlayerLook> for PlayerLookState {
+    fn from(look: &core::PlayerLook) -> Self {
+        Self {
+            player: look.player,
+            hair: look.look.hair.code(),
+            hair_colour: look.look.hair_colour.code(),
+            face: look.look.face.codes(),
+            morphs: look.look.morphs,
+        }
+    }
+}
+
+impl TryFrom<&PlayerLookState> for core::PlayerLook {
+    type Error = String;
+
+    fn try_from(look: &PlayerLookState) -> Convert<Self> {
+        let unknown = || format!("player {} has an unknown look", look.player);
+        Ok(Self {
+            player: look.player,
+            look: core::AppearanceView {
+                hair: core::HairStyle::from_code(look.hair).ok_or_else(unknown)?,
+                hair_colour: core::HairColour::from_code(look.hair_colour).ok_or_else(unknown)?,
+                face: core::Face::from_codes(look.face).map_err(|_| unknown())?,
+                morphs: look.morphs,
+            },
+        })
+    }
 }
 
 /// The page's per-tick view of an ingested projection (#1009, #1084): the viewer's own state,
@@ -2086,6 +2131,7 @@ impl From<&core::ZoneSnapshot> for ZoneSnapshot {
                     }
                 })
                 .collect(),
+            looks: snapshot.looks.iter().map(PlayerLookState::from).collect(),
         }
     }
 }
@@ -2514,6 +2560,11 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             }),
             // The party sheet only informs the page's own frame; nothing presents it back.
             party: None,
+            looks: snapshot
+                .looks
+                .iter()
+                .map(core::PlayerLook::try_from)
+                .collect::<Convert<_>>()?,
             depths_loot: snapshot
                 .depths_loot
                 .as_ref()
@@ -2605,6 +2656,10 @@ pub enum WorldCommand {
     /// Explicit draw or sheathe (#802); ordinary hands-free actions require sheathing.
     SetWeaponDrawn {
         drawn: bool,
+    },
+    /// The player's own look (#1371): appearance bytes from `appearanceFromSave`.
+    CustomizeAppearance {
+        look: Vec<u8>,
     },
     CancelCast,
     /// Class 0 Warden … 6 Druid; sex 0 female, 1 male. The zone refuses invalid values.
@@ -2804,6 +2859,10 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
                 lane: lane.map(Into::into),
             },
             C::SetWeaponDrawn { drawn } => Self::SetWeaponDrawn(drawn),
+            C::CustomizeAppearance { look } => Self::CustomizeAppearance(
+                mmorpg_protocol::decode_appearance_bytes(&look)
+                    .map_err(|error| error.to_string())?,
+            ),
             C::CancelCast => Self::CancelCast,
             C::ChooseClass { class_id, sex } => Self::ChooseClass {
                 class: class_id,

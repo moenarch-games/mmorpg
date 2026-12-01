@@ -669,6 +669,7 @@ mod tests {
         ZoneSnapshot {
             party: None,
             depths_loot: None,
+            looks: Vec::new(),
             doors: Vec::new(),
             projectiles: Vec::new(),
             debris: Vec::new(),

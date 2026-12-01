@@ -74,6 +74,9 @@ const SET_DOWN_TAG: u8 = 43;
 const DECIDE_TAG: u8 = 44;
 /// Work a mechanism (#1019): version, tag, mechanism ID (u32).
 const OPERATE_TAG: u8 = 45;
+/// The sender's own look (#1371): version, tag, the appearance
+/// ([`crate::character::encode_appearance`]): stable option codes only.
+const CUSTOMIZE_APPEARANCE_TAG: u8 = 46;
 /// Version, tag, ability (u32), retired (0 key up, 1 retired).
 const RELEASE_ABILITY_COMMAND_BYTES: usize = 7;
 /// Version, tag, observed tick (u64), before the inner command's tag.
@@ -171,6 +174,11 @@ pub fn encode_command(command: ZoneCommand) -> Vec<u8> {
         }
         ZoneCommand::SetWeaponDrawn(drawn) => {
             vec![PROTOCOL_BYTE, SET_WEAPON_DRAWN_TAG, u8::from(drawn)]
+        }
+        ZoneCommand::CustomizeAppearance(appearance) => {
+            let mut payload = vec![PROTOCOL_BYTE, CUSTOMIZE_APPEARANCE_TAG];
+            crate::character::encode_appearance(&mut payload, &appearance);
+            payload
         }
         ZoneCommand::UseDoor { door, open } => {
             let mut payload = vec![PROTOCOL_BYTE, USE_DOOR_TAG];
@@ -435,6 +443,16 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
                 npc: NpcId::new(u32::from_be_bytes([*a, *b, *c, *d])),
                 option: *option,
             })
+        }
+        CUSTOMIZE_APPEARANCE_TAG => {
+            let offset = &mut 2;
+            let appearance = crate::character::decode_appearance(payload, offset)?;
+            if *offset != payload.len() {
+                return Err(ProtocolError::new(
+                    "appearance command contains trailing bytes",
+                ));
+            }
+            Ok(ZoneCommand::CustomizeAppearance(appearance))
         }
         OPERATE_TAG => Ok(ZoneCommand::Operate {
             mechanism: decode_word_command(payload, "operate")?,
@@ -1152,6 +1170,15 @@ pub(crate) mod tests {
             },
             ZoneCommand::SetWeaponDrawn(true),
             ZoneCommand::SetWeaponDrawn(false),
+            ZoneCommand::CustomizeAppearance(mmorpg_core::Appearance::DEFAULT),
+            ZoneCommand::CustomizeAppearance(mmorpg_core::Appearance {
+                physique: mmorpg_core::Physique::NEUTRAL
+                    .with(mmorpg_core::PhysiqueParam::JawWidth, 8_000)
+                    .unwrap(),
+                hair: mmorpg_core::HairStyle::Bald,
+                hair_colour: mmorpg_core::HairColour::Black,
+                face: mmorpg_core::Face::from_codes([1, 2, 2, 0]).unwrap(),
+            }),
             ZoneCommand::UseDoor {
                 door: mmorpg_core::DoorId::new(u32::MAX),
                 open: false,
@@ -1318,6 +1345,7 @@ pub(crate) mod tests {
                     format!("decide {} {option}", npc.get())
                 }
                 ZoneCommand::Operate { mechanism } => format!("operate {mechanism}"),
+                ZoneCommand::CustomizeAppearance(_) => "customize_appearance".to_owned(),
                 ZoneCommand::Lift { source } => {
                     format!("lift {}", source.map_or(0, mmorpg_core::LoadSpotId::get))
                 }

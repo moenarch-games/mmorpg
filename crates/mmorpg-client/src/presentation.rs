@@ -605,6 +605,8 @@ impl Presentation {
                 choice: self.viewer_choice(&snapshot),
                 headwear: self.headwear,
                 preview_yaw: self.preview.map(|(_, yaw)| yaw),
+                // The native client has no look editor: it draws the projected look (#1371).
+                look: None,
             },
             seconds,
             dt,
@@ -657,18 +659,31 @@ impl Presentation {
             };
             let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
             // A named resident or humanoid enemy wears its preset (#418, #39).
-            let (asset, placement, mut body) = match imported.resident.filter(|_| ranger) {
-                Some(resident) => skinned::resident_look(resident, imported.variety).draws(
-                    &imported.id,
-                    imported.root,
-                    imported.height,
-                    &imported.animation.layers,
-                    imported.tint,
-                    imported.swing,
-                ),
+            let (asset, placement, mut body, figure) = match imported.resident.filter(|_| ranger) {
+                Some(resident) => {
+                    let (asset, placement, body) =
+                        skinned::resident_look(resident, imported.variety).draws(
+                            &imported.id,
+                            imported.root,
+                            imported.height,
+                            &imported.animation.layers,
+                            imported.tint,
+                            imported.swing,
+                        );
+                    (
+                        asset,
+                        placement,
+                        body,
+                        mmorpg_presentation::units::imported::Figure::Male,
+                    )
+                }
                 None => dressed(imported),
             };
-            if let Some(weapon) = imported.loadout.map(skinned::Equipment::loadout) {
+            // A player on the woman's body holds her weapons on her own sockets (#1371).
+            if let Some(weapon) = imported
+                .loadout
+                .map(|loadout| skinned::Equipment::loadout_on(figure, loadout))
+            {
                 body.extend(weapon.draws_swung(
                     &imported.id,
                     asset,
@@ -690,15 +705,13 @@ impl Presentation {
                     imported.tint,
                 ));
             }
-            // A resident's chore item rides its socket on its routine (#904).
+            // A resident's chore item rides its socket on its routine (#904); a player's carried
+            // load rides its own body's socket at the man's world size (#1077, #1371).
             if let Some(chore) = imported.animation.carry.chore.filter(|_| ranger)
-                && let Some(item) = skinned::Equipment::chore(
-                    imported.resident.map_or(
-                        mmorpg_presentation::units::imported::Figure::Male,
-                        mmorpg_presentation::units::imported::Resident::figure,
-                    ),
-                    chore,
-                )
+                && let Some(item) = match imported.resident {
+                    Some(resident) => skinned::Equipment::chore(resident.figure(), chore),
+                    None => skinned::Equipment::player_chore(figure, chore),
+                }
             {
                 body.extend(item.draws_swung(
                     &format!("{}-chore", imported.id),
@@ -1260,17 +1273,23 @@ fn dressed(
     &'static skinned::Model,
     three_d_animation::Mat4,
     Vec<crate::world::SceneDraw>,
+    mmorpg_presentation::units::imported::Figure,
 ) {
+    use mmorpg_presentation::units::appearance::PlayerLook;
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
     let hat = imported.headwear.map(|look| look.hat);
     // Every player wears their class outfit and equipped drops from the garment library on the
-    // man's generic body (#1332, #1338 f); without the body or kit, the Ranger figure in its
-    // class outfit.
+    // generic body of their body base, in their own look (#1332, #1338 f, #1371); without the
+    // body or kit, the Ranger figure in its class outfit.
+    let player_look = imported
+        .look
+        .unwrap_or_else(|| PlayerLook::resolve(mmorpg_core::Sex::Male, None));
     if ranger
         && let Some(look) = skinned::garments::dressed(
             imported.outfit.map(|outfit| outfit.class),
             imported.outfit.map_or([None; 4], |outfit| outfit.items),
             hat,
+            player_look,
         )
     {
         let asset = look.model;
@@ -1284,10 +1303,13 @@ fn dressed(
             &[],
             imported.swing,
         );
-        // The starter hair, unless a garment (a hood, helm or cowl) or the viewer's headwear
-        // hides it; everyone else wears their outfit's headwear.
-        if hat.is_none_or(|hat| !skinned::hides_hair(hat)) && !look.hair_forced_off {
-            body.extend(skinned::Equipment::hair().draws_swung(
+        // The player's own hair (#1371), unless a garment (a hood, helm or cowl) or the viewer's
+        // headwear hides it; everyone else wears their outfit's headwear.
+        if hat.is_none_or(|hat| !skinned::hides_hair(hat))
+            && !look.hair_forced_off
+            && let Some(hair) = skinned::Equipment::player_hair(&player_look)
+        {
+            body.extend(hair.draws_swung(
                 &format!("{}-hair", imported.id),
                 asset,
                 placement,
@@ -1298,7 +1320,10 @@ fn dressed(
                 Default::default(),
             ));
         }
-        if let Some(items) = hat.flatten().and_then(skinned::Equipment::headwear) {
+        if let Some(items) = hat
+            .flatten()
+            .and_then(|hat| skinned::Equipment::headwear_on(player_look.figure, hat))
+        {
             body.extend(items.draws(
                 &format!("{}-head", imported.id),
                 asset,
@@ -1307,7 +1332,7 @@ fn dressed(
                 imported.tint,
             ));
         }
-        return (asset, placement, body);
+        return (asset, placement, body, player_look.figure);
     }
     // A player wears their class starter outfit (asset-tooling #379).
     let outfit = imported
@@ -1402,7 +1427,12 @@ fn dressed(
             imported.tint,
         ));
     }
-    (asset, placement, body)
+    (
+        asset,
+        placement,
+        body,
+        mmorpg_presentation::units::imported::Figure::Male,
+    )
 }
 
 #[cfg(test)]

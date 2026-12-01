@@ -2181,8 +2181,13 @@ export class QuaterniusUnits {
       if (typeof asset !== "object") { continue; }
       seen.add(unit.id);
       let instance = this.#instances.get(unit.id);
-      const dressed = unit.headwear && unit.kind === "Ranger";
-      const playerFigure = dressed && viewer.sex === "female" ? FEMALE : MALE;
+      // Every player wears their own look from the shared resolver (#1371); the selection preview, which has none,
+      // the page's look. Only the viewer wears its chosen headwear.
+      const own = unit.headwear && unit.kind === "Ranger";
+      const look = unit.kind !== "Ranger" || unit.resident ? null
+        : unit.look ?? (own ? { sex: viewer.sex ?? "male", hair: viewer.hair, face: viewer.face, physique: viewer.physique ?? null } : null);
+      const dressed = look !== null;
+      const playerFigure = look?.sex === "female" ? FEMALE : MALE;
       if (unit.kind === "Ranger" && dressed && !asset.playerReady?.(playerFigure)) { continue; }
       const resident = unit.kind === "Ranger" && this.#residentsLoaded ? unit.resident : null;
       // Until its preset loads, a player keeps the bundle's default look.
@@ -2199,10 +2204,10 @@ export class QuaterniusUnits {
       const classId = unit.outfit?.preset.startsWith("class.") ? unit.outfit.preset.slice("class.".length) : "";
       const drops = unit.outfit?.drops ?? [];
       const garments = unit.kind === "Ranger" && !unit.resident &&
-        asset.garmentsReady?.(sex, classId, drops, dressed ? viewer.headwear : null) ? { sex, classId, drops } as const : null;
+        asset.garmentsReady?.(sex, classId, drops, own ? viewer.headwear : null) ? { sex, classId, drops } as const : null;
       const dress: Dress = {
-        loadout: unit.loadout, headwear: dressed ? viewer.headwear : null, hair: dressed ? viewer.hair : null,
-        face: dressed ? viewer.face : null, physique: dressed ? viewer.physique ?? null : null, resident,
+        loadout: unit.loadout, headwear: own ? viewer.headwear : null, hair: look?.hair ?? null,
+        face: look?.face ?? null, physique: look?.physique ?? null, resident,
         figure: garments ? (sex === "female" ? BODY_FEMALE : BODY_MALE) : resident !== null ? unit.figure : playerFigure,
         outfit: garments ? null : outfit, garments,
         // Until a guard's own look has built, he wears the plain preset.

@@ -1,7 +1,7 @@
 //! Player appearance on the frame actually consumed by the renderer, with real
-//! core class selection and the native scene submitted to the GPU. While the
-//! Ranger humanoid is the only character bundle, every class and sex is drawn
-//! with it (Atlas 6.3.7 pauses #182's per-sex look), each class in its own
+//! core class selection and the native scene submitted to the GPU. Every class is
+//! drawn on the generic body of its body base (the woman's since #1371, Atlas
+//! 5.1.i1371), each class in its own
 //! starter outfit with its armour plates and props (asset-tooling #379): the
 //! Warden's sword and shield (#156), the Ranger's stowed bow and quiver and the
 //! Arcanist's crystal staff and tome.
@@ -42,19 +42,23 @@ fn every_class_and_sex_is_drawn_as_the_ranger_humanoid() {
     let ranger = scene(1, 0);
     let arcanist = scene(2, 0);
     assert!(!ranger.is_empty(), "the player is drawn");
-    // Sexes share one look; each class wears its own outfit.
+    // The woman is drawn on her own body (#1371); each class wears its own outfit.
     for class in 0..3 {
-        assert_eq!(
+        assert!(!scene(class, 1).is_empty(), "class {class}'s man is drawn");
+        assert_ne!(
             scene(class, 0),
             scene(class, 1),
-            "class {class}'s sexes share the Ranger"
+            "class {class}'s woman is drawn on her own body"
         );
     }
     assert_ne!(warden, ranger, "the Warden and Ranger outfits differ");
     assert_ne!(arcanist, ranger, "the Arcanist and Ranger outfits differ");
     assert_ne!(arcanist, warden, "the Arcanist and Warden outfits differ");
     // Every class carries its two socket items and wears its outfit's plates.
-    for (class, draws) in [(0, warden), (1, ranger), (2, arcanist)] {
+    for (class, draws) in [0, 1, 2]
+        .into_iter()
+        .flat_map(|class| [(class, scene(class, 0)), (class, scene(class, 1))])
+    {
         assert!(
             draws.iter().any(|draw| draw.id.contains("-item-0-")),
             "class {class}'s first item"

@@ -34,7 +34,13 @@ fn holder(zone_epoch: u64) -> LeaseHolder {
 }
 
 fn committed(store: &CharacterStore<Memory>, id: &CharacterId) -> Physique {
-    store.committed(id).unwrap().unwrap().record.physique
+    store
+        .committed(id)
+        .unwrap()
+        .unwrap()
+        .record
+        .appearance
+        .physique
 }
 
 #[test]
