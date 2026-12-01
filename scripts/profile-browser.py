@@ -36,7 +36,11 @@ Sources, all opt-in and read-only:
   compositor threads, GC, and the longest renderer tasks;
 - JS↔WASM boundary crossings per frame (#1256, `wasmBoundaryPerFrame`): calls into the module's exports,
   its calls into JS imports, and the bytes the bindings copied in and out, with the most called exports
-  (`wasmBoundary`).
+  (`wasmBoundary`);
+- memory after the scenarios (#1381, `memory`): V8 heap, three's live geometries, textures and programs, and the
+  startup marks;
+- `--combat` (#1381): the `arcanist-pack` review scenario, the wolf pack pulled and cast at, as `combat`;
+  `--size WxH` runs the main scenarios at another viewport (hardware tier benchmarks, docs/reviews/hardware-tiers/).
 
 Runtime budgets (#1256): `--budgets .performance/runtime.json --baseline .performance/browser-baseline.json`
 checks the `browser` section's scenarios. A ceiling crossed exits non-zero after the report; a metric worse
@@ -202,7 +206,7 @@ def dist(values):
 
 
 class Session:
-    def __init__(self, browser, url, width, height, scale, activity=None):
+    def __init__(self, browser, url, width, height, scale, activity=None, scenario=None):
         self.width, self.height, self.scale = width, height, scale
         self.activity = activity
         self.context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=scale)
@@ -215,8 +219,13 @@ class Session:
         self.page.on("response", lambda response: "/buildings/outpost.kit/" in response.url and self.outpost_files.__setitem__(
             response.url, int(response.headers.get("content-length", "0"))))
         started = time.monotonic()
-        self.page.goto(url + "?debug&profile" + (f"&activity={activity}" if activity else ""))
-        expect(self.enter_button()).to_be_enabled(timeout=60_000)
+        if scenario:
+            # A review scenario (#371) skips selection and enters its world directly.
+            self.page.goto(url + f"?debug&profile&scenario={scenario}&seed=1")
+            expect(self.page.locator(".hud").first).to_be_visible(timeout=120_000)
+        else:
+            self.page.goto(url + "?debug&profile" + (f"&activity={activity}" if activity else ""))
+            expect(self.enter_button()).to_be_enabled(timeout=60_000)
         self.cold_selection_s = round(time.monotonic() - started, 2)
 
     def enter_button(self):
@@ -347,9 +356,13 @@ def summarize(sample, seconds):
     cpu = [f["end"] - f["start"] for f in frames]
     phases = {name: dist([f["phases"][name] for f in frames]) for name in (frames[0]["phases"] if frames else {})}
     worst = max(frames, key=lambda f: f["end"] - f["start"]) if frames else None
+    span = (frames[-1]["raf"] - frames[0]["raf"]) / 1000 if len(frames) > 1 else 0
     return {
         "seconds": seconds,
         "fps": round(len(frames) / seconds, 1),
+        # Frames over their own requestAnimationFrame span (#1381). `fps` divides by the requested seconds, but the
+        # recording runs longer when the page's main thread delays the probe's evaluate, so it overstates the rate.
+        "fpsOverSpan": round((len(frames) - 1) / span, 1) if span > 0 else None,
         "rafIntervalMs": dist(raf),
         "cpuFrameMs": dist(cpu),
         "phasesMs": {name: {"p50": d["p50"], "p95": d["p95"], "p99": d["p99"], "max": d["max"]} for name, d in phases.items()},
@@ -505,6 +518,52 @@ def view(session, name, seconds):
     return result
 
 
+def memory(session):
+    """The page's memory after the scenarios (#1381): V8 heap (CDP `Performance.getMetrics`), three's live GPU
+    resources and the startup marks. The browser's GPU process memory is not visible to the page."""
+    cdp = session.context.new_cdp_session(session.page)
+    cdp.send("Performance.enable")
+    metrics = {m["name"]: m["value"] for m in cdp.send("Performance.getMetrics")["metrics"]}
+    cdp.detach()
+    mb = lambda name: round(metrics[name] / 2**20, 1) if name in metrics else None
+    return {"jsHeapUsedMB": mb("JSHeapUsedSize"), "jsHeapTotalMB": mb("JSHeapTotalSize"),
+            "domNodes": metrics.get("Nodes"),
+            "renderer": session.page.evaluate("window.__valeDebug.rendererMemory?.() ?? null"),
+            "loading": session.page.evaluate("(() => { const r = window.__valeDebug.loadingReport?.();"
+                                             " return r ? { marks: r.marks } : null; })()")}
+
+
+COMBAT_SCENARIO = "arcanist-pack"
+
+
+def combat(browser, url, args, width, height):
+    """Combat (#1381): the `arcanist-pack` review scenario, a level 8 Arcanist at Wolfrun Woods' edge facing the wolf
+    pack. W pulls the pack, then Tab and the first action-bar keys cast into it while the frames are recorded."""
+    session = Session(browser, url, width, height, 1, scenario=COMBAT_SCENARIO)
+    loaded = session.cold_selection_s
+    page = session.page
+    page.locator("#world").focus()
+    session.warm()
+    page.keyboard.down("KeyW")
+    page.wait_for_timeout(2500)
+    page.keyboard.up("KeyW")
+    session.take()
+    started = time.monotonic()
+    while time.monotonic() - started < args.seconds:
+        for key in ("Tab", "Digit1", "Digit2", "Digit3"):
+            page.keyboard.press(key)
+            page.wait_for_timeout(250)
+    elapsed = time.monotonic() - started
+    result = summarize(session.take(), elapsed)
+    result["scenario"] = COMBAT_SCENARIO
+    result["hudVisibleSeconds"] = loaded
+    result["projectedUnits"] = page.evaluate("(window.__valeDebug.projectedUnits?.() ?? []).length")
+    result["memory"] = memory(session)
+    result["pageErrors"] = session.errors
+    session.close()
+    return result
+
+
 def cpu_profile(session, action):
     """A V8 sampling profile while `action()` runs: self and inclusive time per function."""
     cdp = session.context.new_cdp_session(session.page)
@@ -611,7 +670,7 @@ def fill_test(browser, url, args, full):
     """The gameplay scenarios again at pixel ratio `FILL_RATIO` (#1106): a pass whose GPU time falls with the pixel
     count (a quarter at 0.5) is fill-bound, one that stays is vertex- or draw-bound. The sun cascades and local shadow
     maps keep their size, so they are the control."""
-    session = Session(browser, url, 1440, 900, FILL_RATIO, args.activity)
+    session = Session(browser, url, *args.size, FILL_RATIO, args.activity)
     session.enter_world()
     session.warm()
     reduced = {"idle": summarize(session.record(args.seconds), args.seconds),
@@ -619,7 +678,7 @@ def fill_test(browser, url, args, full):
     if not args.activity:
         for name, viewpoint in (("dense-woods", "woods"), ("dense-hub", "hub")):
             reduced[name] = view(session, viewpoint, args.seconds)
-    display = {"viewport": [1440, 900], "deviceScaleFactor": FILL_RATIO, **session.renderer()}
+    display = {"viewport": list(args.size), "deviceScaleFactor": FILL_RATIO, **session.renderer()}
     errors = session.errors
     session.close()
 
@@ -661,9 +720,17 @@ def main():
     parser.add_argument("--baseline", type=Path,
                         help="with --budgets, warn on regressions against these values (.performance/browser-baseline.json)")
     parser.add_argument("--write-baseline", type=Path, help="with --budgets, write the measured values here as a baseline")
+    parser.add_argument("--size", type=lambda value: tuple(int(part) for part in value.split("x")), default=(1440, 900),
+                        help="viewport of the main run, <width>x<height> (default 1440x900, the budgets' size)")
+    parser.add_argument("--combat", action="store_true",
+                        help=f"also profile combat: the {COMBAT_SCENARIO} review scenario, pulling the wolf pack and casting")
     args = parser.parse_args()
     if args.budgets and args.activity:
         parser.error("--budgets covers the Greyhaven scenarios; leave out --activity")
+    if args.budgets and args.size != (1440, 900):
+        parser.error("--budgets are measured at 1440x900; leave out --size")
+    if args.combat and args.activity:
+        parser.error("--combat is a Greyhaven review scenario; leave out --activity")
     gpu_args = ["--enable-gpu", *ANGLE_ARGS[args.angle], "--ignore-gpu-blocklist"]
     # The arena's overview: the whole fortress from above its south side.
     overview = ((0, 70, -150), (0, 0, 0)) if args.activity else "vale"
@@ -687,7 +754,7 @@ def main():
             raise SystemExit(f"Chromium renders in software ({renderer}), not on the GPU: "
                              f"try another --angle than {args.angle}, or --headed on a display.")
         report["activity"] = args.activity or "greyhaven"
-        session = Session(browser, url, 1440, 900, 1, args.activity)
+        session = Session(browser, url, *args.size, 1, args.activity)
         report["coldSelectionSeconds"] = session.cold_selection_s
         session.frames(60)
         if args.activity:
@@ -695,7 +762,7 @@ def main():
             session.frames(10)
         else:
             report["scenarios"]["selection-keys"] = selection_keys(session)
-        report["display"] = {"viewport": [1440, 900], "deviceScaleFactor": 1, **session.renderer()}
+        report["display"] = {"viewport": list(args.size), "deviceScaleFactor": 1, **session.renderer()}
         session.warm()
         if not args.activity:
             kit = session.page.evaluate("window.__valeDebug.outpost()") or {}
@@ -721,7 +788,10 @@ def main():
         # The exports called most since the module was instantiated (#1256): what each frame's crossings are.
         totals = session.page.evaluate("window.__valeProfile.wasmBoundary?.() ?? null")
         report["wasmBoundary"] = totals and {"counted": totals["counted"], "topExports": totals["exports"][:20]}
+        report["memory"] = memory(session)
         session.close()
+        if args.combat:
+            report["scenarios"]["combat"] = combat(browser, url, args, *args.size)
         if args.fill_test:
             report["fillTest"] = fill_test(browser, url, args, report["scenarios"])
         if not args.no_sweep:
