@@ -51,6 +51,31 @@ The outfit a player's projection carries (`imported::Outfit`) holds the viewer's
 
 **Stature.** Both clients used to fit each figure's own rest bounds to the collision height, which drew the woman as tall as the man, her head and held items about 10 % larger. Every humanoid figure is now drawn at one scale, the collision height over the man's barefoot stature (`garments::MALE_STATURE_METRES`, 1.8196 m, `figureScale` in the browser), so the woman stands her `stature.ofMale` (0.93) of him, residents included; animals still fit their own bounds.
 
+### Player hair and facial hair (#1373)
+
+`mmorpg_presentation::units::hair` is the one fit catalogue: per stable option of the durable look
+(Atlas 5.1.i1373) its kit entry and, per player body, the kit and variant fitted to that head.
+Both clients and the editors read it; a renderer holds no per-style branch.
+
+| Source (`scripts/fetch-bundles.sh`) | Man's body | Woman's body |
+| --- | --- | --- |
+| `hair.kit` (#677, asset-tooling #525), `hair-1` on `head.hair` | parted, buzzed, long, receding, swept, balding, tied | — |
+| The body's own hair, `hair-1` on `head.hair` | — | long, buns |
+| `textured-hair.kit` (asset-tooling #557), `male`/`female` variants | short coils, rounded afro, cornrows, box braids, tied box braids, loose curls, curly bun | the same seven in her fit |
+| `hair.kit` beards, `default` on `head.armor` | short, full, long, goatee, moustache, walrus | — |
+| The body's `headSkins` (`skin.head`) | stubble: its skin's base-age stubble texture in the facial colour's `stubbleShades` shade | — |
+
+The textured pieces ride the kit's own fit socket (`fits.<variant>.socket`) on the body's head
+joint, so each piece's `Head` lands on the body's whatever height the kit fitted it at; the
+box braids' declared chains (`secondary.<variant>`) swing like the other hair chains. Hair and
+the beard take their colour's tint on their `tintMaterials`; the eyebrows, stubble and beard follow
+the facial hair colour, which follows the hair colour unless chosen. A hood or helm among the
+equipped garments (`forcesOff: hair`) or the chosen headwear (`hides: hair`) hides the hair, never
+the beard. Each look's pieces are loaded and tinted once and dressed when the look changes, never per
+frame. Not yet published: female fits of the straight hair kit styles, more styles and more facial
+hair (asset-tooling #856) would add rows to the catalogue; the man's body has no textured
+eyebrow or stubble variants beyond the two shades.
+
 ## Browser
 
 ### Player physique (#635)
@@ -73,7 +98,7 @@ armour plates follow her body. Female NPCs keep their authored stature.
 | Path/base | Cosmetic morphs | Clothing and other limits |
 | --- | --- | --- |
 | Browser local, male | Glutes, jaw width and projection | Existing class outfits, armor and fitted hair; no bust target |
-| Browser local, female | Bust, glutes, jaw width and projection | Archer tunic/pants and published fitted knight armor (15 body plates, no bascinet); long hair or bald; no ranger cap, iron helm, buzzed or parted entries |
+| Browser local, female | Bust, glutes, jaw width and projection | Archer tunic/pants and published fitted knight armor (15 body plates, no bascinet); her long hair, buns, the seven textured styles or bald; no ranger cap, iron helm, buzzed or parted entries, no beards |
 | Browser online / Battle Royale | Average body; editor unavailable | The morphs are not carried by those sessions |
 | Native | Projected look; no editor | Every player is drawn on the body of their body base at the player stature, with their projected hair, face and cosmetic morphs (#1371) |
 
