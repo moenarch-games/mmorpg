@@ -192,6 +192,25 @@ fn a_changed_content_carries_the_worlds_durable_facts() {
     assert_eq!(killed.generation, 2);
 }
 
+/// A content change that shortens a depleted vein's cooldown still upgrades: the vein is ready
+/// no later than its new cooldown allows (Codex on #1386).
+#[test]
+fn a_shortened_vein_cooldown_still_carries() {
+    let (_, image) = saved_world();
+    let mut previous =
+        mmorpg_protocol::decode_upgradable_canonical_snapshot(&baseline(&image)).unwrap();
+    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let respawn = u64::from(content.gather_nodes()[0].respawn_ticks);
+    // Saved under a release whose first vein regrew three times slower.
+    previous.gathering.veins[0] = previous.tick + 3 * respawn;
+    let (zone, report) = ZoneSimulation::carried_from(&previous, Arc::clone(&content)).unwrap();
+    assert!(report.veins_carried);
+    assert_eq!(
+        zone.snapshot().unwrap().gathering.veins[0],
+        previous.tick + respawn
+    );
+}
+
 #[test]
 fn an_unknown_or_inconsistent_save_fails_closed_with_a_diagnosis() {
     let (reference, image) = saved_world();

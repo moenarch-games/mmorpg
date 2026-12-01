@@ -128,7 +128,17 @@ impl ZoneSimulation {
             }
         }
         if state.gathering.veins.len() == previous.gathering.veins.len() {
-            state.gathering.veins.clone_from(&previous.gathering.veins);
+            // A vein the new content regrows faster is ready no later than its new cooldown
+            // allows, so a shortened respawn never leaves the carried world unrestorable.
+            for ((carried, &ready), node) in state
+                .gathering
+                .veins
+                .iter_mut()
+                .zip(&previous.gathering.veins)
+                .zip(content.gather_nodes())
+            {
+                *carried = ready.min(previous.tick + u64::from(node.respawn_ticks));
+            }
             report.veins_carried = true;
         }
         let fresh = state.clone();
