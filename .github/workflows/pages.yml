@@ -83,7 +83,7 @@ jobs:
           tool: wasm-bindgen@${{ steps.wasm_bindgen_version.outputs.version }}
       - name: Install Bun
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-install-bun.sh
       - name: Install web dependencies
         working-directory: web
@@ -94,7 +94,7 @@ jobs:
       - name: Resolve the asset cache identity
         id: assets
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-asset-cache.sh
       - name: Restore the asset bundles
         if: steps.assets.outputs.key != ''
@@ -105,7 +105,7 @@ jobs:
           restore-keys: mmorpg-assets-
       - name: Fetch the asset-tooling Ranger character bundle
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/fetch-bundles.sh
       - name: Check out the pinned saved-mask producer
         if: env.FULL_VALIDATION == 'true'

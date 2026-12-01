@@ -47,7 +47,7 @@ jobs:
         shell: bash
         env:
           FULL_VALIDATION: ${{ inputs.full_validation == true }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           PR_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
@@ -131,7 +131,7 @@ jobs:
         # work-contract job skips. Without a known change list the check runs.
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if [[ -f "$RUNNER_TEMP/changed-files" ]] && ! grep -qz '^\.performance/' "$RUNNER_TEMP/changed-files"; then
@@ -158,7 +158,7 @@ jobs:
         if: github.event_name == 'push' || steps.detect.outputs.rust_changed == 'true' || steps.detect.outputs.full_validation == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-asset-cache.sh
 
       - id: pages-scope
@@ -241,6 +241,9 @@ jobs:
       contents: read
       packages: read
     uses: moritzbrantner/reusable-workflows/.github/workflows/validate-repo.yml@858803b5ce092c1bc9981f215ceab43066bc1ca8
+    secrets:
+      # A token with its own API quota for release downloads (#1412); github.token when unset.
+      node_auth_token: ${{ secrets.CI_TOKEN }}
     with:
       # Tests plus `cargo check` exceed the reusable job's 45-minute default when several PRs
       # validate at once (2026-11-21: five queue/PR runs cancelled at exactly 45 minutes).
@@ -248,7 +251,7 @@ jobs:
       # Bun comes from scripts/ci-install-bun.sh, which retries; the reusable job's setup step cannot.
       # The wasm-bindgen CLI is for web/'s `@moritzbrantner/maps` prepare script, which the reference
       # tests' `bun install` runs (#896).
-      # The reusable job holds this run's github.token in NODE_AUTH_TOKEN; these commands export it
+      # The reusable job holds CI_TOKEN (or this run's github.token) in NODE_AUTH_TOKEN; these commands export it
       # as GH_TOKEN so release downloads are authenticated. Only the variable name is interpolated.
       bun_version: ""
       node_version: ""
@@ -286,6 +289,9 @@ jobs:
       contents: read
       packages: read
     uses: moritzbrantner/reusable-workflows/.github/workflows/validate-repo.yml@858803b5ce092c1bc9981f215ceab43066bc1ca8
+    secrets:
+      # A token with its own API quota for release downloads (#1412); github.token when unset.
+      node_auth_token: ${{ secrets.CI_TOKEN }}
     with:
       bun_version: ""
       node_version: ""
@@ -312,6 +318,9 @@ jobs:
       contents: read
       packages: read
     uses: moritzbrantner/reusable-workflows/.github/workflows/validate-repo.yml@858803b5ce092c1bc9981f215ceab43066bc1ca8
+    secrets:
+      # A token with its own API quota for release downloads (#1412); github.token when unset.
+      node_auth_token: ${{ secrets.CI_TOKEN }}
     with:
       bun_version: ""
       node_version: ""
@@ -419,7 +428,7 @@ jobs:
       - name: Fetch the releases that moved
         if: steps.restore.outputs.cache-hit != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/fetch-bundles.sh
 
   studio-frontend:
@@ -441,7 +450,7 @@ jobs:
           rustup target list --installed | grep -qx wasm32-unknown-unknown
       - name: Install wasm-bindgen and Bun
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-install-wasm-bindgen.sh && scripts/ci-install-bun.sh
       - name: Build the World Studio frontend
         working-directory: crates/mmorpg-world-studio/frontend
