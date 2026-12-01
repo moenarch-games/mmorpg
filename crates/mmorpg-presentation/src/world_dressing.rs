@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// Greyhaven Vale's dressing files.
-const GREYHAVEN: [&str; 20] = [
+const GREYHAVEN: [&str; 21] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/vale.json"
@@ -111,6 +111,12 @@ const GREYHAVEN: [&str; 20] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/discoveries.json"
+    )),
+    // The rare enemies' signs (#1388): Ironback's wallow, bones and a hunter's broken bow in its
+    // Southwood hollow, the Deserter's cold fires, bedrolls and red rags at his three camps.
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/greyhaven/dressing/rares.json"
     )),
     // The sandstone steading in the Highland Stones (#683.Q1), composed by
     // `content/greyhaven/authoring/sandstone.py`.

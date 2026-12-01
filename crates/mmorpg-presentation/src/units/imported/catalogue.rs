@@ -853,6 +853,8 @@ pub enum Resident {
     RedbrandBrute,
     /// Captain Ulric Thorn (#404), a recoloured Garrick: the depths' veteran in dark plate.
     Thorn,
+    /// The Redbrand Deserter (#1388), a rare: an enforcer gone to the woods, his red faded.
+    Deserter,
     /// Garrick Redbrand (#276), the band's bareheaded leader in plate.
     Garrick,
 }
@@ -941,6 +943,7 @@ impl Resident {
             "Redbrand Brute" => Some(Self::RedbrandBrute),
             "Garrick Redbrand" => Some(Self::Garrick),
             "Captain Ulric Thorn" => Some(Self::Thorn),
+            "Redbrand Deserter" => Some(Self::Deserter),
             _ => None,
         }
     }
@@ -962,6 +965,7 @@ impl Resident {
             Self::RedbrandBrute => "enemy.redbrand.brute",
             Self::Garrick => "enemy.redbrand.garrick",
             Self::Thorn => "enemy.redbrand.thorn",
+            Self::Deserter => "enemy.redbrand.deserter",
         }
     }
 
@@ -987,7 +991,7 @@ impl Resident {
     #[must_use]
     pub const fn loadout(self) -> Option<Loadout> {
         match self {
-            Self::Guard | Self::RedbrandBandit | Self::Garrick | Self::Thorn => {
+            Self::Guard | Self::RedbrandBandit | Self::Garrick | Self::Thorn | Self::Deserter => {
                 Some(Loadout::Sword)
             }
             Self::Marauder => Some(Loadout::Dagger),
@@ -1381,6 +1385,8 @@ mod tests {
                 "enemy.marauder",
                 // The Downs supply patrol's Redbrand Packbearer (#1019) the bandit's.
                 "enemy.redbrand.bandit",
+                // The rare Redbrand Deserter (#1388) wears his own faded red.
+                "enemy.redbrand.deserter",
             ]
         );
         // Each is authored in the shared presets both clients draw.

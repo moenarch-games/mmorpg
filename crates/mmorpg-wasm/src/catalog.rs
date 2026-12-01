@@ -611,6 +611,18 @@ mod tests {
                 item(53, "Tarn Lure", Value::Null, stats(0, 0, 0, 0)),
                 item(54, "Crown Track Sketch", Value::Null, stats(0, 0, 0, 0)),
                 item(55, "Netcutter's Hook", Value::Null, stats(0, 0, 0, 0)),
+                item(
+                    56,
+                    "Ironback Hide Jerkin",
+                    json!("chest"),
+                    stats(3, 2, 0, 0)
+                ),
+                item(
+                    57,
+                    "Deserter's Faded Cowl",
+                    json!("head"),
+                    stats(2, 1, 2, 0)
+                ),
             ])
         );
         let quests = value["quests"].as_array().unwrap();

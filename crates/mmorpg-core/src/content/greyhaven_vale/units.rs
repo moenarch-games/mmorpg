@@ -73,12 +73,20 @@ pub mod templates {
     pub const BOG_TOAD: CreatureTemplateId = CreatureTemplateId::new(33);
     /// Westmere Tarn's great lurker (#1019): it rises only for Brann's lure at the beck's mouth.
     pub const OLD_TARNJAW: CreatureTemplateId = CreatureTemplateId::new(34);
+    /// Ironback (#1388), the territorial rare: a great scarred boar in a Southwood rock hollow.
+    pub const IRONBACK: CreatureTemplateId = CreatureTemplateId::new(35);
+    /// The Redbrand Deserter (#1388), the wandering rare: a former enforcer roaming abandoned
+    /// camps on the Westwood Track.
+    pub const REDBRAND_DESERTER: CreatureTemplateId = CreatureTemplateId::new(36);
 }
 
 /// Default respawn time: 60 s.
 pub const RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(60_000);
 /// Garrick Redbrand returns 2 min after his death (#276, Atlas 5.1.75); his corpse stays until then.
 pub const GARRICK_RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(120_000);
+/// A rare enemy (#1388) returns 10 min after its death: uncommon to meet, never gone for long
+/// (the wait is provisional, Atlas 5.1.i1388).
+pub const RARE_RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(600_000);
 /// A broken prop stands again after 5 min, once its spot is clear (#288).
 pub const PROP_RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(300_000);
 /// Idle creatures wander within 6 m of their spawn point.
@@ -126,6 +134,10 @@ const RAM: [i32; 3] = [49, 50, 49];
 const TOAD: [i32; 3] = [34, 18, 34];
 const HUMANOID: [i32; 3] = [30, 90, 30];
 const LURKER: [i32; 3] = [35, 80, 35];
+/// Ironback (#1388): a boar grown a third again as large, still short of a large creature.
+const IRONBACK_BOX: [i32; 3] = [60, 60, 60];
+/// The Redbrand Deserter (#1388): a big man, between a bandit and Garrick.
+const DESERTER: [i32; 3] = [34, 96, 34];
 /// Old Tarnjaw (#1019): a lurker grown half again as large.
 const TARNJAW: [i32; 3] = [52, 110, 52];
 /// A 1.4 m rolling boulder (#299).
@@ -159,7 +171,7 @@ type TemplateRow = (
 );
 
 #[rustfmt::skip]
-const TEMPLATES: [TemplateRow; 33] = {
+const TEMPLATES: [TemplateRow; 35] = {
     use CreatureBehaviour::{Aggressive, Neutral, Prop};
     use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Ram, Redbrand, Spider, Stag, Toad, Vermin, Wolf};
     use crate::PropKind;
@@ -227,6 +239,11 @@ const TEMPLATES: [TemplateRow; 33] = {
         // Westmere Tarn's great lurker (#1019): a level 4 lurker three times the tarn lurkers'
         // health with a heavier, slower bite; it stands only when Brann's lure raises it.
         (OLD_TARNJAW, "Old Tarnjaw", Mirefin, Aggressive, [4, 4], false, 210, 0, [5, 9], 0, crate::ticks_from_ms(2_600), RESPAWN_TICKS, TARNJAW),
+        // The rare enemies (#1388): level 5 elites a little tougher than Old Scarback, each
+        // returning only after the rares' long wait. Ironback bites with the boar's wind-ups and
+        // stamps the ground; the Deserter swings a heavy blade and smashes overhead.
+        (IRONBACK, "Ironback", Boar, Aggressive, [5, 5], true, 380, 0, [8, 13], 0, crate::ticks_from_ms(2_600), RARE_RESPAWN_TICKS, IRONBACK_BOX),
+        (REDBRAND_DESERTER, "Redbrand Deserter", Redbrand, Aggressive, [5, 5], true, 400, 0, [8, 14], 0, crate::ticks_from_ms(2_600), RARE_RESPAWN_TICKS, DESERTER),
     ]
 };
 
@@ -589,6 +606,8 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
         .chain(super::badger::spawns())
         // The highland rams on the Crown Foothills' slope (#999).
         .chain(super::ram::spawns())
+        // The rare enemies, Ironback and the Redbrand Deserter (#1388).
+        .chain(super::rares::spawns())
         // The bog toads on the Heron Pool's rim (#1000).
         .chain(super::toad::spawns())
         // The Sunken Shrine's warden in its sealed vault (#1019).
@@ -662,6 +681,13 @@ pub fn creature_abilities() -> Vec<(CreatureTemplateId, crate::AbilityId)> {
         (templates::HILL_OGRE, crate::ability::ids::STOMP),
         (
             templates::REDBRAND_BRUTE,
+            crate::ability::ids::OVERHEAD_SMASH,
+        ),
+        // The rares (#1388): telegraphed specials a player answers by where it stands. Ironback
+        // rears and stamps the ground around it; the Deserter smashes down the arc before him.
+        (templates::IRONBACK, crate::ability::ids::STOMP),
+        (
+            templates::REDBRAND_DESERTER,
             crate::ability::ids::OVERHEAD_SMASH,
         ),
     ]

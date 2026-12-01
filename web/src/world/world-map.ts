@@ -190,6 +190,11 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
       explored ? h("ol", { className: "world-map-discoveries", "aria-label": "Discovered areas" },
         explored.hints.map((hint, i) => h("li", { key: `hint-${i}`, className: "world-map-hint-entry" }, h("span", { className: "world-map-swatch world-map-swatch-hint" }), hint.label)),
         explored.areas.filter((area) => area.discovered).map((area) => h("li", { key: area.id }, h("span", { className: "world-map-swatch world-map-swatch-area" }), area.name))) : null,
+      // The adventurer's journal of rare enemies (#1388): recorded entries, then the rumours of the others.
+      explored && explored.journal.total > 0 ? h("section", { className: "world-map-journal", "aria-label": explored.journal.title },
+        h("h3", null, `${explored.journal.title} · Rare encounters ${explored.journal.recorded} / ${explored.journal.total}`),
+        h("ol", null, explored.journal.entries.map((entry) => h("li", { key: entry.rare, className: entry.recorded ? "world-map-journal-recorded" : "world-map-journal-rumour" },
+          h("strong", null, entry.recorded ? entry.name : `${entry.name} (rumoured)`), h("p", null, entry.text))))) : null,
       h("ol", { className: "world-map-legend", "aria-label": "Kingdoms and places" },
         bundle.kingdoms.map((k) => h("li", { key: k.id }, h("span", { className: "world-map-swatch", style: { background: k.color } }), k.name)),
         (Object.keys(POINT_STYLES) as PointKind[]).map((kind) => h("li", { key: `point-${kind}` },

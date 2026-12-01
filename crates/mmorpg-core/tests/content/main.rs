@@ -42,6 +42,7 @@ mod night_raid;
 mod quest_chain;
 mod raid_aftermath;
 mod raid_forewarning;
+mod rare_enemies;
 mod redbrand_cavern;
 mod redbrand_depths;
 mod redbrand_depths_thorn;

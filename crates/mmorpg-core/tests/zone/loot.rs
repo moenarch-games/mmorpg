@@ -229,6 +229,9 @@ fn starter_tables_are_pinned_and_cover_every_hosted_template() {
         ([1, 4], vec![nothing(1)]),
         // Westmere's Old Tarnjaw (#1019): a little more coin.
         ([4, 9], vec![nothing(1)]),
+        // The rares (#1388): always their named piece and an elite's purse.
+        ([20, 30], vec![gear(56)]),
+        ([25, 35], vec![gear(57)]),
     ];
     let content = greyhaven_vale::content();
     // Breakable props (#288) drop nothing and have no table.

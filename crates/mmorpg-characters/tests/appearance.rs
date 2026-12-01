@@ -18,6 +18,11 @@ const PRE_FACIAL_HAIR: u16 = 0x8c0e;
 /// hair and its colour.
 const LOOK_BYTES: usize = 3 + mmorpg_core::FACE_FEATURES + 2;
 
+/// The recorded rares' bytes at the record's end (#1388): their count and IDs.
+fn rares_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
+    2 + 4 * record.rares.len()
+}
+
 fn zone() -> ZoneSimulation {
     ZoneSimulation::with_content(ZONE, greyhaven_vale::content()).unwrap()
 }
@@ -113,11 +118,12 @@ fn a_look_survives_commit_reload_and_a_session_edit() {
 fn a_record_from_before_the_look_loads_the_default_look_and_keeps_everything_else() {
     let record = created("before-look");
     let bytes = encode_character_record(&record).unwrap();
-    // The look sits after the physique, before the discoveries, caches and mastery.
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6;
+    // The look sits after the physique, before the discoveries, caches, mastery and recorded rares
+    // (#1388), which a record of that schema does not have.
+    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
     let look_at = bytes.len() - after - LOOK_BYTES;
     let mut old = bytes[..look_at].to_vec();
-    old.extend_from_slice(&bytes[look_at + LOOK_BYTES..]);
+    old.extend_from_slice(&bytes[look_at + LOOK_BYTES..bytes.len() - rares_bytes(&record)]);
     old[1..3].copy_from_slice(&PRE_APPEARANCE.to_be_bytes());
     let loaded = decode_character_record(&old).unwrap();
     assert_eq!(
@@ -147,11 +153,12 @@ fn a_record_from_before_the_look_loads_the_default_look_and_keeps_everything_els
 fn a_record_from_before_facial_hair_keeps_its_look_clean_shaven() {
     let record = created("before-facial-hair");
     let bytes = encode_character_record(&record).unwrap();
-    // The facial hair and its colour end the look.
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6;
+    // The facial hair and its colour end the look, before the discoveries, caches, mastery and
+    // recorded rares (#1388), which a record of that schema does not have.
+    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
     let facial_at = bytes.len() - after - 2;
     let mut old = bytes[..facial_at].to_vec();
-    old.extend_from_slice(&bytes[facial_at + 2..]);
+    old.extend_from_slice(&bytes[facial_at + 2..bytes.len() - rares_bytes(&record)]);
     old[1..3].copy_from_slice(&PRE_FACIAL_HAIR.to_be_bytes());
     let loaded = decode_character_record(&old).unwrap();
     assert_eq!(
@@ -176,7 +183,7 @@ fn a_record_from_before_facial_hair_keeps_its_look_clean_shaven() {
 fn unknown_look_codes_fail_closed() {
     let record = created("unknown-look");
     let bytes = encode_character_record(&record).unwrap();
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6;
+    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
     let look_at = bytes.len() - after - LOOK_BYTES;
     // Hair, hair colour, a face code, the facial hair and its colour beyond the catalogue; more
     // face features than it has.
@@ -189,4 +196,23 @@ fn unknown_look_codes_fail_closed() {
         );
     }
     assert_eq!(decode_character_record(&bytes).unwrap(), record);
+}
+
+/// A record from before the rare enemies' journal (#1388) loads with no rare recorded and every
+/// other fact kept; written again it carries the journal.
+#[test]
+fn a_record_from_before_the_journal_loads_with_no_rare_recorded() {
+    /// The record schema before the journal: #1373's, with facial hair.
+    const PRE_RARE: u16 = 0xf97c;
+    let record = created("before-journal");
+    let bytes = encode_character_record(&record).unwrap();
+    let mut old = bytes[..bytes.len() - rares_bytes(&record)].to_vec();
+    old[1..3].copy_from_slice(&PRE_RARE.to_be_bytes());
+    let loaded = decode_character_record(&old).unwrap();
+    assert!(loaded.rares.is_empty());
+    assert_eq!(loaded, record);
+    let mut hunted = loaded;
+    hunted.rares.insert(1);
+    let bytes = encode_character_record(&hunted).unwrap();
+    assert_eq!(decode_character_record(&bytes).unwrap(), hunted);
 }

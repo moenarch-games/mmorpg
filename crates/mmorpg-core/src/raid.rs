@@ -1098,6 +1098,7 @@ impl ZoneSimulation {
             .map(|member| member.anchor)
             .or_else(|| self.supply_anchor(id))
             .or_else(|| self.den_home(id))
+            .or_else(|| self.roam_home(id))
             .unwrap_or(spawn.position)
     }
 

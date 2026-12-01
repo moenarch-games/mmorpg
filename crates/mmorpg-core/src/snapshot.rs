@@ -342,6 +342,8 @@ pub struct CanonicalPlayerSnapshot {
     pub practice: Vec<crate::Practice>,
     /// Discovery caches opened (#913).
     pub caches: std::collections::BTreeSet<u32>,
+    /// Rare enemies recorded in the journal (#1388).
+    pub rares: std::collections::BTreeSet<u32>,
     /// The durable character this session plays and its depths receipts (#404).
     pub character: Option<crate::CharacterId>,
     pub depths: crate::DepthsRecord,
@@ -651,6 +653,7 @@ impl ZoneSimulation {
                     mastery: state.mastery,
                     practice: state.practice.clone(),
                     caches: state.caches.clone(),
+                    rares: (*state.rares).clone(),
                     character: state.character.clone(),
                     depths: *state.depths,
                     appearance: state.appearance,
@@ -1158,6 +1161,7 @@ impl ZoneSimulation {
                 mastery: player.mastery,
                 practice: player.practice,
                 caches: player.caches,
+                rares: player.rares.into(),
                 character: player.character,
                 depths: player.depths.into(),
                 appearance: player.appearance,
@@ -1190,6 +1194,9 @@ impl ZoneSimulation {
             CreatureAi::Idle { destination: Some(to), .. }
                 if !is_wander_point(home, to, spawn.wander_radius)
                     && !crate::den::is_pack_wander_point(
+                        &content, record.creature_id, to, spawn.wander_radius
+                    )
+                    && !crate::rare::is_roam_wander_point(
                         &content, record.creature_id, to, spawn.wander_radius
                     )
         );

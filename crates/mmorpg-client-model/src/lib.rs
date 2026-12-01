@@ -27,6 +27,7 @@ pub mod impact;
 pub mod interaction;
 pub mod interpolation;
 pub mod items;
+pub mod journal;
 pub mod logo;
 pub mod manual_aim;
 pub mod minimap;

@@ -698,6 +698,8 @@ pub struct ViewerState {
     pub waystones: Vec<u32>,
     /// Area IDs the viewer discovered (#916), ascending; the exploration map draws them (#983).
     pub discoveries: Vec<u32>,
+    /// Rare IDs the viewer recorded in its journal (#1388), ascending; the journal lists them.
+    pub rares: Vec<u32>,
 }
 
 /// The viewer's target's cast and auras; empty without a living visible target.
@@ -2207,6 +2209,7 @@ impl ProjectionPage {
                 reckoning: viewer.reckoning,
                 waystones: viewer.waystones.iter().map(core::WaystoneId::get).collect(),
                 discoveries: viewer.discoveries.iter().map(|area| area.get()).collect(),
+                rares: viewer.rares.iter().copied().collect(),
             },
             cooldowns: snapshot
                 .cooldowns
@@ -2441,6 +2444,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
                     .copied()
                     .map(core::AreaId::new)
                     .collect(),
+                rares: viewer.rares.iter().copied().collect(),
             },
             cooldowns: snapshot
                 .cooldowns

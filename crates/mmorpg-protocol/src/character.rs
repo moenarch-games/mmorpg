@@ -6,9 +6,9 @@
 //! health u32 · resource u16 · resource ticks u16 · mana delay u16 · global
 //! cooldown u16 · cooldown count u8 · (ability u32 · remaining u16)* · zone
 //! u32 · position 3 × i32 · facing u16 · appearance · discovered areas · opened caches · sword
-//! mastery (level u8, progress u16)`, big-endian (appearance: see [`encode_appearance`]; quest log:
-//! turned-in quest count u16 and IDs, then entries; waystones, discovered areas and opened
-//! caches: count u16 and IDs). Every content ID is a `u32` (#882). The decoder is strict:
+//! mastery (level u8, progress u16) · recorded rares`, big-endian (appearance: see
+//! [`encode_appearance`]; quest log: turned-in quest count u16 and IDs, then entries; waystones,
+//! discovered areas, opened caches and recorded rares: count u16 and IDs). Every content ID is a `u32` (#882). The decoder is strict:
 //! another version or schema, a truncated or over-long payload or an invalid
 //! field fails closed. Gameplay validity against content is checked when a
 //! zone admits the record.
@@ -81,6 +81,7 @@ pub fn encode_character_record(record: &CharacterRecord) -> Result<Vec<u8>, Prot
     crate::wire::encode_discoveries(&mut payload, &record.discoveries)?;
     crate::wire::encode_caches(&mut payload, &record.caches)?;
     crate::wire::encode_mastery(&mut payload, record.mastery);
+    crate::wire::encode_rares(&mut payload, &record.rares)?;
     Ok(payload)
 }
 
@@ -95,6 +96,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     let has_outcomes = matches!(
         schema,
         CHARACTER_RECORD_SCHEMA_VERSION
+            | PRE_RARE_SCHEMA_VERSION
             | PRE_FACIAL_HAIR_SCHEMA_VERSION
             | PRE_APPEARANCE_SCHEMA_VERSION
             | PRE_SPEAR_SCHEMA_VERSION
@@ -102,17 +104,23 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     let has_spear = matches!(
         schema,
         CHARACTER_RECORD_SCHEMA_VERSION
+            | PRE_RARE_SCHEMA_VERSION
             | PRE_FACIAL_HAIR_SCHEMA_VERSION
             | PRE_APPEARANCE_SCHEMA_VERSION
     );
     let has_look = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_FACIAL_HAIR_SCHEMA_VERSION
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_RARE_SCHEMA_VERSION | PRE_FACIAL_HAIR_SCHEMA_VERSION
     );
-    let has_facial_hair = schema == CHARACTER_RECORD_SCHEMA_VERSION;
+    let has_facial_hair = matches!(
+        schema,
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_RARE_SCHEMA_VERSION
+    );
+    let has_rares = schema == CHARACTER_RECORD_SCHEMA_VERSION;
     let (has_physique, quest_set, wide_ids, has_discoveries, has_caches, has_mastery) = match schema
     {
         CHARACTER_RECORD_SCHEMA_VERSION
+        | PRE_RARE_SCHEMA_VERSION
         | PRE_FACIAL_HAIR_SCHEMA_VERSION
         | PRE_APPEARANCE_SCHEMA_VERSION
         | PRE_SPEAR_SCHEMA_VERSION
@@ -227,6 +235,11 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     } else {
         mmorpg_core::WeaponMastery::default()
     };
+    let rares = if has_rares {
+        crate::wire::decode_rares(payload, offset)?
+    } else {
+        std::collections::BTreeSet::new()
+    };
     if *offset != payload.len() {
         return Err(ProtocolError::new(
             "character record contains trailing bytes",
@@ -244,6 +257,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         waystones,
         discoveries,
         caches,
+        rares,
         mastery,
         depths,
         health,
@@ -260,6 +274,10 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         appearance,
     })
 }
+
+/// The record schema before the rare enemies' journal (#1388). Such records still load with no
+/// rare recorded; they are written again in the current schema.
+const PRE_RARE_SCHEMA_VERSION: u16 = 0xf97c;
 
 /// The record schema before facial hair (#1373): its look has no facial hair. Such records still
 /// load clean-shaven with brows in the hair colour; they are written again in the current schema.

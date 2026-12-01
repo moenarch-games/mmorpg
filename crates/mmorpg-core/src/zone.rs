@@ -187,6 +187,8 @@ pub(crate) struct PlayerState {
     pub(crate) practice: Vec<crate::Practice>,
     /// Discovery caches the character opened (#913), each rewarded once.
     pub(crate) caches: std::collections::BTreeSet<u32>,
+    /// Rare enemies recorded in the character's journal (#1388), each once.
+    pub(crate) rares: crate::revisioned::Revisioned<std::collections::BTreeSet<u32>>,
     /// The durable character bound to this session (`None` for session-only players), and its
     /// depths receipts (#404).
     pub(crate) character: Option<crate::CharacterId>,
@@ -280,6 +282,7 @@ impl PlayerState {
             mastery: crate::WeaponMastery::default(),
             practice: Vec::new(),
             caches: std::collections::BTreeSet::new(),
+            rares: std::collections::BTreeSet::new().into(),
             character: None,
             depths: crate::DepthsRecord::default().into(),
             appearance: crate::Appearance::DEFAULT,

@@ -124,6 +124,8 @@ pub const fn sell_price(item: ItemId) -> u32 {
         30 => 10,
         // The smith's great weapons (#1073).
         32..=35 => 15,
+        // The rare enemies' named pieces (#1388).
+        56 | 57 => 12,
         _ => 0,
     }
 }
