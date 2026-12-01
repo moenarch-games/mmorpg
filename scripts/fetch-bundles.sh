@@ -45,20 +45,20 @@ CURL_RETRY=(--retry 5 --retry-delay 5 --retry-connrefused)
 source "${ROOT_DIR}/scripts/lib/github-release.sh"
 github_release_report_mode
 
-# Downloads release `tag`'s asset `file` to `out`: through the REST API with a token, and through
-# the public URL without one or when the API fails, for example on a rate limit.
+# Downloads release `tag`'s asset `file` to `out`: from the public URL first, which the REST API's
+# rate limit does not count, and through the REST API with a token when that fails. CI's token
+# shares one hourly limit across the repository's jobs, and a file-by-file release holds hundreds
+# of files, so downloading every file through the API exhausted it (#1412).
 download_asset() {
   local tag="$1" file="$2" out="$3" max_time="$4" work="$5"
-  if [[ -n "${GITHUB_RELEASE_TOKEN}" ]]; then
-    if [[ -s "${work}/release.json" ]] ||
-      github_release_json "moritzbrantner/asset-tooling/releases/tags/${tag}" "${work}/release.json"; then
-      if github_release_asset moritzbrantner/asset-tooling "${work}/release.json" "${file}" "${out}" "${max_time}"; then
-        return 0
-      fi
-    fi
-    echo "Authenticated download of ${tag}/${file} failed; trying the public URL." >&2
+  if curl -fsSL "${CURL_RETRY[@]}" --max-time "${max_time}" -o "${out}" "${RELEASES}/${tag}/${file}"; then
+    return 0
   fi
-  curl -fsSL "${CURL_RETRY[@]}" --max-time "${max_time}" -o "${out}" "${RELEASES}/${tag}/${file}"
+  [[ -n "${GITHUB_RELEASE_TOKEN}" ]] || return 1
+  echo "Public download of ${tag}/${file} failed; trying the authenticated API." >&2
+  { [[ -s "${work}/release.json" ]] ||
+    github_release_json "moritzbrantner/asset-tooling/releases/tags/${tag}" "${work}/release.json"; } &&
+    github_release_asset moritzbrantner/asset-tooling "${work}/release.json" "${file}" "${out}" "${max_time}"
 }
 
 # Unpacks release `tag`'s `name`.tar into `work`/bundle.
