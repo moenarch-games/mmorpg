@@ -297,8 +297,9 @@ fn records_with_narrow_ids_load_with_their_items_quests_abilities_and_waystones(
 
 /// The schema before spear mastery (#915): the sword's mastery alone ends the record.
 const PRE_SPEAR: u16 = 0xe26d;
-/// The look after the physique (#1371): hair, hair colour, the face count and four face codes.
-const LOOK_BYTES: usize = 3 + mmorpg_core::FACE_FEATURES;
+/// The look after the physique (#1371): hair, hair colour, the face count and the face codes,
+/// then the facial hair and its colour (#1373).
+const LOOK_BYTES: usize = 5 + mmorpg_core::FACE_FEATURES;
 
 #[test]
 fn a_record_from_before_spear_mastery_keeps_the_sword_and_starts_the_spear_untrained() {
