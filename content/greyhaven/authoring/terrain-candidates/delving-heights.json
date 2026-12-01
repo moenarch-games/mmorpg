@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "delving-heights",
+  "note": "Review candidate for #1394. Editing this file makes another candidate; nothing here is adopted content.",
+  "area": "Delving Heights",
+  "marginMetres": 200,
+  "seeds": {
+    "region": 1196574041,
+    "note": "0x47524559, region_design.py's seed, set explicitly for the erosion layer. The amplified comparison surface inherits the fixture's region seed and worldgen's derived area seeds."
+  },
+  "amplified": {
+    "subdivision": 4
+  },
+  "erosion": {
+    "seed": 1196574041,
+    "fineIterations": 40,
+    "erodibility": 0.012,
+    "deposition": 1.0,
+    "maxIncision": 6.0,
+    "maxDeposition": 3.0,
+    "slopeHardening": 0.0,
+    "strata": 0.5,
+    "strataWavelength": 60.0,
+    "thermalIterations": 24,
+    "thermalRate": 0.25,
+    "hillslopeCreep": 0.3,
+    "blendWeight": 0.8,
+    "protectionRamp": 10,
+    "profile": {
+      "erodibility": 1.0,
+      "hardness": 1.0,
+      "talus": 0.8
+    }
+  }
+}
