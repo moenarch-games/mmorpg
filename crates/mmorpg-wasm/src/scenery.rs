@@ -970,7 +970,7 @@ mod tests {
         assert_eq!(
             value["water"][0],
             serde_json::json!(
-                { "centerXz": [-8_700, -5_300], "radiiXz": [2_200, 1_600], "surfaceY": 1_115 }
+                { "centerXz": [-8_700, -5_400], "radiiXz": [2_200, 2_000], "surfaceY": 1_115 }
             )
         );
         assert_eq!(

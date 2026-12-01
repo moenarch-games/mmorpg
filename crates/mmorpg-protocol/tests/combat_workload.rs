@@ -132,9 +132,12 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
     // Basic strikes hit where their weapon's slash goes (#1315), aimed down at low creatures, so the
     // crowded fight's bots trade a few different blows and kills: its row is re-recorded as
     // measured.
+    // Stillwater's lurkers float over its deeper basin (#1343): they hold their floating depth
+    // every tick, so their bodies never sleep, and the idle players' interest reaches more of
+    // them. The idle row is re-recorded as measured.
     const HEADROOM_PERCENT: usize = 5;
     let recorded: [[usize; 4]; FIXTURES.len()] = [
-        [11_772, 94_680, 288_000, 6_186_240],
+        [11_772, 98_640, 311_040, 6_203_392],
         [14_842, 91_759, 89_280, 2_112_267],
         [18_224, 100_317, 498_240, 8_885_798],
         [13_947, 115_262, 2_454_618, 24_589_027],

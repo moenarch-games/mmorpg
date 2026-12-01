@@ -18,8 +18,10 @@ approach. There is 2 m clearance below the shelf and 2.3 m above it. The entranc
 chambers, garrison and sealed deeper-dungeon threshold retain their existing roles.
 
 The same path also carries the joined rock cover above the existing flooded Sunken Shrine in
-`sunken-shore.json`. It retains roof IDs 580–596 and the tunnel/air-room clearance; its
-Blender source is `content/greyhaven/authoring/sunken_shore.py`.
+`sunken-shore.json`. It retains roof IDs 580–596 and the tunnel/air-room clearance; under
+Stillwater its top is the bed of the lake's western shelf, rising from 3 m under the shore at the
+cave's mouth to the shore at the water's edge, with a low rib that stays under the water (#1343);
+its Blender source is `content/greyhaven/authoring/sunken_shore.py`.
 
 ## World structures: one generator from the art
 
