@@ -109,6 +109,7 @@ pub(super) fn config(
         startup,
         authority: Some(Arc::new(permit)),
         handoffs: false,
+        ops: None,
     }
 }
 

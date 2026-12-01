@@ -22,14 +22,35 @@ use std::{
     time::Duration,
 };
 
-pub(crate) const SCHEMA_VERSION: i32 = 1;
-const MIGRATION: &str = include_str!("../../migrations/0001_journal.sql");
+pub(crate) const SCHEMA_VERSION: i32 = 2;
+/// The journal schema's migrations in order; version `n` is the `n`-th entry.
+const MIGRATIONS: [&str; 2] = [
+    include_str!("../../migrations/0001_journal.sql"),
+    // #1358: the operator audit (ADR 0016).
+    include_str!("../../migrations/0002_operator_audit.sql"),
+];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StreamFence {
     pub lease: ZoneLease,
     pub world_id: String,
     pub timeline: u64,
+}
+/// One operator intervention to record (#1358): validated by the operator control
+/// before it reaches storage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct AuditEntry {
+    pub operation: String,
+    pub actor: String,
+    pub action: String,
+    pub target: String,
+    pub reason: String,
+}
+/// Whether an intervention's operation ID was new, or names one already recorded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum AuditRecorded {
+    New,
+    Repeat { outcome: Option<String> },
 }
 #[derive(Clone, Copy)]
 pub(crate) struct JournalLimits {
@@ -178,18 +199,18 @@ pub(crate) fn migrate(client: &mut Client) -> Result<(), StoreError> {
         )
         .map_err(sql)?
         .get(0);
-    match version {
-        None => {
-            transaction.batch_execute(MIGRATION).map_err(sql)?;
-            transaction
-                .execute(
-                    "INSERT INTO mmorpg_persistence.migrations VALUES ($1)",
-                    &[&SCHEMA_VERSION],
-                )
-                .map_err(sql)?;
-        }
-        Some(SCHEMA_VERSION) => {}
-        Some(_) => return Err(corrupt("unsupported persistence schema")),
+    let applied = version.unwrap_or(0);
+    if !(0..=SCHEMA_VERSION).contains(&applied) {
+        return Err(corrupt("unsupported persistence schema"));
+    }
+    for (version, migration) in (1..).zip(MIGRATIONS).skip(applied as usize) {
+        transaction.batch_execute(migration).map_err(sql)?;
+        transaction
+            .execute(
+                "INSERT INTO mmorpg_persistence.migrations VALUES ($1)",
+                &[&version],
+            )
+            .map_err(sql)?;
     }
     transaction.commit().map_err(sql)
 }
@@ -343,6 +364,9 @@ pub(crate) struct PostgresJournal {
     replication: Option<ReplicaBarrier>,
     cancelled: Arc<AtomicBool>,
     directory_fencing: bool,
+    /// The stream's retained journal after this writer's last commit or prune, in
+    /// bytes and batches (#1358): what the operator status shows of backpressure.
+    retained: (u64, u64),
 }
 impl PostgresJournal {
     pub(crate) fn connect_development(
@@ -375,6 +399,7 @@ impl PostgresJournal {
             replication: None,
             cancelled: Arc::new(AtomicBool::new(false)),
             directory_fencing: false,
+            retained: (0, 0),
         })
     }
     /// Production durability requires an explicitly named physical standby.
@@ -571,7 +596,7 @@ impl PostgresJournal {
             return Err(failure("journal batch byte limit reached"));
         }
         let limits = self.limits;
-        let cancelled = self.entries.transaction(|store| {
+        let (cancelled, retained) = self.entries.transaction(|store| {
             let row = store.backend().with_sql(|transaction| check_fence(transaction, &self.fence, true, self.directory_fencing))?;
             let last_position = unsigned(row.get("last_position"))?;
             if last_position == position {
@@ -579,7 +604,7 @@ impl PostgresJournal {
                     &i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.timeline)?, &integer(position)?,
                 ]).map_err(sql)?.is_some_and(|row| row.get::<_, Vec<u8>>(0) == commit_digest)))?;
                 if !same { return Err(failure("conflicting or pruned journal retry")); }
-                return Ok(Vec::new());
+                return Ok((Vec::new(), (unsigned(row.get("retained_bytes"))?, unsigned(row.get("retained_batches"))?)));
             }
             if last_position != expected_position { return Err(failure("journal position changed")); }
             let last_tick = unsigned(row.get("last_tick"))?;
@@ -632,10 +657,149 @@ impl PostgresJournal {
                 ]).map_err(sql)?;
                 Ok(())
             })?;
-            Ok(cancelled)
+            Ok((cancelled, (retained, count)))
         })?;
+        self.retained = retained;
         self.confirm_commit()?;
         Ok((position, cancelled))
+    }
+    /// The retained journal (bytes, batches) as of this writer's last commit or prune.
+    pub(crate) fn retained(&self) -> (u64, u64) {
+        self.retained
+    }
+
+    /// Records an operator's intervention before it runs (#1358, ADR 0016), in a
+    /// transaction fenced by this zone writer's grant: a stale writer records nothing and
+    /// may not act. A repeated operation ID finds its row instead of acting twice.
+    pub(crate) fn record_operation(
+        &mut self,
+        entry: &AuditEntry,
+    ) -> Result<AuditRecorded, StoreError> {
+        self.check_cancelled()?;
+        let recorded = self.entries.transaction(|store| store.backend().with_sql(|transaction| {
+            check_fence(transaction, &self.fence, false, self.directory_fencing)?;
+            let inserted = transaction.execute("INSERT INTO mmorpg_persistence.operator_audit (operation_id,actor,action,target,reason,zone_id,zone_epoch,host_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (operation_id) DO NOTHING", &[
+                &entry.operation, &entry.actor, &entry.action, &entry.target, &entry.reason,
+                &i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.lease.epoch)?, &self.fence.lease.host_id.as_str(),
+            ]).map_err(sql)?;
+            if inserted == 1 {
+                return Ok(AuditRecorded::New);
+            }
+            let row = transaction.query_one("SELECT action,target,outcome FROM mmorpg_persistence.operator_audit WHERE operation_id=$1", &[&entry.operation]).map_err(sql)?;
+            if row.get::<_, String>(0) != entry.action || row.get::<_, String>(1) != entry.target {
+                return Err(failure("the operation ID already names another intervention"));
+            }
+            Ok(AuditRecorded::Repeat { outcome: row.get(2) })
+        }))?;
+        self.confirm_commit()?;
+        Ok(recorded)
+    }
+
+    /// The outcome of a recorded intervention; a later repeat does not overwrite it.
+    pub(crate) fn finish_operation(
+        &mut self,
+        operation: &str,
+        outcome: &str,
+    ) -> Result<(), StoreError> {
+        self.check_cancelled()?;
+        self.entries.transaction(|store| store.backend().with_sql(|transaction| {
+            check_fence(transaction, &self.fence, false, self.directory_fencing)?;
+            transaction.execute("UPDATE mmorpg_persistence.operator_audit SET outcome=$2,completed_at=now() WHERE operation_id=$1 AND outcome IS NULL", &[&operation, &outcome]).map_err(sql)?;
+            Ok(())
+        }))?;
+        self.confirm_commit()
+    }
+
+    /// The newest `limit` audit records, newest first.
+    pub(crate) fn operations(&mut self, limit: u32) -> Result<serde_json::Value, StoreError> {
+        self.entries.transaction(|store| store.backend().with_sql(|transaction| {
+            check_fence(transaction, &self.fence, false, self.directory_fencing)?;
+            let rows = transaction.query("SELECT operation_id,to_char(requested_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),actor,action,target,reason,zone_id,zone_epoch,host_id,outcome FROM mmorpg_persistence.operator_audit ORDER BY requested_at DESC, operation_id LIMIT $1", &[&i64::from(limit)]).map_err(sql)?;
+            Ok(serde_json::Value::Array(rows.iter().map(|row| serde_json::json!({
+                "operation": row.get::<_, String>(0), "requestedAt": row.get::<_, String>(1),
+                "actor": row.get::<_, String>(2), "action": row.get::<_, String>(3),
+                "target": row.get::<_, String>(4), "reason": row.get::<_, String>(5),
+                "zone": row.get::<_, i64>(6), "epoch": row.get::<_, i64>(7),
+                "host": row.get::<_, String>(8), "outcome": row.get::<_, Option<String>>(9),
+            })).collect()))
+        }))
+    }
+
+    /// Reward-ledger anomalies from the committed grant receipts of this world (#1358):
+    /// read-only, bounded, no second economy store. `receipt_limit` is the zone's
+    /// admission bound on a character's receipts (Atlas 3.2.i1112).
+    pub(crate) fn ledger(
+        &mut self,
+        receipt_limit: Option<u32>,
+    ) -> Result<serde_json::Value, StoreError> {
+        self.entries.transaction(|store| store.backend().with_sql(|transaction| {
+            let stream = check_fence(transaction, &self.fence, false, self.directory_fencing)?;
+            let world = &self.fence.world_id;
+            let totals = transaction.query_one("SELECT count(*)::bigint, count(*) FILTER (WHERE timeline=$2)::bigint, count(*) FILTER (WHERE world_owned)::bigint, count(DISTINCT character_id)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid", &[world, &integer(self.fence.timeline)?]).map_err(sql)?;
+            // Finite world loot is granted once per creature life; two receipts for one life
+            // would be a duplicated payout.
+            let duplicates = transaction.query("SELECT zone_id,source_creature,source_life,count(*)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid AND world_owned GROUP BY 1,2,3 HAVING count(*)>1 ORDER BY 4 DESC,1,2,3 LIMIT 10", &[world]).map_err(sql)?;
+            // A receipt anchored past the journal's committed end was never committed by it.
+            let ahead: i64 = transaction.query_one("SELECT count(*)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid AND zone_id=$2 AND timeline=$3 AND journal_position>$4", &[world, &i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.timeline)?, &stream.get::<_, i64>("last_position")]).map_err(sql)?.get(0);
+            let top = transaction.query("SELECT character_id,count(*)::bigint,count(reward_key)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 5", &[world]).map_err(sql)?;
+            let near_bound = match receipt_limit {
+                Some(limit) => transaction.query("SELECT character_id,count(*)::bigint FROM mmorpg_persistence.grants WHERE world_id=$1::text::uuid AND reward_key IS NOT NULL GROUP BY 1 HAVING count(*)*10 >= $2::bigint*9 ORDER BY 2 DESC,1 LIMIT 10", &[world, &i64::from(limit)]).map_err(sql)?,
+                None => Vec::new(),
+            };
+            let mut anomalies = Vec::new();
+            for row in &duplicates {
+                anomalies.push(serde_json::json!({"kind": "world-loot-granted-twice", "zone": row.get::<_, i64>(0), "creature": row.get::<_, Option<i64>>(1), "life": row.get::<_, Option<i64>>(2), "receipts": row.get::<_, i64>(3)}));
+            }
+            if ahead > 0 {
+                anomalies.push(serde_json::json!({"kind": "receipts-past-journal-end", "zone": self.fence.lease.zone_id.get(), "receipts": ahead}));
+            }
+            for row in &near_bound {
+                anomalies.push(serde_json::json!({"kind": "receipts-near-admission-bound", "character": row.get::<_, String>(0), "receipts": row.get::<_, i64>(1), "bound": receipt_limit}));
+            }
+            Ok(serde_json::json!({
+                "world": world, "timeline": self.fence.timeline,
+                "grants": totals.get::<_, i64>(0), "grantsThisTimeline": totals.get::<_, i64>(1),
+                "worldOwnedGrants": totals.get::<_, i64>(2), "characters": totals.get::<_, i64>(3),
+                "receiptBound": receipt_limit,
+                "topCharacters": top.iter().map(|row| serde_json::json!({"character": row.get::<_, String>(0), "grants": row.get::<_, i64>(1), "receipts": row.get::<_, i64>(2)})).collect::<Vec<_>>(),
+                "anomalies": anomalies,
+            }))
+        }))
+    }
+
+    /// A character's committed facts for the operator (#1358): revision, progression
+    /// summary, lease holder and pending transfer; read-only, from the primary.
+    pub(crate) fn inspect_character(
+        &mut self,
+        id: &CharacterId,
+    ) -> Result<Option<serde_json::Value>, StoreError> {
+        self.entries.transaction(|store| {
+            store.backend().with_sql(|transaction| {
+                check_fence(transaction, &self.fence, false, self.directory_fencing).map(|_| ())
+            })?;
+            let Some(committed) = store.committed(id)? else {
+                return Ok(None);
+            };
+            let pending = store.pending_handoff(id)?;
+            let holder = |holder: mmorpg_characters::LeaseHolder| serde_json::json!({"zone": holder.zone_id.get(), "epoch": holder.zone_epoch});
+            Ok(Some(serde_json::json!({
+                "character": id.as_str(),
+                "revision": committed.revision,
+                "level": committed.record.level,
+                "experience": committed.record.experience,
+                "copper": committed.record.copper,
+                "zone": committed.record.location.zone_id.get(),
+                "leasedBy": committed.leased_by.map(holder),
+                "pendingTransfer": pending.map(|pending| serde_json::json!({
+                    "transfer": pending.transfer.transfer_id.get(),
+                    "from": holder(pending.from),
+                    "to": holder(pending.to),
+                })),
+            })))
+        })
+    }
+    pub(crate) fn limits(&self) -> JournalLimits {
+        self.limits
     }
 
     /// The object upload/readback verifier is the only production caller. This
@@ -674,7 +838,7 @@ impl PostgresJournal {
     }
     pub(crate) fn prune(&mut self) -> Result<(), StoreError> {
         self.check_cancelled()?;
-        self.entries.transaction(|store| store.backend().with_sql(|transaction| {
+        let retained = self.entries.transaction(|store| store.backend().with_sql(|transaction| {
             let row = check_fence(transaction, &self.fence, true, self.directory_fencing)?;
             let through: Option<i64> = row.get("checkpoint_position");
             let through = through.ok_or_else(|| failure("cannot prune without a committed checkpoint"))?;
@@ -683,8 +847,9 @@ impl PostgresJournal {
             ]).map_err(sql)?;
             let count: i64 = removed.get(0); let bytes: i64 = removed.get(1);
             transaction.execute("UPDATE mmorpg_persistence.streams SET retained_batches=retained_batches-$2,retained_bytes=retained_bytes-$3 WHERE zone_id=$1", &[&i64::from(self.fence.lease.zone_id.get()), &count, &bytes]).map_err(sql)?;
-            Ok(())
+            Ok((unsigned(row.get("retained_bytes"))?.saturating_sub(unsigned(bytes)?), unsigned(row.get("retained_batches"))?.saturating_sub(unsigned(count)?)))
         }))?;
+        self.retained = retained;
         self.confirm_commit()
     }
     /// Capture a stable reference before object I/O. Recovery verifies that it

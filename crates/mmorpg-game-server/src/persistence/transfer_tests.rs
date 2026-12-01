@@ -193,6 +193,7 @@ fn config(
         startup,
         authority: Some(Arc::new(permit)),
         handoffs: true,
+        ops: None,
     }
 }
 

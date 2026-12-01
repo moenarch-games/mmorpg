@@ -86,6 +86,17 @@ impl LocalZonePermit {
         &self.lease
     }
 
+    /// How long the permit stays valid without another renewal; `None` once revoked or
+    /// expired. For operator status only (#1358): authority checks use `ensure_current`.
+    #[must_use]
+    pub fn remaining(&self) -> Option<std::time::Duration> {
+        let state = self.state.read().ok()?;
+        if state.revoked {
+            return None;
+        }
+        state.deadline.checked_duration_since(Instant::now())
+    }
+
     pub fn ensure_current(&self, zone: ZoneId) -> Result<(), PermitError> {
         self.ensure_at(zone, Instant::now())
     }
