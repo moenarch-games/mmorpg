@@ -17,6 +17,8 @@ x-zone-host: &zone-host
   volumes:
     - ${MMORPG_STATE_DIR:?}/tls:/etc/mmorpg/tls:ro
     - ${MMORPG_STATE_DIR:?}/invites:/var/lib/mmorpg/invites
+    # The operator control's per-run capability (#1358); `greyhavenctl ops` reads it.
+    - ${MMORPG_STATE_DIR:?}/operator:/var/lib/mmorpg/operator
   restart: "no"
 
 services:

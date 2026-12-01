@@ -89,7 +89,52 @@ deploy/greyhaven/greyhavenctl owner approve 49313ca20e0f
 | `stop` | graceful drain (`SIGTERM`, up to `MMORPG_STOP_TIMEOUT_S`): final checkpoint, storage workers joined, zone grant retired. Exit code 0 means clean |
 | `start` / `restart` | recover from checkpoint + journal and serve |
 | `owner …` | the [world-owner commands](NATIVE_CLIENT.md#dedicated-world-invitations) inside the host container |
+| `ops …` | the [operator commands](#operations-and-incidents): status, inspection, audited release and drain |
 | `profile CHARACTER` | committed level, experience, copper and revision from the standby |
+
+## Operations and incidents
+
+The host answers its operator over loopback (#1358, [ADR 0016](adr/0016-operator-visibility-and-administration.md)): `greyhavenctl ops …` runs `mmorpg-zone-host --operator` in the host container with the per-run capability in `STATE/operator/operator-control.json` (0600; deleted when the host stops, never backed up). Without that file nothing answers, and a wrong capability gets no answer at all. `/healthz`, `/readyz` and `/status` on the status port stay as they are, unauthenticated, loopback only and free of per-zone storage detail.
+
+`ops status` (also part of `status`) reports, per zone and without any per-player data:
+
+| Field | Meaning |
+| --- | --- |
+| `live` | every zone committed a tick within 5 s (a stalled tick or storage is not live, though `/healthz` still answers) |
+| `ready` | serving, not draining, every grant current and no storage stopped (`/readyz` adds nothing per zone) |
+| `degraded` | one line per problem, each naming `zone Z epoch E`: failing checkpoints, under 25 % journal headroom, stopped storage, lapsed grant, no recent commit |
+| `zones[].epoch`, `permit` | the zone's grant epoch, whether this host's permit is current and how long until it needs its next renewal |
+| `zones[].players` | active players, occupied sessions (including parked ones) and capacity |
+| `storage.journal` | committed tick and position, `lagTicks` (simulated but not yet durable), last and highest commit time (the publication gate's wait), retained batches/bytes/replay ticks against their limits, `headroomPercent` |
+| `storage.checkpoint` | last checkpoint tick and age, published count, failures and the current failure streak |
+| `storage.recoveredTick`, `startup`, `phase` | where startup recovered the zone, `bootstrap`/`recover`/`resume`, `starting`/`serving`/`draining` |
+| `transfers` | departure attempts and failures, arrivals and refused arrivals, accepted transfers awaiting retirement, arrivals awaiting their claim, the last failure (naming the zones) |
+
+The host's log adds one-line `ops event=…` records with `zone=` and `epoch=`: `zone-recovered`, `host-serving`, `checkpoint-unavailable` (first failure of a streak and every tenth), `checkpoint-recovered`, `zone-storage-stopped`, `operator-release`, `operator-drain`, `operator-refused` (an unauthorized request) and `host-stopping`. None carries a credential, token, reason text or position.
+
+| Command | Effect |
+| --- | --- |
+| `ops zone ZONE` | that zone's status plus its directory grant (epoch, host, retired, whether it is still renewed) and journal stream; also for a zone another host writes, to see whom a transfer waits on |
+| `ops character ID` | committed revision, level, experience, copper and zone; the lease holder (zone, epoch); a pending transfer; whether it is bound here, to which session, and in which transfer phase |
+| `ops release ID ZONE EPOCH --reason TEXT` | ends the character's session in `ZONE` at the next tick, as an expired reconnect slot ends: the zone journals the removal and commits the final record and lease release under its grant. `EPOCH` is the zone's epoch from `ops status`; any other epoch, another host's zone or a lapsed grant is refused before anything is recorded. A character in a transfer is refused (the transfer settles it) |
+| `ops drain --reason TEXT` | the graceful stop of `stop` (final checkpoint, grants retired), audited |
+| `ops audit [COUNT]` | the newest audit records: operation, time, actor, action, target, reason, zone, epoch, host, outcome |
+| `ops ledger` | totals of the world's committed grant receipts, the top five characters by receipts, and anomalies: world loot granted twice for one creature life, receipts past the journal's committed end, characters within 10 % of the admission receipt bound (Atlas 3.2.i1112) |
+
+Every mutation names an actor (the Unix user running `greyhavenctl`, or `--actor`), a reason and an operation ID (generated, or `--operation ID`, printed in the answer). The zone's own journal writer records it in `mmorpg_persistence.operator_audit` inside a transaction fenced by its grant **before** it acts, then records the outcome; a stale writer records nothing and does nothing. Repeating an operation ID returns the recorded outcome without acting again. The audit is in the database, so `backup` keeps it.
+
+### Incident playbook
+
+| Symptom in `ops status` / log | Cause | Action |
+| --- | --- | --- |
+| `degraded: zone Z epoch E: N checkpoint attempts failed`, `checkpoint-unavailable zone=Z epoch=E` | checkpoint store (RustFS) down or refusing writes: **storage backpressure**, the journal grows toward its limit | `status` (objects container), `docker compose logs objects`; once it is back the next checkpoint prunes the journal (`checkpoint-recovered`). At 0 % headroom the zone stops (`zone-storage-stopped … retained journal/replay limit reached`): [crash recovery](#crash-recovery) |
+| `live: false`, growing `lagTicks` or `lastCommitAgeMs`, high `maxCommitMs` | PostgreSQL primary or standby slow or down | `status` (standby `streaming`?); commits time out after `MMORPG_COMMIT_TIMEOUT_MS` and fence the zone |
+| `permit.current: false`, `remainingMs` near 0 | grant renewal failing (PostgreSQL) | the host stops itself before another writer may start; [crash recovery](#crash-recovery) |
+| `transfers.departureFailures` rising, `lastFailure: zone Z: departure toward zone D failed` | a **stuck transfer**: zone D has no host, or its host is unreachable | `ops zone D` shows its grant (none, retired, or not renewed); start or restore D's host. The player stays live at the source meanwhile |
+| a guest's claim is refused, `ops character ID` shows it bound here | a **stuck character**: a crashed client's session still parked in reconnect grace | `ops release ID ZONE EPOCH --reason "…"`; the guest then joins again |
+| a release answers `refused: … in transfer` | the character is mid-transfer | wait for the transfer to settle or fix its destination as above |
+
+`python3 scripts/incident-exercise.py` repeats this playbook against a real host and PostgreSQL 17 in Docker (removed afterwards): checkpoint store refusing writes, a seam toward a zone without a host, a parked session; then the forged capability, stale epoch, wrong zone and missing reason that change nothing, the audited release, its repeat, and an audited drain.
 
 ## Crash recovery
 

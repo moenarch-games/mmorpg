@@ -49,6 +49,18 @@ Data
 Invitations (MMORPG_INVITES=1)
   owner ARGS                mmorpg-zone-host --world-owner: status | link | invite [HOURS] |
                             revoke | approve CODE | deny CODE | remove CODE | forget CODE | stop
+
+Operations (running host; docs/DEPLOYMENT.md#operations-and-incidents)
+  ops status                liveness, readiness, tick/commit, journal headroom, checkpoints,
+                            grant renewal, players and transfers, with the degraded zones named
+  ops zone ZONE             one zone, with its directory grant and journal stream
+  ops character ID          a character's committed facts, lease holder and session here
+  ops release ID ZONE EPOCH --reason TEXT [--operation ID]
+                            end a stuck character's session at the zone's next tick (audited)
+  ops drain --reason TEXT [--operation ID]
+                            audited graceful stop (as 'stop': final checkpoint, grant retired)
+  ops audit [COUNT]         the newest audit records
+  ops ledger                reward-ledger anomalies from the committed grant receipts
 EOF
 }
 
@@ -141,7 +153,7 @@ compose() {
 ensure_env_files() {
   local file
   install -d -m 0700 "$MMORPG_STATE_DIR" "$MMORPG_STATE_DIR/secrets" "$MMORPG_STATE_DIR/run" \
-    "$MMORPG_STATE_DIR/invites" "$MMORPG_STATE_DIR/tls"
+    "$MMORPG_STATE_DIR/invites" "$MMORPG_STATE_DIR/tls" "$MMORPG_STATE_DIR/operator"
   for file in secrets/host.env secrets/migrate.env secrets/objects.env secrets/objects-tool.env \
     run/host.env run/operator.env; do
     [ -e "$MMORPG_STATE_DIR/$file" ] || install -m 0600 /dev/null "$MMORPG_STATE_DIR/$file"
@@ -258,6 +270,8 @@ render_run_env() {
   sed -i "s/^MMORPG_BIND_IP=.*/MMORPG_BIND_IP=127.0.0.1/" "$MMORPG_STATE_DIR/run/operator.env"
   cp "$MMORPG_STATE_DIR/run/operator.env" "$MMORPG_STATE_DIR/run/host.env"
   sed -i "s/^MMORPG_BIND_IP=.*/MMORPG_BIND_IP=$MMORPG_BIND_IP/" "$MMORPG_STATE_DIR/run/host.env"
+  # The serving host's operator control (#1358): a per-run capability, never backed up.
+  echo "MMORPG_OPERATOR_DIR=/var/lib/mmorpg/operator" >> "$MMORPG_STATE_DIR/run/host.env"
   if [ "$MMORPG_INVITES" = 1 ]; then
     echo "MMORPG_WORLD_INVITES=/var/lib/mmorpg/invites" >> "$MMORPG_STATE_DIR/run/host.env"
   fi
@@ -427,6 +441,19 @@ owner_command() {
   compose exec -T host mmorpg-zone-host --world-owner /var/lib/mmorpg/invites "$@"
 }
 
+# The operator's commands to the running host (#1358, ADR 0016). Mutations name the actor
+# (this Unix user unless --actor is given) and need --reason; each is audited in PostgreSQL.
+ops_command() {
+  host_running || die "the zone host is not running; 'greyhavenctl status' shows why"
+  local argument actor=1
+  case ${1:-} in
+    release | drain)
+      for argument in "$@"; do [ "$argument" = --actor ] && actor=0; done
+      [ $actor = 1 ] && set -- "$@" --actor "$(id -un)" ;;
+  esac
+  compose exec -T host mmorpg-zone-host --operator /var/lib/mmorpg/operator "$@"
+}
+
 stop_host() {
   local id code
   id=$(host_container)
@@ -490,6 +517,10 @@ status() {
     echo "Standby (state replay_lag_bytes): ${lag:-not connected}"
   else
     echo "PostgreSQL primary: unavailable or not provisioned"
+  fi
+  if host_running; then
+    echo "Operator status (live: ticks commit; ready: serving with current grants and storage):"
+    ops_command status 2>&1 | sed 's/^/  /' || true
   fi
   if [ "$MMORPG_INVITES" = 1 ] && host_running; then
     echo "Invitation:"
@@ -677,5 +708,6 @@ case $command in
       || die "profile failed (is the standby up?)"
     ;;
   owner) load_config; [ "$MMORPG_INVITES" = 1 ] || die "invitations are off (MMORPG_INVITES=0)"; owner_command "$@" ;;
+  ops) [ $# -ge 1 ] || die "ops needs a command; 'greyhavenctl help' lists them"; load_config; ops_command "$@" ;;
   *) usage >&2; exit 2 ;;
 esac
