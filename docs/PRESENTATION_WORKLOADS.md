@@ -82,6 +82,8 @@ uv run --with playwright python scripts/profile-browser.py --no-sweep --budgets 
 
 `--write-baseline .performance/browser-baseline.json` records new values; a change that moves frame times or crossings on purpose (such as the #1257 frame-rate fix) updates the baseline and tightens the ceilings in the same PR.
 
+Hardware tiers (#1381): [docs/reviews/hardware-tiers](reviews/hardware-tiers/README.md) benchmarks the browser and the native client at 1280×720 and 1920×1080 against the provisional tier targets (`--size`, `--combat`, the report's `memory` section and `fpsOverSpan`, the frame rate over the frames' own span; natively `MMORPG_PROFILE_SIZE`), and records what limits each and which tiers are unmeasured.
+
 ## Projection ingest (#1009)
 
 Each session owns one `mmorpg-wasm` `ProjectionStore`. A projection is decoded once, into the store: the local host's is encoded and decoded inside WASM, so its bytes never reach the page, and an online one crosses once, as the network payload. The page gets a view whose bag (inventory, equipment, stats) and quest sheets are null unless they changed since the previous view; `replication.ts` keeps the earlier copy. The unit presenter and its sound cues read the decoded projection from the store by id; it retains two seconds of projections.
