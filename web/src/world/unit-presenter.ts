@@ -157,11 +157,20 @@ export type ImportedRequest = {
   look?: UnitLook | null;
 };
 
+/**
+ * A drawn hair (#376, #1373): the `mmorpg-core` hairstyle key (`bald` none) and colour key (`brown`), and the facial
+ * hair key (null or absent clean-shaven) with its colour key, absent following the hair.
+ */
+export type Hair = { style: string; color: string; facial?: string | null; facialColor?: string };
+
 /** A player's resolved look (#1371, `mmorpg-presentation`'s `PlayerLook`). */
 export type UnitLook = {
   sex: "female" | "male";
-  /** The hair this body shows: a style the body lacks is already its default; `bald` shows none. */
-  hair: { style: "buzzed" | "parted" | "long" | "bald"; color: "black" | "brown" | "blond" };
+  /**
+   * The hair this body shows: a style key the body lacks is already its default; `bald` shows none. `facial` is the
+   * stubble or beard the body shows (#1373), null clean-shaven, in `facialColor` like the eyebrows.
+   */
+  hair: Hair;
   /** Bundle face feature id to option id. */
   face: Readonly<Record<string, string>>;
   /** The cosmetic morphs by canonical key, normalized to [0, 1] with 0.5 neutral. */
@@ -210,8 +219,10 @@ export type UnitFrameNodes = {
 /** The viewer's own look: class and sex as an appearance code, and headwear. */
 export type ViewerLook = {
   classId: "warden" | "ranger" | "arcanist" | "necromancer" | "rogue" | "cleric" | "druid" | null; sex: "female" | "male"; headwear: string | null;
-  /** The viewer's hairstyle and colour (#376); hidden under the hood and helm. */
-  hair?: "buzzed" | "parted" | "long" | "bald"; hairColor?: "black" | "brown" | "blond";
+  /** The viewer's hairstyle and colour keys (#376, #1373); hidden under the hood and helm. */
+  hair?: string; hairColor?: string;
+  /** The viewer's facial hair key and its own colour key, `hair` following the hair (#1373). */
+  facialHair?: string; facialHairColor?: string;
   /** The viewer's face (#411): bundle face feature id to option id. */
   face?: Readonly<Record<string, string>>;
   /** The viewer's cosmetic morphs (#635, #1370): key to its value in [0, 1]; absent draws the average body. */
@@ -740,15 +751,22 @@ export class SharedUnits {
     return color;
   }
 
-  /** A player's look (`PlayerLook::key`, #1371), `body;hair;tint;feature=option,…;morph=value,…`, parsed once per interned string. */
+  /**
+   * A player's look (`PlayerLook::key`, #1371, #1373), `body;hair;tint;feature=option,…;morph=value,…;facial;facial
+   * tint`, parsed once per interned string.
+   */
   #look(id: number): UnitLook {
     let look = this.#looks.get(id);
     if (!look) {
-      const [body, hair, tint, face, morphs] = this.#strings[id]!.split(";") as [string, string, string, string, string];
+      const [body, hair, tint, face, morphs, facial = "-", facialTint = tint] = this.#strings[id]!.split(";") as
+        [string, string, string, string, string, string?, string?];
       const pairs = (text: string) => text.split(",").map((pair) => pair.split("=") as [string, string]);
       look = {
         sex: body.endsWith(".female") ? "female" : "male",
-        hair: { style: (hair === "-" ? "bald" : hair) as UnitLook["hair"]["style"], color: tint.slice("tint.".length) as UnitLook["hair"]["color"] },
+        hair: {
+          style: hair === "-" ? "bald" : hair, color: tint.slice("tint.".length),
+          facial: facial === "-" ? null : facial, facialColor: facialTint.slice("tint.".length),
+        },
         face: Object.fromEntries(pairs(face)),
         physique: Object.fromEntries(pairs(morphs).map(([key, value]) => [key, Number(value)])),
       };

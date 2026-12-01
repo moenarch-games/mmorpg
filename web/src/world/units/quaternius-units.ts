@@ -14,7 +14,7 @@ import { carriedPlacements, declaredChains, equipmentTables, figureAppearance, f
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
-import { PLACE, type ChoreCarry, type ClassOutfit, type ClipLayer, type HeldPlacement, type ImportedModelKind, type ImportedRequest, type LayerMask, type Loadout as CarriedLoadout } from "../unit-presenter";
+import { PLACE, type ChoreCarry, type ClassOutfit, type ClipLayer, type Hair as PresentedHair, type HeldPlacement, type ImportedModelKind, type ImportedRequest, type LayerMask, type Loadout as CarriedLoadout } from "../unit-presenter";
 
 type QuaterniusKind = ImportedModelKind;
 /**
@@ -29,8 +29,23 @@ type Loadout = CarriedLoadout | null;
  * bundle's default look.
  */
 export type Headwear = "class" | "wayfarer-hood" | "ranger-cap" | "ironcrest-helm" | "none";
-/** The viewer's hair (#376): a bundle hairstyle (or bald) in one of its tints. */
-export type Hair = { style: "buzzed" | "parted" | "long" | "bald"; color: "black" | "brown" | "blond" };
+/** A drawn hair (#376, #1373): a hairstyle key (or bald) in a colour, with facial hair in its own colour. */
+export type Hair = PresentedHair;
+/** One body's fit of a hair piece (`units::hair::Fit`): its kit and the entry variant drawn on that body. */
+type HairFit = { kit: "hair" | "body" | "textured"; variant: string };
+/** The shared fit catalogue (#1373, `units::hair`) as `mmorpg-wasm`'s equipment tables carry it. */
+type HairCatalogue = {
+  /** Per hairstyle key its kit entry (null for bald) and each body's fit. */
+  hair: Readonly<Record<string, { entry: string | null; male: HairFit | null; female: HairFit | null }>>;
+  /** Each body's default hairstyle key: what a style it lacks shows. */
+  defaults: Readonly<Record<"male" | "female", string>>;
+  /** Per facial hair key: `stubble`, a hair kit beard entry or null (clean-shaven). */
+  facialHair: Readonly<Record<string, string | null>>;
+  /** Per colour key its kits' tint id. */
+  colours: Readonly<Record<string, string>>;
+  texturedKit: string;
+  texturedDescriptor: string;
+};
 /**
  * What a figure wears besides its loadout, as the shared presentation dresses it (`imported::dress`,
  * `Hat::attachments`, `HairStyle`, the crossbow's bolt, the chores and the signal horn, #1059): the
@@ -43,9 +58,11 @@ type EquipmentTables = {
   residentHeadwear: readonly { key: string; socket: string }[];
   /** The figure the headwear is fitted to; the others go without it. */
   headwearFigure: string;
-  /** Per hairstyle but bald, its `humanoid-appearance` entry, fetched in the tintable `hairVariant`. */
-  hair: Readonly<Record<Exclude<Hair["style"], "bald">, string>>;
+  /** Per Ranger figure hairstyle (#376), its `humanoid-appearance` entry, fetched in the tintable `hairVariant`. */
+  hair: Readonly<Record<string, string>>;
   hairVariant: string;
+  /** The player bodies' fit catalogue (#1373). */
+  hairCatalogue: HairCatalogue;
   /** The socket a hairstyle rides (`imported::HAIR_SOCKET`). */
   hairSocket: string;
   crossbow: { key: string; leftJoint: string };
@@ -104,7 +121,8 @@ type Dress = {
 };
 /** Cosmetic physique morphs (#633, #1370) by canonical key, normalized to [0, 1] with 0.5 neutral. */
 export type PhysiqueLook = Readonly<Record<string, number>>;
-export type PlayerAppearanceOptions = { headwear: readonly Headwear[]; hair: readonly Hair["style"][]; knight: boolean };
+/** What a figure can draw for the editor: its headwear, hairstyle keys and facial hair keys (#1373), and the knight. */
+export type PlayerAppearanceOptions = { headwear: readonly Headwear[]; hair: readonly string[]; facialHair: readonly string[]; knight: boolean };
 type ShapeControl = { min: number; max: number; default: number; lower: string; upper: string };
 type PhysiqueSupport = { controls: Readonly<Record<string, ShapeControl>>; supported: readonly string[]; stature: number };
 
@@ -1078,7 +1096,7 @@ type FigureBundle = {
    * default 1) keeps held items at their world size on a player body lifted to the player stature (#1370).
    */
   wear(model: THREE.Object3D, worn: readonly { key: string; socket: string; scale?: number }[], hairKey: string | null,
-    tint: readonly [number, number, number] | undefined): void;
+    tint: readonly [number, number, number] | undefined, face?: FacialWear): void;
   /** Hangs every chore item (#904) the figure has hidden on its socket of `model`, until a placement shows one; `scale` as `wear`'s. */
   carryChores(model: THREE.Object3D, chores?: readonly { item: string; socket: string }[], scale?: number): void;
   /**
@@ -1092,10 +1110,40 @@ type FigureBundle = {
   bounds: Pick<Asset, "floor" | "height" | "centre">;
 };
 
+/**
+ * A player body's facial hair (#1373): the eyebrows' tint (else the hair's), a hair kit beard entry on its socket and
+ * whether the head wears its painted stubble, all in `tint`'s colour id (`tint.grey`).
+ */
+type FacialWear = { tintId: string; tint: readonly [number, number, number] | undefined; beard: string | null; stubble: boolean };
+
 /** The Redbrand faction kit's directory beside the figures (`presets::REDBRAND_KIT`, #675). */
 const REDBRAND_KIT = "redbrand.kit";
 /** The hair and beard kit's directory beside the figures (`presets::HAIR_KIT`, #677). */
 const HAIR_KIT = "hair.kit";
+/** The man's body's painted head skins (`headSkins.entry`), whose stubble materials a stubbled look wears (#1373). */
+const HEAD_SKIN_ENTRY = "skin.head";
+/** The socket a textured hair piece rides on a body: the kit's own fit socket on the head joint (#1373). */
+const TEXTURED_HAIR_SOCKET = "head.hair.textured";
+
+/** The player body `character`'s catalogue fit (`male`, `female`), or null for a Ranger figure. */
+function bodyFit(character: string): "male" | "female" | null {
+  return character === BODY_MALE ? "male" : character === BODY_FEMALE ? "female" : null;
+}
+
+/** The kit piece `hair` draws on the body `fit` (#1373, `PlayerLook::hair_piece`): entry and fit, or null when bald or unfitted. */
+function hairPiece(hair: Hair, fit: "male" | "female"): { key: string; fit: HairFit } | null {
+  const catalogue = equipmentOf().hairCatalogue;
+  if (hair.style === "bald") { return null; }
+  // A style the body lacks (the page's own unsaved preview may hold one) shows the body's default.
+  const row = catalogue.hair[hair.style]?.[fit] ? catalogue.hair[hair.style] : catalogue.hair[catalogue.defaults[fit]];
+  const fitted = row?.[fit];
+  return row?.entry && fitted ? { key: row.entry, fit: fitted } : null;
+}
+
+/** What `hair`'s facial hair draws (#1373): `stubble`, a hair kit beard entry, or null for clean-shaven. */
+function facialPiece(hair: Hair): string | null {
+  return hair.facial ? equipmentOf().hairCatalogue.facialHair[hair.facial] ?? null : null;
+}
 
 /**
  * A kit `scripts/fetch-bundles.sh` fetches into `characters/<directory>/`: its descriptor
@@ -1144,9 +1192,13 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   };
   // The Redbrand faction kit's figures and armour (#675) and the hair kit's pieces, fitted to the
   // male head (#677), ride with the male's entries; their metadata loads beside his own.
+  // The textured hair kit's styles (#1373) are fitted to both player bodies' heads.
+  const fit = bodyFit(character);
+  const catalogue = equipmentOf().hairCatalogue;
   const kits = Promise.all([
     character === MALE ? loadKit(REDBRAND_KIT, "redbrand-descriptor", "the bandits keep the soldier's outfit.") : null,
     MALE_HEADS.has(character) ? loadKit(HAIR_KIT, "hair-descriptor", "the figure has only the hair and beards the Ranger bundle still offers.") : null,
+    fit ? loadKit(catalogue.texturedKit, catalogue.texturedDescriptor, "players with textured hair show their body's default hair.") : null,
   ]);
   const [manifest, equipment] = await Promise.all([
     json(`${character.replaceAll(".", "-")}.index.json`),
@@ -1162,7 +1214,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const base = families.find((family) => family.family === BASE_FAMILY);
   const library = base?.file ?? entry.clips;
   if (!library) { throw new Error(`The ${character} download index has no shared clips.`); }
-  const [gltf, animationLibrary, sockets, descriptor, ownAppearance, [kit, hairKit]] = await Promise.all([
+  const [gltf, animationLibrary, sockets, descriptor, ownAppearance, [kit, hairKit, texturedKit]] = await Promise.all([
     loader.loadAsync(url(entryFile(entry, ".gltf"))),
     loader.loadAsync(url(library)),
     json(entryFile(entry, ".humanoid-sockets.json")).then(socketsOf),
@@ -1171,8 +1223,19 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     kits,
   ]);
   const motions = clipMotionsOf(descriptor);
-  const kitScene = (id: string) => kit?.scenes.get(id) ?? hairKit?.scenes.get(id);
-  const appearance = figureAppearance(character, ownAppearance, kit?.descriptor ?? null, hairKit?.descriptor ?? null);
+  const kitScene = (id: string) => kit?.scenes.get(id) ?? hairKit?.scenes.get(id) ?? texturedKit?.scenes.get(id);
+  const appearance = figureAppearance(character, ownAppearance, kit?.descriptor ?? null, hairKit?.descriptor ?? null,
+    texturedKit?.descriptor ?? null);
+  // A textured piece rides the kit's own fit socket on the body's head joint, so its Head lands on the body's (#1373).
+  const fitSocket = fit && (texturedKit?.descriptor as { fits?: Record<string, { socket?: { translation?: number[]; rotation?: number[] } }> } | undefined)
+    ?.fits?.[fit]?.socket;
+  const headJoint = sockets.get(equipmentOf().hairSocket)?.joint;
+  if (fitSocket?.translation && fitSocket.rotation && headJoint) {
+    const [x = 0, y = 0, z = 0] = fitSocket.translation;
+    const [qx = 0, qy = 0, qz = 0, qw = 1] = fitSocket.rotation;
+    const matrix = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(qx, qy, qz, qw), new THREE.Vector3(1, 1, 1));
+    sockets.set(TEXTURED_HAIR_SOCKET, { id: TEXTURED_HAIR_SOCKET, joint: headJoint, matrix });
+  }
   declareChains(declaredChains(appearance));
   const look = headLook(appearance);
   const face = faceLookOf(appearance, entry.variant, gltf.scene);
@@ -1216,6 +1279,23 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     ...keys.filter((key) => available.has(key)).map((key) => [key, undefined] as const),
     ...hairKeys.map((key) => [key, equipmentOf().hairVariant] as const),
   ]);
+  /** The socket each hair entry rides when not `head.hair`: the textured pieces' fit socket. */
+  const hairSockets = new Map<string, string>();
+  if (fit) {
+    // A player body's fitted pieces from the shared catalogue (#1373): the textured styles in its fit, the hair
+    // kit's beards and its painted stubble, each where the fetched kits and body have it.
+    for (const row of Object.values(catalogue.hair)) {
+      const fitted = row[fit];
+      if (!row.entry || fitted?.kit !== "textured" || !kitScene(`${row.entry}/${fitted.variant}`) || !sockets.has(TEXTURED_HAIR_SOCKET)) { continue; }
+      offered.set(row.entry, fitted.variant);
+      hairSockets.set(row.entry, TEXTURED_HAIR_SOCKET);
+    }
+    for (const piece of Object.values(catalogue.facialHair)) {
+      if (piece?.startsWith("beard.") && kitScene(`${piece}/default`)) { offered.set(piece, "default"); }
+    }
+    const headSkins = (appearance as { headSkins?: { entry?: unknown } }).headSkins;
+    if (headSkins?.entry === HEAD_SKIN_ENTRY) { offered.set(HEAD_SKIN_ENTRY, "default"); }
+  }
   const items = new Map<string, { scene: THREE.Object3D; gripInverse: THREE.Matrix4 }>();
   const itemLoads = new Map<string, Promise<void>>();
   /** Items that failed to load: a look then goes without them (#979) instead of failing the figure. */
@@ -1249,7 +1329,12 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     knight,
     headwear: ([...Object.keys(equipmentOf().headwear), "none"] as Headwear[]).filter((key) =>
       (key !== "class" || hasClassOutfits || knight) && headwearItems(key).every((item) => offered.has(item.key))),
-    hair: ["bald", ...(Object.entries(equipmentOf().hair) as [Exclude<Hair["style"], "bald">, string][]).filter(([, entry]) => offered.has(entry)).map(([style]) => style)],
+    // A player body offers its catalogue fits (#1373), a Ranger figure the bundle hairstyles of #376.
+    hair: ["bald", ...(fit
+      ? Object.entries(catalogue.hair).filter(([, row]) => row.entry && row[fit] && offered.has(row.entry)).map(([style]) => style)
+      : Object.entries(equipmentOf().hair).filter(([, entry]) => offered.has(entry)).map(([style]) => style))],
+    facialHair: ["clean-shaven", ...(fit ? Object.entries(catalogue.facialHair)
+      .filter(([, piece]) => piece !== null && offered.has(piece === "stubble" ? HEAD_SKIN_ENTRY : piece)).map(([option]) => option) : [])],
   };
   const loaded = new Map(animationLibrary.animations.map((clip) => [clip.name, clip]));
   withSecondaryPoses(loaded, descriptor);
@@ -1259,10 +1344,17 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
       withSecondaryPoses(clips, descriptor);
       return clips;
     });
-  const wear: FigureBundle["wear"] = (model, worn, hairKey, tint) => {
+  /** The facial hair option of this appearance whose piece is the beard entry `entry`: its tint materials and socket. */
+  const beardOption = (entry: string) => ((appearance as { facialHair?: { options?: { entry?: unknown; socket?: unknown; tintMaterials?: unknown }[] } })
+    .facialHair?.options ?? []).find((option) => option.entry === entry);
+  const wear: FigureBundle["wear"] = (model, worn, hairKey, tint, face) => {
     const held = heldOf(model, sockets);
     const tables = equipmentOf();
-    for (const { key, socket, scale = 1 } of [...worn, ...(hairKey ? [{ key: hairKey, socket: tables.hairSocket }] : [])]) {
+    const beard = face?.beard && items.has(face.beard) ? beardOption(face.beard) : undefined;
+    type Worn = { key: string; socket: string; scale?: number };
+    const beardItem: Worn[] = beard && face?.beard ? [{ key: face.beard, socket: typeof beard.socket === "string" ? beard.socket : "head.armor" }] : [];
+    const hairItem: Worn[] = hairKey ? [{ key: hairKey, socket: hairSockets.get(hairKey) ?? tables.hairSocket }] : [];
+    for (const { key, socket, scale = 1 } of [...worn, ...hairItem, ...beardItem]) {
       const item = items.get(key);
       const place = sockets.get(socket);
       if (failedItems.has(key)) { continue; }
@@ -1272,6 +1364,9 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
       // The bow is skinned to its own grip/nock joints; SkeletonUtils clones those too.
       const clone = cloneSkinned(item.scene);
       if (key === hairKey && tint) { tintMaterials(clone, look.hairMaterials.get(key) ?? [], tint); }
+      if (key === face?.beard && face.tint && Array.isArray(beard?.tintMaterials)) {
+        tintMaterials(clone, beard.tintMaterials.filter((name): name is string => typeof name === "string"), face.tint);
+      }
       const carried = carryItem(model, held, key, place, clone, item.gripInverse, true, scale);
       const crossbow = key === tables.bolt.key && socket === tables.bolt.handSocket
         ? held.items.find((each) => each.item === tables.crossbow.key) : undefined;
@@ -1297,11 +1392,27 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
         }
       }
     }
-    if (tint) {
+    // The eyebrows follow the facial hair's colour (#1373), which follows the hair's unless chosen.
+    const brows = face?.tint ?? tint;
+    if (brows) {
       for (const name of look.eyebrows.nodes) {
         const node = model.getObjectByName(name);
-        if (node) { tintMaterials(node, look.eyebrows.materials, tint); }
+        if (node) { tintMaterials(node, look.eyebrows.materials, brows); }
       }
+    }
+    // The painted stubble (#1373): the head skins' stubble material of the body's own skin in the colour's shade.
+    const skinScene = face?.stubble ? items.get(HEAD_SKIN_ENTRY)?.scene : undefined;
+    if (face && skinScene) {
+      type Skins = { material?: unknown; stubbleShades?: Record<string, unknown>; textures?: { skin?: unknown; age?: unknown; stubble?: unknown; material?: unknown }[] };
+      const skins = (appearance as { headSkins?: Skins }).headSkins;
+      const skin = (appearance as { skins?: { id?: unknown; variant?: unknown }[] }).skins?.find((each) => each.variant === entry.variant)?.id;
+      const shade = skins?.stubbleShades?.[face.tintId];
+      const painted = skins?.textures?.find((texture) => texture.skin === skin && texture.age === "base" && texture.stubble === shade)?.material;
+      let stubble = null as THREE.MeshStandardMaterial | null;
+      skinScene.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial && child.material.name === painted) { stubble = child.material; }
+      });
+      if (stubble && typeof skins?.material === "string") { applyHeadSkin(model, { material: skins.material, skin: stubble }); }
     }
   };
   const carryChores: FigureBundle["carryChores"] = (model, chores = equipmentOf().chores, scale = 1) => {
@@ -1334,9 +1445,11 @@ export function lookItems(loadout: Loadout, headwear: Headwear | null, hair: Hai
   return [...new Set([
     ...carried.map((item) => item.key),
     ...(headwear ? headwearItems(headwear).map((item) => item.key) : []),
-    ...(hair && hair.style !== "bald" ? [equipmentOf().hair[hair.style]] : []),
+    // A Ranger figure's bundle hairstyle or a body's catalogue piece (#1373): a figure without one counts it settled.
+    ...(hair && hair.style !== "bald" ? [equipmentOf().hair[hair.style], equipmentOf().hairCatalogue.hair[hair.style]?.entry] : []),
+    ...(hair ? [facialPiece(hair)].map((piece) => (piece === "stubble" ? HEAD_SKIN_ENTRY : piece)) : []),
     ...(carried.some((item) => throwableHolders().has(item.key)) ? equipmentOf().throwables.items : []),
-  ])];
+  ].filter((key): key is string => typeof key === "string"))];
 }
 
 /**
@@ -1505,7 +1618,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     const hooded = ownHood || baseHood;
     if (viewer) {
       const hairHidden = hooded || worn.some(({ key }) => look.hides.get(key)?.includes("hair"));
-      const hairKey = hair && hair.style !== "bald" && !hairHidden ? equipmentOf().hair[hair.style] : null;
+      const hairKey = hair && hair.style !== "bald" && !hairHidden ? equipmentOf().hair[hair.style] ?? null : null;
       wear(model, worn, hairKey, hair ? look.tints.get(`tint.${hair.color}`) : undefined);
     } else {
       wear(model, worn, hooded ? null : preset.hair, preset.tint);
@@ -1559,11 +1672,17 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     // Held items keep their world size on a body lifted to the player stature (#1370); headwear fits the head.
     const held = 1 / body.physique.stature;
     const worn = [...heldAt(loadoutItems(loadout), held), ...headItems];
+    // An equipped hood, helm or cowl (#1338) or the chosen headwear hides the hair, never the beard.
     const hairHidden = look.forcesOff.includes("hair") || worn.some(({ key }) => body.look.hides.get(key)?.includes("hair"));
-    // The woman's body authors long hair and buns; the man's every hair-kit style.
-    const style = hair.style !== "bald" && !hairHidden ? hair.style : null;
-    const hairKey = style && (sex === "male" || style === "long") ? equipmentOf().hair[style] : null;
-    body.wear(model, worn, hairKey, body.look.tints.get(`tint.${hair.color}`));
+    // The shared fit catalogue (#1373) names the piece the body draws: a style it lacks was resolved to its default.
+    const piece = hairHidden ? null : hairPiece(hair, sex);
+    const { colours } = equipmentOf().hairCatalogue;
+    const facialTintId = colours[hair.facialColor ?? hair.color] ?? `tint.${hair.color}`;
+    const facial = facialPiece(hair);
+    body.wear(model, worn, piece?.key ?? null, body.look.tints.get(colours[hair.color] ?? `tint.${hair.color}`), {
+      tintId: facialTintId, tint: body.look.tints.get(facialTintId),
+      beard: facial?.startsWith("beard.") ? facial : null, stubble: facial === "stubble",
+    });
     if (dress.load) { body.carryChores(model, [dress.load], held); }
     if (dress.physique) { applyPhysique(model, dress.physique, body.physique); }
     const posable = mixerPosable(model, body.sources, () => { wardrobe.release(look.key); });
@@ -1625,7 +1744,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
       const held = 1 / female.physique.stature;
       const worn = [...heldAt(loadoutItems(loadout), held), ...headItems];
       // This base authors long hair and buns only. Unsupported saved styles remain saved.
-      const hairKey = !hooded && !armoredHead && headItems.length === 0 && hair?.style === "long" ? equipmentOf().hair.long : null;
+      const hairKey = !hooded && !armoredHead && headItems.length === 0 && hair?.style === "long" ? equipmentOf().hair.long ?? null : null;
       female.wear(model, worn, hairKey, hair ? female.look.tints.get(`tint.${hair.color}`) : undefined);
       if (dress.load) { female.carryChores(model, [dress.load], held); }
       if (dress.physique) { applyPhysique(model, dress.physique, female.physique); }
@@ -1684,7 +1803,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     for (const node of hoods) { node.visible = hooded; }
     const worn = [...loadoutItems(loadout), ...(headwear ? headwearItems(headwear) : [])];
     const hairHidden = hooded || worn.some(({ key }) => look.hides.get(key)?.includes("hair"));
-    const hairKey = hair && hair.style !== "bald" && !hairHidden ? equipmentOf().hair[hair.style] : null;
+    const hairKey = hair && hair.style !== "bald" && !hairHidden ? equipmentOf().hair[hair.style] ?? null : null;
     wear(model, worn, hairKey, hair ? look.tints.get(`tint.${hair.color}`) : undefined);
     return shaped(model);
   };
@@ -2159,7 +2278,11 @@ export class QuaterniusUnits {
   /** Wear options come from entries actually loaded for this figure. */
   appearanceOptions(sex: "male" | "female"): PlayerAppearanceOptions | undefined {
     const asset = this.#assets.get("Ranger");
-    return typeof asset === "object" ? asset.playerOptions?.(sex === "female" ? FEMALE : MALE) : undefined;
+    if (typeof asset !== "object") { return undefined; }
+    const ranger = asset.playerOptions?.(sex === "female" ? FEMALE : MALE);
+    // Players are drawn on the generic bodies (#1332): once one has loaded, its fitted hair and facial hair (#1373).
+    const body = asset.playerOptions?.(sex === "female" ? BODY_FEMALE : BODY_MALE);
+    return ranger && body ? { ...ranger, hair: body.hair, facialHair: body.facialHair } : ranger ?? body;
   }
 
   /** The actually loaded player base's supported sliders; none while loading or after failure. */

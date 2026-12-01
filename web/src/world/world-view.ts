@@ -3029,7 +3029,9 @@ function viewerHeadwear(look: ViewerLook): Headwear {
   return style === "class" || style === "wayfarer-hood" || style === "ranger-cap" || style === "ironcrest-helm" ? style : "none";
 }
 
-/** The viewer's hair (#376); a look without a choice keeps the starter hair. */
+/** The viewer's hair (#376) and facial hair (#1373); a look without a choice keeps the starter hair, clean-shaven. */
 function viewerHair(look: ViewerLook): Hair {
-  return { style: look.hair ?? "parted", color: look.hairColor ?? "brown" };
+  const facial = look.facialHair && look.facialHair !== "clean-shaven" ? look.facialHair : null;
+  const facialColor = look.facialHairColor && look.facialHairColor !== "hair" ? look.facialHairColor : undefined;
+  return { style: look.hair ?? "parted", color: look.hairColor ?? "brown", facial, ...(facialColor ? { facialColor } : {}) };
 }

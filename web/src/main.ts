@@ -15,9 +15,12 @@ import {
   defaultAppearanceForClass,
   equipmentForAppearance,
   hatOption,
+  FACIAL_HAIR_OPTIONS,
   HAIR_COLOR_OPTIONS,
   HAIR_OPTIONS,
   HAT_OPTIONS,
+  isFacialHairColor,
+  isFacialHairStyle,
   isHairColor,
   isHairStyle,
   isHatStyle,
@@ -178,8 +181,33 @@ const selectionActions = requireElement<HTMLElement>("#selection-actions");
 const classInputs = [...document.querySelectorAll<HTMLInputElement>('input[name="characterClass"]')];
 const sexInputs = [...document.querySelectorAll<HTMLInputElement>('input[name="characterSex"]')];
 const hatButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-hat-style]")];
-const hairButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-hair-style]")];
-const hairColorButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-hair-color]")];
+/** One editor button per option, appended to `container` (#1373): a labelled style or a colour swatch. */
+function optionButtons<T extends { id: string; name: string; swatch?: string }>(container: string, className: string, data: string,
+  options: readonly T[], label: (option: T) => string): HTMLButtonElement[] {
+  const buttons = options.map((option) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.dataset[data] = option.id;
+    button.setAttribute("aria-pressed", "false");
+    if (option.swatch) {
+      button.style.setProperty("--swatch", option.swatch);
+      button.title = option.name;
+      button.setAttribute("aria-label", label(option));
+    } else {
+      button.textContent = option.name;
+    }
+    return button;
+  });
+  requireElement<HTMLElement>(container).replaceChildren(...buttons);
+  return buttons;
+}
+const hairButtons = optionButtons("#hair-options", "hair-option", "hairStyle", HAIR_OPTIONS, (option) => option.name);
+const hairColorButtons = optionButtons("#hair-colors", "hair-color", "hairColor", HAIR_COLOR_OPTIONS, (option) => `${option.name} hair`);
+const facialHairButtons = optionButtons("#facial-hair-options", "hair-option", "facialHair", FACIAL_HAIR_OPTIONS, (option) => option.name);
+const facialHairColorButtons = optionButtons("#facial-hair-colors", "hair-color", "facialHairColor",
+  [{ id: "hair", name: "As hair", swatch: "transparent" }, ...HAIR_COLOR_OPTIONS], (option) => `${option.name} brows and beard`);
+facialHairColorButtons[0]!.classList.add("hair-color--follows");
 const faceOptions = requireElement<HTMLElement>("#face-options");
 const faceStatus = requireElement<HTMLElement>("#face-status");
 const faceCloseUpButton = requireElement<HTMLButtonElement>("#face-close-up");
@@ -838,6 +866,7 @@ function renderCharacterDetails(character: CharacterPreview, appearance: Charact
   appearanceSummary.textContent = [
     hatOption(appearance.hat).name,
     appearance.hair === "bald" ? "Bald" : `${hairName(appearance.hair)}, ${hairColorName(appearance.hairColor)}`,
+    ...(appearance.facialHair === "clean-shaven" ? [] : [FACIAL_HAIR_OPTIONS.find((option) => option.id === appearance.facialHair)?.name ?? appearance.facialHair]),
   ].join(" · ");
   const equipment = equipmentForAppearance(character, appearance);
   equipmentSummary.textContent = equipment.find((item) => item.slot === "Main hand")?.name ?? "";
@@ -875,13 +904,21 @@ function syncAppearanceButtons(): void {
     button.disabled = !supported?.headwear.some((key) => key === button.dataset.hatStyle);
     button.title = button.disabled ? "Unavailable on this body" : "";
   }
-  for (const button of hairButtons) {
-    button.disabled = !supported?.hair.some((key) => key === button.dataset.hairStyle);
-    button.title = button.disabled ? "Unavailable on this body" : "";
-  }
+  // The body's fitted styles show (#1373); a saved choice its body lacks stays visible, disabled (#635).
+  const offer = (buttons: HTMLButtonElement[], offered: readonly string[] | undefined, chosen: string, id: (button: HTMLButtonElement) => string) => {
+    for (const button of buttons) {
+      button.disabled = !offered?.includes(id(button));
+      button.hidden = offered !== undefined && button.disabled && id(button) !== chosen;
+      button.title = button.disabled ? "Unavailable on this body" : "";
+    }
+  };
+  offer(hairButtons, supported?.hair, characterAppearance.hair, (button) => button.dataset.hairStyle ?? "");
+  offer(facialHairButtons, supported?.facialHair, characterAppearance.facialHair, (button) => button.dataset.facialHair ?? "");
   mark(hatButtons, (button) => button.dataset.hatStyle === characterAppearance.hat);
   mark(hairButtons, (button) => button.dataset.hairStyle === characterAppearance.hair);
   mark(hairColorButtons, (button) => button.dataset.hairColor === characterAppearance.hairColor);
+  mark(facialHairButtons, (button) => button.dataset.facialHair === characterAppearance.facialHair);
+  mark(facialHairColorButtons, (button) => button.dataset.facialHairColor === characterAppearance.facialHairColor);
   for (const { feature, select } of faceSelects) {
     select.value = faceOptionId(feature, characterAppearance.face);
   }
@@ -980,7 +1017,8 @@ function applyAppearance(nextAppearance: CharacterAppearance, change: string) {
 function lookBytes(appearance: CharacterAppearance, values?: readonly number[] | null): Uint8Array | null {
   if (!physique) { return null; }
   try {
-    return appearanceFromSave(appearance.hair, appearance.hairColor, appearance.face, values ?? physique.editor.savedValues);
+    return appearanceFromSave(appearance.hair, appearance.hairColor, appearance.face, values ?? physique.editor.savedValues,
+      appearance.facialHair, appearance.facialHairColor);
   } catch (error) {
     console.warn("The saved look could not be read; the record keeps its own.", error);
     return null;
@@ -1499,7 +1537,8 @@ function fitDraftAppearance(sex: CharacterSex): void {
     ? characterAppearance.hat : HAT_OPTIONS.find((option) => can(supported.headwear, option.id))?.id;
   const hair = can(supported.hair, characterAppearance.hair)
     ? characterAppearance.hair : HAIR_OPTIONS.find((option) => can(supported.hair, option.id))?.id;
-  characterAppearance = { ...characterAppearance, ...(hat ? { hat } : {}), ...(hair ? { hair } : {}) };
+  const facialHair = can(supported.facialHair, characterAppearance.facialHair) ? characterAppearance.facialHair : "clean-shaven";
+  characterAppearance = { ...characterAppearance, ...(hat ? { hat } : {}), ...(hair ? { hair } : {}), facialHair };
 }
 
 function setCreationMode(active: boolean): void {
@@ -1816,6 +1855,7 @@ function viewerLook(preview = false): ViewerLook {
   return {
     classId: character.classId, sex: character.sex, headwear: characterAppearance.hat === "none" ? null : characterAppearance.hat,
     hair: characterAppearance.hair, hairColor: characterAppearance.hairColor, face: characterAppearance.face,
+    facialHair: characterAppearance.facialHair, facialHairColor: characterAppearance.facialHairColor,
     ...(values ? { physique: physiqueLook(physique!.model, values) } : {}),
   };
 }
@@ -2265,6 +2305,18 @@ for (const button of hairColorButtons) {
   button.addEventListener("click", () => {
     const hairColor = button.dataset.hairColor;
     if (isHairColor(hairColor)) { applyAppearance({ ...characterAppearance, hairColor }, `${button.title} hair`); }
+  });
+}
+for (const button of facialHairButtons) {
+  button.addEventListener("click", () => {
+    const facialHair = button.dataset.facialHair;
+    if (isFacialHairStyle(facialHair)) { applyAppearance({ ...characterAppearance, facialHair }, button.textContent ?? facialHair); }
+  });
+}
+for (const button of facialHairColorButtons) {
+  button.addEventListener("click", () => {
+    const facialHairColor = button.dataset.facialHairColor;
+    if (isFacialHairColor(facialHairColor)) { applyAppearance({ ...characterAppearance, facialHairColor }, `${button.title} brows and beard`); }
   });
 }
 faceCloseUpButton.addEventListener("click", () => {

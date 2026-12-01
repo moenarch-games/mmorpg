@@ -626,6 +626,9 @@ kbd {
   box-shadow: inset 0 -2px var(--gold);
 }
 .hair-color.is-selected { border-color: var(--gold); box-shadow: 0 0 0 2px rgb(208 177 96 / 35%); }
+/* The facial hair colour's "as hair" choice (#1373): a split swatch. */
+.hair-color--follows { background: linear-gradient(135deg, #6b4426 50%, #c9a55e 50%); }
+.hair-color--follows:hover { background: linear-gradient(135deg, #6b4426 50%, #c9a55e 50%); }
 
 /* Face features (#411): one select per bundle feature, two columns, one on narrow panels. */
 .face-options {
