@@ -920,11 +920,11 @@
         "releases": { "description": "operator release requests pending for the zone" }
       },
       "scalePoints": [
-        { "bindings": 16, "releases": 0 },
-        { "bindings": 128, "releases": 0 },
-        { "bindings": 1024, "releases": 0 },
+        { "bindings": 16, "releases": 1 },
         { "bindings": 128, "releases": 1 },
-        { "bindings": 128, "releases": 4 }
+        { "bindings": 1024, "releases": 1 },
+        { "bindings": 128, "releases": 4 },
+        { "bindings": 128, "releases": 8 }
       ],
       "metrics": [
         {
@@ -942,8 +942,8 @@
           "name": "release_requests_visited_per_tick",
           "unit": "requests",
           "signal": "operation-count",
-          "notes": "ReleaseQueue::visited: none while no release is pending (one atomic load), one per pending request otherwise.",
-          "budget": { "max": 4 },
+          "notes": "ReleaseQueue::visited: one per pending request; with none pending (the usual tick, not a scale point since dimensions are positive) the queue costs one atomic load and visits nothing (operations::tests::a_release_costs_nothing_until_requested).",
+          "budget": { "max": 8 },
           "growth": [
             { "dimension": "bindings", "bound": "constant" },
             { "dimension": "releases", "bound": "linear" }
