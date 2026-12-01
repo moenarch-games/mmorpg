@@ -511,16 +511,7 @@ impl ZoneSimulation {
         for id in spawns {
             // Night raiders (#530) stand only once an incident commits them, and the hunt's beast
             // (#991) only on a confrontation day, and the cart's bandits (#992) on an ambush.
-            if zone.content.is_raider(id)
-                || zone.content.is_depths_creature(id)
-                || zone.content.is_hunt_beast(id)
-                || zone.content.is_cart_bandit(id)
-                || zone.content.is_confrontation_foe(id)
-                || zone.content.is_prowler(id)
-                || zone.content.supply_patrol_of(id).is_some()
-                || zone.content.crossing_of(id).is_some()
-                || zone.content.is_lure_risen(id)
-            {
+            if zone.waits_for_incident(id) {
                 zone.reserve_raider(id)?;
             } else {
                 zone.spawn_creature(id)?;

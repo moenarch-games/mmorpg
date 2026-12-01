@@ -338,14 +338,29 @@ impl CheckpointObjects {
         content_revision: u64,
         protocol_id: u32,
     ) -> Result<RecoveryImage, CheckpointError> {
+        if reference.content_revision != content_revision || reference.protocol_id != protocol_id {
+            return Err(invalid(format!(
+                "zone {}'s checkpoint was written under protocol {:06x} and content {:016x}; \
+                 this release reads protocol {protocol_id:06x} and content \
+                 {content_revision:016x}. Stop serving and run the upgrade step \
+                 (MMORPG_PERSISTENCE_MODE=upgrade, `greyhavenctl upgrade`), or run the release \
+                 that wrote it (docs/DEPLOYMENT.md#upgrade-and-rollback)",
+                reference.zone_id, reference.protocol_id, reference.content_revision
+            )));
+        }
+        self.load_any(fence, reference).await
+    }
+
+    /// The image of a verified checkpoint object of any release (#1357): the upgrade step
+    /// converts an earlier release's into this one's. [`Self::load`] also checks identity.
+    pub(crate) async fn load_any(
+        &self,
+        fence: &StreamFence,
+        reference: &CheckpointReference,
+    ) -> Result<RecoveryImage, CheckpointError> {
         reference.validate(fence).map_err(invalid)?;
-        if reference.object_key != object_key(reference)
-            || reference.content_revision != content_revision
-            || reference.protocol_id != protocol_id
-        {
-            return Err(invalid(
-                "checkpoint content/schema/object identity is incompatible",
-            ));
+        if reference.object_key != object_key(reference) {
+            return Err(invalid("checkpoint object identity is incompatible"));
         }
         let compressed = tokio::time::timeout(self.limits.timeout, self.read_compressed(reference))
             .await

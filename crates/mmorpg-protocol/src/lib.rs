@@ -27,6 +27,7 @@ mod redirect;
 mod rewards;
 mod sheet;
 mod transfer;
+mod upgrade;
 mod wire;
 
 pub use canonical::{decode_canonical_snapshot, encode_canonical_snapshot};
@@ -56,6 +57,10 @@ pub use sheet::{
 };
 pub use transfer::{
     CHARACTER_TRANSFER_WIRE_VERSION, decode_character_transfer, encode_character_transfer,
+};
+pub use upgrade::{
+    CanonicalHeader, PREVIOUS_LAYOUTS, PreviousLayout, canonical_header,
+    decode_upgradable_canonical_snapshot, reads_canonical_layout,
 };
 pub use wire::{decode_error_code as error_code_from_wire, error_code as error_code_to_wire};
 

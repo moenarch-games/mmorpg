@@ -6,7 +6,7 @@ mod serving;
 pub(crate) use serving::serve_trusted_lan_host;
 pub use serving::{
     HandoffSettings, migrate_postgres_schemas, repair_postgres_directories,
-    serve_postgres_character_host,
+    serve_postgres_character_host, upgrade_postgres_world,
 };
 mod hosted;
 #[cfg(feature = "postgres")]
@@ -14,6 +14,9 @@ pub(crate) mod postgres;
 mod replication;
 #[cfg(test)]
 mod transfer_tests;
+mod upgrade;
+#[cfg(test)]
+mod upgrade_tests;
 mod zone_lifecycle;
 
 use mmorpg_characters::CharacterLease;

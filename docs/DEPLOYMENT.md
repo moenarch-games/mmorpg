@@ -124,22 +124,40 @@ A backup contains no credentials. Copy backups to a second disk or another locat
 - **Moving to a new server:** stop the old world for good first, then `restore` on the new server. Never run both: they are separate databases, so fencing cannot stop two copies of the world from diverging.
 - **Isolated restore drill:** a second config with its own `MMORPG_INSTANCE`, `MMORPG_STATE_DIR` and ports, and `MMORPG_INVITES=0` so the copy does not register a second public world (it then binds loopback only). `restore`, `retire --confirm-stopped`, `start`, compare `profile` and `status`, then `destroy --yes-delete-world`.
 
-## Redeploy and rollback
+## Upgrade and rollback
+
+A new release can change the database schema, the wire layout (its protocol ID) and the world content (its content revision). The world keeps every character's progress and its own state across all three ([ADR 0015](adr/0015-persistent-world-upgrades.md)):
 
 ```sh
 deploy/greyhaven/greyhavenctl build          # the new release; note its tag
 deploy/greyhaven/greyhavenctl backup         # the rollback point
-deploy/greyhaven/greyhavenctl stop
+deploy/greyhaven/greyhavenctl stop           # graceful: the journal ends at a final checkpoint
 # set MMORPG_IMAGE to the new tag in the config
 deploy/greyhaven/greyhavenctl migrate        # schema changes, with the superuser; serving logins cannot
+deploy/greyhaven/greyhavenctl upgrade        # the stopped world to this release's protocol and content
 deploy/greyhaven/greyhavenctl start
 ```
 
+`upgrade` converts the world's last checkpoint and starts the next timeline from it under the same world identity, so committed rewards are never paid twice. It prints what it did: nothing (`already at this release's protocol and content`), the whole world carried over (unchanged content), or, for changed content, how many creatures stand again as their next life and whether ore veins and structures kept their state. Bodies, corpses and their loot, and a running raid start again as the new content authors them. It is safe to repeat; a failed run leaves the world unchanged.
+
+It refuses, naming what to do, when:
+
+| Refusal | Cause | Action |
+| --- | --- | --- |
+| `Stop its host gracefully first` | the zone's grant is not retired (the host runs or crashed) | `stop`; after a crash `retire --confirm-stopped`, then the next row |
+| `journal holds N batches after its checkpoint` | the host did not stop cleanly, so its journal ends past its checkpoint; only the release that wrote it may replay it | set `MMORPG_IMAGE` back to that release, `start`, `stop`, then upgrade |
+| `still holds N sessions` / `still binds characters` | players were in the world (or in reconnect grace) at the stop | `start` the old release with the invitation closed, wait until `status` shows no players, `stop` |
+| `cannot upgrade a world saved under protocol …` | this release no longer reads that layout | upgrade through an intermediate release (the message lists the protocols it reads), or restore |
+| `does not carry onto this content` | the new content refuses the world's state | keep the old release and report the message |
+
+`start` refuses a checkpoint of another release with `run the upgrade step`, and refuses to start a different release over a journal its predecessor left unfolded.
+
 Rollback constraints:
 
-- A host refuses a database at another schema version. After `migrate` has changed the schema, the old release cannot serve it: roll back by restoring the pre-upgrade backup (losing play since) with the old release, or roll forward with a fix.
-- Without a schema change, setting `MMORPG_IMAGE` back and `restart` works as long as the old release can read the newer checkpoints and journal; a content or checkpoint format it cannot decode fails recovery closed, never resets the world. `restore` notes when a backup's release differs from the configured one.
-- Clients must match the release's protocol ID (`identity`); guests update their game when it changes.
+- Before `migrate` and `upgrade`, setting `MMORPG_IMAGE` back and `start` is a rollback. After either, the old release cannot serve the world: roll back by restoring the pre-upgrade backup (losing play since) with the old release, or roll forward with a fix. The old timeline's checkpoint objects stay in the bucket. `restore` notes when a backup's release differs from the configured one.
+- Character records are read forward: a newer release reads every older record, an older release refuses records a newer one wrote.
+- Content IDs (items, quests, creatures, areas) are never reused. A release that removes an item or quest a character still holds refuses that character's admission (the record is kept) until a release brings it back.
+- Clients must match the release's protocol ID and content (`identity`); a client of another release is refused with both protocol IDs named, and guests update their game.
 - `MMORPG_PERSISTENCE_MODE=reset` (a new empty timeline, characters kept) is deliberately not wrapped by `greyhavenctl`; see [the host modes](NATIVE_CLIENT.md#postgresql-journals-and-s3-checkpoints).
 
 ## Failure diagnostics
@@ -150,6 +168,8 @@ Rollback constraints:
 | `checkpoint storage unavailable: …` | RustFS down, wrong key, missing bucket | `status`, `docker compose logs objects`, `provision` (re-creates the bucket) |
 | `character storage failed: db error: …` | PostgreSQL primary or standby down, wrong login | `status` (standby `streaming`?), `provision` (re-sets logins) |
 | `schema … version` | release and database disagree | `migrate`, or restore the matching backup |
+| `run the upgrade step` | another release saved the world | [`upgrade`](#upgrade-and-rollback), or set `MMORPG_IMAGE` back |
+| `journal holds … batches` / `only that release may replay them` | the previous release did not stop cleanly | start that release once and stop it, then [upgrade](#upgrade-and-rollback) |
 | `the standby is not streaming` | standby down or its slot lost | `docker compose logs standby`; the host refuses to serve without it |
 | `config: …` | invalid or forbidden setting | fix the config; nothing was started |
 

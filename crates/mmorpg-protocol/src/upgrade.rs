@@ -1,0 +1,128 @@
+//! Canonical snapshots an earlier release wrote (#1357, ADR 0015).
+//!
+//! A persistent world's checkpoint holds one canonical snapshot in the layout of the release
+//! that wrote it, named by that layout's derived [`PROTOCOL_ID`] (ADR 0012). A release reads
+//! its own layout and, for an upgrade at a stopped world's checkpoint boundary, the earlier
+//! layouts listed in [`PREVIOUS_LAYOUTS`]: each entry decodes the bytes that release wrote
+//! into the current shape. An ID neither names fails closed.
+//!
+//! A change to the canonical layout either keeps every listed layout decoding its committed
+//! fixture (`fixtures/persistence/greyhaven-<id>/`) or retires the oldest entry with its
+//! fixture; a world saved under a retired layout upgrades through an intermediate release.
+//! Commands and player projections are never upgraded: a journal suffix replays only under
+//! the release that wrote it, and clients run the world's release.
+
+use mmorpg_core::{CanonicalZoneSnapshot, ZoneId};
+
+use crate::{PROTOCOL_ID, ProtocolError};
+
+/// How one canonical layout differs from the current one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Layout {
+    Current,
+    /// Before the durable appearance (#1371): a player carried its physique alone.
+    PreAppearance,
+}
+
+impl Layout {
+    pub(crate) const fn protocol_id(self) -> u32 {
+        match self {
+            Self::Current => PROTOCOL_ID,
+            Self::PreAppearance => 0x0036_5e56,
+        }
+    }
+}
+
+/// An earlier release's canonical layout this release still reads.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PreviousLayout {
+    /// The layout's derived protocol ID.
+    pub protocol_id: u32,
+    /// The change that left it, for diagnostics.
+    pub left_by: &'static str,
+    layout: Layout,
+}
+
+/// Every earlier canonical layout this release upgrades from, newest first.
+pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[PreviousLayout {
+    protocol_id: Layout::PreAppearance.protocol_id(),
+    left_by: "#1371 durable appearance",
+    layout: Layout::PreAppearance,
+}];
+
+/// What a canonical snapshot leads with, read without decoding the rest.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CanonicalHeader {
+    pub protocol_id: u32,
+    pub zone_id: ZoneId,
+    pub tick: u64,
+    pub content_revision: u64,
+}
+
+/// The header of a canonical snapshot any release wrote.
+pub fn canonical_header(payload: &[u8]) -> Result<CanonicalHeader, ProtocolError> {
+    let truncated = || ProtocolError::new("canonical snapshot header is truncated");
+    let header: &[u8; 24] = payload
+        .get(..24)
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or_else(truncated)?;
+    if header[3] != crate::wire::CANONICAL_SNAPSHOT_SCOPE {
+        return Err(ProtocolError::new("not a canonical snapshot"));
+    }
+    let word = |at: usize| {
+        u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+    };
+    let long = |at: usize| u64::from_be_bytes(header[at..at + 8].try_into().unwrap_or_default());
+    Ok(CanonicalHeader {
+        protocol_id: u32::from_be_bytes([0, header[0], header[1], header[2]]),
+        zone_id: ZoneId::new(word(4)),
+        tick: long(8),
+        content_revision: long(16),
+    })
+}
+
+/// Whether this release reads canonical snapshots `protocol_id` wrote: its own, or a
+/// [`PREVIOUS_LAYOUTS`] one.
+#[must_use]
+pub fn reads_canonical_layout(protocol_id: u32) -> bool {
+    protocol_id == PROTOCOL_ID
+        || PREVIOUS_LAYOUTS
+            .iter()
+            .any(|previous| previous.protocol_id == protocol_id)
+}
+
+/// A canonical snapshot this release or an earlier one ([`PREVIOUS_LAYOUTS`]) wrote, in the
+/// current shape. Its content revision is the one it was written with: carrying it onto
+/// changed content is `mmorpg_core`'s ([`CanonicalZoneSnapshot::carry_onto`]).
+pub fn decode_upgradable_canonical_snapshot(
+    payload: &[u8],
+) -> Result<CanonicalZoneSnapshot, ProtocolError> {
+    let header = canonical_header(payload)?;
+    let layout = if header.protocol_id == PROTOCOL_ID {
+        Layout::Current
+    } else {
+        PREVIOUS_LAYOUTS
+            .iter()
+            .find(|previous| previous.protocol_id == header.protocol_id)
+            .map(|previous| previous.layout)
+            .ok_or_else(|| unsupported(header.protocol_id))?
+    };
+    crate::canonical::decode_canonical_in(payload, layout)
+}
+
+fn unsupported(protocol_id: u32) -> ProtocolError {
+    let known: Vec<String> = PREVIOUS_LAYOUTS
+        .iter()
+        .map(|previous| format!("{:06x} ({})", previous.protocol_id, previous.left_by))
+        .collect();
+    ProtocolError::new(format!(
+        "this release (protocol {PROTOCOL_ID:06x}) cannot upgrade a world saved under protocol \
+         {protocol_id:06x}; it upgrades from {}. Upgrade through an intermediate release, or \
+         restore that release's backup",
+        if known.is_empty() {
+            "no earlier protocol".to_owned()
+        } else {
+            known.join(", ")
+        }
+    ))
+}
