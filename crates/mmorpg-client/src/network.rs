@@ -120,6 +120,17 @@ impl SessionRoute {
     }
 }
 
+/// The host's answer to the character capability request.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CharacterService {
+    /// No durable characters: the zone's own class choice.
+    Anonymous,
+    /// Development/LAN claims by character ID (or the owner's signed claim).
+    Development,
+    /// Account sign-in first, then only the account's characters (#1354).
+    Account { authenticated: bool },
+}
+
 pub struct ClientSession {
     // The endpoint and its verified TLS configuration outlive every connection.
     endpoint: Option<Endpoint<Client>>,
@@ -141,7 +152,8 @@ pub struct ClientSession {
     zone_id: ZoneId,
     content_revision: u64,
     durable_character: bool,
-    character_service: Option<bool>,
+    /// What the host's character service is, once asked (`None` before).
+    character_service: Option<CharacterService>,
     /// The claimed character, which a redirect notice moves to another zone (#145).
     character: Option<(CharacterId, ClassChoice)>,
     /// The transfer this session followed last; its notice is never followed twice.
@@ -312,18 +324,85 @@ impl ClientSession {
 
     /// Discover once per session; an unavailable exchange never becomes anonymous entry.
     pub async fn character_service_enabled(&mut self) -> Result<bool, ClientError> {
-        if let Some(enabled) = self.character_service {
-            return Ok(enabled);
+        if let Some(service) = self.character_service {
+            return Ok(service != CharacterService::Anonymous);
         }
         let capability = self.character_control(&[1, 0]).await?;
-        if capability.accepted && capability.payload != [1, 1] {
-            return Err("unsupported character service".into());
-        }
-        self.character_service = Some(capability.accepted);
-        Ok(capability.accepted)
+        let service = match (capability.accepted, capability.payload.as_slice()) {
+            (false, _) => CharacterService::Anonymous,
+            (true, [1, 1]) => CharacterService::Development,
+            (true, payload) if payload == mmorpg_protocol::account::ACCOUNT_SERVICE => {
+                CharacterService::Account {
+                    authenticated: false,
+                }
+            }
+            (true, _) => return Err("unsupported character service".into()),
+        };
+        self.character_service = Some(service);
+        Ok(service != CharacterService::Anonymous)
     }
 
-    /// A server-side lease claim in explicit development/LAN trust mode.
+    /// Whether this world admits characters only through account sign-in (#1354).
+    pub async fn account_service(&mut self) -> Result<bool, ClientError> {
+        self.character_service_enabled().await?;
+        Ok(matches!(
+            self.character_service,
+            Some(CharacterService::Account { .. })
+        ))
+    }
+
+    /// Signs this session in with the current ID token ([`crate::account_characters::id_token`])
+    /// and returns the account's roster. Every session (another zone, another device)
+    /// signs in anew; the world refuses expired, revoked or foreign tokens.
+    pub async fn authenticate_account(
+        &mut self,
+    ) -> Result<Vec<mmorpg_protocol::account::RosterEntry>, ClientError> {
+        let token = crate::account_characters::id_token()?;
+        let request = mmorpg_protocol::account::encode_authenticate(&token)
+            .map_err(|error| error.to_string())?;
+        let response = self.character_control(&request).await?;
+        if !response.accepted {
+            let reason = String::from_utf8_lossy(&response.payload);
+            return Err(format!("The world refused the account sign-in: {reason}").into());
+        }
+        let roster = mmorpg_protocol::account::decode_roster(&response.payload)
+            .map_err(|error| error.to_string())?;
+        self.character_service = Some(CharacterService::Account {
+            authenticated: true,
+        });
+        Ok(roster)
+    }
+
+    /// The account character the local roster slot `local_id` plays here: the one it
+    /// played before, else the account's character of its class from another device,
+    /// else a new one the world creates (#1354, [`crate::account_characters`]).
+    pub async fn account_character(
+        &mut self,
+        local_id: &str,
+        class: ClassChoice,
+    ) -> Result<CharacterId, ClientError> {
+        let roster = self.authenticate_account().await?;
+        let directory =
+            crate::roster::config_dir().ok_or("no character configuration directory")?;
+        if let Some(id) = crate::account_characters::chosen(&directory, local_id, class, &roster)? {
+            crate::account_characters::remember(&directory, local_id, &id)?;
+            return Ok(id);
+        }
+        let request =
+            mmorpg_protocol::account::encode_create(class).map_err(|error| error.to_string())?;
+        let response = self.character_control(&request).await?;
+        if !response.accepted {
+            let reason = String::from_utf8_lossy(&response.payload);
+            return Err(format!("The world could not create the character: {reason}").into());
+        }
+        let id = mmorpg_protocol::account::decode_created(&response.payload)
+            .map_err(|error| error.to_string())?;
+        crate::account_characters::remember(&directory, local_id, &id)?;
+        Ok(id)
+    }
+
+    /// A server-side lease claim: in explicit development/LAN trust mode, or for one of
+    /// the signed-in account's characters on an account world.
     /// A rejected capability means an anonymous host; a failed claim never falls back.
     pub async fn claim_character(
         &mut self,
@@ -332,6 +411,13 @@ impl ClientSession {
     ) -> Result<bool, ClientError> {
         if !self.character_service_enabled().await? {
             return Ok(false);
+        }
+        if self.character_service
+            == Some(CharacterService::Account {
+                authenticated: false,
+            })
+        {
+            self.authenticate_account().await?;
         }
         // A restarted host restores the previous offline session under its existing
         // reconnect grace. Keep the authenticated entitlement fixed and wait for that
@@ -466,6 +552,10 @@ impl ClientSession {
                 return Err::<(), ClientError>(
                     "the destination zone has no character service".into(),
                 );
+            }
+            // A new session in the destination zone signs in again (#1354).
+            if self.account_service().await? {
+                self.authenticate_account().await?;
             }
             while !self.try_claim(&id, class).await? {
                 tokio::time::sleep(Duration::from_millis(100)).await;
