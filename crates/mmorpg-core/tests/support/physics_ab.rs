@@ -27,10 +27,12 @@ enum Unit {
 #[derive(Clone, Debug)]
 enum Action {
     Join,
+    /// A move toward a fixed facing, or aimed at a unit as the bot runner aims it.
     Move {
         forward: i8,
         strafe: i8,
-        facing: u16,
+        facing: Option<u16>,
+        at: Option<Unit>,
     },
     Jump,
     SelectTarget(Unit),
@@ -93,6 +95,32 @@ fn tables<'a>(table: &'a toml::Table, key: &str) -> Vec<&'a toml::Table> {
         .unwrap_or_default()
 }
 
+/// Whether the living `target` stands beyond `player`'s standing strike reach with its weapon
+/// in the player's projection, as the bot runner judges it before a swing: it steps in instead
+/// (#1249).
+fn beyond_reach(zone: &ZoneSimulation, player: PlayerId, target: Option<EntityRef>) -> bool {
+    let Ok(view) = zone.snapshot_for_player(player) else {
+        return false;
+    };
+    let at = |entity: EntityRef| view.entities.iter().find(|unit| unit.entity() == entity);
+    let (Some(me), Some(unit)) = (at(EntityRef::Player(player)), target.and_then(at)) else {
+        return false;
+    };
+    let family = me
+        .flags
+        .weapon
+        .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
+    let reach = mmorpg_core::FamilyMelee::of(family)
+        .chain
+        .iter()
+        .map(|strike| i64::from(strike.reach_units))
+        .min()
+        .unwrap_or(0)
+        - 10;
+    let [dx, dz] = [0, 2].map(|axis| i64::from(unit.position[axis] - me.position[axis]));
+    !unit.flags.dead && dx * dx + dz * dz > reach * reach
+}
+
 /// The yaw from `player` toward `target` in the player's projection, as the bot runner aims a
 /// swing (#517); the player's own facing while either is out of view.
 fn aim(zone: &ZoneSimulation, player: PlayerId, target: Option<EntityRef>) -> u16 {
@@ -142,6 +170,16 @@ impl BotScenario {
                 _ => return Err(format!("bad unit {spec}")),
             })
         };
+        let facing = |step: &toml::Table| -> Result<Option<u16>, String> {
+            step.contains_key("facing")
+                .then(|| integer(step, "facing"))
+                .transpose()
+        };
+        let at = |step: &toml::Table| -> Result<Option<Unit>, String> {
+            step.contains_key("entity")
+                .then(|| unit(text(step, "entity")?))
+                .transpose()
+        };
         let mut steps = Vec::new();
         for step in tables(&table, "steps") {
             if step.contains_key("seq") || step.contains_key("connection_epoch") {
@@ -152,19 +190,14 @@ impl BotScenario {
                 "move" => Action::Move {
                     forward: integer(step, "forward")?,
                     strafe: integer(step, "strafe")?,
-                    facing: integer(step, "facing")?,
+                    facing: facing(step)?,
+                    at: at(step)?,
                 },
                 "jump" => Action::Jump,
                 "select_target" => Action::SelectTarget(unit(text(step, "entity")?)?),
                 "swing" => Action::Swing {
-                    facing: step
-                        .contains_key("facing")
-                        .then(|| integer(step, "facing"))
-                        .transpose()?,
-                    at: step
-                        .contains_key("entity")
-                        .then(|| unit(text(step, "entity")?))
-                        .transpose()?,
+                    facing: facing(step)?,
+                    at: at(step)?,
                 },
                 "release_spirit" => Action::ReleaseSpirit,
                 other => return Err(format!("action {other} is not replayed")),
@@ -306,13 +339,36 @@ fn swim_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 /// The roll workload's length.
 pub const ROLL_TICKS: usize = mmorpg_core::golden::t30(200) as usize;
 
-/// The plaza roller, the crag roller and the dock roller, by ID, feet XZ and height above the
-/// terrain: the third stands on the dock's 1.5 m deck.
-pub const ROLL_PLAYERS: [(u32, [f32; 2], f32); 3] = [
-    (1, [2_200.0, 850.0], 0.0),
-    (2, [1_500.0, -28_900.0], 0.0),
-    (3, [8_250.0, 1_950.0], 150.0),
+/// The plaza roller, the crag roller and the dock roller, by ID, feet XZ and whether it stands
+/// on the dock's deck ([`dock_deck`]) rather than the terrain.
+pub const ROLL_PLAYERS: [(u32, [f32; 2], bool); 3] = [
+    (1, [2_200.0, 850.0], false),
+    (2, [1_500.0, -28_900.0], false),
+    (3, [8_250.0, 1_950.0], true),
 ];
+
+/// The height of the mill's loading-dock deck over the terrace it stands on: the top of the
+/// collision its art generates (#683), a few centimetres under its ramps.
+#[must_use]
+pub fn dock_deck() -> f32 {
+    use mmorpg_core::greyhaven_vale::{basin, ids};
+    let content = mmorpg_core::greyhaven_vale::content();
+    let dock = content
+        .definition()
+        .static_meshes()
+        .iter()
+        .find(|mesh| mesh.id == ids::MILL_DOCK)
+        .expect("the dock collides as its art");
+    let top = dock
+        .vertices
+        .iter()
+        .map(|vertex| vertex[1])
+        .max()
+        .unwrap_or_default();
+    #[allow(clippy::cast_precision_loss)]
+    let deck = (dock.position[1] + top - basin::TERRACE_Y) as f32;
+    deck
+}
 
 /// The roll commands at `tick` (30 Hz). A roll lasts 18 of these ticks and its cooldown 30.
 fn roll_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
@@ -349,7 +405,8 @@ fn roll_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
         zone.add_player(player)?;
     }
     let mut state = zone.snapshot()?;
-    for &(player, [x, z], lift) in &ROLL_PLAYERS {
+    for &(player, [x, z], on_dock) in &ROLL_PLAYERS {
+        let lift = if on_dock { dock_deck() } else { 0.0 };
         let snapshot = state
             .players
             .iter_mut()
@@ -458,8 +515,8 @@ fn traversal_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 /// despawns (5 s).
 pub const CRATE_SMASH_TICKS: usize = mmorpg_core::golden::t30(360) as usize;
 
-/// Two players 1.5 m south of crates 900 and 901.
-const CRATE_SMASH_PLAYERS: [(u32, [f32; 2]); 2] = [(1, [2_200.0, 850.0]), (2, [2_310.0, 850.0])];
+/// Two players 0.8 m south of crates 900 and 901: inside an unarmed strike's reach (#1249).
+const CRATE_SMASH_PLAYERS: [(u32, [f32; 2]); 2] = [(1, [2_200.0, 920.0]), (2, [2_310.0, 920.0])];
 
 /// The crate-smash commands: face north, target the crate, swing north at it (#517) until it
 /// breaks.
@@ -579,10 +636,10 @@ fn barrel_chain_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 /// until they despawn; the crate settles afloat and the boulder sinks in Stillwater (8 s).
 pub const BROOK_FLOAT_TICKS: usize = mmorpg_core::golden::t30(240) as usize;
 
-/// A Warden wading in Greyhaven Brook 1.5 m upstream (south) of the barrel, and a watcher on
-/// Stillwater's terrace.
+/// A Warden wading in Greyhaven Brook 0.8 m upstream (south) of the barrel, inside an unarmed
+/// strike's reach (#1249), and a watcher on Stillwater's terrace.
 const BROOK_FLOAT_PLAYERS: [(u32, [f32; 2]); 2] =
-    [(1, [-838.0, 7_180.0]), (2, [-6_500.0, -5_300.0])];
+    [(1, [-838.0, 7_250.0]), (2, [-6_500.0, -5_300.0])];
 
 /// The barrel standing in the brook, the heavy crate and the boulder dropped into Stillwater.
 pub const BROOK_FLOAT_BARREL: u32 = 9_300;
@@ -1267,6 +1324,30 @@ impl Run {
         self.players.get(bot).copied().flatten()
     }
 
+    /// A move or swing's facing: the fixed one, else aimed at `at` as the bot runner aims (#517).
+    /// The entity a step names.
+    fn unit(&self, at: Option<&Unit>) -> Option<EntityRef> {
+        match at {
+            Some(Unit::Bot(bot)) => self.player(*bot).map(EntityRef::Player),
+            Some(Unit::Creature(id)) => Some(EntityRef::Creature(CreatureId::new(*id))),
+            Some(Unit::Npc(id)) => Some(EntityRef::Npc(NpcId::new(*id))),
+            Some(Unit::None) | None => None,
+        }
+    }
+
+    fn facing(
+        &self,
+        bot: usize,
+        facing: Option<u16>,
+        at: Option<&Unit>,
+    ) -> Result<u16, Box<dyn Error>> {
+        if let Some(facing) = facing {
+            return Ok(facing);
+        }
+        let player = self.player(bot).ok_or("bot has not joined")?;
+        Ok(aim(&self.zone, player, self.unit(at)))
+    }
+
     /// Applies this tick's inputs, then advances the zone one tick.
     pub fn advance(&mut self) -> Result<(), Box<dyn Error>> {
         self.inputs()?;
@@ -1363,14 +1444,15 @@ impl Run {
                 self.players[step.bot] = Some(player);
                 return Ok(());
             }
-            &Action::Move {
+            Action::Move {
                 forward,
                 strafe,
                 facing,
+                at,
             } => ZoneCommand::Move {
-                forward,
-                strafe,
-                facing,
+                forward: *forward,
+                strafe: *strafe,
+                facing: self.facing(step.bot, *facing, at.as_ref())?,
             },
             Action::Jump => ZoneCommand::Jump,
             Action::SelectTarget(unit) => ZoneCommand::SelectTarget(match unit {
@@ -1383,15 +1465,19 @@ impl Run {
             }),
             Action::Swing { facing, at } => {
                 let player = self.player(step.bot).ok_or("bot has not joined")?;
-                let target = match at {
-                    Some(Unit::Bot(bot)) => self.player(*bot).map(EntityRef::Player),
-                    Some(Unit::Creature(id)) => Some(EntityRef::Creature(CreatureId::new(*id))),
-                    Some(Unit::Npc(id)) => Some(EntityRef::Npc(NpcId::new(*id))),
-                    Some(Unit::None) | None => None,
-                };
-                ZoneCommand::Swing {
-                    facing: facing.unwrap_or_else(|| aim(&self.zone, player, target)),
-                    aim: None,
+                let toward = self.facing(step.bot, *facing, at.as_ref())?;
+                // Aimed at a unit beyond its weapon's reach, the bot steps in first (#1249).
+                if facing.is_none() && beyond_reach(&self.zone, player, self.unit(at.as_ref())) {
+                    ZoneCommand::Move {
+                        forward: 1,
+                        strafe: 0,
+                        facing: toward,
+                    }
+                } else {
+                    ZoneCommand::Swing {
+                        facing: toward,
+                        aim: None,
+                    }
                 }
             }
             Action::ReleaseSpirit => ZoneCommand::ReleaseSpirit,

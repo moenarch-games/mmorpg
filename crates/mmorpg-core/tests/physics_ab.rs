@@ -44,17 +44,14 @@ const CONTACT_OFFSET_UNITS: f32 = 0.25;
 /// controllers slide and stop at the same 0.25-unit gap, so their positions may differ only by
 /// sub-unit contact-resolution detail. One unit is the rounding step gameplay sees.
 const SCRIPTED_POSITION_TOLERANCE_UNITS: f32 = 1.0;
-/// The workloads whose players' positions are bounded: the bot scenarios, the idle plaza, the
-/// fighting fixtures (their bots stand clear of all geometry, #534) and the scripted scenes.
-/// At 60 Hz (#379) `vale-wolf-hunt`'s creatures, which part from tick 1, reach the scripted
-/// hunter's fights after 38 s, so it is bounded only over its scripted walk ([`CLIMBS`]).
-const SCRIPTED: [&str; 15] = [
+/// The workloads whose players' positions are bounded: the bot scenarios, the idle plaza and
+/// the scripted scenes. At 60 Hz (#379) `vale-wolf-hunt`'s creatures, which part from tick 1,
+/// reach the scripted hunter's fights after 38 s, so it is bounded only over its scripted walk
+/// ([`CLIMBS`]).
+const SCRIPTED: [&str; 12] = [
     "two-bots-move",
     "vale-hub-walk",
     "vale-idle-16",
-    "vale-fights-8",
-    "vale-fights-32",
-    "vale-crowded-fights-64",
     "vale-swim",
     "vale-mill-hoist",
     "vale-crate-shove",
@@ -65,6 +62,11 @@ const SCRIPTED: [&str; 15] = [
     "vale-climb",
     "vale-roll",
 ];
+/// The fighting fixtures: their bots step in to their creatures (#1249) and walk into them
+/// head-on, where the engine's character sidesteps (physics-engine C16) and Rapier's controller
+/// stops, so, as in `vale-ogre-brawl`, their players are compared but not bounded; their command
+/// outcomes and doors must still agree.
+const FIGHTS: [&str; 3] = ["vale-fights-8", "vale-fights-32", "vale-crowded-fights-64"];
 /// The controllers walk up and down heightfield slopes at slightly different paces (open gap
 /// 5 in `docs/PHYSICS_AB.md`). Owner decision 2026-10-25 (#423): on a slope the scripted
 /// players may part by this fraction of the distance they walked on slopes so far (0.2 %, about
@@ -412,23 +414,23 @@ fn check_ogre(
 #[allow(clippy::cast_precision_loss)]
 const TERRACE: f32 = mmorpg_core::greyhaven_vale::basin::TERRACE_Y as f32;
 
-/// The ramp walk on one backend (#59): the walker is on the dock (feet 1.5 m up) when it
-/// turns back and on the ground at the end; the chute never lets the other player onto the
-/// dock.
+/// The ramp walk on one backend (#59): the walker is on the dock's deck when it turns back and
+/// on the ground at the end; the chute never lets the other player onto the dock.
 fn check_mill_ramps(trace: &Trace) -> std::result::Result<(), String> {
     let feet = |tick: usize, player: usize| {
         trace.snapshots[tick - 1].players[player].position[1] - 90.0 - TERRACE
     };
+    let deck = drivers::dock_deck();
     // Where the script turns the walker back west (tick 44 at 30 Hz).
     let top = usize::try_from(mmorpg_core::golden::t30(44)).unwrap();
-    if (feet(top, 0) - 150.0).abs() > 3.0 || feet(trace.snapshots.len(), 0).abs() > 0.5 {
+    if (feet(top, 0) - deck).abs() > 3.0 || feet(trace.snapshots.len(), 0).abs() > 0.5 {
         return Err(format!(
-            "the walker's feet at {top} {} and at the end {}",
+            "the walker's feet at {top} {} (deck {deck}) and at the end {}",
             feet(top, 0),
             feet(trace.snapshots.len(), 0)
         ));
     }
-    if let Some(tick) = (1..=trace.snapshots.len()).find(|&tick| feet(tick, 1) >= 149.0) {
+    if let Some(tick) = (1..=trace.snapshots.len()).find(|&tick| feet(tick, 1) >= deck - 1.0) {
         return Err(format!(
             "the chute let player 2 onto the dock at tick {tick}"
         ));
@@ -1394,6 +1396,11 @@ fn check_workload(workload: Workload) -> Result<()> {
             "  {name}: players part by at most {worst:.2} units (allowed {allowance:.2}) to \
              tick {until}"
         );
+    }
+    // The fights' bots walk into their creatures: the same command outcomes and doors.
+    if FIGHTS.contains(&name.as_str()) {
+        assert!(!outcomes_differ, "{name}: command outcomes differ");
+        assert!(!doors_differ, "{name}: door states differ");
     }
     // Workloads whose players are only scripted (no fixture placement inside geometry)
     // must agree: positions within the tolerance, the same command outcomes and doors.
