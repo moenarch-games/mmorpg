@@ -271,18 +271,22 @@ On **each** backend, every run must:
   a unit;
 - in `vale-roll`, let every player roll, never let the crag stop its roller into a climb, and
   land the dock's roller on the ground beyond the deck's edge;
-- in `vale-mill-ramps`, carry the walker up the cart ramp onto the dock (feet 1.5 m up within 3
-  units) and back to the ground, and never let the chute's player onto the dock.
+- in `vale-mill-ramps`, carry the walker up the cart ramp onto the dock (feet on the deck its
+  art's collision tops out at, #683, within 3 units) and back to the ground, and never let the
+  chute's player onto the dock.
 
 Across backends:
 
-- Scripted workloads (`two-bots-move`, `vale-hub-walk`, `vale-idle-16`, the fighting fixtures
-  `vale-fights-8`, `vale-fights-32` and `vale-crowded-fights-64`, `vale-swim`, `vale-mill-hoist`,
-  `vale-crate-shove`, `vale-crate-smash`, `vale-missiles`, `vale-traversal`, `vale-climb` and
+- Scripted workloads (`two-bots-move`, `vale-hub-walk`, `vale-idle-16`, `vale-swim`,
+  `vale-mill-hoist`, `vale-crate-shove`, `vale-crate-smash`, `vale-missiles`, `vale-traversal`, `vale-climb` and
   `vale-roll`): players within **1 unit** (the rounding step gameplay sees; in
   `vale-crate-shove` plus the crates' gap, since a player walks into its resting crate),
   identical command outcomes and door states, and the players' grounded state identical on
   every tick.
+- The fighting fixtures (`vale-fights-8`, `vale-fights-32`, `vale-crowded-fights-64`): identical
+  command outcomes and door states. Their bots step in to their creatures (#1249) and walk into
+  them head-on, where the engine's character sidesteps and Rapier's stops (difference 1 below),
+  so their players are compared but not bounded.
 - Every query decision on **identical states** (Rapier's state every 2 s, recovered onto
   both backends): line of sight, shots, charge paths (a capsule `cast_shape`, #57) and creature routes
   (#307: shape casts and overlap queries on the navigation grid) for player–creature pairs
@@ -293,8 +297,9 @@ Across backends:
   too.
 - Restored from its canonical snapshot halfway, each arm continues exactly (Atlas 2.1.5).
 
-Creatures (AI and a shared RNG react to every position) and `vale-ogre-brawl`'s players are
-compared but not bounded; the test prints their divergences with `--nocapture`.
+Creatures (AI and a shared RNG react to every position) and `vale-ogre-brawl`'s and the
+fighting fixtures' players are compared but not bounded; the test prints their divergences
+with `--nocapture`.
 
 ## Divergences
 
@@ -306,9 +311,9 @@ Measured at the commit the timing table names:
 | vale-hub-walk | 0.01 / 0 | 1 apart (max 3.2) | continues |
 | vale-wolf-hunt | 9.2 / 1.5 (climb allowance, 8.97 of 13.93 to tick 1,434) | 80 apart (max 798) | continues |
 | vale-idle-16 | 0 / 0 | 0 apart (max 0.15) | continues |
-| vale-fights-8 | 0 / 0.03 | 2 apart (max 3.6) | continues |
-| vale-fights-32 | 0.60 / 0.89 | 10 apart (max 10.9) | continues |
-| vale-crowded-fights-64 | 0.01 / 0.05 | 0 apart (max 0.09) | continues |
+| vale-fights-8 | 21.1 / 3.2 (bots step in, #1249) | 3 apart (max 12.3) | continues |
+| vale-fights-32 | 22.0 / 124 (bots step in, #1249) | 4 apart (max 14.2) | continues |
+| vale-crowded-fights-64 | 138 / 124 (bots step in, #1249) | 3 apart (max 9.4) | continues |
 | vale-ogre-brawl | 73.9 / 1.2 (from tick 53) | 3 apart (max 31.7) | continues |
 | vale-mill-hoist | 0.001 / 0.07 | 59 apart (max 810) | continues |
 | vale-mill-ramps | 0.67 / 1.1 | 0 apart (max 0.72) | continues |
@@ -334,6 +339,11 @@ Intentional or explained differences:
    (#1149; the same touching bodies in the same order as a scan of every mover). Characters do
    not push each other on either: a large creature's shove (#297) is a gameplay forced move
    decided before the step, the same on both.
+   A character that runs into a moving capsule during its move (not touching at its start, so
+   `slide_around` does not turn it) is blocked by Rapier's controller but sidesteps to its right
+   on the engine when within about 5° of head-on (physics-engine C16). The fighting fixtures'
+   bots, which step in to their creatures at full speed since #1249, meet this within their
+   first ticks and part by up to about 140 units.
    In `vale-ogre-brawl` the ogre and the players around it move in the same ticks, so the player
    walking into its side slides around it differently and players part by up to 74 units;
    every shove and stomp still happens on both.
