@@ -704,28 +704,31 @@ async fn an_arrival_refused_before_its_source_retired_is_claimed_by_a_new_sessio
     );
 }
 
-/// The traveller's nondefault look (#1371) as seeded: long blond hair, a narrow face with large
-/// eyes and full lips, and fuller glutes on the woman's body.
+/// The traveller's nondefault look (#1371, #1373) as seeded: blond box braids in her fit, a
+/// narrow face with large eyes and full lips, and fuller glutes on the woman's body.
 fn seeded_look() -> mmorpg_core::Appearance {
     mmorpg_core::Appearance {
         physique: mmorpg_core::Physique::NEUTRAL
             .with(mmorpg_core::PhysiqueParam::GluteFullness, 9_000)
             .unwrap(),
-        hair: mmorpg_core::HairStyle::Long,
+        hair: mmorpg_core::HairStyle::BoxBraids,
         hair_colour: mmorpg_core::HairColour::Blond,
         face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
+        ..mmorpg_core::Appearance::DEFAULT
     }
 }
 
-/// The look the traveller's own session edits it to.
+/// The look the traveller's own session edits it to: grey short coils with black brows.
 fn edited_look() -> mmorpg_core::Appearance {
     mmorpg_core::Appearance {
         physique: mmorpg_core::Physique::NEUTRAL
             .with(mmorpg_core::PhysiqueParam::JawWidth, 1_000)
             .unwrap(),
-        hair: mmorpg_core::HairStyle::Bald,
-        hair_colour: mmorpg_core::HairColour::Black,
+        hair: mmorpg_core::HairStyle::ShortCoils,
+        hair_colour: mmorpg_core::HairColour::Grey,
         face: mmorpg_core::Face::from_codes([1, 2, 2, 0]).unwrap(),
+        facial_hair: mmorpg_core::FacialHair::CleanShaven,
+        facial_hair_colour: Some(mmorpg_core::HairColour::Black),
     }
 }
 

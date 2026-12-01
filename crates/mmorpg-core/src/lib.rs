@@ -116,8 +116,8 @@ pub use ability::{
     ability_by_id,
 };
 pub use appearance::{
-    Appearance, AppearanceView, FACE_FEATURES, Face, FaceFeature, HairColour, HairStyle,
-    InvalidAppearance,
+    Appearance, AppearanceView, FACE_FEATURES, Face, FaceFeature, FacialHair, HairColour,
+    HairStyle, InvalidAppearance,
 };
 pub use areas::{Area, AreaId, MAX_AREA_NAME_BYTES, ZoneAreas};
 pub use aura::{Aura, CastState, Cooldown};

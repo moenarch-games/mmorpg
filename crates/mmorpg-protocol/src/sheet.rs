@@ -10,8 +10,8 @@ use std::borrow::Cow;
 
 use mmorpg_core::{
     AbilityId, AppearanceView, AuraKind, AuraView, Cooldown, EntityRef, Equipment, Face,
-    HairColour, HairStyle, Inventory, LootView, MAX_AURAS, MAX_COOLDOWNS, PlayerLook, QuestSheet,
-    SheetStamp, SheetStamps, ZoneSnapshot, ability_by_id,
+    FacialHair, HairColour, HairStyle, Inventory, LootView, MAX_AURAS, MAX_COOLDOWNS, PlayerLook,
+    QuestSheet, SheetStamp, SheetStamps, ZoneSnapshot, ability_by_id,
 };
 
 use crate::ProtocolError;
@@ -122,9 +122,25 @@ const _: () = assert!(crate::party::MAX_PARTY_SHEET_BYTES <= MAX_BUDGETED_SHEET_
 // So does a full looks sheet (#1371): every visible unit a player with a class.
 const _: () = assert!(MAX_LOOKS_SHEET_BYTES <= MAX_BUDGETED_SHEET_BYTES);
 
-/// A look on the wire (#1371): player ID (`u32`), hair (style in the low, colour in the high
-/// nibble), the four face codes two to a byte and the four cosmetic morphs to a byte.
-const LOOK_RECORD_BYTES: usize = 4 + 1 + 2 + 4;
+/// A look on the wire (#1371, #1373): player ID (`u32`), the hair byte (style in the low five
+/// bits, colour in the high three), the facial hair byte (option in the low nibble, its own colour
+/// in the high one, 0 following the hair), the four face codes two bits each and the four cosmetic
+/// morphs to a byte.
+const LOOK_RECORD_BYTES: usize = 4 + 3 + 4;
+// Every code fits its field.
+const _: () = assert!(
+    HairStyle::ALL.len() <= 32
+        && HairColour::ALL.len() <= 8
+        && FacialHair::ALL.len() <= 16
+        && HairColour::ALL.len() < 16
+);
+const _: () = {
+    let mut feature = 0;
+    while feature < mmorpg_core::FACE_FEATURES {
+        assert!(mmorpg_core::FaceFeature::ALL[feature].options().len() <= 4);
+        feature += 1;
+    }
+};
 /// The count byte and a look for every visible unit.
 const MAX_LOOKS_SHEET_BYTES: usize = 1 + mmorpg_core::MAX_VISIBLE_ENTITIES * LOOK_RECORD_BYTES;
 
@@ -574,9 +590,12 @@ fn encode_looks(looks: &[PlayerLook]) -> Result<Vec<u8>, ProtocolError> {
         }
         last = Some(*player);
         bytes.extend_from_slice(&player.to_be_bytes());
-        bytes.push(look.hair.code() | look.hair_colour.code() << 4);
+        bytes.push(look.hair.code() | look.hair_colour.code() << 5);
+        bytes.push(
+            look.facial_hair.code() | HairColour::optional_code(look.facial_hair_colour) << 4,
+        );
         let [face, eyes, nose, mouth] = look.face.codes();
-        bytes.extend_from_slice(&[face | eyes << 4, nose | mouth << 4]);
+        bytes.push(face | eyes << 2 | nose << 4 | mouth << 6);
         bytes.extend_from_slice(&look.morphs);
     }
     Ok(bytes)
@@ -597,12 +616,16 @@ fn read_looks(payload: &[u8], offset: &mut usize) -> Result<Vec<PlayerLook>, Pro
             return Err(ProtocolError::new("looks are not in player order"));
         }
         let hair = read_u8(payload, offset)?;
-        let [a, b]: [u8; 2] = take(payload, offset)?;
+        let facial = read_u8(payload, offset)?;
+        let face = read_u8(payload, offset)?;
         let morphs: [u8; 4] = take(payload, offset)?;
         let look = AppearanceView {
-            hair: HairStyle::from_code(hair & 0x0f).ok_or_else(unknown)?,
-            hair_colour: HairColour::from_code(hair >> 4).ok_or_else(unknown)?,
-            face: Face::from_codes([a & 0x0f, a >> 4, b & 0x0f, b >> 4]).map_err(|_| unknown())?,
+            hair: HairStyle::from_code(hair & 0x1f).ok_or_else(unknown)?,
+            hair_colour: HairColour::from_code(hair >> 5).ok_or_else(unknown)?,
+            facial_hair: FacialHair::from_code(facial & 0x0f).ok_or_else(unknown)?,
+            facial_hair_colour: HairColour::from_optional_code(facial >> 4).ok_or_else(unknown)?,
+            face: Face::from_codes([face & 3, face >> 2 & 3, face >> 4 & 3, face >> 6])
+                .map_err(|_| unknown())?,
             morphs,
         };
         looks.push(PlayerLook { player, look });

@@ -1181,6 +1181,8 @@ pub(crate) mod tests {
                 hair: mmorpg_core::HairStyle::Bald,
                 hair_colour: mmorpg_core::HairColour::Black,
                 face: mmorpg_core::Face::from_codes([1, 2, 2, 0]).unwrap(),
+                facial_hair: mmorpg_core::FacialHair::FullBeard,
+                facial_hair_colour: None,
             }),
             ZoneCommand::UseDoor {
                 door: mmorpg_core::DoorId::new(u32::MAX),

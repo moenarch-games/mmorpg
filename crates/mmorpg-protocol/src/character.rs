@@ -15,9 +15,9 @@
 
 use mmorpg_core::{
     AbilityId, Appearance, CHARACTER_RECORD_SCHEMA_VERSION, CharacterId, CharacterLocation,
-    CharacterRecord, ClassChoice, Cooldown, DepthsRecord, FACE_FEATURES, Face, HairColour,
-    HairStyle, MAX_CHARACTER_ID_BYTES, MAX_COOLDOWNS, PHYSIQUE_PARAMS, Physique, QuestLog,
-    WaystoneId, WaystoneSet, ZoneId,
+    CharacterRecord, ClassChoice, Cooldown, DepthsRecord, FACE_FEATURES, Face, FacialHair,
+    HairColour, HairStyle, MAX_CHARACTER_ID_BYTES, MAX_COOLDOWNS, PHYSIQUE_PARAMS, Physique,
+    QuestLog, WaystoneId, WaystoneSet, ZoneId,
 };
 
 use crate::ProtocolError;
@@ -94,16 +94,26 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     let schema = u16::from_be_bytes(take(payload, offset)?);
     let has_outcomes = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_APPEARANCE_SCHEMA_VERSION | PRE_SPEAR_SCHEMA_VERSION
+        CHARACTER_RECORD_SCHEMA_VERSION
+            | PRE_FACIAL_HAIR_SCHEMA_VERSION
+            | PRE_APPEARANCE_SCHEMA_VERSION
+            | PRE_SPEAR_SCHEMA_VERSION
     );
     let has_spear = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_APPEARANCE_SCHEMA_VERSION
+        CHARACTER_RECORD_SCHEMA_VERSION
+            | PRE_FACIAL_HAIR_SCHEMA_VERSION
+            | PRE_APPEARANCE_SCHEMA_VERSION
     );
-    let has_look = schema == CHARACTER_RECORD_SCHEMA_VERSION;
+    let has_look = matches!(
+        schema,
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_FACIAL_HAIR_SCHEMA_VERSION
+    );
+    let has_facial_hair = schema == CHARACTER_RECORD_SCHEMA_VERSION;
     let (has_physique, quest_set, wide_ids, has_discoveries, has_caches, has_mastery) = match schema
     {
         CHARACTER_RECORD_SCHEMA_VERSION
+        | PRE_FACIAL_HAIR_SCHEMA_VERSION
         | PRE_APPEARANCE_SCHEMA_VERSION
         | PRE_SPEAR_SCHEMA_VERSION
         | PRE_OUTCOME_SCHEMA_VERSION => (true, true, true, true, true, true),
@@ -195,7 +205,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     };
     // Records saved before #1371 kept hair and face in the browser alone: the default look.
     let appearance = if has_look {
-        decode_look(payload, offset, physique)?
+        decode_look(payload, offset, physique, has_facial_hair)?
     } else {
         Appearance {
             physique,
@@ -250,6 +260,10 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         appearance,
     })
 }
+
+/// The record schema before facial hair (#1373): its look has no facial hair. Such records still
+/// load clean-shaven with brows in the hair colour; they are written again in the current schema.
+const PRE_FACIAL_HAIR_SCHEMA_VERSION: u16 = 0x8c0e;
 
 /// The record schema before the durable look (#1371): hair and face lived in the browser's own
 /// saves. Such records still load with the default look (the browser migrates its save into the
@@ -330,7 +344,8 @@ pub(crate) fn decode_physique(
 }
 
 /// The cosmetic appearance (#1371): the physique ([`encode_physique`]), then the look: `hair u8 ·
-/// hair colour u8 · face count u8 · face count × option u8`, each a stable code of
+/// hair colour u8 · face count u8 · face count × option u8 · facial hair u8 · facial hair colour u8`
+/// (#1373; 0 follows the hair, else a hair colour code plus one), each a stable code of
 /// [`mmorpg_core::Appearance`]. A shorter face list leaves the missing features at their
 /// defaults; an unknown code or more features than the catalogue has fail closed.
 pub(crate) fn encode_appearance(payload: &mut Vec<u8>, appearance: &Appearance) {
@@ -342,13 +357,15 @@ pub(crate) fn encode_appearance(payload: &mut Vec<u8>, appearance: &Appearance) 
     #[allow(clippy::cast_possible_truncation)]
     payload.push(face.len() as u8);
     payload.extend_from_slice(&face);
+    payload.push(appearance.facial_hair.code());
+    payload.push(HairColour::optional_code(appearance.facial_hair_colour));
 }
 
 /// An appearance alone in its record layout ([`encode_appearance`]): the form the browser
 /// page hands its edited look to `mmorpg-wasm` in.
 #[must_use]
 pub fn encode_appearance_bytes(appearance: &Appearance) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(1 + 2 * PHYSIQUE_PARAMS + 3 + FACE_FEATURES);
+    let mut bytes = Vec::with_capacity(1 + 2 * PHYSIQUE_PARAMS + 3 + FACE_FEATURES + 2);
     encode_appearance(&mut bytes, appearance);
     bytes
 }
@@ -367,14 +384,16 @@ pub(crate) fn decode_appearance(
     offset: &mut usize,
 ) -> Result<Appearance, ProtocolError> {
     let physique = decode_physique(payload, offset)?;
-    decode_look(payload, offset, physique)
+    decode_look(payload, offset, physique, true)
 }
 
-/// The look after a decoded `physique`: see [`encode_appearance`].
+/// The look after a decoded `physique`: see [`encode_appearance`]. A look of a record before facial
+/// hair (`facial_hair` false) ends at the face: clean-shaven, brows in the hair colour.
 fn decode_look(
     payload: &[u8],
     offset: &mut usize,
     physique: Physique,
+    facial_hair: bool,
 ) -> Result<Appearance, ProtocolError> {
     let unknown = || ProtocolError::new("appearance option is unknown");
     let hair = HairStyle::from_code(read_u8(payload, offset)?).ok_or_else(unknown)?;
@@ -390,11 +409,21 @@ fn decode_look(
         *code = read_u8(payload, offset)?;
     }
     let face = Face::from_codes(codes).map_err(|_| unknown())?;
+    let (facial_hair, facial_hair_colour) = if facial_hair {
+        (
+            FacialHair::from_code(read_u8(payload, offset)?).ok_or_else(unknown)?,
+            HairColour::from_optional_code(read_u8(payload, offset)?).ok_or_else(unknown)?,
+        )
+    } else {
+        (FacialHair::CleanShaven, None)
+    };
     Ok(Appearance {
         physique,
         hair,
         hair_colour,
         face,
+        facial_hair,
+        facial_hair_colour,
     })
 }
 

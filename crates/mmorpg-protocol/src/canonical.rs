@@ -3515,6 +3515,8 @@ pub(crate) mod tests {
                         hair: mmorpg_core::HairStyle::Long,
                         hair_colour: mmorpg_core::HairColour::Blond,
                         face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
+                        facial_hair: mmorpg_core::FacialHair::Walrus,
+                        facial_hair_colour: Some(mmorpg_core::HairColour::Grey),
                     },
                 },
                 CanonicalPlayerSnapshot {
