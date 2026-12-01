@@ -1156,3 +1156,46 @@ fn region_residents() -> Vec<(&'static str, NpcRole, Option<mmorpg_core::AreaId>
         ("Trader Maren", NpcRole::Vendor, Some(settlements::FENFORD)),
     ]
 }
+
+/// Stillwater's lurkers float over the basin's deep water (#1343): their wander discs lie wholly
+/// in the lake, deep enough that a floating lurker never touches the bed or its slopes.
+#[test]
+fn stillwater_lurkers_float_over_deep_water() {
+    let content = greyhaven_vale::content();
+    let definition = content.definition();
+    let lake = greyhaven_vale::stillwater_lake();
+    let lurkers: Vec<_> = content
+        .creature_spawns()
+        .iter()
+        .filter(|spawn| units::LAKE_LURKERS.contains(&spawn.id.get()))
+        .collect();
+    assert_eq!(lurkers.len(), 8);
+    for spawn in lurkers {
+        let template = content.creature_template(spawn.template).unwrap();
+        let reach = spawn.wander_radius + template.half_extents[0].max(template.half_extents[2]);
+        let [x, z] = spawn.position;
+        for step in 0..=16 {
+            let [px, pz] = if step == 16 {
+                [x, z]
+            } else {
+                let angle = f64::from(step) * std::f64::consts::TAU / 16.0;
+                #[allow(clippy::cast_possible_truncation)]
+                [
+                    x + (angle.cos() * f64::from(reach)) as i32,
+                    z + (angle.sin() * f64::from(reach)) as i32,
+                ]
+            };
+            assert!(
+                lake.contains(px, pz),
+                "lurker {} leaves the lake",
+                spawn.id.get()
+            );
+            let depth = lake.surface - definition.ground_at(px, pz);
+            assert!(
+                depth >= mmorpg_core::water::FLOAT_DEPTH_UNITS + 20,
+                "lurker {} would touch the bed at ({px}, {pz}): {depth} units deep",
+                spawn.id.get()
+            );
+        }
+    }
+}

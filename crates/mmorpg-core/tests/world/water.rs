@@ -128,6 +128,57 @@ fn a_player_wades_in_and_swims_at_the_surface_without_touching_the_floor() {
     assert_eq!(breath(&zone), BREATH_MAX_TICKS);
 }
 
+/// A swimmer floating over the deep pool reaches dry ground on every side of the lake (#1343):
+/// the east bank was a one-way drop (#985), whose wall a floating swimmer met at its feet.
+#[test]
+fn a_swimmer_climbs_out_on_every_side_of_the_lake() {
+    use mmorpg_core::trig::facing::{EAST, NORTH, SOUTH, WEST};
+    let start = [
+        lake::CENTRE[0] + 600,
+        lake::SURFACE - FLOAT_DEPTH_UNITS + 90,
+        lake::CENTRE[1] + 300,
+    ];
+    // Straight lines to open shore: elsewhere the shore talus (`fort::SHORE_ROCKS`) and the
+    // Lakeshore dock stand at the water's edge, and a swimmer goes round them.
+    let headings = [
+        ("east", EAST),
+        ("north-east", NORTH.wrapping_sub(8_192)),
+        ("north", NORTH),
+        ("north-west", NORTH.wrapping_add(8_192)),
+        ("west", WEST),
+        ("south-east", SOUTH.wrapping_add(8_192)),
+    ];
+    for (name, facing) in headings {
+        let mut zone = zone_with_player_at(start);
+        run(&mut zone, 10);
+        assert_eq!(water(&zone), WaterMode::Swimming, "{name}: floating");
+        zone.apply_command(
+            1,
+            1,
+            ZoneCommand::Move {
+                forward: 1,
+                strafe: 0,
+                facing,
+            },
+        )
+        .unwrap();
+        let mut out = false;
+        for _ in 0..mmorpg_core::golden::t30(450) {
+            zone.advance_tick().unwrap();
+            if water(&zone) == WaterMode::Dry {
+                out = true;
+                break;
+            }
+        }
+        let [x, _, z] = zone.snapshot().unwrap().players[0].position;
+        assert!(out, "{name}: the swimmer is held at ({x}, {z})");
+        assert!(
+            !lake::near_shore(x as i32, z as i32, -400),
+            "{name}: out at the shore, not on a rock in the lake: ({x}, {z})"
+        );
+    }
+}
+
 #[test]
 fn diving_spends_breath_drowning_hurts_and_surfacing_refills() {
     let surface_feet = lake::SURFACE - FLOAT_DEPTH_UNITS;
