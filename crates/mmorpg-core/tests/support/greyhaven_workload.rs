@@ -263,10 +263,15 @@ pub fn commands(
             let (dx, dz) = (creature_at[0] - player_at[0], creature_at[2] - player_at[2]);
             let reach = i64::from(mmorpg_core::unit::PLAYER_REACH_UNITS);
             let distance = i64::from(dx).pow(2) + i64::from(dz).pow(2);
+            let fists = mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::Unarmed);
             (distance <= reach.pow(2)).then(|| {
                 (
                     mmorpg_core::trig::yaw_from_vector(dx, dz).unwrap_or(0),
-                    distance,
+                    mmorpg_core::approach::step_in_facing(
+                        [player_at[0], player_at[2]],
+                        [creature_at[0], creature_at[2]],
+                        fists.step_in_units(),
+                    ),
                 )
             })
         });
@@ -293,18 +298,16 @@ pub fn commands(
             )?;
         }
         // A swing turns its bot, so none interrupts the scripted run north (ticks 30 to 35).
-        // Beyond its fists' reach (#1249) it steps in, and stops once there.
-        if let Some((facing, distance)) =
+        // Beyond its fists' reach (#1249) it steps in, the last step turned aside so it ends
+        // within reach rather than walking into the creature, and stops once there (#1391).
+        if let Some((facing, step_in)) =
             in_reach.filter(|_| player.combat.health > 0 && !(30..35).contains(&tick))
         {
-            let fists = mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::Unarmed);
-            let strike =
-                i64::from(fists.chain.iter().map(|s| s.reach_units).min().unwrap_or(0) - 10);
-            if distance > strike.pow(2) {
+            if let Some(toward) = step_in {
                 let step = ZoneCommand::Move {
                     forward: 1,
                     strafe: 0,
-                    facing,
+                    facing: toward,
                 };
                 zone.apply_command(player.player_id, sequence + 2, step)?;
             } else {

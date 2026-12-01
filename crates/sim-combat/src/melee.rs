@@ -416,6 +416,22 @@ impl FamilyMelee {
         }
     }
 
+    /// How near a standing fighter's centre comes to a unit's before it swings: the shortest
+    /// chain strike's reach, so every strike of the chain lands, less a 10-unit margin. The
+    /// scripted fighters (scenario bots, combat workloads) step in to it (#1249, #1391).
+    #[must_use]
+    pub const fn step_in_units(&self) -> i32 {
+        let mut reach = self.chain[0].reach_units;
+        let mut index = 1;
+        while index < self.chain.len() {
+            if self.chain[index].reach_units < reach {
+                reach = self.chain[index].reach_units;
+            }
+            index += 1;
+        }
+        reach - 10
+    }
+
     /// The family's timing, damage, lunge and height band.
     const fn timing(family: WeaponFamily) -> Timing {
         type P = Timed;

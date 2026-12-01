@@ -200,6 +200,106 @@ tick = 2
     assert!(text.contains("FAIL got events[]"), "{text}");
 }
 
+/// A bot's digested position by tick, from its `<bot> p<id> … (<x>,<y>,<z>)` part of the
+/// `t=<tick> … | …` digest lines.
+fn digested_positions(text: &str, bot: &str) -> Vec<(u64, [i64; 3])> {
+    text.lines()
+        .filter_map(|line| {
+            let (tick, parts) = line.strip_prefix("t=")?.split_once(' ')?;
+            let part = parts
+                .split(" | ")
+                .find_map(|part| part.strip_prefix(bot)?.strip_prefix(" p"))?;
+            let (_, rest) = part.split_once('(')?;
+            let (position, _) = rest.split_once(')')?;
+            let mut axes = position.split(',').map(|axis| axis.parse().ok());
+            let position = [axes.next()??, axes.next()??, axes.next()??];
+            Some((tick.parse().ok()?, position))
+        })
+        .collect()
+}
+
+#[test]
+fn a_bot_stepping_in_stops_within_reach_without_walking_into_its_mark() {
+    // Bob runs south and stands; Alice keeps swinging at him from where she joined. Her first
+    // swings step in (#1249); she stops within her fists' reach, short of his body (#1391).
+    let report = run_bots(
+        r#"
+name = "step-in"
+zone = 1
+ticks = 90
+digest_interval = 1
+[[bots]]
+name = "alice"
+[[bots]]
+name = "bob"
+[[steps]]
+tick = 0
+bot = "alice"
+action = "join"
+[[steps]]
+tick = 0
+bot = "bob"
+action = "join"
+[[steps]]
+tick = 1
+bot = "bob"
+action = "move"
+forward = 1
+strafe = 0
+facing = 0
+[[steps]]
+tick = 20
+bot = "bob"
+action = "move"
+forward = 0
+strafe = 0
+facing = 0
+[[steps]]
+tick = 24
+bot = "alice"
+action = "swing"
+entity = "bot:bob"
+until = 90
+every = 6
+"#,
+    )
+    .unwrap();
+    let text = report.to_text();
+    assert!(text.contains("stepping_in"), "{text}");
+    assert!(text.contains("step_in -> applied"), "{text}");
+    assert!(text.contains("stopped"), "{text}");
+    let (alice, bob) = (
+        digested_positions(&text, "alice"),
+        digested_positions(&text, "bob"),
+    );
+    let distances: Vec<(u64, i64)> = alice
+        .iter()
+        .filter_map(|&(tick, [ax, _, az])| {
+            let &(_, [bx, _, bz]) = bob.iter().find(|(at, _)| *at == tick)?;
+            Some((tick, (ax - bx).pow(2) + (az - bz).pow(2)))
+        })
+        .collect();
+    let contact = 2 * i64::from(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0]);
+    let reach =
+        i64::from(mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::Unarmed).step_in_units());
+    assert!(
+        distances
+            .iter()
+            .any(|&(_, squared)| squared > 2 * reach * reach),
+        "Alice starts well beyond reach: {distances:?}"
+    );
+    // She never comes as near as their bodies touching.
+    assert!(
+        distances
+            .iter()
+            .all(|&(_, squared)| squared > contact * contact),
+        "{distances:?}\n{text}"
+    );
+    let &(_, last) = distances.last().unwrap();
+    assert!(last <= reach * reach, "{distances:?}\n{text}");
+    assert!(text.contains("strike:alice:Unarmed"), "{text}");
+}
+
 #[test]
 fn unexpected_control_plane_outcomes_fail_the_scenario() {
     let report = run_control_plane(
