@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use mmorpg_core::StaticCollider;
 use mmorpg_core::greyhaven_vale::{self, brook, cave, ids, layout, shrine, terrain};
 use serde::Deserialize;
 
@@ -84,29 +85,105 @@ pub fn biome_cells() -> impl Iterator<Item = (i32, i32, u8)> {
         .map(|(&(row, column), biome)| (column, row, biome.id()))
 }
 
+/// Why a painted height must leave a terrain sample alone ([`lock_reasons`]), one bit each.
+pub mod lock {
+    /// On the flat Outpost.
+    pub const OUTPOST: u8 = 1;
+    /// On the brook's wet ground.
+    pub const BROOK: u8 = 2;
+    /// In the Sunken Shrine's flattened plaza and cave.
+    pub const SHRINE: u8 = 4;
+    /// In the Greyfang cave's flattened floor.
+    pub const CAVE: u8 = 8;
+    /// Within 4 m of open water.
+    pub const WATER: u8 = 16;
+    /// Under or within 4 m of a structure that stands on authored heights.
+    pub const STRUCTURE: u8 = 32;
+    /// Under or within 4 m of one of the designed region's trunks or boulders (#816).
+    pub const REGION_BODY: u8 = 64;
+}
+
+/// A row-major window of terrain samples: its first sample, its spacing (units) and its size.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SampleWindow {
+    pub origin: [i32; 2],
+    pub step: i32,
+    pub columns: i32,
+    pub rows: i32,
+}
+
+impl SampleWindow {
+    /// The authored grid painted cells index ([`terrain::ORIGIN`]).
+    #[must_use]
+    pub fn authored() -> Self {
+        Self {
+            origin: terrain::ORIGIN,
+            step: terrain::STEP,
+            columns: i32::from(terrain::COLUMNS),
+            rows: i32::from(terrain::ROWS),
+        }
+    }
+
+    /// The sample at `column` and `row`, in units.
+    #[must_use]
+    pub const fn position(&self, column: i32, row: i32) -> [i32; 2] {
+        [
+            self.origin[0] + column * self.step,
+            self.origin[1] + row * self.step,
+        ]
+    }
+}
+
 /// Per terrain sample (row-major), whether a painted height must leave it alone: under or
 /// beside structures that stand on authored heights, at water, on the flat Outpost and in the
 /// cave and shrine. Trees, loose rocks and dressing follow the ground, so they do not lock it.
 #[must_use]
 pub fn locked_cells(scenery: &Scenery) -> Vec<bool> {
-    let columns = i32::from(terrain::COLUMNS);
-    let rows = i32::from(terrain::ROWS);
-    let position = |column: i32, row: i32| {
-        [
-            terrain::ORIGIN[0] + column * terrain::STEP,
-            terrain::ORIGIN[1] + row * terrain::STEP,
-        ]
-    };
-    let mut locked = Vec::with_capacity(usize::from(terrain::COLUMNS) * usize::from(terrain::ROWS));
+    lock_reasons(scenery, SampleWindow::authored())
+        .into_iter()
+        .map(|reasons| reasons != 0)
+        .collect()
+}
+
+/// Whether a base collider's placement locks the ground round it ([`lock::STRUCTURE`]): a
+/// structure standing on authored heights (or one of the designed region's trunks and boulders,
+/// [`lock::REGION_BODY`]), not a tree, a loose rock, dressing that follows the ground, the
+/// boundary wall (which follows the ground along the outline) or a ground slab under the world.
+#[must_use]
+pub fn locks_ground(collider: &StaticCollider) -> bool {
+    !(ids::TREES.contains(&collider.id)
+        || ids::LOOSE_ROCKS.contains(&collider.id)
+        || greyhaven_vale::is_boundary_wall_id(collider.id)
+        || is_dressing(collider.id)
+        || collider.half_extents[0].min(collider.half_extents[2]) > GROUND_SLAB_UNITS)
+}
+
+/// [`locked_cells`]' rule over any window of samples, with why each sample is locked: a set of
+/// [`lock`] bits, 0 where a painted height may move the ground.
+#[must_use]
+pub fn lock_reasons(scenery: &Scenery, window: SampleWindow) -> Vec<u8> {
+    let (columns, rows) = (window.columns, window.rows);
+    let mut locked = Vec::with_capacity(
+        usize::try_from(columns * rows).expect("a window of samples is not negative"),
+    );
     for row in 0..rows {
         for column in 0..columns {
-            let [x, z] = position(column, row);
+            let [x, z] = window.position(column, row);
+            let reasons = [
+                (layout::REGION.contains(x, z), lock::OUTPOST),
+                (brook::wet_ground(x, z), lock::BROOK),
+                (shrine::flattens(x, z), lock::SHRINE),
+                (cave::GREYFANG.flattens(x, z), lock::CAVE),
+                (
+                    scenery.water_distance_within([x, z], WATER_LOCK_UNITS) < WATER_LOCK_UNITS,
+                    lock::WATER,
+                ),
+            ];
             locked.push(
-                layout::REGION.contains(x, z)
-                    || brook::wet_ground(x, z)
-                    || shrine::flattens(x, z)
-                    || cave::GREYFANG.flattens(x, z)
-                    || scenery.water_distance([x, z]) < WATER_LOCK_UNITS,
+                reasons
+                    .into_iter()
+                    .filter(|(applies, _)| *applies)
+                    .fold(0, |all, (_, bit)| all | bit),
             );
         }
     }
@@ -114,22 +191,23 @@ pub fn locked_cells(scenery: &Scenery) -> Vec<bool> {
     // The structures that collide as they are drawn (#683) lock the ground at their placements.
     let definition = greyhaven_vale::base_definition();
     for collider in &greyhaven_vale::placements(definition.colliders()) {
-        if ids::TREES.contains(&collider.id)
-            || ids::LOOSE_ROCKS.contains(&collider.id)
-            || is_dressing(collider.id)
-            || collider.half_extents[0].min(collider.half_extents[2]) > GROUND_SLAB_UNITS
-        {
+        if !locks_ground(collider) {
             continue;
         }
+        let reason = if greyhaven_vale::design::region_body(collider).is_some() {
+            lock::REGION_BODY
+        } else {
+            lock::STRUCTURE
+        };
         let reach = |axis: usize, origin: i32, count: i32| {
-            let index = |value: i32| (value - origin).div_euclid(terrain::STEP);
+            let index = |value: i32| (value - origin).div_euclid(window.step);
             let side = collider.half_extents[axis * 2] + LOCK_MARGIN_UNITS;
             let centre = collider.position[axis * 2];
             index(centre - side).max(0)..(index(centre + side) + 2).min(count)
         };
-        for row in reach(1, terrain::ORIGIN[1], rows) {
-            for column in reach(0, terrain::ORIGIN[0], columns) {
-                locked[usize::try_from(row * columns + column).expect("in the grid")] = true;
+        for row in reach(1, window.origin[1], rows) {
+            for column in reach(0, window.origin[0], columns) {
+                locked[usize::try_from(row * columns + column).expect("in the grid")] |= reason;
             }
         }
     }
