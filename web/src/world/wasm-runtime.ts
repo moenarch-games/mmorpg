@@ -154,11 +154,14 @@ export function soundManifest(bundle: string): string {
  * own, with the game's humanoid enemy presets beside the male figure's, shared with the native
  * client; call after the module loaded. `kit` is the Redbrand kit's descriptor when it was
  * fetched (#675): its outfit joins the male's and dresses the bandits. `hairKit` is the hair kit's
- * descriptor when it was fetched (#677): its pieces are the male's hair and beards.
+ * descriptor when it was fetched (#677): its pieces are the male's hair and beards. `textured` is the textured hair
+ * kit's descriptor when it was fetched (#1373): its styles fitted to the figure's head join its hair.
  */
-export function figureAppearance(character: string, appearance: unknown, kit: unknown = null, hairKit: unknown = null): unknown {
+export function figureAppearance(character: string, appearance: unknown, kit: unknown = null, hairKit: unknown = null,
+  textured: unknown = null): unknown {
   const optional = (value: unknown) => (value === null ? undefined : JSON.stringify(value));
-  return JSON.parse(generated.figureAppearance(character, JSON.stringify(appearance), optional(kit), optional(hairKit)));
+  return JSON.parse(generated.figureAppearance(character, JSON.stringify(appearance), optional(kit), optional(hairKit),
+    optional(textured)));
 }
 
 /**
@@ -281,10 +284,26 @@ export async function customizePhysique(characters: LocalCharacters, characterId
 
 /**
  * A character's look (#1371) as the appearance bytes every look call takes: the save's hairstyle, hair colour and face
- * with the fixed-point `physique`. Ids the catalogue does not know read as that part's default.
+ * with the fixed-point `physique`, and its facial hair with that hair's own colour (`hair` follows the hair, #1373).
+ * Ids the catalogue does not know read as that part's default.
  */
-export function appearanceFromSave(hair: string, hairColor: string, face: Readonly<Record<string, string>>, physique: readonly number[]): Uint8Array {
-  return generated.appearanceFromSave(hair, hairColor, JSON.stringify(face), Uint16Array.from(physique));
+export function appearanceFromSave(hair: string, hairColor: string, face: Readonly<Record<string, string>>, physique: readonly number[],
+  facialHair = "clean-shaven", facialHairColor = "hair"): Uint8Array {
+  return generated.appearanceFromSave(hair, hairColor, JSON.stringify(face), Uint16Array.from(physique), facialHair,
+    facialHairColor === "hair" ? undefined : facialHairColor);
+}
+
+/** One editor option of the shared appearance capability metadata (#1373, `units::hair::editor_options`). */
+export type AppearanceOption = { id: string; label: string; swatch?: string };
+/** What a player body offers the appearance editor (#1373), shared with the native editor of #1374. */
+export type AppearanceOptions = {
+  figure: string; hair: AppearanceOption[]; defaultHair: string; hairColours: AppearanceOption[];
+  facialHair: AppearanceOption[]; facialHairColours: AppearanceOption[];
+};
+
+/** The appearance editor's options for the player body `body` (`humanoid.body.male`); call after the module loaded. */
+export function appearanceOptions(body: string): AppearanceOptions {
+  return JSON.parse(generated.appearanceOptions(body)) as AppearanceOptions;
 }
 
 /**

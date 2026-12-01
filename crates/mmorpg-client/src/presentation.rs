@@ -1320,6 +1320,19 @@ fn dressed(
                 Default::default(),
             ));
         }
+        // The player's beard (#1373) stays under any hood or helm, which hide only the hair.
+        if let Some(beard) = skinned::Equipment::player_beard(&player_look) {
+            body.extend(beard.draws_swung(
+                &format!("{}-beard", imported.id),
+                asset,
+                placement,
+                &imported.animation.layers,
+                imported.tint,
+                imported.swing,
+                None,
+                Default::default(),
+            ));
+        }
         if let Some(items) = hat
             .flatten()
             .and_then(|hat| skinned::Equipment::headwear_on(player_look.figure, hat))

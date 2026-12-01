@@ -3,7 +3,8 @@
 //! projected to the players who see it.
 //!
 //! [`Appearance`] gathers every saved cosmetic choice: the physique morphs (#633, #1370), the
-//! hairstyle and hair colour (#376) and one option per face feature (#411). The body base is the
+//! hairstyle and hair colour (#376), one option per face feature (#411) and the facial hair with its
+//! own colour (#1373). The body base is the
 //! sex chosen with the class ([`crate::ClassChoice`]); it is fixed at creation and not part of an
 //! edit. Every option is a small stable code whose [`key`](HairStyle::key) is the id the browser
 //! saves used, so old saves migrate by name. Code 0 is always the default, so a zeroed or missing
@@ -11,12 +12,14 @@
 //!
 //! Appearance is cosmetic only (Atlas 5.1.i1370): no value changes health, damage, collision,
 //! reach, movement or timing. Which options a body offers is presentation's business (the female
-//! body has no buzzed or parted hair): an option the drawn body lacks shows that body's default
+//! body has no buzzed or parted hair and no beards): an option the drawn body lacks shows that body's default
 //! while the choice itself is kept, so neither an older catalogue nor a body change erases it.
 
 use crate::Physique;
 
-/// A hairstyle: the bundle hair the presentation draws, or none.
+/// A hairstyle: the kit hair the presentation draws, or none. Codes 0–3 are #1371's; the rest
+/// (#1373) append, so every saved code keeps its meaning. Which body each style fits is
+/// presentation's catalogue (`mmorpg_presentation::units::appearance::HAIR`).
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum HairStyle {
     #[default]
@@ -24,11 +27,43 @@ pub enum HairStyle {
     Buzzed,
     Long,
     Bald,
+    /// The woman's body's own buns.
+    Buns,
+    /// The hair kit's styles (#677) beyond #376's three.
+    Receding,
+    Swept,
+    Balding,
+    Tied,
+    /// The textured hair kit's styles (asset-tooling #557), fitted to both bodies.
+    ShortCoils,
+    RoundedAfro,
+    Cornrows,
+    BoxBraids,
+    BoxBraidsTied,
+    LooseCurls,
+    CurlyBun,
 }
 
 impl HairStyle {
     /// Every style in code order.
-    pub const ALL: [Self; 4] = [Self::Parted, Self::Buzzed, Self::Long, Self::Bald];
+    pub const ALL: [Self; 16] = [
+        Self::Parted,
+        Self::Buzzed,
+        Self::Long,
+        Self::Bald,
+        Self::Buns,
+        Self::Receding,
+        Self::Swept,
+        Self::Balding,
+        Self::Tied,
+        Self::ShortCoils,
+        Self::RoundedAfro,
+        Self::Cornrows,
+        Self::BoxBraids,
+        Self::BoxBraidsTied,
+        Self::LooseCurls,
+        Self::CurlyBun,
+    ];
 
     #[must_use]
     pub const fn code(self) -> u8 {
@@ -37,16 +72,15 @@ impl HairStyle {
 
     #[must_use]
     pub const fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(Self::Parted),
-            1 => Some(Self::Buzzed),
-            2 => Some(Self::Long),
-            3 => Some(Self::Bald),
-            _ => None,
+        if (code as usize) < Self::ALL.len() {
+            Some(Self::ALL[code as usize])
+        } else {
+            None
         }
     }
 
-    /// The stable id the browser saves used (#376).
+    /// The stable id the browser saves use (#376); the kit entry is `hair.<key>` except for
+    /// parted (`hair.simple-parted`).
     #[must_use]
     pub const fn key(self) -> &'static str {
         match self {
@@ -54,6 +88,18 @@ impl HairStyle {
             Self::Buzzed => "buzzed",
             Self::Long => "long",
             Self::Bald => "bald",
+            Self::Buns => "buns",
+            Self::Receding => "receding",
+            Self::Swept => "swept",
+            Self::Balding => "balding",
+            Self::Tied => "tied",
+            Self::ShortCoils => "short-coils",
+            Self::RoundedAfro => "rounded-afro",
+            Self::Cornrows => "cornrows",
+            Self::BoxBraids => "box-braids",
+            Self::BoxBraidsTied => "box-braids-tied",
+            Self::LooseCurls => "loose-curls",
+            Self::CurlyBun => "curly-bun",
         }
     }
 
@@ -63,18 +109,20 @@ impl HairStyle {
     }
 }
 
-/// A hair colour: one of the bundles' hair tints; the eyebrows follow it.
+/// A hair colour: one of the kits' hair tints; the eyebrows and facial hair follow it unless
+/// [`Appearance::facial_hair_colour`] names their own. Grey (#1373) appends.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum HairColour {
     #[default]
     Brown,
     Black,
     Blond,
+    Grey,
 }
 
 impl HairColour {
     /// Every colour in code order.
-    pub const ALL: [Self; 3] = [Self::Brown, Self::Black, Self::Blond];
+    pub const ALL: [Self; 4] = [Self::Brown, Self::Black, Self::Blond, Self::Grey];
 
     #[must_use]
     pub const fn code(self) -> u8 {
@@ -87,6 +135,7 @@ impl HairColour {
             0 => Some(Self::Brown),
             1 => Some(Self::Black),
             2 => Some(Self::Blond),
+            3 => Some(Self::Grey),
             _ => None,
         }
     }
@@ -98,12 +147,99 @@ impl HairColour {
             Self::Brown => "brown",
             Self::Black => "black",
             Self::Blond => "blond",
+            Self::Grey => "grey",
         }
     }
 
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|colour| colour.key() == key)
+    }
+
+    /// The code of an optional colour (#1373): 0 for none (follow the hair), else the colour's
+    /// code plus one.
+    #[must_use]
+    pub const fn optional_code(colour: Option<Self>) -> u8 {
+        match colour {
+            None => 0,
+            Some(colour) => colour.code() + 1,
+        }
+    }
+
+    /// The optional colour of `code` ([`Self::optional_code`]); `None` for an unknown code.
+    #[must_use]
+    pub const fn from_optional_code(code: u8) -> Option<Option<Self>> {
+        if code == 0 {
+            Some(None)
+        } else {
+            match Self::from_code(code - 1) {
+                Some(colour) => Some(Some(colour)),
+                None => None,
+            }
+        }
+    }
+}
+
+/// Facial hair (#1373): explicit clean-shaven, the body's painted stubble or one hair kit beard
+/// (#677). Bodies without facial hair (the woman's) show clean-shaven and keep the choice.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum FacialHair {
+    #[default]
+    CleanShaven,
+    Stubble,
+    ShortBeard,
+    FullBeard,
+    LongBeard,
+    Goatee,
+    Moustache,
+    Walrus,
+}
+
+impl FacialHair {
+    /// Every option in code order.
+    pub const ALL: [Self; 8] = [
+        Self::CleanShaven,
+        Self::Stubble,
+        Self::ShortBeard,
+        Self::FullBeard,
+        Self::LongBeard,
+        Self::Goatee,
+        Self::Moustache,
+        Self::Walrus,
+    ];
+
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        if (code as usize) < Self::ALL.len() {
+            Some(Self::ALL[code as usize])
+        } else {
+            None
+        }
+    }
+
+    /// The stable id saves use.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::CleanShaven => "clean-shaven",
+            Self::Stubble => "stubble",
+            Self::ShortBeard => "short-beard",
+            Self::FullBeard => "full-beard",
+            Self::LongBeard => "long-beard",
+            Self::Goatee => "goatee",
+            Self::Moustache => "moustache",
+            Self::Walrus => "walrus",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|option| option.key() == key)
     }
 }
 
@@ -221,15 +357,22 @@ pub struct Appearance {
     pub hair: HairStyle,
     pub hair_colour: HairColour,
     pub face: Face,
+    /// Clean-shaven, stubble or a beard (#1373).
+    pub facial_hair: FacialHair,
+    /// The eyebrows', stubble's and beard's own colour (#1373); `None` follows the hair.
+    pub facial_hair_colour: Option<HairColour>,
 }
 
 impl Appearance {
-    /// The default look: neutral morphs, brown parted hair, every face feature at its base.
+    /// The default look: neutral morphs, brown parted hair, every face feature at its base,
+    /// clean-shaven with brows in the hair colour.
     pub const DEFAULT: Self = Self {
         physique: Physique::NEUTRAL,
         hair: HairStyle::Parted,
         hair_colour: HairColour::Brown,
         face: Face::DEFAULT,
+        facial_hair: FacialHair::CleanShaven,
+        facial_hair_colour: None,
     };
 
     /// `self` with the retired physique values neutral (#1370): what an edit or admission keeps.
@@ -256,6 +399,8 @@ pub struct AppearanceView {
     pub face: Face,
     /// The cosmetic morphs in [`crate::PhysiqueParam::COSMETIC`] order, `0..=255` for `[0, 1]`.
     pub morphs: [u8; 4],
+    pub facial_hair: FacialHair,
+    pub facial_hair_colour: Option<HairColour>,
 }
 
 impl AppearanceView {
@@ -265,7 +410,15 @@ impl AppearanceView {
         hair_colour: HairColour::Brown,
         face: Face::DEFAULT,
         morphs: [Self::NEUTRAL_MORPH; 4],
+        facial_hair: FacialHair::CleanShaven,
+        facial_hair_colour: None,
     };
+
+    /// The colour the eyebrows, stubble and beard take: their own or the hair's.
+    #[must_use]
+    pub fn facial_colour(&self) -> HairColour {
+        self.facial_hair_colour.unwrap_or(self.hair_colour)
+    }
 
     /// A neutral morph to a byte: 0.5 rounds up.
     pub const NEUTRAL_MORPH: u8 = 128;
@@ -295,6 +448,8 @@ impl Appearance {
             hair_colour: self.hair_colour,
             face: self.face,
             morphs,
+            facial_hair: self.facial_hair,
+            facial_hair_colour: self.facial_hair_colour,
         }
     }
 }
@@ -352,8 +507,24 @@ mod tests {
         }
         assert_eq!(HairStyle::from_code(0), Some(HairStyle::default()));
         assert_eq!(HairColour::from_code(0), Some(HairColour::default()));
-        assert_eq!(HairStyle::from_code(4), None);
-        assert_eq!(HairColour::from_code(3), None);
+        assert_eq!(HairStyle::from_code(16), None);
+        assert_eq!(HairColour::from_code(4), None);
+        for option in FacialHair::ALL {
+            assert_eq!(FacialHair::from_code(option.code()), Some(option));
+            assert_eq!(FacialHair::from_key(option.key()), Some(option));
+        }
+        assert_eq!(FacialHair::from_code(0), Some(FacialHair::default()));
+        assert_eq!(FacialHair::from_code(8), None);
+        for colour in [None, Some(HairColour::Brown), Some(HairColour::Grey)] {
+            let code = HairColour::optional_code(colour);
+            assert_eq!(HairColour::from_optional_code(code), Some(colour));
+        }
+        assert_eq!(HairColour::from_optional_code(5), None);
+        // #1371's codes keep their meaning.
+        assert_eq!(
+            [0, 1, 2, 3].map(|code| HairStyle::from_code(code).map(HairStyle::key)),
+            [Some("parted"), Some("buzzed"), Some("long"), Some("bald")]
+        );
         assert_eq!(Appearance::default(), Appearance::DEFAULT);
         for feature in FaceFeature::ALL {
             assert_eq!(FaceFeature::from_key(feature.key()), Some(feature));
@@ -384,6 +555,8 @@ mod tests {
             hair: HairStyle::Long,
             hair_colour: HairColour::Blond,
             face: Face::from_codes([1, 1, 1, 1]).unwrap(),
+            facial_hair: FacialHair::Walrus,
+            facial_hair_colour: Some(HairColour::Grey),
         };
         let kept = look.cosmetic();
         assert_eq!(kept.physique, extreme.cosmetic());

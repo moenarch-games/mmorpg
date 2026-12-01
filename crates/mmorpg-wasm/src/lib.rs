@@ -310,9 +310,10 @@ fn appearance(bytes: &[u8]) -> Result<mmorpg_core::Appearance, JsError> {
 
 /// A character's look (#1371) from the page's appearance save: hairstyle and hair colour ids
 /// (`parted`, `brown`), the face as a JSON object of feature id to option id, and the eleven
-/// fixed-point physique values. Returned as the durable appearance bytes every other call takes.
-/// An id the catalogue does not know (an older or foreign save) reads as that part's default, so
-/// a save always migrates; the physique must be valid.
+/// fixed-point physique values, then the facial hair id (`full-beard`) and its own colour id
+/// (`grey`, or `hair` to follow the hair; #1373). Returned as the durable appearance bytes every
+/// other call takes. An id the catalogue does not know, or a missing one (an older or foreign
+/// save), reads as that part's default, so a save always migrates; the physique must be valid.
 ///
 /// # Errors
 ///
@@ -323,8 +324,10 @@ pub fn appearance_from_save(
     #[wasm_bindgen(js_name = hairColor)] hair_colour: &str,
     face: &str,
     physique: &[u16],
+    #[wasm_bindgen(js_name = facialHair)] facial_hair: Option<String>,
+    #[wasm_bindgen(js_name = facialHairColor)] facial_hair_colour: Option<String>,
 ) -> Result<Vec<u8>, JsError> {
-    use mmorpg_core::{Appearance, Face, FaceFeature, HairColour, HairStyle};
+    use mmorpg_core::{Appearance, Face, FaceFeature, FacialHair, HairColour, HairStyle};
     let chosen: std::collections::BTreeMap<String, String> =
         serde_json::from_str(face).map_err(|error| JsError::new(&error.to_string()))?;
     let mut codes = Face::DEFAULT.codes();
@@ -338,6 +341,11 @@ pub fn appearance_from_save(
         hair: HairStyle::from_key(hair).unwrap_or_default(),
         hair_colour: HairColour::from_key(hair_colour).unwrap_or_default(),
         face: Face::from_codes(codes).map_err(|error| JsError::new(&error.to_string()))?,
+        facial_hair: facial_hair
+            .as_deref()
+            .and_then(FacialHair::from_key)
+            .unwrap_or_default(),
+        facial_hair_colour: facial_hair_colour.as_deref().and_then(HairColour::from_key),
     };
     Ok(mmorpg_protocol::encode_appearance_bytes(&look.cosmetic()))
 }
@@ -423,12 +431,15 @@ pub fn declared_chains(appearance: &str) -> Result<String, JsError> {
 /// the native client draws too. `kit` is the Redbrand kit's descriptor JSON when it was fetched
 /// (#675): its outfit joins the male's and dresses the bandits. `hair_kit` is the hair kit's
 /// descriptor JSON when it was fetched (#677): its pieces are the male's hair and beards.
+/// `textured` is the textured hair kit's descriptor JSON when it was fetched (#1373): its styles
+/// fitted to the figure's head join its hair.
 #[wasm_bindgen(js_name = figureAppearance)]
 pub fn figure_appearance(
     character: &str,
     appearance: &str,
     kit: Option<String>,
     hair_kit: Option<String>,
+    textured: Option<String>,
 ) -> Result<String, JsError> {
     use mmorpg_presentation::units::imported::Figure;
     // The generic bodies (#1332) take the same hair kit as the Ranger figures.
@@ -439,11 +450,14 @@ pub fn figure_appearance(
     let kit: Option<serde_json::Value> = kit.as_deref().map(serde_json::from_str).transpose()?;
     let hair_kit: Option<serde_json::Value> =
         hair_kit.as_deref().map(serde_json::from_str).transpose()?;
+    let textured: Option<serde_json::Value> =
+        textured.as_deref().map(serde_json::from_str).transpose()?;
     Ok(mmorpg_presentation::units::presets::figure_appearance(
         figure,
         &appearance,
         kit.as_ref(),
         hair_kit.as_ref(),
+        textured.as_ref(),
     )
     .to_string())
 }
@@ -1584,12 +1598,10 @@ impl UnitPresenter {
     #[must_use]
     pub fn own_look_is_default(&self) -> Option<bool> {
         self.0.own_look().map(|look| {
-            (look.hair, look.hair_colour, look.face)
-                == (
-                    mmorpg_core::AppearanceView::DEFAULT.hair,
-                    mmorpg_core::AppearanceView::DEFAULT.hair_colour,
-                    mmorpg_core::AppearanceView::DEFAULT.face,
-                )
+            mmorpg_core::AppearanceView {
+                morphs: mmorpg_core::AppearanceView::DEFAULT.morphs,
+                ..look
+            } == mmorpg_core::AppearanceView::DEFAULT
         })
     }
 

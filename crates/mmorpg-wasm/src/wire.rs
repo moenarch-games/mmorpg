@@ -1898,6 +1898,14 @@ pub struct PlayerLookState {
     pub hair_colour: u8,
     pub face: [u8; core::FACE_FEATURES],
     pub morphs: [u8; 4],
+    /// The facial hair code (#1373); absent reads clean-shaven.
+    #[serde(default)]
+    #[tsify(optional)]
+    pub facial_hair: u8,
+    /// The facial hair's own colour, 0 following the hair, else a colour code plus one.
+    #[serde(default)]
+    #[tsify(optional)]
+    pub facial_hair_colour: u8,
 }
 
 impl From<&core::PlayerLook> for PlayerLookState {
@@ -1908,6 +1916,8 @@ impl From<&core::PlayerLook> for PlayerLookState {
             hair_colour: look.look.hair_colour.code(),
             face: look.look.face.codes(),
             morphs: look.look.morphs,
+            facial_hair: look.look.facial_hair.code(),
+            facial_hair_colour: core::HairColour::optional_code(look.look.facial_hair_colour),
         }
     }
 }
@@ -1924,6 +1934,9 @@ impl TryFrom<&PlayerLookState> for core::PlayerLook {
                 hair_colour: core::HairColour::from_code(look.hair_colour).ok_or_else(unknown)?,
                 face: core::Face::from_codes(look.face).map_err(|_| unknown())?,
                 morphs: look.morphs,
+                facial_hair: core::FacialHair::from_code(look.facial_hair).ok_or_else(unknown)?,
+                facial_hair_colour: core::HairColour::from_optional_code(look.facial_hair_colour)
+                    .ok_or_else(unknown)?,
             },
         })
     }

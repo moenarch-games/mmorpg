@@ -1044,6 +1044,8 @@ pub(crate) mod tests {
                     hair_colour: mmorpg_core::HairColour::Blond,
                     face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
                     morphs: [200, 128, 90, 255],
+                    facial_hair: mmorpg_core::FacialHair::Goatee,
+                    facial_hair_colour: Some(mmorpg_core::HairColour::Black),
                 },
             }],
             raid: Some(mmorpg_core::RaidView {
@@ -1659,8 +1661,9 @@ pub(crate) mod tests {
         );
         assert_eq!(
             encoded[LOOKS..SHEETS_END],
-            [1, 0, 0, 0, 7, 0x22, 0x12, 0x10, 200, 128, 90, 255],
-            "the looks sheet ends the sheets: long blond hair, a narrow face, large eyes, full lips"
+            [1, 0, 0, 0, 7, 0x42, 0x25, 0x46, 200, 128, 90, 255],
+            "the looks sheet ends the sheets: long blond hair, a goatee in black, a narrow face, \
+             large eyes, full lips"
         );
         assert_eq!(encoded[FIRST_ENTITY], 1, "the viewer's record leads");
         // Any other protocol ID is rejected, never reinterpreted.
@@ -2236,7 +2239,7 @@ pub(crate) mod tests {
         assert!(pack_snapshot(&unordered).is_err());
         let mut bytes = pack_snapshot(&snapshot).unwrap().payload;
         let hair = LOOKS + 1 + 4;
-        bytes[hair] = 0x0f;
+        bytes[hair] = 0x1f;
         assert!(decode_snapshot(&bytes).is_err());
     }
 

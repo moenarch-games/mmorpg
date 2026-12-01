@@ -16,6 +16,7 @@ pub mod contact;
 pub mod creatures;
 pub mod effects;
 pub mod garments;
+pub mod hair;
 pub mod imported;
 pub mod kit;
 pub mod kit_effects;

@@ -3,7 +3,8 @@
 # their equipment into web/public/characters/humanoid.ranger.{male,female} and
 # web/public/characters/humanoid.equipment, the Redbrand faction
 # kit (#675) into web/public/characters/redbrand.kit, the hair and beard kit (#677) into
-# web/public/characters/hair.kit and the
+# web/public/characters/hair.kit, the textured hair kit (#1373) into
+# web/public/characters/textured-hair.kit and the
 # Greyhaven inn (#158) into web/public/buildings/greyhaven.inn and the Sunken Shrine kit
 # (#431) into web/public/scenery/shrine.kit and the ambient animals (#419) into
 # web/public/scenery/greyhaven.ambient-animals and the farm animals (#849) into
@@ -238,6 +239,9 @@ fetch_rolling redbrand-kit redbrand.kit characters/redbrand.kit
 # The hair and beard kit (#677, asset-tooling#525): the male figures' hairstyles and beards as
 # skinned pieces on his head joint, with KTX2 textures.
 fetch_rolling hair-kit hair.kit characters/hair.kit
+# The textured hair kit (#1373, asset-tooling #557): curly, coily and braided styles, each fitted
+# to the man's and the woman's head.
+fetch_rolling textured-hair-kit textured-hair.kit characters/textured-hair.kit
 fetch_rolling monuments monuments.kit buildings/monuments.kit
 fetch greyhaven-inn-v1 greyhaven.inn buildings/greyhaven.inn
 fetch_rolling shrine-kit shrine.kit scenery/shrine.kit

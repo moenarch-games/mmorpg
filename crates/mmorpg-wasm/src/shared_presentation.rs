@@ -125,7 +125,77 @@ fn tables() -> Value {
         "hangingSockets": HANGING_SOCKETS,
         "upperBodyRoot": UPPER_BODY_ROOT,
         "dropArmorOutfit": DROP_ARMOR_OUTFIT,
+        "hairCatalogue": hair_catalogue(),
     })
+}
+
+/// The fit catalogue (`units::hair`, #1373) the browser draws a resolved look from: per hairstyle
+/// key its entry and each body's fit (`{kit, variant}` or null), per facial hair key its piece
+/// (`stubble`, a beard entry or null), each colour key's tint, and the textured kit's directory.
+fn hair_catalogue() -> Value {
+    use mmorpg_presentation::units::hair::{
+        self as catalogue, FacialPiece, Fit, HairKit, TEXTURED_HAIR_KIT,
+        TEXTURED_HAIR_KIT_DESCRIPTOR,
+    };
+    use mmorpg_presentation::units::imported::Figure;
+    let fit = |fit: Option<Fit>| {
+        fit.map_or(Value::Null, |fit| {
+            let kit = match fit.kit {
+                HairKit::HairKit => "hair",
+                HairKit::Body => "body",
+                HairKit::Textured => "textured",
+            };
+            json!({ "kit": kit, "variant": fit.variant })
+        })
+    };
+    let hair: serde_json::Map<_, _> = catalogue::HAIR
+        .iter()
+        .map(|row| {
+            (
+                row.style.key().to_owned(),
+                json!({ "entry": row.entry, "male": fit(row.male), "female": fit(row.female) }),
+            )
+        })
+        .collect();
+    let facial: serde_json::Map<_, _> = catalogue::FACIAL_HAIR
+        .iter()
+        .map(|row| {
+            let piece = match row.piece {
+                FacialPiece::None => Value::Null,
+                FacialPiece::Stubble => Value::from("stubble"),
+                FacialPiece::Beard(entry) => Value::from(entry),
+            };
+            (row.option.key().to_owned(), piece)
+        })
+        .collect();
+    let colours: serde_json::Map<_, _> = catalogue::COLOURS
+        .iter()
+        .map(|row| (row.colour.key().to_owned(), Value::from(row.tint)))
+        .collect();
+    json!({
+        "hair": hair,
+        "defaults": {
+            "male": catalogue::default_hair(Figure::Male).key(),
+            "female": catalogue::default_hair(Figure::Female).key(),
+        },
+        "facialHair": facial,
+        "colours": colours,
+        "texturedKit": TEXTURED_HAIR_KIT,
+        "texturedDescriptor": TEXTURED_HAIR_KIT_DESCRIPTOR,
+    })
+}
+
+/// The appearance editor's options for the body `body` (`humanoid.body.male`, #1373): the
+/// shared capability metadata of `units::hair::editor_options` as JSON.
+///
+/// # Errors
+///
+/// For a key that names no player body.
+#[wasm_bindgen(js_name = appearanceOptions)]
+pub fn appearance_options(body: &str) -> Result<String, JsError> {
+    let figure = mmorpg_presentation::units::imported::Figure::of_body(body)
+        .ok_or_else(|| JsError::new(&format!("no player body {body}")))?;
+    Ok(mmorpg_presentation::units::hair::editor_options(figure).to_string())
 }
 
 /// The hour the sky shows at zone `tick` (`clock::sky_hour`): reduced motion steps it hourly.

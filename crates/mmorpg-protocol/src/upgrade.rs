@@ -20,6 +20,8 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Layout {
     Current,
+    /// Before facial hair (#1373): a player's look ended at its face.
+    PreFacialHair,
     /// Before the durable appearance (#1371): a player carried its physique alone.
     PreAppearance,
 }
@@ -28,6 +30,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreFacialHair => 0x00e2_05cd,
             Self::PreAppearance => 0x0036_5e56,
         }
     }
@@ -44,11 +47,18 @@ pub struct PreviousLayout {
 }
 
 /// Every earlier canonical layout this release upgrades from, newest first.
-pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[PreviousLayout {
-    protocol_id: Layout::PreAppearance.protocol_id(),
-    left_by: "#1371 durable appearance",
-    layout: Layout::PreAppearance,
-}];
+pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreFacialHair.protocol_id(),
+        left_by: "#1373 facial hair",
+        layout: Layout::PreFacialHair,
+    },
+    PreviousLayout {
+        protocol_id: Layout::PreAppearance.protocol_id(),
+        left_by: "#1371 durable appearance",
+        layout: Layout::PreAppearance,
+    },
+];
 
 /// What a canonical snapshot leads with, read without decoding the rest.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

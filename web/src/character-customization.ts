@@ -14,22 +14,53 @@ export const HAT_OPTIONS = [
 
 export type HatStyle = (typeof HAT_OPTIONS)[number]["id"];
 
-/** Hairstyles (#376): the Ranger bundle's `hair.*` entries, or none. */
+/**
+ * Hairstyles (#376, #1373): every stable hairstyle key `mmorpg-core`'s `HairStyle` saves, or none. Which body offers
+ * which comes from the shared fit catalogue (`appearanceOptions`, `mmorpg-presentation`'s `units::hair`).
+ */
 export const HAIR_OPTIONS = [
   { id: "buzzed", name: "Buzzed" },
   { id: "parted", name: "Parted" },
   { id: "long", name: "Long" },
   { id: "bald", name: "Bald" },
+  { id: "buns", name: "Buns" },
+  { id: "receding", name: "Receding" },
+  { id: "swept", name: "Swept" },
+  { id: "balding", name: "Balding" },
+  { id: "tied", name: "Tied back" },
+  { id: "short-coils", name: "Short coils" },
+  { id: "rounded-afro", name: "Rounded afro" },
+  { id: "cornrows", name: "Cornrows" },
+  { id: "box-braids", name: "Box braids" },
+  { id: "box-braids-tied", name: "Tied box braids" },
+  { id: "loose-curls", name: "Loose curls" },
+  { id: "curly-bun", name: "Curly bun" },
 ] as const;
 export type HairStyle = (typeof HAIR_OPTIONS)[number]["id"];
 
-/** Hair colours: the bundle's `tint.*` entries. */
+/** Hair colours: the kits' `tint.*` entries. */
 export const HAIR_COLOR_OPTIONS = [
   { id: "black", name: "Black", swatch: "#1f1c1a" },
   { id: "brown", name: "Brown", swatch: "#6b4426" },
   { id: "blond", name: "Blond", swatch: "#c9a55e" },
+  { id: "grey", name: "Grey", swatch: "#c9c7c2" },
 ] as const;
 export type HairColor = (typeof HAIR_COLOR_OPTIONS)[number]["id"];
+
+/** Facial hair (#1373): `mmorpg-core`'s `FacialHair` keys; only the man's body offers more than clean-shaven. */
+export const FACIAL_HAIR_OPTIONS = [
+  { id: "clean-shaven", name: "Clean-shaven" },
+  { id: "stubble", name: "Stubble" },
+  { id: "short-beard", name: "Short beard" },
+  { id: "full-beard", name: "Full beard" },
+  { id: "long-beard", name: "Long beard" },
+  { id: "goatee", name: "Goatee" },
+  { id: "moustache", name: "Moustache" },
+  { id: "walrus", name: "Walrus moustache" },
+] as const;
+export type FacialHairStyle = (typeof FACIAL_HAIR_OPTIONS)[number]["id"];
+/** The eyebrows', stubble's and beard's colour: `hair` follows the hair colour. */
+export type FacialHairColor = HairColor | "hair";
 
 /**
  * Face choices (#411): a `humanoid-appearance.face` feature id of the Ranger bundle (`face`, `eyes`,
@@ -38,10 +69,16 @@ export type HairColor = (typeof HAIR_COLOR_OPTIONS)[number]["id"];
  */
 export type FaceChoice = Readonly<Record<string, string>>;
 
-export type CharacterAppearance = { hat: HatStyle; hair: HairStyle; hairColor: HairColor; face: FaceChoice };
+export type CharacterAppearance = {
+  hat: HatStyle; hair: HairStyle; hairColor: HairColor; face: FaceChoice;
+  facialHair: FacialHairStyle; facialHairColor: FacialHairColor;
+};
 
-/** Saves from before hair (#376) read with this hair; saves from before faces (#411) with the default face. */
-const DEFAULT_LOOK = { hair: "parted", hairColor: "brown", face: {} } as const;
+/**
+ * Saves from before hair (#376) read with this hair, saves from before faces (#411) with the default face and saves
+ * from before facial hair (#1373) clean-shaven with brows in the hair colour.
+ */
+const DEFAULT_LOOK = { hair: "parted", hairColor: "brown", face: {}, facialHair: "clean-shaven", facialHairColor: "hair" } as const;
 
 export const DEFAULT_CHARACTER_APPEARANCE: CharacterAppearance = { hat: "wayfarer-hood", ...DEFAULT_LOOK };
 
@@ -49,8 +86,11 @@ export const DEFAULT_CHARACTER_APPEARANCE: CharacterAppearance = { hat: "wayfare
 export function defaultAppearanceForClass(_classId: CharacterClassId): CharacterAppearance {
   return { hat: "class", ...DEFAULT_LOOK };
 }
-/** Version 2 adds `appearance.face` (#411); version 1 saves still load, with the default face. */
-const SAVE_SCHEMA_VERSION = 2;
+/**
+ * Version 2 adds `appearance.face` (#411), version 3 `facialHair` and `facialHairColor` (#1373); older saves still
+ * load, with the default face and clean-shaven.
+ */
+const SAVE_SCHEMA_VERSION = 3;
 const SAVE_KEY_PREFIX = "mmorpg.preview-character.v1";
 
 export type SavedCharacter = {
@@ -77,6 +117,14 @@ export function isHairStyle(value: unknown): value is HairStyle {
 
 export function isHairColor(value: unknown): value is HairColor {
   return HAIR_COLOR_OPTIONS.some((option) => option.id === value);
+}
+
+export function isFacialHairStyle(value: unknown): value is FacialHairStyle {
+  return FACIAL_HAIR_OPTIONS.some((option) => option.id === value);
+}
+
+export function isFacialHairColor(value: unknown): value is FacialHairColor {
+  return value === "hair" || isHairColor(value);
 }
 
 const FACE_ID = /^[a-z][a-z0-9.-]{0,47}$/;
@@ -120,6 +168,9 @@ export function saveCharacter(
   if (!isFaceChoice(appearance.face)) {
     throw new Error("Character face is invalid");
   }
+  if (!isFacialHairStyle(appearance.facialHair) || !isFacialHairColor(appearance.facialHairColor)) {
+    throw new Error("Character facial hair is invalid");
+  }
   const saved: SavedCharacter = {
     schemaVersion: SAVE_SCHEMA_VERSION,
     characterId,
@@ -140,7 +191,7 @@ export function loadCharacter(storage: CharacterStorage, characterId: string): S
     throw new Error("Saved character is not valid JSON");
   }
 
-  if (!isRecord(value) || (value.schemaVersion !== 1 && value.schemaVersion !== SAVE_SCHEMA_VERSION)) {
+  if (!isRecord(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== SAVE_SCHEMA_VERSION)) {
     throw new Error("Unsupported saved character schema");
   }
   if (value.characterId !== characterId) {
@@ -157,11 +208,16 @@ export function loadCharacter(storage: CharacterStorage, characterId: string): S
   if (!isFaceChoice(face)) {
     throw new Error("Saved character face is invalid");
   }
+  const { facialHair = DEFAULT_LOOK.facialHair, facialHairColor = DEFAULT_LOOK.facialHairColor } =
+    (value.schemaVersion === SAVE_SCHEMA_VERSION ? value.appearance : {}) as Record<string, unknown>;
+  if (!isFacialHairStyle(facialHair) || !isFacialHairColor(facialHairColor)) {
+    throw new Error("Saved character facial hair is invalid");
+  }
 
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     characterId,
-    appearance: { hat: value.appearance.hat, hair, hairColor, face: { ...face } },
+    appearance: { hat: value.appearance.hat, hair, hairColor, face: { ...face }, facialHair, facialHairColor },
   };
 }
 

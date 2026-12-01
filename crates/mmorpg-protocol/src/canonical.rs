@@ -1215,6 +1215,10 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             crate::upgrade::Layout::Current => {
                 crate::character::decode_appearance(payload, offset)?
             }
+            // Before #1373 the look ended at the face: clean-shaven, brows in the hair colour.
+            crate::upgrade::Layout::PreFacialHair => {
+                crate::character::decode_appearance_before_facial_hair(payload, offset)?
+            }
             // Before #1371 a player kept its physique alone: the default look.
             crate::upgrade::Layout::PreAppearance => mmorpg_core::Appearance {
                 physique: crate::character::decode_physique(payload, offset)?,
@@ -3515,6 +3519,8 @@ pub(crate) mod tests {
                         hair: mmorpg_core::HairStyle::Long,
                         hair_colour: mmorpg_core::HairColour::Blond,
                         face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
+                        facial_hair: mmorpg_core::FacialHair::Walrus,
+                        facial_hair_colour: Some(mmorpg_core::HairColour::Grey),
                     },
                 },
                 CanonicalPlayerSnapshot {

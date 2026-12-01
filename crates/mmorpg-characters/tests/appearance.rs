@@ -4,16 +4,19 @@
 
 use mmorpg_characters::{CharacterStore, FileEntries, LeaseHolder};
 use mmorpg_core::{
-    Appearance, CharacterId, ClassChoice, Face, HairColour, HairStyle, Physique, PhysiqueParam,
-    PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
+    Appearance, CharacterId, ClassChoice, Face, FacialHair, HairColour, HairStyle, Physique,
+    PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
 };
 use mmorpg_protocol::{decode_character_record, encode_character_record};
 
 const ZONE: ZoneId = ZoneId::new(1);
 /// The record schema before the durable look.
 const PRE_APPEARANCE: u16 = 0x1f36;
-/// The look after the physique: hair, hair colour, the face count and four face codes.
-const LOOK_BYTES: usize = 3 + mmorpg_core::FACE_FEATURES;
+/// The record schema before facial hair (#1373).
+const PRE_FACIAL_HAIR: u16 = 0x8c0e;
+/// The look after the physique: hair, hair colour, the face count, four face codes, the facial
+/// hair and its colour.
+const LOOK_BYTES: usize = 3 + mmorpg_core::FACE_FEATURES + 2;
 
 fn zone() -> ZoneSimulation {
     ZoneSimulation::with_content(ZONE, greyhaven_vale::content()).unwrap()
@@ -26,9 +29,12 @@ fn look() -> Appearance {
             .unwrap()
             .with(PhysiqueParam::JawWidth, 2_000)
             .unwrap(),
-        hair: HairStyle::Long,
+        hair: HairStyle::BoxBraids,
         hair_colour: HairColour::Blond,
         face: Face::from_codes([2, 1, 0, 1]).unwrap(),
+        // Kept saved on a body that draws none (#1373).
+        facial_hair: FacialHair::Moustache,
+        facial_hair_colour: Some(HairColour::Grey),
     }
 }
 
@@ -79,6 +85,8 @@ fn a_look_survives_commit_reload_and_a_session_edit() {
         hair: HairStyle::Bald,
         hair_colour: HairColour::Black,
         face: Face::DEFAULT,
+        facial_hair: FacialHair::FullBeard,
+        facial_hair_colour: None,
     };
     zone.apply_command(9, 1, ZoneCommand::CustomizeAppearance(edit))
         .unwrap();
@@ -136,13 +144,43 @@ fn a_record_from_before_the_look_loads_the_default_look_and_keeps_everything_els
 }
 
 #[test]
+fn a_record_from_before_facial_hair_keeps_its_look_clean_shaven() {
+    let record = created("before-facial-hair");
+    let bytes = encode_character_record(&record).unwrap();
+    // The facial hair and its colour end the look.
+    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6;
+    let facial_at = bytes.len() - after - 2;
+    let mut old = bytes[..facial_at].to_vec();
+    old.extend_from_slice(&bytes[facial_at + 2..]);
+    old[1..3].copy_from_slice(&PRE_FACIAL_HAIR.to_be_bytes());
+    let loaded = decode_character_record(&old).unwrap();
+    assert_eq!(
+        loaded.appearance,
+        Appearance {
+            facial_hair: FacialHair::CleanShaven,
+            facial_hair_colour: None,
+            ..record.appearance
+        },
+        "hairstyle, colour, face and physique keep their meaning"
+    );
+    assert_eq!(
+        mmorpg_core::CharacterRecord {
+            appearance: record.appearance,
+            ..loaded
+        },
+        record
+    );
+}
+
+#[test]
 fn unknown_look_codes_fail_closed() {
     let record = created("unknown-look");
     let bytes = encode_character_record(&record).unwrap();
     let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6;
     let look_at = bytes.len() - after - LOOK_BYTES;
-    // Hair, hair colour and a face code beyond the catalogue; more face features than it has.
-    for (offset, value) in [(0, 4), (1, 3), (3, 3), (2, 5)] {
+    // Hair, hair colour, a face code, the facial hair and its colour beyond the catalogue; more
+    // face features than it has.
+    for (offset, value) in [(0, 16), (1, 4), (3, 3), (2, 5), (7, 8), (8, 5)] {
         let mut bad = bytes.clone();
         bad[look_at + offset] = value;
         assert!(

@@ -49,18 +49,33 @@ describe("character customization prototype", () => {
 
   test("round-trips a versioned character save by exact character identity", () => {
     const storage = memoryStorage();
-    const saved = saveCharacter(storage, PREVIEW_CHARACTER.id, { hat: "ranger-cap", hair: "buzzed", hairColor: "blond", face: { face: "face.broad", nose: "nose.long" } });
-    expect(saved).toEqual({
-      schemaVersion: 2,
-      characterId: PREVIEW_CHARACTER.id,
-      appearance: { hat: "ranger-cap", hair: "buzzed", hairColor: "blond", face: { face: "face.broad", nose: "nose.long" } },
-    });
+    const appearance = {
+      hat: "ranger-cap", hair: "box-braids", hairColor: "grey", face: { face: "face.broad", nose: "nose.long" },
+      facialHair: "walrus", facialHairColor: "black",
+    };
+    const saved = saveCharacter(storage, PREVIEW_CHARACTER.id, appearance);
+    expect(saved).toEqual({ schemaVersion: 3, characterId: PREVIEW_CHARACTER.id, appearance });
     expect(loadCharacter(storage, PREVIEW_CHARACTER.id)).toEqual(saved);
+    expect(() => saveCharacter(storage, PREVIEW_CHARACTER.id, { ...appearance, facialHair: "mutton-chops" })).toThrow("facial hair is invalid");
   });
 
   test("returns null when no saved character exists", () => {
     expect(loadCharacter(memoryStorage(), PREVIEW_CHARACTER.id)).toBeNull();
-    expect(DEFAULT_CHARACTER_APPEARANCE).toEqual({ hat: "wayfarer-hood", hair: "parted", hairColor: "brown", face: {} });
+    expect(DEFAULT_CHARACTER_APPEARANCE).toEqual({
+      hat: "wayfarer-hood", hair: "parted", hairColor: "brown", face: {}, facialHair: "clean-shaven", facialHairColor: "hair",
+    });
+  });
+
+  test("version 2 saves keep their hair and read clean-shaven (#1373)", () => {
+    const storage = memoryStorage();
+    storage.setItem(storageKeyForCharacter(PREVIEW_CHARACTER.id), JSON.stringify({
+      schemaVersion: 2,
+      characterId: PREVIEW_CHARACTER.id,
+      appearance: { hat: "none", hair: "long", hairColor: "blond", face: { eyes: "eyes.large" }, facialHair: "walrus" },
+    }));
+    expect(loadCharacter(storage, PREVIEW_CHARACTER.id)?.appearance).toEqual({
+      hat: "none", hair: "long", hairColor: "blond", face: { eyes: "eyes.large" }, facialHair: "clean-shaven", facialHairColor: "hair",
+    });
   });
 
   test("fails closed for mismatched or malformed saved character data", () => {
@@ -88,7 +103,9 @@ describe("character customization prototype", () => {
       characterId: PREVIEW_CHARACTER.id,
       appearance: { hat: "ranger-cap" },
     }));
-    expect(loadCharacter(storage, PREVIEW_CHARACTER.id)?.appearance).toEqual({ hat: "ranger-cap", hair: "parted", hairColor: "brown", face: {} });
+    expect(loadCharacter(storage, PREVIEW_CHARACTER.id)?.appearance).toEqual({
+      hat: "ranger-cap", hair: "parted", hairColor: "brown", face: {}, facialHair: "clean-shaven", facialHairColor: "hair",
+    });
   });
 
   test("version 1 saves read with the default face; malformed faces fail closed", () => {

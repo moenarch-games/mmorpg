@@ -165,6 +165,65 @@ pub(super) fn kit_hair(key: &str) -> Option<Model> {
     Some(entry(Figure::Male, key, presets::HAIR_VARIANT).clone())
 }
 
+/// The hair kit's beard `key` (#677) in its `default` variant; None without the kit.
+pub(super) fn kit_beard(key: &str) -> Option<Model> {
+    kit_file(Figure::Male, key, "default")?;
+    Some(entry(Figure::Male, key, "default").clone())
+}
+
+/// The textured hair kit's entries and resources (#1373, asset-tooling #557), embedded by
+/// `build.rs` when `scripts/fetch-bundles.sh` fetched it; empty otherwise.
+mod textured_hair_bundle {
+    include!(concat!(env!("OUT_DIR"), "/textured_hair_bundle.rs"));
+}
+
+/// The textured hair kit's `textured-hair-descriptor`; empty when the kit was not fetched.
+mod textured_hair_descriptor {
+    include!(concat!(env!("OUT_DIR"), "/textured_hair_descriptor.rs"));
+}
+
+/// The textured hair kit's descriptor, None when the kit was not fetched before the build.
+pub(super) fn textured_hair_kit() -> Option<&'static Value> {
+    static KIT: OnceLock<Option<Value>> = OnceLock::new();
+    KIT.get_or_init(|| {
+        let text = textured_hair_descriptor::DESCRIPTOR;
+        (!text.is_empty())
+            .then(|| serde_json::from_str(text).expect("the textured hair kit descriptor is JSON"))
+    })
+    .as_ref()
+}
+
+/// The textured hair kit's piece `key` in the fit `variant` (`male`, `female`), parsed once per
+/// call site's cache; None without the kit or the piece.
+pub(super) fn textured_hair(key: &str, variant: &str) -> Option<Model> {
+    let id = format!("{key}/{variant}");
+    let path = textured_hair_bundle::ENTRIES
+        .iter()
+        .find(|(entry, _)| *entry == id)
+        .map(|(_, path)| *path)?;
+    Model::parse(&bundle_glb(path, textured_hair_bundle::files()), "").ok()
+}
+
+/// The textured hair kit's styles as `humanoid-appearance` hair rows of both fits, for the chains
+/// their braids declare; empty without the kit.
+pub(super) fn textured_hair_looks() -> &'static [Value] {
+    static LOOKS: OnceLock<Vec<Value>> = OnceLock::new();
+    LOOKS.get_or_init(|| {
+        textured_hair_kit().map_or_else(Vec::new, |kit| {
+            Figure::VARIANTS
+                .iter()
+                .map(|&figure| {
+                    presets::with_textured_hair_kit(
+                        &serde_json::json!({}),
+                        kit,
+                        presets::textured_variant(figure),
+                    )
+                })
+                .collect()
+        })
+    })
+}
+
 /// Whether `key` is a whole figure of `figure`'s rig: the figure itself, or a faction kit's
 /// outfit entry, which plays the figure's clips by joint name.
 fn is_figure(figure: Figure, key: &str) -> bool {
@@ -184,14 +243,14 @@ pub(super) fn look(figure: Figure) -> &'static Value {
     static MALE: OnceLock<Value> = OnceLock::new();
     static FEMALE: OnceLock<Value> = OnceLock::new();
     match figure {
-        Figure::Male => {
-            MALE.get_or_init(|| presets::figure_appearance(figure, appearance(), kit(), hair_kit()))
-        }
+        Figure::Male => MALE.get_or_init(|| {
+            presets::figure_appearance(figure, appearance(), kit(), hair_kit(), None)
+        }),
         Figure::Female => FEMALE.get_or_init(|| {
             let bundle: Value =
                 serde_json::from_slice(file(figure, ranger_female_bundle::APPEARANCE))
                     .expect("the appearance descriptor is JSON");
-            presets::figure_appearance(figure, &bundle, None, None)
+            presets::figure_appearance(figure, &bundle, None, None, None)
         }),
     }
 }

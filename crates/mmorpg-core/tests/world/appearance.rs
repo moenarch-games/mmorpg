@@ -35,6 +35,8 @@ fn look() -> Appearance {
         hair: HairStyle::Buzzed,
         hair_colour: HairColour::Black,
         face: Face::from_codes([1, 2, 1, 2]).unwrap(),
+        facial_hair: mmorpg_core::FacialHair::Goatee,
+        facial_hair_colour: Some(HairColour::Grey),
     }
 }
 

@@ -869,13 +869,12 @@ pub fn migrate_stored_look<B: EntryBackend>(
     saved: Appearance,
     holder: LeaseHolder,
 ) -> Result<bool, LocalZoneError> {
+    // Everything but the physique (which the record keeps) at its default.
     let unchosen = |look: &Appearance| {
-        (look.hair, look.hair_colour, look.face)
-            == (
-                Appearance::DEFAULT.hair,
-                Appearance::DEFAULT.hair_colour,
-                Appearance::DEFAULT.face,
-            )
+        Appearance {
+            physique: Appearance::DEFAULT.physique,
+            ..*look
+        } == Appearance::DEFAULT
     };
     if unchosen(&saved) {
         return Ok(false);

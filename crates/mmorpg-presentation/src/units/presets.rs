@@ -99,9 +99,70 @@ fn soldier_enemy_presets() -> Vec<Value> {
 /// The female figure's bundle (asset-tooling #378) is drawn as published: her residents' presets
 /// (`resident.tanner`, #493) and no male-only options. `hair_kit` is the hair kit's
 /// `hair-kit-descriptor-v1` when the kit was fetched: its pieces are the male's hair and beards
-/// ([`with_hair_kit`]).
+/// ([`with_hair_kit`]). `textured` is the textured hair kit's descriptor (#1373, asset-tooling
+/// #557) when it was fetched: its styles fitted to the figure's head join either figure's
+/// ([`with_textured_hair_kit`]).
 #[must_use]
 pub fn figure_appearance(
+    figure: Figure,
+    appearance: &Value,
+    kit: Option<&Value>,
+    hair_kit: Option<&Value>,
+    textured: Option<&Value>,
+) -> Value {
+    let value = own_figure_appearance(figure, appearance, kit, hair_kit);
+    match textured {
+        Some(textured) => with_textured_hair_kit(&value, textured, textured_variant(figure)),
+        None => value,
+    }
+}
+
+/// The textured hair kit's fit variant of `figure`'s head.
+#[must_use]
+pub const fn textured_variant(figure: Figure) -> &'static str {
+    match figure {
+        Figure::Male => "male",
+        Figure::Female => "female",
+    }
+}
+
+/// `appearance` with the textured hair kit's styles (#1373, asset-tooling #557) for the fit
+/// `variant` (`male`, `female`) after its own hair: each its kit entry, tint materials and the
+/// chains (`secondary`) of that fit, its only variant `variant`. A style the appearance already
+/// lists keeps the appearance's row.
+#[must_use]
+pub fn with_textured_hair_kit(appearance: &Value, kit: &Value, variant: &str) -> Value {
+    let mut value = appearance.clone();
+    let Some(object) = value.as_object_mut() else {
+        return value;
+    };
+    let hair = object
+        .entry("hair")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Some(own) = hair.as_array_mut() else {
+        return value;
+    };
+    for style in list(&kit["hair"]) {
+        if !list(&style["variants"]).iter().any(|fit| fit == variant)
+            || own.iter().any(|row| row["entry"] == style["entry"])
+        {
+            continue;
+        }
+        let secondary = &style["secondary"][variant];
+        own.push(json!({
+            "id": style["id"],
+            "entry": style["entry"],
+            "label": style["label"],
+            "socket": style["socket"],
+            "tintMaterials": style["tintMaterials"],
+            "variants": [variant],
+            "secondary": if secondary.is_array() { secondary.clone() } else { json!([]) },
+        }));
+    }
+    value
+}
+
+fn own_figure_appearance(
     figure: Figure,
     appearance: &Value,
     kit: Option<&Value>,
@@ -393,6 +454,7 @@ mod tests {
             }),
             None,
             None,
+            None,
         );
         let own = vary_preset(&appearance, "enemy.redbrand.bandit", 7).expect("the bandit preset");
         assert_eq!(own["outfit"], "outfit.soldier");
@@ -415,26 +477,50 @@ mod tests {
             "hair": [{ "entry": "hair.long", "variants": ["hair-1", "hair-2"] }],
             "facialHair": { "followsHairTint": true, "options": [{ "id": "beard.full", "entry": "beard.full" }] },
         });
-        let male = figure_appearance(Figure::Male, &bundle, None, Some(&kit));
+        let male = figure_appearance(Figure::Male, &bundle, None, Some(&kit), None);
         assert_eq!(male["hair"], kit["hair"]);
         assert_eq!(male["facialHair"]["options"][0]["entry"], "beard.full");
         assert!(male["facialHair"]["entry"].is_null());
         assert_eq!(tintable_hair(&male), vec!["hair.long".to_owned()]);
         // Without the kit, and on the female figure, the bundle's stay.
-        let kept = figure_appearance(Figure::Male, &bundle, None, None);
+        let kept = figure_appearance(Figure::Male, &bundle, None, None, None);
         assert_eq!(kept["facialHair"]["entry"], "facial-hair.beards");
         assert_eq!(
-            figure_appearance(Figure::Female, &bundle, None, Some(&kit)),
+            figure_appearance(Figure::Female, &bundle, None, Some(&kit), None),
             bundle
         );
     }
 
     #[test]
+    fn the_textured_kit_joins_either_figure_in_its_fit() {
+        let bundle =
+            json!({ "hair": [{ "entry": "hair.long", "textures": [{ "variant": "hair-1" }] }] });
+        let kit = json!({ "hair": [{
+            "id": "hair.box-braids", "entry": "hair.box-braids", "socket": "head.hair",
+            "variants": ["male", "female"], "tintMaterials": ["MI_Hair_Textured"],
+            "secondary": { "female": [{ "id": "hair.braids.back", "joints": ["braids_back_01"] }] },
+        }] });
+        let woman = figure_appearance(Figure::Female, &bundle, None, None, Some(&kit));
+        let rows = woman["hair"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1]["variants"], json!(["female"]));
+        assert_eq!(rows[1]["secondary"][0]["joints"][0], "braids_back_01");
+        let man = figure_appearance(Figure::Male, &bundle, None, None, Some(&kit));
+        assert_eq!(
+            man["hair"][1]["secondary"],
+            json!([]),
+            "no chains in his fit"
+        );
+        // Textured rows are not in the tintable hair-1 variant the residents draw from.
+        assert_eq!(tintable_hair(&woman), vec!["hair.long".to_owned()]);
+    }
+
+    #[test]
     fn the_female_figure_keeps_her_own_presets_only() {
         let bundle = json!({ "presets": [{ "id": "resident.tanner", "outfit": "outfit.tanner" }] });
-        let female = figure_appearance(Figure::Female, &bundle, None, None);
+        let female = figure_appearance(Figure::Female, &bundle, None, None, None);
         assert_eq!(female, bundle);
-        let male = figure_appearance(Figure::Male, &bundle, None, None);
+        let male = figure_appearance(Figure::Male, &bundle, None, None, None);
         assert_eq!(male["presets"].as_array().map(Vec::len), Some(7));
         assert_eq!(
             super::super::imported::Resident::of_name("Tanner Hilda Brook")
@@ -460,7 +546,7 @@ mod tests {
                 "variety": { "variants": ["default", "skin.light"], "entries": ["redbrand.kit.armor"] },
             },
         });
-        let male = figure_appearance(Figure::Male, &bundle, Some(&kit), None);
+        let male = figure_appearance(Figure::Male, &bundle, Some(&kit), None, None);
         let outfits = list(&male["outfits"]);
         assert_eq!(outfits.len(), 2);
         assert_eq!(outfits[1], kit["outfits"][0]);
@@ -488,7 +574,7 @@ mod tests {
         );
         assert_eq!(outfit("enemy.redbrand.brute"), Some(json!("outfit.knight")));
         // Without the kit the bandits keep the soldier's gambeson.
-        let plain = figure_appearance(Figure::Male, &bundle, None, None);
+        let plain = figure_appearance(Figure::Male, &bundle, None, None, None);
         assert!(
             list(&plain["presets"])
                 .iter()
