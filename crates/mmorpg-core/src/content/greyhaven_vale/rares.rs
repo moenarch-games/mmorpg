@@ -147,7 +147,7 @@ pub fn rares() -> Vec<RareEncounter> {
                      the earth there is torn up and the bark scored a man's height up, by tusks."
                 .to_owned(),
             entry: "Ironback, the great boar of the Southwood rocks. Its hide turned blades like \
-                    iron, and every charge it made left the ground shaking. It will not trouble \
+                    iron, and every stamp of its forefeet shook the ground. It will not trouble \
                     the woodcutters for a while."
                 .to_owned(),
         },

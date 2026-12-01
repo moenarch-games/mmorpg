@@ -158,6 +158,13 @@ pub enum Scenario {
     /// round another's side for a flanking Sinister Strike, and switch targets when the one just
     /// flanked turns to guard its flank.
     RogueRedbrands,
+    /// A level 6 Warden 14 m east of Ironback in its Southwood rock hollow (#1388), facing it:
+    /// meet the territorial rare's bites and step out of its stamp's ring.
+    Ironback,
+    /// A level 6 Warden 14 m south of the Redbrand Deserter's northern camp on the Westwood
+    /// Track (#1388), facing it at the start of his round: meet the wandering rare, or watch him
+    /// walk on to his next camp.
+    RedbrandDeserter,
 }
 
 impl Scenario {
@@ -218,6 +225,8 @@ impl Scenario {
             Self::BogToad => "bog-toad",
             Self::GreyfangMouth => "greyfang-mouth",
             Self::RogueRedbrands => "rogue-redbrands",
+            Self::Ironback => "ironback",
+            Self::RedbrandDeserter => "redbrand-deserter",
         }
     }
 
@@ -234,7 +243,9 @@ impl Scenario {
             | Self::BadgerSett
             | Self::HighlandRam
             | Self::BogToad
-            | Self::GreyfangMouth => ClassChoice {
+            | Self::GreyfangMouth
+            | Self::Ironback
+            | Self::RedbrandDeserter => ClassChoice {
                 class: PlayerClass::Warden,
                 sex: Sex::Female,
             },
@@ -328,7 +339,10 @@ impl Scenario {
             | Self::NecromancerDrain
             | Self::RogueMelee
             | Self::ClericHoly
-            | Self::DruidNature => 6,
+            | Self::DruidNature
+            // The rares (#1388) are level 5 elites.
+            | Self::Ironback
+            | Self::RedbrandDeserter => 6,
             // Cleave unlocks at level 6.
             Self::WardenSlashes
             | Self::WardenGuards
@@ -450,6 +464,10 @@ impl Scenario {
             // its neighbours 403 and 411 stand within its assist radius and no other bandit does.
             // Facing east.
             Self::RogueRedbrands => ([-2_900, -10_850], 16_384),
+            // 14 m east of Ironback 3300 at (-70 000, 66 000) in its hollow; facing west.
+            Self::Ironback => ([-68_600, 66_000], 49_152),
+            // 14 m south of the Deserter 3301 at his northern camp (-46 700, 56 000); facing north.
+            Self::RedbrandDeserter => ([-46_700, 57_400], 32_768),
         }
     }
 

@@ -2540,6 +2540,109 @@ mod tests {
         });
     }
 
+    /// The rare enemies natively (#1388): Ironback in its Southwood hollow and the Redbrand
+    /// Deserter at his northern camp, each with a Warden a few metres off facing it, as they come
+    /// through the projection, as `native-<rare>.png` and `native-<rare>-side.png` in
+    /// `MMORPG_RARE_SHOTS`.
+    #[test]
+    #[ignore = "requires a GPU; manual rare enemy evidence"]
+    fn rare_shots() {
+        use mmorpg_core::{ClassChoice, EntityKind, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex};
+        let Some(directory) = std::env::var_os("MMORPG_RARE_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            for (name, rare, offset) in [
+                ("ironback", 3_300, [420, 380]),
+                ("redbrand-deserter", 3_301, [380, 420]),
+            ] {
+                let mut zone =
+                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                zone.create_character(
+                    1,
+                    ClassChoice {
+                        class: PlayerClass::Warden,
+                        sex: Sex::Female,
+                    },
+                )
+                .unwrap();
+                let mut state = zone.snapshot().unwrap();
+                let creature = state
+                    .creatures
+                    .iter()
+                    .find(|creature| creature.creature_id.get() == rare)
+                    .unwrap();
+                let [x, _, z] = mmorpg_core::physics::to_units(creature.position);
+                let feet = [x + offset[0], z + offset[1]];
+                let y = zone.stand_y(feet[0], feet[1], PLAYER_HALF_EXTENTS_UNITS);
+                state.players[0].position = mmorpg_core::physics::from_units([feet[0], y, feet[1]]);
+                state.players[0].facing =
+                    mmorpg_core::trig::yaw_from_vector(-offset[0], -offset[1]).unwrap_or(0);
+                state.players[0].combat.weapon_drawn = true;
+                let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+                let projection = zone.snapshot_for_player(1).unwrap();
+                let unit = projection
+                    .entities
+                    .iter()
+                    .find(|unit| unit.kind == EntityKind::Creature && unit.id == rare)
+                    .expect("the rare is in view");
+                let at = mmorpg_presentation::geometry::position_f32(unit.position);
+                let now = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+                presentation.set_reduced_motion(true);
+                presentation.push(projection.clone(), now).unwrap();
+                let shots = [
+                    (
+                        format!("native-{name}"),
+                        CameraView {
+                            field_of_view_degrees: 45.0,
+                            eye: [at[0] - 3.2, at[1] + 1.4, at[2] + 3.6],
+                            target: [at[0] + 0.6, at[1] + 0.4, at[2] + 0.8],
+                        },
+                    ),
+                    (
+                        format!("native-{name}-side"),
+                        CameraView {
+                            field_of_view_degrees: 45.0,
+                            eye: [at[0] + 3.8, at[1] + 1.3, at[2] - 0.6],
+                            target: [at[0], at[1] + 0.4, at[2]],
+                        },
+                    ),
+                ];
+                for (index, (file, view)) in shots.into_iter().enumerate() {
+                    let now = now + Duration::from_secs(2 * (index as u64 + 1));
+                    for step in 0..4 {
+                        let _ = presentation.frame(
+                            &world,
+                            now - Duration::from_millis(250 * (4 - step)),
+                            view,
+                        );
+                    }
+                    let frame = presentation.frame(&world, now, view);
+                    let size = [1440, 900];
+                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    let path = directory.join(format!("{file}.png"));
+                    image::save_buffer(
+                        &path,
+                        &pixels,
+                        size[0],
+                        size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                    println!("saved {}", path.display());
+                }
+            }
+        });
+    }
+
     /// Reviewable ground evidence (#525): the woods, vale, lake and hub debug viewpoints and a
     /// walking-height view of the Outpost road at noon, and the climbing kit (#621), as PNGs in
     /// `MMORPG_GROUND_SHOTS`.
