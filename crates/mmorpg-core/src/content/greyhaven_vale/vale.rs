@@ -299,10 +299,10 @@ pub const STRUCTURES: &[Footprint] = &[
     // North of the Sunken Shrine's cave (#274).
     (300, [7_700, -4_680], [7_900, -4_520], 150),
     (301, [7_080, -7_390], [7_320, -7_210], 180),
-    (302, [4_920, -7_470], [5_080, -7_330], 100),
+    (302, [4_920, -7_610], [5_080, -7_470], 100),
     (303, [3_500, -6_800], [3_700, -6_600], 160),
-    (304, [6_710, -3_780], [6_890, -3_620], 120),
-    (305, [4_330, -3_760], [4_470, -3_640], 90),
+    (304, [6_710, -3_680], [6_890, -3_520], 120),
+    (305, [4_330, -3_620], [4_470, -3_500], 90),
     // Redbrand Hollow (#1195): the quarry's horseshoe wall in segments (their footprints; the
     // rock collides as `hollow_cliffs.py`'s meshes), the old mine's adit at the foot of the
     // sheer east wall, opening west, and the camp on the quarry's floor.

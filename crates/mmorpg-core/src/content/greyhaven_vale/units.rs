@@ -83,8 +83,8 @@ pub const GARRICK_RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(120_000);
 pub const PROP_RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(300_000);
 /// Idle creatures wander within 6 m of their spawn point.
 pub const WANDER_RADIUS_UNITS: i32 = 600;
-/// Stillwater Lake's lurkers (spawn IDs) wander only 2 m, so they stay on the level rim
-/// above the basin's slope (#423; physics-engine #394 sinks units resting on slopes).
+/// Stillwater Lake's lurkers (spawn IDs) wander only 2 m, so they float over the basin's deep water
+/// and never touch its slopes (#1343; physics-engine #394 sinks units resting on slopes).
 pub const LAKE_LURKERS: std::ops::Range<u32> = 300..308;
 pub const LAKE_WANDER_RADIUS_UNITS: i32 = 200;
 /// Wolf 108 at the den clearing where the Wolfrun Trail ends.
@@ -346,16 +346,16 @@ const SPAWNS: [(u32, CreatureTemplateId, [i32; 2], u16); 75] = {
         (227, FIELD_MARAUDER, [9_200, 7_200], 0),
         (228, FIELD_MARAUDER, [5_800, 8_000], 16_384),
         (229, FIELD_MARAUDER, [7_800, 8_000], 49_152),
-        // Stillwater Lake: mirefin lurkers on the shallow rim, clear of the deep basin and the
-        // Sunken Shrine's cave (#274), out on the level rim (#423).
-        (300, MIREFIN_LURKER, [4_200, -4_310], 16_384),
-        (301, MIREFIN_LURKER, [4_890, -4_050], 32_768),
-        (302, MIREFIN_LURKER, [6_380, -4_120], 32_768),
-        (303, MIREFIN_LURKER, [7_040, -4_470], 49_152),
-        (304, MIREFIN_LURKER, [7_190, -6_400], 57_344),
-        (305, MIREFIN_LURKER, [5_850, -7_000], 0),
-        (306, MIREFIN_LURKER, [3_800, -5_800], 8_192),
-        (307, MIREFIN_LURKER, [6_500, -6_830], 24_576),
+        // Stillwater Lake: mirefin lurkers float over the basin's deep water round the Sunken
+        // Shrine's plaza, clear of its cave's rock cover (#274, #1343), and never touch the bed.
+        (300, MIREFIN_LURKER, [4_400, -4_500], 16_384),
+        (301, MIREFIN_LURKER, [5_100, -4_400], 32_768),
+        (302, MIREFIN_LURKER, [5_800, -4_300], 32_768),
+        (303, MIREFIN_LURKER, [5_900, -6_400], 49_152),
+        (304, MIREFIN_LURKER, [5_400, -6_700], 57_344),
+        (305, MIREFIN_LURKER, [4_900, -6_400], 0),
+        (306, MIREFIN_LURKER, [4_100, -5_800], 8_192),
+        (307, MIREFIN_LURKER, [4_000, -5_100], 24_576),
         // Redbrand Hollow: the bandit camp on the quarry's floor (#1195).
         (400, REDBRAND_BANDIT, [-1_500, -12_300], 49_152),
         (401, REDBRAND_BANDIT, [-1_600, -10_300], 49_152),
@@ -516,7 +516,7 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
             } else {
                 facing
             },
-            // Stillwater Lake's lurkers keep to its narrow level rim (#423).
+            // Stillwater Lake's lurkers keep over its deep water (#1343).
             wander_radius: if LAKE_LURKERS.contains(&id) {
                 LAKE_WANDER_RADIUS_UNITS
             } else if super::powder_watch::holds_post(id) {

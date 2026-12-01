@@ -21,15 +21,19 @@ if mat is None:
 meshes=[]
 # Every neighbouring cell samples the same cross-section at its shared edge. The cover
 # widens over the existing air room, then joins the flat shore with no staircase seams.
+# Under Stillwater it is the bed of the lake's western shelf (#1343): 3 m under the shore at the
+# cave's mouth (x 56), rising evenly to the shore at the water's edge (x 77), with a low rock rib
+# along its middle that stays under the water; ashore it is flat.
+SHORE,MOUTH,EDGE=11,56,77
 def section(x):
     width=6+4*max(0,min((x-76)/8,(100-x)/8,1))
-    fade=max(0,min((84-x)/12,1))
-    base=min(11,8+(x-56)*.25)
+    base=min(SHORE,8+(x-MOUTH)*3/(EDGE-MOUTH))
+    headroom=max(0,SHORE-.1-base)
     points=[]
     for side in [-1,-.7,-.35,0,.35,.7,1]:
         z=-54+side*width
-        ridge=fade*(1-abs(side))*(.65+.45*math.sin(x*.43)+.18*math.cos(z*.7))
-        points.append((x,base+ridge,z))
+        rib=(1-abs(side))*min(headroom,.65+.45*math.sin(x*.43)+.18*math.cos(z*.7))
+        points.append((x,base+rib,z))
     return points
 for cell,x in enumerate(range(56,124,4)):
     ceiling=7 if 84<=x<92 else 5

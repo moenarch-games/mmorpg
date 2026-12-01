@@ -1008,6 +1008,16 @@ fn cave_roof(p: &Prop, index: usize, scenery: &Scenery) -> Animated {
     {
         let [cx, cy, cz] = p.position.map(metres);
         let mut geometry = Geometry::default();
+        // The Sunken Shrine's cave cover lies in Stillwater's bed and under its shore (#1343):
+        // its top takes the bed's colour under the water and the meadow's grass ashore, so it
+        // reads as the ground it closes, not as a slab laid on it.
+        let lake = mmorpg_core::greyhaven_vale::ids::SHRINE_CAVE_ROOF
+            .contains(&mesh.id)
+            .then(mmorpg_core::greyhaven_vale::stillwater_lake);
+        // The top faces that show the ground they stand for, by its layer: turf ashore, the
+        // bed's sand, gravel and silt under the water.
+        let mut tops: std::collections::BTreeMap<crate::ground::Layer, Geometry> =
+            std::collections::BTreeMap::new();
         for triangle in &mesh.triangles {
             let points = triangle.map(|i| {
                 let v = mesh.vertices[i as usize];
@@ -1022,12 +1032,58 @@ fn cave_roof(p: &Prop, index: usize, scenery: &Scenery) -> Animated {
             if crate::cliffs::ceiling_face(points) {
                 continue;
             }
-            let first = geometry.p.len();
-            geometry.face(&points);
             let world = points.map(|v| [v[0] + cx, v[1] + cy, v[2] + cz]);
             // The stone's tone and moss vary in world space, so adjacent shrine cells' joined
             // shore has no per-cell colour seams.
-            let color = crate::cliffs::landscape_color(world);
+            let mut color = crate::cliffs::landscape_color(world);
+            if let Some(lake) = &lake {
+                let centre: V =
+                    std::array::from_fn(|axis| world.iter().map(|v| v[axis]).sum::<f64>() / 3.);
+                let [ux, uz] = [centre[0], centre[2]].map(|v| (v * 100.).round() as i32);
+                let level = metres(lake.surface);
+                let u: V = std::array::from_fn(|i| world[1][i] - world[0][i]);
+                let v: V = std::array::from_fn(|i| world[2][i] - world[0][i]);
+                let up = norm([
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ])[1]
+                    > 0.6;
+                let wet = lake.contains(ux, uz);
+                if !wet && up && centre[1] > level - 0.5 {
+                    let land = tops.entry(crate::ground::Layer::Grass).or_default();
+                    land.face(&world);
+                    // Per corner, so neighbouring faces blend like the terrain's own grass; the
+                    // trench the cover closes reads as cliff rock, which its top is not.
+                    land.colors.extend(world.iter().map(|&[x, _, z]| {
+                        let biome = match scenery
+                            .biome_of((x * 100.).round() as i32, (z * 100.).round() as i32)
+                        {
+                            mmorpg_scenery::Biome::Rock => mmorpg_scenery::Biome::Meadow,
+                            biome => biome,
+                        };
+                        rgb(tone(biome, x, z)).map(f64::from)
+                    }));
+                    continue;
+                }
+                if wet && world.iter().all(|v| v[1] < level - 0.02) {
+                    let (layer, bed_color) =
+                        crate::ground::lake_bed_ground(level - centre[1], centre[0], centre[2]);
+                    if up {
+                        // Sand, gravel or silt as the bed round it lays them there.
+                        let top = tops.entry(layer).or_default();
+                        top.face(&world);
+                        top.colors.extend(world.iter().map(|&[x, y, z]| {
+                            let (_, color) = crate::ground::lake_bed_ground(level - y, x, z);
+                            rgb(color).map(f64::from)
+                        }));
+                        continue;
+                    }
+                    color = bed_color;
+                }
+            }
+            let first = geometry.p.len();
+            geometry.face(&points);
             geometry.colors.extend(std::iter::repeat_n(
                 rgb(color).map(f64::from),
                 geometry.p.len() - first,
@@ -1039,15 +1095,34 @@ fn cave_roof(p: &Prop, index: usize, scenery: &Scenery) -> Animated {
             crate::ground::Layer::Rock,
             false,
         ));
+        let mut draws = vec![Draw {
+            id: format!("authored-cave-roof-{index}"),
+            resource_key: format!("scenery:authored-cave-roof-{index}"),
+            geometry: Arc::new(geometry),
+            model: matrix(ID),
+            material: rock_material,
+        }];
+        for (layer, mut top) in tops {
+            // Projected in world space like the terrain's own ground, then moved into the
+            // roof's frame.
+            crate::ground::project_top(&mut top, layer);
+            for v in &mut top.p {
+                *v = [v[0] - cx, v[1] - cy, v[2] - cz];
+            }
+            let mut top_material = material(0xffffff, false);
+            top_material.ground = Some(crate::ground::Ground::near(layer, false));
+            let name = layer.name();
+            draws.push(Draw {
+                id: format!("authored-cave-roof-{index}-{name}"),
+                resource_key: format!("scenery:authored-cave-roof-{index}-{name}"),
+                geometry: Arc::new(top),
+                model: matrix(ID),
+                material: top_material,
+            });
+        }
         let [hx, _, hz] = p.half_extents.map(metres);
         return Animated {
-            draws: vec![Draw {
-                id: format!("authored-cave-roof-{index}"),
-                resource_key: format!("scenery:authored-cave-roof-{index}"),
-                geometry: Arc::new(geometry),
-                model: matrix(ID),
-                material: rock_material,
-            }],
+            draws,
             motion: Motion::Roof {
                 at: [cx, cy, cz],
                 min: [cx - hx, cz - hz],

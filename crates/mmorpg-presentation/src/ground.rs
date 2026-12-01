@@ -136,6 +136,48 @@ fn smoothstep(lo: f64, hi: f64, v: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
+/// Stillwater's bed (#1343) in [`OVERLAYS`] order: wet sand on the shallow shelf, gravel and
+/// pebbles down the banks and dark silt in the deep pool; the water's own absorption deepens it.
+const LAKE_BED_COLORS: [u32; 6] = [0x4d653b, 0x6c6754, 0x3a3a2c, 0xa39168, 0x827154, 0x8b877e];
+
+/// The bed's gravel, silt and sand weights `depth` metres under water at `(x, z)`, broken up by
+/// `breakup` (about −0.5 to 0.5) and patches of their own, so no depth reads as a contour. The
+/// gravel covers the whole bed, so no turf shows under the water, and the shallows' sand and the
+/// deep silt lie over it.
+fn lake_bed(depth: f64, x: f64, z: f64, breakup: f64) -> (f64, f64, f64) {
+    let patches = noise(x, z, 6.5, 1343.) - 0.5;
+    let sand = 1. - smoothstep(0.35, 1.3, depth + 0.7 * breakup + 0.6 * patches);
+    let mud = smoothstep(1.6, 3.4, depth + 1.4 * breakup);
+    (1., mud, sand)
+}
+
+/// The ground layers' breakup at `(x, z)` (about −0.5 to 0.5): noise at two scales, so no
+/// layer's edge follows the 4 m grid.
+fn breakup(x: f64, z: f64) -> f64 {
+    noise(x, z, 11., 41.) * 0.65 + noise(x, z, 4., 43.) * 0.35 - 0.5
+}
+
+/// The layer and colour Stillwater's bed shows `depth` metres under water at `(x, z)`: the
+/// topmost of its sand, silt and gravel there, as [`weights`] lays them, for the solids that lie
+/// in the bed (the shrine cave's rock cover) to take.
+pub(crate) fn lake_bed_ground(depth: f64, x: f64, z: f64) -> (Layer, u32) {
+    let (_, mud, sand) = lake_bed(depth, x, z, breakup(x, z));
+    let at = if sand >= 0.5 {
+        3
+    } else if mud >= 0.5 {
+        2
+    } else {
+        1
+    };
+    let color = tinted(
+        LAKE_BED_COLORS[at],
+        x,
+        z,
+        f64::from(OVERLAYS[at] as u8) * 7.,
+    );
+    (OVERLAYS[at], color)
+}
+
 /// The tangent along `u` for a vertex with normal `n` whose texture `u` and `v` run along
 /// `du` and `dv`: Gram-Schmidt onto the surface, with MikkTSpace's bitangent sign.
 fn tangent(n: V, du: V, dv: V) -> [f64; 4] {
@@ -465,13 +507,17 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         0x8b877e,
     ];
     let roads = mmorpg_scenery::RoadBounds::new(&s.roads);
+    // Stillwater's bed is the terrain under its water (#1343).
+    let woodland_lake = s
+        .greyhaven()
+        .then(mmorpg_core::greyhaven_vale::stillwater_lake);
     let mut layers: [Vec<f64>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0.; count]);
     let mut colors: [Vec<u32>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0; count]);
     for i in 0..count {
         let (ux, uz) = position(i);
         let (x, z) = (metres(ux), metres(uz));
         // Breakup at two scales so no edge follows the 4 m grid.
-        let breakup = noise(x, z, 11., 41.) * 0.65 + noise(x, z, 4., 43.) * 0.35 - 0.5;
+        let breakup = breakup(x, z);
         // Shores, mud and sand reach no farther than 12 m from water (#855).
         let water = s.water_distance_within([ux, uz], 1_200);
         let shore = if water == i64::MAX {
@@ -569,9 +615,21 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
         let recipe = crate::terrain_patch::weights_near(s, &roads, ux, uz);
         let gravel = gravel.max(recipe[0]);
         let rock = rock.max(recipe[1]);
+        let depth = woodland_lake
+            .as_ref()
+            .filter(|lake| lake.contains(ux, uz))
+            .map(|lake| metres(lake.surface) - metres(g.heights[i]))
+            .filter(|depth| *depth > 0.);
+        let (forest, gravel, mud, sand, path, rock, bed_colors) = match depth {
+            Some(depth) => {
+                let (gravel, mud, sand) = lake_bed(depth, x, z, breakup);
+                (0., gravel, mud, sand, 0., 0., Some(LAKE_BED_COLORS))
+            }
+            None => (forest, gravel, mud, sand, path, rock, None),
+        };
         for (at, (weight, color)) in [forest, gravel, mud, sand, path, rock]
             .into_iter()
-            .zip(overlay_colors)
+            .zip(bed_colors.unwrap_or(overlay_colors))
             .enumerate()
         {
             layers[at][i] = weight;

@@ -655,9 +655,12 @@ pub fn surface_hazards() -> Vec<crate::SurfacePatch> {
     ]
 }
 
-/// Stillwater Lake's basin (#274).
+/// Stillwater Lake's basin (#274), a woodland lake (#1343): a level shallow rim of varying
+/// width, banks that shelve down no steeper than [`lake::BANK_PERCENT`] and a rounded deep pool
+/// that reaches the Sunken Shrine's plaza, so the plaza lies on the lake's floor rather than in a
+/// pit and a swimmer climbs out wherever the bank meets the water.
 pub mod lake {
-    pub const CENTRE: [i32; 2] = [-8_700, -5_300];
+    pub const CENTRE: [i32; 2] = [-8_700, -5_400];
     /// A half-turn places the existing authored lake/shrine frame on the western shore.
     /// It is its own inverse. Offsets preserve the authoritative 4 m
     /// terrain grid, including the shrine tunnel's paired floor vertices.
@@ -679,7 +682,9 @@ pub mod lake {
         }
         mesh
     }
-    pub const RADII: [i32; 2] = [2_200, 1_600];
+    /// Wide enough (#1343) that the banks reach the plaza's 9 m floor no steeper than
+    /// [`BANK_PERCENT`] on every side.
+    pub const RADII: [i32; 2] = [2_200, 2_000];
     pub fn near_shore(x: i32, z: i32, margin: i32) -> bool {
         let a = i64::from(x - CENTRE[0]) * 1024 / i64::from(RADII[0] + margin);
         let b = i64::from(z - CENTRE[1]) * 1024 / i64::from(RADII[1] + margin);
@@ -700,27 +705,107 @@ pub mod lake {
     /// The shore: the terrace the lake lies in (#423).
     pub const SHORE_Y: i32 = super::basin::TERRACE_Y;
     pub const SURFACE: i32 = SHORE_Y + 15;
-    /// The basin falls linearly from the shallow rim to this depth (9 m) at the centre …
-    pub const DEPTH: i64 = 900;
-    /// … starting at this fraction of the ellipse (Q10): the outer 30 % stays ankle-deep and
-    /// level, where the lurkers wade (#423).
-    pub const RIM_Q10: i64 = 717;
+    /// The deepest the basin lowers the shore: the Sunken Shrine's plaza floor (9 m).
+    pub const DEPTH: i32 = SHORE_Y - super::shrine::FLOOR_Y;
+    /// The level rim stays ankle-deep (0.15 m) for between this many units from the water's
+    /// edge …
+    pub const RIM_MIN: i32 = 150;
+    /// … and this many more, varying smoothly round the shore.
+    pub const RIM_SPAN: i32 = 400;
+    /// Below the rim the banks fall at most this many units per hundred (about 37°): a swimmer
+    /// floating at the surface rides up them onto the rim (#1343), and walkers climb them.
+    pub const BANK_PERCENT: i32 = 75;
+    /// Round the plaza the pool's floor rises at most this many units per hundred …
+    pub const POOL_PERCENT: i32 = 78;
+    /// … and the terrain samples within this reach (units) of the plaza, the ring its drop-off
+    /// falls from, lie at least this deep (units): below a floating swimmer's feet
+    /// ([`crate::water::FLOAT_DEPTH_UNITS`]).
+    pub const RING_REACH: i32 = 600;
+    pub const RING_DEPTH: i32 = 250;
+    const SEED: u64 = 0x5354_494c_4c57_4154;
+
+    /// The normalised ellipse distance of `(x, z)` in Q10: 1 024 on the water's edge.
+    #[must_use]
+    pub fn normalised(x: i32, z: i32) -> i64 {
+        let dx = i128::from(x) - i128::from(CENTRE[0]);
+        let dz = i128::from(z) - i128::from(CENTRE[1]);
+        let (rx, rz) = (i128::from(RADII[0]), i128::from(RADII[1]));
+        let squared = (dx * dx * rz * rz + dz * dz * rx * rx) * (1 << 20) / (rx * rx * rz * rz);
+        i64::try_from(crate::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i64::MAX)
+    }
+
+    /// How far (units) `(x, z)` lies inside the water's edge along the ray from the centre, and
+    /// the point of the edge on that ray; `None` outside the ellipse.
+    fn inside(x: i32, z: i32) -> Option<(i64, [i64; 2])> {
+        let n = normalised(x, z);
+        if n >= 1_024 {
+            return None;
+        }
+        let (dx, dz) = (
+            i64::from(x) - i64::from(CENTRE[0]),
+            i64::from(z) - i64::from(CENTRE[1]),
+        );
+        let n = n.max(16);
+        let reach = i64::try_from(crate::trig::isqrt((dx * dx + dz * dz).unsigned_abs()))
+            .unwrap_or(i64::MAX);
+        let edge = [
+            i64::from(CENTRE[0]) + dx * 1_024 / n,
+            i64::from(CENTRE[1]) + dz * 1_024 / n,
+        ];
+        Some((reach * (1_024 - n) / n, edge))
+    }
+
+    /// The level rim's width (units) behind the edge point `edge`.
+    fn rim_width(edge: [i64; 2]) -> i64 {
+        i64::from(RIM_MIN)
+            + i64::from(RIM_SPAN) * super::value_noise_q10(edge[0], edge[1], 1_100, SEED) / 1_024
+    }
+
+    /// How far (units) the shrine's plaza lies from `(x, z)`.
+    fn from_plaza(x: i32, z: i32) -> i64 {
+        let ([min_x, min_z], [max_x, max_z]) = super::shrine::PLAZA;
+        let gap = |v: i32, min: i32, max: i32| i64::from((min - v).max(v - max).max(0));
+        let (gx, gz) = (gap(x, min_x, max_x), gap(z, min_z, max_z));
+        i64::try_from(crate::trig::isqrt((gx * gx + gz * gz).unsigned_abs())).unwrap_or(i64::MAX)
+    }
+
+    /// West of the plaza the bed is the shelf over the shrine's cave: it meets the rock cover's
+    /// sides (`content/greyhaven/authoring/sunken_shore.py`: 3 m under the shore at the cave's
+    /// mouth, rising evenly to the shore at the water's edge 21 m west), so the cover lies in the
+    /// bed instead of on it.
+    fn over_cave(x: i32) -> i64 {
+        let mouth = super::shrine::PLAZA.0[0];
+        if x < mouth {
+            (300 - i64::from(mouth - x) / 7).max(0)
+        } else {
+            300 + i64::from(x - mouth) * 2
+        }
+    }
+
+    /// How far (units) the basin lowers the shore at `(x, z)`.
+    #[must_use]
+    pub fn depth(x: i32, z: i32) -> i32 {
+        let Some((inside, edge)) = inside(x, z) else {
+            return 0;
+        };
+        let rim = rim_width(edge);
+        let bank = (inside - rim).max(0) * i64::from(BANK_PERCENT) / 100;
+        let from_plaza = from_plaza(x, z);
+        let pool = i64::from(DEPTH) - from_plaza * i64::from(POOL_PERCENT) / 100;
+        let mut depth = bank.min(pool).min(over_cave(x)).max(0);
+        // The grid samples round the plaza stay deeper than a floating swimmer's feet, so its
+        // drop-off is under them, never a wall at the surface.
+        if from_plaza <= i64::from(RING_REACH) && x >= super::shrine::PLAZA.0[0] {
+            depth = depth.max(i64::from(RING_DEPTH));
+        }
+        i32::try_from(depth).unwrap_or(0)
+    }
 }
 
-/// How far (units) the lake basin lowers the ground at `(x, z)`.
+/// How far (units) the lake basin lowers the ground at `(x, z)` ([`lake::depth`]).
 #[must_use]
 pub fn lake_depth(x: i32, z: i32) -> i32 {
-    let dx = i128::from(x) - i128::from(lake::CENTRE[0]);
-    let dz = i128::from(z) - i128::from(lake::CENTRE[1]);
-    let (rx, rz) = (i128::from(lake::RADII[0]), i128::from(lake::RADII[1]));
-    // The normalised ellipse distance in Q10.
-    let squared = (dx * dx * rz * rz + dz * dz * rx * rx) * (1 << 20) / (rx * rx * rz * rz);
-    let distance =
-        i64::try_from(crate::trig::isqrt_wide(squared.unsigned_abs())).unwrap_or(i64::MAX);
-    if distance >= lake::RIM_Q10 {
-        return 0;
-    }
-    i32::try_from(lake::DEPTH * (lake::RIM_Q10 - distance) / lake::RIM_Q10).unwrap_or(0)
+    lake::depth(x, z)
 }
 
 /// The heart's ground wherever no cave flattens it: the basin's terraces and their ways down
