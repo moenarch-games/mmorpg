@@ -14,6 +14,8 @@ pub(crate) mod postgres;
 mod replication;
 #[cfg(test)]
 mod transfer_tests;
+#[cfg(test)]
+mod upgrade_tests;
 mod zone_lifecycle;
 
 use mmorpg_characters::CharacterLease;
