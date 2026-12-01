@@ -1,0 +1,41 @@
+# Account authentication and authorized character binding
+
+Status: implemented for #1354 on the PostgreSQL durable host and the native client; the identity-provider choice, the native sign-in flow and browser account play remain (see [outstanding decisions](#outstanding-decisions)).
+
+## Context
+
+Atlas 7.2.3 makes authentication and durable character binding a gate for a persistent public shared world. Until now a character claim on a durable host was a class and a `CharacterId` the client chose (the development/LAN contract, [ADR 0003](0003-development-character-admission.md)), so anyone who reached the host could play any stored character; the PostgreSQL host refused to serve beyond loopback without `MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS=1`. Invitations ([ADR 0011](0011-native-hosted-guest-admission.md), [ADR 0013](0013-dedicated-world-invitations.md)) admit approved guest keys to one owner's world and are not accounts. The owner decided (2026-12-01, Atlas 7.2.i1354) that players authenticate with standard OpenID Connect: the game validates signed ID tokens from the issuer configured per deployment, with no lock-in to one provider and no in-house identity provider.
+
+## Decision
+
+**Identity.** A deployment names one issuer (`MMORPG_OIDC_ISSUER`, HTTPS) and the audience its tokens must carry (`MMORPG_OIDC_AUDIENCE`: this world's client ID). The host reads the issuer's JWKS from its discovery document, or from `MMORPG_OIDC_JWKS_URI`, over HTTPS without redirects; it refreshes the keys hourly and, when a token names an unknown key, at most once a minute, keeping the previous keys when a fetch fails. A token is accepted only if it is a compact JWS signed by a published key with an asymmetric algorithm (RS, PS, ES or EdDSA; never `none` or `HS*`, so a client secret cannot mint identities) that matches the key; its `iss` is the issuer; its `aud` names the audience (with several audiences, `azp` must be the audience); and, against the host clock with 60 s leeway, it has not expired, is not before `nbf` or `iat`, and its lifetime `exp - iat` is at most 24 hours. The account is the principal `(iss, sub)`. Tokens are verified with the `jsonwebtoken` crate on the aws-lc backend and fetched with the reqwest client game-server already links; both live only in the native host (`mmorpg-game-server`), never in the browser's WASM.
+
+**Distinct identities.** The account (principal), the durable character (`CharacterId`), the game-server session (player ID, connection epoch and its rotating reconnect token) and a cross-zone transfer stay separate. Authentication binds a session of one zone to one account; a session can never switch accounts. A reconnect within the session's grace keeps the binding (game-server's session semantics). Every new session (another device, another zone after a handoff redirect, a return after the grace) authenticates again with a token that is still valid.
+
+**Server-owned roster.** `mmorpg-characters` owns the rosters (`AccountRoster`; `PostgresRoster` in the `mmorpg_characters` schema beside the character entries, migration 2). A character joins a roster only when the host creates it for the authenticated account, with a random server-assigned ID (`a-` and 24 hex digits); at most eight per account; an ID already stored (a development, guest or LAN character) is never adopted. A character belongs to one account forever. Listing the roster returns each character's class and its committed level from the character store, never live zone state.
+
+**Admission.** Over reliable control (`mmorpg_protocol::account`), an account host answers the capability request `[1, 0]` with `[1, 5]`; `[1, 5] + token` authenticates and returns the roster; `[1, 6, class]` creates a character; `[1, 1, class] + id` claims one. `AccountControl` admits a claim only when the session is bound, its token has not expired, the account is not refused, and the roster says the session's account owns that ID with that class. Only then does the claim reach the durable character control, which acquires the exclusive fenced character lease exactly as before; another account's ID, a raw development ID and an unauthenticated claim never reach it, so there is no state projection, character creation or second lease for them. The owner claim `[1, 3]` is refused. An older client stops at the unknown capability answer.
+
+**Revocation.** The operator runs `mmorpg-zone-host --account revoke|block|unblock|status|characters ISSUER SUBJECT` against the character database. `revoke` refuses every credential the account was issued until now (a stolen token); a fresh sign-in works again. `block` refuses every credential until `unblock`. Both apply at authentication and at every later create and claim of a bound session. Keys the issuer stops publishing refuse their tokens after the next refresh.
+
+**Bounds.** A session may attempt authentication five times; sessions not yet authenticated share 120 attempts a minute per host; at most 4096 session bindings are tracked, idle ones pruned. Tokens over 4000 bytes are refused before verification. Refusals name the reason category, never the token.
+
+**Isolation.** Account authentication runs only on the PostgreSQL durable host (`MMORPG_PERSISTENCE_MODE`). The zone host refuses to start with an issuer and `MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS`, beside `MMORPG_WORLD_INVITES`, on the file/LAN or trusted-LAN handoff hosts, with only one of issuer and audience, with a non-HTTPS issuer or JWKS, or without `MMORPG_ALLOWED_ORIGINS` (the browser origins it serves; native clients send no origin). WebTransport is TLS. Development/LAN claims, Host World, invitations and the browser's offline single-player demo are unchanged and cannot reach an account host's roster.
+
+**Native client.** The client reads a current ID token from the file `MMORPG_ACCOUNT_TOKEN_FILE` names, anew for every session. On an account world, a local roster slot plays the account character it played before, else the account's oldest character of its class that no other local slot plays (one created on another device), else one the world creates; the choice is remembered in `account-characters.json` beside the local roster. After a zone redirect it signs in again before claiming the arriving character.
+
+## Compatibility
+
+No zone command, projection, observation or canonical layout changes; `PROTOCOL_ID` is unchanged. The character schema gains migration 2 (`accounts`, `account_characters`), applied by the existing `migrate` step; a host refuses a database at another version, as before. Hosts without an issuer behave as before.
+
+## Validation and limits
+
+Focused tests cover valid tokens and forged (another key under a trusted key ID), unknown-key, symmetric-algorithm, wrong-issuer, wrong-audience (another world), multiple-audience without `azp`, expired, not-yet-valid, over-long and malformed tokens; unauthenticated, raw-ID and cross-account claims never reaching character control; resuming the same character from a new session; revoked, blocked and expired session credentials; the attempt bounds; the host configuration's isolation rules; and the PostgreSQL roster (exclusive, bounded, no adoption of stored characters, committed levels) against PostgreSQL 17. They do not run a durable host against a live identity provider.
+
+Already connected sessions of a revoked or blocked account keep their character until they log out or their connection ends (beyond the reconnect grace); ending them sooner needs a game-server hook to end a WebTransport session from the host, which does not exist today. A guest admitted by invitation cannot become an account (guest-to-account migration is out of scope until approved).
+
+## Outstanding decisions
+
+- **Which identity provider** each deployment uses, and its client registration. Any standard OpenID Connect issuer fits; the Greyhaven deployment (`deploy/greyhaven`) still serves by invitation.
+- **How the native client signs in**: today it reads a token file a sign-in helper keeps fresh; an integrated authorization-code flow with PKCE and a loopback redirect is the expected next step.
+- **Browser account play**: the online browser client has no sign-in yet; an account host admits browsers only from `MMORPG_ALLOWED_ORIGINS`.
