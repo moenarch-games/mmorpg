@@ -2196,7 +2196,13 @@ pub fn watch_post() -> Vec<crate::StructurePiece> {
 /// Whether `mesh` is a piece of the invisible boundary wall (#810), which clients never draw.
 #[must_use]
 pub fn is_boundary_wall(mesh: &crate::StaticMesh) -> bool {
-    ids::BOUNDARY_WALLS.contains(&mesh.id)
+    is_boundary_wall_id(mesh.id)
+}
+
+/// Whether the static body `id` is a piece of the invisible boundary wall (#810).
+#[must_use]
+pub fn is_boundary_wall_id(id: u32) -> bool {
+    ids::BOUNDARY_WALLS.contains(&id)
 }
 
 /// The boundary wall along the region's outline (#810): invisible upright faces from

@@ -153,7 +153,7 @@ pub fn locked_cells(scenery: &Scenery) -> Vec<bool> {
 pub fn locks_ground(collider: &StaticCollider) -> bool {
     !(ids::TREES.contains(&collider.id)
         || ids::LOOSE_ROCKS.contains(&collider.id)
-        || ids::BOUNDARY_WALLS.contains(&collider.id)
+        || greyhaven_vale::is_boundary_wall_id(collider.id)
         || is_dressing(collider.id)
         || collider.half_extents[0].min(collider.half_extents[2]) > GROUND_SLAB_UNITS)
 }
