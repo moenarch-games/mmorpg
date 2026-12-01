@@ -85,6 +85,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
         run: scripts/ci-install-bun.sh
+      # Validate's seed-asset-cache job saves web/node_modules per lockfile on main (#1417), so an
+      # unchanged lockfile skips rebuilding the `@moritzbrantner/maps` git dependency.
+      - name: Restore web dependencies
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: web/node_modules
+          key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
       - name: Install web dependencies
         working-directory: web
         run: bun install --frozen-lockfile
