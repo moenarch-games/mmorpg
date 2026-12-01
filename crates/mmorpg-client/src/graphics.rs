@@ -764,7 +764,13 @@ mod tests {
                 .filter(|(name, ..)| only.as_deref().is_none_or(|only| only == *name))
                 .collect();
             assert!(!views.is_empty(), "MMORPG_PROFILE_VIEW names no view");
-            let size = [1280, 720];
+            // `MMORPG_PROFILE_SIZE=<width>x<height>` renders another resolution (#1381).
+            let size: [u32; 2] = std::env::var("MMORPG_PROFILE_SIZE").map_or([1280, 720], |value| {
+                let parsed = value.split_once('x').and_then(|(width, height)| {
+                    Some([width.parse().ok()?, height.parse().ok()?])
+                });
+                parsed.expect("MMORPG_PROFILE_SIZE is <width>x<height>")
+            });
             let instance = wgpu::Instance::default();
             let adapter = instance.request_adapter(&Default::default()).await.unwrap();
             let format = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -794,9 +800,15 @@ mod tests {
                 renderer.frame.enable_gpu_timing(&renderer.device);
             }
             let particles_enabled = std::env::var_os("MMORPG_PROFILE_NO_PARTICLES").is_none();
+            let info = adapter.get_info();
             println!(
-                "adapter={} gpu_timestamps={timed} lights={:?} particles_enabled={particles_enabled}",
-                adapter.get_info().name,
+                "adapter={} backend={:?} driver={} driver_info={} size={}x{} gpu_timestamps={timed} lights={:?} particles_enabled={particles_enabled}",
+                info.name,
+                info.backend,
+                info.driver,
+                info.driver_info,
+                size[0],
+                size[1],
                 renderer.frame.light_assignment()
             );
             // Statistics leave out the first frames of each view (uploads, pipeline
