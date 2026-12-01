@@ -252,3 +252,66 @@ fn character_and_journal_updates_commit_or_roll_back_together() {
         })
         .unwrap();
 }
+
+#[test]
+fn account_rosters_are_exclusive_bounded_and_list_committed_levels() {
+    use mmorpg_characters::{
+        AccountId, AccountRoster, AccountStatus, MAX_ACCOUNT_CHARACTERS, PostgresRoster,
+        RosterError,
+    };
+    let Some(url) = url() else { return };
+    let mut roster = PostgresRoster::connect(&url, TIMEOUT).unwrap();
+    let nonce = fresh("account");
+    let alice = AccountId::new("https://id.example", format!("alice-{nonce}")).unwrap();
+    let mallory = AccountId::new("https://id.example", format!("mallory-{nonce}")).unwrap();
+    let warden = ClassChoice {
+        class: PlayerClass::Warden,
+        sex: Sex::Male,
+    };
+    let first = fresh("roster-first");
+    roster.create(&alice, &first, warden).unwrap();
+    assert_eq!(
+        roster.create(&mallory, &first, warden),
+        Err(RosterError::Taken)
+    );
+    // A character stored before (a development claim) never joins a roster.
+    let stored = fresh("roster-stored");
+    let mut store = CharacterStore::new(PostgresEntries::connect(&url, TIMEOUT).unwrap());
+    let lease = store.acquire(&stored, holder(1, 1)).unwrap().lease;
+    store.release(&lease, None).unwrap();
+    assert_eq!(
+        roster.create(&alice, &stored, warden),
+        Err(RosterError::Taken)
+    );
+    for index in 1..MAX_ACCOUNT_CHARACTERS {
+        roster
+            .create(&alice, &fresh(&format!("roster-{index}")), warden)
+            .unwrap();
+    }
+    assert_eq!(
+        roster.create(&alice, &fresh("roster-extra"), warden),
+        Err(RosterError::Full)
+    );
+    // The committed level comes from the character store.
+    let lease = store.acquire(&first, holder(1, 1)).unwrap().lease;
+    let mut saved = record(&first);
+    saved.level = 3;
+    store.commit(&lease, &saved).unwrap();
+    let listed = roster.characters(&alice).unwrap();
+    assert_eq!(listed.len(), MAX_ACCOUNT_CHARACTERS);
+    assert_eq!(
+        (listed[0].character_id.clone(), listed[0].level),
+        (first.clone(), Some(3))
+    );
+    assert_eq!(listed[1].level, None);
+    assert_eq!(roster.owner(&first).unwrap(), Some((alice.clone(), warden)));
+    assert!(roster.characters(&mallory).unwrap().is_empty());
+
+    assert_eq!(roster.status(&alice).unwrap(), AccountStatus::default());
+    let revoked = AccountStatus {
+        blocked: true,
+        revoked_before: Some(1_800_000_000),
+    };
+    roster.set_status(&alice, revoked).unwrap();
+    assert_eq!(roster.status(&alice).unwrap(), revoked);
+}

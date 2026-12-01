@@ -389,8 +389,20 @@ pub async fn run_session_with_detail(
             changed = characters.changed() => { changed.map_err(|_| "character selection closed")?; }
         }
     };
+    let account = tokio::select! {
+        _ = &mut shutdown => { return Ok(()); },
+        account = session.account_service() => account?,
+    };
     let id = match selected.global_id {
         Some(id) => id,
+        // An account world (#1354): the slot's character from the account's roster.
+        None if account => {
+            updates.send_replace(NetworkUpdate::Joining("Signing in to your account…".into()));
+            tokio::select! {
+                _ = &mut shutdown => { return Ok(()); },
+                id = session.account_character(&selected.local_id, selected.class) => id?,
+            }
+        }
         None => {
             let directory =
                 crate::roster::config_dir().ok_or("no character configuration directory")?;

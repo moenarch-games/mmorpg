@@ -56,10 +56,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     if arguments.first().is_some_and(|first| first == "--operator") {
         return operator(&arguments[1..]);
     }
+    if arguments.first().is_some_and(|first| first == "--account") {
+        return account(&arguments[1..]);
+    }
     if !arguments.is_empty() {
         if arguments.len() != 2 || arguments[0] != "--local-world" {
             return Err(ConfigError(format!(
-                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}"
+                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}\n       {ACCOUNT_USAGE}"
             ))
             .into());
         }
@@ -175,6 +178,101 @@ fn operator(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
         .request(&request)
         .map_err(|error| ConfigError(error.to_string()))?;
     println!("{}", serde_json::to_string_pretty(&answer)?);
+    Ok(())
+}
+
+const ACCOUNT_USAGE: &str = "mmorpg-zone-host --account status | characters | revoke | block | unblock ISSUER SUBJECT  (MMORPG_ZONE_DATABASE_URL)";
+
+/// The operator's account commands for an account host (#1354, ADR 0017): `revoke`
+/// refuses every credential the account was issued until now, `block` all of them.
+#[cfg(feature = "postgres")]
+fn account(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+    let usage = || ConfigError(format!("usage: {ACCOUNT_USAGE}"));
+    let [command, issuer, subject] = arguments else {
+        return Err(usage().into());
+    };
+    let [command, issuer, subject] = [command, issuer, subject].map(|value| value.to_str());
+    let (Some(command), Some(issuer), Some(subject)) = (command, issuer, subject) else {
+        return Err(usage().into());
+    };
+    let url = read_optional_string("MMORPG_ZONE_DATABASE_URL")?.ok_or_else(|| {
+        ConfigError("MMORPG_ZONE_DATABASE_URL names the character database".into())
+    })?;
+    let line = mmorpg_game_server::accounts::account_command(&url, command, issuer, subject)
+        .map_err(ConfigError)?;
+    println!("{line}");
+    Ok(())
+}
+
+#[cfg(not(feature = "postgres"))]
+fn account(_: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+    Err(ConfigError(format!("{ACCOUNT_USAGE} requires the postgres feature")).into())
+}
+
+/// The deployment's OpenID Connect issuer (#1354, ADR 0017): `MMORPG_OIDC_ISSUER` and
+/// `MMORPG_OIDC_AUDIENCE` together, or neither; `MMORPG_OIDC_JWKS_URI` optionally.
+fn read_oidc() -> Result<Option<mmorpg_game_server::accounts::OidcSettings>, ConfigError> {
+    let issuer = read_optional_string("MMORPG_OIDC_ISSUER")?;
+    let audience = read_optional_string("MMORPG_OIDC_AUDIENCE")?;
+    let jwks_uri = read_optional_string("MMORPG_OIDC_JWKS_URI")?;
+    let settings = match (issuer, audience) {
+        (None, None) if jwks_uri.is_none() => return Ok(None),
+        (Some(issuer), Some(audience)) => mmorpg_game_server::accounts::OidcSettings {
+            issuer,
+            audience,
+            jwks_uri,
+        },
+        _ => {
+            return Err(ConfigError(
+                "account authentication needs both MMORPG_OIDC_ISSUER and MMORPG_OIDC_AUDIENCE"
+                    .into(),
+            ));
+        }
+    };
+    settings.validate().map_err(ConfigError)?;
+    Ok(Some(settings))
+}
+
+/// The browser origins an account host admits (`MMORPG_ALLOWED_ORIGINS`, comma-separated);
+/// native clients send none and are unaffected.
+fn read_allowed_origins() -> Result<Option<game_server::BrowserOriginAllowlist>, ConfigError> {
+    let Some(value) = read_optional_string("MMORPG_ALLOWED_ORIGINS")? else {
+        return Ok(None);
+    };
+    game_server::BrowserOriginAllowlist::new(value.split(',').map(str::trim))
+        .map(Some)
+        .map_err(|error| ConfigError(format!("MMORPG_ALLOWED_ORIGINS: {error}")))
+}
+
+/// Account authentication is the public admission path: it runs only on the PostgreSQL
+/// durable host, never beside the development/LAN claim acknowledgement or a dedicated
+/// world's invitations, and names the browser origins it serves.
+fn require_account_host(
+    durable: bool,
+    invites: bool,
+    unauthenticated: bool,
+    origins: bool,
+) -> Result<(), ConfigError> {
+    if !durable {
+        return Err(ConfigError(
+            "MMORPG_OIDC_ISSUER needs the PostgreSQL durable host (MMORPG_PERSISTENCE_MODE)".into(),
+        ));
+    }
+    if invites {
+        return Err(ConfigError(
+            "MMORPG_OIDC_ISSUER and MMORPG_WORLD_INVITES are separate host modes".into(),
+        ));
+    }
+    if unauthenticated {
+        return Err(ConfigError(
+            "MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS cannot be set on an account host".into(),
+        ));
+    }
+    if !origins {
+        return Err(ConfigError(
+            "an account host names the browser origins it serves in MMORPG_ALLOWED_ORIGINS".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -297,16 +395,30 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
         )
         .into());
     }
-    if env::var_os("MMORPG_PERSISTENCE_MODE").is_some() && invites.is_none() {
-        require_claim_acknowledgement(
-            bind_ip,
-            read_string("MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS", "")? == "1",
+    // Account authentication (#1354): the public admission path, isolated from the
+    // development/LAN claim acknowledgement below.
+    let accounts = read_oidc()?;
+    let allowed_origins = read_allowed_origins()?;
+    let unauthenticated = read_string("MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS", "")? == "1";
+    if accounts.is_some() {
+        require_account_host(
+            env::var_os("MMORPG_PERSISTENCE_MODE").is_some(),
+            invites.is_some(),
+            unauthenticated,
+            allowed_origins.is_some(),
         )?;
+    } else if env::var_os("MMORPG_PERSISTENCE_MODE").is_some() && invites.is_none() {
+        require_claim_acknowledgement(bind_ip, unauthenticated)?;
     }
     eprintln!(
         "Zone host serving on {bind_ip} (WebTransport UDP {port}, status TCP {status_port})."
     );
-    if invites.is_some() {
+    if let Some(settings) = &accounts {
+        eprintln!(
+            "Account authentication: players sign in with {}; unauthenticated character claims are refused.",
+            settings.issuer
+        );
+    } else if invites.is_some() {
         eprintln!(
             "World invitations: guests join through the owner's link; unauthenticated character claims are refused."
         );
@@ -348,6 +460,8 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
         route_prefix,
         bind_ip,
         invites,
+        accounts,
+        allowed_origins,
         shutdown_receiver,
     )
     .await;
@@ -372,6 +486,10 @@ async fn serve_selected_host(
     #[cfg_attr(not(feature = "postgres"), allow(unused_variables))] invites: Option<
         mmorpg_game_server::hosted_access::ManagedWorld,
     >,
+    #[cfg_attr(not(feature = "postgres"), allow(unused_variables))] accounts: Option<
+        mmorpg_game_server::accounts::OidcSettings,
+    >,
+    allowed_origins: Option<game_server::BrowserOriginAllowlist>,
     shutdown_receiver: mpsc::Receiver<()>,
 ) -> Result<(), Box<dyn Error>> {
     let transport_config = MatchHostWebTransportConfig {
@@ -380,7 +498,7 @@ async fn serve_selected_host(
         certificate_pem,
         private_key_pem,
         route_prefix,
-        allowed_origins: None,
+        allowed_origins,
         drain_grace: Duration::from_millis(drain_grace_ms),
     };
     let status_config = MatchHostStatusConfig { port: status_port };
@@ -390,7 +508,7 @@ async fn serve_selected_host(
         if character_directory.is_some() || recovery_directory.is_some() {
             return Err(ConfigError("PostgreSQL persistence cannot be combined with file character/recovery directories".into()).into());
         }
-        if invites.is_none() {
+        if invites.is_none() && accounts.is_none() {
             eprintln!("PostgreSQL persistence selected; character claims are unauthenticated.");
         }
         // Cross-zone handoff (#1139) when this host has a transfer link.
@@ -419,6 +537,7 @@ async fn serve_selected_host(
             reconnect_grace_ticks,
             handoff,
             invites,
+            accounts,
             transport_config,
             status_config,
             shutdown_receiver,
@@ -754,6 +873,17 @@ mod tests {
         assert!(require_claim_acknowledgement(lan, false).is_err());
         assert!(require_claim_acknowledgement(everywhere, false).is_err());
         assert!(require_claim_acknowledgement(lan, true).is_ok());
+    }
+
+    #[test]
+    fn account_hosts_never_accept_development_claims() {
+        assert!(require_account_host(true, false, false, true).is_ok());
+        // Not the file or LAN development host, not beside invitations, never with the
+        // unauthenticated-claim acknowledgement and never for any browser origin.
+        assert!(require_account_host(false, false, false, true).is_err());
+        assert!(require_account_host(true, true, false, true).is_err());
+        assert!(require_account_host(true, false, true, true).is_err());
+        assert!(require_account_host(true, false, false, false).is_err());
     }
 
     #[test]

@@ -4,6 +4,8 @@
 //! input, interface, audio, network or settings of the desktop application.
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod account_characters;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod audio;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod autopilot;

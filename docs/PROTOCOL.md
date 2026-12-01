@@ -525,6 +525,18 @@ Native hosted worlds (#733) retain the existing game-server WebRTC channels, seq
 
 A WebRTC guest instead proves its local Ed25519 key before ticket issuance, bound to authenticated lobby/participant/match. The participant-aware control service translates its claim into the host-assigned character ID, ignoring any supplied ID. Unknown keys require owner approval; revoked keys fail connection revalidation. Character storage/lease acquisition, trusted admission inputs, class checks and save/recovery remain unchanged. Party controls retain family byte `2`. See [native hosted admission](adr/0011-native-hosted-guest-admission.md).
 
+## Account character controls
+
+An account host (#1354, [ADR 0017](adr/0017-account-authentication.md)) answers the capability request `[1, 0]` with `[1, 5]`. Its requests, encoded by `mmorpg_protocol::account` inside game-server's opaque control payload (no zone command, projection, observation or canonical layout change; the protocol ID is unchanged):
+
+| Request | Answer |
+| --- | --- |
+| `[1, 5, ID token ASCII…]` — sign the session in (at most 4000 bytes) | `[1, 5, count u8]` then per character `appearance u8 · level u8 (0 before its first commit) · id length u8 · CharacterId…` |
+| `[1, 6, appearance]` — create a character for the account | `[1, 6, CharacterId…]` (server-assigned) |
+| `[1, 1, appearance, CharacterId…]` — claim one of the account's characters | `[1, 1]` |
+
+A claim reaches character storage only for a signed-in session whose token is still valid, whose account is not revoked or blocked, and whose roster owns the ID with that class. Owner claims `[1, 3, …]` are refused. Refusals carry a reason, never the token.
+
 ## Development character controls
 
 With `MMORPG_CHARACTER_DIR`, the host accepts these application payloads inside the

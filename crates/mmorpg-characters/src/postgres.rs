@@ -33,7 +33,10 @@ use postgres::{Client, GenericClient, Transaction};
 use crate::{CharacterStore, EntryBackend, EntryChange, StoreError};
 
 /// The schema migrations, in order; version `n` is `MIGRATIONS[n - 1]`.
-pub const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_entries.sql")];
+pub const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_entries.sql"),
+    include_str!("../migrations/0002_accounts.sql"),
+];
 
 /// The schema version this build reads and writes.
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
@@ -263,5 +266,193 @@ impl From<mmorpg_postgres::ConnectError> for Failure {
 impl From<std::num::TryFromIntError> for Failure {
     fn from(error: std::num::TryFromIntError) -> Self {
         Self(error.to_string())
+    }
+}
+
+/// The production account rosters (#1354, ADR 0017), in the same database and
+/// schema as the character entries. Roster changes serialize per account under a
+/// row lock; a character ID belongs to one roster row, so ownership is exclusive.
+pub struct PostgresRoster {
+    store: crate::CharacterStore<PostgresEntries>,
+}
+
+impl PostgresRoster {
+    /// Connects like [`PostgresEntries::connect`], refusing a database whose schema
+    /// is not this build's.
+    pub fn connect(url: &str, timeout: Duration) -> Result<Self, StoreError> {
+        Ok(Self {
+            store: crate::CharacterStore::new(PostgresEntries::connect(url, timeout)?),
+        })
+    }
+
+    fn sql<R>(
+        &self,
+        apply: impl FnOnce(&mut Client) -> Result<R, postgres::Error>,
+    ) -> Result<R, crate::RosterError> {
+        apply(&mut self.store.backend().client.borrow_mut()).map_err(|error| backend(error).into())
+    }
+}
+
+fn appearance_class(appearance: i16) -> Result<mmorpg_core::ClassChoice, crate::RosterError> {
+    u32::try_from(appearance)
+        .ok()
+        .and_then(mmorpg_core::ClassChoice::from_appearance)
+        .ok_or_else(|| StoreError::Corrupt("roster class".into()).into())
+}
+
+impl crate::AccountRoster for PostgresRoster {
+    fn status(
+        &mut self,
+        account: &crate::AccountId,
+    ) -> Result<crate::AccountStatus, crate::RosterError> {
+        let row = self.sql(|client| {
+            client.query_opt(
+                "SELECT blocked, revoked_before FROM mmorpg_characters.accounts
+                 WHERE issuer = $1 AND subject = $2",
+                &[&account.issuer(), &account.subject()],
+            )
+        })?;
+        Ok(match row {
+            None => crate::AccountStatus::default(),
+            Some(row) => crate::AccountStatus {
+                blocked: row.get(0),
+                revoked_before: row
+                    .get::<_, Option<i64>>(1)
+                    .map(|seconds| u64::try_from(seconds).unwrap_or(0)),
+            },
+        })
+    }
+
+    fn set_status(
+        &mut self,
+        account: &crate::AccountId,
+        status: crate::AccountStatus,
+    ) -> Result<(), crate::RosterError> {
+        let revoked = status
+            .revoked_before
+            .map(|seconds| i64::try_from(seconds).unwrap_or(i64::MAX));
+        self.sql(|client| {
+            client.execute(
+                "INSERT INTO mmorpg_characters.accounts (issuer, subject, blocked, revoked_before)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (issuer, subject)
+                 DO UPDATE SET blocked = EXCLUDED.blocked, revoked_before = EXCLUDED.revoked_before",
+                &[&account.issuer(), &account.subject(), &status.blocked, &revoked],
+            )
+        })?;
+        Ok(())
+    }
+
+    fn characters(
+        &mut self,
+        account: &crate::AccountId,
+    ) -> Result<Vec<crate::RosterCharacter>, crate::RosterError> {
+        let rows = self.sql(|client| {
+            client.query(
+                "SELECT character_id, appearance FROM mmorpg_characters.account_characters
+                 WHERE issuer = $1 AND subject = $2 ORDER BY slot",
+                &[&account.issuer(), &account.subject()],
+            )
+        })?;
+        rows.into_iter()
+            .map(|row| {
+                let character_id = CharacterId::new(row.get::<_, String>(0))
+                    .map_err(|_| StoreError::Corrupt("roster character ID".into()))?;
+                // The committed profile, read through the store's own rules (TECH-002).
+                let level = self
+                    .store
+                    .committed(&character_id)?
+                    .map(|committed| committed.record.level);
+                Ok(crate::RosterCharacter {
+                    character_id,
+                    class: appearance_class(row.get(1))?,
+                    level,
+                })
+            })
+            .collect()
+    }
+
+    fn create(
+        &mut self,
+        account: &crate::AccountId,
+        character: &CharacterId,
+        class: mmorpg_core::ClassChoice,
+    ) -> Result<(), crate::RosterError> {
+        let appearance = i16::try_from(class.appearance())
+            .map_err(|_| crate::RosterError::Invalid("character class"))?;
+        let mut client = self.store.backend().client.borrow_mut();
+        let mut transaction = client.transaction().map_err(backend)?;
+        let created = (|| -> Result<Result<(), crate::RosterError>, postgres::Error> {
+            transaction.execute(
+                "INSERT INTO mmorpg_characters.accounts (issuer, subject) VALUES ($1, $2)
+                 ON CONFLICT DO NOTHING",
+                &[&account.issuer(), &account.subject()],
+            )?;
+            // Serializes this account's creations.
+            transaction.execute(
+                "SELECT 1 FROM mmorpg_characters.accounts
+                 WHERE issuer = $1 AND subject = $2 FOR UPDATE",
+                &[&account.issuer(), &account.subject()],
+            )?;
+            let count: i64 = transaction
+                .query_one(
+                    "SELECT count(*) FROM mmorpg_characters.account_characters
+                     WHERE issuer = $1 AND subject = $2",
+                    &[&account.issuer(), &account.subject()],
+                )?
+                .get(0);
+            if usize::try_from(count).unwrap_or(usize::MAX) >= crate::MAX_ACCOUNT_CHARACTERS {
+                return Ok(Err(crate::RosterError::Full));
+            }
+            // Never adopt a character stored before (a development or guest claim).
+            let taken = transaction
+                .query_opt(
+                    "SELECT 1 FROM mmorpg_characters.entries WHERE character_id = $1
+                     UNION ALL
+                     SELECT 1 FROM mmorpg_characters.account_characters WHERE character_id = $1",
+                    &[&character.as_str()],
+                )?
+                .is_some();
+            if taken {
+                return Ok(Err(crate::RosterError::Taken));
+            }
+            let slot = i32::try_from(count).unwrap_or(i32::MAX);
+            transaction.execute(
+                "INSERT INTO mmorpg_characters.account_characters
+                   (character_id, issuer, subject, appearance, slot)
+                 VALUES ($1, $2, $3, $4, $5)",
+                &[
+                    &character.as_str(),
+                    &account.issuer(),
+                    &account.subject(),
+                    &appearance,
+                    &slot,
+                ],
+            )?;
+            Ok(Ok(()))
+        })()
+        .map_err(backend)?;
+        created?;
+        transaction.commit().map_err(backend)?;
+        Ok(())
+    }
+
+    fn owner(
+        &mut self,
+        character: &CharacterId,
+    ) -> Result<Option<(crate::AccountId, mmorpg_core::ClassChoice)>, crate::RosterError> {
+        let row = self.sql(|client| {
+            client.query_opt(
+                "SELECT issuer, subject, appearance FROM mmorpg_characters.account_characters
+                 WHERE character_id = $1",
+                &[&character.as_str()],
+            )
+        })?;
+        row.map(|row| {
+            let account = crate::AccountId::new(row.get::<_, String>(0), row.get::<_, String>(1))
+                .map_err(|_| StoreError::Corrupt("roster account".into()))?;
+            Ok((account, appearance_class(row.get(2))?))
+        })
+        .transpose()
     }
 }

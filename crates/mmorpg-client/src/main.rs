@@ -205,6 +205,9 @@ fn main() -> Result<(), ClientError> {
                 let durable = if session.character_service_enabled().await? {
                     let id = match selected.global_id {
                         Some(id) => id,
+                        None if session.account_service().await? => {
+                            session.account_character(&selected.local_id, selected.class).await?
+                        }
                         None => mmorpg_client::online_identity::for_character(
                             &mmorpg_client::roster::config_dir().ok_or("no character configuration directory")?,
                             &selected.local_id,
