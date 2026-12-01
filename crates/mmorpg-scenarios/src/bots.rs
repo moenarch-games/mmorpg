@@ -29,6 +29,8 @@ use units::{EventSpec, UnitSpec, UnitState, event_token};
 
 pub const SCHEMA: &str = "mmorpg.bot-scenario/v1";
 const MAX_TICKS: u64 = 100_000;
+/// How far (yaw units, about 3°) the aim of a held step in may drift before the bot re-aims it.
+const STEP_IN_REAIM_YAW: u16 = 512;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -714,6 +716,9 @@ struct Bot {
     quests: Option<mmorpg_core::QuestSheet>,
     /// The sheets the bot holds (#544); every command acknowledges them, like a real client's.
     sheets: SnapshotDecoder,
+    /// The unit a swing stepped in toward (#1249) and the facing its held step runs along,
+    /// until the bot stands within its stand-off and stops (#1391).
+    stepping_in: Option<(EntityRef, u16)>,
 }
 
 impl Bot {
@@ -758,6 +763,7 @@ pub fn run(scenario: &BotScenario) -> Result<Report, String> {
             previous_sees: Vec::new(),
             previous_status: String::new(),
             quests: None,
+            stepping_in: None,
         })
         .collect();
     let mut runner = Runner {
@@ -811,7 +817,7 @@ impl Runner<'_> {
         );
         let mut next_step = 0;
         for tick in 0..scenario.ticks {
-            let mut stepped = false;
+            let mut stepped = self.follow_step_ins(tick)?;
             while let Some(step) = scenario.steps.get(next_step) {
                 if step.tick != tick {
                     break;
@@ -961,6 +967,8 @@ impl Runner<'_> {
                     Some(facing) => facing,
                     None => self.aim(index, step.entity.as_ref())?,
                 };
+                // The scenario's own movement replaces a step in.
+                self.bots[index].stepping_in = None;
                 (
                     ZoneCommand::Move {
                         forward,
@@ -992,8 +1000,16 @@ impl Runner<'_> {
                     .as_ref()
                     .map(|entity| format!(" entity={entity}"))
                     .unwrap_or_default();
-                // Aimed at a unit beyond its weapon's reach, the bot steps in first (#1249).
-                if step.facing.is_none() && self.beyond_reach(index, step.entity.as_ref())? {
+                // Aimed at a unit beyond its weapon's reach, the bot steps in first (#1249) and
+                // stops once within it ([`Self::follow_step_ins`], #1391).
+                let stepping = match step.facing {
+                    Some(_) => None,
+                    None => self
+                        .resolve_unit(step.entity.as_ref())?
+                        .and_then(|target| Some((target, self.step_in(index, target)?))),
+                };
+                if let Some((target, facing)) = stepping {
+                    self.bots[index].stepping_in = Some((target, facing));
                     (
                         ZoneCommand::Move {
                             forward: 1,
@@ -1183,9 +1199,30 @@ impl Runner<'_> {
                 return Err(format!("{} is not a command", step.action.name()));
             }
         };
+        self.send(
+            index,
+            lease,
+            command,
+            &intent,
+            step.seq,
+            step.connection_epoch,
+        )
+    }
+
+    /// Submits `command` for the bot over its session, at `seq` and `epoch` when a step names
+    /// them, else its next sequence and the lease's epoch; the outcome tag and detail.
+    fn send(
+        &mut self,
+        index: usize,
+        lease: SessionLease,
+        command: ZoneCommand,
+        intent: &str,
+        seq: Option<u32>,
+        epoch: Option<u32>,
+    ) -> Result<(String, String), String> {
         let bot = &mut self.bots[index];
-        let sequence = step.seq.unwrap_or(bot.next_sequence);
-        let epoch = step.connection_epoch.unwrap_or(lease.connection_epoch);
+        let sequence = seq.unwrap_or(bot.next_sequence);
+        let epoch = epoch.unwrap_or(lease.connection_epoch);
         bot.next_sequence = bot.next_sequence.max(sequence.saturating_add(1));
         let payload = encode_acknowledged_command(bot.sheets.revisions(), &encode_command(command));
         let detail = format!("seq={sequence} epoch={epoch}{intent}");
@@ -1847,34 +1884,88 @@ impl Runner<'_> {
         Ok(toward.unwrap_or(me.facing))
     }
 
-    /// Whether the living unit a swing aims at stands beyond the bot's standing strike reach
-    /// with its weapon (#1249: as far as the weapon visibly reaches), so it steps in instead.
-    fn beyond_reach(&self, index: usize, entity: Option<&UnitSpec>) -> Result<bool, String> {
-        let Some(view) = self.bots[index].view.as_ref() else {
-            return Ok(false);
-        };
-        let Some(me) = visible_player(view, view.viewer_id) else {
-            return Ok(false);
-        };
-        let Some(target) = self.resolve_unit(entity)? else {
-            return Ok(false);
-        };
-        let Some(unit) = view.entities.iter().find(|unit| unit.entity() == target) else {
-            return Ok(false);
-        };
+    /// The facing the bot steps along toward the living `target` while it stands beyond its
+    /// standing strike reach with its weapon (#1249: as far as the weapon visibly reaches), the
+    /// last step turned aside so it ends within that reach (#1391); `None` once within it, or
+    /// while either is out of view.
+    fn step_in(&self, index: usize, target: EntityRef) -> Option<u16> {
+        let view = self.bots[index].view.as_ref()?;
+        let me = visible_player(view, view.viewer_id)?;
+        let unit = view.entities.iter().find(|unit| unit.entity() == target)?;
+        if unit.flags.dead {
+            return None;
+        }
         let family = me
             .flags
             .weapon
             .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
-        let reach = mmorpg_core::FamilyMelee::of(family)
-            .chain
-            .iter()
-            .map(|strike| i64::from(strike.reach_units))
-            .min()
-            .unwrap_or(0)
-            - 10;
-        let [dx, dz] = [0, 2].map(|axis| i64::from(unit.position[axis] - me.position[axis]));
-        Ok(!unit.flags.dead && dx * dx + dz * dz > reach * reach)
+        mmorpg_core::approach::step_in_facing(
+            [me.position[0], me.position[2]],
+            [unit.position[0], unit.position[2]],
+            mmorpg_core::FamilyMelee::of(family).step_in_units(),
+        )
+    }
+
+    /// Follows each bot's step in (#1249) before the tick's scripted steps: re-aims it while the
+    /// unit moves, turning the last step aside so it ends within reach, and stops the bot there,
+    /// so it never walks on into the unit (#1391). Whether any bot was sent a command.
+    fn follow_step_ins(&mut self, tick: u64) -> Result<bool, String> {
+        let mut sent = false;
+        for index in 0..self.bots.len() {
+            let Some((target, held)) = self.bots[index].stepping_in else {
+                continue;
+            };
+            let next = self.step_in(index, target);
+            // Whole-unit positions sway the aim a little each tick; it is kept until it turns
+            // further (a turned last step turns more than that).
+            if next.is_some_and(|facing| {
+                facing.wrapping_sub(held).cast_signed().unsigned_abs() <= STEP_IN_REAIM_YAW
+            }) {
+                continue;
+            }
+            self.bots[index].stepping_in = next.map(|facing| (target, facing));
+            let Some(lease) = self.bots[index]
+                .lease
+                .filter(|_| self.bots[index].connected)
+            else {
+                continue;
+            };
+            let facing = next.unwrap_or(held);
+            let state = if next.is_some() {
+                "stepping_in"
+            } else {
+                "stopped"
+            };
+            let command = ZoneCommand::Move {
+                forward: i8::from(next.is_some()),
+                strafe: 0,
+                facing,
+            };
+            let intent = format!(" entity={} facing={facing} {state}", self.unit_name(target));
+            let (tag, detail) = self.send(index, lease, command, &intent, None, None)?;
+            let bot = self.bots[index].name.clone();
+            let ok = tag == "applied";
+            let mut text = format!("t={tick} {bot} step_in -> {tag} {detail}");
+            if !ok {
+                self.report.fail();
+                text.push_str(" FAIL expected applied");
+            }
+            self.report.line(
+                "step",
+                text,
+                json!({
+                    "tick": tick,
+                    "bot": bot,
+                    "action": "step_in",
+                    "outcome": tag,
+                    "detail": detail,
+                    "expected": "applied",
+                    "ok": ok,
+                }),
+            );
+            sent = true;
+        }
+        Ok(sent)
     }
 
     /// The unit a scenario names; a bot must have joined.
