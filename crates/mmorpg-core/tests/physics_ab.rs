@@ -62,9 +62,9 @@ const SCRIPTED: [&str; 12] = [
     "vale-climb",
     "vale-roll",
 ];
-/// The fighting fixtures: their bots step in to their creatures (#1249) and walk into them
-/// head-on, where the engine's character sidesteps (physics-engine C16) and Rapier's controller
-/// stops, so, as in `vale-ogre-brawl`, their players are compared but not bounded; their command
+/// The fighting fixtures: their bots step in to their creatures (#1249), stopping within reach
+/// (#1391), but bodies still meet head-on among chasing creatures and crowding players, where
+/// the engine's character sidesteps (physics-engine C16) and Rapier's controller stops, so, as in `vale-ogre-brawl`, their players are compared but not bounded; their command
 /// outcomes and doors must still agree.
 const FIGHTS: [&str; 3] = ["vale-fights-8", "vale-fights-32", "vale-crowded-fights-64"];
 /// The controllers walk up and down heightfield slopes at slightly different paces (open gap

@@ -95,31 +95,31 @@ fn tables<'a>(table: &'a toml::Table, key: &str) -> Vec<&'a toml::Table> {
         .unwrap_or_default()
 }
 
-/// Whether the living `target` stands beyond `player`'s standing strike reach with its weapon
-/// in the player's projection, as the bot runner judges it before a swing: it steps in instead
-/// (#1249).
-fn beyond_reach(zone: &ZoneSimulation, player: PlayerId, target: Option<EntityRef>) -> bool {
-    let Ok(view) = zone.snapshot_for_player(player) else {
-        return false;
-    };
+/// The facing `player` steps along toward the living `target` while it stands beyond the
+/// player's standing strike reach with its weapon in the player's projection, as the bot runner
+/// steps in before a swing (#1249), its last step turned aside so it ends within reach
+/// (#1391); `None` once within it.
+fn step_in(zone: &ZoneSimulation, player: PlayerId, target: Option<EntityRef>) -> Option<u16> {
+    let view = zone.snapshot_for_player(player).ok()?;
     let at = |entity: EntityRef| view.entities.iter().find(|unit| unit.entity() == entity);
-    let (Some(me), Some(unit)) = (at(EntityRef::Player(player)), target.and_then(at)) else {
-        return false;
-    };
+    let (me, unit) = (at(EntityRef::Player(player))?, at(target?)?);
+    if unit.flags.dead {
+        return None;
+    }
     let family = me
         .flags
         .weapon
         .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
-    let reach = mmorpg_core::FamilyMelee::of(family)
-        .chain
-        .iter()
-        .map(|strike| i64::from(strike.reach_units))
-        .min()
-        .unwrap_or(0)
-        - 10;
-    let [dx, dz] = [0, 2].map(|axis| i64::from(unit.position[axis] - me.position[axis]));
-    !unit.flags.dead && dx * dx + dz * dz > reach * reach
+    mmorpg_core::approach::step_in_facing(
+        [me.position[0], me.position[2]],
+        [unit.position[0], unit.position[2]],
+        mmorpg_core::FamilyMelee::of(family).step_in_units(),
+    )
 }
+
+/// How far (yaw units) a held step in's aim may drift before the bot re-aims it, as the bot
+/// runner's `STEP_IN_REAIM_YAW`.
+const STEP_IN_REAIM_YAW: u16 = 512;
 
 /// The yaw from `player` toward `target` in the player's projection, as the bot runner aims a
 /// swing (#517); the player's own facing while either is out of view.
@@ -1243,6 +1243,8 @@ pub struct Run {
     /// Each bot's player once joined, and its next command sequence.
     players: Vec<Option<PlayerId>>,
     sequences: Vec<u32>,
+    /// Each bot's step in (#1249): the unit and the facing its held step runs along (#1391).
+    stepping_in: Vec<Option<(EntityRef, u16)>>,
     next_player: PlayerId,
     next_step: usize,
     /// Completed ticks.
@@ -1283,6 +1285,7 @@ impl Run {
             workload: workload.clone(),
             players: vec![None; bots],
             sequences: vec![1; bots],
+            stepping_in: vec![None; bots],
             next_player: 1,
             next_step: 0,
             tick: 0,
@@ -1305,6 +1308,7 @@ impl Run {
             workload: self.workload.clone(),
             players: self.players.clone(),
             sequences: self.sequences.clone(),
+            stepping_in: self.stepping_in.clone(),
             next_player: self.next_player,
             next_step: self.next_step,
             tick: self.tick,
@@ -1412,6 +1416,7 @@ impl Run {
             }
             Workload::Bots(scenario) => {
                 let scenario = scenario.clone();
+                self.follow_step_ins();
                 while let Some(step) = scenario.steps.get(self.next_step) {
                     if usize::try_from(step.tick)? != self.tick {
                         break;
@@ -1422,6 +1427,36 @@ impl Run {
             }
         }
         Ok(())
+    }
+
+    /// Follows each bot's step in before the tick's steps, as the bot runner does (#1391):
+    /// re-aims it past [`STEP_IN_REAIM_YAW`] and stops the bot once within reach.
+    fn follow_step_ins(&mut self) {
+        for bot in 0..self.stepping_in.len() {
+            let (Some((target, held)), Some(player)) = (self.stepping_in[bot], self.player(bot))
+            else {
+                continue;
+            };
+            let next = step_in(&self.zone, player, Some(target));
+            if next.is_some_and(|facing| {
+                facing.wrapping_sub(held).cast_signed().unsigned_abs() <= STEP_IN_REAIM_YAW
+            }) {
+                continue;
+            }
+            self.stepping_in[bot] = next.map(|facing| (target, facing));
+            let command = ZoneCommand::Move {
+                forward: i8::from(next.is_some()),
+                strafe: 0,
+                facing: next.unwrap_or(held),
+            };
+            let sequence = self.sequences[bot];
+            self.sequences[bot] += 1;
+            let outcome = match self.zone.apply_command(player, sequence, command) {
+                Ok(()) => "applied".to_owned(),
+                Err(error) => format!("refused: {error}"),
+            };
+            self.outcomes.push(outcome);
+        }
     }
 
     /// The next command sequence of a scripted (non-bot) player.
@@ -1449,11 +1484,15 @@ impl Run {
                 strafe,
                 facing,
                 at,
-            } => ZoneCommand::Move {
-                forward: *forward,
-                strafe: *strafe,
-                facing: self.facing(step.bot, *facing, at.as_ref())?,
-            },
+            } => {
+                // The scenario's own movement replaces a step in.
+                self.stepping_in[step.bot] = None;
+                ZoneCommand::Move {
+                    forward: *forward,
+                    strafe: *strafe,
+                    facing: self.facing(step.bot, *facing, at.as_ref())?,
+                }
+            }
             Action::Jump => ZoneCommand::Jump,
             Action::SelectTarget(unit) => ZoneCommand::SelectTarget(match unit {
                 Unit::None => None,
@@ -1466,8 +1505,15 @@ impl Run {
             Action::Swing { facing, at } => {
                 let player = self.player(step.bot).ok_or("bot has not joined")?;
                 let toward = self.facing(step.bot, *facing, at.as_ref())?;
-                // Aimed at a unit beyond its weapon's reach, the bot steps in first (#1249).
-                if facing.is_none() && beyond_reach(&self.zone, player, self.unit(at.as_ref())) {
+                // Aimed at a unit beyond its weapon's reach, the bot steps in first (#1249) and
+                // stops once within it ([`Self::follow_step_ins`], #1391).
+                let target = self.unit(at.as_ref());
+                let stepping = facing
+                    .is_none()
+                    .then(|| step_in(&self.zone, player, target))
+                    .flatten();
+                if let (Some(target), Some(toward)) = (target, stepping) {
+                    self.stepping_in[step.bot] = Some((target, toward));
                     ZoneCommand::Move {
                         forward: 1,
                         strafe: 0,
