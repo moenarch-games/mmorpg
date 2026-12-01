@@ -340,6 +340,101 @@ fn sink_rocks(g: &TerrainGrid) -> Vec<(&'static str, Affine, f64)> {
         .collect()
 }
 
+/// Metres along Stillwater's waterline between bank stones, and the share of them left out.
+const LAKE_BANK_EVERY: f64 = 1.9;
+const LAKE_BANK_GAPS: f64 = 0.42;
+/// Metres between the candidates for bed stones on its shallow shelf …
+const LAKE_BED_EVERY: f64 = 2.1;
+/// … and the depths (metres) that carry them: down to where the shelf falls away.
+const LAKE_BED_DEPTHS: std::ops::Range<f64> = 0.06..1.6;
+
+/// The boxes of Stillwater's shore talus and its dock, which carry their own stone or planks.
+fn lake_solids(s: &Scenery) -> Vec<mmorpg_core::StaticCollider> {
+    let dock = mmorpg_core::greyhaven_vale::dressing::dock().id;
+    s.collision_surfaces
+        .iter()
+        .filter(|mesh| {
+            mmorpg_core::greyhaven_vale::fort::SHORE_ROCKS.contains(&mesh.id) || mesh.id == dock
+        })
+        .filter_map(|mesh| mesh.bounds().ok())
+        .collect()
+}
+
+/// Whether `(x, z)` (metres) is clear of `solids` and of the shrine cave's cover.
+fn lake_clear(solids: &[mmorpg_core::StaticCollider], x: f64, z: f64) -> bool {
+    let [ux, uz] = [x, z].map(|v| (v * 100.).round() as i32);
+    let mouth = mmorpg_core::greyhaven_vale::shrine::PLAZA.0[0];
+    let cover = ux < mouth + 100 && (uz - mmorpg_core::greyhaven_vale::shrine::CAVE_Z).abs() < 750;
+    !cover
+        && !solids.iter().any(|b| {
+            (ux - b.position[0]).abs() < b.half_extents[0] + 60
+                && (uz - b.position[2]).abs() < b.half_extents[2] + 60
+        })
+}
+
+/// Stillwater's shore (#1343), from the same kit as the watercourses: low stones broken along
+/// its waterline and scattered bed stones and gravel on its shallow shelf, lying flush under the
+/// water, so its edge is no traced ellipse and its shallows show their bed. All presentation:
+/// nothing stands up out of the water to wade through.
+fn lake_shore(out: &mut Vec<Placement>, s: &Scenery, g: &TerrainGrid) {
+    let lake = mmorpg_core::greyhaven_vale::stillwater_lake();
+    let [cx, cz] = lake.centre.map(metres);
+    let [rx, rz] = lake.radii.map(metres);
+    let level = metres(lake.surface);
+    let solids = lake_solids(s);
+    let perimeter =
+        std::f64::consts::PI * (3. * (rx + rz) - ((3. * rx + rz) * (rx + 3. * rz)).sqrt());
+    let count = (perimeter / LAKE_BANK_EVERY) as usize;
+    for i in 0..count {
+        let angle = i as f64 / count as f64 * std::f64::consts::TAU;
+        // A little in or out of the edge, so the stones do not trace it.
+        let reach = 1. + (noise(angle * 9., 0., 1.3, 53810.) - 0.5) * 0.06;
+        let (x, z) = (cx + angle.cos() * rx * reach, cz + angle.sin() * rz * reach);
+        if noise(x, z, 1.7, 53811.) < LAKE_BANK_GAPS || !lake_clear(&solids, x, z) {
+            continue;
+        }
+        let tangent = [-angle.sin() * rx, angle.cos() * rz];
+        let length = tangent[0].hypot(tangent[1]);
+        place(
+            out,
+            pick(BANK, noise(x, z, 2.3, 53812.)),
+            x,
+            surface(g, x, z),
+            z,
+            along([tangent[0] / length, tangent[1] / length]),
+        );
+    }
+    let mut z = cz - rz;
+    while z < cz + rz {
+        let mut x = cx - rx;
+        while x < cx + rx {
+            let (jx, jz) = (
+                x + (noise(x, z, 0.9, 53813.) - 0.5) * LAKE_BED_EVERY,
+                z + (noise(z, x, 0.9, 53814.) - 0.5) * LAKE_BED_EVERY,
+            );
+            let depth = level - surface(g, jx, jz);
+            let inside = lake.contains((jx * 100.).round() as i32, (jz * 100.).round() as i32);
+            // In patches, thicker toward the shore.
+            let chance = noise(jx, jz, 5.5, 53815.) + 0.25 * (1. - depth / LAKE_BED_DEPTHS.end);
+            if inside
+                && LAKE_BED_DEPTHS.contains(&depth)
+                && chance > 0.72
+                && lake_clear(&solids, jx, jz)
+            {
+                let yaw = noise(jx, jz, 3.1, 53816.) * std::f64::consts::TAU;
+                let entry = if noise(jx, jz, 7.3, 53817.) > 0.7 {
+                    pick(BAR, noise(jx, jz, 2.9, 53818.))
+                } else {
+                    pick(BED, noise(jx, jz, 1.3, 53819.))
+                };
+                place(out, entry, jx, surface(g, jx, jz) + 0.01, jz, yaw);
+            }
+            x += LAKE_BED_EVERY;
+        }
+        z += LAKE_BED_EVERY;
+    }
+}
+
 /// Every stone and sink rock on `s`, or none outside Greyhaven.
 #[must_use]
 pub fn placements(s: &Scenery) -> Vec<Placement> {
@@ -373,6 +468,7 @@ pub fn placements(s: &Scenery) -> Vec<Placement> {
         );
     }
     sink(&mut out, &g);
+    lake_shore(&mut out, s, &g);
     out
 }
 

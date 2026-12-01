@@ -571,14 +571,21 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
     for (i, w) in s.water.iter().enumerate() {
         let c = w.centre.map(metres);
         let r = w.radii.map(metres);
+        // Stillwater's bed is its submerged terrain's own ground layers, by depth (#1343,
+        // `ground::weights`), so it follows the basin rather than rings of the ellipse.
+        let ringed =
+            !(s.greyhaven() && w.name == mmorpg_core::greyhaven_vale::stillwater_lake().name);
         // The shore beyond the water's edge is the sand overlay; these rings dress
-        // the actual submerged terrain, even on Stillwater's elevated terrace.
+        // the actual submerged terrain of the other lakes and pools.
         for (outer, inner, col, lift) in [
             (1.02, 0.9, mix(0xcdbb88, 0x4f5a44, 0.35), 0.035),
             (0.9, 0.72, mix(0xcdbb88, 0x4f5a44, 0.7), 0.042),
             (0.72, 0.45, 0x4f5a44, 0.05),
             (0.45, 0., shade(0x4f5a44, 0.85), 0.058),
-        ] {
+        ]
+        .into_iter()
+        .filter(|_| ringed)
+        {
             bed_ellipse(
                 b.global("lake-bed", col),
                 g,

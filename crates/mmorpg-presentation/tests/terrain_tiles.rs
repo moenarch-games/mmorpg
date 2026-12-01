@@ -143,8 +143,8 @@ fn coarse_cliff_faces_keep_rock_detail_on_the_existing_surface() {
 #[test]
 fn lake_beds_follow_the_actual_terrace_instead_of_world_zero() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
+    let stillwater = mmorpg_core::greyhaven_vale::stillwater_lake();
     let mut vertices = 0;
-    let mut raised = false;
     for draw in scene
         .groups
         .iter()
@@ -157,12 +157,15 @@ fn lake_beds_follow_the_actual_terrace_instead_of_world_zero() {
                 (0.03..=0.06).contains(&above_ground),
                 "lake bed at {x},{z} is {above_ground} m above the actual terrain"
             );
-            raised |= y > 5.;
+            // Stillwater's bed is its terrain's own ground layers by depth (#1343), not rings
+            // of its ellipse.
+            #[allow(clippy::cast_possible_truncation)]
+            let inside = stillwater.contains((x * 100.).round() as i32, (z * 100.).round() as i32);
+            assert!(!inside, "a ring of bed dressing in Stillwater at {x},{z}");
             vertices += 1;
         }
     }
-    assert!(vertices > 100, "the lake retains its bed dressing");
-    assert!(raised, "Stillwater's terrace is not at world zero");
+    assert!(vertices > 100, "the other lakes retain their bed dressing");
     let lake = scene
         .water
         .iter()

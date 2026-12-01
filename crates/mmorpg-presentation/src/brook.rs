@@ -499,33 +499,9 @@ pub(crate) fn build(
         (-6.5, 61.),
         (-9.5, 86.),
     ] {
-        reed_clump(b, g, x, z);
-        for j in 0..3 {
-            let y = surface(g, x + j as f64 * 0.12, z);
-            b.global("brook-reeds", 0x84965c).add(
-                &frustum(5, 0.25, true, true, 0.),
-                at(
-                    x + j as f64 * 0.12,
-                    y,
-                    z,
-                    0.018,
-                    0.45 + j as f64 * 0.12,
-                    0.018,
-                ),
-            );
-            b.global("brook-reed-seed-heads", 0x695235).add(
-                &frustum(6, 0.65, true, true, 0.),
-                at(
-                    x + j as f64 * 0.12,
-                    y + 0.45 + j as f64 * 0.12,
-                    z,
-                    0.025,
-                    0.15,
-                    0.025,
-                ),
-            );
-        }
+        reeds(b, g, x, z);
     }
+    stillwater_reeds(b, g);
     banks.colors = banks
         .p
         .iter()
@@ -585,6 +561,65 @@ fn wet_flow(g: &TerrainGrid, shape: &Geometry, start: [f64; 3], end: [f64; 3], l
             surface(g, x, z) < level - 0.02
         })
     })
+}
+
+/// One clump of reeds: its leaves and three stems with seed heads.
+fn reeds(b: &mut Batcher, g: &TerrainGrid, x: f64, z: f64) {
+    reed_clump(b, g, x, z);
+    for j in 0..3 {
+        let y = surface(g, x + j as f64 * 0.12, z);
+        b.global("brook-reeds", 0x84965c).add(
+            &frustum(5, 0.25, true, true, 0.),
+            at(
+                x + j as f64 * 0.12,
+                y,
+                z,
+                0.018,
+                0.45 + j as f64 * 0.12,
+                0.018,
+            ),
+        );
+        b.global("brook-reed-seed-heads", 0x695235).add(
+            &frustum(6, 0.65, true, true, 0.),
+            at(
+                x + j as f64 * 0.12,
+                y + 0.45 + j as f64 * 0.12,
+                z,
+                0.025,
+                0.15,
+                0.025,
+            ),
+        );
+    }
+}
+
+/// Where Stillwater's few reed beds grow (#1343), as angles (degrees) round its ellipse: by the
+/// inflow's mouth, by the outlet's and in the northern shallows between two talus banks.
+const STILLWATER_REED_BEDS: [f64; 3] = [-165., 36., -128.];
+
+/// Stillwater's reeds: a handful of clumps in each of a few beds, rooted in its ankle-deep
+/// margin, so the shore keeps its open views across the water.
+fn stillwater_reeds(b: &mut Batcher, g: &TerrainGrid) {
+    let lake = mmorpg_core::greyhaven_vale::stillwater_lake();
+    let [cx, cz] = lake.centre.map(metres);
+    let [rx, rz] = lake.radii.map(metres);
+    let level = metres(lake.surface);
+    for degrees in STILLWATER_REED_BEDS {
+        let angle = degrees.to_radians();
+        let (bx, bz) = (cx + angle.cos() * rx * 0.96, cz + angle.sin() * rz * 0.96);
+        for clump in 0..7 {
+            let seed = degrees + f64::from(clump) * 13.7;
+            let (x, z) = (
+                bx + (noise(seed, 1., 0.7, 51420.) - 0.5) * 5.,
+                bz + (noise(seed, 2., 0.7, 51421.) - 0.5) * 5.,
+            );
+            let depth = level - surface(g, x, z);
+            let inside = lake.contains((x * 100.).round() as i32, (z * 100.).round() as i32);
+            if inside && (0.02..0.45).contains(&depth) {
+                reeds(b, g, x, z);
+            }
+        }
+    }
 }
 
 /// Folded, arching reed leaves rooted on the same ground as their stems.
