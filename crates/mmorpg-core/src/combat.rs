@@ -1717,6 +1717,8 @@ impl ZoneSimulation {
             };
             self.pay_zone_reward(player_id, key, payout)?;
         }
+        // A rare's kill-experience earners record it in their journals (#1388).
+        self.record_rare(player_id, creature_id)?;
         self.credit_kill(player_id, template, creature_id, generation, flanked)
     }
 

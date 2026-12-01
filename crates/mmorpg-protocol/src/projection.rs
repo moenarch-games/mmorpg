@@ -712,7 +712,7 @@ fn decode_projection(
         .map(|received| crate::sheet::decode_world_sheet(&received.bytes))
         .transpose()?
         .unwrap_or_default();
-    let (waystones, discoveries) = sheet_bytes(Sheet::Waystones)
+    let (waystones, discoveries, rares) = sheet_bytes(Sheet::Waystones)
         .map(|received| crate::sheet::decode_waystone_sheet(&received.bytes))
         .transpose()?
         .unwrap_or_default();
@@ -783,6 +783,7 @@ fn decode_projection(
             mastery,
             waystones,
             discoveries,
+            rares,
         },
         cooldowns: abilities.cooldowns,
         auras: abilities.auras,
@@ -1211,6 +1212,7 @@ pub(crate) mod tests {
                 },
                 waystones: mmorpg_core::WaystoneSet::EMPTY,
                 discoveries: std::collections::BTreeSet::new(),
+                rares: std::collections::BTreeSet::new(),
             },
             cooldowns: vec![
                 Cooldown {
@@ -2484,6 +2486,7 @@ pub(crate) mod tests {
                 mastery: mmorpg_core::WeaponMastery::default(),
                 waystones: mmorpg_core::WaystoneSet::EMPTY,
                 discoveries: std::collections::BTreeSet::new(),
+                rares: std::collections::BTreeSet::new(),
             },
             cooldowns: Vec::new(),
             auras: Vec::new(),

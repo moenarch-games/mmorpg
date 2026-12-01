@@ -192,6 +192,7 @@ impl ZoneSimulation {
     /// comes near ([`Self::wake_resting_creatures`]); visiting it would change nothing.
     pub(crate) fn decide_creatures(&mut self) -> Result<(), ZoneError> {
         self.continue_dens_offscreen()?;
+        self.continue_roams_offscreen()?;
         self.wake_resting_creatures();
         let mut after = None;
         while let Some(id) = self.creatures.next_active(Activity::Decide, after) {
@@ -488,7 +489,13 @@ impl ZoneSimulation {
             None => match self.prowl(id, centre, half)? {
                 None => match self.supply_step(id, centre, half)? {
                     None => match self.crossing_step(id, centre, half)? {
-                        None => self.den_step(id, here, spawn.wander_radius, elapsed),
+                        // A roaming rare (#1388) walks on to its current stop.
+                        None => {
+                            match self.roam_step(id, centre, half, spawn.wander_radius, elapsed)? {
+                                None => self.den_step(id, here, spawn.wander_radius, elapsed),
+                                roam => roam,
+                            }
+                        }
                         raid => raid,
                     },
                     supply => supply,

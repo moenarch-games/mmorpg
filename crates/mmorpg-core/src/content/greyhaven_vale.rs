@@ -69,6 +69,7 @@ pub mod powder_watch;
 pub mod quests;
 pub mod raid;
 pub mod ram;
+pub mod rares;
 pub mod redbrand_patrol;
 pub mod region;
 pub mod residents;
@@ -2540,6 +2541,8 @@ fn content_with_spawns(
             // Who leaves a character's world after its decision (#1019), after the quests.
             .with_departures(quests::departures())?
             .with_caches(discoveries::caches())?
+            // The rare enemies (#1388), after every reserved group.
+            .with_rares(rares::rares())?
             .with_landmarks(landmarks::landmarks())?
             .with_waystones(vec![
                 crate::GREYHAVEN_OUTPOST,

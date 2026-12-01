@@ -83,6 +83,7 @@ mod projection;
 mod pvp;
 mod quest;
 pub mod raid;
+mod rare;
 mod reckoning;
 mod revisioned;
 mod rewards;
@@ -315,6 +316,9 @@ pub use raid::{
     RaidNotice, RaidOutcome, RaidPrep, RaidResolution, RaidSite, RaidState, RaidView,
 };
 pub use ramp::{MAX_RAMPS, Ramp, RampRise};
+pub use rare::{
+    MAX_RARE_TEXT_BYTES, MAX_RARES, MAX_ROAM_STOPS, RareEncounter, RareHabit, RoamRoute, RoamStop,
+};
 pub use reckoning::{Harm, MAX_RECKONING_POOLS, RECKONING_ALLY_RADIUS};
 pub use rewards::{
     DEFAULT_MAX_KNOWN_RECEIPTS, DEFAULT_MAX_TICK_GRANTS, DeferredReward, IncidentFloors,

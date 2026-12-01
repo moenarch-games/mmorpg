@@ -57,6 +57,7 @@ fn zone_at(positions: &[[i32; 3]]) -> ZoneSimulation {
             mastery: mmorpg_core::WeaponMastery::default(),
             practice: Vec::new(),
             caches: std::collections::BTreeSet::new(),
+            rares: std::collections::BTreeSet::new(),
             character: None,
             depths: mmorpg_core::DepthsRecord::default(),
             appearance: mmorpg_core::Appearance::DEFAULT,

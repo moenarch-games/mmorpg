@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "area": "rares",
+  "placements": [
+    {"id":"ironback-wallow","asset":"wolf-den.kit.bedding-patch","position":[-70100,-1343,66150],"yaw":12000,"scale":[1400,1000,1400],"cull":"Near"},
+    {"id":"ironback-bones-1","asset":"wolf-den.kit.bone-scatter","position":[-69600,-1313,65700],"yaw":31000,"scale":[1200,1000,1200],"cull":"Near"},
+    {"id":"ironback-bones-2","asset":"wolf-den.kit.bone-scatter","position":[-68500,-1312,66100],"yaw":7000,"scale":[1000,1000,1000],"cull":"Near"},
+    {"id":"ironback-broken-bow","asset":"discoveries.kit.hunter-clue","position":[-67000,-1294,66400],"yaw":45000,"scale":[1000,1000,1000],"cull":"Near"},
+    {"id":"deserter-north-fire","asset":"discoveries.kit.fire-ring","position":[-46550,66,56120],"yaw":4000,"scale":[1000,1000,1000],"cull":"Near"},
+    {"id":"deserter-north-bedroll","asset":"wolf-den.kit.bedding-patch","position":[-46850,59,56080],"yaw":20000,"scale":[700,1000,700],"cull":"Near"},
+    {"id":"deserter-north-rag","asset":"discoveries.kit.fen-marker","position":[-47000,70,55200],"yaw":38000,"scale":[900,900,900],"cull":"Near"},
+    {"id":"deserter-middle-fire","asset":"discoveries.kit.fire-ring","position":[-52150,41,44920],"yaw":16000,"scale":[1000,1000,1000],"cull":"Near"},
+    {"id":"deserter-middle-bedroll","asset":"wolf-den.kit.bedding-patch","position":[-52450,25,44880],"yaw":52000,"scale":[700,1000,700],"cull":"Near"},
+    {"id":"deserter-middle-rag","asset":"discoveries.kit.fen-marker","position":[-51700,75,44500],"yaw":9000,"scale":[900,900,900],"cull":"Near"},
+    {"id":"deserter-south-fire","asset":"discoveries.kit.fire-ring","position":[-52350,295,31120],"yaw":27000,"scale":[1000,1000,1000],"cull":"Near"},
+    {"id":"deserter-south-bedroll","asset":"wolf-den.kit.bedding-patch","position":[-52650,280,31080],"yaw":61000,"scale":[700,1000,700],"cull":"Near"},
+    {"id":"deserter-south-rag","asset":"discoveries.kit.fen-marker","position":[-53600,197,31200],"yaw":48000,"scale":[900,900,900],"cull":"Near"}
+  ]
+}

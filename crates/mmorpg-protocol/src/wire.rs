@@ -539,6 +539,26 @@ pub(crate) fn decode_caches(
     Ok(caches)
 }
 
+/// Rare enemies recorded in the journal (#1388): `count u16 · count × id u32`, strictly
+/// ascending nonzero IDs; whether content names them is core's to decide.
+pub(crate) fn encode_rares(
+    payload: &mut Vec<u8>,
+    rares: &std::collections::BTreeSet<u32>,
+) -> Result<(), ProtocolError> {
+    encode_u32_set(payload, rares, "too many recorded rares")
+}
+
+pub(crate) fn decode_rares(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<std::collections::BTreeSet<u32>, ProtocolError> {
+    let rares = decode_u32_set(payload, offset, "recorded rares are not ordered IDs")?;
+    if rares.contains(&0) {
+        return Err(ProtocolError::new("recorded rares are not nonzero IDs"));
+    }
+    Ok(rares)
+}
+
 /// A quest ID, never `0`; whether content defines it is the
 /// client's concern.
 pub(crate) fn decode_quest(code: u32) -> Result<QuestId, ProtocolError> {

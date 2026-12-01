@@ -481,6 +481,31 @@ fn templates_follow_the_design_contract() {
                 2600,
                 60000
             ),
+            // The rare enemies (#1388): level 5 elites back after 10 min.
+            (
+                "Ironback",
+                Boar,
+                Aggressive,
+                [5, 5],
+                true,
+                380,
+                0,
+                [8, 13],
+                2600,
+                600000
+            ),
+            (
+                "Redbrand Deserter",
+                Redbrand,
+                Aggressive,
+                [5, 5],
+                true,
+                400,
+                0,
+                [8, 14],
+                2600,
+                600000
+            ),
         ]
     );
     let wolf = content
@@ -674,6 +699,10 @@ fn spawns_populate_their_subzones() {
         ((wilds::SOUTHWOOD, "Forest Lynx"), 3),
         // The Southwood Stags (#997) in the western meadow.
         ((wilds::SOUTHWOOD, "Southwood Stag"), 2),
+        // The rare enemies (#1388): Ironback in its rock hollow, the Deserter at the Westwood
+        // Track's northern camp, inside Southwood's traced area.
+        ((wilds::SOUTHWOOD, "Ironback"), 1),
+        ((wilds::SOUTHWOOD, "Redbrand Deserter"), 1),
         // The Marsh Adders (#990) in Adder Hollow.
         ((greyhaven_vale::vale::EASTWATER_FEN, "Marsh Adder"), 3),
         ((wilds::CROWN_FOOTHILLS, "Timber Wolf"), 6),

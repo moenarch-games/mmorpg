@@ -144,7 +144,7 @@ const SHORTSWORD: ItemId = ItemId::new(3);
 const SPEAR: ItemId = ItemId::new(23);
 
 /// Every variant and named item, in stable item order.
-pub const ITEM_FINDS: [ItemFind; 5] = [
+pub const ITEM_FINDS: [ItemFind; 7] = [
     ItemFind {
         item: ItemId::new(24),
         base: Some(SHORTSWORD),
@@ -191,6 +191,25 @@ pub const ITEM_FINDS: [ItemFind; 5] = [
         trait_: Some(ItemTrait::Recovery { percent: 15 }),
         named: Some(NamedWeapon::HollowpineHunter),
         source: "Forged at the Outpost smithy from ridge iron, with a boar-hide grip and tusk lugs",
+    },
+    // The rare enemies' pieces (#1388): only their own encounter drops them.
+    ItemFind {
+        item: ItemId::new(56),
+        base: None,
+        weight: 0,
+        quality: ItemQuality::Named,
+        trait_: None,
+        named: None,
+        source: "Cut from Ironback's scarred bristle-hide, its tusk-scraped mantle still on it",
+    },
+    ItemFind {
+        item: ItemId::new(57),
+        base: None,
+        weight: 0,
+        quality: ItemQuality::Named,
+        trait_: None,
+        named: None,
+        source: "The Redbrand Deserter's cowl, its band red faded to rust on the forest trails",
     },
 ];
 
@@ -301,7 +320,8 @@ mod tests {
                     find.quality,
                     ItemQuality::Named | ItemQuality::Crafted
                 ));
-                assert!(find.named.is_some());
+                // Only a named weapon has its own model; named armour wears library garments.
+                assert!(find.named.is_some() || template.weapon.is_none());
             }
         }
     }

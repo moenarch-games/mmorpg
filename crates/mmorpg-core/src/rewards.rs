@@ -81,6 +81,10 @@ pub enum RewardKey {
     CartDefence {
         incident: u32,
     },
+    /// A rare enemy recorded in the journal (#1388): once per rare and character.
+    Rare {
+        rare: u32,
+    },
 }
 impl RewardKey {
     #[must_use]
@@ -116,7 +120,8 @@ impl RewardKey {
             | Self::RaidDefence { .. }
             | Self::Discovery { .. }
             | Self::Cache { .. }
-            | Self::CartDefence { .. } => None,
+            | Self::CartDefence { .. }
+            | Self::Rare { .. } => None,
         }
     }
     pub fn validate(self) -> Result<(), ZoneError> {
@@ -138,6 +143,7 @@ impl RewardKey {
                 Err(ZoneError::new("invalid reward raid incident"))
             }
             Self::Cache { cache: 0 } => Err(ZoneError::new("invalid reward cache")),
+            Self::Rare { rare: 0 } => Err(ZoneError::new("invalid reward rare")),
             _ => Ok(()),
         }
     }

@@ -118,6 +118,8 @@ pub struct ZoneContent {
     depths_site: Option<crate::DepthsSite>,
     /// Wildlife dens and their packs' home ranges (#912).
     dens: Vec<crate::WildlifeDen>,
+    /// Rare enemies (#1388), in ID order.
+    rares: Vec<crate::RareEncounter>,
     /// Optional discovery caches (#913), in ID order.
     caches: Vec<crate::DiscoveryCache>,
     /// Quest evidence spots (#1019), in ID order.
@@ -303,6 +305,7 @@ impl ZoneContent {
             depths_threshold: None,
             depths_site: None,
             dens: Vec::new(),
+            rares: Vec::new(),
             caches: Vec::new(),
             evidence: Vec::new(),
             loads: Vec::new(),
@@ -387,6 +390,7 @@ impl ZoneContent {
             depths_threshold: None,
             depths_site: None,
             dens: Vec::new(),
+            rares: Vec::new(),
             caches: Vec::new(),
             evidence: Vec::new(),
             loads: Vec::new(),
@@ -1897,8 +1901,117 @@ impl ZoneContent {
         &self.dens
     }
 
-    fn compute_fingerprint(&self) -> u64 {
+    /// Adds rare enemies (#1388), after every reserved group: each has a unique nonzero ID, short
+    /// texts and a creature spawn of its own in no den, raid, depths site, hunt or cart; a
+    /// wandering rare's route has stops of positive length where its body stands clear of static
+    /// colliders.
+    pub fn with_rares(mut self, mut rares: Vec<crate::RareEncounter>) -> Result<Self, ZoneError> {
+        rares.sort_by_key(|rare| rare.id);
+        if rares.len() > crate::MAX_RARES
+            || rares.first().is_some_and(|rare| rare.id == 0)
+            || rares.windows(2).any(|pair| pair[0].id == pair[1].id)
+        {
+            return Err(ZoneError::new("rare IDs must be unique and nonzero"));
+        }
+        for (index, rare) in rares.iter().enumerate() {
+            let short = |text: &str| !text.is_empty() && text.len() <= crate::MAX_RARE_TEXT_BYTES;
+            if rare.name.len() > MAX_UNIT_NAME_BYTES
+                || ![&rare.name, &rare.rumour, &rare.entry]
+                    .into_iter()
+                    .all(|text| short(text))
+            {
+                return Err(ZoneError::new(
+                    "a rare needs a short name, rumour and entry",
+                ));
+            }
+            let spawn = self
+                .creature_spawn(rare.creature)
+                .ok_or_else(|| ZoneError::new("a rare is not a creature spawn"))?;
+            let creature = rare.creature;
+            if rares[..index]
+                .iter()
+                .any(|other| other.creature == creature)
+                || self.is_raider(creature)
+                || self.is_depths_creature(creature)
+                || self.is_hunt_beast(creature)
+                || self.is_cart_bandit(creature)
+                || self
+                    .dens
+                    .iter()
+                    .any(|den| den.pack.contains(&creature) || den.prey.contains(&creature))
+            {
+                return Err(ZoneError::new("a creature belongs to two groups"));
+            }
+            if let Some(route) = rare.route() {
+                if route.stops.is_empty()
+                    || route.stops.len() > crate::MAX_ROAM_STOPS
+                    || route.stops.iter().any(|stop| stop.ticks == 0)
+                {
+                    return Err(ZoneError::new(
+                        "a roaming rare needs stops of positive length",
+                    ));
+                }
+                let half = self
+                    .creature_template(spawn.template)
+                    .map(|template| template.half_extents)
+                    .ok_or_else(|| ZoneError::new("a rare has no template"))?;
+                for stop in &route.stops {
+                    validate_unit_body(&self.definition, standing_body(stop.at, half), &[], &[])?;
+                }
+            }
+        }
+        self.rares = rares;
+        self.fingerprint = self.compute_fingerprint();
+        Ok(self)
+    }
+
+    /// Rare enemies (#1388), in ID order.
+    #[must_use]
+    pub fn rares(&self) -> &[crate::RareEncounter] {
+        &self.rares
+    }
+
+    /// The rare encounter `creature` is, if any.
+    #[must_use]
+    pub fn rare_of(&self, creature: CreatureId) -> Option<&crate::RareEncounter> {
+        // Most zones hold no rare: every creature's question ends here.
+        if self.rares.is_empty() {
+            return None;
+        }
+        self.rares.iter().find(|rare| rare.creature == creature)
+    }
+
+    fn compute_rare_fingerprint(&self) -> u64 {
         let fingerprint = self.compute_crossing_fingerprint();
+        if self.rares.is_empty() {
+            return fingerprint;
+        }
+        let mut hash = Fnv1a::new();
+        hash.bytes(b"mmorpg.zone-content/rares-v1");
+        hash.u64(fingerprint);
+        hash.len(self.rares.len());
+        for rare in &self.rares {
+            hash.u32(rare.id);
+            hash.text(&rare.name);
+            hash.u32(rare.creature.get());
+            hash.text(&rare.rumour);
+            hash.text(&rare.entry);
+            match rare.route() {
+                None => hash.len(0),
+                Some(route) => {
+                    hash.len(route.stops.len());
+                    for stop in &route.stops {
+                        hash.i32s(&stop.at);
+                        hash.u32(stop.ticks);
+                    }
+                }
+            }
+        }
+        hash.finish()
+    }
+
+    fn compute_fingerprint(&self) -> u64 {
+        let fingerprint = self.compute_rare_fingerprint();
         let Some(rewind) = self.hit_rewind else {
             return fingerprint;
         };

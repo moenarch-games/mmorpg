@@ -41,7 +41,7 @@ pub struct ItemTemplate {
 /// Starter catalog, in stable ID order. Equippable items stack to one;
 /// consumable effects, prices and loot tables are separate rules. Quest
 /// items are plain bag items that quest content names as collect objectives.
-pub const ITEM_CATALOG: [ItemTemplate; 55] = [
+pub const ITEM_CATALOG: [ItemTemplate; 57] = [
     ItemTemplate {
         id: ItemId::new(1),
         name: "Torn Fur",
@@ -570,6 +570,34 @@ pub const ITEM_CATALOG: [ItemTemplate; 55] = [
         slot: None,
         weapon: None,
         stats: ItemStats::NONE,
+    },
+    // The rare enemies' named equipment (#1388, Atlas 5.3.i1388): distinctive pieces of a
+    // level 5 elite's worth, good to wear without outclassing the crafted and quest gear.
+    ItemTemplate {
+        id: ItemId::new(56),
+        name: "Ironback Hide Jerkin",
+        max_stack: 1,
+        slot: Some(EquipmentSlot::Chest),
+        weapon: None,
+        stats: ItemStats {
+            stamina: 3,
+            strength: 2,
+            agility: 0,
+            intellect: 0,
+        },
+    },
+    ItemTemplate {
+        id: ItemId::new(57),
+        name: "Deserter's Faded Cowl",
+        max_stack: 1,
+        slot: Some(EquipmentSlot::Head),
+        weapon: None,
+        stats: ItemStats {
+            stamina: 2,
+            strength: 1,
+            agility: 2,
+            intellect: 0,
+        },
     },
 ];
 
