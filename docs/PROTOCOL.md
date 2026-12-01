@@ -990,4 +990,4 @@ New option codes append, so every saved code keeps its meaning (Atlas 5.1.i1373)
 
 - **Record:** schema `0xf97c`. Records of the previous schema `0x8c0e` load clean-shaven with brows in the hair colour, their hair, colour, face, physique and progress kept.
 - **Looks sheet:** still 11 bytes per look: player ID (`u32`), the hair byte (style code in the low five bits, colour code in the high three), the facial hair byte (option in the low nibble, its colour code in the high nibble), the face byte (face, eyes, nose and mouth option codes two bits each from the low bits) and the four morphs.
-- The canonical player and `CustomizeAppearance` carry the extended look; layout and fixtures were re-recorded, so the protocol ID changed.
+- The canonical player and `CustomizeAppearance` carry the extended look; layout and fixtures were re-recorded, so the protocol ID changed. A stopped world's checkpoint of the previous ID (`e205cd`) is converted by the upgrade step: `PREVIOUS_LAYOUTS` reads its players' looks clean-shaven with brows in the hair colour (fixture `fixtures/persistence/greyhaven-e205cd/`, recorded on that release); `365e56` stays readable too.
