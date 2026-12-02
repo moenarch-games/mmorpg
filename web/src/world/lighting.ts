@@ -200,6 +200,7 @@ export class GreyhavenLighting {
   /** The graphics preset's shadow profile (#1383), resolved against the drawing context at the next frame. */
   #quality: QualityProfile = "high";
   #resolved: ResolvedQuality | null = null;
+  #resolvedContext: WebGL2RenderingContext | null = null;
   /** `SUN_SHADOWS` within the resolved profile's cascades. */
   #sunShadows: SunShadows = SUN_SHADOWS;
 
@@ -235,12 +236,21 @@ export class GreyhavenLighting {
     return this.#resolved;
   }
 
-  /** Resolves the profile against `renderer`'s context; a new map size needs a new `Lighting`. */
+  /**
+   * Resolves the profile against `renderer`'s context; a new map size needs a new `Lighting`. Only a live context
+   * answers: a lost one reports no texture limit, which would size every shadow map at zero. The resolution holds
+   * while the context it read lives.
+   */
   #resolveQuality(renderer: THREE.WebGLRenderer): void {
     const luts = this.#luts;
     let lighting = this.#lighting;
-    if (this.#resolved || !lighting || !luts) return;
-    const resolved = resolveQuality(this.#quality, webgl2Capabilities(renderer.getContext() as WebGL2RenderingContext));
+    if (!lighting || !luts || (this.#resolved && this.#resolvedContext?.isContextLost() === false)) return;
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    if (gl.isContextLost()) return;
+    const capabilities = webgl2Capabilities(gl);
+    if (!(capabilities.maxTextureSize > 0)) return;
+    this.#resolvedContext = gl;
+    const resolved = resolveQuality(this.#quality, capabilities);
     const sizes = lightingOptions(resolved);
     if (sizes.shadowMapSize !== lighting.shadowMapSize || sizes.pointShadowMapSize !== lighting.pointShadowMapSize) {
       lighting.dispose();
