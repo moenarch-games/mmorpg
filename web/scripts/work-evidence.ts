@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame` and `scenery-decode`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-draws`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame` and `scenery-decode`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -26,6 +26,8 @@ const { sceneMatrixFrames } = await import("../tests/support/work/scene-matrix-f
 const { heldItemFrames } = await import("../tests/support/work/unit-held-items");
 const { unitPoseFrames } = await import("../tests/support/work/unit-pose");
 const { kitRestFrames } = await import("../tests/support/work/kit-rest-frames");
+const { skinDraws } = await import("../tests/support/work/skin-draws");
+const { grassDraws } = await import("../tests/support/work/grass-draws");
 const { hudTextReadsPerProjection } = await import("../tests/support/work/hud-texts");
 const { panelViewReadsPerProjection } = await import("../tests/support/work/panel-views");
 const { greyhavenScenery, warmSceneryFrames } = await import("../tests/support/work/scenery-frame");
@@ -99,6 +101,14 @@ const MEASUREMENTS: Record<string, Measure> = {
   "kit-rest-frames": (point) => {
     const { emptyMeshes, drawnMeshes } = kitRestFrames(at(point, "levels"), 16);
     return { largest_rest_frame_empty_meshes: emptyMeshes, largest_rest_frame_drawn_meshes: drawnMeshes };
+  },
+  "ambient-skin-draws": (point) => {
+    const { meshesPerAnimal, materialsPerSpecies, skeletonsPerAnimal } = skinDraws(at(point, "materials"));
+    return { meshes_per_animal: meshesPerAnimal, materials_per_species: materialsPerSpecies, skeletons_per_animal: skeletonsPerAnimal };
+  },
+  "grass-draws": (point) => {
+    const { meshes, meshesPerHundredCells } = grassDraws(at(point, "clumps"));
+    return { drawn_meshes: meshes, drawn_meshes_per_hundred_cells: meshesPerHundredCells };
   },
   "projection-rules": (point) => ({ view_deserialisations: ingestedRuleReads(at(point, "ticks")).deserialisations }),
   "page-frame": (point) => {
