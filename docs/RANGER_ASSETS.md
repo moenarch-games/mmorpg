@@ -76,6 +76,26 @@ frame. Not yet published: female fits of the straight hair kit styles, more styl
 hair (asset-tooling #856) would add rows to the catalogue; the man's body has no textured
 eyebrow or stubble variants beyond the two shades.
 
+### Face detail (#1372)
+
+`mmorpg_presentation::units::face` reads what each body's published `humanoid-appearance`
+(asset-tooling #854, #855) declares for the durable face detail (Atlas 5.1.i1372); both bodies
+publish the same set:
+
+| Descriptor | Drawn as |
+| --- | --- |
+| `face.controls` (25 besides the jaw's width and projection) | each control's `lower` or `upper` morph target on `face.nodes` (head, eyes, brows) by how far it leaves 0.5 |
+| `face.presets` | editor shortcuts that set controls and face options; never recorded |
+| `complexion.skinTone` over `skinTones.tones` | the base colour factor between the six stops (fair … deep) multiplying the skin materials; 0.2, the light tone, is the authored skin |
+| `complexion.irises` (`skin.complexion`) | the option material's base colour map on `MI_Eyes`; brown is the eye's own |
+| `ages` | the age option's morphs on the head and brows and the beards that follow (`followers`); the man's painted age skin (`headSkins`, with or without stubble), the woman's wrinkle overlay |
+| `complexion.overlays` (`skin.complexion`) | the head's base colour times `mix(1, overlay / neutral, weight)` per mark, in linear light |
+
+The native client draws the head with a texture of its painted skin and marks sampled per fragment
+(one cached upload per distinct head), the rest of the body baked into vertex colours as before; the
+browser multiplies the marks into the lit head material. The beards carry no face control targets,
+so they follow the age but not the jaw or chin sliders.
+
 ## Browser
 
 ### Player physique (#635)

@@ -6,6 +6,7 @@ import type { ShownUnits } from "./world-source";
 import type { SoundOps } from "./world-sound";
 import type { Color } from "./scenery";
 import { freeHandle } from "./zone-lifecycle";
+import type { FaceDetailSave } from "./wasm-runtime";
 
 /**
  * The shared unit presentation (#184): `mmorpg-presentation` draws procedural players,
@@ -175,6 +176,8 @@ export type UnitLook = {
   face: Readonly<Record<string, string>>;
   /** The cosmetic morphs by canonical key, normalized to [0, 1] with 0.5 neutral. */
   physique: Readonly<Record<string, number>>;
+  /** The skin tone and face detail (#1372): the default face for a player beyond the viewer's nearest. */
+  detail: FaceDetailSave;
 };
 
 /** A caster clip's `cast.channelJoint` and `cast.channelPoint` (asset-tooling #420). */
@@ -227,6 +230,8 @@ export type ViewerLook = {
   face?: Readonly<Record<string, string>>;
   /** The viewer's cosmetic morphs (#635, #1370): key to its value in [0, 1]; absent draws the average body. */
   physique?: Readonly<Record<string, number>>;
+  /** The viewer's skin tone and face detail (#1372); absent draws the default face. */
+  detail?: FaceDetailSave;
 };
 
 /**
@@ -752,15 +757,16 @@ export class SharedUnits {
   }
 
   /**
-   * A player's look (`PlayerLook::key`, #1371, #1373), `body;hair;tint;feature=option,…;morph=value,…;facial;facial
-   * tint`, parsed once per interned string.
+   * A player's look (`PlayerLook::key`, #1371, #1373, #1372), `body;hair;tint;feature=option,…;morph=value,…;facial;
+   * facial tint;skin tone;iris;age;control=value,…;mark=strength,…`, parsed once per interned string.
    */
   #look(id: number): UnitLook {
     let look = this.#looks.get(id);
     if (!look) {
-      const [body, hair, tint, face, morphs, facial = "-", facialTint = tint] = this.#strings[id]!.split(";") as
-        [string, string, string, string, string, string?, string?];
-      const pairs = (text: string) => text.split(",").map((pair) => pair.split("=") as [string, string]);
+      const [body, hair, tint, face, morphs, facial = "-", facialTint = tint, tone, iris, age, controls = "", marks = ""] =
+        this.#strings[id]!.split(";") as [string, string, string, string, string, string?, string?, string?, string?, string?, string?, string?];
+      const pairs = (text: string) => text === "" ? [] : text.split(",").map((pair) => pair.split("=") as [string, string]);
+      const values = (text: string) => Object.fromEntries(pairs(text).map(([key, value]) => [key, Number(value)]));
       look = {
         sex: body.endsWith(".female") ? "female" : "male",
         hair: {
@@ -768,7 +774,11 @@ export class SharedUnits {
           facial: facial === "-" ? null : facial, facialColor: facialTint.slice("tint.".length),
         },
         face: Object.fromEntries(pairs(face)),
-        physique: Object.fromEntries(pairs(morphs).map(([key, value]) => [key, Number(value)])),
+        physique: values(morphs),
+        detail: {
+          ...(tone === undefined ? {} : { skinTone: Number(tone) }), ...(iris ? { iris } : {}), ...(age ? { age } : {}),
+          controls: values(controls), marks: values(marks),
+        },
       };
       this.#looks.set(id, look);
     }

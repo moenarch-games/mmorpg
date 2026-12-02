@@ -288,9 +288,51 @@ export async function customizePhysique(characters: LocalCharacters, characterId
  * Ids the catalogue does not know read as that part's default.
  */
 export function appearanceFromSave(hair: string, hairColor: string, face: Readonly<Record<string, string>>, physique: readonly number[],
-  facialHair = "clean-shaven", facialHairColor = "hair"): Uint8Array {
+  facialHair = "clean-shaven", facialHairColor = "hair", detail: FaceDetailSave | null = null): Uint8Array {
   return generated.appearanceFromSave(hair, hairColor, JSON.stringify(face), Uint16Array.from(physique), facialHair,
-    facialHairColor === "hair" ? undefined : facialHairColor);
+    facialHairColor === "hair" ? undefined : facialHairColor, detail === null ? undefined : JSON.stringify(detail));
+}
+
+/**
+ * A saved face detail (#1372, `mmorpg-wasm`'s `face_detail`): the skin tone in [0, 1], the iris and age keys, each
+ * face control's value in [0, 1] (0.5 neutral) and each mark's strength in [0, 1]. Missing values are their defaults.
+ */
+export type FaceDetailSave = {
+  skinTone?: number; iris?: string; age?: string;
+  controls?: Readonly<Record<string, number>>; marks?: Readonly<Record<string, number>>;
+};
+
+/** One face editor option (#1372): a stable key and the descriptor's label (marks also their overlay group). */
+export type FaceEditorOption = { id: string; label: string; group?: string };
+/**
+ * What a player body's face offers the editor (#1372, `units::face::editor_options`, shared with the native editor of
+ * #1374): its controls, the skin tone's stops, irises, ages, marks and authored presets. A capability it lacks is absent.
+ */
+export type FaceEditorOptions = {
+  controls: FaceEditorOption[];
+  skinTone: { stops: { id: string; label: string; factor: number[] }[]; default: number } | null;
+  irises: FaceEditorOption[]; ages: FaceEditorOption[]; marks: FaceEditorOption[];
+  presets: { id: string; label: string; controls: Record<string, number>; features: Record<string, string> | null }[];
+};
+
+/** The face editor's options of a body's `humanoid-appearance`; call after the module loaded. */
+export function faceEditorOptions(appearance: unknown): FaceEditorOptions {
+  return JSON.parse(generated.faceEditorOptions(JSON.stringify(appearance))) as FaceEditorOptions;
+}
+
+/**
+ * What a player body draws for a saved face detail (#1372, `units::face`, as the native client draws it): control and
+ * age morph weights, the painted skin's age, the complexion overlays over the head material, the skin tone and the iris.
+ * `appearance` is the body's `humanoid-appearance` JSON text.
+ */
+export type FaceDetailLook = {
+  morphs: Record<string, number>; ageSkin: string;
+  overlays: { material: string; weight: number }[]; overlayMaterial: string | null; neutral: number | null;
+  tone: { factor: [number, number, number]; materials: string[] } | null;
+  iris: { material: string; option: string } | null;
+};
+export function faceLook(appearance: string, detail: FaceDetailSave): FaceDetailLook {
+  return JSON.parse(generated.faceLook(appearance, JSON.stringify(detail))) as FaceDetailLook;
 }
 
 /** One editor option of the shared appearance capability metadata (#1373, `units::hair::editor_options`). */

@@ -28,6 +28,7 @@ import {
   saveCharacter,
   type CharacterAppearance,
 } from "./character-customization";
+import { FaceDetailEditor } from "./face-detail-editor";
 import {
   MAX_CHARACTER_SLOTS,
   PREVIEW_CHARACTER,
@@ -216,6 +217,16 @@ let faceFeatures: readonly FaceFeature[] | null | undefined;
 let faceSelects: { feature: FaceFeature; select: HTMLSelectElement }[] = [];
 /** Frames the preview on the head so eyes, nose and mouth read (#411). */
 let previewCloseUp = false;
+/**
+ * The face detail editor (#1372): a drag previews on the picker figure, a settled change is kept like every other
+ * appearance choice; a preset also picks its face feature options.
+ */
+const faceDetailEditor = new FaceDetailEditor(requireElement<HTMLElement>("#face-detail"), {
+  preview: (detail) => { characterAppearance = { ...characterAppearance, detail }; },
+  commit: (detail, change, features) => applyAppearance({
+    ...characterAppearance, detail, ...(features ? { face: { ...characterAppearance.face, ...features } } : {}),
+  }, change),
+});
 const worldUi = [...document.querySelectorAll<HTMLElement>("[data-world-ui]")];
 
 // A transparent canvas: the CSS sky shows through behind the world. Everything is lit and drawn through
@@ -919,6 +930,7 @@ function syncAppearanceButtons(): void {
   mark(hairColorButtons, (button) => button.dataset.hairColor === characterAppearance.hairColor);
   mark(facialHairButtons, (button) => button.dataset.facialHair === characterAppearance.facialHair);
   mark(facialHairColorButtons, (button) => button.dataset.facialHairColor === characterAppearance.facialHairColor);
+  faceDetailEditor.sync(characterAppearance.detail);
   for (const { feature, select } of faceSelects) {
     select.value = faceOptionId(feature, characterAppearance.face);
   }
@@ -1018,7 +1030,7 @@ function lookBytes(appearance: CharacterAppearance, values?: readonly number[] |
   if (!physique) { return null; }
   try {
     return appearanceFromSave(appearance.hair, appearance.hairColor, appearance.face, values ?? physique.editor.savedValues,
-      appearance.facialHair, appearance.facialHairColor);
+      appearance.facialHair, appearance.facialHairColor, appearance.detail);
   } catch (error) {
     console.warn("The saved look could not be read; the record keeps its own.", error);
     return null;
@@ -1787,6 +1799,7 @@ function renderSelection() {
   physique?.editor.setCapabilities(worldView.physiqueControls(look.sex), look.sex === "female", worldView.appearanceOptions(look.sex)?.knight ?? false);
   const features = worldView.faceFeatures(look.sex);
   if (faceFeatures !== features && features !== undefined) { showFaceFeatures(features, look.sex === "female"); }
+  faceDetailEditor.show(worldView.appearanceOptions(look.sex)?.face, characterAppearance.detail);
   if (drawable) {
     // Hidden, the prebuilt entry view's nodes and batches stay with the renderer instead of being evicted (#855).
     const kept = worldView.selectionKept();
@@ -1855,7 +1868,7 @@ function viewerLook(preview = false): ViewerLook {
   return {
     classId: character.classId, sex: character.sex, headwear: characterAppearance.hat === "none" ? null : characterAppearance.hat,
     hair: characterAppearance.hair, hairColor: characterAppearance.hairColor, face: characterAppearance.face,
-    facialHair: characterAppearance.facialHair, facialHairColor: characterAppearance.facialHairColor,
+    facialHair: characterAppearance.facialHair, facialHairColor: characterAppearance.facialHairColor, detail: characterAppearance.detail,
     ...(values ? { physique: physiqueLook(physique!.model, values) } : {}),
   };
 }
