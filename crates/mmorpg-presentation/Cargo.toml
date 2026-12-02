@@ -20,5 +20,17 @@ postcard = { version = "=1.1.3", default-features = false, features = ["alloc"] 
 # The procedural Ranger fallback normalizes the checked-in asset-tooling archer OBJ.
 tobj = { version = "=4.0.5", default-features = false, features = ["use_f64"] }
 
+# The gameplay geometry export (#1434) reads the shared camera rules and the protocol id, and
+# hashes its bytes; an example, so the library links none of them.
+[dev-dependencies]
+mmorpg-client-model.workspace = true
+mmorpg-protocol.workspace = true
+sha2 = "=0.11.1"
+
+# The gameplay geometry exporter checks itself against the zone's values in `cargo test`.
+[[example]]
+name = "export-gameplay-geometry"
+test = true
+
 [lints]
 workspace = true
