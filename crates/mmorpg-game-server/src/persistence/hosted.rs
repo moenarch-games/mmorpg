@@ -45,6 +45,9 @@ type StoreReply<T> = Reply<Result<T, StoreError>>;
 /// before it is refused (#1139): the live host freezes the player through a
 /// host input, which a tick already captured does not have yet.
 const BEGIN_WAIT_TICKS: u32 = 64;
+/// At most this many queued claims share one lease transaction (#1449), which keeps
+/// the transaction short.
+const MAX_CLAIM_GROUP: usize = 64;
 
 pub(crate) struct ClaimedCharacter {
     pub acquired: Acquired,
@@ -836,36 +839,123 @@ impl State {
         id: CharacterId,
         player: game_server::PlayerId,
     ) -> Result<ClaimedCharacter, StoreError> {
+        let acquired = match self.bound(&id, player)? {
+            Some(acquired) => acquired,
+            None => {
+                let holder = self.holder();
+                self.journal
+                    .characters(|store| store.acquire(&id, holder))?
+            }
+        };
+        self.admit(id, player, acquired)
+    }
+    /// What `claim` finds before the store: the lease the player already holds, or
+    /// the one a completed handoff left here (`Some`), or `None` when the store must
+    /// grant it. Refuses a character or player bound to someone else, or in transit.
+    fn bound(
+        &self,
+        id: &CharacterId,
+        player: game_server::PlayerId,
+    ) -> Result<Option<Acquired>, StoreError> {
         self.ensure_authority()
             .map_err(|cause| StoreError::Backend(cause.to_string()))?;
-        let holder = self.holder();
         if self
             .bindings
-            .get(&id)
+            .get(id)
             .is_some_and(|binding| binding.player != player)
             || self.bindings.values().any(|binding| {
-                binding.player == player && binding.acquired.lease.character_id != id
+                binding.player == player && binding.acquired.lease.character_id != *id
             })
         {
-            return Err(StoreError::Leased(holder));
+            return Err(StoreError::Leased(self.holder()));
         }
         // A character between zones is nobody's to admit until its handoff settles.
         if let Some(transfer) = self
             .bindings
-            .get(&id)
+            .get(id)
             .and_then(|binding| binding.transit.transfer())
         {
             return Err(StoreError::HandoffPending(transfer));
         }
-        let acquired = if let Some(binding) = self.bindings.get(&id) {
-            binding.acquired.clone()
-        } else if let Some(arrival) = self.arrivals.get(&id) {
-            // The completed handoff already leased it here, with the transfer's record.
-            arrival.clone()
+        Ok(if let Some(binding) = self.bindings.get(id) {
+            Some(binding.acquired.clone())
         } else {
-            self.journal
-                .characters(|store| store.acquire(&id, holder))?
-        };
+            // The completed handoff already leased it here, with the transfer's record.
+            self.arrivals.get(id).cloned()
+        })
+    }
+    /// Claims that arrived together (#1449): the leases the store must grant are
+    /// acquired in one fenced transaction with one standby confirmation, so a wave of
+    /// joins shares a durable commit instead of taking one each. Each claim gets the
+    /// answer `claim` would have given it in order: claims of the same character or
+    /// player, and a group the store refuses as a whole, go one at a time.
+    fn claims(
+        &mut self,
+        claims: Vec<(CharacterId, game_server::PlayerId)>,
+    ) -> Vec<Result<ClaimedCharacter, StoreError>> {
+        let characters: BTreeSet<_> = claims.iter().map(|(id, _)| id).collect();
+        let players: BTreeSet<_> = claims.iter().map(|(_, player)| player).collect();
+        if claims.len() < 2 || characters.len() != claims.len() || players.len() != claims.len() {
+            return claims
+                .into_iter()
+                .map(|(id, player)| self.claim(id, player))
+                .collect();
+        }
+        // Distinct characters and players: no claim's binding changes another's checks.
+        let found: Vec<_> = claims
+            .iter()
+            .map(|(id, player)| self.bound(id, *player))
+            .collect();
+        let fresh: Vec<CharacterId> = claims
+            .iter()
+            .zip(&found)
+            .filter(|(_, found)| matches!(found, Ok(None)))
+            .map(|((id, _), _)| id.clone())
+            .collect();
+        let holder = self.holder();
+        let mut granted = BTreeMap::new();
+        if fresh.len() > 1 {
+            // In character order, like the tick's writes.
+            let ordered: BTreeSet<CharacterId> = fresh.iter().cloned().collect();
+            match self.journal.characters(|store| {
+                ordered
+                    .iter()
+                    .map(|id| Ok((id.clone(), store.acquire(id, holder)?)))
+                    .collect::<Result<BTreeMap<_, _>, StoreError>>()
+            }) {
+                Ok(acquired) => granted = acquired,
+                // The commit's outcome is unknown, or the worker is fenced: every claim fails.
+                Err(error @ (StoreError::Backend(_) | StoreError::Corrupt(_))) => {
+                    return claims.iter().map(|_| Err(error.clone())).collect();
+                }
+                // One lease is refused: rolled back, so each claim asks on its own below.
+                Err(_) => {}
+            }
+        }
+        claims
+            .into_iter()
+            .zip(found)
+            .map(|((id, player), found)| {
+                let acquired = match found? {
+                    Some(acquired) => acquired,
+                    None => match granted.remove(&id) {
+                        Some(acquired) => acquired,
+                        None => self
+                            .journal
+                            .characters(|store| store.acquire(&id, holder))?,
+                    },
+                };
+                self.admit(id, player, acquired)
+            })
+            .collect()
+    }
+    /// Binds a claimed lease to the player, with the reward receipts its admission replays.
+    fn admit(
+        &mut self,
+        id: CharacterId,
+        player: game_server::PlayerId,
+        acquired: Acquired,
+    ) -> Result<ClaimedCharacter, StoreError> {
         self.ensure_authority()
             .map_err(|cause| StoreError::Backend(cause.to_string()))?;
         let receipts = if let Some(maximum) = self.receipt_limit {
@@ -1390,8 +1480,10 @@ fn run(
         }
         Ok(mut state) => {
             if ready.send(Ok(state.last_image.clone())).is_ok() {
+                // A request read past the end of a group of claims, handled next.
+                let mut carried = None;
                 while !cancelled.load(Ordering::Acquire) {
-                    let Some(request) = requests.blocking_recv() else {
+                    let Some(request) = carried.take().or_else(|| requests.blocking_recv()) else {
                         break;
                     };
                     if cancelled.load(Ordering::Acquire) {
@@ -1433,9 +1525,27 @@ fn run(
                             false
                         }
                         Request::Claim { id, player, reply } => {
-                            let result = state.claim(id, player);
-                            let failed = store_fatal(&result);
-                            let _ = reply.send(Ok(result));
+                            // Claims already queued behind this one share its commit (#1449).
+                            let mut claims = vec![(id, player)];
+                            let mut replies = vec![reply];
+                            while claims.len() < MAX_CLAIM_GROUP {
+                                match requests.try_recv() {
+                                    Ok(Request::Claim { id, player, reply }) => {
+                                        claims.push((id, player));
+                                        replies.push(reply);
+                                    }
+                                    Ok(other) => {
+                                        carried = Some(other);
+                                        break;
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            let mut failed = false;
+                            for (result, reply) in state.claims(claims).into_iter().zip(replies) {
+                                failed |= store_fatal(&result);
+                                let _ = reply.send(Ok(result));
+                            }
                             failed
                         }
                         Request::SessionLease { player, reply } => {
@@ -1731,6 +1841,13 @@ fn initialize(
             CheckpointFailure::Fatal(cause) => cause,
         })?;
     }
+    // A recovered writer's next checkpoint is due an interval after the last one
+    // published, not after the tick it recovered at: its journal still holds every batch
+    // since. Otherwise a crash late in an interval nearly doubles the retained journal,
+    // which reaches its batch limit when commits land every tick (#1449).
+    if !bootstrap && let Ok(reference) = state.journal.checkpoint_reference() {
+        state.last_attempt_tick = reference.tick;
+    }
     if let Some(ops) = &state.ops {
         let limits = state.journal.limits();
         ops.set_limits(
@@ -1901,6 +2018,32 @@ mod tests {
                 .lease,
             acquired.acquired.lease
         );
+        // Claims queued together share one lease transaction (#1449); each gets the
+        // answer it would get alone, and a conflicting one is refused.
+        let group: Vec<CharacterId> = (0..3)
+            .map(|index| {
+                CharacterId::new(format!(
+                    "hosted-group-{}-{index}",
+                    fence.lease.zone_id.get()
+                ))
+                .unwrap()
+            })
+            .collect();
+        let (first, second, third, taken, busy) = tokio::join!(
+            storage.claim(group[0].clone(), 10),
+            storage.claim(group[1].clone(), 11),
+            storage.claim(group[2].clone(), 12),
+            storage.claim(character.clone(), 13),
+            storage.claim(group[0].clone(), 14),
+        );
+        for (claimed, id) in [first, second, third].into_iter().zip(&group) {
+            assert_eq!(&claimed.unwrap().unwrap().acquired.lease.character_id, id);
+        }
+        assert!(matches!(taken.unwrap(), Err(StoreError::Leased(_))));
+        assert!(matches!(busy.unwrap(), Err(StoreError::Leased(_))));
+        for player in 10..13 {
+            storage.cancel_pending(player).await.unwrap();
+        }
         let mut character_zone =
             ZoneSimulation::with_content(fence.lease.zone_id, Arc::clone(&content)).unwrap();
         character_zone
