@@ -311,29 +311,40 @@ struct GroundLayerGpu {
 }
 
 /// The `greyhaven-terrain` layers uploaded once; a layer the bundle lacks is absent.
+#[derive(Default)]
 struct GroundGpu(BTreeMap<Layer, GroundLayerGpu>);
 
 impl GroundGpu {
-    fn upload(world: &mut World) -> Self {
-        Self(
-            crate::ground::library()
-                .iter()
-                .map(|(&layer, textures)| {
-                    (
-                        layer,
-                        GroundLayerGpu {
-                            base_color: world.add_texture(&textures.base_color),
-                            normal: textures.normal.as_ref().map(|t| world.add_texture(t)),
-                            occlusion_roughness_metal: textures
-                                .occlusion_roughness_metal
-                                .as_ref()
-                                .map(|t| world.add_texture(t)),
-                            mean: textures.mean,
-                        },
-                    )
-                })
-                .collect(),
-        )
+    fn ready(&mut self, world: &mut World, draw: &SceneDraw, budget: &mut usize) -> bool {
+        let Some(ground) = draw.material.ground.as_ref().map(|g| g.ground) else {
+            return true;
+        };
+        if ground.far && ground.layer != Layer::Rock || self.0.contains_key(&ground.layer) {
+            return true;
+        }
+        if *budget == 0 {
+            return false;
+        }
+        let Some(textures) = crate::ground::layer(ground.layer) else {
+            return crate::bundled::holds_all();
+        };
+        self.0.insert(
+            ground.layer,
+            GroundLayerGpu {
+                base_color: world.add_texture(&textures.base_color),
+                normal: textures
+                    .normal
+                    .as_ref()
+                    .map(|texture| world.add_texture(texture)),
+                occlusion_roughness_metal: textures
+                    .occlusion_roughness_metal
+                    .as_ref()
+                    .map(|texture| world.add_texture(texture)),
+                mean: textures.mean,
+            },
+        );
+        *budget -= 1;
+        true
     }
 
     /// A ground draw's material: its layer's textures divided by their mean colour, so the
@@ -512,6 +523,9 @@ struct NatureGpu {
     textures: Vec<TextureId>,
     levels: Vec<Vec<Vec<NaturePart>>>,
     complete: bool,
+    decoder: crate::nature::Decoder,
+    streamed: FxHashMap<(usize, usize), Vec<NaturePart>>,
+    waiting: FxHashMap<(usize, usize), usize>,
 }
 
 /// A drawn tree or rock level's identity among the frame's nature draws (#728): its entry,
@@ -568,37 +582,103 @@ impl NatureGpu {
                     if past(deadline) {
                         return false;
                     }
-                    let texture = |slot: Option<usize>| slot.map(|i| textures[i]);
-                    let material = StandardMaterial {
-                        base_color_texture: texture(part.textures.base_color),
-                        normal_map_texture: part
-                            .textures
-                            .normal
-                            .filter(|_| !part.mesh.tangents.is_empty())
-                            .map(|i| textures[i]),
-                        metallic_roughness_texture: texture(part.textures.metallic_roughness),
-                        ..part.material
-                    };
-                    uploaded.push(NaturePart {
-                        mesh: world.add_mesh(&part.mesh),
-                        fade_in: world.add_mesh(&part.fade_in),
-                        fade_out: world.add_mesh(&part.fade_out),
-                        fades: (0..crate::nature::FADE_STEPS)
-                            .map(|step| {
-                                world.add_material(&crate::nature::fade_material(
-                                    &material,
-                                    crate::nature::fade_threshold(step),
-                                ))
-                            })
-                            .collect(),
-                        material: world.add_material(&material),
-                        overlay: part.overlay,
-                    });
+                    uploaded.push(Self::part(world, textures, part));
                 }
             }
         }
         self.complete = true;
         true
+    }
+
+    fn part(world: &mut World, textures: &[TextureId], part: &crate::nature::Part) -> NaturePart {
+        let texture = |slot: Option<usize>| slot.map(|i| textures[i]);
+        let material = StandardMaterial {
+            base_color_texture: texture(part.textures.base_color),
+            normal_map_texture: part
+                .textures
+                .normal
+                .filter(|_| !part.mesh.tangents.is_empty())
+                .map(|i| textures[i]),
+            metallic_roughness_texture: texture(part.textures.metallic_roughness),
+            ..part.material
+        };
+        NaturePart {
+            mesh: world.add_mesh(&part.mesh),
+            fade_in: world.add_mesh(&part.fade_in),
+            fade_out: world.add_mesh(&part.fade_out),
+            fades: (0..crate::nature::FADE_STEPS)
+                .map(|step| {
+                    world.add_material(&crate::nature::fade_material(
+                        &material,
+                        crate::nature::fade_threshold(step),
+                    ))
+                })
+                .collect(),
+            material: world.add_material(&material),
+            overlay: part.overlay,
+        }
+    }
+
+    /// The closest missing entry levels in view. First draw an object's own coarsest level,
+    /// then refine it when its desired level arrives. Only a handful of new requests and one
+    /// decode are allowed per frame, even when the camera travels across the whole zone.
+    fn stream(&mut self, world: &mut World, frame: &WorldFrame, entering: bool) -> bool {
+        let arrivals = crate::bundled::arrivals();
+        let mut candidates = crate::nature::NearestLevels::default();
+        let mut near_ready = true;
+        for draw in &frame.nature {
+            let dx = draw.model[12] - frame.eye[0];
+            let dz = draw.model[14] - frame.eye[2];
+            let distance = dx * dx + dz * dz;
+            let local = frame.art_area.is_none_or(|[min, max]| {
+                draw.model[12] >= min[0]
+                    && draw.model[12] <= max[0]
+                    && draw.model[14] >= min[1]
+                    && draw.model[14] <= max[1]
+            });
+            let nearest = distance <= (mmorpg_presentation::GROUP_ENTRY_METRES as f32).powi(2);
+            if entering && (!local || !crate::world::entry_art_in_view([dx, dz], frame.forward))
+                || !entering && !nearest && !local
+            {
+                continue;
+            }
+            let Some(coarse) = crate::nature::level_count(draw.entry).checked_sub(1) else {
+                continue;
+            };
+            let level = if !entering && self.streamed.contains_key(&(draw.entry, coarse)) {
+                draw.level
+            } else {
+                coarse
+            };
+            let key = (draw.entry, level);
+            if self.streamed.contains_key(&key) {
+                continue;
+            }
+            if nearest && level == coarse {
+                near_ready = false;
+            }
+            if self.waiting.get(&key) != Some(&arrivals) {
+                candidates.consider(key, distance);
+            }
+        }
+        for key in candidates.keys() {
+            if let Some(parts) = self.decoder.level(key.0, key.1) {
+                for texture in &self.decoder.textures()[self.textures.len()..] {
+                    self.textures.push(world.add_texture(texture));
+                }
+                self.streamed.insert(
+                    key,
+                    parts
+                        .iter()
+                        .map(|part| Self::part(world, &self.textures, part))
+                        .collect(),
+                );
+                self.waiting.remove(&key);
+                break;
+            }
+            self.waiting.insert(key, arrivals);
+        }
+        near_ready
     }
 
     /// The instances of one drawn tree or rock level: settled, or its dissolve copy.
@@ -607,6 +687,7 @@ impl NatureGpu {
             .levels
             .get(draw.entry)
             .and_then(|levels| levels.get(draw.level))
+            .or_else(|| self.streamed.get(&(draw.entry, draw.level)))
         else {
             return;
         };
@@ -645,7 +726,7 @@ pub(super) struct FrameRenderer {
     effects: Effects,
     nature: NatureGpu,
     /// The ground layer textures (#525), uploaded with the first ground material.
-    ground: Option<GroundGpu>,
+    ground: GroundGpu,
     /// Imported animals' base-colour textures (#1001) by `DrawTexture::id`, uploaded once.
     textures: FxHashMap<u32, TextureId>,
     viewport: Viewport,
@@ -749,7 +830,7 @@ impl FrameRenderer {
             world,
             effects: Effects::default(),
             nature: NatureGpu::default(),
-            ground: None,
+            ground: GroundGpu::default(),
             textures: FxHashMap::default(),
             viewport,
             quality,
@@ -1046,9 +1127,7 @@ impl FrameRenderer {
                 };
             }
             let standard = match &material.ground {
-                Some(draw) => ground
-                    .get_or_insert_with(|| GroundGpu::upload(world))
-                    .material(material, draw.ground),
+                Some(draw) => ground.material(material, draw.ground),
                 None => match &material.texture {
                     Some(texture) => {
                         let id = *textures
@@ -1126,9 +1205,22 @@ impl FrameRenderer {
             ..
         } = self;
         if !frame.nature.is_empty() {
-            nature.upload(world, None);
+            if crate::bundled::holds_all() {
+                nature.upload(world, None);
+            } else {
+                nature.stream(world, frame, false);
+            }
         }
         for draw in &frame.nature {
+            let mut shown = *draw;
+            if !nature.complete && !nature.streamed.contains_key(&(shown.entry, shown.level)) {
+                shown.level = crate::nature::level_count(shown.entry).saturating_sub(1);
+                if shown.fade < 0. || !nature.streamed.contains_key(&(shown.entry, shown.level)) {
+                    continue;
+                }
+                shown.fade = 1.;
+            }
+            let draw = &shown;
             let retained = nature_drawn.entry(nature_key(draw)).or_default();
             if retained.used == retained.groups.len() {
                 nature_scratch.clear();
@@ -1162,9 +1254,21 @@ impl FrameRenderer {
     /// live, the per-frame draws until a drawn frame no longer uses them.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn preload(&mut self, frame: &WorldFrame, deadline: web_time::Instant) -> bool {
-        if !frame.nature.is_empty() && !self.nature.upload(&mut self.world, Some(deadline)) {
+        if !frame.nature.is_empty()
+            && !(if crate::bundled::holds_all() {
+                self.nature.upload(&mut self.world, Some(deadline))
+            } else {
+                self.nature.stream(&mut self.world, frame, true)
+            })
+        {
             return false;
         }
+        let mut ground_budget = if crate::bundled::holds_all() {
+            usize::MAX
+        } else {
+            1
+        };
+        let mut ground_ready = true;
         for batch in &frame.batches {
             if self.batches.contains_key(&batch_key(batch)) {
                 continue;
@@ -1172,10 +1276,21 @@ impl FrameRenderer {
             if past(Some(deadline)) {
                 return false;
             }
+            if !batch
+                .iter()
+                .all(|draw| self.ground.ready(&mut self.world, draw, &mut ground_budget))
+            {
+                ground_ready = false;
+                continue;
+            }
             self.resolve_batch(batch);
         }
         let mut uploaded = false;
         for draw in frame.draws.iter().filter(|draw| drawn(draw)) {
+            if !self.ground.ready(&mut self.world, draw, &mut ground_budget) {
+                ground_ready = false;
+                continue;
+            }
             // Keep these handles through the loading-stage draw's eviction, without
             // repeatedly rewriting poses that will change again before world entry.
             let mesh = self
@@ -1208,7 +1323,7 @@ impl FrameRenderer {
             self.instance(draw);
             uploaded = true;
         }
-        true
+        ground_ready
     }
 
     /// Resolves `batch` into cached instances the first time it is seen; returns its key.
@@ -1327,10 +1442,24 @@ impl FrameRenderer {
         #[cfg(test)]
         let resolving = web_time::Instant::now();
         self.instances.clear();
+        let mut budget = if crate::bundled::holds_all() {
+            usize::MAX
+        } else {
+            1
+        };
         for batch in &frame.batches {
-            self.push_batch(batch);
+            if self.batches.contains_key(&batch_key(batch))
+                || batch
+                    .iter()
+                    .all(|draw| self.ground.ready(&mut self.world, draw, &mut budget))
+            {
+                self.push_batch(batch);
+            }
         }
         for draw in frame.draws.iter().filter(|draw| drawn(draw)) {
+            if !self.ground.ready(&mut self.world, draw, &mut budget) {
+                continue;
+            }
             let instance = self.instance(draw);
             self.instances.push(instance);
         }

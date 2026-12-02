@@ -122,7 +122,9 @@ pub fn drawn_parts(s: &Scenery) -> Vec<DrawnPart> {
     let grid = s.terrain_grid(crate::TERRAIN_STEP_UNITS);
     let mut b = Batcher::default();
     b.drawn = Some(Vec::new());
-    build(&mut b, s, &grid);
+    let mut props = PropBuild::default();
+    let mut animations = Vec::new();
+    while !build(&mut props, &mut b, s, &grid, &mut animations) {}
     if s.greyhaven() {
         crate::brook::culvert(&mut b);
     }
@@ -1226,13 +1228,27 @@ pub(crate) fn lamp_lights(s: &Scenery, g: &TerrainGrid) -> Vec<V> {
         .collect()
 }
 
-pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
-    let mut animations = Vec::new();
-    let mut reeds = BTreeMap::<usize, Model>::new();
-    let mut windmills = 0;
-    let mut fires = 0;
-    let mut roofs = 0;
-    for (index, p) in s.props.iter().enumerate() {
+#[derive(Default)]
+pub(crate) struct PropBuild {
+    next: usize,
+    reeds: BTreeMap<usize, Model>,
+    windmills: usize,
+    fires: usize,
+    roofs: usize,
+}
+
+/// Continue in scenery order, preserving the batcher's resource identities and the indices of
+/// animated parts between slices.
+pub(crate) fn build(
+    state: &mut PropBuild,
+    b: &mut Batcher,
+    s: &Scenery,
+    g: &TerrainGrid,
+    animations: &mut Vec<Animated>,
+) -> bool {
+    let end = (state.next + 128).min(s.props.len());
+    for index in state.next..end {
+        let p = &s.props[index];
         // Trees and rocks are the nature bundle's (#49), ladders and ropes the climbing kit's
         // (#621), the box crags and cliffs (with their worn handholds) the crag kit's (#668);
         // these are their fallback.
@@ -1347,8 +1363,8 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
                     anchor[1] + h + 0.9,
                     anchor[2] + (top + 0.9) * door_yaw.cos(),
                 ];
-                animations.push(sails(windmills, hub, door_yaw));
-                windmills += 1;
+                animations.push(sails(state.windmills, hub, door_yaw));
+                state.windmills += 1;
             }
             PropKind::Well => {
                 let r = hx.min(hz);
@@ -1457,12 +1473,12 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
             }
             PropKind::Cliff => cliff(&mut m, p, climbable, s, f),
             PropKind::CaveRoof => {
-                animations.push(cave_roof(p, roofs, s));
-                roofs += 1;
+                animations.push(cave_roof(p, state.roofs, s));
+                state.roofs += 1;
             }
             PropKind::Campfire => {
-                animations.push(campfire(&mut m, p, fires, f));
-                fires += 1;
+                animations.push(campfire(&mut m, p, state.fires, f));
+                state.fires += 1;
             }
             PropKind::PalisadeSegment => {
                 let along = hx >= hz;
@@ -1846,7 +1862,8 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
             }
             PropKind::Reeds => {
                 let group = (seed(p) * 3.).floor() as usize;
-                let target = reeds
+                let target = state
+                    .reeds
                     .entry(group)
                     .or_insert_with(|| Model::new(Cull::Always));
                 for i in 0..5 {
@@ -1965,8 +1982,12 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
             );
         }
     }
+    state.next = end;
+    if end < s.props.len() {
+        return false;
+    }
     b.fallback = None;
-    for (group, m) in reeds {
+    for (group, m) in std::mem::take(&mut state.reeds) {
         animations.push(animated(
             m,
             |part| format!("reeds-{group}-{part}"),
@@ -2034,7 +2055,7 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Animated> {
             },
         ));
     }
-    animations
+    true
 }
 
 #[cfg(test)]

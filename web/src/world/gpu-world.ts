@@ -3,6 +3,7 @@ import { ingestedProjection, type ProjectionView } from "../replication";
 import type { GraphicsPreferences } from "../settings/preferences";
 
 import type { WorldRenderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js";
+import { sharedSceneSkeleton, sharedTerrainGrids } from "./derived-world";
 import { UnitTextures } from "./unit-textures";
 import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
 
@@ -12,7 +13,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
 };
 export type Renderer = Pick<WorldRenderer,
   "push" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free"
-  | "warm" | "warmStep">;
+  | "warm" | "warmStep"> & Partial<Pick<WorldRenderer,"seedGrids" | "seedScene">>;
 
 /**
  * Deterministic work of the page's side of the WebGPU world (the `gpu-world-frame` budget): calls into the module and
@@ -66,8 +67,8 @@ export type BundleProgress = ArtProgress;
  * point. It decides nothing about the game.
  *
  * The module is fetched only here, so a page on WebGL 2 never downloads it. Its art files are the ones the three.js
- * client reads from the site (`GpuArt`, #1470): the static world's are fetched in the background from the start, and a
- * world can be entered once `bundles` resolved; a unit's are fetched when the module asks for them, the unit not drawn
+ * client reads from the site (`GpuArt`, #1470): zone-wide essentials are fetched from the start, and a
+ * world can be entered once `bundles` resolves. Static entries, levels and units are fetched on demand, each omitted
  * meanwhile.
  */
 export class GpuWorld {
@@ -128,7 +129,7 @@ export class GpuWorld {
       try {
         const textures = new UnitTextures(module.compiledModule());
         world.#textures = textures;
-        world.#art.convertTexture = (bytes) => textures.convert(bytes);
+        world.#art.convertTexture = (bytes, terrain) => textures.convert(bytes, terrain);
       } catch {
         // Worker creation can be restricted by the browser. The ordinary importer handles KTX2.
       }
@@ -158,7 +159,7 @@ export class GpuWorld {
   }
 
   /**
-   * Presents `projection` once. The first of a zone builds its scene, which blocks for seconds: returns whether it did.
+   * Presents `projection` once. The first in a zone starts sliced scene preparation; returns whether entry began.
    * Throws for a projection no session ingested or of content this build does not carry.
    */
   push(projection: ProjectionView): boolean {
@@ -190,6 +191,10 @@ export class GpuWorld {
     try {
       this.#art.drop();
       this.setHeadwear(headwear);
+      if (sharedTerrainGrids) { renderer.seedGrids?.(sharedTerrainGrids); }
+      void sharedSceneSkeleton.then(bytes => {
+        if (bytes && renderer === this.#renderer) { renderer.seedScene?.(bytes); }
+      });
       renderer.warm(projection());
       this.#art.collect(true);
     } catch (error) {

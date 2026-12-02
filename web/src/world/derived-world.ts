@@ -126,3 +126,14 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
   worker.postMessage({ kind: "module", module });
   return { supplyCached: (grids, content) => { worker.postMessage({ kind: "cached", grids, content }); }, content, scenery, scene, far, grass };
 }
+
+
+/** The exact terrain grids restored or derived for the other presentation module on this page. */
+export let sharedTerrainGrids: Uint8Array | null = null;
+export function shareTerrainGrids(bytes: Uint8Array | null): void { sharedTerrainGrids = bytes; }
+
+
+export let sharedSceneSkeleton: Promise<Uint8Array | null> = Promise.resolve(null);
+export function shareSceneSkeleton(scene: Promise<DerivedScene | null>): void {
+  sharedSceneSkeleton = scene.then(result => result?.skeleton ?? null);
+}

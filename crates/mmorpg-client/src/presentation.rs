@@ -21,51 +21,6 @@ pub fn skeleton_walks() -> u64 {
     skinned::skeleton_walks()
 }
 
-/// The walk-in building bundles a zone's frame draws ([`skinned::building_draws_of`]).
-const BUILDING_BUNDLES: [&str; 3] = ["greyhaven.inn", "greyhaven.marshal-house", "monuments.kit"];
-
-/// How many pieces [`warm`] has: the bundle data every zone's presentation decodes once for the
-/// process and then keeps.
-#[must_use]
-pub fn warm_pieces() -> usize {
-    Kind::VARIANTS.len() + BUILDING_BUNDLES.len() + 4
-}
-
-/// Decodes piece `piece` of the process-wide presentation data ahead of its first use (#1455):
-/// an imported model, a building bundle, the Outpost kit, the fortifications, the nature
-/// library or the ground textures. Each is what [`Presentation::new`] or a first frame would
-/// decode in one block anyway; asked for here, one at a time, a page spreads them over its
-/// idle moments instead. A piece already decoded, or past the last, does nothing.
-pub fn warm(piece: usize) {
-    let buildings = Kind::VARIANTS.len();
-    let kits = buildings + BUILDING_BUNDLES.len();
-    if let Some(&kind) = Kind::VARIANTS.get(piece) {
-        // A page's models arrive as its projections show their units (#1470): there is none
-        // to decode ahead.
-        if crate::bundled::holds_all() {
-            let _ = skinned::asset(kind);
-        }
-    } else if let Some(bundle) = BUILDING_BUNDLES.get(piece - buildings) {
-        let _ = skinned::building_draws_of(bundle);
-    } else {
-        match piece - kits {
-            0 => {
-                let _ = skinned::outpost_draws("");
-            }
-            1 => {
-                let _ = skinned::outpost_draws("greyhaven.fort.");
-            }
-            2 => {
-                let _ = crate::nature::library();
-            }
-            3 => {
-                let _ = crate::ground::library();
-            }
-            _ => {}
-        }
-    }
-}
-
 #[cfg(target_arch = "wasm32")]
 pub(crate) use skinned::garments::ViewerPiece;
 #[cfg(target_arch = "wasm32")]
@@ -250,7 +205,8 @@ pub struct Presentation {
     last_buildings: Instant,
     last_camera: Instant,
     /// The Outpost kit buildings' modules (#420), placed once, as picking tests them.
-    outpost: crate::world::DrawBatch,
+    outpost: Vec<crate::world::DrawBatch>,
+    outpost_pending: Vec<mmorpg_presentation::outpost_kit::Part>,
     /// The same modules drawn with their textures (#753).
     /// The same modules drawn with their textures (#753), each with the walk-in cottage (#843)
     /// whose roof part it is: hidden while the viewer is inside it.
@@ -304,19 +260,6 @@ impl Presentation {
                 ))
             })
             .collect();
-        let outpost = outpost_parts
-            .iter()
-            .flat_map(|part| {
-                skinned::outpost_draws(part.entry)
-                    .iter()
-                    .map(|draw| crate::world::SceneDraw {
-                        model: three_d_animation::Mat4 {
-                            elements: part.model,
-                        },
-                        ..draw.clone()
-                    })
-            })
-            .collect();
         let mut units_presenter =
             UnitPresenter::new(player_id, Arc::clone(&content), Arc::new(scenery.clone()));
         // The native build embeds the strike and spell effects (#894) too.
@@ -359,7 +302,8 @@ impl Presentation {
             buildings,
             last_buildings: now,
             last_camera: now,
-            outpost,
+            outpost: Vec::new(),
+            outpost_pending: outpost_parts,
             outpost_textured,
         };
         // A build that holds its files has every model from the start; a page's arrive as its
@@ -835,11 +779,25 @@ impl Presentation {
     /// The same CPU geometry/material/model payload consumed by rendering and picking.
     #[must_use]
     pub fn unit_draws(&mut self, now: Instant, view: CameraView) -> Vec<crate::world::SceneDraw> {
-        let Some(snapshot) = self.latest().cloned() else {
+        self.draw_units(now, view, false)
+    }
+
+    fn draw_units(
+        &mut self,
+        now: Instant,
+        view: CameraView,
+        viewer_only: bool,
+    ) -> Vec<crate::world::SceneDraw> {
+        let Some(mut snapshot) = self.latest().cloned() else {
             self.picked_draws.clear();
             self.labels.clear();
             return Vec::new();
         };
+        if viewer_only {
+            snapshot
+                .entities
+                .retain(|record| record.entity() == EntityRef::Player(self.player_id));
+        }
         let dt = now
             .saturating_duration_since(self.last_draw)
             .as_secs_f64()
@@ -849,6 +807,9 @@ impl Presentation {
         let units: Vec<_> = self
             .units(now)
             .into_values()
+            .filter(|unit| {
+                !viewer_only || unit.record.entity() == EntityRef::Player(self.player_id)
+            })
             .map(|unit| SampledUnit {
                 record: unit.record,
                 centre: unit.pose.position,
@@ -981,6 +942,9 @@ impl Presentation {
                 .iter()
                 .any(|(entity, _)| *entity == viewer);
         self.lowering.retain_used(&draws);
+        if viewer_only {
+            return draws;
+        }
         // Lise's strays and flock (#1019) are farm sheep, not figures.
         let livestock = mmorpg_presentation::livestock::poses(
             &self.content,
@@ -1009,6 +973,18 @@ impl Presentation {
         now: Instant,
         view: CameraView,
     ) -> crate::world::WorldFrame {
+        self.frame_for_entry(world, now, view, false)
+    }
+
+    /// During entry the scoped static world and selected viewer have priority over other units.
+    /// The complete snapshot stays in history for the first playing frame.
+    pub(crate) fn frame_for_entry(
+        &mut self,
+        world: &crate::world::WorldScene,
+        now: Instant,
+        view: CameraView,
+        viewer_only: bool,
+    ) -> crate::world::WorldFrame {
         let viewer = self
             .players(now)
             .get(&self.player_id)
@@ -1024,6 +1000,22 @@ impl Presentation {
             view.field_of_view_degrees,
             viewer,
         );
+        frame.forward = [view.target[0] - view.eye[0], view.target[2] - view.eye[2]];
+        if !crate::bundled::holds_all() {
+            let unit = mmorpg_core::UNITS_PER_METRE as f32;
+            let [x, _, z] = view.target.map(|v| (v * unit).round() as i32);
+            if let Some(area) = self.content.areas().area_at(x, z) {
+                let min = area.min_xz();
+                let max = area.max_xz();
+                let edge = (x - min[0]).min(max[0] - x).min(z - min[1]).min(max[1] - z);
+                // RegionArt keeps the Outpost's hidden rim behind the entry area until the
+                // camera approaches within 18 m of its edge.
+                if viewer_only || area.name() == "Greyhaven Outpost" && edge > 1_800 {
+                    frame.art_area =
+                        Some([min.map(|v| v as f32 / unit), max.map(|v| v as f32 / unit)]);
+                }
+            }
+        }
         // The sun, moon and sky follow the zone's time of day, with reduced motion stepping once
         // per zone hour instead of drifting; flames flicker on the client clock.
         if let Some(tick) = self.latest().map(|snapshot| snapshot.tick) {
@@ -1036,17 +1028,48 @@ impl Presentation {
             frame.lighting.point_lights = lights;
             frame.lighting.interior = interior;
         }
-        frame.draws.extend(self.unit_draws(now, view));
+        frame.draws.extend(self.draw_units(now, view, viewer_only));
         frame.impacts = self.take_impacts();
-        let inside = self.append_buildings(&mut frame.draws, now);
+        let inside = self.append_buildings(&mut frame.draws, now, view, viewer_only);
         frame.nature.extend(
             self.outpost_textured
                 .iter()
                 .filter(|(_, cottage)| !cottage.is_some_and(|house| inside.contains(&house)))
                 .map(|(draw, _)| *draw),
         );
-        frame.occluders.push(Arc::clone(&self.outpost));
-        self.append_ambient(&mut frame.draws, now);
+        let held = crate::bundled::holds_all();
+        let mut remaining = if held { usize::MAX } else { 1 };
+        if !viewer_only {
+            self.outpost_pending.retain(|part| {
+                if !held
+                    && (remaining == 0
+                        || (part.model[12] - view.eye[0]).hypot(part.model[14] - view.eye[2])
+                            > mmorpg_presentation::tiles::NEAR_METRES as f32)
+                {
+                    return true;
+                }
+                let draws = skinned::outpost_draws(part.entry, &mut remaining);
+                if draws.is_empty() {
+                    return true;
+                }
+                self.outpost.push(
+                    draws
+                        .iter()
+                        .map(|draw| crate::world::SceneDraw {
+                            model: three_d_animation::Mat4 {
+                                elements: part.model,
+                            },
+                            ..draw.clone()
+                        })
+                        .collect(),
+                );
+                false
+            });
+        }
+        frame.occluders.extend(self.outpost.iter().cloned());
+        if !viewer_only {
+            self.append_ambient(&mut frame.draws, now);
+        }
         frame
     }
 
@@ -1138,7 +1161,10 @@ impl Presentation {
         &mut self,
         draws: &mut Vec<crate::world::SceneDraw>,
         now: Instant,
+        camera: CameraView,
+        entering: bool,
     ) -> std::collections::BTreeSet<u32> {
+        let eye = camera.eye.map(f64::from);
         let dt = now
             .saturating_duration_since(self.last_buildings)
             .as_secs_f64();
@@ -1168,24 +1194,45 @@ impl Presentation {
             dt,
             reduced_motion,
         );
-        // Parts come building by building, each building's in its bundle entries' order.
-        for building in parts.chunk_by(|a, b| a.0 == b.0) {
-            let Some(&(index, _)) = building.first() else {
+        let held = crate::bundled::holds_all();
+        let mut remaining = if held { usize::MAX } else { 1 };
+        for (index, part) in parts {
+            if !part.visible {
                 continue;
-            };
-            let bundle = self.buildings.buildings()[index].spec().bundle;
-            let entries = skinned::building_draws_of(bundle);
-            for ((_, part), (_, entry)) in building.iter().zip(entries) {
-                if !part.visible {
-                    continue;
-                }
-                draws.extend(entry.iter().map(|draw| crate::world::SceneDraw {
-                    model: three_d_animation::Mat4 {
-                        elements: part.model,
-                    },
-                    ..draw.clone()
-                }));
             }
+            let x = f64::from(part.model[12]);
+            let z = f64::from(part.model[14]);
+            if !held
+                && entering
+                && !crate::world::entry_art_in_view(
+                    [
+                        part.model[12] - camera.eye[0],
+                        part.model[14] - camera.eye[2],
+                    ],
+                    [
+                        camera.target[0] - camera.eye[0],
+                        camera.target[2] - camera.eye[2],
+                    ],
+                )
+            {
+                continue;
+            }
+            if !held
+                && (eye[0] - x).hypot(eye[2] - z) > mmorpg_presentation::tiles::PREFETCH_METRES
+                && viewer.is_none_or(|feet| {
+                    (feet[0] - x).hypot(feet[2] - z) > mmorpg_presentation::tiles::PREFETCH_METRES
+                })
+            {
+                continue;
+            }
+            let bundle = self.buildings.buildings()[index].spec().bundle;
+            let entry = skinned::building_part(bundle, part.key, &mut remaining);
+            draws.extend(entry.iter().map(|draw| crate::world::SceneDraw {
+                model: three_d_animation::Mat4 {
+                    elements: part.model,
+                },
+                ..draw.clone()
+            }));
         }
         inside
     }

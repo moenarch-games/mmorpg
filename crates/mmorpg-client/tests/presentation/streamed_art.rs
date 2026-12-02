@@ -94,3 +94,44 @@ fn units_are_drawn_once_their_art_is_handed_over_and_not_before() {
     assert_ne!(first, expected, "the units were missing at first");
     assert_eq!(settled, expected);
 }
+
+#[test]
+fn the_page_can_build_the_world_and_request_a_single_coarse_level() {
+    use mmorpg_client::{ground, nature};
+    use mmorpg_presentation::ground::Layer;
+
+    bundled::withhold(true);
+    let scenery = mmorpg_scenery::greyhaven_vale_scenery();
+    let _world = WorldScene::new(&scenery);
+    assert_eq!(
+        bundled::hand_over_asked(),
+        0,
+        "building the world reads placement metadata only"
+    );
+    let lods = nature::lods()
+        .into_iter()
+        .find(|lod| lod.levels.len() > 1 && lod.entry.starts_with("greyhaven.nature"))
+        .expect("a multi-level nature entry");
+    let entry = nature::entries()
+        .iter()
+        .position(|&name| name == lods.entry)
+        .unwrap();
+    let coarse = lods.levels.len() - 1;
+    let mut decoder = nature::Decoder::default();
+    assert!(decoder.level(entry, coarse).is_none());
+    assert!(bundled::hand_over_asked() > 0);
+    assert!(!decoder.level(entry, coarse).unwrap().is_empty());
+    assert!(
+        decoder.level(entry, 0).is_none(),
+        "the coarse closure never fetched the detailed mesh"
+    );
+    assert!(ground::layer(Layer::Grass).is_none());
+    assert!(bundled::hand_over_asked() > 0);
+    assert!(!decoder.level(entry, 0).unwrap().is_empty());
+    assert!(ground::layer(Layer::Grass).is_some());
+    assert!(
+        ground::layer(Layer::Rock).is_none(),
+        "one ground material never requires the rest of the terrain bundle"
+    );
+    bundled::withhold(false);
+}

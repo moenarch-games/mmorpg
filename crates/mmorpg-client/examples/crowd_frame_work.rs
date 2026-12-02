@@ -136,8 +136,19 @@ fn main() {
             )
         })
         .collect();
+    let static_levels:Vec<_> = [16,128,1024].into_iter().map(|placements| {
+        let before=ALLOCATIONS.load(Ordering::Relaxed);
+        let mut nearest=mmorpg_client::nature::NearestLevels::default();
+        for index in (0..placements).rev() {
+            nearest.consider((index%37,0),index as f32);
+        }
+        let candidates=nearest.keys().count();
+        let allocations=ALLOCATIONS.load(Ordering::Relaxed)-before;
+        serde_json::json!({"dimensions":{"placements":placements},"metrics":{"candidate_levels":candidates,"queue_allocations":allocations}})
+    }).collect();
     println!(
-        "{{\"operations\":[{{\"id\":\"native-crowd-frame\",\"samples\":[{}]}}]}}",
-        samples.join(",")
+        "{{\"operations\":[{{\"id\":\"native-crowd-frame\",\"samples\":[{}]}},{{\"id\":\"webgpu-static-levels\",\"samples\":{}}}]}}",
+        samples.join(","),
+        serde_json::Value::Array(static_levels)
     );
 }

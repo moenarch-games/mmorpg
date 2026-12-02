@@ -85,7 +85,7 @@ class GraphicsBackends(unittest.TestCase):
         cls.server.server_close()
         (ARTIFACTS / "summary.json").write_text(json.dumps(cls.summary, indent=2) + "\n")
 
-    def open(self, renderer: str | None, webgpu: bool, service_worker: bool = True):
+    def open(self, renderer: str | None, webgpu: bool, service_worker: bool = True, before_navigation=None):
         """A page at `?debug&renderer=`, in a Chromium with or without a WebGPU adapter. Without the
         service worker every request is the page's own, which a test can hold back or fail."""
         browser = self.playwright.chromium.launch(args=WEBGPU_ARGS if webgpu else WEBGL_ARGS)
@@ -95,6 +95,8 @@ class GraphicsBackends(unittest.TestCase):
         page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.requests: list[str] = []
         page.on("request", lambda request: self.requests.append(request.url))
+        if before_navigation:
+            before_navigation(page)
         page.goto(self.url + "?debug" + (f"&renderer={renderer}" if renderer else ""))
         return page
 
@@ -288,11 +290,53 @@ class GraphicsBackends(unittest.TestCase):
         page.wait_for_function(f"{GRAPHICS}.gpu.pendingArt === 0", timeout=ENTRY_SECONDS * 1000)
         report = self.finish(page, "webgpu-streamed-art")
         self.assertGreaterEqual(report["bundles"]["unavailable"], 1, "The failed file was given back")
-        self.assertEqual(report["bundles"]["arrived"], report["bundles"]["asked"] - report["bundles"]["unavailable"])
+        page.wait_for_function(f"() => {{ const b = {GRAPHICS}.bundles; return b.arrived === b.asked - b.unavailable - b.cancelled; }}",
+                               timeout=ENTRY_SECONDS * 1000)
         self.assertLess(report["bundles"]["essentialBytes"], report["bundles"]["bytes"])
         self.assertEqual((report["gpu"]["frameErrors"], report["gpu"]["gpuErrors"]), (0, 0))
         self.assertTrue(any(hold["victim"] == url for url in self.requests[self.requests.index(hold["victim"]) + 1:]),
                         "The failed file was requested again")
+
+    def test_webgpu_enters_before_fine_nature_art_and_draws_it_when_released(self):
+        """A missing detailed tree or rock never blocks entry. Its own coarse art draws while
+        the camera in the woods requests the detailed geometry; the renderer takes it up on arrival."""
+        bundle = "scenery/greyhaven.nature/"
+        manifest = json.loads((DIST / bundle / "manifest.json").read_text())
+        multiple = {asset["key"] for asset in manifest["assets"] if asset.get("variant") != "default"}
+        fine = {bundle + asset["path"] for asset in manifest["assets"]
+                if asset.get("variant") == "default" and asset["key"] in multiple}
+        held = []
+        released = False
+
+        def intercept(route):
+            path = route.request.url.split("/mmorpg/")[-1]
+            if path in fine and not released:
+                held.append((path, route))
+            else:
+                route.continue_()
+
+        page = self.open("webgpu", webgpu=True, service_worker=False,
+                         before_navigation=lambda page: page.route("**/scenery/greyhaven.nature/**", intercept))
+        self.enter(page)
+        self.assertEqual(page.evaluate(f"{GRAPHICS}.backend"), "webgpu")
+        page.evaluate("window.__valeDebug.flyTo('woods')")
+        for _ in range(ENTRY_SECONDS):
+            if held:
+                break
+            page.wait_for_timeout(1000)
+        self.assertTrue(held, "the woods requested a detailed level")
+        before = set(page.evaluate("window.__valeDebug.graphicsFilesRead()"))
+        self.assertFalse(before.intersection(path for path, _ in held))
+        self.assertTrue(any(path.startswith(bundle) and path not in fine and path.endswith(".gltf") for path in before),
+                        "the woods drew their own coarse levels")
+        released = True
+        paths = [path for path, _ in held]
+        for _, route in held:
+            route.continue_()
+        page.wait_for_function("paths => window.__valeDebug.graphicsFilesRead().some(path => paths.includes(path))",
+                               arg=paths, timeout=ENTRY_SECONDS * 1000)
+        report = self.finish(page, "webgpu-streamed-static")
+        self.assertEqual((report["gpu"]["frameErrors"], report["gpu"]["gpuErrors"]), (0, 0))
 
     def test_auto_falls_back_to_webgl2_without_an_adapter(self):
         page = self.open("auto", webgpu=False)

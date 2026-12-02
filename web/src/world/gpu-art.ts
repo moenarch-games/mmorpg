@@ -1,8 +1,7 @@
 /**
- * The WebGPU world's art files, fetched in two sorts (#1470). The static world's files are *essential*: all of them are
- * fetched from the start and a world can be entered once they are handed over. A unit's art (a figure, an outfit, a
- * garment, a beast) is fetched only once the module asks for it, which it does when a projection shows that unit; until
- * its files arrive the module does not draw the unit. Nothing else is fetched, so a visit downloads what it showed.
+ * The page fetches zone-wide essentials immediately. The renderer requests each static entry or detail level
+ * from the current view, and each figure from the units in its projection (#1470, #1480). It takes up only
+ * complete entries and can draw an object's own coarse geometry while its finer level arrives.
  *
  * Requests for the selected viewer share the fetch slots with essential files. Other units follow both groups. An
  * asked file that could not be fetched is handed back to the module after a growing delay, so it asks again while its
@@ -21,11 +20,12 @@ export type ArtModule = {
 /**
  * How far the art is. `loaded` of `total` essential files are handed over, and `failed` names the first that could not
  * be fetched. Of the files the module asked for, `asked` were taken up, `arrived` handed over and `unavailable` given
- * back at least once. `bytes` counts every file handed over, `essentialBytes` those of the static world, and `viewerBytes` the original bytes of the selected viewer’s requests.
+ * back at least once. `cancelled` counts queued requests dropped on a source switch. `bytes` counts every file handed
+ * over, `staticBytes` includes the shared essentials, and `viewerBytes` counts viewer-priority requests.
  */
 export type ArtProgress = {
   loaded: number; total: number; bytes: number; failed: string | null;
-  essentialBytes: number; viewerBytes: number; asked: number; arrived: number; unavailable: number;
+  essentialBytes: number; staticBytes: number; viewerBytes: number; asked: number; arrived: number; unavailable: number; cancelled: number;
 };
 
 /** Files fetched at once; the browser queues the rest of a host's requests anyway. */
@@ -55,6 +55,10 @@ export async function fetchFile(url: string): Promise<Uint8Array> {
   throw new Error(`${url}: ${last instanceof Error ? last.message : String(last)}`);
 }
 
+function unitArt(path: string): boolean {
+  return /^(characters\/|scenery\/greyhaven\.(ambient-animals|farm-animals|wildlife)\/)/.test(path);
+}
+
 export class GpuArt {
   readonly #module: ArtModule;
   readonly #base: string;
@@ -64,10 +68,12 @@ export class GpuArt {
   readonly #essential: string[];
   /** Asked files not requested yet, in the order asked. */
   #asked: string[] = [];
+  readonly #static: string[] = [];
+  #unitInFlight = 0;
   readonly #viewer: string[] = [];
   #inFlight = 0;
   #viewerInFlight = 0;
-  convertTexture?: (bytes: Uint8Array) => Promise<Uint8Array>;
+  convertTexture?: (bytes: Uint8Array, terrain: boolean) => Promise<Uint8Array>;
   /** How often each asked file failed: its next wait doubles. */
   readonly #failures = new Map<string, number>();
   #progress: ArtProgress;
@@ -91,7 +97,7 @@ export class GpuArt {
     this.#fetch = fetchOne;
     this.#later = later;
     this.#essential = [...module.essentialBundlePaths()];
-    this.#progress = { loaded: 0, total: this.#essential.length, bytes: 0, failed: null, essentialBytes: 0, viewerBytes: 0, asked: 0, arrived: 0, unavailable: 0 };
+    this.#progress = { loaded: 0, total: this.#essential.length, bytes: 0, failed: null, essentialBytes: 0, staticBytes: 0, viewerBytes: 0, asked: 0, arrived: 0, unavailable: 0, cancelled: 0 };
     this.essential = new Promise<void>((resolve, reject) => { this.#settle = { resolve, reject }; });
     // Awaited where a world is entered; a failure before that must not be an unhandled rejection.
     this.essential.catch(() => undefined);
@@ -112,14 +118,19 @@ export class GpuArt {
     if (this.#stopped || !this.#module.bundleFilesWanted()) { return; }
     const wanted = this.#module.wantedBundleFiles();
     this.#progress.asked += wanted.length;
-    (viewer ? this.#viewer : this.#asked).push(...wanted);
+    for (const path of wanted) {
+      const queue = viewer ? this.#viewer : unitArt(path) ? this.#asked : this.#static;
+      queue.push(path);
+    }
     this.#pump();
   }
 
   /** The zone the asked files were for was left: those not requested yet are handed back, to be asked for again if shown again. */
   drop(): void {
     const pending = this.#module.bundleFilesWanted() ? this.#module.wantedBundleFiles() : [];
-    for (const path of [...pending, ...this.#viewer.splice(0), ...this.#asked.splice(0)]) {
+    const queued = [...this.#viewer.splice(0), ...this.#static.splice(0), ...this.#asked.splice(0)];
+    this.#progress.cancelled += queued.length;
+    for (const path of [...pending, ...queued]) {
       this.#module.bundleFileUnavailable(path);
     }
   }
@@ -129,28 +140,36 @@ export class GpuArt {
     this.#stopped = true;
     this.#viewer.length = 0;
     this.#asked = [];
+    this.#static.length = 0;
     this.#essential.length = 0;
   }
 
   #pump(): void {
     while (!this.#stopped && this.#inFlight < FETCHES) {
-      const viewer = this.#viewer.length > 0 && (this.#essential.length === 0 || this.#viewerInFlight < VIEWER_FETCHES_DURING_ENTRY);
+      const viewer = this.#viewer.length > 0 && this.#viewerInFlight < VIEWER_FETCHES_DURING_ENTRY && this.#unitInFlight < FETCHES - 2;
       const essential = !viewer && this.#progress.failed === null && this.#essential.length > 0;
-      const path = viewer ? this.#viewer.shift() : essential ? this.#essential.shift() : this.#asked.shift();
+      let path: string | undefined;
+      if (viewer) { path = this.#viewer.shift(); }
+      else if (essential) { path = this.#essential.shift(); }
+      else { path = this.#static.shift() ?? (this.#unitInFlight < FETCHES - 2 ? this.#asked.shift() : undefined); }
       if (path === undefined) { return; }
       this.#inFlight += 1;
       if (viewer) { this.#viewerInFlight += 1; }
-      void this.#request(path, essential, viewer);
+      const unit = viewer || unitArt(path);
+      if (unit) { this.#unitInFlight += 1; }
+      void this.#request(path, essential, viewer, unit);
     }
   }
 
-  async #request(path: string, essential: boolean, viewer: boolean): Promise<void> {
+  async #request(path: string, essential: boolean, viewer: boolean, unit: boolean): Promise<void> {
     try {
       const bytes = await this.#fetch(`${this.#base}${path}`);
-      const image = !essential && path.startsWith("characters/") && path.endsWith(".ktx2") && this.convertTexture
-        ? await this.convertTexture(bytes) : bytes;
+      const terrain = path.startsWith("scenery/greyhaven.terrain/");
+      const image = !essential && (terrain || path.startsWith("characters/")) && path.endsWith(".ktx2") && this.convertTexture
+        ? await this.convertTexture(bytes, terrain) : bytes;
       this.#module.provideBundleFile(path, image);
       this.#progress.bytes += bytes.byteLength;
+      if (!unit) { this.#progress.staticBytes += bytes.byteLength; }
       if (essential) {
         this.#progress.loaded += 1;
         this.#progress.essentialBytes += bytes.byteLength;
@@ -175,6 +194,7 @@ export class GpuArt {
       }
     } finally {
       this.#inFlight -= 1;
+      if (unit) { this.#unitInFlight -= 1; }
       if (viewer) { this.#viewerInFlight -= 1; }
     }
     this.#onProgress?.();

@@ -4,14 +4,9 @@
 //! carry them; the browser's WebGPU renderer is handed them by its page, which fetches them from
 //! the site (#1382, [`site_paths`], [`provide`]).
 //!
-//! A page does not hold every file when a world starts (#1470). The bundles are of two sorts
-//! ([`Art`]): a bundle of the static world is *essential*, and the page hands every one of its
-//! files over before it starts a world ([`essential`]); a bundle of unit art (figures, outfits,
-//! garments, hair, beasts, animals) is *optional*, and the page fetches a file of it only once
-//! the presentation asked ([`wanted`]). Art of an optional bundle is therefore decoded only
-//! behind [`Files::ready`] or [`Files::base_ready`]: while they answer no, the unit is not
-//! drawn, and nothing of that art is cached ([`attempt`], [`whole`]). A build that holds its
-//! files answers yes always, so the native client draws as before.
+//! Pages fetch a figure, building part, ground layer or kit level only once presentation
+//! requests its bundle closure. Missing files leave its slot empty and the page asks again
+//! after arrival. Native builds have the same slots with all their files already available.
 
 use std::cell::Cell;
 
@@ -32,7 +27,7 @@ pub struct Art {
 }
 
 impl Art {
-    /// A bundle of the static world: a page holds all of it before a world starts.
+    /// A shared bundle which every entry requires in full.
     pub const ESSENTIAL: Self = Self {
         optional: false,
         closures: &[],
@@ -138,7 +133,7 @@ impl Files {
     /// nothing.
     #[must_use]
     pub fn ready(self, entry: &str) -> bool {
-        if !self.art.optional {
+        if !self.art.optional || holds_all() {
             return true;
         }
         match self
@@ -147,8 +142,8 @@ impl Files {
             .iter()
             .find(|(candidate, _)| *candidate == entry)
         {
-            Some((_, closure)) => self.at_hand(closure),
-            None => self.at_hand(&[entry]),
+            Some((_, closure)) => self.at_hand(closure, true),
+            None => self.at_hand(&[entry], true),
         }
     }
 
@@ -156,32 +151,49 @@ impl Files {
     /// [`ready`](Self::ready) does.
     #[must_use]
     pub fn base_ready(self) -> bool {
-        !self.art.optional || self.at_hand(self.art.base)
+        !self.art.optional || holds_all() || self.at_hand(self.art.base, true)
     }
 
-    fn at_hand(self, paths: &[&str]) -> bool {
+    /// Whether this level has already been requested and received, without starting a fetch.
+    /// Motion metadata for a far placement only needs its clips once its own mesh arrived.
+    pub(crate) fn available(self, entry: &str) -> bool {
+        !self.art.optional
+            || holds_all()
+            || self
+                .art
+                .closures
+                .iter()
+                .find(|(path, _)| *path == entry)
+                .is_some_and(|(_, paths)| self.at_hand(paths, false))
+    }
+
+    fn at_hand(self, paths: &[&str], ask: bool) -> bool {
         let mut all = true;
         match self.inner {
             Inner::Held(files) => {
                 #[cfg(not(mmorpg_provided_bundles))]
                 for path in paths {
                     if let Some((_, bytes)) = files.iter().find(|(name, _)| name == path) {
-                        all &= withheld::at_hand(bytes, true);
+                        all &= withheld::at_hand(bytes, ask);
                     }
                 }
                 #[cfg(mmorpg_provided_bundles)]
-                let _ = (files, paths);
+                let _ = (files, paths, ask);
             }
             #[cfg(mmorpg_provided_bundles)]
             Inner::Site(listed) => {
                 for path in paths {
                     if let Ok(index) = listed.binary_search_by(|(name, _)| (*name).cmp(path)) {
-                        all &= site::ask(listed[index].1);
+                        all &= if ask {
+                            site::ask(listed[index].1)
+                        } else {
+                            site::with(|state| state.provided.contains_key(listed[index].1))
+                        };
                     }
                 }
             }
         }
-        if !all {
+        if !all && ask {
             missed();
         }
         all

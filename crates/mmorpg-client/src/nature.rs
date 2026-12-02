@@ -275,94 +275,200 @@ pub struct Library {
     pub levels: Vec<Vec<Vec<Part>>>,
 }
 
-/// The library, imported on first use.
-pub fn library() -> &'static Library {
-    static LIBRARY: OnceLock<Library> = OnceLock::new();
-    LIBRARY.get_or_init(|| {
+include!(concat!(env!("OUT_DIR"), "/motion_nodes.rs"));
+
+struct LevelSource {
+    path: &'static str,
+    files: Files,
+    source: Option<usize>,
+    node: Option<usize>,
+}
+
+struct Catalog {
+    levels: Vec<Vec<LevelSource>>,
+    /// First separately drawn moving piece for each entry.
+    first_mover: Vec<Option<usize>>,
+    motions: Vec<OnceLock<Vec<Mover>>>,
+}
+
+fn catalog() -> &'static Catalog {
+    static CATALOG: OnceLock<Catalog> = OnceLock::new();
+    CATALOG.get_or_init(|| {
         let lods = lods();
-        let mut textures = TextureSet::default();
-        let layered: Vec<Option<Layered>> = sources()
-            .iter()
-            .map(|source| {
-                LayeredSurface::from_descriptor(source.descriptor)
-                    .expect("an embedded descriptor's surface is valid")
-                    .map(|surface| Layered::import(surface, source, &mut textures))
-            })
-            .collect();
-        let mut levels = sources()
-            .iter()
-            .zip(&layered)
-            .flat_map(|(source, layered)| {
-                source
-                    .keys
-                    .iter()
-                    .map(move |entry| (source, layered.as_ref(), entry))
-            })
-            .map(|(source, layered, entry)| {
-                let Some(entry_lods) = lods.iter().find(|lods| lods.entry == *entry) else {
-                    return Vec::new();
-                };
-                entry_lods
-                    .levels
-                    .iter()
-                    .map(|(variant, _)| {
+        let mut levels: Vec<Vec<LevelSource>> = Vec::new();
+        for (index, source) in sources().iter().enumerate() {
+            for &entry in source.keys {
+                let mut pieces = Vec::new();
+                if let Some(record) = lods.iter().find(|lod| lod.entry == entry) {
+                    for (variant, _) in &record.levels {
                         let key = if variant == "default" {
-                            (*entry).to_owned()
+                            entry.to_owned()
                         } else {
                             format!("{entry}/{variant}")
                         };
-                        let path = source
+                        let (_, path) = source
                             .entries
                             .iter()
                             .find(|(name, _)| *name == key)
-                            .map(|(_, path)| *path)
-                            .unwrap_or_else(|| panic!("a bundle embeds {key}"));
-                        import(path, source.files(), &mut textures, layered, None)
-                    })
-                    .collect()
-            })
-            .collect::<Vec<_>>();
-        levels.extend(
-            kit_entries()
-                .map(|(_, path, files)| vec![import(path, files, &mut textures, None, None)]),
-        );
-        // The pieces the entries' clips turn (#891), after every entry, in [`movers`] order.
-        for (entry, movers) in movers().iter().enumerate() {
-            for mover in movers {
-                debug_assert_eq!(mover.piece, levels.len());
-                let (path, files) = default_path(entry).expect("a moving entry has a glTF");
-                levels.push(vec![import(
-                    path,
-                    files,
-                    &mut textures,
-                    None,
-                    Some(mover.node),
-                )]);
+                            .expect("a listed level");
+                        pieces.push(LevelSource {
+                            path,
+                            files: source.files(),
+                            source: Some(index),
+                            node: None,
+                        });
+                    }
+                }
+                levels.push(pieces);
             }
         }
-        Library {
-            textures: textures.data,
+        levels.extend(kit_entries().map(|(_, path, files)| {
+            vec![LevelSource {
+                path,
+                files,
+                source: None,
+                node: None,
+            }]
+        }));
+        let mut first_mover = vec![None; levels.len()];
+        for (entry, key) in entries().iter().enumerate() {
+            if let Some((_, nodes)) = MOTION_NODES.iter().find(|(name, _)| name == key) {
+                first_mover[entry] = Some(levels.len());
+                for &node in *nodes {
+                    let level = &levels[entry][0];
+                    levels.push(vec![LevelSource {
+                        path: level.path,
+                        files: level.files,
+                        source: level.source,
+                        node: Some(node),
+                    }]);
+                }
+            }
+        }
+        Catalog {
+            motions: (0..first_mover.len()).map(|_| OnceLock::new()).collect(),
             levels,
+            first_mover,
         }
     })
 }
 
-/// The glTF of [`entries`] index `entry`'s default level and its bundle's files.
-fn default_path(entry: usize) -> Option<(&'static str, Files)> {
-    let mut index = 0;
-    for source in sources() {
-        if let Some(key) = source.keys.get(entry - index) {
-            return source
-                .entries
-                .iter()
-                .find(|(name, _)| name == key)
-                .map(|(_, path)| (*path, source.files()));
-        }
-        index += source.keys.len();
+pub(crate) fn level_count(entry: usize) -> usize {
+    catalog().levels.get(entry).map_or(0, Vec::len)
+}
+
+/// The textures shared across decoded levels, with each kit's optional layered surface.
+#[derive(Default)]
+pub struct Decoder {
+    textures: TextureSet,
+    layered: BTreeMap<usize, Option<Layered>>,
+}
+
+impl Decoder {
+    pub(crate) fn textures(&self) -> &[TextureData] {
+        &self.textures.data
     }
-    kit_entries()
-        .nth(entry - index)
-        .map(|(_, path, files)| (path, files))
+
+    pub fn level(&mut self, entry: usize, level: usize) -> Option<Vec<Part>> {
+        let piece = catalog().levels.get(entry)?.get(level)?;
+        crate::bundled::whole(|| {
+            if !piece.files.ready(piece.path) {
+                return Vec::new();
+            }
+            let mut layered = None;
+            if let Some(index) = piece.source {
+                if !self.layered.contains_key(&index) {
+                    let source = &sources()[index];
+                    let surface = LayeredSurface::from_descriptor(source.descriptor)
+                        .expect("a valid surface");
+                    if let Some(surface) = &surface {
+                        let (_, path) = source
+                            .entries
+                            .iter()
+                            .find(|(key, _)| *key == surface.library)
+                            .expect("listed surface library");
+                        if !piece.files.ready(path) {
+                            return Vec::new();
+                        }
+                    }
+                    self.layered.insert(
+                        index,
+                        surface.map(|s| Layered::import(s, source, &mut self.textures)),
+                    );
+                }
+                layered = self.layered[&index].as_ref();
+            }
+            import(
+                piece.path,
+                piece.files,
+                &mut self.textures,
+                layered,
+                piece.node,
+            )
+        })
+    }
+}
+
+/// The four nearest distinct missing levels for one browser frame. Equal distances keep
+/// catalog order. Fixed storage avoids allocating or sorting the zone's placements.
+#[derive(Default)]
+pub struct NearestLevels {
+    levels: [Option<((usize, usize), f32)>; 4],
+}
+
+impl NearestLevels {
+    pub fn consider(&mut self, key: (usize, usize), distance_squared: f32) {
+        if let Some(position) = self
+            .levels
+            .iter()
+            .position(|slot| slot.is_some_and(|(existing, _)| existing == key))
+        {
+            if self.levels[position].is_some_and(|(_, distance)| distance <= distance_squared) {
+                return;
+            }
+            self.levels[position..].rotate_left(1);
+            self.levels[3] = None;
+        }
+        let rank = (distance_squared, key);
+        if let Some(position) = self
+            .levels
+            .iter()
+            .position(|slot| slot.is_none_or(|(other, distance)| rank < (distance, other)))
+        {
+            self.levels[position..].rotate_right(1);
+            self.levels[position] = Some((key, distance_squared));
+        }
+    }
+
+    pub fn keys(self) -> impl Iterator<Item = (usize, usize)> {
+        self.levels.into_iter().flatten().map(|(key, _)| key)
+    }
+}
+
+/// The complete library for a client that holds its files.
+pub fn library() -> &'static Library {
+    static LIBRARY: OnceLock<Library> = OnceLock::new();
+    LIBRARY.get_or_init(|| {
+        let mut decoder = Decoder::default();
+        let levels = catalog()
+            .levels
+            .iter()
+            .enumerate()
+            .map(|(entry, parts)| {
+                (0..parts.len())
+                    .map(|level| {
+                        decoder
+                            .level(entry, level)
+                            .expect("native client holds its files")
+                    })
+                    .collect()
+            })
+            .collect();
+        Library {
+            textures: decoder.textures.data,
+            levels,
+        }
+    })
 }
 
 /// A node one of an entry's looping clips turns (#891): a mill wheel, sails, a sign, a vane.
@@ -403,25 +509,27 @@ impl Mover {
 
 /// Per [`entries`] index, the nodes its clips turn; their pieces follow every entry in the
 /// library, in this order. Read from the glTFs alone, without importing the library.
-pub fn movers() -> &'static [Vec<Mover>] {
-    static MOVERS: OnceLock<Vec<Vec<Mover>>> = OnceLock::new();
-    MOVERS.get_or_init(|| {
-        let count = entries().len();
-        let mut piece = count;
-        (0..count)
-            .map(|entry| {
-                let Some((path, files)) = default_path(entry) else {
-                    return Vec::new();
-                };
-                let mut movers = clips(path, files);
-                for mover in &mut movers {
-                    mover.piece = piece;
-                    piece += 1;
-                }
-                movers
-            })
-            .collect()
+pub fn movers_for(entry: usize) -> &'static [Mover] {
+    let catalog = catalog();
+    let Some(first) = catalog.first_mover[entry] else {
+        return &[];
+    };
+    let level = &catalog.levels[entry][0];
+    if !level.files.available(level.path) {
+        return &[];
+    }
+    catalog.motions[entry].get_or_init(|| {
+        let mut movers = clips(level.path, level.files);
+        for (i, mover) in movers.iter_mut().enumerate() {
+            mover.piece = first + i;
+        }
+        movers
     })
+}
+
+#[cfg(test)]
+fn movers() -> Vec<&'static [Mover]> {
+    (0..catalog().first_mover.len()).map(movers_for).collect()
 }
 
 /// The rotation clips of the glTF at `path`, one [`Mover`] per node (its first clip), with
@@ -983,7 +1091,7 @@ mod tests {
     fn every_entry_level_imports_with_its_textures() {
         let library = library();
         let lods = lods();
-        let pieces: usize = movers().iter().map(Vec::len).sum();
+        let pieces: usize = movers().iter().map(|pieces| pieces.len()).sum();
         assert_eq!(entries().len() + pieces, library.levels.len());
         for (entry, levels) in entries().iter().zip(&library.levels) {
             // The single-level kits (#753) have no levels of detail.
@@ -1038,7 +1146,7 @@ mod tests {
             );
         }
         assert!(moving.contains(&("settlement.props.scarecrow", 3)));
-        for mover in movers().iter().flatten() {
+        for mover in movers().into_iter().flatten() {
             assert!(!library.levels[mover.piece][0].is_empty());
             assert_ne!(mover.pose(0.), mover.pose(0.37), "a clip moves its piece");
         }

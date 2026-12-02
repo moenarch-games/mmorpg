@@ -72,7 +72,7 @@ fn prepare_zone(
     let world = WorldScene::new(&scenery);
     // The trees, rocks and climbing kit and the ground textures, imported once per process.
     let _ = mmorpg_client::nature::library();
-    let _ = mmorpg_client::ground::library();
+    mmorpg_client::ground::library();
     let waited = Instant::now() + Duration::from_secs(30);
     let snapshot = loop {
         if let NetworkUpdate::Snapshot { snapshot, .. } = &*updates.borrow()

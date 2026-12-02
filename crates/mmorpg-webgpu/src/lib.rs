@@ -1,8 +1,8 @@
 //! The browser page's WebGPU world (#1382): `mmorpg_client::graphics::page` exported to `web/`.
 //! The page loads this module only when it selected the WebGPU backend, starts a
 //! [`WorldRenderer`] on its canvas and hands over the bundle files the presentation reads
-//! ([`provide_bundle_file`]): the static world's before a world is entered
-//! ([`essential_bundle_paths`]), a unit's when the presentation asks for them
+//! ([`provide_bundle_file`]): shared essentials before a world is entered
+//! ([`essential_bundle_paths`]), spatial static art and figures when the presentation asks for them
 //! ([`wanted_bundle_files`], #1470). It owns no rules: the page's zone source stays the only
 //! authority it draws from, and every projection arrives as the bytes that source decoded.
 #![cfg(target_arch = "wasm32")]
@@ -32,6 +32,12 @@ pub fn compiled_module() -> JsValue {
 #[must_use]
 pub fn unit_texture_png(bytes: &[u8]) -> Vec<u8> {
     mmorpg_client::presentation::ktx2_png(bytes)
+}
+
+/// Transcode one ground image on the texture worker, including every authored mip level.
+#[wasm_bindgen(js_name = terrainTextureMips)]
+pub fn terrain_texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    mmorpg_client::ground::terrain_mips(bytes).ok_or_else(|| js_error("invalid terrain texture"))
 }
 
 /// Every bundle file the presentation reads, as its path under the site's root.
@@ -176,6 +182,16 @@ impl WorldRenderer {
             .map_err(js_error)?;
         self.entered = true;
         Ok(built)
+    }
+
+    #[wasm_bindgen(js_name = seedGrids)]
+    pub fn seed_grids(&self, bytes: Vec<u8>) {
+        self.running.with(|world, _| world.seed_grids(bytes));
+    }
+
+    #[wasm_bindgen(js_name=seedScene)]
+    pub fn seed_scene(&self, bytes: Vec<u8>) {
+        self.running.with(|world, _| world.seed_scene(bytes));
     }
 
     /// Prepares the selected character's scoped preview, asking for its worn art immediately.
@@ -330,7 +346,7 @@ impl WorldRenderer {
                     "uploadBuildMs": status.entry.upload_build_ms,
                     "uploadMs": status.entry.upload_ms,
                     "uploadFrames": status.entry.upload_frames,
-                    "warm": { "state": status.warm.state, "ms": status.warm.ms, "longestMs": status.warm.longest_ms, "viewerDecodeMs": status.warm.viewer_decode_ms, "pieces": status.warm.pieces },
+                    "warm": { "state": status.warm.state, "ms": status.warm.ms, "longestMs": status.warm.longest_ms, "longestPiece": status.warm.longest_piece, "viewerDecodeMs": status.warm.viewer_decode_ms, "pieces": status.warm.pieces },
                 },
                 "frameErrors": status.frame_errors,
                 "lastFrameError": status.last_frame_error,

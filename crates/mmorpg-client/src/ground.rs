@@ -4,7 +4,7 @@
 //! their mip chains, transcoded here to RGBA8 by the pure-Rust `basisu` transcoder. A layer the
 //! bundle lacks is absent, and its draws stay flat in their vertex colours
 //! (`mmorpg_presentation::ground`'s fallback). Presentation only.
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::sync::OnceLock;
 
 use mmorpg_presentation::ground::Layer;
 use render_engine::{
@@ -99,13 +99,57 @@ pub(crate) fn transcode_ktx2(
     Some((width, height, levels))
 }
 
+const RGBA_MIPS: &[u8; 4] = b"RGM1";
+
+/// Transferable RGBA8 mip levels from the page's texture worker. Only the terrain importer
+/// receives this in place of its KTX2 bytes. The authored mip chain stays intact.
+#[cfg(target_arch = "wasm32")]
+pub fn terrain_mips(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (width, height, levels) = transcode_ktx2(bytes, None)?;
+    let mut out = Vec::with_capacity(12 + levels.iter().map(Vec::len).sum::<usize>());
+    out.extend_from_slice(RGBA_MIPS);
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    for level in levels {
+        out.extend(level);
+    }
+    Some(out)
+}
+
+fn decoded_mips(bytes: &[u8]) -> Option<(u32, u32, Vec<Vec<u8>>)> {
+    let bytes = bytes.strip_prefix(RGBA_MIPS)?;
+    let (width, bytes) = bytes.split_first_chunk::<4>()?;
+    let (height, mut bytes) = bytes.split_first_chunk::<4>()?;
+    let (width, height) = (u32::from_le_bytes(*width), u32::from_le_bytes(*height));
+    let (mut w, mut h) = (width, height);
+    let mut levels = Vec::new();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    while !bytes.is_empty() {
+        let size = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+        let (level, rest) = bytes.split_at_checked(size)?;
+        levels.push(level.to_vec());
+        bytes = rest;
+        if w == 1 && h == 1 && !bytes.is_empty() {
+            return None;
+        }
+        w = (w / 2).max(1);
+        h = (h / 2).max(1);
+    }
+    (!levels.is_empty()).then_some((width, height, levels))
+}
+
 /// A KTX2 (Basis Universal) texture transcoded to RGBA8 with the file's own mip chain, or a
 /// PNG or JPEG mipmapped here.
 fn decode(bytes: &[u8], srgb: bool) -> Option<TextureData> {
-    if !is_ktx2(bytes) {
+    let (width, height, levels) = if bytes.starts_with(RGBA_MIPS) {
+        decoded_mips(bytes)?
+    } else if is_ktx2(bytes) {
+        transcode_ktx2(bytes, None)?
+    } else {
         return Some(texture(bytes, srgb));
-    }
-    let (width, height, levels) = transcode_ktx2(bytes, None)?;
+    };
     Some(TextureData {
         width,
         height,
@@ -154,15 +198,30 @@ fn import(layer: Layer) -> Option<LayerTextures> {
     })
 }
 
-/// Every layer the bundle has, imported on first use.
-pub fn library() -> &'static BTreeMap<Layer, LayerTextures> {
-    static LIBRARY: OnceLock<BTreeMap<Layer, LayerTextures>> = OnceLock::new();
-    LIBRARY.get_or_init(|| {
-        Layer::ALL
-            .into_iter()
-            .filter_map(|layer| Some((layer, import(layer)?)))
-            .collect()
-    })
+/// One layer's independent texture slot. Its bundle closure includes the glTF and the
+/// declared images; a missing file leaves the slot empty for the next arrival.
+pub fn layer(layer: Layer) -> Option<&'static LayerTextures> {
+    static LAYERS: [OnceLock<LayerTextures>; Layer::ALL.len()] =
+        [const { OnceLock::new() }; Layer::ALL.len()];
+    let (_, path) = bundle::ENTRIES
+        .iter()
+        .find(|(key, _)| *key == layer.key())?;
+    if !bundle::files().ready(path) {
+        return None;
+    }
+    let slot = &LAYERS[layer as usize];
+    if let Some(textures) = slot.get() {
+        return Some(textures);
+    }
+    let textures = crate::bundled::whole(|| import(layer))??;
+    Some(slot.get_or_init(|| textures))
+}
+
+/// Warms every layer on a client that holds the bundle.
+pub fn library() {
+    for entry in Layer::ALL {
+        let _ = layer(entry);
+    }
 }
 
 #[cfg(test)]
@@ -171,9 +230,8 @@ mod tests {
 
     #[test]
     fn every_layer_imports_its_three_textures_with_full_mip_chains() {
-        let library = library();
-        assert_eq!(library.len(), Layer::ALL.len());
-        for textures in library.values() {
+        for entry in Layer::ALL {
+            let textures = layer(entry).expect("a listed ground layer");
             let maps = [
                 Some(&textures.base_color),
                 textures.normal.as_ref(),
