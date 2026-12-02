@@ -928,7 +928,7 @@ impl FrameRenderer {
     }
 
     /// The resolved shadow profile and the scene's current render scale.
-    #[cfg(test)]
+    #[cfg(any(test, target_arch = "wasm32"))]
     pub(super) fn quality(&self) -> (&ResolvedQuality, f32) {
         (&self.quality, self.viewport.render_scale())
     }

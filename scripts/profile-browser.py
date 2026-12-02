@@ -771,7 +771,7 @@ def main():
         else:
             report["scenarios"]["selection-keys"] = selection_keys(session)
         report["display"] = {"viewport": list(args.size), "deviceScaleFactor": 1, **session.renderer()}
-        report["graphics"] = session.page.evaluate("window.__graphics?.() ?? null")
+        report["graphics"] = session.page.evaluate("window.__graphicsQuality?.() ?? null")
         session.warm()
         if not args.activity:
             kit = session.page.evaluate("window.__valeDebug.outpost()") or {}

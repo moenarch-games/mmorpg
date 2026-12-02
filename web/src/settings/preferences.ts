@@ -131,6 +131,9 @@ export type ClientPreferences = {
   audio: { masterVolume: number; effectsVolume: number; uiVolume: number; muted: boolean };
 };
 
+/** What the renderers take of the graphics settings (#1383). */
+export type GraphicsPreferences = Pick<ClientPreferences, "graphicsQuality" | "quality" | "worldDetail" | "renderScale">;
+
 export type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
 
 const USER_SNAPSHOT_KEY = "mmorpg.settings.user.v1";

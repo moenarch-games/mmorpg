@@ -56,7 +56,9 @@ pub struct SceneRenderer {
     format: wgpu::TextureFormat,
     width: u32,
     height: u32,
-    /// The adapter's GPU class, which the `auto` graphics preset is suggested by (#1383).
+    /// The adapter's GPU class, which the `auto` graphics preset is suggested by (#1383); the
+    /// browser page suggests from its own WebGL context.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     gpu: mmorpg_presentation::quality::GpuClass,
 }
 /// The adapter's GPU class: wgpu's device type, or its name where the type says nothing.

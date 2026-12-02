@@ -57,7 +57,9 @@ Settings → Graphics → **Graphics quality** is `auto` (the default) or a low,
 - **World detail** and **Render scale**, while those settings are left at "From graphics quality": low draws no grass, ambient creatures or lamp light at 75 % render scale; medium and high draw the medium and high grass at 100 %.
 - **Ground texture filtering:** anisotropic filtering of the terrain layers (1×, 4×, 8×).
 
-`?debug` exposes `window.__graphics()`: the preset in effect, whether it is the suggestion, and the shadow profile the lighting resolved with its degradations. Gameplay, collision, targeting and what the zone projects are the same at every preset.
+On the WebGPU backend (`?renderer=webgpu`, #1382) the page hands the preset, world detail and render scale to `mmorpg-webgpu` (`setGraphicsQuality`), whose frame renderer applies them as the desktop does: render-engine's shadow profile, the level-of-detail bias, the ambient creatures and particles and the render scale inside the canvas; `__valeDebug.graphics().gpu` reports the resolved profile, its degradations and the scale.
+
+`?debug` exposes `window.__graphicsQuality()`: the preset in effect, whether it is the suggestion, and the shadow profile the lighting resolved with its degradations. Gameplay, collision, targeting and what the zone projects are the same at every preset.
 
 ### What the page draws
 

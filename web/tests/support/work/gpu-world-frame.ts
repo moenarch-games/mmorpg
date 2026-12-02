@@ -14,6 +14,7 @@ export const PROJECTIONS = 8;
 function renderer(): Renderer {
   return {
     push: () => false, reset: () => undefined, leave: () => undefined, frame: () => 2, setReducedMotion: () => undefined, setHeadwear: () => undefined,
+    setGraphicsQuality: () => undefined,
     setInteraction: () => undefined, pick: () => undefined, report: () => "{}", loseDevice: () => undefined, stop: () => undefined, free: () => undefined,
   } as unknown as Renderer;
 }

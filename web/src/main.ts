@@ -711,7 +711,7 @@ function applyPreferences(preferences: ClientPreferences): void {
   worldView.setMotionPreference(preferences.reduceMotion);
   worldView.setAudioPreferences(preferences.audio);
   worldView.setWorldDetail(preferences.worldDetail);
-  worldView.setGraphicsQuality(preferences.quality);
+  worldView.setGraphicsQuality(preferences);
   document.documentElement.dataset.graphicsQuality = preferences.graphicsQuality;
   if (maxPixelRatio !== preferences.maxPixelRatio || renderScale !== preferences.renderScale) {
     if (preferences.renderScale === "auto" && renderScale !== "auto") autoScale.reset();
@@ -1807,7 +1807,7 @@ if (new URLSearchParams(window.location.search).has("debug")) {
   Object.assign(window, {
     __renderScale: () => ({ setting: renderScale, scale: autoScale.scale, timed: gpuTimer?.supported ?? false, timer: gpuTimer?.state, samples: [...autoScaleSamples] }),
     // The graphics preset in effect and what the lighting resolved it to on this context (#1383).
-    __graphics: () => ({
+    __graphicsQuality: () => ({
       quality: appliedPreferences?.graphicsQuality ?? null, auto: appliedPreferences?.graphicsQualityAuto ?? null,
       preset: appliedPreferences?.quality ?? null, worldDetail: appliedPreferences?.worldDetail ?? null, renderScale,
       scale: effectiveScale(renderScale, autoScale), shadows: lighting.quality,

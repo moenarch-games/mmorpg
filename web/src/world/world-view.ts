@@ -72,7 +72,7 @@ import { abilitySlots, cancelCast, useAbilitySlot } from "./units/abilities";
 import { PowerDrawInput } from "./units/power-draw";
 import { HEROIC_STRIKE_ABILITY, canStrikeDirected, directedStrikeCommand } from "./units/directed-strike";
 import { MouseOwnerInput, type EndedGesture, type WheelKindName } from "./units/mouse-owner";
-import type { ClientPreferences, WheelPreferences, WorldDetail } from "../settings/preferences";
+import type { GraphicsPreferences, WheelPreferences, WorldDetail } from "../settings/preferences";
 import { ShieldGuardHold, canGuard, guardCommand } from "./units/shield-guard";
 import { ClassHud } from "./units/class-hud";
 import { CombatHud } from "./units/combat-hud";
@@ -496,6 +496,8 @@ export class WorldView {
   /** The graphics preset's level-of-detail bias (#1383) for the trees, rocks and building kits; never the climbing grips or gathering nodes, which are gameplay cues. */
   #lodBias = 1;
   #textureAnisotropy = 1;
+  /** The last graphics settings, which a WebGPU world handed over later takes too. */
+  #graphics: GraphicsPreferences | null = null;
   /** The roots last submitted to the renderer. */
   #submittedRoots = new Set<THREE.Object3D>();
   #regions: RegionArt | null = null;
@@ -850,6 +852,7 @@ export class WorldView {
   setGpuWorld(gpu: GpuWorld | null): void {
     this.#showGpu(false);
     this.#gpu = gpu;
+    if (gpu && this.#graphics) { gpu.setGraphicsQuality(this.#graphics); }
     this.#gpuDrawn = false;
     // `load` returns early for the world it already loaded: forget it, so the next `load` decides again who draws it.
     this.#loadedScenery = null;
@@ -904,13 +907,17 @@ export class WorldView {
 
   /**
    * The graphics preset's renderer side (#1383): the sun shadows' profile, the placed scenery's level-of-detail bias
-   * (coarser levels nearer the camera, never a placement hidden) and the ground textures' anisotropy. Visual only.
+   * (coarser levels nearer the camera, never a placement hidden) and the ground textures' anisotropy. The WebGPU world
+   * (#1382) takes the preset, world detail and render scale and applies them as the desktop does. Visual only.
    */
-  setGraphicsQuality(quality: ClientPreferences["quality"]): void {
+  setGraphicsQuality(preferences: GraphicsPreferences): void {
+    const { quality } = preferences;
     this.#lighting.setQuality(quality.shadows);
     this.#lodBias = quality.lodBias;
     this.#textureAnisotropy = quality.textureAnisotropy;
     this.#ground?.setAnisotropy(quality.textureAnisotropy);
+    this.#graphics = preferences;
+    this.#gpu?.setGraphicsQuality(preferences);
   }
 
   setAudioPreferences(preferences: AudioPreferences): void {
