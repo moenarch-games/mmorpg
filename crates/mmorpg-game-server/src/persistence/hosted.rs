@@ -18,6 +18,7 @@ use super::{
     postgres::{JournalLimits, PostgresJournal, StreamFence},
 };
 use crate::ZoneGameServerAdapter;
+use crate::durable_commit::{self, CommitWork, CommittedTick};
 use crate::transit::{self, Action, Presence, Transit, TransitWork};
 use game_server::{
     MatchId, MatchRuntime, PersistenceError, RecoveryImage, SnapshotCommitBatch,
@@ -906,30 +907,23 @@ impl State {
         if batch.match_id != self.match_id || batch.snapshot.tick != batch.checkpoint.current_tick {
             return Err(error("commit batch differs from hosted zone/tick"));
         }
-        let (zone, stored) = ZoneGameServerAdapter::decode_stored_zone(
+        // The tick's records and reward facts, read from its canonical snapshot without
+        // restoring the zone (#1449; `durable-commit-tick` in .performance/contract.json).
+        let mut commit_work = CommitWork::default();
+        let CommittedTick {
+            snapshot: zone,
+            records,
+        } = durable_commit::committed_tick(
             &batch.snapshot.payload,
-            Arc::clone(&self.content),
+            &self.content,
+            &mut commit_work,
         )
         .map_err(error)?;
-        if zone.zone_id() != self.fence.lease.zone_id || zone.current_tick() != batch.snapshot.tick
-        {
+        if zone.zone_id != self.fence.lease.zone_id || zone.tick != batch.snapshot.tick {
             return Err(error("canonical commit differs from fenced zone/tick"));
         }
-        // Old parked sessions can share a durable identity with a newer active
-        // admission. The active body's core facts take precedence.
-        let mut records = BTreeMap::new();
-        for stored in stored {
-            let id = stored.record.character_id.clone();
-            if records.get(&id).is_none_or(
-                |previous: &crate::character_admission::StoredCharacter| {
-                    previous.parked || !stored.parked
-                },
-            ) {
-                records.insert(id, stored);
-            }
-        }
         let mut emitted = BTreeMap::<game_server::PlayerId, BTreeSet<GrantId>>::new();
-        if let Some(history) = zone.reward_history() {
+        if let Some(history) = &zone.rewards {
             let recipients: BTreeMap<_, _> = records
                 .values()
                 .map(|stored| (stored.player, &stored.record.character_id))
@@ -1036,8 +1030,13 @@ impl State {
                             .map_err(error)?,
                     );
                 }
-                if release || binding.acquired.record.as_ref() != Some(record) || !grants.is_empty()
-                {
+                if durable_commit::needs_write(
+                    binding.acquired.record.as_ref(),
+                    record,
+                    release,
+                    !grants.is_empty(),
+                    &mut commit_work,
+                ) {
                     writes.push(CharacterWrite {
                         lease: binding.acquired.lease.clone(),
                         expected_revision: binding.acquired.revision,
@@ -1127,8 +1126,8 @@ impl State {
             }
         }
         self.reward_lives = zone.creature_lives().collect();
-        self.reward_floors = zone.incident_floors();
-        self.receipt_limit = zone.reward_history().map(|history| history.max_known_ids);
+        self.reward_floors = zone.incident_floors(&self.content);
+        self.receipt_limit = zone.rewards.as_ref().map(|history| history.max_known_ids);
         self.last_image = batch.checkpoint;
         if self
             .last_image

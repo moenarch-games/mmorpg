@@ -17,7 +17,8 @@ pub(super) struct ParkedCharacter {
     pub grants: Vec<mmorpg_core::RewardKey>,
 }
 
-pub(crate) struct StoredCharacter {
+/// One session's durable character at a tick boundary, as a character checkpoint stores it.
+pub struct StoredCharacter {
     pub player: game_server::PlayerId,
     pub parked: bool,
     pub record: CharacterRecord,
@@ -270,12 +271,31 @@ impl ZoneGameServerAdapter {
         payload: &[u8],
         content: std::sync::Arc<mmorpg_core::ZoneContent>,
     ) -> Result<(ZoneSimulation, Vec<StoredCharacter>), SimulationError> {
+        let (snapshot, records) = Self::decode_stored_snapshot(payload, &content)?;
+        let zone = ZoneSimulation::from_snapshot(snapshot, content).map_err(map_zone_error)?;
+        Ok((zone, records))
+    }
+
+    /// [`Self::decode_stored_zone`] without restoring the zone (#1449): the decoded canonical
+    /// snapshot, with each active record read straight from it
+    /// ([`mmorpg_core::CanonicalZoneSnapshot::capture_character`], the same record the
+    /// restored zone captures). Only what capture needs is validated; the whole zone is
+    /// validated where it is restored.
+    pub(crate) fn decode_stored_snapshot(
+        payload: &[u8],
+        content: &mmorpg_core::ZoneContent,
+    ) -> Result<(mmorpg_core::CanonicalZoneSnapshot, Vec<StoredCharacter>), SimulationError> {
+        let decode = |bytes: &[u8]| {
+            let snapshot = decode_canonical_snapshot(bytes).map_err(map_protocol_error)?;
+            if snapshot.content_revision != content.revision() {
+                return Err(SimulationError::new(
+                    "snapshot content identity does not match the supplied zone content",
+                ));
+            }
+            Ok(snapshot)
+        };
         if !payload.starts_with(b"MMOC") {
-            let snapshot = decode_canonical_snapshot(payload).map_err(map_protocol_error)?;
-            return Ok((
-                ZoneSimulation::from_snapshot(snapshot, content).map_err(map_zone_error)?,
-                Vec::new(),
-            ));
+            return Ok((decode(payload)?, Vec::new()));
         }
         // Version 1 checkpoints predate park-time grants (#1153); they read as none.
         let (version, mut bytes) = match payload.get(..5) {
@@ -296,10 +316,7 @@ impl ZoneGameServerAdapter {
             )?))
         }
         let size = number(&mut bytes)? as usize;
-        let snapshot =
-            decode_canonical_snapshot(take(&mut bytes, size)?).map_err(map_protocol_error)?;
-        // Reconstruct once off tick using core's canonical restore/capture contract.
-        let zone = ZoneSimulation::from_snapshot(snapshot, content).map_err(map_zone_error)?;
+        let snapshot = decode(take(&mut bytes, size)?)?;
         let count = number(&mut bytes)? as usize;
         if count > mmorpg_core::MAX_PLAYERS_PER_ZONE {
             return Err(SimulationError::new("too many stored characters"));
@@ -327,7 +344,9 @@ impl ZoneGameServerAdapter {
                 let id = std::str::from_utf8(value)
                     .map_err(|_| SimulationError::new("invalid character checkpoint identity"))?;
                 let id = CharacterId::new(id.to_owned()).map_err(map_zone_error)?;
-                zone.capture_character(player, id).map_err(map_zone_error)?
+                snapshot
+                    .capture_character(content, player, id)
+                    .map_err(map_zone_error)?
             };
             if parked == 0 && !active_characters.insert(record.character_id.clone()) {
                 return Err(SimulationError::new(
@@ -357,7 +376,7 @@ impl ZoneGameServerAdapter {
         if !bytes.is_empty() {
             return Err(SimulationError::new("trailing character checkpoint bytes"));
         }
-        Ok((zone, records))
+        Ok((snapshot, records))
     }
 
     pub(super) fn restore_character_checkpoint(
