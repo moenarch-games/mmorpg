@@ -359,10 +359,9 @@ def summarize(sample, seconds):
     span = (frames[-1]["raf"] - frames[0]["raf"]) / 1000 if len(frames) > 1 else 0
     return {
         "seconds": seconds,
-        "fps": round(len(frames) / seconds, 1),
-        # Frames over their own requestAnimationFrame span (#1381). `fps` divides by the requested seconds, but the
-        # recording runs longer when the page's main thread delays the probe's evaluate, so it overstates the rate.
-        "fpsOverSpan": round((len(frames) - 1) / span, 1) if span > 0 else None,
+        # Frames over their own requestAnimationFrame span (#1381, #1422), not over the requested seconds: the
+        # recording runs longer when the page's main thread delays the probe's evaluate, which overstated the rate.
+        "fps": round((len(frames) - 1) / span, 1) if span > 0 else None,
         "rafIntervalMs": dist(raf),
         "cpuFrameMs": dist(cpu),
         "phasesMs": {name: {"p50": d["p50"], "p95": d["p95"], "p99": d["p99"], "max": d["max"]} for name, d in phases.items()},

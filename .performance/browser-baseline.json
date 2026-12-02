@@ -1,7 +1,7 @@
 {
   "schema": "mmorpg.runtime-values/v1",
   "section": "browser",
-  "recorded": "2026-11-30 on main 2273e5b5 with #1113 (placed kits hide their empty levels at rest, profiler labels cached), scripts/profile-browser.py --no-sweep",
+  "recorded": "2026-12-02 on main b79e172d with #1422 (fps over the frames' own span), scripts/profile-browser.py --no-sweep, load 2.6-3.7 during the run",
   "renderer": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002489)), NVIDIA)",
   "viewport": [
     1440,
@@ -10,40 +10,40 @@
   "browser": "159.0.8154.6",
   "values": {
     "idle": {
-      "fps": 49.8,
-      "cpuFrameMs.p50": 13.3,
-      "cpuFrameMs.p95": 15.4,
-      "phasesMs.render.p50": 8.7,
-      "phasesMs.simulation.p95": 3.1,
+      "fps": 40.1,
+      "cpuFrameMs.p50": 14.5,
+      "cpuFrameMs.p95": 17.7,
+      "phasesMs.render.p50": 8.8,
+      "phasesMs.simulation.p95": 3.6,
       "wasmBoundaryPerFrame.calls.p95": 191,
-      "wasmBoundaryPerFrame.imports.p95": 1166,
+      "wasmBoundaryPerFrame.imports.p95": 1150,
       "wasmBoundaryPerFrame.bytesIn.p95": 1125,
-      "wasmBoundaryPerFrame.bytesOut.p95": 29565
+      "wasmBoundaryPerFrame.bytesOut.p95": 25025
     },
     "move-rotate": {
-      "fps": 60.6,
-      "cpuFrameMs.p50": 12.9,
-      "cpuFrameMs.p95": 16.1,
-      "phasesMs.render.p50": 8,
-      "phasesMs.simulation.p95": 3.1,
+      "fps": 39.3,
+      "cpuFrameMs.p50": 14.0,
+      "cpuFrameMs.p95": 18.2,
+      "phasesMs.render.p50": 8.2,
+      "phasesMs.simulation.p95": 3.7,
       "wasmBoundaryPerFrame.calls.p95": 191,
-      "wasmBoundaryPerFrame.imports.p95": 1166,
+      "wasmBoundaryPerFrame.imports.p95": 1150,
       "wasmBoundaryPerFrame.bytesIn.p95": 1125,
-      "wasmBoundaryPerFrame.bytesOut.p95": 35805
+      "wasmBoundaryPerFrame.bytesOut.p95": 31415
     },
     "dense-hub": {
-      "fps": 73.3,
-      "cpuFrameMs.p50": 9.9,
-      "cpuFrameMs.p95": 12.2,
-      "phasesMs.render.p50": 6.1,
+      "fps": 41.9,
+      "cpuFrameMs.p50": 11.2,
+      "cpuFrameMs.p95": 14.8,
+      "phasesMs.render.p50": 6.5,
       "wasmBoundaryPerFrame.calls.p95": 180,
-      "wasmBoundaryPerFrame.imports.p95": 852
+      "wasmBoundaryPerFrame.imports.p95": 868
     },
     "overview": {
-      "fps": 69.2,
-      "cpuFrameMs.p50": 10.9,
-      "cpuFrameMs.p95": 12.9,
-      "phasesMs.render.p50": 7,
+      "fps": 39.1,
+      "cpuFrameMs.p50": 13.6,
+      "cpuFrameMs.p95": 17.3,
+      "phasesMs.render.p50": 8.2,
       "wasmBoundaryPerFrame.calls.p95": 180,
       "wasmBoundaryPerFrame.imports.p95": 868
     }

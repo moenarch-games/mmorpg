@@ -73,7 +73,7 @@ The whole check, `coding-tooling performance work --root .`, runs on every PR an
 
 ### Browser runtime budgets (#1256)
 
-The `browser` section of `.performance/runtime.json` budgets `scripts/profile-browser.py`'s Greyhaven scenarios (`idle`, `move-rotate`, `dense-hub`, `overview`): a floor on fps and ceilings on CPU frame and phase milliseconds and on the JS↔WASM boundary crossings a frame. Under `?profile` the page instantiates `mmorpg-wasm` with counted exports and imports (`countWasmBoundary` in `web/src/world/frame-profile.ts`), so each frame reports its export calls, the module's calls into JS imports (each a JS value built or read for Rust: materialization), and the bytes the bindings copied in (`__wbindgen_malloc`) and out (`__wbindgen_free`); the report's `wasmBoundaryPerFrame` holds their distributions and `wasmBoundary.topExports` the most called exports. A crossed ceiling exits non-zero; a metric worse than `.performance/browser-baseline.json` by the section's `warnRatio` prints a warning. Hosted runners have no GPU, so this runs on a GPU machine:
+The `browser` section of `.performance/runtime.json` budgets `scripts/profile-browser.py`'s Greyhaven scenarios (`idle`, `move-rotate`, `dense-hub`, `overview`): a floor on fps (frames over their own `requestAnimationFrame` span, #1422: dividing by the requested seconds overstated it up to 3× when a recording ran long) and ceilings on CPU frame and phase milliseconds and on the JS↔WASM boundary crossings a frame. Under `?profile` the page instantiates `mmorpg-wasm` with counted exports and imports (`countWasmBoundary` in `web/src/world/frame-profile.ts`), so each frame reports its export calls, the module's calls into JS imports (each a JS value built or read for Rust: materialization), and the bytes the bindings copied in (`__wbindgen_malloc`) and out (`__wbindgen_free`); the report's `wasmBoundaryPerFrame` holds their distributions and `wasmBoundary.topExports` the most called exports. A crossed ceiling exits non-zero; a metric worse than `.performance/browser-baseline.json` by the section's `warnRatio` prints a warning. Hosted runners have no GPU, so this runs on a GPU machine:
 
 ```sh
 (cd web && bun run build)
@@ -82,7 +82,7 @@ uv run --with playwright python scripts/profile-browser.py --no-sweep --budgets 
 
 `--write-baseline .performance/browser-baseline.json` records new values; a change that moves frame times or crossings on purpose (such as the #1257 frame-rate fix) updates the baseline and tightens the ceilings in the same PR.
 
-Hardware tiers (#1381): [docs/reviews/hardware-tiers](reviews/hardware-tiers/README.md) benchmarks the browser and the native client at 1280×720 and 1920×1080 against the provisional tier targets (`--size`, `--combat`, the report's `memory` section and `fpsOverSpan`, the frame rate over the frames' own span; natively `MMORPG_PROFILE_SIZE`), and records what limits each and which tiers are unmeasured.
+Hardware tiers (#1381): [docs/reviews/hardware-tiers](reviews/hardware-tiers/README.md) benchmarks the browser and the native client at 1280×720 and 1920×1080 against the provisional tier targets (`--size`, `--combat`, the report's `memory` section and its `fps`, the frame rate over the frames' own span since #1422; natively `MMORPG_PROFILE_SIZE`), and records what limits each and which tiers are unmeasured.
 
 ## Projection ingest (#1009)
 

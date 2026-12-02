@@ -28,7 +28,7 @@ Other agents shared the machine. Runs started only when the 1-minute load averag
 
 ## Browser
 
-**Frame rate.** `profile-browser.py`'s `fps` divides the frames recorded by the requested seconds, but a recording lasts longer than that whenever the page's main thread delays the probe's `evaluate`: on the OpenGL ES path the 8 s lake recording spanned 23 s of `requestAnimationFrame` time and reported 150 fps. The tables give the frames over their own rAF span (the new `fpsOverSpan`, here recomputed from the reports' rAF intervals) and the reported value beside it. The runtime budgets' fps floors and `browser-baseline.json` use the reported value; this benchmark leaves them as they are.
+**Frame rate.** `profile-browser.py`'s `fps` divides the frames recorded by the requested seconds, but a recording lasts longer than that whenever the page's main thread delays the probe's `evaluate`: on the OpenGL ES path the 8 s lake recording spanned 23 s of `requestAnimationFrame` time and reported 150 fps. The tables give the frames over their own rAF span (then `fpsOverSpan`, here recomputed from the reports' rAF intervals) and the reported value beside it. Since #1422 the report's `fps` is the rate over the span, the old value is gone, and the runtime budgets' fps floors and `browser-baseline.json` are measured with it.
 
 1920×1080, ANGLE on OpenGL ES (`--angle gl-egl --size 1920x1080`, load 2.5 → 13.3; the last two scenarios ran as another agent's build started):
 
@@ -160,4 +160,4 @@ MMORPG_PROFILE_SIZE=1920x1080 cargo test --release -p mmorpg-client --lib --lock
 MMORPG_PROFILE_SIZE=1280x720 cargo test --release -p mmorpg-client --lib --locked outpost_frame_time -- --ignored --nocapture
 ```
 
-Read `fpsOverSpan`, not `fps`, and the renderer string in `display`: a software renderer stops the script, and a laptop may pick its integrated GPU. On a machine without ANGLE's Vulkan or EGL paths run `--headed` on its display. Record the load average (the report does) and keep other GPU work off the machine: both moved these numbers by up to 2×.
+Read `fps` (the rate over the frames' own span since #1422; these reports called it `fpsOverSpan`) and the renderer string in `display`: a software renderer stops the script, and a laptop may pick its integrated GPU. On a machine without ANGLE's Vulkan or EGL paths run `--headed` on its display. Record the load average (the report does) and keep other GPU work off the machine: both moved these numbers by up to 2×.
