@@ -98,9 +98,9 @@ a { color: var(--lapis); }
 .facts dt { font-size: 0.8rem; color: var(--stone); }
 .facts dd { margin: 0; }
 
-.compare { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-.compare th { text-align: left; font-weight: 500; color: var(--stone); border-bottom: 2px solid var(--lichen); padding: 0.2rem 0.4rem; }
-.compare td { padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--lichen); vertical-align: top; }
+.compare, .readout { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.compare th, .readout th { text-align: left; font-weight: 500; color: var(--stone); border-bottom: 2px solid var(--lichen); padding: 0.2rem 0.4rem; }
+.compare td, .readout td { padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--lichen); vertical-align: top; }
 .compare tr.changed td:nth-child(5), .compare tr.added td:nth-child(5) { color: var(--amber); font-weight: 500; }
 .compare tr.removed td { color: var(--stone); text-decoration: line-through; }
 
@@ -144,3 +144,41 @@ a { color: var(--lapis); }
 .outcome { position: sticky; top: 0; z-index: 1; }
 .outcome:focus { outline: none; }
 .outcome:focus-visible > * { outline: 3px solid var(--lapis); }
+
+/* 3D review (#1435) */
+.review3d { margin-top: 1.1rem; }
+.review3d h4 { font-size: 0.95rem; margin: 0.6rem 0 0.25rem; }
+.review3d .instructions { margin: 0.2rem 0; padding: 0.3rem 0.6rem; border-left: 4px solid var(--survey); background: var(--vellum); }
+.stage { position: relative; margin: 0.5rem 0; }
+.stage canvas { display: block; width: 100%; height: clamp(320px, 52vh, 620px); border-radius: 4px; background: #1c2621; touch-action: none; cursor: grab; }
+.stage canvas:active { cursor: grabbing; }
+.stage::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 2px solid var(--survey); pointer-events: none; }
+.pane-label, .pane-time { position: absolute; padding: 0.1rem 0.5rem; border-radius: 3px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 0.85rem; font-weight: 500; pointer-events: none; }
+.pane-label.left { top: 0.4rem; left: 0.4rem; }
+.pane-label.right { top: 0.4rem; left: calc(50% + 0.4rem); }
+.pane-time { bottom: 0.4rem; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+.controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.4rem 0.8rem; }
+.controls fieldset { border: 1px solid var(--lichen); border-radius: 3px; margin: 0; padding: 0.3rem 0.6rem 0.5rem; min-width: 0; }
+.controls legend { font-weight: 800; font-size: 0.9rem; }
+.controls input[type="range"] { padding: 0; }
+.segmented { display: flex; flex-wrap: wrap; gap: 0; margin: 0.2rem 0; }
+.segmented button, .transport button { font: inherit; padding: 0.15rem 0.6rem; border: 1px solid var(--stone); background: #fff; color: var(--moss); cursor: pointer; }
+.segmented button + button { border-left: 0; }
+.segmented button[aria-checked="true"] { background: var(--lapis); border-color: var(--lapis); color: #fff; }
+.segmented button:disabled { opacity: 0.5; cursor: not-allowed; }
+.presets { display: flex; flex-wrap: wrap; gap: 0.2rem 0.7rem; margin: 0.2rem 0; }
+.transport { display: flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; margin: 0.3rem 0; }
+.transport select { width: auto; }
+.overlays label.inline { margin: 0.15rem 0; }
+.swatch { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 2px; border: 1px solid rgb(0 0 0 / 0.35); }
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 0 1.2rem; }
+.readouts > section:last-child { grid-column: 1 / -1; }
+.readout tr.current-lod td { background: #e2e8f4; font-weight: 500; }
+.frame-steps { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; }
+.status { display: inline-block; padding: 0 0.45rem; border-radius: 99px; font-size: 0.78rem; font-weight: 800; white-space: nowrap; background: var(--lichen); }
+.status.match { background: #dcefdc; color: var(--fern); }
+.status.mismatch { background: #f7dfe0; color: var(--blood); }
+.status.by-design { background: #e2e8f4; color: var(--lapis); }
+.status.unsupported { background: #f6e3bf; color: var(--amber); }
+.findings tr.mismatch td { background: #fdf1f1; }
+.anchors .quiet { margin-left: 0.3rem; }

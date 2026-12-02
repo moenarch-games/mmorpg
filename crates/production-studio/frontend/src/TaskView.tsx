@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   api, ApiError, type Anchor, type ArtifactRef, type AuditEvent, type Comment, type Project, type Revision, type Task, type Verdict,
 } from "./api";
 import { shortActor, STATE_LABEL } from "./App";
 import { formatRoute, linkTo, type Route } from "./route";
+import { LAYERS as VIEWER_LAYERS, requestFrom, type ViewRequest } from "./viewer/review";
+
+// three.js loads only when a task is opened.
+const Viewer = lazy(() => import("./viewer/Viewer"));
 
 const VERDICT_LABEL: Record<Verdict, string> = { approve: "Approved", request_changes: "Changes requested", reject: "Rejected" };
 const ACTION_LABEL: Record<string, string> = {
@@ -19,8 +23,8 @@ const ACTION_LABEL: Record<string, string> = {
   approval_invalidated: "Approval invalidated by a new revision",
   verification_failed: "Byte verification failed",
 };
-// Overlay layers a comment can point at; the 3D viewer (#1435) draws them.
-const LAYERS = ["render", "wireframe", "skeleton", "movement-collision", "hit-volumes", "hurt-volumes", "attachments", "lod-silhouette"];
+// Overlay layers a comment can point at: the 3D viewer's (#1435).
+const LAYERS = VIEWER_LAYERS.map((layer) => layer.id);
 
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 12) : "—");
 const when = (at: number) => new Date(at * 1000).toLocaleString();
@@ -42,6 +46,10 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
   const [notice, setNotice] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const outcome = useRef<HTMLDivElement>(null);
+  const viewerBox = useRef<HTMLDivElement>(null);
+  // The viewer hands the comment form an anchor; a comment's anchor asks the viewer for its view.
+  const [draft, setDraft] = useState<{ anchor: Anchor; nonce: number } | null>(null);
+  const [viewRequest, setViewRequest] = useState<{ anchor: ViewRequest; nonce: number } | null>(null);
 
   // Another revision is another review: earlier outcomes do not carry over.
   useEffect(() => { setRefusal(null); setNotice(null); }, [route.revision]);
@@ -166,13 +174,24 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
         <Comparison token={token} project={project.id} current={viewed} previous={previous} />
       </section>
 
-      <section className="viewer-slot" aria-labelledby="viewer-heading">
-        <h3 id="viewer-heading">3D review</h3>
-        <p>The synchronized viewer with gameplay geometry overlays arrives with #1435. Until then, download the artifacts above and compare them by hash; comments can already anchor to a component, LOD, clip time, camera or overlay layer.</p>
+      <div ref={viewerBox}>
+        <Suspense fallback={<section className="review3d"><h3 id="viewer-heading">3D review</h3><p>Loading the viewer…</p></section>}>
+          <Viewer
+            token={token}
+            project={project.id}
+            revision={viewed}
+            previous={previous}
+            onAnchor={(anchor) => {
+              setDraft({ anchor, nonce: Date.now() });
+              document.getElementById("comment-body")?.focus();
+            }}
+            request={viewRequest}
+          />
+        </Suspense>
         {Object.keys(viewed.manifest.review_config).length > 0 && (
           <details><summary>Review configuration</summary><pre>{JSON.stringify(viewed.manifest.review_config, null, 2)}</pre></details>
         )}
-      </section>
+      </div>
 
       <section aria-labelledby="checks-heading">
         <h3 id="checks-heading">Technical checks <span className="small">(the producer's tooling; not a human decision)</span></h3>
@@ -229,6 +248,11 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
         viewed={viewed}
         highlighted={route.comment}
         busy={busy}
+        draft={draft}
+        onShow={(anchor) => {
+          setViewRequest({ anchor: requestFrom(anchor), nonce: Date.now() });
+          viewerBox.current?.scrollIntoView({ block: "start" });
+        }}
         onComment={(body, anchor) => act("Comment added.", () => api.comment(token, project.id, task.id, viewed.number, body, anchor))}
       />
 
@@ -384,7 +408,7 @@ function anchorText(anchor: Anchor): string[] {
   return parts;
 }
 
-function Comments({ project, task, viewed, highlighted, busy, onComment }: {
+function Comments({ project, task, viewed, highlighted, busy, onComment, draft, onShow }: {
   token: string;
   project: Project;
   task: Task;
@@ -392,10 +416,25 @@ function Comments({ project, task, viewed, highlighted, busy, onComment }: {
   highlighted: number | null;
   busy: boolean;
   onComment: (body: string, anchor: Anchor) => void;
+  draft: { anchor: Anchor; nonce: number } | null;
+  onShow: (anchor: Anchor) => void;
 }) {
   const [all, setAll] = useState(false);
   const [body, setBody] = useState("");
   const [anchor, setAnchor] = useState({ component: "", lod: "", clip: "", time_ms: "", camera: "", layer: "" });
+  // "Comment on this view" in the 3D review fills the anchor; the reviewer can still edit it.
+  useEffect(() => {
+    if (!draft) { return; }
+    const a = draft.anchor;
+    setAnchor({
+      component: a.component ?? "",
+      lod: a.lod !== undefined ? String(a.lod) : "",
+      clip: a.clip ?? "",
+      time_ms: a.time_ms !== undefined ? String(a.time_ms) : "",
+      camera: a.camera ?? "",
+      layer: a.layer ?? "",
+    });
+  }, [draft]);
   const comments = task.comments.filter((comment) => all || comment.revision === viewed.number);
   const cameras = Array.isArray(viewed.manifest.review_config.cameras) ? (viewed.manifest.review_config.cameras as unknown[]).map(String) : [];
 
@@ -436,7 +475,12 @@ function Comments({ project, task, viewed, highlighted, busy, onComment }: {
               {" · "}<CopyLink label="Link" route={{ project: project.id, task: task.id, revision: comment.revision, comment: comment.id }} />
             </p>
             {anchorText(comment.anchor).length > 0 && (
-              <p className="anchors">{anchorText(comment.anchor).map((part) => <span key={part} className="chip">{part}</span>)}</p>
+              <p className="anchors">
+                {anchorText(comment.anchor).map((part) => <span key={part} className="chip">{part}</span>)}
+                {comment.revision === viewed.number && (
+                  <button type="button" className="quiet" onClick={() => onShow(comment.anchor)}>Show in 3D</button>
+                )}
+              </p>
             )}
             <p className="body">{comment.body}</p>
           </li>
@@ -445,7 +489,7 @@ function Comments({ project, task, viewed, highlighted, busy, onComment }: {
       <form className="comment-form" onSubmit={submit}>
         <label>
           <span>Comment on revision {viewed.number}</span>
-          <textarea rows={3} value={body} onChange={(event) => setBody(event.target.value)} required />
+          <textarea id="comment-body" rows={3} value={body} onChange={(event) => setBody(event.target.value)} required />
         </label>
         <fieldset>
           <legend>Anchor (optional)</legend>

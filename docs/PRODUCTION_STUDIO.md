@@ -175,7 +175,7 @@ everything else is the API with that credential.
 - **Task**: the revision under review is in the link and never changes by itself; a link
   without a revision pins the latest when it opens. It shows the accepted baseline, the
   revision it was based on and each artifact's type, size and SHA-256 against that revision
-  (changed, unchanged, added), with downloads; the slot for the 3D viewer (#1435); the
+  (changed, unchanged, added), with downloads; the 3D review (below); the
   producer's **technical checks** apart from the **human decision**; claim, approve (disabled
   while a check fails), request changes and reject with a note; comments on that revision,
   anchored to a component, LOD, clip and time, camera or overlay layer; and the task's history
@@ -189,6 +189,70 @@ everything else is the API with that credential.
 `scripts/smoke-production-studio.py` drives all of this in Chromium against a real
 `serve --dev`, in two projects and across a restart; `--candidates` submits real candidate
 folders such as asset-tooling's `test/fixtures/production-candidates`.
+
+## 3D review
+
+A task whose candidate manifest is asset-tooling's `production-candidate-v1`
+(moritzbrantner/asset-tooling#895) opens a synchronized 3D review
+(`crates/production-studio/frontend/src/viewer/`, #1435). It is three.js and its glTF loader, as
+the browser client and asset-tooling's animation viewer use them, loaded only when a task opens;
+there is no renderer of its own and no gameplay is rebuilt: game shapes come only from the
+revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPORT.md)).
+
+- **Bytes first.** The candidate manifest, every level GLB and the geometry export are fetched
+  through the API and hashed in the browser against the studio manifest and against the
+  candidate manifest's own artifact list; a level that fails is not drawn and the failure is
+  listed under *Technical validation*.
+- **Two panes, one view.** The left pane is the source level (LOD0) of the revision, or the
+  previous revision at the same level; the right pane is the candidate. Both are drawn through
+  one camera (the game's orbit rig from the export — behind the facing, shoulder offset, resting
+  pitch, 50° — or a free orbit with Front, Side and Back), one clock and one light. Distance (with
+  *Near*, *Switch* and *Far* presets around the first LOD switch), field of view, the sun and its
+  intensity apply to both.
+- **LOD.** Automatic picks the farthest level whose `switchDistanceM` the camera distance
+  reaches; forcing a level holds it at any distance.
+- **Time.** A candidate clip, or a game state of the export (`idle`, `walk`, `run`, `attack`):
+  then each sample's presenter clip plays at its time on the candidate's own skeleton, and the
+  game shapes follow the sample. Play, pause, speed, frame steps (one game tick, 1/60 s), scrub
+  and *Contact frame* (the strike's `contactTick`) drive both panes; every level plays the same
+  clip and time, so switching levels never jumps.
+- **Overlays**, each a colour and independent: mesh, wireframe, rig, candidate sockets,
+  candidate collision proxies (joint-local proxies follow their joint), game sockets (the
+  bundle's, placed on the candidate's joint of that name), game authored proxy, game collision
+  (the movement capsule, a prop's simulated mesh) and combat volumes (hurt box, strike sector,
+  the traced slash; magenta at contact).
+- **Common frame**, listed step by step: metres, right-handed, +Y up, facing +Z. Candidate
+  centimetres or +Z up are converted, anything else is reported unsupported; game lengths are
+  divided by `unitsPerMetre`; a sample is moved to its feet and turned back by its facing; a
+  placed prop's simulated mesh is moved back to its asset frame; a figure is scaled to the
+  collision height (`heightMetres`) from its bind-pose stature, as the clients draw it.
+- **Counts** of every level are measured from the loaded bytes (triangles, vertices, materials,
+  bones) and checked against the candidate manifest's declared counts, with the switch distances
+  and the producer's checks.
+- **Findings at sampled poses** (the rest pose of a prop; the first sample of each game state and
+  the contact sample of a figure) compare shapes and report, never change anything:
+  *match*/*mismatch* where shapes should coincide (the candidate's proxies against the game's
+  authored proxy and its unplaced simulated mesh, a lower level's silhouette against LOD0, a
+  candidate socket against the game socket of the same name, clip durations against the game's);
+  *differs by design* where the game deliberately keeps another shape (the posed mesh against
+  the hurt box, limb proxies against the movement capsule); *unsupported* for what neither side
+  can compare (a clip the candidate lacks, masked clip layers whose bones the export does not
+  name, every entry of the export's `missing`); *info* for distances worth a look (the weapon
+  hand against the traced slash at contact).
+- **Comments on this view.** *Comment on this view* fills the comment anchor with the level, the
+  clip or game sample and time, the camera (`orbit d=12.3m fov=50 az=30 el=15`) and the enabled
+  overlays; *Show in 3D* on an anchored comment restores that view.
+
+`crates/production-studio/fixtures/candidates/` holds two candidates for
+`settlement.props.barrel`: `barrel`, whose box proxy is the game's authored proxy, and
+`barrel-mismatched`, deliberately too wide and tall. `bun scripts/review-fixtures.ts` rebuilds
+them; `--ranger <bundle> --out DIR` builds a Ranger candidate from the fetched figure bundle with
+the clips the game plays, a simplified LOD1, weapon sockets and joint-local capsules (a stand-in
+until asset-tooling#896 submits the real chain). `bun test` covers the frame, LOD choice, the
+timeline, anchors and comparisons; `scripts/smoke-production-viewer.py` drives the viewer in
+Chromium against a real `serve --dev`: transforms against the export, automatic and forced LOD at
+the three distances, both panes' clock through play, steps, scrub and the contact frame, overlay
+toggles, the mismatched barrel and an anchored comment, with screenshots in `--out`.
 
 ## Bytes, storage and audit
 
