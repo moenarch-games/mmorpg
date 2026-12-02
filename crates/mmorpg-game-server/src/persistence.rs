@@ -15,6 +15,7 @@ pub(crate) mod postgres;
 mod replication;
 #[cfg(test)]
 mod transfer_tests;
+mod turns;
 mod upgrade;
 #[cfg(test)]
 mod upgrade_tests;

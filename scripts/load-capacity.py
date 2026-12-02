@@ -805,7 +805,8 @@ def build(arguments):
     environment = dict(os.environ)
     if not arguments.no_build:
         subprocess.run(["cargo", "build", "--release", "--locked", "-p", "mmorpg-game-server", "--features",
-                        "postgres", "--bin", "mmorpg-zone-host", "-p", "mmorpg-scenarios"],
+                        "postgres", "--bin", "mmorpg-zone-host", "-p", "mmorpg-scenarios", "--bin",
+                        "mmorpg-scenario"],
                        cwd=ROOT, check=True, env=environment, timeout=3600)
     metadata = json.loads(run(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
     return Path(metadata["target_directory"]) / "release"

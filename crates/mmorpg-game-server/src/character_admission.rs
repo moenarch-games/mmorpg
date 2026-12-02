@@ -233,33 +233,50 @@ impl ZoneGameServerAdapter {
         self.characters
             .iter()
             .map(|(player, id)| {
-                let (parked, record) = match self.parked_characters.get(player) {
-                    Some(parked) => (true, parked.record.clone()),
-                    None => {
-                        if !active.insert(id) {
-                            return Err(SimulationError::new(
-                                "character is bound to multiple live sessions",
-                            ));
-                        }
-                        let record = self
-                            .zone
-                            .capture_character(*player, id.clone())
-                            .map_err(map_zone_error)?;
-                        (false, record)
-                    }
-                };
-                Ok(StoredCharacter {
-                    player: *player,
-                    parked,
-                    record,
-                    grants: self
-                        .parked_characters
-                        .get(player)
-                        .map(|parked| parked.grants.clone())
-                        .unwrap_or_default(),
-                })
+                if !self.parked_characters.contains_key(player) && !active.insert(id) {
+                    return Err(SimulationError::new(
+                        "character is bound to multiple live sessions",
+                    ));
+                }
+                self.stored_character(*player, id)
             })
             .collect()
+    }
+
+    /// One session's entry of [`Self::capture_stored_characters`], if it has a
+    /// character, without capturing every other player's (#1449): character control
+    /// asks this for each claim and logout while holding the runtime lock.
+    pub(crate) fn capture_stored_character(
+        &self,
+        player: game_server::PlayerId,
+    ) -> Result<Option<StoredCharacter>, SimulationError> {
+        self.characters
+            .get(&player)
+            .map(|id| self.stored_character(player, id))
+            .transpose()
+    }
+
+    fn stored_character(
+        &self,
+        player: game_server::PlayerId,
+        id: &mmorpg_core::CharacterId,
+    ) -> Result<StoredCharacter, SimulationError> {
+        let parked = self.parked_characters.get(&player);
+        let record = match parked {
+            Some(parked) => parked.record.clone(),
+            None => self
+                .zone
+                .capture_character(player, id.clone())
+                .map_err(map_zone_error)?,
+        };
+        Ok(StoredCharacter {
+            player,
+            parked: parked.is_some(),
+            record,
+            grants: parked
+                .map(|parked| parked.grants.clone())
+                .unwrap_or_default(),
+        })
     }
 
     /// Private tick-boundary records for off-tick persistence, never a player
