@@ -1,5 +1,6 @@
 import type { EntityKind, EntityRef } from "../entity-ref";
 import { ingestedProjection, type ProjectionView } from "../replication";
+import type { GraphicsPreferences } from "../settings/preferences";
 
 import type { WorldRenderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js";
 
@@ -8,7 +9,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
-  "push" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free">;
+  "push" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free">;
 
 /**
  * Deterministic work of the page's side of the WebGPU world (the `gpu-world-frame` budget): calls into the module and
@@ -207,6 +208,18 @@ export class GpuWorld {
 
   setReducedMotion(reduced: boolean): void {
     this.#renderer.setReducedMotion(reduced);
+  }
+
+  /**
+   * The graphics settings (#1383): the preset (shadows, scenery levels of detail, ambient particles), the world detail
+   * (ambient creatures) and the render scale, which the frame renderer applies inside the canvas (`auto`: dynamic).
+   */
+  setGraphicsQuality({ graphicsQuality, worldDetail, renderScale }: GraphicsPreferences): void {
+    try {
+      this.#renderer.setGraphicsQuality(graphicsQuality, worldDetail, renderScale === "auto" ? 0 : renderScale);
+    } catch (error) {
+      console.warn("The WebGPU world refused the graphics settings.", error);
+    }
   }
 
   /** The viewer's headwear style as the page's look names it; `none` wears none. An unknown style changes nothing. */

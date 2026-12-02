@@ -1,0 +1,32 @@
+{
+  "presets": {
+    "low": {
+      "shadows": "low",
+      "worldDetail": "low",
+      "lodBias": 2.0,
+      "ambientParticles": false,
+      "renderScale": 0.75,
+      "textureAnisotropy": 1
+    },
+    "medium": {
+      "shadows": "medium",
+      "worldDetail": "medium",
+      "lodBias": 1.5,
+      "ambientParticles": true,
+      "renderScale": 1.0,
+      "textureAnisotropy": 4
+    },
+    "high": {
+      "shadows": "high",
+      "worldDetail": "high",
+      "lodBias": 1.0,
+      "ambientParticles": true,
+      "renderScale": 1.0,
+      "textureAnisotropy": 8
+    }
+  },
+  "suggestions": {
+    "native": { "discrete": "high", "integrated": "medium", "software": "low", "unknown": "medium" },
+    "browser": { "discrete": "medium", "integrated": "low", "software": "low", "unknown": "medium" }
+  }
+}

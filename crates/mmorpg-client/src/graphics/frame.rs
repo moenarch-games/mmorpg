@@ -23,6 +23,8 @@ use render_engine::{
     glam::{Mat4, Vec2, Vec3, Vec4},
     material::{AlphaMode, FlowSpace, StandardMaterial, WaterMaterial},
     mesh::MeshData,
+    quality::{QualityProfile, ResolvedQuality},
+    render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
     renderer::{Renderer, Viewport},
     scene::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
@@ -644,6 +646,13 @@ pub(super) struct FrameRenderer {
     /// Imported animals' base-colour textures (#1001) by `DrawTexture::id`, uploaded once.
     textures: HashMap<u32, TextureId>,
     viewport: Viewport,
+    /// The graphics preset's shadow profile resolved for this device (render-engine #202,
+    /// #1383); `High` keeps the scene as built.
+    quality: ResolvedQuality,
+    /// Whether campfire smoke and mist are simulated (the preset's ambient particles).
+    ambient_particles: bool,
+    /// The dynamic render scale's controller and GPU timer while the player asks for it.
+    auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
     meshes: HashMap<String, CachedMesh>,
     materials: HashMap<MaterialKey, CachedMaterial>,
     /// Joint palettes by figure.
@@ -731,6 +740,7 @@ impl FrameRenderer {
             multiview_mask: None,
             cache: None,
         });
+        let quality = QualityProfile::High.resolve(&renderer.capabilities());
         Self {
             renderer,
             world,
@@ -739,6 +749,9 @@ impl FrameRenderer {
             ground: None,
             textures: HashMap::new(),
             viewport,
+            quality,
+            ambient_particles: true,
+            auto_scale: None,
             meshes: HashMap::new(),
             materials: HashMap::new(),
             skins: HashMap::new(),
@@ -856,6 +869,7 @@ impl FrameRenderer {
         let _ = self.effects.sync(
             &mut self.world,
             &frame.particle_sites,
+            self.ambient_particles,
             &[],
             frame.particle_seconds,
             frame.particles_animated,
@@ -872,6 +886,51 @@ impl FrameRenderer {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn resize(&mut self, [width, height]: [u32; 2]) {
         self.viewport.resize(&self.renderer, width, height);
+        if let Some((control, _)) = &mut self.auto_scale {
+            control.reset();
+        }
+    }
+
+    /// The graphics preset's renderer side (#1383): its shadow profile, whether ambient
+    /// particles run, and the render scale. Cheap to call every frame with the same values.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn set_quality(
+        &mut self,
+        shadows: mmorpg_presentation::quality::GraphicsQuality,
+        ambient_particles: bool,
+        scale: super::RenderScale,
+    ) {
+        let profile = QualityProfile::from_name(shadows.name()).unwrap_or_default();
+        if profile != self.quality.profile {
+            self.quality = profile.resolve(&self.renderer.capabilities());
+            for degradation in &self.quality.degradations {
+                eprintln!("graphics quality {}: {degradation}", profile.name());
+            }
+        }
+        self.ambient_particles = ambient_particles;
+        match scale {
+            super::RenderScale::Fixed(scale) => {
+                self.auto_scale = None;
+                if (self.viewport.render_scale() - scale).abs() > f32::EPSILON {
+                    self.viewport.set_render_scale(&self.renderer, scale);
+                }
+            }
+            super::RenderScale::Auto => {
+                if self.auto_scale.is_none() {
+                    // Without timestamp queries the controller is never fed and holds 100 %.
+                    let control = RenderScaleController::new(RenderScaleConfig::default());
+                    self.viewport
+                        .set_render_scale(&self.renderer, control.scale());
+                    self.auto_scale = Some((control, GpuFrameTimer::new(&self.renderer)));
+                }
+            }
+        }
+    }
+
+    /// The resolved shadow profile and the scene's current render scale.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(super) fn quality(&self) -> (&ResolvedQuality, f32) {
+        (&self.quality, self.viewport.render_scale())
     }
 
     /// The mesh handle for `draw`: uploaded once per resource and rewritten in place when the
@@ -1281,6 +1340,7 @@ impl FrameRenderer {
         let particle_steps = self.effects.sync(
             &mut self.world,
             &frame.particle_sites,
+            self.ambient_particles,
             &frame.impacts,
             frame.particle_seconds,
             frame.particles_animated,
@@ -1317,6 +1377,8 @@ impl FrameRenderer {
         if frame.particles_animated {
             scene.time = frame.particle_seconds as f32;
         }
+        // The graphics preset's shadow profile only limits the scene's own options (#1383).
+        self.quality.apply(&mut scene);
         #[cfg(target_arch = "wasm32")]
         marks.push(web_time::Instant::now());
         #[cfg(test)]
@@ -1340,8 +1402,14 @@ impl FrameRenderer {
         if !hud_instances.is_empty() {
             queue.write_buffer(&self.hud_buffer, 0, bytemuck::cast_slice(&hud_instances));
         }
+        // The dynamic render scale times the frame on the GPU; the test profile's own timer
+        // takes the timestamps there instead.
         #[cfg(not(test))]
-        let timestamps = None;
+        let timestamps = self
+            .auto_scale
+            .as_mut()
+            .and_then(|(_, timer)| timer.as_mut())
+            .and_then(|timer| timer.begin(&self.viewport));
         #[cfg(test)]
         let timestamps = self
             .gpu_timer
@@ -1356,6 +1424,9 @@ impl FrameRenderer {
             target,
             timestamps,
         );
+        if let Some((_, Some(timer))) = &mut self.auto_scale {
+            timer.end(&mut encoder);
+        }
         #[cfg(target_arch = "wasm32")]
         marks.push(web_time::Instant::now());
         #[cfg(test)]
@@ -1394,6 +1465,13 @@ impl FrameRenderer {
             pass.draw(0..6, 0..u32::try_from(hud_instances.len())?);
         }
         queue.submit([encoder.finish()]);
+        if let Some((control, Some(timer))) = &mut self.auto_scale {
+            timer.submitted();
+            if let Some(gpu_ms) = timer.poll(device) {
+                self.viewport
+                    .set_render_scale(&self.renderer, control.update(gpu_ms));
+            }
+        }
         #[cfg(target_arch = "wasm32")]
         {
             marks.push(web_time::Instant::now());

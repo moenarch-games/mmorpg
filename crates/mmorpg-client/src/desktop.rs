@@ -1526,6 +1526,25 @@ impl App {
             );
         }
         self.presentation.set_reduced_motion(matches!(preferences.value(mmorpg_client::settings::REDUCE_MOTION), Ok(settings_core::SettingValue::Choice(value)) if value == "reduce"));
+        // The graphics preset (#1383): `auto` is the adapter's suggestion. It tunes only what
+        // is drawn: shadows, scenery levels of detail, ambient creatures and particles, and
+        // the render scale.
+        let suggested = self.renderer.as_ref().map_or(
+            mmorpg_presentation::quality::GraphicsQuality::default(),
+            WindowRenderer::suggested_quality,
+        );
+        let graphics = preferences.graphics(suggested);
+        let ambient =
+            graphics.preset.world_detail != mmorpg_presentation::quality::GraphicsQuality::Low;
+        self.presentation.set_ambient(ambient);
+        self.world.set_lod_bias(graphics.preset.lod_bias);
+        if let Some(stage) = &mut self.stage {
+            stage.presentation.set_ambient(ambient);
+            stage.world.set_lod_bias(graphics.preset.lod_bias);
+        }
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_quality(&graphics);
+        }
         self.mouse.set_hold_camera(
             match preferences.value(mmorpg_client::settings::HOLD_CAMERA) {
                 Ok(settings_core::SettingValue::Choice(value)) => HoldCamera::from_setting(value),

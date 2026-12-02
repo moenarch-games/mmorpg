@@ -67,11 +67,15 @@ impl Effects {
         &mut self,
         world: &mut World,
         sites: &Arc<ParticleSites>,
+        environment: bool,
         impacts: &[ImpactBurst],
         seconds: f64,
         animate: bool,
     ) -> u32 {
-        let wanted = animate && !(sites.campfires.is_empty() && sites.mist.is_empty());
+        // `environment`: the graphics preset's ambient particles (#1383). Impacts, which
+        // present confirmed hits, always burst.
+        let wanted =
+            environment && animate && !(sites.campfires.is_empty() && sites.mist.is_empty());
         if self
             .environment
             .as_ref()

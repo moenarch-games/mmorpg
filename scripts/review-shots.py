@@ -80,6 +80,8 @@ def main():
     parser.add_argument("--only", action="append", help="capture only these pose names")
     parser.add_argument("--gpu", action="store_true", help="render on the host GPU instead of SwiftShader")
     parser.add_argument("--channel", help="Playwright browser channel, e.g. chrome")
+    parser.add_argument("--quality", choices=["low", "medium", "high"], default="medium",
+                        help="graphics preset to draw (#1383; default medium, whatever the renderer)")
     args = parser.parse_args()
     manifest = json.loads(args.poses.read_text())
     width, height = manifest["size"]
@@ -101,7 +103,8 @@ def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         started = time.monotonic()
-        page.goto(f"http://127.0.0.1:{server.server_port}/mmorpg/?scenario=greyhaven-downs&debug")
+        # One graphics preset on any renderer (#1383): SwiftShader would otherwise be suggested `low`.
+        page.goto(f"http://127.0.0.1:{server.server_port}/mmorpg/?scenario=greyhaven-downs&debug&quality={args.quality}")
         expect(page.locator(".hud").first).to_be_visible(timeout=180_000)
         report["hudVisibleSeconds"] = round(time.monotonic() - started, 2)
         print(f"HUD visible after {report['hudVisibleSeconds']} s")
