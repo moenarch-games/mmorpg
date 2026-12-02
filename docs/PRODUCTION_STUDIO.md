@@ -5,7 +5,7 @@ revisions with exact provenance, authenticated human reviewers comment and decid
 producer integrates exactly the approved revision. It is game-neutral: MMORPG is its first
 project, and another game uses the same service as another project without importing any MMORPG
 rule. This is the service and its API (#1432); the reviewer inbox (#1433), the game's geometry
-export (#1434) and the 3D viewer (#1435) build on it (campaign #1431, [ADR 0019](adr/0019-production-studio-review-service.md),
+export (#1434) and the 3D viewer (#1435) build on it (campaign #1431, [ADR 0020](adr/0020-production-studio-review-service.md),
 Atlas 6.3.i1431).
 
 ## Start it

@@ -12,7 +12,7 @@
 //! - World Studio links no game crate and no crate links it (it runs `mmorpg-scenery`'s
 //!   `export-world-layers` example as a separate program; docs/WORLD_STUDIO.md).
 //! - Production Studio links no game crate and no crate links it: games reach it only over its
-//!   HTTP API, and it has no write path into gameplay (docs/PRODUCTION_STUDIO.md, ADR 0019).
+//!   HTTP API, and it has no write path into gameplay (docs/PRODUCTION_STUDIO.md, ADR 0020).
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -282,7 +282,7 @@ fn world_studio_links_no_game_crate() {
 }
 
 /// Production Studio is tooling every game may use over HTTP: no workspace crate at link time, in
-/// either direction, and so no write path into any game's authority (ADR 0019).
+/// either direction, and so no write path into any game's authority (ADR 0020).
 #[test]
 fn production_studio_links_no_game_crate() {
     let graph = workspace();
