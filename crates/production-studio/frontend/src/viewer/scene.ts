@@ -10,6 +10,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
+import { ReviewKtx2Loader, transcoderPath, type TextureReport } from "./textures";
+
 import {
   advance, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, gameSequence, LAYERS,
   presentationScale, sampleAt, toReviewFrame, unplace, union,
@@ -180,12 +182,15 @@ export type SceneSnapshot = {
   scale: number;
   /** World boxes in the review frame (metres): the drawn candidate level and each game layer. */
   bounds: Record<string, Box | null>;
+  /** KTX2 textures decoded and not decoded (drawn untextured) across both panes. */
+  textures: TextureReport;
 };
 
 export class ReviewScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.05, 2000);
   readonly controls: OrbitControls;
+  readonly ktx2: ReviewKtx2Loader;
   readonly panes = [new Pane(), new Pane()];
   view: View;
   exported: GeometryExport | null = null;
@@ -204,6 +209,7 @@ export class ReviewScene {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setScissorTest(true);
+    this.ktx2 = new ReviewKtx2Loader().setTranscoderPath(transcoderPath()).detectSupport(this.renderer) as ReviewKtx2Loader;
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = false;
     this.controls.addEventListener("change", () => {
@@ -238,6 +244,7 @@ export class ReviewScene {
   dispose() {
     cancelAnimationFrame(this.frame);
     this.controls.dispose();
+    this.ktx2.dispose();
     for (const pane of this.panes) { for (const level of pane.levels) { disposeTree(level.root); } disposeTree(pane.game); }
     this.renderer.dispose();
   }
@@ -252,7 +259,7 @@ export class ReviewScene {
     const frame = candidateFrame(input.candidate);
     pane.model.scale.setScalar(frame.metresPerUnit);
     pane.model.rotation.set(frame.zUp ? -Math.PI / 2 : 0, 0, 0);
-    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(this.ktx2);
     for (const { level, bytes } of input.levels) {
       const gltf = await loader.parseAsync(bytes, "");
       const root = gltf.scene;
@@ -713,6 +720,7 @@ export class ReviewScene {
       sample: this.sample?.id ?? null,
       scale: r4(this.scale),
       bounds: this.bounds(),
+      textures: { ...this.ktx2.report, reasons: [...this.ktx2.report.reasons] },
     };
   }
 
