@@ -1,5 +1,5 @@
 //! Production Studio: game-neutral, hash-bound human review of generated content candidates
-//! (docs/PRODUCTION_STUDIO.md, ADR 0019).
+//! (docs/PRODUCTION_STUDIO.md, ADR 0020).
 //!
 //! Producers (tools, agents) upload bytes by digest and submit a [`manifest::Manifest`];
 //! authenticated human reviewers claim, comment and decide; producers read the feedback, revise

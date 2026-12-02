@@ -1,4 +1,4 @@
-//! Who may act in which project (ADR 0019).
+//! Who may act in which project (ADR 0020).
 //!
 //! - **Reviewers** are people. They authenticate with an OpenID Connect ID token verified like
 //!   the zone host's accounts (ADR 0017: an asymmetric signature by a configured key, the
