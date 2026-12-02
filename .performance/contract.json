@@ -913,6 +913,53 @@
       ]
     },
     {
+      "id": "durable-commit-tick",
+      "description": "A durable zone's storage worker reading one committed tick's character records (#1449): it decodes the tick's canonical snapshot and reads every stored record straight from it, never restoring the zone, and writes only the records that differ from their last committed one.",
+      "dimensions": {
+        "players": { "description": "durable characters in the zone" },
+        "moving": { "description": "of them, characters whose record changed since the last commit" }
+      },
+      "scalePoints": [
+        { "players": 4, "moving": 1 },
+        { "players": 16, "moving": 1 },
+        { "players": 64, "moving": 1 },
+        { "players": 16, "moving": 4 },
+        { "players": 16, "moving": 16 }
+      ],
+      "metrics": [
+        {
+          "name": "zone_restores",
+          "unit": "restores",
+          "signal": "operation-count",
+          "notes": "Whole-zone rebuilds (ZoneSimulation::from_snapshot) per committed tick: none (durable_commit::CommitWork); crates/mmorpg-game-server/examples/durable_commit_work.rs.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "moving", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "records_captured",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Durable records read from the tick's snapshot or character checkpoint: one per stored session.",
+          "growth": [
+            { "dimension": "players", "bound": "linear" },
+            { "dimension": "moving", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "records_written",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Character records that differ from their last committed one (durable_commit::needs_write) and commit with the tick.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "moving", "bound": "linear" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "zone-operations-tick",
       "description": "Operator visibility on one committed tick of a durable zone (#1358): the storage worker records the commit into the zone's operator metrics, and the zone asks the release queue for operator releases. Neither grows with the characters the zone holds; status is computed only when an operator asks.",
       "dimensions": {
