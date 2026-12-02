@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 use production_studio::auth::{Access, Config, DevTokens, Verifier, check_serving};
 use production_studio::manifest::Sha256;
 use production_studio::server::{self, App};
+use production_studio::session::Sessions;
 use production_studio::studio::Studio;
 
 #[derive(Parser)]
@@ -81,9 +82,13 @@ async fn serve(
     } else {
         None
     };
-    let access = Access::new(settings, verifier, dev);
+    let sessions = settings.moenarch.clone().map(Sessions::new).transpose()?;
+    let mut access = Access::new(settings, verifier, dev);
+    if let Some(sessions) = sessions {
+        access = access.with_sessions(sessions);
+    }
     let studio = Studio::open(&data, access.project_ids())?;
-    server::serve(Arc::new(App { studio, access }), listen, &frontend).await
+    server::serve(Arc::new(App::new(studio, access)), listen, &frontend).await
 }
 
 #[tokio::main]

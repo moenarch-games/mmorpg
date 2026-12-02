@@ -4548,6 +4548,8 @@ dependencies = [
  "clap",
  "getrandom 0.4.3",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "jsonwebtoken",
  "ring",
  "serde",

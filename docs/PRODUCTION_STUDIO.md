@@ -28,7 +28,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8738/api/projects
 ## Configuration
 
 ```toml
-[oidc]                         # reviewers' identity provider; required beyond loopback
+[oidc]                         # reviewers' identity provider; it or [moenarch] is required beyond loopback
 issuer = "https://accounts.example"
 audience = "production-studio" # the studio's client ID
 jwks_file = "jwks.json"        # the issuer's key set, relative to this file
@@ -42,13 +42,14 @@ producers = [{ name = "asset-tooling", token_sha256 = "…" }]
 
 `production-studio hash-token < token.txt` prints a producer token's `token_sha256`; the token
 itself is never stored. The key set is read at start: restart the service after the issuer
-rotates its keys.
+rotates its keys. A `[moenarch]` section signs reviewers in with their Moenarch account instead
+of, or beside, an issuer ([Hosted on moenarch.com](#hosted-on-moenarchcom)).
 
 ## Roles
 
 | Role | Authenticates with | May |
 | --- | --- | --- |
-| Reviewer (a person) | OpenID Connect ID token, `(issuer, subject)` listed in the project | read, claim, comment, decide |
+| Reviewer (a person) | OpenID Connect ID token, or a Moenarch account session; `(issuer, subject)` listed in the project | read, claim, comment, decide |
 | Producer (a tool or agent) | the project's producer token | upload bytes, submit and revise, read, comment, record integration |
 
 ID tokens are checked as the zone host checks player tokens ([ADR 0017](adr/0017-account-authentication.md)):
@@ -57,8 +58,8 @@ audience, expiry and not-before within 60 s, and a lifetime of at most 24 hours.
 token can never decide, a reviewer cannot submit, and no request body names its author. A
 project the caller is not a member of answers 404, whatever is in it.
 
-`--dev` is refused with an `[oidc]` issuer configured and on any non-loopback address, and a
-configuration without an issuer cannot serve beyond loopback.
+`--dev` is refused with an `[oidc]` issuer or `[moenarch]` sign-in configured and on any
+non-loopback address, and a configuration without either cannot serve beyond loopback.
 
 ## Workflow
 
@@ -165,8 +166,9 @@ no revision. A task leaves the list when its next revision arrives.
 ## Reviewer inbox
 
 The service serves the inbox (`crates/production-studio/frontend`, React and Vite as World Studio
-uses them) beside the API. A reviewer signs in with an ID token, or the development link above;
-everything else is the API with that credential.
+uses them) beside the API. A reviewer signs in with an ID token, the development link above or,
+where the studio accepts it, their Moenarch account; everything else is the API with that
+credential.
 
 - **Project selector** in the bar: only the caller's projects; each keeps its own queue.
 - **Queue**: tasks filtered by status (default: awaiting a decision), assignment (to me,
@@ -259,6 +261,51 @@ Chromium against a real `serve --dev`: transforms against the export, automatic 
 the three distances, both panes' clock through play, steps, scrub and the contact frame, overlay
 toggles, the mismatched barrel and an anchored comment, with screenshots in `--out`.
 
+## Hosted on moenarch.com
+
+The owner's studio runs at <https://moenarch.com/production-studio/> on the shared Hetzner host
+([ADR 0021](adr/0021-production-studio-on-moenarch-com.md), Atlas 6.3.i1463). The
+moritzbrantner/moenarch.com repository deploys it like its other native services: its
+`deploy/versions.env` pins the mmorpg revision (`PRODUCTION_STUDIO_REV`), `deploy/deploy.sh`
+builds the binary and the inbox, and the host runs the `production-studio` unit on
+`127.0.0.1:8738` behind the edge, which strips the `/production-studio/` prefix. The inbox uses
+relative URLs, so the same build serves at `/` locally. Its `deploy/README.md` has the update,
+backup and rollback steps.
+
+```toml
+# /etc/moenarch/production-studio.toml (host-owned, read as a systemd credential)
+client_ip_header = "x-real-ip"   # the edge sets it; the failed sign-in limit counts by it
+
+[moenarch]
+accounts_url = "https://moenarch.com/accounts/"              # sign-in page; reviewers' issuer
+verify_url = "http://127.0.0.1:8790/v1/sessions/verify"      # account service, private listener
+
+[[projects]]
+id = "mmorpg"
+title = "MMORPG"
+reviewers = [{ issuer = "https://moenarch.com/accounts/", subject = "<account id>" }]
+producers = [{ name = "coordinator", token_sha256 = "…" }]
+```
+
+- **Reviewers** sign in on <https://moenarch.com/accounts/> with a passkey (or the email
+  recovery link) and open the studio: the account service's `moenarch_session` cookie reaches
+  the studio on the same host. The studio verifies it with the account service as its
+  [session contract](https://github.com/moritzbrantner/moenarch.com/blob/main/services/accounts/docs/session-contract.md)
+  prescribes and keeps a positive answer for at most 60 seconds, so a sign-out or revoked
+  device ends studio access within a minute. A signed-in account that no project lists sees its
+  principal (`reviewer:https://moenarch.com/accounts/#<account id>`) in the inbox; the operator
+  adds that account ID to the project's `reviewers` and restarts the service.
+- **Producers** send `Authorization: Bearer <token>` to `https://moenarch.com/production-studio/api/…`.
+  The operator generates a token (`head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d =`),
+  hands it to the producer as a secret file, and puts only `production-studio hash-token`'s
+  digest into the configuration.
+- **Security**: every data route needs a credential; only the inbox's files and `GET /api` (which
+  names the sign-in page) answer without one. Cookie-authenticated writes must carry the
+  `Origin` of the account service (`https://moenarch.com`), or they answer 403 `cross_origin`.
+  After 20 refused credentials within a minute from one client address, that client's API
+  requests answer 429 `rate_limited` until the minute ends. While the account service does not
+  answer, Moenarch reviewers get 503 `accounts_unavailable`; producers keep working.
+
 ## Bytes, storage and audit
 
 Uploaded bytes are stored per project under their digest (`<data>/projects/<p>/blobs/<sha256>`)
@@ -279,4 +326,5 @@ serves one data directory.
 - It does not generate or interpret geometry, run jobs, register assets or track general
   tickets. asset-tooling owns generation, profiles and candidate manifests; each game owns the
   export of its authoritative geometry.
-- No external deployment is required yet; the multi-project hosted boundary is #1437.
+- The owner's studio is hosted on moenarch.com (above, #1463); the second game and multi-team
+  hosting questions are #1437.

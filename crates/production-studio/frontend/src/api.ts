@@ -1,5 +1,8 @@
-// The Production Studio API as the inbox uses it (docs/PRODUCTION_STUDIO.md). The credential
-// stays in this tab's session storage and travels only as a bearer header to this origin.
+// The Production Studio API as the inbox uses it (docs/PRODUCTION_STUDIO.md). A pasted credential
+// stays in this tab's session storage and travels only as a bearer header to this origin. Without
+// one (the empty token), the browser's Moenarch session cookie signs the reviewer in where the
+// studio is hosted beside the account service (ADR 0021). The API is found beside the page, so
+// the inbox works at / and under a path prefix such as /production-studio/.
 
 export type Role = "reviewer" | "producer";
 export type TaskState = "pending" | "in_review" | "changes_requested" | "rejected" | "approved";
@@ -93,12 +96,34 @@ export function storeToken(token: string | null) {
   } catch { /* a private window without storage keeps the token in memory only */ }
 }
 
+/** An API path resolved beside the page, wherever the studio is served. */
+export function apiUrl(path: string): string {
+  return new URL(`api${path}`, document.baseURI).href;
+}
+
+/** How a person signs in, as the service describes it. */
+export type Describe = { sign_in?: { moenarch?: string | null } };
+
+export async function describe(): Promise<Describe> {
+  try {
+    const response = await fetch(apiUrl(""));
+    return response.ok ? await response.json() : {};
+  } catch {
+    return {};
+  }
+}
+
 async function call(token: string, method: string, path: string, body?: unknown): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(apiUrl(path), {
       method,
-      headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      // Same-origin only: the session cookie never goes anywhere else.
+      credentials: "same-origin",
+      headers: {
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -124,7 +149,7 @@ async function json<T>(token: string, method: string, path: string, body?: unkno
 const project = (id: string) => `/projects/${encodeURIComponent(id)}`;
 
 export const api = {
-  projects: (token: string) => json<{ projects: Project[] }>(token, "GET", "/projects").then((r) => r.projects),
+  projects: (token: string) => json<{ projects: Project[]; principal?: string | null }>(token, "GET", "/projects"),
   tasks: (token: string, p: string) => json<{ tasks: Summary[] }>(token, "GET", `${project(p)}/tasks`).then((r) => r.tasks),
   task: (token: string, p: string, task: number) => json<Task>(token, "GET", `${project(p)}/tasks/${task}`),
   audit: (token: string, p: string) => json<{ events: AuditEvent[] }>(token, "GET", `${project(p)}/audit`).then((r) => r.events),

@@ -4,6 +4,8 @@
 //!   the zone host's accounts (ADR 0017: an asymmetric signature by a configured key, the
 //!   issuer, the audience, expiry within 60 s leeway, at most 24 h lifetime), and act in the
 //!   projects whose configuration lists their principal `(issuer, subject)`.
+//!   Or they are signed in with their Moenarch account (ADR 0021, [`crate::session`]): the
+//!   account service's URL is then their issuer and their account ID their subject.
 //! - **Producers** are tools and agents. Each has a bearer token per project; the configuration
 //!   holds only its SHA-256. A producer token can never act as a reviewer.
 //! - **Development** (`--dev`) mints one reviewer and one producer token for every project at
@@ -20,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::manifest::Sha256;
 use crate::review::{Actor, Role};
+use crate::session::{MoenarchConfig, Sessions};
 use crate::studio::check_project;
 
 /// Signature algorithms an ID token may use; never `none` or a shared secret (`HS*`).
@@ -46,6 +49,13 @@ pub const DEV_ISSUER: &str = "dev";
 pub struct Config {
     #[serde(default)]
     pub oidc: Option<OidcConfig>,
+    /// Reviewers sign in with their Moenarch account (ADR 0021).
+    #[serde(default)]
+    pub moenarch: Option<MoenarchConfig>,
+    /// A header the reverse proxy in front sets to the client's address (`x-real-ip`), which the
+    /// limit on failed sign-ins counts by. Only set it when every request passes that proxy.
+    #[serde(default)]
+    pub client_ip_header: Option<String>,
     pub projects: Vec<ProjectConfig>,
 }
 
@@ -80,7 +90,8 @@ pub struct Principal {
 }
 
 impl Principal {
-    fn actor_id(&self) -> String {
+    #[must_use]
+    pub fn actor_id(&self) -> String {
         format!("reviewer:{}#{}", self.issuer, self.subject)
     }
 }
@@ -128,7 +139,7 @@ impl Config {
                     return Err("each producer token must be unique".into());
                 }
             }
-            if self.oidc.is_some()
+            if (self.oidc.is_some() || self.moenarch.is_some())
                 && project
                     .reviewers
                     .iter()
@@ -145,21 +156,40 @@ impl Config {
                 return Err("oidc.audience must name the studio's client ID".into());
             }
         }
+        if let Some(moenarch) = &self.moenarch {
+            moenarch.check()?;
+        }
+        if let Some(header) = &self.client_ip_header
+            && (header.is_empty()
+                || !header
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'-'))
+        {
+            return Err("client_ip_header must be a lowercase header name".into());
+        }
         Ok(())
+    }
+
+    /// Whether reviewers can authenticate other than with development tokens.
+    fn has_reviewer_sign_in(&self) -> bool {
+        self.oidc.is_some() || self.moenarch.is_some()
     }
 }
 
 /// Whether the service may serve `config` on `listen`, with or without development tokens.
 pub fn check_serving(config: &Config, listen: SocketAddr, dev: bool) -> Result<(), String> {
-    if dev && config.oidc.is_some() {
-        return Err("--dev cannot be used with an [oidc] issuer configured".into());
+    if dev && config.has_reviewer_sign_in() {
+        return Err("--dev cannot be used with an [oidc] issuer or [moenarch] sign-in".into());
     }
     if !listen.ip().is_loopback() {
         if dev {
             return Err("--dev serves only on a loopback address".into());
         }
-        if config.oidc.is_none() {
-            return Err("serving beyond loopback needs an [oidc] issuer for reviewers".into());
+        if !config.has_reviewer_sign_in() {
+            return Err(
+                "serving beyond loopback needs an [oidc] issuer or [moenarch] sign-in for reviewers"
+                    .into(),
+            );
         }
     }
     Ok(())
@@ -333,6 +363,7 @@ pub struct ProjectView {
 pub struct Access {
     config: Config,
     verifier: Option<Verifier>,
+    sessions: Option<Sessions>,
     dev: Option<DevTokens>,
 }
 
@@ -342,8 +373,28 @@ impl Access {
         Self {
             config,
             verifier,
+            sessions: None,
             dev,
         }
+    }
+
+    /// Also accepts reviewers signed in with their Moenarch account.
+    #[must_use]
+    pub fn with_sessions(mut self, sessions: Sessions) -> Self {
+        self.sessions = Some(sessions);
+        self
+    }
+
+    /// The Moenarch session verifier, when reviewers sign in with their Moenarch account.
+    #[must_use]
+    pub fn sessions(&self) -> Option<&Sessions> {
+        self.sessions.as_ref()
+    }
+
+    /// The header naming the client's address, set by the reverse proxy in front.
+    #[must_use]
+    pub fn client_ip_header(&self) -> Option<&str> {
+        self.config.client_ip_header.as_deref()
     }
 
     pub fn project_ids(&self) -> impl Iterator<Item = &str> {
