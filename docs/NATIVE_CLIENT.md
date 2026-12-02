@@ -124,6 +124,8 @@ Started from a shell outside the desktop session (an SSH login, a service, an ag
 
 Release-based builds (`release`, `dist`, `cargo test --release`) and the wasm32 frame-time spike embed the fetched asset-tooling bundles `build.rs` lists, so the packaged game needs no `web/public/`. The browser's WebGPU world (`mmorpg-webgpu`, the `fetched-bundles` feature on wasm32) embeds none: its page fetches them from the site and hands them over (#1382). Dev and test builds list the same files but read each bundle from the checkout's `web/public/` on its first use (#1326), which keeps the client's debug binaries small; `MMORPG_EMBED_BUNDLES=1` embeds them in a dev build too. Either way a missing bundle fails the build with the `scripts/fetch-bundles.sh` hint.
 
+The page hands its files over piece by piece (#1470), so `build.rs` marks every bundle essential or optional (`bundled::Art`). The static world's bundles are essential: a page holds them before a world starts. The bundles of unit art (the figures and bodies, the garment library, hair, the faction kit, beasts and animals) are optional: code decodes an entry of one only after `Files::ready` (or `Files::base_ready`) said its files are at hand, draws nothing for that unit otherwise (Atlas 6.2.i1470: no stand-in models), and fills a cache through `bundled::whole`, which keeps nothing made from a missing file. In the native client every answer is yes and nothing changes. Code that reads an optional bundle without asking panics on the page; `cargo test -p mmorpg-client --test presentation streamed_art::` runs the presentation as a page with nothing handed over (`bundled::withhold`) and panics the same way.
+
 To exercise the exact launcher without leaving a window open:
 
 ```sh

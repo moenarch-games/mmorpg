@@ -9,8 +9,8 @@
 //! files over before it starts a world ([`essential`]); a bundle of unit art (figures, outfits,
 //! garments, hair, beasts, animals) is *optional*, and the page fetches a file of it only once
 //! the presentation asked ([`wanted`]). Art of an optional bundle is therefore decoded only
-//! behind [`Files::ready`] or [`Files::base_ready`]: while they answer no, the caller draws its
-//! stand-in, and nothing of that art is cached ([`attempt`], [`whole`]). A build that holds its
+//! behind [`Files::ready`] or [`Files::base_ready`]: while they answer no, the unit is not
+//! drawn, and nothing of that art is cached ([`attempt`], [`whole`]). A build that holds its
 //! files answers yes always, so the native client draws as before.
 
 use std::cell::Cell;
@@ -134,7 +134,7 @@ impl Files {
     /// Whether the entry whose glTF is `entry` can be decoded now: every file it reads is at
     /// hand. Always for an essential bundle and for a build that holds its files. Otherwise no
     /// while one is still to come: the page is asked for those ([`wanted`]) and the enclosing
-    /// [`attempt`] is marked as having missed art, so the caller draws a stand-in and caches
+    /// [`attempt`] is marked as having missed art, so the caller draws nothing of it and caches
     /// nothing.
     #[must_use]
     pub fn ready(self, entry: &str) -> bool {
@@ -193,13 +193,13 @@ thread_local! {
     static MISSED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Marks the enclosing [`attempt`] as having missed art: what it built is a stand-in.
+/// Marks the enclosing [`attempt`] as having missed art: what it built is not the art.
 pub fn missed() {
     MISSED.set(true);
 }
 
 /// Runs `build` and says whether all the art it asked for was at hand
-/// ([`Files::ready`]). When it was not, what `build` returned is made of stand-ins: the caller
+/// ([`Files::ready`]). When it was not, what `build` returned is made of nothing: the caller
 /// neither keeps nor draws it, and an enclosing attempt has missed art too.
 pub fn attempt<T>(build: impl FnOnce() -> T) -> (T, bool) {
     let outer = MISSED.replace(false);
@@ -210,7 +210,7 @@ pub fn attempt<T>(build: impl FnOnce() -> T) -> (T, bool) {
 }
 
 /// What `build` made, or None when art it asked for was not at hand ([`attempt`]): the form a
-/// cache fills its slots through, so it never keeps a stand-in.
+/// cache fills its slots through, so it never keeps art made of nothing.
 pub fn whole<T>(build: impl FnOnce() -> T) -> Option<T> {
     let (value, complete) = attempt(build);
     complete.then_some(value)
@@ -242,6 +242,20 @@ pub fn arrivals() -> usize {
     #[cfg(not(mmorpg_provided_bundles))]
     {
         withheld::handed()
+    }
+}
+
+/// How many asked files the page gave back as unavailable so far ([`unavailable`]); none in a
+/// build that holds its files.
+#[must_use]
+pub fn given_back() -> usize {
+    #[cfg(mmorpg_provided_bundles)]
+    {
+        site::with(|state| state.given_back)
+    }
+    #[cfg(not(mmorpg_provided_bundles))]
+    {
+        0
     }
 }
 
@@ -288,7 +302,7 @@ pub fn read(paths: &[(&'static str, &str)]) -> Held {
 }
 
 /// A thread of a build that holds its files acting as a page that was handed none of the
-/// optional ones (#1470): what a test proves the presentation's stand-ins and asking with.
+/// optional ones (#1470): what a test proves the presentation's waiting and asking with.
 #[cfg(not(mmorpg_provided_bundles))]
 mod withheld {
     use std::cell::RefCell;

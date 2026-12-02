@@ -603,9 +603,11 @@ fn dress(
     let key = garments::AppearanceKey(resolved.key().0.rotate_left(17) ^ fxhash(&look.key()));
     // Every garment is asked for at once (#1470), so a look still to come is one round of
     // fetches, and nothing is merged before they are all at hand.
-    if !resolved.garments.iter().fold(true, |all, worn| {
-        garment_ready(&worn.entry, &worn.variant) && all
-    }) {
+    let mut at_hand = true;
+    for worn in &resolved.garments {
+        at_hand &= garment_ready(&worn.entry, &worn.variant);
+    }
+    if !at_hand {
         return None;
     }
     let mut cache = cache().lock().expect("the garment cache is not poisoned");

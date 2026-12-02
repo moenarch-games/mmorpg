@@ -341,9 +341,11 @@ pub struct UnitPresenter {
     rungs: Vec<crate::climbing::Rungs>,
     rung_lifts: BTreeMap<EntityRef, f64>,
     ready: BTreeSet<Kind>,
-    /// The units whose own look the client cannot draw yet (#1470): they keep their
-    /// procedural models though their kind is loaded.
-    stand_ins: BTreeSet<EntityRef>,
+    /// The client draws a unit only in its own art (#1470): one whose imported model or own
+    /// look is still to come is not drawn, where otherwise its procedural model stands in.
+    awaits_art: bool,
+    /// The units whose own look the client cannot draw yet though their kind is loaded.
+    awaited: BTreeSet<EntityRef>,
     /// The client draws the residents' appearance presets on the Ranger (#418).
     residents: bool,
     /// The viewer's equipment as last projected: its armour replaces outfit pieces.
@@ -426,7 +428,8 @@ impl UnitPresenter {
             rungs,
             rung_lifts: BTreeMap::new(),
             ready: BTreeSet::new(),
-            stand_ins: BTreeSet::new(),
+            awaits_art: false,
+            awaited: BTreeSet::new(),
             residents: false,
             equipment: None,
             blend: imported::Blend::default(),
@@ -562,39 +565,59 @@ impl UnitPresenter {
         self.ready.insert(kind);
     }
 
-    /// The units that keep their procedural models though their kind is loaded (#1470): a
-    /// client whose art arrives piece by piece names those whose own look (a resident's
-    /// outfit, a player's garments) it cannot draw yet, and takes each off again once it can.
-    pub fn set_stand_ins(&mut self, units: BTreeSet<EntityRef>) {
-        self.stand_ins = units;
+    /// Whether a unit is drawn only in its own art (#1470, owner decision 2026-12-02: no
+    /// stand-in models): a client whose art arrives piece by piece then draws nothing for a
+    /// unit whose imported model is not loaded or whose own look it named as still to come
+    /// ([`Self::set_awaited`]), neither body nor health bar, until the art is there. Off, such
+    /// a unit keeps its procedural model meanwhile.
+    pub fn set_awaits_art(&mut self, awaits: bool) {
+        self.awaits_art = awaits;
+    }
+
+    /// The units whose own look (a resident's outfit, a player's garments) the client cannot
+    /// draw yet though their kind is loaded (#1470); it takes each off again once it can.
+    pub fn set_awaited(&mut self, units: BTreeSet<EntityRef>) {
+        self.awaited = units;
+    }
+
+    /// The imported kind a unit is drawn with once it is loaded: a named resident or humanoid
+    /// enemy is a Ranger whether or not the residents' looks are loaded.
+    fn art_kind(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<Kind> {
+        let humanoid = match entity {
+            EntityRef::Npc(id) => self
+                .content
+                .npc(id)
+                .and_then(|npc| Resident::of_name(&npc.name)),
+            EntityRef::Creature(_) => self
+                .content
+                .creature_template(CreatureTemplateId::new(record.appearance))
+                .and_then(|template| Resident::of_creature(&template.name)),
+            EntityRef::Player(_) | EntityRef::Minion(_) => None,
+        };
+        match humanoid {
+            Some(_) => Some(Kind::Ranger),
+            None => Kind::of(entity, record, &self.content),
+        }
+    }
+
+    /// Whether the unit's art is still to come and nothing is drawn for it meanwhile
+    /// ([`Self::set_awaits_art`]).
+    fn awaits(&self, entity: EntityRef, record: &EntitySnapshot) -> bool {
+        self.awaits_art
+            && (self.awaited.contains(&entity)
+                || self
+                    .art_kind(entity, record)
+                    .is_some_and(|kind| !self.ready.contains(&kind)))
     }
 
     /// The imported kinds `snapshot`'s units are drawn with and that are not loaded yet
-    /// (#1470): what a client that loads its art piece by piece fetches next. A named resident
-    /// or humanoid enemy counts as a Ranger whether or not the residents' looks are loaded.
+    /// (#1470): what a client that loads its art piece by piece fetches next.
     #[must_use]
     pub fn unloaded_kinds(&self, snapshot: &ZoneSnapshot) -> BTreeSet<Kind> {
         snapshot
             .entities
             .iter()
-            .filter_map(|record| {
-                let entity = record.entity();
-                let humanoid = match entity {
-                    EntityRef::Npc(id) => self
-                        .content
-                        .npc(id)
-                        .and_then(|npc| Resident::of_name(&npc.name)),
-                    EntityRef::Creature(_) => self
-                        .content
-                        .creature_template(CreatureTemplateId::new(record.appearance))
-                        .and_then(|template| Resident::of_creature(&template.name)),
-                    EntityRef::Player(_) | EntityRef::Minion(_) => None,
-                };
-                match humanoid {
-                    Some(_) => Some(Kind::Ranger),
-                    None => Kind::of(entity, record, &self.content),
-                }
-            })
+            .filter_map(|record| self.art_kind(record.entity(), record))
             .filter(|kind| !self.ready.contains(kind))
             .collect()
     }
@@ -2002,6 +2025,7 @@ impl UnitPresenter {
             let id = unit_id(entity, unit.record.id);
             let dead = unit.record.flags.dead;
             let start = out.draws.len();
+            let awaited = self.awaits(entity, &unit.record);
             if let Some(kind) = self.imported_kind(entity, &unit.record) {
                 let resident = self.resident(entity, &unit.record);
                 // Only the viewer's guard is projected; the shield rises once the zone's guard
@@ -2345,6 +2369,8 @@ impl UnitPresenter {
                     actions: self.playbacks[&entity].actions_begun(),
                 });
                 out.imported.push(imported);
+            } else if awaited {
+                // Its art is on its way (#1470): nothing stands in for it.
             } else {
                 let life = self.life(entity, dead, input.dt, reduced);
                 // The viewer plays its own projected cast; every other actor its observed attempts.
@@ -2361,13 +2387,14 @@ impl UnitPresenter {
             let body = start..out.draws.len();
             if !dead
                 && !reduced
+                && !awaited
                 && let Some(trail) = sweep.and_then(|swing| swing.trail(&id, feet, seconds))
             {
                 out.draws.push(trail);
             }
             // The viewer on the selection turntable is previewed, not in play: no bar.
             let previewed = viewer && input.viewer.preview_yaw.is_some();
-            if !dead && entity.kind() != EntityKind::Npc && !previewed {
+            if !dead && entity.kind() != EntityKind::Npc && !previewed && !awaited {
                 self.health_bar(&mut out.draws, &id, unit, half, input.bar_yaw, viewer);
             }
             if entity.kind() != EntityKind::Player && snapshot.viewer.target == Some(entity) {
@@ -2934,7 +2961,7 @@ impl UnitPresenter {
             Some(_) => Some(Kind::Ranger),
             None => Kind::of(entity, record, &self.content),
         };
-        kind.filter(|kind| self.ready.contains(kind) && !self.stand_ins.contains(&entity))
+        kind.filter(|kind| self.ready.contains(kind) && !self.awaited.contains(&entity))
     }
 
     /// The appearance preset a named NPC (#418) or a humanoid enemy (#39) wears, once the client

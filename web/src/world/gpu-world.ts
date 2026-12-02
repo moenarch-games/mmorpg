@@ -36,7 +36,7 @@ export type GpuWorldReport = {
   state: number; generation: number; frames: number; draws: number; shadowDraws: number; triangles: number; shadowTriangles: number;
   buildMs: number; renderMs: number; frameErrors: number; lastFrameError: string | null; gpuErrors: number; lastGpuError: string | null;
   lost: string | null; failed: string | null;
-  /** Unit art still to come (#1470): the kinds the projection shows that are not decoded, and the units on stand-ins. */
+  /** Unit art still to come (#1470): the kinds the projection shows that are not decoded, and the units not drawn yet. */
   pendingArt: number;
   /** Main-thread milliseconds of entering the zone, by step, and of the warm-up before it (#1455). */
   entry: {
@@ -66,7 +66,7 @@ export type BundleProgress = ArtProgress;
  *
  * The module is fetched only here, so a page on WebGL 2 never downloads it. Its art files are the ones the three.js
  * client reads from the site (`GpuArt`, #1470): the static world's are fetched in the background from the start, and a
- * world can be entered once `bundles` resolved; a unit's are fetched when the module asks for them, its stand-in drawn
+ * world can be entered once `bundles` resolved; a unit's are fetched when the module asks for them, the unit not drawn
  * meanwhile.
  */
 export class GpuWorld {

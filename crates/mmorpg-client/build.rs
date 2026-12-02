@@ -152,13 +152,16 @@ fn figure_art(figure: &Downloads, equipment: &Downloads, files: &[String]) -> Ar
             .map(|name| format!("{}/{name}", figure.directory))
             .collect()
     };
-    let base = files
+    let base: std::collections::BTreeSet<String> = files
         .iter()
         .filter(|file| !whole_clips.contains(*file))
         .filter(|file| kept.contains(*file) || !variants.contains(*file))
         .cloned()
         .collect();
-    Art::Optional { closures, base }
+    Art::Optional {
+        closures,
+        base: base.into_iter().collect(),
+    }
 }
 
 fn main() {

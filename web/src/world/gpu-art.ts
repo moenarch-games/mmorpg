@@ -2,7 +2,7 @@
  * The WebGPU world's art files, fetched in two sorts (#1470). The static world's files are *essential*: all of them are
  * fetched from the start and a world can be entered once they are handed over. A unit's art (a figure, an outfit, a
  * garment, a beast) is fetched only once the module asks for it, which it does when a projection shows that unit; until
- * its files arrive the module draws the unit's stand-in. Nothing else is fetched, so a visit downloads what it showed.
+ * its files arrive the module does not draw the unit. Nothing else is fetched, so a visit downloads what it showed.
  *
  * A file is requested once. Requests run a few at a time, essential ones first, then asked ones in the order asked. An
  * asked file that could not be fetched is handed back to the module after a growing delay, so it asks again while its
@@ -152,11 +152,11 @@ export class GpuArt {
         this.#progress.failed ??= message;
         this.#settle?.reject(new Error(`A world art file could not be fetched (${this.#progress.failed}).`));
       } else {
-        // The unit keeps its stand-in; the module asks again once the wait is over and the unit is still shown.
+        // The unit stays undrawn; the module asks again once the wait is over and the unit is still shown.
         const failures = (this.#failures.get(path) ?? 0) + 1;
         this.#failures.set(path, failures);
         this.#progress.unavailable += 1;
-        console.warn(`A unit's art file could not be fetched (${message}); its unit keeps its stand-in.`);
+        console.warn(`A unit's art file could not be fetched (${message}); its unit is not drawn yet.`);
         this.#later(() => { this.#module.bundleFileUnavailable(path); }, Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), LONGEST_RETRY_MS));
       }
     } finally {

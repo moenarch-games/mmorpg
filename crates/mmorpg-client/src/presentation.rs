@@ -215,11 +215,16 @@ pub struct Presentation {
     /// The imported kinds whose models are not decoded yet (#1470): none in a build that holds
     /// its files; on a page each is decoded when a projection shows it and its files arrived.
     unloaded: Vec<Kind>,
-    /// The units drawn as procedural stand-ins because a file of their own look had not
+    /// The units not drawn because a file of their own look had not
     /// arrived (#1470), each with the record its look is tried again from.
-    stand_ins: BTreeMap<EntityRef, mmorpg_presentation::units::ImportedUnit>,
-    /// How many art files had arrived when the stand-ins were last tried.
+    awaited: BTreeMap<EntityRef, mmorpg_presentation::units::ImportedUnit>,
+    /// How many art files had arrived when the awaited units were last tried.
     tried_at: usize,
+    /// The units the projection showed (a hash of who they are) and the art files arrived when
+    /// the unloaded kinds were last asked for.
+    kinds_seen: Option<(u64, usize)>,
+    /// The last frame drew nothing for the viewer's own unit: its art was still to come.
+    viewer_awaited: bool,
 }
 
 impl Presentation {
@@ -273,10 +278,15 @@ impl Presentation {
             UnitPresenter::new(player_id, Arc::clone(&content), Arc::new(scenery.clone()));
         // The native build embeds the strike and spell effects (#894) too.
         units_presenter.set_effect_kits(true);
+        // A unit is drawn in its own art or not at all (#1470, owner decision 2026-12-02): on a
+        // page, whose art arrives piece by piece, no procedural model stands in meanwhile.
+        units_presenter.set_awaits_art(true);
         let mut presentation = Self {
+            viewer_awaited: false,
             unloaded: Kind::VARIANTS.to_vec(),
-            stand_ins: BTreeMap::new(),
+            awaited: BTreeMap::new(),
             tried_at: 0,
+            kinds_seen: None,
             shared_cat: None,
             player_id,
             scenery,
@@ -337,54 +347,92 @@ impl Presentation {
 
     /// Takes up the art that arrived since the last frame (#1470). A page hands its unit art
     /// over piece by piece: a kind `snapshot` shows is asked for and decoded once it is at hand,
-    /// one a frame, since decoding one blocks for a moment; and each unit drawn as a stand-in
+    /// one a frame, since decoding one blocks for a moment; and each unit left undrawn
     /// because its own look was incomplete is tried again when files arrived. Nothing to do in
     /// a build that holds its files.
     fn load_art(&mut self, snapshot: &ZoneSnapshot) {
+        let arrived = crate::bundled::arrivals();
         if !self.unloaded.is_empty() {
-            let wanted = self.units_presenter.unloaded_kinds(snapshot);
-            // Every wanted kind is asked for, not only the first that is at hand.
-            let at_hand: Vec<Kind> = self
-                .unloaded
-                .iter()
-                .copied()
-                .filter(|kind| wanted.contains(kind))
-                .filter(|&kind| skinned::asset_ready(kind))
-                .collect();
-            if let Some(&kind) = at_hand.first() {
-                self.kind_loaded(kind);
+            // Which kinds the projection shows changes only with who is in it, and whether one
+            // can be decoded only with what arrived: a frame that saw neither change asks nothing.
+            let mut shown = rustc_hash::FxHasher::default();
+            for record in &snapshot.entities {
+                std::hash::Hash::hash(
+                    &(
+                        record.kind,
+                        record.id,
+                        record.appearance,
+                        record.flags.shapeshifted,
+                    ),
+                    &mut shown,
+                );
+            }
+            let seen = (std::hash::Hasher::finish(&shown), arrived);
+            if self.kinds_seen != Some(seen) {
+                self.kinds_seen = Some(seen);
+                let wanted = self.units_presenter.unloaded_kinds(snapshot);
+                // Every wanted kind is asked for, not only the first that is at hand.
+                let at_hand: Vec<Kind> = self
+                    .unloaded
+                    .iter()
+                    .copied()
+                    .filter(|kind| wanted.contains(kind))
+                    .filter(|&kind| skinned::asset_ready(kind))
+                    .collect();
+                if let Some(&kind) = at_hand.first() {
+                    self.kind_loaded(kind);
+                }
+                // Another kind is at hand too: the next frame decodes it.
+                if at_hand.len() > 1 {
+                    self.kinds_seen = None;
+                }
             }
         }
-        if self.stand_ins.is_empty() {
+        if self.awaited.is_empty() {
             return;
         }
-        self.stand_ins.retain(|entity, _| {
+        self.awaited.retain(|entity, _| {
             snapshot
                 .entities
                 .iter()
                 .any(|record| record.entity() == *entity)
         });
-        let arrived = crate::bundled::arrivals();
         if arrived != self.tried_at {
-            self.tried_at = arrived;
-            self.stand_ins.retain(|_, imported| {
-                !matches!(
+            // One look a frame, as one kind: the first that is whole decodes its art, which
+            // blocks for a moment, and the others are tried on the next frames.
+            let mut taken = false;
+            self.awaited.retain(|_, imported| {
+                if taken {
+                    return true;
+                }
+                taken = matches!(
                     crate::bundled::attempt(|| unit_body(imported)),
                     (Some(_), true)
-                )
+                );
+                !taken
             });
+            if !taken {
+                self.tried_at = arrived;
+            }
         }
         self.units_presenter
-            .set_stand_ins(self.stand_ins.keys().copied().collect());
+            .set_awaited(self.awaited.keys().copied().collect());
+    }
+
+    /// Whether the last frame drew nothing for the viewer's own unit because its art was still
+    /// to come (#1470): a page holds its entry for that figure.
+    #[must_use]
+    pub const fn viewer_awaits_art(&self) -> bool {
+        self.viewer_awaited
     }
 
     /// How many pieces of unit art the last frames still waited for (#1470): the kinds the
-    /// projection shows and that are not decoded, and the units drawn as stand-ins.
+    /// projection shows and that are not decoded, and the units not drawn yet.
     #[must_use]
     pub fn pending_art(&self) -> usize {
         self.latest().map_or(0, |snapshot| {
             self.units_presenter.unloaded_kinds(snapshot).len()
-        }) + self.stand_ins.len()
+        }) + self.awaited.len()
     }
 
     /// Installs optional verified world detail without changing simulation or blocking play.
@@ -818,12 +866,12 @@ impl Presentation {
                 &bent
             };
             // A unit whose own look misses a file a page has yet to hand over (#1470) is not
-            // drawn from the pieces that are there: from the next frame it is its procedural
-            // stand-in, until its look can be drawn whole (`Self::load_art`).
+            // drawn from the pieces that are there, and nothing stands in for it
+            // (owner decision 2026-12-02), until its look can be drawn whole (`Self::load_art`).
             let (Some((asset, placement, posed, body)), true) =
                 crate::bundled::attempt(|| unit_body(imported))
             else {
-                self.stand_ins.insert(imported.entity, imported.clone());
+                self.awaited.insert(imported.entity, imported.clone());
                 continue;
             };
             // Where the caster's spell starts: the next frames' beams leave from there (#612).
@@ -876,6 +924,12 @@ impl Presentation {
             draws.extend(body);
         }
         self.units_presenter.set_channel_origins(channel_origins);
+        let viewer = EntityRef::Player(self.player_id);
+        self.viewer_awaited = frame.units.iter().any(|unit| unit.entity == viewer)
+            && !self
+                .picked_draws
+                .iter()
+                .any(|(entity, _)| *entity == viewer);
         self.lowering.retain_used(&draws);
         // Lise's strays and flock (#1019) are farm sheep, not figures.
         let livestock = mmorpg_presentation::livestock::poses(

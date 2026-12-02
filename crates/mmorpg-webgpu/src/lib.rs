@@ -1,7 +1,9 @@
 //! The browser page's WebGPU world (#1382): `mmorpg_client::graphics::page` exported to `web/`.
-//! The page loads this module only when it selected the WebGPU backend, fetches the bundle files
-//! the presentation reads ([`bundle_paths`], [`provide_bundle_file`]) and then starts a
-//! [`WorldRenderer`] on its canvas. It owns no rules: the page's zone source stays the only
+//! The page loads this module only when it selected the WebGPU backend, starts a
+//! [`WorldRenderer`] on its canvas and hands over the bundle files the presentation reads
+//! ([`provide_bundle_file`]): the static world's before a world is entered
+//! ([`essential_bundle_paths`]), a unit's when the presentation asks for them
+//! ([`wanted_bundle_files`], #1470). It owns no rules: the page's zone source stays the only
 //! authority it draws from, and every projection arrives as the bytes that source decoded.
 #![cfg(target_arch = "wasm32")]
 
@@ -64,7 +66,7 @@ pub fn bundle_files_wanted() -> bool {
 /// The unit art files the presentation asked for since the last call, in the order asked
 /// (#1470): a figure, an outfit, a garment or a beast a projection shows and the page has not
 /// handed over. The page fetches and hands over each, or says it could not
-/// ([`bundle_file_unavailable`]); meanwhile its unit is drawn as its stand-in.
+/// ([`bundle_file_unavailable`]); meanwhile its unit is not drawn.
 #[wasm_bindgen(js_name = wantedBundleFiles)]
 #[must_use]
 pub fn wanted_bundle_files() -> Vec<String> {
@@ -323,7 +325,7 @@ impl WorldRenderer {
                 "lastGpuError": last_gpu_error,
                 "lost": status.lost,
                 "failed": status.failed,
-                // Unit art still to come (#1470): kinds not decoded and units on stand-ins.
+                // Unit art still to come (#1470): kinds not decoded and units not drawn yet.
                 "pendingArt": world.pending_art(),
                 // The graphics settings in effect (#1383).
                 "quality": world.quality().preset.name(),
