@@ -1,13 +1,16 @@
-# Terrain candidates for review
+# Terrain candidates and adopted refinements
 
 An offline terrain candidate is a refinement of one named area's ground that the shared
 `worldgen` generator bakes from the [geography fixture](GENERATION_FIXTURE.md) (#1394, campaign
 #1392, Atlas 5.1.i1393). It is made for the owner to review: adopt it, adjust its settings or
-masks, or reject it. Nothing here adopts one. A candidate changes no file under `content/`, and an
-ordinary build has the accepted ground and content revision.
+masks, or reject it. Baking and reviewing adopt nothing: a candidate changes no file under
+`content/`, and an ordinary build has the accepted ground and content revision. An approved
+candidate is imported as content on purpose ([Adopted refinements](#adopted-refinements)). A new
+candidate is baked from the accepted ground, which includes the refinements adopted before it.
 
 The first candidate is Delving Heights; its review is in
-[docs/reviews/delving-heights-terrain](reviews/delving-heights-terrain/README.md).
+[docs/reviews/delving-heights-terrain](reviews/delving-heights-terrain/README.md). The owner
+adopted it as baked on 2026-12-02.
 
 ## Bake one
 
@@ -98,8 +101,49 @@ The walked route is `tests/world/delving_heights.rs`: along the Delving Track ov
 Run's footbridge, then off the road up the hillside to the Delving Mine's pad and down its eastern
 slope, on the zone's own physics. It runs in every ordinary build too.
 
-## Adoption
+## Adopted refinements
 
-Adoption is #1395: a reviewed candidate becomes versioned content through the existing terrain and
-content-revision boundary. The candidate file and the build variable are review plumbing and are
-not that boundary.
+A candidate the owner approved becomes content (#1395, Atlas 5.1.i1395). Delving Heights is the
+first. An adopted refinement is two files in `content/greyhaven/terrain-refinements/`:
+
+- `<name>.bin`: the reviewed `candidate.bin`, byte for byte;
+- `<name>.json`: its import record. It holds the file's SHA-256, the block of the zone grid, the
+  input commits of this repository and worldgen, the fixture fingerprint, the settings and seeds,
+  the protection policy, worldgen's output identity and the bake's checks.
+
+`greyhaven_vale::terrain()` adds the offsets to the authored ground
+(`greyhaven_vale/refinement.rs`). The zone's one terrain grid then carries them to the collider,
+the hosts, both clients and the content revision. No generator runs in the game.
+`greyhaven_vale::unrefined_terrain()` is the ground before the refinements: the handcrafted
+source, the reference to compare with and what a rollback returns to.
+
+The record also holds a fingerprint of the ground under the block as it was baked from, and of the
+offsets. Building the terrain panics when either differs, so a later edit of the authored ground
+in the block (paint, terrain design, a graded road) fails every test that touches Greyhaven until
+the refinement is baked and reviewed again or removed.
+
+```sh
+# Import an approved candidate folder (refuses uncommitted inputs or another file than the reviewed one).
+uv run content/greyhaven/authoring/terrain_candidate.py --adopt artifacts/terrain-candidate/delving-heights
+# Then re-record what depends on the ground, and review the diff.
+MMORPG_UPDATE_FIXTURES=1 cargo nextest run --workspace --locked
+
+# Check an adopted refinement against the current content: the file and base ground are the
+# recorded ones, the ground is the base plus the offsets, and no sample the current protection
+# policy classes exact, nor the block's edge, moves.
+uv run content/greyhaven/authoring/terrain_candidate.py --check-adopted delving-heights
+```
+
+Run `--check-adopted` after adding protected geometry (a road, a structure, water) inside an
+adopted block: such an edit need not change the ground, so only this check sees it.
+
+**Rebuild.** Check out the record's `input.mmorpgCommit` and worldgen's `input.worldgenCommit`,
+bake with the command at the top and compare `candidate.bin`'s SHA-256 with the record's.
+
+**Roll back.** Remove the refinement's entry from `ADOPTED` in `refinement.rs` and its two files,
+then re-record the fixtures. The ground is the authored one again. A persistent world saved on the
+refined ground belongs to that content revision ([ADR 0015](adr/0015-persistent-world-upgrades.md)).
+
+**Cost.** The grid keeps its size, so collider, mesh, memory and startup are those of the
+authored ground. Each build that links the content grows by the file (302,616 bytes for Delving
+Heights, uncompressed).

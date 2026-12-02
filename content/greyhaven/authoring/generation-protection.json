@@ -41,6 +41,7 @@
     {"path": "content/greyhaven/paint/height.json", "role": "edit", "rule": "painted-height"},
     {"path": "content/greyhaven/paint/biome.json", "role": "edit", "rule": "painted-biome"},
     {"path": "content/greyhaven/dressing/nature.json", "role": "generated", "note": "vegetation scatter composed offline from the scenery (export-nature-dressing): the scatter layer's current output, not a hand placement"},
+    {"path": "content/greyhaven/terrain-refinements/*", "role": "generated", "note": "owner-adopted offline terrain refinements (#1395, docs/TERRAIN_CANDIDATE.md): the height and erosion layers' adopted output over the authored ground, not a hand edit; the build refuses one whose ground changed"},
     {"path": "content/greyhaven/dressing/*.json", "role": "lock", "rule": "placement"},
     {"path": "content/greyhaven/terrain-patches/*/masks.json", "role": "edit", "rule": "terrain-patch"},
     {"path": "content/greyhaven/terrain-patches/*/recipe.json", "role": "edit", "rule": "terrain-patch"},

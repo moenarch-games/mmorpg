@@ -72,6 +72,7 @@ pub mod raid;
 pub mod ram;
 pub mod rares;
 pub mod redbrand_patrol;
+pub mod refinement;
 pub mod region;
 pub mod residents;
 pub mod rimewood;
@@ -1009,14 +1010,26 @@ fn ungraded_ground(x: i32, z: i32) -> i32 {
     heart + i32::try_from(i64::from(land - heart) * weight / 1_024).unwrap_or(0)
 }
 
-/// The zone's terrain grid: the authored ground (#159) within the region's base terrain (#810).
+/// The zone's terrain grid: the authored ground (#159) within the region's base terrain (#810),
+/// with the adopted refinements (#1395).
 #[must_use]
 pub fn terrain() -> Terrain {
+    let mut ground = unrefined_terrain();
+    refinement::apply(&mut ground.heights);
+    // Nothing in an ordinary build; a candidate build's offsets under review (#1394).
+    candidate::apply(&mut ground.heights);
+    ground
+}
+
+/// The zone's terrain grid before any adopted refinement: the ground refinements are baked from
+/// and the reference to roll back to. No rule or client stands on it.
+#[must_use]
+pub fn unrefined_terrain() -> Terrain {
     let (columns, rows) = (
         i32::from(terrain::ZONE_COLUMNS),
         i32::from(terrain::ZONE_ROWS),
     );
-    let mut heights: Vec<i32> = (0..rows)
+    let heights: Vec<i32> = (0..rows)
         .flat_map(|row| {
             (0..columns).map(move |column| {
                 zone_ground(
@@ -1026,8 +1039,6 @@ pub fn terrain() -> Terrain {
             })
         })
         .collect();
-    // Nothing in an ordinary build; a candidate build's offsets under review (#1394).
-    candidate::apply(&mut heights);
     Terrain {
         origin: terrain::ZONE_ORIGIN,
         step: terrain::STEP,

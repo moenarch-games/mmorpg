@@ -5,12 +5,13 @@
 //! and changes no content.
 //!
 //! ```sh
-//! cargo run -p mmorpg-scenery --example export-geography-fixture -- ["Delving Heights" [margin metres]]
+//! cargo run -p mmorpg-scenery --example export-geography-fixture -- ["Delving Heights" [margin metres [unrefined]]]
 //! ```
 //!
 //! Every grid layer is a row-major window of the zone's authoritative 4 m terrain grid: the
 //! heights the zone simulates (not the drawn relief), the named area and drawn biome at each
 //! sample, and the rules ([`RULES`]) that protect or constrain it.
+//! `unrefined` samples the ground before the adopted terrain refinements instead (#1395).
 use std::collections::{BTreeMap, BTreeSet};
 
 use mmorpg_core::greyhaven_vale::{self, crossings, design, paint as height_paint, terrain};
@@ -317,7 +318,8 @@ fn main() {
     let margin = args.next().map_or(DEFAULT_MARGIN_METRES, |metres| {
         metres.parse().expect("the margin is whole metres")
     });
-    match export(&area, margin * 100) {
+    let unrefined = args.next().is_some_and(|word| word == "unrefined");
+    match export(&area, margin * 100, unrefined) {
         Ok(fixture) => println!(
             "{}",
             serde_json::to_string(&fixture).expect("the fixture serializes")
@@ -329,13 +331,19 @@ fn main() {
     }
 }
 
-fn export(name: &str, margin: i32) -> Result<Fixture, String> {
+fn export(name: &str, margin: i32, unrefined: bool) -> Result<Fixture, String> {
     let content = greyhaven_vale::content();
     let definition = content.definition();
-    let ground = definition
-        .terrain()
-        .ok_or("Greyhaven has no terrain")?
-        .clone();
+    // `unrefined`: the ground before the adopted refinements, which a refinement is baked
+    // from and checked against (#1395). Rules, areas and sites stay the current content's.
+    let ground = if unrefined {
+        greyhaven_vale::unrefined_terrain()
+    } else {
+        definition
+            .terrain()
+            .ok_or("Greyhaven has no terrain")?
+            .clone()
+    };
     let areas = greyhaven_vale::areas();
     let subject = areas
         .areas()
@@ -1141,8 +1149,8 @@ mod tests {
     /// every structure, water and site in it protected.
     #[test]
     fn delving_heights_fixture_samples_the_zone() {
-        let fixture = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100).expect("exports");
-        let again = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100).expect("exports");
+        let fixture = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100, false).expect("exports");
+        let again = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100, false).expect("exports");
         assert_eq!(
             serde_json::to_string(&fixture).unwrap(),
             serde_json::to_string(&again).unwrap()

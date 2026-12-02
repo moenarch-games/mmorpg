@@ -47,6 +47,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 SPECS = HERE / "terrain-candidates"
 FORMAT = "mmorpg.greyhaven.terrain-candidate"
+REFINEMENT_FORMAT = "mmorpg.greyhaven.terrain-refinement"
+# Adopted refinements: content, read by crates/mmorpg-core/src/content/greyhaven_vale/refinement.rs.
+REFINEMENTS = REPO / "content" / "greyhaven" / "terrain-refinements"
 # crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads this layout.
 MAGIC = b"MMTC\x01\0\0\0"
 VARIABLE = "MMORPG_TERRAIN_CANDIDATE"
@@ -471,18 +474,110 @@ def verify(folder: Path) -> int:
     return 0 if ok else 1
 
 
+def fnv1a(values: np.ndarray) -> str:
+    """FNV-1a over little-endian i32, as greyhaven_vale/refinement.rs computes it."""
+    state = 0xCBF29CE484222325
+    for byte in values.astype("<i4").tobytes():
+        state = ((state ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{state:016x}"
+
+
+def adopt(folder: Path) -> int:
+    """Imports a reviewed candidate folder as an adopted refinement (#1395)."""
+    identity = json.loads((folder / "candidate.json").read_text())
+    doc = json.loads((folder / "fixture" / "fixture.json").read_text())
+    w = doc["window"]
+    body = (folder / "candidate.bin").read_bytes()
+    if sha256(body) != identity["output"]["candidateSha256"]:
+        raise Refused("candidate.bin is not the one candidate.json describes")
+    if identity["input"]["mmorpgDirty"] or identity["input"]["worldgenDirty"]:
+        raise Refused("the candidate was baked from uncommitted inputs")
+    offsets = np.frombuffer(body[len(MAGIC) + 8:], dtype="<i2").reshape(w["rows"], w["columns"])
+    checks = identity["checks"]
+    record = {
+        "format": REFINEMENT_FORMAT,
+        "version": 1,
+        "name": identity["name"],
+        "note": "An adopted terrain refinement: content. See docs/TERRAIN_CANDIDATE.md, \"Adopted refinements\".",
+        "baseGround": fnv1a(grid(doc, doc["layers"]["height"])),
+        "offsets": fnv1a(offsets),
+        "sha256": identity["output"]["candidateSha256"],
+        "bytes": len(body),
+        "area": {key: identity["area"][key] for key in ("area", "name", "margin")},
+        "block": identity["block"],
+        "input": identity["input"],
+        "protection": "content/greyhaven/authoring/generation-protection.json",
+        "seeds": identity["seeds"],
+        "settings": identity["settings"],
+        "generated": {key: identity["output"][key] for key in ("erodedFingerprint", "erodedDigest")},
+        "checks": {key: checks[key] for key in ("samples", "changedSamples", "exactProtectedSamples",
+                                                "exactProtectedMoved", "windowEdgeMoved", "offsetCm")},
+    }
+    REFINEMENTS.mkdir(exist_ok=True)
+    (REFINEMENTS / f"{identity['name']}.bin").write_bytes(body)
+    (REFINEMENTS / f"{identity['name']}.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    print(f"{identity['name']}: adopted {len(body)} bytes, sha256 {record['sha256'][:16]}, "
+          f"over ground {record['baseGround']}; wrote {REFINEMENTS.relative_to(REPO)}")
+    return 0
+
+
+def check_adopted(name: str) -> int:
+    """Checks an adopted refinement against the current content's ground and protection."""
+    record = json.loads((REFINEMENTS / f"{name}.json").read_text())
+    body = (REFINEMENTS / f"{name}.bin").read_bytes()
+    block = record["block"]
+    offsets = np.frombuffer(body[len(MAGIC) + 8:], dtype="<i2").reshape(block["rows"], block["columns"]).astype(np.int64)
+    area, margin = record["area"]["name"], str(record["area"]["margin"] // 100)
+    with tempfile.TemporaryDirectory() as scratch:
+        subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", area, "--margin", margin,
+                        "--out", scratch], cwd=REPO, check=True, stdout=subprocess.DEVNULL)
+        doc = json.loads((Path(scratch) / "fixture.json").read_text())
+    result = subprocess.run(EXPORTER + [area, margin, "unrefined"], cwd=REPO, capture_output=True, timeout=3600)
+    if result.returncode != 0:
+        raise Refused("the unrefined export failed:\n" + result.stderr.decode(errors="replace"))
+    base_doc = json.loads(result.stdout)
+    w = doc["window"]
+    if [w["zoneCell"], w["columns"], w["rows"]] != [block["zoneCell"], block["columns"], block["rows"]]:
+        raise Refused("the area's window is no longer the refinement's block")
+    heights = grid(doc, doc["layers"]["height"]).astype(np.int64)
+    base = grid(doc, base_doc["layers"]["height"]).astype(np.int64)
+    protection = grid(doc, doc["protection"]["height"])
+    edge = np.ones_like(offsets, dtype=bool)
+    edge[1:-1, 1:-1] = False
+    report = {
+        "name": name,
+        "contentRevision": doc["contentRevision"],
+        "fileIsRecorded": sha256(body) == record["sha256"],
+        "baseGroundIsRecorded": fnv1a(base) == record["baseGround"],
+        "groundIsBasePlusOffsets": bool(np.array_equal(heights, base + offsets)),
+        "exactProtectedSamples": int(np.count_nonzero(protection == 2)),
+        "exactProtectedMoved": int(np.count_nonzero(offsets[protection == 2])),
+        "windowEdgeMoved": int(np.count_nonzero(offsets[edge])),
+    }
+    print(json.dumps(report, indent=2, sort_keys=True))
+    ok = report["fileIsRecorded"] and report["baseGroundIsRecorded"] and report["groundIsBasePlusOffsets"] \
+        and report["exactProtectedMoved"] == 0 and report["windowEdgeMoved"] == 0
+    return 0 if ok else 1
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--spec", type=Path, default=SPECS / "delving-heights.json", help="the candidate's saved settings")
     p.add_argument("--worldgen", type=Path, help="a checkout of the shared worldgen repository")
     p.add_argument("--out", type=Path, help="bake the candidate into this folder")
     p.add_argument("--verify", type=Path, help="check a candidate build of this folder's candidate")
+    p.add_argument("--adopt", type=Path, help="import this folder's reviewed candidate as an adopted refinement")
+    p.add_argument("--check-adopted", metavar="NAME", help="check an adopted refinement against the current content")
     args = p.parse_args()
     try:
+        if args.adopt:
+            return adopt(args.adopt.resolve())
+        if args.check_adopted:
+            return check_adopted(args.check_adopted)
         if args.verify:
             return verify(args.verify)
         if not (args.out and args.worldgen):
-            p.error("give --out DIR with --worldgen CHECKOUT, or --verify DIR")
+            p.error("give --out DIR with --worldgen CHECKOUT, --verify DIR, --adopt DIR or --check-adopted NAME")
         return bake(args.spec.resolve(), args.worldgen.resolve(), args.out.resolve())
     except Refused as refusal:
         print(f"refused: {refusal}", file=sys.stderr)

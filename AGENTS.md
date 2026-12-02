@@ -86,7 +86,7 @@ cargo run -p mmorpg-world-studio -- import <region>.ora # painted height and bio
 uv run content/world/authoring/atlas.py check         # provisional continent atlas: build, previews in artifacts/world-atlas/, geographic checks (docs/WORLD_ATLAS.md)
 uv run content/greyhaven/authoring/areas.py           # Greyhaven's named areas traced from its geography into content/greyhaven/areas.json (--check, docs/WORLD_ATLAS.md)
 uv run content/greyhaven/authoring/geography_fixture.py --out artifacts/geography-fixture/delving-heights  # read-only offline generation fixture of an area: exported twice and compared, protection classes, preview (docs/GENERATION_FIXTURE.md)
-uv run content/greyhaven/authoring/terrain_candidate.py --worldgen ../worldgen --out artifacts/terrain-candidate/delving-heights  # offline terrain candidate for review: worldgen erosion over that fixture, baked twice and compared; MMORPG_TERRAIN_CANDIDATE=<candidate.bin> makes a candidate build (docs/TERRAIN_CANDIDATE.md)
+uv run content/greyhaven/authoring/terrain_candidate.py --worldgen ../worldgen --out artifacts/terrain-candidate/delving-heights  # offline terrain candidate for review: worldgen erosion over that fixture, baked twice and compared; MMORPG_TERRAIN_CANDIDATE=<candidate.bin> makes a candidate build; --adopt DIR imports an owner-approved one as content, --check-adopted NAME checks it (docs/TERRAIN_CANDIDATE.md)
 ./scripts/dev-browser-online.sh      # zone host + browser client in online mode
 ```
 
