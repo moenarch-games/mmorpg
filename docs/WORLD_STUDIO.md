@@ -54,6 +54,10 @@ spot is clear.
 
 ## Boundaries
 
+Generated terrain candidates are reviewed in [Production Studio](TERRAIN_REVIEW.md), using
+the existing candidate maps and game-owned checks. World Studio remains the capture/paint/import
+and agent reconciliation tool; reviewing a candidate never applies a World Studio edit.
+
 The studio is development tooling: no game crate links it and it links none
 (`mmorpg-game-server/tests/dependency_boundary.rs` checks the resolved graph). It does run game
 code, as a separate program rather than a link: it asks each checkout for its terrain by running
