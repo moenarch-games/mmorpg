@@ -184,6 +184,7 @@ fn main() -> Result<(), ClientError> {
             sex: options.sex,
         },
         global_id: options.character_id.clone(),
+        look: None,
     });
     // Without a chosen character the window opens on the selection stage: nothing of the
     // zone is built or connected until Enter World, when the session task connects.

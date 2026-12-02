@@ -335,6 +335,31 @@ export function faceLook(appearance: string, detail: FaceDetailSave): FaceDetail
   return JSON.parse(generated.faceLook(appearance, JSON.stringify(detail))) as FaceDetailLook;
 }
 
+/** How the preview frames a creator group (#1374): the whole figure, or a close-up of the head. */
+export type CreatorFraming = "full-body" | "face";
+/**
+ * The creator's shared layout (#1374, `mmorpg_client_model::creator::layout`, the native editor's too): the six groups
+ * in order with their headings, hints and framing, and the group id of each part, face feature and descriptor control
+ * group.
+ */
+export type CreatorModel = {
+  groups: { id: string; label: string; hint: string; framing: CreatorFraming }[];
+  parts: Record<string, string>; features: Record<string, string>; controlGroups: Record<string, string>;
+};
+export function creatorModel(): CreatorModel {
+  return JSON.parse(generated.creatorModel()) as CreatorModel;
+}
+
+/** A random look in the page's save shape (#1374, the shared `units::creator::random_look`). */
+export type RandomLook = {
+  hair: string; hairColor: string; face: Record<string, string>; facialHair: string; facialHairColor: string;
+  detail: FaceDetailSave; physique: number[];
+};
+/** A random look for the player body `body` (`humanoid.body.female`) from its `humanoid-appearance` `descriptor`. */
+export function randomAppearance(body: string, descriptor: unknown, seed: number): RandomLook {
+  return JSON.parse(generated.randomAppearance(body, JSON.stringify(descriptor), seed >>> 0)) as RandomLook;
+}
+
 /** One editor option of the shared appearance capability metadata (#1373, `units::hair::editor_options`). */
 export type AppearanceOption = { id: string; label: string; swatch?: string };
 /** What a player body offers the appearance editor (#1373), shared with the native editor of #1374. */

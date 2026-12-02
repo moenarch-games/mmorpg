@@ -90,6 +90,7 @@ mod tests {
                 PlayerClass::Ranger,
                 Sex::Female,
                 Headwear::RangerCap,
+                mmorpg_core::Appearance::DEFAULT,
             )
             .unwrap();
         let old = roster.characters[0].id.clone();
@@ -101,6 +102,7 @@ mod tests {
                 PlayerClass::Ranger,
                 Sex::Female,
                 Headwear::RangerCap,
+                mmorpg_core::Appearance::DEFAULT,
             )
             .unwrap();
         assert_ne!(roster.characters[0].id, old);

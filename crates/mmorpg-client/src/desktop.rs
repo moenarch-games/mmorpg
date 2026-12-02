@@ -66,7 +66,7 @@ struct Stage {
 fn prepare_zone(
     zone: ZoneId,
     updates: watch::Receiver<NetworkUpdate>,
-    headwear: &'static str,
+    headwear: Option<&'static str>,
 ) -> (Scenery, WorldScene) {
     let scenery = mmorpg_scenery::scenery_for_zone(zone);
     let world = WorldScene::new(&scenery);
@@ -90,7 +90,7 @@ fn prepare_zone(
     if let Some(snapshot) = snapshot
         && let Ok(mut presentation) =
             Presentation::new(snapshot.viewer_id, scenery.clone(), content, now)
-        && presentation.set_headwear(Some(headwear)).is_ok()
+        && presentation.set_headwear(headwear).is_ok()
         && presentation.push((*snapshot).clone(), now).is_ok()
     {
         let mut camera = OrbitCamera::default();
@@ -204,6 +204,8 @@ pub fn run(
         ui,
         egui: None,
         choosing: character.is_none(),
+        close_up: 0.0,
+        close_up_at: None,
         chat_focused: false,
         gilrs: open_gamepads(),
         pad: PadControls::new(),
@@ -394,6 +396,9 @@ struct App {
     egui: Option<EguiWindow>,
     /// The character still needs a class and sex before abilities work.
     choosing: bool,
+    /// How far the stage camera has moved toward the creator's face close-up (#1374), eased.
+    close_up: f32,
+    close_up_at: Option<Instant>,
     /// The chat field owned the keyboard after the last interface frame.
     chat_focused: bool,
     /// Gamepad devices; `None` where the platform offers none.
@@ -1322,14 +1327,14 @@ impl App {
                 self.npc_context.close();
                 self.world_controls.set_interaction(false);
             }
-            UiIntent::ChooseCharacter(id, class, sex, headwear, host_local, invitation) => {
+            UiIntent::ChooseCharacter(id, class, sex, headwear, look, host_local, invitation) => {
                 if self.stage.as_ref().is_some_and(|stage| !stage.entered)
                     && self.preparing.is_none()
                 {
                     // The zone's world builds while the session connects and claims.
                     let zone = self.zone_id;
                     let updates = self.updates.clone();
-                    let headwear = headwear.id();
+                    let headwear = headwear.style();
                     self.preparing = Some((
                         zone,
                         std::thread::spawn(move || prepare_zone(zone, updates, headwear)),
@@ -1342,7 +1347,7 @@ impl App {
                 self.presentation.set_preview(None);
                 self.presentation.set_default_appearance(class);
                 // The roster's headwear is a known style, so this cannot fail.
-                let _ = self.presentation.set_headwear(Some(headwear.id()));
+                let _ = self.presentation.set_headwear(headwear.style());
                 self.abilities = class_kit(class);
                 self.input.send_modify(|input| {
                     input.class_choice = Some((class.code(), sex.code()));
@@ -1354,6 +1359,7 @@ impl App {
                     local_id: id,
                     class: mmorpg_core::ClassChoice { class, sex },
                     global_id: None,
+                    look: Some(*look),
                 }));
             }
         }
@@ -2145,16 +2151,33 @@ impl ApplicationHandler for App {
                     .stage
                     .as_mut()
                     .map_or(&mut self.presentation, |stage| &mut stage.presentation);
+                let mut framing = mmorpg_client_model::creator::Framing::FullBody;
                 let preview = staged.then(|| {
                     let preview = self.ui.preview();
-                    let _ = shown.set_headwear(Some(preview.headwear.id()));
+                    let _ = shown.set_headwear(preview.headwear.style());
+                    // The look being edited, before Enter World sends it (#1374).
+                    shown.set_preview_look(Some(preview.look.view()));
+                    framing = preview.framing;
                     let yaw = stage::FACING_CAMERA + preview.degrees.to_radians();
                     (preview.choice, yaw.rem_euclid(std::f32::consts::TAU))
                 });
                 shown.set_preview(preview);
+                // The stage camera eases toward the open group's framing in about a third of a second.
+                let close_up = match framing {
+                    mmorpg_client_model::creator::Framing::FullBody => 0.0,
+                    mmorpg_client_model::creator::Framing::Face => 1.0,
+                };
+                let dt_seconds = self.close_up_at.map_or(1.0, |at| {
+                    now.saturating_duration_since(at).as_secs_f32().min(0.1)
+                });
+                self.close_up_at = Some(now);
+                self.close_up += (close_up - self.close_up) * (1.0 - (-12.0 * dt_seconds).exp());
                 let view = if self.stage.is_some() {
                     // The stage has its own close camera; the orbit camera waits for the zone.
-                    stage::camera(self.camera.view([0.0; 3]).field_of_view_degrees)
+                    stage::framed_camera(
+                        self.camera.view([0.0; 3]).field_of_view_degrees,
+                        self.close_up,
+                    )
                 } else {
                     // First-view collision framing runs once; focus then gently adjusts it.
                     let _ = self

@@ -13,6 +13,7 @@ pub mod breakables;
 pub mod cart;
 pub mod chores;
 pub mod contact;
+pub mod creator;
 pub mod creatures;
 pub mod effects;
 pub mod face;

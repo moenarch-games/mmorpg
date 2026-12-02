@@ -21,6 +21,16 @@ pub fn skeleton_walks() -> u64 {
     skinned::skeleton_walks()
 }
 
+/// The published `humanoid-appearance` descriptor of the body `sex` chooses: its face features,
+/// controls, presets, complexion and cosmetic morphs, which the appearance editor offers (#1374).
+#[must_use]
+pub fn body_descriptor(sex: mmorpg_core::Sex) -> &'static serde_json::Value {
+    skinned::garments::descriptor(match sex {
+        mmorpg_core::Sex::Male => mmorpg_presentation::units::imported::Figure::Male,
+        mmorpg_core::Sex::Female => mmorpg_presentation::units::imported::Figure::Female,
+    })
+}
+
 /// The ambient cat the host may serve as optional world detail (`shared_assets`).
 #[cfg(not(target_arch = "wasm32"))]
 const SHARED_CAT: &str = mmorpg_game_server::shared_assets::CAT;
@@ -134,6 +144,8 @@ pub struct Presentation {
     headwear: Option<player::Hat>,
     /// Character-selection preview of the viewer: class, sex and turntable yaw.
     preview: Option<(mmorpg_core::ClassChoice, f32)>,
+    /// The look being edited on the selection stage (#1374), drawn on the previewed viewer.
+    preview_look: Option<mmorpg_core::AppearanceView>,
     /// Nameplate anchors above each presented unit's head, from the last draw.
     labels: Vec<crate::ui::world_labels::UnitLabel>,
     reduced_motion: bool,
@@ -236,6 +248,7 @@ impl Presentation {
             lowering: crate::world::Lowering::default(),
             headwear: None,
             preview: None,
+            preview_look: None,
             labels: Vec::new(),
             reduced_motion: false,
             ambient: true,
@@ -524,6 +537,11 @@ impl Presentation {
         self.preview = preview;
     }
 
+    /// The look the previewed viewer shows while a character is chosen or edited (#1374).
+    pub fn set_preview_look(&mut self, look: Option<mmorpg_core::AppearanceView>) {
+        self.preview_look = look;
+    }
+
     /// The viewer's class and sex as presented: the preview, else the zone's choice.
     fn viewer_choice(&self, snapshot: &ZoneSnapshot) -> Option<mmorpg_core::ClassChoice> {
         self.preview
@@ -623,8 +641,8 @@ impl Presentation {
                 choice: self.viewer_choice(&snapshot),
                 headwear: self.headwear,
                 preview_yaw: self.preview.map(|(_, yaw)| yaw),
-                // The native client has no look editor: it draws the projected look (#1371).
-                look: None,
+                // While choosing, the look being edited (#1374); in the world the projected one.
+                look: self.preview.and(self.preview_look),
             },
             seconds,
             dt,
