@@ -15,6 +15,11 @@ Chromium) plus cargo and OpenSSL. Run from the repository root:
 
     python3 scripts/smoke-browser-online.py
 
+`MMORPG_SMOKE_RENDERER=webgpu|auto|webgl2` opens the pages with that `?renderer=` (#1382) in a
+Chromium on the host GPU with WebGPU, checks that the named backend draws, and allows the WebGPU
+world's longer entry; unset, the pages draw in SwiftShader on WebGL 2 as CI does. The tests
+that inspect the three.js client's own nodes only apply to WebGL 2.
+
 Evidence (screenshots, positions, host log) goes to artifacts/browser-online/.
 """
 from __future__ import annotations
@@ -42,6 +47,12 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = ROOT / "artifacts" / "browser-online"
+# The renderer preference the pages open with (#1382); unset is the page's default on SwiftShader.
+RENDERER = os.environ.get("MMORPG_SMOKE_RENDERER")
+# Chromium's WebGL 2 and WebGPU on the host's Vulkan driver, as `scripts/smoke-graphics-backends.py` launches it.
+GPU_ARGS = ["--enable-gpu", "--use-angle=vulkan", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native"]
+# Entering the world: the WebGPU world first fetches its bundle files, builds its zone and uploads it.
+ENTRY_TIMEOUT_MS = 90_000 if RENDERER else 15_000
 ZONE_ID = 1
 GRACE_TICKS = 30
 TICK_HZ = 30
@@ -146,11 +157,11 @@ class OnlineAcceptance(unittest.TestCase):
         thread.start()
         cls.cleanups.append(lambda: (cls.server.shutdown(), cls.server.server_close(), thread.join()))
         cls.url = f"http://127.0.0.1:{cls.server.server_port}/mmorpg/?" + urllib.parse.urlencode(
-            {"debug": "", "server": cls.route, "certHash": cls.certificate_hash})
+            {"debug": "", "server": cls.route, "certHash": cls.certificate_hash, **({"renderer": RENDERER} if RENDERER else {})})
 
         cls.playwright = sync_playwright().start()
         cls.cleanups.append(cls.playwright.stop)
-        cls.browser = cls.playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        cls.browser = cls.playwright.chromium.launch(args=GPU_ARGS if RENDERER else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         cls.cleanups.append(cls.browser.close)
 
     @classmethod
@@ -196,9 +207,11 @@ class OnlineAcceptance(unittest.TestCase):
         page = context.new_page()
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
+        console: list[str] = []
+        page.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
         page.goto(self.url)
         enter = page.get_by_role("button", name=re.compile("^Enter World"))
-        expect(enter).to_be_enabled(timeout=30_000)
+        expect(enter).to_be_enabled(timeout=max(30_000, ENTRY_TIMEOUT_MS))
         expect(page.get_by_role("checkbox", name=re.compile("Play online"))).to_be_checked()
         expect(page.locator("#enter-world-note")).to_contain_text("Join 127.0.0.1:")
         page.screenshot(path=str(ARTIFACTS / f"{name}-selection.png"))
@@ -208,10 +221,17 @@ class OnlineAcceptance(unittest.TestCase):
             page.get_by_role("radio", name=re.compile(f"^{class_label}")).check()
             page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
         enter.click()
-        expect(page.locator("#character-select")).to_be_hidden(timeout=15_000)
+        expect(page.locator("#character-select")).to_be_hidden(timeout=ENTRY_TIMEOUT_MS)
         expect(page.locator("#world-mode")).to_contain_text("online")
         page.locator("#world").focus()
         self.wait_for(page, "window.__valeDebug.projection() !== null")
+        if RENDERER in ("webgpu", "auto"):
+            # The hosted zone's projections are drawn by the WebGPU world, not by three.js on WebGL 2.
+            deadline = time.monotonic() + ENTRY_TIMEOUT_MS / 1000
+            while page.evaluate("window.__valeDebug.graphics().worldState") != "drawing":
+                self.assertLess(time.monotonic(), deadline, f"The WebGPU world draws the hosted zone: {page.evaluate('window.__valeDebug.graphics()')}; console errors: {console[-5:]}")
+                self.frames(page, 30)
+            self.assertEqual(page.evaluate("window.__valeDebug.graphics().backend"), "webgpu")
         self.players.append({"name": name, "context": context, "page": page, "errors": errors})
         return page
 

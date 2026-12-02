@@ -1403,7 +1403,7 @@ impl ProjectionStore {
     pub fn encoded(&self, id: u32) -> Result<Option<Vec<u8>>, JsError> {
         self.0
             .get(id)
-            .map(|snapshot| mmorpg_protocol::encode_snapshot(&snapshot))
+            .map(|snapshot| mmorpg_protocol::encode_complete_snapshot(&snapshot))
             .transpose()
             .map_err(|error| JsError::new(&error.to_string()))
     }

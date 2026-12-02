@@ -166,8 +166,14 @@ export class GpuWorld {
   push(projection: ProjectionView): boolean {
     if (projection === this.#pushed) { return false; }
     const ingested = ingestedProjection(projection);
-    const bytes = ingested?.store.encoded(ingested.id);
-    if (!bytes) { throw new Error("The projection is no longer retained by its session."); }
+    if (!ingested) { throw new Error("The projection was not ingested by a session."); }
+    const bytes = ingested.store.encoded(ingested.id);
+    // A hosted zone keeps sending while the page is busy (the scene build); the session retains only its newest
+    // projections, and one it dropped since is simply not presented, like a projection that never arrived.
+    if (!bytes) {
+      this.#pushed = projection;
+      return false;
+    }
     work.encodes += 1;
     work.moduleCalls += 1;
     const built = this.#renderer.push(bytes);

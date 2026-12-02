@@ -106,7 +106,7 @@ impl WorldRenderer {
     /// The first of a zone builds that zone's scene, which takes seconds; resolves to
     /// whether it did. Throws for content this build does not carry, leaving the world as it was.
     pub fn push(&mut self, projection: &[u8]) -> Result<bool, JsValue> {
-        let snapshot = mmorpg_protocol::decode_snapshot(projection).map_err(js_error)?;
+        let snapshot = mmorpg_protocol::decode_complete_snapshot(projection).map_err(js_error)?;
         let built = self
             .running
             .with(|world, _| world.push(snapshot))
