@@ -167,6 +167,48 @@ describe("comparison", () => {
     expect(matchSubject({ logicalAssetId: "settlement.props.barrel" } as CandidateManifest, exported)?.kind).toBe("prop");
     expect(matchSubject({ logicalAssetId: "humanoid.ranger.male" } as CandidateManifest, exported)?.kind).toBe("humanoid");
     expect(matchSubject({ logicalAssetId: "fixture.static-crate" } as CandidateManifest, exported)).toBeNull();
+    // A composite figure the export does not name is compared with the subject its review configuration names (#1436).
+    const dressed = { logicalAssetId: "humanoid.ranger.male.dressed" } as CandidateManifest;
+    expect(matchSubject(dressed, exported)).toBeNull();
+    expect(matchSubject(dressed, exported, "humanoid.player.ranger.male.standard")?.kind).toBe("humanoid");
+    expect(matchSubject(dressed, exported, "humanoid.player.nobody")).toBeNull();
     expect(parseGeometryExport('{"format":"other"}').problem).toContain("not mmorpg-gameplay-geometry");
+  });
+});
+
+describe("textures the review cannot transcode", () => {
+  test("a GLB with KTX2 textures keeps its geometry and drops its images and the extension", async () => {
+    const { withoutKtx2 } = await import("./scene");
+    const glb = (json: object) => {
+      const text = new TextEncoder().encode(JSON.stringify(json));
+      const padded = (text.byteLength + 3) & ~3;
+      const out = new Uint8Array(20 + padded + 12);
+      const view = new DataView(out.buffer);
+      view.setUint32(0, 0x46546c67, true);
+      view.setUint32(4, 2, true);
+      view.setUint32(8, out.byteLength, true);
+      view.setUint32(12, padded, true);
+      view.setUint32(16, 0x4e4f534a, true);
+      out.fill(0x20, 20, 20 + padded);
+      out.set(text, 20);
+      view.setUint32(20 + padded, 4, true);
+      view.setUint32(24 + padded, 0x004e4942, true);
+      return out.buffer;
+    };
+    const read = (bytes: ArrayBuffer) => JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, new DataView(bytes).getUint32(12, true))));
+    const plain = glb({ asset: { version: "2.0" }, extensionsUsed: ["KHR_mesh_quantization"] });
+    expect(withoutKtx2(plain)).toBe(plain);
+    const textured = read(withoutKtx2(glb({
+      asset: { version: "2.0" }, extensionsUsed: ["KHR_texture_basisu", "KHR_mesh_quantization"], extensionsRequired: ["KHR_texture_basisu"],
+      images: [{ bufferView: 0, mimeType: "image/ktx2" }], textures: [{ extensions: { KHR_texture_basisu: { source: 0 } } }],
+      materials: [{ name: "skin", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, roughnessFactor: 0.5 }, normalTexture: { index: 0 } }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    })));
+    expect(textured.images).toBeUndefined();
+    expect(textured.textures).toBeUndefined();
+    expect(textured.extensionsUsed).toEqual(["KHR_mesh_quantization"]);
+    expect(textured.extensionsRequired).toEqual([]);
+    expect(textured.materials[0]).toEqual({ name: "skin", pbrMetallicRoughness: { roughnessFactor: 0.5 } });
+    expect(textured.meshes).toEqual([{ primitives: [{ attributes: { POSITION: 0 } }] }]);
   });
 });

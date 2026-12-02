@@ -31,6 +31,8 @@ type Loaded = {
   integrity: Integrity[];
   levels: { level: number; bytes: ArrayBuffer }[];
   previousLevels: { level: number; bytes: ArrayBuffer }[];
+  /** The verified clip libraries a clip-less candidate names (#1436); both panes play them. */
+  clips: ArrayBuffer[];
 };
 
 async function sha256(bytes: ArrayBuffer): Promise<string> {
@@ -71,12 +73,32 @@ async function loadRevision(token: string, project: string, revision: Revision, 
     const level = await verified(token, project, ref, integrity, declared);
     if (level.ok) { levels.push({ level: lod.level, bytes: level.bytes }); }
   }
-  return { candidate, levels };
+  // A figure without clips of its own (asset-tooling#896's Ranger) names the clip libraries it was built for among its
+  // sources; the revision submits them by the same digest, and every level plays them by joint name (#1436). The
+  // review configuration may add the game's own (`clip_libraries`, artifact names), such as the clip a game sample plays.
+  const clips: ArrayBuffer[] = [];
+  const named = manifest.review_config?.clip_libraries;
+  const libraries = [
+    ...(candidate.sources?.filter((each) => each.role === "clip-library").map((source) => ({ source: source.sha256, ref: manifest.artifacts.find((artifact) => artifact.sha256 === source.sha256) })) ?? []),
+    ...(Array.isArray(named) ? named : []).map((name) => ({ source: String(name), ref: manifest.artifacts.find((artifact) => artifact.name === name) })),
+  ];
+  const seen = new Set<string>();
+  for (const { source, ref } of libraries) {
+    if (!ref) {
+      integrity.push({ name: `clip library ${source.slice(0, 40)}`, expected: source, actual: null, ok: true, note: "a clip library the revision did not submit: its clips are not played" });
+      continue;
+    }
+    if (seen.has(ref.sha256)) { continue; }
+    seen.add(ref.sha256);
+    const library = await verified(token, project, ref, integrity);
+    if (library.ok) { clips.push(library.bytes); }
+  }
+  return { candidate, levels, clips };
 }
 
 async function loadAll(token: string, project: string, revision: Revision, previous: Revision | null): Promise<Loaded> {
   const integrity: Integrity[] = [];
-  const { candidate, levels } = await loadRevision(token, project, revision, integrity);
+  const { candidate, levels, clips } = await loadRevision(token, project, revision, integrity);
   let exported: GeometryExport | null = null;
   let exportProblem: string | null = "this revision names no game geometry export";
   const ref = revision.manifest.geometry_export;
@@ -99,7 +121,7 @@ async function loadAll(token: string, project: string, revision: Revision, previ
       previousLevels = earlier.levels;
     } catch { /* an earlier revision the review cannot draw: compare with the source level only */ }
   }
-  return { candidate, previous: previousCandidate, exported, exportProblem, subject: matchSubject(candidate, exported), integrity, levels, previousLevels };
+  return { candidate, previous: previousCandidate, exported, exportProblem, subject: matchSubject(candidate, exported, typeof revision.manifest.review_config?.subject === "string" ? revision.manifest.review_config.subject : null), integrity, levels, previousLevels, clips };
 }
 
 const STATUS_LABEL: Record<Finding["status"], string> = {
@@ -154,11 +176,11 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
     review.setGame(loaded.exported, loaded.subject);
     const usePrevious = reference === "previous" && loaded.previous && loaded.previousLevels.length > 0;
     const left = usePrevious
-      ? { candidate: loaded.previous!, levels: loaded.previousLevels, label: `Revision ${previous!.number}` }
-      : { candidate: loaded.candidate, levels: loaded.levels.filter((level) => level.level === Math.min(...loaded.levels.map((l) => l.level))), label: "Source (LOD0)" };
+      ? { candidate: loaded.previous!, levels: loaded.previousLevels, label: `Revision ${previous!.number}`, clips: loaded.clips }
+      : { candidate: loaded.candidate, levels: loaded.levels.filter((level) => level.level === Math.min(...loaded.levels.map((l) => l.level))), label: "Source (LOD0)", clips: loaded.clips };
     (async () => {
       try {
-        await review.load(1, { candidate: loaded.candidate, levels: loaded.levels, label: `Candidate r${revision.number}` });
+        await review.load(1, { candidate: loaded.candidate, levels: loaded.levels, label: `Candidate r${revision.number}`, clips: loaded.clips });
         await review.load(0, left);
       } catch (error) {
         if (alive) { setProblem({ message: `The models could not be read: ${(error as Error).message}`, unsupported: false }); }

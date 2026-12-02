@@ -31,7 +31,8 @@ type Level = {
   rest: { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }[];
 };
 
-type PaneInput = { candidate: CandidateManifest; levels: { level: number; bytes: ArrayBuffer }[]; label: string };
+/** `clips`: verified clip-library GLBs whose clips every level plays by joint name, unless it has its own of that name. */
+type PaneInput = { candidate: CandidateManifest; levels: { level: number; bytes: ArrayBuffer }[]; label: string; clips?: ArrayBuffer[] };
 
 class Pane {
   readonly scene = new THREE.Scene();
@@ -88,6 +89,45 @@ class Pane {
     const source = this.clip ? entry?.clips.get(this.clip) : undefined;
     return source && entry ? entry.mixer.existingAction(source)?.time ?? null : null;
   }
+}
+
+/**
+ * A GLB without its KTX2 (`KHR_texture_basisu`) textures, which skinned candidates ship (asset-tooling#896): the Basis
+ * transcoder evaluates code, which the inbox's content security policy refuses, so the review draws such a model's
+ * geometry with its materials' factors. Any other GLB is returned as it is.
+ */
+export function withoutKtx2(bytes: ArrayBuffer): ArrayBuffer {
+  const view = new DataView(bytes);
+  if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67) { return bytes; }
+  const length = view.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, length))) as Record<string, unknown> & {
+    extensionsUsed?: string[]; extensionsRequired?: string[]; materials?: Record<string, unknown>[];
+  };
+  if (!json.extensionsUsed?.includes("KHR_texture_basisu")) { return bytes; }
+  delete json.textures;
+  delete json.images;
+  delete json.samplers;
+  for (const material of json.materials ?? []) {
+    for (const map of ["normalTexture", "occlusionTexture", "emissiveTexture"]) { delete material[map]; }
+    const pbr = material.pbrMetallicRoughness as Record<string, unknown> | undefined;
+    if (pbr) { delete pbr.baseColorTexture; delete pbr.metallicRoughnessTexture; }
+  }
+  json.extensionsUsed = json.extensionsUsed.filter((name) => name !== "KHR_texture_basisu");
+  if (json.extensionsRequired) { json.extensionsRequired = json.extensionsRequired.filter((name) => name !== "KHR_texture_basisu"); }
+  const text = new TextEncoder().encode(JSON.stringify(json));
+  const padded = (text.byteLength + 3) & ~3;
+  const rest = new Uint8Array(bytes, 20 + length);
+  const out = new Uint8Array(20 + padded + rest.byteLength);
+  const header = new DataView(out.buffer);
+  header.setUint32(0, 0x46546c67, true);
+  header.setUint32(4, 2, true);
+  header.setUint32(8, out.byteLength, true);
+  header.setUint32(12, padded, true);
+  header.setUint32(16, 0x4e4f534a, true);
+  out.fill(0x20, 20, 20 + padded);
+  out.set(text, 20);
+  out.set(rest, 20 + padded);
+  return out.buffer;
 }
 
 function toRest(level: Level) {
@@ -253,12 +293,14 @@ export class ReviewScene {
     pane.model.scale.setScalar(frame.metresPerUnit);
     pane.model.rotation.set(frame.zUp ? -Math.PI / 2 : 0, 0, 0);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const libraries: THREE.AnimationClip[] = [];
+    for (const bytes of input.clips ?? []) { libraries.push(...(await loader.parseAsync(withoutKtx2(bytes), "")).animations); }
     for (const { level, bytes } of input.levels) {
-      const gltf = await loader.parseAsync(bytes, "");
+      const gltf = await loader.parseAsync(withoutKtx2(bytes), "");
       const root = gltf.scene;
       root.name = `lod${level}`;
       const mixer = new THREE.AnimationMixer(root);
-      const clips = new Map(gltf.animations.map((clip) => [clip.name, clip]));
+      const clips = new Map([...libraries, ...gltf.animations].map((clip) => [clip.name, clip]));
       const meshes: THREE.Mesh[] = [];
       root.traverse((object) => { if ((object as THREE.Mesh).isMesh) { meshes.push(object as THREE.Mesh); } });
       pane.model.add(root);

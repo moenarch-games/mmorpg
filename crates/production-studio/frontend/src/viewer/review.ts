@@ -16,6 +16,8 @@ export type CandidateManifest = {
   artifacts: { path: string; role: string; mediaType: string; sha256: string; byteLength: number }[];
   lods: { level: number; path: string; switchDistanceM: number | null; triangles: number; vertices: number; materials: string[] }[];
   rig?: { animations: string[]; joints: number; skins: number; sockets: string[] } | null;
+  /** The inputs it was built from, by role and digest: a clip-less figure names its `clip-library` files (#1436). */
+  sources?: { role: string; sha256: string; mediaType?: string }[];
   frames?: { coordinateSystem: string; unit: string; origins?: string[] } | null;
   collision?: { declaration: string; proxies?: Proxy[]; reason?: string } | null;
   review?: { instructions?: string[]; poses?: { clip: string; timeSeconds: number }[]; views?: { distanceM: number; lod: number }[] } | null;
@@ -109,8 +111,13 @@ export function parseGeometryExport(text: string): { export: GeometryExport | nu
 }
 
 /** The export subject a candidate is reviewed against: a prop by asset key, a figure by its bundle. */
-export function matchSubject(candidate: CandidateManifest, exported: GeometryExport | null): Subject | null {
+/**
+ * The export's subject a candidate is reviewed against: the one the revision's review configuration names (`subject`,
+ * a composite figure such as the dressed Ranger, #1436), else the one drawn as the candidate's asset or bundle.
+ */
+export function matchSubject(candidate: CandidateManifest, exported: GeometryExport | null, named?: string | null): Subject | null {
   if (!exported) { return null; }
+  if (named) { return exported.subjects.find((subject) => subject.id === named) ?? null; }
   return exported.subjects.find((subject) =>
     subject.asset === candidate.logicalAssetId || subject.presentation?.bundle?.bundle === candidate.logicalAssetId) ?? null;
 }
