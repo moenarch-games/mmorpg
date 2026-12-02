@@ -62,6 +62,37 @@ where
         Err(cause) => Err(cause.into()),
     }
 }
+/// How durable commits pace the simulation (#1449, game-server ADR 0016/0017):
+/// `MMORPG_MAX_UNCOMMITTED_MS` bounds how far a zone runs ahead of its last durable commit
+/// (default one second, at most [`crate::outbox::MAX_UNCOMMITTED`]; 0 commits every tick
+/// before the next), and `MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES` limits a committed
+/// checkpoint's canonical snapshot (default 8 MiB).
+fn commit_pacing() -> Result<(Duration, usize)> {
+    let window = number(
+        "MMORPG_MAX_UNCOMMITTED_MS",
+        u64::try_from(game_server::DEFAULT_MAX_UNCOMMITTED.as_millis())?,
+    )?;
+    let window = Duration::from_millis(window);
+    if window > crate::outbox::MAX_UNCOMMITTED {
+        return Err(format!(
+            "MMORPG_MAX_UNCOMMITTED_MS must be at most {}",
+            crate::outbox::MAX_UNCOMMITTED.as_millis()
+        )
+        .into());
+    }
+    let snapshot_bytes = number(
+        "MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES",
+        game_server::DEFAULT_MAX_CHECKPOINT_SNAPSHOT_BYTES,
+    )?;
+    if snapshot_bytes == 0 || snapshot_bytes > game_server::MAX_CANONICAL_SNAPSHOT_PAYLOAD_BYTES {
+        return Err(format!(
+            "MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES must be between 1 and {}",
+            game_server::MAX_CANONICAL_SNAPSHOT_PAYLOAD_BYTES
+        )
+        .into());
+    }
+    Ok((window, snapshot_bytes))
+}
 fn millis(name: &str, default: u64) -> Result<Duration> {
     let value = number(name, default)?;
     if value == 0 {
@@ -858,6 +889,7 @@ async fn serve_durable(
     let limits = journal_limits()?;
     let database_timeout = millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?;
     let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", 25000)?;
+    let (uncommitted_window, checkpoint_snapshot_bytes) = commit_pacing()?;
     // Account rosters live beside the characters (#1354). The guard drops their blocking
     // PostgreSQL client off the runtime on every return.
     let accounts = OffRuntime::new(match accounts {
@@ -1033,7 +1065,9 @@ async fn serve_durable(
         stores.clone(),
         commit_timeout,
         usize::try_from(limits.max_batch_bytes)?,
-    )?;
+    )?
+    .with_max_uncommitted(uncommitted_window)
+    .with_max_checkpoint_snapshot_bytes(checkpoint_snapshot_bytes)?;
     let mut host = LiveMatchHost::with_persistence(matches, persistence)?;
     let lifecycle = match suspension {
         Some((policy, proposed_grace)) => {

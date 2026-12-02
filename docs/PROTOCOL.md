@@ -559,7 +559,9 @@ where `record` uses the existing character-record codec. Input `[1, 2]` parks th
 exact bound record for logout. These inputs appear only in private replay/recovery;
 no client command or player-snapshot version changes. Private canonical snapshots
 with bindings use the `MMOC` v1 adapter envelope described in
-[the admission decision](adr/0003-development-character-admission.md).
+[the admission decision](adr/0003-development-character-admission.md); v2 (#1153)
+adds park-time grants, and v3 (#1449) appends the durable outbox of recent grants and
+departures while it holds anything ([ADR 0020](adr/0020-batched-durable-commits.md)).
 
 ## Summoned terrain (#293)
 
