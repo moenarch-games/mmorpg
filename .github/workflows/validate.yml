@@ -431,6 +431,12 @@ jobs:
         with:
           path: web/node_modules
           key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
+      # The native crowd work example (#1421) links mmorpg-client, whose audio and gamepad
+      # backends need the ALSA and udev headers, as in `rust` and `clippy`.
+      - name: Install system packages
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@f0fbe4da3821e14ddb0048769b169ba07365910d # main
+        with:
+          packages: libudev-dev libasound2-dev
       - name: Install Bun and wasm-bindgen; fetch the asset bundles
         env:
           GH_TOKEN: ${{ secrets.CI_TOKEN || github.token }}
