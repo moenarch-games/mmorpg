@@ -205,6 +205,11 @@ def dist(values):
             "max": round(max(values), 2) if values else None, "mean": round(statistics.fmean(values), 2) if values else None}
 
 
+# `--quality` (#1383): the graphics preset the page draws, through its `?quality=` suggestion override; empty draws
+# the device's own suggestion.
+QUALITY_QUERY = ""
+
+
 class Session:
     def __init__(self, browser, url, width, height, scale, activity=None, scenario=None):
         self.width, self.height, self.scale = width, height, scale
@@ -221,10 +226,10 @@ class Session:
         started = time.monotonic()
         if scenario:
             # A review scenario (#371) skips selection and enters its world directly.
-            self.page.goto(url + f"?debug&profile&scenario={scenario}&seed=1")
+            self.page.goto(url + f"?debug&profile&scenario={scenario}&seed=1" + QUALITY_QUERY)
             expect(self.page.locator(".hud").first).to_be_visible(timeout=120_000)
         else:
-            self.page.goto(url + "?debug&profile" + (f"&activity={activity}" if activity else ""))
+            self.page.goto(url + "?debug&profile" + (f"&activity={activity}" if activity else "") + QUALITY_QUERY)
             expect(self.enter_button()).to_be_enabled(timeout=60_000)
         self.cold_selection_s = round(time.monotonic() - started, 2)
 
@@ -721,6 +726,8 @@ def main():
     parser.add_argument("--write-baseline", type=Path, help="with --budgets, write the measured values here as a baseline")
     parser.add_argument("--size", type=lambda value: tuple(int(part) for part in value.split("x")), default=(1440, 900),
                         help="viewport of the main run, <width>x<height> (default 1440x900, the budgets' size)")
+    parser.add_argument("--quality", choices=["low", "medium", "high"],
+                        help="draw this graphics preset (#1383) instead of the one the page suggests for the GPU")
     parser.add_argument("--combat", action="store_true",
                         help=f"also profile combat: the {COMBAT_SCENARIO} review scenario, pulling the wolf pack and casting")
     args = parser.parse_args()
@@ -730,6 +737,8 @@ def main():
         parser.error("--budgets are measured at 1440x900; leave out --size")
     if args.combat and args.activity:
         parser.error("--combat is a Greyhaven review scenario; leave out --activity")
+    global QUALITY_QUERY
+    QUALITY_QUERY = f"&quality={args.quality}" if args.quality else ""
     gpu_args = ["--enable-gpu", *ANGLE_ARGS[args.angle], "--ignore-gpu-blocklist"]
     # The arena's overview: the whole fortress from above its south side.
     overview = ((0, 70, -150), (0, 0, 0)) if args.activity else "vale"
@@ -762,6 +771,7 @@ def main():
         else:
             report["scenarios"]["selection-keys"] = selection_keys(session)
         report["display"] = {"viewport": list(args.size), "deviceScaleFactor": 1, **session.renderer()}
+        report["graphics"] = session.page.evaluate("window.__graphics?.() ?? null")
         session.warm()
         if not args.activity:
             kit = session.page.evaluate("window.__valeDebug.outpost()") or {}

@@ -489,6 +489,23 @@ reduced motion use the same versioned catalog as the browser. Changes apply
 immediately and save local delta-only User/Device snapshots; save failures remain
 visible. Settings blocks local gameplay input while the online zone continues.
 
+**Graphics quality (#1383).** Settings → Graphics has the shared `graphics.quality`
+preset (`auto`, low, medium, high) and `graphics.render_scale`. Both clients read one
+table, `content/settings/graphics-quality.json`, through `mmorpg_presentation::quality`.
+`auto` is the adapter's suggestion: wgpu's device type (discrete `high`, integrated
+`medium`, a CPU rasteriser `low`), or its name where the type says nothing. A preset
+sets render-engine's shadow profile (`render_engine::quality`, render-engine #202:
+smaller maps, fewer cascades, far cascades redrawn less often), the nature and placed
+kits' level-of-detail bias (`Lods::update`; it picks coarser levels nearer the camera
+and never hides a placement), the ambient creatures (none at `low`), the campfire smoke
+and mist (off at `low`; combat impacts always burst), and the render scale when that
+setting is left to the preset (75 % at `low`). `scale_auto` runs render-engine's
+`RenderScaleController` on its `GpuFrameTimer`; without timestamp queries it holds
+100 %. High draws what the client drew before. Collision, targeting, authoritative
+visibility and gameplay cues are the same at every preset. `outpost_frame_time` takes
+`MMORPG_PROFILE_QUALITY=<low|medium|high>`, and with `MMORPG_PROFILE_SHOTS` its shots
+come from the timed renderer at that preset.
+
 Select a roster character to edit its Controls. Keyboard recording (including
 modifiers), mouse buttons and controller buttons/stick directions share one
 `input-bindings` profile for that stable character identity. A new conflict must

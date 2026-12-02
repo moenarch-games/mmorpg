@@ -279,9 +279,10 @@ fields cover the turf, nor in water, river beds, terrain holes or the footprint 
 stands on the ground. Each clump takes the ground's tone, leaning greener, with paler dry patches
 over about 18 m. It lays out 8 m cells on a jittered lattice about 0.3 m apart; a cell's clumps
 come in a random order, so any prefix is an even thinning. The browser draws the field by the
-**World detail** graphics setting (`graphics.world_detail`): **low** draws no grass (nor the ambient
+**World detail** graphics setting (`graphics.world_detail`, by default the graphics quality preset's,
+#1383): **low** draws no grass (nor the ambient
 creatures, nor the light of lamps and fires); **medium**
-(the default) draws 60 % of the clumps within 6 m of the eye, thinning out to 30 m; **high** draws
+draws 60 % of the clumps within 6 m of the eye, thinning out to 30 m; **high** draws
 them all within 10 m, thinning out to 44 m. Each clump thins out on its own (#845): once its
 distance's share falls below its rank in its cell's random order it dissolves in a screen-door dither
 at its full height (#871), so no line shows where the field thins and nothing grows from or sinks
