@@ -59,10 +59,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     if arguments.first().is_some_and(|first| first == "--account") {
         return account(&arguments[1..]);
     }
+    if arguments.first().is_some_and(|first| first == "--routes") {
+        return routes(&arguments[1..]);
+    }
+    if arguments.len() == 1 && arguments[0] == "--route-service" {
+        return tokio::runtime::Runtime::new()?.block_on(route_service());
+    }
     if !arguments.is_empty() {
         if arguments.len() != 2 || arguments[0] != "--local-world" {
             return Err(ConfigError(format!(
-                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}\n       {ACCOUNT_USAGE}"
+                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --route-service | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}\n       {ACCOUNT_USAGE}\n       {ROUTES_USAGE}"
             ))
             .into());
         }
@@ -207,6 +213,187 @@ fn account(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
 #[cfg(not(feature = "postgres"))]
 fn account(_: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
     Err(ConfigError(format!("{ACCOUNT_USAGE} requires the postgres feature")).into())
+}
+
+const ROUTES_USAGE: &str = "mmorpg-zone-host --routes list | route ZONE | place ZONE HOST (--from HOST | --unplaced) --actor NAME --reason TEXT  (MMORPG_COORDINATOR_DATABASE_URL)";
+
+/// The operator's placement and route commands (#1356, ADR 0018) against the directory:
+/// `list` shows every placement, `route` how a zone resolves now, and `place` relocates a
+/// zone explicitly, only from the host it names.
+#[cfg(feature = "postgres")]
+fn routes(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+    use mmorpg_control_plane::HostId;
+    use mmorpg_control_plane::routing::{postgres::PostgresRoutes, resolve};
+    let usage = || ConfigError(format!("usage: {ROUTES_USAGE}"));
+    let text: Vec<&str> = arguments
+        .iter()
+        .map(|argument| argument.to_str().ok_or_else(usage))
+        .collect::<Result<_, _>>()?;
+    let url = read_optional_string("MMORPG_COORDINATOR_DATABASE_URL")?
+        .or(read_optional_string("MMORPG_HANDOFF_DATABASE_URL")?)
+        .ok_or_else(|| {
+            ConfigError(
+                "MMORPG_COORDINATOR_DATABASE_URL (or MMORPG_HANDOFF_DATABASE_URL) names the directory"
+                    .into(),
+            )
+        })?;
+    let mut directory = PostgresRoutes::connect(&url, Duration::from_secs(5))
+        .map_err(|error| ConfigError(error.to_string()))?;
+    let zone = |word: &str| -> Result<ZoneId, ConfigError> {
+        word.parse().map(ZoneId::new).map_err(|_| usage())
+    };
+    let host = |word: &str| HostId::new(word).map_err(|_| usage());
+    match text.as_slice() {
+        ["list"] => {
+            for placement in directory
+                .placements()
+                .map_err(|error| ConfigError(error.to_string()))?
+            {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "zone": placement.zone_id.get(),
+                        "host": placement.host_id.as_str(),
+                        "revision": placement.revision,
+                    })
+                );
+            }
+        }
+        ["route", word] => {
+            let facts = directory
+                .facts(zone(word)?)
+                .map_err(|error| ConfigError(error.to_string()))?;
+            let answer = match resolve(&facts) {
+                Ok(route) => serde_json::json!({
+                    "zone": route.zone_id.get(),
+                    "host": route.host_id.as_str(),
+                    "epoch": route.epoch,
+                    "url": route.session_url,
+                    "valid_until_ms": route.valid_until_ms,
+                }),
+                Err(refused) => serde_json::json!({
+                    "zone": facts.zone_id.get(),
+                    "refused": refused.code(),
+                    "reason": refused.to_string(),
+                }),
+            };
+            println!("{answer}");
+        }
+        ["place", word, target, rest @ ..] => {
+            let (mut from, mut unplaced, mut actor, mut reason) = (None, false, None, None);
+            let mut words = rest.iter();
+            while let Some(flag) = words.next() {
+                match *flag {
+                    "--unplaced" => unplaced = true,
+                    "--from" => from = Some(host(words.next().ok_or_else(usage)?)?),
+                    "--actor" => actor = Some(*words.next().ok_or_else(usage)?),
+                    "--reason" => reason = Some(*words.next().ok_or_else(usage)?),
+                    _ => return Err(usage().into()),
+                }
+            }
+            let (Some(actor), Some(reason)) = (actor, reason) else {
+                return Err(usage().into());
+            };
+            if unplaced == from.is_some() {
+                return Err(usage().into());
+            }
+            let placement = directory
+                .place(zone(word)?, from.as_ref(), &host(target)?, actor, reason)
+                .map_err(|error| ConfigError(error.to_string()))?;
+            println!(
+                "{}",
+                serde_json::json!({
+                    "zone": placement.zone_id.get(),
+                    "host": placement.host_id.as_str(),
+                    "revision": placement.revision,
+                    "note": "the zone stays with its current host, unrouted, until that host stops; then start it on the new host",
+                })
+            );
+        }
+        _ => return Err(usage().into()),
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "postgres"))]
+fn routes(_: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+    Err(ConfigError(format!("{ROUTES_USAGE} requires the postgres feature")).into())
+}
+
+/// The route service (#1356, ADR 0018): the global backend's routing module over HTTPS.
+/// `MMORPG_ROUTES_DATABASE_URL` is its read-only login (`mmorpg_zone_routes`); with
+/// `MMORPG_OIDC_ISSUER` it answers only signed-in accounts for their own characters,
+/// otherwise it serves a trusted-LAN fleet, beyond loopback only with
+/// `MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS=1`.
+#[cfg(feature = "postgres")]
+async fn route_service() -> Result<(), Box<dyn Error>> {
+    use mmorpg_game_server::routing::service::{
+        RouteAuthorization, RouteService, RouteServiceConfig, serve, tls_config,
+    };
+    let database_url = read_optional_string("MMORPG_ROUTES_DATABASE_URL")?.ok_or_else(|| {
+        ConfigError("MMORPG_ROUTES_DATABASE_URL names the directory's routing login".into())
+    })?;
+    let bind_ip = parse_bind_ip(read_optional_string("MMORPG_BIND_IP")?.as_deref())?;
+    let port = read_number("MMORPG_ROUTES_PORT", 8443_u16)?;
+    let start_zone = ZoneId::new(read_number("MMORPG_START_ZONE", 1_u32)?);
+    let tls = tls_config(
+        &PathBuf::from(read_string("MMORPG_CERT_PEM", "cert.pem")?),
+        &PathBuf::from(read_string("MMORPG_KEY_PEM", "key.pem")?),
+    )
+    .map_err(ConfigError)?;
+    let authorization = match read_oidc()? {
+        Some(settings) => {
+            let issuer = settings.issuer.clone();
+            let verifier = mmorpg_game_server::accounts::IdTokenVerifier::remote(
+                settings,
+                tokio::runtime::Handle::current(),
+            )
+            .map_err(ConfigError)?;
+            match verifier.refresh().await {
+                Ok(keys) => eprintln!("Route service: {keys} signing keys from {issuer}."),
+                Err(error) => eprintln!(
+                    "Route service: signing keys unavailable ({error}); requests fail until they load."
+                ),
+            }
+            RouteAuthorization::Accounts(std::sync::Arc::new(verifier))
+        }
+        None => {
+            require_claim_acknowledgement(
+                bind_ip,
+                read_string("MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS", "")? == "1",
+            )?;
+            eprintln!(
+                "Route service for a trusted-LAN fleet: any character's route is answered; run it on a private network only."
+            );
+            RouteAuthorization::TrustedLan
+        }
+    };
+    let config = RouteServiceConfig {
+        database_url,
+        timeout: Duration::from_millis(read_number("MMORPG_PERSISTENCE_TIMEOUT_MS", 5_000_u64)?),
+        start_zone,
+        authorization,
+    };
+    let service = tokio::task::spawn_blocking(move || RouteService::connect(config))
+        .await?
+        .map_err(ConfigError)?;
+    let listener = tokio::net::TcpListener::bind((bind_ip, port)).await?;
+    eprintln!(
+        "Route service on https://{} (POST /v1/route).",
+        listener.local_addr()?
+    );
+    let (sender, mut receiver) = mpsc::channel(4);
+    install_shutdown_forwarder(sender)?;
+    serve(listener, tls, std::sync::Arc::new(service), async move {
+        receiver.recv().await;
+    })
+    .await?;
+    Ok(())
+}
+
+#[cfg(not(feature = "postgres"))]
+async fn route_service() -> Result<(), Box<dyn Error>> {
+    Err(ConfigError("--route-service requires the postgres feature".into()).into())
 }
 
 /// The deployment's OpenID Connect issuer (#1354, ADR 0017): `MMORPG_OIDC_ISSUER` and

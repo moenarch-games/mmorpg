@@ -34,9 +34,14 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring", "
 object_store = { version = "=0.14.2", default-features = false, features = ["aws", "fs"], optional = true }
 zstd = { version = "=0.14.3", default-features = false, optional = true }
 futures-util = { version = "=0.3.34", optional = true }
+# The route service (#1356, ADR 0018): HTTPS/1.1 over the crates reqwest and wtransport already link.
+hyper = { version = "=1.13.0", default-features = false, features = ["server", "http1"], optional = true }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"], optional = true }
+http-body-util = { version = "=0.1.5", optional = true }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"], optional = true }
 
 [features]
-postgres = ["dep:postgres", "dep:mmorpg-postgres", "mmorpg-characters/postgres", "mmorpg-control-plane/postgres", "dep:object_store", "dep:zstd", "dep:futures-util"]
+postgres = ["dep:postgres", "dep:mmorpg-postgres", "mmorpg-characters/postgres", "mmorpg-control-plane/postgres", "dep:object_store", "dep:zstd", "dep:futures-util", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio-rustls"]
 
 [dev-dependencies]
 # Test ID tokens (#1354): base64url JWK coordinates.

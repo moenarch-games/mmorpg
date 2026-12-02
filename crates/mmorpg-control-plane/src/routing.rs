@@ -214,19 +214,19 @@ pub fn resolve_character(
 }
 
 /// The session route a host publishes for `zone`: `origin` (`https://host:port`, no path)
-/// joined with the route prefix and the zone's match ID. `None` for anything but a plain
-/// HTTPS origin.
+/// joined with the zone's match path on that host (`/game/matches/zone-<id>`). `None` for
+/// anything but a plain HTTPS origin and a path of that zone.
 #[must_use]
-pub fn session_url(origin: &str, route_prefix: &str, zone: ZoneId) -> Option<String> {
+pub fn session_url(origin: &str, match_path: &str, zone: ZoneId) -> Option<String> {
     let authority = origin.strip_prefix("https://")?;
     if authority.is_empty()
         || authority.contains(['/', '?', '#', '@', ' '])
-        || !route_prefix.starts_with('/')
-        || route_prefix.ends_with('/')
+        || !match_path.starts_with('/')
     {
         return None;
     }
-    Some(format!("{origin}{route_prefix}/zone-{}", zone.get()))
+    let url = format!("{origin}{match_path}");
+    valid_session_url(&url, zone).then_some(url)
 }
 
 /// Whether `url` is a route a host may publish for `zone`: HTTPS, ending in the zone's
@@ -349,20 +349,15 @@ mod tests {
     #[test]
     fn hosts_publish_only_https_routes_of_the_zone() {
         let zone = ZoneId::new(902);
+        let path = "/game/matches/zone-902";
         assert_eq!(
-            session_url("https://east.lan:4434", "/game/matches", zone).as_deref(),
+            session_url("https://east.lan:4434", path, zone).as_deref(),
             Some("https://east.lan:4434/game/matches/zone-902")
         );
+        assert_eq!(session_url("http://east.lan:4434", path, zone), None);
+        assert_eq!(session_url("https://east.lan/x", path, zone), None);
         assert_eq!(
-            session_url("http://east.lan:4434", "/game/matches", zone),
-            None
-        );
-        assert_eq!(
-            session_url("https://east.lan/x", "/game/matches", zone),
-            None
-        );
-        assert_eq!(
-            session_url("https://east.lan", "/game/matches/", zone),
+            session_url("https://east.lan", "/game/matches/zone-901", zone),
             None
         );
         assert!(valid_session_url(
