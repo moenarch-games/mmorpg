@@ -11,12 +11,13 @@ Atlas 6.3.i1431).
 ## Start it
 
 ```sh
+(cd crates/production-studio/frontend && bun install --frozen-lockfile && bun run build)
 cargo run -p production-studio -- serve --config crates/production-studio/studio.dev.toml --dev
 ```
 
-It listens on <http://127.0.0.1:8738/api> and keeps its data in `artifacts/production-studio`
+It listens on <http://127.0.0.1:8738/>: the reviewer inbox at the root and the API under `/api`. It keeps its data in `artifacts/production-studio`
 (`--data`). `--dev` mints a reviewer and a producer token for every configured project, prints
-them and writes them to `<data>/dev-tokens.json`; they are valid until the process stops. The
+them and writes them to `<data>/dev-tokens.json`; they are valid until the process stops. It also prints a sign-in link, `http://127.0.0.1:8738/#token=<reviewer token>`: the fragment never reaches a server, and the inbox keeps the token only in that tab's session storage. `--frontend` names another inbox build (default `crates/production-studio/frontend/dist`). The
 development configuration has two projects, `mmorpg` and `sample-game`.
 
 ```sh
@@ -128,11 +129,11 @@ fields are refused.
 | Route | Role | Body → answer |
 | --- | --- | --- |
 | `GET /api` | anyone | service, manifest schema, size limit |
-| `GET /api/projects` | any | the caller's projects and role in each |
+| `GET /api/projects` | any | `{projects: [{id, title, role, actor}]}`: the caller's projects, role and actor ID in each |
 | `PUT /api/projects/{p}/blobs/{sha256}` | producer | raw bytes → 201 stored, 200 already stored; 422 if they do not hash to `sha256` |
 | `GET /api/projects/{p}/blobs/{sha256}` | member | the bytes, verified against their digest |
 | `POST /api/projects/{p}/tasks` | producer | manifest → 201 `{task, revision, identity, duplicate}` (200 when duplicate) |
-| `GET /api/projects/{p}/tasks?state=&asset=` | member | `{tasks: [{id, asset, state, revision, reviewer, updated_at, integrated_revision}]}` |
+| `GET /api/projects/{p}/tasks?state=&asset=` | member | `{tasks: [{id, asset, state, revision, reviewer, updated_at, integrated_revision, checks, failed_checks}]}` (the latest revision's technical checks) |
 | `GET /api/projects/{p}/tasks/{t}` | member | the task: revisions with manifests, decisions, comments, integrations |
 | `POST /api/projects/{p}/tasks/{t}/revisions` | producer | `{based_on, manifest}` → as submission |
 | `POST /api/projects/{p}/tasks/{t}/claim` | reviewer | `{revision}` → 204 |
@@ -140,11 +141,54 @@ fields are refused.
 | `POST /api/projects/{p}/tasks/{t}/comments` | member | `{revision, body, anchor: {component, lod, clip, time_ms, camera, layer}}` (all anchor parts optional) → 201 `{id}` |
 | `POST /api/projects/{p}/tasks/{t}/integrations` | producer | `{revision, reference}` → 204 |
 | `GET /api/projects/{p}/audit?after=N` | member | `{events: [{seq, at, actor, role, action, task, revision, detail}]}` |
+| `GET /api/projects/{p}/feedback?asset=` | member | `{feedback: [{task, asset, state, revision, decision, comments}]}`: what producers act on (below) |
 
 Errors answer `{ "error": kind, "message": text }`: 401 `unauthorized`, 403 `forbidden` (wrong
 role), 404 `not_found`, 409 `stale` or `conflict`, 422 `invalid`, `missing_artifact` (a
 referenced digest was never uploaded) or `digest_mismatch` (bytes do not match their digest),
 500 `storage`.
+
+### Feedback for producers and agents
+
+An agent that revises candidates polls one route and needs no task runner of its own:
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8738/api/projects/mmorpg/feedback?asset=figure/ranger"
+```
+
+It lists every task whose latest revision a reviewer sent back (`changes_requested`) or
+`rejected`, with that decision (verdict, reviewer, note) and the comments on that revision,
+anchors included. For a `changes_requested` task the agent submits
+`POST …/tasks/{t}/revisions` with `based_on` set to the listed `revision`; a rejected task takes
+no revision. A task leaves the list when its next revision arrives.
+
+## Reviewer inbox
+
+The service serves the inbox (`crates/production-studio/frontend`, React and Vite as World Studio
+uses them) beside the API. A reviewer signs in with an ID token, or the development link above;
+everything else is the API with that credential.
+
+- **Project selector** in the bar: only the caller's projects; each keeps its own queue.
+- **Queue**: tasks filtered by status (default: awaiting a decision), assignment (to me,
+  unassigned) and asset, ordered mine-in-review, then pending, oldest first. Each row shows its
+  latest revision, reviewer and technical-check result. **Review next** (key `n`) opens the first.
+- **Task**: the revision under review is in the link and never changes by itself; a link
+  without a revision pins the latest when it opens. It shows the accepted baseline, the
+  revision it was based on and each artifact's type, size and SHA-256 against that revision
+  (changed, unchanged, added), with downloads; the slot for the 3D viewer (#1435); the
+  producer's **technical checks** apart from the **human decision**; claim, approve (disabled
+  while a check fails), request changes and reject with a note; comments on that revision,
+  anchored to a component, LOD, clip and time, camera or overlay layer; and the task's history
+  from the audit trail.
+- **Refusals** are never retried: a decision on a superseded revision (409 `stale`) says so and
+  links the latest revision; a decision raced by another reviewer or tab (409 `conflict`) shows
+  what was decided. The refusal takes focus.
+- **Deep links**: `#/<project>/tasks/<task>/r/<revision>` and `…/c/<comment>`, copied from the
+  task header and each comment.
+
+`scripts/smoke-production-studio.py` drives all of this in Chromium against a real
+`serve --dev`, in two projects and across a restart; `--candidates` submits real candidate
+folders such as asset-tooling's `test/fixtures/production-candidates`.
 
 ## Bytes, storage and audit
 
