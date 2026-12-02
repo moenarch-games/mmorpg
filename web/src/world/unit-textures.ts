@@ -15,12 +15,12 @@ export class UnitTextures {
     this.#worker.postMessage({ module });
   }
 
-  convert(original: Uint8Array): Promise<Uint8Array> {
+  convert(original: Uint8Array, terrain: boolean): Promise<Uint8Array> {
     if (this.#stopped) { return Promise.resolve(original); }
     return new Promise((resolve) => {
       const id = this.#next++;
       this.#waiting.set(id, (bytes) => resolve(bytes ?? original));
-      this.#worker.postMessage({ id, bytes: original });
+      this.#worker.postMessage({ id, bytes: original, terrain });
     });
   }
 

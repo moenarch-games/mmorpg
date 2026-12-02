@@ -18,7 +18,7 @@ use crate::{
 };
 use mmorpg_core::{ZoneId, ZoneSnapshot, content_for_zone};
 pub use mmorpg_presentation::quality::GraphicsQuality;
-use mmorpg_scenery::{Scenery, scenery_for_zone};
+use mmorpg_scenery::{Scenery, SceneryBuild};
 use render_engine_web::{App, DeviceLost, Error, FrameInfo, Gpu, wgpu};
 use std::time::Duration;
 use three_d_projective::picking::{PickError, PickRay};
@@ -76,6 +76,8 @@ struct Warm {
     zone: ZoneId,
     step: WarmStep,
     scenery: Option<Scenery>,
+    scenery_build: SceneryBuild,
+    builder: mmorpg_presentation::SceneBuild,
     projection: Option<ZoneSnapshot>,
     /// How many of the projection's units the presentation has been shown.
     shown: usize,
@@ -94,9 +96,6 @@ enum WarmStep {
     /// The scenery's terrain grid, which it keeps: about a third of the scene's build.
     Grid,
     Scene,
-    /// The piece of the process-wide presentation data to decode next
-    /// (`crate::presentation::warm`).
-    Data(usize),
     Presentation,
     Frames,
     Done,
@@ -110,6 +109,7 @@ pub struct WarmStatus {
     /// Main-thread milliseconds it took so far, its longest single piece, and the pieces run.
     pub ms: f64,
     pub longest_ms: f64,
+    pub longest_piece: &'static str,
     /// Longest animation-frame slice decoding one piece of the selected viewer's outfit.
     pub viewer_decode_ms: f64,
     pub pieces: u32,
@@ -204,6 +204,9 @@ pub struct PageWorld {
     zone: Option<Zone>,
     /// Preparing a zone before it is entered; `None` once a zone was entered.
     warm: Option<Warm>,
+    entering: Option<ZoneSnapshot>,
+    grid_seed: Vec<u8>,
+    scene_seed: Vec<u8>,
     view: Option<CameraView>,
     reduced_motion: bool,
     /// The page's graphics settings (#1383): its preset, world detail and render scale.
@@ -233,27 +236,40 @@ impl PageWorld {
         }
     }
 
-    /// Presents `snapshot`. The first one of a zone or viewer builds that zone's scene, which
-    /// takes seconds; returns whether it did.
+    /// Presents `snapshot`. The first in a new zone schedules its scene in slices and returns true.
     ///
     /// # Errors
     ///
     /// The snapshot is of content this build does not carry, or the presentation refuses it.
     pub fn push(&mut self, snapshot: ZoneSnapshot) -> Result<bool, ClientError> {
         let now = Instant::now();
-        // The real zone takes over: whatever the warm-up had left is done on the way in.
-        let prepared = self.warm.take().is_some();
-        if prepared && self.status.warm.state == 1 {
-            self.status.warm.state = 3;
-        }
         let built = self
             .scene
             .as_ref()
             .is_none_or(|scene| scene.id != snapshot.zone_id);
+        if built {
+            if self
+                .warm
+                .as_ref()
+                .is_none_or(|warm| warm.zone != snapshot.zone_id)
+            {
+                self.zone = None;
+                self.warm(snapshot.clone())?;
+            }
+            self.zone = None;
+            self.left_frame();
+            self.entering = Some(snapshot);
+            return Ok(true);
+        }
+        self.entering = None;
+        let prepared = self.warm.take().is_some();
+        if prepared && self.status.warm.state == 1 {
+            self.status.warm.state = 3;
+        }
         let entered = self
             .zone
             .as_ref()
-            .is_some_and(|zone| !built && zone.viewer == snapshot.viewer_id);
+            .is_some_and(|zone| zone.viewer == snapshot.viewer_id);
         if !entered {
             self.status.entry = EntryTimes::default();
             if !prepared {
@@ -262,21 +278,6 @@ impl PageWorld {
                 let _ =
                     crate::presentation::request_viewer_art(&snapshot, self.headwear.as_deref());
             }
-        }
-        if built {
-            Self::content(&snapshot)?;
-            let scenery = scenery_for_zone(snapshot.zone_id);
-            self.status.entry.scenery_ms = ms_since(now);
-            let composed = Instant::now();
-            let world = WorldScene::new(&scenery);
-            self.status.entry.scene_ms = ms_since(composed);
-            world.set_lod_bias(self.quality.preset.preset().lod_bias);
-            self.zone = None;
-            self.scene = Some(Scene {
-                id: snapshot.zone_id,
-                scenery,
-                world,
-            });
         }
         if !entered && let Some(scene) = &self.scene {
             let creating = Instant::now();
@@ -302,7 +303,7 @@ impl PageWorld {
         if let Some(zone) = &mut self.zone {
             zone.presentation.push(snapshot, now)?;
         }
-        Ok(built)
+        Ok(false)
     }
 
     /// Replaces the selection warm-up with a read-only projection of the selected character.
@@ -321,6 +322,8 @@ impl PageWorld {
             zone: projection.zone_id,
             step: WarmStep::Scenery,
             scenery: None,
+            scenery_build: SceneryBuild::default(),
+            builder: Default::default(),
             projection: Some(projection),
             shown: 0,
             presentation: None,
@@ -341,14 +344,24 @@ impl PageWorld {
             return Ok(false);
         };
         let began = Instant::now();
+        let piece = match warm.step {
+            WarmStep::Scenery => "scenery",
+            WarmStep::Grid => "terrain grids",
+            WarmStep::Scene => warm.builder.phase(),
+            WarmStep::Presentation => "presentation",
+            WarmStep::Frames | WarmStep::Done => "hidden frame",
+        };
         let outcome = match warm.step {
             WarmStep::Scenery => {
-                warm.scenery = Some(scenery_for_zone(warm.zone));
-                warm.step = WarmStep::Grid;
+                if let Some(scenery) = warm.scenery_build.advance(warm.zone) {
+                    warm.scenery = Some(scenery);
+                    warm.step = WarmStep::Grid;
+                }
                 Ok(true)
             }
             WarmStep::Grid => {
                 if let Some(scenery) = &warm.scenery {
+                    let _ = mmorpg_scenery::grid_cache::seed(scenery, &self.grid_seed);
                     let _ = scenery.terrain_grid(mmorpg_presentation::TERRAIN_STEP_UNITS);
                 }
                 warm.step = WarmStep::Scene;
@@ -356,30 +369,29 @@ impl PageWorld {
             }
             WarmStep::Scene => {
                 // A scene of this zone built by an earlier visit is the one the entry uses.
-                if let Some(scenery) = warm.scenery.take()
-                    && self
-                        .scene
-                        .as_ref()
-                        .is_none_or(|scene| scene.id != warm.zone)
+                if self
+                    .scene
+                    .as_ref()
+                    .is_none_or(|scene| scene.id != warm.zone)
                 {
-                    let world = WorldScene::new(&scenery);
-                    world.set_lod_bias(self.quality.preset.preset().lod_bias);
-                    self.scene = Some(Scene {
-                        id: warm.zone,
-                        scenery,
-                        world,
-                    });
-                }
-                warm.step = WarmStep::Data(0);
-                Ok(true)
-            }
-            WarmStep::Data(piece) => {
-                crate::presentation::warm(piece);
-                warm.step = if piece + 1 < crate::presentation::warm_pieces() {
-                    WarmStep::Data(piece + 1)
+                    let scenery = warm.scenery.as_ref().expect("scenery prepared");
+                    if !self.scene_seed.is_empty() {
+                        warm.builder
+                            .seed(&std::mem::take(&mut self.scene_seed), scenery);
+                    }
+                    if let Some(built) = warm.builder.advance(scenery) {
+                        let world = WorldScene::from_static(scenery, built);
+                        world.set_lod_bias(self.quality.preset.preset().lod_bias);
+                        self.scene = Some(Scene {
+                            id: warm.zone,
+                            scenery: warm.scenery.take().expect("scenery prepared"),
+                            world,
+                        });
+                        warm.step = WarmStep::Presentation;
+                    }
                 } else {
-                    WarmStep::Presentation
-                };
+                    warm.step = WarmStep::Presentation;
+                }
                 Ok(true)
             }
             WarmStep::Presentation => match (&self.scene, &warm.projection) {
@@ -399,7 +411,7 @@ impl PageWorld {
             },
             WarmStep::Frames | WarmStep::Done => Ok(false),
         };
-        Self::warmed(&mut self.status.warm, began);
+        Self::warmed(&mut self.status.warm, began, piece);
         if outcome.is_err() {
             self.warm = None;
             self.status.warm.state = 3;
@@ -408,10 +420,13 @@ impl PageWorld {
     }
 
     /// Counts one piece of the warm-up that began at `began`.
-    fn warmed(status: &mut WarmStatus, began: Instant) {
+    fn warmed(status: &mut WarmStatus, began: Instant, piece: &'static str) {
         let ms = ms_since(began);
         status.ms += ms;
-        status.longest_ms = status.longest_ms.max(ms);
+        if ms > status.longest_ms {
+            status.longest_ms = ms;
+            status.longest_piece = piece;
+        }
         status.pieces += 1;
     }
 
@@ -467,7 +482,7 @@ impl PageWorld {
             &scene.world,
             began,
         );
-        let frame = presentation.frame(&scene.world, began, view);
+        let frame = presentation.frame_for_entry(&scene.world, began, view, true);
         let uploaded = state.frame.preload(&frame, Instant::now() + UPLOAD_SLICE);
         // Done once the units' own art arrived and is uploaded too: until then each is the
         // missing, as it would be on entering.
@@ -482,7 +497,7 @@ impl PageWorld {
                 warm.waited_at = Some(arrived);
             }
         }
-        Self::warmed(&mut self.status.warm, began);
+        Self::warmed(&mut self.status.warm, began, "hidden frame");
     }
 
     /// The viewer's headwear style as the page's look names it (`wayfarer-hood`, `class`);
@@ -509,6 +524,7 @@ impl PageWorld {
     /// Leaves the zone, keeping its static scene; the canvas clears until one is entered.
     pub fn leave(&mut self) {
         self.warm = None;
+        self.entering = None;
         self.status.warm = WarmStatus::default();
         self.zone = None;
         self.left_frame();
@@ -518,6 +534,16 @@ impl PageWorld {
         self.presented = None;
         self.drawn = None;
         self.status.resident = false;
+    }
+
+    /// The other browser module already derived or restored these grids. Their content revision
+    /// is checked when the selected zone's scenery takes them.
+    pub fn seed_grids(&mut self, bytes: Vec<u8>) {
+        self.grid_seed = bytes;
+    }
+
+    pub fn seed_scene(&mut self, bytes: Vec<u8>) {
+        self.scene_seed = bytes;
     }
 
     /// The camera the next frames are drawn from.
@@ -672,6 +698,28 @@ impl App for PageWorld {
                 .map(ToString::to_string)
                 .collect();
         }
+        if let Some(snapshot) = self.entering.take() {
+            let deadline = Instant::now() + UPLOAD_SLICE;
+            while self
+                .scene
+                .as_ref()
+                .is_none_or(|scene| scene.id != snapshot.zone_id)
+            {
+                if let Err(error) = self.warm_step() {
+                    self.status.failed = Some(error.to_string());
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    self.entering = Some(snapshot);
+                    Self::clear(gpu, target);
+                    return;
+                }
+            }
+            if let Err(error) = self.push(snapshot) {
+                self.status.failed = Some(error.to_string());
+                return;
+            }
+        }
         let (Some(scene), Some(zone), Some(view)) = (&self.scene, &mut self.zone, self.view) else {
             state.resident = false;
             // No zone is entered: the frame's time goes to the warm-up, if one runs.
@@ -680,7 +728,9 @@ impl App for PageWorld {
             return;
         };
         let begin = Instant::now();
-        let frame = zone.presentation.frame(&scene.world, begin, view);
+        let frame = zone
+            .presentation
+            .frame_for_entry(&scene.world, begin, view, !state.resident);
         let built = Instant::now();
         if !state.resident {
             // Uploaded, and the viewer's own figure with it: its art is asked for by these

@@ -108,15 +108,19 @@ describe("the WebGPU world's art files (#1470)", () => {
     expect(art.progress).toMatchObject({ asked: 2, arrived: 0, unavailable: 2, failed: null });
   });
 
-  test("leaving the zone gives back the asked files not requested yet", async () => {
+  test("stalled unit requests leave capacity for nearby static art, and leaving gives back queued files", async () => {
     const module = moduleWith([]);
     const net = network();
     const art = new GpuArt(module, "/", net.fetch);
     module.ask(...Array.from({ length: 10 }, (_, index) => `characters/${index}.bin`));
     art.collect();
-    expect(net.requested.length).toBe(8);
+    expect(net.requested.length).toBe(6);
+    module.ask("scenery/tree.gltf", "scenery/tree.bin");
+    art.collect();
+    expect(net.requested.slice(6)).toEqual(["/scenery/tree.gltf", "/scenery/tree.bin"]);
     art.drop();
-    expect(module.unavailable).toEqual(["characters/8.bin", "characters/9.bin"]);
+    expect(art.progress.cancelled).toBe(4);
+    expect(module.unavailable).toEqual(["characters/6.bin", "characters/7.bin", "characters/8.bin", "characters/9.bin"]);
     // The requests under way finish and are handed over.
     await net.arrive("/characters/0.bin");
     expect(module.provided).toEqual(["characters/0.bin"]);

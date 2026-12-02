@@ -465,6 +465,21 @@ The selected Warden asked for **19,418,875 bytes across 89 files** on both links
 
 A sampled Chromium main-thread profile of immediate entry attributed 3.13 s inclusive to KTX2-to-PNG conversion on main and 1.11 s after the change. Resident dressing fell from 2.62 s to 0.51 s. Static textures still use the main thread. The WebGPU page now runs the same native conversion for requested character textures in a worker. It prepares the selected body, each garment mesh and each texture family in separate animation frames. Local warm-up reads the stored world and character into a disposable host and passes its player-scoped projection to the renderer. A separate picker run switched from the male Warden to a female Ranger while the Warden was still loading. The Ranger warm-up completed, then entered with 683 scene draws and zero page errors. The local-host projection test covers saved position, facing, class, hair and checkpoint tick. Online entry first learns the viewer’s authoritative location and gear when the host sends its projection.
 
+### Static WebGPU art by area and detail level (#1480)
+
+Cold production builds on Chromium and the RTX 3060 Ti, local fast link, Warden at the Outpost, immediate click. Main was `0384caab`. The server counted actual art bytes after service-worker reuse. Both runs tagged WebGPU requests by the queue that issued them. The other-page column includes the three.js picker. MB are decimal.
+
+| Build and checkpoint | Static WebGPU MB | Viewer-priority MB | Other WebGPU units MB | Other page art MB | Total art MB | Longest page task |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main, Enter World enabled | 70.44 | 4.15 | 0.00 | 33.43 | 108.0 | 1,369 ms |
+| Streamed, Enter World enabled | 0.75 | 0.01 | 0.00 | 32.35 | 33.1 | 1,418 ms |
+| Main, visible world | 70.44 | 4.15 | 13.43 | 33.43 | 121.4 | 2,400 ms |
+| Streamed, visible world | 23.55 | 3.24 | 0.91 | 33.43 | 61.1 | 481 ms |
+
+The renderer read **12.85 MB** of the transferred static files by its first drawn frame. Another 1.57 MB had been requested before that frame, and 9.13 MB was requested after drawing began but reached the browser before the measurement checkpoint. Click to visible world took 5.65 s. After another eight seconds the Outpost had transferred 110.0 MB of art across the whole page, including 39.75 MB from WebGPU's static queue. The entry total remains inside the three.js comparison range of 54–91 MB. The largest timed scene-construction slice was 114 ms (scenery generation), and 112 ms in the screenshot run. Browser task timings include work outside these construction slices.
+
+Matched 1280 × 720 views show main on the left and streamed art on the right. The driver captured the Outpost at entry, then moved the camera to the hub, woods and lake, waiting four seconds at each. [Outpost](reviews/webgpu-static-streaming/outpost.jpg) · [Hub](reviews/webgpu-static-streaming/hub.jpg) · [Woods](reviews/webgpu-static-streaming/woods.jpg) · [Lake](reviews/webgpu-static-streaming/lake.jpg)
+
 ### Where a WebGPU frame goes in the module (#1461)
 
 A CPU profile of steady frames in play at the entry (8 s, about 480 frames, 200 µs samples, Chromium 159, RTX 3060 Ti, 681 main and 1 644 shadow draws, 2026-12-02), inclusive main-thread milliseconds a frame:

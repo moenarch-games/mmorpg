@@ -133,15 +133,11 @@ pub struct Tiles {
 }
 
 impl Tiles {
-    pub(crate) fn new(s: &Scenery, g: &TerrainGrid) -> Self {
-        Self::with_weights(s, g, ground::weights(s, g), true)
-    }
-
     /// The tiles of `g` over the overlay `weights` [`ground::weights`] derived for it. Without
     /// `far`, no tile holds its far level and there are no [`Self::chunks`]: a client that
     /// receives the far levels from where the scene was derived (#855) skips most of the cost,
     /// and [`Self::far_level`] builds one on demand.
-    pub(crate) fn with_weights(s: &Scenery, g: &TerrainGrid, weights: Weights, far: bool) -> Self {
+    pub(crate) fn with_weights(s: &Scenery, g: &TerrainGrid, weights: Weights) -> Self {
         let holes: Vec<_> = s
             .terrain_holes
             .iter()
@@ -306,7 +302,7 @@ impl Tiles {
                 });
             }
         }
-        let mut built = Self {
+        Self {
             columns,
             rows,
             tiles,
@@ -317,17 +313,7 @@ impl Tiles {
             weights,
             worn: worn(s, g),
             holes,
-        };
-        if far {
-            for index in 0..built.tiles.len() {
-                built.tiles[index].far = built.far(index);
-            }
-            built.chunks = CHUNK_SIDES
-                .iter()
-                .map(|&side| built.merge_far(side))
-                .collect();
         }
-        built
     }
 
     /// Tile `index`'s far level: [`Tile::far`], or built now in tiles built without far levels.
@@ -357,7 +343,7 @@ impl Tiles {
     }
 
     /// The far levels merged into chunks of `side` × `side` tiles, row-major.
-    fn merge_far(&self, side: usize) -> Vec<FarChunk> {
+    pub(crate) fn merge_far(&self, side: usize) -> Vec<FarChunk> {
         let (columns, rows) = (self.columns.div_ceil(side), self.rows.div_ceil(side));
         let mut chunks = Vec::with_capacity(columns * rows);
         for row in 0..rows {
@@ -898,13 +884,26 @@ impl<R> Streamer<R> {
         budget: usize,
         build: impl FnMut(usize) -> R,
     ) -> Vec<(usize, R)> {
+        self.update_entry(tiles, eye, true, budget, build)
+    }
+
+    /// The same distance and tile order, optionally spreading even the initial near levels
+    /// across frames. The coarse authored tile remains visible while its near level builds.
+    pub fn update_entry(
+        &mut self,
+        tiles: &Tiles,
+        eye: [f64; 3],
+        eager: bool,
+        budget: usize,
+        build: impl FnMut(usize) -> R,
+    ) -> Vec<(usize, R)> {
         let sites = tiles.tiles.iter().enumerate().map(|(index, tile)| Site {
             distance: tiles.distance(index, eye),
             near: NEAR_METRES,
             prefetch: PREFETCH_METRES,
             evict: EVICT_METRES,
             always: tile.always_near,
-            essential: true,
+            essential: eager || tile.always_near,
         });
         self.stream(sites, budget, build)
     }

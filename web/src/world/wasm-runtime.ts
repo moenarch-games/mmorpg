@@ -6,7 +6,7 @@ import { createLocalWorld, type LocalWorld } from "./local-world";
 import { createSceneryProvider, type SceneryProvider } from "./scenery";
 import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./scenario-source";
 import { markStartup } from "../startup-marks";
-import { deriveWorld } from "./derived-world";
+import { deriveWorld, shareSceneSkeleton, shareTerrainGrids } from "./derived-world";
 import type { ActionGraph, LabOptions, LabSetup } from "./action-lab";
 import type { EntryPreview } from "./entry-prebuild";
 import type { ConfigCheck, LabComparison, LabConfig, LabNetwork, LabRun, LabScenario } from "./lab-experiment";
@@ -76,6 +76,8 @@ export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () 
   await nextTask();
   const scenery = await derived.scenery;
   const seeded = reused || (scenery !== null && generated.seedTerrainGrids(scenery.grids));
+  shareSceneSkeleton(derived.scene);
+  shareTerrainGrids(reused ? cached : scenery?.grids ?? null);
   sceneDerived = derived.scene.then((scene) => {
     if (scene) { generated.seedStaticScene(scene.skeleton, scene.layout, scene.vertices, scene.indices, scene.models); }
     markStartup("scene-derived");

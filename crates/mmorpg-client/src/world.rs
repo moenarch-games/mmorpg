@@ -209,8 +209,21 @@ impl ParticleSites {
     }
 }
 
+/// Behind-camera placements may still cross the view at arm's length. Farther away only
+/// the forward half of the shared entry ring competes for the first frame's files.
+pub(crate) fn entry_art_in_view(offset: [f32; 2], forward: [f32; 2]) -> bool {
+    let squared = offset[0] * offset[0] + offset[1] * offset[1];
+    squared <= (mmorpg_presentation::GROUP_ENTRY_METRES as f32).powi(2)
+        && (squared <= 8.0_f32.powi(2) || offset[0] * forward[0] + offset[1] * forward[1] >= 0.)
+}
+
 #[derive(Clone, Debug)]
 pub struct WorldFrame {
+    pub eye: [f32; 3],
+    /// Planar direction toward the camera target for entry-art scheduling.
+    pub forward: [f32; 2],
+    /// The selected area or sheltered Outpost floor, used to order streamed entries.
+    pub art_area: Option<[[f32; 2]; 2]>,
     /// Unchanging draws shown this frame.
     pub batches: Vec<DrawBatch>,
     /// Draws sampled this frame: units, effects, animated props and door swings.
@@ -400,33 +413,21 @@ struct Statics {
     lowering: StreamedLowering,
     groups: Vec<Option<DrawBatch>>,
     /// The far levels: per chunk level (`Tiles::chunks`), then per tile.
-    far: Vec<Vec<DrawBatch>>,
+    far: Vec<Vec<Option<DrawBatch>>>,
     near: mmorpg_presentation::tiles::Streamer<DrawBatch>,
 }
 
 impl Statics {
     fn new(scene: &StaticScene) -> Self {
-        let mut lowering = StreamedLowering::default();
         let tiles = &scene.terrain;
-        let mut far: Vec<Vec<DrawBatch>> = tiles
+        let mut far: Vec<_> = tiles
             .chunks
             .iter()
-            .map(|level| {
-                level
-                    .iter()
-                    .map(|chunk| lowering.batch(&chunk.far))
-                    .collect()
-            })
+            .map(|chunks| vec![None; chunks.len()])
             .collect();
-        far.push(
-            tiles
-                .tiles
-                .iter()
-                .map(|tile| lowering.batch(&tile.far))
-                .collect(),
-        );
+        far.push(vec![None; tiles.tiles.len()]);
         Self {
-            lowering,
+            lowering: StreamedLowering::default(),
             groups: vec![None; scene.groups.len()],
             far,
             near: mmorpg_presentation::tiles::Streamer::default(),
@@ -464,9 +465,10 @@ impl Statics {
         }
         let tiles = &scene.terrain;
         evicted |= !near
-            .update(
+            .update_entry(
                 tiles,
                 eye.map(f64::from),
+                crate::bundled::holds_all(),
                 mmorpg_presentation::tiles::BUILDS_PER_FRAME,
                 |index| lowering.batch(&tiles.near(index)),
             )
@@ -479,7 +481,15 @@ impl Statics {
             }
         }
         for (level, index) in tiles.far_cover(&shows_near) {
-            batches.push(Arc::clone(&far[level][index]));
+            let batch = far[level][index].get_or_insert_with(|| {
+                let draws = if level == tiles.chunks.len() {
+                    &tiles.tiles[index].far
+                } else {
+                    &tiles.chunks[level][index].far
+                };
+                lowering.batch(draws)
+            });
+            batches.push(Arc::clone(batch));
         }
         if evicted {
             lowering.prune();
@@ -510,6 +520,10 @@ fn material(
 impl WorldScene {
     #[must_use]
     pub fn new(scenery: &Scenery) -> Self {
+        Self::from_static(scenery, StaticScene::new(scenery))
+    }
+
+    pub(crate) fn from_static(scenery: &Scenery, scene: StaticScene) -> Self {
         let mut props = Vec::new();
         for prop in &scenery.props {
             // Collider-backed props are their exact physics body; decorations stand on the
@@ -522,7 +536,6 @@ impl WorldScene {
             let base = metres(prop.position[1] + relief);
             blockout(prop, base, &mut props);
         }
-        let scene = StaticScene::new(scenery);
         let mut lowering = Lowering::default();
         let statics = Locked::new(Statics::new(&scene));
         let water_draws = scene.water.iter().map(|draw| lowering.draw(draw)).collect();
@@ -685,6 +698,9 @@ impl WorldScene {
             })
             .collect();
         WorldFrame {
+            eye,
+            forward: [0.; 2],
+            art_area: None,
             batches,
             draws,
             lighting,
@@ -719,7 +735,6 @@ impl WorldScene {
         } = &mut *nature;
         // The pieces the settlement props' clips turn (#891): mill wheels, sails, signs, vanes;
         // held at their first key under reduced motion.
-        let movers = crate::nature::movers();
         let clock = if animate { seconds } else { 0. };
         let mut draws = Vec::new();
         for shown in lods.update(
@@ -737,7 +752,7 @@ impl WorldScene {
                 fade: shown.fade,
                 model,
             });
-            for mover in movers.get(entry).into_iter().flatten() {
+            for mover in crate::nature::movers_for(entry) {
                 let posed = render_engine::glam::Mat4::from_cols_array(&model) * mover.pose(clock);
                 draws.push(NatureDraw {
                     entry: mover.piece,

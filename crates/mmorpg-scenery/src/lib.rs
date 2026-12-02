@@ -31,6 +31,7 @@
 //! platform builds identical scenery ([`Scenery::stable_hash`]).
 
 mod geometry;
+pub mod grid_cache;
 pub mod layout;
 mod outpost_grass;
 mod outpost_relief;
@@ -871,6 +872,42 @@ pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
         }
         zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => redbrand_depths_scenery(),
         _ => greyhaven_vale_scenery(),
+    }
+}
+
+/// Schedulable equivalent of `scenery_for_zone`. Greyhaven's base scatter, zone definition,
+/// and authored layout are prepared separately so the browser can yield between them.
+#[derive(Default)]
+pub struct SceneryBuild {
+    base: Option<Scenery>,
+    definition: Option<mmorpg_core::ZoneDefinition>,
+}
+
+impl SceneryBuild {
+    pub fn advance(&mut self, zone: mmorpg_core::ZoneId) -> Option<Scenery> {
+        if matches!(
+            zone,
+            mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE
+        ) || mmorpg_core::redbrand_depths::is_depths_zone(zone)
+        {
+            return Some(scenery_for_zone(zone));
+        }
+        if self.base.is_none() {
+            self.base = Some(base_scenery());
+            return None;
+        }
+        if self.definition.is_none() {
+            self.definition = Some(greyhaven_vale::greyhaven_vale_definition());
+            return None;
+        }
+        Some(
+            layout::compose_base(
+                self.base.take()?,
+                greyhaven_vale::layout::SOURCE,
+                &self.definition.take()?,
+            )
+            .expect("committed scenery layout is valid"),
+        )
     }
 }
 

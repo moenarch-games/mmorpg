@@ -106,10 +106,10 @@ pub fn presented_content() -> Arc<ZoneContent> {
 pub const SCENERY_FORMAT: &str = "mmorpg.scenery";
 /// Where this export's props and terrain come from.
 pub const SCENERY_SOURCE: &str = "mmorpg-scenery";
-/// Terrain sample spacing: 4 m, 951 × 691 samples over [`mmorpg_scenery::TERRAIN_BOUNDS`].
-pub const TERRAIN_STEP_UNITS: i32 = 400;
 /// Far ring sample spacing: 20 m, 231 × 179 samples over [`mmorpg_scenery::FAR_TERRAIN_BOUNDS`].
-pub const FAR_TERRAIN_STEP_UNITS: i32 = 2_000;
+pub use mmorpg_scenery::grid_cache::FAR_TERRAIN_STEP_UNITS;
+/// Terrain sample spacing: 4 m, 951 × 691 samples over [`mmorpg_scenery::TERRAIN_BOUNDS`].
+pub use mmorpg_scenery::grid_cache::TERRAIN_STEP_UNITS;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -235,114 +235,12 @@ pub fn hosted_scenery() -> &'static Scenery {
     SCENERY.get(scenery_for_zone)
 }
 
-const GRID_CACHE_MAGIC: &[u8; 4] = b"TGC1";
-
-/// The presented scenery's terrain grids, serialized for the browser's per-release derived-data
-/// cache (#526): the magic, the content revision, then per grid (near, then far) its step,
-/// origin, columns and rows (little-endian) and per vertex its height, biome and colour.
-#[must_use]
 pub fn terrain_grid_cache() -> Vec<u8> {
-    let scenery = hosted_scenery();
-    let mut out = Vec::new();
-    out.extend_from_slice(GRID_CACHE_MAGIC);
-    out.extend_from_slice(&scenery.content_revision.to_le_bytes());
-    for grid in [
-        scenery.terrain_grid(TERRAIN_STEP_UNITS),
-        scenery.far_terrain_grid(FAR_TERRAIN_STEP_UNITS),
-    ] {
-        for value in [grid.step, grid.origin[0], grid.origin[1]] {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        out.extend_from_slice(&(grid.columns as u32).to_le_bytes());
-        out.extend_from_slice(&(grid.rows as u32).to_le_bytes());
-        for height in &grid.heights {
-            out.extend_from_slice(&height.to_le_bytes());
-        }
-        for biome in &grid.biomes {
-            let index = mmorpg_scenery::Biome::VARIANTS
-                .iter()
-                .position(|known| known == biome)
-                .expect("every biome is listed");
-            out.push(index as u8);
-        }
-        for color in &grid.colors {
-            out.extend_from_slice(color);
-        }
-    }
-    out
+    mmorpg_scenery::grid_cache::encode(hosted_scenery())
 }
 
-/// Reuses grids serialized by [`terrain_grid_cache`] for the presented scenery: false and
-/// nothing seeded when the bytes are damaged or from another content revision.
-#[must_use]
 pub fn seed_terrain_grids(bytes: &[u8]) -> bool {
-    let scenery = hosted_scenery();
-    let Some(mut cursor) = bytes.strip_prefix(GRID_CACHE_MAGIC) else {
-        return false;
-    };
-    let Some(revision) = take::<8>(&mut cursor).map(u64::from_le_bytes) else {
-        return false;
-    };
-    if revision != scenery.content_revision {
-        return false;
-    }
-    let (Some(near), Some(far)) = (parse_grid(&mut cursor), parse_grid(&mut cursor)) else {
-        return false;
-    };
-    if !cursor.is_empty() || near.step != TERRAIN_STEP_UNITS || far.step != FAR_TERRAIN_STEP_UNITS {
-        return false;
-    }
-    scenery.seed_grid(false, TERRAIN_STEP_UNITS, near);
-    scenery.seed_grid(true, FAR_TERRAIN_STEP_UNITS, far);
-    true
-}
-
-fn take<const N: usize>(cursor: &mut &[u8]) -> Option<[u8; N]> {
-    let (head, rest) = cursor.split_first_chunk::<N>()?;
-    *cursor = rest;
-    Some(*head)
-}
-
-fn parse_grid(cursor: &mut &[u8]) -> Option<TerrainGrid> {
-    let step = i32::from_le_bytes(take(cursor)?);
-    let origin = [
-        i32::from_le_bytes(take(cursor)?),
-        i32::from_le_bytes(take(cursor)?),
-    ];
-    let columns = u32::from_le_bytes(take(cursor)?) as usize;
-    let rows = u32::from_le_bytes(take(cursor)?) as usize;
-    let cells = columns.checked_mul(rows)?;
-    if cursor.len() < cells.checked_mul(8)? {
-        return None;
-    }
-    let (height_bytes, rest) = cursor.split_at(cells * 4);
-    let heights = height_bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|chunk| i32::from_le_bytes(*chunk))
-        .collect();
-    let (biome_bytes, rest) = rest.split_at(cells);
-    let biomes = biome_bytes
-        .iter()
-        .map(|&index| {
-            mmorpg_scenery::Biome::VARIANTS
-                .get(usize::from(index))
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let (color_bytes, rest) = rest.split_at(cells * 3);
-    let colors = color_bytes.as_chunks::<3>().0.to_vec();
-    *cursor = rest;
-    Some(TerrainGrid {
-        origin,
-        step,
-        columns,
-        rows,
-        heights,
-        biomes,
-        colors,
-    })
+    mmorpg_scenery::grid_cache::seed(hosted_scenery(), bytes)
 }
 
 /// Presentation relief at `(x, z)` in units; clients raise units by it.

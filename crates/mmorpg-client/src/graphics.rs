@@ -675,6 +675,9 @@ mod tests {
                     .await
                     .unwrap();
             let frame = WorldFrame {
+                eye: [0.; 3],
+                forward: [0.; 2],
+                art_area: None,
                 batches: Vec::new(),
                 draws: (0..3)
                     .map(|id| crate::world::SceneDraw {

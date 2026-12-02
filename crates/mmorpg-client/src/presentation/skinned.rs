@@ -1844,41 +1844,68 @@ mod monuments_bundle {
     include!(concat!(env!("OUT_DIR"), "/monuments_bundle.rs"));
 }
 
-type BuildingDraws = Vec<(&'static str, Vec<SceneDraw>)>;
-
-fn building_draws(
-    entries: &'static [(&'static str, &'static str)],
-    files: crate::bundled::Files,
-) -> BuildingDraws {
-    entries
+/// Imported walk-in parts have independent slots. A page asks only for visible parts and
+/// decodes at most its frame's allowance. A withheld part never fills its slot.
+pub(super) fn building_part(
+    bundle: &str,
+    key: &str,
+    remaining: &mut usize,
+) -> &'static [SceneDraw] {
+    type Slots = OnceLock<Vec<OnceLock<Vec<SceneDraw>>>>;
+    static INN: Slots = OnceLock::new();
+    static HOUSE: Slots = OnceLock::new();
+    static MONUMENTS: Slots = OnceLock::new();
+    static OUTPOST: Slots = OnceLock::new();
+    static FORT: Slots = OnceLock::new();
+    let (slots, entries, files) = match bundle {
+        "fort" => (&FORT, fort_bundle::ENTRIES, fort_bundle::files()),
+        "outpost" => (&OUTPOST, outpost_bundle::ENTRIES, outpost_bundle::files()),
+        "monuments.kit" => (
+            &MONUMENTS,
+            monuments_bundle::ENTRIES,
+            monuments_bundle::files(),
+        ),
+        "greyhaven.inn" => (&INN, inn_bundle::ENTRIES, inn_bundle::files()),
+        "greyhaven.marshal-house" => (
+            &HOUSE,
+            marshal_house_bundle::ENTRIES,
+            marshal_house_bundle::files(),
+        ),
+        _ => return &[],
+    };
+    let Some((index, &(key, path))) = entries
         .iter()
-        .map(|&(key, path)| {
-            let model = Model::parse(&bundle_glb(path, files), "")
-                .expect("a walk-in building entry is valid glTF");
-            let draws = model.draws_placed(key, three_d_animation::Mat4::IDENTITY, &[], None);
-            (key, draws)
-        })
-        .collect()
-}
-
-/// A walk-in building's entries (by its bundle, `mmorpg_presentation::buildings::Spec::bundle`)
-/// as `(key, draws in the entry frame)`, imported once. Static meshes never re-skin: callers
-/// only replace each draw's model matrix, so the GPU upload happens once.
-pub(super) fn building_draws_of(bundle: &str) -> &'static [(&'static str, Vec<SceneDraw>)] {
-    static INN: OnceLock<BuildingDraws> = OnceLock::new();
-    static MARSHAL_HOUSE: OnceLock<BuildingDraws> = OnceLock::new();
-    static MONUMENTS: OnceLock<BuildingDraws> = OnceLock::new();
-    match bundle {
-        "monuments.kit" => MONUMENTS
-            .get_or_init(|| building_draws(monuments_bundle::ENTRIES, monuments_bundle::files())),
-        "greyhaven.inn" => {
-            INN.get_or_init(|| building_draws(inn_bundle::ENTRIES, inn_bundle::files()))
-        }
-        "greyhaven.marshal-house" => MARSHAL_HOUSE.get_or_init(|| {
-            building_draws(marshal_house_bundle::ENTRIES, marshal_house_bundle::files())
-        }),
-        _ => &[],
+        .enumerate()
+        .find(|(_, (name, _))| *name == key)
+    else {
+        return &[];
+    };
+    let slot = &slots.get_or_init(|| entries.iter().map(|_| OnceLock::new()).collect())[index];
+    // A picking mesh follows its rendered kit. Occluders must never pull in a distant
+    // building's files just to prepare for a possible click.
+    let ready = if matches!(bundle, "fort" | "outpost") {
+        files.available(path)
+    } else {
+        files.ready(path)
+    };
+    if !ready {
+        return &[];
     }
+    if let Some(draws) = slot.get() {
+        return draws;
+    }
+    if *remaining == 0 {
+        return &[];
+    }
+    *remaining -= 1;
+    let Some(draws) = crate::bundled::whole(|| {
+        let model = Model::parse(&bundle_glb(path, files), "")
+            .expect("a walk-in building entry is valid glTF");
+        model.draws_placed(key, three_d_animation::Mat4::IDENTITY, &[], None)
+    }) else {
+        return &[];
+    };
+    slot.get_or_init(|| draws)
 }
 
 use crate::nature::{fort_bundle, outpost_bundle};
@@ -1886,32 +1913,16 @@ use crate::nature::{fort_bundle, outpost_bundle};
 /// The Outpost kit's draws (in the module frame) of `entry` (`<key>` or `<key>/<variant>`),
 /// every entry imported once, with their textures baked into vertex colours: what picking
 /// tests clicks against. The frame draws the modules textured through `crate::nature`.
-pub(super) fn outpost_draws(entry: &str) -> &'static [SceneDraw] {
-    if entry.starts_with("greyhaven.fort.") {
-        static FORT: OnceLock<BuildingDraws> = OnceLock::new();
-        return FORT
-            .get_or_init(|| building_draws(fort_bundle::ENTRIES, fort_bundle::files()))
-            .iter()
-            .find(|(key, _)| *key == entry)
-            .map_or(&[], |(_, draws)| draws.as_slice());
-    }
-    static DRAWS: OnceLock<Vec<(&'static str, Vec<SceneDraw>)>> = OnceLock::new();
-    DRAWS
-        .get_or_init(|| {
-            outpost_bundle::ENTRIES
-                .iter()
-                .map(|&(entry, path)| {
-                    let model = Model::parse(&bundle_glb(path, outpost_bundle::files()), "")
-                        .expect("an Outpost kit entry is valid glTF");
-                    let draws =
-                        model.draws_placed(entry, three_d_animation::Mat4::IDENTITY, &[], None);
-                    (entry, draws)
-                })
-                .collect()
-        })
-        .iter()
-        .find(|(key, _)| *key == entry)
-        .map_or(&[], |(_, draws)| draws.as_slice())
+pub(super) fn outpost_draws(entry: &str, remaining: &mut usize) -> &'static [SceneDraw] {
+    building_part(
+        if entry.starts_with("greyhaven.fort.") {
+            "fort"
+        } else {
+            "outpost"
+        },
+        entry,
+        remaining,
+    )
 }
 
 /// Embedded dog and rodent. The cat is a separately installed or received asset (#733).
@@ -4034,8 +4045,13 @@ mod rolling_ranger_tests {
     #[test]
     fn every_placed_kit_entry_loads_from_the_live_bundles() {
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
+        let mut budget = usize::MAX;
         for part in mmorpg_presentation::outpost_kit::parts(&scenery) {
-            assert!(!outpost_draws(part.entry).is_empty(), "{}", part.entry);
+            assert!(
+                !outpost_draws(part.entry, &mut budget).is_empty(),
+                "{}",
+                part.entry
+            );
             // The frame draws it textured (#753).
             assert!(
                 crate::nature::kit_entry(part.entry).is_some(),

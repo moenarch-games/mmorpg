@@ -274,20 +274,20 @@ fn main() {
         "textured_hair",
         "players with textured hair show their body's default hair",
     );
-    static_bundle(
+    streamed_bundle(
         "inn_bundle.rs",
         &manifest_dir.join("../../web/public/buildings/greyhaven.inn"),
         Some(&INN),
         false,
     );
     // Marshal Elden Greywatch's private home (#158).
-    static_bundle(
+    streamed_bundle(
         "marshal_house_bundle.rs",
         &manifest_dir.join("../../web/public/buildings/greyhaven.marshal-house"),
         Some(&MARSHAL_HOUSE),
         false,
     );
-    static_bundle(
+    streamed_bundle(
         "monuments_bundle.rs",
         &manifest_dir.join("../../web/public/buildings/monuments.kit"),
         Some(&[
@@ -299,21 +299,21 @@ fn main() {
     // The cat is installed separately and may be received from the host (#733).
     // The binary holds none of its bytes and no identity of the rolling release (#1158): a
     // guest takes whatever closure the host declares, verified file by file.
-    unit_bundle(
+    streamed_bundle(
         "ambient_bundle.rs",
         &manifest_dir.join("../../web/public/scenery/greyhaven.ambient-animals"),
         Some(&["greyhaven.ambient.dog", "greyhaven.ambient.rodent"]),
         false,
     );
     // Greyhaven's farm animals (#849), every one.
-    unit_bundle(
+    streamed_bundle(
         "farm_bundle.rs",
         &manifest_dir.join("../../web/public/scenery/greyhaven.farm-animals"),
         None,
         false,
     );
     // Greyhaven's wildlife (#857), every one.
-    unit_bundle(
+    streamed_bundle(
         "wild_bundle.rs",
         &manifest_dir.join("../../web/public/scenery/greyhaven.wildlife"),
         None,
@@ -339,13 +339,13 @@ fn main() {
         false,
     );
     // Every module and roof variant of the Outpost building kit (#420).
-    static_bundle(
+    streamed_bundle(
         "outpost_bundle.rs",
         &manifest_dir.join("../../web/public/buildings/outpost.kit"),
         None,
         true,
     );
-    static_bundle(
+    streamed_bundle(
         "fort_bundle.rs",
         &manifest_dir.join("../../web/public/authored/greyhaven-fort"),
         None,
@@ -353,7 +353,7 @@ fn main() {
     );
     // Every prop of the settlement props (#421) and their descriptor, for the placed-kit library.
     let settlement = manifest_dir.join("../../web/public/scenery/settlement.props");
-    static_bundle("settlement_bundle.rs", &settlement, None, false);
+    streamed_bundle("settlement_bundle.rs", &settlement, None, false);
     descriptor(
         &settlement,
         "settlement-descriptor",
@@ -362,21 +362,21 @@ fn main() {
     sound_bundle(&manifest_dir.join("../../web/public/sounds/combat-sounds"));
     // Greyhaven's trees, rocks and bushes with every level of detail (#49), and their descriptor.
     let nature = manifest_dir.join("../../web/public/scenery/greyhaven.nature");
-    static_bundle("nature_bundle.rs", &nature, None, true);
+    streamed_bundle("nature_bundle.rs", &nature, None, true);
     descriptor(&nature, "nature-descriptor", "nature_descriptor.rs");
     // Greyhaven's ladders, ropes and ivy with every level of detail (#621), and their descriptor.
     let climbing = manifest_dir.join("../../web/public/scenery/climbing.kit");
-    static_bundle("climbing_bundle.rs", &climbing, None, true);
+    streamed_bundle("climbing_bundle.rs", &climbing, None, true);
     descriptor(&climbing, "climbing-descriptor", "climbing_descriptor.rs");
     // The crag kit's rock modules over the highland crags (#668) and its outcrops the world
     // dressing places (#683), with every level of detail, and their descriptor; not its macro
     // texture, which nothing places.
     let crag = manifest_dir.join("../../web/public/scenery/crag.kit");
-    static_bundle("crag_bundle.rs", &crag, Some(&CRAG), true);
+    streamed_bundle("crag_bundle.rs", &crag, Some(&CRAG), true);
     descriptor(&crag, "crag-descriptor", "crag_descriptor.rs");
     // The basin's ore veins and their spent look (#917, asset-tooling#763), and their descriptor.
     let gatherables = manifest_dir.join("../../web/public/scenery/gatherables.kit");
-    static_bundle("gatherables_bundle.rs", &gatherables, None, true);
+    streamed_bundle("gatherables_bundle.rs", &gatherables, None, true);
     descriptor(
         &gatherables,
         "gatherables-descriptor",
@@ -388,7 +388,17 @@ fn main() {
     placed_kits(&manifest_dir);
     // Greyhaven's ground layer materials (#525).
     let terrain = manifest_dir.join("../../web/public/scenery/greyhaven.terrain");
-    static_bundle("terrain_bundle.rs", &terrain, None, false);
+    streamed_bundle("terrain_bundle.rs", &terrain, None, false);
+    let nodes = MOTION_NODES.lock().expect("single build thread");
+    let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it"));
+    fs::write(
+        out.join("motion_nodes.rs"),
+        format!(
+            "const MOTION_NODES: &[(&str, &[usize])] = &[{}];",
+            nodes.join(",")
+        ),
+    )
+    .expect("write motion metadata");
     write_site_paths();
 }
 
@@ -434,7 +444,7 @@ fn placed_kits(manifest_dir: &Path) {
             .as_str()
             .expect("a kit names its descriptor");
         let directory = manifest_dir.join("../../web/public").join(bundle);
-        static_bundle(
+        streamed_bundle(
             &format!("placed_kit_{index}_bundle.rs"),
             &directory,
             None,
@@ -581,7 +591,7 @@ fn optional_kit(characters: &Path, directory: &str, name: &str, module: &str, ab
     let bundle = format!("{module}_bundle.rs");
     let description = format!("{module}_descriptor.rs");
     if kit.join("manifest.json").is_file() {
-        unit_bundle(&bundle, &kit, None, true);
+        streamed_bundle(&bundle, &kit, None, true);
         descriptor(&kit, name, &description);
         return;
     }
@@ -836,13 +846,15 @@ fn static_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: boo
     listed_bundle(name, bundle, keys, variants, false);
 }
 
-/// [`static_bundle`] for unit art (#1470): a bundle whose entries the presentation asks a page
+/// A bundle whose entries the presentation asks a page
 /// for one by one, each with its own files ([`Art::Optional`]).
-fn unit_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool) {
+fn streamed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool) {
     listed_bundle(name, bundle, keys, variants, true);
 }
 
-fn listed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool, unit: bool) {
+static MOTION_NODES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn listed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool, streamed: bool) {
     for watched in ["RELEASE", "export.ref.json", "manifest.json"] {
         println!("cargo:rerun-if-changed={}", bundle.join(watched).display());
     }
@@ -878,6 +890,37 @@ fn listed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: boo
             Some(variant) => format!("{key}/{variant}"),
         };
         let path = entry["path"].as_str().expect("the entry names its glTF");
+        if !key.contains('/')
+            && path.ends_with(".gltf")
+            && entry["observations"]["animations"]
+                .as_array()
+                .is_none_or(|a| !a.is_empty())
+        {
+            let gltf: serde_json::Value =
+                serde_json::from_slice(&fs::read(bundle.join(path)).expect("listed glTF"))
+                    .expect("valid glTF");
+            let mut moving = Vec::new();
+            for channel in gltf["animations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|a| a["channels"].as_array().into_iter().flatten())
+            {
+                let target = &channel["target"];
+                if target["path"] == "rotation"
+                    && let Some(node) = target["node"].as_u64()
+                    && !moving.contains(&node)
+                {
+                    moving.push(node);
+                }
+            }
+            if !moving.is_empty() {
+                MOTION_NODES
+                    .lock()
+                    .expect("single build thread")
+                    .push(format!("({key:?}, &{moving:?})"));
+            }
+        }
         code.push_str(&format!("    ({key:?}, {path:?}),\n"));
         let mut closure = vec![path.to_owned()];
         for resource in entry["resources"].as_array().into_iter().flatten() {
@@ -892,7 +935,7 @@ fn listed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: boo
         closures.push((path.to_owned(), closure));
     }
     code.push_str("];\n");
-    let art = if unit {
+    let art = if streamed {
         Art::Optional {
             closures,
             base: Vec::new(),
