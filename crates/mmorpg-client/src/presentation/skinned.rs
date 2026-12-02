@@ -264,6 +264,15 @@ fn next_texture_id() -> u32 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// An sRGB channel (0..=1) in linear light: [`srgb`] inverted.
+fn linear(c: f32) -> f32 {
+    if c <= 0.040_45 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 /// glTF base colours are linear; the native mesh path expects sRGB vertex colours.
 fn srgb(c: f32) -> f32 {
     if c <= 0.003_130_8 {
@@ -1452,6 +1461,120 @@ impl Model {
                     )
                 })
                 .collect();
+        }
+    }
+
+    /// Draws the `material` primitives of the glTF `nodes` (the head, #1372) with a texture
+    /// sampled per fragment instead of colours baked at their vertices: `base` cropped to the
+    /// texels their UVs reach, with complexion `overlays` multiplied in (the base colour times
+    /// `mix(1, overlay / neutral, weight)` per overlay, in linear light), so freckles and scars
+    /// keep their texel detail. The composed texture is cached by `key`, so heads of equal looks
+    /// share one upload; the primitives' colours become their material factor, which a later
+    /// recolour (the skin tone) still multiplies.
+    fn paint(
+        &mut self,
+        material: &str,
+        nodes: &[String],
+        base: &gltf::image::Data,
+        overlays: &[(&gltf::image::Data, f32)],
+        neutral: f32,
+        key: &str,
+    ) {
+        type Painted = HashMap<String, Option<(DrawTexture, [f32; 4])>>;
+        static PAINTED: OnceLock<Mutex<Painted>> = OnceLock::new();
+        let chosen = |p: &Primitive| {
+            p.material.as_deref() == Some(material)
+                && p.node.as_ref().is_some_and(|node| nodes.contains(node))
+                && p.uvs.len() == p.positions.len()
+                && !p.uvs.is_empty()
+        };
+        // The UV rectangle every chosen primitive reaches, padded by two texels.
+        let (width, height) = (base.width as f32, base.height as f32);
+        let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for p in self.primitives.iter().filter(|p| chosen(p)) {
+            for &[u, v] in p.uvs.iter() {
+                bounds = [
+                    bounds[0].min(u),
+                    bounds[1].min(v),
+                    bounds[2].max(u),
+                    bounds[3].max(v),
+                ];
+            }
+        }
+        if bounds[0] > bounds[2] || width < 1. || height < 1. {
+            return;
+        }
+        let painted = PAINTED
+            .get_or_init(Mutex::default)
+            .lock()
+            .expect("the painted head cache is not poisoned")
+            .entry(key.to_owned())
+            .or_insert_with(|| {
+                // In range by the clamps.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let pixel = |value: f32, size: f32| (value * size).clamp(0., size) as u32;
+                let x0 = pixel(bounds[0], width).saturating_sub(2);
+                let y0 = pixel(bounds[1], height).saturating_sub(2);
+                let x1 = (pixel(bounds[2], width) + 2).min(base.width);
+                let y1 = (pixel(bounds[3], height) + 2).min(base.height);
+                let (w, h) = (x1.checked_sub(x0)?.max(1), y1.checked_sub(y0)?.max(1));
+                let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+                for y in y0..y0 + h {
+                    for x in x0..x0 + w {
+                        let uv = [(x as f32 + 0.5) / width, (y as f32 + 0.5) / height];
+                        let texel = sample(base, uv);
+                        let mut factor = [1_f32; 3];
+                        for (overlay, weight) in overlays {
+                            let mark = sample(overlay, uv);
+                            for i in 0..3 {
+                                factor[i] *= 1. + (linear(mark[i]) / neutral - 1.) * weight;
+                            }
+                        }
+                        for i in 0..3 {
+                            let lit = srgb((linear(texel[i]) * factor[i]).max(0.)).min(1.);
+                            // In 0..=255 by the clamp.
+                            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                            rgba.push((lit * 255.).round() as u8);
+                        }
+                        rgba.push(255);
+                    }
+                }
+                let data = crate::nature::mipmapped(
+                    w,
+                    h,
+                    rgba,
+                    render_engine::wgpu::TextureFormat::Rgba8UnormSrgb,
+                );
+                let texture = DrawTexture {
+                    id: next_texture_id(),
+                    data: Arc::new(data),
+                    roughness: 0.8,
+                    metallic: 0.,
+                    normal: None,
+                };
+                // The crop in UV units: offset and size.
+                let crop = [
+                    x0 as f32 / width,
+                    y0 as f32 / height,
+                    w as f32 / width,
+                    h as f32 / height,
+                ];
+                Some((texture, crop))
+            })
+            .clone();
+        let Some((texture, crop)) = painted else {
+            return;
+        };
+        self.changed();
+        for p in self.primitives.iter_mut().filter(|p| chosen(p)) {
+            p.uvs = p
+                .uvs
+                .iter()
+                .map(|&[u, v]| [(u - crop[0]) / crop[2], (v - crop[1]) / crop[3]])
+                .collect();
+            let factor = p.factor.map(srgb);
+            p.colors = vec![Color3::new(factor[0], factor[1], factor[2]); p.positions.len()];
+            p.texture = Some(texture.clone());
         }
     }
 
@@ -2669,9 +2792,10 @@ impl Equipment {
 
     /// A player's beard (#1373): the hair kit piece of its facial hair on the body's
     /// `head.armor` socket, in the facial hair colour; `None` for none, stubble (painted in the
-    /// head skin) or without the kit. Imported once per entry and colour.
+    /// head skin) or without the kit. Imported once per entry, colour and age (#1372).
     pub fn player_beard(look: &PlayerLook) -> Option<&'static Self> {
-        type Beards = HashMap<(&'static str, &'static str), Option<&'static Equipment>>;
+        type Beards =
+            HashMap<(&'static str, &'static str, mmorpg_core::Age), Option<&'static Equipment>>;
         static BEARDS: OnceLock<Mutex<Beards>> = OnceLock::new();
         let entry = look.beard_entry()?;
         let figure = look.figure;
@@ -2679,9 +2803,17 @@ impl Equipment {
             .get_or_init(Mutex::default)
             .lock()
             .expect("the beard cache is not poisoned")
-            .entry((entry, look.facial_tint()))
+            .entry((entry, look.facial_tint(), look.detail.age))
             .or_insert_with(|| {
                 let mut model = residents::kit_beard(entry)?;
+                // The beard follows the face's age (#1372: `ages.followers`).
+                model.morph(
+                    None,
+                    &mmorpg_presentation::units::face::age_weights(
+                        garments::descriptor(figure),
+                        look.detail.age,
+                    ),
+                );
                 let facial = &residents::look(Figure::Male)["facialHair"];
                 let option = facial["options"]
                     .as_array()
