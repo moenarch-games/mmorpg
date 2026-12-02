@@ -10,7 +10,7 @@ import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import { characterVisualProfile } from "../../character-visuals";
 import type { CharacterClassId } from "../../character-selection";
-import { carriedPlacements, declaredChains, equipmentTables, faceEditorOptions, faceLook, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions } from "../wasm-runtime";
+import { carriedPlacements, declaredChains, equipmentTables, faceEditorOptions, faceLook, figureAppearance, figureScale, loadoutAttachments, randomAppearance, swordArmPose, varyPreset, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../wasm-runtime";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
@@ -128,6 +128,8 @@ export type PlayerAppearanceOptions = {
   headwear: readonly Headwear[]; hair: readonly string[]; facialHair: readonly string[]; knight: boolean;
   /** A player body's face detail options (#1372, the shared `units::face::editor_options`); null for a Ranger figure. */
   face: FaceEditorOptions | null;
+  /** A random look within what this player body offers (#1374, the shared `units::creator::random_look`); null for a Ranger figure. */
+  random: ((seed: number) => RandomLook) | null;
 };
 type ShapeControl = { min: number; max: number; default: number; lower: string; upper: string };
 type PhysiqueSupport = { controls: Readonly<Record<string, ShapeControl>>; supported: readonly string[]; stature: number };
@@ -1474,6 +1476,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     // The face detail (#1372) the body's published descriptor offers: its controls whatever loads, the complexion's
     // irises and marks only with its entry, so no control is inert.
     face: fit ? faceOptionsOf(appearance, offered.has(COMPLEXION_ENTRY)) : null,
+    random: fit ? (seed) => randomAppearance(character, appearance, seed) : null,
   };
   const loaded = new Map(animationLibrary.animations.map((clip) => [clip.name, clip]));
   withSecondaryPoses(loaded, descriptor);
@@ -2434,7 +2437,7 @@ export class QuaterniusUnits {
     const ranger = asset.playerOptions?.(sex === "female" ? FEMALE : MALE);
     // Players are drawn on the generic bodies (#1332): once one has loaded, its fitted hair and facial hair (#1373).
     const body = asset.playerOptions?.(sex === "female" ? BODY_FEMALE : BODY_MALE);
-    return ranger && body ? { ...ranger, hair: body.hair, facialHair: body.facialHair, face: body.face } : ranger ?? body;
+    return ranger && body ? { ...ranger, hair: body.hair, facialHair: body.facialHair, face: body.face, random: body.random } : ranger ?? body;
   }
 
   /** The actually loaded player base's supported sliders; none while loading or after failure. */
@@ -2492,7 +2495,10 @@ export class QuaterniusUnits {
       };
       const changed = !instance || instance.kind !== unit.kind || instance.dress !== dressKey(dress);
       if (changed && unit.kind === "Ranger" && asset.itemsReady &&
-        !asset.itemsReady(dress.figure ?? MALE, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...detailItems(dress.detail), ...(dress.load ? [dress.load.item] : [])])) {
+        !asset.itemsReady(dress.figure ?? MALE, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...detailItems(dress.detail),
+          // A body draws its default piece for a style it lacks (#1373): that piece must have loaded too (#1374).
+          ...(dress.garments && dress.hair ? [hairPiece(dress.hair, dress.garments.sex)?.key] : []).filter((key): key is string => key !== undefined),
+          ...(dress.load ? [dress.load.item] : [])])) {
         // Its figure or worn items still load (#979): the previous look stays until they have.
         if (instance && instance.kind === unit.kind) { this.#pose(instance, asset, unit); }
         continue;

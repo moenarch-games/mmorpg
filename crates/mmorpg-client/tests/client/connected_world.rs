@@ -1275,6 +1275,7 @@ async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out(
         local_id: "local-1".into(),
         class: ClassChoice::from_appearance(3).unwrap(),
         global_id: Some(CharacterId::new("worker-ranger")?),
+        look: None,
     }));
     let (updates, mut received) = watch::channel(NetworkUpdate::Waiting);
     let (stop, stopped) = tokio::sync::oneshot::channel();
@@ -1309,6 +1310,113 @@ async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out(
     stop.send(()).unwrap();
     task.await??;
     drop(input_sender);
+    local.stop().await;
+    Ok(())
+}
+
+/// The look chosen in the native creator (#1374) is sent on entry as the session's own edit,
+/// stored in the durable record, projected back and still there after the character reconnects
+/// with no look of its own to send.
+#[tokio::test]
+async fn the_created_look_reaches_the_record_and_survives_a_reconnect() -> Result<(), ClientError> {
+    use mmorpg_client::session::{CharacterSelection, run_session_with_characters};
+    use mmorpg_core::{
+        Appearance, CharacterId, ClassChoice, FacialHair, HairColour, HairStyle, PhysiqueParam,
+    };
+    let directory = tempfile::tempdir()?;
+    let zone = ZoneId::new(1);
+    let local = LocalHost::start_mode(HostMode::Persistent(directory.path().to_owned()), zone);
+    let mut look = Appearance::DEFAULT;
+    look.hair = HairStyle::RoundedAfro;
+    look.hair_colour = HairColour::Grey;
+    look.facial_hair = FacialHair::Goatee;
+    look.skin_tone = 200;
+    look.physique = look
+        .physique
+        .with(PhysiqueParam::GluteFullness, 7_000)
+        .unwrap();
+    let class = ClassChoice::from_appearance(1).unwrap();
+    // One entry with `sent` as the selection's look; returns the viewer's projected look.
+    let enter = |sent: Option<Appearance>| {
+        let url = local.url.clone();
+        let certificate = local.certificate.clone();
+        async move {
+            let session = ClientSession::connect(
+                &url,
+                Some(&certificate),
+                zone,
+                greyhaven_vale::content().revision(),
+            )
+            .await?;
+            let (input_sender, input) = watch::channel(PlayerInput {
+                class_choice: Some((class.class.code(), class.sex.code())),
+                ..PlayerInput::default()
+            });
+            let (_selection, characters) = watch::channel(Some(CharacterSelection {
+                invitation: None,
+                host_local: false,
+                name: None,
+                local_id: "local-1".into(),
+                class,
+                global_id: Some(CharacterId::new("creator-look")?),
+                look: sent,
+            }));
+            let (updates, mut received) = watch::channel(NetworkUpdate::Waiting);
+            let (stop, stopped) = tokio::sync::oneshot::channel();
+            let task = tokio::spawn(async move {
+                run_session_with_characters(
+                    session,
+                    input,
+                    characters,
+                    mmorpg_client::session::party_link().1,
+                    &updates,
+                    stopped,
+                )
+                .await
+            });
+            let wanted = look.view();
+            let projected = tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    received.changed().await.unwrap();
+                    match &*received.borrow_and_update() {
+                        NetworkUpdate::Snapshot { snapshot, .. } => {
+                            if let Some(own) = snapshot
+                                .looks
+                                .iter()
+                                .find(|entry| entry.player == snapshot.viewer_id)
+                                && own.look.hair == wanted.hair
+                            {
+                                break own.look;
+                            }
+                        }
+                        NetworkUpdate::Failed(error) | NetworkUpdate::Ended(error) => {
+                            panic!("{error}")
+                        }
+                        _ => {}
+                    }
+                }
+            })
+            .await?;
+            stop.send(()).unwrap();
+            task.await??;
+            drop(input_sender);
+            Ok::<_, ClientError>(projected)
+        }
+    };
+    let first = enter(Some(look)).await?;
+    let wanted = look.view();
+    assert_eq!(
+        mmorpg_core::AppearanceView {
+            detail: wanted.detail,
+            ..first
+        },
+        wanted
+    );
+    let again = enter(None).await?;
+    assert_eq!(
+        again, first,
+        "the record kept the look across the reconnect"
+    );
     local.stop().await;
     Ok(())
 }

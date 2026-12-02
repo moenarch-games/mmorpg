@@ -20,6 +20,7 @@ pub mod camera;
 pub mod character_name;
 pub mod chat;
 pub mod combat_text;
+pub mod creator;
 pub mod exploration;
 pub mod front_end;
 pub mod hud;

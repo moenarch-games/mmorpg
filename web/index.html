@@ -82,29 +82,58 @@
           <section class="selection-section" aria-label="Appearance">
             <h2 class="section-heading"><button id="appearance-toggle" class="section-toggle" type="button" aria-expanded="false" aria-controls="appearance-panel"><span class="section-title">Appearance</span><span id="appearance-summary" class="section-summary"></span><span class="section-chevron" aria-hidden="true"></span></button></h2>
             <div id="appearance-panel" class="section-panel customization-block" hidden>
-              <div class="customization-heading"><p class="panel-label">Head style</p><span>Preview appearance</span></div>
-              <div class="hat-options" aria-label="Choose a hat">
-                <button class="hat-option is-selected" type="button" data-hat-style="class" aria-pressed="true"><span class="hat-icon hat-icon--class" aria-hidden="true"></span><span>Class</span></button>
-                <button class="hat-option" type="button" data-hat-style="wayfarer-hood" aria-pressed="false"><span class="hat-icon hat-icon--hood" aria-hidden="true"></span><span>Hood</span></button>
-                <button class="hat-option" type="button" data-hat-style="ranger-cap" aria-pressed="false"><span class="hat-icon hat-icon--cap" aria-hidden="true"></span><span>Ranger cap</span></button>
-                <button class="hat-option" type="button" data-hat-style="ironcrest-helm" aria-pressed="false"><span class="hat-icon hat-icon--helm" aria-hidden="true"></span><span>Iron helm</span></button>
-                <button class="hat-option" type="button" data-hat-style="none" aria-pressed="false"><span class="hat-icon hat-icon--none" aria-hidden="true"></span><span>No hat</span></button>
+              <!-- The creator's six groups (#1374), in the order and with the framing of the shared layout both clients draw. -->
+              <div id="creator-tabs" class="creator-tabs" role="tablist" aria-label="Appearance groups">
+                <button class="creator-tab is-selected" type="button" role="tab" data-creator-tab="body" aria-selected="true">Body</button>
+                <button class="creator-tab" type="button" role="tab" data-creator-tab="face" aria-selected="false">Face</button>
+                <button class="creator-tab" type="button" role="tab" data-creator-tab="eyes" aria-selected="false">Eyes &amp; brows</button>
+                <button class="creator-tab" type="button" role="tab" data-creator-tab="nose-mouth" aria-selected="false">Nose &amp; mouth</button>
+                <button class="creator-tab" type="button" role="tab" data-creator-tab="skin" aria-selected="false">Skin &amp; complexion</button>
+                <button class="creator-tab" type="button" role="tab" data-creator-tab="hair" aria-selected="false">Hair &amp; facial hair</button>
               </div>
-              <div class="customization-heading"><p class="panel-label">Hair</p><span>Hidden under hood and helm</span></div>
-              <!-- The body's fitted styles and facial hair (#1373), built from the shared appearance options. -->
-              <div id="hair-options" class="hair-options" aria-label="Choose a hairstyle"></div>
-              <div id="hair-colors" class="hair-colors" aria-label="Choose a hair colour"></div>
-              <div class="customization-heading"><p class="panel-label">Facial hair</p><span>Brows follow its colour</span></div>
-              <div id="facial-hair-options" class="hair-options" aria-label="Choose facial hair"></div>
-              <div id="facial-hair-colors" class="hair-colors" aria-label="Choose a brow and beard colour"></div>
-              <div class="customization-heading"><p class="panel-label">Face</p><button id="face-close-up" class="face-close-up" type="button" aria-pressed="false" disabled>Close-up</button></div>
-              <div id="face-options" class="face-options"></div>
-              <p id="face-status" class="face-status" aria-live="polite">Loading face options…</p>
-              <!-- The body's face detail (#1372): presets, skin tone, eyes, age, face sliders and complexion, from the shared options. -->
-              <div class="customization-heading"><p class="panel-label">Face detail</p><span>Cosmetic only</span></div>
-              <div id="face-detail" class="face-detail"></div>
-              <div class="customization-heading"><p class="panel-label">Body shape</p><span>Cosmetic only</span></div>
-              <div id="physique-editor" class="physique-editor"><p class="physique-status" role="status">Loading physique…</p></div>
+              <p id="creator-hint" class="creator-hint">Same stature for everyone; shape is cosmetic only</p>
+              <div class="creator-group" role="tabpanel" data-creator-group="body">
+                <div id="physique-editor" class="physique-editor"><p class="physique-status" role="status">Loading physique…</p></div>
+              </div>
+              <div class="creator-group" role="tabpanel" data-creator-group="face" hidden>
+                <div class="face-options" data-face-slot="face"></div>
+                <div id="physique-face" class="physique-editor"></div>
+                <div class="face-detail" data-detail-slot="face"></div>
+                <p id="face-status" class="face-status" aria-live="polite">Loading face options…</p>
+              </div>
+              <div class="creator-group" role="tabpanel" data-creator-group="eyes" hidden>
+                <div class="face-options" data-face-slot="eyes"></div>
+                <div class="face-detail" data-detail-slot="eyes"></div>
+              </div>
+              <div class="creator-group" role="tabpanel" data-creator-group="nose-mouth" hidden>
+                <div class="face-options" data-face-slot="nose-mouth"></div>
+                <div class="face-detail" data-detail-slot="nose-mouth"></div>
+              </div>
+              <div class="creator-group" role="tabpanel" data-creator-group="skin" hidden>
+                <div class="face-detail" data-detail-slot="skin"></div>
+              </div>
+              <div class="creator-group" role="tabpanel" data-creator-group="hair" hidden>
+                <!-- The body's fitted styles and facial hair (#1373), built from the shared appearance options. -->
+                <div class="customization-heading"><p class="panel-label">Hair</p></div>
+                <div id="hair-options" class="hair-options" aria-label="Choose a hairstyle"></div>
+                <div id="hair-colors" class="hair-colors" aria-label="Choose a hair colour"></div>
+                <div class="customization-heading"><p class="panel-label">Facial hair</p><span>Brows follow its colour</span></div>
+                <div id="facial-hair-options" class="hair-options" aria-label="Choose facial hair"></div>
+                <div id="facial-hair-colors" class="hair-colors" aria-label="Choose a brow and beard colour"></div>
+                <div class="customization-heading"><p class="panel-label">Head style</p><span>This browser only</span></div>
+                <div class="hat-options" aria-label="Choose a hat">
+                  <button class="hat-option is-selected" type="button" data-hat-style="class" aria-pressed="true"><span class="hat-icon hat-icon--class" aria-hidden="true"></span><span>Class</span></button>
+                  <button class="hat-option" type="button" data-hat-style="wayfarer-hood" aria-pressed="false"><span class="hat-icon hat-icon--hood" aria-hidden="true"></span><span>Hood</span></button>
+                  <button class="hat-option" type="button" data-hat-style="ranger-cap" aria-pressed="false"><span class="hat-icon hat-icon--cap" aria-hidden="true"></span><span>Ranger cap</span></button>
+                  <button class="hat-option" type="button" data-hat-style="ironcrest-helm" aria-pressed="false"><span class="hat-icon hat-icon--helm" aria-hidden="true"></span><span>Iron helm</span></button>
+                  <button class="hat-option" type="button" data-hat-style="none" aria-pressed="false"><span class="hat-icon hat-icon--none" aria-hidden="true"></span><span>No hat</span></button>
+                </div>
+              </div>
+              <div class="creator-actions">
+                <button id="creator-random" class="hair-option" type="button" disabled>Randomize</button>
+                <button id="creator-undo" class="hair-option" type="button" disabled>Undo changes</button>
+                <button id="face-close-up" class="face-close-up" type="button" aria-pressed="false">Close-up</button>
+              </div>
               <p id="save-status" class="save-status" aria-live="polite">Changes save as you make them.</p>
             </div>
           </section>

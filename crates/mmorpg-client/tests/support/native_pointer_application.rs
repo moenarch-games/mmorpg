@@ -270,6 +270,8 @@ impl NativeApplication {
             audio: None,
             egui: None,
             choosing: false,
+            close_up: 0.0,
+            close_up_at: None,
             chat_focused: false,
         };
         let event_loop = EventLoop::builder()

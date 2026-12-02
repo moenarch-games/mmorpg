@@ -3136,6 +3136,41 @@ mod tests {
             // The Characters screen on the selection stage, with two roster characters.
             let selection_evidence =
                 std::env::var("MMORPG_NATIVE_SELECTION_EVIDENCE").as_deref() == Ok("1");
+            // The appearance editor (#1374): `<group>:<female|male|new>` opens that group on Mira
+            // (female), Aelric (male) or the creation draft, in a fixed random look.
+            let creator_evidence = std::env::var("MMORPG_NATIVE_CREATOR_EVIDENCE")
+                .ok()
+                .and_then(|value| {
+                    let (group, who) = value.split_once(':')?;
+                    let group = mmorpg_client_model::creator::CreatorGroup::ALL
+                        .into_iter()
+                        .find(|candidate| candidate.id() == group)?;
+                    let sex = if who == "male" {
+                        mmorpg_core::Sex::Male
+                    } else {
+                        mmorpg_core::Sex::Female
+                    };
+                    let look = mmorpg_presentation::units::creator::random_look(
+                        match sex {
+                            mmorpg_core::Sex::Male => {
+                                mmorpg_presentation::units::imported::Figure::Male
+                            }
+                            mmorpg_core::Sex::Female => {
+                                mmorpg_presentation::units::imported::Figure::Female
+                            }
+                        },
+                        crate::presentation::body_descriptor(sex),
+                        if who == "male" { 11 } else { 4 },
+                    );
+                    // The man shows hair and a beard, whatever the seed drew.
+                    let mut look = look;
+                    if sex == mmorpg_core::Sex::Male {
+                        look.hair = mmorpg_core::HairStyle::Swept;
+                        look.facial_hair = mmorpg_core::FacialHair::ShortBeard;
+                    }
+                    Some((group, who.to_owned(), sex, look))
+                });
+            let selection_evidence = selection_evidence || creator_evidence.is_some();
             let now = Instant::now();
             let (scenery, world, mut presentation) = if selection_evidence {
                 let scenery = crate::stage::scenery(&content);
@@ -3158,17 +3193,46 @@ mod tests {
             };
             let mut camera = OrbitCamera::default();
             let view = if selection_evidence {
-                crate::stage::camera(camera.view([0.0; 3]).field_of_view_degrees)
+                crate::stage::framed_camera(
+                    camera.view([0.0; 3]).field_of_view_degrees,
+                    match creator_evidence.as_ref().map(|(group, ..)| group.framing()) {
+                        Some(mmorpg_client_model::creator::Framing::Face) => 1.0,
+                        _ => 0.0,
+                    },
+                )
             } else {
                 presentation.camera_view(&mut camera, &world, now)
             };
             let frame = if selection_evidence {
                 // The previewed Warden turned to face the camera, as the window does.
-                let choice = mmorpg_core::ClassChoice {
-                    class: mmorpg_core::PlayerClass::Warden,
-                    sex: mmorpg_core::Sex::Male,
+                let choice = match &creator_evidence {
+                    Some((_, _, mmorpg_core::Sex::Female, look)) => {
+                        presentation.set_preview_look(Some(look.view()));
+                        mmorpg_core::ClassChoice {
+                            class: mmorpg_core::PlayerClass::Ranger,
+                            sex: mmorpg_core::Sex::Female,
+                        }
+                    }
+                    Some((_, _, mmorpg_core::Sex::Male, look)) => {
+                        presentation.set_preview_look(Some(look.view()));
+                        mmorpg_core::ClassChoice {
+                            class: mmorpg_core::PlayerClass::Warden,
+                            sex: mmorpg_core::Sex::Male,
+                        }
+                    }
+                    None => mmorpg_core::ClassChoice {
+                        class: mmorpg_core::PlayerClass::Warden,
+                        sex: mmorpg_core::Sex::Male,
+                    },
                 };
                 presentation.set_default_appearance(choice.class);
+                // Every group but Body shows the head bare: the face close-ups do, and the Hair
+                // evidence picks No hat so the hair shows.
+                if creator_evidence.as_ref().is_some_and(|(group, ..)| {
+                    *group != mmorpg_client_model::creator::CreatorGroup::Body
+                }) {
+                    presentation.set_headwear(None).unwrap();
+                }
                 presentation.set_preview(Some((choice, crate::stage::FACING_CAMERA)));
                 presentation.frame(&world, now, view)
             } else {
@@ -3197,6 +3261,7 @@ mod tests {
                         mmorpg_core::PlayerClass::Warden,
                         mmorpg_core::Sex::Male,
                         Headwear::IroncrestHelm,
+                        mmorpg_core::Appearance::DEFAULT,
                     )
                     .unwrap();
                 roster
@@ -3205,9 +3270,13 @@ mod tests {
                         mmorpg_core::PlayerClass::Ranger,
                         mmorpg_core::Sex::Female,
                         Headwear::RangerCap,
+                        mmorpg_core::Appearance::DEFAULT,
                     )
                     .unwrap();
                 ui.set_roster(Ok(roster));
+                if let Some((group, who, _, look)) = &creator_evidence {
+                    ui.show_creator_evidence(who, *group, *look);
+                }
             }
             let names = |entity| presentation.unit_name(entity);
             // Cosmetic combat events float over the units they concern.
@@ -3308,6 +3377,8 @@ mod tests {
                     "warden.ppm"
                 } else if world_map_evidence {
                     "world-map.ppm"
+                } else if let Some((group, who, ..)) = &creator_evidence {
+                    &*Box::leak(format!("creator-{}-{who}.ppm", group.id()).into_boxed_str())
                 } else if splash_ms.is_some() {
                     "splash.ppm"
                 } else if selection_evidence {
