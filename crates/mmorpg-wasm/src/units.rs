@@ -347,6 +347,35 @@ impl Units {
         Ok(())
     }
 
+    /// Where each unit stands in one interpolated frame (see [`Self::frame`]), laid out like it
+    /// but without draws, imported models, platforms or effects ([`UnitPresenter::stand`]): the
+    /// page's frame while the WebGPU world draws the units (#1450).
+    ///
+    /// # Errors
+    ///
+    /// Before the first projection, or for a malformed own body.
+    pub fn stand(
+        &mut self,
+        elapsed_ticks: f64,
+        own_body: &[f64],
+        seconds: f64,
+        reduced_motion: bool,
+    ) -> Result<(), String> {
+        self.interpolate(elapsed_ticks, own_body)?;
+        let snapshot = self.latest.as_ref().ok_or("no projection yet")?;
+        let frame = self.presenter.stand(&FrameInput {
+            snapshot,
+            units: &self.sampled,
+            viewer: Viewer::default(),
+            seconds,
+            dt: 0.,
+            reduced_motion,
+            bar_yaw: 0.,
+        });
+        self.write(&frame);
+        Ok(())
+    }
+
     /// One frame of exactly the page's units (a scrubbed recording), laid out like
     /// [`Self::frame`]. `units` holds `[kind (0 player, 1 creature, 2 npc, 3 minion), id, x, y,
     /// z, facing]` per unit in units and yaw steps.

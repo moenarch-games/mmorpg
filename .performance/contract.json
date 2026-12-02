@@ -1814,7 +1814,7 @@
     },
     {
       "id": "gpu-world-frame",
-      "description": "Browser world frame on WebGPU (#1382): the page hands the mmorpg-webgpu module its camera once a frame and each projection once, encoded once by mmorpg-wasm's ProjectionStore, however many frames show it; an unchanged interaction crosses nothing. The module's own frame is the native client's (native-crowd-frame, unit-frame). Measured over GpuWorld with a stand-in renderer by web/tests/support/work/gpu-world-frame.ts: asserted by web/tests/gpu-world.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "description": "Browser world frame on WebGPU (#1382): the page hands the mmorpg-webgpu module its camera once a frame and each projection once, encoded once by mmorpg-wasm's ProjectionStore, however many frames show it; an unchanged interaction crosses nothing. The page's shared unit presenter lays out only where the units stand, for the camera and the interface, and nothing to draw (#1450). The module's own frame is the native client's (native-crowd-frame, unit-frame). Measured over GpuWorld with a stand-in renderer by web/tests/support/work/gpu-world-frame.ts: asserted by web/tests/gpu-world.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "frames": { "description": "world frames that show each projection" } },
       "scalePoints": [{ "frames": 1 }, { "frames": 4 }, { "frames": 16 }],
       "metrics": [
@@ -1832,6 +1832,14 @@
           "signal": "operation-count",
           "notes": "Complete projections encoded for the module while one projection was shown.",
           "budget": { "max": 1 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
+        {
+          "name": "largest_frame_unit_draws",
+          "unit": "draws",
+          "signal": "operation-count",
+          "notes": "Procedural draws, imported models, platforms and effects the page's shared unit presenter laid out in one world frame (#1450): the module draws the units, so none.",
+          "budget": { "max": 0 },
           "growth": [{ "dimension": "frames", "bound": "constant" }]
         }
       ]

@@ -2170,9 +2170,13 @@ async function enterWorld(): Promise<void> {
     // waits for the far levels.
     await whenSceneDerived();
     worldView.buildStaticBeforeGround(target);
-    await whenFarDerived();
-    worldView.buildStaticBeforeGrass(target);
-    await whenGrassDerived();
+    // A world drawn on WebGPU builds none of the three.js ground and grass the far levels and grass seed are for (#1450);
+    // the worker still seeds them, should the page fall back to WebGL 2 later.
+    if (!worldView.gpuDrawn) {
+      await whenFarDerived();
+      worldView.buildStaticBeforeGrass(target);
+      await whenGrassDerived();
+    }
     const programsBefore = programCount();
     await worldView.prepare(target, worldInput(), viewerLook(), performance.now());
     // What the selection screen's prebuild left for the joined projection: the units' programs, ideally (#855).
