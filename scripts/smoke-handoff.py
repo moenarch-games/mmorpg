@@ -13,6 +13,11 @@ Migration is its own step (#1142): `MMORPG_PERSISTENCE_MODE=migrate` applies the
 the container's superuser, then the hosts serve with a login that holds only the serving roles,
 over TLS verified against a throwaway authority (`sslmode=verify-full`). With --database-url
 both steps use that URL as given.
+
+With --routed (#1356) the hosts publish their routes and the client starts from the route
+service (`mmorpg-zone-host --route-service`, trusted-LAN, loopback) instead of a configured URL:
+it connects where the directory publishes its character and resolves every destination there.
+The route service reads through a login holding only `mmorpg_zone_routes`.
 """
 import argparse
 import json
@@ -52,6 +57,7 @@ def wait_ready(process, status_port, name):
 
 
 SERVING_LOGIN = "mmorpg_handoff"
+ROUTES_LOGIN = "mmorpg_routes"
 
 
 def database_certificates(directory):
@@ -126,6 +132,7 @@ def migrate(binaries, suffix, root, url, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database-url", help="an existing PostgreSQL database to migrate and serve from")
+    parser.add_argument("--routed", action="store_true", help="the client follows the route service (#1356)")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     subprocess.run([str(root / "scripts" / "fetch-bundles.sh")], cwd=root, check=True, timeout=600)
@@ -151,6 +158,7 @@ def main():
             key.chmod(0o600)
             if args.database_url is not None:
                 url = args.database_url
+                routes_url = url
                 migrate(binaries, suffix, root, url, directory)
             else:
                 authority = database_certificates(directory / "database")
@@ -162,6 +170,9 @@ def main():
                 psql(container, f"CREATE ROLE {SERVING_LOGIN} LOGIN PASSWORD 'serve' "
                                 "IN ROLE mmorpg_zone_coordinator, mmorpg_zone_journal")
                 url = f"postgres://{SERVING_LOGIN}:serve@127.0.0.1:{port}/mmorpg?{tls}"
+                # The route service only reads (#1356).
+                psql(container, f"CREATE ROLE {ROUTES_LOGIN} LOGIN PASSWORD 'routes' IN ROLE mmorpg_zone_routes")
+                routes_url = f"postgres://{ROUTES_LOGIN}:routes@127.0.0.1:{port}/mmorpg?{tls}"
             zones = {"west": 901, "east": 902}
             ports = {name: free_port(socket.SOCK_DGRAM) for name in zones}
             links = {name: free_port(socket.SOCK_STREAM) for name in zones}
@@ -182,11 +193,26 @@ def main():
                     MMORPG_CHECKPOINT_DIR=str(directory / f"{name}-checkpoints"),
                     MMORPG_ZONE_ROUTES=f"{zones[peer]}=127.0.0.1:{links[peer]}@{route(peer)}",
                 )
+                if args.routed:
+                    environment.update(MMORPG_PUBLIC_URL=f"https://127.0.0.1:{ports[name]}")
                 log = (directory / f"{name}.log").open("w+")
                 process = subprocess.Popen([str(binaries / f"mmorpg-zone-host{suffix}")], cwd=root, env=environment, stdout=log, stderr=log)
                 processes.append((name, process, log))
             for name, process, _ in processes:
                 wait_ready(process, status[name], f"{name} host")
+            target = ["--url", route("west"), "--zone", "901"]
+            if args.routed:
+                routes_port = free_port(socket.SOCK_STREAM)
+                environment = dict(base)
+                environment.update(
+                    MMORPG_ROUTES_DATABASE_URL=routes_url, MMORPG_ROUTES_PORT=str(routes_port),
+                    MMORPG_START_ZONE="901", MMORPG_CERT_PEM=str(certificate), MMORPG_KEY_PEM=str(key),
+                )
+                log = (directory / "routes.log").open("w+")
+                process = subprocess.Popen([str(binaries / f"mmorpg-zone-host{suffix}"), "--route-service"],
+                                           cwd=root, env=environment, stdout=log, stderr=log)
+                processes.append(("route service", process, log))
+                target = ["--directory", f"https://127.0.0.1:{routes_port}"]
             if container is not None:
                 encrypted = psql(container, "SELECT count(*) FILTER (WHERE ssl), count(*) FROM pg_stat_ssl "
                                             f"JOIN pg_stat_activity USING (pid) WHERE usename = '{SERVING_LOGIN}'")
@@ -195,7 +221,7 @@ def main():
                     raise RuntimeError(f"hosts connected without TLS: {tls_connections} of {connections}")
             character = f"seam-smoke-{time.time_ns()}"
             subprocess.run([
-                str(binaries / f"mmorpg-client{suffix}"), "--url", route("west"), "--zone", "901",
+                str(binaries / f"mmorpg-client{suffix}"), *target,
                 "--certificate", str(certificate), "--class", "warden", "--character-id", character,
                 "--autopilot",
             ], cwd=root, check=True, timeout=180)

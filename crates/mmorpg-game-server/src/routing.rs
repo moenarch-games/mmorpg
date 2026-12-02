@@ -15,6 +15,8 @@
 //! and the tests use. A route is not a credential: the zone host still admits the session
 //! (account sign-in, invitation or trusted-LAN claim) and fences the character's lease.
 
+use std::sync::Arc;
+
 use mmorpg_core::CharacterId;
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +87,67 @@ impl std::fmt::Display for RouteFailure {
 
 impl std::error::Error for RouteFailure {}
 
+/// Accepts exactly one certificate as the server's, still checking the handshake's
+/// signatures with it.
+#[derive(Debug)]
+struct Pinned {
+    certificate: rustls::pki_types::CertificateDer<'static>,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+}
+
+impl rustls::client::danger::ServerCertVerifier for Pinned {
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if end_entity.as_ref() == self.certificate.as_ref() {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::UnknownIssuer,
+            ))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        certificate: &rustls::pki_types::CertificateDer<'_>,
+        signature: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            certificate,
+            signature,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        certificate: &rustls::pki_types::CertificateDer<'_>,
+        signature: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            certificate,
+            signature,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
 /// A client of one route service.
 #[derive(Clone)]
 pub struct RouteClient {
@@ -93,9 +156,10 @@ pub struct RouteClient {
 }
 
 impl RouteClient {
-    /// A client of the service at `directory` (`https://host:port`). `extra_root_pem`
-    /// additionally trusts that certificate (a development service's self-signed one).
-    pub fn new(directory: &str, extra_root_pem: Option<&[u8]>) -> Result<Self, String> {
+    /// A client of the service at `directory` (`https://host:port`). With `pinned_pem` it
+    /// trusts exactly that certificate (a development service's self-signed one, as the
+    /// clients pin a zone host's with `--certificate`); otherwise the system's authorities.
+    pub fn new(directory: &str, pinned_pem: Option<&[u8]>) -> Result<Self, String> {
         let base = url::Url::parse(directory)
             .ok()
             .filter(|url| {
@@ -113,11 +177,22 @@ impl RouteClient {
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .https_only(true);
-        if let Some(pem) = extra_root_pem {
-            builder = builder.add_root_certificate(
-                reqwest::Certificate::from_pem(pem)
-                    .map_err(|_| "the route service certificate is not PEM")?,
-            );
+        if let Some(pem) = pinned_pem {
+            use rustls::pki_types::{CertificateDer, pem::PemObject};
+            let certificate = CertificateDer::from_pem_slice(pem)
+                .map_err(|_| "the route service certificate is not PEM")?;
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let mut tls = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
+                .with_safe_default_protocol_versions()
+                .map_err(|error| error.to_string())?
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(Pinned {
+                    certificate,
+                    provider,
+                }))
+                .with_no_client_auth();
+            tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+            builder = builder.tls_backend_preconfigured(tls);
         }
         Ok(Self {
             http: builder

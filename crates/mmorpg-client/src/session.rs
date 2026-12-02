@@ -592,10 +592,32 @@ async fn run_connected_session(
                 return Err(error.into());
             }
             updates.send_replace(NetworkUpdate::Reconnecting);
-            let snapshot = tokio::select! {
+            let resumed = tokio::select! {
                 biased;
                 _ = &mut shutdown => { session.release_character().await?; return Ok(()); },
-                snapshot = session.reconnect() => snapshot?,
+                snapshot = session.reconnect() => snapshot,
+            };
+            let snapshot = match resumed {
+                Ok(snapshot) => snapshot,
+                // A routed session whose host is gone resolves its character's route anew
+                // and claims it there (#1356).
+                Err(_) if session.is_routed() => {
+                    tokio::select! {
+                        biased;
+                        _ = &mut shutdown => return Ok(()),
+                        rejoined = session.rejoin() => rejoined?,
+                    }
+                    loading = crate::shared_assets::Load::idle();
+                    detail_started = false;
+                    detail_pending = false;
+                    announced = false;
+                    last_tick = None;
+                    last_snapshot = Instant::now();
+                    outbox.resume(*input.borrow_and_update());
+                    heartbeat.reset();
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
             loading = crate::shared_assets::Load::idle();
             detail_started = false;
