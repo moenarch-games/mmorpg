@@ -2041,7 +2041,7 @@ fn resolve(base: &str, uri: &str) -> String {
 }
 
 /// A KTX2 image's base level as an RGBA8 PNG.
-fn ktx2_png(bytes: &[u8]) -> Vec<u8> {
+pub fn ktx2_png(bytes: &[u8]) -> Vec<u8> {
     let (width, height, levels) =
         crate::ground::transcode_ktx2(bytes, Some(1)).expect("a bundle KTX2 image transcodes");
     use image::ImageEncoder as _;
@@ -2217,7 +2217,8 @@ fn glb<'a>(
         );
         if let Some(image) = image.as_object_mut() {
             image.remove("uri");
-            if png.is_some() {
+            if png.is_some() || (uri.ends_with(".ktx2") && bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
+            {
                 image.insert("mimeType".into(), "image/png".into());
             }
         }
@@ -2286,7 +2287,6 @@ pub(super) struct Equipment {
 /// moves its item between: [`THROWABLE_BELT_SOCKET`] until the draw, [`THROWABLE_SOCKET`] from
 /// the draw to the release.
 pub(super) struct Throwables {
-    models: [Model; 3],
     hand: (&'static str, three_d_animation::Mat4),
     belt: Option<(&'static str, three_d_animation::Mat4)>,
 }
@@ -2503,10 +2503,6 @@ impl Equipment {
             .iter()
             .any(|sheath| matches!(sheath, Some((1, _))))
             .then(|| Throwables {
-                models: Throwable::ALL.map(|throwable| {
-                    Model::parse(&ranger_model(throwable_file(throwable)), "")
-                        .expect("a bundle item is valid glTF")
-                }),
                 hand: socket(descriptor, THROWABLE_SOCKET),
                 belt: socket_of(descriptor, THROWABLE_BELT_SOCKET),
             });
@@ -2584,7 +2580,17 @@ impl Equipment {
             .iter()
             .position(|&t| t == item)
             .expect("every throwable is listed");
-        throwables.models[index].draws_placed(&format!("{id}-{}", item.name()), held, &[], tint)
+        static MODELS: [OnceLock<Model>; Throwable::ALL.len()] =
+            [const { OnceLock::new() }; Throwable::ALL.len()];
+        let path = throwable_file(item);
+        if MODELS[index].get().is_none() && !ranger_bundle::files().ready(path) {
+            return Vec::new();
+        }
+        MODELS[index]
+            .get_or_init(|| {
+                Model::parse(&ranger_model(path), "").expect("a throwable is valid glTF")
+            })
+            .draws_placed(&format!("{id}-{}", item.name()), held, &[], tint)
     }
 
     /// The socket items of a loadout (asset-tooling #375, #379), as the shared presentation
@@ -2736,7 +2742,9 @@ impl Equipment {
                         .find(|(entry, _)| *entry == id)
                         .map(|&(_, path)| path)
                         .filter(|&path| ranger_bundle::files().contains(path));
-                    legacy.map_or_else(|| Self::of(&[]), |path| Self::of(&[(path, HAIR_SOCKET)]))
+                    legacy
+                        .filter(|path| ranger_bundle::files().ready(path))
+                        .map_or_else(|| Self::of(&[]), |path| Self::of(&[(path, HAIR_SOCKET)]))
                 },
                 Self::on_head_hair,
             );
@@ -2795,10 +2803,10 @@ impl Equipment {
                         tint_materials(residents::look(Figure::Male), entry),
                     ),
                     HairKit::Body => {
-                        if !garments::body_files(figure).base_ready() {
+                        let path = garments::body_hair(figure, entry)?;
+                        if !garments::body_files(figure).ready(path) {
                             return None;
                         }
-                        let path = garments::body_hair(figure, entry)?;
                         let model =
                             Model::parse(&bundle_glb(path, garments::body_files(figure)), "")
                                 .ok()?;
@@ -3128,7 +3136,9 @@ pub(super) fn class_outfit(outfit: Outfit) -> Option<&'static ClassOutfit> {
     if let Some(worn) = slots[index].get() {
         return Some(worn);
     }
-    if !ranger_bundle::files().ready(ranger_bundle::OUTFITS[index].1) {
+    if !(ranger_bundle::files().ready(ranger_bundle::OUTFITS[index].1)
+        & ranger_bundle::files().ready(ranger_bundle::OUTFITS[index].2))
+    {
         return None;
     }
     Some(slots[index].get_or_init(|| {
@@ -3193,6 +3203,10 @@ fn held_outfit(outfit: Outfit) -> &'static ClassOutfit {
 }
 
 /// The plates equipped drops wear (`imported::DROP_ARMOR_OUTFIT`), imported once.
+pub(super) fn drop_plates_ready() -> bool {
+    ranger_bundle::files().ready(ranger_bundle::DROP_ARMOR)
+}
+
 pub(super) fn drop_plates() -> &'static Plates {
     static PLATES: OnceLock<Plates> = OnceLock::new();
     PLATES.get_or_init(|| {
@@ -3401,21 +3415,102 @@ fn source(kind: Kind) -> std::borrow::Cow<'static, [u8]> {
     bundle_glb(path, wild_bundle::files()).into()
 }
 
-/// Whether the figures' base art is at hand (#1470): both Ranger figures' default entries,
-/// descriptors, clip families, armour and items, which the humanoid code reads without asking
-/// entry by entry. Until then every humanoid keeps its procedural model.
-pub(super) fn humanoids_ready() -> bool {
-    // Both are asked for at once.
-    let male = ranger_bundle::files().base_ready();
-    let female = ranger_female_bundle::files().base_ready();
-    male && female
+/// The animation library and descriptors used by a figure's body and outfits.
+pub(super) fn figure_ready(figure: Figure) -> bool {
+    #[cfg(mmorpg_provided_bundles)]
+    thread_local! { static READY: std::cell::Cell<[bool; 2]> = const { std::cell::Cell::new([false; 2]) }; }
+    #[cfg(mmorpg_provided_bundles)]
+    if READY.get()[figure as usize] {
+        return true;
+    }
+    let ready = match figure {
+        Figure::Male => ranger_bundle::files().base_ready(),
+        Figure::Female => ranger_female_bundle::files().base_ready(),
+    };
+    #[cfg(mmorpg_provided_bundles)]
+    if ready {
+        let mut known = READY.get();
+        known[figure as usize] = true;
+        READY.set(known);
+    }
+    ready
+}
+
+/// Request the worn attachments before decoding or caching their loadout.
+pub(super) fn attachments_ready(
+    loadout: Option<Loadout>,
+    hat: Option<Hat>,
+    chore: Option<Chore>,
+) -> bool {
+    // Most frames revisit the same small set of worn combinations. A page keeps every
+    // handed-over file, so a ready combination never needs another bundle search.
+    #[cfg(mmorpg_provided_bundles)]
+    thread_local! {
+        static READY: std::cell::RefCell<std::collections::HashSet<(Option<u8>, Option<u8>, Option<&'static str>)>> =
+            std::cell::RefCell::default();
+    }
+    #[cfg(mmorpg_provided_bundles)]
+    let key = (
+        loadout.map(|loadout| loadout as u8),
+        hat.map(|hat| hat as u8),
+        chore.map(|chore| chore.item),
+    );
+    #[cfg(mmorpg_provided_bundles)]
+    if READY.with_borrow(|known| known.contains(&key)) {
+        return true;
+    }
+    let files = ranger_bundle::files();
+    let mut ready = true;
+    for at in loadout
+        .into_iter()
+        .flat_map(Loadout::attachments)
+        .chain(hat.into_iter().flat_map(Hat::attachments))
+    {
+        ready &= files.ready(equipment_path(at.item));
+    }
+    if let Some(chore) = chore
+        && let Some((_, path)) = ranger_bundle::ENTRIES
+            .iter()
+            .find(|(key, _)| key.strip_suffix("/default") == Some(chore.item))
+    {
+        ready &= files.ready(path);
+    }
+    #[cfg(mmorpg_provided_bundles)]
+    if ready {
+        READY.with_borrow_mut(|known| known.insert(key));
+    }
+    ready
+}
+
+/// The published durations drive the presenter's humanoid playback before a particular body is decoded.
+pub(super) fn ranger_durations() -> Option<impl Iterator<Item = (String, f32)>> {
+    (!ranger_bundle::CLIP_FAMILIES.is_empty()).then(|| {
+        ranger_bundle::CLIP_FAMILIES
+            .iter()
+            .flat_map(|(_, _, clips)| {
+                clips
+                    .iter()
+                    .map(|(name, duration)| ((*name).to_owned(), *duration))
+            })
+    })
+}
+
+pub(super) fn ranger_model_ready() -> bool {
+    figure_ready(Figure::Male) & ranger_bundle::files().ready(ranger_bundle::CHARACTER)
 }
 
 /// Whether [`asset`] can decode `kind` now (#1470): the figures' base for the Ranger, the
 /// beast's own entry otherwise. Until then its units keep their procedural models.
 pub(super) fn asset_ready(kind: Kind) -> bool {
     match kind.wild_key() {
-        None => humanoids_ready(),
+        None if ranger_durations().is_some() => {
+            let files = ranger_bundle::files();
+            files.ready(ranger_bundle::MOTIONS)
+                & files.ready(ranger_bundle::SOCKETS)
+                & files.ready(ranger_bundle::APPEARANCE)
+                & ranger_female_bundle::files().ready(ranger_female_bundle::APPEARANCE)
+        }
+        None => ranger_model_ready(),
         Some(key) => wild_bundle::ENTRIES
             .iter()
             .find(|(entry, _)| *entry == key)

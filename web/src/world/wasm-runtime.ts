@@ -253,6 +253,11 @@ export function entryPreview(characters: LocalCharacters, characterId: string): 
   return { feet: [x!, y!, z!], centreY: centreY!, facing: facing!, tick: BigInt(tick!) };
 }
 
+/** The first player-scoped view of a read-only copy of the selected character's local world. */
+export function entryProjection(characters: LocalCharacters, id: string, classId: number, sex: number, look?: Uint8Array, physique?: Uint16Array): Uint8Array {
+  return generated.entryProjection(characters.entries, id, classId, sex, characters.loadWorld(), look, physique);
+}
+
 /** The committed level of a stored local character, or null if it was never played. */
 export function committedLevel(characters: LocalCharacters, characterId: string): number | null {
   return generated.committedLevel(characters.entries, characterId) ?? null;

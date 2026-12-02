@@ -69,17 +69,11 @@ impl Zone {
 ///
 /// What a zone's first frames cost is decoding: the scene, the kits, the residents' figures and
 /// their textures, each cached for the page's life once decoded, and uploading them. So the
-/// warm-up runs the entry's own code early instead of naming those caches: it builds the scene
-/// the entry will use, then presents a projection of a throwaway zone (what a new character of
-/// the chosen class sees at its spawn) to a presentation nobody sees, one more unit each frame,
-/// and uploads what those frames would draw. A character that enters elsewhere finds the scene
-/// and the shared figures ready and decodes only what is new there. Nothing of the throwaway
-/// zone is shown or kept.
+/// warm-up requests the selected viewer's look, builds the scene and presents its scoped entry
+/// projection to a hidden presentation a unit at a time.
 struct Warm {
+    pieces: std::collections::VecDeque<crate::presentation::ViewerPiece>,
     zone: ZoneId,
-    /// The class and sex of the expected character, as the wire codes them.
-    class: u8,
-    sex: u8,
     step: WarmStep,
     scenery: Option<Scenery>,
     projection: Option<ZoneSnapshot>,
@@ -100,7 +94,6 @@ enum WarmStep {
     /// The scenery's terrain grid, which it keeps: about a third of the scene's build.
     Grid,
     Scene,
-    Projection,
     /// The piece of the process-wide presentation data to decode next
     /// (`crate::presentation::warm`).
     Data(usize),
@@ -117,6 +110,8 @@ pub struct WarmStatus {
     /// Main-thread milliseconds it took so far, its longest single piece, and the pieces run.
     pub ms: f64,
     pub longest_ms: f64,
+    /// Longest animation-frame slice decoding one piece of the selected viewer's outfit.
+    pub viewer_decode_ms: f64,
     pub pieces: u32,
 }
 
@@ -303,25 +298,28 @@ impl PageWorld {
         Ok(built)
     }
 
-    /// Starts preparing `zone` for a character of `class` and `sex` (their wire codes) before
-    /// it is entered; [`Self::warm_step`] and the animation frames then do the work. Ignored
-    /// while a zone is entered or a warm-up already ran.
-    pub fn warm(&mut self, zone: ZoneId, class: u8, sex: u8) {
-        if self.zone.is_some() || self.status.warm.state != 0 {
-            return;
+    /// Replaces the selection warm-up with a read-only projection of the selected character.
+    pub fn warm(&mut self, projection: ZoneSnapshot) -> Result<(), ClientError> {
+        Self::content(&projection)?;
+        if self.zone.is_some() {
+            return Ok(());
         }
-        self.status.warm.state = 1;
+        let pieces = crate::presentation::request_viewer_art(&projection, self.headwear.as_deref());
+        self.status.warm = WarmStatus {
+            state: 1,
+            ..WarmStatus::default()
+        };
         self.warm = Some(Warm {
-            zone,
-            class,
-            sex,
+            pieces,
+            zone: projection.zone_id,
             step: WarmStep::Scenery,
             scenery: None,
-            projection: None,
+            projection: Some(projection),
             shown: 0,
             presentation: None,
             waited_at: None,
         });
+        Ok(())
     }
 
     /// Runs the warm-up's next piece that needs no device. Returns whether another call has
@@ -365,15 +363,8 @@ impl PageWorld {
                         world,
                     });
                 }
-                warm.step = WarmStep::Projection;
+                warm.step = WarmStep::Data(0);
                 Ok(true)
-            }
-            WarmStep::Projection => {
-                Self::spawn_projection(warm.zone, warm.class, warm.sex).map(|projection| {
-                    warm.projection = Some(projection);
-                    warm.step = WarmStep::Data(0);
-                    true
-                })
             }
             WarmStep::Data(piece) => {
                 crate::presentation::warm(piece);
@@ -391,7 +382,8 @@ impl PageWorld {
                     content_for_zone(scene.id),
                     began,
                 )
-                .map(|presentation| {
+                .map(|mut presentation| {
+                    let _ = presentation.set_headwear(self.headwear.as_deref());
                     warm.presentation = Some(presentation);
                     warm.step = WarmStep::Frames;
                     false
@@ -408,22 +400,6 @@ impl PageWorld {
         outcome
     }
 
-    /// What a new character of `class` and `sex` sees when it enters `zone`: the first
-    /// projection of a zone built for this alone and dropped again.
-    fn spawn_projection(zone: ZoneId, class: u8, sex: u8) -> Result<ZoneSnapshot, ClientError> {
-        const VISITOR: u32 = 1;
-        let mut simulation =
-            mmorpg_core::ZoneSimulation::with_content(zone, content_for_zone(zone))?;
-        simulation.add_player(VISITOR)?;
-        simulation.apply_command(
-            VISITOR,
-            1,
-            mmorpg_core::ZoneCommand::ChooseClass { class, sex },
-        )?;
-        simulation.advance_tick()?;
-        Ok(simulation.snapshot_for_player(VISITOR)?)
-    }
-
     /// Counts one piece of the warm-up that began at `began`.
     fn warmed(status: &mut WarmStatus, began: Instant) {
         let ms = ms_since(began);
@@ -436,6 +412,20 @@ impl PageWorld {
     /// projection, so each frame decodes at most that unit's figure, and uploads a slice of
     /// what the frame would draw. Nothing is drawn.
     fn warm_frame(&mut self, state: &mut OnDevice) {
+        if let Some(warm) = &mut self.warm
+            && let Some(piece) = warm.pieces.front()
+        {
+            let began = Instant::now();
+            if piece.prepare() {
+                self.status.warm.viewer_decode_ms = self
+                    .status
+                    .warm
+                    .viewer_decode_ms
+                    .max(began.elapsed().as_secs_f64() * 1000.);
+                warm.pieces.pop_front();
+            }
+            return;
+        }
         let (Some(warm), Some(scene)) = (&mut self.warm, &self.scene) else {
             return;
         };

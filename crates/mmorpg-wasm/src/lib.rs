@@ -233,6 +233,46 @@ pub fn entry_preview(
     ])
 }
 
+/// A read-only preview of the selected local character's entry. Resume a throwaway copy of
+/// the world and admit the saved record there, so the renderer receives the same scoped view
+/// (equipment, look and nearby units included) without taking a lease or writing storage.
+#[wasm_bindgen(js_name = entryProjection)]
+pub fn entry_projection(
+    entries: &CharacterEntries,
+    character: &str,
+    class: u8,
+    sex: u8,
+    checkpoint: Option<Vec<u8>>,
+    look: Option<Vec<u8>>,
+    physique_values: Option<Vec<u16>>,
+) -> Result<Vec<u8>, JsError> {
+    let id = character_id(character)?;
+    let saved = store(entries)
+        .committed(&id)
+        .map_err(|error| JsError::new(&error.to_string()))?;
+    let choice = PlayerClass::from_code(class)
+        .zip(Sex::from_code(sex))
+        .map(|(class, sex)| ClassChoice { class, sex })
+        .ok_or_else(|| JsError::new("invalid preview class"))?;
+    let look = match look {
+        Some(bytes) => appearance(&bytes)?,
+        None => mmorpg_core::Appearance::DEFAULT.with_physique(
+            physique_values
+                .as_deref()
+                .map(physique)
+                .transpose()?
+                .unwrap_or(mmorpg_core::Physique::NEUTRAL),
+        ),
+    };
+    host::LocalZoneHost::entry_preview(
+        checkpoint.as_deref(),
+        saved.map(|saved| saved.record),
+        choice,
+        look,
+    )
+    .map_err(js_error)
+}
+
 /// The physique layout (#634, #1370) for the picker, as JSON: the fixed-point scale and neutral
 /// value and the eleven values in canonical order (`key`, `cosmetic`). Only the cosmetic morphs
 /// are player choices; the retired ones are held neutral. All of it is `mmorpg-core`'s; the page

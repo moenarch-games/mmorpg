@@ -148,7 +148,7 @@ fn body(figure: Figure) -> Option<&'static Model> {
     // A page fetches a body once a player needs it (#1470): until then there is none to wear.
     if BODIES[figure_index(figure)].get().is_none()
         && !bundle(figure).body.is_empty()
-        && !body_files(figure).base_ready()
+        && !body_files(figure).ready(bundle(figure).body)
     {
         return None;
     }
@@ -203,7 +203,7 @@ fn material_image(
     type Images = HashMap<(Figure, String), Option<&'static gltf::image::Data>>;
     static DOCUMENTS: OnceLock<Mutex<Documents>> = OnceLock::new();
     static IMAGES: OnceLock<Mutex<Images>> = OnceLock::new();
-    if path.is_empty() || !body_files(figure).base_ready() {
+    if path.is_empty() || !body_files(figure).ready(path) {
         return None;
     }
     *IMAGES
@@ -239,6 +239,12 @@ fn material_image(
 fn head_skin(
     look: &PlayerLook,
 ) -> Option<(&'static str, &'static str, &'static gltf::image::Data)> {
+    let (material, painted) = head_material(look)?;
+    let image = material_image(look.figure, bundle(look.figure).head_skin, painted)?;
+    Some((material, painted, image))
+}
+
+fn head_material(look: &PlayerLook) -> Option<(&'static str, &'static str)> {
     let descriptor = descriptor(look.figure);
     let skins = &descriptor["headSkins"];
     let shade = if look.stubble() {
@@ -254,8 +260,7 @@ fn head_skin(
         .as_str()?;
     let age = face::age_skin(descriptor, look.detail.age);
     let painted = face::head_skin(descriptor, skin, age, shade)?;
-    let image = material_image(look.figure, bundle(look.figure).head_skin, painted)?;
-    Some((skins["material"].as_str()?, painted, image))
+    Some((skins["material"].as_str()?, painted))
 }
 
 /// `body` shaped and coloured for `look` (#1371, #1373, #1372): the face options, face controls,
@@ -585,6 +590,96 @@ fn garment_ready(key: &str, variant: &str) -> bool {
         .is_none_or(|(_, path)| clothing_bundle::files().ready(path))
 }
 
+/// A reusable component of the viewer's outfit, decoded into the ordinary model cache in
+/// its own animation frame while static art is still transferring.
+#[cfg(target_arch = "wasm32")]
+pub(crate) enum ViewerPiece {
+    Body(Figure),
+    Garment(String, String),
+    Layers(String),
+}
+
+#[cfg(target_arch = "wasm32")]
+impl ViewerPiece {
+    pub(crate) fn prepare(&self) -> bool {
+        crate::bundled::attempt(|| match self {
+            Self::Body(figure) => {
+                if super::figure_ready(*figure) {
+                    let _ = body(*figure);
+                }
+            }
+            Self::Garment(entry, variant) => {
+                let _ = garment(entry, variant);
+            }
+            Self::Layers(family) => {
+                if let Some(library) = library() {
+                    let _ = layers(library, family);
+                }
+            }
+        })
+        .1
+    }
+}
+
+/// Ask for a viewer's fitted wardrobe without decoding a model. The same resolved zones
+/// name the texture families the eventual merge will draw.
+#[cfg(target_arch = "wasm32")]
+pub(in crate::presentation) fn request(
+    outfit: &super::Outfit,
+    hat: Option<Hat>,
+    look: &PlayerLook,
+    pieces: &mut std::collections::VecDeque<ViewerPiece>,
+) {
+    let Some(library) = library() else { return };
+    let figure = bundle(look.figure);
+    let files = (figure.files)();
+    let _ = files.ready(figure.body);
+    pieces.push_back(ViewerPiece::Body(look.figure));
+    let descriptor = descriptor(look.figure);
+    if head_material(look).is_some() {
+        let _ = files.ready(figure.head_skin);
+    }
+    if face::iris(descriptor, look.detail.iris).is_some()
+        || !face::overlays(descriptor, &look.detail).is_empty()
+    {
+        let _ = files.ready(figure.complexion);
+    }
+    let Some(worn) =
+        garments::items::player_wardrobe(Some(outfit.class), outfit.drops(), Some(hat))
+    else {
+        return;
+    };
+    let Ok(resolved) =
+        garments::resolve(library, look.figure, &worn, &look.build_weights(descriptor))
+    else {
+        return;
+    };
+    let mut families = std::collections::BTreeSet::new();
+    for garment in &resolved.garments {
+        pieces.push_back(ViewerPiece::Garment(
+            garment.entry.clone(),
+            garment.variant.clone(),
+        ));
+        let _ = garment_ready(&garment.entry, &garment.variant);
+        for zone in &garment.zones {
+            if families.insert(&zone.family)
+                && let Some(family) = library.family(&zone.family)
+            {
+                pieces.push_back(ViewerPiece::Layers(zone.family.clone()));
+                let _ = garment_ready(&family.entry, &family.variant);
+            }
+        }
+    }
+    if !resolved.forces_off.iter().any(|part| part == "hair")
+        && !matches!(hat, Some(Hat::Hood | Hat::Cap | Hat::Helm))
+    {
+        super::residents::request_hair(look);
+    }
+    if let Some(beard) = look.beard_entry() {
+        super::residents::request_kit_piece(beard, "default");
+    }
+}
+
 /// Resolves and merges (or finds in the cache) the look [`dressed`] asks for.
 fn dress(
     class: Option<PlayerClass>,
@@ -593,7 +688,7 @@ fn dress(
     look: &PlayerLook,
 ) -> Option<Dressed> {
     let library = library()?;
-    let body = body(look.figure)?;
+    let body = body(look.figure);
     let worn = garments::items::player_wardrobe(class, drops.into_iter().flatten(), hat)?;
     // The garments take the body's build morphs (bust, glutes); the face is the body's own.
     let build = look.build_weights(descriptor(look.figure));
@@ -607,6 +702,7 @@ fn dress(
     for worn in &resolved.garments {
         at_hand &= garment_ready(&worn.entry, &worn.variant);
     }
+    let body = body?;
     if !at_hand {
         return None;
     }
@@ -642,7 +738,7 @@ fn dress(
             {
                 return Err(());
             }
-            let mut model = shaped(body, look);
+            let mut model = crate::bundled::whole(|| shaped(body, look)).ok_or(())?;
             model.primitives.retain(|primitive| {
                 primitive
                     .node

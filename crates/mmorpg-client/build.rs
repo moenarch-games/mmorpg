@@ -108,60 +108,46 @@ enum Art {
     },
 }
 
-/// A figure's art (`imported::Figure`, with the `equipment`): optional, each entry with its
-/// files and textures. Its base is what the humanoid code reads without asking per entry: every
-/// listed file but those only an outfit variant of the figure reads, which the residents and
-/// class outfits ask for one by one, and but the one-file clip library where the clip families
-/// replace it.
-fn figure_art(figure: &Downloads, equipment: &Downloads, files: &[String]) -> Art {
-    let closure = |source: &Downloads, entry: &serde_json::Value| -> Vec<String> {
-        ["files", "textures"]
-            .iter()
-            .flat_map(|list| entry[*list].as_array().into_iter().flatten())
-            .filter_map(serde_json::Value::as_str)
-            .map(|name| format!("{}/{name}", source.directory))
-            .collect()
-    };
-    let variant = |entry: &serde_json::Value| {
-        entry["key"] == figure.directory.as_str() && entry["variant"] != "default"
-    };
+/// A figure's shared descriptors and animation library, and the files of each worn entry.
+fn figure_art(figure: &Downloads, equipment: &Downloads) -> Art {
     let mut closures = Vec::new();
-    let mut kept = std::collections::BTreeSet::new();
-    let mut variants = std::collections::BTreeSet::new();
-    for (source, entry) in figure
-        .entries
-        .iter()
-        .map(|entry| (figure, entry))
-        .chain(equipment.entries.iter().map(|entry| (equipment, entry)))
-    {
-        let files = closure(source, entry);
-        if std::ptr::eq(source, figure) && variant(entry) {
-            variants.extend(files.iter().cloned());
-        } else {
-            kept.extend(files.iter().cloned());
+    for source in [figure, equipment] {
+        for entry in &source.entries {
+            let paths = ["files", "textures"]
+                .iter()
+                .flat_map(|list| entry[*list].as_array().into_iter().flatten())
+                .filter_map(serde_json::Value::as_str)
+                .map(|name| format!("{}/{name}", source.directory))
+                .collect();
+            closures.push((source.file(entry, ".gltf"), paths));
         }
-        closures.push((source.file(entry, ".gltf"), files));
     }
-    let whole_clips: std::collections::BTreeSet<String> = if figure.families.is_empty() {
-        std::collections::BTreeSet::new()
+    let entry = figure
+        .entry(&figure.directory, "default")
+        .expect("the default figure");
+    let mut base: Vec<_> = [
+        ".humanoid-appearance.json",
+        ".humanoid-sockets.json",
+        ".humanoid-clips.json",
+    ]
+    .map(|suffix| figure.file(entry, suffix))
+    .into();
+    if figure.families.is_empty() {
+        base.push(format!(
+            "{}/{}",
+            figure.directory,
+            entry["clips"].as_str().expect("shared clips")
+        ));
     } else {
-        figure
-            .entries
-            .iter()
-            .filter_map(|entry| entry["clips"].as_str())
-            .map(|name| format!("{}/{name}", figure.directory))
-            .collect()
-    };
-    let base: std::collections::BTreeSet<String> = files
-        .iter()
-        .filter(|file| !whole_clips.contains(*file))
-        .filter(|file| kept.contains(*file) || !variants.contains(*file))
-        .cloned()
-        .collect();
-    Art::Optional {
-        closures,
-        base: base.into_iter().collect(),
+        base.extend(figure.families.iter().map(|family| {
+            format!(
+                "{}/{}",
+                figure.directory,
+                family["file"].as_str().expect("a clip family file")
+            )
+        }));
     }
+    Art::Optional { closures, base }
 }
 
 fn main() {
@@ -242,13 +228,13 @@ fn main() {
     }
     code.push_str("];\n");
     let files = [male.files(), equipment.files()].concat();
-    let art = figure_art(&male, &equipment, &files);
+    let art = figure_art(&male, &equipment);
     write("ranger_bundle.rs", &characters, code, files, art);
     // The female figure (#493): Tanner Hilda Brook's outfit, armour and hair.
     let female = Downloads::read(&characters, FEMALE);
     let (code, _) = figure(&female, &equipment);
     let files = [female.files(), equipment.files()].concat();
-    let art = figure_art(&female, &equipment, &files);
+    let art = figure_art(&female, &equipment);
     write("ranger_female_bundle.rs", &characters, code, files, art);
     // The Redbrand faction kit (#675): every entry and its descriptor. Optional: without it the
     // bandits keep the soldier's outfit.
@@ -530,23 +516,28 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
     let head_skin = body.entry("skin.head", "default");
     // The complexion's irises and overlays (#1372), when the body publishes them.
     let complexion = body.entry("skin.complexion", "default");
-    let files: Vec<String> = std::iter::once(entry)
+    let closures: Vec<_> = std::iter::once(entry)
         .chain(hair.iter().copied())
         .chain(head_skin)
         .chain(complexion)
-        .flat_map(|entry| {
-            ["files", "textures"]
+        .map(|entry| {
+            let paths: Vec<_> = ["files", "textures"]
                 .iter()
                 .flat_map(|list| entry[*list].as_array().into_iter().flatten())
+                .filter_map(serde_json::Value::as_str)
+                .filter(|name| !name.ends_with(".json"))
+                .map(|name| format!("{key}/{name}"))
+                .collect();
+            (body.file(entry, ".gltf"), paths)
         })
-        .filter_map(serde_json::Value::as_str)
-        .filter(|name| !name.ends_with(".json"))
-        .map(|name| format!("{key}/{name}"))
         .collect();
-    // A player's body is read whole once a player needs it (#1470): its entries share one base.
+    let files = closures
+        .iter()
+        .flat_map(|(_, paths)| paths.iter().cloned())
+        .collect();
     let art = Art::Optional {
-        closures: Vec::new(),
-        base: files.clone(),
+        closures,
+        base: Vec::new(),
     };
     let path = body.gltf(key, "default");
     let hair: String = hair

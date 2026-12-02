@@ -459,6 +459,38 @@ impl LocalZoneHost {
         })
     }
 
+    /// Rehearses a local entry on a private copy without acquiring a lease or writing storage.
+    /// Restore the same checkpoint the real entry can use, and project only the viewer's sheet.
+    pub fn entry_preview(
+        checkpoint: Option<&[u8]>,
+        record: Option<mmorpg_core::CharacterRecord>,
+        class: ClassChoice,
+        look: Appearance,
+    ) -> Result<Vec<u8>, LocalZoneError> {
+        const VIEWER: PlayerId = 1;
+        let mut host = checkpoint
+            .and_then(|bytes| Self::from_world_checkpoint(bytes).ok())
+            .map_or_else(Self::new, Ok)?;
+        match record {
+            Some(mut record) => {
+                if let Some(migrated) = migrated_look(&record.appearance, look) {
+                    record.customize_appearance(migrated);
+                }
+                host.zone.admit_character(VIEWER, &record)
+            }
+            None => host
+                .zone
+                .create_character(VIEWER, class)
+                .and_then(|()| host.zone.customize_appearance(VIEWER, look)),
+        }
+        .map_err(LocalZoneError::Zone)?;
+        let projection = host
+            .zone
+            .snapshot_for_player(VIEWER)
+            .map_err(LocalZoneError::Zone)?;
+        mmorpg_protocol::encode_complete_snapshot(&projection).map_err(LocalZoneError::Command)
+    }
+
     /// The world without its players, as canonical snapshot bytes (#40,
     /// Atlas 3.3.7): characters persist in their own records, the world in
     /// this checkpoint. Players depart the snapshot exactly as a departing player
@@ -869,6 +901,22 @@ pub fn migrate_stored_look<B: EntryBackend>(
     saved: Appearance,
     holder: LeaseHolder,
 ) -> Result<bool, LocalZoneError> {
+    let held = store
+        .committed(character_id)
+        .map_err(LocalZoneError::Store)?;
+    let Some(migrated) =
+        held.and_then(|committed| migrated_look(&committed.record.appearance, saved))
+    else {
+        return Ok(false);
+    };
+    edit_stored(store, character_id, holder, |record| {
+        record.customize_appearance(migrated);
+        true
+    })
+}
+
+/// A pre-durable look supplies hair and face only when the stored record has never chosen them.
+fn migrated_look(stored: &Appearance, saved: Appearance) -> Option<Appearance> {
     // Everything but the physique (which the record keeps) at its default.
     let unchosen = |look: &Appearance| {
         Appearance {
@@ -876,22 +924,9 @@ pub fn migrate_stored_look<B: EntryBackend>(
             ..*look
         } == Appearance::DEFAULT
     };
-    if unchosen(&saved) {
-        return Ok(false);
-    }
-    let held = store
-        .committed(character_id)
-        .map_err(LocalZoneError::Store)?;
-    if held.is_none_or(|committed| !unchosen(&committed.record.appearance)) {
-        return Ok(false);
-    }
-    edit_stored(store, character_id, holder, |record| {
-        let migrated = Appearance {
-            physique: record.appearance.physique,
-            ..saved
-        };
-        record.customize_appearance(migrated);
-        true
+    (!unchosen(&saved) && unchosen(stored)).then_some(Appearance {
+        physique: stored.physique,
+        ..saved
     })
 }
 
@@ -1357,6 +1392,38 @@ mod tests {
                     }
                 ))
         );
+    }
+
+    #[test]
+    fn selection_preview_uses_the_saved_position_class_and_look() {
+        let mut host = LocalZoneHost::new().unwrap();
+        let viewer = host.join_as(0, 1).unwrap();
+        host.tick().unwrap();
+        let checkpoint = host.world_checkpoint().unwrap();
+        let mut record = host
+            .zone
+            .capture_character(viewer, CharacterId::new("selected").unwrap())
+            .unwrap();
+        record.location.position[0] += 500;
+        record.location.facing = 12345;
+        record.appearance.hair = mmorpg_core::HairStyle::Bald;
+        let other = ClassChoice {
+            class: mmorpg_core::PlayerClass::Ranger,
+            sex: mmorpg_core::Sex::Female,
+        };
+        let bytes = LocalZoneHost::entry_preview(
+            Some(&checkpoint),
+            Some(record.clone()),
+            other,
+            Appearance::DEFAULT,
+        )
+        .unwrap();
+        let preview = mmorpg_protocol::decode_complete_snapshot(&bytes).unwrap();
+        assert_eq!(preview.tick, host.current_tick());
+        assert_eq!(preview.viewer.class, Some(record.class));
+        assert_eq!(preview.entities[0].position, record.location.position);
+        assert_eq!(preview.entities[0].facing, record.location.facing);
+        assert_eq!(preview.looks[0].look.hair, mmorpg_core::HairStyle::Bald);
     }
 
     #[test]

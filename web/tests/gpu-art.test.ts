@@ -70,6 +70,22 @@ describe("the WebGPU world's art files (#1470)", () => {
     expect(net.requested.slice(8)).toEqual(["/scenery/8.bin", "/scenery/9.bin", "/scenery/10.bin", "/scenery/11.bin", "/characters/hat.gltf"]);
   });
 
+  test("a selected viewer shares the essential fetch slots and precedes other units", async () => {
+    const essential = Array.from({ length: 16 }, (_, index) => `scenery/${index}`);
+    const module = moduleWith(essential);
+    const net = network();
+    const art = new GpuArt(module, "/", net.fetch);
+    module.ask("npc");
+    art.collect();
+    module.ask(...["body", "plate", "hair", "sword", "shield"]);
+    art.collect(true);
+    for (const path of essential.slice(0, 5)) { await net.arrive(`/${path}`); }
+    expect(net.requested.slice(8)).toEqual(["/body", "/plate", "/hair", "/sword", "/scenery/8"]);
+    await net.arrive("/body", 17);
+    expect(net.requested.at(-1)).toBe("/shield");
+    expect(art.progress.viewerBytes).toBe(17);
+  });
+
   test("an asked file that failed is given back after a wait, a longer one each time", async () => {
     const module = moduleWith([]);
     const net = network();

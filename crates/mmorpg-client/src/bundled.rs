@@ -27,7 +27,7 @@ pub struct Art {
     /// and its textures.
     pub closures: &'static [(&'static str, &'static [&'static str])],
     /// The bundle paths code reads without asking per entry, once [`Files::base_ready`]
-    /// answered yes: a figure's default entry, descriptors, clips and small items.
+    /// answered yes: a figure's descriptors and shared animation clips.
     pub base: &'static [&'static str],
 }
 
