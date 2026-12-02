@@ -8,6 +8,7 @@
 use strum::VariantArray;
 mod ability_art;
 pub mod bindings;
+pub mod creator;
 pub mod minimap;
 pub mod overlay;
 mod panels;
@@ -55,12 +56,13 @@ pub enum UiIntent {
     Talk,
     /// Close the NPC context.
     CloseContext,
-    /// The chosen class, sex and local headwear to enter the world with.
+    /// The chosen class, sex, local headwear and durable look to enter the world with.
     ChooseCharacter(
         String,
         PlayerClass,
         Sex,
         Headwear,
+        Box<mmorpg_core::Appearance>,
         bool,
         Option<mmorpg_game_server::invitation::JoinInvite>,
     ),
@@ -121,6 +123,10 @@ pub struct UiFrame<'a> {
 pub struct CharacterPreview {
     pub choice: mmorpg_core::ClassChoice,
     pub headwear: Headwear,
+    /// The look being edited (#1374).
+    pub look: mmorpg_core::Appearance,
+    /// How the stage camera frames the figure while an editor group is open.
+    pub framing: mmorpg_client_model::creator::Framing,
     /// Turntable rotation away from facing the camera.
     pub degrees: f32,
 }
@@ -128,7 +134,7 @@ pub struct CharacterPreview {
 /// The browser's turntable step (`TURN_STEP_DEGREES`).
 const TURN_STEP_DEGREES: f32 = 15.0;
 
-/// The local character roster window (#183): pick, create, re-hat or delete
+/// The local character roster window (#183): pick, create, re-hat, reshape (#1374) or delete
 /// a locally kept character, previewed on a turntable.
 struct RosterWindow {
     roster: Roster,
@@ -144,6 +150,15 @@ struct RosterWindow {
     degrees: f32,
     confirm_delete: bool,
     name_focused: bool,
+    /// The look being edited (#1374): of the selected character, or of the draft.
+    look: mmorpg_client_model::creator::LookSession,
+    /// Whose look [`Self::look`] is: a character ID, `None` for the draft.
+    look_of: Option<String>,
+    /// The draft's look, kept while another character is selected.
+    draft_look: mmorpg_core::Appearance,
+    editor: creator::Editor,
+    /// What the last appearance change did.
+    look_status: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -247,6 +262,13 @@ impl GameUi {
                 degrees: 0.0,
                 confirm_delete: false,
                 name_focused: false,
+                look: mmorpg_client_model::creator::LookSession::new(
+                    mmorpg_core::Appearance::DEFAULT,
+                ),
+                look_of: None,
+                draft_look: mmorpg_core::Appearance::DEFAULT,
+                editor: creator::Editor::default(),
+                look_status: None,
             },
             character_name: None,
             floating: world_labels::FloatingTexts::default(),
@@ -281,18 +303,82 @@ impl GameUi {
     #[must_use]
     pub fn preview(&self) -> CharacterPreview {
         let window = &self.roster;
-        let (class, sex, headwear) = match window
+        let (class, sex, headwear, look) = match window
             .selected
             .and_then(|index| window.roster.characters.get(index))
         {
-            Some(character) => (character.class, character.sex, character.headwear),
-            None => (window.class, window.sex, window.headwear),
+            Some(character) => (
+                character.class,
+                character.sex,
+                character.headwear,
+                if window.look_of.as_ref() == Some(&character.id) {
+                    window.look.look()
+                } else {
+                    character.look
+                },
+            ),
+            None => (
+                window.class,
+                window.sex,
+                window.headwear,
+                if window.look_of.is_none() {
+                    window.look.look()
+                } else {
+                    window.draft_look
+                },
+            ),
         };
         CharacterPreview {
             choice: mmorpg_core::ClassChoice { class, sex },
-            headwear,
+            // A face close-up shows the face bare-headed; the chosen headwear is kept.
+            headwear: match window.editor.framing {
+                mmorpg_client_model::creator::Framing::Face => Headwear::NoHat,
+                mmorpg_client_model::creator::Framing::FullBody => headwear,
+            },
             degrees: window.degrees,
+            look,
+            framing: window.editor.framing,
         }
+    }
+
+    /// Opens the appearance editor's `group` for evidence (#1374): on the female (`female`) or
+    /// male (`male`) roster character with `look` saved, or on the creation draft (`new`, a
+    /// female Ranger) wearing it.
+    #[cfg(test)]
+    pub(crate) fn show_creator_evidence(
+        &mut self,
+        who: &str,
+        group: mmorpg_client_model::creator::CreatorGroup,
+        look: mmorpg_core::Appearance,
+    ) {
+        let window = &mut self.roster;
+        let sex = if who == "male" {
+            Sex::Male
+        } else {
+            Sex::Female
+        };
+        window.selected = window
+            .roster
+            .characters
+            .iter()
+            .position(|character| character.sex == sex);
+        if who == "new" {
+            window.selected = None;
+            window.class = PlayerClass::Ranger;
+            window.sex = Sex::Female;
+            window.name = "Wren".to_owned();
+            window.look = mmorpg_client_model::creator::LookSession::new(look);
+            window.look_of = None;
+        } else if let Some(index) = window.selected {
+            window.roster.set_look(index, look).unwrap();
+        }
+        if group == mmorpg_client_model::creator::CreatorGroup::Hair {
+            match window.selected {
+                Some(index) => window.roster.set_headwear(index, Headwear::NoHat).unwrap(),
+                None => window.headwear = Headwear::NoHat,
+            }
+        }
+        window.editor.select(group);
     }
 
     /// A new connection epoch: sheets and pending interface choices restart.
@@ -595,141 +681,30 @@ impl GameUi {
         let mut entered = None;
         let mut host_local = false;
         let mut join_invitation = None;
+        // The look being edited follows the selection: a character's saved look, or the draft's.
+        let shown = window
+            .selected
+            .and_then(|index| window.roster.characters.get(index))
+            .map(|character| (character.id.clone(), character.look));
+        if shown.as_ref().map(|(id, _)| id) != window.look_of.as_ref() {
+            if window.look_of.is_none() {
+                window.draft_look = window.look.look();
+            }
+            let look = shown.as_ref().map_or(window.draft_look, |(_, look)| *look);
+            window.look = mmorpg_client_model::creator::LookSession::new(look);
+            window.look_of = shown.map(|(id, _)| id);
+            window.look_status = None;
+        }
+        let height = (ctx.content_rect().height() - 2.0 * margin - 24.0).max(240.0);
         egui::Area::new(egui::Id::unique("selection-sidebar"))
             .anchor(Align2::RIGHT_TOP, Vec2::new(-margin, margin))
             .show(ctx, |ui| {
                 theme::panel().show(ui, |ui| {
-                    ui.set_width(320.0);
-                    if let Some(problem) = &window.problem {
-                        ui.colored_label(theme::color(theme.color.danger), problem);
-                    }
-                    ui.label(theme::heading("Characters", theme.text.heading));
-                    let full = window.roster.characters.len() >= MAX_CHARACTERS;
-                    for (index, character) in window.roster.characters.iter().enumerate() {
-                        let selected = window.selected == Some(index);
-                        let text = RichText::new(format!(
-                            "{}\n{}",
-                            character.name,
-                            character_line(character.class, character.sex)
-                        ));
-                        let row = egui::Button::selectable(selected, text)
-                            .min_size(Vec2::new(ui.available_width(), 44.0));
-                        if ui.add(row).clicked() {
-                            window.selected = Some(index);
-                            window.confirm_delete = false;
-                        }
-                    }
-                    let create =
-                        egui::Button::selectable(window.selected.is_none(), "+  Create character")
-                            .min_size(Vec2::new(ui.available_width(), 36.0));
-                    if ui.add_enabled(!full, create).clicked() {
-                        window.selected = None;
-                    }
-                    ui.label(theme::muted(format!(
-                        "{} / {MAX_CHARACTERS} local characters",
-                        window.roster.characters.len()
-                    )));
-                    ui.separator();
-                    window.name_focused = false;
-                    match window.selected {
-                        Some(index) if index < window.roster.characters.len() => {
-                            let character = window.roster.characters[index].clone();
-                            ui.label(theme::heading("Appearance", theme.text.heading));
-                            ui.label(theme::muted("Headwear"));
-                            ui.horizontal_wrapped(|ui| {
-                                for &hat in Headwear::VARIANTS {
-                                    if ui
-                                        .selectable_label(character.headwear == hat, hat.title())
-                                        .clicked()
-                                        && hat != character.headwear
-                                        && let Err(problem) = window.roster.set_headwear(index, hat)
-                                    {
-                                        window.problem = Some(problem);
-                                    }
-                                }
-                            });
-                            ui.add_space(theme.space.sm);
-                            let delete = if window.confirm_delete {
-                                "Confirm delete"
-                            } else {
-                                "Delete character"
-                            };
-                            if ui.button(delete).clicked() {
-                                if window.confirm_delete {
-                                    match window.roster.delete(index) {
-                                        Ok(()) => {
-                                            window.selected =
-                                                (!window.roster.characters.is_empty()).then_some(0);
-                                        }
-                                        Err(problem) => window.problem = Some(problem),
-                                    }
-                                    window.confirm_delete = false;
-                                } else {
-                                    window.confirm_delete = true;
-                                }
-                            }
-                        }
-                        _ => {
-                            window.selected = None;
-                            ui.label(theme::heading("Create character", theme.text.heading));
-                            ui.label(theme::muted("Name"));
-                            let edit = ui.add(
-                                egui::TextEdit::singleline(&mut window.name)
-                                    .hint_text("2–24 letters")
-                                    .char_limit(48)
-                                    .desired_width(f32::INFINITY),
-                            );
-                            window.name_focused = edit.has_focus();
-                            ui.label(theme::muted("Class"));
-                            ui.horizontal_wrapped(|ui| {
-                                for &class in PlayerClass::VARIANTS {
-                                    if ui
-                                        .selectable_value(
-                                            &mut window.class,
-                                            class,
-                                            front_end::class_card(class).name,
-                                        )
-                                        .clicked()
-                                    {
-                                        window.headwear = Headwear::for_class(class);
-                                    }
-                                }
-                            });
-                            ui.label(theme::muted(
-                                front_end::class_card(window.class).description,
-                            ));
-                            ui.label(theme::muted("Body"));
-                            ui.horizontal(|ui| {
-                                ui.selectable_value(&mut window.sex, Sex::Female, "Female");
-                                ui.selectable_value(&mut window.sex, Sex::Male, "Male");
-                            });
-                            ui.label(theme::muted("Headwear"));
-                            ui.horizontal_wrapped(|ui| {
-                                for &hat in Headwear::VARIANTS {
-                                    ui.selectable_value(&mut window.headwear, hat, hat.title());
-                                }
-                            });
-                            ui.add_space(theme.space.sm);
-                            if ui
-                                .add_enabled(!full, egui::Button::new("Create character"))
-                                .clicked()
-                            {
-                                match window.roster.create(
-                                    &window.name,
-                                    window.class,
-                                    window.sex,
-                                    window.headwear,
-                                ) {
-                                    Ok(index) => {
-                                        window.selected = Some(index);
-                                        window.name.clear();
-                                        window.problem = None;
-                                    }
-                                    Err(problem) => window.problem = Some(problem),
-                                }
-                            }
-                        }
-                    }
+                    ui.set_width(340.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(height)
+                        .min_scrolled_height(height)
+                        .show(ui, |ui| character_sidebar(ui, window));
                 });
             });
 
@@ -813,6 +788,7 @@ impl GameUi {
                 character.class,
                 character.sex,
                 character.headwear,
+                Box::new(character.look),
                 host_local,
                 join_invitation,
             ));
@@ -1187,6 +1163,188 @@ impl GameUi {
 }
 
 /// A roster row's second line, as the browser's: level, class, body and home.
+/// The selection screen's sidebar: the local roster, then the selected character's appearance
+/// editor or the creation form with the draft's (#183, #1374).
+fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow) {
+    let theme = theme::shared();
+    if let Some(problem) = &window.problem {
+        ui.colored_label(theme::color(theme.color.danger), problem);
+    }
+    ui.label(theme::heading("Characters", theme.text.heading));
+    let full = window.roster.characters.len() >= MAX_CHARACTERS;
+    for (index, character) in window.roster.characters.iter().enumerate() {
+        let selected = window.selected == Some(index);
+        let text = RichText::new(format!(
+            "{}\n{}",
+            character.name,
+            character_line(character.class, character.sex)
+        ));
+        let row = egui::Button::selectable(selected, text)
+            .min_size(Vec2::new(ui.available_width(), 44.0));
+        if ui.add(row).clicked() {
+            window.selected = Some(index);
+            window.confirm_delete = false;
+        }
+    }
+    let create = egui::Button::selectable(window.selected.is_none(), "+  Create character")
+        .min_size(Vec2::new(ui.available_width(), 36.0));
+    if ui.add_enabled(!full, create).clicked() {
+        window.selected = None;
+    }
+    ui.label(theme::muted(format!(
+        "{} / {MAX_CHARACTERS} local characters",
+        window.roster.characters.len()
+    )));
+    ui.separator();
+    window.name_focused = false;
+    match window.selected {
+        Some(index) if index < window.roster.characters.len() => {
+            let character = window.roster.characters[index].clone();
+            ui.label(theme::heading("Appearance", theme.text.heading));
+            appearance(ui, window, character.sex, character.headwear, Some(index));
+            ui.add_space(theme.space.sm);
+            let delete = if window.confirm_delete {
+                "Confirm delete"
+            } else {
+                "Delete character"
+            };
+            if ui.button(delete).clicked() {
+                if window.confirm_delete {
+                    match window.roster.delete(index) {
+                        Ok(()) => {
+                            window.selected = (!window.roster.characters.is_empty()).then_some(0);
+                        }
+                        Err(problem) => window.problem = Some(problem),
+                    }
+                    window.confirm_delete = false;
+                } else {
+                    window.confirm_delete = true;
+                }
+            }
+        }
+        _ => {
+            window.selected = None;
+            ui.label(theme::heading("Create character", theme.text.heading));
+            ui.label(theme::muted("Name"));
+            let edit = ui.add(
+                egui::TextEdit::singleline(&mut window.name)
+                    .hint_text("2–24 letters")
+                    .char_limit(48)
+                    .desired_width(f32::INFINITY),
+            );
+            window.name_focused = edit.has_focus();
+            ui.label(theme::muted("Class"));
+            ui.horizontal_wrapped(|ui| {
+                for &class in PlayerClass::VARIANTS {
+                    if ui
+                        .selectable_value(
+                            &mut window.class,
+                            class,
+                            front_end::class_card(class).name,
+                        )
+                        .clicked()
+                    {
+                        window.headwear = Headwear::for_class(class);
+                    }
+                }
+            });
+            ui.label(theme::muted(
+                front_end::class_card(window.class).description,
+            ));
+            ui.label(theme::muted("Body"));
+            ui.horizontal(|ui| {
+                for (sex, label) in [(Sex::Female, "Female"), (Sex::Male, "Male")] {
+                    if ui.selectable_value(&mut window.sex, sex, label).clicked() {
+                        // A choice the new body cannot draw takes the one it can.
+                        let fitted = creator::fit_to_body(window.look.look(), sex);
+                        window.look.set(fitted);
+                    }
+                }
+            });
+            ui.separator();
+            ui.label(theme::heading("Appearance", theme.text.heading));
+            let (sex, headwear) = (window.sex, window.headwear);
+            appearance(ui, window, sex, headwear, None);
+            ui.add_space(theme.space.sm);
+            if ui
+                .add_enabled(!full, egui::Button::new("Create character"))
+                .clicked()
+            {
+                match window.roster.create(
+                    &window.name,
+                    window.class,
+                    window.sex,
+                    window.headwear,
+                    window.look.look(),
+                ) {
+                    Ok(index) => {
+                        window.selected = Some(index);
+                        window.name.clear();
+                        window.problem = None;
+                        window.draft_look = mmorpg_core::Appearance::DEFAULT;
+                        // The new character's session opens with the look it was created with.
+                        window.look = mmorpg_client_model::creator::LookSession::new(
+                            window.roster.characters[index].look,
+                        );
+                        window.look_of = Some(window.roster.characters[index].id.clone());
+                        window.look_status = Some("Created with this look".to_owned());
+                    }
+                    Err(problem) => window.problem = Some(problem),
+                }
+            }
+        }
+    }
+}
+
+/// The appearance editor of the shown look on `sex`'s body (#1374): a stored character
+/// (`stored`) keeps each settled change at once, as the browser does (Atlas 6.4.i1331); the
+/// draft's look is kept by Create. Undo changes goes back to the look the editor opened with.
+fn appearance(
+    ui: &mut egui::Ui,
+    window: &mut RosterWindow,
+    sex: Sex,
+    headwear: Headwear,
+    stored: Option<usize>,
+) {
+    for event in window.editor.show(ui, sex, &mut window.look, headwear) {
+        let change = match event {
+            creator::Event::Headwear(hat) => {
+                match stored {
+                    Some(index) => {
+                        if let Err(problem) = window.roster.set_headwear(index, hat) {
+                            window.problem = Some(problem);
+                        }
+                    }
+                    None => window.headwear = hat,
+                }
+                continue;
+            }
+            creator::Event::Look {
+                settled: false,
+                change,
+            } => {
+                window.look_status = Some(change);
+                continue;
+            }
+            creator::Event::Look { change, .. } => change,
+            creator::Event::Reverted => "Undo changes".to_owned(),
+        };
+        window.look_status = Some(match stored {
+            Some(index) => match window.roster.set_look(index, window.look.look()) {
+                Ok(()) => format!("Saved · {change}"),
+                Err(problem) => format!("{change} · {problem}"),
+            },
+            None => format!("{change} · kept when you create the character"),
+        });
+    }
+    ui.label(theme::muted(
+        window
+            .look_status
+            .as_deref()
+            .unwrap_or("Changes save as you make them."),
+    ));
+}
+
 fn character_line(class: PlayerClass, sex: Sex) -> String {
     let body = match sex {
         Sex::Female => "Female",
