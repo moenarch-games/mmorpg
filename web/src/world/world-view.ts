@@ -334,9 +334,10 @@ class RegionArt {
   /**
    * Selection's plan (#412): area `entry`'s pieces now; once they settled, `others` (other
    * characters' saved areas, most likely first), then the areas within streaming reach of `entry`.
-   * A later plan replaces the queued remainder.
+   * A later plan replaces the queued remainder. While the selected look's `selection` part loads (#1459), nothing
+   * starts (`figure`) or nothing past the inn (`dress`).
    */
-  plan(entry: number, others: readonly number[]): void {
+  plan(entry: number, others: readonly number[], selection: "figure" | "dress" | null): void {
     const areas = this.#world.scenery.scenery.areas;
     const home = areas.find((area) => area.id === entry);
     // The Outpost's rim screens the other regions from the village floor. Fetch only the
@@ -344,13 +345,20 @@ class RegionArt {
     const near = home && !isOutpostArea(home) ? areas.filter((area) => area.id !== entry && boxGapSquared(area, home) <= STREAM_RADIUS_UNITS ** 2) : [];
     // First paint the real character on the selection stage. Greyhaven art may be much larger;
     // starting it in parallel used to compete with the avatar on a cold browser visit.
-    if (!this.#prefetch.settled("Ranger")) {
-      this.#prefetch.plan({ foreground: ["Ranger"], background: [] });
+    // So does a character selected after another one showed (#1459): its figure and worn items before the inn.
+    if (selection === "figure" || !this.#prefetch.settled("Ranger")) {
+      this.#prefetch.plan({ foreground: this.#prefetch.settled("Ranger") ? [] : ["Ranger"], background: [] });
       return;
     }
     // Then the inn, which alone holds Enter World (#855): the area's other pieces would share its downloads and decodes.
     if (entry === this.#innArea && !this.#prefetch.settled("inn")) {
       this.#prefetch.plan({ foreground: ["inn"], background: [] });
+      return;
+    }
+    // The rest waits for the body, garments and hair piece dressing the selected look too (#1459), so they do not queue
+    // behind the area art in the downloads and texture decoder.
+    if (selection) {
+      this.#prefetch.plan({ foreground: [], background: [] });
       return;
     }
     this.#prefetch.plan({
@@ -490,6 +498,10 @@ export class WorldView {
   #placedKits: { kit: PlacedKit; source: PlacedKitSource; requested: boolean }[] = [];
   #pendingKitArea: Area | null = null;
   #avatarPrepared = false;
+  /** The look the selection screen last named (#979), whose loading the selection screen's background art waits for (#1459). */
+  #selectionLook: ViewerLook | null = null;
+  /** The body and class the selection turntable last posed (#1459). */
+  #previewWho = "";
   #ground: Ground | null = null;
   #grass: Grass | null = null;
   #worldDetail: WorldDetail = "medium";
@@ -950,12 +962,32 @@ export class WorldView {
 
   /** Names `look` the player look the Ranger loads first (#979), starting its figure once the Ranger has started. */
   selectPlayer(look: ViewerLook): void {
+    this.#selectionLook = look;
     this.#models.selectPlayer(look.sex, look.classId ? CLASS_LOADOUTS[look.classId] : null, viewerHeadwear(look), viewerHair(look));
   }
 
   /** Names `look` the player look the Ranger loads first (#979); true once it can be drawn. */
   #selectPlayer(look: ViewerLook): boolean {
+    this.#selectionLook = look;
     return this.#models.playerLookReady(look.sex, look.classId ? CLASS_LOADOUTS[look.classId] : null, viewerHeadwear(look), viewerHair(look));
+  }
+
+  /**
+   * Whether the selected character's look still loads (#1459): its figure, worn items, body, garments and hair piece.
+   * Meanwhile the selection screen's background art (the entry area's pieces and kits, the entry prebuild) waits, so a
+   * character selected after another one showed is not queued behind that art in the downloads and texture decoder;
+   * only the inn Enter World needs starts once the stage can show the figure.
+   */
+  selectionLookLoading(): boolean {
+    return this.#selectionLoading() !== null;
+  }
+
+  /** What of the selected look still loads (`QuaterniusUnits.playerLookLoad`), null once it all has. */
+  #selectionLoading(): "figure" | "dress" | null {
+    const look = this.#selectionLook;
+    if (!this.#figureKnown || look === null) { return null; }
+    return this.#models.playerLookLoad(look.sex, look.classId ?? null, look.classId ? CLASS_LOADOUTS[look.classId] : null,
+      viewerHeadwear(look), viewerHair(look));
   }
 
   /**
@@ -1061,7 +1093,7 @@ export class WorldView {
    */
   #loadSelectionKits(): void {
     const area = this.#pendingKitArea;
-    if (this.#gpuDrawn || !this.#avatarPrepared || !area || !(this.#regions?.entryReady(area.id) ?? false)) { return; }
+    if (this.#gpuDrawn || !this.#avatarPrepared || !area || !(this.#regions?.entryReady(area.id) ?? false) || this.#selectionLoading() !== null) { return; }
     this.#loadKitsForArea(area);
     void this.#fortifications?.load();
   }
@@ -1083,6 +1115,11 @@ export class WorldView {
     // On WebGPU only the scene's data is built (`#buildStaticPart`); there is no three.js entry view to compose.
     if (this.#gpuDrawn) {
       this.#prebuild.request(null, null, false);
+      return;
+    }
+    // The selected look leads the decoder (#1459): the prebuild's kits and textures wait until it has loaded.
+    if (this.#selectionLoading() !== null) {
+      this.#prebuild.pause();
       return;
     }
     const key = entry && `${entry.feet.join(",")}|${entry.facing}|${wasm.zoneSkyHour(entry.tick, this.#animate)}`;
@@ -1809,7 +1846,18 @@ export class WorldView {
   selectionPreview(look: ViewerLook, feet: [number, number, number], yaw: number, height: number, seconds: number,
     camera: RendererCamera, stage: RendererSceneNode[]): boolean {
     if (this.#selectionStage.length !== stage.length) { this.#selectionStage = stage.map((node) => ({ ...node, visible: false })); }
-    if (!this.#figureKnown || !this.#selectPlayer(look)) { return true; }
+    // The first frame waits for the figure so its prepare covers it (#855). Later, a look still loading is posed too
+    // (#1459): the unit presenter then drops the previous character, and the stage's roots replace whatever a
+    // prebuild prepare left in the renderer, instead of the preview camera drawing the world.
+    const ready = this.#figureKnown && this.#selectPlayer(look);
+    if (!this.#figureKnown || (!ready && this.#previewPrepared === "no")) { return true; }
+    const viewer = { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex };
+    // A look still loading keeps the previous one on the stage (#979), but not another body or class's (#1459).
+    const who = `${look.sex}|${look.classId ?? ""}`;
+    if (who !== this.#previewWho) {
+      this.#previewWho = who;
+      if (!ready) { this.#models.update([], viewer); }
+    }
     const clip = this.#restClip("Ranger");
     const length = this.#models.clipLength("Ranger", clip) ?? 1;
     // Reduced motion holds the idle pose, as it does for the procedural figure.
@@ -1820,7 +1868,7 @@ export class WorldView {
       loadout: look.classId ? CLASS_LOADOUTS[look.classId] : null, resident: null, figure: null, variety: null,
       outfit: look.classId ? { preset: `class.${look.classId}`, replaced: [], drops: [] } : null, headwear: true, swing: null, chains: null,
       placements: carriedItems(look.classId ? CLASS_LOADOUTS[look.classId] : null, false), bowDraw: 0, channel: null,
-    }], { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex });
+    }], viewer);
     const { roots, changed } = this.#models.roots();
     if (this.#previewPrepared === "no") {
       this.#previewPrepared = "pending";
@@ -3110,7 +3158,7 @@ export class WorldView {
     this.#pendingKitArea = this.#areas.find((area) => area.id === entry) ?? null;
     // The WebGPU world's art is its bundle files, fetched whole from the page's start (#1382).
     if (this.#gpuDrawn) { return; }
-    this.#regions?.plan(entry, others);
+    this.#regions?.plan(entry, others, this.#selectionLoading());
     this.#loadSelectionKits();
   }
 
