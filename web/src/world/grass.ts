@@ -343,6 +343,12 @@ void main() {
     material.vertexShader = material.vertexShader
       .replace(projected, `vColor.rgb = mix(vColor.rgb, instanceColor * ${FLAT_SHADE.toFixed(2)}, grassFlatten);\n    ${projected}`);
   }
+  // A clump the dither would discard whole (not shown at all) leaves the clip volume instead (#1420): every fragment of
+  // it was discarded, so the image is the same, but its triangles no longer rasterise. A block draws the clumps any of
+  // its cells may show, so this is where the others go.
+  const placed = "gl_Position = projectionMatrix * viewMatrix * world;";
+  if (!material.vertexShader.includes(placed)) { throw new Error("The lit vertex stage has no clip position to drop a hidden clump from"); }
+  material.vertexShader = material.vertexShader.replace(placed, `${placed}\n    if (grassShown <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
   return { material, own };
 }
 
@@ -350,13 +356,46 @@ void main() {
 type Kind = { geometry: THREE.BufferGeometry; material: LitMaterial; own: Own };
 
 /**
- * One cell's clumps: per kind of clump drawn from them a mesh, the blade kinds sharing their instances; `flowers` draws
- * its flowering clumps, `flowering[i]` the clump index of its i-th, ascending.
+ * One cell's clumps as built, in the cell's random order (the i-th of `clumps` has rank `(i + 0.5) / clumps`): their
+ * instance matrices, colours and ranks, and the flowering ones' own matrices, colours, stem greens and ranks.
  */
-type Cell = { meshes: { kind: Kind; mesh: THREE.InstancedMesh; blades: boolean }[]; flowering: number[]; clumps: number };
+type Cell = {
+  clumps: number; matrices: Float32Array; colors: Float32Array; ranks: Float32Array;
+  flowers: { matrices: Float32Array; colors: Float32Array; stems: Float32Array; ranks: Float32Array } | null;
+};
 
-/** A layer of cells: the near field's or the far one's. */
-type Layer = { size: number; cells: Map<string, Cell | null>; build: (column: number, row: number) => Float32Array };
+/**
+ * `BLOCK` × `BLOCK` cells drawn together (#1420): per kind of clump one mesh over all their clumps, ordered by rank, so
+ * the prefix a frame draws holds every clump any of the cells may show (the vertex stage dissolves or drops the rest).
+ * `ranks` and `flowerRanks` are the drawn instances' ranks in that order; `slack` covers the rounding of a cell's own
+ * prefix (half a rank step of its sparsest cell).
+ */
+type Block = {
+  meshes: { kind: Kind; mesh: THREE.InstancedMesh; blades: boolean }[]; ranks: Float32Array; flowerRanks: Float32Array; slack: number;
+};
+
+/** A layer of cells, drawn by blocks: the near field's or the far one's. `dirty`: blocks whose cells changed. */
+type Layer = {
+  size: number; cells: Map<string, Cell | null>; blocks: Map<string, Block>; dirty: Set<string>;
+  build: (column: number, row: number) => Float32Array;
+};
+
+/**
+ * Cells along a block's side (#1420): a block draws in one call per kind what its cells drew in one each, so the near
+ * field's 40 to 100 grass draws a frame became a quarter of that.
+ */
+const BLOCK = 2;
+
+/** How many of ascending `values` lie below `limit`. */
+function below(values: Float32Array, limit: number): number {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (values[mid]! < limit) { lo = mid + 1; } else { hi = mid; }
+  }
+  return lo;
+}
 
 /**
  * Grass blades around the character (or camera without one), presentation only: clumps on the cells the shared
@@ -391,9 +430,11 @@ export class Grass {
     // The far layer samples the same terrain tint and blade shade as the near layer; distance flattening fades it into turf.
     this.#far = kind(clumpGeometry(8, [0], 1.4, [0.4, 1]));
     this.#farFlowers = kind(flowerGeometry(3, 1.2, [0, 1]), true);
-    this.#near = { size: source.cellMetres, cells: new Map(), build: (column, row) => source.cell(column, row) };
+    this.#near = { size: source.cellMetres, cells: new Map(), blocks: new Map(), dirty: new Set(), build: (column, row) => source.cell(column, row) };
     const { farCell, farCellMetres } = source;
-    this.#distant = farCell && farCellMetres ? { size: farCellMetres, cells: new Map(), build: (column, row) => farCell(column, row) } : null;
+    this.#distant = farCell && farCellMetres
+      ? { size: farCellMetres, cells: new Map(), blocks: new Map(), dirty: new Set(), build: (column, row) => farCell(column, row) }
+      : null;
     this.setDetail(detail);
   }
 
@@ -460,11 +501,12 @@ export class Grass {
       const fz = Math.max(Math.abs(row * size - eye[2]), Math.abs((row + 1) * size - eye[2]));
       return [Math.sqrt(dx * dx + dz * dz), Math.sqrt(fx * fx + fz * fz)];
     };
-    for (const [key, cell] of layer.cells) {
+    const blockOf = (column: number, row: number) => `${Math.floor(column / BLOCK)},${Math.floor(row / BLOCK)}`;
+    for (const key of layer.cells.keys()) {
       const [column, row] = key.split(",").map(Number) as [number, number];
       if (range(column, row)[0] > keep + size) {
-        this.#drop(cell);
         layer.cells.delete(key);
+        layer.dirty.add(blockOf(column, row));
       }
     }
     const reach = Math.ceil(keep / size);
@@ -478,17 +520,29 @@ export class Grass {
     }
     wanted.sort((a, b) => a[0] - b[0]);
     const built = wanted.slice(0, builds);
-    for (const [, column, row] of built) { this.#build(layer, column, row, far); }
-    for (const [key, cell] of layer.cells) {
-      if (!cell) { continue; }
+    for (const [, column, row] of built) {
+      layer.cells.set(`${column},${row}`, this.#build(layer, column, row, far));
+      layer.dirty.add(blockOf(column, row));
+    }
+    for (const key of layer.dirty) { this.#rebuild(layer, key, far); }
+    layer.dirty.clear();
+    const side = size * BLOCK;
+    for (const [key, block] of layer.blocks) {
       const [column, row] = key.split(",").map(Number) as [number, number];
-      const [nearest, furthest] = range(column, row);
-      // Every clump whose rank its share may pass somewhere on the cell; the vertex stage sinks the rest.
+      // The nearest and furthest the block's ground lies from the eye: its cells' range or wider.
+      const dx = Math.max(column * side - eye[0], 0, eye[0] - (column + 1) * side);
+      const dz = Math.max(row * side - eye[2], 0, eye[2] - (row + 1) * side);
+      const fx = Math.max(Math.abs(column * side - eye[0]), Math.abs((column + 1) * side - eye[0]));
+      const fz = Math.max(Math.abs(row * side - eye[2]), Math.abs((row + 1) * side - eye[2]));
+      const nearest = Math.sqrt(dx * dx + dz * dz);
+      const furthest = Math.sqrt(fx * fx + fz * fz);
+      // Every clump whose rank its share may pass somewhere on the block (a cell drew those of its own ranks up to
+      // `ceil(clumps × (most + GROW))`); the vertex stage dissolves the shown ones and drops the rest.
       const most = mostShare(thinning, nearest, furthest);
-      const count = most <= 0 ? 0 : Math.min(cell.clumps, Math.ceil(cell.clumps * (most + GROW)));
-      const flowers = cell.flowering.findIndex((index) => index >= count);
-      const flowering = flowers < 0 ? cell.flowering.length : flowers;
-      for (const { kind, mesh, blades } of cell.meshes) {
+      const limit = most + GROW + block.slack;
+      const count = most <= 0 ? 0 : below(block.ranks, limit);
+      const flowering = most <= 0 ? 0 : below(block.flowerRanks, limit);
+      for (const { kind, mesh, blades } of block.meshes) {
         const swapped = kind === this.#full ? nearest < this.#profile!.swap + SWAP_JITTER + SWAP_BLEND
           : kind === this.#light ? furthest > this.#profile!.swap - SWAP_JITTER - SWAP_BLEND : true;
         const drawn = blades ? count : flowering;
@@ -500,14 +554,11 @@ export class Grass {
     return built.length;
   }
 
-  #build(layer: Layer, column: number, row: number, far: boolean): void {
+  /** Cell `(column, row)`'s clumps as instance data, or null without any. */
+  #build(layer: Layer, column: number, row: number, far: boolean): Cell | null {
     const clumps = layer.build(column, row);
     const count = clumps.length / CLUMP_FLOATS;
-    const key = `${column},${row}`;
-    if (count === 0) {
-      layer.cells.set(key, null);
-      return;
-    }
+    if (count === 0) { return null; }
     const spread = far ? FAR_SPREAD : 1;
     const matrices = new Float32Array(count * 16);
     const colors = new Float32Array(count * 3);
@@ -525,25 +576,10 @@ export class Grass {
       ranks[index] = (index + 0.5) / count;
       if (clumps[at + 8]! > 0) { flowering.push(index); }
     }
-    const instanceMatrix = new THREE.InstancedBufferAttribute(matrices, 16);
-    const instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
-    const rank = new THREE.InstancedBufferAttribute(ranks, 1);
-    // A copy of `kind`'s small clump with this cell's ranks: disposing a geometry frees its buffers, which a geometry
-    // sharing them would go on binding.
-    const ranked = (kind: Kind, ranksOf: THREE.InstancedBufferAttribute) => kind.geometry.clone().setAttribute("grassRank", ranksOf);
-    const meshes: Cell["meshes"] = [];
-    for (const kind of far ? [this.#far] : [this.#full, this.#light]) {
-      const mesh = new THREE.InstancedMesh(ranked(kind, rank), kind.material, count);
-      mesh.instanceMatrix = instanceMatrix;
-      mesh.instanceColor = instanceColor;
-      meshes.push({ kind, mesh, blades: true });
-    }
+    let flowers: Cell["flowers"] = null;
     if (flowering.length > 0) {
-      const kind = far ? this.#farFlowers : this.#flowers;
-      const flowerRanks = new THREE.InstancedBufferAttribute(Float32Array.from(flowering, (index) => ranks[index]!), 1);
-      // The stems' green: the clump's own, a shade deeper.
-      const stems = new THREE.InstancedBufferAttribute(new Float32Array(flowering.length * 3), 3);
-      const mesh = new THREE.InstancedMesh(ranked(kind, flowerRanks).setAttribute("flowerStem", stems), kind.material, flowering.length);
+      const n = flowering.length;
+      flowers = { matrices: new Float32Array(n * 16), colors: new Float32Array(n * 3), stems: new Float32Array(n * 3), ranks: new Float32Array(n) };
       const color = new THREE.Color();
       flowering.forEach((index, slot) => {
         const at = index * CLUMP_FLOATS;
@@ -556,11 +592,83 @@ export class Grass {
         matrix.makeScale(across, clumps[at + 4]! * (0.85 + 0.35 * vary(2)), across)
           .premultiply(rotation.makeRotationY(clumps[at + 3]! + vary(3) * Math.PI * 2));
         matrix.setPosition(clumps[at]!, clumps[at + 1]! - 0.03, clumps[at + 2]!);
-        matrix.toArray(mesh.instanceMatrix.array, slot * 16);
-        stems.setXYZ(slot, colors[index * 3]! * 0.8, colors[index * 3 + 1]! * 0.8, colors[index * 3 + 2]! * 0.8);
+        matrix.toArray(flowers!.matrices, slot * 16);
+        // The stems' green: the clump's own, a shade deeper.
+        flowers!.stems.set([colors[index * 3]! * 0.8, colors[index * 3 + 1]! * 0.8, colors[index * 3 + 2]! * 0.8], slot * 3);
         const hue = FLOWERS[Math.min(FLOWERS.length, Math.max(1, clumps[at + 8]!)) - 1]!;
-        mesh.setColorAt(slot, color.setHex(hue, THREE.SRGBColorSpace));
+        color.setHex(hue, THREE.SRGBColorSpace).toArray(flowers!.colors, slot * 3);
+        flowers!.ranks[slot] = ranks[index]!;
       });
+    }
+    return { clumps: count, matrices, colors, ranks, flowers };
+  }
+
+  /**
+   * Draws block `key` anew from its resident cells: per kind one mesh over their clumps in rank order (the blade kinds
+   * sharing their instances), or nothing once none of its cells has clumps.
+   */
+  #rebuild(layer: Layer, key: string, far: boolean): void {
+    this.#drop(layer.blocks.get(key));
+    layer.blocks.delete(key);
+    const [column, row] = key.split(",").map(Number) as [number, number];
+    const cells: Cell[] = [];
+    for (let r = row * BLOCK; r < (row + 1) * BLOCK; r += 1) {
+      for (let c = column * BLOCK; c < (column + 1) * BLOCK; c += 1) {
+        const cell = layer.cells.get(`${c},${r}`);
+        if (cell) { cells.push(cell); }
+      }
+    }
+    if (cells.length === 0) { return; }
+    // Instances `[cell, index]` of every cell, by rank (ties in cell order).
+    const order = (ranksOf: (cell: Cell) => Float32Array | null): [Cell, number][] => {
+      const all: [Cell, number][] = [];
+      for (const cell of cells) {
+        const ranks = ranksOf(cell);
+        if (ranks) { for (let index = 0; index < ranks.length; index += 1) { all.push([cell, index]); } }
+      }
+      return all.sort((a, b) => ranksOf(a[0])![a[1]]! - ranksOf(b[0])![b[1]]!);
+    };
+    // A copy of `kind`'s small clump with this block's ranks: disposing a geometry frees its buffers, which a geometry
+    // sharing them would go on binding.
+    const ranked = (kind: Kind, ranksOf: THREE.InstancedBufferAttribute) => kind.geometry.clone().setAttribute("grassRank", ranksOf);
+    const meshes: Block["meshes"] = [];
+    const blades = order((cell) => cell.ranks);
+    const matrices = new Float32Array(blades.length * 16);
+    const colors = new Float32Array(blades.length * 3);
+    const ranks = new Float32Array(blades.length);
+    blades.forEach(([cell, index], slot) => {
+      matrices.set(cell.matrices.subarray(index * 16, index * 16 + 16), slot * 16);
+      colors.set(cell.colors.subarray(index * 3, index * 3 + 3), slot * 3);
+      ranks[slot] = cell.ranks[index]!;
+    });
+    const instanceMatrix = new THREE.InstancedBufferAttribute(matrices, 16);
+    const instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+    const rank = new THREE.InstancedBufferAttribute(ranks, 1);
+    for (const kind of far ? [this.#far] : [this.#full, this.#light]) {
+      const mesh = new THREE.InstancedMesh(ranked(kind, rank), kind.material, blades.length);
+      mesh.instanceMatrix = instanceMatrix;
+      mesh.instanceColor = instanceColor;
+      meshes.push({ kind, mesh, blades: true });
+    }
+    const flowering = order((cell) => cell.flowers?.ranks ?? null);
+    const flowerRanks = new Float32Array(flowering.length);
+    if (flowering.length > 0) {
+      const kind = far ? this.#farFlowers : this.#flowers;
+      const flowerMatrices = new Float32Array(flowering.length * 16);
+      const flowerColors = new Float32Array(flowering.length * 3);
+      const stems = new Float32Array(flowering.length * 3);
+      flowering.forEach(([cell, index], slot) => {
+        const flowers = cell.flowers!;
+        flowerMatrices.set(flowers.matrices.subarray(index * 16, index * 16 + 16), slot * 16);
+        flowerColors.set(flowers.colors.subarray(index * 3, index * 3 + 3), slot * 3);
+        stems.set(flowers.stems.subarray(index * 3, index * 3 + 3), slot * 3);
+        flowerRanks[slot] = flowers.ranks[index]!;
+      });
+      const geometry = ranked(kind, new THREE.InstancedBufferAttribute(flowerRanks, 1))
+        .setAttribute("flowerStem", new THREE.InstancedBufferAttribute(stems, 3));
+      const mesh = new THREE.InstancedMesh(geometry, kind.material, flowering.length);
+      mesh.instanceMatrix = new THREE.InstancedBufferAttribute(flowerMatrices, 16);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(flowerColors, 3);
       meshes.push({ kind, mesh, blades: false });
     }
     for (const { mesh } of meshes) {
@@ -573,13 +681,14 @@ export class Grass {
       if (mesh.boundingSphere) { mesh.boundingSphere.radius += far ? 3 : 1.5; }
       this.root.add(mesh);
     }
-    layer.cells.set(key, { meshes, flowering, clumps: count });
+    const slack = Math.max(...cells.map((cell) => 0.5 / cell.clumps));
+    layer.blocks.set(key, { meshes, ranks, flowerRanks, slack });
     this.#changed = true;
   }
 
-  #drop(cell: Cell | null): void {
-    if (!cell) { return; }
-    for (const { mesh } of cell.meshes) {
+  #drop(block: Block | undefined): void {
+    if (!block) { return; }
+    for (const { mesh } of block.meshes) {
       this.root.remove(mesh);
       mesh.geometry.dispose();
       mesh.dispose();
@@ -589,8 +698,10 @@ export class Grass {
 
   #clear(): void {
     for (const layer of [this.#near, ...(this.#distant ? [this.#distant] : [])]) {
-      for (const cell of layer.cells.values()) { this.#drop(cell); }
+      for (const block of layer.blocks.values()) { this.#drop(block); }
+      layer.blocks.clear();
       layer.cells.clear();
+      layer.dirty.clear();
     }
   }
 
@@ -602,20 +713,23 @@ export class Grass {
   }
 
   /**
-   * Acceptance state: resident cells (near and far), the clumps drawn this frame (at most; the vertex stage sinks some),
-   * their triangles (before frustum culling), the flowers among them and the far clumps.
+   * Acceptance state: resident cells (near and far), the clumps drawn this frame (at most; the vertex stage dissolves
+   * or drops some), their triangles (before frustum culling), the flowers among them, the far clumps and the meshes
+   * drawn (one per block and kind of clump, before frustum culling).
    */
-  observe(): { cells: number; drawn: number; triangles: number; flowers: number; far: number } {
+  observe(): { cells: number; drawn: number; triangles: number; flowers: number; far: number; meshes: number } {
     let cells = 0;
     let drawn = 0;
     let triangles = 0;
     let flowers = 0;
     let far = 0;
+    let meshes = 0;
     for (const layer of [this.#near, ...(this.#distant ? [this.#distant] : [])]) {
       cells += layer.cells.size;
-      for (const cell of layer.cells.values()) {
-        for (const { kind, mesh, blades } of cell?.meshes ?? []) {
+      for (const block of layer.blocks.values()) {
+        for (const { kind, mesh, blades } of block.meshes) {
           if (!mesh.visible) { continue; }
+          meshes += 1;
           drawn += mesh.count;
           if (!blades) { flowers += mesh.count; }
           if (kind === this.#far) { far += mesh.count; }
@@ -623,7 +737,7 @@ export class Grass {
         }
       }
     }
-    return { cells, drawn, triangles, flowers, far };
+    return { cells, drawn, triangles, flowers, far, meshes };
   }
 
   dispose(): void {
