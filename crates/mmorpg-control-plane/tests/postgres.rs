@@ -586,3 +586,150 @@ fn postgres_directory_persists_owner_expiry_and_epoch_without_resurrecting_write
         .unwrap();
     assert_eq!(next.lease().epoch, short.lease().epoch + 1);
 }
+
+/// #1356 (ADR 0018): a zone's route resolves only while its placement, current grant, the
+/// holder's fenced publication and the publishing process's live registration agree. A
+/// foreign host and a stale epoch cannot publish, an explicit relocation unroutes the zone
+/// until its holder stops and the new host serves it, and a replaced or lapsed process's
+/// route stops resolving.
+#[test]
+fn postgres_routes_follow_placement_grant_publication_and_liveness() {
+    use mmorpg_control_plane::ZoneLease;
+    use mmorpg_control_plane::routing::{
+        RouteRefusal, postgres::PlacementError, postgres::PostgresRoutes, resolve,
+    };
+    let Ok(url) = std::env::var("MMORPG_CHARACTERS_POSTGRES_URL") else {
+        return;
+    };
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    migrate(&mut client).unwrap();
+    client
+        .execute("SELECT pg_advisory_lock($1)", &[&0x4d4d_5a44_5445_5354_i64])
+        .unwrap();
+    let first: i64 = client
+        .query_one(
+            "SELECT coalesce(max(zone_id),1000)+1 FROM mmorpg_coordination.zones",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let zone = ZoneId::new(u32::try_from(first).unwrap());
+    let a = HostId::new(format!("route-a-{first}")).unwrap();
+    let b = HostId::new(format!("route-b-{first}")).unwrap();
+    let url_of = |host: &str| format!("https://{host}:4433/game/matches/zone-{}", zone.get());
+    let ttl = Duration::from_secs(30);
+    let timeout = Duration::from_secs(5);
+    let mut directory = PostgresZoneDirectory::connect(&url, timeout).unwrap();
+    let mut routes = PostgresRoutes::connect(&url, timeout).unwrap();
+    let route = |routes: &mut PostgresRoutes| resolve(&routes.facts(zone).unwrap());
+
+    assert_eq!(route(&mut routes), Err(RouteRefusal::Unplaced));
+    assert_eq!(routes.claim_placement(zone, &a).unwrap().revision, 1);
+    assert_eq!(routes.claim_placement(zone, &a).unwrap().revision, 1);
+    assert!(matches!(
+        routes.claim_placement(zone, &b),
+        Err(PlacementError::PlacedElsewhere(Some(_)))
+    ));
+    assert_eq!(route(&mut routes), Err(RouteRefusal::Unserved));
+    let grant = directory.acquire(zone, a.clone(), 0, ttl).unwrap();
+    assert_eq!(route(&mut routes), Err(RouteRefusal::Unpublished));
+    let process_a = routes.register(&a, ttl).unwrap();
+    routes
+        .publish(grant.lease(), &process_a, &url_of("a"))
+        .unwrap();
+    let published = route(&mut routes).unwrap();
+    assert_eq!(
+        (
+            published.host_id.clone(),
+            published.epoch,
+            published.session_url
+        ),
+        (a.clone(), 1, url_of("a"))
+    );
+
+    // Another host cannot publish the zone, nor a route of another zone.
+    let process_b = routes.register(&b, ttl).unwrap();
+    let forged = ZoneLease {
+        host_id: b.clone(),
+        ..grant.lease().clone()
+    };
+    assert!(matches!(
+        routes.publish(&forged, &process_b, &url_of("b")),
+        Err(DirectoryStoreError::Conflict)
+    ));
+    assert!(
+        routes
+            .publish(
+                grant.lease(),
+                &process_a,
+                "https://a:4433/game/matches/zone-1"
+            )
+            .is_err()
+    );
+
+    // Explicit relocation: only from the expected host; the zone is unrouted until its
+    // holder stops and the new host serves it under the next epoch.
+    assert!(matches!(
+        routes.place(zone, Some(&b), &a, "operator", "wrong expectation"),
+        Err(PlacementError::PlacedElsewhere(Some(_)))
+    ));
+    assert_eq!(
+        routes
+            .place(zone, Some(&a), &b, "operator", "move to b")
+            .unwrap()
+            .revision,
+        2
+    );
+    assert_eq!(
+        route(&mut routes),
+        Err(RouteRefusal::Relocating {
+            placed: b.clone(),
+            holder: a.clone()
+        })
+    );
+    routes.withdraw(grant.lease()).unwrap();
+    directory.retire(grant.lease()).unwrap();
+    assert_eq!(route(&mut routes), Err(RouteRefusal::Unserved));
+    let grant_b = directory.acquire(zone, b.clone(), 1, ttl).unwrap();
+    assert_eq!(route(&mut routes), Err(RouteRefusal::Unpublished));
+    // The retired epoch's holder can no longer publish.
+    assert!(
+        routes
+            .publish(grant.lease(), &process_a, &url_of("a"))
+            .is_err()
+    );
+    routes
+        .publish(grant_b.lease(), &process_b, &url_of("b"))
+        .unwrap();
+    let moved = route(&mut routes).unwrap();
+    assert_eq!((moved.host_id, moved.epoch), (b.clone(), 2));
+
+    // A newer process of the host replaces the old one: the old route stops resolving and
+    // the old process's heartbeat fails, until the new process publishes.
+    let process_b2 = routes.register(&b, ttl).unwrap();
+    assert_eq!(route(&mut routes), Err(RouteRefusal::HostUnavailable));
+    assert!(matches!(
+        routes.heartbeat(&process_b, ttl),
+        Err(DirectoryStoreError::Conflict)
+    ));
+    routes
+        .publish(grant_b.lease(), &process_b2, &url_of("b"))
+        .unwrap();
+    assert!(route(&mut routes).is_ok());
+    routes.heartbeat(&process_b2, ttl).unwrap();
+
+    // A process whose heartbeat lapses is not live.
+    let process_b3 = routes.register(&b, Duration::from_millis(300)).unwrap();
+    routes
+        .publish(grant_b.lease(), &process_b3, &url_of("b"))
+        .unwrap();
+    assert!(route(&mut routes).is_ok());
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(route(&mut routes), Err(RouteRefusal::HostUnavailable));
+    // A graceful stop withdraws its routes.
+    routes.heartbeat(&process_b3, ttl).unwrap();
+    assert!(route(&mut routes).is_ok());
+    routes.deregister(&process_b3).unwrap();
+    assert_eq!(route(&mut routes), Err(RouteRefusal::Unpublished));
+    directory.retire(grant_b.lease()).unwrap();
+}

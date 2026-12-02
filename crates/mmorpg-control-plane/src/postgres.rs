@@ -37,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_instance_boss_outcome.sql"),
     include_str!("../migrations/0006_serving_grants.sql"),
     include_str!("../migrations/0007_directory_revisions.sql"),
+    include_str!("../migrations/0008_routes.sql"),
 ];
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 pub const SCHEMA_VERSION: i32 = MIGRATIONS.len() as i32;
@@ -189,6 +190,10 @@ impl PostgresZoneDirectory {
         let mut transaction = self.client.transaction().map_err(backend)?;
         retire_in(&mut transaction, expected)?;
         transaction.commit().map_err(backend)
+    }
+    /// The connection, for another view of the same directory (#1356).
+    pub(crate) fn into_parts(self) -> (Client, Canceller) {
+        (self.client, self.canceller)
     }
     /// Read-only facts for coordination, never a usable ownership capability.
     pub fn assignment(
@@ -408,7 +413,7 @@ fn read_lease(row: &Row) -> Result<ZoneLease, DirectoryStoreError> {
         expires_at_tick: row.get::<_, i64>("expiry").try_into().map_err(backend)?,
     })
 }
-fn duration(ttl: Duration) -> Result<i64, DirectoryStoreError> {
+pub(crate) fn duration(ttl: Duration) -> Result<i64, DirectoryStoreError> {
     let millis = ttl
         .as_millis()
         .try_into()
@@ -418,10 +423,10 @@ fn duration(ttl: Duration) -> Result<i64, DirectoryStoreError> {
     }
     Ok(millis)
 }
-fn integer(value: u64) -> Result<i64, DirectoryStoreError> {
+pub(crate) fn integer(value: u64) -> Result<i64, DirectoryStoreError> {
     value.try_into().map_err(backend)
 }
-fn backend(cause: impl fmt::Display) -> DirectoryStoreError {
+pub(crate) fn backend(cause: impl fmt::Display) -> DirectoryStoreError {
     DirectoryStoreError::Backend(cause.to_string())
 }
 
