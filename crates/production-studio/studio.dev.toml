@@ -1,0 +1,11 @@
+# Local development configuration (docs/PRODUCTION_STUDIO.md). Serve it with --dev, which mints a
+# reviewer and a producer token for both projects. No issuer: it cannot serve beyond loopback.
+
+[[projects]]
+id = "mmorpg"
+title = "MMORPG"
+
+# A second game's namespace: its tasks, bytes and audit trail stay apart from MMORPG's.
+[[projects]]
+id = "sample-game"
+title = "Sample game"
