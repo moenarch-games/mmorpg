@@ -1,11 +1,14 @@
-import { ProjectionDecoder } from "../../../src/replication";
+import { ingestedProjection, ProjectionDecoder } from "../../../src/replication";
 import { wasm } from "../../../src/wasm";
 import { GpuWorld, gpuWorldWork, type GpuModule, type Renderer } from "../../../src/world/gpu-world";
+import { SharedUnits } from "../../../src/world/unit-presenter";
+import { interpolated } from "../../../src/world/world-source";
 import { playerEntity, testSnapshot } from "../snapshots";
 
 // The `gpu-world-frame` measurement (#1382): `web/tests/gpu-world.test.ts` asserts its bounds and
 // `web/scripts/work-evidence.ts` emits it as work evidence. A world frame on WebGPU crosses into the `mmorpg-webgpu`
-// module once, for its camera; a projection crosses once more, encoded once, however many frames show it.
+// module once, for its camera; a projection crosses once more, encoded once, however many frames show it. The page's
+// shared unit presenter lays out only where the units stand (#1450): the module draws them.
 
 /** Projections each measurement shows. */
 export const PROJECTIONS = 8;
@@ -27,27 +30,45 @@ const MODULE: GpuModule = {
 
 /**
  * `PROJECTIONS` projections through a session, each shown for `frames` world frames as the world view shows them (the
- * projection, the unchanged interaction, then the camera): the most calls into the module any one frame made, and the
- * most projections any one projection's frames encoded.
+ * projection, the unchanged interaction, then the page's presenter where the units stand, then the camera): the most
+ * calls into the module any one frame made, the most projections any one projection's frames encoded, the most draws,
+ * imported models, platforms and effects the page's presenter laid out in one frame, and the fewest units it placed.
  */
-export function gpuWorldFrames(frames: number): { largestFrameModuleCalls: number; largestProjectionEncodes: number } {
+export function gpuWorldFrames(frames: number): {
+  largestFrameModuleCalls: number; largestProjectionEncodes: number; largestFrameUnitDraws: number; fewestFrameUnits: number;
+} {
   const world = new GpuWorld(MODULE, renderer(), {} as HTMLCanvasElement, "/");
+  const units = new SharedUnits(new wasm.UnitPresenter(1));
   const decoder = new ProjectionDecoder();
   let largestFrameModuleCalls = 0;
   let largestProjectionEncodes = 0;
+  let largestFrameUnitDraws = 0;
+  let fewestFrameUnits = Number.POSITIVE_INFINITY;
   for (let tick = 1; tick <= PROJECTIONS; tick += 1) {
     const projection = decoder.decode(wasm.encodeSnapshot(testSnapshot({
-      zoneId: 1, contentRevision: 7n, viewerId: 1, tick: BigInt(tick), acknowledgedSequence: 0, entities: [playerEntity(1, [tick * 10, 90, 0])],
+      zoneId: 1, contentRevision: 7n, viewerId: 1, tick: BigInt(tick), acknowledgedSequence: 0,
+      entities: [playerEntity(1, [tick * 10, 90, 0]), playerEntity(2, [tick * 10 + 300, 90, 200])],
     })));
+    units.push(ingestedProjection(projection)!, tick / 60);
     const encodesBefore = gpuWorldWork().encodes;
     for (let frame = 0; frame < frames; frame += 1) {
       const callsBefore = gpuWorldWork().moduleCalls;
       world.push(projection);
       world.setInteraction(false, null);
+      const presented = units.frame(interpolated(frame / frames), projection, {
+        seconds: (tick + frame / frames) / 60, dt: 1 / (60 * frames), reducedMotion: false, barYaw: 0, look: LOOK, standOnly: true,
+      });
+      units.takeAudio();
+      largestFrameUnitDraws = Math.max(largestFrameUnitDraws, presented.nodes.length + presented.imported.length + presented.platforms.length + presented.effects.length);
+      fewestFrameUnits = Math.min(fewestFrameUnits, presented.units.length);
       world.frame([0, 2, -6], [0, 1, 0], 50);
       largestFrameModuleCalls = Math.max(largestFrameModuleCalls, gpuWorldWork().moduleCalls - callsBefore);
     }
     largestProjectionEncodes = Math.max(largestProjectionEncodes, gpuWorldWork().encodes - encodesBefore);
   }
-  return { largestFrameModuleCalls, largestProjectionEncodes };
+  units.dispose();
+  return { largestFrameModuleCalls, largestProjectionEncodes, largestFrameUnitDraws, fewestFrameUnits };
 }
+
+/** The viewer's look: the presenter would dress it, were it drawing. */
+const LOOK = { classId: "warden", sex: "female", headwear: null } as const;

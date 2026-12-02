@@ -1795,6 +1795,22 @@ impl UnitPresenter {
             .map_err(|error| JsError::new(&error))
     }
 
+    /// Where each unit stands in one frame, sampled like [`Self::frame`] and laid out like it
+    /// without draws, imported models, platforms or effects (#1450): the page's frame while the
+    /// WebGPU world draws the units.
+    #[wasm_bindgen(js_name = standFrame)]
+    pub fn stand_frame(
+        &mut self,
+        #[wasm_bindgen(js_name = elapsedTicks)] elapsed_ticks: f64,
+        #[wasm_bindgen(js_name = ownBody)] own_body: &[f64],
+        seconds: f64,
+        #[wasm_bindgen(js_name = reducedMotion)] reduced_motion: bool,
+    ) -> Result<(), JsError> {
+        self.0
+            .stand(elapsed_ticks, own_body, seconds, reduced_motion)
+            .map_err(|error| JsError::new(&error))
+    }
+
     /// A frame of exactly `units` (`[kind, id, x, y, z, facing]` each), a scrubbed recording's,
     /// laid out like [`Self::frame`].
     #[wasm_bindgen(js_name = frameAt)]

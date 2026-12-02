@@ -2271,9 +2271,13 @@ export class WorldView {
     profilePhase("projection");
     const { unitsPerMetre } = scenery.scenery;
     const shown = source.shown();
-    units.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc);
-    if (this.#gpuDrawn) { this.#gpu?.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc ?? null); }
-    const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look });
+    // On WebGPU the world poses the units (#1382): the page's presenter lays out only where they stand (#1450).
+    if (this.#gpuDrawn) {
+      this.#gpu?.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc ?? null);
+    } else {
+      units.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc);
+    }
+    const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
     // Lise's stray and flock (#1019) are farm sheep, not figures: the presenter poses them from the same sample.
     if (!this.#gpuDrawn) { this.#livestock?.update(units.livestock(this.#seconds, animate)); }
