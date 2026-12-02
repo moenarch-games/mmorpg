@@ -1184,17 +1184,10 @@
           "growth": [{ "dimension": "players", "bound": "linear" }]
         },
         {
-          "name": "approved_lod_figures",
-          "unit": "figures",
-          "signal": "operation-count",
-          "notes": "Figures drawn from the approved dressed Ranger LOD figure (#1436), each choosing its level of detail by camera distance once a frame: the crowd's men in the Ranger's hooded look the frame draws (1, 1, 2 and 4 at 8, 16, 32 and 64 players).",
-          "growth": [{ "dimension": "players", "bound": "linear" }]
-        },
-        {
           "name": "skinned_triangles",
           "unit": "triangles",
           "signal": "operation-count",
-          "notes": "Triangles of the frame's skinned draws: an approved figure past 15 m draws its index-only level 1 (16,432 instead of 33,078 triangles), past 35 m level 2 (6,516) (#1436).",
+          "notes": "Triangles of the frame's skinned draws: an approved dressed Ranger (#1436; the crowd's men in that look, 1, 1, 2 and 4 of the figures at 8, 16, 32 and 64 players) chooses its level by camera distance once a frame and past 15 m draws its index-only level 1 (16,432 instead of 33,078 triangles), past 35 m level 2 (6,516).",
           "growth": [{ "dimension": "players", "bound": "linear" }]
         }
       ]
@@ -1202,7 +1195,7 @@
     {
       "id": "figure-levels",
       "description": "Browser approved figures' levels of detail each frame (#1436): QuaterniusUnits.selectLevels hands every approved figure's camera distance and last level to the shared rule (Record::level, through the wasm wardrobe) in one call and draws the level it answers by swapping the mesh's geometry to one sharing all its vertex attributes; a figure whose level holds swaps nothing. Measured over selectFigureLevels with stand-in figures by web/tests/support/work/figure-levels.ts: asserted by web/tests/figure-levels.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
-      "dimensions": { "figures": { "description": "approved figures in a row from 2 m to beyond 35 m of the camera" } },
+      "dimensions": { "figures": { "description": "approved figures, cycling through eight distances from 2 m to beyond 35 m of the camera" } },
       "scalePoints": [{ "figures": 8 }, { "figures": 16 }, { "figures": 32 }, { "figures": 64 }],
       "metrics": [
         {

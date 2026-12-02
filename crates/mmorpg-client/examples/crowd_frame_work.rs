@@ -65,8 +65,7 @@ struct CrowdWork {
     largest_palette: usize,
     skeleton_walks: u64,
     allocations: u64,
-    /// Figures drawn from the approved LOD figure (#1436), and the frame's skinned triangles.
-    approved_figures: usize,
+    /// The frame's skinned triangles (#1436: approved figures draw coarser levels by distance).
     skinned_triangles: usize,
 }
 
@@ -117,7 +116,6 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
         .map(|draw| draw.mesh.indices().len() / 3)
         .sum();
     CrowdWork {
-        approved_figures: presentation.level_work.iter().sum(),
         skinned_triangles,
         skins: palettes.len(),
         unit_draws: skinned.len(),
@@ -136,7 +134,7 @@ fn main() {
         .map(|players| {
             let work = crowd(players, &world);
             format!(
-                "{{\"dimensions\":{{\"players\":{players}}},\"metrics\":{{\"skins\":{},\"skinned_draws\":{},\"skeleton_walks\":{},\"extra_skeleton_walks\":{},\"palette_matrices\":{},\"largest_palette\":{},\"warm_frame_allocations\":{},\"approved_lod_figures\":{},\"skinned_triangles\":{}}}}}",
+                "{{\"dimensions\":{{\"players\":{players}}},\"metrics\":{{\"skins\":{},\"skinned_draws\":{},\"skeleton_walks\":{},\"extra_skeleton_walks\":{},\"palette_matrices\":{},\"largest_palette\":{},\"warm_frame_allocations\":{},\"skinned_triangles\":{}}}}}",
                 work.skins,
                 work.unit_draws,
                 work.skeleton_walks,
@@ -144,7 +142,6 @@ fn main() {
                 work.palette_matrices,
                 work.largest_palette,
                 work.allocations,
-                work.approved_figures,
                 work.skinned_triangles,
             )
         })

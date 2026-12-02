@@ -22,14 +22,17 @@ function choose(distances: Float64Array): Uint8Array {
   return Uint8Array.from(distances, (distance) => (distance >= 35 ? 2 : distance >= 15 ? 1 : 0));
 }
 
+/** Where the stand-ins stand from the camera, in turn: every level, and both sides of each switch. */
+const DISTANCES = [2, 8, 14, 16, 25, 34, 36, 42];
+
 /**
- * `figures` approved figures (two levelled meshes each) standing one metre apart in a row from 2 m to beyond 35 m of the
- * camera: the work of the first frame, of a still one after it and of one with the camera moved 10 m back.
+ * `figures` approved figures (two levelled meshes each) cycling through {@link DISTANCES} from the camera: the work of
+ * the first frame, of a still one after it and of one with the camera moved 10 m back.
  */
 export function figureLevelFrames(figures: number): { calls: number; triangles: number; stillSwaps: number; movedSwaps: number } {
   const crowd: LevelledFigure[] = Array.from({ length: figures }, (_, i) => {
     const root = new THREE.Group();
-    root.position.set(0, 0, 2 + (i * 40) / Math.max(figures - 1, 1));
+    root.position.set(i * 0.01, 0, DISTANCES[i % DISTANCES.length]!);
     return { root, lods: [levelled(120), levelled(60)], level: 255 };
   });
   const eye = new THREE.Vector3(0, 0.9, 0);
