@@ -1908,10 +1908,38 @@ pub struct PlayerLookState {
     #[serde(default)]
     #[tsify(optional)]
     pub facial_hair_colour: u8,
+    /// The skin tone byte (#1372); absent reads the default tone.
+    #[serde(default = "default_skin_tone")]
+    #[tsify(optional)]
+    pub skin_tone: u8,
+    /// The iris and age codes (#1372); absent read brown and adult.
+    #[serde(default)]
+    #[tsify(optional)]
+    pub iris: u8,
+    #[serde(default)]
+    #[tsify(optional)]
+    pub age: u8,
+    /// The face controls (#1372), a byte each with 128 neutral; absent reads all neutral.
+    #[serde(default = "neutral_controls")]
+    #[tsify(optional)]
+    pub controls: [u8; core::FACE_CONTROLS],
+    /// The marks' strengths (#1372); absent reads unmarked.
+    #[serde(default)]
+    #[tsify(optional)]
+    pub marks: [u8; core::MARKS],
+}
+
+const fn default_skin_tone() -> u8 {
+    core::DEFAULT_SKIN_TONE
+}
+
+const fn neutral_controls() -> [u8; core::FACE_CONTROLS] {
+    core::FaceDetail::DEFAULT.controls
 }
 
 impl From<&core::PlayerLook> for PlayerLookState {
     fn from(look: &core::PlayerLook) -> Self {
+        let detail = &look.look.detail;
         Self {
             player: look.player,
             hair: look.look.hair.code(),
@@ -1920,6 +1948,11 @@ impl From<&core::PlayerLook> for PlayerLookState {
             morphs: look.look.morphs,
             facial_hair: look.look.facial_hair.code(),
             facial_hair_colour: core::HairColour::optional_code(look.look.facial_hair_colour),
+            skin_tone: look.look.skin_tone,
+            iris: detail.iris.code(),
+            age: detail.age.code(),
+            controls: detail.controls,
+            marks: detail.marks,
         }
     }
 }
@@ -1939,6 +1972,13 @@ impl TryFrom<&PlayerLookState> for core::PlayerLook {
                 facial_hair: core::FacialHair::from_code(look.facial_hair).ok_or_else(unknown)?,
                 facial_hair_colour: core::HairColour::from_optional_code(look.facial_hair_colour)
                     .ok_or_else(unknown)?,
+                skin_tone: look.skin_tone,
+                detail: core::FaceDetail {
+                    controls: look.controls,
+                    iris: core::Iris::from_code(look.iris).ok_or_else(unknown)?,
+                    age: core::Age::from_code(look.age).ok_or_else(unknown)?,
+                    marks: look.marks,
+                },
             },
         })
     }

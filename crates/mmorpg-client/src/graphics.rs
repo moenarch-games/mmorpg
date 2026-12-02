@@ -2586,6 +2586,230 @@ mod tests {
         });
     }
 
+    /// Face evidence (#1372): three men and three women with distinct saved faces (skin tone,
+    /// iris, age, face controls and marks) beside a default man and woman, as everyone sees them
+    /// through the projection: `face-row.png` at gameplay distance, and a front and a
+    /// three-quarter close-up of each face, in `MMORPG_FACE_SHOTS`. `MMORPG_APPEARANCE_CLASS`
+    /// dresses them in another class (default Arcanist, whose hood is down).
+    #[test]
+    #[ignore = "requires a GPU; manual face evidence"]
+    fn face_shots() {
+        use mmorpg_core::{
+            Age, Appearance, ClassChoice, FaceControl, FaceDetail, FacialHair, HairColour,
+            HairStyle, Iris, PlayerClass, Sex, value_byte,
+        };
+        let Some(directory) = std::env::var_os("MMORPG_FACE_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let class = std::env::var("MMORPG_APPEARANCE_CLASS")
+            .ok()
+            .and_then(|code| code.parse().ok())
+            .and_then(PlayerClass::from_code)
+            .unwrap_or(PlayerClass::Arcanist);
+        let face = |tone: f32,
+                    iris,
+                    age,
+                    controls: &[(FaceControl, f32)],
+                    marks: [f32; 6],
+                    hair,
+                    facial_hair| {
+            let mut detail = FaceDetail {
+                iris,
+                age,
+                marks: marks.map(|mark| {
+                    // In 0..=255 by the clamp.
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let byte = (mark.clamp(0., 1.) * 255.).round() as u8;
+                    byte
+                }),
+                ..FaceDetail::DEFAULT
+            };
+            for (control, value) in controls {
+                detail.controls[*control as usize] = value_byte(*value);
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let skin_tone = (tone * 255.).round() as u8;
+            Appearance {
+                hair,
+                hair_colour: HairColour::Black,
+                facial_hair,
+                skin_tone,
+                detail,
+                ..Appearance::DEFAULT
+            }
+        };
+        use FaceControl::{
+            BrowRidge, CheekFullness, Cheekbones, ChinProjection, EyeSize, FaceLength, FaceWidth,
+            JawAngle, LowerLip, NoseBridge, NoseLength, NoseWidth, UpperLip,
+        };
+        let looks = [
+            ("man-default", Sex::Male, Appearance::DEFAULT),
+            (
+                "man-stern-deep",
+                Sex::Male,
+                face(
+                    0.95,
+                    Iris::Amber,
+                    Age::MiddleAged,
+                    &[(JawAngle, 1.), (BrowRidge, 0.95), (ChinProjection, 0.85)],
+                    [0., 0., 1., 0., 0., 0.],
+                    HairStyle::Buzzed,
+                    FacialHair::CleanShaven,
+                ),
+            ),
+            (
+                "man-old-fair",
+                Sex::Male,
+                face(
+                    0.,
+                    Iris::Blue,
+                    Age::Old,
+                    &[(FaceLength, 0.9), (NoseLength, 0.9), (CheekFullness, 0.1)],
+                    [0.6, 1., 0., 0., 0., 0.],
+                    HairStyle::Bald,
+                    FacialHair::Stubble,
+                ),
+            ),
+            (
+                "man-round-olive",
+                Sex::Male,
+                face(
+                    0.45,
+                    Iris::Green,
+                    Age::Young,
+                    &[(FaceWidth, 1.), (CheekFullness, 1.), (NoseWidth, 0.9)],
+                    [0., 0., 0., 0., 1., 0.],
+                    HairStyle::ShortCoils,
+                    FacialHair::CleanShaven,
+                ),
+            ),
+            ("woman-default", Sex::Female, Appearance::DEFAULT),
+            (
+                "woman-freckled-fair",
+                Sex::Female,
+                face(
+                    0.05,
+                    Iris::Green,
+                    Age::Young,
+                    &[(EyeSize, 1.), (NoseLength, 0.1), (UpperLip, 0.9)],
+                    [1., 0., 0., 0., 0., 0.],
+                    HairStyle::Long,
+                    FacialHair::CleanShaven,
+                ),
+            ),
+            (
+                "woman-regal-brown",
+                Sex::Female,
+                face(
+                    0.8,
+                    Iris::Hazel,
+                    Age::MiddleAged,
+                    &[(Cheekbones, 1.), (NoseBridge, 0.9), (LowerLip, 0.95)],
+                    [0., 0., 0., 1., 0., 0.],
+                    HairStyle::BoxBraids,
+                    FacialHair::CleanShaven,
+                ),
+            ),
+            (
+                "woman-weathered-tan",
+                Sex::Female,
+                face(
+                    0.6,
+                    Iris::Grey,
+                    Age::Weathered,
+                    &[(FaceWidth, 0.15), (JawAngle, 0.9), (EyeSize, 0.2)],
+                    [0., 0., 0., 0., 0., 1.],
+                    HairStyle::CurlyBun,
+                    FacialHair::CleanShaven,
+                ),
+            ),
+        ];
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let mut zone =
+                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+            for (index, (_, sex, look)) in looks.iter().enumerate() {
+                let player = u32::try_from(index).unwrap() + 1;
+                zone.create_character(player, ClassChoice { class, sex: *sex })
+                    .unwrap();
+                zone.customize_appearance(player, *look).unwrap();
+            }
+            let mut state = zone.snapshot().unwrap();
+            let origin = state.players[0].position;
+            for (index, player) in state.players.iter_mut().enumerate() {
+                player.position = [origin[0] + 130. * index as f32, origin[1], origin[2]];
+                player.facing = 0;
+            }
+            let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+            let projection = zone.snapshot_for_player(1).unwrap();
+            let at = |id: u32| {
+                let unit = projection
+                    .entities
+                    .iter()
+                    .find(|unit| unit.id == id)
+                    .expect("every player is projected");
+                mmorpg_presentation::geometry::position_f32(unit.position)
+            };
+            let now = Instant::now();
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+            presentation.set_reduced_motion(true);
+            presentation.push(projection.clone(), now).unwrap();
+            let (first, last) = (at(1), at(8));
+            let centre = std::array::from_fn::<f32, 3, _>(|i| (first[i] + last[i]) / 2.);
+            let mut shots = vec![(
+                "face-row".to_owned(),
+                [1800, 800],
+                CameraView {
+                    field_of_view_degrees: 45.0,
+                    eye: [centre[0], centre[1] + 1.0, centre[2] + 7.0],
+                    target: [centre[0], centre[1] + 0.5, centre[2]],
+                },
+            )];
+            for (index, (name, _, _)) in looks.iter().enumerate() {
+                let head = at(u32::try_from(index).unwrap() + 1);
+                for (side, x, z) in [("front", 0., 0.75), ("three-quarter", 0.42, 0.62)] {
+                    shots.push((
+                        format!("{name}-{side}"),
+                        [700, 700],
+                        CameraView {
+                            field_of_view_degrees: 24.0,
+                            eye: [head[0] + x, head[1] + 0.7, head[2] + z],
+                            target: [head[0], head[1] + 0.665, head[2] + 0.08],
+                        },
+                    ));
+                }
+            }
+            for (index, (name, size, view)) in shots.into_iter().enumerate() {
+                let now = now + Duration::from_secs(2 * (index as u64 + 1));
+                for step in 0..4 {
+                    let _ = presentation.frame(
+                        &world,
+                        now - Duration::from_millis(250 * (4 - step)),
+                        view,
+                    );
+                }
+                let frame = presentation.frame(&world, now, view);
+                let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                let path = directory.join(format!("native-{}-{name}.png", class.name()));
+                image::save_buffer(
+                    &path,
+                    &pixels,
+                    size[0],
+                    size[1],
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+                println!("saved {}", path.display());
+            }
+        });
+    }
+
     /// The rare enemies natively (#1388): Ironback in its Southwood hollow and the Redbrand
     /// Deserter at his northern camp, each with a Warden a few metres off facing it, as they come
     /// through the projection, as `native-<rare>.png` and `native-<rare>-side.png` in

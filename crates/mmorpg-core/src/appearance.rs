@@ -3,8 +3,10 @@
 //! projected to the players who see it.
 //!
 //! [`Appearance`] gathers every saved cosmetic choice: the physique morphs (#633, #1370), the
-//! hairstyle and hair colour (#376), one option per face feature (#411) and the facial hair with its
-//! own colour (#1373). The body base is the
+//! hairstyle and hair colour (#376), one option per face feature (#411), the facial hair with its
+//! own colour (#1373), and the skin tone and [`FaceDetail`] (#1372): continuous face controls,
+//! iris, age and complexion marks, each a published capability of both generic bodies
+//! (asset-tooling #854, #855). The body base is the
 //! sex chosen with the class ([`crate::ClassChoice`]); it is fixed at creation and not part of an
 //! edit. Every option is a small stable code whose [`key`](HairStyle::key) is the id the browser
 //! saves used, so old saves migrate by name. Code 0 is always the default, so a zeroed or missing
@@ -336,6 +338,366 @@ impl Face {
     }
 }
 
+/// Number of continuous face controls (#1372).
+pub const FACE_CONTROLS: usize = 25;
+
+/// One continuous face control (#1372): the generic bodies' `humanoid-appearance.face.controls`
+/// (asset-tooling #854, #855), each a pair of lower and upper morph targets on the head, eyes and
+/// brows. The jaw's width and projection are the physique's cosmetic morphs (#1370) and keep their
+/// codes there; these append after them in the look.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum FaceControl {
+    FaceWidth,
+    FaceLength,
+    Cheekbones,
+    CheekFullness,
+    JawAngle,
+    ChinHeight,
+    ChinWidth,
+    ChinProjection,
+    BrowHeight,
+    BrowRidge,
+    BrowTilt,
+    BrowThickness,
+    EyeSize,
+    EyeSpacing,
+    EyeTilt,
+    EyeDepth,
+    EyeLids,
+    NoseBridge,
+    NoseWidth,
+    NoseLength,
+    NoseTip,
+    MouthWidth,
+    UpperLip,
+    LowerLip,
+    MouthCorners,
+}
+
+impl FaceControl {
+    /// Every control in code order, the descriptors' `controlOrder` without the jaw's two.
+    pub const ALL: [Self; FACE_CONTROLS] = [
+        Self::FaceWidth,
+        Self::FaceLength,
+        Self::Cheekbones,
+        Self::CheekFullness,
+        Self::JawAngle,
+        Self::ChinHeight,
+        Self::ChinWidth,
+        Self::ChinProjection,
+        Self::BrowHeight,
+        Self::BrowRidge,
+        Self::BrowTilt,
+        Self::BrowThickness,
+        Self::EyeSize,
+        Self::EyeSpacing,
+        Self::EyeTilt,
+        Self::EyeDepth,
+        Self::EyeLids,
+        Self::NoseBridge,
+        Self::NoseWidth,
+        Self::NoseLength,
+        Self::NoseTip,
+        Self::MouthWidth,
+        Self::UpperLip,
+        Self::LowerLip,
+        Self::MouthCorners,
+    ];
+
+    /// The bundles' control id, the key saves use.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::FaceWidth => "faceWidth",
+            Self::FaceLength => "faceLength",
+            Self::Cheekbones => "cheekbones",
+            Self::CheekFullness => "cheekFullness",
+            Self::JawAngle => "jawAngle",
+            Self::ChinHeight => "chinHeight",
+            Self::ChinWidth => "chinWidth",
+            Self::ChinProjection => "chinProjection",
+            Self::BrowHeight => "browHeight",
+            Self::BrowRidge => "browRidge",
+            Self::BrowTilt => "browTilt",
+            Self::BrowThickness => "browThickness",
+            Self::EyeSize => "eyeSize",
+            Self::EyeSpacing => "eyeSpacing",
+            Self::EyeTilt => "eyeTilt",
+            Self::EyeDepth => "eyeDepth",
+            Self::EyeLids => "eyeLids",
+            Self::NoseBridge => "noseBridge",
+            Self::NoseWidth => "noseWidth",
+            Self::NoseLength => "noseLength",
+            Self::NoseTip => "noseTip",
+            Self::MouthWidth => "mouthWidth",
+            Self::UpperLip => "upperLip",
+            Self::LowerLip => "lowerLip",
+            Self::MouthCorners => "mouthCorners",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|control| control.key() == key)
+    }
+}
+
+/// An iris colour (#1372): one of the bodies' `complexion.irises`; brown is the eye's own.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Iris {
+    #[default]
+    Brown,
+    Dark,
+    Hazel,
+    Amber,
+    Green,
+    Blue,
+    Grey,
+}
+
+impl Iris {
+    /// Every iris in code order.
+    pub const ALL: [Self; 7] = [
+        Self::Brown,
+        Self::Dark,
+        Self::Hazel,
+        Self::Amber,
+        Self::Green,
+        Self::Blue,
+        Self::Grey,
+    ];
+
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        if (code as usize) < Self::ALL.len() {
+            Some(Self::ALL[code as usize])
+        } else {
+            None
+        }
+    }
+
+    /// The stable id saves use; the bundles' option is `iris.<key>`.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Brown => "brown",
+            Self::Dark => "dark",
+            Self::Hazel => "hazel",
+            Self::Amber => "amber",
+            Self::Green => "green",
+            Self::Blue => "blue",
+            Self::Grey => "grey",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|iris| iris.key() == key)
+    }
+}
+
+/// A face's apparent age (#1372): one of the bodies' `ages`, its morphs and painted skin or
+/// wrinkles. Cosmetic only, like every look value.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Age {
+    #[default]
+    Adult,
+    Young,
+    MiddleAged,
+    Old,
+    Weathered,
+}
+
+impl Age {
+    /// Every age in code order.
+    pub const ALL: [Self; 5] = [
+        Self::Adult,
+        Self::Young,
+        Self::MiddleAged,
+        Self::Old,
+        Self::Weathered,
+    ];
+
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        if (code as usize) < Self::ALL.len() {
+            Some(Self::ALL[code as usize])
+        } else {
+            None
+        }
+    }
+
+    /// The stable id saves use.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Adult => "adult",
+            Self::Young => "young",
+            Self::MiddleAged => "middle",
+            Self::Old => "old",
+            Self::Weathered => "weathered",
+        }
+    }
+
+    /// The bundles' age option id.
+    #[must_use]
+    pub const fn option(self) -> &'static str {
+        match self {
+            Self::Adult => "age.base",
+            Self::Young => "age.young",
+            Self::MiddleAged => "age.middle",
+            Self::Old => "age.old",
+            Self::Weathered => "age.weathered",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|age| age.key() == key)
+    }
+}
+
+/// Number of complexion marks.
+pub const MARKS: usize = 6;
+
+/// A complexion mark (#1372): one of the bodies' `complexion.overlays`, painted over the head's
+/// skin at a chosen strength.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Mark {
+    Freckles,
+    Wrinkles,
+    CheekScar,
+    BrowScar,
+    LipScar,
+    NoseScar,
+}
+
+impl Mark {
+    /// Every mark in code order.
+    pub const ALL: [Self; MARKS] = [
+        Self::Freckles,
+        Self::Wrinkles,
+        Self::CheekScar,
+        Self::BrowScar,
+        Self::LipScar,
+        Self::NoseScar,
+    ];
+
+    /// The stable id saves use.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Freckles => "freckles",
+            Self::Wrinkles => "wrinkles",
+            Self::CheekScar => "scar-cheek",
+            Self::BrowScar => "scar-brow",
+            Self::LipScar => "scar-lip",
+            Self::NoseScar => "scar-nose",
+        }
+    }
+
+    /// The bundles' overlay option id.
+    #[must_use]
+    pub const fn overlay(self) -> &'static str {
+        match self {
+            Self::Freckles => "overlay.freckles",
+            Self::Wrinkles => "overlay.wrinkles",
+            Self::CheekScar => "overlay.scar.cheek",
+            Self::BrowScar => "overlay.scar.brow",
+            Self::LipScar => "overlay.scar.lip",
+            Self::NoseScar => "overlay.scar.nose",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mark| mark.key() == key)
+    }
+}
+
+/// A face's fine detail (#1372): the continuous controls, iris, age and marks. Every value is a
+/// byte: a control's `0..=255` spans `[0, 1]` with [`FaceDetail::NEUTRAL`] exactly 0.5 (as the
+/// projected morphs), a mark's `0..=255` its strength with 0 none.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct FaceDetail {
+    /// In [`FaceControl::ALL`] order.
+    pub controls: [u8; FACE_CONTROLS],
+    pub iris: Iris,
+    pub age: Age,
+    /// In [`Mark::ALL`] order.
+    pub marks: [u8; MARKS],
+}
+
+impl Default for FaceDetail {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl FaceDetail {
+    /// A neutral control: exactly 0.5.
+    pub const NEUTRAL: u8 = 128;
+
+    /// Every control neutral, brown eyes, adult, unmarked: the authored face.
+    pub const DEFAULT: Self = Self {
+        controls: [Self::NEUTRAL; FACE_CONTROLS],
+        iris: Iris::Brown,
+        age: Age::Adult,
+        marks: [0; MARKS],
+    };
+
+    /// The control's byte.
+    #[must_use]
+    pub const fn control(&self, control: FaceControl) -> u8 {
+        self.controls[control as usize]
+    }
+
+    /// The control's value in `[0, 1]`, [`Self::NEUTRAL`] exactly 0.5.
+    #[must_use]
+    pub fn control_value(&self, control: FaceControl) -> f32 {
+        byte_value(self.control(control))
+    }
+
+    /// The mark's strength in `[0, 1]`.
+    #[must_use]
+    pub fn mark(&self, mark: Mark) -> f32 {
+        f32::from(self.marks[mark as usize]) / 255.
+    }
+}
+
+/// A continuous byte as `[0, 1]` with 128 exactly 0.5 (as [`AppearanceView::morph`]).
+#[must_use]
+pub fn byte_value(byte: u8) -> f32 {
+    let signed = ((f32::from(byte) - 128.) / 127.).clamp(-1., 1.);
+    0.5 + signed / 2.
+}
+
+/// The byte of a continuous value in `[0, 1]` ([`byte_value`] inverted, 0.5 exactly 128); out
+/// of range values clamp.
+#[must_use]
+pub fn value_byte(value: f32) -> u8 {
+    let value = if value.is_finite() { value } else { 0.5 };
+    let byte = (128. + (value.clamp(0., 1.) - 0.5) * 254.).round();
+    // In 1..=255 by the clamp.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let byte = byte as u8;
+    byte
+}
+
+/// The default skin tone (#1372): 0.2 of the bodies' `complexion.skinTone` stops, their light
+/// tone, which leaves the painted skin as authored.
+pub const DEFAULT_SKIN_TONE: u8 = 51;
+
 /// A refused appearance: an option code the catalogue does not define.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InvalidAppearance;
@@ -350,7 +712,7 @@ impl std::error::Error for InvalidAppearance {}
 
 /// Every cosmetic choice of one character (#1371): bounded, versioned with the record schema,
 /// with no gameplay effect.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Appearance {
     /// The cosmetic morphs; retired values are held neutral ([`Physique::cosmetic`]).
     pub physique: Physique,
@@ -361,11 +723,21 @@ pub struct Appearance {
     pub facial_hair: FacialHair,
     /// The eyebrows', stubble's and beard's own colour (#1373); `None` follows the hair.
     pub facial_hair_colour: Option<HairColour>,
+    /// The skin tone (#1372): `0..=255` spans the bodies' tone stops, fair to deep.
+    pub skin_tone: u8,
+    /// The face's controls, iris, age and marks (#1372).
+    pub detail: FaceDetail,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 impl Appearance {
     /// The default look: neutral morphs, brown parted hair, every face feature at its base,
-    /// clean-shaven with brows in the hair colour.
+    /// clean-shaven with brows in the hair colour, the authored skin and face.
     pub const DEFAULT: Self = Self {
         physique: Physique::NEUTRAL,
         hair: HairStyle::Parted,
@@ -373,6 +745,8 @@ impl Appearance {
         face: Face::DEFAULT,
         facial_hair: FacialHair::CleanShaven,
         facial_hair_colour: None,
+        skin_tone: DEFAULT_SKIN_TONE,
+        detail: FaceDetail::DEFAULT,
     };
 
     /// `self` with the retired physique values neutral (#1370): what an edit or admission keeps.
@@ -391,8 +765,10 @@ impl Appearance {
 }
 
 /// The public view of an [`Appearance`] other players receive (#1371): the look's codes and the
-/// cosmetic morphs to a byte (1/255, finer than any renderer resolves), nothing else.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+/// cosmetic morphs to a byte (1/255, finer than any renderer resolves), nothing else. The face
+/// detail (#1372) travels to a viewer for its nearest players only
+/// ([`crate::MAX_FACE_DETAILS`]); the others' views carry [`FaceDetail::DEFAULT`].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct AppearanceView {
     pub hair: HairStyle,
     pub hair_colour: HairColour,
@@ -401,6 +777,14 @@ pub struct AppearanceView {
     pub morphs: [u8; 4],
     pub facial_hair: FacialHair,
     pub facial_hair_colour: Option<HairColour>,
+    pub skin_tone: u8,
+    pub detail: FaceDetail,
+}
+
+impl Default for AppearanceView {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 impl AppearanceView {
@@ -412,7 +796,15 @@ impl AppearanceView {
         morphs: [Self::NEUTRAL_MORPH; 4],
         facial_hair: FacialHair::CleanShaven,
         facial_hair_colour: None,
+        skin_tone: DEFAULT_SKIN_TONE,
+        detail: FaceDetail::DEFAULT,
     };
+
+    /// The skin tone in `[0, 1]`.
+    #[must_use]
+    pub fn skin_tone_value(&self) -> f32 {
+        f32::from(self.skin_tone) / 255.
+    }
 
     /// The colour the eyebrows, stubble and beard take: their own or the hair's.
     #[must_use]
@@ -450,6 +842,8 @@ impl Appearance {
             morphs,
             facial_hair: self.facial_hair,
             facial_hair_colour: self.facial_hair_colour,
+            skin_tone: self.skin_tone,
+            detail: self.detail,
         }
     }
 }
@@ -537,6 +931,35 @@ mod tests {
     }
 
     #[test]
+    fn face_detail_codes_keys_and_bytes_round_trip() {
+        for iris in Iris::ALL {
+            assert_eq!(Iris::from_code(iris.code()), Some(iris));
+            assert_eq!(Iris::from_key(iris.key()), Some(iris));
+        }
+        for age in Age::ALL {
+            assert_eq!(Age::from_code(age.code()), Some(age));
+            assert_eq!(Age::from_key(age.key()), Some(age));
+            assert!(age.option().starts_with("age."));
+        }
+        for mark in Mark::ALL {
+            assert_eq!(Mark::from_key(mark.key()), Some(mark));
+        }
+        for control in FaceControl::ALL {
+            assert_eq!(FaceControl::from_key(control.key()), Some(control));
+        }
+        assert_eq!((Iris::from_code(7), Age::from_code(5)), (None, None));
+        assert_eq!(FaceDetail::default(), FaceDetail::DEFAULT);
+        assert_eq!(FaceDetail::DEFAULT.control_value(FaceControl::NoseTip), 0.5);
+        assert_eq!(value_byte(0.5), FaceDetail::NEUTRAL);
+        for byte in 1..=u8::MAX {
+            assert_eq!(value_byte(byte_value(byte)), byte, "{byte}");
+        }
+        assert_eq!((byte_value(0), byte_value(255)), (0., 1.));
+        assert_eq!(value_byte(f32::NAN), FaceDetail::NEUTRAL);
+        assert!((f32::from(DEFAULT_SKIN_TONE) / 255. - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
     fn faces_outside_the_catalogue_are_refused() {
         let face = Face::from_codes([2, 1, 0, 2]).unwrap();
         assert_eq!(face.option(FaceFeature::Face), "face.narrow");
@@ -557,6 +980,12 @@ mod tests {
             face: Face::from_codes([1, 1, 1, 1]).unwrap(),
             facial_hair: FacialHair::Walrus,
             facial_hair_colour: Some(HairColour::Grey),
+            skin_tone: 200,
+            detail: FaceDetail {
+                iris: Iris::Green,
+                age: Age::Old,
+                ..FaceDetail::DEFAULT
+            },
         };
         let kept = look.cosmetic();
         assert_eq!(kept.physique, extreme.cosmetic());
@@ -564,6 +993,8 @@ mod tests {
             (kept.hair, kept.hair_colour, kept.face),
             (look.hair, look.hair_colour, look.face)
         );
+        assert_eq!((kept.skin_tone, kept.detail), (look.skin_tone, look.detail));
+        assert_eq!(look.view().detail.iris, Iris::Green);
         assert_eq!(
             Appearance::DEFAULT.with_physique(extreme).physique,
             extreme.cosmetic()

@@ -3289,11 +3289,14 @@ dependencies = [
 name = "mmorpg-presentation"
 version = "0.1.0"
 dependencies = [
+ "mmorpg-client-model",
  "mmorpg-core",
+ "mmorpg-protocol",
  "mmorpg-scenery",
  "postcard",
  "serde",
  "serde_json",
+ "sha2",
  "strum",
  "tobj",
 ]
@@ -4531,6 +4534,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "production-studio"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "clap",
+ "getrandom 0.4.3",
+ "http-body-util",
+ "jsonwebtoken",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml",
+ "tower",
+ "tower-http",
 ]
 
 [[package]]

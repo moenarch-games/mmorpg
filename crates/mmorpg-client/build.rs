@@ -425,7 +425,7 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
             characters,
             "pub const BODY: &str = \"\";\npub const APPEARANCE: &str = \"\";\n\
              pub const SOCKETS: &str = \"\";\npub const HAIR: &[(&str, &str)] = &[];\n\
-             pub const HEAD_SKIN: &str = \"\";\n"
+             pub const HEAD_SKIN: &str = \"\";\npub const COMPLEXION: &str = \"\";\n"
                 .into(),
             Vec::new(),
         );
@@ -447,9 +447,12 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
         .unwrap_or_else(|| panic!("{key} declares its default entry"));
     // The painted head skins (#1373: the man's stubble), when the body publishes them.
     let head_skin = body.entry("skin.head", "default");
+    // The complexion's irises and overlays (#1372), when the body publishes them.
+    let complexion = body.entry("skin.complexion", "default");
     let files = std::iter::once(entry)
         .chain(hair.iter().copied())
         .chain(head_skin)
+        .chain(complexion)
         .flat_map(|entry| {
             ["files", "textures"]
                 .iter()
@@ -482,10 +485,11 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
         format!(
             "pub const BODY: &str = {path:?};\npub const APPEARANCE: &str = include_str!({:?});\n\
              pub const SOCKETS: &str = include_str!({:?});\npub const HAIR: &[(&str, &str)] = &[{hair}];\n\
-             pub const HEAD_SKIN: &str = {:?};\n",
+             pub const HEAD_SKIN: &str = {:?};\npub const COMPLEXION: &str = {:?};\n",
             descriptor("humanoid-appearance"),
             descriptor("humanoid-sockets"),
             head_skin.map_or_else(String::new, |_| body.gltf("skin.head", "default")),
+            complexion.map_or_else(String::new, |_| body.gltf("skin.complexion", "default")),
         ),
         files,
     );

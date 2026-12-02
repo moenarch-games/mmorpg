@@ -10,7 +10,7 @@ import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import { characterVisualProfile } from "../../character-visuals";
 import type { CharacterClassId } from "../../character-selection";
-import { carriedPlacements, declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset } from "../wasm-runtime";
+import { carriedPlacements, declaredChains, equipmentTables, faceEditorOptions, faceLook, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions } from "../wasm-runtime";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
@@ -110,6 +110,8 @@ type Dress = {
   outfit: ClassOutfit | null;
   /** The viewer's physique (#633), by slider key in [0, 1]; null keeps the bundle's average body. */
   physique: PhysiqueLook | null;
+  /** A player's skin tone and face detail (#1372); null keeps the authored face. */
+  detail: FaceDetailSave | null;
   /** The load a player carries in both arms (#1077), hung on its chest socket; null for empty arms and residents. */
   load: ChoreCarry | null;
   /**
@@ -122,7 +124,11 @@ type Dress = {
 /** Cosmetic physique morphs (#633, #1370) by canonical key, normalized to [0, 1] with 0.5 neutral. */
 export type PhysiqueLook = Readonly<Record<string, number>>;
 /** What a figure can draw for the editor: its headwear, hairstyle keys and facial hair keys (#1373), and the knight. */
-export type PlayerAppearanceOptions = { headwear: readonly Headwear[]; hair: readonly string[]; facialHair: readonly string[]; knight: boolean };
+export type PlayerAppearanceOptions = {
+  headwear: readonly Headwear[]; hair: readonly string[]; facialHair: readonly string[]; knight: boolean;
+  /** A player body's face detail options (#1372, the shared `units::face::editor_options`); null for a Ranger figure. */
+  face: FaceEditorOptions | null;
+};
 type ShapeControl = { min: number; max: number; default: number; lower: string; upper: string };
 type PhysiqueSupport = { controls: Readonly<Record<string, ShapeControl>>; supported: readonly string[]; stature: number };
 
@@ -1053,6 +1059,124 @@ export function faceLookOf(appearance: unknown, variant: string, model: THREE.Ob
   return features.length > 0 ? { nodes, features } : null;
 }
 
+/**
+ * A player body's face detail options (#1372) from its `humanoid-appearance`: the shared editor metadata, without the
+ * irises and marks when its complexion entry is not offered.
+ */
+function faceOptionsOf(appearance: unknown, complexion: boolean): FaceEditorOptions | null {
+  try {
+    const options = faceEditorOptions(appearance);
+    return complexion ? options : { ...options, irises: [], marks: [] };
+  } catch (error) {
+    console.warn("The body's face detail options could not be read; the editor offers none.", error);
+    return null;
+  }
+}
+
+/**
+ * Draws a player body's face detail (#1372) on a dressed `model`, as the native client does: the control and age
+ * morphs (on the head, brows, eyes and beard), the skin tone on the skin materials, the iris on the eye material, and
+ * the complexion overlays for {@link patchFaceOverlays} once its materials are lit. Set once per look build.
+ */
+function applyFaceDetail(model: THREE.Object3D, look: FaceDetailLook, complexionMap: (material: string) => THREE.Texture | null): void {
+  if (Object.keys(look.morphs).length > 0) { setMorphs(model, look.morphs); }
+  if (look.tone) { tintMaterials(model, look.tone.materials, look.tone.factor); }
+  const iris = look.iris && complexionMap(look.iris.option);
+  if (look.iris && iris) {
+    const eye = look.iris.material;
+    model.traverse((child) => {
+      if (!(child instanceof THREE.Mesh) || Array.isArray(child.material) || child.material.name !== eye
+        || !(child.material instanceof THREE.MeshStandardMaterial)) { return; }
+      const copy = child.material.clone();
+      copy.map = iris;
+      child.material = copy;
+    });
+  }
+  const overlays = look.overlays.flatMap(({ material, weight }) => {
+    const map = complexionMap(material);
+    return map ? [{ map, weight }] : [];
+  }).slice(0, MAX_FACE_OVERLAYS);
+  model.userData.faceOverlays = overlays.length > 0 && look.overlayMaterial && look.neutral
+    ? { material: look.overlayMaterial, neutral: look.neutral, overlays } satisfies FaceOverlays : undefined;
+}
+
+/**
+ * The entries a face detail draws from (#1372): the complexion for a chosen iris, marks or an age (the woman's wrinkles),
+ * the painted head skins for an age. A body without them counts them settled.
+ */
+function detailItems(detail: FaceDetailSave | null): string[] {
+  if (!detail) { return []; }
+  const aged = detail.age !== undefined && detail.age !== "adult";
+  const complexion = aged || (detail.iris !== undefined && detail.iris !== "brown") || Object.keys(detail.marks ?? {}).length > 0;
+  return [...(complexion ? [COMPLEXION_ENTRY] : []), ...(aged ? [HEAD_SKIN_ENTRY] : [])];
+}
+
+/** The shared resolution of `detail` on a body (#1372), once per body and detail: looks are rebuilt, details rarely change. */
+const faceDetailLooks = new Map<string, FaceDetailLook | null>();
+function faceDetailLook(body: { character: string; appearanceText: string }, detail: FaceDetailSave): FaceDetailLook | null {
+  const key = `${body.character}|${JSON.stringify(detail)}`;
+  if (!faceDetailLooks.has(key)) {
+    // An editor drag resolves many; keep the cache small.
+    if (faceDetailLooks.size >= 256) { faceDetailLooks.clear(); }
+    try {
+      faceDetailLooks.set(key, faceLook(body.appearanceText, detail));
+    } catch (error) {
+      console.warn("The face detail could not be resolved; the authored face is shown.", error);
+      faceDetailLooks.set(key, null);
+    }
+  }
+  return faceDetailLooks.get(key) ?? null;
+}
+
+/** At most this many complexion overlays draw on one head (#1372): freckles, wrinkles and the four scars. */
+const MAX_FACE_OVERLAYS = 6;
+/** A head's complexion overlays (#1372): the material they multiply, its neutral grey and each overlay's map and weight. */
+type FaceOverlays = { material: string; neutral: number; overlays: { map: THREE.Texture; weight: number }[] };
+
+/**
+ * The lit fragment that multiplies the base colour by `mix(1, overlay / neutral, weight)` for each of `count` overlays
+ * (#1372), each its own sampler (sampler arrays take constant indices only).
+ */
+function faceOverlayFragment(count: number): string {
+  const indices = Array.from({ length: count }, (_, i) => i);
+  return [
+    ...indices.map((i) => `uniform sampler2D faceOverlay${i};`),
+    `uniform float faceOverlayWeights[${count}];`,
+    "uniform float faceOverlayNeutral;",
+    "MaterialSample sampleMaterial() {",
+    "    MaterialSample m = sampleCleanMaterial();",
+    "    vec3 factor = vec3(1.0);",
+    ...indices.map((i) =>
+      `    factor *= mix(vec3(1.0), texture(faceOverlay${i}, vUv).rgb / faceOverlayNeutral, faceOverlayWeights[${i}]);`),
+    "    m.baseColor.rgb *= factor;",
+    "    return m;",
+    "}",
+    "",
+  ].join("\n");
+}
+
+/** Makes a unit's lit head material (`overlays.material`) draw its complexion overlays (#1372). */
+function patchFaceOverlays(material: THREE.ShaderMaterial, overlays: FaceOverlays): void {
+  const count = overlays.overlays.length;
+  overlays.overlays.forEach(({ map }, i) => { material.uniforms[`faceOverlay${i}`] = { value: map }; });
+  material.uniforms.faceOverlayWeights = { value: overlays.overlays.map(({ weight }) => weight) };
+  material.uniforms.faceOverlayNeutral = { value: overlays.neutral };
+  const fragment = faceOverlayFragment(count);
+  material.onBeforeCompile = (shader) => {
+    const replaceOnce = (source: string, anchor: string, replacement: string): string => {
+      const at = source.indexOf(anchor);
+      if (at < 0 || source.indexOf(anchor, at + anchor.length) >= 0) {
+        throw new Error(`The lit shader no longer has exactly one "${anchor}".`);
+      }
+      return source.slice(0, at) + replacement + source.slice(at + anchor.length);
+    };
+    shader.fragmentShader = replaceOnce(shader.fragmentShader, "MaterialSample sampleMaterial() {", "MaterialSample sampleCleanMaterial() {");
+    shader.fragmentShader = replaceOnce(shader.fragmentShader, "vec3 litRadiance(", `${fragment}vec3 litRadiance(`);
+  };
+  material.customProgramCacheKey = () => `face-overlays-${count}`;
+  material.needsUpdate = true;
+}
+
 /** Resets `model`'s face morphs and applies the chosen option (or the default) of every feature. */
 export function applyFace(model: THREE.Object3D, look: FaceLook, choice: FaceChoice): void {
   const meshes = morphMeshes(model, look.nodes);
@@ -1085,6 +1209,10 @@ type FigureBundle = {
   descriptor: string;
   appearance: unknown;
   look: HeadLook;
+  /** Its `humanoid-appearance` as JSON text, for the shared face detail resolver (#1372, `faceLook`). */
+  appearanceText: string;
+  /** The complexion entry's base colour map of material `name` (an iris or overlay, #1372); null until it loaded. */
+  complexionMap(name: string): THREE.Texture | null;
   /** The face features of the default entry (#411); null when it carries no face morphs. */
   face: FaceLook | null;
   physique: PhysiqueSupport;
@@ -1114,14 +1242,20 @@ type FigureBundle = {
  * A player body's facial hair (#1373): the eyebrows' tint (else the hair's), a hair kit beard entry on its socket and
  * whether the head wears its painted stubble, all in `tint`'s colour id (`tint.grey`).
  */
-type FacialWear = { tintId: string; tint: readonly [number, number, number] | undefined; beard: string | null; stubble: boolean };
+type FacialWear = {
+  tintId: string; tint: readonly [number, number, number] | undefined; beard: string | null; stubble: boolean;
+  /** The painted head skin's age (`headSkins.textures[].age`, #1372): `base` keeps the authored head unless stubbled. */
+  ageSkin?: string;
+};
 
 /** The Redbrand faction kit's directory beside the figures (`presets::REDBRAND_KIT`, #675). */
 const REDBRAND_KIT = "redbrand.kit";
 /** The hair and beard kit's directory beside the figures (`presets::HAIR_KIT`, #677). */
 const HAIR_KIT = "hair.kit";
-/** The man's body's painted head skins (`headSkins.entry`), whose stubble materials a stubbled look wears (#1373). */
+/** The man's body's painted head skins (`headSkins.entry`), whose stubble and age materials a look wears (#1373, #1372). */
 const HEAD_SKIN_ENTRY = "skin.head";
+/** A player body's complexion (`complexion.entry`, #1372): the iris and overlay materials a face detail wears. */
+const COMPLEXION_ENTRY = "skin.complexion";
 /** The socket a textured hair piece rides on a body: the kit's own fit socket on the head joint (#1373). */
 const TEXTURED_HAIR_SOCKET = "head.hair.textured";
 
@@ -1295,6 +1429,8 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     }
     const headSkins = (appearance as { headSkins?: { entry?: unknown } }).headSkins;
     if (headSkins?.entry === HEAD_SKIN_ENTRY) { offered.set(HEAD_SKIN_ENTRY, "default"); }
+    const complexion = (appearance as { complexion?: { entry?: unknown } }).complexion;
+    if (complexion?.entry === COMPLEXION_ENTRY) { offered.set(COMPLEXION_ENTRY, "default"); }
   }
   const items = new Map<string, { scene: THREE.Object3D; gripInverse: THREE.Matrix4 }>();
   const itemLoads = new Map<string, Promise<void>>();
@@ -1335,6 +1471,9 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
       : Object.entries(equipmentOf().hair).filter(([, entry]) => offered.has(entry)).map(([style]) => style))],
     facialHair: ["clean-shaven", ...(fit ? Object.entries(catalogue.facialHair)
       .filter(([, piece]) => piece !== null && offered.has(piece === "stubble" ? HEAD_SKIN_ENTRY : piece)).map(([option]) => option) : [])],
+    // The face detail (#1372) the body's published descriptor offers: its controls whatever loads, the complexion's
+    // irises and marks only with its entry, so no control is inert.
+    face: fit ? faceOptionsOf(appearance, offered.has(COMPLEXION_ENTRY)) : null,
   };
   const loaded = new Map(animationLibrary.animations.map((clip) => [clip.name, clip]));
   withSecondaryPoses(loaded, descriptor);
@@ -1400,14 +1539,16 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
         if (node) { tintMaterials(node, look.eyebrows.materials, brows); }
       }
     }
-    // The painted stubble (#1373): the head skins' stubble material of the body's own skin in the colour's shade.
-    const skinScene = face?.stubble ? items.get(HEAD_SKIN_ENTRY)?.scene : undefined;
+    // The painted head (#1373, #1372): the head skins' material of the body's own skin for the face's age and, with
+    // stubble, the colour's shade (`units::face::head_skin`).
+    const ageSkin = face?.ageSkin ?? "base";
+    const skinScene = face?.stubble || ageSkin !== "base" ? items.get(HEAD_SKIN_ENTRY)?.scene : undefined;
     if (face && skinScene) {
       type Skins = { material?: unknown; stubbleShades?: Record<string, unknown>; textures?: { skin?: unknown; age?: unknown; stubble?: unknown; material?: unknown }[] };
       const skins = (appearance as { headSkins?: Skins }).headSkins;
       const skin = (appearance as { skins?: { id?: unknown; variant?: unknown }[] }).skins?.find((each) => each.variant === entry.variant)?.id;
-      const shade = skins?.stubbleShades?.[face.tintId];
-      const painted = skins?.textures?.find((texture) => texture.skin === skin && texture.age === "base" && texture.stubble === shade)?.material;
+      const shade = face.stubble ? skins?.stubbleShades?.[face.tintId] : undefined;
+      const painted = skins?.textures?.find((texture) => texture.skin === skin && texture.age === ageSkin && texture.stubble === shade)?.material;
       let stubble = null as THREE.MeshStandardMaterial | null;
       skinScene.traverse((child) => {
         if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial && child.material.name === painted) { stubble = child.material; }
@@ -1427,7 +1568,15 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const probe = mixerPosable(cloneSkinned(gltf.scene), sources);
   const bounds = measure(probe, rest);
   probe.dispose();
-  return { character, gltf, sources, sockets, motions, descriptor: JSON.stringify(descriptor), appearance, look, face, options, physique: physiqueSupport(appearance, entry.variant, gltf.scene), scene, wear, carryChores, itemsReady, loadItems, bounds };
+  // The complexion entry's iris and overlay maps by material name (#1372), once it loaded.
+  const complexionMap = (name: string): THREE.Texture | null => {
+    let map: THREE.Texture | null = null;
+    items.get(COMPLEXION_ENTRY)?.scene.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial && child.material.name === name) { map = child.material.map; }
+    });
+    return map;
+  };
+  return { character, gltf, sources, sockets, motions, descriptor: JSON.stringify(descriptor), appearance, appearanceText: JSON.stringify(appearance), look, face, options, physique: physiqueSupport(appearance, entry.variant, gltf.scene), scene, wear, carryChores, itemsReady, loadItems, complexionMap, bounds };
 }
 
 /**
@@ -1679,10 +1828,13 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     const { colours } = equipmentOf().hairCatalogue;
     const facialTintId = colours[hair.facialColor ?? hair.color] ?? `tint.${hair.color}`;
     const facial = facialPiece(hair);
+    // The face detail (#1372), resolved by the shared `units::face` as the native client resolves it.
+    const detail = dress.detail ? faceDetailLook(body, dress.detail) : null;
     body.wear(model, worn, piece?.key ?? null, body.look.tints.get(colours[hair.color] ?? `tint.${hair.color}`), {
       tintId: facialTintId, tint: body.look.tints.get(facialTintId),
-      beard: facial?.startsWith("beard.") ? facial : null, stubble: facial === "stubble",
+      beard: facial?.startsWith("beard.") ? facial : null, stubble: facial === "stubble", ageSkin: detail?.ageSkin ?? "base",
     });
+    if (detail) { applyFaceDetail(model, detail, body.complexionMap); }
     if (dress.load) { body.carryChores(model, [dress.load], held); }
     if (dress.physique) { applyPhysique(model, dress.physique, body.physique); }
     const posable = mixerPosable(model, body.sources, () => { wardrobe.release(look.key); });
@@ -2282,7 +2434,7 @@ export class QuaterniusUnits {
     const ranger = asset.playerOptions?.(sex === "female" ? FEMALE : MALE);
     // Players are drawn on the generic bodies (#1332): once one has loaded, its fitted hair and facial hair (#1373).
     const body = asset.playerOptions?.(sex === "female" ? BODY_FEMALE : BODY_MALE);
-    return ranger && body ? { ...ranger, hair: body.hair, facialHair: body.facialHair } : ranger ?? body;
+    return ranger && body ? { ...ranger, hair: body.hair, facialHair: body.facialHair, face: body.face } : ranger ?? body;
   }
 
   /** The actually loaded player base's supported sliders; none while loading or after failure. */
@@ -2295,7 +2447,7 @@ export class QuaterniusUnits {
    * Poses every imported unit, and returns where each caster's spell starts in the world: its `channel`
    * point on the posed hand (#612), for {@link SharedUnits.setChannelOrigins}.
    */
-  update(units: readonly ImportedRequest[], viewer: { headwear: Headwear; hair: Hair; face: FaceChoice; physique?: PhysiqueLook | null; sex?: "male" | "female" }):
+  update(units: readonly ImportedRequest[], viewer: { headwear: Headwear; hair: Hair; face: FaceChoice; physique?: PhysiqueLook | null; sex?: "male" | "female"; detail?: FaceDetailSave | null }):
     { entity: EntityRef; point: [number, number, number] }[] {
     const seen = new Set<string>();
     const origins: { entity: EntityRef; point: [number, number, number] }[] = [];
@@ -2308,7 +2460,7 @@ export class QuaterniusUnits {
       // the page's look. Only the viewer wears its chosen headwear.
       const own = unit.headwear && unit.kind === "Ranger";
       const look = unit.kind !== "Ranger" || unit.resident ? null
-        : unit.look ?? (own ? { sex: viewer.sex ?? "male", hair: viewer.hair, face: viewer.face, physique: viewer.physique ?? null } : null);
+        : unit.look ?? (own ? { sex: viewer.sex ?? "male", hair: viewer.hair, face: viewer.face, physique: viewer.physique ?? null, detail: viewer.detail ?? null } : null);
       const dressed = look !== null;
       const playerFigure = look?.sex === "female" ? FEMALE : MALE;
       if (unit.kind === "Ranger" && dressed && !asset.playerReady?.(playerFigure)) { continue; }
@@ -2330,7 +2482,7 @@ export class QuaterniusUnits {
         asset.garmentsReady?.(sex, classId, drops, own ? viewer.headwear : null) ? { sex, classId, drops } as const : null;
       const dress: Dress = {
         loadout: unit.loadout, headwear: own ? viewer.headwear : null, hair: look?.hair ?? null,
-        face: look?.face ?? null, physique: look?.physique ?? null, resident,
+        face: look?.face ?? null, physique: look?.physique ?? null, detail: look?.detail ?? null, resident,
         figure: garments ? (sex === "female" ? BODY_FEMALE : BODY_MALE) : resident !== null ? unit.figure : playerFigure,
         outfit: garments ? null : outfit, garments,
         // Until a guard's own look has built, he wears the plain preset.
@@ -2340,7 +2492,7 @@ export class QuaterniusUnits {
       };
       const changed = !instance || instance.kind !== unit.kind || instance.dress !== dressKey(dress);
       if (changed && unit.kind === "Ranger" && asset.itemsReady &&
-        !asset.itemsReady(dress.figure ?? MALE, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...(dress.load ? [dress.load.item] : [])])) {
+        !asset.itemsReady(dress.figure ?? MALE, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...detailItems(dress.detail), ...(dress.load ? [dress.load.item] : [])])) {
         // Its figure or worn items still load (#979): the previous look stays until they have.
         if (instance && instance.kind === unit.kind) { this.#pose(instance, asset, unit); }
         continue;
@@ -2398,6 +2550,9 @@ export class QuaterniusUnits {
         // A garment family samples its texture array at each vertex's layer (#1332).
         const copy = isGarmentMaterial(material) ? garmentLitMaterial(material) : LitMaterial.fromGltf(material);
         copy.name = material.name;
+        // A player's complexion overlays (#1372) on its lit head material.
+        const overlays = model.userData.faceOverlays as FaceOverlays | undefined;
+        if (overlays && copy.name === overlays.material) { patchFaceOverlays(copy, overlays); }
         const base = copy.uniforms.baseColor!.value as THREE.Vector4;
         materials.push({ material: copy, base: new THREE.Color(base.x, base.y, base.z) });
         return copy;

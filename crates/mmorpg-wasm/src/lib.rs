@@ -311,7 +311,8 @@ fn appearance(bytes: &[u8]) -> Result<mmorpg_core::Appearance, JsError> {
 /// A character's look (#1371) from the page's appearance save: hairstyle and hair colour ids
 /// (`parted`, `brown`), the face as a JSON object of feature id to option id, and the eleven
 /// fixed-point physique values, then the facial hair id (`full-beard`) and its own colour id
-/// (`grey`, or `hair` to follow the hair; #1373). Returned as the durable appearance bytes every
+/// (`grey`, or `hair` to follow the hair; #1373) and the face detail JSON (#1372, [`face_detail`];
+/// absent: the default skin and face). Returned as the durable appearance bytes every
 /// other call takes. An id the catalogue does not know, or a missing one (an older or foreign
 /// save), reads as that part's default, so a save always migrates; the physique must be valid.
 ///
@@ -326,6 +327,7 @@ pub fn appearance_from_save(
     physique: &[u16],
     #[wasm_bindgen(js_name = facialHair)] facial_hair: Option<String>,
     #[wasm_bindgen(js_name = facialHairColor)] facial_hair_colour: Option<String>,
+    detail: Option<String>,
 ) -> Result<Vec<u8>, JsError> {
     use mmorpg_core::{Appearance, Face, FaceFeature, FacialHair, HairColour, HairStyle};
     let chosen: std::collections::BTreeMap<String, String> =
@@ -346,8 +348,146 @@ pub fn appearance_from_save(
             .and_then(FacialHair::from_key)
             .unwrap_or_default(),
         facial_hair_colour: facial_hair_colour.as_deref().and_then(HairColour::from_key),
+        ..Appearance::DEFAULT
+    };
+    let look = match detail.as_deref() {
+        Some(detail) => face_detail(look, detail)?,
+        None => look,
     };
     Ok(mmorpg_protocol::encode_appearance_bytes(&look.cosmetic()))
+}
+
+/// `look` with the page's face detail save (#1372): a JSON object of `skinTone` (`[0, 1]`),
+/// `iris` and `age` keys, `controls` (control key to `[0, 1]`) and `marks` (mark key to
+/// strength in `[0, 1]`). A missing or unknown key reads as its default, so a save always
+/// migrates.
+fn face_detail(
+    mut look: mmorpg_core::Appearance,
+    detail: &str,
+) -> Result<mmorpg_core::Appearance, JsError> {
+    use mmorpg_core::{Age, FaceControl, Iris, Mark};
+    let saved: serde_json::Value =
+        serde_json::from_str(detail).map_err(|error| JsError::new(&error.to_string()))?;
+    #[allow(clippy::cast_possible_truncation)]
+    let unit = |value: &serde_json::Value| {
+        value
+            .as_f64()
+            .filter(|value| value.is_finite())
+            .map(|value| value.clamp(0., 1.) as f32)
+    };
+    if let Some(tone) = unit(&saved["skinTone"]) {
+        // In 0..=255 by the clamp.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let tone = (tone * 255.).round() as u8;
+        look.skin_tone = tone;
+    }
+    let detail = &mut look.detail;
+    if let Some(iris) = saved["iris"].as_str().and_then(Iris::from_key) {
+        detail.iris = iris;
+    }
+    if let Some(age) = saved["age"].as_str().and_then(Age::from_key) {
+        detail.age = age;
+    }
+    for control in FaceControl::ALL {
+        if let Some(value) = unit(&saved["controls"][control.key()]) {
+            detail.controls[control as usize] = mmorpg_core::value_byte(value);
+        }
+    }
+    for mark in Mark::ALL {
+        if let Some(value) = unit(&saved["marks"][mark.key()]) {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let strength = (value * 255.).round() as u8;
+            detail.marks[mark as usize] = strength;
+        }
+    }
+    Ok(look)
+}
+
+/// The face editor's capability metadata of a body (#1372) from its `humanoid-appearance`
+/// descriptor JSON: the shared `mmorpg_presentation::units::face::editor_options`.
+///
+/// # Errors
+///
+/// For descriptor text that is not JSON.
+#[wasm_bindgen(js_name = faceEditorOptions)]
+pub fn face_editor_options(descriptor: &str) -> Result<String, JsError> {
+    let descriptor: serde_json::Value =
+        serde_json::from_str(descriptor).map_err(|error| JsError::new(&error.to_string()))?;
+    Ok(mmorpg_presentation::units::face::editor_options(&descriptor).to_string())
+}
+
+/// What a player body draws for a face detail (#1372), from its `humanoid-appearance`
+/// `descriptor` JSON and the `detail` JSON the page saves ([`face_detail`]), resolved by the shared
+/// `mmorpg_presentation::units::face` as the native client does: `morphs` (control and age
+/// target weights), `ageSkin` (the painted head skin age), `overlays` (`[{material, weight}]` of
+/// the complexion entry), `overlayMaterial` and `neutral`, `tone` (`{factor, materials}`, or null)
+/// and `iris` (`{material, option}`, or null for the eye's own).
+///
+/// # Errors
+///
+/// For text that is not JSON.
+#[wasm_bindgen(js_name = faceLook)]
+pub fn face_look(descriptor: &str, detail: &str) -> Result<String, JsError> {
+    use mmorpg_presentation::units::face;
+    let descriptor: serde_json::Value =
+        serde_json::from_str(descriptor).map_err(|error| JsError::new(&error.to_string()))?;
+    let look = face_detail(mmorpg_core::Appearance::DEFAULT, detail)?;
+    let detail = &look.detail;
+    let overlays: Vec<serde_json::Value> = face::overlays(&descriptor, detail)
+        .into_iter()
+        .map(|(material, weight)| serde_json::json!({"material": material, "weight": weight}))
+        .collect();
+    let target = face::overlay_target(&descriptor);
+    let tone = face::skin_tone(&descriptor, f32::from(look.skin_tone) / 255.)
+        .map(|(factor, materials)| serde_json::json!({"factor": factor, "materials": materials}));
+    let iris = face::iris(&descriptor, detail.iris)
+        .map(|(material, option)| serde_json::json!({"material": material, "option": option}));
+    Ok(serde_json::json!({
+        "morphs": face::morph_weights(&descriptor, detail),
+        "ageSkin": face::age_skin(&descriptor, detail.age),
+        "overlays": overlays,
+        "overlayMaterial": target.map(|(material, _)| material),
+        "neutral": target.map(|(_, neutral)| neutral),
+        "tone": tone,
+        "iris": iris,
+    })
+    .to_string())
+}
+
+/// The editable look of appearance bytes (#1372), as the page's save holds it: the face detail
+/// JSON `appearanceFromSave` reads back (`skinTone`, `iris`, `age`, `controls`, `marks`).
+///
+/// # Errors
+///
+/// For bytes that are not an appearance.
+#[wasm_bindgen(js_name = faceDetailOf)]
+pub fn face_detail_of(look: &[u8]) -> Result<String, JsError> {
+    use mmorpg_core::{FaceControl, Mark};
+    let look = appearance(look)?;
+    let detail = &look.detail;
+    let controls: serde_json::Map<String, serde_json::Value> = FaceControl::ALL
+        .into_iter()
+        .filter(|control| detail.control(*control) != mmorpg_core::FaceDetail::NEUTRAL)
+        .map(|control| {
+            (
+                control.key().to_owned(),
+                detail.control_value(control).into(),
+            )
+        })
+        .collect();
+    let marks: serde_json::Map<String, serde_json::Value> = Mark::ALL
+        .into_iter()
+        .filter(|mark| detail.marks[*mark as usize] != 0)
+        .map(|mark| (mark.key().to_owned(), detail.mark(mark).into()))
+        .collect();
+    Ok(serde_json::json!({
+        "skinTone": f32::from(look.skin_tone) / 255.,
+        "iris": detail.iris.key(),
+        "age": detail.age.key(),
+        "controls": controls,
+        "marks": marks,
+    })
+    .to_string())
 }
 
 /// The committed look of a stored character as appearance bytes, or `undefined` if it was never

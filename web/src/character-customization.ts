@@ -69,16 +69,27 @@ export type FacialHairColor = HairColor | "hair";
  */
 export type FaceChoice = Readonly<Record<string, string>>;
 
+/**
+ * The skin tone and face detail (#1372, `mmorpg-wasm`'s `face_detail`): the tone in [0, 1], the iris and age keys, each
+ * face control's value in [0, 1] (0.5 neutral) and each mark's strength in [0, 1]. A missing value is its default, so
+ * `{}` is the authored face; the record holds the canonical look.
+ */
+export type FaceDetail = {
+  skinTone?: number; iris?: string; age?: string;
+  controls?: Readonly<Record<string, number>>; marks?: Readonly<Record<string, number>>;
+};
+
 export type CharacterAppearance = {
   hat: HatStyle; hair: HairStyle; hairColor: HairColor; face: FaceChoice;
-  facialHair: FacialHairStyle; facialHairColor: FacialHairColor;
+  facialHair: FacialHairStyle; facialHairColor: FacialHairColor; detail: FaceDetail;
 };
 
 /**
- * Saves from before hair (#376) read with this hair, saves from before faces (#411) with the default face and saves
- * from before facial hair (#1373) clean-shaven with brows in the hair colour.
+ * Saves from before hair (#376) read with this hair, saves from before faces (#411) with the default face, saves
+ * from before facial hair (#1373) clean-shaven with brows in the hair colour and saves from before the face detail
+ * (#1372) with the authored skin and face.
  */
-const DEFAULT_LOOK = { hair: "parted", hairColor: "brown", face: {}, facialHair: "clean-shaven", facialHairColor: "hair" } as const;
+const DEFAULT_LOOK = { hair: "parted", hairColor: "brown", face: {}, facialHair: "clean-shaven", facialHairColor: "hair", detail: {} } as const;
 
 export const DEFAULT_CHARACTER_APPEARANCE: CharacterAppearance = { hat: "wayfarer-hood", ...DEFAULT_LOOK };
 
@@ -87,10 +98,10 @@ export function defaultAppearanceForClass(_classId: CharacterClassId): Character
   return { hat: "class", ...DEFAULT_LOOK };
 }
 /**
- * Version 2 adds `appearance.face` (#411), version 3 `facialHair` and `facialHairColor` (#1373); older saves still
- * load, with the default face and clean-shaven.
+ * Version 2 adds `appearance.face` (#411), version 3 `facialHair` and `facialHairColor` (#1373), version 4 `detail`
+ * (#1372); older saves still load, with the default face, clean-shaven and the authored skin and face detail.
  */
-const SAVE_SCHEMA_VERSION = 3;
+const SAVE_SCHEMA_VERSION = 4;
 const SAVE_KEY_PREFIX = "mmorpg.preview-character.v1";
 
 export type SavedCharacter = {
@@ -128,6 +139,18 @@ export function isFacialHairColor(value: unknown): value is FacialHairColor {
 }
 
 const FACE_ID = /^[a-z][a-z0-9.-]{0,47}$/;
+
+const DETAIL_KEY = /^[a-zA-Z][a-zA-Z0-9.-]{0,47}$/;
+
+/** A face detail is a small object of a [0, 1] tone, iris and age keys, and maps of keys to values in [0, 1]. */
+export function isFaceDetail(value: unknown): value is FaceDetail {
+  const unit = (entry: unknown) => typeof entry === "number" && Number.isFinite(entry) && entry >= 0 && entry <= 1;
+  const values = (entry: unknown) => entry === undefined || (isRecord(entry) && Object.keys(entry).length <= 32
+    && Object.entries(entry).every(([key, number]) => DETAIL_KEY.test(key) && unit(number)));
+  const key = (entry: unknown) => entry === undefined || (typeof entry === "string" && DETAIL_KEY.test(entry));
+  return isRecord(value) && (value.skinTone === undefined || unit(value.skinTone)) && key(value.iris) && key(value.age)
+    && values(value.controls) && values(value.marks);
+}
 
 /** A face choice is a small map of bundle feature ids to option ids. */
 export function isFaceChoice(value: unknown): value is FaceChoice {
@@ -171,10 +194,13 @@ export function saveCharacter(
   if (!isFacialHairStyle(appearance.facialHair) || !isFacialHairColor(appearance.facialHairColor)) {
     throw new Error("Character facial hair is invalid");
   }
+  if (!isFaceDetail(appearance.detail)) {
+    throw new Error("Character face detail is invalid");
+  }
   const saved: SavedCharacter = {
     schemaVersion: SAVE_SCHEMA_VERSION,
     characterId,
-    appearance: { ...appearance, face: { ...appearance.face } },
+    appearance: { ...appearance, face: { ...appearance.face }, detail: copyDetail(appearance.detail) },
   };
   storage.setItem(storageKeyForCharacter(characterId), JSON.stringify(saved));
   return saved;
@@ -191,7 +217,7 @@ export function loadCharacter(storage: CharacterStorage, characterId: string): S
     throw new Error("Saved character is not valid JSON");
   }
 
-  if (!isRecord(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== SAVE_SCHEMA_VERSION)) {
+  if (!isRecord(value) || ![1, 2, 3, SAVE_SCHEMA_VERSION].includes(value.schemaVersion as number)) {
     throw new Error("Unsupported saved character schema");
   }
   if (value.characterId !== characterId) {
@@ -209,15 +235,28 @@ export function loadCharacter(storage: CharacterStorage, characterId: string): S
     throw new Error("Saved character face is invalid");
   }
   const { facialHair = DEFAULT_LOOK.facialHair, facialHairColor = DEFAULT_LOOK.facialHairColor } =
-    (value.schemaVersion === SAVE_SCHEMA_VERSION ? value.appearance : {}) as Record<string, unknown>;
+    (value.schemaVersion === 3 || value.schemaVersion === SAVE_SCHEMA_VERSION ? value.appearance : {}) as Record<string, unknown>;
   if (!isFacialHairStyle(facialHair) || !isFacialHairColor(facialHairColor)) {
     throw new Error("Saved character facial hair is invalid");
+  }
+  const { detail = DEFAULT_LOOK.detail } = (value.schemaVersion === SAVE_SCHEMA_VERSION ? value.appearance : {}) as Record<string, unknown>;
+  if (!isFaceDetail(detail)) {
+    throw new Error("Saved character face detail is invalid");
   }
 
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     characterId,
-    appearance: { hat: value.appearance.hat, hair, hairColor, face: { ...face }, facialHair, facialHairColor },
+    appearance: { hat: value.appearance.hat, hair, hairColor, face: { ...face }, facialHair, facialHairColor, detail: copyDetail(detail) },
+  };
+}
+
+/** A face detail's own copy. */
+function copyDetail(detail: FaceDetail): FaceDetail {
+  return {
+    ...detail,
+    ...(detail.controls ? { controls: { ...detail.controls } } : {}),
+    ...(detail.marks ? { marks: { ...detail.marks } } : {}),
   };
 }
 

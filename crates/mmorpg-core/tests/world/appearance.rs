@@ -6,8 +6,9 @@
 use std::sync::Arc;
 
 use mmorpg_core::{
-    Appearance, AppearanceView, CharacterId, ClassChoice, Face, HairColour, HairStyle, Physique,
-    PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
+    Age, Appearance, AppearanceView, CharacterId, ClassChoice, Face, FaceControl, FaceDetail,
+    HairColour, HairStyle, Iris, Physique, PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId,
+    ZoneSimulation, greyhaven_vale,
 };
 
 fn zone() -> ZoneSimulation {
@@ -37,6 +38,19 @@ fn look() -> Appearance {
         face: Face::from_codes([1, 2, 1, 2]).unwrap(),
         facial_hair: mmorpg_core::FacialHair::Goatee,
         facial_hair_colour: Some(HairColour::Grey),
+        // A deep skin, hazel eyes, an old, freckled face with full cheeks (#1372).
+        skin_tone: 240,
+        detail: FaceDetail {
+            controls: {
+                let mut controls = FaceDetail::DEFAULT.controls;
+                controls[FaceControl::CheekFullness as usize] = 230;
+                controls[FaceControl::NoseLength as usize] = 20;
+                controls
+            },
+            iris: Iris::Hazel,
+            age: Age::Old,
+            marks: [180, 0, 0, 0, 0, 0],
+        },
     }
 }
 
@@ -123,4 +137,44 @@ fn the_projection_lists_the_visible_classed_players_looks() {
     assert_eq!(looks[1].look, look().view());
     assert_eq!(projection.work.looks_listed, 2);
     assert!(projection.work.looks_listed <= projection.work.entity_records_built);
+}
+
+/// The face detail (#1372) travels for the viewer and its nearest players only: every look
+/// keeps its skin tone, the others' detail is the default.
+#[test]
+fn only_the_nearest_looks_carry_their_face_detail() {
+    let mut zone = zone();
+    let players = u32::try_from(mmorpg_core::MAX_FACE_DETAILS).unwrap() + 3;
+    for player in 1..=players {
+        choose(&mut zone, player, Sex::Male);
+        zone.customize_appearance(player, look()).unwrap();
+    }
+    let projection = zone.project_for_player(1).unwrap();
+    let snapshot = &projection.snapshot;
+    let looks = &snapshot.looks;
+    assert_eq!(looks.len(), usize::try_from(players).unwrap());
+    let detailed = looks
+        .iter()
+        .filter(|view| view.look.detail == look().detail)
+        .count();
+    assert_eq!(detailed, mmorpg_core::MAX_FACE_DETAILS);
+    assert!(looks.iter().all(|view| view.look.skin_tone == 240));
+    let viewer = looks.iter().find(|view| view.player == 1).unwrap();
+    assert_eq!(viewer.look.detail, look().detail, "the viewer's own always");
+    // The detailed ones lead the entities' priority order.
+    let nearest: Vec<u32> = snapshot
+        .entities
+        .iter()
+        .filter(|entity| entity.kind == mmorpg_core::EntityKind::Player)
+        .take(mmorpg_core::MAX_FACE_DETAILS)
+        .map(|entity| entity.id)
+        .collect();
+    for view in looks {
+        assert_eq!(
+            view.look.detail == look().detail,
+            nearest.contains(&view.player),
+            "player {}",
+            view.player
+        );
+    }
 }

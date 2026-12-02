@@ -13,7 +13,8 @@
 use std::collections::BTreeMap;
 
 use mmorpg_core::{
-    AppearanceView, Face, FaceFeature, FacialHair, HairColour, HairStyle, PhysiqueParam, Sex,
+    AppearanceView, Face, FaceControl, FaceDetail, FaceFeature, FacialHair, HairColour, HairStyle,
+    Mark, PhysiqueParam, Sex,
 };
 
 use super::hair::{self, Fit};
@@ -34,6 +35,11 @@ pub struct PlayerLook {
     pub facial_hair: Option<FacialHair>,
     /// The colour of the eyebrows, stubble and beard: their own or the hair's.
     pub facial_colour: HairColour,
+    /// The skin tone (#1372), `0..=255` for `[0, 1]` of the body's tone stops.
+    pub skin_tone: u8,
+    /// The face's controls, iris, age and marks (#1372); the default for a player beyond the
+    /// viewer's nearest (`mmorpg_core::MAX_FACE_DETAILS`).
+    pub detail: FaceDetail,
 }
 
 impl PlayerLook {
@@ -63,7 +69,15 @@ impl PlayerLook {
             morphs: look.morphs,
             facial_hair,
             facial_colour: look.facial_colour(),
+            skin_tone: look.skin_tone,
+            detail: look.detail,
         }
+    }
+
+    /// The skin tone in `[0, 1]`.
+    #[must_use]
+    pub fn skin_tone_value(&self) -> f32 {
+        f32::from(self.skin_tone) / 255.
     }
 
     /// The kits' tint id of the hair colour (`tint.brown`).
@@ -140,11 +154,38 @@ impl PlayerLook {
     }
 
     /// The look as one line for the browser's unit frame: `figure body;hair or -;tint;feature=
-    /// option,…;morph key=normalized value,…;facial hair or -;facial tint`, e.g.
+    /// option,…;morph key=normalized value,…;facial hair or -;facial tint;skin tone;iris;age;
+    /// control=value,…;mark=strength,…` (#1372: the controls away from 0.5 and the marks above 0,
+    /// each normalized; the iris and age by their stable keys), e.g.
     /// `humanoid.body.female;long;tint.blond;face=face.narrow,eyes=eyes.large,nose=nose.base,
-    /// mouth=mouth.full;bustFullness=1,…;-;tint.blond`. Equal looks give equal lines.
+    /// mouth=mouth.full;bustFullness=1,…;-;tint.blond;0.2;brown;adult;;`. Equal looks give equal
+    /// lines.
     #[must_use]
     pub fn key(&self) -> String {
+        let detail = &self.detail;
+        let controls: Vec<String> = FaceControl::ALL
+            .into_iter()
+            .filter(|control| detail.control(*control) != FaceDetail::NEUTRAL)
+            .map(|control| format!("{}={}", control.key(), detail.control_value(control)))
+            .collect();
+        let marks: Vec<String> = Mark::ALL
+            .into_iter()
+            .filter(|mark| detail.marks[*mark as usize] != 0)
+            .map(|mark| format!("{}={}", mark.key(), detail.mark(mark)))
+            .collect();
+        format!(
+            "{};{};{};{};{};{}",
+            self.base_key(),
+            self.skin_tone_value(),
+            detail.iris.key(),
+            detail.age.key(),
+            controls.join(","),
+            marks.join(",")
+        )
+    }
+
+    /// The #1373 part of [`Self::key`]: body, hair, face options, morphs and facial hair.
+    fn base_key(&self) -> String {
         let face: Vec<String> = self
             .face_options()
             .iter()
@@ -205,6 +246,11 @@ impl PlayerLook {
             }
         }
         weights.extend(self.build_weights(descriptor));
+        // The face controls and the age (#1372), on targets of their own.
+        for (target, weight) in super::face::morph_weights(descriptor, &self.detail) {
+            let entry = weights.entry(target).or_default();
+            *entry = (*entry + weight).min(1.);
+        }
         // The jaw width composes with the chosen face option, which set these keys already.
         let jaw = self
             .physique()
@@ -299,7 +345,7 @@ mod tests {
             woman.key(),
             "humanoid.body.female;long;tint.blond;face=face.narrow,eyes=eyes.large,nose=nose.base,\
              mouth=mouth.full;bustFullness=1,gluteFullness=0.5,jawWidth=0,jawProjection=0.5;-;\
-             tint.blond"
+             tint.blond;0.2;brown;adult;;"
         );
     }
 
@@ -336,7 +382,7 @@ mod tests {
         assert_eq!(man.facial_hair, Some(FacialHair::FullBeard));
         assert_eq!(man.beard_entry(), Some("beard.full"));
         assert_eq!((man.tint(), man.facial_tint()), ("tint.blond", "tint.grey"));
-        assert!(man.key().ends_with(";full-beard;tint.grey"));
+        assert!(man.key().contains(";full-beard;tint.grey;"));
         let woman = PlayerLook::resolve(Sex::Female, Some(&bearded));
         assert_eq!(woman.facial_hair, None, "her body has no beards");
         assert_eq!(woman.hair, Some(HairStyle::Long));
@@ -348,6 +394,40 @@ mod tests {
         assert!(man.stubble());
         assert_eq!(man.beard_entry(), None);
         assert_eq!(man.facial_tint(), "tint.blond", "it follows the hair");
+    }
+
+    #[test]
+    fn the_face_detail_resolves_into_the_key_and_the_morphs() {
+        let mut detail = FaceDetail {
+            iris: mmorpg_core::Iris::Blue,
+            age: mmorpg_core::Age::Old,
+            ..FaceDetail::DEFAULT
+        };
+        detail.controls[FaceControl::CheekFullness as usize] = 255;
+        detail.marks[Mark::Freckles as usize] = 255;
+        let look = PlayerLook::resolve(
+            Sex::Male,
+            Some(&AppearanceView {
+                skin_tone: 255,
+                detail,
+                ..AppearanceView::DEFAULT
+            }),
+        );
+        assert_eq!(look.detail, detail, "every body keeps the saved detail");
+        assert!(
+            look.key()
+                .ends_with(";1;blue;old;cheekFullness=1;freckles=1"),
+            "{}",
+            look.key()
+        );
+        let descriptor = serde_json::json!({
+            "face": {"controls": {"cheekFullness": {"lower": "cheeks.hollow", "upper": "cheeks.full"}}},
+            "ages": {"options": [{"id": "age.old", "morphs": {"age.old": 1}}]},
+        });
+        let weights = look.morph_weights(&descriptor);
+        assert_eq!(weights.get("cheeks.full"), Some(&1.));
+        assert_eq!(weights.get("age.old"), Some(&1.));
+        assert_ne!(look.key(), PlayerLook::resolve(Sex::Male, None).key());
     }
 
     #[test]

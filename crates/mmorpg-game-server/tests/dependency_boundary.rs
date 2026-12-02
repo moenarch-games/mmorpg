@@ -11,6 +11,8 @@
 //!   client's process; no other client crate links it.
 //! - World Studio links no game crate and no crate links it (it runs `mmorpg-scenery`'s
 //!   `export-world-layers` example as a separate program; docs/WORLD_STUDIO.md).
+//! - Production Studio links no game crate and no crate links it: games reach it only over its
+//!   HTTP API, and it has no write path into gameplay (docs/PRODUCTION_STUDIO.md, ADR 0019).
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -23,6 +25,7 @@ const CLIENT_MODEL: &str = "mmorpg-client-model";
 const LOCAL_HOST: &str = "mmorpg-local-host";
 const NETWORK_HOST: &str = "mmorpg-game-server";
 const WORLD_STUDIO: &str = "mmorpg-world-studio";
+const PRODUCTION_STUDIO: &str = "production-studio";
 
 /// Crates a network zone host builds from, and the headless tooling that runs them.
 const HOST_SIDE: [&str; 9] = [
@@ -133,7 +136,7 @@ fn workspace_edges(graph: &Graph, name: &str) -> BTreeMap<String, BTreeSet<Kind>
 }
 
 fn is_workspace_crate(name: &str) -> bool {
-    name.starts_with("mmorpg-") || name.starts_with("sim-")
+    name.starts_with("mmorpg-") || name.starts_with("sim-") || name == PRODUCTION_STUDIO
 }
 
 fn assert_never_links(graph: &Graph, crates: &[&str], forbidden: &[&str]) {
@@ -274,6 +277,20 @@ fn world_studio_links_no_game_crate() {
         assert!(
             !edges.contains_key(WORLD_STUDIO),
             "{name} must not depend on {WORLD_STUDIO}"
+        );
+    }
+}
+
+/// Production Studio is tooling every game may use over HTTP: no workspace crate at link time, in
+/// either direction, and so no write path into any game's authority (ADR 0019).
+#[test]
+fn production_studio_links_no_game_crate() {
+    let graph = workspace();
+    assert_eq!(workspace_edges(graph, PRODUCTION_STUDIO), BTreeMap::new());
+    for (name, edges) in graph {
+        assert!(
+            !edges.contains_key(PRODUCTION_STUDIO),
+            "{name} must not depend on {PRODUCTION_STUDIO}"
         );
     }
 }
