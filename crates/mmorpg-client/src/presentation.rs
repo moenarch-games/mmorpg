@@ -137,6 +137,9 @@ pub struct Presentation {
     /// Nameplate anchors above each presented unit's head, from the last draw.
     labels: Vec<crate::ui::world_labels::UnitLabel>,
     reduced_motion: bool,
+    /// Whether the ambient cat, dog and rodent are drawn: the graphics preset's world detail
+    /// (#1383) leaves them out at `low`. The zone's livestock always is.
+    ambient: bool,
     origin: Instant,
     last_draw: Instant,
     camera_framed: bool,
@@ -235,6 +238,7 @@ impl Presentation {
             preview: None,
             labels: Vec::new(),
             reduced_motion: false,
+            ambient: true,
             origin: now,
             last_draw: now,
             camera_framed: false,
@@ -287,6 +291,7 @@ impl Presentation {
         let mut next = Self::new(player_id, scenery, content, now)?;
         next.headwear = self.headwear;
         next.reduced_motion = self.reduced_motion;
+        next.ambient = self.ambient;
         *self = next;
         Ok(())
     }
@@ -541,6 +546,11 @@ impl Presentation {
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.reduced_motion = reduced;
+    }
+
+    /// Draws the ambient creatures or leaves them out (the graphics preset, #1383).
+    pub fn set_ambient(&mut self, ambient: bool) {
+        self.ambient = ambient;
     }
 
     /// What the player's windows are open toward this frame (#619).
@@ -885,6 +895,9 @@ impl Presentation {
 
     /// Greyhaven's cosmetic cat, dog and rodent (#419), skinned on their authored loops.
     fn append_ambient(&self, draws: &mut Vec<crate::world::SceneDraw>, now: Instant) {
+        if !self.ambient {
+            return;
+        }
         let seconds = now.saturating_duration_since(self.origin).as_secs_f64();
         self.append_animals(
             draws,
