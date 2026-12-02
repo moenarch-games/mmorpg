@@ -18,6 +18,7 @@ use super::{
 use crate::handoff::HandoffStore;
 use crate::handoff_host::{HandoffHost, HostCharacters, LocalZone, ZoneRoute};
 use crate::instance::{InstanceChannel, InstanceService, InstanceZone};
+use crate::off_runtime::{OffRuntime, spawn_dropping_off_runtime};
 use crate::{HandoffChannel, ZoneGameServerAdapter, zone_match_id};
 use game_server::{
     ControlContext, ControlServiceError, LiveMatchHost, MatchControlService, MatchHost,
@@ -534,33 +535,6 @@ impl MatchControlService for Characters {
     }
 }
 
-/// Drops its value on a plain thread. A blocking PostgreSQL client panics when it is
-/// dropped on a runtime thread, as the transfer link, party and sharing tasks are when
-/// they are aborted or the runtime shuts down, and character control is when serving ends.
-struct OffRuntimeDrop<T: Send + 'static>(Option<T>);
-impl<T: Send + 'static> Drop for OffRuntimeDrop<T> {
-    fn drop(&mut self) {
-        if let Some(value) = self.0.take() {
-            let _ = std::thread::spawn(move || drop(value)).join();
-        }
-    }
-}
-
-/// Spawns `future`, dropping it (and the PostgreSQL clients it owns) off the runtime.
-fn spawn_dropping_off_runtime<F>(future: F) -> tokio::task::JoinHandle<F::Output>
-where
-    F: std::future::Future + Send + 'static,
-    F::Output: Send + 'static,
-{
-    let mut owned = OffRuntimeDrop(Some(Box::pin(future)));
-    tokio::spawn(async move {
-        let Some(future) = owned.0.as_mut() else {
-            return std::future::pending().await;
-        };
-        future.as_mut().await
-    })
-}
-
 /// A dedicated world's invitation serves one persistent Greyhaven zone (#1353): invited
 /// clients play zone 1, and a guest admitted over WebRTC cannot follow a redirect to a
 /// peer host's WebTransport route, so the host hands no characters to other hosts.
@@ -886,7 +860,7 @@ async fn serve_durable(
     let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", 25000)?;
     // Account rosters live beside the characters (#1354). The guard drops their blocking
     // PostgreSQL client off the runtime on every return.
-    let accounts = OffRuntimeDrop(match accounts {
+    let accounts = OffRuntime::new(match accounts {
         Some(settings) => Some(Arc::new(
             crate::accounts::connect(settings, zone_primary.clone(), database_timeout).await?,
         )),
@@ -1217,7 +1191,7 @@ async fn serve_durable(
     // guests claim only the character their admitted key is entitled to (#1353).
     let control = Arc::new(crate::hosted_access::ScopedControl::new(
         crate::party::PartyControl {
-            inner: crate::accounts::AccountControl::new(controls, accounts.0.clone()),
+            inner: crate::accounts::AccountControl::new(controls, (*accounts).clone()),
             parties,
         },
         invites.clone(),
@@ -1346,7 +1320,7 @@ async fn serve_durable(
     if let Some(sharing) = sharing_abort {
         sharing.abort();
     }
-    drop(OffRuntimeDrop(Some(control)));
+    drop(OffRuntime::new(control));
     if let Some(links) = link_abort {
         links.abort();
     }

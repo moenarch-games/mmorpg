@@ -57,6 +57,7 @@ use crate::handoff::{
 };
 use crate::handoff_schedule::{ArrivalDeadlines, DepartureSchedule, Reach, depart_toward};
 use crate::instance::InstanceService;
+use crate::off_runtime::OffRuntime;
 use crate::transfer_link::{
     LinkFailure, TcpLinks, TransferLinkHandler, TransferLinks, serve_transfer_link,
 };
@@ -251,7 +252,8 @@ pub struct HandoffHost<
     links: L,
     runtime: tokio::runtime::Handle,
     storage: Arc<Mutex<S>>,
-    authority: Mutex<Box<dyn HandoffAuthority + Send>>,
+    /// Owns a blocking PostgreSQL client in a durable host, dropped off the runtime.
+    authority: OffRuntime<Mutex<Box<dyn HandoffAuthority + Send>>>,
     zones: BTreeMap<ZoneId, LocalZone>,
     routes: BTreeMap<ZoneId, ZoneRoute>,
     /// The connection epoch of each claimed session, for its host inputs.
@@ -293,7 +295,7 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
             links,
             runtime: tokio::runtime::Handle::current(),
             storage,
-            authority: Mutex::new(authority),
+            authority: OffRuntime::new(Mutex::new(authority)),
             zones: zones
                 .into_iter()
                 .map(|zone| (zone.lease.zone_id, zone))
@@ -804,11 +806,17 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         accepted.map(|_| ())
     }
 
-    /// Serves the transfer link and starts departures until the link fails.
+    /// Serves the transfer link, starts departures and reconciles the instance directory
+    /// until the link fails. The instance service runs inside this future (#1430): it
+    /// stops when a stopping host aborts the link, instead of running detached until the
+    /// runtime shuts down.
     pub async fn run(self: Arc<Self>, listener: TcpListener) -> Result<(), String> {
-        if let Some(instances) = &self.instances {
-            tokio::spawn(Arc::clone(instances).run());
-        }
+        let instances = async {
+            match &self.instances {
+                Some(instances) => Arc::clone(instances).run().await,
+                None => std::future::pending().await,
+            }
+        };
         let handler: Arc<dyn TransferLinkHandler> = self.clone();
         let link = serve_transfer_link(listener, handler);
         let departures = async {
@@ -823,6 +831,7 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> HandoffHost<S, Z, L> {
         tokio::select! {
             result = link => result.map_err(message),
             () = departures => Ok(()),
+            () = instances => Ok(()),
         }
     }
 }

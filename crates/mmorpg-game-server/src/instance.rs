@@ -28,6 +28,7 @@ use mmorpg_protocol::{
 };
 
 use crate::ZoneGameServerAdapter;
+use crate::off_runtime::OffRuntime;
 
 /// How often the service reconciles.
 const POLL: Duration = Duration::from_millis(100);
@@ -245,7 +246,8 @@ pub struct InstanceZone {
 pub struct InstanceService {
     host: LiveMatchHost<ZoneGameServerAdapter>,
     runtime: tokio::runtime::Handle,
-    authority: Mutex<Box<dyn InstanceAuthority + Send>>,
+    /// Owns a blocking PostgreSQL client in a durable host, dropped off the runtime.
+    authority: OffRuntime<Mutex<Box<dyn InstanceAuthority + Send>>>,
     zones: BTreeMap<MatchId, InstanceZone>,
     /// The instance slots of `zones`, registered with the directory every pass.
     slots: Vec<ZoneId>,
@@ -272,7 +274,7 @@ impl InstanceService {
         Arc::new(Self {
             host,
             runtime: tokio::runtime::Handle::current(),
-            authority: Mutex::new(authority),
+            authority: OffRuntime::new(Mutex::new(authority)),
             zones,
             slots,
             sessions: Mutex::default(),
