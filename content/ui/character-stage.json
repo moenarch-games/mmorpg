@@ -1,0 +1,11 @@
+[
+  {"id": "selection-floor", "kind": "cylinder", "position": [-1.2, -0.12, 0], "color": "#27332f", "size": [3.0, 0.28, 0]},
+  {"id": "selection-floor-inner", "kind": "cylinder", "position": [-1.2, 0.04, 0], "color": "#495b50", "size": [2.25, 0.12, 0]},
+  {"id": "selection-column-left", "kind": "box", "position": [-5.4, 2.2, -2.0], "color": "#313b39", "size": [1.1, 4.4, 1.1]},
+  {"id": "selection-column-right", "kind": "box", "position": [3.0, 2.2, -2.0], "color": "#313b39", "size": [1.1, 4.4, 1.1]},
+  {"id": "selection-plinth-left", "kind": "box", "position": [-5.4, 0.35, -2.0], "color": "#516057", "size": [1.7, 0.7, 1.7]},
+  {"id": "selection-plinth-right", "kind": "box", "position": [3.0, 0.35, -2.0], "color": "#516057", "size": [1.7, 0.7, 1.7]},
+  {"id": "selection-lantern-left", "kind": "sphere", "position": [-4.8, 3.8, -1.2], "color": "#c4a35a", "size": [0.16, 0, 0]},
+  {"id": "selection-lantern-right", "kind": "sphere", "position": [2.4, 3.8, -1.2], "color": "#c4a35a", "size": [0.16, 0, 0]},
+  {"id": "selection-backdrop", "kind": "box", "position": [-1.2, 2.25, -4.0], "color": "#1d292a", "size": [9.6, 4.8, 0.3]}
+]

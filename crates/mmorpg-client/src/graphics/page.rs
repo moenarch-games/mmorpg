@@ -115,6 +115,114 @@ pub struct WarmStatus {
     pub pieces: u32,
 }
 
+/// Capabilities of the same fitted body that the preview draws. The browser uses its existing
+/// face editor and random-look controls with this descriptor.
+#[must_use]
+pub fn creator_capabilities(sex: mmorpg_core::Sex) -> String {
+    use mmorpg_presentation::units::{
+        creator, hair,
+        imported::{Figure, HEADWEAR_FIGURE, Hat},
+    };
+    let figure = match sex {
+        mmorpg_core::Sex::Male => Figure::Male,
+        mmorpg_core::Sex::Female => Figure::Female,
+    };
+    let descriptor = crate::presentation::body_descriptor(sex);
+    serde_json::json!({
+        "descriptor": descriptor,
+        "hair": hair::editor_options(figure),
+        "headwear": Hat::ALL.into_iter()
+            .filter(|hat| hat.attachments().is_empty() || figure == HEADWEAR_FIGURE)
+            .map(Hat::name).chain(std::iter::once("none")).collect::<Vec<_>>(),
+        "controls": creator::morphs(descriptor).iter().map(|p| p.key()).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+#[derive(PartialEq)]
+struct PreviewLook {
+    class: mmorpg_core::ClassChoice,
+    appearance: Option<mmorpg_core::AppearanceView>,
+    headwear: Option<String>,
+}
+
+/// The stage has its own projection and camera. Its fixed geometry is shared with the
+/// WebGL picker, scaled to the native presentation's ordinary player height.
+struct Preview {
+    presentation: Presentation,
+    camera: CameraView,
+    frame: crate::world::WorldFrame,
+    selected: Option<PreviewLook>,
+    pieces: std::collections::VecDeque<crate::presentation::ViewerPiece>,
+}
+
+impl Preview {
+    fn new(camera: CameraView) -> Result<Self, ClientError> {
+        use mmorpg_presentation::geometry::{at, blob, box_shape, frustum, matrix};
+        #[derive(serde::Deserialize)]
+        struct Piece {
+            id: String,
+            kind: String,
+            position: [f64; 3],
+            size: [f64; 3],
+            color: String,
+        }
+        let zone = ZoneId::new(1);
+        let content = content_for_zone(zone);
+        let scenery = crate::stage::scenery(&content);
+        let world = crate::stage::world(&scenery);
+        let presentation = crate::stage::presentation(scenery, content, zone, Instant::now())?;
+        let mut frame = world.frame(0., false, camera.eye, None);
+        frame.lighting = crate::world::Lighting::at(15.);
+        frame.lighting.sky = false;
+        let pieces: Vec<Piece> =
+            serde_json::from_str(include_str!("../../../../content/ui/character-stage.json"))?;
+        let mut lowering = crate::world::Lowering::default();
+        let mut draws = Vec::new();
+        for piece in pieces {
+            let [x, mut y, z] = piece.position;
+            let [w, h, d] = piece.size;
+            let (shape, scale) = match piece.kind.as_str() {
+                "box" => (box_shape(), [w / 2., h / 2., d / 2.]),
+                "sphere" => (blob(2, true, 0., 0.), [w; 3]),
+                "cylinder" => {
+                    y -= h / 2.;
+                    (frustum(48, 1., true, true, 0.), [w, h, w])
+                }
+                other => return Err(format!("unknown stage geometry {other}").into()),
+            };
+            let [sx, sy, sz] = scale;
+            let k = 0.65;
+            draws.push(lowering.draw(&mmorpg_presentation::Draw {
+                resource_key: piece.id.clone(),
+                id: piece.id,
+                geometry: std::sync::Arc::new(shape),
+                model: matrix(at(
+                    -(x + 1.2) * k,
+                    (y - 0.1) * k,
+                    -z * k,
+                    sx * k,
+                    sy * k,
+                    sz * k,
+                )),
+                material: mmorpg_presentation::batching::material(
+                    u32::from_str_radix(piece.color.trim_start_matches('#'), 16)?,
+                    false,
+                ),
+            }));
+        }
+        frame.batches = vec![draws.into()];
+        frame.draws.clear();
+        Ok(Self {
+            presentation,
+            camera,
+            frame,
+            selected: None,
+            pieces: Default::default(),
+        })
+    }
+}
+
 /// What lives on one device.
 pub struct OnDevice {
     frame: FrameRenderer,
@@ -200,6 +308,8 @@ impl Default for PageQuality {
 /// The page's world: at most one entered zone, drawn from the page's camera.
 #[derive(Default)]
 pub struct PageWorld {
+    stage: Option<Preview>,
+    preview_ready: bool,
     scene: Option<Scene>,
     zone: Option<Zone>,
     /// Preparing a zone before it is entered; `None` once a zone was entered.
@@ -221,6 +331,61 @@ pub struct PageWorld {
 }
 
 impl PageWorld {
+    /// The latest stage frame drew its fitted player.
+    pub const fn preview_ready(&self) -> bool {
+        self.preview_ready
+    }
+
+    /// Updates the isolated creator presentation and prioritizes the selected outfit in the shared cache.
+    pub fn preview(
+        &mut self,
+        choice: mmorpg_core::ClassChoice,
+        look: Option<mmorpg_core::AppearanceView>,
+        headwear: Option<&str>,
+        yaw: f32,
+        view: CameraView,
+    ) -> Result<(), ClientError> {
+        if self.stage.is_none() {
+            self.stage = Some(Preview::new(view)?);
+        }
+        let stage = self.stage.as_mut().expect("stage initialized");
+        stage.camera = view;
+        let next = PreviewLook {
+            class: choice,
+            appearance: look,
+            headwear: headwear.map(String::from),
+        };
+        if stage.selected.as_ref() != Some(&next) {
+            let mut selected = stage
+                .presentation
+                .latest()
+                .expect("stage projection")
+                .clone();
+            selected.viewer.class = Some(choice);
+            selected.looks = look
+                .map(|look| mmorpg_core::PlayerLook {
+                    player: selected.viewer_id,
+                    look,
+                })
+                .into_iter()
+                .collect();
+            stage.pieces = crate::presentation::request_viewer_art(&selected, headwear);
+            stage.selected = Some(next);
+        }
+        stage.presentation.set_reduced_motion(self.reduced_motion);
+        stage.presentation.set_preview(Some((choice, yaw)));
+        stage.presentation.set_preview_look(look);
+        stage.presentation.set_headwear(headwear)?;
+        self.preview_ready = false;
+        Ok(())
+    }
+
+    /// The page left the picker or switched to a world drawn by the other backend.
+    pub fn hide_preview(&mut self) {
+        self.stage = None;
+        self.preview_ready = false;
+    }
+
     /// Whether `snapshot` belongs to a zone whose content this build can present.
     fn content(snapshot: &ZoneSnapshot) -> Result<(), ClientError> {
         let content = content_for_zone(snapshot.zone_id);
@@ -242,6 +407,7 @@ impl PageWorld {
     ///
     /// The snapshot is of content this build does not carry, or the presentation refuses it.
     pub fn push(&mut self, snapshot: ZoneSnapshot) -> Result<bool, ClientError> {
+        self.hide_preview();
         let now = Instant::now();
         let built = self
             .scene
@@ -553,6 +719,9 @@ impl PageWorld {
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.reduced_motion = reduced;
+        if let Some(stage) = &mut self.stage {
+            stage.presentation.set_reduced_motion(reduced);
+        }
         if let Some(zone) = &mut self.zone {
             zone.presentation.set_reduced_motion(reduced);
         }
@@ -724,7 +893,33 @@ impl App for PageWorld {
             state.resident = false;
             // No zone is entered: the frame's time goes to the warm-up, if one runs.
             self.warm_frame(state);
-            Self::clear(gpu, target);
+            if let Some(stage) = &mut self.stage {
+                if stage.pieces.front().is_some_and(|piece| piece.prepare()) {
+                    stage.pieces.pop_front();
+                }
+                stage.frame.eye = stage.camera.eye;
+                if stage.pieces.is_empty() {
+                    stage.frame.draws = stage.presentation.unit_draws(Instant::now(), stage.camera);
+                } else {
+                    stage.frame.draws.clear();
+                }
+                match state.frame.render(
+                    &gpu.device,
+                    &gpu.queue,
+                    target,
+                    &stage.frame,
+                    &[],
+                    stage.camera,
+                ) {
+                    Ok(()) => {
+                        self.preview_ready =
+                            stage.pieces.is_empty() && !stage.presentation.viewer_awaits_art()
+                    }
+                    Err(error) => self.status.failed = Some(error.to_string()),
+                }
+            } else {
+                Self::clear(gpu, target);
+            }
             return;
         };
         let begin = Instant::now();

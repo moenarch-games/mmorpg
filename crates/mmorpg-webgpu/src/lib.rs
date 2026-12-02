@@ -20,6 +20,16 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsError::new(&error.to_string()).into()
 }
 
+/// Creator capabilities from the shared fitted body's metadata.
+#[wasm_bindgen(js_name = creatorCapabilities)]
+pub fn creator_capabilities(female: bool) -> String {
+    page::creator_capabilities(if female {
+        mmorpg_core::Sex::Female
+    } else {
+        mmorpg_core::Sex::Male
+    })
+}
+
 /// The compiled module a unit-texture worker can instantiate without fetching it again.
 #[wasm_bindgen(js_name = compiledModule)]
 #[must_use]
@@ -168,6 +178,67 @@ impl WorldRenderer {
         Ok(Self {
             running,
             entered: false,
+        })
+    }
+
+    /// Sets the actual fitted figure and camera shown before Enter World.
+    #[allow(clippy::too_many_arguments)]
+    pub fn preview(
+        &self,
+        class: u8,
+        sex: u8,
+        appearance: &[u8],
+        headwear: Option<String>,
+        yaw: f32,
+        fov: f32,
+        eye_x: f32,
+        eye_y: f32,
+        eye_z: f32,
+        target_x: f32,
+        target_y: f32,
+        target_z: f32,
+    ) -> Result<(), JsValue> {
+        let choice = mmorpg_core::ClassChoice {
+            class: mmorpg_core::PlayerClass::from_code(class)
+                .ok_or_else(|| js_error("unknown class"))?,
+            sex: mmorpg_core::Sex::from_code(sex).ok_or_else(|| js_error("unknown sex"))?,
+        };
+        let look = if appearance.is_empty() {
+            None
+        } else {
+            Some(
+                mmorpg_protocol::decode_appearance_bytes(appearance)
+                    .map_err(js_error)?
+                    .view(),
+            )
+        };
+        let view = CameraView {
+            field_of_view_degrees: fov,
+            eye: [eye_x, eye_y, eye_z],
+            target: [target_x, target_y, target_z],
+        };
+        self.running
+            .with(|world, _| world.preview(choice, look, headwear.as_deref(), yaw, view))
+            .map_err(js_error)
+    }
+
+    #[wasm_bindgen(js_name = hidePreview)]
+    pub fn hide_preview(&self) {
+        self.running.with(|world, _| world.hide_preview());
+    }
+
+    /// The stage is drawing only after its fitted figure was rendered.
+    #[wasm_bindgen(js_name = previewState)]
+    pub fn preview_state(&self) -> WorldState {
+        self.running.with(|world, _| {
+            let status = world.status();
+            if status.failed.is_some() || status.lost.is_some() {
+                state(status, false)
+            } else if world.preview_ready() {
+                WorldState::Drawing
+            } else {
+                WorldState::Uploading
+            }
         })
     }
 
