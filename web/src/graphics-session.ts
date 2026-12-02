@@ -10,7 +10,8 @@ export type GraphicsHost = {
   canvas: HTMLCanvasElement;
   /** The site's base address, which the bundle files are fetched under. */
   base: string;
-  worldView: WorldView;
+  view(): WorldView | undefined;
+  ensureView(): Promise<WorldView>;
   /** The page draws only with the three.js client, whatever its address asks for (a review scenario, the Action Lab). */
   webgl2Only: boolean;
   /** The world the view shows or would enter, and whether the viewer is in it. */
@@ -79,9 +80,8 @@ const reasonOf = (error: unknown): string => (error instanceof Error ? error.mes
 /**
  * Which backend draws the page's worlds, and what happens when it stops (#1382).
  *
- * The three.js client on WebGL 2 always starts: it draws the character screen, and every world the WebGPU world does
- * not carry. With `?renderer=auto` or `webgpu` the session also starts the WebGPU world (`GpuWorld`) through
- * render-engine's `selectBackend` and hands it to the world view, which then draws Greyhaven with it.
+ * The selected renderer draws the character screen. WebGPU shares the fitted player assets with its world.
+ * The page loads the WebGL presentation for fallback and worlds the WebGPU renderer cannot carry.
  *
  * - WebGPU cannot start: `auto` goes on with WebGL 2 and keeps the reasons; `webgpu` asks, with Retry and WebGL 2.
  * - The WebGPU device is lost in play: render-engine creates the next one and the world uploads again, with a status
@@ -94,6 +94,7 @@ export class GraphicsSession {
   readonly #host: GraphicsHost;
   readonly #notice = new GraphicsNotice();
   #gpu: GpuWorld | null = null;
+  #carried: { revision: bigint; arena: boolean; gpu: GpuWorld; result: boolean } | null = null;
   #attempts: readonly Attempt[] = [];
   #fallbackReason: string | null = null;
   #contextTimer = 0;
@@ -106,7 +107,6 @@ export class GraphicsSession {
   constructor(host: GraphicsHost, search: string) {
     this.#host = host;
     this.preference = host.webgl2Only ? "webgl2" : rendererPreference(search);
-    host.worldView.onGpuState = (state) => this.#gpuStateChanged(state);
     host.canvas.addEventListener("webglcontextlost", () => this.#contextLost());
     host.canvas.addEventListener("webglcontextrestored", () => this.#contextRestored());
     this.started = this.#start();
@@ -119,7 +119,7 @@ export class GraphicsSession {
       try {
         const started = await startBackend(this.preference, {
           webgpu: () => GpuWorld.start(this.#host.canvas, this.#host.base),
-          // WebGL 2 is already drawing the character screen; there is nothing more to start.
+          // The page initializes its WebGL view as soon as the choice settles.
           webgl2: () => Promise.resolve(null),
         });
         this.#attempts = started.attempts;
@@ -154,9 +154,31 @@ export class GraphicsSession {
 
   #attach(gpu: GpuWorld): void {
     this.#gpu = gpu;
+    gpu.onPreviewState = state => this.#gpuStateChanged(state);
     gpu.onBundleProgress = () => this.#host.changed();
-    this.#host.worldView.setGpuWorld(gpu);
+    this.#host.view()?.setGpuWorld(gpu);
     gpu.bundles.catch((error: unknown) => { void this.#gpuStopped(reasonOf(error), false); });
+  }
+
+  attachView(view: WorldView): void {
+    view.onGpuState = state => this.#gpuStateChanged(state);
+    view.setGpuWorld(this.#gpu);
+  }
+
+  carries(world: ZoneWorld): boolean {
+    const gpu = this.#gpu;
+    if (!gpu) return false;
+    const revision = world.scenery.scenery.contentRevision;
+    const arena = Boolean(world.arena);
+    if (this.#carried?.revision === revision && this.#carried.arena === arena && this.#carried.gpu === gpu) return this.#carried.result;
+    const result = !arena && gpu.carries(revision);
+    this.#carried = { revision, arena, gpu, result };
+    return result;
+  }
+
+  get selectionGpu(): GpuWorld | null {
+    const { world } = this.#host.current();
+    return world && !this.carries(world) ? null : this.#gpu;
   }
 
   #gpuStateChanged(state: GpuWorldState): void {
@@ -178,7 +200,7 @@ export class GraphicsSession {
     // One answer at a time: a second failure while the player is asked changes nothing they would answer differently.
     if (!gpu || this.#asking) { return; }
     if (this.preference === "auto") {
-      this.#fallBack(reason);
+      await this.#fallBack(reason);
       this.#notice.show("WebGPU graphics stopped. The world continues with WebGL 2.", [], true);
       return;
     }
@@ -186,7 +208,7 @@ export class GraphicsSession {
     try {
       for (let text = reason; ;) {
         if (!(await this.#ask(`WebGPU graphics stopped. ${text} Retry, or play with WebGL 2.`))) {
-          this.#fallBack(reason);
+          await this.#fallBack(reason);
           return;
         }
         if (!restartable) {
@@ -195,7 +217,7 @@ export class GraphicsSession {
         }
         try {
           await gpu.restart();
-          this.#host.worldView.retryGpu();
+          this.#host.view()?.retryGpu();
           return;
         } catch (error) {
           text = reasonOf(error);
@@ -207,12 +229,13 @@ export class GraphicsSession {
   }
 
   /** Hands the loaded world to WebGL 2, in the world when the viewer is in it. */
-  #fallBack(reason: string): void {
+  async #fallBack(reason: string): Promise<void> {
     const gpu = this.#gpu;
     if (!gpu) { return; }
     this.#gpu = null;
     this.#fallbackReason = reason;
-    const { worldView } = this.#host;
+    const worldView = await this.#host.ensureView();
+    this.#host.canvas.classList.remove("world--over-gpu");
     const { world, entered } = this.#host.current();
     worldView.setGpuWorld(null);
     gpu.stop();
@@ -226,7 +249,7 @@ export class GraphicsSession {
   #contextLost(): void {
     this.#contextLosses += 1;
     // While the WebGPU world draws, the idle WebGL context matters only once the viewer is back on the character screen.
-    if (this.#host.worldView.gpuDrawn && this.#host.current().entered) { return; }
+    if (this.#host.view()?.gpuDrawn && this.#host.current().entered) { return; }
     this.#notice.show("The browser's graphics were interrupted. Restoring…");
     window.clearTimeout(this.#contextTimer);
     this.#contextTimer = window.setTimeout(() => {
@@ -242,7 +265,7 @@ export class GraphicsSession {
 
   /** Prepare the selected local viewer while the static world downloads. */
   entryReady(): void {
-    if (!this.#gpu || !this.#host.worldView.gpuDrawn || this.#host.current().entered) { return; }
+    if (!this.#gpu || !this.selectionGpu || this.#host.current().entered) { return; }
     const entry = this.#host.expectedEntry();
     if (entry) { this.#gpu.warm(entry.key, entry.headwear, entry.projection); }
     else { this.#gpu.cancelWarm(); }
@@ -250,7 +273,7 @@ export class GraphicsSession {
 
   /** The backend that draws the loaded world. */
   get backend(): "webgpu" | "webgl2" {
-    return this.#gpu && this.#host.worldView.gpuDrawn ? "webgpu" : "webgl2";
+    return this.selectionGpu ? "webgpu" : "webgl2";
   }
 
   /** For `?debug` and the acceptance scripts: what was asked for, what draws, and why not WebGPU when it does not. */
@@ -265,7 +288,7 @@ export class GraphicsSession {
       fallbackReason: this.#fallbackReason,
       notice: this.#notice.shown,
       contextLosses: this.#contextLosses,
-      worldState: this.#host.worldView.gpuState,
+      worldState: this.#host.view()?.gpuState ?? "empty",
       bundles: this.#gpu ? { ...this.#gpu.bundleProgress } : null,
       gpu: this.#gpu?.report() ?? null,
     };

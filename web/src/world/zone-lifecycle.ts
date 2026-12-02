@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import type * as THREE from "three";
 
 /** A zone presentation component that exclusively owns GPU buffers, materials, mixers or WASM handles. */
 export type ZoneOwned = { dispose(): void };

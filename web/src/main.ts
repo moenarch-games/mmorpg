@@ -1,12 +1,13 @@
+import stagePieces from "../../content/ui/character-stage.json";
 import { onlineCharacterId, hasOnlineCharacterId } from "./world/online-character-identity";
 import { enableFrameProfile, profileBegin, profileEnd, profiling } from "./world/frame-profile";
 import { GpuFrameTimer, RenderScaleController, effectiveScale } from "./world/render-scale";
-import * as THREE from "three";
-import { GreyhavenLighting, presentationMaterial } from "./world/lighting";
+import type * as THREE from "three";
+import type { GreyhavenLighting } from "./world/lighting";
 import { completeProjection, standInView, type ProjectionView, type ZoneSnapshot } from "./replication";
-import { retainedBundleCount } from "./world/zone-lifecycle";
+import type { GpuWorld } from "./world/gpu-world";
 import {
-  createThreeSceneRenderer,
+  type ThreeSceneRenderer,
   type Matrix4Values,
   type RendererSceneNode,
 } from "@moritzbrantner/three-d-renderer";
@@ -75,7 +76,7 @@ import type { NetcodeTrialSource } from "./world/battle-royale/netcode-trial";
 import "./world/battle-royale/style.css";
 import { classChoiceCodes, type LinkState, type ZoneWorld } from "./world/world-source";
 import { GraphicsSession } from "./graphics-session";
-import { WorldView, webGpuProjection } from "./world/world-view";
+import type { WorldView } from "./world/world-view";
 import type { EntryPreview } from "./world/entry-prebuild";
 import type { FaceFeature } from "./world/units/quaternius-units";
 import { nextTabTarget } from "./world/units/targeting";
@@ -257,41 +258,28 @@ const worldUi = [...document.querySelectorAll<HTMLElement>("[data-world-ui]")];
 
 // A transparent canvas: the CSS sky shows through behind the world. Everything is lit and drawn through
 // render-engine's three.js lighting (#600), which multisamples its own HDR pass.
-const lighting = new GreyhavenLighting(import.meta.env.BASE_URL);
+let presentation: typeof import("./world/page-presentation");
+let lighting: GreyhavenLighting;
+let camera: THREE.PerspectiveCamera;
+let previewCamera: THREE.PerspectiveCamera;
+let worldView: WorldView;
+let graphics: GraphicsSession | undefined;
+function selectionGpu(): GpuWorld | null {
+  return graphics?.selectionGpu ?? null;
+}
 /** The three renderer the last frame drew with, for `?debug`'s live resource counts (#1005). */
 let drawTarget: THREE.WebGLRenderer | null = null;
-const renderer = (() => {
-  try {
-    return createThreeSceneRenderer(canvas, {
-      alpha: true,
-      antialias: false,
-      pixelRatioLimit: 2,
-      material: presentationMaterial,
-      draw: (target, scene, view) => {
-        drawTarget = target;
-        lighting.draw(target, scene, view);
-      },
-      // `renderer.prepare` compiles through the lighting's own passes, not three's `compileAsync` (#855).
-      prepare: (target, scene, view) => {
-        drawTarget = target;
-        return lighting.prepare(target, scene, view);
-      },
-    });
-  } catch (error) {
-    // Without WebGL nothing can draw (a browser with hardware acceleration off, or a GPU process
-    // that gave up): say so on the selection screen instead of leaving the loader spinning.
-    const message = "This browser could not start WebGL, so the game cannot draw. Turn on hardware acceleration "
-      + "(graphics acceleration) in the browser settings, or restart the browser, then reload.";
-    stageLoader.dataset.state = "failed";
-    stageLoader.setAttribute("aria-busy", "false");
-    stageLoaderText.textContent = message;
-    enterWorldButton.disabled = true;
-    enterWorldNote.textContent = "WebGL is unavailable in this browser.";
-    throw error;
-  }
-})();
+let renderer: ThreeSceneRenderer;
+let enableWebGl: () => void;
 
-
+function webGlFailure(): void {
+  stageLoader.dataset.state = "failed";
+  stageLoader.setAttribute("aria-busy", "false");
+  stageLoaderText.textContent = "This browser could not start WebGL, so the game cannot draw. Turn on hardware acceleration "
+    + "(graphics acceleration) in the browser settings, or restart the browser, then reload.";
+  enterWorldButton.disabled = true;
+  enterWorldNote.textContent = "WebGL is unavailable in this browser.";
+}
 
 let lastTime = performance.now();
 /** While Enter World prepares the first world frame (#547): no frame draws. */
@@ -404,7 +392,16 @@ function refreshArenaWorld(): void {
       if (arenaServer) { arenaWorld = createArenaWorld(world, arenaServer, () => arenaEntry.equipment(), arenaEntry.hostedPrediction()); }
     }
   } catch (error) { arenaError = errorMessage(error); }
-  worldView.load(practiceWorld?.world ?? arenaWorld?.world ?? world);
+  const selected = practiceWorld?.world ?? arenaWorld?.world ?? world;
+  if (selected && !graphics?.carries(selected)) {
+    void ensureWorldView().then(view => {
+      if (selected !== (practiceWorld?.world ?? arenaWorld?.world ?? world)) return;
+      enableWebGl();
+      canvas.classList.remove("world--over-gpu");
+      view.load(selected);
+      updateEntryButton();
+    });
+  } else if (selected) { worldView?.load(selected); }
   syncPhysiqueAvailability();
   onlineToggle.hidden = arenaEntry.selected || online.kind !== "online";
   refreshSelectionPresentation();
@@ -571,9 +568,10 @@ function syncPhysiqueAvailability(): void {
     : null);
 }
 
-const camera = new THREE.PerspectiveCamera(50, 1, 0.2, 1_400);
-const previewCamera = new THREE.PerspectiveCamera(48, 1, 0.1, 80);
-const worldView = new WorldView(renderer, camera, lighting, {
+function startWorldSound(): void {
+  void WorldSound.open(soundManifest).then(sound => { if (sound) worldView.attachSound(sound); });
+}
+const worldElements = {
   canvas,
   sky: requireElement<HTMLElement>("#sky"),
   worldMap: requireElement<HTMLElement>("#world-map"),
@@ -675,7 +673,33 @@ const worldView = new WorldView(renderer, camera, lighting, {
     form: requireElement<HTMLFormElement>("#chat-form"),
     input: requireElement<HTMLInputElement>("#chat-input"),
   },
-});
+};
+
+let initializingView: Promise<WorldView> | undefined;
+function ensureWorldView(): Promise<WorldView> {
+  return initializingView ??= initializeView();
+}
+async function initializeView(): Promise<WorldView> {
+  presentation = await import("./world/page-presentation");
+  const display = presentation.pageRenderer(canvas, target => { drawTarget = target; }, webGlFailure);
+  lighting = display.lighting;
+  renderer = display.renderer;
+  enableWebGl = display.start;
+  camera = new presentation.three.PerspectiveCamera(50, 1, 0.2, 1_400);
+  previewCamera = new presentation.three.PerspectiveCamera(48, 1, 0.1, 80);
+  worldView = new presentation.WorldView(renderer, camera, lighting, worldElements);
+  worldView.onPointerLockLost = openGameMenu;
+  worldView.onWheelAction = runWheelAction;
+  worldView.onArtProgress = updateEntryButton;
+  graphics?.attachView(worldView);
+  if (new URLSearchParams(location.search).has("debug")) {
+    Object.assign(Reflect.get(window, "__valeDebug"), worldView.debugApi());
+  }
+  if (appliedPreferences) applyPreferences(appliedPreferences);
+  bindProfile(boundProfile);
+  resize();
+  return worldView;
+}
 /** Whether the Settings modal is open: it blocks game keys and pauses only the local zone (#41 Q8). */
 let settingsOpen = false;
 const controls = new GameControls({
@@ -729,17 +753,22 @@ function browserStorage(): Storage | null {
 let appliedPreferences: ClientPreferences | null = null;
 function applyPreferences(preferences: ClientPreferences): void {
   appliedPreferences = preferences;
-  camera.fov = preferences.fieldOfViewDegrees;
-  camera.updateProjectionMatrix();
-  worldView.setLookSensitivity(preferences.lookSensitivity);
-  worldView.setLookInversion(preferences.invertVerticalLook);
-  worldView.setHoldCamera(preferences.holdCamera);
-  worldView.setAimStyle(preferences.aimStyle);
-  worldView.setWheels(preferences.wheels);
-  worldView.setMotionPreference(preferences.reduceMotion);
-  worldView.setAudioPreferences(preferences.audio);
-  worldView.setWorldDetail(preferences.worldDetail);
-  worldView.setGraphicsQuality(preferences);
+  if (worldView) {
+    camera.fov = preferences.fieldOfViewDegrees;
+    camera.updateProjectionMatrix();
+    worldView.setLookSensitivity(preferences.lookSensitivity);
+    worldView.setLookInversion(preferences.invertVerticalLook);
+    worldView.setHoldCamera(preferences.holdCamera);
+    worldView.setAimStyle(preferences.aimStyle);
+    worldView.setWheels(preferences.wheels);
+    worldView.setMotionPreference(preferences.reduceMotion);
+    worldView.setAudioPreferences(preferences.audio);
+    worldView.setWorldDetail(preferences.worldDetail);
+    worldView.setGraphicsQuality(preferences);
+  } else {
+    selectionGpu()?.setGraphicsQuality(preferences);
+  }
+  selectionGpu()?.setReducedMotion(preferences.reduceMotion === "reduce" || preferences.reduceMotion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   document.documentElement.dataset.graphicsQuality = preferences.graphicsQuality;
   if (maxPixelRatio !== preferences.maxPixelRatio || renderScale !== preferences.renderScale) {
     if (preferences.renderScale === "auto" && renderScale !== "auto") autoScale.reset();
@@ -765,7 +794,7 @@ function suggestedQuality(): GraphicsQuality {
   const forced = new URLSearchParams(window.location.search).get("quality");
   if (isGraphicsQuality(forced)) return forced;
   // The renderer made the canvas's context at startup; asking again returns it.
-  const gl = drawTarget?.getContext() ?? canvas.getContext("webgl2");
+  const gl = drawTarget?.getContext() ?? (worldView && !selectionGpu() ? canvas.getContext("webgl2") : null);
   if (!gl) return "medium";
   const debug = gl.getExtension("WEBGL_debug_renderer_info");
   const name = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
@@ -796,7 +825,7 @@ function syncBindingProfile(): void {
 function bindProfile(profile: Profile): void {
   boundProfile = profile;
   controls.setProfile(profile);
-  worldView.setDirectedBinding(actionBindingLabels("combat.directedStrike", profile));
+  worldView?.setDirectedBinding(actionBindingLabels("combat.directedStrike", profile));
 }
 
 const settingsPanel = new SettingsPanel({
@@ -842,7 +871,7 @@ const settingsPanel = new SettingsPanel({
     settingsOpen = open;
     // Opening or closing Settings never leaves movement, a drag or an action held.
     controls.retire(open ? "settingsOpened" : "settingsClosed");
-    worldView.cancelPointer();
+    worldView?.cancelPointer();
     lastTime = performance.now();
   },
 });
@@ -855,21 +884,21 @@ for (const button of [requireElement<HTMLButtonElement>("#world-settings"), requ
 
 // Debug-only camera and public-source hooks for deterministic acceptance; `?debug` enables them.
 if (new URLSearchParams(window.location.search).has("debug")) {
-  Object.assign(window, { __valeDebug: { ...worldView.debugApi(), worldSource: () => (activeWorld ?? chosenWorld())?.source ?? null,
+  Object.assign(window, { __valeDebug: { worldSource: () => (activeWorld ?? chosenWorld())?.source ?? null,
     // The complete projection a page view stands for, and the page view of a complete fixture projection (#1084).
     complete: (view: ProjectionView | ZoneSnapshot | null) => (view ? completeProjection(view) : null),
     pageView: (snapshot: ZoneSnapshot) => standInView(snapshot),
     // Which backend draws, why, and the WebGPU world's counters (#1382); `loseGraphicsDevice` loses its device.
-    graphics: () => graphics.report(),
-    loseGraphicsDevice: () => graphics.loseDevice(),
+    graphics: () => graphics?.report(),
+    loseGraphicsDevice: () => graphics?.loseDevice(),
     // The art files the WebGPU world read so far, as site paths (#1470); null without one.
-    graphicsFilesRead: () => graphics.filesRead(),
-    loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: startArea(), art: worldView.artProgress(startArea()), allArt: worldView.artProgress(null), prebuild: worldView.prebuildReport() }),
+    graphicsFilesRead: () => graphics?.filesRead(),
+    loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: startArea(), art: artProgress(startArea()), allArt: artProgress(null), prebuild: worldView?.prebuildReport() }),
     // The selection stage's figure and whether the selected look (its body, garments and hair) still loads (#1459).
-    selectionStage: () => ({ ...worldView.selectionPreviewStatus(viewerLook(true)), lookLoading: worldView.selectionLookLoading() }),
+    selectionStage: () => ({ ...(selectionGpu() ? previewStatus : worldView?.selectionPreviewStatus(viewerLook(true))), lookLoading: selectionGpu() ? !previewStatus.outfit : worldView?.selectionLookLoading() }),
     // Zone presentation lifecycle (#1005): live three resource counts, and presenting another zone's scenery (the
     // Depths are 20000) while the local host stays where it is; `null` follows the host's zone again.
-    rendererMemory: () => (drawTarget ? { ...drawTarget.info.memory, programs: drawTarget.info.programs?.length ?? 0, retainedBundles: retainedBundleCount() } : null),
+    rendererMemory: () => (drawTarget ? { ...drawTarget.info.memory, programs: drawTarget.info.programs?.length ?? 0, retainedBundles: presentation.retainedBundleCount() } : null),
     presentZone: (zoneId: number | null) => {
       debugPresentedZone = zoneId;
       const world = activeWorld ?? chosenWorld();
@@ -886,11 +915,11 @@ if (hitboxesOn || hitboxParams.has("debug")) {
     if (event.key !== "F10" || event.repeat) return;
     event.preventDefault();
     hitboxesOn = !hitboxesOn;
-    if (!hitboxesOn) worldView.showHitboxes(null, [0, 0, 0], performance.now());
+    if (!hitboxesOn) worldView?.showHitboxes(null, [0, 0, 0], performance.now());
   });
   Object.assign(window, { __hitboxes: (on: boolean) => {
     hitboxesOn = on;
-    if (!on) worldView.showHitboxes(null, [0, 0, 0], performance.now());
+    if (!on) worldView?.showHitboxes(null, [0, 0, 0], performance.now());
   } });
 }
 
@@ -899,34 +928,13 @@ if (new URLSearchParams(window.location.search).has("profile")) {
   Object.assign(window, { __valeProfile: enableFrameProfile() });
 }
 
-const selectionStageNodes: RendererSceneNode[] = [
-  node("selection-floor", "cylinder", [-1.2, -0.12, 0], "#27332f", [3.0, 0.28, 0]),
-  node("selection-floor-inner", "cylinder", [-1.2, 0.04, 0], "#495b50", [2.25, 0.12, 0]),
-  node("selection-column-left", "box", [-5.4, 2.2, -2.0], "#313b39", [1.1, 4.4, 1.1]),
-  node("selection-column-right", "box", [3.0, 2.2, -2.0], "#313b39", [1.1, 4.4, 1.1]),
-  node("selection-plinth-left", "box", [-5.4, 0.35, -2.0], "#516057", [1.7, 0.7, 1.7]),
-  node("selection-plinth-right", "box", [3.0, 0.35, -2.0], "#516057", [1.7, 0.7, 1.7]),
-  node("selection-lantern-left", "sphere", [-4.8, 3.8, -1.2], "#c4a35a", [0.16, 0, 0]),
-  node("selection-lantern-right", "sphere", [2.4, 3.8, -1.2], "#c4a35a", [0.16, 0, 0]),
-  node("selection-backdrop", "box", [-1.2, 2.25, -4.0], "#1d292a", [9.6, 4.8, 0.3]),
-];
-
-function node(
-  id: string,
-  kind: "box" | "sphere" | "cylinder",
-  translation: [number, number, number],
-  color: `#${string}`,
-  dimensions: [number, number, number],
-): RendererSceneNode {
-  const geometry =
-    kind === "box"
-      ? { kind, size: dimensions }
-      : kind === "sphere"
-        ? { kind, radius: dimensions[0] }
-        : { kind, radius: dimensions[0], height: dimensions[1] };
-
-  return { id, geometry, color, transform: { translation } };
-}
+const selectionStageNodes: RendererSceneNode[] = stagePieces.map(piece => {
+  const size = piece.size as [number, number, number];
+  const geometry = piece.kind === "box" ? { kind: "box" as const, size }
+    : piece.kind === "sphere" ? { kind: "sphere" as const, radius: size[0] }
+    : { kind: "cylinder" as const, radius: size[0], height: size[1] };
+  return { id: piece.id, geometry, color: piece.color as `#${string}`, transform: { translation: piece.position as [number, number, number] } };
+});
 
 function renderCharacterDetails(character: CharacterPreview, appearance: CharacterAppearance) {
   characterName.textContent = character.name;
@@ -963,6 +971,10 @@ const hairName = (style: CharacterAppearance["hair"]) => HAIR_OPTIONS.find((opti
 const hairColorName = (color: CharacterAppearance["hairColor"]) => HAIR_COLOR_OPTIONS.find((option) => option.id === color)?.name ?? color;
 
 /** Marks the chosen hat, hairstyle and hair colour in the Appearance pickers. */
+function appearanceOptions(sex: CharacterSex) {
+  return (physique ? selectionGpu()?.creator(sex)?.options : undefined) ?? worldView?.appearanceOptions(sex);
+}
+
 function syncAppearanceButtons(): void {
   const mark = (buttons: HTMLButtonElement[], selectedOf: (button: HTMLButtonElement) => boolean) => {
     for (const button of buttons) {
@@ -971,7 +983,7 @@ function syncAppearanceButtons(): void {
       button.setAttribute("aria-pressed", String(selected));
     }
   };
-  const supported = worldView.appearanceOptions(previewCharacter().sex);
+  const supported = appearanceOptions(previewCharacter().sex);
   for (const button of hatButtons) {
     button.disabled = !supported?.headwear.some((key) => key === button.dataset.hatStyle);
     button.title = button.disabled ? "Unavailable on this body" : "";
@@ -1197,7 +1209,7 @@ function entryNote(character: CharacterPreview): string {
   if (!world) {
     return worldLoadError ? `The zone simulation could not load: ${worldLoadError}` : "Loading the zone simulation…";
   }
-  const { loaded, total } = worldView.artProgress(startArea());
+  const { loaded, total } = artProgress(startArea());
   if (!entryArtReady()) {
     return `Loading Greyhaven… ${loaded} of ${total} pieces`;
   }
@@ -1227,7 +1239,7 @@ function updateEntryButton(): void {
     // The WebGPU world prepares its zone from here on, too (#1455).
 
   }
-  if (worldView.gpuDrawn && !joining && !preparingWorld) { graphics.entryReady(); }
+  if (selectionGpu() && !joining && !preparingWorld) { graphics?.entryReady(); }
   prebuildEntry();
   let entryLabel = "Enter World";
   if (arenaEntry.selected) { entryLabel = practiceWorld ? "Start practice" : "Join Battle Royale"; }
@@ -1281,7 +1293,7 @@ function storedArea(characters: LocalCharacters, characterId: string): number | 
 function prebuildEntry(): void {
   const target = chosenWorld();
   if (!target || !sceneDerived || entryState.phase === "world" || joining || preparingWorld) { return; }
-  worldView.prebuild(target, target === world ? selectedEntry() : null, entryArtReady(), { far: farDerived, grass: grassDerived });
+  worldView?.prebuild(target, target === world ? selectedEntry() : null, entryArtReady(), { far: farDerived, grass: grassDerived });
 }
 
 /** The selected local character's expected entry (`entryPreview`), or null when it cannot be known. */
@@ -1348,7 +1360,7 @@ function presentWorldZone(target: ZoneWorld, zoneId: number): bigint {
   }
   target.scenery = presentZone(zoneId);
   presentedZone = zoneId;
-  worldView.load(target);
+  worldView?.load(target);
   if (activeWorld === target) {
     worldView.enter(worldInput(), null);
   }
@@ -1371,7 +1383,7 @@ function refreshSelectionPresentation(): void {
   syncAppearanceButtons();
   // A new selection's figure and look load first (#979), even before the world has.
   const look = prefetchLook();
-  if (look) { worldView.selectPlayer(look); }
+  if (look) { worldView?.selectPlayer(look); }
   saveStatus.textContent = creationDraft ? "Create saves the new character's look." : "Changes save as you make them.";
 }
 
@@ -1612,7 +1624,7 @@ function askDiscard(ask: boolean): void {
  * no choice the body could keep. Saved characters keep theirs, shown disabled (#635).
  */
 function fitDraftAppearance(sex: CharacterSex): void {
-  const supported = worldView.appearanceOptions(sex);
+  const supported = appearanceOptions(sex);
   if (!supported) { return; }
   const can = (list: readonly string[], id: string) => list.some((key) => key === id);
   const hat = can(supported.headwear, characterAppearance.hat)
@@ -1793,7 +1805,7 @@ const CLOSE_UP_SPAN = 0.75;
 const CLOSE_UP_CENTRE_Y = 2.55;
 
 function layoutPreview() {
-  if (entryState.phase !== "character-selection") return;
+  if (!previewCamera || entryState.phase !== "character-selection") return;
   const width = Math.max(canvas.clientWidth, 1);
   const height = Math.max(canvas.clientHeight, 1);
   const rect = previewSurface.getBoundingClientRect();
@@ -1802,8 +1814,8 @@ function layoutPreview() {
   const displayHeight = Math.max(1, Math.min(rect.height * 0.9, rect.width * 1.9));
   const span = previewCloseUp ? CLOSE_UP_SPAN : PREVIEW_SPAN;
   const centreY = previewCloseUp ? CLOSE_UP_CENTRE_Y : PREVIEW_CENTRE_Y;
-  const distance = span * height / (2 * Math.tan(THREE.MathUtils.degToRad(24)) * displayHeight);
-  previewCamera.position.set(4.5, previewCloseUp ? 0 : 1.25, 7.1).normalize().multiplyScalar(distance).add(new THREE.Vector3(-1.2, centreY, 0));
+  const distance = span * height / (2 * Math.tan(presentation.three.MathUtils.degToRad(24)) * displayHeight);
+  previewCamera.position.set(4.5, previewCloseUp ? 0 : 1.25, 7.1).normalize().multiplyScalar(distance).add(new presentation.three.Vector3(-1.2, centreY, 0));
   previewCamera.lookAt(-1.2, centreY, 0);
   previewCamera.setViewOffset(width, height, width / 2 - (rect.left + rect.width / 2), height / 2 - (rect.top + rect.height / 2), width, height);
   previewCamera.updateMatrixWorld(true);
@@ -1827,6 +1839,7 @@ function gpuFrameTimer(): GpuFrameTimer | null {
 function resize() {
   const width = Math.max(canvas.clientWidth, 1);
   const height = Math.max(canvas.clientHeight, 1);
+  if (!camera) return;
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   // The scene draws at its render scale of the canvas; the DOM HUD over it stays at full resolution.
@@ -1854,7 +1867,7 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     __graphicsQuality: () => ({
       quality: appliedPreferences?.graphicsQuality ?? null, auto: appliedPreferences?.graphicsQualityAuto ?? null,
       preset: appliedPreferences?.quality ?? null, worldDetail: appliedPreferences?.worldDetail ?? null, renderScale,
-      scale: effectiveScale(renderScale, autoScale), shadows: lighting.quality,
+      scale: effectiveScale(renderScale, autoScale), shadows: lighting?.quality,
       renderer: drawTarget ? String(drawTarget.getContext().getParameter(drawTarget.getContext().getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? drawTarget.getContext().RENDERER)) : null,
     }),
   });
@@ -1865,10 +1878,40 @@ const PREVIEW_FACING = Math.atan2(4.5, 7.1) + Math.PI;
 const PREVIEW_HEIGHT = 2.7;
 const previewStart = performance.now();
 
+let backendDecided = false;
+let previewStatus: { model: "loading" | "ready" | "failed"; outfit: boolean } = { model: "loading", outfit: false };
 function renderSelection() {
+  if (!backendDecided || (!selectionGpu() && !worldView)) return;
+  const gpu = selectionGpu();
+  if (gpu) {
+    if (!physique) return;
+    gpu.canvas.hidden = false;
+    canvas.classList.add("world--over-gpu");
+    const look = viewerLook(true);
+    const rect = previewSurface.getBoundingClientRect();
+    const height = Math.max(1, canvas.clientHeight);
+    const fill = Math.max(1, Math.min(rect.height * 0.9, rect.width * 1.9));
+    const distance = (previewCloseUp ? 0.51 : 2.03) * height / (2 * Math.tan(Math.PI * 24 / 180) * fill);
+    const x = (rect.left + rect.width / 2 - canvas.clientWidth / 2) / height * 2 * distance * Math.tan(Math.PI * 24 / 180);
+    const y = (previewCloseUp ? 1.57 : 0.91) + (rect.top + rect.height / 2 - height / 2) / height * 2 * distance * Math.tan(Math.PI * 24 / 180);
+    const key = JSON.stringify([look, x, y, distance, turntable.yaw]);
+    gpu.preview(key, () => {
+      const choice = classChoiceCodes(previewCharacter());
+      const angle = Math.atan2(4.5, 7.1);
+      const tx = x * Math.cos(angle);
+      const tz = -x * Math.sin(angle);
+      return [choice.classId, choice.sex, lookBytes(characterAppearance, physique?.editor.values) ?? new Uint8Array(), look.headwear ?? undefined,
+        angle + turntable.yaw, 48, tx - distance * Math.sin(angle), y + (previewCloseUp ? 0 : 0.15 * distance), tz - distance * Math.cos(angle), tx, y, tz];
+    });
+    const ready = gpu.previewReady();
+    previewStatus = { model: ready ? "ready" : gpu.bundleProgress.unavailable ? "failed" : "loading", outfit: ready };
+    syncPreviewControls(look);
+    revealStage(look);
+    return;
+  }
   const camera = {
     viewMatrix: [...previewCamera.matrixWorldInverse.elements] as Matrix4Values,
-    projectionMatrix: webGpuProjection(previewCamera),
+    projectionMatrix: presentation.webGpuProjection(previewCamera),
   };
   const look = viewerLook(true);
   // The selection stage stands in the mid-afternoon sun, without fog or lamps, before the preview prepares its first
@@ -1876,11 +1919,7 @@ function renderSelection() {
   lighting.apply({ hour: 15, sky: false, interior: 0, fog: null, pointLights: null });
   const drawable = worldView.selectionPreview(look, [-1.2, 0.1, 0], PREVIEW_FACING + turntable.yaw, PREVIEW_HEIGHT,
     (performance.now() - previewStart) / 1000, camera, selectionStageNodes);
-  physique?.editor.setCapabilities(worldView.physiqueControls(look.sex), look.sex === "female", worldView.appearanceOptions(look.sex)?.knight ?? false);
-  const features = worldView.faceFeatures(look.sex);
-  if (faceFeatures !== features && features !== undefined) { showFaceFeatures(features, look.sex === "female"); }
-  faceDetailEditor.show(worldView.appearanceOptions(look.sex)?.face, characterAppearance.detail);
-  syncCreatorActions();
+  syncPreviewControls(look);
   if (drawable) {
     // Hidden, the prebuilt entry view's nodes and batches stay with the renderer instead of being evicted (#855).
     const kept = worldView.selectionKept();
@@ -1896,6 +1935,14 @@ function renderSelection() {
     prebuildAskedAt = performance.now();
     prebuildEntry();
   }
+}
+
+function syncPreviewControls(look: ViewerLook): void {
+  physique?.editor.setCapabilities(selectionGpu()?.creator(look.sex)?.controls ?? worldView?.physiqueControls(look.sex) ?? [], look.sex === "female", appearanceOptions(look.sex)?.knight ?? false);
+  const features = selectionGpu()?.creator(look.sex)?.features ?? worldView?.faceFeatures(look.sex);
+  if (faceFeatures !== features && features !== undefined) { showFaceFeatures(features, look.sex === "female"); }
+  faceDetailEditor.show(appearanceOptions(look.sex)?.face, characterAppearance.detail);
+  syncCreatorActions();
 }
 
 /** When the selection frame last asked the prebuild to go on. */
@@ -1917,7 +1964,7 @@ const OUTFIT_GRACE_MS = 1500;
  */
 function revealStage(look: ViewerLook): void {
   if (stageLoader.dataset.state !== "loading") { return; }
-  const status = worldView.selectionPreviewStatus(look);
+  const status = selectionGpu() ? previewStatus : worldView.selectionPreviewStatus(look);
   if (status.model === "failed") {
     stageLoader.dataset.state = "failed";
     stageLoaderText.textContent = "The character model could not load. You can still enter the world.";
@@ -1989,7 +2036,7 @@ function frame(now: number) {
       if (hitboxesOn) {
         const view = activeWorld.source.hitboxDebug?.() ?? null;
         const units = activeWorld.source.latestProjection()?.units;
-        worldView.showHitboxes(view, units?.count ? [units.x(0) / 100, units.y(0) / 100, units.z(0) / 100] : [0, 0, 0], now);
+        worldView?.showHitboxes(view, units?.count ? [units.x(0) / 100, units.y(0) / 100, units.z(0) / 100] : [0, 0, 0], now);
       }
       if (timing) {
         gpuFrameTimer()?.end();
@@ -2095,6 +2142,7 @@ function startArea(): number {
  * then the other roster characters' saved areas and the entry area's neighbours in the background.
  */
 function prefetchSelection(area: number): void {
+  if (!worldView || selectionGpu()) return;
   const others: number[] = [];
   if (localCharacters && !scenarioWorld) {
     for (const character of characters) {
@@ -2106,17 +2154,20 @@ function prefetchSelection(area: number): void {
       }
     }
   }
-  worldView.prefetchSelection(area, [...new Set(others)].filter((id) => id !== area));
+  worldView?.prefetchSelection(area, [...new Set(others)].filter((id) => id !== area));
 }
 
 /**
  * Whether all of the starting area's art has settled (loaded or failed to its fallback); fetching
  * it starts here, so it streams while the player is still choosing (#240).
  */
+function artProgress(area: number | null) {
+  return selectionGpu()?.bundleProgress ?? worldView?.artProgress(area) ?? { loaded: 0, total: 0 };
+}
 function artReady(): boolean {
   const area = startArea();
   prefetchSelection(area);
-  const { loaded, total } = worldView.artProgress(area);
+  const { loaded, total } = artProgress(area);
   return total > 0 && loaded >= total;
 }
 
@@ -2127,7 +2178,8 @@ function artReady(): boolean {
 function entryArtReady(): boolean {
   const area = startArea();
   prefetchSelection(area);
-  return worldView.entryArtReady(area);
+  const gpu = selectionGpu();
+  return gpu ? gpu.bundleProgress.loaded === gpu.bundleProgress.total : worldView?.entryArtReady(area) ?? false;
 }
 
 /**
@@ -2153,6 +2205,21 @@ async function enterWorld(): Promise<void> {
   loading.playableMs = null;
   loading.firstFramePrograms = null;
   loading.entryPrograms = null;
+  joining = target;
+  updateEntryButton();
+  if (!worldView) {
+    try {
+      const view = await ensureWorldView();
+      if (joining !== target) return;
+      view.load(target);
+      startWorldSound();
+    } catch (error) {
+      joining = null;
+      worldFailure = `Could not prepare the world: ${errorMessage(error)}`;
+      updateEntryButton();
+      return;
+    }
+  }
   const server = chosenServer();
   if (target === world) {
     // The local world plays Greyhaven Vale, even after an online session went elsewhere (#145).
@@ -2477,7 +2544,7 @@ function openLook(): void {
 
 /** Randomize needs the loaded body's options; Undo changes a look that differs from the opened one. */
 function syncCreatorActions(): void {
-  const options = worldView.appearanceOptions(previewCharacter().sex);
+  const options = appearanceOptions(previewCharacter().sex);
   creatorRandom.disabled = !options?.random;
   // The body's own options arrive after its Ranger figure's: mark what it offers once they do.
   const offered = JSON.stringify([previewCharacter().sex, options?.hair, options?.facialHair, options?.headwear]);
@@ -2490,7 +2557,7 @@ function syncCreatorActions(): void {
     && (!openedLook.physique || !values || openedLook.physique.every((value, index) => value === values[index])));
 }
 creatorRandom.addEventListener("click", () => {
-  const random = worldView.appearanceOptions(previewCharacter().sex)?.random;
+  const random = appearanceOptions(previewCharacter().sex)?.random;
   if (!random) { return; }
   // The shared random look, only what this body offers; the viewer's headwear stays.
   const look = random(Math.floor(Math.random() * 0x1_0000_0000));
@@ -2521,7 +2588,7 @@ function openGameMenu(): void {
     return;
   }
   controls.retire("gameMenuOpened");
-  worldView.cancelPointer();
+  worldView?.cancelPointer();
   labelGameMenu(arenaEntry.selected ? "battle-royale" : "world", {
     resume: requireElement<HTMLButtonElement>("#game-menu-resume"),
     settings: requireElement<HTMLButtonElement>("#game-menu-settings"),
@@ -2530,8 +2597,7 @@ function openGameMenu(): void {
   gameMenu.showModal();
   requireElement<HTMLButtonElement>("#game-menu-resume").focus();
 }
-worldView.onPointerLockLost = openGameMenu;
-worldView.onWheelAction = runWheelAction;
+
 gameMenu.addEventListener("close", () => {
   controls.retire("gameMenuClosed");
   lastTime = performance.now();
@@ -2605,11 +2671,11 @@ canvas.addEventListener("pointerdown", (event) => {
   canvas.focus();
   worldView.pointerDown(event);
 });
-canvas.addEventListener("pointermove", (event) => worldView.pointerMove(event));
+canvas.addEventListener("pointermove", (event) => worldView?.pointerMove(event));
 for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-  canvas.addEventListener(name, (event) => worldView.pointerEnd(event));
+  canvas.addEventListener(name, (event) => worldView?.pointerEnd(event));
 }
-document.addEventListener("pointerlockchange", () => worldView.pointerLockChanged());
+document.addEventListener("pointerlockchange", () => worldView?.pointerLockChanged());
 canvas.addEventListener("contextmenu", (event) => {
   if (entryState.phase === "world") {
     event.preventDefault();
@@ -2816,7 +2882,7 @@ function runRelease(action: ReleasedAction, phase: Exclude<HoldPhase, "press">):
   }
   const slot = Number(action.slice("ability.slot".length));
   // A held power shot fires on its deliberate release, ahead of the release report (#607).
-  worldView.releaseSlot(slot, phase === "cancel");
+  worldView?.releaseSlot(slot, phase === "cancel");
   const catalog = world?.catalog;
   worldView.queueIntent((projection) => {
     const use = catalog ? useAbilitySlot(slot, projection, catalog) : null;
@@ -2833,7 +2899,7 @@ function runHold(action: HeldAction, phase: HoldPhase): void {
   switch (action) {
     case "combat.directedStrike":
       if (entryState.phase !== "world" || settingsOpen || worldView.panelOpen || phase === "cancel") {
-        worldView.cancelDirectedStrike();
+        worldView?.cancelDirectedStrike();
       } else if (phase === "press") {
         worldView.beginDirectedStrike();
       } else {
@@ -2845,7 +2911,7 @@ function runHold(action: HeldAction, phase: HoldPhase): void {
       if (phase === "press" && entryState.phase === "world" && !settingsOpen && !worldView.panelOpen) {
         worldView.beginGuard();
       } else {
-        worldView.endGuard();
+        worldView?.endGuard();
       }
       return;
     case "wheel.fixed":
@@ -2856,7 +2922,7 @@ function runHold(action: HeldAction, phase: HoldPhase): void {
       if (phase === "press") {
         if (open) { worldView.pressWheel(action === "wheel.fixed" ? "fixed" : "context"); }
       } else {
-        worldView.releaseWheel(phase === "cancel" || !open);
+        worldView?.releaseWheel(phase === "cancel" || !open);
       }
       return;
     }
@@ -2894,12 +2960,12 @@ document.addEventListener("click", (event) => {
   }
 });
 window.addEventListener("blur", () => {
-  worldView.cancelPointer();
+  worldView?.cancelPointer();
   touchControls.reset();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    worldView.cancelPointer();
+    worldView?.cancelPointer();
     touchControls.reset();
   }
 });
@@ -2974,16 +3040,22 @@ function loadPageWorld(): Promise<LocalWorld> {
     // The stored characters and their physique are readable now, so the figure shows with its saved body.
     localCharacters = characters;
     installPhysiqueEditor();
-    worldView.prefetchPlayer(importedRestClip, prefetchLook());
+    worldView?.prefetchPlayer(importedRestClip, prefetchLook());
   }, figureFirst);
 }
-worldView.onArtProgress = updateEntryButton;
 // Which backend draws the world (#1382): decided before the first world loads, so its art is fetched for that backend.
 // A review scenario or the Action Lab scrubs and inspects with the three.js client's tools, so it stays on WebGL 2.
-const graphics = new GraphicsSession({
+graphics = new GraphicsSession({
   canvas,
   base: import.meta.env.BASE_URL,
-  worldView,
+  view: () => worldView,
+  ensureView: async () => {
+    const view = await ensureWorldView();
+    enableWebGl();
+    view.setGpuWorld(null);
+    if (physique) view.prefetchPlayer(importedRestClip, prefetchLook());
+    return view;
+  },
   webgl2Only: scenario !== null,
   current: () => ({ world: activeWorld ?? practiceWorld?.world ?? arenaWorld?.world ?? world, entered: activeWorld !== null }),
   expectedEntry: () => {
@@ -3000,11 +3072,16 @@ const graphics = new GraphicsSession({
   input: worldInput,
   changed: updateEntryButton,
 }, window.location.search);
-void Promise.all([loadPageWorld(), graphics.started]).then(([loaded]) => {
-  worldView.load(loaded);
+void graphics.started.then(async () => {
+  if (!selectionGpu()) { await ensureWorldView(); enableWebGl(); }
+  else if (appliedPreferences) applyPreferences(appliedPreferences);
+  backendDecided = true;
+  return loadPageWorld();
+}).then((loaded) => {
+  worldView?.load(loaded);
 
   // Combat sounds (#447) load beside the world; until then, and without them, play is silent.
-  void WorldSound.open(soundManifest).then((sound) => { if (sound) { worldView.attachSound(sound); } });
+  if (worldView) startWorldSound();
   markStartup("view-loaded");
   world = loaded;
   // The prebuild starts once the worker's static scene reached the page (#855), builds the ground once its far levels

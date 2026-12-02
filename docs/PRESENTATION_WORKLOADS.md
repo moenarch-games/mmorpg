@@ -497,3 +497,17 @@ A CPU profile of steady frames in play at the entry (8 s, about 480 frames, 200 
 Two of those were this repository's and cheap, and are gone from the profile after #1461: the copy for picking (0.27 ms; a click now picks in the kept frame) and SipHash over the frame renderer's map keys (0.52 ms: the retained nature draws are keyed by an 80-byte placement; the maps take `FxHashMap`, 0.05 ms). Together about 0.7 ms of the 5.5, a seventh. The profiles before and after were taken minutes apart on a machine whose load moved every other number by a quarter, so the saving is read from those functions' own samples, not from the totals.
 
 What remains is render-engine's (`prepare`, and the buffer and bind-group calls that repeat the previous draw's) and the presentation's posing of units and ambient animals; neither is a small change.
+
+## WebGPU character screen (#1484)
+
+On the RTX 3060 Ti in Chromium with Vulkan, a fresh 1280 × 720 browser context visited the production bundle at `?debug&renderer=webgpu` with service workers blocked. The comparison used the default Warden at the first poll where Enter World was enabled, the stage reported its model and outfit ready, and the selected look had finished loading. The local HTTP server counted completed art responses. Code is the encoded response size of completed JavaScript and WASM resources in the page resource-timing buffer (raised to 10,000 entries). Decimal MB, one cold visit per build.
+
+| Before pressing Enter World | Main at `ed83ec2d` | WebGPU picker |
+| --- | ---: | ---: |
+| Art sent by the server | 38.32 MB | 20.16 MB |
+| Completed art requests | 349 | 167 |
+| JavaScript and WASM | 42.50 MB | 40.38 MB |
+
+The selected figure, worn clothing, attachments and their textures use the WebGPU world's fitted-asset cache. The existing 78 shared effect files account for 0.75 MB. The WebGL area planner and three.js world, renderer, figure-loader and texture-transcoder chunks stay off the cold WebGPU picker. The small backend selector, local simulation WASM and WebGPU presentation WASM still load. At entry the page imports its shared world view for the HUD, input and camera. Waiting on the picker gives the existing idle warm-up time to request more of the future entry view, so a later network sample includes that work.
+
+The fitted model and authored stage pieces draw through each backend's own lighting and materials. The graphics smoke captures the Warden and a randomized female Ranger in the creator's face close-up with WebGL contexts refused. It exercises rotation, class and body changes, undo, entry and device recovery. WebGL 2 keeps its selection-stage prebuild.

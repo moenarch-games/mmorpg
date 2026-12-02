@@ -124,8 +124,8 @@ const MEASUREMENTS: Record<string, Measure> = {
   "hud-texts": (point) => ({ largest_projection_text_reads: hudTextReadsPerProjection(at(point, "frames")) }),
   "panel-views": (point) => ({ largest_projection_panel_reads: panelViewReadsPerProjection(at(point, "frames")) }),
   "gpu-world-frame": (point) => {
-    const { largestFrameModuleCalls, largestProjectionEncodes, largestFrameUnitDraws } = gpuWorldFrames(at(point, "frames"));
-    return { largest_frame_module_calls: largestFrameModuleCalls, largest_projection_encodes: largestProjectionEncodes, largest_frame_unit_draws: largestFrameUnitDraws };
+    const { previewUpdates, largestFrameModuleCalls, largestProjectionEncodes, largestFrameUnitDraws } = gpuWorldFrames(at(point, "frames"));
+    return { unchanged_preview_updates: previewUpdates, largest_frame_module_calls: largestFrameModuleCalls, largest_projection_encodes: largestProjectionEncodes, largest_frame_unit_draws: largestFrameUnitDraws };
   },
   "scenery-decode": (point) => {
     const { decodedObjects, objectsPerTerrainSample, terrainSampleCopies, exportReads } = sceneryDecodeWork(at(point, "terrain_samples"));
