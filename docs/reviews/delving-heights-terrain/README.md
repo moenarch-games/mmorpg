@@ -1,12 +1,13 @@
 # Delving Heights terrain candidate (#1394)
 
 A review of one offline erosion candidate for Delving Heights (area 25), made with the shared
-`worldgen` generator from the accepted ground. It is not adopted: the content, its revision,
-gameplay and placement are unchanged. How candidates are baked and built is in
-[TERRAIN_CANDIDATE.md](../../TERRAIN_CANDIDATE.md).
+`worldgen` generator from the then accepted ground. How candidates are baked, built and adopted
+is in [TERRAIN_CANDIDATE.md](../../TERRAIN_CANDIDATE.md).
 
-**Decision asked of the owner** (Atlas 5.1.i1394): adopt, adjust or reject. The recommendation is
-at the end.
+**Outcome: adopted as baked (A) by the owner on 2026-12-02** (Atlas 5.1.i1395, #1395). The ground
+called the candidate below is the accepted ground since then, and "unmodified" is
+`unrefined_terrain()`. The text below is the review as it was written, before the decision: it
+asked the owner to adopt, adjust or reject (Atlas 5.1.i1394), with the recommendation at the end.
 
 ## Identity
 

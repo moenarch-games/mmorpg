@@ -79,7 +79,7 @@ pub(super) fn apply(heights: &mut [i32]) {
     add(heights, candidate.as_ref());
 }
 
-fn add(heights: &mut [i32], candidate: Option<&Candidate>) {
+pub(super) fn add(heights: &mut [i32], candidate: Option<&Candidate>) {
     let Some(candidate) = candidate else {
         return;
     };
