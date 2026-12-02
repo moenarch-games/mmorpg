@@ -10,9 +10,9 @@ checked equalled what its player was last shown, including characters that earne
 A killed host recovered at exactly the tick its journal last committed. Claims and logouts
 [no longer wait for durability one at a time per zone](#after-1449-concurrent-claims-and-logouts):
 on a quiet disk 64 players join in 0.4 s (p50; 1.8 s before) at 60 Hz with ack p95 65–88 ms,
-and every logout of every run completed. What still limits a durable host is a wave of joins
-faster than admission (the 32-unclaimed-session limit) and host memory, which reaches the
-8 GiB cap when storage is slow.
+and every logout of every run completed. A host [holds about 0.9 GiB at 64 players](#after-1476-host-memory),
+slow storage included (6–8 GiB before #1476), about 0.6 MiB of it per player. What still limits
+a durable host is a wave of joins faster than admission (the 32-unclaimed-session limit).
 
 The rest of this report, from [What ran](#what-ran) on, is the #1359 baseline before #1449: on
 that build a durable zone served **3–7.6 ticks per second instead of 60** at every population
@@ -21,6 +21,65 @@ from 8 to 64 players, and it stayed bounded and authoritative while doing so.
 Timings here are wall-clock evidence from one shared workstation, never gates (Atlas 7.1.i1256).
 The deterministic contracts stay in `.performance/contract.json` and the scenario tests, and
 `.performance/runtime.json` gains no budget from this report.
+
+## After #1476: host memory
+
+A durable host's resident memory climbed to 6–8 GiB at 64 players whenever joins or commits
+were slow, and stayed there. A jemalloc heap profile of the host (`--host-env` with
+`LD_PRELOAD=libjemalloc.so.2` and `MALLOC_CONF=prof:true,prof_accum:true,…`, read with `jeprof`)
+showed only 270–390 MB live at any sampled moment, with 37 GB allocated in a three-minute
+contention run. 80 % of that came from building a whole zone, physics world included (its
+static triangle meshes and the debris response lanes' copies of them), twice for every join:
+
+- **A new character's first record** (`CharacterRecord::fresh`) built a scratch zone to place
+  one character: about 240 MB for a moment, in the claim handler. Since #1449's per-player turns
+  these run side by side, and a grouped claim commit released dozens of them at once; each
+  thread's allocator arena kept what it had used. The host now captures a template for every
+  class choice from one scratch zone per zone, the first time a character is created there, and
+  copies it with the new ID (`fresh_characters.rs`; a test checks all 14 class choices in two
+  zones against `CharacterRecord::fresh`).
+- **Admission** staged every stored character on a zone restored from the live zone's canonical
+  snapshot, another ~240 MB under the runtime lock, so joins also slowed the tick. It now admits
+  on the live zone; a record core refuses still leaves the zone exactly as it was, by restoring
+  the snapshot taken first (only on refusal), and replay is unchanged because restore is exact
+  and a journal is replayed only by the release that wrote it (ADR 0015).
+
+Runs from 2026-12-02 evening (60 s, 8 GiB cap, disk volumes, the system allocator), one harness
+invocation per run, the #1475 build (`a0fb24fe`) and this branch alternating. The disk was busy
+throughout (commit p95 0.5–1.1 s on most runs). *Host RSS max* is the harness's sampled maximum,
+*peak* the kernel's high-water mark (`VmHWM`).
+
+| Run | Build | Joined | Committed tick Hz | Ack p50 / p95 ms | Commit p50 / p95 ms | Errors | Host RSS max MiB | Peak MiB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crowd 64 | before | 64/64 | 45.0 | 265 / 895 | 547 / 923 | 0 | 6266 | 6266 |
+| crowd 64 | after | 64/64 | 53.6 | 313 / 618 | 271 / 484 | 3 ¹ | **926** | **927** |
+| crowd 64, wave (64 joins/s) | before | — | — | — | — | out of memory ² | — | ≥ 6590 |
+| crowd 64, wave (64 joins/s) | after | 60/64 | **60.0** | 37 / **57** | 13 / 19 | 4 ¹ | **923** | **923** |
+| crowd 64, contention=1 | before | 56/64 | 53.3 | 290 / 690 | 318 / 725 | 29 ¹ | 8075 | 8076 |
+| crowd 64, contention=1 | after | 48/64 | 41.0 | 173 / 1089 | 518 / 1088 | 16 ¹ | **912** | **912** |
+| crowd 1 | after | 1/1 | 56.4 | 181 / 533 | 205 / 604 | 0 | 887 | 887 |
+| crowd 16 | after | 16/16 | 60.0 | 20 / 23 | 5 / 6 | 0 | 896 | 897 |
+| crowd 16, host killed and recovered mid-window | after | 16/16 | 58.2 ³ | 194 / 605 | 144 / 352 | 16 ⁴ | 901 | — |
+
+Rows come from `runs/v-memory-before.json` and `runs/w-memory-after.json`. ¹ Joins refused at
+the 32-unclaimed-session limit or claims that waited out the 5 s control deadline while commits
+took up to 1.1 s. ² The kernel ended the run at the 8 GiB cap 50 s in (the host at 6.4 GiB 3 s
+before); it left no summary. ³ Includes the outage. ⁴ The bots' projection timeout during the
+outage; all 16 resumed and logged out.
+
+- **Bounded.** Every run after the fix peaked at 0.89–0.93 GiB, whatever the disk did, against
+  6.3–8 GiB before. The host's memory is now a fixed ~0.89 GiB (the zone, its physics world, the
+  one scratch zone for the first character and what the allocator keeps of them) plus about
+  **0.6 MiB per player** ((926 − 887) / 63). Much of the fixed part is what glibc keeps after
+  startup: with jemalloc preloaded, a 64-player run on a quiet disk settled at 0.33–0.47 GiB
+  (live heap 273 MB). A 4 GB server has room for one zone at 64 players with its databases.
+- **Faster joins.** Admission no longer restores a zone under the runtime lock: the 64-joins/s
+  wave held 60.0 Hz with ack p95 57 ms. Under contention, claims still wait for the commits they
+  need, so slow storage still refuses some joins at the unclaimed-session limit.
+- **Contracts.** Nothing changed in commits, leases or acknowledgement. The killed host
+  recovered at **2219**, exactly its journal's last committed tick, and every profile checked
+  (205 after the fix, 92 with earned progression) equalled what its bot was last shown, none
+  lost or duplicated.
 
 ## After #1449: concurrent claims and logouts
 
@@ -87,7 +146,8 @@ bots' projection timeout during the outage; all 16 resumed and logged out.
   main and branch alike. With the branch admitting all 64 during slow commits, three runs (a
   64-player wave and two contention runs) crossed the 8 GiB cap and the out-of-memory killer
   ended them. It is not allocator fragmentation: with jemalloc preloaded the wave still held
-  5.4 GiB. It is the next thing to profile.
+  5.4 GiB. Profiled in #1476: [two whole-zone builds per join](#after-1476-host-memory), since
+  removed.
 
 ## After #1449: pipelined durable commits
 
@@ -149,7 +209,8 @@ control-stream deadline (below). ² Claims that did (below). ³ Includes the out
   profiles). Waiting for durability outside the zone's turn would remove this limit. It did:
   [above](#after-1449-concurrent-claims-and-logouts).
 - **Memory.** The host's RSS reached 6.9–7.1 GiB at 64 players on disk, in both commit modes,
-  against 2.7–3.1 GiB with the same load on tmpfs: close to the 8 GiB cap.
+  against 2.7–3.1 GiB with the same load on tmpfs: close to the 8 GiB cap ([fixed by
+  #1476](#after-1476-host-memory)).
 
 ## What ran
 
