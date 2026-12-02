@@ -1,0 +1,8 @@
+# Diagnostic override for scripts/load-capacity.py --storage tmpfs (#1359): the deployment's
+# PostgreSQL primary and standby keep fsync and the standby barrier, but on RAM-backed volumes,
+# so a run separates storage sync latency from host CPU. Never a deployment configuration.
+volumes:
+  primary:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=4g" }
+  standby:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=4g" }

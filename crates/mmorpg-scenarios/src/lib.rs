@@ -1,11 +1,13 @@
 #![forbid(unsafe_code)]
 //! Deterministic headless scenario runners.
 //!
-//! These tools compose the zone host, session runtime, protocol and control
-//! plane. They add no gameplay, session or ownership rules of their own.
+//! The `bots` and `control-plane` tools compose the zone host, session runtime, protocol and control
+//! plane deterministically; `load` drives real hosts over WebTransport for wall-clock
+//! capacity evidence (#1359). None adds gameplay, session or ownership rules of its own.
 
 pub mod bots;
 pub mod control_plane;
+pub mod load;
 mod report;
 
 pub use report::Report;
