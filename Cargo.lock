@@ -4548,6 +4548,7 @@ dependencies = [
  "getrandom 0.4.3",
  "http-body-util",
  "jsonwebtoken",
+ "reqwest",
  "ring",
  "serde",
  "serde_json",

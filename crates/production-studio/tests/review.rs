@@ -104,7 +104,7 @@ fn open(dir: &Path, issuer: &Issuer) -> Arc<App> {
     let verifier = Verifier::load(config.oidc.as_ref().unwrap(), dir).unwrap();
     let access = Access::new(config, Some(verifier), None);
     let studio = Studio::open(&dir.join("data"), access.project_ids()).unwrap();
-    Arc::new(App { studio, access })
+    Arc::new(App::new(studio, access))
 }
 
 impl Harness {
