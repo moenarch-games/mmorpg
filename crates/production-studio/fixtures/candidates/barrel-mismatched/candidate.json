@@ -1,0 +1,174 @@
+{
+  "artifacts": [
+    {
+      "byteLength": 6128,
+      "mediaType": "model/gltf-binary",
+      "path": "lod0.glb",
+      "role": "lod",
+      "sha256": "42bcbd89126c6b421d1912a0383683b6ad3078196978da264f90973800046ec3"
+    },
+    {
+      "byteLength": 2380,
+      "mediaType": "model/gltf-binary",
+      "path": "lod1.glb",
+      "role": "lod",
+      "sha256": "0d1048017f50d75481035313f7a1174c63b370abd6fa5c6a60140434f0e625da"
+    }
+  ],
+  "baseline": {
+    "id": "settlement.props:barrel:default",
+    "sha256": null,
+    "source": "release"
+  },
+  "candidateSha256": "b6b371ea0cfce81277e25c729db4bb5be4f574726621270f6ce5b74ec26c46be",
+  "collision": {
+    "authority": "game",
+    "declaration": "proxies",
+    "path": null,
+    "proxies": [
+      {
+        "geometry": {
+          "center": [
+            0.08,
+            0.6,
+            0
+          ],
+          "halfExtents": [
+            0.45,
+            0.6,
+            0.45
+          ]
+        },
+        "id": "body",
+        "shape": "box",
+        "space": "asset-local",
+        "target": "barrel"
+      }
+    ]
+  },
+  "evidence": {},
+  "frames": {
+    "coordinateSystem": "right-handed-y-up",
+    "origins": [
+      "ground-center"
+    ],
+    "unit": "meter"
+  },
+  "kind": "asset-tooling.production-candidate",
+  "lods": [
+    {
+      "bounds": {
+        "max": [
+          0.31,
+          0.9,
+          0.31
+        ],
+        "min": [
+          -0.31,
+          0,
+          -0.31
+        ]
+      },
+      "level": 0,
+      "materials": [
+        "barrel-wood"
+      ],
+      "path": "lod0.glb",
+      "switchDistanceM": null,
+      "triangles": 192,
+      "vertices": 167
+    },
+    {
+      "bounds": {
+        "max": [
+          0.31,
+          0.9,
+          0.31
+        ],
+        "min": [
+          -0.31,
+          0,
+          -0.31
+        ]
+      },
+      "level": 1,
+      "materials": [
+        "barrel-wood"
+      ],
+      "path": "lod1.glb",
+      "switchDistanceM": 25,
+      "triangles": 48,
+      "vertices": 47
+    }
+  ],
+  "logicalAssetId": "settlement.props.barrel",
+  "producer": {
+    "note": "Production Studio review fixture (crates/production-studio/frontend/scripts/review-fixtures.ts), not an asset-tooling build",
+    "processors": [
+      {
+        "id": "gltf-transform",
+        "version": "4.5.1"
+      }
+    ],
+    "receipts": [],
+    "repository": "moenarch-games/mmorpg",
+    "revision": "fixture"
+  },
+  "profile": {
+    "facets": [
+      "static-scenery"
+    ]
+  },
+  "recipes": [],
+  "review": {
+    "instructions": [
+      "Compare lod0 and lod1 at the game camera; the proxy must match the game's authored barrel proxy."
+    ],
+    "poses": [],
+    "views": [
+      {
+        "distanceM": 6,
+        "lod": 0
+      },
+      {
+        "distanceM": 40,
+        "lod": 1
+      }
+    ]
+  },
+  "rig": {
+    "animations": [],
+    "joints": 0,
+    "skins": 0,
+    "sockets": []
+  },
+  "schemaVersion": 1,
+  "sources": [],
+  "technicalChecks": [
+    {
+      "id": "collision-declared",
+      "reason": null,
+      "status": "pass"
+    },
+    {
+      "id": "collision-shapes",
+      "reason": null,
+      "status": "pass"
+    },
+    {
+      "id": "lod-order",
+      "reason": null,
+      "status": "pass"
+    },
+    {
+      "id": "lod-reduction",
+      "reason": null,
+      "status": "pass"
+    },
+    {
+      "id": "material-names-stable",
+      "reason": null,
+      "status": "pass"
+    }
+  ]
+}
