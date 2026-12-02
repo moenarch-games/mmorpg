@@ -65,7 +65,8 @@ impl Drop for Directory {
     }
 }
 
-struct Process(Child);
+/// A host process and its standard error log.
+struct Process(Child, PathBuf);
 impl Drop for Process {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -81,6 +82,16 @@ impl Process {
             .status();
         let status = self.0.wait().unwrap();
         assert!(status.success(), "the host stopped gracefully: {status}");
+        // Its cleanup ran to the end (#1430): nothing panicked on the way down.
+        let log = std::fs::read_to_string(&self.1).unwrap();
+        assert!(
+            !log.contains("panicked"),
+            "the graceful stop panicked:\n{log}"
+        );
+        assert!(
+            log.contains("ops event=routes-withdrawn"),
+            "the stopping host withdrew its routes:\n{log}"
+        );
     }
 }
 
@@ -415,7 +426,8 @@ impl Fleet {
         if restart {
             command.env("MMORPG_CONFIRM_SOURCE_STOPPED", "1");
         }
-        Process(command.spawn().unwrap())
+        let log = self.directory.0.join(format!("{}.stderr", NAMES[host]));
+        Process(command.spawn().unwrap(), log)
     }
 
     /// The operator's routes command, `mmorpg-zone-host --routes …`.

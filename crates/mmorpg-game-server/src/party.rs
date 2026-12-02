@@ -24,6 +24,7 @@ use mmorpg_protocol::party::{
 };
 
 use crate::ZoneGameServerAdapter;
+use crate::off_runtime::OffRuntime;
 
 /// How often the service reconciles parties.
 const PARTY_POLL: Duration = Duration::from_millis(100);
@@ -147,7 +148,8 @@ struct Session {
 pub struct PartyService {
     host: LiveMatchHost<ZoneGameServerAdapter>,
     runtime: tokio::runtime::Handle,
-    authority: Mutex<Box<dyn PartyAuthority + Send>>,
+    /// Owns a blocking PostgreSQL client in a durable host, dropped off the runtime.
+    authority: OffRuntime<Mutex<Box<dyn PartyAuthority + Send>>>,
     zones: BTreeMap<MatchId, PartyZone>,
     sessions: Mutex<BTreeMap<(MatchId, PlayerId), Session>>,
 }
@@ -162,7 +164,7 @@ impl PartyService {
         Arc::new(Self {
             host,
             runtime: tokio::runtime::Handle::current(),
-            authority: Mutex::new(authority),
+            authority: OffRuntime::new(Mutex::new(authority)),
             zones,
             sessions: Mutex::default(),
         })
