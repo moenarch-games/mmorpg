@@ -33,6 +33,8 @@ three-d-animation = { git = "https://github.com/moritzbrantner/3d-lab.git", bran
 three-d-projective = { git = "https://github.com/moritzbrantner/3d-lab.git", branch = "main" }
 # `Instant` that also works in a browser (#1291); std's own on native targets.
 web-time = "=1.1.0"
+# The frame renderer's per-draw map lookups (#1461): SipHash was half a millisecond of every frame in a browser.
+rustc-hash = "=2.1.3"
 
 # The desktop application: window, input, audio, network, settings, identity and the host it can
 # run. The browser spike (#1291) builds only the presentation and rendering modules (`lib.rs`).

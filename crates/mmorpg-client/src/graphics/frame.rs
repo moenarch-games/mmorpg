@@ -32,8 +32,11 @@ use render_engine::{
     },
     world::{Instance, InstanceId, MaterialId, MeshId, ShadowCasting, SkinId, TextureId, World},
 };
+// The frame's per-draw lookups (meshes, materials, retained nature) are keyed by this process's own
+// values, never by anything a peer sends, so they take a fast hash instead of SipHash (#1461).
+use rustc_hash::FxHashMap;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     mem,
     sync::{Arc, Weak},
 };
@@ -644,7 +647,7 @@ pub(super) struct FrameRenderer {
     /// The ground layer textures (#525), uploaded with the first ground material.
     ground: Option<GroundGpu>,
     /// Imported animals' base-colour textures (#1001) by `DrawTexture::id`, uploaded once.
-    textures: HashMap<u32, TextureId>,
+    textures: FxHashMap<u32, TextureId>,
     viewport: Viewport,
     /// The graphics preset's shadow profile resolved for this device (render-engine #202,
     /// #1383); `High` keeps the scene as built.
@@ -653,15 +656,15 @@ pub(super) struct FrameRenderer {
     ambient_particles: bool,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
     auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
-    meshes: HashMap<String, CachedMesh>,
-    materials: HashMap<MaterialKey, CachedMaterial>,
+    meshes: FxHashMap<String, CachedMesh>,
+    materials: FxHashMap<MaterialKey, CachedMaterial>,
     /// Joint palettes by figure.
-    skins: HashMap<Arc<str>, CachedSkin>,
+    skins: FxHashMap<Arc<str>, CachedSkin>,
     /// A palette converted for upload; the allocation is kept across frames.
     palette: Vec<Mat4>,
-    batches: HashMap<usize, CachedBatch>,
+    batches: FxHashMap<usize, CachedBatch>,
     /// The drawn trees and rocks, retained in the world while drawn (#728).
-    nature_drawn: HashMap<NatureKey, RetainedNature>,
+    nature_drawn: FxHashMap<NatureKey, RetainedNature>,
     /// Scratch space for one nature draw's instances; the allocation is kept across frames.
     nature_scratch: Vec<Instance>,
     /// This frame's listed (not retained) instances; the allocation is kept across frames.
@@ -747,17 +750,17 @@ impl FrameRenderer {
             effects: Effects::default(),
             nature: NatureGpu::default(),
             ground: None,
-            textures: HashMap::new(),
+            textures: FxHashMap::default(),
             viewport,
             quality,
             ambient_particles: true,
             auto_scale: None,
-            meshes: HashMap::new(),
-            materials: HashMap::new(),
-            skins: HashMap::new(),
+            meshes: FxHashMap::default(),
+            materials: FxHashMap::default(),
+            skins: FxHashMap::default(),
             palette: Vec::new(),
-            batches: HashMap::new(),
-            nature_drawn: HashMap::new(),
+            batches: FxHashMap::default(),
+            nature_drawn: FxHashMap::default(),
             nature_scratch: Vec::new(),
             instances: Vec::new(),
             hud_pipeline,
