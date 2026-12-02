@@ -22,12 +22,14 @@ use std::{
     time::Duration,
 };
 
-pub(crate) const SCHEMA_VERSION: i32 = 2;
+pub(crate) const SCHEMA_VERSION: i32 = 3;
 /// The journal schema's migrations in order; version `n` is the `n`-th entry.
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     include_str!("../../migrations/0001_journal.sql"),
     // #1358: the operator audit (ADR 0016).
     include_str!("../../migrations/0002_operator_audit.sql"),
+    // #1356: the route service's character reads (ADR 0018).
+    include_str!("../../migrations/0003_route_reads.sql"),
 ];
 
 #[derive(Clone, Debug, Eq, PartialEq)]

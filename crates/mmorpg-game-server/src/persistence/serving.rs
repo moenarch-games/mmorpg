@@ -68,6 +68,24 @@ fn millis(name: &str, default: u64) -> Result<Duration> {
     }
     Ok(Duration::from_millis(value))
 }
+
+/// Global routing for a durable host (#1356): `MMORPG_PUBLIC_URL` names the origin clients
+/// reach its WebTransport listener at; `MMORPG_HOST_HEARTBEAT_TTL_MS` bounds its liveness.
+fn route_settings(
+    route_prefix: &game_server::BrowserRoutePrefix,
+) -> Result<Option<crate::routing::publisher::RouteSettings>> {
+    let Some(origin) = env::var_os("MMORPG_PUBLIC_URL") else {
+        return Ok(None);
+    };
+    let origin = origin
+        .into_string()
+        .map_err(|_| "MMORPG_PUBLIC_URL must be an https://host:port origin")?;
+    Ok(Some(crate::routing::publisher::RouteSettings {
+        origin,
+        route_prefix: route_prefix.clone(),
+        heartbeat_ttl: millis("MMORPG_HOST_HEARTBEAT_TTL_MS", 15_000)?,
+    }))
+}
 fn backend_config() -> Result<BackendConfig> {
     Ok(BackendConfig {
         coordinator_primary_url: required("MMORPG_COORDINATOR_DATABASE_URL")?,
@@ -915,6 +933,24 @@ async fn serve_durable(
     };
     let host_name = host_id.as_str().to_owned();
     let coordinator_url = backend.coordinator_primary_url.clone();
+    // Global routing (#1356, ADR 0018): the configured zones are this host's static
+    // placement, claimed before any grant; a zone placed on another host refuses the start.
+    let routing = route_settings(&transport.route_prefix)?;
+    if let Some(settings) = &routing {
+        if invites.is_some() {
+            return Err("an invitation world is joined through its link, not routed; do not set MMORPG_PUBLIC_URL with MMORPG_WORLD_INVITES".into());
+        }
+        for zone in &zones {
+            settings.session_url(*zone)?;
+        }
+        let (url, host, configured) = (coordinator_url.clone(), host_id.clone(), zones.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::routing::publisher::claim_placements(&url, database_timeout, &host, &configured)
+        })
+        .await
+        .map_err(message)??;
+    }
+    let route_host = host_id.clone();
     let (mut backend, grants) =
         BackendWorker::start(backend, zones, host_id, ttl, renew, own_grant).await?;
     let mut workers = Vec::<PersistenceWorker>::new();
@@ -1224,6 +1260,20 @@ async fn serve_durable(
     } else {
         drop((operator_zones, transfer_report, operator_backend, drain));
     }
+    // Registers this process and keeps its heartbeat; publishes the zones once they serve.
+    let publisher = match &routing {
+        Some(settings) => Some(crate::routing::publisher::Publisher::start(
+            coordinator_url.clone(),
+            database_timeout,
+            route_host,
+            permits
+                .iter()
+                .map(|permit| permit.lease().clone())
+                .collect(),
+            settings,
+        )?),
+        None => None,
+    };
     let (stop, requests) = mpsc::channel(1);
     let serving = game_server::serve_live_match_host_with_status_and_control_and_shutdown(
         host,
@@ -1265,6 +1315,9 @@ async fn serve_durable(
                 } else if watched.is_serving() && phase.compare_exchange(super::operator::Phase::Starting as u8, super::operator::Phase::Serving as u8, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire).is_ok() {
                     let epochs: Vec<_> = permits.iter().map(|permit| format!("{}@{}", permit.lease().zone_id.get(), permit.lease().epoch)).collect();
                     eprintln!("ops event=host-serving host={host_name} startup={startup_name} zones={}", epochs.join(","));
+                    if let Some(publisher) = &publisher {
+                        publisher.serving();
+                    }
                 }
             }
         }
@@ -1273,7 +1326,14 @@ async fn serve_durable(
                 super::operator::Phase::Draining as u8,
                 std::sync::atomic::Ordering::Release,
             );
+            // A stopping host takes no new players: its routes go first.
+            if let Some(publisher) = &publisher {
+                publisher.withdraw();
+            }
         }
+    }
+    if let Some(publisher) = publisher {
+        let _ = tokio::task::spawn_blocking(move || publisher.stop()).await;
     }
     if let Some(cause) = &failure {
         eprintln!("ops event=host-stopping host={host_name} failure={cause}");

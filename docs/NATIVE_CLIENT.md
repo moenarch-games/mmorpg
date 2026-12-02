@@ -285,7 +285,7 @@ Native world selection queries the last drawn model parts and the uploaded terra
 | Crash-durable persistence | `MMORPG_PERSISTENCE_MODE` (`postgres` build) | PostgreSQL | zone grants from the PostgreSQL directory | journal and S3 checkpoints ([below](#postgresql-journals-and-s3-checkpoints)); hands characters to peer zones when `MMORPG_TRANSFER_LINK` is set |
 | Trusted-LAN handoff | `MMORPG_HANDOFF_DATABASE_URL` (`postgres` build) | PostgreSQL, shared by the hosts | zone grants from the shared PostgreSQL directory | journal in the shared PostgreSQL, checkpoints in `MMORPG_CHECKPOINT_DIR` ([below](#trusted-lan-handoff-hosts-145)) |
 
-Either PostgreSQL mode adds `MMORPG_WORLD_INVITES` for a [dedicated world with invitations](#dedicated-world-invitations): guests then join through its link, and unauthenticated character claims are refused.
+Either PostgreSQL mode adds `MMORPG_WORLD_INVITES` for a [dedicated world with invitations](#dedicated-world-invitations): guests then join through its link, and unauthenticated character claims are refused. Either mode instead adds `MMORPG_PUBLIC_URL` to take part in [routed fleets](#routed-fleets-1356).
 
 Both PostgreSQL modes are the same durable host (#1139): zones journalled and checkpointed, character writes committed with each tick under the zone grant, and cross-zone handoff with the peer hosts. They differ in storage: production's standbys and S3, or the trusted LAN's one shared database and a checkpoint directory. When both variables are set, `MMORPG_PERSISTENCE_MODE` wins. Do not run two open or development hosts for the same zones: neither acquires a lease, so nothing stops two writers.
 
@@ -450,6 +450,35 @@ MMORPG_HANDOFF_DATABASE_URL=postgres://… MMORPG_HOST_ID=east MMORPG_ZONE_IDS=9
 ```
 
 A departing session receives a redirect notice ([PROTOCOL.md](PROTOCOL.md#redirect-notice-145)). Both clients follow it: they connect to the destination's route, claim the same character there and draw the destination zone's scenery; the source's route and resume token are never used again ([ADR 0007](adr/0007-seam-corridors-and-character-transfer.md#client-cutover-part-3c)). Start the native client in a Seam Test zone with `--zone 901 --url https://127.0.0.1:4433/game/matches/zone-901`. `python3 scripts/smoke-handoff.py` runs the whole journey: PostgreSQL 17 in Docker, both hosts, and `mmorpg-client --autopilot` walking West → East through the seam and teleporting back by waystone. The focused `handoff_hosts` test runs both host processes against `MMORPG_CHARACTERS_POSTGRES_URL`: a walker crosses the seam and a traveller teleports by waystone, each continuing at the other host.
+
+## Routed fleets (#1356)
+
+A client of a routed fleet asks the route service where its character is authoritative and connects to that zone host directly ([ADR 0018](adr/0018-authorized-global-zone-routing.md)). A route exists only while the zone's placement, its current grant, the grant holder's publication and that host's heartbeat agree; otherwise the service refuses with a code the client asks again after (`relocating`, `host-unavailable`, …), never another host.
+
+Each durable host (either PostgreSQL mode, not beside `MMORPG_WORLD_INVITES`) sets:
+
+| Environment variable | Meaning | Default |
+| --- | --- | --- |
+| `MMORPG_PUBLIC_URL` | The `https://host:port` origin clients reach this host's WebTransport listener at; enables routing | unset |
+| `MMORPG_HOST_HEARTBEAT_TTL_MS` | How long one heartbeat keeps the host's routes live; it beats every third | 15000 |
+
+At start it claims the placement of each zone in `MMORPG_ZONE_IDS` (a zone placed on another host refuses the start), then registers, publishes each zone's route under its grant once serving, and withdraws them when it stops. Run the `migrate` step first: the routing tables are directory migration 8.
+
+The route service is `mmorpg-zone-host --route-service` (`postgres` build):
+
+| Environment variable | Meaning | Default |
+| --- | --- | --- |
+| `MMORPG_ROUTES_DATABASE_URL` | A login holding only `mmorpg_zone_routes` (read-only: grants, placements, routes, registrations, committed characters, account rosters) | required |
+| `MMORPG_ROUTES_PORT`, `MMORPG_BIND_IP` | Where it serves HTTPS | 8443, loopback |
+| `MMORPG_CERT_PEM`, `MMORPG_KEY_PEM` | Its TLS certificate and key | `cert.pem`, `key.pem` |
+| `MMORPG_START_ZONE` | Where a character never saved starts | 1 |
+| `MMORPG_OIDC_ISSUER`, `MMORPG_OIDC_AUDIENCE`, `MMORPG_OIDC_JWKS_URI` | As on [account hosts](#account-hosts): only signed-in accounts get routes, for their own characters | unset: a trusted-LAN fleet, beyond loopback only with `MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS=1` |
+
+`POST /v1/route` with `{"character": "ID"}` (or `null` for the starting zone) and, on an account world, `Authorization: Bearer <ID token>` answers `{"zone", "url", "epoch", "host", "valid_until_ms"}` or `{"error", "retry", "message"}`.
+
+The operator relocates a zone explicitly with the coordinator login (`MMORPG_COORDINATOR_DATABASE_URL`, or `MMORPG_HANDOFF_DATABASE_URL`): `mmorpg-zone-host --routes place ZONE NEW_HOST --from OLD_HOST --actor NAME --reason TEXT` (or `--unplaced`). The zone stays with its old host, unrouted, until that host stops (a graceful stop or the operator's drain); then start it on the new host, which takes the next epoch and recovers the zone from its journal and checkpoints, so both hosts need the same checkpoint store. `--routes list` shows the placements and `--routes route ZONE` how a zone resolves now.
+
+The native client follows a route service with `mmorpg-client --directory https://routes:8443` instead of `--url`/`--zone`: it connects where the directory publishes the character (`--character-id`, the character chosen at Enter World, or the starting zone), takes each redirect's destination from the directory once the transfer reached it, and after a session it cannot resume rejoins the same character where the directory now publishes it. On an account world it signs in with `MMORPG_ACCOUNT_TOKEN_FILE`. `--certificate` pins the route service's certificate too. `python3 scripts/smoke-handoff.py --routed` runs the autopilot through the route service; the focused `zone_routing` test covers initial join, a seam crossing, host loss and restart, an explicit relocation, a waystone teleport and the refused requests against two real hosts.
 
 ### Client Settings and character controls
 

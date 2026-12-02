@@ -8,7 +8,7 @@ use mmorpg_client::{
     camera::OrbitCamera,
     graphics::render_offscreen_frame,
     hud,
-    network::ClientSession,
+    network::{ClientSession, RouteDirectory},
     presentation::Presentation,
     session::{
         CharacterSelection, NetworkUpdate, PlayerInput, party_link, run_session_with_detail,
@@ -27,6 +27,8 @@ use tokio::sync::{oneshot, watch};
 struct Options {
     url: String,
     certificate: Option<PathBuf>,
+    /// The route service (`--directory`, #1356): the character's zone host comes from it.
+    directory: Option<String>,
     join_invite: Option<mmorpg_game_server::invitation::JoinInvite>,
     zone_id: ZoneId,
     smoke: bool,
@@ -44,6 +46,7 @@ impl Options {
         let mut options = Self {
             url: "https://127.0.0.1:4433/game/matches/zone-1".into(),
             certificate: None,
+            directory: None,
             join_invite: None,
             zone_id: ZoneId::new(1),
             smoke: false,
@@ -58,6 +61,12 @@ impl Options {
             match arg.as_str() {
                 "--help" | "-h" => return Ok(None),
                 "--url" => options.url = args.next().ok_or("--url needs a value")?,
+                "--directory" => {
+                    options.directory = Some(
+                        args.next()
+                            .ok_or("--directory needs the route service URL")?,
+                    );
+                }
                 "--join-invite" => {
                     options.join_invite = Some(mmorpg_game_server::invitation::JoinInvite::parse(
                         &args
@@ -119,6 +128,16 @@ impl Options {
         if options.autopilot && (options.smoke || options.character_id.is_none()) {
             return Err("--autopilot needs --class and --character-id, without --smoke".into());
         }
+        if options.directory.is_some() && options.join_invite.is_some() {
+            return Err("An invitation world is joined through its link; do not combine --join-invite with --directory.".into());
+        }
+        if options
+            .directory
+            .as_deref()
+            .is_some_and(|directory| !directory.starts_with("https://"))
+        {
+            return Err("--directory requires an https URL".into());
+        }
         if options.join_invite.is_some() && (options.zone_id != ZoneId::new(1) || options.autopilot)
         {
             return Err("Native invitations join Greyhaven zone 1; do not combine --join-invite with another zone or handoff autopilot.".into());
@@ -128,13 +147,26 @@ impl Options {
 }
 
 fn main() -> Result<(), ClientError> {
-    let Some(options) = Options::parse(std::env::args().skip(1))? else {
+    let Some(mut options) = Options::parse(std::env::args().skip(1))? else {
         println!(
-            "mmorpg-client [--url https://host:4433/game/matches/zone-1] [--zone 1] [--certificate cert.pem] [--join-invite https://moenarch.com/native.html?... ] [--class warden|ranger|arcanist] [--sex female|male] [--character-id ID] [--smoke | --autopilot] [--frames N]\nW/S move, A/D strafe, Space jumps (hold to swim up), Shift dodge-rolls, X swims down; Tab targets the nearest creature, Q swings, hold G (a Warden's directed strike) or Z (shield guard) and move the mouse to aim, 1-8 use the class abilities, Y/U/I/O order a Necromancer's skeletons to attack the target, defend here, follow or retreat, R releases a dead spirit; left click selects, right click cancels a held strike, guard or cast, wheel zooms. E talks to a selected NPC or uses a door in reach, Enter chats, B bags, C character, L quests, M the world map. Escape closes panels, otherwise opens the game menu. --smoke connects, chooses the class and verifies an offscreen GPU frame. --autopilot claims the character in a Seam Test zone (901/902) on trusted-LAN handoff hosts, walks it through the seam and teleports it back by waystone, following each redirect, without a window.\nWithout --certificate, system certificate trust is used. Without --class the window offers character selection (smoke uses a male Warden)."
+            "mmorpg-client [--url https://host:4433/game/matches/zone-1] [--zone 1 | --directory https://routes:8443] [--certificate cert.pem] [--join-invite https://moenarch.com/native.html?... ] [--class warden|ranger|arcanist] [--sex female|male] [--character-id ID] [--smoke | --autopilot] [--frames N]\nW/S move, A/D strafe, Space jumps (hold to swim up), Shift dodge-rolls, X swims down; Tab targets the nearest creature, Q swings, hold G (a Warden's directed strike) or Z (shield guard) and move the mouse to aim, 1-8 use the class abilities, Y/U/I/O order a Necromancer's skeletons to attack the target, defend here, follow or retreat, R releases a dead spirit; left click selects, right click cancels a held strike, guard or cast, wheel zooms. E talks to a selected NPC or uses a door in reach, Enter chats, B bags, C character, L quests, M the world map. Escape closes panels, otherwise opens the game menu. --smoke connects, chooses the class and verifies an offscreen GPU frame. --autopilot claims the character in a Seam Test zone (901/902) on trusted-LAN handoff hosts, walks it through the seam and teleports it back by waystone, following each redirect, without a window.\nWithout --certificate, system certificate trust is used. Without --class the window offers character selection (smoke uses a male Warden)."
         );
         return Ok(());
     };
     let runtime = Arc::new(tokio::runtime::Runtime::new()?);
+    // A routed client (#1356) starts where the route service publishes its character (or
+    // the world's starting zone), not at a configured URL.
+    let directory = options
+        .directory
+        .as_deref()
+        .map(|url| RouteDirectory::new(url, options.certificate.as_deref()))
+        .transpose()?;
+    if let Some(directory) = &directory {
+        let route = runtime
+            .block_on(directory.resolve(options.character_id.as_ref(), Duration::from_secs(20)))?;
+        options.url = route.url;
+        options.zone_id = ZoneId::new(route.zone);
+    }
     // The content names and sizes the zone's units; its scenery derives from the same
     // revision the host runs. A redirect to another zone (#145) swaps both for that zone's.
     let content = content_for_zone(options.zone_id);
@@ -169,12 +201,18 @@ fn main() -> Result<(), ClientError> {
                     .local_id,
                 |message| eprintln!("{message}"),
             ))?,
-            None => runtime.block_on(ClientSession::connect(
-                &options.url,
-                options.certificate.as_deref(),
-                options.zone_id,
-                scenery.content_revision,
-            ))?,
+            None => {
+                let mut session = runtime.block_on(ClientSession::connect(
+                    &options.url,
+                    options.certificate.as_deref(),
+                    options.zone_id,
+                    scenery.content_revision,
+                ))?;
+                if let Some(directory) = &directory {
+                    session.set_directory(directory.clone());
+                }
+                session
+            }
         };
         let player_id = session.player_id();
         if options.autopilot {
@@ -313,6 +351,7 @@ fn main() -> Result<(), ClientError> {
         options.zone_id,
         content.revision(),
     );
+    let session_directory = directory.clone();
     let mut task = runtime.spawn(async move {
         let session = match session {
             Some(session) => session,
@@ -345,7 +384,26 @@ fn main() -> Result<(), ClientError> {
                         })
                         .await
                     } else {
-                        ClientSession::connect(&route.0, route.1.as_deref(), route.2, route.3).await
+                        match &session_directory {
+                            // Where the directory publishes the chosen character now (#1356).
+                            Some(directory) => {
+                                ClientSession::connect_routed(
+                                    directory.clone(),
+                                    selected.global_id.as_ref(),
+                                    route.1.as_deref(),
+                                )
+                                .await
+                            }
+                            None => {
+                                ClientSession::connect(
+                                    &route.0,
+                                    route.1.as_deref(),
+                                    route.2,
+                                    route.3,
+                                )
+                                .await
+                            }
+                        }
                     }
                 };
                 let result = tokio::select! {

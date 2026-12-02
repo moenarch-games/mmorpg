@@ -23,6 +23,50 @@ use wtransport::{
     tls::Certificate,
 };
 
+/// The global route service (#1356, ADR 0018): where the character is authoritative now.
+/// A routed session connects to the zone host the directory publishes, never to a URL a
+/// redirect notice or an earlier session named, and after a lost session resolves anew.
+#[derive(Clone)]
+pub struct RouteDirectory {
+    client: mmorpg_game_server::routing::RouteClient,
+}
+
+impl RouteDirectory {
+    /// The service at `url` (`https://host:port`); `certificate` (the zone hosts' PEM in
+    /// development) is trusted besides the system's authorities.
+    pub fn new(url: &str, certificate: Option<&Path>) -> Result<Self, ClientError> {
+        let pem = certificate.map(std::fs::read).transpose()?;
+        Ok(Self {
+            client: mmorpg_game_server::routing::RouteClient::new(url, pem.as_deref())?,
+        })
+    }
+
+    /// The route to `character` (or the starting zone), signed in with the account's
+    /// current ID token when `MMORPG_ACCOUNT_TOKEN_FILE` is set. A refusal that may pass
+    /// (a host restarting, a zone between hosts) is asked again until `patience` runs out;
+    /// an authorization refusal ends at once.
+    pub async fn resolve(
+        &self,
+        character: Option<&CharacterId>,
+        patience: Duration,
+    ) -> Result<mmorpg_game_server::routing::RouteAnswer, ClientError> {
+        let deadline = tokio::time::Instant::now() + patience;
+        loop {
+            let token = match std::env::var_os(crate::account_characters::TOKEN_FILE_VARIABLE) {
+                Some(_) => Some(crate::account_characters::id_token()?),
+                None => None,
+            };
+            match self.client.resolve(token.as_deref(), character).await {
+                Ok(answer) => return Ok(answer),
+                Err(failure) if failure.retryable() && tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep(RECONNECT_SETTLE).await;
+                }
+                Err(failure) => return Err(format!("No route to the world: {failure}").into()),
+            }
+        }
+    }
+}
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(5);
 const RECONNECT_SETTLE: Duration = Duration::from_millis(250);
@@ -158,6 +202,8 @@ pub struct ClientSession {
     character: Option<(CharacterId, ClassChoice)>,
     /// The transfer this session followed last; its notice is never followed twice.
     followed: Option<TransferId>,
+    /// The route service this session resolves its character through (#1356).
+    directory: Option<RouteDirectory>,
 }
 
 impl ClientSession {
@@ -234,6 +280,7 @@ impl ClientSession {
             character_service: None,
             character: None,
             followed: None,
+            directory: None,
         })
     }
 
@@ -278,10 +325,43 @@ impl ClientSession {
                 character_service: None,
                 character: None,
                 followed: None,
+                directory: None,
             })
         })
         .await
         .map_err(|_| "connection or welcome timed out")?
+    }
+
+    /// Connects to the zone host `directory` routes `character` to (#1356): the zone holding
+    /// its lease, else where it was saved; with `None`, the world's starting zone. The
+    /// session keeps the directory for its redirects and for rejoining after a lost resume.
+    pub async fn connect_routed(
+        directory: RouteDirectory,
+        character: Option<&CharacterId>,
+        certificate: Option<&Path>,
+    ) -> Result<Self, ClientError> {
+        let route = directory.resolve(character, FOLLOW_TIMEOUT).await?;
+        let zone = ZoneId::new(route.zone);
+        let mut session = Self::connect(
+            &route.url,
+            certificate,
+            zone,
+            mmorpg_core::content_for_zone(zone).revision(),
+        )
+        .await?;
+        session.directory = Some(directory);
+        Ok(session)
+    }
+
+    /// Resolves this session's redirects and rejoins through `directory` from now on.
+    pub fn set_directory(&mut self, directory: RouteDirectory) {
+        self.directory = Some(directory);
+    }
+
+    /// Whether this session resolves its zone host through the route service.
+    #[must_use]
+    pub const fn is_routed(&self) -> bool {
+        self.directory.is_some()
     }
 
     async fn character_control(
@@ -524,6 +604,61 @@ impl ClientSession {
             .close(VarInt::from_u32(0), b"followed redirect");
         self.resume_available = false;
         tokio::time::timeout(FOLLOW_TIMEOUT, async {
+            // A routed session goes where the directory publishes the character once the
+            // transfer reached its cutover (#1356), never merely where the notice points.
+            let route = match self.directory.clone() {
+                Some(directory) => loop {
+                    let answer = directory.resolve(Some(&id), FOLLOW_TIMEOUT).await?;
+                    if answer.zone == notice.destination.get() {
+                        break SessionRoute::parse(&answer.url)?;
+                    }
+                    tokio::time::sleep(RECONNECT_SETTLE).await;
+                },
+                None => route,
+            };
+            self.enter(route, notice.destination, &id, class).await
+        })
+        .await
+        .map_err(|_| "the destination zone did not take the character in time")?
+    }
+
+    /// After a session that could not be resumed (its host stopped, restarted or gave the
+    /// zone to another host), a routed session resolves its character's route anew and
+    /// claims the same character there (#1356). Never an anonymous or new character.
+    pub async fn rejoin(&mut self) -> Result<(), ClientError> {
+        let directory = self
+            .directory
+            .clone()
+            .ok_or("only a routed session can rejoin")?;
+        let (id, class) = self
+            .character
+            .clone()
+            .ok_or("an anonymous session cannot rejoin")?;
+        self.disconnect().await;
+        self.resume_available = false;
+        tokio::time::timeout(FOLLOW_TIMEOUT * 2, async {
+            let answer = directory.resolve(Some(&id), FOLLOW_TIMEOUT).await?;
+            let route = SessionRoute::parse(&answer.url)?;
+            let zone = ZoneId::new(answer.zone);
+            if mmorpg_game_server::match_zone(&route.match_id).ok() != Some(zone) {
+                return Err::<(), ClientError>("the route does not name its zone".into());
+            }
+            self.enter(route, zone, &id, class).await
+        })
+        .await
+        .map_err(|_| "the world did not take the character back in time")?
+    }
+
+    /// Connects to `route`, the session route of `zone`, and claims `id` there as a new
+    /// session, keeping the command sequence.
+    async fn enter(
+        &mut self,
+        route: SessionRoute,
+        zone: ZoneId,
+        id: &CharacterId,
+        class: ClassChoice,
+    ) -> Result<(), ClientError> {
+        {
             // The destination serves its route once its host is up; it takes the claim
             // once the source retired the character.
             let connection = loop {
@@ -544,27 +679,23 @@ impl ClientSession {
             self.observed.store(0, Ordering::Relaxed);
             // Another zone sends its own sheets.
             *self.sheets_mut() = SnapshotDecoder::new();
-            self.zone_id = notice.destination;
-            self.content_revision = mmorpg_core::content_for_zone(notice.destination).revision();
+            self.zone_id = zone;
+            self.content_revision = mmorpg_core::content_for_zone(zone).revision();
             self.route = Some(route);
             self.character_service = None;
             if !self.character_service_enabled().await? {
-                return Err::<(), ClientError>(
-                    "the destination zone has no character service".into(),
-                );
+                return Err("the destination zone has no character service".into());
             }
             // A new session in the destination zone signs in again (#1354).
             if self.account_service().await? {
                 self.authenticate_account().await?;
             }
-            while !self.try_claim(&id, class).await? {
+            while !self.try_claim(id, class).await? {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
             self.resume_available = true;
             Ok(())
-        })
-        .await
-        .map_err(|_| "the destination zone did not take the character in time")?
+        }
     }
 
     #[must_use]
