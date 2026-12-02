@@ -7,6 +7,10 @@
   },
   "requiredCapabilities": ["format:check", "lint", "build", "test:unit"],
   "capabilityCommands": {
+    "crates/production-studio/frontend": {
+      "build": ["bun", "run", "build"],
+      "test:unit": ["bun", "test"]
+    },
     ".": {
       "format:check": ["cargo", "fmt", "--all", "--", "--check"],
       "lint": ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"],
@@ -23,6 +27,15 @@
       "tier": "full"
     },
     "scopes": [
+      {
+        "id": "terrain-review",
+        "paths": ["content/greyhaven/authoring/terrain-review.ts", "crates/production-studio/frontend/src/terrain/**", "crates/production-studio/frontend/src/TaskView.tsx"],
+        "instructions": ["docs/TERRAIN_REVIEW.md", "docs/PRODUCTION_STUDIO.md", "docs/TERRAIN_CANDIDATE.md", "docs/WORLD_STUDIO.md", "docs/adr/0020-production-studio-review-service.md"],
+        "conventionRefs": ["DESIGN-006", "TS-001", "TS-003", "TEST-001"],
+        "capabilities": ["build", "test:unit"],
+        "components": ["crates/production-studio/frontend"],
+        "owners": ["moenarch-games/mmorpg"]
+      },
       {
         "id": "combat-actions",
         "paths": [

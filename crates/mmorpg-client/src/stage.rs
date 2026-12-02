@@ -34,6 +34,27 @@ pub fn camera(field_of_view_degrees: f32) -> CameraView {
     }
 }
 
+/// The stage camera between the full figure (`close_up` 0) and the creator's face close-up
+/// (`close_up` 1, #1374), where eyes, nose and mouth read; the character keeps its place left of
+/// centre between the screen's panels.
+#[must_use]
+pub fn framed_camera(field_of_view_degrees: f32, close_up: f32) -> CameraView {
+    let full = camera(field_of_view_degrees);
+    let face = CameraView {
+        field_of_view_degrees,
+        eye: [0.08, 1.6, -1.6],
+        target: [0.08, 1.56, 0.0],
+    };
+    let t = close_up.clamp(0.0, 1.0);
+    let mix =
+        |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|axis| a[axis] + (b[axis] - a[axis]) * t);
+    CameraView {
+        field_of_view_degrees,
+        eye: mix(full.eye, face.eye),
+        target: mix(full.target, face.target),
+    }
+}
+
 /// The stage's boxes in units (centimetres): feet of the character at the origin,
 /// the camera before it looking along +Z, so the columns and backdrop stand beyond.
 fn boxes() -> Vec<(StaticCollider, PropKind)> {

@@ -192,6 +192,11 @@ folders such as asset-tooling's `test/fixtures/production-candidates`.
 
 ## 3D review
 
+Terrain candidates use the same tasks, identities, decisions, comments and audit, with a
+[terrain evidence viewer and producer adapter](TERRAIN_REVIEW.md). It displays synchronized
+maps and matched captures; the game owns terrain verification and adoption. Delving Heights
+is an already adopted reference, not a reopened decision.
+
 A task whose candidate manifest is asset-tooling's `production-candidate-v1`
 (moritzbrantner/asset-tooling#895) opens a synchronized 3D review
 (`crates/production-studio/frontend/src/viewer/`, #1435). It is three.js and its glTF loader, as

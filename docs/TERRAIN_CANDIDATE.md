@@ -12,6 +12,10 @@ The first candidate is Delving Heights; its review is in
 [docs/reviews/delving-heights-terrain](reviews/delving-heights-terrain/README.md). The owner
 adopted it as baked on 2026-12-02.
 
+New candidates can be submitted to the existing [Production Studio terrain review](TERRAIN_REVIEW.md)
+for landscape-first review, synchronized evidence comparison and exact-revision feedback.
+Generation, authoritative physics checks and intentional adoption retain their existing owners.
+
 ## Bake one
 
 Needs a checkout of [worldgen](https://github.com/moritzbrantner/worldgen) beside this repository.

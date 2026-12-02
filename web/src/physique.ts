@@ -4,7 +4,8 @@
  * only: every player has the same stature, health, damage and reach, so there are no build or
  * height presets, no proportion sliders and no stat preview. The value layout comes from
  * `mmorpg-core` through `mmorpg-wasm`; this module holds only labels, layout and the page's
- * edit/cancel/confirm state.
+ * edit state. Like every other appearance change (Atlas 6.4.i1331, 5.1.i1374) a slider previews
+ * while dragged and is kept once let go; the creator's Undo changes puts the opened shape back.
  */
 
 /** `physiqueModel()`'s JSON: the eleven values of the durable layout, the retired ones held neutral. */
@@ -83,13 +84,15 @@ export type PhysiqueEditorOptions = {
   model: PhysiqueModel;
   /** Saves `values`; resolves the status to show, rejects with the reason it was not saved. */
   confirm(values: readonly number[]): Promise<string>;
+  /** Where the jaw sliders go (#1374: the creator's Face group); beside the body's by default. */
+  faceRoot?: HTMLElement;
 };
 
 const percent = (model: PhysiqueModel, value: number) => Math.round((value / model.scale) * 100);
 
 /**
- * The cosmetic morphs inside the Appearance panel. Edits are a preview until Confirm saves them;
- * Cancel returns to the saved values. A slider is enabled only when the player body draws it
+ * The cosmetic morphs inside the Appearance panel: a slider previews while dragged and is saved
+ * once let go (#1374). A slider is enabled only when the player body draws it
  * (#635, loaded mesh capabilities): the others never pretend to change the preview.
  */
 export class PhysiqueEditor {
@@ -101,8 +104,6 @@ export class PhysiqueEditor {
   #capabilityKey = "";
   #supported: ReadonlySet<string> = new Set();
   readonly #status: HTMLElement;
-  readonly #cancel: HTMLButtonElement;
-  readonly #confirm: HTMLButtonElement;
   #saved: number[];
   #values: number[];
   #unavailable: string | null = null;
@@ -143,6 +144,8 @@ export class PhysiqueEditor {
         next[index] = Math.round((Number(input.value) / 100) * model.scale);
         this.#preview(next);
       });
+      // Kept once let go, like every other appearance change (#1374).
+      input.addEventListener("change", () => void this.#save());
       row.append(name, input, output);
       this.#inputs.push({ index, input, output });
       return row;
@@ -160,21 +163,16 @@ export class PhysiqueEditor {
     const cosmeticNote = element("p", "physique-unavailable");
     this.#cosmeticNote = cosmeticNote;
 
-    this.#cancel = element("button", "physique-cancel", "Cancel");
-    this.#cancel.type = "button";
-    this.#cancel.addEventListener("click", () => {
-      this.#preview([...this.#saved]);
-      this.#status.textContent = "Changes cancelled; the saved shape is unchanged.";
-    });
-    this.#confirm = element("button", "physique-confirm", "Confirm shape");
-    this.#confirm.type = "button";
-    this.#confirm.addEventListener("click", () => void this.#save());
-    const actions = element("div", "physique-actions");
-    actions.append(this.#cancel, this.#confirm);
     this.#status = element("p", "physique-status");
     this.#status.setAttribute("role", "status");
 
-    root.replaceChildren(disclosure, ...groups, cosmeticNote, actions, this.#status);
+    const [body, face] = groups;
+    if (options.faceRoot && face) {
+      options.faceRoot.replaceChildren(face);
+      root.replaceChildren(disclosure, body!, cosmeticNote, this.#status);
+    } else {
+      root.replaceChildren(disclosure, ...groups, cosmeticNote, this.#status);
+    }
     this.#render();
   }
 
@@ -230,6 +228,13 @@ export class PhysiqueEditor {
     this.#render();
   }
 
+  /** Shows and saves `values` (Randomize and Undo changes, #1374); retired values are held neutral. */
+  commit(values: readonly number[]): void {
+    this.#values = cosmeticPhysique(this.#options.model, values);
+    this.#render();
+    void this.#save();
+  }
+
   /** Disables saving with `reason` shown, or enables it again with null. */
   setUnavailable(reason: string | null): void {
     if (reason === this.#unavailable) return;
@@ -240,7 +245,7 @@ export class PhysiqueEditor {
 
   #preview(values: number[]): void {
     this.#values = values;
-    this.#status.textContent = this.dirty ? "Unsaved preview · Confirm to keep it or Cancel." : "Matches the saved shape.";
+    this.#status.textContent = this.dirty ? "Previewing · let go to keep it." : "Matches the saved shape.";
     this.#render();
   }
 
@@ -264,6 +269,10 @@ export class PhysiqueEditor {
     } finally {
       this.#saving = false;
       this.#render();
+      // A change made while saving is kept next.
+      if (generation === this.#generation && this.#values.some((value, index) => value !== values[index])) {
+        void this.#save();
+      }
     }
   }
 
@@ -271,14 +280,12 @@ export class PhysiqueEditor {
     const { model } = this.#options;
     for (const { index, input, output } of this.#inputs) {
       const param = model.params[index]!;
-      input.disabled = this.#unavailable !== null || this.#saving || !this.#supported.has(param.key);
+      input.disabled = this.#unavailable !== null || !this.#supported.has(param.key);
       const shown = percent(model, this.#values[index]!);
       input.value = String(shown);
       input.setAttribute("aria-valuetext", `${shown}%`);
       output.textContent = `${shown}%`;
     }
-    this.#cancel.disabled = !this.dirty || this.#saving;
-    this.#confirm.disabled = !this.dirty || this.#saving || this.#unavailable !== null;
     this.#root.dataset.dirty = String(this.dirty);
   }
 }

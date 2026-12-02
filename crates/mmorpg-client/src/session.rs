@@ -135,6 +135,8 @@ pub enum NetworkUpdate {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Outgoing {
     choose: Option<(u8, u8)>,
+    /// The character's durable look (#1374), sent as the session's own edit.
+    look: Option<mmorpg_core::Appearance>,
     select: Option<Option<EntityRef>>,
     swing: Option<(u16, i16)>,
     release: bool,
@@ -150,6 +152,11 @@ impl Outgoing {
     async fn deliver(self, session: &mut ClientSession) -> Result<(), SessionError> {
         if let Some((class, sex)) = self.choose {
             session.send_choose_class(class, sex).await?;
+        }
+        if let Some(look) = self.look {
+            session
+                .send_command(ZoneCommand::CustomizeAppearance(look))
+                .await?;
         }
         if let Some(target) = self.select {
             session.send_select_target(target).await?;
@@ -238,7 +245,14 @@ struct Outbox {
     dead: bool,
     /// The guard lane last sent; `None` before any or after a resume.
     sent_guard: Option<Option<mmorpg_core::StrikeHeight>>,
+    /// The chosen character's look to send once a class is confirmed (#1374), and how many
+    /// more times the heartbeat may send it before a projection shows it.
+    look: Option<mmorpg_core::Appearance>,
+    look_sends: u8,
 }
+
+/// How often one connection sends the character's look before a projection shows it.
+const LOOK_SENDS: u8 = 5;
 
 impl Outbox {
     fn new(input: PlayerInput, now: Instant) -> Self {
@@ -249,7 +263,24 @@ impl Outbox {
             class_confirmed: false,
             dead: false,
             sent_guard: Some(None),
+            look: None,
+            look_sends: 0,
         }
+    }
+
+    /// Sends `look` as the session's own edit once a projection confirms a class, repeated by
+    /// the heartbeat until a projection shows it, at most [`LOOK_SENDS`] times.
+    fn set_look(&mut self, look: Option<mmorpg_core::Appearance>) {
+        self.look = look.map(mmorpg_core::Appearance::cosmetic);
+        self.look_sends = LOOK_SENDS;
+    }
+
+    fn pending_look(&mut self) -> Option<mmorpg_core::Appearance> {
+        let look = self
+            .look
+            .filter(|_| self.class_confirmed && self.look_sends > 0)?;
+        self.look_sends -= 1;
+        Some(look)
     }
 
     fn ms(&self, now: Instant) -> f64 {
@@ -261,6 +292,21 @@ impl Outbox {
     fn observe(&mut self, snapshot: &ZoneSnapshot) {
         self.class_confirmed |= snapshot.viewer.class.is_some();
         self.dead = snapshot.viewer.dead;
+        // The face detail travels in its own sheet; the public view shows the edit arrived.
+        if let Some(look) = self.look
+            && let Ok(at) = snapshot
+                .looks
+                .binary_search_by_key(&snapshot.viewer_id, |look| look.player)
+        {
+            let projected = snapshot.looks[at].look;
+            let sent = mmorpg_core::AppearanceView {
+                detail: projected.detail,
+                ..look.view()
+            };
+            if projected == sent {
+                self.look_sends = 0;
+            }
+        }
     }
 
     /// The guard lane to send when it differs from the last one sent.
@@ -289,8 +335,9 @@ impl Outbox {
             .movement
             .update(movement_input(input), self.ms(now), self.dead, aimed);
         Outgoing {
-            // The heartbeat alone retries the class choice.
+            // The heartbeat alone retries the class choice and sends the look.
             choose: None,
+            look: None,
             select: (pressed.selections != handled.selections).then_some(input.target),
             swing: (pressed.swings != handled.swings).then_some((input.facing, input.swing_aim)),
             release: pressed.releases != handled.releases,
@@ -313,6 +360,7 @@ impl Outbox {
     fn heartbeat(&mut self, input: PlayerInput, now: Instant) -> Outgoing {
         Outgoing {
             choose: input.class_choice.filter(|_| !self.class_confirmed),
+            look: self.pending_look(),
             guard: self.guard(input),
             movement: self
                 .movement
@@ -341,6 +389,8 @@ pub struct CharacterSelection {
     pub local_id: String,
     pub class: mmorpg_core::ClassChoice,
     pub global_id: Option<mmorpg_core::CharacterId>,
+    /// The character's durable look (#1374), sent as the session's own edit on entry.
+    pub look: Option<mmorpg_core::Appearance>,
 }
 
 pub async fn run_session_with_characters(
@@ -470,6 +520,12 @@ async fn run_connected_session(
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut outbox = Outbox::new(*input.borrow_and_update(), Instant::now());
     outbox.class_confirmed = session.has_durable_character();
+    outbox.set_look(
+        characters
+            .borrow()
+            .as_ref()
+            .and_then(|selection| selection.look),
+    );
     let mut last_snapshot = Instant::now();
     let mut last_tick = None;
     loop {
@@ -490,6 +546,7 @@ async fn run_connected_session(
                         .as_ref()
                         .and_then(|selection| selection.name.clone());
                     announced = false;
+                    outbox.set_look(characters.borrow().as_ref().and_then(|selection| selection.look));
                 } else {
                     characters_open = false;
                 }
