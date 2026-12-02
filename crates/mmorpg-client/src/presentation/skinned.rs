@@ -545,6 +545,9 @@ struct Primitive {
     /// Per-vertex tangents (xyz, w the bitangent sign) for the texture's normal map: a merged
     /// garment's (#1338); empty otherwise.
     tangents: Arc<[[f32; 4]]>,
+    /// Coarser levels of detail over these vertices (the approved dressed Ranger's, #1436): per
+    /// level, its indices; empty for one level.
+    levels: Vec<Vec<u32>>,
 }
 
 /// One named morph target of a primitive: per-vertex position and normal offsets.
@@ -651,6 +654,10 @@ struct Bind {
     key: String,
     mesh: Arc<Mesh>,
     influences: Arc<Influences>,
+    /// The primitive's coarser levels (#1436), each uploaded as the vertices its indices use, in
+    /// LOD0's order: render-engine keeps one vertex buffer per mesh, so a level is its own
+    /// compact mesh gathered from the one baked LOD0, never re-derived.
+    levels: Vec<Bind>,
 }
 
 /// A primitive baked in a fixed pose: its resource key and mesh.
@@ -831,6 +838,7 @@ impl Model {
                     targets,
                     texture: sampled,
                     tangents: Arc::from([]),
+                    levels: Vec::new(),
                 });
             }
         }
@@ -1111,7 +1119,28 @@ impl Model {
         tint: Option<[f32; 3]>,
         hidden: &[String],
     ) -> Vec<SceneDraw> {
-        self.skinned_draws(id, placement, Arc::clone(&posed.palette), tint, hidden)
+        self.draws_posed_at(id, placement, posed, tint, hidden, 0)
+    }
+
+    /// [`Self::draws_posed`] at level of detail `level` (0 finest, #1436): a primitive with
+    /// levels draws its `level`th (its coarsest past its last), any other its only one.
+    pub fn draws_posed_at(
+        &self,
+        id: &str,
+        placement: three_d_animation::Mat4,
+        posed: &Posed,
+        tint: Option<[f32; 3]>,
+        hidden: &[String],
+        level: usize,
+    ) -> Vec<SceneDraw> {
+        self.skinned_draws_at(
+            id,
+            placement,
+            Arc::clone(&posed.palette),
+            tint,
+            hidden,
+            level,
+        )
     }
 
     /// Turns [`UPPER_BODY_ROOT`] `radians` up about the model's +X axis (its facing is +Z),
@@ -1282,40 +1311,114 @@ impl Model {
             self.primitives
                 .iter()
                 .map(|p| {
-                    let to_vec3 = |v: &[f32; 3]| Vec3::new(v[0], v[1], v[2]);
-                    let mesh = Mesh::with_attributes(
-                        p.positions.iter().map(to_vec3).collect(),
-                        p.indices.clone(),
-                        VertexAttributes {
-                            normals: Some(p.normals.iter().map(to_vec3).collect()),
-                            colors: Some(p.colors.clone()),
-                            uvs: p
-                                .texture
-                                .as_ref()
-                                .map(|_| p.uvs.iter().map(|uv| Vec2::new(uv[0], uv[1])).collect()),
-                            // A normal-mapped texture's frame (a merged garment's, #1338).
-                            tangents: (p.texture.as_ref().is_some_and(|t| t.normal.is_some())
-                                && p.tangents.len() == p.positions.len())
-                            .then(|| {
-                                p.tangents
-                                    .iter()
-                                    .map(|t| Tangent4::new(t[0], t[1], t[2], t[3]))
-                                    .collect()
-                            }),
-                        },
-                    )
-                    .ok()?;
-                    let mesh = Arc::new(mesh);
-                    Some(Bind {
-                        key: mesh_key("imported", &mesh),
-                        mesh,
-                        influences: Arc::new(Influences {
-                            joints: p.influences.iter().map(|i| i.map(|(j, _)| j)).collect(),
-                            weights: p.influences.iter().map(|i| i.map(|(_, w)| w)).collect(),
-                        }),
-                    })
+                    let lod0 = Self::bind(p, None)?;
+                    let levels = p
+                        .levels
+                        .iter()
+                        .map(|indices| Self::bind(p, Some(indices)))
+                        .collect::<Option<Vec<_>>>()?;
+                    Some(Bind { levels, ..lod0 })
                 })
                 .collect()
+        })
+    }
+
+    /// `p`'s bind-pose upload: all of it, or only the vertices `level`'s indices use (#1436), in
+    /// their LOD0 order.
+    fn bind(p: &Primitive, level: Option<&[u32]>) -> Option<Bind> {
+        let to_vec3 = |v: &[f32; 3]| Vec3::new(v[0], v[1], v[2]);
+        let Some(level) = level else {
+            let mesh = Mesh::with_attributes(
+                p.positions.iter().map(to_vec3).collect(),
+                p.indices.clone(),
+                VertexAttributes {
+                    normals: Some(p.normals.iter().map(to_vec3).collect()),
+                    colors: Some(p.colors.clone()),
+                    uvs: p
+                        .texture
+                        .as_ref()
+                        .map(|_| p.uvs.iter().map(|uv| Vec2::new(uv[0], uv[1])).collect()),
+                    // A normal-mapped texture's frame (a merged garment's, #1338).
+                    tangents: (p.texture.as_ref().is_some_and(|t| t.normal.is_some())
+                        && p.tangents.len() == p.positions.len())
+                    .then(|| {
+                        p.tangents
+                            .iter()
+                            .map(|t| Tangent4::new(t[0], t[1], t[2], t[3]))
+                            .collect()
+                    }),
+                },
+            )
+            .ok()?;
+            let mesh = Arc::new(mesh);
+            return Some(Bind {
+                key: mesh_key("imported", &mesh),
+                mesh,
+                influences: Arc::new(Influences {
+                    joints: p.influences.iter().map(|i| i.map(|(j, _)| j)).collect(),
+                    weights: p.influences.iter().map(|i| i.map(|(_, w)| w)).collect(),
+                }),
+                levels: Vec::new(),
+            });
+        };
+        // The vertices the level's indices use, in LOD0's order, and its indices into them.
+        let count = p.positions.len();
+        if p.normals.len() != count || p.colors.len() != count || p.influences.len() != count {
+            return None;
+        }
+        let mut map = vec![u32::MAX; count];
+        for &index in level {
+            *map.get_mut(index as usize)? = 0;
+        }
+        let mut used = Vec::new();
+        for (vertex, slot) in map.iter_mut().enumerate() {
+            if *slot == 0 {
+                *slot = u32::try_from(used.len()).ok()?;
+                used.push(vertex);
+            }
+        }
+        let indices: Vec<u32> = level.iter().map(|&index| map[index as usize]).collect();
+        let textured = p.texture.is_some() && p.uvs.len() == count;
+        let mesh = Mesh::with_attributes(
+            used.iter().map(|&v| to_vec3(&p.positions[v])).collect(),
+            indices,
+            VertexAttributes {
+                normals: Some(used.iter().map(|&v| to_vec3(&p.normals[v])).collect()),
+                colors: Some(used.iter().map(|&v| p.colors[v]).collect()),
+                uvs: textured.then(|| {
+                    used.iter()
+                        .map(|&v| Vec2::new(p.uvs[v][0], p.uvs[v][1]))
+                        .collect()
+                }),
+                // A normal-mapped texture's frame (a merged garment's, #1338).
+                tangents: (p.texture.as_ref().is_some_and(|t| t.normal.is_some())
+                    && p.tangents.len() == p.positions.len())
+                .then(|| {
+                    used.iter()
+                        .map(|&v| {
+                            let t = p.tangents[v];
+                            Tangent4::new(t[0], t[1], t[2], t[3])
+                        })
+                        .collect()
+                }),
+            },
+        )
+        .ok()?;
+        let mesh = Arc::new(mesh);
+        Some(Bind {
+            key: mesh_key("imported", &mesh),
+            mesh,
+            influences: Arc::new(Influences {
+                joints: used
+                    .iter()
+                    .map(|&v| p.influences[v].map(|(j, _)| j))
+                    .collect(),
+                weights: used
+                    .iter()
+                    .map(|&v| p.influences[v].map(|(_, w)| w))
+                    .collect(),
+            }),
+            levels: Vec::new(),
         })
     }
 
@@ -1736,6 +1839,19 @@ impl Model {
         tint: Option<[f32; 3]>,
         hidden: &[String],
     ) -> Vec<SceneDraw> {
+        self.skinned_draws_at(id, placement, palette, tint, hidden, 0)
+    }
+
+    /// [`Self::skinned_draws`] at level of detail `level` (#1436).
+    fn skinned_draws_at(
+        &self,
+        id: &str,
+        placement: three_d_animation::Mat4,
+        palette: Arc<[M4]>,
+        tint: Option<[f32; 3]>,
+        hidden: &[String],
+        level: usize,
+    ) -> Vec<SceneDraw> {
         // The figure's key, shared by its draws (#1421).
         let figure: Arc<str> = Arc::from(id);
         self.binds()
@@ -1745,6 +1861,11 @@ impl Model {
             .filter(|(_, (_, p))| p.node.as_ref().is_none_or(|node| !hidden.contains(node)))
             .filter_map(|(index, (bind, p))| {
                 let bind = bind.as_ref()?;
+                // A primitive with levels (#1436) draws the asked one, its coarsest past its last.
+                let bind = level
+                    .checked_sub(1)
+                    .and_then(|level| bind.levels.get(level).or(bind.levels.last()))
+                    .unwrap_or(bind);
                 Some(SceneDraw {
                     id: format!("{id}-mesh-{index}"),
                     resource_key: bind.key.clone(),

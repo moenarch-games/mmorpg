@@ -37,6 +37,126 @@ mod clothing_descriptor {
     include!(concat!(env!("OUT_DIR"), "/clothing_descriptor.rs"));
 }
 
+/// The approved dressed Ranger's welded LOD0 (#1436); `LOD0` is empty when it was not fetched.
+mod approved_bundle {
+    include!(concat!(env!("OUT_DIR"), "/approved_bundle.rs"));
+}
+
+/// The approved dressed Ranger (#1436) once its bytes were verified: the shared figure (its
+/// welded garments with their levels, the body parts' levels) and the man's body drawn from its
+/// welded body parts, each primitive carrying its levels.
+pub(in crate::presentation) struct ApprovedFigure {
+    pub approved: garments::approved::Approved,
+    body: Model,
+}
+
+/// The approved figure, loaded and verified once per process; None when it was not fetched, its
+/// bytes are not the approved ones or the man's body is missing: that look keeps the library
+/// merge, the accepted content before the integration.
+pub(in crate::presentation) fn approved() -> Option<&'static ApprovedFigure> {
+    static APPROVED: OnceLock<Option<ApprovedFigure>> = OnceLock::new();
+    APPROVED
+        .get_or_init(|| {
+            if approved_bundle::LOD0.is_empty() || body_bundle::BODY.is_empty() {
+                return None;
+            }
+            let bytes = approved_bundle::files()
+                .iter()
+                .find(|(name, _)| *name == approved_bundle::LOD0)
+                .map(|(_, bytes)| *bytes)?;
+            let approved = garments::approved::Approved::load(bytes)
+                .map_err(|error| eprintln!("The approved dressed Ranger is refused: {error}"))
+                .ok()?;
+            let body = approved_body(bytes, &approved)
+                .map_err(|error| eprintln!("The approved dressed Ranger's body: {error}"))
+                .ok()?;
+            Some(ApprovedFigure { approved, body })
+        })
+        .as_ref()
+}
+
+/// The man's body from the approved figure's verified bytes `lod0`: its visible body parts only
+/// (the garments merge in [`dress`]), parsed as [`body`] parses his own, with his clips, and each
+/// part carrying its levels. Its embedded KTX2 images are transcoded as every bundle's.
+fn approved_body(
+    lod0: &'static [u8],
+    approved: &garments::approved::Approved,
+) -> Result<Model, String> {
+    let word = |at: usize| -> usize {
+        u32::from_le_bytes(lod0[at..at + 4].try_into().expect("four bytes")) as usize
+    };
+    let length = word(12);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&lod0[20..20 + length]).map_err(|error| error.to_string())?;
+    let bin = &lod0[20 + length + 8..20 + length + 8 + word(20 + length)];
+    // The garments merge from the shared figure: their nodes draw nothing here.
+    for node in json["nodes"].as_array_mut().into_iter().flatten() {
+        if node["name"].as_str().is_some_and(|name| name.contains('/'))
+            && let Some(node) = node.as_object_mut()
+        {
+            node.remove("mesh");
+            node.remove("skin");
+        }
+    }
+    // Embedded images become named ones, so the bundle path transcodes their KTX2.
+    let mut images: Vec<&'static [u8]> = Vec::new();
+    let views = json["bufferViews"].clone();
+    for image in json["images"].as_array_mut().into_iter().flatten() {
+        let Some(view) = image["bufferView"].as_u64() else {
+            continue;
+        };
+        let view = &views[view as usize];
+        let start = view["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let end = start + view["byteLength"].as_u64().unwrap_or(0) as usize;
+        images.push(
+            bin.get(start..end)
+                .ok_or("an image outside the binary chunk")?,
+        );
+        if let Some(image) = image.as_object_mut() {
+            image.remove("bufferView");
+            image.insert(
+                "uri".into(),
+                format!("embedded-{}", images.len() - 1).into(),
+            );
+        }
+    }
+    let bytes = super::glb(json, vec![bin.to_vec()], |uri| {
+        uri.strip_prefix("embedded-")
+            .and_then(|index| index.parse::<usize>().ok())
+            .and_then(|index| images.get(index).copied())
+            .unwrap_or_default()
+    });
+    let mut body = Model::parse_with_clips(
+        &bytes,
+        Kind::Ranger.clips().idle,
+        Some(ranger_clips()),
+        false,
+    )
+    .map_err(|error| error.to_string())?
+    .with_secondary(ranger_secondary());
+    for primitive in &mut body.primitives {
+        let node = primitive.node.as_deref().unwrap_or_default();
+        let levels = approved
+            .body_levels(node)
+            .ok_or_else(|| format!("the approved figure has no levels for {node}"))?;
+        if levels.vertices != primitive.positions.len() || levels.indices != primitive.indices.len()
+        {
+            return Err(format!(
+                "{node} decoded with other vertices than the approved figure's"
+            ));
+        }
+        primitive.levels.clone_from(&levels.levels);
+    }
+    if body.primitives.len() != approved.record().body.len() {
+        return Err("the approved figure's body parts did not all decode".to_owned());
+    }
+    // It stands where the man's whole body stands: its own parts (no legs or feet: the garments
+    // hide them) would measure a floor at his hands.
+    let man = self::body(Figure::Male).ok_or("the man's body is not embedded")?;
+    (body.floor, body.height, body.centre) = (man.floor, man.height, man.centre);
+    Ok(body)
+}
+
 /// The garment library, None when it or the body was not fetched before the build.
 fn library() -> Option<&'static Library> {
     static LIBRARY: OnceLock<Option<Library>> = OnceLock::new();
@@ -409,6 +529,7 @@ fn decode(key: &str, variant: &str) -> Option<Garment> {
                     .collect(),
                 joint_names: joint_names.clone(),
                 positions,
+                levels: Vec::new(),
             });
         }
     }
@@ -477,6 +598,8 @@ fn layers(library: &Library, family: &str) -> Layers {
 pub(in crate::presentation) struct Dressed {
     pub model: &'static Model,
     pub hair_forced_off: bool,
+    /// Drawn from the approved dressed Ranger (#1436), whose primitives have levels of detail.
+    pub approved: bool,
 }
 
 /// The cache of merged looks, and its work for the profile.
@@ -539,26 +662,44 @@ fn dress(
     look: &PlayerLook,
 ) -> Option<Dressed> {
     let library = library()?;
-    let body = body(look.figure)?;
     let worn = garments::items::player_wardrobe(class, drops.into_iter().flatten(), hat)?;
     // The garments take the body's build morphs (bust, glutes); the face is the body's own.
     let build = look.build_weights(descriptor(look.figure));
     let resolved = garments::resolve(library, look.figure, &worn, &build).ok()?;
+    // The approved dressed Ranger (#1436) in exactly its look: its welded body and garments with
+    // their levels; the library's body and scenes otherwise.
+    let approved = approved().filter(|figure| figure.approved.dresses(&resolved));
+    let body = match approved {
+        Some(figure) => &figure.body,
+        None => body(look.figure)?,
+    };
     // The body's face, morphs and eyebrow colour are the look's too: one merged model per
     // garments and look.
-    let key = garments::AppearanceKey(resolved.key().0.rotate_left(17) ^ fxhash(&look.key()));
+    let garments_key =
+        approved.map_or_else(|| resolved.key(), |figure| figure.approved.key(&resolved));
+    let key = garments::AppearanceKey(garments_key.0.rotate_left(17) ^ fxhash(&look.key()));
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
     let dressed = cache
         .get_or_merge(key, || {
-            let first = resolved
-                .garments
-                .first()
-                .and_then(|worn| garment(&worn.entry, &worn.variant))
-                .ok_or(())?;
+            // The garments' skin: the welded figure's, or the first library garment's.
+            let (joints, inverses): (&[String], &[M4]) = match approved {
+                Some(figure) => figure.approved.skin(),
+                None => {
+                    let first = resolved
+                        .garments
+                        .first()
+                        .and_then(|worn| garment(&worn.entry, &worn.variant))
+                        .ok_or(())?;
+                    (&first.joints, &first.inverses)
+                }
+            };
             let merged = garments::merge(
                 &resolved,
-                &first.joints,
-                |entry, variant| garment(entry, variant).map(|garment| &garment.scene),
+                joints,
+                |entry, variant| match approved {
+                    Some(figure) => figure.approved.scene(entry, variant),
+                    None => garment(entry, variant).map(|garment| &garment.scene),
+                },
                 None,
                 Grouping::FamilyLayer,
             )
@@ -574,10 +715,9 @@ fn dress(
             // garments' own inverse bind matrix (their positions are not the body's quantized
             // ones), sharing the body's slots with that difference folded into their vertices
             // when it is a scale and offset (#1421).
-            let skin: Vec<(usize, super::M4)> = first
-                .joints
+            let skin: Vec<(usize, super::M4)> = joints
                 .iter()
-                .zip(&first.inverses)
+                .zip(inverses)
                 .map(|(name, inverse)| {
                     let node = model
                         .names
@@ -629,12 +769,14 @@ fn dress(
                     positions: part.positions.into_iter().map(|p| shape.point(p)).collect(),
                     normals: part.normals,
                     indices: part.indices,
+                    levels: part.levels,
                 });
             }
             model.changed();
             Ok::<_, ()>(Dressed {
                 model: Box::leak(Box::new(model)),
                 hair_forced_off: resolved.forces_off("hair"),
+                approved: approved.is_some(),
             })
         })
         .ok()?;
@@ -943,6 +1085,75 @@ mod tests {
         assert!(
             (ratio * of_male - 1.).abs() < 0.025,
             "her cap follows her head: {ratio}"
+        );
+    }
+
+    /// The approved dressed Ranger (#1436): exactly its look draws the welded figure, each
+    /// primitive with its index-only levels uploaded as compact meshes.
+    #[test]
+    fn the_approved_ranger_draws_its_levels_and_no_other_look_does() {
+        if approved().is_none() {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the approved dressed Ranger is not fetched or refused: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the approved dressed Ranger is not fetched");
+            return;
+        }
+        let hooded = dressed(Some(PlayerClass::Ranger), NO_DROPS, None, man())
+            .expect("the Ranger is dressed");
+        assert!(
+            hooded.approved,
+            "the hooded Ranger is the approved figure's look"
+        );
+        let capped = dressed(
+            Some(PlayerClass::Ranger),
+            NO_DROPS,
+            Some(Some(Hat::Cap)),
+            man(),
+        )
+        .expect("the capped Ranger is dressed");
+        assert!(!capped.approved, "another look keeps the library merge");
+        assert!(capped.model.primitives.iter().all(|p| p.levels.is_empty()));
+        // Every primitive of the approved figure has two levels; each level uploads only the
+        // vertices it uses, and the triangles fall to about a fifth.
+        let model = hooded.model;
+        assert!(model.primitives.iter().all(|p| p.levels.len() == 2));
+        let binds: Vec<_> = model
+            .binds()
+            .iter()
+            .map(|b| b.as_ref().expect("a bind"))
+            .collect();
+        let triangles = |level: usize| -> usize {
+            binds
+                .iter()
+                .map(|bind| match level {
+                    0 => bind.mesh.indices().len() / 3,
+                    level => bind.levels[level - 1].mesh.indices().len() / 3,
+                })
+                .sum()
+        };
+        let record = garments::approved::record();
+        assert_eq!(
+            [triangles(0), triangles(1), triangles(2)],
+            [
+                record.lod0_triangles,
+                record.levels[0].triangles,
+                record.levels[1].triangles
+            ]
+        );
+        for bind in &binds {
+            for level in &bind.levels {
+                assert!(level.mesh.vertices().len() <= bind.mesh.vertices().len());
+                assert_eq!(level.influences.joints.len(), level.mesh.vertices().len());
+            }
+        }
+        // It stands where the man stands (his whole body's rest bounds), whatever level it draws.
+        let man = body(Figure::Male).unwrap();
+        assert_eq!(
+            (model.floor, model.height, model.centre),
+            (man.floor, man.height, man.centre)
         );
     }
 

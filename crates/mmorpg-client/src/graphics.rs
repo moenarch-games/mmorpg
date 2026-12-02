@@ -750,11 +750,18 @@ mod tests {
                 .map_or(mmorpg_core::MAX_VISIBLE_ENTITIES as u32, |players| {
                     players.clamp(1, mmorpg_core::MAX_VISIBLE_ENTITIES as u32)
                 });
+            // `MMORPG_PROFILE_CROWD_LOOK=ranger` stands only men in the Ranger's look, the approved
+            // LOD figure's (#1436), instead of every class and sex.
+            let rangers = std::env::var("MMORPG_PROFILE_CROWD_LOOK").as_deref() == Ok("ranger");
             let mut crowd =
                 ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
             for player in 1..=crowd_size {
                 crowd.add_player(player).unwrap();
-                let [class, sex] = [player % 7, player / 7 % 2].map(|code| code as u8);
+                let [class, sex] = if rangers {
+                    [1, 1]
+                } else {
+                    [player % 7, player / 7 % 2].map(|code| code as u8)
+                };
                 crowd
                     .apply_command(player, 1, ZoneCommand::ChooseClass { class, sex })
                     .unwrap();

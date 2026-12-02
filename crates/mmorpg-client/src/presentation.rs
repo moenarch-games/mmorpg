@@ -50,10 +50,16 @@ use mmorpg_presentation::units::{
 };
 use mmorpg_scenery::Scenery;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     sync::Arc,
     time::Duration,
 };
+
+/// The LOD bias approved figures are drawn at (#1436): 1 as approved; the quality presets
+/// (#1383) may scale it.
+const FIGURE_LOD_BIAS: f64 = 1.;
+/// Half the man's stature: where a figure's camera distance is measured to (#1436).
+const FIGURE_MIDDLE_METRES: f64 = 0.9;
 
 /// Longest frame gap the walk cycle advances over.
 const MAX_GAIT_STEP_SECONDS: f32 = 0.25;
@@ -142,6 +148,10 @@ pub struct Presentation {
     camera_framed: bool,
     /// The camera kick of the last presented frame's blow (#900), in metres.
     camera_kick: [f32; 3],
+    /// The level of detail each figure drew last frame (#1436), for the switch's hysteresis.
+    figure_levels: HashMap<String, usize>,
+    /// The last frame's figures by level of detail (#1436), for the crowd work evidence.
+    pub level_work: [usize; 3],
     /// The walk-in buildings' door swings and interior looks (#158).
     buildings: mmorpg_presentation::buildings::WalkInSet,
     last_buildings: Instant,
@@ -239,6 +249,8 @@ impl Presentation {
             last_draw: now,
             camera_framed: false,
             camera_kick: [0.0; 3],
+            figure_levels: HashMap::new(),
+            level_work: [0; 3],
             buildings,
             last_buildings: now,
             last_camera: now,
@@ -648,7 +660,24 @@ impl Presentation {
             );
         }
         let mut channel_origins = Vec::new();
+        // Each figure's level of detail (#1436): only the approved dressed Ranger has levels, at
+        // the distances its review approved on this camera's field of view.
+        let record = mmorpg_presentation::units::garments::approved::record();
+        let fov = f64::from(view.field_of_view_degrees).to_radians();
+        let mut levels = HashMap::with_capacity(frame.imported.len());
+        self.level_work = [0; 3];
         for imported in &frame.imported {
+            let level = {
+                let [x, y, z] = imported.root.p;
+                let eye = view.eye.map(f64::from);
+                let distance = (eye[0] - x)
+                    .hypot(eye[1] - (y + FIGURE_MIDDLE_METRES))
+                    .hypot(eye[2] - z);
+                let previous = self.figure_levels.get(&imported.id).copied();
+                let level = record.level(distance, fov, FIGURE_LOD_BIAS, previous);
+                levels.insert(imported.id.clone(), level);
+                level
+            };
             // A basic strike's high or low aim (#1315) rides the layers as their bend.
             let bent;
             let imported = if imported.aim == 0. {
@@ -687,7 +716,7 @@ impl Presentation {
                             mmorpg_presentation::units::imported::Figure::Male,
                         )
                     }
-                    None => dressed(imported),
+                    None => dressed(imported, level, &mut self.level_work),
                 };
             // A player on the woman's body holds her weapons on her own sockets (#1371).
             if let Some(weapon) = imported
@@ -783,6 +812,7 @@ impl Presentation {
                 .extend(body.iter().cloned().map(|draw| (imported.entity, draw)));
             draws.extend(body);
         }
+        self.figure_levels = levels;
         self.units_presenter.set_channel_origins(channel_origins);
         self.lowering.retain_used(&draws);
         // Lise's strays and flock (#1019) are farm sheep, not figures.
@@ -1273,8 +1303,12 @@ fn creature_color(family: CreatureFamily, hostile: bool) -> [f32; 3] {
 /// A Ranger player in their class starter outfit and chosen headwear, or the plain imported
 /// model of an animal or hooded Ranger: the posed model, its model-to-world placement, its pose
 /// for the frame and draws.
+/// `level` is its level of detail this frame (#1436): an approved figure draws it and counts in
+/// `level_work`; every other figure draws its one level.
 fn dressed(
     imported: &mmorpg_presentation::units::ImportedUnit,
+    level: usize,
+    level_work: &mut [usize; 3],
 ) -> (
     &'static skinned::Model,
     three_d_animation::Mat4,
@@ -1302,7 +1336,14 @@ fn dressed(
         let asset = look.model;
         let placement = asset.placement(imported.root, imported.height);
         let posed = asset.frame_pose(&imported.animation.layers, imported.swing);
-        let mut body = asset.draws_posed(&imported.id, placement, &posed, imported.tint, &[]);
+        let level = if look.approved {
+            level_work[level.min(2)] += 1;
+            level
+        } else {
+            0
+        };
+        let mut body =
+            asset.draws_posed_at(&imported.id, placement, &posed, imported.tint, &[], level);
         // The player's own hair (#1371), unless a garment (a hood, helm or cowl) or the viewer's
         // headwear hides it; everyone else wears their outfit's headwear.
         if hat.is_none_or(|hat| !skinned::hides_hair(hat))

@@ -200,6 +200,7 @@ fn main() {
         "clothing",
         "players keep the Ranger figure",
     );
+    approved_figure(&characters);
     // The hair and beard kit (#677). Optional: without it the figures keep the Ranger's hair.
     optional_kit(
         &characters,
@@ -397,6 +398,35 @@ fn placed_kits(manifest_dir: &Path) {
         code,
     )
     .expect("OUT_DIR is writable");
+}
+
+/// The approved dressed male Ranger LOD figure (#1436) as `approved_bundle.rs`: `LOD0`, the
+/// bundle path of its welded LOD0 as `scripts/fetch-bundles.sh` placed it, empty when it was not
+/// fetched. Its bytes are checked against the integration record when they are loaded, not here.
+fn approved_figure(characters: &Path) {
+    const LOD0: &str = "humanoid.ranger.male.dressed/lod0.glb";
+    println!(
+        "cargo:rerun-if-changed={}",
+        characters.join("humanoid.ranger.male.dressed").display()
+    );
+    if characters.join(LOD0).is_file() {
+        write(
+            "approved_bundle.rs",
+            characters,
+            format!("pub const LOD0: &str = {LOD0:?};\n"),
+            vec![LOD0.to_owned()],
+        );
+    } else {
+        println!(
+            "cargo:warning=the approved dressed Ranger is not fetched; that look keeps the library merge (run scripts/fetch-bundles.sh)"
+        );
+        write(
+            "approved_bundle.rs",
+            characters,
+            "pub const LOD0: &str = \"\";\n".to_owned(),
+            Vec::new(),
+        );
+    }
 }
 
 /// The man's generic body (#1332) as `body_bundle.rs` and the woman's (#1371) as
