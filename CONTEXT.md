@@ -2,6 +2,10 @@
 
 Use this as a navigation map before designing or modifying gameplay, not as a second specification. [AGENTS.md](AGENTS.md) defines the workflow; [architecture](docs/ARCHITECTURE.md) defines authority; the [Decision Atlas](docs/decisions/atlas.md) records product intent; current source and tests establish what actually runs. `coding-tooling inspect --target <path> --json` retrieves the matching scopes in [.coding-tooling.json](.coding-tooling.json), including related producers and consumers. Multiple scopes can apply. If starting from a feature name rather than a path, use the entry points below.
 
+## Content review tooling
+
+**Terrain review**: [producer adapter](content/greyhaven/authoring/terrain-review.ts) packages the existing terrain candidate, maps and authoritative checks for the [Production Studio terrain view](docs/TERRAIN_REVIEW.md). One region task has cumulative landscape/erosion revisions and exact approval history; detail-layer producers remain pending. Generation stays in worldgen, capture/paint in World Studio, and physics/adoption in MMORPG. The Delving Heights fixture is an already adopted reference.
+
 ## Combat and actions
 
 - **Action graph**: [core action.rs](crates/mmorpg-core/src/action.rs) (definitions; `action/validation.rs`, `action/runtime.rs`, `action/inspection.rs` beside it) and [production baseline](crates/mmorpg-core/src/action/baseline.rs) own authored phases, compatibility, interruption, cancellation/follow-up windows, arbitration and movement restrictions where integrated. Read Atlas 5.2.39/41, 5.7–5.9. Distinguish production baseline from validated lab configurations.
