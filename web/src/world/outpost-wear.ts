@@ -34,6 +34,20 @@ flat in uint vPlacement;
 #define MISSING_SHARE 0.07
 #define UNIT_IDS 64.0
 #define RECESS_HOLE 0.75
+// An avalanching 32-bit integer hash (Chris Wellons' lowbias32), as roofUnitHash below.
+uint lowbias32(uint v) { v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; v ^= v >> 16; return v; }
+// A roof unit's id (R, unfiltered). UASTC blurs R across joints, so a pixel or two there decodes to a foreign id (1-3 %
+// of the pixels, which dropped stray specks): a pixel that no neighbour 2 texels away agrees with takes the id two of
+// them share.
+uint roofUnitId(ivec2 t, ivec2 size) { return uint(texelFetch(wearMask, (t % size + size) % size, 0).r * UNIT_IDS); }
+uint roofUnitAt(ivec2 t, ivec2 size) {
+    uint c = roofUnitId(t, size), l = roofUnitId(t - ivec2(2, 0), size), r = roofUnitId(t + ivec2(2, 0), size);
+    uint d = roofUnitId(t - ivec2(0, 2), size), up = roofUnitId(t + ivec2(0, 2), size);
+    if (c == l || c == r || c == d || c == up) return c;
+    if (l == r || l == d || l == up) return l;
+    if (r == d || r == up) return r;
+    return d == up ? d : c;
+}
 #endif
 
 MaterialSample sampleMaterial() {
@@ -64,15 +78,18 @@ MaterialSample sampleMaterial() {
     // filtering would blend neighbouring ids at the joints.
     ivec2 size = textureSize(wearMask, 0);
     ivec2 texel = clamp(ivec2(fract(vUv) * vec2(size)), ivec2(0), size - 1);
-    uint unit = uint(texelFetch(wearMask, texel, 0).r * UNIT_IDS);
-    uvec2 tile = uvec2(ivec2(floor(vUv)) + 32768);
-    uint h = unit * 0x8da6b343u ^ tile.x * 0xd8163841u ^ tile.y * 0xcb1ab31fu ^ vPlacement * 0x165667b1u;
-    h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+    uint unit = roofUnitAt(texel, size);
+    // The unit at the row's u = 0 straddles the 1 m seam: key both its halves by the seam's tile, or they drop apart.
+    // The kit's roofs run V on down the slope (asset-tooling#898), so floor(uv) tells a roof's tiles apart.
+    float u = unit == roofUnitAt(ivec2(0, texel.y), size) ? floor(vUv.x + 0.5) : floor(vUv.x);
+    uvec2 tile = uvec2(ivec2(int(u), int(floor(vUv.y))) + 32768);
+    // Nested, not XORed products: a linear mix of the keys drops units in lattices (runs and columns of holes).
+    uint h = lowbias32(unit ^ lowbias32(tile.x ^ lowbias32(tile.y ^ lowbias32(vPlacement))));
     if (float(h >> 8) / 16777216.0 < MISSING_SHARE * wear) {
         // Towards the recess (the shadowed underlayment) by A, filtered, so its edges stay soft: 0.3-0.46 x the kit's
         // shingle colour (#806b59) in sRGB, darker or lighter per occurrence. Up to 0.3 is the broken stub that stays;
         // the hole is flat and rough, with only a trace of moss.
-        vec3 recess = vec3(0.044, 0.031, 0.022) * mix(0.39, 1.0, float(h & 255u) / 255.0);
+        vec3 recess = vec3(0.044, 0.031, 0.022) * mix(0.39, 1.0, float(lowbias32(h) & 255u) / 255.0);
         base = mix(base, recess, mask.a);
         float hole = smoothstep(RECESS_HOLE - 0.1, RECESS_HOLE, mask.a);
         m.Nt = normalize(mix(m.Nt, vec3(0.0, 0.0, 1.0), hole));
@@ -88,6 +105,27 @@ MaterialSample sampleMaterial() {
 }
 
 `;
+
+/** Chris Wellons' lowbias32, an avalanching 32-bit integer hash: the shader's `lowbias32`. */
+export function lowbias32(value: number): number {
+  let v = value >>> 0;
+  v = Math.imul(v ^ (v >>> 16), 0x7feb352d) >>> 0;
+  v = Math.imul(v ^ (v >>> 15), 0x846ca68b) >>> 0;
+  return (v ^ (v >>> 16)) >>> 0;
+}
+
+/**
+ * The roof shader's hash of one occurrence of a unit: its id, its tile (`floor(uv)` + 32768) and its placement
+ * (`vPlacement`), nested so the keys avalanche into each other.
+ */
+export function roofUnitHash(unit: number, tileX: number, tileY: number, placement: number): number {
+  return lowbias32(unit ^ lowbias32(tileX ^ lowbias32(tileY ^ lowbias32(placement))));
+}
+
+/** Whether the shader drops an occurrence with hash `h` at `wear` in [0, 1]: 7 % of the units at full wear. */
+export function roofUnitGone(h: number, wear: number): boolean {
+  return (h >>> 8) / 16777216 < 0.07 * wear;
+}
 
 /** Each texture's wear mask from the bundle's wear-masks entry: the base colour of `outpost-wear-<texture>`, as data. */
 export function wearMasks(gltf: GLTF): Map<string, THREE.Texture> {

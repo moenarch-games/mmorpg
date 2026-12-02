@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
-import { applyOutpostWear } from "../src/world/outpost-wear";
+import { applyOutpostWear, lowbias32, roofUnitGone, roofUnitHash } from "../src/world/outpost-wear";
 
 function compiled(name: string, mask: string) {
   const material = new THREE.ShaderMaterial();
@@ -38,5 +38,57 @@ describe("Outpost wear shader", () => {
     expect(shader.fragmentShader).toContain("texelFetch(wearMask");
     expect(shader.fragmentShader).toContain("MISSING_SHARE * wear");
     expect(shader.fragmentShader).toContain("base = mix(base, recess, mask.a)");
+    // The hash the statistics below check, nested so the keys avalanche; foreign ids at the joints are voted away,
+    // and a unit straddling the tile seam keeps one key.
+    expect(shader.fragmentShader).toContain("uint h = lowbias32(unit ^ lowbias32(tile.x ^ lowbias32(tile.y ^ lowbias32(vPlacement))));");
+    expect(shader.fragmentShader).toContain("float(lowbias32(h) & 255u)");
+    expect(shader.fragmentShader).toContain("uint unit = roofUnitAt(texel, size);");
+    expect(shader.fragmentShader).toContain("roofUnitAt(ivec2(0, texel.y), size) ? floor(vUv.x + 0.5)");
+    expect(shader.fragmentShader).not.toContain("0x8da6b343u");
+  });
+
+  test("lowbias32 matches its reference values", () => {
+    // Computed independently (Python, 64-bit integers masked to 32 bits).
+    expect([0, 1, 0xffffffff, 0x12345678].map(lowbias32)).toEqual([0, 0x688990c0, 0x6768824a, 0xf5e71c96]);
+  });
+
+  // The holes the shader drops on a wide roof: 64 x 32 tiles of 35 units each on two placements. A linear mix of the
+  // keys put them in lattices (runs and columns); a random drop is independent of every neighbour's.
+  test("drops 7 % x wear of the units with no neighbour correlation", () => {
+    const W = 64, H = 32, U = 35;
+    for (const placement of [0x9e3779b9, 12345]) {
+      const at = (u: number, x: number, y: number) => (u * H + y) * W + x;
+      const gone = new Uint8Array(U * W * H);
+      for (let u = 0; u < U; u += 1) for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        gone[at(u, x, y)] = roofUnitGone(roofUnitHash(u, x + 32768, y + 32768, placement), 1) ? 1 : 0;
+      }
+      const drops = gone.reduce((sum, g) => sum + g, 0);
+      expect(Math.abs(drops / gone.length - 0.07)).toBeLessThan(0.005);
+      // Half the wear drops half as many, all of them among full wear's.
+      let half = 0;
+      for (let u = 0; u < U; u += 1) for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        if (!roofUnitGone(roofUnitHash(u, x + 32768, y + 32768, placement), 0.5)) continue;
+        half += 1;
+        expect(gone[at(u, x, y)]).toBe(1);
+      }
+      expect(Math.abs(half / gone.length - 0.035)).toBeLessThan(0.004);
+      // P(a neighbour drops | this one drops), for every offset of up to 3 tiles and any other unit, stays near 7 %.
+      let worst = 0;
+      for (let du = 0; du < U; du += 1) for (let dy = 0; dy <= 2; dy += 1) for (let dx = 0; dx <= 3; dx += 1) {
+        if (du === 0 && dx === 0 && dy === 0) continue;
+        let both = 0;
+        for (let u = 0; u < U; u += 1) for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+          if (gone[at(u, x, y)] && gone[at((u + du) % U, (x + dx) % W, (y + dy) % H)]) both += 1;
+        }
+        worst = Math.max(worst, both / drops);
+      }
+      expect(worst).toBeLessThan(0.12);
+      // Per unit, drops spread like independent draws (a lattice spreads them far too evenly or unevenly).
+      const perUnit = Array.from({ length: U }, (_, u) => gone.subarray(u * W * H, (u + 1) * W * H).reduce((sum, g) => sum + g, 0));
+      const mean = drops / U, variance = perUnit.reduce((sum, n) => sum + (n - mean) ** 2, 0) / (U - 1);
+      const binomial = W * H * 0.07 * 0.93;
+      expect(variance / binomial).toBeGreaterThan(0.4);
+      expect(variance / binomial).toBeLessThan(2.5);
+    }
   });
 });
