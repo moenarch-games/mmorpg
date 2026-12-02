@@ -2005,6 +2005,42 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.locator("#character-roster").get_by_role("button", name=re.compile("Dorian Voss"))).to_be_visible()
         self.page.screenshot(path=str(ARTIFACTS / "character-creation-roster.png"))
 
+    def test_reloaded_characters_draw_every_saved_hairstyle(self):
+        """#1459: after a reload the stage shows Aelric first and the world's art starts loading. Saved Rangers selected
+        then, with every hairstyle on both bodies, must still load first and draw their saved look (or the body's
+        fallback hair) instead of queueing behind that art for minutes. The roster holds seven, so a reload per seven,
+        each opening on a woman whose figure has not loaded yet. The starvation shows under GL ANGLE
+        (MMORPG_SMOKE_BROWSER_ANGLE=gl or the chrome channel), whose texture uploads stall the page's thread; there a
+        reload can take minutes, so give it MMORPG_SMOKE_BROWSER_TEST_MINUTES=20."""
+        self.open("?debug")
+        styles = self.page.evaluate("() => [...document.querySelectorAll('[data-hair-style]')].map(b => [b.dataset.hairStyle, b.textContent.trim()])")
+        self.assertGreaterEqual(len(styles), 16)
+        looks = [(sex, style, label) for style, label in styles for sex in ("female", "male")]
+        for first in range(0, len(looks), 7):
+            # Women first, so each reload's first selection is a figure the page has not loaded.
+            chunk = sorted(looks[first:first + 7], key=lambda look: look[0] != "female")
+            characters = [{"id": f"local-{i + 1}", "classId": "ranger", "sex": sex,
+                           "name": ("Wren " if sex == "female" else "Bram ") + chr(65 + (first + i) // 26) + chr(97 + (first + i) % 26)}
+                          for i, (sex, _, _) in enumerate(chunk)]
+            self.page.evaluate("""([key, characters, styles]) => {
+              localStorage.setItem(key, JSON.stringify({ schemaVersion: 1, characters }));
+              characters.forEach(({ id }, i) => localStorage.setItem(`mmorpg.preview-character.v1.${id}`, JSON.stringify({ schemaVersion: 4,
+                characterId: id, appearance: { hat: "none", hair: styles[i], hairColor: "brown", face: {}, facialHair: "clean-shaven",
+                facialHairColor: "hair", detail: {} } })));
+            }""", [ROSTER_KEY, characters, [style for _, style, _ in chunk]])
+            self.open("?debug")
+            self.assertEqual(self.page.locator("#character-name").text_content(), "Aelric Stormward")
+            for character, (sex, style, label) in zip(characters, chunk):
+                self.page.locator("#character-roster").get_by_role("button", name=re.compile(rf"\b{character['name']}\b")).click()
+                expect(self.page.locator("#character-name")).to_have_text(character["name"])
+                expect(self.page.locator("#appearance-summary")).to_contain_text(label)
+                # The figure, worn items, body, garments and hair piece all load before the selection's world art.
+                self.page.wait_for_function("() => { const s = window.__valeDebug.selectionStage(); return s.model === 'ready' && !s.lookLoading; }",
+                                            timeout=self.remaining_ms(90_000))
+                self.frames()
+                if character is characters[0]:
+                    self.page.screenshot(path=str(ARTIFACTS / f"reloaded-hairstyle-{style}-{sex}.png"))
+
     def assert_selection_layout(self):
         selectors = [".selection-brand", "#preview-surface", ".turntable-controls", "#roster-panel", ".selection-actions"]
         boxes = {selector: self.page.locator(selector).bounding_box() for selector in selectors}

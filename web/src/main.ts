@@ -863,6 +863,8 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     graphics: () => graphics.report(),
     loseGraphicsDevice: () => graphics.loseDevice(),
     loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: startArea(), art: worldView.artProgress(startArea()), allArt: worldView.artProgress(null), prebuild: worldView.prebuildReport() }),
+    // The selection stage's figure and whether the selected look (its body, garments and hair) still loads (#1459).
+    selectionStage: () => ({ ...worldView.selectionPreviewStatus(viewerLook(true)), lookLoading: worldView.selectionLookLoading() }),
     // Zone presentation lifecycle (#1005): live three resource counts, and presenting another zone's scenery (the
     // Depths are 20000) while the local host stays where it is; `null` follows the host's zone again.
     rendererMemory: () => (drawTarget ? { ...drawTarget.info.memory, programs: drawTarget.info.programs?.length ?? 0, retainedBundles: retainedBundleCount() } : null),
