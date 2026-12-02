@@ -236,6 +236,13 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
 - **Counts** of every level are measured from the loaded bytes (triangles, vertices, materials,
   bones) and checked against the candidate manifest's declared counts, with the switch distances
   and the producer's checks.
+- **KTX2 textures** (`KHR_texture_basisu`, #1471) are transcoded by three.js's Basis transcoder,
+  served by the studio itself at `basis/` beside the page (so also under `/production-studio/`).
+  three ships it as an embind build that compiles its invokers with `new Function`; the build
+  (`frontend/scripts/basis-transcoder.ts`) swaps those for the equivalent closures, so the
+  transcoder runs in its blob-URL worker under `worker-src blob:` without `'unsafe-eval'`. A
+  texture that still cannot be decoded is drawn untextured and the review says *Texture not
+  decoded* instead of refusing the model.
 - **Findings at sampled poses** (the rest pose of a prop; the first sample of each game state and
   the contact sample of a figure) compare shapes and report, never change anything:
   *match*/*mismatch* where shapes should coincide (the candidate's proxies against the game's

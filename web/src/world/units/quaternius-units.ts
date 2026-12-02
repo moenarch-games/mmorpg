@@ -310,6 +310,8 @@ type Asset = {
   knightReady?: () => boolean;
   /** Whether a player can be dressed from the garment library (#1332); the first ask starts loading it. */
   garmentsReady?: (sex: "male" | "female", classId: string, drops: readonly number[], hat: Headwear | null) => boolean;
+  /** Whether the generic body dressing a player look has loaded or cannot (#1459); the first ask starts it. */
+  dressSettled?: (sex: "male" | "female", classId: string, loadout: Loadout, hat: Headwear | null, hair: Hair | null) => boolean;
   playerFailed?: (figure: string) => boolean;
   playerFace?: (figure: string) => FaceLook | null | undefined;
   physiqueSupport?: (figure: string) => readonly string[];
@@ -1857,6 +1859,21 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     if (!wardrobe || failedFigures.has(body) || !playerReady(body)) { return false; }
     return wardrobe.ready(sex, classId, drops, hat ?? undefined);
   };
+  /**
+   * Whether the generic body dressing a player look has nothing left to load (#1459): the body, its class garments
+   * under `hat` and its worn and hair pieces (what `update` waits for), or the kit, body or a garment failed or is
+   * absent, so the player keeps the Ranger figure. The first ask starts them.
+   */
+  const dressSettled = (sex: "male" | "female", classId: string, loadout: Loadout, hat: Headwear | null, hair: Hair | null): boolean => {
+    const wardrobe = set.garments();
+    if (wardrobe === undefined) { return false; }
+    const body = sex === "female" ? BODY_FEMALE : BODY_MALE;
+    if (wardrobe === null || failedFigures.has(body)) { return true; }
+    if (!playerReady(body)) { return false; }
+    const piece = hair ? hairPiece(hair, sex)?.key : undefined;
+    return wardrobe.settled(sex, classId, [], hat ?? undefined) &&
+      (figures.get(body)?.itemsReady([...lookItems(loadout, hat, hair), ...(piece ? [piece] : [])]) ?? true);
+  };
   const instantiate = (dress: Dress): Posable => {
     const { loadout, headwear, hair, face: chosen, resident } = dress;
     // A player's cosmetic morphs (#635, #1370) shape the dressed model, so outfit, plates and hair follow them.
@@ -1998,7 +2015,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const itemsReady = (character: string, wanted: readonly string[]): boolean =>
     playerReady(character) && (figures.get(character)?.itemsReady(wanted) ?? false);
   return { clips, get motions() { return figures.get(MALE)?.motions ?? lead.motions; }, worldReady, itemsReady,
-    instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady,
+    instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled,
     playerFailed: (character) => failedFigures.has(character),
     playerOptions: (character) => figures.get(character)?.options,
     playerFace: (character) => figures.get(character)?.face,
@@ -2251,6 +2268,8 @@ export async function residentLooks(appearance: unknown, look: Pick<HeadLook, "t
 export class QuaterniusUnits {
   readonly #loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   readonly #textures = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+  /** The world bundles' transcoder (`ktx2Loader`), apart from the figures' (#1459). */
+  readonly #worldTextures = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   readonly #rest: RestClip;
   readonly #assets = new Map<QuaterniusKind, Asset | "loading" | "failed">();
   readonly #settled = new Map<QuaterniusKind, Promise<boolean>>();
@@ -2278,12 +2297,17 @@ export class QuaterniusUnits {
 
   configureRenderer(renderer: ThreeSceneRenderer): void {
     renderer.configureTextureLoader(this.#textures);
+    renderer.configureTextureLoader(this.#worldTextures);
     this.#loader.setKTX2Loader(this.#textures);
   }
 
-  /** The KTX2 transcoder `configureRenderer` set up, shared with the other KTX2 bundles (the terrain). */
+  /**
+   * The KTX2 transcoder `configureRenderer` set up for the other KTX2 bundles (kits, props, the terrain). It is not the
+   * figures' own (#1459): its workers' queue holds hundreds of the world's textures, which a character selected while
+   * they load must not wait behind.
+   */
   get ktx2Loader(): KTX2Loader {
-    return this.#textures;
+    return this.#worldTextures;
   }
 
   /** Starts loading `kind`; true once it can be drawn. */
@@ -2406,6 +2430,22 @@ export class QuaterniusUnits {
     if (this.playerStatus(sex) !== "ready") { return false; }
     const asset = this.#assets.get("Ranger");
     return typeof asset === "object" && (asset.itemsReady?.(this.#player.figure, this.#player.keys()) ?? true);
+  }
+
+  /**
+   * What of the selected player look still loads (#1459): `figure` while its figure and worn items do (the stage then
+   * cannot show it), `dress` while the generic body, class garments and hair piece that dress it do, null once all have;
+   * starts loading them. A failed or absent piece counts as loaded. Null before the Ranger has started. Meanwhile the
+   * selection screen's background art waits, so the look on the stage owns the downloads and the texture decoder
+   * whichever character was selected first.
+   */
+  playerLookLoad(sex: "male" | "female", classId: string | null, loadout: Loadout, headwear: Headwear | null, hair: Hair | null): "figure" | "dress" | null {
+    if (!this.#assets.has("Ranger")) { return null; }
+    const status = this.playerStatus(sex);
+    if (status === "failed") { return null; }
+    if (status !== "ready" || !this.playerLookReady(sex, loadout, headwear, hair)) { return "figure"; }
+    const asset = this.#assets.get("Ranger");
+    return typeof asset === "object" && !(asset.dressSettled?.(sex, classId ?? "", loadout, headwear, hair) ?? true) ? "dress" : null;
   }
 
   /** Player-base loading shares the resident figure loader, including its real failure. */

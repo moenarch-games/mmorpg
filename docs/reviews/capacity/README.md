@@ -7,9 +7,12 @@ command→ack p95 **60–66 ms** with the databases on tmpfs, and 64 crowd playe
 on disk (ack p95 161 ms, commit p95 82 ms on a busy workstation). A slow disk now raises ack
 latency up to the commit window (1 s) instead of slowing the world. Every committed profile
 checked equalled what its player was last shown, including characters that earned progression.
-A killed host recovered at exactly the tick its journal last committed. What still limits a
-durable host is [below](#after-1449-pipelined-durable-commits): claims and logouts wait for
-durability one at a time per zone, which fails joins when the disk is contended.
+A killed host recovered at exactly the tick its journal last committed. Claims and logouts
+[no longer wait for durability one at a time per zone](#after-1449-concurrent-claims-and-logouts):
+on a quiet disk 64 players join in 0.4 s (p50; 1.8 s before) at 60 Hz with ack p95 65–88 ms,
+and every logout of every run completed. A host [holds about 0.9 GiB at 64 players](#after-1476-host-memory),
+slow storage included (6–8 GiB before #1476), about 0.6 MiB of it per player. What still limits
+a durable host is a wave of joins faster than admission (the 32-unclaimed-session limit).
 
 The rest of this report, from [What ran](#what-ran) on, is the #1359 baseline before #1449: on
 that build a durable zone served **3–7.6 ticks per second instead of 60** at every population
@@ -18,6 +21,133 @@ from 8 to 64 players, and it stayed bounded and authoritative while doing so.
 Timings here are wall-clock evidence from one shared workstation, never gates (Atlas 7.1.i1256).
 The deterministic contracts stay in `.performance/contract.json` and the scenario tests, and
 `.performance/runtime.json` gains no budget from this report.
+
+## After #1476: host memory
+
+A durable host's resident memory climbed to 6–8 GiB at 64 players whenever joins or commits
+were slow, and stayed there. A jemalloc heap profile of the host (`--host-env` with
+`LD_PRELOAD=libjemalloc.so.2` and `MALLOC_CONF=prof:true,prof_accum:true,…`, read with `jeprof`)
+showed only 270–390 MB live at any sampled moment, with 37 GB allocated in a three-minute
+contention run. 80 % of that came from building a whole zone, physics world included (its
+static triangle meshes and the debris response lanes' copies of them), twice for every join:
+
+- **A new character's first record** (`CharacterRecord::fresh`) built a scratch zone to place
+  one character: about 240 MB for a moment, in the claim handler. Since #1449's per-player turns
+  these run side by side, and a grouped claim commit released dozens of them at once; each
+  thread's allocator arena kept what it had used. The host now captures a template for every
+  class choice from one scratch zone per zone, the first time a character is created there, and
+  copies it with the new ID (`fresh_characters.rs`; a test checks all 14 class choices in two
+  zones against `CharacterRecord::fresh`).
+- **Admission** staged every stored character on a zone restored from the live zone's canonical
+  snapshot, another ~240 MB under the runtime lock, so joins also slowed the tick. It now admits
+  on the live zone; a record core refuses still leaves the zone exactly as it was, by restoring
+  the snapshot taken first (only on refusal), and replay is unchanged because restore is exact
+  and a journal is replayed only by the release that wrote it (ADR 0015).
+
+Runs from 2026-12-02 evening (60 s, 8 GiB cap, disk volumes, the system allocator), one harness
+invocation per run, the #1475 build (`a0fb24fe`) and this branch alternating. The disk was busy
+throughout (commit p95 0.5–1.1 s on most runs). *Host RSS max* is the harness's sampled maximum,
+*peak* the kernel's high-water mark (`VmHWM`).
+
+| Run | Build | Joined | Committed tick Hz | Ack p50 / p95 ms | Commit p50 / p95 ms | Errors | Host RSS max MiB | Peak MiB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crowd 64 | before | 64/64 | 45.0 | 265 / 895 | 547 / 923 | 0 | 6266 | 6266 |
+| crowd 64 | after | 64/64 | 53.6 | 313 / 618 | 271 / 484 | 3 ¹ | **926** | **927** |
+| crowd 64, wave (64 joins/s) | before | — | — | — | — | out of memory ² | — | ≥ 6590 |
+| crowd 64, wave (64 joins/s) | after | 60/64 | **60.0** | 37 / **57** | 13 / 19 | 4 ¹ | **923** | **923** |
+| crowd 64, contention=1 | before | 56/64 | 53.3 | 290 / 690 | 318 / 725 | 29 ¹ | 8075 | 8076 |
+| crowd 64, contention=1 | after | 48/64 | 41.0 | 173 / 1089 | 518 / 1088 | 16 ¹ | **912** | **912** |
+| crowd 1 | after | 1/1 | 56.4 | 181 / 533 | 205 / 604 | 0 | 887 | 887 |
+| crowd 16 | after | 16/16 | 60.0 | 20 / 23 | 5 / 6 | 0 | 896 | 897 |
+| crowd 16, host killed and recovered mid-window | after | 16/16 | 58.2 ³ | 194 / 605 | 144 / 352 | 16 ⁴ | 901 | — |
+
+Rows come from `runs/v-memory-before.json` and `runs/w-memory-after.json`. ¹ Joins refused at
+the 32-unclaimed-session limit or claims that waited out the 5 s control deadline while commits
+took up to 1.1 s. ² The kernel ended the run at the 8 GiB cap 50 s in (the host at 6.4 GiB 3 s
+before); it left no summary. ³ Includes the outage. ⁴ The bots' projection timeout during the
+outage; all 16 resumed and logged out.
+
+- **Bounded.** Every run after the fix peaked at 0.89–0.93 GiB, whatever the disk did, against
+  6.3–8 GiB before. The host's memory is now a fixed ~0.89 GiB (the zone, its physics world, the
+  one scratch zone for the first character and what the allocator keeps of them) plus about
+  **0.6 MiB per player** ((926 − 887) / 63). Much of the fixed part is what glibc keeps after
+  startup: with jemalloc preloaded, a 64-player run on a quiet disk settled at 0.33–0.47 GiB
+  (live heap 273 MB). A 4 GB server has room for one zone at 64 players with its databases.
+- **Faster joins.** Admission no longer restores a zone under the runtime lock: the 64-joins/s
+  wave held 60.0 Hz with ack p95 57 ms. Under contention, claims still wait for the commits they
+  need, so slow storage still refuses some joins at the unclaimed-session limit.
+- **Contracts.** Nothing changed in commits, leases or acknowledgement. The killed host
+  recovered at **2219**, exactly its journal's last committed tick, and every profile checked
+  (205 after the fix, 92 with earned progression) equalled what its bot was last shown, none
+  lost or duplicated.
+
+## After #1449: concurrent claims and logouts
+
+The character control held one turn per zone for each claim or logout until its admission or
+release was durable, so joins and logouts queued behind each other's commits. Now a turn is
+per player, claims queued at the zone's storage worker acquire their leases in one fenced
+transaction with one standby confirmation, a claim captures only its own player's record, the
+standby confirmation polls from 1 ms instead of every 10 ms, and a recovered writer counts its
+checkpoint interval from the last published checkpoint
+([ADR 0022](../../adr/0022-batched-durable-commits.md)). Runs from 2026-12-02 evening (60 s,
+8 GiB cap, disk volumes). Main (`046bbee5`) and this branch ran alternately in the same hour
+where marked ‡; the disk swung from 0.3 ms to 170 ms per `fdatasync` within it.
+
+| Run | Build | Joined | Logged out | Join p50 / p95 s | Committed tick Hz | Ack p50 / p95 ms | Commit p50 / p95 ms | fdatasync ms | Errors | Host RSS max MiB | Profiles checked / with progress / lost / duplicated |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crowd 64 ‡ | main | 64/64 | 64 | 1.8 / 4.0 | 60.0 | 49 / 81 | 20 / 36 | 0.3 | 0 | 2809 | 64 / 59 / 0 / 0 |
+| crowd 64 ‡ | branch | 64/64 | 64 | **0.4 / 0.6** | 60.0 | 39–52 / **63–87** | 18–25 / 27–36 | 0.3 | 0 | 1674–1909 | 64 / 58 / 0 / 0 (×2) |
+| crowd 64 | branch (final) | 64/64 | 64 | **0.4 / 0.6** | **60.0** | 51 / **88** | 25 / 36 | 0.3 | 0 | 1682 | 64 / 58 / 0 / 0 |
+| dispersed 64 | branch (final) | 64/64 | 64 | **0.4 / 0.6** | **60.0** | 49 / **65** | 21 / 25 | 0.3 | 0 | 1855 | 64 / 12 / 0 / 0 |
+| crowd 64, busy disk | main | 33/64 | 29 | 58.2 / 61.8 | 42.6 | 261 / 748 | 344 / 754 | 0.3 † | 35 ¹ | 6856 | 29 / 22 / 0 / 0 |
+| crowd 64, busy disk ‡ | main | 56/64 | **11** | 40.6 / 46.6 | 52.4 | 269 / 600 | 248 / 559 | 0.3 † | 53 ² | 6749 | 11 / 9 / 0 / 0 |
+| crowd 64, busy disk | branch | **64/64** | **64** | 2.5 / 8.7 | 48.8 | 360 / 981 | 429 / 885 | 170.1 | **0** | 4168 | 64 / 36 / 0 / 0 |
+| crowd 64, contention=1 | main | 53/64 | 53 | 21.3 / 27.3 | 47.0 | 391 / 921 | 465 / 737 | 53.1 | 28 ¹ | 7324 | 53 / 43 / 0 / 0 |
+| crowd 64, contention=1 ‡ | main | 41/64 | 37 | 40.3 / 45.1 | 50.4 | 330 / 683 | 272 / 540 | 3.7 | 27 ¹ ² | 6698 | 37 / 29 / 0 / 0 |
+| crowd 64, contention=1 ‡ | branch | 50/64 | 50 | 14.9 / 20.2 | 49.3 | 272 / 724 | 339 / 569 | 41.8 | 14 ¹ | 7703 | 50 / 23 / 0 / 0 |
+| crowd 64, contention=1 | branch | **64/64** | 64 | 16.4 / 22.9 | 52.2 | 223 / 544 | 229 / 939 | 131.1 | 30 ³ | 6183 | 64 / 22 / 0 / 0 |
+| crowd 64, contention=1 | branch (final) | 56/64 | 56 | 23.6 / 27.3 | 49.1 | 246 / 815 | 342 / 711 | 3.9 | 8 ¹ | 8059 | 56 / 29 / 0 / 0 |
+| crowd 64, wave (64 joins/s, 64 logouts at once) | main | 32/64 | 32 | 17.3 / 17.6 | 60.1 | 42 / 97 | 16 / 59 | 114.0 | 32 ¹ | 5629 | 32 / 32 / 0 / 0 |
+| crowd 64, wave ‡ | main | 35/64 | 35 | 11.6 / 11.8 | 60.0 | 30 / 51 | 13 / 20 | 1.2 | 29 ¹ | 5781 | 35 / 35 / 0 / 0 |
+| crowd 64, wave | branch (final) | 49/64 | 49 | 6.3 / 6.6 | 60.0 | 37 / 56 | 10 / 20 | 0.3 | 15 ¹ | 6853 | 49 / 31 / 0 / 0 |
+| crowd 16, host killed and recovered mid-window | branch (final) | 16/16 | 16 | 0.4 / 0.5 | 56.9 ⁴ | 20 / 26 | 4 / 5 | 0.5 | 16 ⁵ | 1546 | 16 / 1 / 0 / 0 |
+
+Rows come from `runs/s-claims-main.json` (main) and `runs/t-claims-after.json` (this branch).
+† The probe ran before the other builds' I/O started; commits show the disk was busy.
+¹ Joins refused with "too many sessions are waiting to claim a character" (32 unclaimed sessions
+per zone). ² Logouts that waited out the 5 s control-stream deadline: 45 of 56 in that run.
+³ Bots' 5 s projection timeout while commits took up to 0.9 s. ⁴ Includes the outage. ⁵ The
+bots' projection timeout during the outage; all 16 resumed and logged out.
+
+- **Joins and logouts.** On a quiet disk every bot joined in 0.4 s at p50 (main: 1.8 s) and
+  every logout of every branch run completed, including a wave of 49 at 64 per second (a
+  diagnostic run of the same wave timed logouts at 58 ms each); main lost 45 of 56 logouts to
+  the control deadline on a busy disk. Under contention, claims still
+  take as long as the commits they wait for, so joins at 4/s hit the unclaimed-session limit
+  less often than on main (8–14 refused against 27–28, or none) but not never.
+- **Targets.** 60 Hz with 64 crowd or dispersed players on disk, ack p95 63–88 ms whenever the
+  disk is quiet (target 100 ms); the 161 ms of the stage-2 report was a busy disk, as main's
+  81 ms in the same hour shows. Under contention ack p95 stays within window + commit time.
+- **Recovery.** Killed 30 s into the window: recovered at **2855**, exactly the journal's last
+  committed tick, ready 2.8 s after the kill. Before the checkpoint-interval fix the recovered
+  writer restarted its 10 s checkpoint clock at the recovered tick; with commits landing every
+  tick its journal reached the 900-batch limit 7 s later and the host stopped (fail-closed,
+  `final-recovery` in the raw output, not in `runs/`).
+- **Integrity.** Every committed profile checked in these runs equalled what its bot was last
+  shown: none lost or duplicated, including the grouped claims and the recovered host.
+- **Next commit sooner (game-server PR #108).** Starting the next batch the moment a commit
+  lands, instead of at the next tick, saves up to one tick per acknowledgement. Patched in
+  locally it measured ack p95 67 and 71 ms against 63 and 87 ms without it, inside the noise
+  (`runs/u-claims-next-batch.json`); mmorpg follows game-server `main` once it merges.
+- **Still limiting: a join wave and memory.** At 64 joins per second, admission takes 1.5–2.5 s
+  while 64 claims queue for the zone's runtime lock, so sessions past the 32-unclaimed limit are
+  refused (49/64 joined, main 32–35). Host RSS grows whenever joins or commits are slow and is
+  not released: 1.7–1.9 GiB at 64 players on a quiet disk, 6–8 GiB after a slow join phase on
+  main and branch alike. With the branch admitting all 64 during slow commits, three runs (a
+  64-player wave and two contention runs) crossed the 8 GiB cap and the out-of-memory killer
+  ended them. It is not allocator fragmentation: with jemalloc preloaded the wave still held
+  5.4 GiB. Profiled in #1476: [two whole-zone builds per join](#after-1476-host-memory), since
+  removed.
 
 ## After #1449: pipelined durable commits
 
@@ -76,9 +206,11 @@ control-stream deadline (below). ² Claims that did (below). ³ Includes the out
   durable, about two commits. On a fast disk that is 40 ms; under contention it is 0.5–3 s, so
   joins queue past the 5 s control-stream deadline and the session limit for unclaimed players,
   and 64 simultaneous logouts time out at the client (the harness then cannot check those
-  profiles). Waiting for durability outside the zone's turn would remove this limit.
+  profiles). Waiting for durability outside the zone's turn would remove this limit. It did:
+  [above](#after-1449-concurrent-claims-and-logouts).
 - **Memory.** The host's RSS reached 6.9–7.1 GiB at 64 players on disk, in both commit modes,
-  against 2.7–3.1 GiB with the same load on tmpfs: close to the 8 GiB cap.
+  against 2.7–3.1 GiB with the same load on tmpfs: close to the 8 GiB cap ([fixed by
+  #1476](#after-1476-host-memory)).
 
 ## What ran
 
@@ -258,9 +390,11 @@ No authority, fencing or durability problem appeared in any run:
 - **After #1449: 64 players at 60 Hz** on one zone while storage commits in tens of milliseconds
   ([above](#after-1449-pipelined-durable-commits)). Both fixes this section used to recommend
   (the per-tick decode off the commit path, the tick rate decoupled from sync latency) landed.
-- **Next bottlenecks:** serialized claims and logouts under a slow disk (above), host memory
-  near 7 GiB at 64 players on disk, projection bandwidth at about 0.5 Mbit/s per player at 60 Hz
-  on the development host (32 Mbit/s for 64 players), and ack latency of about two commits.
+- **Next bottlenecks:** host memory that grows to 6–8 GiB after slow joins or commits and is
+  not released ([above](#after-1449-concurrent-claims-and-logouts)), admission of a join wave
+  through the zone's runtime lock against the 32-unclaimed-session limit, projection bandwidth
+  at about 0.5 Mbit/s per player at 60 Hz on the development host (32 Mbit/s for 64 players),
+  and ack latency of up to two commits on a slow disk.
 - **Per-player cost on the baseline at 60 Hz:** about 0.01 cores, 26 MiB and 0.5 Mbit/s down /
   13 kbit/s up. The durable host at 64 players used 0.4–0.7 cores in all.
 
@@ -297,6 +431,11 @@ scripts/load-capacity.py --memory-max 8G --out ../load-out-pipelined --seconds 6
     --runs crowd:32 --runs crowd:64 --runs dispersed:64 --runs crowd:64@window=0 --recovery 16
 scripts/load-capacity.py --memory-max 8G --out ../load-out-contention --seconds 60 \
     --runs crowd:32@contention=1 --runs crowd:32@window=0,contention=1 --runs crowd:32@contention=1,window=2000
+# concurrent claims and logouts: disk, contention, a 64-player join and logout wave, recovery
+scripts/load-capacity.py --memory-max 8G --out ../load-out-claims --seconds 60 --runs crowd:64 --runs dispersed:64
+scripts/load-capacity.py --memory-max 8G --out ../load-out-claims-contention --seconds 60 --runs crowd:64@contention=1
+scripts/load-capacity.py --memory-max 8G --out ../load-out-claims-wave --seconds 60 --join-rate 64 --runs crowd:64
+scripts/load-capacity.py --memory-max 8G --out ../load-out-claims-recovery --seconds 60 --runs crowd:16 --recovery 16
 ```
 
 It needs Docker with compose, a Rust toolchain and openssl; no GPU or bundles. Run it on a quiet

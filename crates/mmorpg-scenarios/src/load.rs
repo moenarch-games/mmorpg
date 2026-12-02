@@ -1172,8 +1172,9 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
     let settle = Instant::now();
     let mut stable_since = Instant::now();
     let mut seen = bot.progress;
-    // Logouts leave at the join rate, not all at once: each waits for its commit, and a
-    // zone serves them one by one within the control deadline (a measured limit, #1359).
+    // Logouts leave at the join rate, so a high `--join-rate` makes a simultaneous wave of
+    // joins and logouts. Each waits for its commit; since #1449 a zone's logouts wait for
+    // the same group commit at once instead of one by one (#1359).
     #[allow(clippy::cast_precision_loss)]
     let slot = shared.stop + Duration::from_secs_f64(index as f64 / config.join_rate);
     while (settle.elapsed() < Duration::from_secs(10)

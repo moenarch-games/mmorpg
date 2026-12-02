@@ -632,7 +632,9 @@ class Runner:
     def hosts_for(self, spec, label):
         # `window=MS` sets the host's commit window (#1449); `window=0` commits every tick
         # before the next, as hosts did before pipelined commits.
-        extra = {"MMORPG_MAX_UNCOMMITTED_MS": str(spec["window"])} if "window" in spec else None
+        extra = dict(self.arguments.host_env)
+        if "window" in spec:
+            extra["MMORPG_MAX_UNCOMMITTED_MS"] = str(spec["window"])
         if spec["mix"] != "seam":
             host = Host(self.binaries, self.storage, self.directory, f"{label}-host",
                         self.zones(spec["zones"]), self.certificate, self.key, "bootstrap", extra)
@@ -640,9 +642,9 @@ class Runner:
         if self.seam_hosts is None:
             links = {901: free_port(), 902: free_port()}
             west = Host(self.binaries, self.storage, self.directory, "seam-west", [901],
-                        self.certificate, self.key, "bootstrap")
+                        self.certificate, self.key, "bootstrap", extra)
             east = Host(self.binaries, self.storage, self.directory, "seam-east", [902],
-                        self.certificate, self.key, "bootstrap")
+                        self.certificate, self.key, "bootstrap", extra)
             for host, peer, zone, other in ((west, east, 901, 902), (east, west, 902, 901)):
                 host.environment.update(
                     MMORPG_TRANSFER_LINK=f"127.0.0.1:{links[zone]}",
@@ -805,7 +807,8 @@ def build(arguments):
     environment = dict(os.environ)
     if not arguments.no_build:
         subprocess.run(["cargo", "build", "--release", "--locked", "-p", "mmorpg-game-server", "--features",
-                        "postgres", "--bin", "mmorpg-zone-host", "-p", "mmorpg-scenarios"],
+                        "postgres", "--bin", "mmorpg-zone-host", "-p", "mmorpg-scenarios", "--bin",
+                        "mmorpg-scenario"],
                        cwd=ROOT, check=True, env=environment, timeout=3600)
     metadata = json.loads(run(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
     return Path(metadata["target_directory"]) / "release"
@@ -838,6 +841,10 @@ def main():
                              "(e.g. 8G): hosts and bots share that cap")
     parser.add_argument("--max-players", type=int,
                         help="refuse any run above this many players (required without a memory cap)")
+    parser.add_argument("--host-env", action="append", default=[], metavar="KEY=VALUE",
+                        type=lambda text: tuple(text.split("=", 1)),
+                        help="extra environment for the zone hosts only, such as a heap profiler's "
+                             "LD_PRELOAD and MALLOC_CONF (#1476)")
     arguments = parser.parse_args()
     if arguments.summarize:
         summarize(arguments.summarize)
