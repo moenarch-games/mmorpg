@@ -224,7 +224,7 @@ let previewCloseUp = false;
 const faceDetailEditor = new FaceDetailEditor(requireElement<HTMLElement>("#face-detail"), {
   preview: (detail) => { characterAppearance = { ...characterAppearance, detail }; },
   commit: (detail, change, features) => applyAppearance({
-    ...characterAppearance, detail, ...(features ? { face: { ...characterAppearance.face, ...features } } : {}),
+    ...characterAppearance, detail, ...(features ? { face: { ...features } } : {}),
   }, change),
 });
 const worldUi = [...document.querySelectorAll<HTMLElement>("[data-world-ui]")];

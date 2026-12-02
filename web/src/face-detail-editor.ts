@@ -5,7 +5,7 @@ import type { FaceEditorOptions } from "./world/wasm-runtime";
 export type FaceDetailEvents = {
   /** The detail being dragged: draw it, keep nothing yet. */
   preview(detail: FaceDetail): void;
-  /** A settled change, named for the save status; a preset also chooses face feature options. */
+  /** A settled change, named for the save status; a preset (or Reset) also sets the face feature options, the rest at their defaults. */
   commit(detail: FaceDetail, change: string, features?: Readonly<Record<string, string>>): void;
 };
 
@@ -95,10 +95,10 @@ export class FaceDetailEditor {
       for (const preset of options.presets) {
         presets.append(button(preset.label, "hair-option", () => {
           const detail = { ...this.#detail, controls: { ...preset.controls } };
-          this.#events.commit(detail, `${preset.label} face`, preset.features ?? undefined);
+          this.#events.commit(detail, `${preset.label} face`, preset.features ?? {});
         }));
       }
-      presets.append(button("Reset", "hair-option", () => this.#events.commit({}, "Authored face")));
+      presets.append(button("Reset", "hair-option", () => this.#events.commit({}, "Authored face", {})));
       parts.push(presets);
     }
     if (options.skinTone) {
