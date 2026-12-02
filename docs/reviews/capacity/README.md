@@ -1,18 +1,84 @@
 # Greyhaven host capacity: sustained multiplayer load (#1359)
 
-**Verdict: the durable Greyhaven host has no verified safe capacity on this build.** With the
-deployment's storage (PostgreSQL primary, a streaming standby every commit waits for, S3
-checkpoints), one Greyhaven Vale zone serves **3–7.6 ticks per second instead of 60** at every
-population measured, from 8 players up to 64. The configured player bound is no evidence of
-capacity. Under that overload the host stayed bounded and authoritative. Every committed profile
-checked (104) equalled what its player was last shown, though none had earned progression yet. A
-killed host recovered at exactly its last committed tick, and the journal, checkpoints, command
-backlog and memory stayed within limits. Real-time play needs the two bottlenecks below removed
-first; then this harness measures the next limit.
+**Verdict after #1449: a durable Greyhaven zone holds 60 Hz at 64 players when its storage
+keeps up.** The storage worker no longer rebuilds the zone each tick, and the zone keeps ticking
+while one commit is in flight. 64 crowd or dispersed players ran at **60.0 Hz** with
+command→ack p95 **60–66 ms** with the databases on tmpfs, and 64 crowd players ran at **59.8 Hz**
+on disk (ack p95 161 ms, commit p95 82 ms on a busy workstation). A slow disk now raises ack
+latency up to the commit window (1 s) instead of slowing the world. Every committed profile
+checked equalled what its player was last shown, including characters that earned progression.
+A killed host recovered at exactly the tick its journal last committed. What still limits a
+durable host is [below](#after-1449-pipelined-durable-commits): claims and logouts wait for
+durability one at a time per zone, which fails joins when the disk is contended.
+
+The rest of this report, from [What ran](#what-ran) on, is the #1359 baseline before #1449: on
+that build a durable zone served **3–7.6 ticks per second instead of 60** at every population
+from 8 to 64 players, and it stayed bounded and authoritative while doing so.
 
 Timings here are wall-clock evidence from one shared workstation, never gates (Atlas 7.1.i1256).
 The deterministic contracts stay in `.performance/contract.json` and the scenario tests, and
 `.performance/runtime.json` gains no budget from this report.
+
+## After #1449: pipelined durable commits
+
+Three changes: the storage worker reads each commit's records from the decoded snapshot instead
+of restoring the zone (#1462); game-server keeps a zone ticking while one commit is in flight and
+publishes only committed ticks (game-server ADR 0016), with checkpoint snapshots limited apart
+from client frames (ADR 0017); and this host commits multi-tick batches
+([ADR 0020](../../adr/0020-batched-durable-commits.md)), with the window adjustable through
+`MMORPG_MAX_UNCOMMITTED_MS` (default 1000; `window=0` below commits serially on the same build,
+as before). Runs from 2026-12-02 (60 s each, 8 GiB cap), on the same shared workstation, whose
+other builds kept the disk busy most of the afternoon; `contention=1` adds a direct-I/O `dd`
+writer on the database volumes' filesystem.
+
+| Run | Storage | Joined | Committed tick Hz | Projections /player/s | Ack p50 / p95 ms | Commit p50 / p95 ms | Lag ticks p50 / max | fdatasync ms | Errors | Profiles checked / with progress / lost / duplicated |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crowd 64 | tmpfs | 64/64 | **60.0** | 34.1 | 40 / **60** | 17 / 23 | 2 / 4 | 0.0 | 0 | 64 / 59 / 0 / 0 |
+| dispersed 64 | tmpfs | 64/64 | **60.0** | 29.4 | 47 / **66** | 18 / 26 | 2 / 4 | 0.0 | 0 | 64 / 18 / 0 / 0 |
+| crowd 64, window=0 (serial) | tmpfs | 64/64 | 30.7 | 30.7 | 58 / 81 | 29 / 35 | 1 / 1 | 0.0 | 0 | 64 / 59 / 0 / 0 |
+| crowd 32 | disk | 32/32 | **60.0** | 38.6 | 40 / 62 | 17 / 25 | 2 / 6 | 105.6 | 0 | 32 / 30 / 0 / 0 |
+| crowd 64 | disk | 64/64 | **59.8** | 17.0 | 96 / 161 | 45 / 82 | 5 / 11 | 0.3 | 0 | 64 / 46 / 0 / 0 |
+| crowd 64, window=0 (serial) | disk | 64/64 | 17.8 | 19.7 | 97 / 170 | 39 / 101 | 1 / 1 | 1.2 | 0 | 64 / 57 / 0 / 0 |
+| crowd 16 | disk, busy | 16/16 | 54.5 | 4.9 | 204 / 641 | 197 / 625 | 20 / 60 | 160.6 | 0 | 16 / 11 / 0 / 0 |
+| crowd 64 | disk, busy | 64/64 | 56.9 | 12.2 | 70 / 470 | 132 / 409 | 11 / 57 | 0.3 | 37 ¹ | 27 / 23 / 0 / 0 |
+| crowd 32, contention=1 | disk | 32/32 | 47.4 | 4.8 | 196 / 394 | 265 / 555 | 22 / 60 | 59.6 | 10 ¹ | 22 / 19 / 0 / 0 |
+| crowd 32, contention=1, window=0 (serial) | disk | 3/32 | 3.9 | 2.6 | 373 / 1111 | 396 / 1083 | 1 / 1 | 127.2 | 29 ² | 3 / 0 / 0 / 0 |
+| crowd 32, contention=1, window=2000 | disk, busy | 12/32 | 51.2 | 1.7 | 444 / 1038 | 368 / 1450 | 50 / 120 | 0.7 | 29 ² | 3 / 3 / 0 / 0 |
+| crowd 64, contention=1 | disk | 7/64 | 24.0 | 0.8 | 889 / 2802 | 703 / 1400 | 60 / 60 | 99.2 | 71 ² | 0 / 0 / 0 / 0 |
+| crowd 16, host killed and recovered mid-window | disk, busy | 16/16 | 41.4 ³ | 2.1 | 297 / 879 | 341 / 879 | 31 / 60 | 212.0 | 16 | 16 / 14 / 0 / 0 |
+
+Rows come from `runs/n-pipelined-tmpfs`, `o-pipelined-disk`, `p-pipelined-disk-recovery`,
+`q-pipelined-contention` and `r-pipelined-disk-busy` (its dispersed and crowd 64 rows ran under
+the same heavy outside I/O, 91–98 ms fdatasync, and joined 7 and 34 of 64 ²). *Committed tick Hz* is
+the host's own committed-tick rate (operator status); the bots' tick column of `--summarize`
+overcounts now that projections arrive in batch bursts. *Lag* is the simulation's lead over the
+last durable commit, bounded by the window (60 ticks at 1 s). ¹ Logouts that waited out the 5 s
+control-stream deadline (below). ² Claims that did (below). ³ Includes the outage.
+
+- **Targets.** 60 Hz at 64 players holds whenever storage keeps up: 60.0 Hz crowd and dispersed on
+  tmpfs, 59.8 Hz crowd on disk. Ack p95 stays under 100 ms when a commit is fast (60–66 ms on
+  tmpfs, 62 ms at 32 players on disk); with 64 players a disk commit takes 45 / 82 ms, and an ack
+  waits for the commit in flight and then its own, so p95 was 161 ms. Serial commits on the same
+  build reach 30.7 Hz (tmpfs) and 17.8 Hz (disk) at 64.
+- **Contention.** While a commit takes less than the window, the world keeps ticking and the lag
+  absorbs it: 47–57 Hz with commit p95 409–625 ms and ack p95 394–641 ms, inside window + commit.
+  Serial commits under the same writer fell to 3.9 Hz. Commits longer than the window (p95
+  1.4 s) make the world wait for storage, as designed (24 Hz); a 2 s window kept 51 Hz.
+- **Recovery.** The host was killed 30 s into the window with 16 players. The journal's last
+  committed tick was 2157; the restarted host recovered at **2157** (its status, sampled just
+  before the kill, still showed 2125), ready 6.8 s after the kill, 8.8 s outage. Multi-tick
+  journal rows recover like single-tick ones (`hosted_worker_commits_a_multi_tick_batch_with_an_ended_session`).
+- **Integrity.** 500 committed profiles checked, 352 of them with earned progression (experience,
+  copper, levels from kills), none lost or duplicated. A grant receipt committed twice stops the
+  host (the ledger refuses it); none did, across batches of up to 60 ticks.
+- **Next limit: serialized claims and logouts.** The character control service handles one claim
+  or logout per zone at a time and holds that turn until the character's admission or release is
+  durable, about two commits. On a fast disk that is 40 ms; under contention it is 0.5–3 s, so
+  joins queue past the 5 s control-stream deadline and the session limit for unclaimed players,
+  and 64 simultaneous logouts time out at the client (the harness then cannot check those
+  profiles). Waiting for durability outside the zone's turn would remove this limit.
+- **Memory.** The host's RSS reached 6.9–7.1 GiB at 64 players on disk, in both commit modes,
+  against 2.7–3.1 GiB with the same load on tmpfs: close to the 8 GiB cap.
 
 ## What ran
 
@@ -187,36 +253,33 @@ No authority, fencing or durability problem appeared in any run:
 
 ## Recommendation
 
-- **Safe capacity today: none at the 60 Hz contract.** A durable Greyhaven world serves 3–7 Hz
-  for any population, and a real-time invited world on this build would feel broken from its
-  first player. It stays correct under that overload; it is not playable.
-- **Fix next:** take the per-tick zone decode off the commit path, for example by having the
-  simulation hand the storage worker the character records it already holds, or by capturing
-  only the characters that changed. Then decouple the tick rate from sync latency, for example by
-  confirming replication for a batch of ticks or pipelining commits behind the publication gate,
-  without publishing anything uncommitted. Both changes belong to `mmorpg-game-server` and
-  game-server's gate and keep the fencing and recovery contracts above.
-- **Next bottlenecks after that,** from the development-host baseline: memory at about 26 MiB per
-  player (a 256-player zone would need roughly 7 GiB), projection bandwidth at about 0.5 Mbit/s
-  per player at 60 Hz (32 Mbit/s for 64 players), and serialized admission.
+- **Before #1449: no safe capacity at the 60 Hz contract.** A durable Greyhaven world served 3–7
+  Hz for any population. It stayed correct under that overload; it was not playable.
+- **After #1449: 64 players at 60 Hz** on one zone while storage commits in tens of milliseconds
+  ([above](#after-1449-pipelined-durable-commits)). Both fixes this section used to recommend
+  (the per-tick decode off the commit path, the tick rate decoupled from sync latency) landed.
+- **Next bottlenecks:** serialized claims and logouts under a slow disk (above), host memory
+  near 7 GiB at 64 players on disk, projection bandwidth at about 0.5 Mbit/s per player at 60 Hz
+  on the development host (32 Mbit/s for 64 players), and ack latency of about two commits.
 - **Per-player cost on the baseline at 60 Hz:** about 0.01 cores, 26 MiB and 0.5 Mbit/s down /
-  13 kbit/s up. Durable cost per player cannot be stated until a zone sustains 60 Hz.
+  13 kbit/s up. The durable host at 64 players used 0.4–0.7 cores in all.
 
 ## Not measured
 
-- **256 players on this build.** The development host already held 4.2 GiB at 64 crowd players,
-  which is not well under the 8 GiB cap, so 256 was not run. A durable 256-player run would only
-  repeat the 3–7 Hz result.
+- **256 players.** The development host already held 4.2 GiB at 64 crowd players, and the durable
+  host up to 7.1 GiB on disk, which is not well under the 8 GiB cap, so 256 was not run.
 - **A dedicated machine.** Every number comes from a workstation shared with other builds. Disk
   contention alone moved commit time by two orders of magnitude, so repeat the sweep on a quiet
-  host before quoting absolute numbers.
+  host before quoting absolute numbers. After #1449 no run had a quiet disk for its whole minute.
+- **After #1449:** two zones, seam travel and a 10-minute soak at 60 Hz were not rerun.
 - **Real networks and other providers.** Latency was simulated by the relay (fixed delay and
   random loss, no jitter or reordering). S3 was exercised through local RustFS, not a cloud
   provider, and there was no multi-machine topology, browser/WebRTC transport or authenticated
   accounts (claims were unauthenticated). Real deployment (#1355) is not covered.
 - **Large-scale cross-zone travel.** Travel was measured between the Seam Test hosts, not between
   Greyhaven zones.
-- **Grant integrity with real grants on the durable path,** as described under integrity above.
+- **Grant integrity with real grants on the durable path** before #1449, as described under
+  integrity above; after it, 352 profiles with earned progression were checked.
 
 ## Reproduce
 
@@ -227,6 +290,13 @@ scripts/load-capacity.py --memory-max 8G --out ../load-out-net --seconds 60 \
     --runs "crowd:8@delay=50,loss=0.02,churn=2" --runs "crowd:16@zones=2" --runs seam:8 --recovery 8
 scripts/load-capacity.py --memory-max 8G --out ../load-out-soak --join-rate 0.5 --seconds 600 --runs crowd:8
 scripts/load-capacity.py --summarize ../load-out*/summary.json
+# after #1449: tmpfs and disk storage, serial commits, induced disk contention, recovery
+scripts/load-capacity.py --memory-max 8G --storage tmpfs --out ../load-out-tmpfs --seconds 60 \
+    --runs crowd:64 --runs dispersed:64 --runs crowd:64@window=0
+scripts/load-capacity.py --memory-max 8G --out ../load-out-pipelined --seconds 60 \
+    --runs crowd:32 --runs crowd:64 --runs dispersed:64 --runs crowd:64@window=0 --recovery 16
+scripts/load-capacity.py --memory-max 8G --out ../load-out-contention --seconds 60 \
+    --runs crowd:32@contention=1 --runs crowd:32@window=0,contention=1 --runs crowd:32@contention=1,window=2000
 ```
 
 It needs Docker with compose, a Rust toolchain and openssl; no GPU or bundles. Run it on a quiet
