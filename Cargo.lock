@@ -3287,11 +3287,14 @@ dependencies = [
 name = "mmorpg-presentation"
 version = "0.1.0"
 dependencies = [
+ "mmorpg-client-model",
  "mmorpg-core",
+ "mmorpg-protocol",
  "mmorpg-scenery",
  "postcard",
  "serde",
  "serde_json",
+ "sha2",
  "strum",
  "tobj",
 ]
