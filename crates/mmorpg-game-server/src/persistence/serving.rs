@@ -28,7 +28,7 @@ use game_server::{
 };
 use mmorpg_characters::{CharacterLease, StoreError};
 use mmorpg_control_plane::postgres::{PostgresHandoffs, PostgresInstances, PostgresParties};
-use mmorpg_core::{CharacterId, CharacterRecord, ZoneId, long_ticks_from_ms};
+use mmorpg_core::{CharacterId, ZoneId, long_ticks_from_ms};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -493,8 +493,8 @@ impl Characters {
                 }
                 record
             } else {
-                let content = mmorpg_core::content_for_zone(zone);
-                CharacterRecord::fresh(zone, content, class, character.clone()).map_err(message)?
+                crate::fresh_characters::fresh_record(zone, class, character.clone())
+                    .map_err(message)?
             };
             for key in claimed.receipts {
                 let input = ZoneGameServerAdapter::reward_receipt_input(key).map_err(message)?;

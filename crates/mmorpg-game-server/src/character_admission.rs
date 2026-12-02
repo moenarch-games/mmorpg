@@ -139,31 +139,32 @@ impl ZoneGameServerAdapter {
                 "character or session is already bound",
             ));
         }
-        // Admission is infrequent. Stage it through core's existing exact restore
-        // path so malformed/incompatible records cannot erase the current player.
-        let mut candidate = ZoneSimulation::from_snapshot(
-            self.zone.snapshot().map_err(map_zone_error)?,
-            self.zone.content().clone(),
-        )
-        .map_err(map_zone_error)?;
-        let receipts = candidate
+        // Admitted in place (#1476): restoring a whole zone for every join allocated about
+        // 240 MB under the runtime lock. A malformed or incompatible record must still not
+        // erase the current player, so a refused admission puts back the zone it started
+        // from through core's exact restore path, as staging on a restored zone did.
+        let receipts = self
+            .zone
             .reward_history()
             .and_then(|history| history.players.get(&player))
             .cloned()
             .unwrap_or_default();
-        if !candidate.remove_player(player) {
+        let before = self.zone.snapshot().map_err(map_zone_error)?;
+        if !self.zone.remove_player(player) {
             return Err(SimulationError::new("unknown admission session"));
         }
-        candidate
-            .admit_character(player, &record)
-            .map_err(map_zone_error)?;
-        for key in receipts {
-            candidate
-                .load_reward_receipt(player, key)
+        let admitted = self.zone.admit_character(player, &record).and_then(|()| {
+            receipts
+                .into_iter()
+                .try_for_each(|key| self.zone.load_reward_receipt(player, key))
+        });
+        if let Err(error) = admitted {
+            let mut restored = ZoneSimulation::from_snapshot(before, self.zone.content().clone())
                 .map_err(map_zone_error)?;
+            restored.adopt_transfers(&mut self.zone);
+            self.zone = restored;
+            return Err(map_zone_error(error));
         }
-        candidate.adopt_transfers(&mut self.zone);
-        self.zone = candidate;
         self.characters.insert(player, record.character_id);
         self.claim_deadlines.remove(&player);
         Ok(())
@@ -536,6 +537,35 @@ mod tests {
             replay,
         )
         .unwrap();
+        assert_eq!(verified.final_snapshot, snapshot);
+    }
+
+    #[test]
+    fn a_refused_record_leaves_the_zone_as_it_was() {
+        // #1476: admission works on the live zone; a record core refuses must not erase the
+        // waiting player or change anything else, and the session can still be admitted.
+        let adapter = || {
+            ZoneGameServerAdapter::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap()
+        };
+        let mut runtime = MatchRuntime::new_with_replay_capture(adapter(), 20);
+        let lease = runtime.admit(ReconnectToken([7; 16])).unwrap();
+        runtime.advance_tick().unwrap();
+        let before = runtime.simulation().zone().snapshot().unwrap();
+        let mut refused = record();
+        refused.experience = u32::MAX;
+        let input = ZoneGameServerAdapter::character_admission_input(&refused).unwrap();
+        let error = runtime
+            .submit_host_input(lease.player_id, &input)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("out of range"), "{error}");
+        assert_eq!(runtime.simulation().zone().snapshot().unwrap(), before);
+        assert!(runtime.simulation().characters.is_empty());
+        let input = ZoneGameServerAdapter::character_admission_input(&record()).unwrap();
+        runtime.submit_host_input(lease.player_id, &input).unwrap();
+        let snapshot = runtime.advance_tick().unwrap();
+        assert_eq!(runtime.simulation().zone().player_count(), 1);
+        let verified = verify_replay(adapter(), runtime.replay_log().unwrap()).unwrap();
         assert_eq!(verified.final_snapshot, snapshot);
     }
 
