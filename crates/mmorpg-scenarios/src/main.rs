@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 //! `mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...`
+//! `mmorpg-scenario load ...` (opt-in load against running zone hosts, #1359; `--help`)
 //!
 //! Exit status: 0 when every scenario passes, 1 when any scenario fails,
 //! 2 for usage, file or scenario-format errors.
@@ -7,9 +8,9 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use mmorpg_scenarios::{Report, bots, control_plane};
+use mmorpg_scenarios::{Report, bots, control_plane, load};
 
-const USAGE: &str = "usage: mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...";
+const USAGE: &str = "usage: mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...\n       mmorpg-scenario load --help";
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
@@ -17,6 +18,10 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    if tool == "load" {
+        let rest: Vec<String> = arguments.collect();
+        return load::main(&rest);
+    }
     let mut json = false;
     let mut paths = Vec::new();
     for argument in arguments {
