@@ -571,10 +571,8 @@ impl<B: EntryBackend> DevCharacterService<B> {
                     record
                 }
                 None => {
-                    let content = mmorpg_core::content_for_zone(zone);
-                    let record =
-                        mmorpg_core::CharacterRecord::fresh(zone, content, class, character)
-                            .map_err(message)?;
+                    let record = crate::fresh_characters::fresh_record(zone, class, character)
+                        .map_err(message)?;
                     storage
                         .store
                         .commit(&acquired.lease, &record)

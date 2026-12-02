@@ -11,6 +11,7 @@ mod dev_characters;
 mod dev_host;
 pub mod durable_commit;
 mod feedback;
+mod fresh_characters;
 pub mod guest_access;
 pub mod hosted_access;
 pub mod invitation;
