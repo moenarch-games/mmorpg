@@ -8,9 +8,10 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{any, get, post, put};
 use serde::Deserialize;
 use serde_json::json;
+use tower_http::services::{ServeDir, ServeFile};
 
 use crate::auth::Access;
 use crate::manifest::{MAX_ARTIFACT_BYTES, Manifest, SCHEMA, Sha256};
@@ -280,6 +281,32 @@ async fn integrate(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct FeedbackQuery {
+    asset: Option<String>,
+}
+
+/// What producers (agents) act on: the decisions that sent revisions back, with the comments
+/// anchored to those revisions.
+async fn feedback(
+    State(app): Shared,
+    headers: HeaderMap,
+    Path(project): Path<String>,
+    Query(query): Query<FeedbackQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    actor(&app, &headers, &project)?;
+    let feedback = blocking(&app, move |app| {
+        app.studio.feedback(&project, query.asset.as_deref())
+    })
+    .await?;
+    Ok(Json(json!({ "feedback": feedback })))
+}
+
+async fn unknown_route() -> ApiError {
+    Refusal::NotFound.into()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AuditQuery {
     #[serde(default)]
     after: u64,
@@ -331,16 +358,60 @@ pub fn router(app: Arc<App>) -> Router {
             post(integrate),
         )
         .route("/api/projects/{project}/audit", get(audit))
+        .route("/api/projects/{project}/feedback", get(feedback))
+        .route("/api/{*rest}", any(unknown_route))
         .with_state(app)
 }
 
-/// Serves `app` on `listen` until the process stops.
-pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<(), String> {
+/// Headers of every answer: the reviewer inbox runs only its own scripts and styles, cannot be
+/// framed, and sends no referrer.
+async fn secure(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        header::HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        ),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("no-referrer"),
+    );
+    response
+}
+
+/// The API and, beside it, the reviewer inbox built into `frontend`: any other path serves its
+/// `index.html`, which routes in the browser (docs/PRODUCTION_STUDIO.md).
+pub fn site(app: Arc<App>, frontend: &std::path::Path) -> Router {
+    router(app)
+        .fallback_service(
+            ServeDir::new(frontend).fallback(ServeFile::new(frontend.join("index.html"))),
+        )
+        .layer(axum::middleware::map_response(secure))
+}
+
+/// Serves `app` and the inbox in `frontend` on `listen` until the process stops.
+pub async fn serve(
+    app: Arc<App>,
+    listen: SocketAddr,
+    frontend: &std::path::Path,
+) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .map_err(|error| format!("could not listen on {listen}: {error}"))?;
-    println!("Production Studio: http://{listen}/api");
-    axum::serve(listener, router(app))
+    if !frontend.join("index.html").is_file() {
+        eprintln!(
+            "The reviewer inbox is not built in {}; the API still serves. Build it with: \
+             (cd crates/production-studio/frontend && bun install --frozen-lockfile && bun run build)",
+            frontend.display()
+        );
+    }
+    println!("Production Studio: http://{listen}/ (API under /api)");
+    axum::serve(listener, site(app, frontend))
         .await
         .map_err(|error| format!("server stopped: {error}"))
 }

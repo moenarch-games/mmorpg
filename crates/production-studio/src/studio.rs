@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::manifest::{Manifest, Sha256, check_asset};
 use crate::review::{
-    Actor, AuditEvent, Decide, Integrate, NewComment, ProjectLog, Refusal, Revise, Role, Submitted,
-    Task, TaskState, Verdict, require,
+    Actor, AuditEvent, Comment, Decide, Decision, Integrate, NewComment, ProjectLog, Refusal,
+    Revise, Role, Submitted, Task, TaskState, Verdict, require,
 };
 
 const STATE_FILE: &str = "state.json";
@@ -41,6 +41,23 @@ pub struct TaskSummary {
     pub reviewer: Option<String>,
     pub updated_at: u64,
     pub integrated_revision: Option<u32>,
+    /// The latest revision's technical checks and how many of them failed (a failure blocks
+    /// approval), so an inbox shows technical state apart from the human decision.
+    pub checks: usize,
+    pub failed_checks: usize,
+}
+
+/// What a producer can act on for one task (`GET /api/projects/{p}/feedback`): the latest
+/// revision, the decision on it and the comments anchored to it.
+#[derive(Clone, Debug, Serialize)]
+pub struct Feedback {
+    pub task: u64,
+    pub asset: String,
+    pub state: TaskState,
+    /// The latest revision: a new revision names it as `based_on`.
+    pub revision: u32,
+    pub decision: Option<Decision>,
+    pub comments: Vec<Comment>,
 }
 
 pub struct Studio {
@@ -430,6 +447,51 @@ impl Studio {
                     reviewer: task.reviewer.clone(),
                     updated_at: task.updated_at,
                     integrated_revision: task.integrations.last().map(|done| done.revision),
+                    checks: task.latest().manifest.technical.len(),
+                    failed_checks: task.latest().manifest.failed_checks().count(),
+                })
+                .collect()
+        })
+    }
+
+    /// Feedback a producer can act on: every task whose latest revision a reviewer sent back
+    /// (`changes_requested`) or rejected, with that decision and the comments on that revision,
+    /// optionally for one asset. A new revision of a `changes_requested` task names `revision`
+    /// as its `based_on`; a rejected task takes none.
+    pub fn feedback(&self, project: &str, asset: Option<&str>) -> Result<Vec<Feedback>, Refusal> {
+        if let Some(asset) = asset {
+            check_asset(asset).map_err(Refusal::Invalid)?;
+        }
+        self.read(project, |log| {
+            log.tasks
+                .values()
+                .filter(|task| {
+                    matches!(
+                        task.state,
+                        TaskState::ChangesRequested | TaskState::Rejected
+                    )
+                })
+                .filter(|task| asset.is_none_or(|asset| task.asset == asset))
+                .map(|task| {
+                    let revision = task.latest().number;
+                    Feedback {
+                        task: task.id,
+                        asset: task.asset.clone(),
+                        state: task.state,
+                        revision,
+                        decision: task
+                            .decisions
+                            .iter()
+                            .rev()
+                            .find(|decision| decision.revision == revision)
+                            .cloned(),
+                        comments: task
+                            .comments
+                            .iter()
+                            .filter(|comment| comment.revision == revision)
+                            .cloned()
+                            .collect(),
+                    }
                 })
                 .collect()
         })
