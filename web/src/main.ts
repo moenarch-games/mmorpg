@@ -862,6 +862,8 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     // Which backend draws, why, and the WebGPU world's counters (#1382); `loseGraphicsDevice` loses its device.
     graphics: () => graphics.report(),
     loseGraphicsDevice: () => graphics.loseDevice(),
+    // The art files the WebGPU world read so far, as site paths (#1470); null without one.
+    graphicsFilesRead: () => graphics.filesRead(),
     loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: startArea(), art: worldView.artProgress(startArea()), allArt: worldView.artProgress(null), prebuild: worldView.prebuildReport() }),
     // The selection stage's figure and whether the selected look (its body, garments and hair) still loads (#1459).
     selectionStage: () => ({ ...worldView.selectionPreviewStatus(viewerLook(true)), lookLoading: worldView.selectionLookLoading() }),

@@ -145,6 +145,13 @@ pub(in crate::presentation) fn body_hair(figure: Figure, entry: &str) -> Option<
 /// female figure's (#1371), both by joint name on the one humanoid rig.
 fn body(figure: Figure) -> Option<&'static Model> {
     static BODIES: [OnceLock<Option<Model>>; 2] = [const { OnceLock::new() }; 2];
+    // A page fetches a body once a player needs it (#1470): until then there is none to wear.
+    if BODIES[figure_index(figure)].get().is_none()
+        && !bundle(figure).body.is_empty()
+        && !body_files(figure).base_ready()
+    {
+        return None;
+    }
     BODIES[figure_index(figure)]
         .get_or_init(|| {
             let bundle = bundle(figure);
@@ -196,7 +203,7 @@ fn material_image(
     type Images = HashMap<(Figure, String), Option<&'static gltf::image::Data>>;
     static DOCUMENTS: OnceLock<Mutex<Documents>> = OnceLock::new();
     static IMAGES: OnceLock<Mutex<Images>> = OnceLock::new();
-    if path.is_empty() {
+    if path.is_empty() || !body_files(figure).base_ready() {
         return None;
     }
     *IMAGES
@@ -328,7 +335,10 @@ fn kit_glb(key: &str, variant: &str) -> Option<Vec<u8>> {
         .iter()
         .find(|(entry, _)| *entry == id)
         .map(|(_, path)| *path)?;
-    Some(bundle_glb(path, clothing_bundle::files()))
+    // None too while its files are not at hand (#1470), the try around it having missed art.
+    clothing_bundle::files()
+        .ready(path)
+        .then(|| bundle_glb(path, clothing_bundle::files()))
 }
 
 /// A decoded garment scene and its skin: joint names and inverse bind matrices in order.
@@ -418,12 +428,22 @@ fn decode(key: &str, variant: &str) -> Option<Garment> {
 /// The decoded garment scene `key/variant`, once per process.
 fn garment(key: &str, variant: &str) -> Option<&'static Garment> {
     static SCENES: OnceLock<Mutex<HashMap<String, Option<&'static Garment>>>> = OnceLock::new();
-    *SCENES
-        .get_or_init(Mutex::default)
+    let scenes = SCENES.get_or_init(Mutex::default);
+    let id = format!("{key}/{variant}");
+    if let Some(scene) = scenes
         .lock()
         .expect("the garment scenes are not poisoned")
-        .entry(format!("{key}/{variant}"))
-        .or_insert_with(|| decode(key, variant).map(|garment| &*Box::leak(Box::new(garment))))
+        .get(&id)
+    {
+        return *scene;
+    }
+    // Kept only when its files were at hand (#1470): a garment still to come is tried again.
+    let decoded = crate::bundled::whole(|| decode(key, variant))?;
+    *scenes
+        .lock()
+        .expect("the garment scenes are not poisoned")
+        .entry(id)
+        .or_insert_with(|| decoded.map(|garment| &*Box::leak(Box::new(garment))))
 }
 
 /// A family's texture layers as draw textures, in array order; None where a layer is missing.
@@ -432,17 +452,28 @@ type Layers = &'static [Option<DrawTexture>];
 /// Family `family`'s texture layers, once per process.
 fn layers(library: &Library, family: &str) -> Layers {
     static FAMILIES: OnceLock<Mutex<HashMap<String, Layers>>> = OnceLock::new();
-    FAMILIES
-        .get_or_init(Mutex::default)
+    let families = FAMILIES.get_or_init(Mutex::default);
+    if let Some(layers) = families
+        .lock()
+        .expect("the garment textures are not poisoned")
+        .get(family)
+    {
+        return layers;
+    }
+    let Some(found) = library.family(family) else {
+        return &[];
+    };
+    // Kept only when its files were at hand (#1470): none are layers of nothing meanwhile, and
+    // the merge that asked has missed art.
+    let Some(bytes) = crate::bundled::whole(|| kit_glb(&found.entry, &found.variant)) else {
+        return &[];
+    };
+    families
         .lock()
         .expect("the garment textures are not poisoned")
         .entry(family.to_owned())
         .or_insert_with(|| {
-            let Some(found) = library.family(family) else {
-                return &[];
-            };
-            let decoded = kit_glb(&found.entry, &found.variant)
-                .and_then(|bytes| gltf::import_slice(&bytes).ok());
+            let decoded = bytes.and_then(|bytes| gltf::import_slice(&bytes).ok());
             let textures: Vec<Option<DrawTexture>> = found
                 .textures
                 .iter()
@@ -522,13 +553,36 @@ pub(in crate::presentation) fn dressed(
         hat.map(|hat| hat.map(Hat::name)),
         look,
     );
-    let mut asked = ASKED
-        .get_or_init(Mutex::default)
+    let asked = ASKED.get_or_init(Mutex::default);
+    if let Some(dressed) = asked
         .lock()
-        .expect("the dressed looks are not poisoned");
+        .expect("the dressed looks are not poisoned")
+        .get(&ask)
+    {
+        return *dressed;
+    }
+    // Kept only when every file it needed was at hand (#1470): a look still to come is tried
+    // again, not remembered as one the library cannot dress.
+    let dressed = crate::bundled::whole(|| dress(class, drops, hat, &look))?;
     *asked
+        .lock()
+        .expect("the dressed looks are not poisoned")
         .entry(ask)
-        .or_insert_with(|| dress(class, drops, hat, &look))
+        .or_insert(dressed)
+}
+
+/// Whether the garment scene `key/variant` can be decoded now; an entry the kit lacks can
+/// (decoding finds none).
+fn garment_ready(key: &str, variant: &str) -> bool {
+    let id = if variant == "default" {
+        key.to_owned()
+    } else {
+        format!("{key}/{variant}")
+    };
+    clothing_bundle::ENTRIES
+        .iter()
+        .find(|(entry, _)| *entry == id)
+        .is_none_or(|(_, path)| clothing_bundle::files().ready(path))
 }
 
 /// Resolves and merges (or finds in the cache) the look [`dressed`] asks for.
@@ -547,6 +601,15 @@ fn dress(
     // The body's face, morphs and eyebrow colour are the look's too: one merged model per
     // garments and look.
     let key = garments::AppearanceKey(resolved.key().0.rotate_left(17) ^ fxhash(&look.key()));
+    // Every garment is asked for at once (#1470), so a look still to come is one round of
+    // fetches, and nothing is merged before they are all at hand.
+    let mut at_hand = true;
+    for worn in &resolved.garments {
+        at_hand &= garment_ready(&worn.entry, &worn.variant);
+    }
+    if !at_hand {
+        return None;
+    }
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
     let dressed = cache
         .get_or_merge(key, || {
@@ -563,6 +626,22 @@ fn dress(
                 Grouping::FamilyLayer,
             )
             .map_err(|error| eprintln!("The garment library could not dress a player: {error}"))?;
+            // The families' texture layers, asked for before anything is built on them: a
+            // merge that missed one is not kept.
+            let families: std::collections::BTreeSet<&str> = merged
+                .parts
+                .iter()
+                .filter_map(|part| part.family.as_deref())
+                .collect();
+            if crate::bundled::whole(|| {
+                for family in families {
+                    let _ = layers(library, family);
+                }
+            })
+            .is_none()
+            {
+                return Err(());
+            }
             let mut model = shaped(body, look);
             model.primitives.retain(|primitive| {
                 primitive

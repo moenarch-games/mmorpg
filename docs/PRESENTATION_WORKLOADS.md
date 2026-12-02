@@ -426,6 +426,29 @@ The warm-up runs that work while the character screen shows, from the moment Ent
 
 The warm-up itself took 12.3 to 12.8 s of main-thread time in 80 to 86 pieces. The longest piece was 1.8 to 1.9 s (the nature library); five pieces took over a second (the scene 1.5 s, the Outpost kit 1.2 s, the nature library 1.9 s, the ground textures 1.1 s, the first hidden frame 1.1 s) and each resident 0.2 to 0.8 s. Each piece blocks the character screen for its length, so the turntable hitches while the warm-up runs; it starts only once Enter World is enabled, so it does not delay that. Splitting the four largest further means building those caches incrementally in the native presentation, which this change does not do.
 
+### Streamed unit art on WebGPU (#1470)
+
+WebGPU now fetches 993 static world files before enabling Enter World. The character-screen warm-up then requests the art needed by its spawn projection. On entry, the module requests art for the units in the live projection. The service worker caches both sets of files. Units with imported models appear when their own art is drawable, and the entry screen waits up to 30 seconds for the player's figure. Failed optional requests retry with backoff while the art is needed.
+
+Paired single runs from PR #1479 on the reference machine (RTX 3060 Ti, local production build in Chromium), with a new Warden at the Outpost. Art sizes are decimal MB. Total art includes the three.js selection stage.
+
+| Cold visit | Before | Streamed |
+| --- | ---: | ---: |
+| WebGPU bundles required to enable Enter World | 289.9 MB | 70.4 MB |
+| Total art when Enter World became enabled | 292.4 MB | 103.9 MB |
+| Total art after the Outpost's units settled | 292.4 MB | 152.1 MB |
+| Navigation to Enter World enabled | 9.0 s | 6.4 s |
+| Navigation to the drawn world, immediate click | 20.7 s | 19.1 s |
+| Click to the drawn world, immediate click | 11.7 s | 12.7 s |
+| Click to the drawn world, after warm-up | 0.59 s | 0.59 s |
+| Navigation to Enter World enabled, 20 Mbit/s | 137.6 s | 60.4 s |
+| Navigation to the drawn world, immediate click at 20 Mbit/s | 147.6 s | 86.9 s |
+| Longest entry task, immediate click | 5.58 s | 2.01 s |
+| Browser renderer / GPU process memory sampled at early entry | 3,785 / 569 MiB | 3,762 / 566 MiB |
+| Frame time p50 / p95 / p99 at the Outpost | 6.5 / 7.8 / 8.8 ms | 6.7 / 8.7 / 9.5 ms |
+
+The fast-link return visit transferred zero art bytes in both builds. In the corresponding three.js run, art settled at 130.6 MB, and at 20 Mbit/s Enter World became enabled at 26.1 s and the world appeared at 27.3 s. The WebGPU entry still pays for the shared humanoid art before it can draw the viewer. The immediate-click wait on the throttled link was 26.4 s. The follow-ups cover [prioritizing the viewer's figure](https://github.com/moenarch-games/mmorpg/issues/1481), [streaming static art](https://github.com/moenarch-games/mmorpg/issues/1480) and [the selection stage](https://github.com/moenarch-games/mmorpg/issues/1484). These measurements cover the Outpost on Chromium. Saved non-spawn entry, changes of selection during warm-up, and other browsers were outside this run.
+
 ### Where a WebGPU frame goes in the module (#1461)
 
 A CPU profile of steady frames in play at the entry (8 s, about 480 frames, 200 µs samples, Chromium 159, RTX 3060 Ti, 681 main and 1 644 shadow draws, 2026-12-02), inclusive main-thread milliseconds a frame:

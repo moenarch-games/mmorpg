@@ -514,9 +514,7 @@ struct TextureSet {
 
 fn file(files: Files, path: &str) -> &'static [u8] {
     files
-        .iter()
-        .find(|(name, _)| *name == path)
-        .map(|(_, bytes)| *bytes)
+        .get(path)
         .unwrap_or_else(|| panic!("a bundle embeds {path}"))
 }
 

@@ -1,0 +1,168 @@
+/**
+ * The WebGPU world's art files, fetched in two sorts (#1470). The static world's files are *essential*: all of them are
+ * fetched from the start and a world can be entered once they are handed over. A unit's art (a figure, an outfit, a
+ * garment, a beast) is fetched only once the module asks for it, which it does when a projection shows that unit; until
+ * its files arrive the module does not draw the unit. Nothing else is fetched, so a visit downloads what it showed.
+ *
+ * A file is requested once. Requests run a few at a time, essential ones first, then asked ones in the order asked. An
+ * asked file that could not be fetched is handed back to the module after a growing delay, so it asks again while its
+ * unit is still shown; requests not started when their zone is left are handed back at once.
+ */
+
+/** What the scheduler uses of the generated `mmorpg-webgpu` module; a test stands in for it. */
+export type ArtModule = {
+  essentialBundlePaths(): string[];
+  provideBundleFile(path: string, bytes: Uint8Array): void;
+  bundleFilesWanted(): boolean;
+  wantedBundleFiles(): string[];
+  bundleFileUnavailable(path: string): void;
+};
+
+/**
+ * How far the art is. `loaded` of `total` essential files are handed over, and `failed` names the first that could not
+ * be fetched. Of the files the module asked for, `asked` were taken up, `arrived` handed over and `unavailable` given
+ * back at least once. `bytes` counts every file handed over, `essentialBytes` the essential ones among them.
+ */
+export type ArtProgress = {
+  loaded: number; total: number; bytes: number; failed: string | null;
+  essentialBytes: number; asked: number; arrived: number; unavailable: number;
+};
+
+/** Files fetched at once; the browser queues the rest of a host's requests anyway. */
+const FETCHES = 8;
+/** Tries per file: a dropped connection is retried, a missing file is not. */
+const FETCH_TRIES = 3;
+/** The first wait before an asked file that failed may be asked for again, doubling to the longest. */
+const FIRST_RETRY_MS = 2_000;
+const LONGEST_RETRY_MS = 60_000;
+
+/** Fetches `url` whole; rejects naming it when it cannot be had. */
+export async function fetchFile(url: string): Promise<Uint8Array> {
+  let last: unknown = null;
+  for (let attempt = 0; attempt < FETCH_TRIES; attempt += 1) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) { return new Uint8Array(await response.arrayBuffer()); }
+      // A missing or refused file stays that way: only a failed request or a server error is tried again.
+      last = new Error(`${response.status} ${response.statusText}`);
+      if (response.status < 500) { break; }
+    } catch (error) {
+      last = error;
+    }
+  }
+  throw new Error(`${url}: ${last instanceof Error ? last.message : String(last)}`);
+}
+
+export class GpuArt {
+  readonly #module: ArtModule;
+  readonly #base: string;
+  readonly #fetch: (url: string) => Promise<Uint8Array>;
+  readonly #later: (run: () => void, ms: number) => void;
+  /** Essential files not requested yet, in the module's order. */
+  readonly #essential: string[];
+  /** Asked files not requested yet, in the order asked. */
+  #asked: string[] = [];
+  #inFlight = 0;
+  /** How often each asked file failed: its next wait doubles. */
+  readonly #failures = new Map<string, number>();
+  #progress: ArtProgress;
+  #onProgress: (() => void) | null = null;
+  #stopped = false;
+  #settle: { resolve: () => void; reject: (error: Error) => void } | null = null;
+  /** Resolves once every essential file is handed over; rejects with the first that could not be fetched. */
+  readonly essential: Promise<void>;
+
+  /**
+   * Starts fetching `module`'s essential files from under `base`. `fetchOne` and `later` (a timer) are the browser's;
+   * a test hands in its own.
+   */
+  constructor(
+    module: ArtModule, base: string,
+    fetchOne: (url: string) => Promise<Uint8Array> = fetchFile,
+    later: (run: () => void, ms: number) => void = (run, ms) => { setTimeout(run, ms); },
+  ) {
+    this.#module = module;
+    this.#base = base;
+    this.#fetch = fetchOne;
+    this.#later = later;
+    this.#essential = [...module.essentialBundlePaths()];
+    this.#progress = { loaded: 0, total: this.#essential.length, bytes: 0, failed: null, essentialBytes: 0, asked: 0, arrived: 0, unavailable: 0 };
+    this.essential = new Promise<void>((resolve, reject) => { this.#settle = { resolve, reject }; });
+    // Awaited where a world is entered; a failure before that must not be an unhandled rejection.
+    this.essential.catch(() => undefined);
+    if (this.#essential.length === 0) { this.#settle?.resolve(); }
+    this.#pump();
+  }
+
+  get progress(): Readonly<ArtProgress> {
+    return this.#progress;
+  }
+
+  set onProgress(callback: (() => void) | null) {
+    this.#onProgress = callback;
+  }
+
+  /** Takes up the files the module asked for since the last call; cheap when it asked for none. */
+  collect(): void {
+    if (this.#stopped || !this.#module.bundleFilesWanted()) { return; }
+    const wanted = this.#module.wantedBundleFiles();
+    this.#progress.asked += wanted.length;
+    this.#asked.push(...wanted);
+    this.#pump();
+  }
+
+  /** The zone the asked files were for was left: those not requested yet are handed back, to be asked for again if shown again. */
+  drop(): void {
+    for (const path of this.#asked.splice(0)) { this.#module.bundleFileUnavailable(path); }
+  }
+
+  /** Requests nothing further; requests under way finish and are handed over. */
+  stop(): void {
+    this.#stopped = true;
+    this.#asked = [];
+    this.#essential.length = 0;
+  }
+
+  #pump(): void {
+    while (!this.#stopped && this.#inFlight < FETCHES) {
+      const essential = this.#progress.failed === null && this.#essential.length > 0;
+      const path = essential ? this.#essential.shift() : this.#asked.shift();
+      if (path === undefined) { return; }
+      this.#inFlight += 1;
+      void this.#request(path, essential);
+    }
+  }
+
+  async #request(path: string, essential: boolean): Promise<void> {
+    try {
+      const bytes = await this.#fetch(`${this.#base}${path}`);
+      this.#module.provideBundleFile(path, bytes);
+      this.#progress.bytes += bytes.byteLength;
+      if (essential) {
+        this.#progress.loaded += 1;
+        this.#progress.essentialBytes += bytes.byteLength;
+        if (this.#progress.loaded === this.#progress.total) { this.#settle?.resolve(); }
+      } else {
+        this.#progress.arrived += 1;
+        this.#failures.delete(path);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (essential) {
+        this.#progress.failed ??= message;
+        this.#settle?.reject(new Error(`A world art file could not be fetched (${this.#progress.failed}).`));
+      } else {
+        // The unit stays undrawn; the module asks again once the wait is over and the unit is still shown.
+        const failures = (this.#failures.get(path) ?? 0) + 1;
+        this.#failures.set(path, failures);
+        this.#progress.unavailable += 1;
+        console.warn(`A unit's art file could not be fetched (${message}); its unit is not drawn yet.`);
+        this.#later(() => { this.#module.bundleFileUnavailable(path); }, Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), LONGEST_RETRY_MS));
+      }
+    } finally {
+      this.#inFlight -= 1;
+    }
+    this.#onProgress?.();
+    this.#pump();
+  }
+}

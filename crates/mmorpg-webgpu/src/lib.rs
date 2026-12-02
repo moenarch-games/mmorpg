@@ -1,7 +1,9 @@
 //! The browser page's WebGPU world (#1382): `mmorpg_client::graphics::page` exported to `web/`.
-//! The page loads this module only when it selected the WebGPU backend, fetches the bundle files
-//! the presentation reads ([`bundle_paths`], [`provide_bundle_file`]) and then starts a
-//! [`WorldRenderer`] on its canvas. It owns no rules: the page's zone source stays the only
+//! The page loads this module only when it selected the WebGPU backend, starts a
+//! [`WorldRenderer`] on its canvas and hands over the bundle files the presentation reads
+//! ([`provide_bundle_file`]): the static world's before a world is entered
+//! ([`essential_bundle_paths`]), a unit's when the presentation asks for them
+//! ([`wanted_bundle_files`], #1470). It owns no rules: the page's zone source stays the only
 //! authority it draws from, and every projection arrives as the bytes that source decoded.
 #![cfg(target_arch = "wasm32")]
 
@@ -28,17 +30,64 @@ pub fn bundle_paths() -> Vec<String> {
         .collect()
 }
 
+/// Those of [`bundle_paths`] the page hands over before it starts a world (#1470): the static
+/// world's art. The others it fetches only when asked ([`wanted_bundle_files`]).
+#[wasm_bindgen(js_name = essentialBundlePaths)]
+#[must_use]
+pub fn essential_bundle_paths() -> Vec<String> {
+    bundled::essential()
+        .iter()
+        .map(|path| (*path).to_owned())
+        .collect()
+}
+
 /// Hands over the fetched bytes of one of [`bundle_paths`].
 #[wasm_bindgen(js_name = provideBundleFile)]
 pub fn provide_bundle_file(path: &str, bytes: Vec<u8>) {
     bundled::provide(path, bytes);
 }
 
-/// How many of [`bundle_paths`] are not handed over yet; a world may be entered at zero.
+/// How many of [`essential_bundle_paths`] are not handed over yet; a world may be entered at
+/// zero.
 #[wasm_bindgen(js_name = missingBundleFiles)]
 #[must_use]
 pub fn missing_bundle_files() -> usize {
-    bundled::missing().len()
+    bundled::missing(bundled::essential()).len()
+}
+
+/// Whether [`wanted_bundle_files`] has paths to report: cheap enough to ask many times a
+/// second.
+#[wasm_bindgen(js_name = bundleFilesWanted)]
+#[must_use]
+pub fn bundle_files_wanted() -> bool {
+    bundled::any_wanted()
+}
+
+/// The unit art files the presentation asked for since the last call, in the order asked
+/// (#1470): a figure, an outfit, a garment or a beast a projection shows and the page has not
+/// handed over. The page fetches and hands over each, or says it could not
+/// ([`bundle_file_unavailable`]); meanwhile its unit is not drawn.
+#[wasm_bindgen(js_name = wantedBundleFiles)]
+#[must_use]
+pub fn wanted_bundle_files() -> Vec<String> {
+    bundled::wanted().into_iter().map(str::to_owned).collect()
+}
+
+/// The page could not fetch `path`, or dropped its request with the zone it was for: the
+/// presentation asks again when art next needs it.
+#[wasm_bindgen(js_name = bundleFileUnavailable)]
+pub fn bundle_file_unavailable(path: &str) {
+    bundled::unavailable(path);
+}
+
+/// The bundle files read so far, as site paths: what the entries and frames so far needed.
+#[wasm_bindgen(js_name = readBundleFiles)]
+#[must_use]
+pub fn read_bundle_files() -> Vec<String> {
+    bundled::read_paths()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Whether this build presents the world of content `revision`: Greyhaven Vale's, as this build
@@ -276,6 +325,8 @@ impl WorldRenderer {
                 "lastGpuError": last_gpu_error,
                 "lost": status.lost,
                 "failed": status.failed,
+                // Unit art still to come (#1470): kinds not decoded and units not drawn yet.
+                "pendingArt": world.pending_art(),
                 // The graphics settings in effect (#1383).
                 "quality": world.quality().preset.name(),
                 "worldDetail": world.quality().world_detail.name(),

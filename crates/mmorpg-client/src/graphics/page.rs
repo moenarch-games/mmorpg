@@ -27,6 +27,10 @@ use web_time::Instant;
 /// Main-thread time one animation frame spends uploading a zone before it is drawn.
 const UPLOAD_SLICE: Duration = Duration::from_millis(12);
 
+/// How long an entered zone, its static world uploaded, is held back for the viewer's own
+/// figure (#1470): half of what the page allows an entry before it gives up on the backend.
+const VIEWER_WAIT: Duration = Duration::from_secs(30);
+
 /// A zone's static scene, which takes seconds to build: kept while the page returns to its
 /// character screen, so entering the same zone again builds only the presentation.
 struct Scene {
@@ -39,6 +43,25 @@ struct Scene {
 struct Zone {
     viewer: u32,
     presentation: Presentation,
+    /// Since when the zone's static world is uploaded while the viewer's own figure is still to
+    /// come (#1470), and how many asked files the page had given back when the zone was entered.
+    viewer_wait: Option<Instant>,
+    given_back: usize,
+}
+
+impl Zone {
+    /// Whether the entry is still held for the viewer's own figure, the static world being
+    /// uploaded (#1470): a world is not shown without the character who entered it. Not held
+    /// longer than [`VIEWER_WAIT`], nor once the page gave a file back as unavailable: the
+    /// figure then appears in the world when its art arrives, as everyone else's does.
+    fn waits_for_viewer(&mut self, now: Instant) -> bool {
+        if !self.presentation.viewer_awaits_art() {
+            return false;
+        }
+        let since = *self.viewer_wait.get_or_insert(now);
+        now.saturating_duration_since(since) < VIEWER_WAIT
+            && crate::bundled::given_back() == self.given_back
+    }
 }
 
 /// Preparing a zone while the page still shows its character screen (#1455): everything
@@ -63,6 +86,9 @@ struct Warm {
     /// How many of the projection's units the presentation has been shown.
     shown: usize,
     presentation: Option<Presentation>,
+    /// The count of art files at hand ([`crate::bundled::arrivals`]) when a frame last took up
+    /// nothing of the art still to come (#1470): the next frame waits for another to arrive.
+    waited_at: Option<usize>,
 }
 
 /// What the warm-up does next. Everything before the frames is one call of
@@ -266,6 +292,8 @@ impl PageWorld {
             self.zone = Some(Zone {
                 viewer: snapshot.viewer_id,
                 presentation,
+                viewer_wait: None,
+                given_back: crate::bundled::given_back(),
             });
             self.left_frame();
         }
@@ -292,6 +320,7 @@ impl PageWorld {
             projection: None,
             shown: 0,
             presentation: None,
+            waited_at: None,
         });
     }
 
@@ -417,8 +446,15 @@ impl PageWorld {
         if warm.step != WarmStep::Frames {
             return;
         }
-        let began = Instant::now();
         let all = projection.entities.len();
+        // Every unit is shown and the last frame took up none of the art still to come
+        // (#1470): nothing changes until the page hands over another file.
+        let arrived = crate::bundled::arrivals();
+        if warm.shown >= all && warm.waited_at == Some(arrived) {
+            return;
+        }
+        let began = Instant::now();
+        let pending = presentation.pending_art();
         if warm.shown < all {
             warm.shown += 1;
             // Each prefix is a later tick of the same view, so the presentation takes it.
@@ -436,11 +472,18 @@ impl PageWorld {
         );
         let frame = presentation.frame(&scene.world, began, view);
         let uploaded = state.frame.preload(&frame, Instant::now() + UPLOAD_SLICE);
+        // Done once the units' own art arrived and is uploaded too: until then each is the
+        // missing, as it would be on entering.
+        let waiting = presentation.pending_art();
         if uploaded && warm.shown >= all {
-            warm.step = WarmStep::Done;
-            warm.presentation = None;
-            warm.projection = None;
-            self.status.warm.state = 2;
+            if waiting == 0 {
+                warm.step = WarmStep::Done;
+                warm.presentation = None;
+                warm.projection = None;
+                self.status.warm.state = 2;
+            } else if waiting == pending {
+                warm.waited_at = Some(arrived);
+            }
         }
         Self::warmed(&mut self.status.warm, began);
     }
@@ -521,6 +564,17 @@ impl PageWorld {
     #[must_use]
     pub const fn status(&self) -> &PageStatus {
         &self.status
+    }
+
+    /// How many pieces of unit art the entered zone (or the warm-up) still waits for (#1470):
+    /// kinds not decoded and units not drawn yet. For the page's report, not a frame.
+    #[must_use]
+    pub fn pending_art(&self) -> usize {
+        self.zone
+            .as_ref()
+            .map(|zone| &zone.presentation)
+            .or_else(|| self.warm.as_ref()?.presentation.as_ref())
+            .map_or(0, Presentation::pending_art)
     }
 
     /// The unit or door under `pixel` (physical pixels from the canvas's top left) in the last
@@ -630,7 +684,10 @@ impl App for PageWorld {
         let frame = zone.presentation.frame(&scene.world, begin, view);
         let built = Instant::now();
         if !state.resident {
-            state.resident = state.frame.preload(&frame, built + UPLOAD_SLICE);
+            // Uploaded, and the viewer's own figure with it: its art is asked for by these
+            // frames and uploaded as it arrives.
+            state.resident =
+                state.frame.preload(&frame, built + UPLOAD_SLICE) && !zone.waits_for_viewer(built);
             self.status.resident = state.resident;
             let entry = &mut self.status.entry;
             entry.upload_build_ms += (built - begin).as_secs_f64() * 1e3;

@@ -15,7 +15,10 @@ renderer preference (`?renderer=`), with and without a WebGPU adapter:
 - forced WebGPU without an adapter asks, and Play with WebGL 2 enters the world on WebGL 2;
 - a lost and restored WebGL context draws again;
 - left on the character screen, the WebGPU world is prepared there and Enter World waits for none
-  of it (#1455).
+  of it (#1455);
+- the WebGPU world is entered on the static world's files alone: with the units' art held back on
+  the network no figure is drawn, a failed file is asked for again, and released they are drawn
+  in their own art (#1470).
 
 Each test saves a screenshot, and `summary.json` holds every test's graphics report (backend,
 attempts, the WebGPU world's draws and frame times) in `artifacts/graphics-backends/`.
@@ -82,11 +85,12 @@ class GraphicsBackends(unittest.TestCase):
         cls.server.server_close()
         (ARTIFACTS / "summary.json").write_text(json.dumps(cls.summary, indent=2) + "\n")
 
-    def open(self, renderer: str | None, webgpu: bool):
-        """A page at `?debug&renderer=`, in a Chromium with or without a WebGPU adapter."""
+    def open(self, renderer: str | None, webgpu: bool, service_worker: bool = True):
+        """A page at `?debug&renderer=`, in a Chromium with or without a WebGPU adapter. Without the
+        service worker every request is the page's own, which a test can hold back or fail."""
         browser = self.playwright.chromium.launch(args=WEBGPU_ARGS if webgpu else WEBGL_ARGS)
         self.addCleanup(browser.close)
-        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        page = browser.new_page(viewport={"width": 1280, "height": 720}, service_workers="allow" if service_worker else "block")
         self.errors: list[str] = []
         page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.requests: list[str] = []
@@ -242,6 +246,53 @@ class GraphicsBackends(unittest.TestCase):
         self.assertLess(entry["presentationMs"] + entry["uploadBuildMs"] + entry["uploadMs"], 1000)
         self.summary["webgpu-warmed-entry"] = {**report, "enterWorldSeconds": round(waited, 2)}
         self.assertEqual((report["gpu"]["frameErrors"], report["gpu"]["gpuErrors"]), (0, 0))
+
+    def test_webgpu_enters_on_the_static_world_and_takes_up_unit_art_as_it_arrives(self):
+        """Streamed unit art (#1470): Enter World waits for the static world's files alone, and the world
+        then for the viewer's own figure. With the units' files held back on the network no figure is
+        drawn and none has a stand-in; one request fails, which ends the wait for the viewer's figure,
+        and is asked for again; released, every unit is drawn in its own art."""
+        page = self.open("webgpu", webgpu=True, service_worker=False)
+        button = page.get_by_role("button", name=re.compile("^Enter World"))
+        expect(button).to_be_enabled(timeout=ENTRY_SECONDS * 1000)
+        essential = page.evaluate(f"{GRAPHICS}.bundles")
+        self.assertEqual(essential["loaded"], essential["total"], "Enter World waited for the static world's files")
+        # From here on the units' art is held back: the first file asked for fails, the others wait.
+        hold = {"released": False, "victim": None, "held": []}
+
+        def unit_art(route):
+            url = route.request.url
+            if hold["released"]:
+                route.continue_()
+            elif hold["victim"] in (None, url):
+                hold["victim"] = url
+                route.abort()
+            else:
+                hold["held"].append(route)
+
+        page.route(re.compile(r"/(characters|scenery/greyhaven\.(wildlife|farm-animals|ambient-animals))/"), unit_art)
+        button.click()
+        # The static world is uploaded, but the world is not shown without the viewer's figure until
+        # the page gives the failed file back.
+        page.wait_for_function(f"{GRAPHICS}.bundles.unavailable > 0", timeout=ENTRY_SECONDS * 1000)
+        page.wait_for_function(f"{GRAPHICS}.worldState === 'drawing'", timeout=ENTRY_SECONDS * 1000)
+        waiting = self.finish(page, "webgpu-awaiting-art")
+        self.assertGreater(waiting["gpu"]["pendingArt"], 0, "Units wait for their art, undrawn")
+        self.assertLess(waiting["bundles"]["arrived"], waiting["bundles"]["asked"])
+        self.assertGreater(waiting["gpu"]["draws"], 100, "The world is drawn meanwhile")
+        self.walk(page)
+
+        hold["released"] = True
+        for route in hold["held"]:
+            route.continue_()
+        page.wait_for_function(f"{GRAPHICS}.gpu.pendingArt === 0", timeout=ENTRY_SECONDS * 1000)
+        report = self.finish(page, "webgpu-streamed-art")
+        self.assertGreaterEqual(report["bundles"]["unavailable"], 1, "The failed file was given back")
+        self.assertEqual(report["bundles"]["arrived"], report["bundles"]["asked"] - report["bundles"]["unavailable"])
+        self.assertLess(report["bundles"]["essentialBytes"], report["bundles"]["bytes"])
+        self.assertEqual((report["gpu"]["frameErrors"], report["gpu"]["gpuErrors"]), (0, 0))
+        self.assertTrue(any(hold["victim"] == url for url in self.requests[self.requests.index(hold["victim"]) + 1:]),
+                        "The failed file was requested again")
 
     def test_auto_falls_back_to_webgl2_without_an_adapter(self):
         page = self.open("auto", webgpu=False)

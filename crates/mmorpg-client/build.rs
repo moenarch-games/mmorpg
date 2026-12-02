@@ -91,9 +91,78 @@ fn provided() -> bool {
         && env::var(EMBED_BUNDLES).as_deref() != Ok("1")
 }
 
-/// The site paths (under `web/public/`) of every bundle file [`write`] listed, for
-/// `bundle_urls.rs`.
-static SITE_PATHS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// The site paths (under `web/public/`) of every bundle file [`write`] listed, each with whether
+/// its bundle is essential, for `bundle_urls.rs`.
+static SITE_PATHS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether a page holds a bundle's files before it starts a world (#1470,
+/// `crate::bundled::Art`): the static world's bundles are essential; a bundle of unit art is
+/// optional, and the page fetches a file of it only when the presentation asks.
+enum Art {
+    Essential,
+    Optional {
+        /// Each entry's glTF path with the bundle paths decoding it reads.
+        closures: Vec<(String, Vec<String>)>,
+        /// The bundle paths read without asking per entry, once the base was asked for.
+        base: Vec<String>,
+    },
+}
+
+/// A figure's art (`imported::Figure`, with the `equipment`): optional, each entry with its
+/// files and textures. Its base is what the humanoid code reads without asking per entry: every
+/// listed file but those only an outfit variant of the figure reads, which the residents and
+/// class outfits ask for one by one, and but the one-file clip library where the clip families
+/// replace it.
+fn figure_art(figure: &Downloads, equipment: &Downloads, files: &[String]) -> Art {
+    let closure = |source: &Downloads, entry: &serde_json::Value| -> Vec<String> {
+        ["files", "textures"]
+            .iter()
+            .flat_map(|list| entry[*list].as_array().into_iter().flatten())
+            .filter_map(serde_json::Value::as_str)
+            .map(|name| format!("{}/{name}", source.directory))
+            .collect()
+    };
+    let variant = |entry: &serde_json::Value| {
+        entry["key"] == figure.directory.as_str() && entry["variant"] != "default"
+    };
+    let mut closures = Vec::new();
+    let mut kept = std::collections::BTreeSet::new();
+    let mut variants = std::collections::BTreeSet::new();
+    for (source, entry) in figure
+        .entries
+        .iter()
+        .map(|entry| (figure, entry))
+        .chain(equipment.entries.iter().map(|entry| (equipment, entry)))
+    {
+        let files = closure(source, entry);
+        if std::ptr::eq(source, figure) && variant(entry) {
+            variants.extend(files.iter().cloned());
+        } else {
+            kept.extend(files.iter().cloned());
+        }
+        closures.push((source.file(entry, ".gltf"), files));
+    }
+    let whole_clips: std::collections::BTreeSet<String> = if figure.families.is_empty() {
+        std::collections::BTreeSet::new()
+    } else {
+        figure
+            .entries
+            .iter()
+            .filter_map(|entry| entry["clips"].as_str())
+            .map(|name| format!("{}/{name}", figure.directory))
+            .collect()
+    };
+    let base: std::collections::BTreeSet<String> = files
+        .iter()
+        .filter(|file| !whole_clips.contains(*file))
+        .filter(|file| kept.contains(*file) || !variants.contains(*file))
+        .cloned()
+        .collect();
+    Art::Optional {
+        closures,
+        base: base.into_iter().collect(),
+    }
+}
 
 fn main() {
     println!("cargo:rerun-if-env-changed={EMBED_BUNDLES}");
@@ -173,12 +242,14 @@ fn main() {
     }
     code.push_str("];\n");
     let files = [male.files(), equipment.files()].concat();
-    write("ranger_bundle.rs", &characters, code, files);
+    let art = figure_art(&male, &equipment, &files);
+    write("ranger_bundle.rs", &characters, code, files, art);
     // The female figure (#493): Tanner Hilda Brook's outfit, armour and hair.
     let female = Downloads::read(&characters, FEMALE);
     let (code, _) = figure(&female, &equipment);
     let files = [female.files(), equipment.files()].concat();
-    write("ranger_female_bundle.rs", &characters, code, files);
+    let art = figure_art(&female, &equipment, &files);
+    write("ranger_female_bundle.rs", &characters, code, files, art);
     // The Redbrand faction kit (#675): every entry and its descriptor. Optional: without it the
     // bandits keep the soldier's outfit.
     optional_kit(
@@ -242,21 +313,21 @@ fn main() {
     // The cat is installed separately and may be received from the host (#733).
     // The binary holds none of its bytes and no identity of the rolling release (#1158): a
     // guest takes whatever closure the host declares, verified file by file.
-    static_bundle(
+    unit_bundle(
         "ambient_bundle.rs",
         &manifest_dir.join("../../web/public/scenery/greyhaven.ambient-animals"),
         Some(&["greyhaven.ambient.dog", "greyhaven.ambient.rodent"]),
         false,
     );
     // Greyhaven's farm animals (#849), every one.
-    static_bundle(
+    unit_bundle(
         "farm_bundle.rs",
         &manifest_dir.join("../../web/public/scenery/greyhaven.farm-animals"),
         None,
         false,
     );
     // Greyhaven's wildlife (#857), every one.
-    static_bundle(
+    unit_bundle(
         "wild_bundle.rs",
         &manifest_dir.join("../../web/public/scenery/greyhaven.wildlife"),
         None,
@@ -338,11 +409,17 @@ fn main() {
 /// Writes `OUT_DIR/bundle_urls.rs`: every site path [`write`] listed, once each, for the page to
 /// fetch when the files are [`provided`]; empty otherwise.
 fn write_site_paths() {
-    let mut paths = std::mem::take(&mut *SITE_PATHS.lock().expect("one thread"));
-    paths.sort();
-    paths.dedup();
+    // A file an essential bundle lists is essential, whatever else lists it too.
+    let mut paths = std::collections::BTreeMap::new();
+    for (path, essential) in std::mem::take(&mut *SITE_PATHS.lock().expect("one thread")) {
+        *paths.entry(path).or_insert(false) |= essential;
+    }
     let mut code = String::from("pub const SITE_PATHS: &[&str] = &[\n");
-    for path in &paths {
+    for path in paths.keys() {
+        code.push_str(&format!("    {path:?},\n"));
+    }
+    code.push_str("];\npub const ESSENTIAL: &[&str] = &[\n");
+    for (path, _) in paths.iter().filter(|(_, essential)| **essential) {
         code.push_str(&format!("    {path:?},\n"));
     }
     code.push_str("];\n");
@@ -428,6 +505,10 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
              pub const HEAD_SKIN: &str = \"\";\npub const COMPLEXION: &str = \"\";\n"
                 .into(),
             Vec::new(),
+            Art::Optional {
+                closures: Vec::new(),
+                base: Vec::new(),
+            },
         );
         return;
     }
@@ -449,7 +530,7 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
     let head_skin = body.entry("skin.head", "default");
     // The complexion's irises and overlays (#1372), when the body publishes them.
     let complexion = body.entry("skin.complexion", "default");
-    let files = std::iter::once(entry)
+    let files: Vec<String> = std::iter::once(entry)
         .chain(hair.iter().copied())
         .chain(head_skin)
         .chain(complexion)
@@ -462,6 +543,11 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
         .filter(|name| !name.ends_with(".json"))
         .map(|name| format!("{key}/{name}"))
         .collect();
+    // A player's body is read whole once a player needs it (#1470): its entries share one base.
+    let art = Art::Optional {
+        closures: Vec::new(),
+        base: files.clone(),
+    };
     let path = body.gltf(key, "default");
     let hair: String = hair
         .iter()
@@ -492,6 +578,7 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
             complexion.map_or_else(String::new, |_| body.gltf("skin.complexion", "default")),
         ),
         files,
+        art,
     );
 }
 
@@ -503,7 +590,7 @@ fn optional_kit(characters: &Path, directory: &str, name: &str, module: &str, ab
     let bundle = format!("{module}_bundle.rs");
     let description = format!("{module}_descriptor.rs");
     if kit.join("manifest.json").is_file() {
-        static_bundle(&bundle, &kit, None, true);
+        unit_bundle(&bundle, &kit, None, true);
         descriptor(&kit, name, &description);
         return;
     }
@@ -516,6 +603,10 @@ fn optional_kit(characters: &Path, directory: &str, name: &str, module: &str, ab
         &kit,
         "pub const ENTRIES: &[(&str, &str)] = &[];\n".into(),
         Vec::new(),
+        Art::Optional {
+            closures: Vec::new(),
+            base: Vec::new(),
+        },
     );
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it"));
     fs::write(
@@ -581,6 +672,11 @@ fn sound_bundle(bundle: &Path) {
         bundle,
         format!("pub const MANIFEST: &str = {sounds:?};\n"),
         files,
+        // The native client's sound: a page plays its own and never asks for these (#1470).
+        Art::Optional {
+            closures: Vec::new(),
+            base: Vec::new(),
+        },
     );
 }
 
@@ -746,12 +842,23 @@ fn figure(figure: &Downloads, equipment: &Downloads) -> (String, String) {
 /// their `FILES`. With `variants`, every other variant of an entry is drawn too, keyed
 /// `<key>/<variant>`.
 fn static_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool) {
+    listed_bundle(name, bundle, keys, variants, false);
+}
+
+/// [`static_bundle`] for unit art (#1470): a bundle whose entries the presentation asks a page
+/// for one by one, each with its own files ([`Art::Optional`]).
+fn unit_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool) {
+    listed_bundle(name, bundle, keys, variants, true);
+}
+
+fn listed_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: bool, unit: bool) {
     for watched in ["RELEASE", "export.ref.json", "manifest.json"] {
         println!("cargo:rerun-if-changed={}", bundle.join(watched).display());
     }
     let manifest = manifest(bundle);
     let mut code = String::from("pub const ENTRIES: &[(&str, &str)] = &[\n");
     let mut files = Vec::new();
+    let mut closures = Vec::new();
     let assets = manifest["assets"].as_array().expect("bundle assets");
     let entries: Vec<&serde_json::Value> = match keys {
         // The listed keys (with every level when `variants`).
@@ -781,23 +888,34 @@ fn static_bundle(name: &str, bundle: &Path, keys: Option<&[&str]>, variants: boo
         };
         let path = entry["path"].as_str().expect("the entry names its glTF");
         code.push_str(&format!("    ({key:?}, {path:?}),\n"));
-        files.push(path.to_owned());
+        let mut closure = vec![path.to_owned()];
         for resource in entry["resources"].as_array().into_iter().flatten() {
-            files.push(
+            closure.push(
                 resource["path"]
                     .as_str()
                     .expect("a resource path")
                     .to_owned(),
             );
         }
+        files.extend(closure.iter().cloned());
+        closures.push((path.to_owned(), closure));
     }
     code.push_str("];\n");
-    write(name, bundle, code, files);
+    let art = if unit {
+        Art::Optional {
+            closures,
+            base: Vec::new(),
+        }
+    } else {
+        Art::Essential
+    };
+    write(name, bundle, code, files, art);
 }
 
-/// Appends `files()` (every bundle file, `crate::bundled::Files`) to `code` and writes it to
-/// `OUT_DIR/name`: the files embedded when [`embed`], otherwise read on its first call.
-fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>) {
+/// Appends `files()` (every bundle file, `crate::bundled::Files`) and the bundle's `ART`
+/// (`crate::bundled::Art`) to `code` and writes it to `OUT_DIR/name`: the files embedded when
+/// [`embed`], handed over by the page when [`provided`], otherwise read on its first call.
+fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>, art: Art) {
     files.sort();
     files.dedup();
     let embed = embed();
@@ -806,10 +924,13 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>) {
         .join("../../web/public")
         .canonicalize()
         .expect("web/public exists");
+    let essential = matches!(art, Art::Essential);
     code.push_str(if embed {
-        "const FILES: crate::bundled::Files = &[\n"
+        "const FILES: crate::bundled::Held = &[\n"
+    } else if provided {
+        "const PATHS: &[(&str, &str)] = &[\n"
     } else {
-        "static FILES: std::sync::OnceLock<crate::bundled::Files> = std::sync::OnceLock::new();\n\
+        "static FILES: std::sync::OnceLock<crate::bundled::Held> = std::sync::OnceLock::new();\n\
          const PATHS: &[(&str, &str)] = &[\n"
     });
     for file in &files {
@@ -826,22 +947,39 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>) {
                 .to_str()
                 .expect("bundle paths are UTF-8")
                 .replace('\\', "/");
-            SITE_PATHS.lock().expect("one thread").push(site.clone());
+            SITE_PATHS
+                .lock()
+                .expect("one thread")
+                .push((site.clone(), essential));
             format!("    ({file:?}, {site:?}),\n")
         } else {
             format!("    ({file:?}, {absolute:?}),\n")
         });
     }
     code.push_str("];\n");
+    match art {
+        Art::Essential => {
+            code.push_str("const ART: crate::bundled::Art = crate::bundled::Art::ESSENTIAL;\n")
+        }
+        Art::Optional { closures, base } => {
+            code.push_str(
+                "const ART: crate::bundled::Art = crate::bundled::Art {\n    optional: true,\n    closures: &[\n",
+            );
+            for (entry, closure) in closures {
+                code.push_str(&format!("        ({entry:?}, &{closure:?}),\n"));
+            }
+            code.push_str(&format!("    ],\n    base: &{base:?},\n}};\n"));
+        }
+    }
     code.push_str(if embed {
         "/// Every bundle file by its bundle path, embedded.\n\
-         pub fn files() -> crate::bundled::Files {\n    FILES\n}\n"
+         pub fn files() -> crate::bundled::Files {\n    crate::bundled::Files::held(FILES, &ART)\n}\n"
     } else if provided {
-        "/// Every bundle file by its bundle path, as the page handed them over.\n\
-         pub fn files() -> crate::bundled::Files {\n    FILES.get_or_init(|| crate::bundled::provided(PATHS))\n}\n"
+        "/// Every bundle file by its bundle path, as the page hands them over.\n\
+         pub fn files() -> crate::bundled::Files {\n    crate::bundled::Files::site(PATHS, &ART)\n}\n"
     } else {
         "/// Every bundle file by its bundle path, read from `web/public/` on the first call.\n\
-         pub fn files() -> crate::bundled::Files {\n    FILES.get_or_init(|| crate::bundled::read(PATHS))\n}\n"
+         pub fn files() -> crate::bundled::Files {\n    crate::bundled::Files::held(FILES.get_or_init(|| crate::bundled::read(PATHS)), &ART)\n}\n"
     });
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it")).join(name);
     fs::write(out, code).expect("OUT_DIR is writable");

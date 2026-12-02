@@ -3,9 +3,10 @@ import { ingestedProjection, type ProjectionView } from "../replication";
 import type { GraphicsPreferences } from "../settings/preferences";
 
 import type { WorldRenderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js";
+import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
-export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "bundlePaths" | "provideBundleFile" | "carriesContent"> & {
+export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles"> & ArtModule & {
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
@@ -27,16 +28,16 @@ export type GpuWorldState = "empty" | "uploading" | "drawing" | "recovering" | "
 
 const STATES: readonly GpuWorldState[] = ["empty", "uploading", "drawing", "recovering", "failed"];
 
-/** Bundle files fetched at once; the browser queues the rest of a host's requests anyway. */
-const FETCHES = 8;
-/** Tries per bundle file: a dropped connection is retried, a missing file is not. */
-const FETCH_TRIES = 3;
+/** How often the module is asked which unit art it wants (#1470): a cheap call, off the frame's path. */
+const ART_POLL_MS = 100;
 
 /** The renderer's counters (`WorldRenderer.report`), for the debug report and acceptance scripts. */
 export type GpuWorldReport = {
   state: number; generation: number; frames: number; draws: number; shadowDraws: number; triangles: number; shadowTriangles: number;
   buildMs: number; renderMs: number; frameErrors: number; lastFrameError: string | null; gpuErrors: number; lastGpuError: string | null;
   lost: string | null; failed: string | null;
+  /** Unit art still to come (#1470): the kinds the projection shows that are not decoded, and the units not drawn yet. */
+  pendingArt: number;
   /** Main-thread milliseconds of entering the zone, by step, and of the warm-up before it (#1455). */
   entry: {
     sceneryMs: number; sceneMs: number; presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;
@@ -54,24 +55,8 @@ function whenIdle(piece: () => void): void {
   }
 }
 
-/** How far the presentation's bundle files are: `failed` names the first one that could not be fetched. */
-export type BundleProgress = { loaded: number; total: number; bytes: number; failed: string | null };
-
-async function fetchFile(url: string): Promise<Uint8Array> {
-  let last: unknown = null;
-  for (let attempt = 0; attempt < FETCH_TRIES; attempt += 1) {
-    try {
-      const response = await fetch(url);
-      if (response.ok) { return new Uint8Array(await response.arrayBuffer()); }
-      // A missing or refused file stays that way: only a failed request or a server error is tried again.
-      last = new Error(`${response.status} ${response.statusText}`);
-      if (response.status < 500) { break; }
-    } catch (error) {
-      last = error;
-    }
-  }
-  throw new Error(`${url}: ${last instanceof Error ? last.message : String(last)}`);
-}
+/** How far the presentation's art files are (`GpuArt`): the essential ones a world waits for, and those asked for since. */
+export type BundleProgress = ArtProgress;
 
 /**
  * Greyhaven drawn on WebGPU (#1382): the native client's presentation on render-engine, compiled to WASM
@@ -79,17 +64,18 @@ async function fetchFile(url: string): Promise<Uint8Array> {
  * sound; this draws the projections the source decoded from the camera the page computed, and answers what is under a
  * point. It decides nothing about the game.
  *
- * The module is fetched only here, so a page on WebGL 2 never downloads it. Its bundle files (the same ones the three.js
- * client reads from the site) are fetched in the background from the start and handed over; a world can be entered once
- * `bundles` resolved.
+ * The module is fetched only here, so a page on WebGL 2 never downloads it. Its art files are the ones the three.js
+ * client reads from the site (`GpuArt`, #1470): the static world's are fetched in the background from the start, and a
+ * world can be entered once `bundles` resolved; a unit's are fetched when the module asks for them, the unit not drawn
+ * meanwhile.
  */
 export class GpuWorld {
   readonly #module: GpuModule;
-  readonly #base: string;
   #renderer: Renderer;
   #canvas: HTMLCanvasElement;
-  #progress: BundleProgress;
-  #onProgress: (() => void) | null = null;
+  readonly #art: GpuArt;
+  /** The timer that takes up the unit art the module asks for; started with the first warm-up or projection. */
+  #artPoll: ReturnType<typeof setInterval> | null = null;
   /** The last projection pushed, by identity: a paused source hands the same one over every frame. */
   #pushed: ProjectionView | null = null;
   /** A warm-up was asked of this renderer. */
@@ -97,7 +83,7 @@ export class GpuWorld {
   /** The interaction the renderer was last told. */
   #lootWindow = false;
   #npc: number | null = null;
-  /** Resolves once every bundle file is handed over; rejects with the first that could not be fetched. */
+  /** Resolves once every essential art file is handed over; rejects with the first that could not be fetched. */
   readonly bundles: Promise<void>;
 
   /** Over a started renderer of `module`; `start` is the page's way in, and tests hand in stand-ins. */
@@ -105,12 +91,16 @@ export class GpuWorld {
     this.#module = module;
     this.#renderer = renderer;
     this.#canvas = canvas;
-    this.#base = base;
-    const paths = module.bundlePaths();
-    this.#progress = { loaded: 0, total: paths.length, bytes: 0, failed: null };
-    this.bundles = this.#fetchBundles(paths);
-    // Awaited where a world is entered; a failure before that must not be an unhandled rejection.
-    this.bundles.catch(() => undefined);
+    this.#art = new GpuArt(module, base);
+    this.bundles = this.#art.essential;
+  }
+
+  /** Starts taking up the unit art the module asks for: from the first warm-up or projection on, something may. */
+  #watchArt(): void {
+    if (this.#artPoll !== null) { return; }
+    this.#artPoll = setInterval(() => { this.#art.collect(); }, ART_POLL_MS);
+    // Never what keeps a script or a test alive.
+    (this.#artPoll as { unref?: () => void }).unref?.();
   }
 
   /** A canvas for the WebGPU world, behind `before` (the page's own canvas, which keeps the pointer). */
@@ -139,33 +129,12 @@ export class GpuWorld {
     }
   }
 
-  async #fetchBundles(paths: readonly string[]): Promise<void> {
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < paths.length && !this.#progress.failed) {
-        const path = paths[next]!;
-        next += 1;
-        try {
-          const bytes = await fetchFile(`${this.#base}${path}`);
-          this.#module.provideBundleFile(path, bytes);
-          this.#progress.loaded += 1;
-          this.#progress.bytes += bytes.byteLength;
-        } catch (error) {
-          this.#progress.failed ??= error instanceof Error ? error.message : String(error);
-        }
-        this.#onProgress?.();
-      }
-    };
-    await Promise.all(Array.from({ length: FETCHES }, worker));
-    if (this.#progress.failed) { throw new Error(`A world art file could not be fetched (${this.#progress.failed}).`); }
-  }
-
   get bundleProgress(): Readonly<BundleProgress> {
-    return this.#progress;
+    return this.#art.progress;
   }
 
   set onBundleProgress(callback: (() => void) | null) {
-    this.#onProgress = callback;
+    this.#art.onProgress = callback;
   }
 
   /** The WebGPU canvas, shown while a world is drawn on it. */
@@ -184,6 +153,7 @@ export class GpuWorld {
    */
   push(projection: ProjectionView): boolean {
     if (projection === this.#pushed) { return false; }
+    this.#watchArt();
     const ingested = ingestedProjection(projection);
     if (!ingested) { throw new Error("The projection was not ingested by a session."); }
     const bytes = ingested.store.encoded(ingested.id);
@@ -209,6 +179,7 @@ export class GpuWorld {
   warm(zone: number, classId: number, sex: number): void {
     if (this.#warmed) { return; }
     this.#warmed = true;
+    this.#watchArt();
     const renderer = this.#renderer;
     void this.bundles.then(() => {
       renderer.warm(zone, classId, sex);
@@ -232,6 +203,8 @@ export class GpuWorld {
   leave(): void {
     this.#forget();
     this.#renderer.leave();
+    // What its units still waited for is asked for again if another world shows them.
+    this.#art.drop();
   }
 
   /** The next zone's presentation starts without a projection or an interaction. */
@@ -296,6 +269,11 @@ export class GpuWorld {
     return JSON.parse(this.#renderer.report()) as GpuWorldReport;
   }
 
+  /** The art files the module read so far, as site paths: what its entries and frames needed. */
+  filesRead(): string[] {
+    return this.#module.readBundleFiles();
+  }
+
   /** Loses the device as a GPU reset would; the renderer recovers onto a new one. For acceptance scripts. */
   loseDevice(): void {
     this.#renderer.loseDevice();
@@ -325,6 +303,9 @@ export class GpuWorld {
 
   /** Stops drawing and releases the device and the canvas. */
   stop(): void {
+    if (this.#artPoll !== null) { clearInterval(this.#artPoll); }
+    this.#artPoll = null;
+    this.#art.stop();
     this.#renderer.stop();
     this.#renderer.free();
     this.#canvas.remove();
