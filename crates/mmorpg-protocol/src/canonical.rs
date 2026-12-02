@@ -1213,13 +1213,23 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let character = crate::character::decode_optional_character(payload, offset)?;
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
-            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreRare => {
+            crate::upgrade::Layout::Current => {
                 crate::character::decode_appearance(payload, offset)?
             }
-            // Before #1373 the look ended at the face: clean-shaven, brows in the hair colour.
-            crate::upgrade::Layout::PreFacialHair => {
-                crate::character::decode_appearance_before_facial_hair(payload, offset)?
+            // Before #1372 the look ended at the facial hair: the default skin tone and face.
+            crate::upgrade::Layout::PreFaceDetail | crate::upgrade::Layout::PreRare => {
+                crate::character::decode_appearance_in(
+                    payload,
+                    offset,
+                    crate::character::LookLayout::PreFaceDetail,
+                )?
             }
+            // Before #1373 the look ended at the face: clean-shaven, brows in the hair colour.
+            crate::upgrade::Layout::PreFacialHair => crate::character::decode_appearance_in(
+                payload,
+                offset,
+                crate::character::LookLayout::PreFacialHair,
+            )?,
             // Before #1371 a player kept its physique alone: the default look.
             crate::upgrade::Layout::PreAppearance => mmorpg_core::Appearance {
                 physique: crate::character::decode_physique(payload, offset)?,
@@ -1227,7 +1237,9 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             },
         };
         let rares = match layout {
-            crate::upgrade::Layout::Current => crate::wire::decode_rares(payload, offset)?,
+            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFaceDetail => {
+                crate::wire::decode_rares(payload, offset)?
+            }
             // Before #1388 no player had recorded a rare.
             crate::upgrade::Layout::PreRare
             | crate::upgrade::Layout::PreFacialHair
@@ -3531,6 +3543,16 @@ pub(crate) mod tests {
                         face: mmorpg_core::Face::from_codes([2, 1, 0, 1]).unwrap(),
                         facial_hair: mmorpg_core::FacialHair::Walrus,
                         facial_hair_colour: Some(mmorpg_core::HairColour::Grey),
+                        // A nondefault skin and face detail (#1372).
+                        skin_tone: 230,
+                        detail: mmorpg_core::FaceDetail {
+                            controls: std::array::from_fn(|i| {
+                                u8::try_from(255 - i * 9).unwrap_or(0)
+                            }),
+                            iris: mmorpg_core::Iris::Blue,
+                            age: mmorpg_core::Age::Old,
+                            marks: [0, 255, 0, 128, 64, 0],
+                        },
                     },
                 },
                 CanonicalPlayerSnapshot {

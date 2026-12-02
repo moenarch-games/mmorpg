@@ -1719,7 +1719,7 @@ export class WorldView {
       loadout: look.classId ? CLASS_LOADOUTS[look.classId] : null, resident: null, figure: null, variety: null,
       outfit: look.classId ? { preset: `class.${look.classId}`, replaced: [], drops: [] } : null, headwear: true, swing: null, chains: null,
       placements: carriedItems(look.classId ? CLASS_LOADOUTS[look.classId] : null, false), bowDraw: 0, channel: null,
-    }], { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, sex: look.sex });
+    }], { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex });
     const { roots, changed } = this.#models.roots();
     if (this.#previewPrepared === "no") {
       this.#previewPrepared = "pending";
@@ -2223,7 +2223,7 @@ export class WorldView {
     frame.others = others;
     this.#lastProjectedUnits = projected;
     // The posed casters' spell origins: the next frames' beams leave the staff's head from there (#612).
-    units.setChannelOrigins(this.#models.update(presented.imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, sex: look.sex }));
+    units.setChannelOrigins(this.#models.update(presented.imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex }));
     const intensity = animate ? "strong" : "subtle";
     this.#impacts.preload(intensity);
     for (const cue of units.takeImpacts()) {

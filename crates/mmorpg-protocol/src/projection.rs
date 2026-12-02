@@ -722,10 +722,13 @@ fn decode_projection(
     let party = sheet_bytes(Sheet::Party)
         .map(|received| crate::party::decode_party_state(&received.bytes))
         .transpose()?;
-    let looks = sheet_bytes(Sheet::Looks)
+    let mut looks = sheet_bytes(Sheet::Looks)
         .map(|received| crate::sheet::decode_looks_sheet(&received.bytes))
         .transpose()?
         .unwrap_or_default();
+    if let Some(received) = sheet_bytes(Sheet::Faces) {
+        crate::sheet::apply_faces_sheet(&received.bytes, &mut looks)?;
+    }
     let abilities = if !inconsistent {
         abilities
     } else if current[Sheet::Abilities.index()] {
@@ -1047,6 +1050,16 @@ pub(crate) mod tests {
                     morphs: [200, 128, 90, 255],
                     facial_hair: mmorpg_core::FacialHair::Goatee,
                     facial_hair_colour: Some(mmorpg_core::HairColour::Black),
+                    // Its skin tone and face detail (#1372).
+                    skin_tone: 170,
+                    detail: mmorpg_core::FaceDetail {
+                        controls: std::array::from_fn(|i| {
+                            u8::try_from(i * 10 + 5).unwrap_or(u8::MAX)
+                        }),
+                        iris: mmorpg_core::Iris::Green,
+                        age: mmorpg_core::Age::Weathered,
+                        marks: [200, 0, 90, 0, 0, 255],
+                    },
                 },
             }],
             raid: Some(mmorpg_core::RaidView {
@@ -1600,8 +1613,11 @@ pub(crate) mod tests {
     const WAYSTONES: usize = WORLD + WORLD_BYTES;
     /// The looks sheet (#1371): the viewer's look.
     const LOOKS: usize = WAYSTONES + 2 + 2 + 2;
-    const LOOKS_BYTES: usize = 1 + 11;
-    const SHEETS_END: usize = LOOKS + LOOKS_BYTES;
+    const LOOKS_BYTES: usize = 1 + 12;
+    /// The faces sheet (#1372): the viewer's face detail.
+    const FACES: usize = LOOKS + LOOKS_BYTES;
+    const FACES_BYTES: usize = 1 + 4 + 1 + mmorpg_core::FACE_CONTROLS + mmorpg_core::MARKS;
+    const SHEETS_END: usize = FACES + FACES_BYTES;
     const SUMMONED: usize = 1 + 2 * SUMMONED_RECORD_BYTES;
     const TRAPS: usize = 1 + TRAP_RECORD_BYTES;
     const EVENTS: usize = SHEETS_END + SUMMONED + TRAPS;
@@ -1626,7 +1642,8 @@ pub(crate) mod tests {
         + 2
         + 2
         + 2
-        + LOOKS_BYTES;
+        + LOOKS_BYTES
+        + FACES_BYTES;
 
     #[test]
     fn player_snapshot_matches_the_shared_golden_fixture() {
@@ -1664,11 +1681,17 @@ pub(crate) mod tests {
             "the quest sheet follows the bag sheet"
         );
         assert_eq!(
-            encoded[LOOKS..SHEETS_END],
-            [1, 0, 0, 0, 7, 0x42, 0x25, 0x46, 200, 128, 90, 255],
-            "the looks sheet ends the sheets: long blond hair, a goatee in black, a narrow face, \
-             large eyes, full lips"
+            encoded[LOOKS..FACES],
+            [1, 0, 0, 0, 7, 0x42, 0x25, 0x46, 200, 128, 90, 255, 170],
+            "the looks sheet: long blond hair, a goatee in black, a narrow face, large eyes, full \
+             lips and a tan skin"
         );
+        assert_eq!(
+            encoded[FACES..FACES + 6],
+            [1, 0, 0, 0, 7, 0x44],
+            "the faces sheet ends the sheets: green eyes, weathered"
+        );
+        assert_eq!(encoded[SHEETS_END - 6..SHEETS_END], [200, 0, 90, 0, 0, 255]);
         assert_eq!(encoded[FIRST_ENTITY], 1, "the viewer's record leads");
         // Any other protocol ID is rejected, never reinterpreted.
         for at in 0..3 {
@@ -2103,7 +2126,7 @@ pub(crate) mod tests {
         let mut decoder = SnapshotDecoder::new();
         assert_eq!(decoder.revisions(), SheetRevisions::default());
         let full = pack_snapshot(&snapshot).unwrap();
-        assert_eq!(sheet_mask(&full.payload), 0b1_1100_1111);
+        assert_eq!(sheet_mask(&full.payload), 0b11_1100_1111);
         assert_eq!(decoder.decode(&full.payload).unwrap(), snapshot);
         let held = decoder.revisions();
         assert!(
@@ -2247,13 +2270,56 @@ pub(crate) mod tests {
         assert!(decode_snapshot(&bytes).is_err());
     }
 
+    /// The face detail travels in its own sheet beside the looks (#1372): only looks that carry
+    /// one are listed, an edit travels, and a detail back at the default clears the held one.
+    #[test]
+    fn face_details_travel_beside_the_looks() {
+        let faces = 1 << Sheet::Faces.index();
+        let mut snapshot = fixture_snapshot();
+        snapshot.looks.push(mmorpg_core::PlayerLook {
+            player: 9,
+            look: mmorpg_core::AppearanceView {
+                skin_tone: 250,
+                ..mmorpg_core::AppearanceView::DEFAULT
+            },
+        });
+        let mut decoder = SnapshotDecoder::new();
+        let full = pack_snapshot(&snapshot).unwrap();
+        assert_ne!(sheet_mask(&full.payload) & faces, 0);
+        assert_eq!(decoder.decode(&full.payload).unwrap().looks, snapshot.looks);
+        let held = decoder.revisions();
+        let quiet = pack_snapshot_acknowledged(&snapshot, held).unwrap();
+        assert_eq!(sheet_mask(&quiet.payload) & faces, 0, "no detail churn");
+
+        snapshot.looks[0].look.detail.controls[3] = 0;
+        let edited = pack_snapshot_acknowledged(&snapshot, held).unwrap();
+        assert_ne!(sheet_mask(&edited.payload) & faces, 0, "an edit travels");
+        assert_eq!(
+            decoder.decode(&edited.payload).unwrap().looks,
+            snapshot.looks
+        );
+
+        snapshot.looks[0].look.detail = mmorpg_core::FaceDetail::DEFAULT;
+        let plain = pack_snapshot_acknowledged(&snapshot, decoder.revisions()).unwrap();
+        assert_ne!(
+            sheet_mask(&plain.payload) & faces,
+            0,
+            "an empty sheet clears"
+        );
+        assert_eq!(
+            decoder.decode(&plain.payload).unwrap().looks,
+            snapshot.looks
+        );
+    }
+
     #[test]
     fn acknowledged_commands_carry_the_held_revisions() {
         // The party sheet is not held, so its revision stays out of the held mask (#897).
         let mut revisions = SheetRevisions::default();
-        for (sheet, revision) in Sheet::ALL
-            .into_iter()
-            .zip([1, 2, 3, 0xdead_beef, 0, 6, 7, 8, 9])
+        for (sheet, revision) in
+            Sheet::ALL
+                .into_iter()
+                .zip([1, 2, 3, 0xdead_beef, 0, 6, 7, 8, 9, 10])
         {
             revisions.set(sheet, revision);
         }

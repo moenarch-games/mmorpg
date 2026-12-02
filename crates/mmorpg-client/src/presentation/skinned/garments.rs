@@ -14,6 +14,7 @@ use super::{
 };
 use mmorpg_core::{ItemId, PlayerClass};
 use mmorpg_presentation::units::appearance::PlayerLook;
+use mmorpg_presentation::units::face;
 use mmorpg_presentation::units::garments::{
     self, AppearanceCache, Grouping, Library, SourcePrimitive, SourceScene, SourceTarget,
 };
@@ -63,6 +64,8 @@ struct Bundle {
     hair: &'static [(&'static str, &'static str)],
     /// The painted head skins' glTF path (#1373: the man's stubble), empty without them.
     head_skin: &'static str,
+    /// The complexion's glTF path (#1372: irises and overlays), empty without it.
+    complexion: &'static str,
     files: fn() -> crate::bundled::Files,
 }
 
@@ -74,6 +77,7 @@ const fn bundle(figure: Figure) -> Bundle {
             sockets: body_bundle::SOCKETS,
             hair: body_bundle::HAIR,
             head_skin: body_bundle::HEAD_SKIN,
+            complexion: body_bundle::COMPLEXION,
             files: body_bundle::files,
         },
         Figure::Female => Bundle {
@@ -82,6 +86,7 @@ const fn bundle(figure: Figure) -> Bundle {
             sockets: female_body_bundle::SOCKETS,
             hair: female_body_bundle::HAIR,
             head_skin: female_body_bundle::HEAD_SKIN,
+            complexion: female_body_bundle::COMPLEXION,
             files: female_body_bundle::files,
         },
     }
@@ -178,64 +183,118 @@ pub(in crate::presentation) fn tint_colour(figure: Figure, tint: &str) -> Option
         .map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap_or(1.) as f32))
 }
 
-/// The head material and base-colour image of `figure`'s painted stubble (#1373) in the shade
-/// `facial_tint` takes, on the skin its default entry wears; None for a body without head skins
-/// (the woman's) or when they are not embedded. Decoded once per body and shade.
-fn stubble(
+/// The base-colour image of material `name` in the embedded entry glTF `path` of `figure`'s body
+/// (its head skins or complexion), decoded once per process; None when the entry is not embedded
+/// or has no such textured material.
+fn material_image(
     figure: Figure,
-    facial_tint: &str,
-) -> Option<(&'static str, &'static gltf::image::Data)> {
+    path: &'static str,
+    name: &str,
+) -> Option<&'static gltf::image::Data> {
+    type Documents =
+        HashMap<&'static str, Option<&'static (gltf::Document, Vec<gltf::buffer::Data>)>>;
     type Images = HashMap<(Figure, String), Option<&'static gltf::image::Data>>;
+    static DOCUMENTS: OnceLock<Mutex<Documents>> = OnceLock::new();
     static IMAGES: OnceLock<Mutex<Images>> = OnceLock::new();
-    let skins = &descriptor(figure)["headSkins"];
-    let shade = skins["stubbleShades"][facial_tint].as_str()?;
-    // The skin the default entry wears.
-    let skin = descriptor(figure)["skins"]
-        .as_array()?
-        .iter()
-        .find(|skin| skin["variant"] == "default")?["id"]
-        .clone();
-    let painted = skins["textures"].as_array()?.iter().find(|texture| {
-        texture["skin"] == skin && texture["age"] == "base" && texture["stubble"] == shade
-    })?;
-    let name = painted["material"].as_str()?.to_owned();
-    let material = skins["material"].as_str()?;
-    let path = bundle(figure).head_skin;
     if path.is_empty() {
         return None;
     }
-    let image = *IMAGES
+    *IMAGES
         .get_or_init(Mutex::default)
         .lock()
-        .expect("the stubble cache is not poisoned")
-        .entry((figure, name.clone()))
+        .expect("the material image cache is not poisoned")
+        .entry((figure, name.to_owned()))
         .or_insert_with(|| {
-            let gltf = gltf::Gltf::from_slice(&bundle_glb(path, body_files(figure))).ok()?;
-            let buffers = gltf::import_buffers(&gltf.document, None, gltf.blob).ok()?;
-            let material = gltf
-                .document
-                .materials()
-                .find(|m| m.name() == Some(&name))?;
+            let (document, buffers) = (*DOCUMENTS
+                .get_or_init(Mutex::default)
+                .lock()
+                .expect("the entry cache is not poisoned")
+                .entry(path)
+                .or_insert_with(|| {
+                    let gltf =
+                        gltf::Gltf::from_slice(&bundle_glb(path, body_files(figure))).ok()?;
+                    let buffers = gltf::import_buffers(&gltf.document, None, gltf.blob).ok()?;
+                    Some(&*Box::leak(Box::new((gltf.document, buffers))))
+                }))?;
+            let material = document.materials().find(|m| m.name() == Some(name))?;
             let texture = material.pbr_metallic_roughness().base_color_texture()?;
             let image =
-                gltf::image::Data::from_source(texture.texture().source().source(), None, &buffers)
+                gltf::image::Data::from_source(texture.texture().source().source(), None, buffers)
                     .ok()?;
             Some(&*Box::leak(Box::new(image)))
-        });
-    Some((material, image?))
+        })
 }
 
-/// `body` shaped and coloured for `look` (#1371, #1373): the face options and cosmetic morphs
-/// baked in, the painted stubble in its shade when chosen, and the eyebrows (the tintable
-/// near-white hair texture) in the facial hair colour, as the browser tints them.
+/// The head material and base-colour image of `look`'s painted head (#1373, #1372): its age's
+/// painted skin and, with stubble, the stubble's shade in the facial hair colour, on the skin the
+/// body's default entry wears; None for the authored head, a body without head skins (the
+/// woman's) or when they are not embedded.
+fn head_skin(
+    look: &PlayerLook,
+) -> Option<(&'static str, &'static str, &'static gltf::image::Data)> {
+    let descriptor = descriptor(look.figure);
+    let skins = &descriptor["headSkins"];
+    let shade = if look.stubble() {
+        Some(skins["stubbleShades"][look.facial_tint()].as_str()?)
+    } else {
+        None
+    };
+    // The skin the default entry wears.
+    let skin = descriptor["skins"]
+        .as_array()?
+        .iter()
+        .find(|skin| skin["variant"] == "default")?["id"]
+        .as_str()?;
+    let age = face::age_skin(descriptor, look.detail.age);
+    let painted = face::head_skin(descriptor, skin, age, shade)?;
+    let image = material_image(look.figure, bundle(look.figure).head_skin, painted)?;
+    Some((skins["material"].as_str()?, painted, image))
+}
+
+/// `body` shaped and coloured for `look` (#1371, #1373, #1372): the face options, face controls,
+/// age and cosmetic morphs baked in, the painted head of its age and stubble, the complexion marks
+/// over it, the iris, the skin tone multiplying the skin, and the eyebrows (the tintable
+/// near-white hair texture) in the facial hair colour, as the browser draws them. The head is
+/// textured per fragment with its marks; the rest of the body and the iris keep vertex colours.
 fn shaped(body: &Model, look: &PlayerLook) -> Model {
     let mut model = body.clone();
     let descriptor = descriptor(look.figure);
     model.morph(None, &look.morph_weights(descriptor));
-    if look.stubble()
-        && let Some((material, image)) = stubble(look.figure, look.facial_tint())
-    {
+    let painted = head_skin(look);
+    if let Some((material, _, image)) = painted {
         model.reskin(material, image);
+    }
+    let complexion = bundle(look.figure).complexion;
+    // The head textured per fragment (#1372), its painted skin or the authored one with the
+    // complexion marks, so freckles and scars keep their detail; one upload per distinct head.
+    if let Some((material, neutral)) = face::overlay_target(descriptor) {
+        let (base_name, base) = match painted {
+            Some((_, name, image)) => (name, Some(image)),
+            None => (
+                material,
+                material_image(look.figure, bundle(look.figure).body, material),
+            ),
+        };
+        let marks = face::overlays(descriptor, &look.detail);
+        let overlays: Vec<(&gltf::image::Data, f32)> = marks
+            .iter()
+            .filter_map(|(name, weight)| {
+                Some((material_image(look.figure, complexion, name)?, *weight))
+            })
+            .collect();
+        if let Some(base) = base {
+            let key = format!("{:?}|{base_name}|{marks:?}", look.figure);
+            let nodes = super::strings(&descriptor["face"]["nodes"]);
+            model.paint(material, &nodes, base, &overlays, neutral, &key);
+        }
+    }
+    if let Some((eye, option)) = face::iris(descriptor, look.detail.iris)
+        && let Some(image) = material_image(look.figure, complexion, option)
+    {
+        model.reskin(eye, image);
+    }
+    if let Some((tone, materials)) = face::skin_tone(descriptor, look.skin_tone_value()) {
+        model.recolor(None, &materials, tone);
     }
     let brows = &descriptor["eyebrows"];
     if brows["followsHairTint"] == true
@@ -733,16 +792,61 @@ mod tests {
                 .primitives
                 .iter()
                 .filter(|p| p.material.as_deref() == Some("MI_Superhero_Male"))
-                .map(|p| (p.texture.is_some(), p.colors.clone()))
+                .map(|p| {
+                    (
+                        p.texture.as_ref().map(|texture| texture.id),
+                        p.colors.clone(),
+                    )
+                })
                 .collect::<Vec<_>>()
         };
         let (plain_head, rough_head) = (head(plain.model), head(rough.model));
         assert!(!rough_head.is_empty(), "his head material is drawn");
         assert!(
-            rough_head.iter().all(|(textured, _)| !textured),
-            "the stubble texture is baked into the head"
+            rough_head.iter().any(|(texture, _)| texture.is_some()),
+            "the head is textured per fragment (#1372), the body baked"
         );
+        assert!(rough_head.iter().any(|(texture, _)| texture.is_none()));
         assert_ne!(plain_head, rough_head, "stubble paints his head");
+
+        // The face detail (#1372): freckles paint his head, blue eyes his eyes, a deep tone his skin.
+        let mut detail = mmorpg_core::FaceDetail {
+            iris: mmorpg_core::Iris::Blue,
+            ..mmorpg_core::FaceDetail::DEFAULT
+        };
+        detail.marks[mmorpg_core::Mark::Freckles as usize] = 255;
+        let freckled = PlayerLook {
+            detail,
+            skin_tone: 250,
+            ..man()
+        };
+        let freckled = dressed(Some(PlayerClass::Arcanist), NO_DROPS, Some(None), freckled)
+            .expect("the freckled man is dressed");
+        let freckled_head = head(freckled.model);
+        assert_ne!(
+            plain_head
+                .iter()
+                .map(|(texture, _)| *texture)
+                .collect::<Vec<_>>(),
+            freckled_head
+                .iter()
+                .map(|(texture, _)| *texture)
+                .collect::<Vec<_>>(),
+            "his marks give his head its own texture"
+        );
+        let eyes = |model: &Model| {
+            model
+                .primitives
+                .iter()
+                .filter(|p| p.material.as_deref() == Some("MI_Eyes"))
+                .map(|p| p.colors.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(
+            eyes(plain.model),
+            eyes(freckled.model),
+            "the iris recolours"
+        );
     }
 
     /// Her weapons, throwables and carried loads keep the man's world size (#1370, #1371): her

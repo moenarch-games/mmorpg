@@ -730,7 +730,8 @@ fn seeded_look() -> mmorpg_core::Appearance {
     }
 }
 
-/// The look the traveller's own session edits it to: grey short coils with black brows.
+/// The look the traveller's own session edits it to: grey short coils with black brows, and a
+/// face detail (#1372) the other host's players see.
 fn edited_look() -> mmorpg_core::Appearance {
     mmorpg_core::Appearance {
         physique: mmorpg_core::Physique::NEUTRAL
@@ -741,6 +742,18 @@ fn edited_look() -> mmorpg_core::Appearance {
         face: mmorpg_core::Face::from_codes([1, 2, 2, 0]).unwrap(),
         facial_hair: mmorpg_core::FacialHair::CleanShaven,
         facial_hair_colour: Some(mmorpg_core::HairColour::Black),
+        // A deep skin, green eyes and a freckled, round face (#1372).
+        skin_tone: 245,
+        detail: mmorpg_core::FaceDetail {
+            controls: {
+                let mut controls = mmorpg_core::FaceDetail::DEFAULT.controls;
+                controls[mmorpg_core::FaceControl::FaceWidth as usize] = 220;
+                controls
+            },
+            iris: mmorpg_core::Iris::Green,
+            age: mmorpg_core::Age::Young,
+            marks: [255, 0, 0, 0, 0, 0],
+        },
     }
 }
 
