@@ -1,6 +1,6 @@
 # The browser draws Greyhaven on WebGPU beside its WebGL 2 client
 
-Status: implemented for #1382 as an opt-in backend (`?renderer=auto` or `?renderer=webgpu`); WebGL 2 stays the default until the [gaps](../BROWSER_CLIENT.md#graphics-backends) are closed (Atlas 6.3.i1382).
+Status: implemented for #1382 as an opt-in backend (`?renderer=auto` or `?renderer=webgpu`); WebGL 2 stays the default until the [gaps](../BROWSER_CLIENT.md#graphics-backends) are closed, which the owner decided to invest in (Atlas 6.3.i1382, 6.3.i1382-3).
 
 ## Context
 
