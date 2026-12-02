@@ -902,17 +902,18 @@ def summarize(paths):
             ack = load["commandAckMs"]
             hosts = list(run["hosts"].values())
             cpu = sum(host.get("cpuCores", 0) for host in hosts)
-            probe = (run.get("fsyncBefore") or summary.get("storage", {}).get("fsyncBefore") or {}).get("oneWrite8kB", {})
+            probe = (run.get("fsyncBefore") or {}).get("oneWrite8kB", {})  # per run only
             sync = number(probe["fdatasync"]["usecsPerOp"] / 1000) if "fdatasync" in probe and kind != "memory" else "–"
             rss = max((host.get("rssMiB", {}).get("max", 0) for host in hosts), default=0)
             zones = [zone for host in hosts for zone in host.get("zones", {}).values()]
             commits = [zone["commitMsSampled"] for zone in zones if zone["commitMsSampled"].get("count")]
             commit = " / ".join(f"{number(c['p50'], 0)} / {number(c['p95'], 0)}" for c in commits) or "–"
-            extras = [f"{key}={spec[key]}" for key in ("zones", "delay", "loss", "churn")
+            extras = [f"{key}={spec[key]}" for key in ("zones", "delay", "loss", "churn", "hz")
                       if spec.get(key) and not (key == "zones" and spec[key] == 1)]
             if "recovery" in run:
                 extras.append("host killed and recovered mid-window")
-            name = f"{spec['mix']} {spec['players']}" + (f" ({', '.join(extras)})" if extras else "")
+            extras.append(f"{run['seconds']:.0f} s")
+            name = f"{spec['mix']} {spec['players']} ({', '.join(extras)})"
             if "recovery" in run and cpu < 0:
                 cpu = None  # recorded before restarts were accounted for
             host = kind if kind == "memory" else f"durable ({volumes})"
