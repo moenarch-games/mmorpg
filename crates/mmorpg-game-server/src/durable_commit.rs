@@ -6,6 +6,10 @@
 //!
 //! The work is counted for `durable-commit-tick` in `.performance/contract.json`
 //! (`examples/durable_commit_work.rs`).
+//!
+//! A commit may carry several ticks (game-server ADR 0016): the snapshot is its last tick's, and
+//! the grants and departures of the earlier ones come from the durable outbox
+//! ([`crate::outbox`]).
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -14,6 +18,7 @@ use mmorpg_core::{CanonicalZoneSnapshot, CharacterId, CharacterRecord, ZoneConte
 
 use crate::ZoneGameServerAdapter;
 pub use crate::character_admission::StoredCharacter;
+use crate::outbox::DurableOutbox;
 
 /// Deterministic work of one committed tick's character capture.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -32,6 +37,9 @@ pub struct CommittedTick {
     /// One record per durable character. An old parked session can share a durable identity
     /// with a newer active admission; the active body's facts take precedence.
     pub records: BTreeMap<CharacterId, StoredCharacter>,
+    /// The grants and departures of the zone's recent ticks: a batch commits those after
+    /// the tick it last committed (#1449).
+    pub outbox: DurableOutbox,
 }
 
 /// Reads tick `payload` (the adapter's canonical or character checkpoint bytes) without
@@ -41,7 +49,8 @@ pub fn committed_tick(
     content: &Arc<ZoneContent>,
     work: &mut CommitWork,
 ) -> Result<CommittedTick, SimulationError> {
-    let (snapshot, stored) = ZoneGameServerAdapter::decode_stored_snapshot(payload, content)?;
+    let (snapshot, stored, outbox) =
+        ZoneGameServerAdapter::decode_character_checkpoint(payload, content)?;
     let mut records = BTreeMap::new();
     for stored in stored {
         work.records_captured += 1;
@@ -53,7 +62,11 @@ pub fn committed_tick(
             records.insert(id, stored);
         }
     }
-    Ok(CommittedTick { snapshot, records })
+    Ok(CommittedTick {
+        snapshot,
+        records,
+        outbox,
+    })
 }
 
 /// Whether a character's record commits with this tick: when it leaves the zone, carries

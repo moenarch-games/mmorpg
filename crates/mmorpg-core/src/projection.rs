@@ -298,6 +298,20 @@ impl ZoneSimulation {
         self.project_for_publish(player_id, &SheetStamps::default())
     }
 
+    /// The feedback a player received this tick, unfiltered: its events and the chat lines it
+    /// heard. A publisher that does not project every tick (a durable host publishes only the
+    /// ticks that end a commit batch, #1449) keeps them for the next projection, which filters
+    /// events by what it shows. `None` for an unknown player.
+    #[must_use]
+    pub fn player_feedback(
+        &self,
+        player_id: PlayerId,
+    ) -> Option<(&[ZoneEvent], &[crate::ChatLine])> {
+        self.players
+            .get(&player_id)
+            .map(|player| (player.events.as_slice(), player.chat.as_slice()))
+    }
+
     /// The projection a publisher sends (#1056): [`Self::project_for_player`], except that a
     /// sheet whose current stamp equals the one in `held` is left out (an empty bag, quest,
     /// world or waystone field) because the publisher still holds its encoding. The returned

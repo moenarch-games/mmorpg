@@ -220,6 +220,12 @@ impl ZoneGameServerAdapter {
             .departure(player)
             .ok_or_else(|| SimulationError::new("the player is not departing"))?;
         let projection = game_server::GameSimulation::snapshot_for(self, player)?;
+        // Its record as it freezes, in this zone, for the batch that commits the freeze
+        // (#1449, [`crate::outbox`]).
+        let frozen = self
+            .zone
+            .capture_character(player, character.clone())
+            .map_err(map_zone_error)?;
         let transfer = self
             .zone
             .freeze_for_transfer(
@@ -229,6 +235,7 @@ impl ZoneGameServerAdapter {
                 departure.destination,
             )
             .map_err(map_zone_error)?;
+        self.note_freeze(player, frozen);
         self.characters.remove(&player);
         self.departing.insert(
             player,
