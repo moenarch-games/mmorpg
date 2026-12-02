@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { api, ApiError, storedToken, storeToken, type Project, type Summary, type TaskState } from "./api";
+import { api, ApiError, describe, storedToken, storeToken, type Project, type Summary, type TaskState } from "./api";
 import { formatRoute, parseRoute, type Route } from "./route";
 import { TaskView } from "./TaskView";
 
@@ -36,10 +36,20 @@ function takeFragmentToken(): string | null {
 }
 
 export function App() {
-  const [token, setToken] = useState<string | null>(() => takeFragmentToken() ?? storedToken());
+  // A pasted or linked token, else "" (the browser's Moenarch session, if any); null: signed out.
+  const [token, setToken] = useState<string | null>(() => takeFragmentToken() ?? storedToken() ?? "");
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [principal, setPrincipal] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
+  // The Moenarch account page, when the studio accepts Moenarch sessions.
+  const [accounts, setAccounts] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void describe().then((service) => { if (alive) { setAccounts(service.sign_in?.moenarch ?? null); } });
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     const onHash = () => {
@@ -60,13 +70,16 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!token) { return; }
+    if (token === null) { return; }
     let alive = true;
     api.projects(token).then(
-      (list) => { if (alive) { setProjects(list); } },
+      (answer) => { if (alive) { setProjects(answer.projects); setPrincipal(answer.principal ?? null); } },
       (error) => {
         if (!alive) { return; }
-        if (error instanceof ApiError && error.status === 401) { signOut(`Sign-in refused: ${error.message}.`); } else { setProblem(String(error.message ?? error)); }
+        if (error instanceof ApiError && error.status === 401) {
+          // No session yet is simply the sign-in page; a refused token says why.
+          signOut(token ? `Sign-in refused: ${error.message}.` : null);
+        } else { setProblem(String(error.message ?? error)); }
       },
     );
     return () => { alive = false; };
@@ -80,8 +93,15 @@ export function App() {
     }
   }, [projects, route.project]);
 
-  if (!token) {
-    return <SignIn problem={problem} onToken={(value) => { storeToken(value); setProblem(null); setToken(value); }} />;
+  if (token === null) {
+    return (
+      <SignIn
+        problem={problem}
+        accounts={accounts}
+        onSession={() => { setProblem(null); setToken(""); }}
+        onToken={(value) => { storeToken(value); setProblem(null); setToken(value); }}
+      />
+    );
   }
 
   return (
@@ -104,32 +124,68 @@ export function App() {
         )}
         <span className="who">
           {project && <>{project.role === "reviewer" ? "Reviewing as" : "Producer (read only)"} <code>{project.actor}</code></>}
-          <button className="quiet" onClick={() => signOut(null)}>Sign out</button>
+          {token
+            ? <button className="quiet" onClick={() => signOut(null)}>Sign out</button>
+            : accounts && <a href={accounts}>Moenarch account</a>}
         </span>
       </header>
       {problem && <p className="problem banner" role="alert">{problem}</p>}
-      {projects && projects.length === 0 && <p className="banner">This credential is not a member of any project.</p>}
+      {projects && projects.length === 0 && (
+        <p className="banner">
+          {principal
+            ? <>Signed in as <code>{principal}</code>, which no project lists as a reviewer yet. The studio's operator adds it to a project's reviewers.</>
+            : "This credential is not a member of any project."}
+        </p>
+      )}
       {projects && route.project && !project && (
         <p className="banner problem" role="alert">No project <code>{route.project}</code> for this credential.</p>
       )}
-      {project && token && <Workspace key={project.id} token={token} project={project} route={route} onUnauthorized={signOut} />}
+      {project && <Workspace key={project.id} token={token} project={project} route={route} onUnauthorized={signOut} />}
     </div>
   );
 }
 
-function SignIn({ problem, onToken }: { problem: string | null; onToken: (token: string) => void }) {
+function SignIn({ problem, accounts, onSession, onToken }: {
+  problem: string | null;
+  accounts: string | null;
+  onSession: () => void;
+  onToken: (token: string) => void;
+}) {
   const [value, setValue] = useState("");
+  const tokenFields = (
+    <>
+      <label>
+        <span>Token</span>
+        <input type="password" autoComplete="off" autoFocus={!accounts} value={value} onChange={(event) => setValue(event.target.value)} />
+      </label>
+      <button className={accounts ? undefined : "primary"} type="submit">Sign in with the token</button>
+    </>
+  );
   return (
     <main className="signin">
       <form onSubmit={(event) => { event.preventDefault(); if (value.trim()) { onToken(value.trim()); } }}>
         <h1>Production Studio</h1>
-        <p>Review generated content candidates. Sign in with an ID token from the studio's identity provider, or the development reviewer token that <code>serve --dev</code> prints.</p>
         {problem && <p className="problem" role="alert">{problem}</p>}
-        <label>
-          <span>Token</span>
-          <input type="password" autoComplete="off" autoFocus value={value} onChange={(event) => setValue(event.target.value)} />
-        </label>
-        <button className="primary" type="submit">Sign in</button>
+        {accounts
+          ? (
+            <>
+              <p>Review generated content candidates. Sign in with your Moenarch account, then come back to this page.</p>
+              <p className="signin-actions">
+                <a className="primary" href={accounts}>Sign in with your Moenarch account</a>
+                <button type="button" onClick={onSession}>I have signed in</button>
+              </p>
+              <details>
+                <summary>Use a token instead</summary>
+                {tokenFields}
+              </details>
+            </>
+          )
+          : (
+            <>
+              <p>Review generated content candidates. Sign in with an ID token from the studio's identity provider, or the development reviewer token that <code>serve --dev</code> prints.</p>
+              {tokenFields}
+            </>
+          )}
       </form>
     </main>
   );
