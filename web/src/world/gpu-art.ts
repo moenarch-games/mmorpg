@@ -118,7 +118,10 @@ export class GpuArt {
 
   /** The zone the asked files were for was left: those not requested yet are handed back, to be asked for again if shown again. */
   drop(): void {
-    for (const path of [...this.#viewer.splice(0), ...this.#asked.splice(0)]) { this.#module.bundleFileUnavailable(path); }
+    const pending = this.#module.bundleFilesWanted() ? this.#module.wantedBundleFiles() : [];
+    for (const path of [...pending, ...this.#viewer.splice(0), ...this.#asked.splice(0)]) {
+      this.#module.bundleFileUnavailable(path);
+    }
   }
 
   /** Requests nothing further; requests under way finish and are handed over. */

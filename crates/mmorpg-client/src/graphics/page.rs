@@ -242,7 +242,8 @@ impl PageWorld {
     pub fn push(&mut self, snapshot: ZoneSnapshot) -> Result<bool, ClientError> {
         let now = Instant::now();
         // The real zone takes over: whatever the warm-up had left is done on the way in.
-        if self.warm.take().is_some() && self.status.warm.state == 1 {
+        let prepared = self.warm.take().is_some();
+        if prepared && self.status.warm.state == 1 {
             self.status.warm.state = 3;
         }
         let built = self
@@ -255,6 +256,12 @@ impl PageWorld {
             .is_some_and(|zone| !built && zone.viewer == snapshot.viewer_id);
         if !entered {
             self.status.entry = EntryTimes::default();
+            if !prepared {
+                // A hosted character's saved location and gear first become known here.
+                // Ask before a frame can queue any other unit.
+                let _ =
+                    crate::presentation::request_viewer_art(&snapshot, self.headwear.as_deref());
+            }
         }
         if built {
             Self::content(&snapshot)?;
@@ -501,6 +508,8 @@ impl PageWorld {
 
     /// Leaves the zone, keeping its static scene; the canvas clears until one is entered.
     pub fn leave(&mut self) {
+        self.warm = None;
+        self.status.warm = WarmStatus::default();
         self.zone = None;
         self.left_frame();
     }

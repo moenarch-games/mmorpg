@@ -245,6 +245,7 @@ export class GraphicsSession {
     if (!this.#gpu || !this.#host.worldView.gpuDrawn || this.#host.current().entered) { return; }
     const entry = this.#host.expectedEntry();
     if (entry) { this.#gpu.warm(entry.key, entry.headwear, entry.projection); }
+    else { this.#gpu.cancelWarm(); }
   }
 
   /** The backend that draws the loaded world. */

@@ -901,15 +901,19 @@ pub fn migrate_stored_look<B: EntryBackend>(
     saved: Appearance,
     holder: LeaseHolder,
 ) -> Result<bool, LocalZoneError> {
+    if !has_saved_look(saved) {
+        return Ok(false);
+    }
     let held = store
         .committed(character_id)
         .map_err(LocalZoneError::Store)?;
-    let Some(migrated) =
-        held.and_then(|committed| migrated_look(&committed.record.appearance, saved))
-    else {
+    if held.is_none_or(|committed| migrated_look(&committed.record.appearance, saved).is_none()) {
         return Ok(false);
-    };
+    }
     edit_stored(store, character_id, holder, |record| {
+        let Some(migrated) = migrated_look(&record.appearance, saved) else {
+            return false;
+        };
         record.customize_appearance(migrated);
         true
     })
@@ -917,17 +921,15 @@ pub fn migrate_stored_look<B: EntryBackend>(
 
 /// A pre-durable look supplies hair and face only when the stored record has never chosen them.
 fn migrated_look(stored: &Appearance, saved: Appearance) -> Option<Appearance> {
-    // Everything but the physique (which the record keeps) at its default.
-    let unchosen = |look: &Appearance| {
-        Appearance {
-            physique: Appearance::DEFAULT.physique,
-            ..*look
-        } == Appearance::DEFAULT
-    };
-    (!unchosen(&saved) && unchosen(stored)).then_some(Appearance {
+    (has_saved_look(saved) && !has_saved_look(*stored)).then_some(Appearance {
         physique: stored.physique,
         ..saved
     })
+}
+
+/// The record may already have a durable physique before hair and face were first stored.
+fn has_saved_look(look: Appearance) -> bool {
+    look.with_physique(Appearance::DEFAULT.physique) != Appearance::DEFAULT
 }
 
 /// Acquires a stored character's lease as `holder`, applies `edit` to its record and commits and

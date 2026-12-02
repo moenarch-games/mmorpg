@@ -683,13 +683,12 @@ fn dress(figure: Figure, preset: &Value) -> ResidentLook {
     let mut plates = Vec::new();
     let hidden = strings(&preset["hiddenArmor"]);
     if let Some(armor) = outfit["armor"]["entry"].as_str() {
-        let armor = entry(figure, armor, "default");
         for piece in list(&outfit["armor"]["pieces"]) {
             let (Some(node), Some(at)) = (piece["node"].as_str(), piece["socket"].as_str()) else {
                 continue;
             };
             if !hidden.iter().any(|hidden| hidden == node) {
-                plates.push(held(at, armor.piece(node)));
+                plates.push(held(at, entry(figure, armor, "default").piece(node)));
             }
         }
     }

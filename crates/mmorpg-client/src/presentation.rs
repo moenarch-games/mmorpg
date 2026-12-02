@@ -375,6 +375,7 @@ impl Presentation {
     /// The imported model of `kind` is decoded: its units leave their procedural models.
     fn kind_loaded(&mut self, kind: Kind) {
         if kind == Kind::Ranger
+            && !crate::bundled::holds_all()
             && let Some(clips) = skinned::ranger_durations()
         {
             self.units_presenter.model_ready(kind, clips);
@@ -1693,8 +1694,12 @@ fn dressed(
             imported.tint,
             |socket| !replaced.contains(&socket) && (class_head || socket != HEAD_ARMOR),
         ));
-        if !replaced.is_empty() && skinned::drop_plates_ready() {
-            plates.extend(skinned::drop_plates().draws(
+        if replaced
+            .iter()
+            .any(|&socket| !(item && socket == HEAD_ARMOR))
+            && let Some(drops) = skinned::drop_plates()
+        {
+            plates.extend(drops.draws(
                 &format!("{}-drop", imported.id),
                 asset,
                 placement,

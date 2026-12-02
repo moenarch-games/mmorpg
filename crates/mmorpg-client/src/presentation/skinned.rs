@@ -3203,18 +3203,21 @@ fn held_outfit(outfit: Outfit) -> &'static ClassOutfit {
 }
 
 /// The plates equipped drops wear (`imported::DROP_ARMOR_OUTFIT`), imported once.
-pub(super) fn drop_plates_ready() -> bool {
-    ranger_bundle::files().ready(ranger_bundle::DROP_ARMOR)
-}
-
-pub(super) fn drop_plates() -> &'static Plates {
+pub(super) fn drop_plates() -> Option<&'static Plates> {
     static PLATES: OnceLock<Plates> = OnceLock::new();
-    PLATES.get_or_init(|| {
-        Plates::of(
-            ranger_bundle::DROP_ARMOR,
-            &outfit_entry(DROP_ARMOR_OUTFIT)["armor"]["pieces"],
-        )
-    })
+    if let Some(plates) = PLATES.get() {
+        return Some(plates);
+    }
+    ranger_bundle::files()
+        .ready(ranger_bundle::DROP_ARMOR)
+        .then(|| {
+            PLATES.get_or_init(|| {
+                Plates::of(
+                    ranger_bundle::DROP_ARMOR,
+                    &outfit_entry(DROP_ARMOR_OUTFIT)["armor"]["pieces"],
+                )
+            })
+        })
 }
 
 impl Equipment {
@@ -3496,7 +3499,16 @@ pub(super) fn ranger_durations() -> Option<impl Iterator<Item = (String, f32)>> 
 }
 
 pub(super) fn ranger_model_ready() -> bool {
-    figure_ready(Figure::Male) & ranger_bundle::files().ready(ranger_bundle::CHARACTER)
+    #[cfg(mmorpg_provided_bundles)]
+    thread_local! { static READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    #[cfg(mmorpg_provided_bundles)]
+    if READY.get() {
+        return true;
+    }
+    let ready = figure_ready(Figure::Male) & ranger_bundle::files().ready(ranger_bundle::CHARACTER);
+    #[cfg(mmorpg_provided_bundles)]
+    READY.set(ready);
+    ready
 }
 
 /// Whether [`asset`] can decode `kind` now (#1470): the figures' base for the Ranger, the
@@ -3607,7 +3619,7 @@ mod rolling_ranger_tests {
                 mmorpg_core::PlayerClass::Rogue,
             ]
         );
-        let drops = drop_plates();
+        let drops = drop_plates().expect("the build holds its files");
         for (_, sockets) in ARMOR_SOCKETS {
             for socket in sockets {
                 assert!(

@@ -81,7 +81,7 @@ export class GpuWorld {
   /** The last projection pushed, by identity: a paused source hands the same one over every frame. */
   #pushed: ProjectionView | null = null;
   /** A warm-up was asked of this renderer. */
-  #warmed: string | null = null;
+  #warmed: { key: string } | null = null;
   /** The interaction the renderer was last told. */
   #lootWindow = false;
   #npc: number | null = null;
@@ -182,8 +182,9 @@ export class GpuWorld {
 
   /** Request the selection's own art immediately. Prepare its scene once the static files arrive. */
   warm(key: string, headwear: string, projection: () => Uint8Array): void {
-    if (this.#warmed === key) { return; }
-    this.#warmed = key;
+    if (this.#warmed?.key === key) { return; }
+    const selection = { key };
+    this.#warmed = selection;
     this.#watchArt();
     const renderer = this.#renderer;
     try {
@@ -198,13 +199,18 @@ export class GpuWorld {
     void this.bundles.then(() => {
       const piece = (): void => {
         try {
-          if (key === this.#warmed && renderer === this.#renderer && renderer.warmStep()) { whenIdle(piece); }
+          if (selection === this.#warmed && renderer === this.#renderer && renderer.warmStep()) { whenIdle(piece); }
         } catch (error) {
           console.warn("The WebGPU world could not prepare the zone ahead of entry; entering prepares it.", error);
         }
       };
       whenIdle(piece);
     }, () => undefined);
+  }
+
+  /** The selection switched to a source whose entry is unknown until it sends a projection. */
+  cancelWarm(): void {
+    if (this.#warmed && this.#pushed === null) { this.leave(); }
   }
 
   /** The source restored its connection: the next projections do not blend with the old ones. */
