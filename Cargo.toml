@@ -18,6 +18,7 @@ members = [
   "crates/mmorpg-wasm",
   "crates/mmorpg-webgpu-spike",
   "crates/mmorpg-world-studio",
+  "crates/production-studio",
 ]
 resolver = "3"
 

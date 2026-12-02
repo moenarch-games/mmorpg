@@ -1,0 +1,169 @@
+# Production Studio
+
+A review service for generated content: producers (tools and agents) submit candidate
+revisions with exact provenance, authenticated human reviewers comment and decide, and the
+producer integrates exactly the approved revision. It is game-neutral: MMORPG is its first
+project, and another game uses the same service as another project without importing any MMORPG
+rule. This is the service and its API (#1432); the reviewer inbox (#1433), the game's geometry
+export (#1434) and the 3D viewer (#1435) build on it (campaign #1431, [ADR 0019](adr/0019-production-studio-review-service.md),
+Atlas 6.3.i1431).
+
+## Start it
+
+```sh
+cargo run -p production-studio -- serve --config crates/production-studio/studio.dev.toml --dev
+```
+
+It listens on <http://127.0.0.1:8738/api> and keeps its data in `artifacts/production-studio`
+(`--data`). `--dev` mints a reviewer and a producer token for every configured project, prints
+them and writes them to `<data>/dev-tokens.json`; they are valid until the process stops. The
+development configuration has two projects, `mmorpg` and `sample-game`.
+
+```sh
+TOKEN=$(jq -r .producer artifacts/production-studio/dev-tokens.json)
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8738/api/projects
+```
+
+## Configuration
+
+```toml
+[oidc]                         # reviewers' identity provider; required beyond loopback
+issuer = "https://accounts.example"
+audience = "production-studio" # the studio's client ID
+jwks_file = "jwks.json"        # the issuer's key set, relative to this file
+
+[[projects]]
+id = "mmorpg"                  # a-z 0-9 -
+title = "MMORPG"
+reviewers = [{ issuer = "https://accounts.example", subject = "248289761001" }]
+producers = [{ name = "asset-tooling", token_sha256 = "…" }]
+```
+
+`production-studio hash-token < token.txt` prints a producer token's `token_sha256`; the token
+itself is never stored. The key set is read at start: restart the service after the issuer
+rotates its keys.
+
+## Roles
+
+| Role | Authenticates with | May |
+| --- | --- | --- |
+| Reviewer (a person) | OpenID Connect ID token, `(issuer, subject)` listed in the project | read, claim, comment, decide |
+| Producer (a tool or agent) | the project's producer token | upload bytes, submit and revise, read, comment, record integration |
+
+ID tokens are checked as the zone host checks player tokens ([ADR 0017](adr/0017-account-authentication.md)):
+an asymmetric signature (RS, PS, ES or EdDSA) by a key of the issuer's set, the issuer, the
+audience, expiry and not-before within 60 s, and a lifetime of at most 24 hours. A producer
+token can never decide, a reviewer cannot submit, and no request body names its author. A
+project the caller is not a member of answers 404, whatever is in it.
+
+`--dev` is refused with an `[oidc]` issuer configured and on any non-loopback address, and a
+configuration without an issuer cannot serve beyond loopback.
+
+## Workflow
+
+A task reviews one logical asset; its revisions are the candidates submitted for it. The task's
+state belongs to its latest revision:
+
+```text
+pending ──claim──▶ in_review ──decide──▶ approved | changes_requested | rejected
+   ▲                                        │            │
+   └──────────── new revision ──────────────┴────────────┘   (a rejected task takes none)
+```
+
+- A decision names its revision. Deciding anything but the latest revision is **stale** (409); a
+  revision already decided, or claimed by another reviewer, is a **conflict** (409).
+- A new revision names the latest revision it was based on (`based_on`); otherwise it is stale.
+  It returns the task to pending, so it **invalidates an approval** (audited as
+  `approval_invalidated`).
+- Approval needs every technical check of the manifest to pass, and verifies the revision's
+  bytes first.
+- **Integration** is separate from approval: a producer records where the approved latest
+  revision landed (a commit, pull request or release). Accepted content stays whatever was
+  integrated last until a new integration.
+- Submitting the same manifest again (same review identity) returns the existing task and
+  revision with `"duplicate": true` instead of creating one.
+
+## Candidate manifest
+
+`production-studio/candidate/1`, JSON. Bytes are referenced by SHA-256 and uploaded separately.
+
+```json
+{
+  "schema": "production-studio/candidate/1",
+  "asset": "figure/ranger",
+  "candidate": { "name": "candidate.json", "sha256": "…", "bytes": 1234 },
+  "recipe_sha256": "…",
+  "artifacts": [{ "name": "lod0.glb", "sha256": "…", "bytes": 5678, "media_type": "model/gltf-binary" }],
+  "producer_receipt": { "name": "receipt.json", "sha256": "…", "bytes": 99 },
+  "game_revision": "mmorpg@ce91f31d",
+  "geometry_export": { "name": "geometry.json", "sha256": "…", "bytes": 4321 },
+  "review_config": { "cameras": ["game", "orbit"] },
+  "baseline": "figure/ranger@accepted",
+  "technical": [{ "name": "triangle-budget", "status": "pass", "detail": "" }]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `asset` | the project's logical asset ID (`A-Z a-z 0-9 . _ - : /`) |
+| `candidate` | the producing tool's candidate manifest (asset-tooling's, moritzbrantner/asset-tooling#895); opaque to the service |
+| `recipe_sha256` | the recipe that produced it, optional |
+| `artifacts` | the candidate's files, unique names |
+| `producer_receipt` | the tool's receipt, optional |
+| `game_revision` | the game revision it is reviewed against |
+| `geometry_export` | the game's read-only authoritative geometry export (#1434), optional; opaque |
+| `review_config` | settings that change what the reviewer sees |
+| `baseline` | the accepted content it would replace, optional |
+| `technical` | the tool's technical checks; any `fail` blocks approval |
+
+The **review identity** is the SHA-256 of the project and the whole manifest as canonical JSON
+(sorted keys, lists sorted by name). Changing any reviewed input, the game revision, the
+geometry export or the review configuration is a new identity and so a new revision to review.
+
+## API
+
+Every route but `GET /api` needs `Authorization: Bearer <token>`. Bodies are JSON; unknown
+fields are refused.
+
+| Route | Role | Body → answer |
+| --- | --- | --- |
+| `GET /api` | anyone | service, manifest schema, size limit |
+| `GET /api/projects` | any | the caller's projects and role in each |
+| `PUT /api/projects/{p}/blobs/{sha256}` | producer | raw bytes → 201 stored, 200 already stored; 422 if they do not hash to `sha256` |
+| `GET /api/projects/{p}/blobs/{sha256}` | member | the bytes, verified against their digest |
+| `POST /api/projects/{p}/tasks` | producer | manifest → 201 `{task, revision, identity, duplicate}` (200 when duplicate) |
+| `GET /api/projects/{p}/tasks?state=&asset=` | member | `{tasks: [{id, asset, state, revision, reviewer, updated_at, integrated_revision}]}` |
+| `GET /api/projects/{p}/tasks/{t}` | member | the task: revisions with manifests, decisions, comments, integrations |
+| `POST /api/projects/{p}/tasks/{t}/revisions` | producer | `{based_on, manifest}` → as submission |
+| `POST /api/projects/{p}/tasks/{t}/claim` | reviewer | `{revision}` → 204 |
+| `POST /api/projects/{p}/tasks/{t}/decisions` | reviewer | `{revision, verdict: approve\|request_changes\|reject, note}` → 204 |
+| `POST /api/projects/{p}/tasks/{t}/comments` | member | `{revision, body, anchor: {component, lod, clip, time_ms, camera, layer}}` (all anchor parts optional) → 201 `{id}` |
+| `POST /api/projects/{p}/tasks/{t}/integrations` | producer | `{revision, reference}` → 204 |
+| `GET /api/projects/{p}/audit?after=N` | member | `{events: [{seq, at, actor, role, action, task, revision, detail}]}` |
+
+Errors answer `{ "error": kind, "message": text }`: 401 `unauthorized`, 403 `forbidden` (wrong
+role), 404 `not_found`, 409 `stale` or `conflict`, 422 `invalid`, `missing_artifact` (a
+referenced digest was never uploaded) or `digest_mismatch` (bytes do not match their digest),
+500 `storage`.
+
+## Bytes, storage and audit
+
+Uploaded bytes are stored per project under their digest (`<data>/projects/<p>/blobs/<sha256>`)
+and verified when uploaded, before a submission is accepted, before approval, before integration
+and whenever served. Missing or altered bytes refuse the request; a failed verification during
+approval or integration is recorded in the audit trail (`verification_failed`). Uploading the
+true bytes again repairs the store.
+
+Tasks, revisions, comments, decisions, integrations and the append-only audit trail of every
+project are kept in `<data>/state.json`, replaced atomically after each change. One process
+serves one data directory.
+
+## Boundaries
+
+- The service links no game crate and no game crate links it
+  (`mmorpg-game-server/tests/dependency_boundary.rs`). It has no write path into gameplay or
+  content: integration is something a producer does elsewhere and records here.
+- It does not generate or interpret geometry, run jobs, register assets or track general
+  tickets. asset-tooling owns generation, profiles and candidate manifests; each game owns the
+  export of its authoritative geometry.
+- No external deployment is required yet; the multi-project hosted boundary is #1437.

@@ -93,7 +93,7 @@ MMORPG_CERT_PEM=cert.pem MMORPG_KEY_PEM=key.pem \
 - Gameplay: [Greyhaven Vale starter zone](docs/STARTER_ZONE.md), [progression](docs/PROGRESSION.md), [inventory](docs/INVENTORY.md), [loot](docs/LOOT.md), [PvP combat](docs/PVP_COMBAT.md), [Battle Royale](docs/BATTLE_ROYALE.md), [ephemeral characters](docs/EPHEMERAL_CHARACTERS.md), [save and load](docs/SAVE_LOAD.md).
 - Evidence: [scenarios](docs/SCENARIOS.md), [interest](docs/INTEREST_WORKLOADS.md), [combat](docs/COMBAT_WORKLOADS.md) and [presentation](docs/PRESENTATION_WORKLOADS.md) workloads.
 - World authoring: [World Studio](docs/WORLD_STUDIO.md), [geography fixture for offline generation](docs/GENERATION_FIXTURE.md), [terrain candidates and adopted refinements](docs/TERRAIN_CANDIDATE.md), [Blender layout](docs/WORLD_LAYOUT_EDITOR.md), [continent atlas](docs/WORLD_ATLAS.md), [relief](docs/RELIEF_AUTHORING.md), [scatter](docs/SCATTER_AUTHORING.md), [terrain patches](docs/TERRAIN_PATCHES.md), [walk-in buildings](docs/WALK_IN_BUILDINGS.md).
-- Assets: [avatars](docs/AVATAR_ASSETS.md), [Ranger](docs/RANGER_ASSETS.md), [Warden ability art](docs/WARDEN_ABILITY_ART.md).
+- Assets: [Production Studio review service](docs/PRODUCTION_STUDIO.md), [avatars](docs/AVATAR_ASSETS.md), [Ranger](docs/RANGER_ASSETS.md), [Warden ability art](docs/WARDEN_ABILITY_ART.md).
 
 ## License
 
