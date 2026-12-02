@@ -2371,6 +2371,8 @@ export class WorldView {
     // sample by the posed camera's view and distance (#1095). Low world detail draws no ambient creatures.
     if (this.#worldDetail !== "low") { this.#ambient?.update(this.#camera, this.#seconds, animate); }
     this.#settlement?.update(this.#camera, this.#seconds, animate);
+    // The approved dressed Rangers draw the level of detail of their distance from this camera (#1436).
+    this.#models.selectLevels(this.#camera);
     this.#showAimLanding(projection, unitsPerMetre);
     // The opt-in wheel usage counters (#653): time under each mouse owner, stored every 10 s.
     if (this.#wheels.countUsage) {

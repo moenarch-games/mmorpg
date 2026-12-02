@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { LitMaterial } from "@moritzbrantner/three-lighting";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { garmentWardrobe, type GarmentWardrobeHandle } from "../wasm-runtime";
+import { levelGeometries } from "./merged-unit";
 
 /**
  * Players dressed from asset-tooling's humanoid garment library (#1332, #1338 e): the browser side of the one
@@ -22,11 +23,34 @@ export const CLOTHING_KIT = "humanoid.clothing";
 /** A family's texture arrays (base colour, and normal map when every layer has one) and its material, shared by every character. */
 type FamilyLook = { material: THREE.MeshStandardMaterial; array: THREE.Texture; normals: THREE.Texture | null };
 
-/** One key's uploaded parts, shared between the characters wearing it. */
-type Uploaded = { parts: { family: string; geometry: THREE.BufferGeometry }[]; users: number; hidden: string[]; forcesOff: string[] };
+/**
+ * One key's uploaded parts, shared between the characters wearing it. A part of the approved figure (#1436) has one
+ * geometry per level of detail, finest first, all sharing its vertex attributes: only the index differs.
+ */
+type Uploaded = { parts: { family: string; levels: THREE.BufferGeometry[] }[]; users: number; hidden: string[]; forcesOff: string[]; approved: boolean };
 
-/** A dressed look: its key, the regions and parts it hides, and one mesh per family to add under the model. */
-export type DressedLook = { key: string; hidden: readonly string[]; forcesOff: readonly string[]; meshes: THREE.SkinnedMesh[] };
+/**
+ * A dressed look: its key, the regions and parts it hides, and one mesh per family to add under the model. `approved`:
+ * drawn from the approved dressed Ranger (#1436), whose body the model must be cloned from ({@link Wardrobe.approvedBody}).
+ */
+export type DressedLook = { key: string; hidden: readonly string[]; forcesOff: readonly string[]; meshes: THREE.SkinnedMesh[]; approved: boolean };
+
+/** The approved figure's directory under `characters/` (`garments::approved::DIRECTORY`). */
+export const APPROVED_FIGURE = "humanoid.ranger.male.dressed";
+
+/**
+ * The approved dressed Ranger (#1436) once its welded LOD0 was verified: its scene as three.js decoded it (the body's
+ * visible parts keep their own meshes, the garments merge in the shared wardrobe), the body parts' lower levels by
+ * node name and the garments' skin.
+ */
+type ApprovedFigure = {
+  scene: THREE.Object3D;
+  /** Per visible body part (its glTF node name), its levels' index arrays below LOD0. */
+  levels: Map<string, Uint32Array[]>;
+  rig: { joints: string[]; inverses: THREE.Matrix4[] };
+  studio: { task: number; revision: number; identity: string };
+};
+
 
 /** The marker a garment family's source material carries for {@link garmentLitMaterial}. */
 type GarmentUserData = { garmentArray?: THREE.Texture; garmentNormals?: THREE.Texture | null };
@@ -78,6 +102,75 @@ export class Wardrobe {
     }
   }
 
+  /** The approved figure (#1436): undefined until asked or while loading, null when absent or refused. */
+  #approved: ApprovedFigure | null | undefined;
+  #approving: Promise<void> | null = null;
+  /** Each look's answer to "is it the approved figure's exact look", resolved once. */
+  readonly #approvedLooks = new Map<string, boolean>();
+
+  /**
+   * The approved dressed Ranger's welded LOD0 (`scripts/fetch-bundles.sh`), verified by the shared wardrobe against
+   * the integration record compiled into it before anything draws it; without it, or with other bytes, figures in
+   * that look keep the library merge, the accepted content before the integration.
+   */
+  async #loadApproved(): Promise<void> {
+    const url = new URL(`${import.meta.env.BASE_URL}characters/${APPROVED_FIGURE}/lod0.glb`, window.location.href);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) { throw new Error(`lod0.glb ${response.status}`); }
+      const bytes = await response.arrayBuffer();
+      // Refuses any other bytes (a JsError), before three.js decodes them.
+      const summary = JSON.parse(this.#wardrobe.setApproved(new Uint8Array(bytes))) as {
+        body: string[]; skin: { joints: string[]; inverses: number[] }; studio: ApprovedFigure["studio"];
+      };
+      const scene = (await this.#loader.parseAsync(bytes, url.href)).scene;
+      const levels = new Map<string, Uint32Array[]>();
+      for (const node of summary.body) {
+        const mesh = scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(node));
+        if (!(mesh instanceof THREE.Mesh)) { throw new Error(`the approved figure has no mesh ${node}`); }
+        const lower: Uint32Array[] = [];
+        for (let level = 1; ; level++) {
+          let answer: Uint32Array;
+          try { answer = this.#wardrobe.approvedBodyLevel(node, level); } catch { break; }
+          // The first number is LOD0's index count: three.js decoded the same primitive.
+          if (answer[0] !== mesh.geometry.index?.count) { throw new Error(`${node} decoded with other indices than the approved figure's`); }
+          lower.push(answer.slice(1));
+        }
+        levels.set(node, lower);
+      }
+      const inverses = Array.from({ length: summary.skin.joints.length }, (_, i) => new THREE.Matrix4().fromArray(summary.skin.inverses, i * 16));
+      this.#approved = { scene, levels, rig: { joints: summary.skin.joints, inverses }, studio: summary.studio };
+      console.info(`Drawing the approved dressed Ranger (Production Studio task ${summary.studio.task} revision ${summary.studio.revision}).`);
+    } catch (error) {
+      this.#approved = null;
+      console.info("The approved dressed Ranger LOD figure is not available or not the approved bytes; that look keeps the library merge.", error);
+    }
+  }
+
+  /** Whether the look is the approved figure's exact look (#1436). */
+  approvedLook(figure: Sex, classId: string, drops: readonly number[], hat: string | undefined): boolean {
+    const look = `${figure}|${classId}|${drops.join(",")}|${hat ?? ""}`;
+    let approved = this.#approvedLooks.get(look);
+    if (approved === undefined) {
+      approved = this.#wardrobe.approvedLook(figure, classId, Uint32Array.from(drops), hat);
+      this.#approvedLooks.set(look, approved);
+    }
+    return approved;
+  }
+
+  /** The approved figure's scene and its body parts' levels, once verified (#1436); null otherwise. */
+  approvedBody(): Pick<ApprovedFigure, "scene" | "levels"> | null {
+    return this.#approved ?? null;
+  }
+
+  /**
+   * The level of detail each approved figure draws this frame, in one call (#1436): its camera `distances` (metres) and
+   * last frame's level (`previous`, 255 for none) under a vertical field of view of `fovY` radians and the LOD `bias`.
+   */
+  levels(distances: Float64Array, previous: Uint8Array, fovY: number, bias: number): Uint8Array {
+    return this.#wardrobe.approvedLevels(distances, previous, fovY, bias);
+  }
+
   /** Each look's scenes, resolved once (asked every frame per player). */
   readonly #lookScenes = new Map<string, string[]>();
   /** The looks whose scenes and arrays have all loaded. */
@@ -103,8 +196,15 @@ export class Wardrobe {
     if (this.#readyLooks.has(look)) { return true; }
     const scenes = this.scenesFor(figure, classId, drops, hat);
     if (scenes.length === 0) { return false; }
+    // The approved figure's look (#1436) waits for it; once it is in, the library's own scenes are not needed.
+    let wanted = scenes;
+    if (this.approvedLook(figure, classId, drops, hat)) {
+      this.#approving ??= this.#loadApproved();
+      if (this.#approved === undefined) { return false; }
+      if (this.#approved !== null) { wanted = []; }
+    }
     let ready = true;
-    for (const id of [...scenes, ...this.#families.map((family) => `${family.entry}/${family.variant}`)]) {
+    for (const id of [...wanted, ...this.#families.map((family) => `${family.entry}/${family.variant}`)]) {
       if (this.#failed.has(id)) { return false; }
       if (!this.#loading.has(id)) { this.#loading.set(id, this.#load(id, figure)); }
       if (!this.#done.has(id)) { ready = false; }
@@ -164,16 +264,24 @@ export class Wardrobe {
    * not loaded (see {@link ready}).
    */
   dress(model: THREE.Object3D, figure: Sex, classId: string, drops: readonly number[], hat: string | undefined, morphs: Readonly<Record<string, number>>): DressedLook | null {
-    const rig = this.#rigs.get(figure);
-    if (!rig || !this.ready(figure, classId, drops, hat)) { return null; }
+    if (!this.ready(figure, classId, drops, hat)) { return null; }
     const answer = this.#wardrobe.dress(figure, classId, Uint32Array.from(drops), hat, JSON.stringify(morphs));
     if (answer === undefined) { return null; }
-    const dressed = JSON.parse(answer) as { key: string; hidden: string[]; forcesOff: string[]; parts: { family: string; layer: number | null }[] };
+    const dressed = JSON.parse(answer) as {
+      key: string; hidden: string[]; forcesOff: string[]; approved: boolean; parts: { family: string; layer: number | null; levels: number }[];
+    };
+    // The approved figure's garments are skinned as it welded them (#1436); the library's as its scenes are.
+    const rig = dressed.approved ? this.#approved?.rig : this.#rigs.get(figure);
+    if (!rig) { return null; }
     let uploaded = this.#uploads.get(dressed.key);
     if (!uploaded) {
       uploaded = {
-        parts: dressed.parts.map(({ family }, i) => ({ family, geometry: this.#geometry(dressed.key, i) })),
-        users: 0, hidden: dressed.hidden, forcesOff: dressed.forcesOff,
+        parts: dressed.parts.map(({ family, levels }, i) => {
+          const geometry = this.#geometry(dressed.key, i);
+          const lower = Array.from({ length: levels }, (_, level) => this.#wardrobe.partLevelIndices(dressed.key, i, level + 1));
+          return { family, levels: levelGeometries(geometry, lower) };
+        }),
+        users: 0, hidden: dressed.hidden, forcesOff: dressed.forcesOff, approved: dressed.approved,
       };
       this.#uploads.set(dressed.key, uploaded);
     }
@@ -184,17 +292,19 @@ export class Wardrobe {
       return bone as THREE.Bone;
     });
     const skeleton = new THREE.Skeleton(bones, rig.inverses);
-    const meshes = uploaded.parts.map(({ family, geometry }) => {
+    const meshes = uploaded.parts.map(({ family, levels }) => {
       const look = this.#looks.get(family);
       if (!look) { throw new Error(`The garment library has no ${family} textures.`); }
-      const mesh = new THREE.SkinnedMesh(geometry, look.material);
+      const mesh = new THREE.SkinnedMesh(levels[0]!, look.material);
       mesh.name = `garments:${family}`;
       mesh.userData.sharedGeometry = true;
+      // Its levels of detail (#1436): the unit draws one of them a frame, chosen by its camera distance.
+      if (levels.length > 1) { mesh.userData.levels = levels; }
       mesh.bind(skeleton, new THREE.Matrix4());
       return mesh;
     });
     for (const mesh of meshes) { model.add(mesh); }
-    return { key: dressed.key, hidden: uploaded.hidden, forcesOff: uploaded.forcesOff, meshes };
+    return { key: dressed.key, hidden: uploaded.hidden, forcesOff: uploaded.forcesOff, meshes, approved: uploaded.approved };
   }
 
   /** Lets go of one character's look `key`: the last one frees its geometry and the shared merge. */
@@ -203,7 +313,7 @@ export class Wardrobe {
     if (!uploaded) { return; }
     uploaded.users -= 1;
     if (uploaded.users > 0) { return; }
-    for (const { geometry } of uploaded.parts) { geometry.dispose(); }
+    for (const { levels } of uploaded.parts) { for (const geometry of levels) { geometry.dispose(); } }
     this.#uploads.delete(key);
     this.#wardrobe.release(key);
   }

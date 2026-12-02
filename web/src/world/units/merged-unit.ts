@@ -102,6 +102,9 @@ export function mergeUnitMeshes(model: THREE.Object3D, keep: ReadonlySet<THREE.O
       return bindGeometry(source, source.matrixWorld, null, at, textured, tangents, uvOf);
     });
     const geometry = mergeGeometries(geometries);
+    // The approved figure's body parts (#1436) carry index-only levels over their own vertices: the merged mesh keeps
+    // each level over the merged vertices; a source without levels draws its full detail at every level.
+    const lower = levelIndices(sources, geometries);
     if (shadow) { shadows[shadow].push(...geometries.map(shadowShape)); }
     for (const part of geometries) { part.dispose(); }
     if (!geometry) { throw new Error("A unit's meshes failed to merge."); }
@@ -117,6 +120,10 @@ export function mergeUnitMeshes(model: THREE.Object3D, keep: ReadonlySet<THREE.O
     }
     own.opacity = 1;
     const mesh = new THREE.SkinnedMesh(geometry, own);
+    if (lower.length > 0) {
+      geometry.computeBoundingSphere();
+      mesh.userData.levels = levelGeometries(geometry, lower);
+    }
     mesh.name = `merged:${sources.map((source) => source.name).join("+")}`.slice(0, 120);
     if (shadow) { mesh.userData.notShadowCaster = true; }
     merged.push({ mesh, sources });
@@ -135,6 +142,16 @@ export function mergeUnitMeshes(model: THREE.Object3D, keep: ReadonlySet<THREE.O
   const proxies: THREE.SkinnedMesh[] = [];
   const levels: Promise<void>[] = [];
   const unit: MergedUnit = { meshes: merged.map(({ mesh }) => mesh), shadows: proxies, skeleton, shadowLevels: Promise.resolve(), released: false };
+  // A mesh left as it is with levels (the approved figure's eyes and brows, #1436) draws them from geometries shared by
+  // every clone of its source, built once.
+  model.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || object.userData.levels) { return; }
+    const lod = object.geometry.userData.lodIndices as Uint32Array[] | undefined;
+    if (!lod) { return; }
+    object.geometry.userData.levelGeometries ??= levelGeometries(object.geometry, lod);
+    object.userData.levels = object.geometry.userData.levelGeometries;
+    object.userData.sharedGeometry = true;
+  });
   for (const side of ["single", "double"] as const) {
     const shapes = shadows[side];
     if (shapes.length === 0) { continue; }
@@ -331,6 +348,115 @@ function occlusionAtlas(textures: readonly THREE.Texture[]): { texture: THREE.Co
   return { texture: atlas, tiles };
 }
 
+/**
+ * The levels of detail of `geometry` for the approved figure (#1436): the geometry itself, then one geometry per coarser
+ * level sharing all its vertex attributes and morph targets, only its index differing, so a level uploads one index
+ * buffer and no vertices.
+ */
+export function levelGeometries(geometry: THREE.BufferGeometry, lower: readonly Uint32Array[]): THREE.BufferGeometry[] {
+  return [geometry, ...lower.map((indices) => {
+    const level = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(geometry.attributes)) { level.setAttribute(name, attribute); }
+    level.morphAttributes = geometry.morphAttributes;
+    level.morphTargetsRelative = geometry.morphTargetsRelative;
+    level.setIndex(new THREE.BufferAttribute(indices, 1));
+    level.boundingSphere = geometry.boundingSphere?.clone() ?? null;
+    level.boundingBox = geometry.boundingBox?.clone() ?? null;
+    return level;
+  })];
+}
+
+/**
+ * Draws level `level` (0 finest) of every mesh of `meshes` that has levels (`userData.levels`, #1436), its coarsest
+ * past its last. Returns the triangles those meshes draw and how many changed geometry, for the work evidence.
+ */
+export function showLevel(meshes: readonly THREE.Mesh[], level: number): { triangles: number; swaps: number } {
+  let triangles = 0;
+  let swaps = 0;
+  for (const mesh of meshes) {
+    const levels = mesh.userData.levels as THREE.BufferGeometry[] | undefined;
+    if (!levels) { continue; }
+    const geometry = levels[Math.min(level, levels.length - 1)]!;
+    if (mesh.geometry !== geometry) {
+      mesh.geometry = geometry;
+      swaps += 1;
+    }
+    triangles += (geometry.index?.count ?? 0) / 3;
+  }
+  return { triangles, swaps };
+}
+
+/** A figure with levels of detail (#1436): its root (at its feet), its levelled meshes and last frame's level (255: none). */
+export type LevelledFigure = { root: THREE.Object3D; lods: readonly THREE.Mesh[]; level: number };
+
+/** One frame's level selection (`figure-levels` in `.performance/contract.json`). */
+export type LevelWork = {
+  figures: number;
+  /** Figures per level, finest first. */
+  byLevel: number[];
+  /** Triangles their levelled meshes draw. */
+  triangles: number;
+  /** Calls to `choose`: one a frame, whatever the crowd. */
+  calls: number;
+  /** Meshes whose geometry changed: only at a switch, none in a still frame. */
+  swaps: number;
+};
+
+/** Half the man's stature: where a figure's camera distance is measured to (#1436). */
+export const FIGURE_MIDDLE_METRES = 0.9;
+
+/**
+ * Picks every figure's level for a frame seen from `eye` (#1436): their distances (to their middle) and last levels go
+ * to `choose` (the shared rule, `Record::level`, through the wasm wardrobe) in one call, and each figure draws the
+ * level it answers.
+ */
+export function selectFigureLevels(figures: readonly LevelledFigure[], eye: THREE.Vector3, fovY: number, bias: number,
+  choose: (distances: Float64Array, previous: Uint8Array, fovY: number, bias: number) => Uint8Array): LevelWork {
+  const work: LevelWork = { figures: 0, byLevel: [0, 0, 0], triangles: 0, calls: 0, swaps: 0 };
+  if (figures.length === 0) { return work; }
+  const distances = new Float64Array(figures.length);
+  const previous = new Uint8Array(figures.length);
+  figures.forEach((figure, i) => {
+    const { x, y, z } = figure.root.position;
+    distances[i] = Math.hypot(eye.x - x, eye.y - (y + FIGURE_MIDDLE_METRES), eye.z - z);
+    previous[i] = figure.level;
+  });
+  const levels = choose(distances, previous, fovY, bias);
+  work.calls = 1;
+  figures.forEach((figure, i) => {
+    const level = levels[i] ?? 0;
+    figure.level = level;
+    work.figures += 1;
+    work.byLevel[Math.min(level, 2)]! += 1;
+    const shown = showLevel(figure.lods, level);
+    work.triangles += shown.triangles;
+    work.swaps += shown.swaps;
+  });
+  return work;
+}
+
+/**
+ * The lower levels of a merge of `sources` (their merge-layout `geometries`, in order), over the merged vertices: per
+ * level, each source's own indices at that level (its coarsest past its last, its full detail without any) moved by
+ * the vertices before it. Empty when no source has levels (`geometry.userData.lodIndices`, #1436).
+ */
+function levelIndices(sources: readonly THREE.Mesh[], geometries: readonly THREE.BufferGeometry[]): Uint32Array[] {
+  const own = sources.map((source) => (source.geometry.userData.lodIndices as Uint32Array[] | undefined) ?? []);
+  const count = Math.max(0, ...own.map((levels) => levels.length));
+  return Array.from({ length: count }, (_, level) => {
+    const parts = geometries.map((geometry, i) => own[i]![Math.min(level, own[i]!.length - 1)] ?? geometry.index!.array);
+    const out = new Uint32Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    let base = 0;
+    parts.forEach((part, i) => {
+      for (let k = 0; k < part.length; k++) { out[at + k] = part[k]! + base; }
+      at += part.length;
+      base += geometries[i]!.getAttribute("position").count;
+    });
+    return out;
+  });
+}
+
 /** Replaces `mesh` in its parent by an empty node with its name, transform and children; returns that node. */
 function standIn(mesh: THREE.Mesh): THREE.Object3D {
   const stand = new THREE.Object3D();
@@ -464,6 +590,10 @@ export function releaseUnit(model: THREE.Object3D, merged: MergedUnit): void {
   merged.released = true;
   // With the shadow proxies' simplified levels (#1083), each once.
   const geometries = new Set([...merged.meshes, ...merged.shadows].map((mesh) => mesh.geometry));
+  // A merged mesh's levels of detail (#1436), whichever it draws now.
+  for (const mesh of merged.meshes) {
+    for (const level of (mesh.userData.levels as THREE.BufferGeometry[] | undefined) ?? []) { geometries.add(level); }
+  }
   for (const proxy of merged.shadows) {
     for (const level of (proxy.userData.shadowGeometry as THREE.BufferGeometry[] | undefined) ?? []) { geometries.add(level); }
   }

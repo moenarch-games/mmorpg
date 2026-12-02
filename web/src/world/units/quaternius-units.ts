@@ -5,7 +5,7 @@ import type { ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { LitMaterial } from "@moritzbrantner/three-lighting";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
+import { mergeUnitMeshes, releaseUnit, selectFigureLevels, type LevelWork, type MergedUnit } from "./merged-unit";
 import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import { characterVisualProfile } from "../../character-visuals";
@@ -371,6 +371,9 @@ type Instance = {
   spine: THREE.Object3D | null;
   /** The request it was last posed by: a frame asking the same pose poses nothing (#1089). */
   posed: ImportedRequest | null;
+  /** The approved figure's meshes with levels of detail (#1436), and the level they draw (255 before the first). */
+  lods: THREE.Mesh[];
+  level: number;
 };
 
 /** Whether two optional number lists hold the same values. */
@@ -1618,6 +1621,44 @@ type RangerFigures = {
   garments(): Wardrobe | null | undefined;
 };
 
+/** The approved figure's body scene prepared for one body (#1436), once per scene. */
+const approvedBodies = new WeakMap<THREE.Object3D, THREE.Object3D>();
+
+/**
+ * The approved dressed Ranger's scene (#1436) as the body `body` draws it, prepared once: only its visible body parts
+ * (the garments merge in the shared wardrobe), each on the body's own material of the same name (the record binds the
+ * body textures it was welded with), its levels' indices on its geometry for the unit merge. Null until it is verified.
+ */
+function approvedBodyScene(body: FigureBundle, wardrobe: Wardrobe): THREE.Object3D | null {
+  const approved = wardrobe.approvedBody();
+  if (!approved) { return null; }
+  let scene = approvedBodies.get(approved.scene);
+  if (scene) { return scene; }
+  scene = approved.scene;
+  const materials = new Map<string, THREE.Material>();
+  body.gltf.scene.traverse((object) => {
+    if (object instanceof THREE.Mesh && !Array.isArray(object.material)) { materials.set(object.material.name, object.material); }
+  });
+  const levels = new Map([...approved.levels].map(([node, lower]) => [THREE.PropertyBinding.sanitizeNodeName(node), lower]));
+  const garments: THREE.Object3D[] = [];
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) { return; }
+    const lower = levels.get(object.name);
+    if (!lower) { garments.push(object); return; }
+    const material = materials.get((object.material as THREE.Material).name);
+    if (!material) { throw new Error(`The body has no material ${(object.material as THREE.Material).name} the approved figure draws.`); }
+    (object.material as THREE.Material).dispose();
+    object.material = material;
+    object.geometry.userData.lodIndices = lower;
+  });
+  for (const garment of garments) {
+    garment.removeFromParent();
+    (garment as THREE.Mesh).geometry.dispose();
+  }
+  approvedBodies.set(approved.scene, scene);
+  return scene;
+}
+
 function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
   // The residents' headwear, the farmer's straw hat (#418), rides with the viewer's headwear choices.
   const tables = equipmentOf();
@@ -1807,12 +1848,16 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     const body = figures.get(sex === "female" ? BODY_FEMALE : BODY_MALE);
     const wardrobe = set.garments();
     if (!body || !wardrobe) { throw new Error(`The ${sex} body or the garment library has not loaded.`); }
-    const model = cloneSkinned(body.gltf.scene);
+    const hat = headwear === null ? undefined : headwear;
+    // The approved dressed Ranger (#1436) in exactly its look: its welded body parts with their levels, on the body's
+    // own materials, rig, clips and sockets.
+    const approved = wardrobe.approvedLook(sex, classId, drops, hat) ? approvedBodyScene(body, wardrobe) : null;
+    const model = cloneSkinned(approved ?? body.gltf.scene);
     if (body.face && chosen) { applyFace(model, body.face, chosen); }
     const shape = dress.physique ? physiqueShape(dress.physique, body.physique.controls) : null;
-    const hat = headwear === null ? undefined : headwear;
     const look = wardrobe.dress(model, sex, classId, drops, hat, shape?.build ?? {});
     if (!look) { throw new Error(`The garment library has no look for ${sex} ${classId || "unclassed"}.`); }
+    if (look.approved !== (approved !== null)) { throw new Error("The approved figure's body and garments disagree."); }
     for (const region of look.hidden) {
       const node = model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(region));
       if (node) { node.visible = false; }
@@ -2529,8 +2574,10 @@ export class QuaterniusUnits {
     // Mostly hidden (every chore item rides every resident): out of the frame's matrix walk until shown (#1113).
     for (const holder of toggled) { holdWhileHidden(holder); }
     const materials: Instance["materials"] = [];
+    const lods: THREE.Mesh[] = [];
     model.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) { return; }
+      if (object.userData.levels) { lods.push(object); }
       object.castShadow = true;
       // Eyes and eyebrows sit inside the head's silhouette: casting them cost every NPC two draws per sun cascade.
       if (FACE_DETAIL.test(object.name)) { object.userData.notShadowCaster = true; }
@@ -2568,6 +2615,7 @@ export class QuaterniusUnits {
       kind: unit.kind, dress: dressKey(dress), root, posable,
       clip: "", time: 0, layers: [], materials, tint: undefined, head: model.getObjectByName("Head") ?? null, chains: ChainSway.of(model), entity: unit.entity, merged,
       held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null,
+      lods, level: 255,
     };
     this.#instances.set(unit.id, instance);
     this.#rootsChanged = true;
@@ -2694,7 +2742,7 @@ export class QuaterniusUnits {
    * evictions, how many drawn characters wear it, and their garment draws (one per material family) and other
    * visible meshes (body skin, face, hair and held items). Null before the library has loaded.
    */
-  garmentWork(): { hits: number; merges: number; evictions: number; cached: number; dressed: number; garmentDraws: number; otherDraws: number } | null {
+  garmentWork(): { hits: number; merges: number; evictions: number; cached: number; dressed: number; garmentDraws: number; otherDraws: number; levels: QuaterniusUnits["levelWork"] } | null {
     const wardrobe = this.#figures?.garments();
     if (!wardrobe) { return null; }
     let dressed = 0;
@@ -2712,6 +2760,26 @@ export class QuaterniusUnits {
       garmentDraws += garments;
       otherDraws += others;
     }
-    return { ...wardrobe.work(), dressed, garmentDraws, otherDraws };
+    return { ...wardrobe.work(), dressed, garmentDraws, otherDraws, levels: this.levelWork };
+  }
+
+  readonly #lodEye = new THREE.Vector3();
+  /** The last frame's level selection (#1436): figures per level and the triangles their levelled meshes drew. */
+  levelWork: LevelWork = { figures: 0, byLevel: [0, 0, 0], triangles: 0, calls: 0, swaps: 0 };
+
+  /**
+   * Picks the level of detail every approved figure draws this frame (#1436), by its distance from `camera` under its
+   * field of view and the LOD bias (1 as approved; the quality presets' hook, #1383), in one call to the shared rule
+   * (`Record::level`) for all of them. Only the index changes: no vertex is uploaded again.
+   */
+  selectLevels(camera: THREE.PerspectiveCamera, bias = FIGURE_LOD_BIAS): void {
+    const wardrobe = this.#figures?.garments();
+    const figures = wardrobe ? [...this.#instances.values()].filter((instance) => instance.lods.length > 0) : [];
+    const eye = this.#lodEye.setFromMatrixPosition(camera.matrixWorld);
+    this.levelWork = selectFigureLevels(figures, eye, THREE.MathUtils.degToRad(camera.fov), bias,
+      (distances, previous, fovY, lodBias) => wardrobe!.levels(distances, previous, fovY, lodBias));
   }
 }
+
+/** The LOD bias approved figures are drawn at (#1436): 1 as approved; the quality presets (#1383) may scale it. */
+const FIGURE_LOD_BIAS = 1;

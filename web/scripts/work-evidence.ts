@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-draws`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `figure-levels`, `kit-rest-frames`, `ambient-skin-draws`, `grass-draws`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -25,6 +25,7 @@ const { walkInFrames } = await import("../tests/support/work/walk-in-frame");
 const { sceneMatrixFrames } = await import("../tests/support/work/scene-matrix-frame");
 const { heldItemFrames } = await import("../tests/support/work/unit-held-items");
 const { unitPoseFrames } = await import("../tests/support/work/unit-pose");
+const { figureLevelFrames } = await import("../tests/support/work/figure-levels");
 const { kitRestFrames } = await import("../tests/support/work/kit-rest-frames");
 const { skinDraws } = await import("../tests/support/work/skin-draws");
 const { grassDraws } = await import("../tests/support/work/grass-draws");
@@ -98,6 +99,10 @@ const MEASUREMENTS: Record<string, Measure> = {
   "unit-pose-frame": (point) => {
     const { lookups, matrices, poses } = unitPoseFrames(at(point, "still"), at(point, "moving"), 12);
     return { largest_frame_name_lookups: lookups, largest_frame_matrix_allocations: matrices, largest_frame_poses: poses };
+  },
+  "figure-levels": (point) => {
+    const { calls, triangles, stillSwaps } = figureLevelFrames(at(point, "figures"));
+    return { level_calls_per_frame: calls, level_triangles: triangles, still_frame_swaps: stillSwaps };
   },
   "kit-rest-frames": (point) => {
     const { emptyMeshes, drawnMeshes } = kitRestFrames(at(point, "levels"), 16);
