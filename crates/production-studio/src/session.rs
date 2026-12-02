@@ -11,6 +11,12 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use axum::body::Bytes;
+use axum::http::{Request, StatusCode, Uri, header};
+use http_body_util::{BodyExt, Full, Limited};
+use hyper_util::client::legacy::Client;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
 
 use crate::auth::Principal;
@@ -22,6 +28,8 @@ pub const SESSION_COOKIE: &str = "moenarch_session";
 pub const CACHE_SECS: u64 = 60;
 const MAX_TOKEN_BYTES: usize = 512;
 const MAX_CACHED: usize = 4096;
+const MAX_ANSWER_BYTES: usize = 64 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// `[moenarch]`: reviewers sign in with their Moenarch account.
 #[derive(Clone, Debug, Deserialize)]
@@ -85,26 +93,50 @@ struct Cached {
     until: u64,
 }
 
+type HttpClient = Client<HttpConnector, Full<Bytes>>;
+
 /// Verifies `moenarch_session` tokens with the account service.
 pub struct Sessions {
     config: MoenarchConfig,
-    client: reqwest::Client,
+    verify_uri: Uri,
+    client: HttpClient,
     /// Positive answers by the token's digest, so the token itself is not kept.
     cache: Mutex<HashMap<Sha256, Cached>>,
 }
 
 impl Sessions {
     pub fn new(config: MoenarchConfig) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| format!("cannot build the account service client: {error}"))?;
+        let verify_uri: Uri = config
+            .verify_url
+            .parse()
+            .map_err(|error| format!("moenarch.verify_url is not a URL: {error}"))?;
+        let client = Client::builder(TokioExecutor::new()).build_http();
         Ok(Self {
             config,
+            verify_uri,
             client,
             cache: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Posts `token` to the verification endpoint: its status and (bounded) body.
+    async fn ask(&self, token: &str) -> Option<(StatusCode, Bytes)> {
+        let body = serde_json::to_vec(&serde_json::json!({ "token": token })).ok()?;
+        let request = Request::post(self.verify_uri.clone())
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Full::new(Bytes::from(body)))
+            .ok()?;
+        let exchange = async {
+            let response = self.client.request(request).await.ok()?;
+            let status = response.status();
+            let body = Limited::new(response.into_body(), MAX_ANSWER_BYTES)
+                .collect()
+                .await
+                .ok()?
+                .to_bytes();
+            Some((status, body))
+        };
+        tokio::time::timeout(TIMEOUT, exchange).await.ok()?
     }
 
     /// The account service's public page, where reviewers sign in.
@@ -130,25 +162,17 @@ impl Sessions {
         {
             return Ok(self.principal(cached.subject.clone()));
         }
-        let response = self
-            .client
-            .post(&self.config.verify_url)
-            .json(&serde_json::json!({ "token": token }))
-            .send()
-            .await
-            .map_err(|_| SessionError::Unavailable)?;
-        match response.status() {
-            reqwest::StatusCode::OK => {}
-            reqwest::StatusCode::UNAUTHORIZED => {
+        let (status, body) = self.ask(token).await.ok_or(SessionError::Unavailable)?;
+        match status {
+            StatusCode::OK => {}
+            StatusCode::UNAUTHORIZED => {
                 self.lock().remove(&digest);
                 return Err(SessionError::SignedOut);
             }
             _ => return Err(SessionError::Unavailable),
         }
-        let verified: Verified = response
-            .json()
-            .await
-            .map_err(|_| SessionError::Unavailable)?;
+        let verified: Verified =
+            serde_json::from_slice(&body).map_err(|_| SessionError::Unavailable)?;
         if verified.account_id.is_empty() || verified.expires_at <= now {
             return Err(SessionError::SignedOut);
         }
