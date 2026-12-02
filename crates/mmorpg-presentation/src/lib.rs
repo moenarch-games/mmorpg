@@ -36,6 +36,7 @@ pub mod lod;
 pub mod nature;
 pub mod outpost_kit;
 mod props;
+pub mod quality;
 mod quarry;
 pub mod river;
 pub mod settlement_props;
