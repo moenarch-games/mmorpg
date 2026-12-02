@@ -475,6 +475,11 @@ pub struct ZoneSimulation {
     pub(crate) gathering: crate::revisioned::Revisioned<crate::GatheringState>,
 }
 
+/// [`ZoneSimulation::rng_seed`] of a zone with `content` and `world_seed`.
+pub(crate) fn rng_seed(content: &ZoneContent, world_seed: u64) -> u64 {
+    content.rng_seed() ^ world_seed
+}
+
 impl ZoneSimulation {
     /// An empty, zero-gravity test world without units.
     #[must_use]
@@ -697,7 +702,7 @@ impl ZoneSimulation {
     /// The seed every runtime draw derives from (#1111): the content's declared seed mixed
     /// with the world seed. Never projected.
     pub(crate) fn rng_seed(&self) -> u64 {
-        self.content.rng_seed() ^ self.world_seed
+        rng_seed(&self.content, self.world_seed)
     }
 
     #[must_use]

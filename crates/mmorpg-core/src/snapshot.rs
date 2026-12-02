@@ -979,6 +979,7 @@ impl ZoneSimulation {
         // A snapshot taken before #1370 may hold up to the retired physique's +2 %: restore caps
         // it at the fixed maximum below.
         let max_health = crate::equipment::max_health(combat.level, &player.equipment);
+        let health = restored_health(combat.level, &player.equipment, combat.health);
         if !crate::progression::valid_progression(combat.level, combat.experience)
             || combat.health > crate::physique::legacy_health_ceiling(max_health)
         {
@@ -1129,7 +1130,7 @@ impl ZoneSimulation {
                 equipment: player.equipment.into(),
                 level: combat.level,
                 experience: combat.experience,
-                health: combat.health.min(max_health),
+                health,
                 target: combat.target,
                 swing_queued: combat.swing_queued,
                 swing_aim: combat.swing_aim,
@@ -1544,6 +1545,13 @@ impl ZoneSimulation {
         }
         Ok(())
     }
+}
+
+/// A restored player's health: a snapshot taken before #1370 may hold up to the retired
+/// physique's +2 %, which restore caps at the fixed maximum. Capturing a record straight from a
+/// snapshot (#1449) caps it the same way.
+pub(crate) fn restored_health(level: u8, equipment: &crate::Equipment, health: u32) -> u32 {
+    health.min(crate::equipment::max_health(level, equipment))
 }
 
 /// Auras on a recovered unit: bounded, from catalog abilities that apply an

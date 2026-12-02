@@ -132,10 +132,7 @@ impl World {
     }
 
     fn log(&self, player: u32) -> QuestLog {
-        self.zone
-            .capture_character(player, id(player))
-            .unwrap()
-            .quests
+        support::capture::character(&self.zone, player, id(player)).quests
     }
 
     fn progress(&self, player: u32, quest: QuestId) -> Vec<u8> {
@@ -144,7 +141,7 @@ impl World {
     }
 
     fn carries(&self, player: u32, item: ItemId) -> u32 {
-        let record = self.zone.capture_character(player, id(player)).unwrap();
+        let record = support::capture::character(&self.zone, player, id(player));
         record.inventory.count(item) + u32::from(record.equipment.slots().contains(&Some(item)))
     }
 
@@ -531,10 +528,7 @@ fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
     fell(&mut world, bandits[0]);
     assert_eq!(world.progress(1, quest), [0, 0]);
     // With the trial blade in hand, each kill counts.
-    let slot = world
-        .zone
-        .capture_character(1, id(1))
-        .unwrap()
+    let slot = support::capture::character(&world.zone, 1, id(1))
         .inventory
         .slots()
         .iter()

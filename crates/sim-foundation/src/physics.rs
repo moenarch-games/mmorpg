@@ -215,6 +215,13 @@ pub struct RigidBody {
     mesh: Option<std::sync::Arc<crate::StaticMesh>>,
 }
 
+/// An exact body position rounded to whole units, as [`RigidBody::position`] gives it: for a
+/// position read from a canonical record instead of a live body (#1449).
+#[must_use]
+pub fn round_units(position: [f32; 3]) -> Vec3i {
+    round(position)
+}
+
 fn round(value: [f32; 3]) -> Vec3i {
     // Positions stay within the content range, far inside `i32`.
     #[allow(clippy::cast_possible_truncation)]
