@@ -489,13 +489,15 @@ pub fn router(app: Arc<App>) -> Router {
 
 /// Headers of every answer: the reviewer inbox runs only its own scripts and styles, cannot be
 /// framed, and sends no referrer. The 3D viewer (#1435) instantiates the meshopt decoder's
-/// WebAssembly and reads a model's embedded images through blob URLs.
+/// WebAssembly and reads a model's embedded images through blob URLs. KTX2 textures (#1471) are
+/// transcoded in a worker that three.js starts from a blob URL; the worker inherits this policy, so
+/// the Basis transcoder is served patched to run without eval (no `'unsafe-eval'`).
 async fn secure(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         header::HeaderValue::from_static(
-            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; img-src 'self' blob: data:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         ),
     );
     headers.insert(
