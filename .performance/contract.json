@@ -1473,6 +1473,62 @@
       ]
     },
     {
+      "id": "ambient-skin-draws",
+      "description": "Browser ambient animals and livestock (#1420): three's glTF loader makes each primitive of a skinned animal its own SkinnedMesh, one draw call per material (four to eight an animal, about 170 of the 690 calls of Greyhaven's starting view). mergeSkinMaterials merges a species' primitives once into one SkinnedMesh whose vertices carry their material's colour, roughness and base colour texture layer, and every animal is a skinned clone of that template. Measured over a stand-in species by web/tests/support/work/skin-draws.ts: asserted by web/tests/skin-materials.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": { "materials": { "description": "materials (glTF primitives) of one animal's skin, every other one textured" } },
+      "scalePoints": [{ "materials": 2 }, { "materials": 5 }, { "materials": 8 }],
+      "metrics": [
+        {
+          "name": "meshes_per_animal",
+          "unit": "meshes",
+          "signal": "operation-count",
+          "notes": "Skinned meshes an animal draws, each a draw call in every pass it is drawn in: one, where it drew one per material before #1420.",
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "materials", "bound": "constant" }]
+        },
+        {
+          "name": "materials_per_species",
+          "unit": "materials",
+          "signal": "operation-count",
+          "notes": "Distinct materials four animals of one species draw with: one shared material (one program and one uniform upload a species).",
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "materials", "bound": "constant" }]
+        },
+        {
+          "name": "skeletons_per_animal",
+          "unit": "skeletons",
+          "signal": "operation-count",
+          "notes": "Skeletons an animal's meshes use (#1257): one bone texture upload an animal and pose.",
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "materials", "bound": "constant" }]
+        }
+      ]
+    },
+    {
+      "id": "grass-draws",
+      "description": "Browser grass (#1420): the field streamed round a resting character at the medium world detail, 8 m near and 32 m far cells. A frame drew one InstancedMesh per cell and kind of clump (full, light, far, flowers), 199 meshes over the 113 resident cells of this field; cells are now drawn in blocks of 2 x 2, each kind's instances in rank order, so the drawn prefix holds every clump any of the block's cells may show and the vertex stage drops the ones its dither would discard whole. Measured by web/tests/support/work/grass-draws.ts: asserted by web/tests/grass-blocks.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": { "clumps": { "description": "clumps on each near and far cell, every fifth flowering" } },
+      "scalePoints": [{ "clumps": 16 }, { "clumps": 64 }, { "clumps": 256 }],
+      "metrics": [
+        {
+          "name": "drawn_meshes",
+          "unit": "meshes",
+          "signal": "operation-count",
+          "notes": "Visible grass meshes of one frame before frustum culling, each a draw call: 72 over the 113 resident cells (199 before #1420), whatever the clumps a cell.",
+          "budget": { "max": 80 },
+          "growth": [{ "dimension": "clumps", "bound": "constant" }]
+        },
+        {
+          "name": "drawn_meshes_per_hundred_cells",
+          "unit": "meshes",
+          "signal": "operation-count",
+          "notes": "The same per hundred resident cells: 64 (176 before #1420); at most three kinds of clump per block of four cells is 75.",
+          "budget": { "max": 75 },
+          "growth": [{ "dimension": "clumps", "bound": "constant" }]
+        }
+      ]
+    },
+    {
       "id": "projection-rules",
       "description": "Browser client rules over a projection (#1257): the action bar, chat log, combat text, quest views and the other rules the page hands each tick's projection view read the decoded projection its session's store kept, instead of deserialising the page object again (thousands of calls into the page per rule and tick). Measured through the real WASM module by web/tests/support/work/projection-rules.ts: asserted by web/tests/projection-rules.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "ticks": { "description": "projections one session ingests, each view read by three rules" } },
