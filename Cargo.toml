@@ -16,6 +16,7 @@ members = [
   "crates/mmorpg-client-model",
   "crates/mmorpg-local-host",
   "crates/mmorpg-wasm",
+  "crates/mmorpg-webgpu",
   "crates/mmorpg-webgpu-spike",
   "crates/mmorpg-world-studio",
 ]

@@ -73,6 +73,7 @@ import { createArenaWorld, createPracticeWorld, type ArenaWorld, type PracticeWo
 import type { NetcodeTrialSource } from "./world/battle-royale/netcode-trial";
 import "./world/battle-royale/style.css";
 import type { LinkState, ZoneWorld } from "./world/world-source";
+import { GraphicsSession } from "./graphics-session";
 import { WorldView, webGpuProjection } from "./world/world-view";
 import type { EntryPreview } from "./world/entry-prebuild";
 import type { FaceFeature } from "./world/units/quaternius-units";
@@ -794,6 +795,9 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     // The complete projection a page view stands for, and the page view of a complete fixture projection (#1084).
     complete: (view: ProjectionView | ZoneSnapshot | null) => (view ? completeProjection(view) : null),
     pageView: (snapshot: ZoneSnapshot) => standInView(snapshot),
+    // Which backend draws, why, and the WebGPU world's counters (#1382); `loseGraphicsDevice` loses its device.
+    graphics: () => graphics.report(),
+    loseGraphicsDevice: () => graphics.loseDevice(),
     loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: startArea(), art: worldView.artProgress(startArea()), allArt: worldView.artProgress(null), prebuild: worldView.prebuildReport() }),
     // Zone presentation lifecycle (#1005): live three resource counts, and presenting another zone's scenery (the
     // Depths are 20000) while the local host stays where it is; `null` follows the host's zone again.
@@ -2792,7 +2796,16 @@ function loadPageWorld(): Promise<LocalWorld> {
   }, figureFirst);
 }
 worldView.onArtProgress = updateEntryButton;
-void loadPageWorld().then((loaded) => {
+// Which backend draws the world (#1382): decided before the first world loads, so its art is fetched for that backend.
+const graphics = new GraphicsSession({
+  canvas,
+  base: import.meta.env.BASE_URL,
+  worldView,
+  current: () => ({ world: activeWorld ?? practiceWorld?.world ?? arenaWorld?.world ?? world, entered: activeWorld !== null }),
+  input: worldInput,
+  changed: updateEntryButton,
+}, window.location.search);
+void Promise.all([loadPageWorld(), graphics.started]).then(([loaded]) => {
   worldView.load(loaded);
   // Combat sounds (#447) load beside the world; until then, and without them, play is silent.
   void WorldSound.open(soundManifest).then((sound) => { if (sound) { worldView.attachSound(sound); } });

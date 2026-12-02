@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
-//! On `wasm32` only the presentation and rendering modules build (#1291): what
+//! On `wasm32` only the presentation, rendering and picking modules build (#1291, #1382): what
 //! `graphics::SceneRenderer` needs to draw a zone from its projections, without the window,
-//! input, interface, audio, network or settings of the desktop application.
+//! input, interface, audio, network or settings of the desktop application. The browser page
+//! keeps those and draws its world through `graphics::page`.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod account_characters;
@@ -32,7 +33,6 @@ pub mod nature;
 pub mod network;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod online_identity;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod picking;
 pub mod presentation;
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,0 +1,26 @@
+[package]
+name = "mmorpg-webgpu"
+description = "wasm-bindgen adapter: the browser page's WebGPU world, the native client's presentation on render-engine (#1382); owns no rules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Everything is the browser's: on other targets the crate is empty.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The page fetches the bundle files from the site and hands them over (`fetched-bundles`).
+mmorpg-client = { path = "../mmorpg-client", features = ["fetched-bundles"] }
+mmorpg-core.workspace = true
+mmorpg-protocol.workspace = true
+# The browser build uses the CLI matching the version resolved by Cargo.lock, as mmorpg-wasm's.
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+serde_json = "=1.0.154"
+web-sys = { version = "0.3", features = ["console", "HtmlCanvasElement"] }
+
+[lints]
+workspace = true

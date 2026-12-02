@@ -4,6 +4,9 @@ pub(crate) use frame::EMISSIVE_NITS;
 /// Greyhaven's frame-time views in a browser (#1291).
 #[cfg(target_arch = "wasm32")]
 pub mod browser;
+/// The browser page's world on WebGPU (#1382).
+#[cfg(target_arch = "wasm32")]
+pub mod page;
 mod particles;
 #[cfg(test)]
 mod profile;

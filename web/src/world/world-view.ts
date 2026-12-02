@@ -40,6 +40,7 @@ import { markStartup } from "../startup-marks";
 import { EntryPrebuild, STATIC_PARTS, type DerivedParts, type EntryPreview, type PrebuildWork } from "./entry-prebuild";
 import { FrameStages, PanelGate, RootRegistry, emptyFrameWork, fixedRootEntry, rootEntry, type FrameWork } from "./frame-stages";
 import type { GreyhavenLighting } from "./lighting";
+import type { GpuWorld, GpuWorldState } from "./gpu-world";
 import { ImpactEffects } from "./impact-effects";
 import { HitboxOverlay } from "./hitbox-overlay";
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
@@ -428,6 +429,10 @@ const RECEIVED_PANELS = 9;
 const LATEST_PANELS = 3;
 const NO_NODES: readonly RendererSceneNode[] = [];
 const NO_KICK = [0, 0, 0] as const;
+/** What the page's scenery stage lists while the WebGPU world draws (#1382): nothing. */
+const NO_SCENE_FRAME: ReturnType<SceneryFrame["nodes"]> = { nodes: [], instanceBatches: [], visibleBatches: 0, shown: new Uint8Array() };
+/** How long the WebGPU world may take to upload an entered zone before entry fails: a minute. */
+const GPU_UPLOAD_TIMEOUT_MS = 60_000;
 /** The static scene's ground part (`#buildStaticPart`), which waits for the terrain's far levels (#855). */
 const GROUND_PART = STATIC_PARTS - 2;
 /** The static scene's last part, the grass, which waits for the grass's seed (#855). */
@@ -663,6 +668,19 @@ export class WorldView {
   #lastWork: RendererWorkObservations | null = null;
   /** While `prepare` runs its frame: the renderer's pending preparations. */
   #preparing: Promise<unknown>[] | null = null;
+  /**
+   * The WebGPU world (#1382), when the page started that backend: it draws the worlds it carries (Greyhaven) in place of
+   * the three.js scene. Null on WebGL 2 and after it failed for good.
+   */
+  #gpu: GpuWorld | null = null;
+  /** The loaded world is drawn by `#gpu`: none of its three.js art is fetched, built or drawn. */
+  #gpuDrawn = false;
+  /** What `#gpu` did on the last world frame; `empty` outside a world it draws. */
+  #gpuState: GpuWorldState = "empty";
+  /** The viewer is in a world `#gpu` draws: the page's canvas is see-through over the WebGPU canvas. */
+  #gpuShown = false;
+  /** Called when the WebGPU world's state changes while it draws the entered world (lost, recovered, failed). */
+  onGpuState: ((state: GpuWorldState) => void) | null = null;
   /** The selection turntable's first frame (#855): `pending` while the renderer prepares its programs and textures. */
   #previewPrepared: "no" | "pending" | "ready" = "no";
   /** The turntable's roots changed while its first frame was prepared, so the next frame submits them again. */
@@ -819,6 +837,39 @@ export class WorldView {
     this.#motion = motion;
   }
 
+  /**
+   * Hands over the WebGPU world the page started (#1382), or takes it away (`null`) once it failed for good. Worlds
+   * loaded from then on that it carries are drawn by it; `load` the current world again to apply the change to it.
+   * Call it outside a world.
+   */
+  setGpuWorld(gpu: GpuWorld | null): void {
+    this.#showGpu(false);
+    this.#gpu = gpu;
+    this.#gpuDrawn = false;
+    // `load` returns early for the world it already loaded: forget it, so the next `load` decides again who draws it.
+    this.#loadedScenery = null;
+  }
+
+  /** Whether the loaded world is drawn on WebGPU. */
+  get gpuDrawn(): boolean {
+    return this.#gpuDrawn;
+  }
+
+  /** The WebGPU world was restarted after it failed: the next world frame hands it the latest projection again. */
+  retryGpu(): void {
+    this.#gpuState = "empty";
+    if (this.#gpu && this.#gpuShown) { this.#gpu.canvas.hidden = false; }
+  }
+
+  /** Shows the WebGPU canvas under a see-through page canvas (which keeps the pointer), or the page canvas alone. */
+  #showGpu(shown: boolean): void {
+    if (this.#gpuShown === shown) { return; }
+    this.#gpuShown = shown;
+    this.#elements.canvas.classList.toggle("world--over-gpu", shown);
+    if (this.#gpu) { this.#gpu.canvas.hidden = !shown; }
+    if (!shown) { this.#gpuState = "empty"; }
+  }
+
   /** Plays the shared presenter's sound cues through `sound` from the next projection on. */
   attachSound(sound: WorldSound): void {
     this.#sound = sound;
@@ -900,6 +951,11 @@ export class WorldView {
     this.#loadedScenery = world.scenery;
     this.#loadedArena = arena;
     this.#loadedWorld = world;
+    // WebGPU draws the worlds it carries (#1382): their three.js art is neither fetched nor built below. A zone it does
+    // not carry (the Depths, the arena) takes the page's canvas back.
+    if (this.#gpuDrawn) { this.#gpu?.leave(); }
+    this.#showGpu(false);
+    this.#gpuDrawn = !arena && (this.#gpu?.carries(world.scenery.scenery.contentRevision) ?? false);
     this.#rootRegistry.markDirty();
     this.#staticParts = 0;
     this.#restModels = null;
@@ -969,6 +1025,7 @@ export class WorldView {
     void this.#models.preloadWorld("Ranger").then(() => {
       if (this.#loadedScenery !== prewarmed || this.#loadedArena !== arena) { return; }
       this.#avatarPrepared = true;
+      if (this.#gpuDrawn) { return; }
       this.#loadSelectionKits();
       void fortress?.load();
     });
@@ -980,7 +1037,7 @@ export class WorldView {
    */
   #loadSelectionKits(): void {
     const area = this.#pendingKitArea;
-    if (!this.#avatarPrepared || !area || !(this.#regions?.entryReady(area.id) ?? false)) { return; }
+    if (this.#gpuDrawn || !this.#avatarPrepared || !area || !(this.#regions?.entryReady(area.id) ?? false)) { return; }
     this.#loadKitsForArea(area);
     void this.#fortifications?.load();
   }
@@ -999,6 +1056,11 @@ export class WorldView {
   prebuild(world: ZoneWorld, entry: EntryPreview | null, prepare: boolean, derived: DerivedParts): void {
     if (world.scenery !== this.#loadedScenery || !this.#loadedWorld) { return; }
     this.#derived = derived;
+    // On WebGPU only the scene's data is built (`#buildStaticPart`); there is no three.js entry view to compose.
+    if (this.#gpuDrawn) {
+      this.#prebuild.request(null, null, false);
+      return;
+    }
     const key = entry && `${entry.feet.join(",")}|${entry.facing}|${wasm.zoneSkyHour(entry.tick, this.#animate)}`;
     // The turntable's first frame prepares its own programs first; a prebuild prepare meanwhile would swap the scene.
     this.#prebuild.request(entry, key, prepare && this.#previewPrepared !== "pending");
@@ -1198,6 +1260,12 @@ export class WorldView {
       this.#restModels = null;
       this.#scene = scene;
       this.#sceneryFrame = new SceneryFrame(scene);
+      // WebGPU draws the world (#1382): the page keeps the scene's data (surfaces, rooms, areas) for the camera and the
+      // interface, and builds none of its three.js batches, ground or grass.
+      if (this.#gpuDrawn) {
+        this.#staticParts = STATIC_PARTS;
+        markStartup("static-built");
+      }
     } else if (part === 2) {
       this.#sceneryBatches = this.#zone.own(new BatchedScenery(this.#scene!, content.groupStream()));
       this.#rootRegistry.markDirty();
@@ -1574,6 +1642,12 @@ export class WorldView {
     // Whatever the selection screen prebuilt stays (#855); nothing more is built for it in the world.
     this.#prebuild.pause();
     this.#selectionKeep = null;
+    // The WebGPU world starts empty; its canvas shows with the first world frame, not under the selection screen.
+    if (this.#gpuDrawn && this.#gpu) {
+      this.#gpu.leave();
+      this.#gpu.setReducedMotion(!this.#animate);
+    }
+    this.#showGpu(false);
     this.interruptGesture();
     this.#guardHold.end();
     this.#orbit.dispose();
@@ -1664,6 +1738,8 @@ export class WorldView {
 
   leave(): void {
     this.cancelPointer();
+    if (this.#gpuDrawn) { this.#gpu?.leave(); }
+    this.#showGpu(false);
     this.#cameraMode = { kind: "free-look" };
     this.interruptGesture();
     this.#impacts.clear();
@@ -2160,14 +2236,17 @@ export class WorldView {
       units.setKitPlatforms(this.#fortress.platforms);
     }
     // The strike and spell effect bundles (#894) replace the presenter's primitive shots, beams and flashes once loaded.
-    void this.#kitEffects.load();
+    if (!this.#gpuDrawn) { void this.#kitEffects.load(); }
     if (!this.#units.effectKits && this.#kitEffects.loaded) {
       this.#units.effectKits = true;
       units.setEffectKits(true);
     }
     const at = entitiesSelf(projection);
-    this.#regions?.approach(at, scenery.scenery.areas);
-    if (at) { this.#loadKitsNearPoint(at); }
+    // On WebGPU the whole world is resident (#1382): no region art streams in around the viewer.
+    if (!this.#gpuDrawn) {
+      this.#regions?.approach(at, scenery.scenery.areas);
+      if (at) { this.#loadKitsNearPoint(at); }
+    }
     for (const [kind, clips, descriptor] of this.#models.drainLoaded()) {
       this.#loadedModels.push([kind, clips, descriptor]);
       units.modelReady(kind, clips, descriptor);
@@ -2190,13 +2269,14 @@ export class WorldView {
     const { unitsPerMetre } = scenery.scenery;
     const shown = source.shown();
     units.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc);
+    if (this.#gpuDrawn) { this.#gpu?.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc ?? null); }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look });
     frame.presented = presented;
     // Lise's stray and flock (#1019) are farm sheep, not figures: the presenter poses them from the same sample.
-    this.#livestock?.update(units.livestock(this.#seconds, animate));
+    if (!this.#gpuDrawn) { this.#livestock?.update(units.livestock(this.#seconds, animate)); }
     frame.effectNodes = presented.effectNodes;
     this.#fortress?.place(presented.platforms);
-    this.#kitEffects.update(presented.effects);
+    if (!this.#gpuDrawn) { this.#kitEffects.update(presented.effects); }
     const viewerModel = presented.imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId);
     this.#viewerClip = viewerModel?.clip ?? null;
     this.#viewerAnimation = viewerModel ? { upper: [viewerModel.clip, viewerModel.time], lower: viewerModel.lower, layers: viewerModel.layers } : null;
@@ -2222,6 +2302,26 @@ export class WorldView {
     }
     frame.others = others;
     this.#lastProjectedUnits = projected;
+    if (this.#gpuDrawn) {
+      // The WebGPU world poses, dresses and strikes its own figures from the same projections (#1382); the page keeps
+      // the shared presenter only for where units stand (camera, markers, minimap) and for sound. Its impact cues are
+      // taken so none are kept for later.
+      units.takeImpacts();
+      frame.unitNodes = NO_NODES;
+    } else {
+      this.#drawUnits(frame, units, presented);
+    }
+    profilePhase("units");
+    if (!self) {
+      throw new Error("The projection is missing the viewer's own unit.");
+    }
+    frame.self = self;
+  }
+
+  /** The three.js figures, impact sprites and raid smoke of the presented units (the WebGL 2 client's; #1382). */
+  #drawUnits(frame: WorldFrame, units: SharedUnits, presented: ReturnType<SharedUnits["frame"]>): void {
+    const { world, projection, now, look, animate } = frame;
+    const { scenery } = world;
     // The posed casters' spell origins: the next frames' beams leave the staff's head from there (#612).
     units.setChannelOrigins(this.#models.update(presented.imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, sex: look.sex }));
     const intensity = animate ? "strong" : "subtle";
@@ -2234,11 +2334,6 @@ export class WorldView {
     const roof = this.#roofOf(projection.raid ? (this.#raidSite(projection.units.count > 0 ? projection.units.position(0) : null)?.area ?? null) : null, scenery.scenery);
     this.#raidSmoke.update(projection.raid, roof?.top ?? null, roof?.span ?? [0, 0], now);
     frame.unitNodes = this.#plan ? NO_NODES : presented.nodes;
-    profilePhase("units");
-    if (!self) {
-      throw new Error("The projection is missing the viewer's own unit.");
-    }
-    frame.self = self;
   }
 
   /** Camera: the orbit follows the viewer (or a focused opponent), rooms adapt the boom, and the listener follows the eye. */
@@ -2287,6 +2382,10 @@ export class WorldView {
 
   /** Scenery: static groups, ground, grass and kits stream around the eye, and the hour lights the scene. */
   #sceneryStage(frame: WorldFrame): void {
+    if (this.#gpuDrawn) {
+      this.#gpuSceneryStage(frame);
+      return;
+    }
     const { world, view, self, deltaSeconds, animate, tick } = frame;
     const outpostReady = (this.#outpost?.drawn ?? false) && (this.#fortifications?.drawn ?? false);
     const kits = { outpost: outpostReady, settlementProps: this.#settlement?.drawn ?? false, nature: this.#nature?.drawn ?? false, limestone: this.#standInDrawn("limestone"), climbing: this.#climbing?.drawn ?? false, crag: this.#crag?.drawn ?? false, fortress: this.#fortress?.drawn ?? false };
@@ -2347,8 +2446,82 @@ export class WorldView {
     profilePhase("scene");
   }
 
+  /**
+   * Scenery on WebGPU (#1382): the world streams, lights and draws its own from the projections' tick, so the page
+   * keeps only what its interface reads: the frame's camera and hour, and empty draw lists.
+   */
+  #gpuSceneryStage(frame: WorldFrame): void {
+    const { view, tick, animate } = frame;
+    frame.sceneFrame = NO_SCENE_FRAME;
+    frame.nodes = [];
+    frame.batchedNodes = 0;
+    this.#barYaw = Math.atan2(view.target[0] - view.eye[0], view.target[2] - view.eye[2]);
+    const camera: RendererCamera = {
+      viewMatrix: [...this.#camera.matrixWorldInverse.elements] as Matrix4Values,
+      projectionMatrix: webGpuProjection(this.#camera),
+    };
+    frame.camera = camera;
+    this.#lastCamera = camera;
+    const hour = this.#presentationTime === null ? wasm.zoneSkyHour(tick, animate) : wasm.pagesHour(this.#presentationTime, true);
+    frame.dayFraction = wasm.dayFraction(hour);
+    frame.environment = environmentAt(ENVIRONMENT, frame.dayFraction);
+    this.#lastEnvironment = frame.environment;
+    profilePhase("scene");
+  }
+
+  /**
+   * Render on WebGPU (#1382): the page's camera goes to the world, which draws on its own canvas at the next animation
+   * frame, and the world says what its last one did. `prepare` waits here until the world's scene is uploaded.
+   */
+  #gpuRenderStage(frame: WorldFrame): void {
+    const gpu = this.#gpu;
+    if (!gpu) { return; }
+    const { view, presented } = frame;
+    // The camera stage's kick: a blow the viewer struck or took moves the eye and its target together.
+    const kick = this.#plan || this.#flyTo ? NO_KICK : presented.kick;
+    const eye: Vec3 = [view.eye[0] + kick[0], view.eye[1] + kick[1], view.eye[2] + kick[2]];
+    const target: Vec3 = [view.target[0] + kick[0], view.target[1] + kick[1], view.target[2] + kick[2]];
+    // The latest projection, should the unit stage not have handed it over (a restarted world, a paused source).
+    this.#pushToGpu(frame.projection);
+    if (this.#preparing) {
+      this.#preparing.push(this.#gpuUploaded(gpu, eye, target));
+      frame.stopped = true;
+      return;
+    }
+    this.#showGpu(true);
+    // A world that refused a projection stays failed until the page restarts or replaces it.
+    if (this.#gpuState !== "failed") { this.#setGpuState(gpu.frame(eye, target, this.#perspectiveFov)); }
+    profilePhase("render");
+  }
+
+  /** Resolves once the WebGPU world draws the entered zone from `eye`; rejects when it failed or took too long. */
+  #gpuUploaded(gpu: GpuWorld, eye: Vec3, target: Vec3): Promise<void> {
+    const started = performance.now();
+    return new Promise((resolve, reject) => {
+      const poll = (): void => {
+        const state = this.#gpuState === "failed" ? "failed" : gpu.frame(eye, target, this.#perspectiveFov);
+        if (state === "drawing") {
+          this.#setGpuState(state);
+          resolve();
+        } else if (state === "failed") {
+          this.#setGpuState(state);
+          reject(new Error("The WebGPU world could not draw this zone."));
+        } else if (performance.now() - started > GPU_UPLOAD_TIMEOUT_MS) {
+          reject(new Error("The WebGPU world took too long to upload this zone."));
+        } else {
+          requestAnimationFrame(poll);
+        }
+      };
+      requestAnimationFrame(poll);
+    });
+  }
+
   /** Render: the root registry (rebuilt only on a change) and the frame go to the renderer. */
   #renderStage(frame: WorldFrame): void {
+    if (this.#gpuDrawn) {
+      this.#gpuRenderStage(frame);
+      return;
+    }
     const { camera, nodes, sceneFrame, environment } = frame;
     if (this.#rootRegistry.refresh()) {
       this.#rootsStale = true;
@@ -2406,7 +2579,7 @@ export class WorldView {
     this.#minimap.update(scenery.scenery, { x: self.x, z: self.z });
     this.#quests.placeMarkers(this.#markerPoints(frame.anchors, projection));
     // The atmosphere draws the sky (#600); the CSS sky remains only where the browser cannot draw it.
-    const cssSky = !this.#lighting.drawsSky;
+    const cssSky = !this.#gpuDrawn && !this.#lighting.drawsSky;
     if (this.#elements.sky.hidden === cssSky) { this.#sky.show(cssSky); }
     if (cssSky) { this.#sky.update(this.#horizon(view.eye, view.target), frame.dayFraction); }
     // A night raid's approximate disturbance area while its assault runs (#530), as `minimap::disturbance` places it.
@@ -2462,6 +2635,7 @@ export class WorldView {
       this.#units.units.takeAudio();
       this.#units.pushed = null;
     }
+    if (this.#gpuDrawn) { this.#gpu?.reset(); }
     this.#sound?.reset();
   }
 
@@ -2470,7 +2644,33 @@ export class WorldView {
     if (ingested && this.#units) {
       units.push(ingested, this.#seconds);
       this.#units.pushed = projection;
+      if (this.#gpuDrawn) { this.#pushToGpu(projection); }
     }
+  }
+
+  /**
+   * Hands `projection` to the WebGPU world (#1382). One it refuses (content it does not carry) ends its drawing of
+   * this world: the page hears `failed` and offers the retry or WebGL 2.
+   */
+  #pushToGpu(projection: ProjectionView): void {
+    if (!this.#gpu || this.#gpuState === "failed") { return; }
+    try {
+      this.#gpu.push(projection);
+    } catch (error) {
+      console.error("The WebGPU world refused a projection.", error);
+      this.#setGpuState("failed");
+    }
+  }
+
+  #setGpuState(state: GpuWorldState): void {
+    if (state === this.#gpuState) { return; }
+    this.#gpuState = state;
+    this.onGpuState?.(state);
+  }
+
+  /** What the WebGPU world did on the last world frame; `empty` on WebGL 2 and outside a world it draws. */
+  get gpuState(): GpuWorldState {
+    return this.#gpuState;
   }
 
   /** Screen anchors above every projected NPC, from the camera this frame drew with. */
@@ -2807,7 +3007,7 @@ export class WorldView {
     for (let index = 0; units && index < units.count; index += 1) {
       if (units.kind(index) === "player" && units.id(index) !== viewerId && !units.has(index, "dead")) { selectablePlayers.add(units.id(index)); }
     }
-    const picked = this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#inn?.pickables() ?? []), ...[this.#outpost, this.#fortifications, this.#settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
+    const picked = this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#inn?.pickables() ?? []), ...[this.#outpost, this.#fortifications, this.#settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
     this.#pendingNpc = null;
     // A click on the door leaf asks the zone to swing it; the zone checks reach (#158).
     if (picked?.kind === "door") {
@@ -2829,6 +3029,15 @@ export class WorldView {
       });
     }
     return Boolean(picked);
+  }
+
+  /**
+   * What the WebGPU world's last frame shows under the pointer (#1382), by the native client's picking; the viewer's own
+   * figure and dead players are not selectable, as on WebGL 2.
+   */
+  #gpuPick(event: PointerEvent, centred: boolean, rect: DOMRect, selectablePlayers: ReadonlySet<number>): ReturnType<WorldPicking["pick"]> {
+    const picked = this.#gpu?.pick(centred ? rect.left + rect.width / 2 : event.clientX, centred ? rect.top + rect.height / 2 : event.clientY) ?? null;
+    return picked?.kind === "player" && !selectablePlayers.has(picked.id) ? null : picked;
   }
 
   /** The distance between the first two fingers on the canvas, in CSS pixels. */
@@ -2865,17 +3074,33 @@ export class WorldView {
    */
   prefetchSelection(entry: number, others: readonly number[]): void {
     this.#pendingKitArea = this.#areas.find((area) => area.id === entry) ?? null;
+    // The WebGPU world's art is its bundle files, fetched whole from the page's start (#1382).
+    if (this.#gpuDrawn) { return; }
     this.#regions?.plan(entry, others);
     this.#loadSelectionKits();
   }
 
-  /** How many of area `id`'s art pieces have settled (loaded or failed) out of how many. */
+  /**
+   * How many of area `id`'s art pieces have settled (loaded or failed) out of how many. On WebGPU: the presentation's
+   * bundle files, whatever the area.
+   */
   artProgress(id: number | null): { loaded: number; total: number } {
+    if (this.#gpuDrawn && this.#gpu) {
+      const { loaded, total } = this.#gpu.bundleProgress;
+      return { loaded, total };
+    }
     return this.#regions?.progress(id) ?? { loaded: 0, total: 0 };
   }
 
-  /** Whether area `id`'s entry-blocking art (its inn, if any) has settled; false before the world loads. */
+  /**
+   * Whether area `id`'s entry-blocking art (its inn, if any) has settled; false before the world loads. On WebGPU:
+   * whether every bundle file was handed over, since its scene is built whole.
+   */
   entryArtReady(id: number): boolean {
+    if (this.#gpuDrawn && this.#gpu) {
+      const { loaded, total, failed } = this.#gpu.bundleProgress;
+      return loaded === total && !failed;
+    }
     return this.#regions?.entryReady(id) ?? false;
   }
 
