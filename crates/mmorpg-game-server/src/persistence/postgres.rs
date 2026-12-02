@@ -610,7 +610,9 @@ impl PostgresJournal {
             }
             if last_position != expected_position { return Err(failure("journal position changed")); }
             let last_tick = unsigned(row.get("last_tick"))?;
-            if batch.snapshot.tick != last_tick.checked_add(1).ok_or_else(|| failure("zone tick exhausted"))? { return Err(failure("journal tick is not the next authoritative tick")); }
+            // A batch carries every tick since the previous one (game-server ADR 0016), so a
+            // row covers the ticks after `last_tick` through its own (#1449).
+            if batch.snapshot.tick <= last_tick { return Err(failure("journal tick is not after the last authoritative tick")); }
             let checkpoint_tick = row.get::<_, Option<i64>>("checkpoint_tick").ok_or_else(|| failure("zone has no committed checkpoint"))?;
             let retained = unsigned(row.get("retained_bytes"))?.checked_add(bytes).ok_or_else(|| failure("journal length overflow"))?;
             let count = unsigned(row.get("retained_batches"))?.checked_add(1).ok_or_else(|| failure("journal count overflow"))?;
@@ -901,7 +903,8 @@ impl PostgresJournal {
             let last_tick = unsigned(stream.get("last_tick"))?;
             let count = last.checked_sub(reference.position).ok_or_else(|| corrupt("checkpoint ahead of journal"))?;
             let ticks = last_tick.checked_sub(reference.tick).ok_or_else(|| corrupt("checkpoint tick ahead of journal"))?;
-            if count > self.limits.max_retained_batches || ticks > self.limits.max_replay_ticks || count != ticks {
+            // A row ends a batch of one or more ticks (#1449): never more rows than ticks.
+            if count > self.limits.max_retained_batches || ticks > self.limits.max_replay_ticks || count > ticks {
                 return Err(corrupt("journal suffix exceeds recovery limits or has inconsistent ticks"));
             }
             // Inspect lengths before materializing bytea values. Holding the
@@ -922,12 +925,14 @@ impl PostgresJournal {
             let mut position = reference.position;
             for row in rows {
                 position = position.checked_add(1).ok_or_else(|| corrupt("journal position overflow"))?;
-                let tick = image.current_tick.checked_add(1).ok_or_else(|| corrupt("journal tick overflow"))?;
+                // The row's batch ends at its tick, after the previous row's (#1449).
+                let tick = unsigned(row.get("tick"))?;
                 let replay: Vec<u8> = row.get("replay");
                 let sessions: Vec<u8> = row.get("sessions");
                 let mut writer = self.fence.clone();
                 writer.lease.epoch = unsigned(row.get("writer_epoch"))?;
-                if unsigned(row.get("position"))? != position || unsigned(row.get("tick"))? != tick
+                if unsigned(row.get("position"))? != position
+                    || tick <= image.current_tick || tick > last_tick
                     || writer.lease.epoch == 0 || writer.lease.epoch > self.fence.lease.epoch
                     || unsigned(row.get("byte_length"))? != replay.len() as u64 + sessions.len() as u64 + 64
                     || row.get::<_, Vec<u8>>("digest") != digest_payload(&writer, position, tick, &replay, &sessions) {

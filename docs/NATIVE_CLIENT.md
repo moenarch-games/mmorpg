@@ -373,11 +373,14 @@ Operational limits are configurable, not performance ratchets:
 | `MMORPG_GRANT_TTL_MS` / `MMORPG_GRANT_RENEW_MS` | 30000 / 10000 |
 | `MMORPG_PERSISTENCE_TIMEOUT_MS` / `MMORPG_CHECKPOINT_TIMEOUT_MS` / `MMORPG_COMMIT_TIMEOUT_MS` | 5000 / 5000 / 25000 |
 | `MMORPG_CHECKPOINT_INTERVAL_TICKS` | 300 |
+| `MMORPG_MAX_UNCOMMITTED_MS` (#1449: how far a zone ticks ahead of its last durable commit, 0–10000; 0 commits every tick before the next) | 1000 |
+| `MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES` (canonical zone snapshot of one checkpoint, at most 64 MiB) | 8388608 |
 | `MMORPG_JOURNAL_MAX_BATCH_BYTES` / `MMORPG_JOURNAL_MAX_RETAINED_BYTES` | 16777216 / 67108864 |
 | `MMORPG_JOURNAL_MAX_BATCHES` / `MMORPG_JOURNAL_MAX_REPLAY_TICKS` | 900 / 900 |
 | `MMORPG_CHECKPOINT_MAX_COMPRESSED_BYTES` / `MMORPG_CHECKPOINT_MAX_DECODED_BYTES` | 16777216 / 67108864 |
 | `MMORPG_MAX_REWARD_RECEIPTS` / `MMORPG_MAX_TICK_GRANTS` (#1112: 256 receipts and 4 zone payouts per player of the 512-player zone; lower values slow payouts or refuse admission, never stop the zone) | 131072 / 2048 |
 
+A zone keeps ticking while one commit is in flight (#1449, game-server ADR 0016): the next commit carries every tick since, as one journal row, and players see a tick only once it is durable, so a slow disk raises acknowledgement latency up to `MMORPG_MAX_UNCOMMITTED_MS` before it slows the world ([ADR 0022](adr/0022-batched-durable-commits.md)).
 Lease/commit failures fence the host. Object-store failures retain the last verified checkpoint and bounded PostgreSQL journal; exceeding its configured bounds stops progression.
 `MMORPG_OPERATOR_DIR=DIRECTORY` gives either PostgreSQL mode an operator control (#1358, [ADR 0016](adr/0016-operator-visibility-and-administration.md)): `mmorpg-zone-host --operator DIRECTORY status | zone ZONE | character ID | audit [COUNT] | ledger | release CHARACTER ZONE EPOCH --actor NAME --reason TEXT | drain --actor NAME --reason TEXT` on the host's machine reads liveness, readiness, commit time, journal headroom, checkpoint age and failures, grant renewal, players and transfers, and makes the audited interventions ([runbook](DEPLOYMENT.md#operations-and-incidents)). The host logs `ops event=…` lines naming zone and epoch on recovery, checkpoint failure and recovery, storage stop, operator actions and its own start and stop.
 Acknowledged economy depends on the designated standby's durable receipt and replay. Promotion must preserve that confirmed history and fence the former primary; automatic database failover is not implemented here.

@@ -913,6 +913,7 @@ impl State {
         let CommittedTick {
             snapshot: zone,
             records,
+            outbox,
         } = durable_commit::committed_tick(
             &batch.snapshot.payload,
             &self.content,
@@ -922,25 +923,40 @@ impl State {
         if zone.zone_id != self.fence.lease.zone_id || zone.tick != batch.snapshot.tick {
             return Err(error("canonical commit differs from fenced zone/tick"));
         }
-        let mut emitted = BTreeMap::<game_server::PlayerId, BTreeSet<GrantId>>::new();
-        if let Some(history) = &zone.rewards {
-            let recipients: BTreeMap<_, _> = records
-                .values()
-                .map(|stored| (stored.player, &stored.record.character_id))
-                .collect();
-            for grant in &history.grants {
-                let character = recipients
-                    .get(&grant.player)
-                    .ok_or_else(|| error("reward recipient has no durable character identity"))?;
-                let id = GrantId::for_reward(
-                    &self.fence.world_id,
-                    self.fence.lease.zone_id,
-                    character,
-                    grant.key,
-                )
-                .map_err(error)?;
-                emitted.entry(grant.player).or_default().insert(id);
-            }
+        // A batch carries every tick since the last commit (game-server ADR 0016, #1449):
+        // the snapshot is its last tick's, and the outbox holds the grants and departures of
+        // all of them.
+        let committed = self.last_image.current_tick;
+        if batch.snapshot.tick.saturating_sub(committed) > crate::outbox::OUTBOX_TICKS {
+            return Err(error(
+                "commit batch spans more ticks than the durable outbox keeps",
+            ));
+        }
+        let mut emitted = BTreeMap::<CharacterId, BTreeSet<GrantId>>::new();
+        for grant in outbox.grants_after(committed) {
+            let id = GrantId::for_reward(
+                &self.fence.world_id,
+                self.fence.lease.zone_id,
+                &grant.character,
+                grant.key,
+            )
+            .map_err(error)?;
+            emitted
+                .entry(grant.character.clone())
+                .or_default()
+                .insert(id);
+        }
+        // Sessions that ended in the batch, and characters it froze for a transfer, each
+        // with its record as it left (the latest per character).
+        let mut ended = BTreeMap::new();
+        let mut froze = BTreeMap::new();
+        for departure in outbox.departures_after(committed) {
+            let left = if departure.transfer {
+                &mut froze
+            } else {
+                &mut ended
+            };
+            left.insert(&departure.record.character_id, departure);
         }
         let mut writes = Vec::new();
         for (id, stored) in &records {
@@ -986,10 +1002,17 @@ impl State {
             let stored = records
                 .get(id)
                 .filter(|stored| stored.player == binding.player);
-            let presence = match stored {
-                None => Presence::Absent,
-                Some(stored) if stored.parked => Presence::Parked,
-                Some(_) => Presence::Live,
+            // A session that ended within the batch leaves like a parked one, with the
+            // record it had as it left (#1449).
+            let ended = stored
+                .is_none()
+                .then(|| ended.get(id).filter(|left| left.player == binding.player))
+                .flatten();
+            let presence = match (stored, ended) {
+                (Some(stored), _) if stored.parked => Presence::Parked,
+                (Some(_), _) => Presence::Live,
+                (None, Some(_)) => Presence::Parked,
+                (None, None) => Presence::Absent,
             };
             let (transit, action) = transit::step(
                 binding.transit,
@@ -1001,27 +1024,52 @@ impl State {
             .map_err(error)?;
             binding.transit = transit;
             if action == Action::Hold {
-                // Between zones: its grants, if any, are left over and refused below.
+                // Between zones. A character this batch froze may have earned grants, or
+                // been created, in the batch's earlier ticks (#1449): they commit with its
+                // record as it froze, before its handoff begins (a begin waits a batch for
+                // it, below). Any other grant is left over and refused below.
+                let frozen = froze
+                    .get(id)
+                    .filter(|left| left.player == binding.player)
+                    .filter(|_| matches!(binding.transit, Transit::Frozen(_)));
+                let created = binding.acquired.record.is_none();
+                if let Some(frozen) = frozen
+                    && (created || emitted.contains_key(id))
+                {
+                    let mut grants = emitted.remove(id).unwrap_or_default();
+                    if created {
+                        grants.insert(
+                            GrantId::new(format!("character/{}/creation", id.as_str()))
+                                .map_err(error)?,
+                        );
+                    }
+                    commit_work.records_written += 1;
+                    writes.push(CharacterWrite {
+                        lease: binding.acquired.lease.clone(),
+                        expected_revision: binding.acquired.revision,
+                        record: frozen.record.clone(),
+                        grants,
+                        release: false,
+                    });
+                }
                 continue;
             }
             let release = action == Action::Release;
             let record = stored
                 .map(|stored| &stored.record)
+                .or(ended.map(|left| &left.record))
                 .or(binding.acquired.record.as_ref());
-            let mut grants = emitted.remove(&binding.player).unwrap_or_default();
+            let mut grants = emitted.remove(id).unwrap_or_default();
             // The waiting payouts paid as it parked (#1153) commit with its parked record.
-            if let Some(stored) = stored.filter(|stored| stored.parked) {
-                for &key in &stored.grants {
-                    grants.insert(
-                        GrantId::for_reward(
-                            &self.fence.world_id,
-                            self.fence.lease.zone_id,
-                            &stored.record.character_id,
-                            key,
-                        )
+            let parked = stored
+                .filter(|stored| stored.parked)
+                .map(|stored| &stored.grants)
+                .or(ended.map(|left| &left.grants));
+            for &key in parked.into_iter().flatten() {
+                grants.insert(
+                    GrantId::for_reward(&self.fence.world_id, self.fence.lease.zone_id, id, key)
                         .map_err(error)?,
-                    );
-                }
+                );
             }
             if let Some(record) = record {
                 if binding.acquired.record.is_none() {
@@ -1056,6 +1104,21 @@ impl State {
         for (begin, reply, waited) in begin_requests {
             let transfer_id = begin.transfer.transfer_id;
             match self.bindings.get(&begin.lease.character_id) {
+                // Its frozen record commits with this batch; the store refuses a record
+                // write once a handoff is pending, so the begin follows with the next.
+                Some(binding)
+                    if binding.acquired.lease == begin.lease
+                        && binding.transit == Transit::Frozen(transfer_id)
+                        && writes
+                            .iter()
+                            .any(|write| write.lease.character_id == begin.lease.character_id) =>
+                {
+                    waiting.push(Queued::Begin {
+                        begin,
+                        reply,
+                        waited,
+                    });
+                }
                 Some(binding)
                     if binding.acquired.lease == begin.lease
                         && binding.transit == Transit::Frozen(transfer_id) =>
@@ -1715,6 +1778,19 @@ mod tests {
 
     #[tokio::test]
     async fn hosted_worker_commits_characters_and_recovers_from_s3_plus_journal() {
+        hosted_worker_round_trip(1, false).await;
+    }
+
+    /// One batch spans 40 ticks (game-server ADR 0016, #1449), in which the character's
+    /// session ends: its grace expires mid-batch, so only the durable outbox still holds its
+    /// record. The batch releases it with that record and its creation grant, and recovery
+    /// lands on the batch's last tick.
+    #[tokio::test]
+    async fn hosted_worker_commits_a_multi_tick_batch_with_an_ended_session() {
+        hosted_worker_round_trip(40, true).await;
+    }
+
+    async fn hosted_worker_round_trip(ticks: u32, end_session: bool) {
         let (Ok(primary), Ok(standby), Ok(endpoint), Ok(bucket)) = (
             std::env::var("MMORPG_CHARACTERS_POSTGRES_URL"),
             std::env::var("MMORPG_POSTGRES_STANDBY_URL"),
@@ -1854,7 +1930,17 @@ mod tests {
             &ZoneGameServerAdapter::character_admission_input(&record).unwrap(),
         )
         .unwrap();
-        let snapshot = live.advance_tick().unwrap();
+        let mut snapshot = live.advance_tick().unwrap();
+        if end_session {
+            // Its 30-tick reconnect grace runs out within the batch.
+            assert!(live.disconnect(session.player_id, session.connection_epoch));
+        }
+        for _ in 1..ticks {
+            snapshot = live.advance_tick().unwrap();
+        }
+        if end_session {
+            assert!(live.simulation().character_id(session.player_id).is_none());
+        }
         let batch = SnapshotCommitBatch {
             match_id: MatchId::new("hosted-test").unwrap(),
             snapshot: snapshot.clone(),
@@ -1893,6 +1979,32 @@ mod tests {
             restored.advance_tick().unwrap(),
             live.advance_tick().unwrap()
         );
+        if end_session {
+            let reclaimed = storage.claim(character.clone(), 2).await.unwrap().unwrap();
+            let stored = reclaimed
+                .acquired
+                .record
+                .expect("the ended session's record committed");
+            assert_eq!(
+                (stored.character_id, stored.copper),
+                (character.clone(), 37)
+            );
+            let setup_url = primary.clone();
+            let id = character.as_str().to_owned();
+            let grants: i64 = tokio::task::spawn_blocking(move || {
+                mmorpg_postgres::connect(&setup_url)
+                    .unwrap()
+                    .query_one(
+                        "SELECT count(*)::bigint FROM mmorpg_persistence.grants WHERE character_id=$1",
+                        &[&id],
+                    )
+                    .unwrap()
+                    .get(0)
+            })
+            .await
+            .unwrap();
+            assert_eq!(grants, 1, "its creation grant commits exactly once");
+        }
         storage.checkpoint().await.unwrap();
         recovered_authority.revoke().unwrap();
         assert!(storage.checkpoint().await.is_err());
