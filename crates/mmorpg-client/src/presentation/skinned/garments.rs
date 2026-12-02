@@ -512,8 +512,10 @@ fn dress(
                     .is_none_or(|node| !resolved.hidden.contains(node))
             });
             // The garments' joints in the body's palette: the body's joint by name, the
-            // garments' own inverse bind matrix (their positions are not the body's quantized ones).
-            let slots: Vec<u16> = first
+            // garments' own inverse bind matrix (their positions are not the body's quantized
+            // ones), sharing the body's slots with that difference folded into their vertices
+            // when it is a scale and offset (#1421).
+            let skin: Vec<(usize, super::M4)> = first
                 .joints
                 .iter()
                 .zip(&first.inverses)
@@ -523,17 +525,11 @@ fn dress(
                         .iter()
                         .position(|candidate| candidate.as_deref() == Some(name.as_str()))
                         .unwrap_or(0);
-                    let index = model
-                        .slots
-                        .iter()
-                        .position(|slot| slot.0 == node && slot.1 == *inverse)
-                        .unwrap_or_else(|| {
-                            model.slots.push((node, *inverse));
-                            model.slots.len() - 1
-                        });
-                    u16::try_from(index).unwrap_or(0)
+                    (node, *inverse)
                 })
                 .collect();
+            let shape = super::BindShape::of(&model.slots, &skin);
+            let slots = shape.slots(&mut model.slots, &skin);
             for part in merged.parts {
                 let family = part.family.clone().unwrap_or_default();
                 let texture = part.layer.and_then(|layer| {
@@ -571,7 +567,7 @@ fn dress(
                     tangents: part.tangents.into(),
                     targets: Arc::from([]),
                     texture,
-                    positions: part.positions,
+                    positions: part.positions.into_iter().map(|p| shape.point(p)).collect(),
                     normals: part.normals,
                     indices: part.indices,
                 });

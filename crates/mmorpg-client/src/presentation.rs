@@ -13,6 +13,14 @@ mod keyframes;
 mod kit_effects;
 mod skinned;
 
+/// Skeleton walks so far in this process: a figure's joint transforms computed from its local
+/// transforms, the work a posed figure costs (cumulative; subtract two readings). The crowd
+/// frame's work counts read it (#1421, `examples/crowd_frame_work.rs`).
+#[must_use]
+pub fn skeleton_walks() -> u64 {
+    skinned::skeleton_walks()
+}
+
 /// The ambient cat the host may serve as optional world detail (`shared_assets`).
 #[cfg(not(target_arch = "wasm32"))]
 const SHARED_CAT: &str = mmorpg_game_server::shared_assets::CAT;
@@ -659,26 +667,28 @@ impl Presentation {
             };
             let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
             // A named resident or humanoid enemy wears its preset (#418, #39).
-            let (asset, placement, mut body, figure) = match imported.resident.filter(|_| ranger) {
-                Some(resident) => {
-                    let (asset, placement, body) =
-                        skinned::resident_look(resident, imported.variety).draws(
-                            &imported.id,
-                            imported.root,
-                            imported.height,
-                            &imported.animation.layers,
-                            imported.tint,
-                            imported.swing,
-                        );
-                    (
-                        asset,
-                        placement,
-                        body,
-                        mmorpg_presentation::units::imported::Figure::Male,
-                    )
-                }
-                None => dressed(imported),
-            };
+            let (asset, placement, posed, mut body, figure) =
+                match imported.resident.filter(|_| ranger) {
+                    Some(resident) => {
+                        let (asset, placement, posed, body) =
+                            skinned::resident_look(resident, imported.variety).draws(
+                                &imported.id,
+                                imported.root,
+                                imported.height,
+                                &imported.animation.layers,
+                                imported.tint,
+                                imported.swing,
+                            );
+                        (
+                            asset,
+                            placement,
+                            posed,
+                            body,
+                            mmorpg_presentation::units::imported::Figure::Male,
+                        )
+                    }
+                    None => dressed(imported),
+                };
             // A player on the woman's body holds her weapons on her own sockets (#1371).
             if let Some(weapon) = imported
                 .loadout
@@ -688,7 +698,7 @@ impl Presentation {
                     &imported.id,
                     asset,
                     placement,
-                    &imported.animation.layers,
+                    &posed,
                     imported.tint,
                     imported.swing,
                     imported.bow,
@@ -700,7 +710,7 @@ impl Presentation {
                     &imported.id,
                     asset,
                     placement,
-                    &imported.animation.layers,
+                    &posed,
                     imported.animation.carry,
                     imported.tint,
                 ));
@@ -717,7 +727,7 @@ impl Presentation {
                     &format!("{}-chore", imported.id),
                     asset,
                     placement,
-                    &imported.animation.layers,
+                    &posed,
                     imported.tint,
                     imported.swing,
                     None,
@@ -729,12 +739,12 @@ impl Presentation {
                 std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
             };
             if let Some(channel) = imported.animation.channel
-                && let Some(hand) = asset.joint(
+                && let Some(hand) = asset.joint_posed(
                     match channel.hand {
                         mmorpg_presentation::units::imported::Hand::Left => "hand_l",
                         mmorpg_presentation::units::imported::Hand::Right => "hand_r",
                     },
-                    &imported.animation.layers,
+                    &posed,
                 )
             {
                 #[allow(clippy::cast_possible_truncation)]
@@ -742,21 +752,16 @@ impl Presentation {
                 let world = apply(&placement.elements, apply(&hand.elements, point));
                 channel_origins.push((imported.entity, world.map(f64::from)));
             }
-            let head = asset
-                .head(&imported.animation.layers)
-                .map(|(centre, radius)| {
-                    let m = placement.elements;
-                    let p: [f64; 3] = std::array::from_fn(|r| {
-                        f64::from(
-                            m[r] * centre[0]
-                                + m[4 + r] * centre[1]
-                                + m[8 + r] * centre[2]
-                                + m[12 + r],
-                        )
-                    });
-                    let scale = f64::from(m[0].hypot(m[1]).hypot(m[2]));
-                    (p, f64::from(radius) * scale)
+            let head = asset.head_posed(&posed).map(|(centre, radius)| {
+                let m = placement.elements;
+                let p: [f64; 3] = std::array::from_fn(|r| {
+                    f64::from(
+                        m[r] * centre[0] + m[4 + r] * centre[1] + m[8 + r] * centre[2] + m[12 + r],
+                    )
                 });
+                let scale = f64::from(m[0].hypot(m[1]).hypot(m[2]));
+                (p, f64::from(radius) * scale)
+            });
             if let (Some(unit), Some((p, radius))) = (
                 frame
                     .units
@@ -1266,12 +1271,14 @@ fn creature_color(family: CreatureFamily, hostile: bool) -> [f32; 3] {
 }
 
 /// A Ranger player in their class starter outfit and chosen headwear, or the plain imported
-/// model of an animal or hooded Ranger: the posed model, its model-to-world placement and draws.
+/// model of an animal or hooded Ranger: the posed model, its model-to-world placement, its pose
+/// for the frame and draws.
 fn dressed(
     imported: &mmorpg_presentation::units::ImportedUnit,
 ) -> (
     &'static skinned::Model,
     three_d_animation::Mat4,
+    skinned::Posed,
     Vec<crate::world::SceneDraw>,
     mmorpg_presentation::units::imported::Figure,
 ) {
@@ -1294,15 +1301,8 @@ fn dressed(
     {
         let asset = look.model;
         let placement = asset.placement(imported.root, imported.height);
-        let mut body = asset.draws(
-            &imported.id,
-            imported.root,
-            imported.height,
-            &imported.animation.layers,
-            imported.tint,
-            &[],
-            imported.swing,
-        );
+        let posed = asset.frame_pose(&imported.animation.layers, imported.swing);
+        let mut body = asset.draws_posed(&imported.id, placement, &posed, imported.tint, &[]);
         // The player's own hair (#1371), unless a garment (a hood, helm or cowl) or the viewer's
         // headwear hides it; everyone else wears their outfit's headwear.
         if hat.is_none_or(|hat| !skinned::hides_hair(hat))
@@ -1313,7 +1313,7 @@ fn dressed(
                 &format!("{}-hair", imported.id),
                 asset,
                 placement,
-                &imported.animation.layers,
+                &posed,
                 imported.tint,
                 imported.swing,
                 None,
@@ -1326,7 +1326,7 @@ fn dressed(
                 &format!("{}-beard", imported.id),
                 asset,
                 placement,
-                &imported.animation.layers,
+                &posed,
                 imported.tint,
                 imported.swing,
                 None,
@@ -1341,11 +1341,11 @@ fn dressed(
                 &format!("{}-head", imported.id),
                 asset,
                 placement,
-                &imported.animation.layers,
+                &posed,
                 imported.tint,
             ));
         }
-        return (asset, placement, body, player_look.figure);
+        return (asset, placement, posed, body, player_look.figure);
     }
     // A player wears their class starter outfit (asset-tooling #379).
     let outfit = imported
@@ -1356,6 +1356,7 @@ fn dressed(
         &worn.model
     });
     let placement = asset.placement(imported.root, imported.height);
+    let posed = asset.frame_pose(&imported.animation.layers, imported.swing);
     // The viewer's chosen headwear (#374): an authored item on `head.armor`, the
     // Ranger's own hood, or none; everyone else keeps the bundle's hooded default, or in
     // a class outfit its own headwear.
@@ -1384,12 +1385,11 @@ fn dressed(
         let replaced = outfit.replaced();
         let class_head = head == Some(player::Hat::Class);
         let item = matches!(head, Some(player::Hat::Cap | player::Hat::Helm));
-        let layers = &imported.animation.layers;
         plates.extend(worn.plates.draws(
             &imported.id,
             asset,
             placement,
-            layers,
+            &posed,
             imported.tint,
             |socket| !replaced.contains(&socket) && (class_head || socket != HEAD_ARMOR),
         ));
@@ -1397,7 +1397,7 @@ fn dressed(
             &format!("{}-drop", imported.id),
             asset,
             placement,
-            layers,
+            &posed,
             imported.tint,
             |socket| replaced.contains(&socket) && !(item && socket == HEAD_ARMOR),
         ));
@@ -1409,22 +1409,14 @@ fn dressed(
         }
         hat.is_some_and(|hat| !skinned::hides_hair(hat))
     };
-    let mut body = asset.draws(
-        &imported.id,
-        imported.root,
-        imported.height,
-        &imported.animation.layers,
-        imported.tint,
-        &hidden,
-        imported.swing,
-    );
+    let mut body = asset.draws_posed(&imported.id, placement, &posed, imported.tint, &hidden);
     body.extend(plates);
     if ranger && shows_hair {
         body.extend(skinned::Equipment::hair().draws_swung(
             &format!("{}-hair", imported.id),
             asset,
             placement,
-            &imported.animation.layers,
+            &posed,
             imported.tint,
             imported.swing,
             None,
@@ -1436,13 +1428,14 @@ fn dressed(
             &format!("{}-head", imported.id),
             asset,
             placement,
-            &imported.animation.layers,
+            &posed,
             imported.tint,
         ));
     }
     (
         asset,
         placement,
+        posed,
         body,
         mmorpg_presentation::units::imported::Figure::Male,
     )

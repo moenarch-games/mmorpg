@@ -647,7 +647,7 @@ pub(super) struct FrameRenderer {
     meshes: HashMap<String, CachedMesh>,
     materials: HashMap<MaterialKey, CachedMaterial>,
     /// Joint palettes by figure.
-    skins: HashMap<String, CachedSkin>,
+    skins: HashMap<Arc<str>, CachedSkin>,
     /// A palette converted for upload; the allocation is kept across frames.
     palette: Vec<Mat4>,
     batches: HashMap<usize, CachedBatch>,
@@ -934,7 +934,7 @@ impl FrameRenderer {
             palette.clear();
             palette.extend(skin.palette.iter().map(Mat4::from_cols_array));
         };
-        let cached = match skins.get_mut(skin.figure.as_str()) {
+        let cached = match skins.get_mut(&*skin.figure) {
             Some(cached) => {
                 cached.used = true;
                 if std::ptr::addr_eq(cached.palette.as_ptr(), Arc::as_ptr(&skin.palette)) {
@@ -949,7 +949,7 @@ impl FrameRenderer {
                 convert();
                 let id = world.add_skin(palette);
                 skins.insert(
-                    skin.figure.clone(),
+                    Arc::clone(&skin.figure),
                     CachedSkin {
                         id,
                         palette: Arc::downgrade(&skin.palette),
@@ -1131,7 +1131,7 @@ impl FrameRenderer {
                     true
                 });
             let skin = draw.skin.as_ref().is_none_or(|skin| {
-                self.skins.get_mut(&skin.figure).is_some_and(|cached| {
+                self.skins.get_mut(&*skin.figure).is_some_and(|cached| {
                     cached.used = true;
                     true
                 })
@@ -1262,6 +1262,8 @@ impl FrameRenderer {
         }
         #[cfg(target_arch = "wasm32")]
         let mut marks = vec![web_time::Instant::now()];
+        #[cfg(test)]
+        let resolving = web_time::Instant::now();
         self.instances.clear();
         for batch in &frame.batches {
             self.push_batch(batch);
@@ -1272,6 +1274,10 @@ impl FrameRenderer {
         }
         self.push_nature(frame);
         self.evict();
+        #[cfg(test)]
+        {
+            self.profile.instances = resolving.elapsed();
+        }
         let particle_steps = self.effects.sync(
             &mut self.world,
             &frame.particle_sites,

@@ -8,8 +8,8 @@
 //! own clips, sockets and appearance; options a figure's bundle lacks (the female's beards, head
 //! skins and headwear) are simply absent. Presentation only.
 use super::{
-    ClipLibrary, Equipment, Model, Plates, SecondaryPose, appearance, bundle_glb, ranger_bundle,
-    ranger_clips, ranger_female_bundle, ranger_file, secondary_of, socket, strings,
+    ClipLibrary, Equipment, Model, Plates, Posed, SecondaryPose, appearance, bundle_glb,
+    ranger_bundle, ranger_clips, ranger_female_bundle, ranger_file, secondary_of, socket, strings,
 };
 use crate::world::SceneDraw;
 use mmorpg_presentation::units::{
@@ -36,7 +36,8 @@ pub(in crate::presentation) struct ResidentLook {
 
 impl ResidentLook {
     /// Draws of the look posed in `pose`, standing at `root` and scaled to `height` metres times
-    /// its own height factor, and the model-to-world placement its carried items use.
+    /// its own height factor, the model-to-world placement its carried items use and its pose
+    /// for the frame (#1421), which its plates and worn items read.
     pub fn draws(
         &self,
         id: &str,
@@ -45,27 +46,28 @@ impl ResidentLook {
         pose: &[Layer],
         tint: Option<[f32; 3]>,
         swing: sway::Swing,
-    ) -> (&Model, three_d_animation::Mat4, Vec<SceneDraw>) {
+    ) -> (&Model, three_d_animation::Mat4, Posed, Vec<SceneDraw>) {
         let height = height * f64::from(self.height);
         let placement = self.model.placement(root, height);
+        let posed = self.model.frame_pose(pose, swing);
         let mut draws = self
             .model
-            .draws(id, root, height, pose, tint, self.hood, swing);
+            .draws_posed(id, placement, &posed, tint, self.hood);
         draws.extend(
             self.plates
-                .draws(id, &self.model, placement, pose, tint, |_| true),
+                .draws(id, &self.model, placement, &posed, tint, |_| true),
         );
         draws.extend(self.items.draws_swung(
             &format!("{id}-worn"),
             &self.model,
             placement,
-            pose,
+            &posed,
             tint,
             swing,
             None,
             Carry::default(),
         ));
-        (&self.model, placement, draws)
+        (&self.model, placement, posed, draws)
     }
 }
 
