@@ -23,6 +23,8 @@
 # The Wolfrun Den kit (#963) lands in web/public/scenery/wolf-den.kit, and the discovery sites'
 # kit (#913) in web/public/scenery/discoveries.kit, and the red sandstone building kit in
 # web/public/buildings/sandstone.kit.
+# The approved dressed male Ranger LOD figure (#1436) lands in
+# web/public/characters/humanoid.ranger.male.dressed, checked against its integration record.
 # The strike and spell effects (#894) land in web/public/effects/strike.effects and
 # web/public/effects/spell.effects.
 # The directories are ignored build input, never committed.
@@ -222,6 +224,45 @@ fetch_rolling_files() {
   place "${tag}" "${dest}" "${work}"
 }
 
+# The approved dressed male Ranger LOD figure (#1436): the one exact welded LOD0 the integration
+# record `content/approved/<dir>/integration.json` binds by SHA-256, downloaded from where the
+# record says and placed only when its bytes are the approved ones. Its levels' indices are
+# committed beside the record; the clients check both again when they load them.
+fetch_approved() {
+  local dir="$1" record="${ROOT_DIR}/content/approved/$1/integration.json"
+  local dest="${ROOT_DIR}/web/public/characters/$1"
+  local url digest path
+  read -r url path digest < <(python3 -I -c 'import json, sys
+record = json.load(open(sys.argv[1]))
+print(record["candidate"]["sourceUrl"] + record["lod0"]["path"], record["lod0"]["path"], record["lod0"]["sha256"])' "${record}")
+  if [[ ! "${digest:-}" =~ ^[0-9a-f]{64}$ || ! "${path}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "${record} names no approved file" >&2
+    return 1
+  fi
+  if [[ -n "${IDENTITY}" ]]; then
+    printf 'approved-%s %s web/public/characters/%s\n' "${dir}" "${digest}" "${dir}"
+    return 0
+  fi
+  if [[ -f "${dest}/${path}" && "$(sha256sum "${dest}/${path}" | cut -d' ' -f1)" == "${digest}" ]]; then
+    return 0
+  fi
+  local work
+  work="$(mktemp -d)"
+  mkdir "${work}/bundle"
+  if ! curl -fsSL "${CURL_RETRY[@]}" --max-time 300 -o "${work}/bundle/${path}" "${url}"; then
+    echo "Could not download the approved ${dir}; players keep the library merge" >&2
+    rm -rf -- "${work}"
+    return 1
+  fi
+  if [[ "$(sha256sum "${work}/bundle/${path}" | cut -d' ' -f1)" != "${digest}" ]]; then
+    echo "${url} is not the approved ${dir} (SHA-256 ${digest}); refusing it" >&2
+    rm -rf -- "${work}"
+    return 1
+  fi
+  printf '%s\n' "approved-${dir}" > "${work}/bundle/RELEASE"
+  place "approved ${dir}" "${dest}" "${work}"
+}
+
 # The Ranger figures (Atlas 6.3.7, #493) and the equipment both carry (asset-tooling #517), file by
 # file: the browser loads each entry it draws and the native build embeds them as published.
 fetch_rolling_files humanoid-ranger-male characters/humanoid.ranger.male
@@ -233,6 +274,7 @@ fetch_rolling_files humanoid-equipment characters/humanoid.equipment
 fetch_rolling_files humanoid-body-male characters/humanoid.body.male
 fetch_rolling_files humanoid-body-female characters/humanoid.body.female
 fetch_rolling humanoid-clothing humanoid-clothing.kit characters/humanoid.clothing
+fetch_approved humanoid.ranger.male.dressed
 # The Redbrand faction kit (#675, asset-tooling#522): the bandits' figures on the male rig and
 # their belt and bracers, with KTX2 textures; they play the male figure's clips by joint name.
 fetch_rolling redbrand-kit redbrand.kit characters/redbrand.kit

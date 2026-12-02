@@ -96,6 +96,51 @@ The native client draws the head with a texture of its painted skin and marks sa
 browser multiplies the marks into the lit head material. The beards carry no face control targets,
 so they follow the age but not the jaw or chin sliders.
 
+### The approved LOD figure (#1436)
+
+The dressed male Ranger is the first asset integrated from a [Production Studio](PRODUCTION_STUDIO.md)
+review (Atlas 6.3.i1436): asset-tooling#896's `humanoid.ranger.male.dressed`, the man's body without
+the regions the garments hide plus the seven Ranger garments, welded losslessly (62,318 → 28,412
+vertices) with two index-only levels over LOD0's vertices: 33,078 / 16,432 / 6,516 triangles,
+switching at 15 m and 35 m on the 50° camera. Studio task 1, revision 2 approved exactly these bytes.
+
+- **Integration content**, committed: `content/approved/humanoid.ranger.male.dressed/integration.json`
+  (the studio revision and review identity, the candidate's and every level's SHA-256, the switch
+  distances, the composition it replaces, the hidden body regions and each welded garment primitive's
+  material zone) and `levels.bin` (`MMLODIX1`: the levels' indices per primitive, 137,880 bytes, all
+  that `lod1.glb` and `lod2.glb` add). `uv run content/approved/integrate.py --candidate DIR … --check`
+  re-derives both from the approved files and fails unless they match; it also proves each level's
+  vertices, skins and morph targets are LOD0's byte for byte, and that the candidate's geometry
+  sources are the fetched body and garment files.
+- **Bytes**: `scripts/fetch-bundles.sh` downloads the welded `lod0.glb` from the approving commit's
+  `review/ranger-lod-pilot/` (Git LFS) into `web/public/characters/humanoid.ranger.male.dressed/` and
+  places it only when its SHA-256 is the record's. Both clients check it again before decoding it
+  (`mmorpg_presentation::units::garments::approved::Approved::load`, through `mmorpg-wasm`'s
+  `setApproved` in the browser), and the compiled-in `levels.bin` against its hash; other bytes are
+  refused and logged.
+- **Where it applies**: only to exactly the reviewed composition, the man's body wearing the seven
+  Ranger garments (the class Ranger and the unclassed look under the hood, no armour drop), the hidden
+  regions the record's. Any other look, and that look without the file or with other bytes, keeps the
+  library merge described above: the accepted content before this integration.
+- **Drawing it**: the garments merge from the welded primitives through the same `merge` (each zone
+  its texture layer and colour, build morphs baked once), and each merged part carries its levels'
+  indices over its vertices (`MergedPart::levels`); the body's visible parts (face, eyes, brows,
+  neck, hands) are the welded figure's own, on the body's materials, clips and sockets, with their
+  levels. `Record::level` chooses a figure's level each frame from its camera distance (to its
+  middle, 0.9 m above the feet), scaled by the camera's field of view against the approved 50°,
+  with the static-LOD hysteresis (`lod::HYSTERESIS`, 8 %) and a LOD bias (`FIGURE_LOD_BIAS`, 1 as
+  approved; the quality presets of #1383 may set it). The browser swaps the index of geometries that
+  share one vertex upload (`levelGeometries`, `showLevel`), choosing all figures' levels in one wasm
+  call a frame (`QuaterniusUnits.selectLevels`); the native client draws a level as a compact mesh
+  of the vertices its indices use, gathered once from the baked LOD0 (render-engine keeps one vertex
+  buffer per mesh). Levels change no gameplay shape: the figure stands on the man's full-body rest
+  bounds, and hit and movement volumes never follow the mesh.
+- **Evidence**: `?debug`'s `__valeDebug.garments().levels` counts the approved figures per level and
+  their triangles; native `Presentation::level_work` per frame; `outpost_frame_time` with
+  `MMORPG_PROFILE_CROWD_LOOK=ranger` stands only men in this look.
+- **Not covered** (asset-tooling#896): the female Ranger, other outfits and drops, hair (the hood
+  forces it off) and the skin variant `skin.light`.
+
 ## Browser
 
 ### Player physique (#635)

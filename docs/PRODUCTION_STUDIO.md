@@ -203,6 +203,15 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   through the API and hashed in the browser against the studio manifest and against the
   candidate manifest's own artifact list; a level that fails is not drawn and the failure is
   listed under *Technical validation*.
+- **Clips and subject of a composite figure** (#1436). A figure without clips of its own plays the
+  clip libraries its candidate names among its `sources` (role `clip-library`), which the revision
+  submits as artifacts of the same digest, and those the review configuration adds by artifact
+  name (`review_config.clip_libraries`, such as the clip a game sample plays); each is verified
+  like a level. `review_config.subject` names the export subject to compare against when the
+  candidate's asset is a composite the export does not name (the dressed Ranger against
+  `humanoid.player.ranger.male.standard`). KTX2 (`KHR_texture_basisu`) textures are not drawn:
+  their transcoder evaluates code, which the inbox's content security policy refuses, so such a
+  model shows its geometry with its materials' factors.
 - **Two panes, one view.** The left pane is the source level (LOD0) of the revision, or the
   previous revision at the same level; the right pane is the candidate. Both are drawn through
   one camera (the game's orbit rig from the export — behind the facing, shoulder offset, resting
@@ -253,6 +262,16 @@ timeline, anchors and comparisons; `scripts/smoke-production-viewer.py` drives t
 Chromium against a real `serve --dev`: transforms against the export, automatic and forced LOD at
 the three distances, both panes' clock through play, steps, scrub and the contact frame, overlay
 toggles, the mismatched barrel and an anchored comment, with screenshots in `--out`.
+
+## Integrating an approved revision
+
+The game integrates an approved revision by its bytes and records that integration here
+(`POST …/integrations`, the reference being the pull request that integrates it). The first is the
+dressed male Ranger LOD figure (#1436, Atlas 6.3.i1436): `content/approved/integrate.py` turns the
+approved candidate into the game's integration record and level indices, bound to the studio task,
+revision and review identity, and both clients refuse other bytes
+([RANGER_ASSETS.md](RANGER_ASSETS.md#the-approved-lod-figure-1436)). The game keeps its accepted
+content wherever the record does not apply or its bytes are absent.
 
 ## Bytes, storage and audit
 

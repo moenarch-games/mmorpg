@@ -94,6 +94,7 @@ uv run content/greyhaven/authoring/areas.py           # Greyhaven's named areas 
 uv run content/greyhaven/authoring/geography_fixture.py --out artifacts/geography-fixture/delving-heights  # read-only offline generation fixture of an area: exported twice and compared, protection classes, preview (docs/GENERATION_FIXTURE.md)
 cargo run -p mmorpg-presentation --example export-gameplay-geometry -- --out artifacts/gameplay-geometry --check  # read-only asset-review export: a fully equipped humanoid's collider, hurt box, strike reach/band/slash and clips at sampled ticks plus a prop's collision, exported twice and compared (docs/GAMEPLAY_GEOMETRY_EXPORT.md)
 uv run content/greyhaven/authoring/terrain_candidate.py --worldgen ../worldgen --out artifacts/terrain-candidate/delving-heights  # offline terrain candidate for review: worldgen erosion over that fixture, baked twice and compared; MMORPG_TERRAIN_CANDIDATE=<candidate.bin> makes a candidate build; --adopt DIR imports an owner-approved one as content, --check-adopted NAME checks it (docs/TERRAIN_CANDIDATE.md)
+uv run content/approved/integrate.py --candidate DIR --manifest-sha256 SHA --task N --revision N --identity SHA --approved-by ACTOR --source-url URL --check  # an approved Production Studio LOD revision's integration record and level indices, re-derived from its files and compared; proves the levels index-only (docs/RANGER_ASSETS.md#the-approved-lod-figure-1436)
 ./scripts/dev-browser-online.sh      # zone host + browser client in online mode
 ```
 
