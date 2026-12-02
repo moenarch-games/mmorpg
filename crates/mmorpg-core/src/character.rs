@@ -160,6 +160,140 @@ impl DepthsRecord {
     }
 }
 
+fn require_durable_characters(content: &crate::ZoneContent) -> Result<(), ZoneError> {
+    if content.character_persistence() == crate::CharacterPersistence::Ephemeral {
+        return Err(ZoneError::new(
+            "ephemeral zones cannot import or capture durable character records",
+        ));
+    }
+    Ok(())
+}
+
+/// One player's durable facts as a live zone or a canonical snapshot holds them (#1449): the one
+/// mapping [`ZoneSimulation::capture_character`] and [`CanonicalZoneSnapshot::capture_character`]
+/// both build a record through, so the two cannot drift. A new record field fails to compile
+/// here until both sides supply it.
+///
+/// [`CanonicalZoneSnapshot::capture_character`]: crate::CanonicalZoneSnapshot::capture_character
+struct DurableFacts<'a> {
+    class: Option<ClassChoice>,
+    level: u8,
+    experience: u32,
+    copper: u32,
+    inventory: &'a Inventory,
+    equipment: &'a Equipment,
+    quests: &'a QuestLog,
+    waystones: &'a crate::WaystoneSet,
+    discoveries: &'a std::collections::BTreeSet<crate::AreaId>,
+    caches: &'a std::collections::BTreeSet<u32>,
+    rares: &'a std::collections::BTreeSet<u32>,
+    mastery: crate::WeaponMastery,
+    depths: DepthsRecord,
+    health: u32,
+    resource: u16,
+    resource_ticks: u16,
+    mana_delay: u16,
+    global_cooldown: u16,
+    cooldowns: &'a [Cooldown],
+    /// The body centre in whole units, as gameplay sees it.
+    position: Vec3i,
+    facing: u16,
+    appearance: crate::Appearance,
+}
+
+impl DurableFacts<'_> {
+    fn record(
+        self,
+        zone_id: ZoneId,
+        character_id: CharacterId,
+    ) -> Result<CharacterRecord, ZoneError> {
+        let class = self
+            .class
+            .ok_or_else(|| ZoneError::new("a character record needs a chosen class"))?;
+        Ok(CharacterRecord {
+            character_id,
+            class,
+            level: self.level,
+            experience: self.experience,
+            copper: self.copper,
+            inventory: self.inventory.clone(),
+            equipment: *self.equipment,
+            quests: self.quests.clone(),
+            waystones: self.waystones.clone(),
+            discoveries: self.discoveries.clone(),
+            caches: self.caches.clone(),
+            rares: self.rares.clone(),
+            mastery: self.mastery,
+            depths: self.depths,
+            health: self.health,
+            resource: self.resource,
+            resource_ticks: self.resource_ticks,
+            mana_delay: self.mana_delay,
+            global_cooldown: self.global_cooldown,
+            cooldowns: self.cooldowns.to_vec(),
+            location: CharacterLocation {
+                zone_id,
+                position: [self.position.x, self.position.y, self.position.z],
+                facing: self.facing,
+            },
+            appearance: self.appearance,
+        })
+    }
+}
+
+impl crate::CanonicalZoneSnapshot {
+    /// The durable record of `player_id` read straight from this snapshot (#1449): exactly what
+    /// [`ZoneSimulation::capture_character`] gives on the zone this snapshot restores to, without
+    /// restoring it. `content` is the zone's own. The snapshot is trusted as a host's own tick
+    /// boundary: this validates only what capture needs, never the whole zone.
+    pub fn capture_character(
+        &self,
+        content: &crate::ZoneContent,
+        player_id: PlayerId,
+        character_id: CharacterId,
+    ) -> Result<CharacterRecord, ZoneError> {
+        require_durable_characters(content)?;
+        let player = self
+            .players
+            .binary_search_by_key(&player_id, |player| player.player_id)
+            .ok()
+            .and_then(|index| self.players.get(index))
+            .ok_or_else(|| ZoneError::new("unknown player"))?;
+        let combat = &player.combat;
+        let abilities = &combat.abilities;
+        DurableFacts {
+            class: abilities.class,
+            level: combat.level,
+            experience: combat.experience,
+            copper: player.copper,
+            inventory: &player.inventory,
+            equipment: &player.equipment,
+            quests: &player.quests,
+            waystones: &player.waystones,
+            discoveries: &player.discoveries,
+            caches: &player.caches,
+            rares: &player.rares,
+            mastery: player.mastery,
+            depths: player.depths,
+            // Restore caps a pre-#1370 snapshot's health at the fixed maximum.
+            health: crate::snapshot::restored_health(
+                combat.level,
+                &player.equipment,
+                combat.health,
+            ),
+            resource: abilities.resource,
+            resource_ticks: abilities.resource_ticks,
+            mana_delay: abilities.mana_delay,
+            global_cooldown: abilities.global_cooldown,
+            cooldowns: &abilities.cooldowns,
+            position: crate::physics::round_units(player.position),
+            facing: player.facing,
+            appearance: player.appearance,
+        }
+        .record(self.zone_id, character_id)
+    }
+}
+
 impl CharacterRecord {
     /// The first record of a never-stored character `id` of `class` in zone `zone_id` with
     /// `content` (#1275): built in a throwaway zone, so no hosting world's state or RNG moves.
@@ -183,28 +317,23 @@ impl ZoneSimulation {
         player_id: PlayerId,
         character_id: CharacterId,
     ) -> Result<CharacterRecord, ZoneError> {
-        self.require_durable_characters()?;
+        require_durable_characters(&self.content)?;
         let player = self
             .players
             .get(&player_id)
             .ok_or_else(|| ZoneError::new("unknown player"))?;
-        let class = player
-            .class
-            .ok_or_else(|| ZoneError::new("a character record needs a chosen class"))?;
-        let position = self.player_position(player_id)?;
-        Ok(CharacterRecord {
-            character_id,
-            class,
+        DurableFacts {
+            class: player.class,
             level: player.level,
             experience: player.experience,
             copper: player.copper,
-            inventory: (*player.inventory).clone(),
-            equipment: *player.equipment,
-            quests: (*player.quests).clone(),
-            waystones: (*player.waystones).clone(),
-            discoveries: (*player.discoveries).clone(),
-            caches: player.caches.clone(),
-            rares: (*player.rares).clone(),
+            inventory: &player.inventory,
+            equipment: &player.equipment,
+            quests: &player.quests,
+            waystones: &player.waystones,
+            discoveries: &player.discoveries,
+            caches: &player.caches,
+            rares: &player.rares,
             mastery: player.mastery,
             depths: *player.depths,
             health: player.health,
@@ -212,14 +341,12 @@ impl ZoneSimulation {
             resource_ticks: player.resource.ticks,
             mana_delay: player.resource.delay,
             global_cooldown: player.global_cooldown,
-            cooldowns: player.cooldowns.clone(),
-            location: CharacterLocation {
-                zone_id: self.zone_id,
-                position: [position.x, position.y, position.z],
-                facing: player.facing,
-            },
+            cooldowns: &player.cooldowns,
+            position: self.player_position(player_id)?,
+            facing: player.facing,
             appearance: player.appearance,
-        })
+        }
+        .record(self.zone_id, character_id)
     }
 
     /// Admits `player_id` as a newly created character of `class`: a fresh
@@ -328,12 +455,7 @@ impl ZoneSimulation {
     }
 
     fn require_durable_characters(&self) -> Result<(), ZoneError> {
-        if self.content.character_persistence() == crate::CharacterPersistence::Ephemeral {
-            return Err(ZoneError::new(
-                "ephemeral zones cannot import or capture durable character records",
-            ));
-        }
-        Ok(())
+        require_durable_characters(&self.content)
     }
 
     fn validate_character(&self, record: &CharacterRecord) -> Result<(), ZoneError> {
