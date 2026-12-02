@@ -12,6 +12,7 @@
 //! The clients only decode the scenes into [`SourceScene`]s and upload and draw the result.
 //! Presentation only, never read by gameplay.
 
+pub mod approved;
 mod cache;
 pub mod items;
 mod library;
@@ -33,6 +34,8 @@ pub enum GarmentError {
     Missing(String),
     /// Source geometry the merge cannot bind.
     Geometry(String),
+    /// Bytes that are not the approved revision's, refused before use (#1436).
+    Unapproved(String),
 }
 
 impl std::fmt::Display for GarmentError {
@@ -41,6 +44,7 @@ impl std::fmt::Display for GarmentError {
             Self::Descriptor(why) => write!(f, "garment library descriptor: {why}"),
             Self::Missing(what) => write!(f, "the garment library has no {what}"),
             Self::Geometry(why) => write!(f, "garment geometry: {why}"),
+            Self::Unapproved(why) => write!(f, "refused unapproved figure bytes: {why}"),
         }
     }
 }

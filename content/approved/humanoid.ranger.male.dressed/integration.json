@@ -1,0 +1,217 @@
+{
+  "schema": "mmorpg-approved-figure/1",
+  "asset": "humanoid.ranger.male.dressed",
+  "studio": {
+    "project": "mmorpg",
+    "task": 1,
+    "revision": 2,
+    "identity": "2e67e2a91597f49cfd0cdcaaa93aa37d86afeb8bf5f650d83926ef64f21c9aa5",
+    "approvedBy": "reviewer:dev#reviewer"
+  },
+  "candidate": {
+    "manifestSha256": "16ffc3ba9d6e72ec953d0e77fa9564d206a67f93db5493476534c86163b8f101",
+    "candidateSha256": "0e428aeecc1984778ee8ddff437f8ed235131bef627bca6d534d5c07cfe45d00",
+    "producer": "moritzbrantner/asset-tooling@7e3057c255cd8571a87bb3f64f47b07cf53650a2",
+    "sourceUrl": "https://media.githubusercontent.com/media/moritzbrantner/asset-tooling/7a8f6fbc154f76a70fbe22f19203d4499546c484/review/ranger-lod-pilot/"
+  },
+  "lod0": {
+    "path": "lod0.glb",
+    "sha256": "4bf6576e085657771cb5d03a130eeabca7c1970bd83ba5c0d2417ef4bbf2915f",
+    "bytes": 11375832
+  },
+  "levels": [
+    {
+      "artifact": "lod1.glb",
+      "sha256": "909abc1f0f405a4040b9b542f06737d808330e762d8a0a0a93a12dcc6d3607b4",
+      "switchDistanceM": 15,
+      "triangles": 16432
+    },
+    {
+      "artifact": "lod2.glb",
+      "sha256": "3759f99d17b1a40733bc7dfeb2cc63b2e14681358a41e099c4d70d8792389c9f",
+      "switchDistanceM": 35,
+      "triangles": 6516
+    }
+  ],
+  "lod0Triangles": 33078,
+  "lod0Vertices": 28412,
+  "cameraFovDegrees": 50,
+  "indices": {
+    "path": "levels.bin",
+    "sha256": "c0eee1abdf0484431259e0291ca709a4e2665993e8470616e141c1476ac65b2e",
+    "bytes": 137880
+  },
+  "figure": "humanoid.body.male",
+  "garments": [
+    {
+      "mesh": "ranger.belts",
+      "entry": "humanoid-clothing.ranger.belts",
+      "variant": "male"
+    },
+    {
+      "mesh": "ranger.boots",
+      "entry": "humanoid-clothing.ranger.boots",
+      "variant": "male"
+    },
+    {
+      "mesh": "ranger.bracers",
+      "entry": "humanoid-clothing.ranger.bracers",
+      "variant": "male"
+    },
+    {
+      "mesh": "ranger.hood",
+      "entry": "humanoid-clothing.ranger.hood",
+      "variant": "male"
+    },
+    {
+      "mesh": "ranger.pauldron",
+      "entry": "humanoid-clothing.ranger.pauldron",
+      "variant": "male"
+    },
+    {
+      "mesh": "ranger.trousers",
+      "entry": "humanoid-clothing.ranger.trousers",
+      "variant": "male"
+    },
+    {
+      "mesh": "ranger.tunic",
+      "entry": "humanoid-clothing.ranger.tunic",
+      "variant": "male"
+    }
+  ],
+  "body": [
+    "Eyebrows",
+    "Eyes",
+    "SuperHero_Male",
+    "body.neck",
+    "body.hands"
+  ],
+  "hidden": [
+    "body.feet",
+    "body.forearms",
+    "body.hips",
+    "body.shins",
+    "body.thighs",
+    "body.torso",
+    "body.upperarms"
+  ],
+  "zones": {
+    "ranger.hood/Male_Ranger_Head_Hood": [
+      "cloth"
+    ],
+    "ranger.tunic/Male_Ranger_Arms": [
+      "cloth",
+      "leather"
+    ],
+    "ranger.tunic/Male_Ranger_Body": [
+      "cloth",
+      "leather",
+      "metal"
+    ],
+    "ranger.pauldron/Male_Ranger_Acc_Pauldron": [
+      "metal"
+    ],
+    "ranger.bracers/Male_Ranger_Arms_Bracer": [
+      "leather",
+      "metal"
+    ],
+    "ranger.belts/Male_Ranger_Body_Belt_1": [
+      "leather",
+      "metal"
+    ],
+    "ranger.belts/Male_Ranger_Body_Belt_2": [
+      "leather",
+      "metal"
+    ],
+    "ranger.trousers/Male_Ranger_Legs": [
+      "cloth"
+    ],
+    "ranger.boots/Male_Ranger_Feet_Boots": [
+      "cloth",
+      "leather",
+      "metal"
+    ]
+  },
+  "sources": [
+    {
+      "role": "body-gltf",
+      "path": "humanoid.body.male/humanoid.body.male.default.gltf",
+      "sha256": "18c658459bd9f1ca23212c93f4c6aa8b3d4660a5688601a893c49d9e12477045"
+    },
+    {
+      "role": "body-buffer",
+      "path": "humanoid.body.male/humanoid.body.male.skin.light.bin",
+      "sha256": "7cfc8c89cd6894af5363cce27931555378519509bdf0b39a357811d8c091c1d0"
+    },
+    {
+      "role": "garment-gltf",
+      "path": "humanoid.clothing/scenes/humanoid-clothing.ranger.hood/male.gltf",
+      "sha256": "0cb3108ec88a86249ad41a03208be37040c554822b30c33e5c8c37e98d0c61db"
+    },
+    {
+      "role": "garment-buffer",
+      "path": "humanoid.clothing/resources/af3d8e29fe2fa674d164725561a6f6f6470b829a24218540128e36cf9de7c4f3.bin",
+      "sha256": "af3d8e29fe2fa674d164725561a6f6f6470b829a24218540128e36cf9de7c4f3"
+    },
+    {
+      "role": "garment-gltf",
+      "path": "humanoid.clothing/scenes/humanoid-clothing.ranger.tunic/male.gltf",
+      "sha256": "b750505700ec17a73c1fa073d3613065dbd44bddd0bda4fc9072dcab19956fb5"
+    },
+    {
+      "role": "garment-buffer",
+      "path": "humanoid.clothing/resources/975aff8271fe28da57eaac06d2fcece7c5efc2003228bbcd6e27ea688b1ffda9.bin",
+      "sha256": "975aff8271fe28da57eaac06d2fcece7c5efc2003228bbcd6e27ea688b1ffda9"
+    },
+    {
+      "role": "garment-gltf",
+      "path": "humanoid.clothing/scenes/humanoid-clothing.ranger.pauldron/male.gltf",
+      "sha256": "32b83f09d56ed8ecf06eb21d7025866531c173d6f5d82b8e4064f27ccdb25bcd"
+    },
+    {
+      "role": "garment-buffer",
+      "path": "humanoid.clothing/resources/6eb1cafd9fbf572c652844f66d40a9f48ac31f98c92e25d54b7dd565bd563092.bin",
+      "sha256": "6eb1cafd9fbf572c652844f66d40a9f48ac31f98c92e25d54b7dd565bd563092"
+    },
+    {
+      "role": "garment-gltf",
+      "path": "humanoid.clothing/scenes/humanoid-clothing.ranger.bracers/male.gltf",
+      "sha256": "098432d848976e451ff9d768bf1d519bea507f69a4165f009480979aab83a8b8"
+    },
+    {
+      "role": "garment-buffer",
+      "path": "humanoid.clothing/resources/a284793c9ff04c7c0397e6c9846a2fcc8a434ffae60109d1bf00f63333d7b938.bin",
+      "sha256": "a284793c9ff04c7c0397e6c9846a2fcc8a434ffae60109d1bf00f63333d7b938"
+    },
+    {
+      "role": "garment-gltf",
+      "path": "humanoid.clothing/scenes/humanoid-clothing.ranger.belts/male.gltf",
+      "sha256": "6b2f075752dfdc3f4ae368d34942cfe1fd18e6cf9be3eecafd83057a2c31465e"
+    },
+    {
+      "role": "garment-buffer",
+      "path": "humanoid.clothing/resources/746a678315cacaf2e72b16172e645d42d0d7fd651d267de56b6067b57a24df2a.bin",
+      "sha256": "746a678315cacaf2e72b16172e645d42d0d7fd651d267de56b6067b57a24df2a"
+    },
+    {
+      "role": "garment-gltf",
+      "path": "humanoid.clothing/scenes/humanoid-clothing.ranger.trousers/male.gltf",
+      "sha256": "3dc883fbd1ee072ab7d141a2d38acfb905ef464de80db7e1278cfcb76ab619e0"
+    },
+    {
+      "role": "garment-buffer",
+      "path": "humanoid.clothing/resources/9937160ceee737330e98d6b04883d52fe1cb0d83492f86717bd611bda11539d4.bin",
+      "sha256": "9937160ceee737330e98d6b04883d52fe1cb0d83492f86717bd611bda11539d4"
+    },
+    {
+      "role": "garment-gltf",
+      "path": "humanoid.clothing/scenes/humanoid-clothing.ranger.boots/male.gltf",
+      "sha256": "664283edcadc49b55dbb5660f6f57bde1d3e4e9921070ddb28b6d83041163ddd"
+    },
+    {
+      "role": "garment-buffer",
+      "path": "humanoid.clothing/resources/95c8764bb5185d1bf4175115c9e6490e8ee61fffa1d2515b839d48b7c0981c88.bin",
+      "sha256": "95c8764bb5185d1bf4175115c9e6490e8ee61fffa1d2515b839d48b7c0981c88"
+    }
+  ]
+}

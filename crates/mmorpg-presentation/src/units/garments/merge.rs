@@ -39,6 +39,9 @@ pub struct SourcePrimitive {
     pub targets: Vec<SourceTarget>,
     /// Its skin's joints, by name.
     pub joint_names: Vec<String>,
+    /// Coarser levels of detail over these same vertices, finest first: per level, its indices
+    /// (an approved index-only LOD chain, [`super::approved`]); empty for a single level.
+    pub levels: Vec<Vec<u32>>,
 }
 
 /// A decoded scene: its primitives.
@@ -77,6 +80,10 @@ pub struct MergedPart {
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
+    /// Coarser levels over the same vertices, finest first: per level, its indices. A part
+    /// whose sources carry levels has them; a source with fewer draws its coarsest (or its full
+    /// detail) at the levels it lacks. Empty when no source has levels.
+    pub levels: Vec<Vec<u32>>,
 }
 
 /// The deterministic work one merge did (`.performance/contract.json` `garment-merge`).
@@ -269,6 +276,19 @@ fn append(
         }
         part.joints.push(mapped);
         part.weights.push(weights);
+    }
+    // The levels: a part takes as many as its most detailed source has; a source without them
+    // draws its full detail at every level, one with fewer its coarsest.
+    while part.levels.len() < primitive.levels.len() {
+        part.levels.push(part.indices.clone());
+    }
+    for (index, level) in part.levels.iter_mut().enumerate() {
+        let own = primitive
+            .levels
+            .get(index)
+            .or(primitive.levels.last())
+            .unwrap_or(&primitive.indices);
+        level.extend(own.iter().map(|index| base + index));
     }
     part.indices
         .extend(primitive.indices.iter().map(|index| base + index));
