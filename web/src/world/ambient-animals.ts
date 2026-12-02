@@ -7,6 +7,7 @@ import type { AmbientAnimalsSource } from "./scenery";
 import { releaseMixer, retainedBundle } from "./zone-lifecycle";
 import { ClipDetail, type ClipWork } from "./clip-detail";
 import { HeldMatrices, shareSkeletons } from "./held-matrices";
+import { mergedTemplate } from "./skin-materials";
 
 /** The rolling `greyhaven-ambient-animals` bundle `scripts/fetch-bundles.sh` places in `web/public`. */
 const AMBIENT_BUNDLE = `${import.meta.env.BASE_URL}scenery/greyhaven.ambient-animals/`;
@@ -86,8 +87,9 @@ export class AmbientAnimals {
     const bounds = new Map([...loaded].map(([key, gltf]) => [key, speciesBounds(gltf.scene)]));
     this.#animals = entries.map((key, index) => {
       const gltf = loaded.get(key)!;
-      // Each animal is a skinned clone of its species' untouched, retained scene: its own skeleton, shared geometry.
-      const scene = cloneSkinned(gltf.scene);
+      // Each animal is a skinned clone of its species' merged template (one draw per skin, #1420), made once from the
+      // untouched, retained scene: its own skeleton, shared geometry.
+      const scene = cloneSkinned(mergedTemplate(gltf.scene));
       shareSkeletons(scene);
       // Lit like the rest of the world (#600).
       const root = litObject(scene);

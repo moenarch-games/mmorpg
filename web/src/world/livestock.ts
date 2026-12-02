@@ -6,6 +6,7 @@ import { litObject } from "./lighting";
 import type { LivestockSource } from "./scenery";
 import { releaseMixer, retainedBundle } from "./zone-lifecycle";
 import { shareSkeletons } from "./held-matrices";
+import { mergedTemplate } from "./skin-materials";
 
 /** The rolling `greyhaven-farm-animals` bundle (#849) the ambient farm animals come from. */
 const FARM_BUNDLE = `${import.meta.env.BASE_URL}scenery/greyhaven.farm-animals/`;
@@ -63,7 +64,7 @@ export class Livestock {
   }
 
   #clone(gltf: GLTF): Sheep {
-    const root = litObject(cloneSkinned(gltf.scene));
+    const root = litObject(cloneSkinned(mergedTemplate(gltf.scene)));
     // One skeleton per skin, not per mesh (#1257).
     shareSkeletons(root);
     root.name = this.#source.species;
