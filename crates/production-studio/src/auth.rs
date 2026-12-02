@@ -325,6 +325,8 @@ pub struct ProjectView {
     pub id: String,
     pub title: String,
     pub role: Role,
+    /// Who the caller acts as in this project, as decisions, comments and claims name it.
+    pub actor: String,
 }
 
 /// Authentication and project authorization.
@@ -422,6 +424,7 @@ impl Access {
                     id: project.id.clone(),
                     title: project.title.clone(),
                     role: actor.role,
+                    actor: actor.id,
                 })
             })
             .collect()

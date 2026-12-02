@@ -31,6 +31,9 @@ enum Command {
         data: PathBuf,
         #[arg(long, default_value_t = SocketAddr::from((Ipv4Addr::LOCALHOST, server::DEFAULT_PORT)))]
         listen: SocketAddr,
+        /// The built reviewer inbox (`bun run build` in crates/production-studio/frontend).
+        #[arg(long, default_value = "crates/production-studio/frontend/dist")]
+        frontend: PathBuf,
         /// Mint a development reviewer and producer token for every project (loopback only,
         /// never with an issuer). They are printed and written to <data>/dev-tokens.json.
         #[arg(long)]
@@ -44,6 +47,7 @@ async fn serve(
     config: PathBuf,
     data: PathBuf,
     listen: SocketAddr,
+    frontend: PathBuf,
     dev: bool,
 ) -> Result<(), String> {
     let settings = Config::load(&config)?;
@@ -68,13 +72,18 @@ async fn serve(
             "(also in {}; valid until this process stops)",
             path.display()
         );
+        // The token travels in the fragment, which the browser never sends to a server.
+        eprintln!(
+            "review in the browser: http://{listen}/#token={}",
+            tokens.reviewer
+        );
         Some(tokens)
     } else {
         None
     };
     let access = Access::new(settings, verifier, dev);
     let studio = Studio::open(&data, access.project_ids())?;
-    server::serve(Arc::new(App { studio, access }), listen).await
+    server::serve(Arc::new(App { studio, access }), listen, &frontend).await
 }
 
 #[tokio::main]
@@ -84,8 +93,9 @@ async fn main() -> ExitCode {
             config,
             data,
             listen,
+            frontend,
             dev,
-        } => serve(config, data, listen, dev).await,
+        } => serve(config, data, listen, frontend, dev).await,
         Command::HashToken => {
             let mut token = String::new();
             match std::io::stdin().read_to_string(&mut token) {

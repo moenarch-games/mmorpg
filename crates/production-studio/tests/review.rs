@@ -483,7 +483,8 @@ async fn only_authenticated_reviewers_of_the_project_decide() {
     let (_, projects) = h.get("/api/projects", &h.alice()).await;
     assert_eq!(
         projects["projects"],
-        json!([{ "id": "mmorpg", "title": "MMORPG", "role": "reviewer" }])
+        json!([{ "id": "mmorpg", "title": "MMORPG", "role": "reviewer",
+                 "actor": format!("reviewer:{ISSUER}#alice") }])
     );
 }
 
@@ -702,4 +703,115 @@ fn development_tokens_never_serve_beyond_loopback_or_beside_an_issuer() {
         production_studio::review::Role::Producer
     );
     assert!(access.authenticate("dev-reviewer-guess", 0).is_err());
+}
+
+#[tokio::test]
+async fn each_reviewer_sees_their_projects_and_producers_read_actionable_feedback() {
+    let h = Harness::new();
+    let alice = h.alice();
+    let bob = h.issuer.token("bob", 1);
+    // The inbox learns who the caller acts as in each project it may enter.
+    let (_, projects) = h.get("/api/projects", &alice).await;
+    assert_eq!(
+        projects["projects"],
+        json!([{ "id": "mmorpg", "title": "MMORPG", "role": "reviewer",
+                 "actor": format!("reviewer:{ISSUER}#alice") }])
+    );
+    let (_, projects) = h.get("/api/projects", &bob).await;
+    assert_eq!(projects["projects"][0]["id"], "sample-game");
+
+    submit(&h, "mmorpg", MMORPG_PRODUCER, b"model v1").await;
+    submit(&h, "sample-game", SAMPLE_PRODUCER, b"model v1").await;
+    let (_, list) = h.get("/api/projects/mmorpg/tasks", &alice).await;
+    assert_eq!(
+        (
+            &list["tasks"][0]["checks"],
+            &list["tasks"][0]["failed_checks"]
+        ),
+        (&json!(1), &json!(0))
+    );
+
+    // Nothing is actionable until a reviewer sends a revision back.
+    let (status, feedback) = h
+        .get("/api/projects/mmorpg/feedback", MMORPG_PRODUCER)
+        .await;
+    assert_eq!(
+        (status, feedback),
+        (StatusCode::OK, json!({ "feedback": [] }))
+    );
+    let task = "/api/projects/mmorpg/tasks/1";
+    h.post(
+        &format!("{task}/comments"),
+        &alice,
+        json!({ "revision": 1, "body": "The cape clips the quiver.",
+                "anchor": { "component": "cape", "lod": 1, "camera": "orbit" } }),
+    )
+    .await;
+    let (status, _) = h
+        .post(
+            &format!("{task}/decisions"),
+            &alice,
+            json!({ "revision": 1, "verdict": "request_changes", "note": "see the cape" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (_, feedback) = h
+        .get(
+            "/api/projects/mmorpg/feedback?asset=figure/ranger",
+            MMORPG_PRODUCER,
+        )
+        .await;
+    let item = &feedback["feedback"][0];
+    assert_eq!(
+        (&item["task"], &item["state"], &item["revision"]),
+        (&json!(1), &json!("changes_requested"), &json!(1))
+    );
+    assert_eq!(item["decision"]["note"], "see the cape");
+    assert_eq!(item["comments"][0]["anchor"]["component"], "cape");
+
+    // Another project's reviewer and producer see none of it, and its own feedback is empty.
+    let (status, _) = h.get("/api/projects/mmorpg/feedback", &bob).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = h
+        .get("/api/projects/mmorpg/feedback", SAMPLE_PRODUCER)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, feedback) = h.get("/api/projects/sample-game/feedback", &bob).await;
+    assert_eq!(feedback, json!({ "feedback": [] }));
+}
+
+#[tokio::test]
+async fn the_inbox_is_served_beside_the_api() {
+    let h = Harness::new();
+    let frontend = h.dir.path().join("frontend");
+    std::fs::create_dir_all(&frontend).unwrap();
+    std::fs::write(
+        frontend.join("index.html"),
+        "<!doctype html><title>inbox</title>",
+    )
+    .unwrap();
+    let site = production_studio::server::site(Arc::clone(&h.app), &frontend);
+    let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+
+    // Deep links route in the browser, so any page path is the inbox.
+    let response = site.clone().oneshot(get("/")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("default-src 'self'")
+    );
+    let response = site.clone().oneshot(get("/mmorpg/tasks/1")).await.unwrap();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert!(body.starts_with(b"<!doctype html>"));
+    // An unknown API path is a JSON refusal, not the page.
+    let response = site.oneshot(get("/api/nothing")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap()["error"],
+        "not_found"
+    );
 }
