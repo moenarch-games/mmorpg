@@ -72,7 +72,7 @@ import { abilitySlots, cancelCast, useAbilitySlot } from "./units/abilities";
 import { PowerDrawInput } from "./units/power-draw";
 import { HEROIC_STRIKE_ABILITY, canStrikeDirected, directedStrikeCommand } from "./units/directed-strike";
 import { MouseOwnerInput, type EndedGesture, type WheelKindName } from "./units/mouse-owner";
-import type { WheelPreferences, WorldDetail } from "../settings/preferences";
+import type { ClientPreferences, WheelPreferences, WorldDetail } from "../settings/preferences";
 import { ShieldGuardHold, canGuard, guardCommand } from "./units/shield-guard";
 import { ClassHud } from "./units/class-hud";
 import { CombatHud } from "./units/combat-hud";
@@ -493,6 +493,9 @@ export class WorldView {
   #ground: Ground | null = null;
   #grass: Grass | null = null;
   #worldDetail: WorldDetail = "medium";
+  /** The graphics preset's level-of-detail bias (#1383) for the trees, rocks and building kits; never the climbing grips or gathering nodes, which are gameplay cues. */
+  #lodBias = 1;
+  #textureAnisotropy = 1;
   /** The roots last submitted to the renderer. */
   #submittedRoots = new Set<THREE.Object3D>();
   #regions: RegionArt | null = null;
@@ -899,6 +902,17 @@ export class WorldView {
     this.#rootRegistry.markDirty();
   }
 
+  /**
+   * The graphics preset's renderer side (#1383): the sun shadows' profile, the placed scenery's level-of-detail bias
+   * (coarser levels nearer the camera, never a placement hidden) and the ground textures' anisotropy. Visual only.
+   */
+  setGraphicsQuality(quality: ClientPreferences["quality"]): void {
+    this.#lighting.setQuality(quality.shadows);
+    this.#lodBias = quality.lodBias;
+    this.#textureAnisotropy = quality.textureAnisotropy;
+    this.#ground?.setAnisotropy(quality.textureAnisotropy);
+  }
+
   setAudioPreferences(preferences: AudioPreferences): void {
     this.#audioPreferences = preferences;
     this.#sound?.setPreferences(preferences);
@@ -1274,6 +1288,7 @@ export class WorldView {
       this.#rootRegistry.markDirty();
     } else if (part === GROUND_PART) {
       this.#ground = this.#zone.own(new Ground(content.terrainStream(), this.#scene!.surfaces, this.#scene!.cutaways));
+      this.#ground.setAnisotropy(this.#textureAnisotropy);
       void this.#ground.load(this.#models.ktx2Loader);
     } else if (part === GRASS_PART) {
       this.#grass = content.grassCell && content.grassCellMetres
@@ -2401,12 +2416,12 @@ export class WorldView {
     if (!this.#plan) { this.#grass?.update(view.eye, [self.x, self.feetY, self.z], this.#seconds, animate); }
     // The sun cascades cast only what the kits draw: they keep off-screen casters whose shadow reaches the view (#1038).
     const sun = this.#lighting.sunShadowDirection;
-    this.#nature?.update(this.#camera, deltaSeconds, animate, sun);
+    this.#nature?.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
     this.#climbing?.update(this.#camera, deltaSeconds, animate, sun);
-    this.#crag?.update(this.#camera, deltaSeconds, animate, sun);
+    this.#crag?.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
     this.#gather?.update(this.#camera, deltaSeconds, animate, sun);
-    for (const kit of this.#kits) { kit.update(this.#camera, deltaSeconds, animate, sun); }
-    this.#fortress?.update(this.#camera, deltaSeconds, animate);
+    for (const kit of this.#kits) { kit.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias); }
+    this.#fortress?.update(this.#camera, deltaSeconds, animate, this.#lodBias);
     this.#lastSceneryNodes = sceneFrame.nodes;
     this.#barYaw = Math.atan2(view.target[0] - view.eye[0], view.target[2] - view.eye[2]);
     // The batches draw the static groups and animated parts; the renderer only the water.

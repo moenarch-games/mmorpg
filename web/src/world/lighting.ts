@@ -9,8 +9,17 @@ import {
   RAW_SUNLIGHT,
   type PointLight,
   type SunShadows,
+  type ToneMappingLuts,
   type Vec3,
 } from "@moritzbrantner/three-lighting";
+import {
+  applyQuality,
+  lightingOptions,
+  resolveQuality,
+  webgl2Capabilities,
+  type QualityProfile,
+  type ResolvedQuality,
+} from "@moritzbrantner/three-lighting/quality";
 import type { RendererMaterialRequest } from "@moritzbrantner/three-d-renderer";
 import { profileRenderPasses } from "./frame-profile";
 import { HeldMatrices } from "./held-matrices";
@@ -75,6 +84,16 @@ export const SKY_REUSE = {
   cameraMove: 1,
   cameraTurn: THREE.MathUtils.degToRad(0.25),
 } as const;
+/** `lighting` with Greyhaven's tone mapping, shadow filter, cascade cadence, caster cut-off and sky reuse. */
+function configured(lighting: Lighting): Lighting {
+  lighting.tonemapping = "tonyMcMapface";
+  lighting.shadowFilter = "gaussian";
+  lighting.cascadeUpdateIntervals = [...CASCADE_UPDATE_INTERVALS];
+  lighting.minCasterTexels = MIN_CASTER_TEXELS;
+  lighting.skyReuse = { ...SKY_REUSE };
+  return lighting;
+}
+
 /** The presentation materials' surface (`standard_material`). */
 const ROUGHNESS = 0.86;
 const METALLIC = 0.02;
@@ -177,6 +196,12 @@ export class GreyhavenLighting {
   #dayCycle: DayCycle | null = null;
   /** The direction sunlight travelled at the last configured frame while the sun cast shadows. */
   #sunShadow: Vec3 | null = null;
+  #luts: ToneMappingLuts | null = null;
+  /** The graphics preset's shadow profile (#1383), resolved against the drawing context at the next frame. */
+  #quality: QualityProfile = "high";
+  #resolved: ResolvedQuality | null = null;
+  /** `SUN_SHADOWS` within the resolved profile's cascades. */
+  #sunShadows: SunShadows = SUN_SHADOWS;
 
   /**
    * Loads the tone-mapping LUTs from `base`, where `vite.config.ts` copies them (`luts/`), and the module that owns the
@@ -187,16 +212,49 @@ export class GreyhavenLighting {
       tonyMcMapface: `${base}luts/tony_mc_mapface.ktx2`,
       agx: `${base}luts/AgX-default_contrast.ktx2`,
     }), loadWasm(), shadowLodReady]).then(([luts]) => {
-      const lighting = new Lighting(luts);
-      lighting.tonemapping = "tonyMcMapface";
-      lighting.shadowFilter = "gaussian";
-      lighting.cascadeUpdateIntervals = [...CASCADE_UPDATE_INTERVALS];
-      lighting.minCasterTexels = MIN_CASTER_TEXELS;
-      lighting.skyReuse = { ...SKY_REUSE };
+      this.#luts = luts;
       const shared = lightingTables();
       this.#dayCycle = new DayCycle({ noonElevation: THREE.MathUtils.degToRad(shared.noonElevationDegrees), moonLagHours: shared.moonLagHours });
-      this.#lighting = lighting;
+      this.#lighting = configured(new Lighting(luts));
     });
+  }
+
+  /**
+   * The graphics preset's shadow profile (#1383, three-lighting's `quality`, render-engine #202): `high` keeps the
+   * lighting as configured here, `medium` and `low` only limit it (smaller maps, fewer cascades, cascades redrawn less
+   * often, small casters dropped, the hardware filter). It takes effect at the next frame drawn.
+   */
+  setQuality(profile: QualityProfile): void {
+    if (profile === this.#quality) return;
+    this.#quality = profile;
+    this.#resolved = null;
+  }
+
+  /** The shadow profile in effect and what this context could not give it, once a frame resolved it. */
+  get quality(): ResolvedQuality | null {
+    return this.#resolved;
+  }
+
+  /** Resolves the profile against `renderer`'s context; a new map size needs a new `Lighting`. */
+  #resolveQuality(renderer: THREE.WebGLRenderer): void {
+    const luts = this.#luts;
+    let lighting = this.#lighting;
+    if (this.#resolved || !lighting || !luts) return;
+    const resolved = resolveQuality(this.#quality, webgl2Capabilities(renderer.getContext() as WebGL2RenderingContext));
+    const sizes = lightingOptions(resolved);
+    if (sizes.shadowMapSize !== lighting.shadowMapSize || sizes.pointShadowMapSize !== lighting.pointShadowMapSize) {
+      lighting.dispose();
+      lighting = new Lighting(luts, sizes);
+      this.#lighting = lighting;
+    }
+    configured(lighting);
+    // The sun is set per frame from `#sunShadows`; the profile limits the rest once.
+    const sun = lighting.sun;
+    lighting.sun = null;
+    applyQuality(lighting, resolved);
+    lighting.sun = sun;
+    this.#sunShadows = { ...SUN_SHADOWS, numCascades: Math.min(SUN_SHADOWS.numCascades, resolved.settings.sunCascades) };
+    this.#resolved = resolved;
   }
 
   /** Whether the lighting has loaded, so `prepare` compiles its own passes' programs (#855). */
@@ -231,7 +289,7 @@ export class GreyhavenLighting {
     const { transmission } = light;
     lighting.ev100 = light.ev100;
     lighting.time = frame.seconds ?? 0;
-    const shadows = light.sunShadows ? SUN_SHADOWS : null;
+    const shadows = light.sunShadows ? this.#sunShadows : null;
     this.#sunShadow = null;
     if (this.drawsSky) {
       lighting.sky = { ...DEFAULT_SKY, environmentIntensity: light.environmentIntensity };
@@ -279,6 +337,7 @@ export class GreyhavenLighting {
 
   /** The renderer's `draw` hook: the whole frame through `Lighting.render`, or nothing until it loaded. */
   draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    this.#resolveQuality(renderer);
     const lighting = this.#lighting;
     const dayCycle = this.#dayCycle;
     if (!lighting || !dayCycle || !this.#frame) {
@@ -297,6 +356,7 @@ export class GreyhavenLighting {
    * have linked. Before the lighting loaded, three's own programs.
    */
   prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): Promise<unknown> {
+    this.#resolveQuality(renderer);
     const lighting = this.#lighting;
     const dayCycle = this.#dayCycle;
     if (!lighting || !dayCycle || !this.#frame) { return renderer.compileAsync(scene, camera); }

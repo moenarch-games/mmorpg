@@ -1,4 +1,5 @@
 import catalog from "../../../content/settings/catalog.json";
+import qualityTable from "../../../content/settings/graphics-quality.json";
 import type {
   BrowserSettingsSession,
   PresentationEntry,
@@ -26,10 +27,35 @@ export const SETTING = {
   effectsVolume: "audio.effects_volume",
   uiVolume: "audio.ui_volume",
   muted: "audio.muted",
+  graphicsQuality: "graphics.quality",
   renderResolution: "graphics.render_resolution",
   worldDetail: "graphics.world_detail",
   renderScale: "graphics.render_scale",
 } as const;
+
+/** The graphics presets (#1383), lowest first; `graphics.quality` is one of them or `auto`. */
+export const GRAPHICS_QUALITIES = ["low", "medium", "high"] as const;
+export type GraphicsQuality = (typeof GRAPHICS_QUALITIES)[number];
+
+/**
+ * What a preset draws (`content/settings/graphics-quality.json`, which the native client reads through
+ * `mmorpg_presentation::quality`): three-lighting's shadow profile, the world detail and render scale it gives when the
+ * player leaves those to it, the placed scenery's level-of-detail bias and the ground textures' anisotropy. Ambient
+ * particles are native only (the browser draws none).
+ */
+export type QualityPreset = {
+  shadows: GraphicsQuality;
+  worldDetail: GraphicsQuality;
+  lodBias: number;
+  ambientParticles: boolean;
+  renderScale: number;
+  textureAnisotropy: number;
+};
+export const QUALITY_PRESETS: Readonly<Record<GraphicsQuality, QualityPreset>> = qualityTable.presets as Record<GraphicsQuality, QualityPreset>;
+
+export function isGraphicsQuality(value: unknown): value is GraphicsQuality {
+  return (GRAPHICS_QUALITIES as readonly unknown[]).includes(value);
+}
 
 export const MOTION_CHOICES = ["system", "reduce", "full"] as const;
 export type MotionPreference = (typeof MOTION_CHOICES)[number];
@@ -52,11 +78,12 @@ export type RenderResolution = keyof typeof RENDER_RESOLUTION_PIXEL_RATIO;
  * between 50 % and 100 % from the GPU's frame time.
  */
 export const RENDER_SCALE_CHOICES = { scale_auto: "auto", scale_100: 1, scale_85: 0.85, scale_75: 0.75, scale_50: 0.5 } as const;
-export type RenderScale = (typeof RENDER_SCALE_CHOICES)[keyof typeof RENDER_SCALE_CHOICES];
+/** A fixed share (a choice, or the graphics preset's) or `auto`. */
+export type RenderScale = "auto" | number;
 
-/** How much ground detail the world draws round the camera: `low` draws no grass. */
-export const WORLD_DETAIL_CHOICES = ["low", "medium", "high"] as const;
-export type WorldDetail = (typeof WORLD_DETAIL_CHOICES)[number];
+/** How much ground detail the world draws round the camera: `low` draws no grass. The setting's `preset` follows the graphics quality. */
+export const WORLD_DETAIL_CHOICES = GRAPHICS_QUALITIES;
+export type WorldDetail = GraphicsQuality;
 
 if (catalog.schema_version !== 1) throw new Error("Unsupported MMORPG settings catalog");
 const browserEntries = catalog.entries.filter((entry) => entry.target === "shared" || entry.target === "browser");
@@ -90,9 +117,15 @@ export type ClientPreferences = {
   reduceMotion: MotionPreference;
   /** Most canvas pixels per CSS pixel (`RENDER_RESOLUTION_PIXEL_RATIO`). */
   maxPixelRatio: number;
-  /** Ground detail (`graphics.world_detail`): the grass field's reach and density, or none. */
+  /** The graphics preset in effect (#1383): the chosen one, or the device's suggestion under `auto`. */
+  graphicsQuality: GraphicsQuality;
+  /** Whether `graphicsQuality` is the device's suggestion (`graphics.quality` is `auto`). */
+  graphicsQualityAuto: boolean;
+  /** The preset's renderer side: shadow profile, level-of-detail bias and ground texture anisotropy. */
+  quality: Pick<QualityPreset, "shadows" | "lodBias" | "textureAnisotropy">;
+  /** Ground detail (`graphics.world_detail`, else the preset's): the grass field's reach and density, or none. */
   worldDetail: WorldDetail;
-  /** The 3D scene's share of the canvas resolution, or dynamic (`graphics.render_scale`, #1107). */
+  /** The 3D scene's share of the canvas resolution, or dynamic (`graphics.render_scale`, #1107, else the preset's). */
   renderScale: RenderScale;
   /** Volume percentages and mute for the game-audio mixer (#447). */
   audio: { masterVolume: number; effectsVolume: number; uiVolume: number; muted: boolean };
@@ -114,7 +147,15 @@ function isRenderResolution(value: unknown): value is RenderResolution {
   return typeof value === "string" && Object.hasOwn(RENDER_RESOLUTION_PIXEL_RATIO, value);
 }
 
-export function clientPreferences(values: Readonly<Record<string, SettingValue>>): ClientPreferences {
+/**
+ * The effective values. `suggested` stands for `graphics.quality`'s `auto` (#1383): the device's suggestion
+ * (`wasm.suggestGraphicsQuality`), `medium` until it is known.
+ */
+export function clientPreferences(values: Readonly<Record<string, SettingValue>>, suggested: GraphicsQuality = "medium"): ClientPreferences {
+  const quality = values[SETTING.graphicsQuality];
+  const chosen = quality?.type === "choice" && isGraphicsQuality(quality.value) ? quality.value : null;
+  const graphicsQuality = chosen ?? suggested;
+  const preset = QUALITY_PRESETS[graphicsQuality];
   const motion = values[SETTING.reduceMotion];
   const inverted = values[SETTING.invertVerticalLook];
   const holdCamera = values[SETTING.holdCamera];
@@ -139,10 +180,14 @@ export function clientPreferences(values: Readonly<Record<string, SettingValue>>
     },
     reduceMotion: motion?.type === "choice" && isMotionPreference(motion.value) ? motion.value : "system",
     maxPixelRatio: RENDER_RESOLUTION_PIXEL_RATIO[resolution?.type === "choice" && isRenderResolution(resolution.value) ? resolution.value : "balanced"],
-    worldDetail: detail?.type === "choice" && (WORLD_DETAIL_CHOICES as readonly unknown[]).includes(detail.value) ? detail.value as WorldDetail : "medium",
+    graphicsQuality,
+    graphicsQualityAuto: chosen === null,
+    quality: { shadows: preset.shadows, lodBias: preset.lodBias, textureAnisotropy: preset.textureAnisotropy },
+    // `preset` (the default) and `scale_preset` follow the graphics quality; another choice overrides it.
+    worldDetail: detail?.type === "choice" && isGraphicsQuality(detail.value) ? detail.value : preset.worldDetail,
     renderScale: scale?.type === "choice" && Object.hasOwn(RENDER_SCALE_CHOICES, scale.value)
       ? RENDER_SCALE_CHOICES[scale.value as keyof typeof RENDER_SCALE_CHOICES]
-      : 1,
+      : preset.renderScale,
     audio: {
       masterVolume: numberValue(values[SETTING.masterVolume], 80),
       effectsVolume: numberValue(values[SETTING.effectsVolume], 100),
@@ -175,6 +220,8 @@ export class Preferences {
   #pendingImport: { preview: UserImportPreview; candidate: BrowserSettingsSession; baseline: string } | null = null;
   #importGeneration = 0;
   #lastPublished: ClientPreferences | null = null;
+  /** The device's graphics preset, which `graphics.quality`'s `auto` stands for (#1383). */
+  #suggested: GraphicsQuality = "medium";
   /** Why the stored snapshot was not loaded, or the last save failed. */
   problem: string | null = null;
 
@@ -212,7 +259,18 @@ export class Preferences {
   }
 
   values(): ClientPreferences {
-    return clientPreferences(this.#session.effectiveValues());
+    return clientPreferences(this.#session.effectiveValues(), this.#suggested);
+  }
+
+  /** The device's graphics preset for `auto` (#1383); nothing is stored, and a chosen preset keeps winning. */
+  setSuggestedQuality(quality: GraphicsQuality): void {
+    if (quality === this.#suggested) return;
+    this.#suggested = quality;
+    this.#notify();
+  }
+
+  get suggestedQuality(): GraphicsQuality {
+    return this.#suggested;
   }
 
   states(): SettingState[] {
