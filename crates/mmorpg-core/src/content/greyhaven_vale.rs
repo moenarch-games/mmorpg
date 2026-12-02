@@ -30,6 +30,7 @@ pub mod basin;
 pub mod basin_rim;
 pub mod bat;
 pub mod brook;
+pub mod candidate;
 pub mod cart;
 pub mod cave;
 pub mod cottages;
@@ -1015,7 +1016,7 @@ pub fn terrain() -> Terrain {
         i32::from(terrain::ZONE_COLUMNS),
         i32::from(terrain::ZONE_ROWS),
     );
-    let heights = (0..rows)
+    let mut heights: Vec<i32> = (0..rows)
         .flat_map(|row| {
             (0..columns).map(move |column| {
                 zone_ground(
@@ -1025,6 +1026,8 @@ pub fn terrain() -> Terrain {
             })
         })
         .collect();
+    // Nothing in an ordinary build; a candidate build's offsets under review (#1394).
+    candidate::apply(&mut heights);
     Terrain {
         origin: terrain::ZONE_ORIGIN,
         step: terrain::STEP,

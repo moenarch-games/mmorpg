@@ -14,6 +14,7 @@ mod breakables;
 mod cave;
 mod climbing;
 mod crossings;
+mod delving_heights;
 mod doors;
 mod environmental_damage;
 mod hills;

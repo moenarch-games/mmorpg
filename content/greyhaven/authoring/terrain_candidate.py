@@ -1,0 +1,493 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=2", "pillow>=10.1"]
+# ///
+"""An offline terrain candidate for one named area, for review (#1394).
+
+    uv run content/greyhaven/authoring/terrain_candidate.py --worldgen ../worldgen --out DIR
+    uv run content/greyhaven/authoring/terrain_candidate.py --verify DIR
+
+The first command exports the area's geography fixture (geography_fixture.py), has the shared
+`worldgen` generator amplify and erode it with the saved settings and seeds of
+terrain-candidates/<name>.json, and writes into DIR:
+
+    fixture/        the read-only geography fixture the candidate was made from
+    amplified/      worldgen's noise-amplified surface at 1 m (comparison only)
+    eroded/         worldgen's eroded surface on the zone's own 4 m lattice, with its maps
+    candidate.bin   the eroded surface as height offsets over the zone grid (the game's input)
+    candidate.json  identity, inputs, settings, cost, checks and conflicts
+    maps/           matched maps of the unmodified, amplified and eroded surfaces
+
+It bakes twice and refuses when the bytes differ, and refuses a candidate that moves an exactly
+protected sample or the window's edge. Nothing in content/ changes: the candidate reaches the game
+only in a candidate build, `MMORPG_TERRAIN_CANDIDATE=DIR/candidate.bin` (docs/TERRAIN_CANDIDATE.md).
+
+`--verify` exports the fixture again from such a candidate build and checks that the zone's ground
+is the fixture's plus the offsets, that no exactly protected sample moved and that areas and rules
+are unchanged.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+SPECS = HERE / "terrain-candidates"
+FORMAT = "mmorpg.greyhaven.terrain-candidate"
+# crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads this layout.
+MAGIC = b"MMTC\x01\0\0\0"
+VARIABLE = "MMORPG_TERRAIN_CANDIDATE"
+EXPORTER = ["cargo", "run", "-q", "--release", "--locked", "-p", "mmorpg-scenery",
+            "--example", "export-geography-fixture", "--"]
+# Slopes (rise over run) reported as steep: 30° and the 45° no unit walks up.
+STEEP = {"over30deg": 0.577, "over45deg": 1.0}
+
+
+class Refused(Exception):
+    pass
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def run_measured(command: list[str], cwd: Path) -> tuple[bytes, float, int]:
+    """Runs `command`, returning its stdout, wall seconds and peak resident kilobytes."""
+    start = time.monotonic()
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        process = subprocess.Popen(command, cwd=cwd, stdout=out, stderr=err)
+        # wait4 rather than Popen.wait: it reports the child's own resource use.
+        _, status, usage = os.wait4(process.pid, 0)
+        process.returncode = os.waitstatus_to_exitcode(status)
+        seconds = time.monotonic() - start
+        out.seek(0)
+        err.seek(0)
+        if process.returncode != 0:
+            raise Refused(f"{command[0]} failed:\n{err.read().decode(errors='replace')}")
+        return out.read(), seconds, usage.ru_maxrss
+
+
+def grid(doc: dict, layer) -> np.ndarray:
+    w = doc["window"]
+    return np.asarray(layer).reshape(w["rows"], w["columns"])
+
+
+def bilinear(heights: np.ndarray, w: dict, x: float, z: float) -> float:
+    fx = min(max((x - w["origin"][0]) / w["step"], 0), w["columns"] - 1.001)
+    fz = min(max((z - w["origin"][1]) / w["step"], 0), w["rows"] - 1.001)
+    c, r = int(fx), int(fz)
+    u, v = fx - c, fz - r
+    top = heights[r, c] * (1 - u) + heights[r, c + 1] * u
+    bottom = heights[r + 1, c] * (1 - u) + heights[r + 1, c + 1] * u
+    return float(top * (1 - v) + bottom * v)
+
+
+def between_samples(heights: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    """`heights` bilinear on a finer lattice of `shape` over the same extent."""
+    rows = np.linspace(0, heights.shape[0] - 1, shape[0])
+    columns = np.linspace(0, heights.shape[1] - 1, shape[1])
+    r0 = np.minimum(rows.astype(int), heights.shape[0] - 2)
+    c0 = np.minimum(columns.astype(int), heights.shape[1] - 2)
+    v, u = (rows - r0)[:, None], (columns - c0)[None, :]
+    top = heights[r0][:, c0] * (1 - u) + heights[r0][:, c0 + 1] * u
+    bottom = heights[r0 + 1][:, c0] * (1 - u) + heights[r0 + 1][:, c0 + 1] * u
+    return top * (1 - v) + bottom * v
+
+
+def slope(heights_m: np.ndarray, step_m: float) -> np.ndarray:
+    gz, gx = np.gradient(heights_m, step_m)
+    return np.hypot(gx, gz)
+
+
+# ---- baking ---------------------------------------------------------------------------------
+
+def worldgen_examples(worldgen: Path) -> Path:
+    subprocess.run(["cargo", "build", "-q", "--release", "--locked", "-p", "worldgen-core",
+                    "--example", "amplify_fixture", "--example", "erode_fixture"], cwd=worldgen, check=True)
+    target = Path(os.environ.get("CARGO_TARGET_DIR", worldgen / "target"))
+    return (target if target.is_absolute() else worldgen / target) / "release" / "examples"
+
+
+def read_body(folder: Path, name: str) -> tuple[dict, np.ndarray]:
+    header = json.loads((folder / f"{name}.json").read_text())
+    lattice = header["lattice"]
+    count = lattice["columns"] * lattice["rows"]
+    heights = np.fromfile(folder / f"{name}.bin", dtype="<i4", count=count)
+    return header, heights.reshape(lattice["rows"], lattice["columns"])
+
+
+def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
+    spec_bytes = spec_path.read_bytes()
+    spec = json.loads(spec_bytes)
+    if spec.get("version") != 1:
+        raise Refused(f"{spec_path.name}: unknown version {spec.get('version')}")
+    out.mkdir(parents=True, exist_ok=True)
+    cost: dict = {}
+
+    fixture_dir = out / "fixture"
+    start = time.monotonic()
+    subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", spec["area"],
+                    "--margin", str(spec["marginMetres"]), "--out", str(fixture_dir)], cwd=REPO, check=True)
+    cost["fixtureSeconds"] = round(time.monotonic() - start, 2)
+    fixture_path = fixture_dir / "fixture.json"
+    doc = json.loads(fixture_path.read_text())
+    w = doc["window"]
+
+    examples = worldgen_examples(worldgen)
+    amplified_dir, eroded_dir = out / "amplified", out / "eroded"
+    for folder in (amplified_dir, eroded_dir):
+        shutil.rmtree(folder, ignore_errors=True)
+    report, seconds, rss = run_measured(
+        [str(examples / "amplify_fixture"), str(fixture_path), "--out", str(amplified_dir),
+         "--subdivision", str(spec["amplified"]["subdivision"])], REPO)
+    (amplified_dir / "report.json").write_bytes(report)
+    cost["amplify"] = {"seconds": round(seconds, 2), "peakResidentKb": rss,
+                       "bodyBytes": (amplified_dir / "amplified.bin").stat().st_size}
+
+    settings_path = out / "erosion-settings.json"
+    settings_path.write_text(json.dumps(spec["erosion"], indent=2, sort_keys=True) + "\n")
+    erode = [str(examples / "erode_fixture"), str(fixture_path), "--subdivision", "1",
+             "--settings", str(settings_path), "--no-sweep"]
+    report, seconds, rss = run_measured(erode + ["--out", str(eroded_dir)], REPO)
+    (eroded_dir / "report.json").write_bytes(report)
+    cost["erode"] = {"seconds": round(seconds, 2), "peakResidentKb": rss,
+                     "bodyBytes": (eroded_dir / "eroded.bin").stat().st_size}
+    with tempfile.TemporaryDirectory() as again:
+        run_measured(erode + ["--no-images", "--out", again], REPO)
+        if (Path(again) / "eroded.bin").read_bytes() != (eroded_dir / "eroded.bin").read_bytes():
+            raise Refused("two erosion bakes of the same inputs differ")
+
+    eroded_header, eroded_mm = read_body(eroded_dir, "eroded")
+    lattice = eroded_header["lattice"]
+    if [lattice["origin"], lattice["step"], lattice["columns"], lattice["rows"]] != \
+            [w["origin"], w["step"], w["columns"], w["rows"]]:
+        raise Refused("the eroded lattice is not the fixture's window")
+    if eroded_header["source"]["fixtureFingerprint"] != doc["fingerprint"]:
+        raise Refused("the eroded surface was not baked from this fixture")
+
+    ground = grid(doc, doc["layers"]["height"]).astype(np.int64)
+    offsets = np.rint(eroded_mm / 10.0).astype(np.int64) - ground
+    protection = grid(doc, doc["protection"]["height"])
+    conflicts = []
+    exact_moved = int(np.count_nonzero(offsets[protection == 2]))
+    edge = np.ones_like(offsets, dtype=bool)
+    edge[1:-1, 1:-1] = False
+    edge_moved = int(np.count_nonzero(offsets[edge]))
+    if exact_moved or edge_moved:
+        raise Refused(f"the candidate moves {exact_moved} exactly protected samples and {edge_moved} on the window's edge")
+    if np.abs(offsets).max() > 32767:
+        raise Refused("an offset does not fit the candidate file")
+
+    body = MAGIC + np.array([w["zoneCell"][0], w["zoneCell"][1], w["columns"], w["rows"]], dtype="<u2").tobytes() \
+        + offsets.astype("<i2").tobytes()
+    (out / "candidate.bin").write_bytes(body)
+
+    amplified_header, amplified_mm = read_body(amplified_dir, "amplified")
+    checks, more = measure(doc, ground, offsets, protection, amplified_mm, spec["amplified"]["subdivision"])
+    conflicts += more
+    worldgen_checks = eroded_header["checks"]
+    kept = worldgen_checks.pop("keptDepressions", [])
+    identity = {
+        "format": FORMAT,
+        "version": 1,
+        "name": spec["name"],
+        "note": "A review candidate. Not adopted content: see docs/TERRAIN_CANDIDATE.md.",
+        "input": {
+            "mmorpgCommit": git(REPO, "rev-parse", "HEAD"),
+            "mmorpgDirty": bool(git(REPO, "status", "--porcelain")),
+            "contentRevision": doc["contentRevision"],
+            "fixtureFingerprint": doc["fingerprint"],
+            "fixtureSha256": sha256(fixture_path.read_bytes()),
+            "worldgenCommit": git(worldgen, "rev-parse", "HEAD"),
+            "worldgenDirty": bool(git(worldgen, "status", "--porcelain")),
+            "spec": str(spec_path.relative_to(REPO)),
+            "specSha256": sha256(spec_bytes),
+        },
+        "area": doc["subject"],
+        "block": {"zoneCell": w["zoneCell"], "columns": w["columns"], "rows": w["rows"],
+                  "step": w["step"], "origin": w["origin"]},
+        "seeds": {"spec": spec["seeds"], "fixture": doc["seeds"], "erosionLayer": eroded_header["erosionSeed"],
+                  "amplifiedAreas": amplified_header.get("seeds")},
+        "settings": {"erosion": eroded_header["settings"], "amplified": amplified_header["settings"]},
+        "output": {
+            "candidateSha256": sha256(body),
+            "candidateBytes": len(body),
+            "erodedFingerprint": eroded_header["fingerprint"],
+            "erodedDigest": eroded_header.get("digest"),
+            "amplifiedFingerprint": amplified_header["fingerprint"],
+            "amplifiedDigest": amplified_header["digest"],
+            "repeatBakeIdentical": True,
+        },
+        "cost": cost,
+        "checks": checks,
+        "worldgenChecks": worldgen_checks,
+        "keptDepressions": kept,
+        "sourceFindings": {"count": len(eroded_header.get("findings", [])),
+                           "kinds": sorted({f["kind"] for f in eroded_header.get("findings", [])})},
+        "conflicts": conflicts,
+    }
+    (out / "candidate.json").write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
+    maps(doc, ground, offsets, protection, amplified_mm, out / "maps")
+    print(f"{spec['name']}: {w['columns']} × {w['rows']} samples at {w['step'] // 100} m; "
+          f"{checks['changedSamples']} moved, {checks['offsetCm']['min']}..{checks['offsetCm']['max']} cm; "
+          f"0 exactly protected samples moved; {len(conflicts)} conflicts to review; "
+          f"candidate sha256 {identity['output']['candidateSha256'][:16]}; wrote {out}")
+    return 0
+
+
+def measure(doc, ground, offsets, protection, amplified_mm, subdivision) -> tuple[dict, list[dict]]:
+    w = doc["window"]
+    step_m = w["step"] / 100
+    subject = grid(doc, doc["layers"]["area"]) == doc["subject"]["area"]
+    candidate = ground + offsets
+    conflicts: list[dict] = []
+
+    def steep(heights_cm, mask):
+        s = slope(heights_cm / 100.0, step_m)[mask]
+        return {name: round(float((s > limit).mean()), 5) for name, limit in STEEP.items()} | {
+            "max": round(float(s.max()), 3)}
+
+    moved_sites = []
+    for site in doc["sites"]:
+        x, z = site["at"][0], site["at"][1]
+        delta = bilinear(candidate, w, x, z) - bilinear(ground, w, x, z)
+        if abs(delta) >= 10:
+            moved_sites.append({"kind": site["kind"], "id": site.get("id", site.get("name")),
+                                "at": [x, z], "groundChangeCm": round(delta)})
+    if moved_sites:
+        conflicts.append({
+            "kind": "siteGroundMoved", "count": len(moved_sites),
+            "worstCm": max((s["groundChangeCm"] for s in moved_sites), key=abs),
+            "note": "Gameplay sites whose ground the candidate moves by 10 cm or more. Sites are "
+                    "protected as blend, so they follow the ground; a spawn stands on the new ground.",
+            "sites": moved_sites,
+        })
+
+    profiles = {}
+    for kind, items in (("road", doc["roads"]), ("river", doc["hydrology"]["rivers"])):
+        for item in items:
+            inside = [p for p in item["profile"]
+                      if w["origin"][0] <= p[1] <= w["origin"][0] + (w["columns"] - 1) * w["step"]
+                      and w["origin"][1] <= p[2] <= w["origin"][1] + (w["rows"] - 1) * w["step"]]
+            changed = sum(1 for p in inside
+                          if round(bilinear(candidate, w, p[1], p[2])) != round(bilinear(ground, w, p[1], p[2])))
+            profiles[f"{kind}:{item['name']}"] = {"points": len(inside), "changed": changed}
+    changed_profiles = {name: v for name, v in profiles.items() if v["changed"]}
+    if changed_profiles:
+        conflicts.append({"kind": "profileMoved", "profiles": changed_profiles,
+                          "note": "Road or river profile points whose ground changed."})
+
+    # How far the ground beside a protected corridor now lies below it: an embankment.
+    rules = grid(doc, doc["layers"]["rules"])
+    bit = {rule["name"]: rule["bit"] for rule in doc["rules"]}
+    for name, limit in (("road", 60), ("pad", 60), ("boundary", 150)):
+        mask = (rules >> bit[name]) & 1 == 1
+        if not mask.any():
+            continue
+        drop = np.zeros(ground.shape)
+        for dr in range(-3, 4):
+            for dc in range(-3, 4):
+                shifted = np.roll(np.roll(offsets, dr, axis=0), dc, axis=1)
+                drop = np.maximum(drop, offsets - shifted)
+        worst = int(drop[mask].max())
+        if worst > limit:
+            conflicts.append({
+                "kind": "embankment", "rule": name, "worstCm": worst,
+                "note": f"Ground within 12 m of a {name} sample falls up to this much further than the "
+                        "sample itself, so the feature stands prouder of its surroundings.",
+            })
+
+    amplified_cm = amplified_mm / 10.0
+    detail = amplified_cm[::subdivision, ::subdivision] - ground
+    between = amplified_cm - between_samples(ground, amplified_cm.shape)
+    checks = {
+        "samples": int(offsets.size),
+        "changedSamples": int(np.count_nonzero(offsets)),
+        "changedOver10cm": int(np.count_nonzero(np.abs(offsets) >= 10)),
+        "subjectSamples": int(subject.sum()),
+        "subjectChangedOver10cm": int(np.count_nonzero(np.abs(offsets[subject]) >= 10)),
+        "offsetCm": {"min": int(offsets.min()), "max": int(offsets.max()),
+                     "rms": round(float(np.sqrt((offsets.astype(float) ** 2).mean())), 1),
+                     "meanInSubject": round(float(offsets[subject].mean()), 1)},
+        "exactProtectedSamples": int((protection == 2).sum()),
+        "exactProtectedMoved": 0,
+        "blendProtectedSamples": int((protection == 1).sum()),
+        "blendMeanAbsCm": round(float(np.abs(offsets[protection == 1]).mean()), 1),
+        "freeMeanAbsCm": round(float(np.abs(offsets[protection == 0]).mean()), 1),
+        "windowEdgeMoved": 0,
+        "profiles": profiles,
+        "steepInSubject": {"unmodified": steep(ground, subject), "eroded": steep(candidate, subject)},
+        "amplifiedOnZoneLattice": {
+            "note": "worldgen's amplification adds detail only between source samples, so on the "
+                    "zone's 4 m lattice the amplified surface is the unmodified one.",
+            "maxAbsCm": round(float(np.abs(detail).max()), 2),
+            "betweenSamplesMaxCm": round(float(np.abs(between).max()), 1),
+            "betweenSamplesRmsCm": round(float(np.sqrt((between ** 2).mean())), 1),
+        },
+        "sitesMoved": len(moved_sites),
+    }
+    return checks, conflicts
+
+
+# ---- maps -----------------------------------------------------------------------------------
+
+def hillshade(heights_m: np.ndarray, step_m: float) -> np.ndarray:
+    gz, gx = np.gradient(heights_m, step_m)
+    azimuth, altitude = np.radians(315.0), np.radians(40.0)
+    steepness = np.arctan(np.hypot(gx, gz))
+    aspect = np.arctan2(-gx, gz)
+    shade = np.sin(altitude) * np.cos(steepness) + np.cos(altitude) * np.sin(steepness) * np.cos(azimuth - aspect)
+    return np.clip(shade, 0, 1)
+
+
+def relief(heights_m: np.ndarray, step_m: float, low: float, high: float) -> Image.Image:
+    t = np.clip((heights_m - low) / (high - low), 0, 1)[..., None]
+    lowland, upland, summit = np.array([78, 112, 66]), np.array([150, 146, 104]), np.array([232, 232, 230])
+    tint = np.where(t < 0.55, lowland + (upland - lowland) * t / 0.55, upland + (summit - upland) * (t - 0.55) / 0.45)
+    return Image.fromarray((tint * (0.35 + 0.8 * hillshade(heights_m, step_m)[..., None])).clip(0, 255).astype(np.uint8))
+
+
+def diverging(values: np.ndarray, limit: float) -> Image.Image:
+    t = np.clip(values / limit, -1, 1)
+    rgb = np.empty(values.shape + (3,))
+    rgb[..., 0] = 255 * (1 - np.clip(-t, 0, 1) * 0.85)
+    rgb[..., 1] = 255 * (1 - np.abs(t) * 0.75)
+    rgb[..., 2] = 255 * (1 - np.clip(t, 0, 1) * 0.85)
+    return Image.fromarray(rgb.astype(np.uint8))
+
+
+def slope_classes(heights_m: np.ndarray, step_m: float) -> Image.Image:
+    s = slope(heights_m, step_m)
+    rgb = np.full(s.shape + (3,), 236, dtype=np.uint8)
+    for limit, colour in ((0.268, (198, 219, 190)), (0.577, (232, 198, 110)), (1.0, (176, 62, 52))):
+        rgb[s > limit] = colour
+    return Image.fromarray(rgb)
+
+
+def maps(doc, ground, offsets, protection, amplified_mm, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    w = doc["window"]
+    step_m = w["step"] / 100
+    scale = 4
+    size = (w["columns"] * scale, w["rows"] * scale)
+    surfaces = {
+        "unmodified": (ground / 100.0, step_m),
+        "amplified": (amplified_mm / 1000.0, step_m * (w["columns"] - 1) / (amplified_mm.shape[1] - 1)),
+        "eroded": ((ground + offsets) / 100.0, step_m),
+    }
+    low, high = float(ground.min()) / 100, float(ground.max()) / 100
+
+    def px(x, z):
+        return ((x - w["origin"][0]) / w["step"] * scale, (z - w["origin"][1]) / w["step"] * scale)
+
+    def overlay(image: Image.Image) -> Image.Image:
+        image = image.convert("RGB")
+        draw = ImageDraw.Draw(image, "RGBA")
+        areas = grid(doc, doc["layers"]["area"])
+        border = np.zeros(areas.shape, dtype=bool)
+        border[:, 1:] |= areas[:, 1:] != areas[:, :-1]
+        border[1:, :] |= areas[1:, :] != areas[:-1, :]
+        for r, c in zip(*np.nonzero(border)):
+            draw.rectangle([c * scale, r * scale, c * scale + 1, r * scale + 1], fill=(255, 255, 255, 150))
+        for road in doc["roads"]:
+            draw.line([px(*p) for p in road["points"]], fill=(120, 72, 30, 220), width=2)
+        for river in doc["hydrology"]["rivers"]:
+            draw.line([px(*p) for p in river["points"]], fill=(40, 110, 220, 230), width=3)
+        for site in doc["sites"]:
+            x, y = px(site["at"][0], site["at"][1])
+            draw.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(230, 60, 160, 255))
+        return image
+
+    for name, (heights_m, step) in surfaces.items():
+        relief(heights_m, step, low, high).resize(size, Image.LANCZOS).save(out / f"relief-{name}.png")
+        slope_classes(heights_m, step).resize(size, Image.NEAREST).save(out / f"slope-{name}.png")
+    overlay(relief(*surfaces["eroded"], low, high).resize(size, Image.LANCZOS)).save(out / "overlay-eroded.png")
+    overlay(relief(*surfaces["unmodified"], low, high).resize(size, Image.LANCZOS)).save(out / "overlay-unmodified.png")
+    diverging(offsets / 100.0, 6.0).resize(size, Image.NEAREST).save(out / "delta-eroded.png")
+    detail = amplified_mm / 1000.0 - between_samples(ground / 100.0, amplified_mm.shape)
+    diverging(detail, 1.0).resize(size, Image.LANCZOS).save(out / "delta-amplified.png")
+    mask = np.full(protection.shape + (3,), 240, dtype=np.uint8)
+    mask[protection == 1] = (240, 190, 90)
+    mask[protection == 2] = (200, 50, 50)
+    mask[(offsets != 0) & (protection == 0)] = (170, 200, 235)
+    overlay(Image.fromarray(mask).resize(size, Image.NEAREST)).save(out / "masks.png")
+
+
+# ---- verifying a candidate build ------------------------------------------------------------
+
+def verify(folder: Path) -> int:
+    identity = json.loads((folder / "candidate.json").read_text())
+    doc = json.loads((folder / "fixture" / "fixture.json").read_text())
+    w = doc["window"]
+    body = (folder / "candidate.bin").read_bytes()
+    if sha256(body) != identity["output"]["candidateSha256"]:
+        raise Refused("candidate.bin is not the one candidate.json describes")
+    offsets = np.frombuffer(body[len(MAGIC) + 8:], dtype="<i2").reshape(w["rows"], w["columns"]).astype(np.int64)
+    # A candidate build has its own target directory: the variable rebuilds mmorpg-core.
+    target = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")) / "terrain-candidate"
+    env = os.environ | {VARIABLE: str((folder / "candidate.bin").resolve()), "CARGO_TARGET_DIR": str(target)}
+    result = subprocess.run(EXPORTER + [identity["area"]["name"], str(identity["area"]["margin"] // 100)],
+                            cwd=REPO, env=env, capture_output=True, timeout=3600)
+    if result.returncode != 0:
+        raise Refused("the candidate build's export failed:\n" + result.stderr.decode(errors="replace"))
+    built = json.loads(result.stdout)
+    ground = grid(doc, doc["layers"]["height"]).astype(np.int64)
+    protection = grid(doc, doc["protection"]["height"])
+    heights = grid(doc, built["layers"]["height"]).astype(np.int64)
+    report = {
+        "candidateSha256": identity["output"]["candidateSha256"],
+        "acceptedContentRevision": doc["contentRevision"],
+        "candidateContentRevision": built["contentRevision"],
+        "samples": int(heights.size),
+        "groundIsFixturePlusOffsets": bool(np.array_equal(heights, ground + offsets)),
+        "mismatchedSamples": int(np.count_nonzero(heights != ground + offsets)),
+        "exactProtectedMoved": int(np.count_nonzero((heights != ground)[protection == 2])),
+        "areasUnchanged": built["layers"]["area"] == doc["layers"]["area"],
+        "rulesChangedSamples": int(np.count_nonzero(
+            np.asarray(built["layers"]["rules"]) != np.asarray(doc["layers"]["rules"]))),
+        "sitesUnchangedInPlan": [s["at"][:2] for s in built["sites"]] == [s["at"][:2] for s in doc["sites"]],
+    }
+    (folder / "verify.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    print(json.dumps(report, indent=2, sort_keys=True))
+    ok = report["groundIsFixturePlusOffsets"] and report["exactProtectedMoved"] == 0 and report["areasUnchanged"] \
+        and report["candidateContentRevision"] != report["acceptedContentRevision"]
+    return 0 if ok else 1
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--spec", type=Path, default=SPECS / "delving-heights.json", help="the candidate's saved settings")
+    p.add_argument("--worldgen", type=Path, help="a checkout of the shared worldgen repository")
+    p.add_argument("--out", type=Path, help="bake the candidate into this folder")
+    p.add_argument("--verify", type=Path, help="check a candidate build of this folder's candidate")
+    args = p.parse_args()
+    try:
+        if args.verify:
+            return verify(args.verify)
+        if not (args.out and args.worldgen):
+            p.error("give --out DIR with --worldgen CHECKOUT, or --verify DIR")
+        return bake(args.spec.resolve(), args.worldgen.resolve(), args.out.resolve())
+    except Refused as refusal:
+        print(f"refused: {refusal}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
