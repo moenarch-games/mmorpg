@@ -57,7 +57,7 @@ import {
 } from "./character-roster";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, appearanceFromSave, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizeAppearance, customizePhysique, entryPreview, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabDefinitions, appearanceFromSave, creatorModel, type CreatorModel, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizeAppearance, customizePhysique, entryPreview, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { loadPendingPhysique, neutralPhysique, PhysiqueEditor, physiqueLook, savePendingPhysique, type PhysiqueModel } from "./physique";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -211,7 +211,29 @@ const facialHairButtons = optionButtons("#facial-hair-options", "hair-option", "
 const facialHairColorButtons = optionButtons("#facial-hair-colors", "hair-color", "facialHairColor",
   [{ id: "hair", name: "As hair", swatch: "transparent" }, ...HAIR_COLOR_OPTIONS], (option) => `${option.name} brows and beard`);
 facialHairColorButtons[0]!.classList.add("hair-color--follows");
-const faceOptions = requireElement<HTMLElement>("#face-options");
+/** Where each face feature's select goes: its creator group's slot (#1374). */
+const faceSlots: Readonly<Record<string, HTMLElement>> = Object.fromEntries(
+  [...document.querySelectorAll<HTMLElement>("[data-face-slot]")].map((slot) => [slot.dataset.faceSlot ?? "", slot]));
+/**
+ * The creator's shared layout (#1374, `creator::layout`): read once the WASM module has loaded, so until then every
+ * face control and feature sits with the face.
+ */
+let creatorLayout: CreatorModel | null = null;
+/**
+ * The look the editor opened with for the shown character or draft (#1374): every change is kept as it is made (Atlas
+ * 6.4.i1331), and Undo changes puts this one back, so trying a preset or a random look is always reversible.
+ */
+let openedLook: { appearance: CharacterAppearance; physique: number[] | null } | null = null;
+/** The body options the Appearance buttons were last marked for. */
+let offeredOptions = "";
+function creatorGroupOf(kind: "features" | "controlGroups", key: string): string {
+  try {
+    creatorLayout ??= creatorModel();
+  } catch {
+    return "face";
+  }
+  return creatorLayout[kind][key] ?? "face";
+}
 const faceStatus = requireElement<HTMLElement>("#face-status");
 const faceCloseUpButton = requireElement<HTMLButtonElement>("#face-close-up");
 /** The bundle's face features once the Ranger loaded (#411); undefined until then. */
@@ -223,7 +245,9 @@ let previewCloseUp = false;
  * The face detail editor (#1372): a drag previews on the picker figure, a settled change is kept like every other
  * appearance choice; a preset also picks its face feature options.
  */
-const faceDetailEditor = new FaceDetailEditor(requireElement<HTMLElement>("#face-detail"), {
+const faceDetailEditor = new FaceDetailEditor(Object.fromEntries(
+  [...document.querySelectorAll<HTMLElement>("[data-detail-slot]")].map((slot) => [slot.dataset.detailSlot ?? "", slot])),
+  (group) => creatorGroupOf("controlGroups", group), {
   preview: (detail) => { characterAppearance = { ...characterAppearance, detail }; },
   commit: (detail, change, features) => applyAppearance({
     ...characterAppearance, detail, ...(features ? { face: { ...features } } : {}),
@@ -482,9 +506,13 @@ function installPhysiqueEditor(): void {
   const editor = new PhysiqueEditor(requireElement<HTMLElement>("#physique-editor"), {
     model,
     confirm: confirmPhysique,
+    // The jaw sliders shape the face: they sit in the creator's Face group (#1374).
+    faceRoot: requireElement<HTMLElement>("#physique-face"),
   });
   physique = { model, editor };
+  syncCreatorTabs();
   loadPhysique();
+  openLook();
 }
 
 /** Saves confirmed sliders: into the stored character's record, else kept until its first entry creates it. */
@@ -1013,7 +1041,12 @@ function showFaceFeatures(features: readonly FaceFeature[] | null, female = fals
   const presets = document.createElement("div");
   presets.className = "face-presets";
   presets.append(...identities);
-  faceOptions.replaceChildren(...(identities.length > 0 ? [presets] : []), ...faceSelects.map(({ select }) => select.parentElement!));
+  // Each select in its creator group (#1374): face shape with the face, eyes with the brows, nose and mouth together.
+  const placed: Record<string, HTMLElement[]> = { face: identities.length > 0 ? [presets] : [] };
+  for (const { feature, select } of faceSelects) {
+    (placed[creatorGroupOf("features", feature.id)] ??= []).push(select.parentElement!);
+  }
+  for (const [group, slot] of Object.entries(faceSlots)) { slot.replaceChildren(...(placed[group] ?? [])); }
   faceStatus.textContent = features
     ? "Close-up shows eyes, nose and mouth; face shape also reads in the world."
     : "This character model has no face options; the base face is shown.";
@@ -1349,6 +1382,7 @@ function selectCharacter(characterId: string): void {
   restoreAppearance(character);
   refreshSelectionPresentation();
   loadPhysique();
+  openLook();
   renderRoster();
   updateEntryButton();
   layoutPreview();
@@ -1642,6 +1676,7 @@ function openCharacterCreation(): void {
   showCreationStep(0);
   refreshSelectionPresentation();
   loadPhysique();
+  openLook();
   turntable.cancel();
   layoutPreview();
   classInputs.find((input) => input.checked)?.focus();
@@ -1656,6 +1691,7 @@ function cancelCharacterCreation(): void {
   restoreAppearance(selectedCharacter());
   refreshSelectionPresentation();
   loadPhysique();
+  openLook();
   renderRoster();
   updateEntryButton();
   layoutPreview();
@@ -1728,6 +1764,7 @@ function finishCharacterCreation(): void {
     restoreAppearance(character);
     refreshSelectionPresentation();
     loadPhysique();
+    openLook();
     renderRoster();
     updateEntryButton();
     rosterStatus.textContent = persisted
@@ -1836,6 +1873,7 @@ function renderSelection() {
   const features = worldView.faceFeatures(look.sex);
   if (faceFeatures !== features && features !== undefined) { showFaceFeatures(features, look.sex === "female"); }
   faceDetailEditor.show(worldView.appearanceOptions(look.sex)?.face, characterAppearance.detail);
+  syncCreatorActions();
   if (drawable) {
     // Hidden, the prebuilt entry view's nodes and batches stay with the renderer instead of being evicted (#855).
     const kept = worldView.selectionKept();
@@ -1902,7 +1940,9 @@ function viewerLook(preview = false): ViewerLook {
   const local = physique !== null && !chosenServer() && !arenaEntry.selected;
   const values = local ? (preview ? physique!.editor.values : physique!.editor.savedValues) : null;
   return {
-    classId: character.classId, sex: character.sex, headwear: characterAppearance.hat === "none" ? null : characterAppearance.hat,
+    // The face close-up shows the head bare (#1374); the chosen headwear is kept.
+    classId: character.classId, sex: character.sex,
+    headwear: characterAppearance.hat === "none" || (preview && previewCloseUp) ? null : characterAppearance.hat,
     hair: characterAppearance.hair, hairColor: characterAppearance.hairColor, face: characterAppearance.face,
     facialHair: characterAppearance.facialHair, facialHairColor: characterAppearance.facialHairColor, detail: characterAppearance.detail,
     ...(values ? { physique: physiqueLook(physique!.model, values) } : {}),
@@ -2320,6 +2360,7 @@ function returnToCharacters(failure: string | null = null) {
   creationDraft = null;
   refreshSelectionPresentation();
   loadPhysique();
+  openLook();
   renderRoster();
   updateEntryButton();
   lastTime = performance.now();
@@ -2372,6 +2413,91 @@ faceCloseUpButton.addEventListener("click", () => {
   previewCloseUp = !previewCloseUp;
   faceCloseUpButton.setAttribute("aria-pressed", String(previewCloseUp));
   layoutPreview();
+});
+
+// The creator's groups (#1374): one tab per group of the shared layout, each with its hint and framing.
+const creatorTabs = [...document.querySelectorAll<HTMLButtonElement>("[data-creator-tab]")];
+const creatorPanels = [...document.querySelectorAll<HTMLElement>("[data-creator-group]")];
+const creatorHint = requireElement<HTMLElement>("#creator-hint");
+const creatorRandom = requireElement<HTMLButtonElement>("#creator-random");
+const creatorUndo = requireElement<HTMLButtonElement>("#creator-undo");
+let creatorGroup = "body";
+
+/** Opens creator group `group`: its tab, its controls and its framing (the face groups close up on the head). */
+function showCreatorGroup(group: string): void {
+  creatorGroup = group;
+  for (const tab of creatorTabs) {
+    const selected = tab.dataset.creatorTab === group;
+    tab.classList.toggle("is-selected", selected);
+    tab.setAttribute("aria-selected", String(selected));
+  }
+  for (const panel of creatorPanels) { panel.hidden = panel.dataset.creatorGroup !== group; }
+  const card = creatorLayout?.groups.find((entry) => entry.id === group);
+  if (!card) { return; }
+  creatorHint.textContent = card.hint;
+  const closeUp = card.framing === "face";
+  if (closeUp !== previewCloseUp) {
+    previewCloseUp = closeUp;
+    faceCloseUpButton.setAttribute("aria-pressed", String(closeUp));
+    layoutPreview();
+  }
+}
+
+/** Takes the tabs' labels from the shared layout once the WASM module has loaded. */
+function syncCreatorTabs(): void {
+  try {
+    creatorLayout ??= creatorModel();
+  } catch {
+    return;
+  }
+  for (const tab of creatorTabs) {
+    const card = creatorLayout.groups.find((entry) => entry.id === tab.dataset.creatorTab);
+    if (card) { tab.textContent = card.label; }
+  }
+  showCreatorGroup(creatorGroup);
+}
+for (const tab of creatorTabs) {
+  tab.addEventListener("click", () => showCreatorGroup(tab.dataset.creatorTab ?? "body"));
+}
+
+function openLook(): void {
+  openedLook = { appearance: { ...characterAppearance }, physique: physique?.editor.savedValues ?? null };
+}
+
+/** Randomize needs the loaded body's options; Undo changes a look that differs from the opened one. */
+function syncCreatorActions(): void {
+  const options = worldView.appearanceOptions(previewCharacter().sex);
+  creatorRandom.disabled = !options?.random;
+  // The body's own options arrive after its Ranger figure's: mark what it offers once they do.
+  const offered = JSON.stringify([previewCharacter().sex, options?.hair, options?.facialHair, options?.headwear]);
+  if (offered !== offeredOptions) {
+    offeredOptions = offered;
+    syncAppearanceButtons();
+  }
+  const values = physique?.editor.values;
+  creatorUndo.disabled = !openedLook || (JSON.stringify(openedLook.appearance) === JSON.stringify(characterAppearance)
+    && (!openedLook.physique || !values || openedLook.physique.every((value, index) => value === values[index])));
+}
+creatorRandom.addEventListener("click", () => {
+  const random = worldView.appearanceOptions(previewCharacter().sex)?.random;
+  if (!random) { return; }
+  // The shared random look, only what this body offers; the viewer's headwear stays.
+  const look = random(Math.floor(Math.random() * 0x1_0000_0000));
+  applyAppearance({
+    ...characterAppearance,
+    hair: look.hair as CharacterAppearance["hair"],
+    hairColor: look.hairColor as CharacterAppearance["hairColor"],
+    face: look.face,
+    facialHair: look.facialHair as CharacterAppearance["facialHair"],
+    facialHairColor: look.facialHairColor as CharacterAppearance["facialHairColor"],
+    detail: look.detail,
+  }, "Random look");
+  physique?.editor.commit(look.physique);
+});
+creatorUndo.addEventListener("click", () => {
+  if (!openedLook) { return; }
+  applyAppearance({ ...openedLook.appearance }, "Undo changes");
+  if (openedLook.physique) { physique?.editor.commit(openedLook.physique); }
 });
 enterWorldButton.addEventListener("click", () => void enterWorld());
 /**
