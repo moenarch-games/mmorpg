@@ -11,6 +11,8 @@ export type GraphicsHost = {
   /** The site's base address, which the bundle files are fetched under. */
   base: string;
   worldView: WorldView;
+  /** The page draws only with the three.js client, whatever its address asks for (a review scenario, the Action Lab). */
+  webgl2Only: boolean;
   /** The world the view shows or would enter, and whether the viewer is in it. */
   current(): { world: ZoneWorld | null; entered: boolean };
   input(): WorldInput;
@@ -99,7 +101,7 @@ export class GraphicsSession {
 
   constructor(host: GraphicsHost, search: string) {
     this.#host = host;
-    this.preference = rendererPreference(search);
+    this.preference = host.webgl2Only ? "webgl2" : rendererPreference(search);
     host.worldView.onGpuState = (state) => this.#gpuStateChanged(state);
     host.canvas.addEventListener("webglcontextlost", () => this.#contextLost());
     host.canvas.addEventListener("webglcontextrestored", () => this.#contextRestored());

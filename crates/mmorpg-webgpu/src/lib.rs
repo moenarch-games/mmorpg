@@ -103,7 +103,7 @@ impl WorldRenderer {
     }
 
     /// Presents a projection the page's zone source decoded, as `mmorpg_protocol` encodes one.
-    /// The first of a zone or viewer builds that zone's scene, which takes seconds; resolves to
+    /// The first of a zone builds that zone's scene, which takes seconds; resolves to
     /// whether it did. Throws for content this build does not carry, leaving the world as it was.
     pub fn push(&mut self, projection: &[u8]) -> Result<bool, JsValue> {
         let snapshot = mmorpg_protocol::decode_snapshot(projection).map_err(js_error)?;
@@ -153,6 +153,16 @@ impl WorldRenderer {
     pub fn set_reduced_motion(&self, reduced: bool) {
         self.running
             .with(|world, _| world.set_reduced_motion(reduced));
+    }
+
+    /// The viewer's headwear style as the page's look names it (`wayfarer-hood`, `class`);
+    /// `undefined` wears none. Throws for a style the presentation does not know, keeping
+    /// what the viewer wore.
+    #[wasm_bindgen(js_name = setHeadwear)]
+    pub fn set_headwear(&self, headwear: Option<String>) -> Result<(), JsValue> {
+        self.running
+            .with(|world, _| world.set_headwear(headwear))
+            .map_err(js_error)
     }
 
     /// The open loot window and the NPC the viewer talks to, which their units turn to.

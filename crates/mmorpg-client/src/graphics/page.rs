@@ -17,7 +17,7 @@ use crate::{
     world::WorldScene,
 };
 use mmorpg_core::{ZoneId, ZoneSnapshot, content_for_zone};
-use mmorpg_scenery::scenery_for_zone;
+use mmorpg_scenery::{Scenery, scenery_for_zone};
 use render_engine_web::{App, DeviceLost, Error, FrameInfo, Gpu, wgpu};
 use std::time::Duration;
 use three_d_projective::picking::{PickError, PickRay};
@@ -26,11 +26,17 @@ use web_time::Instant;
 /// Main-thread time one animation frame spends uploading a zone before it is drawn.
 const UPLOAD_SLICE: Duration = Duration::from_millis(12);
 
-/// One zone as one viewer sees it.
-struct Zone {
+/// A zone's static scene, which takes seconds to build: kept while the page returns to its
+/// character screen, so entering the same zone again builds only the presentation.
+struct Scene {
     id: ZoneId,
-    viewer: u32,
+    scenery: Scenery,
     world: WorldScene,
+}
+
+/// The entered zone as one viewer sees it, over the [`Scene`] of the same zone.
+struct Zone {
+    viewer: u32,
     presentation: Presentation,
 }
 
@@ -70,9 +76,12 @@ pub struct PageStatus {
 /// The page's world: at most one entered zone, drawn from the page's camera.
 #[derive(Default)]
 pub struct PageWorld {
+    scene: Option<Scene>,
     zone: Option<Zone>,
     view: Option<CameraView>,
     reduced_motion: bool,
+    /// The viewer's headwear style, as the page's look names it; `None` wears none.
+    headwear: Option<String>,
     picking: WorldPicking,
     /// The view and viewport of the last drawn frame, which [`PageWorld::pick`] answers for.
     presented: Option<(CameraView, [u32; 2])>,
@@ -103,25 +112,37 @@ impl PageWorld {
     /// The snapshot is of content this build does not carry, or the presentation refuses it.
     pub fn push(&mut self, snapshot: ZoneSnapshot) -> Result<bool, ClientError> {
         let now = Instant::now();
-        let entered = self
-            .zone
+        let built = self
+            .scene
             .as_ref()
-            .is_some_and(|zone| zone.id == snapshot.zone_id && zone.viewer == snapshot.viewer_id);
-        if !entered {
+            .is_none_or(|scene| scene.id != snapshot.zone_id);
+        if built {
             Self::content(&snapshot)?;
             let scenery = scenery_for_zone(snapshot.zone_id);
             let world = WorldScene::new(&scenery);
+            self.zone = None;
+            self.scene = Some(Scene {
+                id: snapshot.zone_id,
+                scenery,
+                world,
+            });
+        }
+        let entered = self
+            .zone
+            .as_ref()
+            .is_some_and(|zone| zone.viewer == snapshot.viewer_id);
+        if !entered && let Some(scene) = &self.scene {
             let mut presentation = Presentation::new(
                 snapshot.viewer_id,
-                scenery,
-                content_for_zone(snapshot.zone_id),
+                scene.scenery.clone(),
+                content_for_zone(scene.id),
                 now,
             )?;
             presentation.set_reduced_motion(self.reduced_motion);
+            // An unknown style keeps the presentation's default, as a look it cannot draw would.
+            let _ = presentation.set_headwear(self.headwear.as_deref());
             self.zone = Some(Zone {
-                id: snapshot.zone_id,
                 viewer: snapshot.viewer_id,
-                world,
                 presentation,
             });
             self.left_frame();
@@ -129,7 +150,21 @@ impl PageWorld {
         if let Some(zone) = &mut self.zone {
             zone.presentation.push(snapshot, now)?;
         }
-        Ok(!entered)
+        Ok(built)
+    }
+
+    /// The viewer's headwear style as the page's look names it (`wayfarer-hood`, `class`);
+    /// `None` wears none.
+    ///
+    /// # Errors
+    ///
+    /// The presentation knows no such style; the viewer keeps what it wore.
+    pub fn set_headwear(&mut self, headwear: Option<String>) -> Result<(), ClientError> {
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_headwear(headwear.as_deref())?;
+        }
+        self.headwear = headwear;
+        Ok(())
     }
 
     /// The source's connection was restored: the next projections do not blend with old ones.
@@ -139,7 +174,7 @@ impl PageWorld {
         }
     }
 
-    /// Leaves the zone; the canvas clears until another is entered.
+    /// Leaves the zone, keeping its static scene; the canvas clears until one is entered.
     pub fn leave(&mut self) {
         self.zone = None;
         self.left_frame();
@@ -250,13 +285,13 @@ impl App for PageWorld {
         if info.resized {
             state.frame.resize([info.width.max(1), info.height.max(1)]);
         }
-        let (Some(zone), Some(view)) = (&mut self.zone, self.view) else {
+        let (Some(scene), Some(zone), Some(view)) = (&self.scene, &mut self.zone, self.view) else {
             state.resident = false;
             Self::clear(gpu, target);
             return;
         };
         let begin = Instant::now();
-        let frame = zone.presentation.frame(&zone.world, begin, view);
+        let frame = zone.presentation.frame(&scene.world, begin, view);
         let built = Instant::now();
         if !state.resident {
             state.resident = state.frame.preload(&frame, built + UPLOAD_SLICE);

@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+# /// script
+# dependencies = ["playwright"]
+# ///
+"""The browser's graphics backends in real Chromium on the host GPU (#1382).
+
+Serves the production bundle (`web/dist`) and enters Greyhaven on the local zone host under each
+renderer preference (`?renderer=`), with and without a WebGPU adapter:
+
+- forced WebGL 2 draws with the three.js client and never loads the WebGPU module;
+- forced WebGPU draws with `mmorpg-webgpu`: the character walks, a click selects a unit through
+  the native picking, and a lost device is recovered onto a new one;
+- `auto` takes WebGPU where the browser gives an adapter and falls back to WebGL 2, keeping the
+  reason, where it gives none;
+- forced WebGPU without an adapter asks, and Play with WebGL 2 enters the world on WebGL 2;
+- a lost and restored WebGL context draws again.
+
+Each test saves a screenshot, and `summary.json` holds every test's graphics report (backend,
+attempts, the WebGPU world's draws and frame times) in `artifacts/graphics-backends/`.
+
+Prerequisites: `scripts/fetch-bundles.sh`, `(cd web && bun run build)`, Playwright for Python
+and a GPU Chromium can reach through Vulkan. Run from the repository root:
+    uv run --with playwright scripts/smoke-graphics-backends.py
+Hosted CI runners have no GPU: this is run on a GPU machine, like `scripts/smoke-browser.py`
+for a result (AGENTS.md).
+"""
+from __future__ import annotations
+
+import functools
+import http.server
+import json
+import re
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "web" / "dist"
+ARTIFACTS = ROOT / "artifacts" / "graphics-backends"
+# WebGL 2 through ANGLE on the host's Vulkan driver, as the review and profile scripts launch it.
+WEBGL_ARGS = ["--enable-gpu", "--use-angle=vulkan", "--ignore-gpu-blocklist"]
+# The same with Chromium's WebGPU on that driver, as render-engine's browser scripts launch it:
+# without these a headless Chromium has `navigator.gpu` but gives no adapter.
+WEBGPU_ARGS = [*WEBGL_ARGS, "--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native"]
+# Fetching the WebGPU world's bundle files and building and uploading its zone, in seconds.
+ENTRY_SECONDS = 180
+GRAPHICS = "window.__valeDebug.graphics()"
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/mmorpg/"):
+            self.path = self.path[len("/mmorpg"):]
+        super().do_GET()
+
+    def log_message(self, *_args):
+        pass
+
+
+class GraphicsBackends(unittest.TestCase):
+    summary: dict[str, object] = {}
+
+    @classmethod
+    def setUpClass(cls):
+        if not (DIST / "index.html").is_file():
+            raise unittest.SkipTest("web/dist is not built: run (cd web && bun run build)")
+        ARTIFACTS.mkdir(parents=True, exist_ok=True)
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(DIST)))
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}/mmorpg/"
+        cls.playwright = sync_playwright().start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.playwright.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+        (ARTIFACTS / "summary.json").write_text(json.dumps(cls.summary, indent=2) + "\n")
+
+    def open(self, renderer: str | None, webgpu: bool):
+        """A page at `?debug&renderer=`, in a Chromium with or without a WebGPU adapter."""
+        browser = self.playwright.chromium.launch(args=WEBGPU_ARGS if webgpu else WEBGL_ARGS)
+        self.addCleanup(browser.close)
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        self.errors: list[str] = []
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.requests: list[str] = []
+        page.on("request", lambda request: self.requests.append(request.url))
+        page.goto(self.url + "?debug" + (f"&renderer={renderer}" if renderer else ""))
+        return page
+
+    def enter(self, page):
+        button = page.get_by_role("button", name=re.compile("^Enter World"))
+        expect(button).to_be_enabled(timeout=ENTRY_SECONDS * 1000)
+        button.click()
+        expect(page.locator("#character-select")).to_be_hidden(timeout=ENTRY_SECONDS * 1000)
+        expect(page.locator(".hud")).to_be_visible()
+        page.locator("#world").focus()
+
+    def frames(self, page, count=30):
+        page.evaluate("""count => new Promise(resolve => {
+          function next() { if (--count <= 0) resolve(); else requestAnimationFrame(next); }
+          requestAnimationFrame(next);
+        })""", count)
+
+    def finish(self, page, name):
+        """The test's screenshot and report; a page error fails it."""
+        self.frames(page)
+        page.screenshot(path=str(ARTIFACTS / f"{name}.png"))
+        report = page.evaluate(GRAPHICS)
+        self.summary[name] = report
+        self.assertEqual(self.errors, [], "The page raised no errors")
+        return report
+
+    def position(self, page):
+        page.wait_for_function("window.__valeDebug.projection() !== null")
+        return page.evaluate("(() => { const p = window.__valeDebug.projection(); return p.entities.find(e => e.kind === 'player' && e.id === p.viewerId).position; })()")
+
+    def walk(self, page):
+        """W runs the character forward: the zone moves it, whatever draws it."""
+        start = self.position(page)
+        page.keyboard.down("KeyW")
+        self.frames(page, 60)
+        page.keyboard.up("KeyW")
+        self.frames(page, 10)
+        moved = self.position(page)
+        self.assertGreater(abs(moved[0] - start[0]) + abs(moved[2] - start[2]), 100, "The character ran forward")
+
+    def webgl_pixels(self, page):
+        """How many different colours the page canvas's middle row holds: a drawn world has many."""
+        return page.evaluate("""() => {
+          const canvas = document.querySelector('#world');
+          const copy = document.createElement('canvas');
+          copy.width = canvas.width; copy.height = 1;
+          const context = copy.getContext('2d');
+          return new Promise(resolve => requestAnimationFrame(() => {
+            context.drawImage(canvas, 0, Math.floor(canvas.height / 2), canvas.width, 1, 0, 0, canvas.width, 1);
+            const data = context.getImageData(0, 0, canvas.width, 1).data;
+            const colours = new Set();
+            for (let i = 0; i < data.length; i += 4) colours.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+            resolve(colours.size);
+          }));
+        }""")
+
+    def test_forced_webgl2_draws_with_three_and_never_loads_webgpu(self):
+        page = self.open("webgl2", webgpu=True)
+        self.enter(page)
+        self.walk(page)
+        report = self.finish(page, "forced-webgl2")
+        self.assertEqual((report["preference"], report["backend"]), ("webgl2", "webgl2"))
+        self.assertIsNone(report["gpu"])
+        self.assertEqual(page.locator("canvas.world-gpu").count(), 0)
+        self.assertFalse(any("mmorpg_webgpu" in url for url in self.requests), "The WebGPU module was not fetched")
+        self.assertGreater(self.webgl_pixels(page), 32, "three.js drew the world on the page canvas")
+
+    def test_default_address_is_the_staged_webgl2(self):
+        page = self.open(None, webgpu=True)
+        self.enter(page)
+        report = self.finish(page, "default")
+        self.assertEqual((report["preference"], report["backend"]), ("webgl2", "webgl2"))
+
+    def test_forced_webgpu_draws_walks_selects_and_recovers_a_lost_device(self):
+        page = self.open("webgpu", webgpu=True)
+        self.enter(page)
+        page.wait_for_function(f"{GRAPHICS}.worldState === 'drawing'", timeout=ENTRY_SECONDS * 1000)
+        self.walk(page)
+        report = self.finish(page, "forced-webgpu")
+        self.assertEqual((report["preference"], report["backend"], report["attempts"]), ("webgpu", "webgpu", []))
+        self.assertEqual(report["bundles"]["loaded"], report["bundles"]["total"])
+        self.assertGreater(report["gpu"]["frames"], 60)
+        self.assertGreater(report["gpu"]["draws"], 100, "render-engine drew the world")
+        self.assertEqual((report["gpu"]["frameErrors"], report["gpu"]["gpuErrors"]), (0, 0))
+        # The page's own canvas keeps the pointer and shows nothing over the WebGPU canvas.
+        self.assertEqual(page.locator("#world").evaluate("canvas => getComputedStyle(canvas).opacity"), "0")
+        expect(page.locator("canvas.world-gpu")).to_be_visible()
+
+        # A click on a presented unit selects it through the WebGPU world's picking, as the zone confirms.
+        # The nearest NPCs first; one indoors is hidden by its walls from this camera, so the next is tried.
+        npcs = page.evaluate("""() => {
+          const projection = window.__valeDebug.projection();
+          const own = projection.entities.find(entity => entity.kind === 'player' && entity.id === projection.viewerId).position;
+          return projection.entities.filter(entity => entity.kind === 'npc')
+            .map(npc => ({ id: npc.id, at: npc.position.map(value => value / 100), away: Math.hypot(npc.position[0] - own[0], npc.position[2] - own[2]) }))
+            .sort((a, b) => a.away - b.away).slice(0, 8);
+        }""")
+        self.assertTrue(npcs, "NPCs stand near the entry")
+        selected = None
+        for npc in npcs:
+            page.evaluate("([x, y, z]) => window.__valeDebug.flyToPose([x + 3, y + 2.2, z + 3], [x, y + 1, z])", npc["at"])
+            self.frames(page, 20)
+            page.mouse.click(640, 360)
+            try:
+                page.wait_for_function(
+                    "id => { const target = window.__valeDebug.worldSource().latestProjection().viewer.target; return target?.kind === 'npc' && target.id === id; }",
+                    arg=npc["id"], timeout=2_500)
+            except PlaywrightTimeout:
+                continue
+            selected = npc["id"]
+            break
+        self.assertIsNotNone(selected, "A click on a presented NPC selects it")
+        page.screenshot(path=str(ARTIFACTS / "forced-webgpu-selected.png"))
+        page.evaluate("window.__valeDebug.follow()")
+
+        # A lost device: the status line shows, a new device uploads the world and draws it again.
+        self.assertTrue(page.evaluate("window.__valeDebug.loseGraphicsDevice()"))
+        expect(page.locator(".graphics-notice")).to_contain_text("Restoring", timeout=5_000)
+        page.wait_for_function(f"{GRAPHICS}.gpu.generation === 2 && {GRAPHICS}.worldState === 'drawing'", timeout=ENTRY_SECONDS * 1000)
+        expect(page.locator(".graphics-notice")).to_be_hidden()
+        recovered = self.finish(page, "forced-webgpu-recovered")
+        self.assertEqual((recovered["backend"], recovered["gpu"]["frameErrors"], recovered["gpu"]["gpuErrors"]), ("webgpu", 0, 0))
+        self.assertGreater(recovered["gpu"]["frames"], report["gpu"]["frames"])
+
+    def test_auto_takes_webgpu_where_the_browser_has_an_adapter(self):
+        page = self.open("auto", webgpu=True)
+        self.enter(page)
+        page.wait_for_function(f"{GRAPHICS}.worldState === 'drawing'", timeout=ENTRY_SECONDS * 1000)
+        report = self.finish(page, "auto-webgpu")
+        self.assertEqual((report["preference"], report["backend"], report["attempts"]), ("auto", "webgpu", []))
+
+    def test_auto_falls_back_to_webgl2_without_an_adapter(self):
+        page = self.open("auto", webgpu=False)
+        self.enter(page)
+        self.walk(page)
+        report = self.finish(page, "auto-fallback")
+        self.assertEqual((report["preference"], report["backend"]), ("auto", "webgl2"))
+        self.assertEqual([attempt["backend"] for attempt in report["attempts"]], ["webgpu"])
+        self.assertIn("adapter", report["fallbackReason"])
+        expect(page.locator(".graphics-notice")).to_be_hidden()
+        self.assertGreater(self.webgl_pixels(page), 32, "three.js drew the world on the page canvas")
+
+    def test_forced_webgpu_without_an_adapter_asks_and_plays_with_webgl2(self):
+        page = self.open("webgpu", webgpu=False)
+        notice = page.locator(".graphics-notice")
+        expect(notice).to_contain_text("could not start the game's graphics", timeout=30_000)
+        expect(notice).to_contain_text("WebGPU: no WebGPU adapter")
+        page.screenshot(path=str(ARTIFACTS / "forced-webgpu-unavailable.png"))
+        # Retry asks again while the browser still gives no adapter.
+        notice.get_by_role("button", name="Retry").click()
+        expect(notice).to_contain_text("could not start the game's graphics", timeout=30_000)
+        notice.get_by_role("button", name="Play with WebGL 2").click()
+        expect(notice).to_be_hidden()
+        self.enter(page)
+        report = self.finish(page, "forced-webgpu-declined")
+        self.assertEqual((report["preference"], report["backend"]), ("webgpu", "webgl2"))
+        self.assertGreater(self.webgl_pixels(page), 32, "three.js drew the world on the page canvas")
+
+    def test_a_lost_webgl_context_is_restored(self):
+        page = self.open("webgl2", webgpu=False)
+        self.enter(page)
+        before = self.webgl_pixels(page)
+        self.assertGreater(before, 32)
+        page.evaluate("""() => {
+          const gl = document.querySelector('#world').getContext('webgl2');
+          window.__lose = gl.getExtension('WEBGL_lose_context');
+          window.__lose.loseContext();
+        }""")
+        expect(page.locator(".graphics-notice")).to_contain_text("Restoring", timeout=5_000)
+        page.evaluate("window.__lose.restoreContext()")
+        expect(page.locator(".graphics-notice")).to_be_hidden(timeout=10_000)
+        deadline = time.monotonic() + 30
+        while self.webgl_pixels(page) <= 32 and time.monotonic() < deadline:
+            self.frames(page, 20)
+        report = self.finish(page, "webgl2-context-restored")
+        self.assertEqual((report["backend"], report["contextLosses"]), ("webgl2", 1))
+        self.assertGreater(self.webgl_pixels(page), 32, "three.js draws the world again on the restored context")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

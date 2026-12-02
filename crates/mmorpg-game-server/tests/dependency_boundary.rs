@@ -240,7 +240,7 @@ fn the_client_model_holds_only_client_rules_over_core() {
 /// `mmorpg-client` links `mmorpg-game-server` as a normal dependency. That is the one client
 /// crate that does; the browser crates only use it as test evidence.
 ///
-/// `mmorpg-webgpu-spike` (#1291) appears because this graph has no targets: it depends on
+/// `mmorpg-webgpu` (#1382) and `mmorpg-webgpu-spike` (#1291) appear because this graph has no targets: they depend on
 /// `mmorpg-client` only for `wasm32`, where the client's manifest leaves the network host out
 /// with the rest of the desktop application.
 #[test]
@@ -254,7 +254,12 @@ fn only_the_native_client_links_the_network_host_for_host_world() {
         .collect();
     assert_eq!(
         linking,
-        ["mmorpg-client", "mmorpg-scenarios", "mmorpg-webgpu-spike"]
+        [
+            "mmorpg-client",
+            "mmorpg-scenarios",
+            "mmorpg-webgpu",
+            "mmorpg-webgpu-spike"
+        ]
     );
 }
 

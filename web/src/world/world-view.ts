@@ -679,6 +679,8 @@ export class WorldView {
   #gpuState: GpuWorldState = "empty";
   /** The viewer is in a world `#gpu` draws: the page's canvas is see-through over the WebGPU canvas. */
   #gpuShown = false;
+  /** The viewer's headwear as last handed to `#gpu`; null before the first world frame and after a restart. */
+  #gpuHeadwear: Headwear | null = null;
   /** Called when the WebGPU world's state changes while it draws the entered world (lost, recovered, failed). */
   onGpuState: ((state: GpuWorldState) => void) | null = null;
   /** The selection turntable's first frame (#855): `pending` while the renderer prepares its programs and textures. */
@@ -858,6 +860,7 @@ export class WorldView {
   /** The WebGPU world was restarted after it failed: the next world frame hands it the latest projection again. */
   retryGpu(): void {
     this.#gpuState = "empty";
+    this.#gpuHeadwear = null;
     if (this.#gpu && this.#gpuShown) { this.#gpu.canvas.hidden = false; }
   }
 
@@ -2483,6 +2486,11 @@ export class WorldView {
     const target: Vec3 = [view.target[0] + kick[0], view.target[1] + kick[1], view.target[2] + kick[2]];
     // The latest projection, should the unit stage not have handed it over (a restarted world, a paused source).
     this.#pushToGpu(frame.projection);
+    const headwear = viewerHeadwear(frame.look);
+    if (headwear !== this.#gpuHeadwear) {
+      this.#gpuHeadwear = headwear;
+      gpu.setHeadwear(headwear);
+    }
     if (this.#preparing) {
       this.#preparing.push(this.#gpuUploaded(gpu, eye, target));
       frame.stopped = true;

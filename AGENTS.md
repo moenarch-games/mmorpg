@@ -44,6 +44,7 @@ Lookup is read-only and does not replace the full completion gate or required na
 | `mmorpg-scenarios` | Headless deterministic bot and control-plane scenario runners (tooling; owns no rules) |
 | `mmorpg-local-host` | The browser's local single-player zone host over the shared zone simulation, with the review scenarios and Action Lab it drives (owns no rules; never links presentation or the client rules) |
 | `mmorpg-wasm` | wasm-bindgen adapter: exports `mmorpg-local-host` and the browser's presentation to `web/` (owns no rules) |
+| `mmorpg-webgpu` | wasm-bindgen adapter: the browser's WebGPU world (#1382, [ADR 0019](docs/adr/0019-browser-webgpu-backend.md)): exports `mmorpg-client`'s presentation on render-engine's browser adapter (`graphics::page`) to `web/`, which loads it only under `?renderer=auto` or `webgpu` and hands it projections, camera and the fetched bundle files; empty on other targets (owns no rules) |
 | `mmorpg-webgpu-spike` | Evidence only (#1291): exports `mmorpg-client`'s Greyhaven frame-time views on render-engine to a WebGPU page (`web/webgpu-spike/`, `scripts/webgpu-spike.py`); empty on other targets, not part of the shipped browser client |
 | `mmorpg-world-studio` | Local web app over the capture, paint-import and agent reconciliation workflow (tooling; links no game crate but runs `mmorpg-scenery`'s `export-world-layers` example as a separate program, loopback only; `docs/WORLD_STUDIO.md`) |
 | `web/` | GitHub Pages single-player tech demo over the WASM local host; no MMO authority |
@@ -74,6 +75,7 @@ python3 scripts/smoke-deployment.py  # that runbook in Docker: restart, crash + 
 ./scripts/run-native.sh              # build an optimised standalone game into dist/mmorpg-native and launch it (for playing; Host World starts its own host)
 python3 scripts/smoke-browser.py     # real Chromium against the built web/dist (needs Playwright)
 python3 scripts/smoke-browser-online.py  # two Chromium pages join one real zone host over WebTransport
+uv run --with playwright scripts/smoke-graphics-backends.py  # ?renderer=webgl2|webgpu|auto with and without a WebGPU adapter, device and context loss, on a GPU machine (#1382)
 python3 scripts/profile-browser.py --out artifacts/profile/report.json --trace artifacts/profile  # opt-in Greyhaven frame phases, input latency, GPU time (#546)
 python3 scripts/profile-browser.py --no-sweep --budgets .performance/runtime.json --baseline .performance/browser-baseline.json  # browser runtime budgets on a GPU machine (#1256)
 python3 scripts/runtime_budget.py native     # native zone runtime budgets: ceilings fail, --baseline regressions warn (#1256)
@@ -92,7 +94,7 @@ uv run content/greyhaven/authoring/terrain_candidate.py --worldgen ../worldgen -
 
 A test that reads a fetched bundle panics with the `scripts/fetch-bundles.sh` hint when the bundle is missing, since CI fetches them before the Rust tests; `MMORPG_ALLOW_MISSING_BUNDLES=1` turns that into a printed skip for local runs without bundles (#1158). Never set it in CI.
 
-`bun run build` and `bun run dev` first sync browser dependencies with `bun install --frozen-lockfile`. They and `bun test` compile `mmorpg-wasm` for `wasm32-unknown-unknown` (listed in the stable `rust-toolchain.toml`). `web/scripts/build-wasm.ts` picks a `wasm-bindgen` CLI matching `Cargo.lock`, automatically installing a compatible version under the ignored Cargo target directory when the system CLI is missing or different; it never replaces a system CLI. Generated bindings land in the ignored `web/src/generated/`.
+`bun run build` and `bun run dev` first sync browser dependencies with `bun install --frozen-lockfile`. They and `bun test` compile `mmorpg-wasm` for `wasm32-unknown-unknown` (listed in the stable `rust-toolchain.toml`); the build and dev server also compile `mmorpg-webgpu`, whose build lists the fetched bundles (#1382). `web/scripts/build-wasm.ts` picks a `wasm-bindgen` CLI matching `Cargo.lock`, automatically installing a compatible version under the ignored Cargo target directory when the system CLI is missing or different; it never replaces a system CLI. Generated bindings land in the ignored `web/src/generated/`.
 
 ## Authority
 

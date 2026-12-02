@@ -62,10 +62,3 @@ export function backendFailureText(preference: RendererPreference, attempts: rea
     : "Turn on hardware acceleration (graphics acceleration) in the browser settings, or restart the browser, then retry.";
   return `This browser could not start the game's graphics. ${reasons}. ${advice}`;
 }
-
-/** The address that reopens this page with `preference`, keeping every other parameter. */
-export function addressWithRenderer(href: string, preference: RendererPreference): string {
-  const url = new URL(href);
-  url.searchParams.set("renderer", preference);
-  return url.toString();
-}

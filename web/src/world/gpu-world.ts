@@ -1,9 +1,24 @@
 import type { EntityKind, EntityRef } from "../entity-ref";
 import { ingestedProjection, type ProjectionView } from "../replication";
 
-import type { WorldRenderer as Renderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js";
+import type { WorldRenderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js";
 
-type Module = typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js");
+/** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
+export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "bundlePaths" | "provideBundleFile" | "carriesContent"> & {
+  WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
+};
+export type Renderer = Pick<WorldRenderer,
+  "push" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free">;
+
+/**
+ * Deterministic work of the page's side of the WebGPU world (the `gpu-world-frame` budget): calls into the module and
+ * projections encoded for it.
+ */
+const work = { moduleCalls: 0, encodes: 0 };
+
+export function gpuWorldWork(): Readonly<typeof work> {
+  return { ...work };
+}
 
 /** What the WebGPU world did on the last animation frame (`mmorpg-webgpu`'s `WorldState`). */
 export type GpuWorldState = "empty" | "uploading" | "drawing" | "recovering" | "failed";
@@ -52,7 +67,7 @@ async function fetchFile(url: string): Promise<Uint8Array> {
  * `bundles` resolved.
  */
 export class GpuWorld {
-  readonly #module: Module;
+  readonly #module: GpuModule;
   readonly #base: string;
   #renderer: Renderer;
   #canvas: HTMLCanvasElement;
@@ -60,10 +75,14 @@ export class GpuWorld {
   #onProgress: (() => void) | null = null;
   /** The last projection pushed, by identity: a paused source hands the same one over every frame. */
   #pushed: ProjectionView | null = null;
+  /** The interaction the renderer was last told. */
+  #lootWindow = false;
+  #npc: number | null = null;
   /** Resolves once every bundle file is handed over; rejects with the first that could not be fetched. */
   readonly bundles: Promise<void>;
 
-  private constructor(module: Module, renderer: Renderer, canvas: HTMLCanvasElement, base: string) {
+  /** Over a started renderer of `module`; `start` is the page's way in, and tests hand in stand-ins. */
+  constructor(module: GpuModule, renderer: Renderer, canvas: HTMLCanvasElement, base: string) {
     this.#module = module;
     this.#renderer = renderer;
     this.#canvas = canvas;
@@ -149,6 +168,8 @@ export class GpuWorld {
     const ingested = ingestedProjection(projection);
     const bytes = ingested?.store.encoded(ingested.id);
     if (!bytes) { throw new Error("The projection is no longer retained by its session."); }
+    work.encodes += 1;
+    work.moduleCalls += 1;
     const built = this.#renderer.push(bytes);
     this.#pushed = projection;
     return built;
@@ -161,12 +182,20 @@ export class GpuWorld {
 
   /** Leaves the world; the canvas clears. */
   leave(): void {
-    this.#pushed = null;
+    this.#forget();
     this.#renderer.leave();
+  }
+
+  /** The next zone's presentation starts without a projection or an interaction. */
+  #forget(): void {
+    this.#pushed = null;
+    this.#lootWindow = false;
+    this.#npc = null;
   }
 
   /** Sets the camera the next animation frame draws from (metres, degrees) and returns what the last one did. */
   frame(eye: readonly [number, number, number], target: readonly [number, number, number], fieldOfViewDegrees: number): GpuWorldState {
+    work.moduleCalls += 1;
     return STATES[this.#renderer.frame(eye[0], eye[1], eye[2], target[0], target[1], target[2], fieldOfViewDegrees)] ?? "failed";
   }
 
@@ -174,8 +203,22 @@ export class GpuWorld {
     this.#renderer.setReducedMotion(reduced);
   }
 
+  /** The viewer's headwear style as the page's look names it; `none` wears none. An unknown style changes nothing. */
+  setHeadwear(style: string): void {
+    try {
+      this.#renderer.setHeadwear(style === "none" ? undefined : style);
+    } catch (error) {
+      console.warn(`The WebGPU world does not know the headwear ${style}.`, error);
+    }
+  }
+
   /** The open loot window and the NPC the viewer talks to, which their units turn to. */
   setInteraction(lootWindow: boolean, npc: number | null): void {
+    // Asked every frame, told only on a change: an unchanged interaction is no call into the module.
+    if (lootWindow === this.#lootWindow && npc === this.#npc) { return; }
+    this.#lootWindow = lootWindow;
+    this.#npc = npc;
+    work.moduleCalls += 1;
     this.#renderer.setInteraction(lootWindow, npc ?? undefined);
   }
 
@@ -217,7 +260,7 @@ export class GpuWorld {
     this.#canvas.remove();
     this.#renderer = renderer;
     this.#canvas = canvas;
-    this.#pushed = null;
+    this.#forget();
   }
 
   /** Stops drawing and releases the device and the canvas. */

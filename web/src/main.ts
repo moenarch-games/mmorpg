@@ -2797,10 +2797,12 @@ function loadPageWorld(): Promise<LocalWorld> {
 }
 worldView.onArtProgress = updateEntryButton;
 // Which backend draws the world (#1382): decided before the first world loads, so its art is fetched for that backend.
+// A review scenario or the Action Lab scrubs and inspects with the three.js client's tools, so it stays on WebGL 2.
 const graphics = new GraphicsSession({
   canvas,
   base: import.meta.env.BASE_URL,
   worldView,
+  webgl2Only: scenario !== null,
   current: () => ({ world: activeWorld ?? practiceWorld?.world ?? arenaWorld?.world ?? world, entered: activeWorld !== null }),
   input: worldInput,
   changed: updateEntryButton,

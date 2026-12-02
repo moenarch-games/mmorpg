@@ -1811,6 +1811,30 @@
           "growth": [{ "dimension": "frames", "bound": "constant" }]
         }
       ]
+    },
+    {
+      "id": "gpu-world-frame",
+      "description": "Browser world frame on WebGPU (#1382): the page hands the mmorpg-webgpu module its camera once a frame and each projection once, encoded once by mmorpg-wasm's ProjectionStore, however many frames show it; an unchanged interaction crosses nothing. The module's own frame is the native client's (native-crowd-frame, unit-frame). Measured over GpuWorld with a stand-in renderer by web/tests/support/work/gpu-world-frame.ts: asserted by web/tests/gpu-world.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": { "frames": { "description": "world frames that show each projection" } },
+      "scalePoints": [{ "frames": 1 }, { "frames": 4 }, { "frames": 16 }],
+      "metrics": [
+        {
+          "name": "largest_frame_module_calls",
+          "unit": "calls",
+          "signal": "operation-count",
+          "notes": "Calls into the mmorpg-webgpu module one world frame made: its camera, and the projection on the frame that brings one.",
+          "budget": { "max": 2 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
+        {
+          "name": "largest_projection_encodes",
+          "unit": "encodes",
+          "signal": "operation-count",
+          "notes": "Complete projections encoded for the module while one projection was shown.",
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        }
+      ]
     }
   ]
 }
