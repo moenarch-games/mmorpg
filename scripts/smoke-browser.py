@@ -289,7 +289,9 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertEqual(self.errors, [], "Browser application raised an uncaught error")
 
     def open(self, query=""):
-        self.page.goto(self.url + query)
+        # The `medium` graphics preset on any renderer (#1383): SwiftShader would otherwise be suggested `low`, which
+        # draws no grass or ambient creatures.
+        self.page.goto(self.url + query + ("&" if "?" in query else "?") + "quality=medium")
         self.page.wait_for_function("window.__calls.draws > 0", timeout=self.remaining_ms(30_000))
         expect(self.page.locator("#character-stage-loader")).to_be_hidden(timeout=self.remaining_ms(STAGE_LOAD_MS))
         expect(self.page.get_by_role("slider", name="Character rotation")).to_be_visible()

@@ -17,6 +17,7 @@ use crate::{
     world::WorldScene,
 };
 use mmorpg_core::{ZoneId, ZoneSnapshot, content_for_zone};
+pub use mmorpg_presentation::quality::GraphicsQuality;
 use mmorpg_scenery::{Scenery, scenery_for_zone};
 use render_engine_web::{App, DeviceLost, Error, FrameInfo, Gpu, wgpu};
 use std::time::Duration;
@@ -124,6 +125,11 @@ pub struct PageStatus {
     /// The last frame's main-thread milliseconds: building it and rendering it.
     pub build_ms: f64,
     pub render_ms: f64,
+    /// The shadow profile the frame renderer resolved on this device (#1383), what the device
+    /// could not give it, and the scene's render scale.
+    pub shadows: &'static str,
+    pub degradations: Vec<String>,
+    pub render_scale: f32,
     /// Where entering the zone spent the main thread.
     pub entry: EntryTimes,
     /// The warm-up before it.
@@ -150,6 +156,26 @@ fn ms_since(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1e3
 }
 
+/// The page's effective graphics settings (#1383), as its settings resolved them: the preset,
+/// the world detail (the player's or the preset's) and the render scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageQuality {
+    pub preset: GraphicsQuality,
+    pub world_detail: GraphicsQuality,
+    pub render_scale: super::RenderScale,
+}
+
+impl Default for PageQuality {
+    /// What the page drew before it had graphics settings: the renderer as built.
+    fn default() -> Self {
+        Self {
+            preset: GraphicsQuality::High,
+            world_detail: GraphicsQuality::Medium,
+            render_scale: super::RenderScale::Fixed(1.),
+        }
+    }
+}
+
 /// The page's world: at most one entered zone, drawn from the page's camera.
 #[derive(Default)]
 pub struct PageWorld {
@@ -159,6 +185,8 @@ pub struct PageWorld {
     warm: Option<Warm>,
     view: Option<CameraView>,
     reduced_motion: bool,
+    /// The page's graphics settings (#1383): its preset, world detail and render scale.
+    quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
     headwear: Option<String>,
     picking: WorldPicking,
@@ -213,6 +241,7 @@ impl PageWorld {
             let composed = Instant::now();
             let world = WorldScene::new(&scenery);
             self.status.entry.scene_ms = ms_since(composed);
+            world.set_lod_bias(self.quality.preset.preset().lod_bias);
             self.zone = None;
             self.scene = Some(Scene {
                 id: snapshot.zone_id,
@@ -229,6 +258,7 @@ impl PageWorld {
                 now,
             )?;
             presentation.set_reduced_motion(self.reduced_motion);
+            presentation.set_ambient(self.quality.world_detail != GraphicsQuality::Low);
             // An unknown style keeps the presentation's default, as a look it cannot draw would.
             let _ = presentation.set_headwear(self.headwear.as_deref());
             self.status.entry.presentation_ms = ms_since(creating);
@@ -298,6 +328,7 @@ impl PageWorld {
                         .is_none_or(|scene| scene.id != warm.zone)
                 {
                     let world = WorldScene::new(&scenery);
+                    world.set_lod_bias(self.quality.preset.preset().lod_bias);
                     self.scene = Some(Scene {
                         id: warm.zone,
                         scenery,
@@ -458,6 +489,26 @@ impl PageWorld {
         }
     }
 
+    /// The page's graphics settings (#1383): the preset's shadow profile, ambient particles
+    /// and level-of-detail bias, the ambient creatures by world detail, and the render scale.
+    /// Visual only, as on the desktop.
+    pub fn set_quality(&mut self, quality: PageQuality) {
+        self.quality = quality;
+        if let Some(scene) = &self.scene {
+            scene.world.set_lod_bias(quality.preset.preset().lod_bias);
+        }
+        if let Some(zone) = &mut self.zone {
+            zone.presentation
+                .set_ambient(quality.world_detail != GraphicsQuality::Low);
+        }
+    }
+
+    /// The graphics settings the page handed over last.
+    #[must_use]
+    pub const fn quality(&self) -> PageQuality {
+        self.quality
+    }
+
     /// The open loot window and the NPC the viewer talks to, which their units turn to.
     pub fn set_interaction(&mut self, loot_window: bool, npc: Option<u32>) {
         if let Some(zone) = &mut self.zone {
@@ -544,6 +595,22 @@ impl App for PageWorld {
     ) {
         if info.resized {
             state.frame.resize([info.width.max(1), info.height.max(1)]);
+        }
+        let preset = self.quality.preset.preset();
+        state.frame.set_quality(
+            preset.shadows,
+            preset.ambient_particles,
+            self.quality.render_scale,
+        );
+        let (resolved, render_scale) = state.frame.quality();
+        self.status.render_scale = render_scale;
+        if self.status.shadows != resolved.profile.name() {
+            self.status.shadows = resolved.profile.name();
+            self.status.degradations = resolved
+                .degradations
+                .iter()
+                .map(ToString::to_string)
+                .collect();
         }
         let (Some(scene), Some(zone), Some(view)) = (&self.scene, &mut self.zone, self.view) else {
             state.resident = false;

@@ -1,0 +1,305 @@
+//! Graphics quality presets (#1383): low, medium and high, one table both clients read
+//! (`content/settings/graphics-quality.json`; the browser imports the same file), and the first
+//! suggestion for a device.
+//!
+//! A preset only tunes what is drawn, never what is simulated: shadow detail (render-engine's
+//! and three-lighting's quality profiles, render-engine #202), the level-of-detail bias of the
+//! placed scenery ([`crate::lod::Lods::update`]'s `bias`), world detail (the browser's grass
+//! field, the ambient creatures and the lamps' light), the ambient particles (campfire smoke
+//! and mist, never combat impacts), the render scale and texture filtering. Collision,
+//! targeting, authoritative visibility and gameplay cues (climbing grips, gathering nodes,
+//! impact effects) are the same at every preset.
+//!
+//! The `graphics.quality` setting is `auto` (this module's [`suggest`] for the device) or a
+//! preset; `graphics.world_detail` and `graphics.render_scale` follow it unless the player
+//! overrides them.
+use serde::Deserialize;
+use std::sync::LazyLock;
+
+/// The shared table, also imported by the browser's settings.
+pub const TABLE_JSON: &str = include_str!("../../../content/settings/graphics-quality.json");
+
+/// One of the three presets, lowest first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphicsQuality {
+    Low,
+    #[default]
+    Medium,
+    High,
+}
+
+impl GraphicsQuality {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+
+    /// Its name in the settings catalog and the table: `low`, `medium` or `high`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    /// The preset named `name`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|quality| quality.name() == name)
+    }
+
+    /// What this preset draws.
+    #[must_use]
+    pub fn preset(self) -> &'static QualityPreset {
+        let table = &*TABLE;
+        match self {
+            Self::Low => &table.presets.low,
+            Self::Medium => &table.presets.medium,
+            Self::High => &table.presets.high,
+        }
+    }
+}
+
+/// What a preset draws.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QualityPreset {
+    /// The renderer's shadow profile (render-engine `QualityProfile`, three-lighting
+    /// `resolveQuality`), by the same name.
+    pub shadows: GraphicsQuality,
+    /// The browser's `graphics.world_detail` when the player leaves it to the preset: the grass
+    /// field's reach and density, ambient creatures and lamp light. Natively `low` leaves out
+    /// the ambient creatures (the native client draws no grass field).
+    pub world_detail: GraphicsQuality,
+    /// Multiplies every level of detail's `minScreenSize` ([`crate::lod::Lods::update`]):
+    /// above 1 the placed scenery switches to coarser levels nearer the camera.
+    pub lod_bias: f64,
+    /// Whether campfire smoke and mist are simulated. Combat impact particles always are.
+    pub ambient_particles: bool,
+    /// The 3D scene's share of the output resolution per axis when the player leaves
+    /// `graphics.render_scale` to the preset.
+    pub render_scale: f64,
+    /// Anisotropic filtering of the ground's textures (the browser's; render-engine's sampler
+    /// is its own).
+    pub texture_anisotropy: u8,
+}
+
+/// The device's GPU as far as a suggestion needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GpuClass {
+    Discrete,
+    Integrated,
+    /// A CPU rasteriser (SwiftShader, llvmpipe, lavapipe, Microsoft's basic renderer).
+    Software,
+    /// A masked or unrecognised renderer.
+    Unknown,
+}
+
+/// Which client asks: the browser costs more per frame on the same GPU (#1381), so it is
+/// suggested a lower preset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Host {
+    Native,
+    Browser,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Presets {
+    low: QualityPreset,
+    medium: QualityPreset,
+    high: QualityPreset,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Suggestions {
+    discrete: GraphicsQuality,
+    integrated: GraphicsQuality,
+    software: GraphicsQuality,
+    unknown: GraphicsQuality,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HostSuggestions {
+    native: Suggestions,
+    browser: Suggestions,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Table {
+    presets: Presets,
+    suggestions: HostSuggestions,
+}
+
+static TABLE: LazyLock<Table> = LazyLock::new(|| {
+    serde_json::from_str(TABLE_JSON).expect("content/settings/graphics-quality.json is valid")
+});
+
+/// Renderer names (lower case) of CPU rasterisers.
+const SOFTWARE: [&str; 6] = [
+    "swiftshader",
+    "llvmpipe",
+    "lavapipe",
+    "softpipe",
+    "software",
+    "basic render",
+];
+/// Renderer names of discrete GPUs, checked before [`INTEGRATED`]: an Arc A-series card names
+/// Intel, a Radeon RX names Radeon.
+const DISCRETE: [&str; 9] = [
+    "nvidia",
+    "geforce",
+    "quadro",
+    "radeon rx",
+    "radeon pro",
+    "radeon r9",
+    "arc(tm) a",
+    "arc a",
+    "firepro",
+];
+/// Renderer names of integrated GPUs.
+const INTEGRATED: [&str; 11] = [
+    "intel",
+    "apple",
+    "mali",
+    "adreno",
+    "powervr",
+    "radeon",
+    "vega",
+    "tegra",
+    "videocore",
+    "immortalis",
+    "xclipse",
+];
+
+/// The GPU class a renderer name tells: the browser's `UNMASKED_RENDERER_WEBGL` (often
+/// `ANGLE (vendor, device, driver)`) or a wgpu adapter's name.
+#[must_use]
+pub fn classify(renderer: &str) -> GpuClass {
+    let name = renderer.to_ascii_lowercase();
+    let any = |words: &[&str]| words.iter().any(|word| name.contains(word));
+    if any(&SOFTWARE) {
+        GpuClass::Software
+    } else if any(&DISCRETE) {
+        GpuClass::Discrete
+    } else if any(&INTEGRATED) {
+        GpuClass::Integrated
+    } else {
+        GpuClass::Unknown
+    }
+}
+
+/// The preset first suggested for a `gpu` in `host`; the player may choose another.
+#[must_use]
+pub fn suggest(gpu: GpuClass, host: Host) -> GraphicsQuality {
+    let table = &TABLE.suggestions;
+    let host = match host {
+        Host::Native => &table.native,
+        Host::Browser => &table.browser,
+    };
+    match gpu {
+        GpuClass::Discrete => host.discrete,
+        GpuClass::Integrated => host.integrated,
+        GpuClass::Software => host.software,
+        GpuClass::Unknown => host.unknown,
+    }
+}
+
+/// The preset the `graphics.quality` choice selects: `auto` (or an unknown value) is
+/// `suggested`.
+#[must_use]
+pub fn chosen(choice: &str, suggested: GraphicsQuality) -> GraphicsQuality {
+    GraphicsQuality::from_name(choice).unwrap_or(suggested)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_only_lower_detail_from_high_to_low() {
+        let [low, medium, high] = GraphicsQuality::ALL.map(|q| *q.preset());
+        for (quality, preset) in GraphicsQuality::ALL.into_iter().zip([low, medium, high]) {
+            assert_eq!(preset.shadows, quality);
+            assert_eq!(preset.world_detail, quality);
+        }
+        assert_eq!(high.lod_bias, 1.0, "high keeps the descriptors' own levels");
+        assert!(low.lod_bias >= medium.lod_bias && medium.lod_bias >= high.lod_bias);
+        assert!(low.render_scale <= medium.render_scale && medium.render_scale <= 1.0);
+        assert!(low.render_scale >= 0.5);
+        assert!(low.texture_anisotropy <= medium.texture_anisotropy);
+        assert!(medium.texture_anisotropy <= high.texture_anisotropy);
+        assert!(high.ambient_particles && !low.ambient_particles);
+    }
+
+    #[test]
+    fn renderer_names_classify_by_gpu() {
+        for (name, class) in [
+            (
+                "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002489)), NVIDIA)",
+                GpuClass::Discrete,
+            ),
+            ("NVIDIA GeForce RTX 3060 Ti", GpuClass::Discrete),
+            (
+                "ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                GpuClass::Discrete,
+            ),
+            (
+                "ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                GpuClass::Integrated,
+            ),
+            ("AMD Radeon 680M (radv)", GpuClass::Integrated),
+            (
+                "ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                GpuClass::Integrated,
+            ),
+            (
+                "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                GpuClass::Discrete,
+            ),
+            ("Apple M2", GpuClass::Integrated),
+            (
+                "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+                GpuClass::Software,
+            ),
+            ("llvmpipe (LLVM 19.1.7, 256 bits)", GpuClass::Software),
+            ("WebKit WebGL", GpuClass::Unknown),
+            ("", GpuClass::Unknown),
+        ] {
+            assert_eq!(classify(name), class, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_browser_is_suggested_less_than_native_on_the_same_gpu() {
+        for gpu in [
+            GpuClass::Discrete,
+            GpuClass::Integrated,
+            GpuClass::Software,
+            GpuClass::Unknown,
+        ] {
+            assert!(suggest(gpu, Host::Browser) <= suggest(gpu, Host::Native));
+        }
+        assert_eq!(
+            suggest(GpuClass::Discrete, Host::Native),
+            GraphicsQuality::High
+        );
+        assert_eq!(
+            suggest(GpuClass::Software, Host::Browser),
+            GraphicsQuality::Low
+        );
+    }
+
+    #[test]
+    fn auto_follows_the_suggestion_and_a_preset_overrides_it() {
+        assert_eq!(chosen("auto", GraphicsQuality::Low), GraphicsQuality::Low);
+        assert_eq!(chosen("high", GraphicsQuality::Low), GraphicsQuality::High);
+        assert_eq!(
+            chosen("bogus", GraphicsQuality::Medium),
+            GraphicsQuality::Medium
+        );
+    }
+}

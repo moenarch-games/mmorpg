@@ -70,6 +70,28 @@ describe("the shared unit presenter in the browser", () => {
     expect(next.records.id(units.unitOf({ kind: "player", id: projection.viewerId })!.record)).toBe(projection.viewerId);
   });
 
+  test("a stand-only frame places every unit where the whole frame does, and lays out nothing to draw (#1450)", async () => {
+    const { world, projection, units } = await joined();
+    const { units: whole } = await joined();
+    const shown = world.source.shown();
+    const options = { seconds: 0.25, dt: 0.1, reducedMotion: false, barYaw: 0, look } as const;
+    const drawn = whole.frame(shown, projection, options);
+    const placed = units.frame(shown, projection, { ...options, standOnly: true });
+    expect(placed.nodes).toEqual([]);
+    expect(placed.imported).toEqual([]);
+    expect(placed.effects).toEqual([]);
+    expect(placed.platforms).toEqual([]);
+    const where = (frame: typeof drawn) => frame.units.map(({ entity, identity, feet, centreY, yaw, label, record }) => ({ entity, identity, feet, centreY, yaw, label, record }));
+    expect(where(placed)).toEqual(where(drawn));
+    expect(placed.kick).toEqual(drawn.kick);
+    // Back to whole frames (a fallback to WebGL 2 in place), the bodies are laid out again with their geometry.
+    const again = units.frame(shown, projection, { ...options, seconds: 0.35 });
+    expect(again.nodes.length).toBe(drawn.nodes.length);
+    for (const node of again.nodes) {
+      if (node.geometry.kind === "mesh") { expectValidMesh(node.geometry, node.id); }
+    }
+  });
+
   test("a ready model is requested with its chosen clip, sword and shield and headwear", async () => {
     const { world, projection, units } = await joined();
     units.modelReady("Ranger", [["Idle_Loop", 2], ["Walk_Loop", 1], ["Jog_Fwd_Loop", 1], ["Sword_Attack", 1], ["Death01", 1], ["Idle_Shield_Loop", 1]]);

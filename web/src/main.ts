@@ -85,7 +85,8 @@ import type { Profile } from "@moritzbrantner/input-bindings";
 import { cancelCast, minionCommand, useAbilitySlot, type MinionAction } from "./world/units/abilities";
 import { padGuardLane } from "./world/units/shield-guard";
 import type { ViewerLook } from "./world/unit-presenter";
-import { Preferences, RENDER_RESOLUTION_PIXEL_RATIO, type ClientPreferences, type RenderScale } from "./settings/preferences";
+import { isGraphicsQuality, Preferences, RENDER_RESOLUTION_PIXEL_RATIO, type ClientPreferences, type GraphicsQuality, type RenderScale } from "./settings/preferences";
+import { loadWasm, wasm } from "./wasm";
 import { SettingsPanel } from "./settings/settings-panel";
 import { defaultBindingProfile, loadBindingProfile, saveBindingProfile } from "./settings/binding-profiles";
 import { TouchControls, trackInputMode } from "./input/touch-controls";
@@ -696,7 +697,10 @@ function browserStorage(): Storage | null {
 }
 
 // Client preferences live in the shared settings session; the client only applies them.
+/** The preferences last applied, for `?debug`'s graphics probe (#1383). */
+let appliedPreferences: ClientPreferences | null = null;
 function applyPreferences(preferences: ClientPreferences): void {
+  appliedPreferences = preferences;
   camera.fov = preferences.fieldOfViewDegrees;
   camera.updateProjectionMatrix();
   worldView.setLookSensitivity(preferences.lookSensitivity);
@@ -707,6 +711,8 @@ function applyPreferences(preferences: ClientPreferences): void {
   worldView.setMotionPreference(preferences.reduceMotion);
   worldView.setAudioPreferences(preferences.audio);
   worldView.setWorldDetail(preferences.worldDetail);
+  worldView.setGraphicsQuality(preferences);
+  document.documentElement.dataset.graphicsQuality = preferences.graphicsQuality;
   if (maxPixelRatio !== preferences.maxPixelRatio || renderScale !== preferences.renderScale) {
     if (preferences.renderScale === "auto" && renderScale !== "auto") autoScale.reset();
     maxPixelRatio = preferences.maxPixelRatio;
@@ -721,6 +727,25 @@ function applyPreferences(preferences: ClientPreferences): void {
 }
 const preferences = Preferences.open(browserStorage());
 preferences.then((loaded) => loaded.subscribe(applyPreferences), (error: unknown) => console.error(error));
+
+/**
+ * The graphics preset `auto` stands for on this device (#1383): the shared rule (`mmorpg_presentation::quality`) over
+ * the GPU the WebGL context names. `?quality=low|medium|high` replaces the suggestion for this page only, so review
+ * and profiling runs draw one preset on any renderer; a preset the player chose still wins over either.
+ */
+function suggestedQuality(): GraphicsQuality {
+  const forced = new URLSearchParams(window.location.search).get("quality");
+  if (isGraphicsQuality(forced)) return forced;
+  // The renderer made the canvas's context at startup; asking again returns it.
+  const gl = drawTarget?.getContext() ?? canvas.getContext("webgl2");
+  if (!gl) return "medium";
+  const debug = gl.getExtension("WEBGL_debug_renderer_info");
+  const name = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+  const suggested = wasm.suggestGraphicsQuality(name);
+  return isGraphicsQuality(suggested) ? suggested : "medium";
+}
+void Promise.all([preferences, loadWasm()]).then(([loaded]) => loaded.setSuggestedQuality(suggestedQuality()))
+  .catch((error: unknown) => console.error(error));
 
 // Each character's bindings are its own input-bindings profile, swapped in when the selection changes.
 let boundCharacterId: string | null = null;
@@ -1783,6 +1808,13 @@ const autoScaleSamples: number[] = [];
 if (new URLSearchParams(window.location.search).has("debug")) {
   Object.assign(window, {
     __renderScale: () => ({ setting: renderScale, scale: autoScale.scale, timed: gpuTimer?.supported ?? false, timer: gpuTimer?.state, samples: [...autoScaleSamples] }),
+    // The graphics preset in effect and what the lighting resolved it to on this context (#1383).
+    __graphicsQuality: () => ({
+      quality: appliedPreferences?.graphicsQuality ?? null, auto: appliedPreferences?.graphicsQualityAuto ?? null,
+      preset: appliedPreferences?.quality ?? null, worldDetail: appliedPreferences?.worldDetail ?? null, renderScale,
+      scale: effectiveScale(renderScale, autoScale), shadows: lighting.quality,
+      renderer: drawTarget ? String(drawTarget.getContext().getParameter(drawTarget.getContext().getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? drawTarget.getContext().RENDERER)) : null,
+    }),
   });
 }
 
@@ -2140,9 +2172,13 @@ async function enterWorld(): Promise<void> {
     // waits for the far levels.
     await whenSceneDerived();
     worldView.buildStaticBeforeGround(target);
-    await whenFarDerived();
-    worldView.buildStaticBeforeGrass(target);
-    await whenGrassDerived();
+    // A world drawn on WebGPU builds none of the three.js ground and grass the far levels and grass seed are for (#1450);
+    // the worker still seeds them, should the page fall back to WebGL 2 later.
+    if (!worldView.gpuDrawn) {
+      await whenFarDerived();
+      worldView.buildStaticBeforeGrass(target);
+      await whenGrassDerived();
+    }
     const programsBefore = programCount();
     await worldView.prepare(target, worldInput(), viewerLook(), performance.now());
     // What the selection screen's prebuild left for the joined projection: the units' programs, ideally (#855).

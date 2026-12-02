@@ -1541,3 +1541,58 @@ fn bundle_roots_and_freezes_hold_their_loop_and_play_their_end_when_the_zone_lif
     let thawed = frame(&mut scene, 3.1);
     assert_eq!(holds(&scene, &thawed), []);
 }
+
+#[test]
+fn standing_places_every_unit_as_the_frame_does_and_draws_nothing() {
+    // The browser page on WebGPU (#1450) asks only where units stand; the frame and the stance
+    // must agree on it, or its camera, markers and minimap would drift from the drawn figures.
+    let mut drawn = scene();
+    let mut standing = scene();
+    for seconds in [0., 0.5, 1.25] {
+        let frame = frame(&mut drawn, seconds);
+        let units: Vec<_> = standing
+            .snapshot
+            .entities
+            .iter()
+            .map(|record| SampledUnit {
+                record: record.clone(),
+                centre: standing.presenter.rendered(record.position),
+                yaw: 0.,
+            })
+            .collect();
+        let stood = standing.presenter.stand(&FrameInput {
+            snapshot: &standing.snapshot,
+            units: &units,
+            viewer: Viewer::default(),
+            seconds,
+            dt: 0.,
+            reduced_motion: false,
+            bar_yaw: 0.,
+        });
+        assert!(stood.draws.is_empty() && stood.imported.is_empty() && stood.effects.is_empty());
+        assert!(stood.platforms.is_empty());
+        assert_eq!(stood.units.len(), frame.units.len());
+        for (stood, drawn) in stood.units.iter().zip(&frame.units) {
+            assert_eq!(
+                (
+                    stood.entity,
+                    &stood.id,
+                    stood.feet,
+                    stood.centre_y,
+                    stood.yaw,
+                    stood.label
+                ),
+                (
+                    drawn.entity,
+                    &drawn.id,
+                    drawn.feet,
+                    drawn.centre_y,
+                    drawn.yaw,
+                    drawn.label
+                )
+            );
+            assert!(stood.body.is_empty());
+        }
+        assert_eq!(stood.kick, frame.kick);
+    }
+}

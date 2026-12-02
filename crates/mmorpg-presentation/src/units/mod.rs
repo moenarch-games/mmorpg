@@ -262,6 +262,32 @@ pub struct UnitView {
     pub body: Range<usize>,
 }
 
+/// Where one unit stands and faces in a frame ([`UnitPresenter::stance`]).
+struct Stance {
+    half: [f32; 3],
+    /// Feet in metres.
+    feet: V,
+    /// The unit is the viewer.
+    viewer: bool,
+    /// Its swing, while one is timed.
+    sweep: Option<sword::Swing>,
+    /// Facing in radians.
+    yaw: f64,
+    /// Height of its health bar in metres.
+    bar_y: f32,
+}
+
+/// `unit-<kind>-<id>`, the prefix of a unit's node IDs.
+fn unit_id(entity: EntityRef, id: u32) -> String {
+    let name = match entity.kind() {
+        EntityKind::Player => "player",
+        EntityKind::Creature => "creature",
+        EntityKind::Npc => "npc",
+        EntityKind::Minion => "minion",
+    };
+    format!("unit-{name}-{id}")
+}
+
 #[derive(Debug, Default)]
 pub struct UnitFrame {
     pub draws: Vec<Draw>,
@@ -1875,34 +1901,12 @@ impl UnitPresenter {
         let snapshot = input.snapshot;
         let reduced = input.reduced_motion;
         let seconds = input.seconds;
-        let present: BTreeSet<_> = input.units.iter().map(|u| u.record.entity()).collect();
-        self.animators.retain(|e, _| present.contains(e));
-        self.playbacks.retain(|e, _| present.contains(e));
-        self.aims
-            .retain(|e, aim| present.contains(e) && !aim.done(seconds));
-        self.timed_swings
-            .retain(|e, swing| present.contains(e) && seconds <= swing.until());
-        // A unit back from an interest gap swings again from rest.
-        self.sways.retain(|e, _| present.contains(e));
-        self.aligns.retain(|e, _| present.contains(e));
-        self.foot_locks.retain(|e, _| present.contains(e));
-        self.recoils
-            .retain(|e, impact| present.contains(e) && impact.live(seconds));
-        self.rung_lifts.retain(|e, _| present.contains(e));
-        self.deaths.retain(|e, _| present.contains(e));
-        self.stuns
-            .retain(|e, &mut until| present.contains(e) && input.seconds < until);
-        self.hastes
-            .retain(|e, &mut until| present.contains(e) && input.seconds < until);
+        self.forget_absent(input);
         let eye = input
             .units
             .iter()
             .find(|unit| unit.record.entity() == EntityRef::Player(self.player_id))
             .map(|unit| unit.centre);
-        // An unanswered wind-up lets go after its bound; a dead viewer prepares nothing.
-        self.preparation = self.preparation.filter(|preparation| {
-            !snapshot.viewer.dead && preparation.answer_by.is_none_or(|by| seconds < by)
-        });
         let action = if reduced {
             None
         } else {
@@ -1916,31 +1920,14 @@ impl UnitPresenter {
             if crate::livestock::is_livestock(&self.content, entity) {
                 continue;
             }
-            let half = self.half(entity, &unit.record);
-            let feet = [
-                f64::from(unit.centre[0]),
-                f64::from(unit.centre[1] - half[1]),
-                f64::from(unit.centre[2]),
-            ];
-            let viewer = entity == EntityRef::Player(self.player_id);
-            let yaw = f64::from(
-                input
-                    .viewer
-                    .preview_yaw
-                    .filter(|_| viewer)
-                    .unwrap_or(unit.yaw),
-            );
-            // The zone fixes a swing's facing when it begins; turning afterwards never
-            // rotates its blade or trail. Movement still uses the sampled body position.
-            let sweep = self
-                .timed_swings
-                .get(&entity)
-                .copied()
-                .filter(|_| !unit.record.flags.dead);
-            let yaw = sweep
-                .filter(|swing| swing.pose(seconds).is_some())
-                .map_or(yaw, |swing| swing.yaw());
-            let bar_y = unit.centre[1] + half[1] + 0.3;
+            let Stance {
+                half,
+                feet,
+                viewer,
+                sweep,
+                yaw,
+                bar_y,
+            } = self.stance(input, unit);
             // A confirmed blow's recoil (#900) pushes the drawn body back a moment.
             let recoil = self
                 .recoils
@@ -1970,13 +1957,7 @@ impl UnitPresenter {
                 input.dt,
                 reduced,
             );
-            let name = match entity.kind() {
-                EntityKind::Player => "player",
-                EntityKind::Creature => "creature",
-                EntityKind::Npc => "npc",
-                EntityKind::Minion => "minion",
-            };
-            let id = format!("unit-{name}-{}", unit.record.id);
+            let id = unit_id(entity, unit.record.id);
             let dead = unit.record.flags.dead;
             let start = out.draws.len();
             if let Some(kind) = self.imported_kind(entity, &unit.record) {
@@ -2460,14 +2441,112 @@ impl UnitPresenter {
             ));
         }
         self.resources.retire_unused();
-        // The viewer's camera kick (#900) settles after its blow.
-        self.kick = self.kick.filter(|impact| impact.live(seconds));
-        if let Some(impact) = self.kick.filter(|_| !reduced) {
-            #[allow(clippy::cast_possible_truncation)]
-            let kick = impact.kick(seconds).map(|axis| axis as f32);
-            out.kick = kick;
-        }
+        out.kick = self.settle_kick(seconds, reduced);
         out
+    }
+
+    /// Where each unit stands this frame, placed as [`Self::frame`] places it, and the viewer's
+    /// camera kick, without drawing anything: no draws, imported models, platforms or effects.
+    /// For a client whose units another presentation draws (the browser page while the native
+    /// presentation draws its world on WebGPU, #1450), which still needs where units stand for
+    /// its camera and interface. The pushed projections' sounds and impacts are unaffected.
+    pub fn stand(&mut self, input: &FrameInput<'_>) -> UnitFrame {
+        self.forget_absent(input);
+        let mut out = UnitFrame::default();
+        for unit in input.units {
+            let entity = unit.record.entity();
+            if crate::livestock::is_livestock(&self.content, entity) {
+                continue;
+            }
+            let Stance {
+                feet, yaw, bar_y, ..
+            } = self.stance(input, unit);
+            out.units.push(UnitView {
+                entity,
+                id: unit_id(entity, unit.record.id),
+                feet,
+                centre_y: unit.centre[1],
+                yaw,
+                label: [unit.centre[0], bar_y + 0.15, unit.centre[2]],
+                body: 0..0,
+            });
+        }
+        out.kick = self.settle_kick(input.seconds, input.reduced_motion);
+        out
+    }
+
+    /// Forgets the per-unit state of units `input` no longer shows, and what has run out.
+    fn forget_absent(&mut self, input: &FrameInput<'_>) {
+        let seconds = input.seconds;
+        let present: BTreeSet<_> = input.units.iter().map(|u| u.record.entity()).collect();
+        self.animators.retain(|e, _| present.contains(e));
+        self.playbacks.retain(|e, _| present.contains(e));
+        self.aims
+            .retain(|e, aim| present.contains(e) && !aim.done(seconds));
+        self.timed_swings
+            .retain(|e, swing| present.contains(e) && seconds <= swing.until());
+        // A unit back from an interest gap swings again from rest.
+        self.sways.retain(|e, _| present.contains(e));
+        self.aligns.retain(|e, _| present.contains(e));
+        self.foot_locks.retain(|e, _| present.contains(e));
+        self.recoils
+            .retain(|e, impact| present.contains(e) && impact.live(seconds));
+        self.rung_lifts.retain(|e, _| present.contains(e));
+        self.deaths.retain(|e, _| present.contains(e));
+        self.stuns
+            .retain(|e, &mut until| present.contains(e) && input.seconds < until);
+        self.hastes
+            .retain(|e, &mut until| present.contains(e) && input.seconds < until);
+        // An unanswered wind-up lets go after its bound; a dead viewer prepares nothing.
+        self.preparation = self.preparation.filter(|preparation| {
+            !input.snapshot.viewer.dead && preparation.answer_by.is_none_or(|by| seconds < by)
+        });
+    }
+
+    /// Where `unit` stands and faces this frame.
+    fn stance(&self, input: &FrameInput<'_>, unit: &SampledUnit) -> Stance {
+        let entity = unit.record.entity();
+        let half = self.half(entity, &unit.record);
+        let feet = [
+            f64::from(unit.centre[0]),
+            f64::from(unit.centre[1] - half[1]),
+            f64::from(unit.centre[2]),
+        ];
+        let viewer = entity == EntityRef::Player(self.player_id);
+        let yaw = f64::from(
+            input
+                .viewer
+                .preview_yaw
+                .filter(|_| viewer)
+                .unwrap_or(unit.yaw),
+        );
+        // The zone fixes a swing's facing when it begins; turning afterwards never
+        // rotates its blade or trail. Movement still uses the sampled body position.
+        let sweep = self
+            .timed_swings
+            .get(&entity)
+            .copied()
+            .filter(|_| !unit.record.flags.dead);
+        let yaw = sweep
+            .filter(|swing| swing.pose(input.seconds).is_some())
+            .map_or(yaw, |swing| swing.yaw());
+        Stance {
+            half,
+            feet,
+            viewer,
+            sweep,
+            yaw,
+            bar_y: unit.centre[1] + half[1] + 0.3,
+        }
+    }
+
+    /// The viewer's camera kick (#900), which settles after its blow; zero under reduced motion.
+    fn settle_kick(&mut self, seconds: f64, reduced: bool) -> [f32; 3] {
+        self.kick = self.kick.filter(|impact| impact.live(seconds));
+        #[allow(clippy::cast_possible_truncation)]
+        self.kick.filter(|_| !reduced).map_or([0.; 3], |impact| {
+            impact.kick(seconds).map(|axis| axis as f32)
+        })
     }
 
     /// The body overlay's shapes for one unit around its body `centre` (metres): the upright

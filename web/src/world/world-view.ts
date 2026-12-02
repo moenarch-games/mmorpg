@@ -72,7 +72,7 @@ import { abilitySlots, cancelCast, useAbilitySlot } from "./units/abilities";
 import { PowerDrawInput } from "./units/power-draw";
 import { HEROIC_STRIKE_ABILITY, canStrikeDirected, directedStrikeCommand } from "./units/directed-strike";
 import { MouseOwnerInput, type EndedGesture, type WheelKindName } from "./units/mouse-owner";
-import type { WheelPreferences, WorldDetail } from "../settings/preferences";
+import type { GraphicsPreferences, WheelPreferences, WorldDetail } from "../settings/preferences";
 import { ShieldGuardHold, canGuard, guardCommand } from "./units/shield-guard";
 import { ClassHud } from "./units/class-hud";
 import { CombatHud } from "./units/combat-hud";
@@ -493,6 +493,11 @@ export class WorldView {
   #ground: Ground | null = null;
   #grass: Grass | null = null;
   #worldDetail: WorldDetail = "medium";
+  /** The graphics preset's level-of-detail bias (#1383) for the trees, rocks and building kits; never the climbing grips or gathering nodes, which are gameplay cues. */
+  #lodBias = 1;
+  #textureAnisotropy = 1;
+  /** The last graphics settings, which a WebGPU world handed over later takes too. */
+  #graphics: GraphicsPreferences | null = null;
   /** The roots last submitted to the renderer. */
   #submittedRoots = new Set<THREE.Object3D>();
   #regions: RegionArt | null = null;
@@ -847,6 +852,7 @@ export class WorldView {
   setGpuWorld(gpu: GpuWorld | null): void {
     this.#showGpu(false);
     this.#gpu = gpu;
+    if (gpu && this.#graphics) { gpu.setGraphicsQuality(this.#graphics); }
     this.#gpuDrawn = false;
     // `load` returns early for the world it already loaded: forget it, so the next `load` decides again who draws it.
     this.#loadedScenery = null;
@@ -897,6 +903,21 @@ export class WorldView {
     this.#worldDetail = detail;
     this.#grass?.setDetail(detail);
     this.#rootRegistry.markDirty();
+  }
+
+  /**
+   * The graphics preset's renderer side (#1383): the sun shadows' profile, the placed scenery's level-of-detail bias
+   * (coarser levels nearer the camera, never a placement hidden) and the ground textures' anisotropy. The WebGPU world
+   * (#1382) takes the preset, world detail and render scale and applies them as the desktop does. Visual only.
+   */
+  setGraphicsQuality(preferences: GraphicsPreferences): void {
+    const { quality } = preferences;
+    this.#lighting.setQuality(quality.shadows);
+    this.#lodBias = quality.lodBias;
+    this.#textureAnisotropy = quality.textureAnisotropy;
+    this.#ground?.setAnisotropy(quality.textureAnisotropy);
+    this.#graphics = preferences;
+    this.#gpu?.setGraphicsQuality(preferences);
   }
 
   setAudioPreferences(preferences: AudioPreferences): void {
@@ -1274,6 +1295,7 @@ export class WorldView {
       this.#rootRegistry.markDirty();
     } else if (part === GROUND_PART) {
       this.#ground = this.#zone.own(new Ground(content.terrainStream(), this.#scene!.surfaces, this.#scene!.cutaways));
+      this.#ground.setAnisotropy(this.#textureAnisotropy);
       void this.#ground.load(this.#models.ktx2Loader);
     } else if (part === GRASS_PART) {
       this.#grass = content.grassCell && content.grassCellMetres
@@ -2271,9 +2293,13 @@ export class WorldView {
     profilePhase("projection");
     const { unitsPerMetre } = scenery.scenery;
     const shown = source.shown();
-    units.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc);
-    if (this.#gpuDrawn) { this.#gpu?.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc ?? null); }
-    const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look });
+    // On WebGPU the world poses the units (#1382): the page's presenter lays out only where they stand (#1450).
+    if (this.#gpuDrawn) {
+      this.#gpu?.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc ?? null);
+    } else {
+      units.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc);
+    }
+    const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
     // Lise's stray and flock (#1019) are farm sheep, not figures: the presenter poses them from the same sample.
     if (!this.#gpuDrawn) { this.#livestock?.update(units.livestock(this.#seconds, animate)); }
@@ -2401,12 +2427,12 @@ export class WorldView {
     if (!this.#plan) { this.#grass?.update(view.eye, [self.x, self.feetY, self.z], this.#seconds, animate); }
     // The sun cascades cast only what the kits draw: they keep off-screen casters whose shadow reaches the view (#1038).
     const sun = this.#lighting.sunShadowDirection;
-    this.#nature?.update(this.#camera, deltaSeconds, animate, sun);
+    this.#nature?.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
     this.#climbing?.update(this.#camera, deltaSeconds, animate, sun);
-    this.#crag?.update(this.#camera, deltaSeconds, animate, sun);
+    this.#crag?.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
     this.#gather?.update(this.#camera, deltaSeconds, animate, sun);
-    for (const kit of this.#kits) { kit.update(this.#camera, deltaSeconds, animate, sun); }
-    this.#fortress?.update(this.#camera, deltaSeconds, animate);
+    for (const kit of this.#kits) { kit.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias); }
+    this.#fortress?.update(this.#camera, deltaSeconds, animate, this.#lodBias);
     this.#lastSceneryNodes = sceneFrame.nodes;
     this.#barYaw = Math.atan2(view.target[0] - view.eye[0], view.target[2] - view.eye[2]);
     // The batches draw the static groups and animated parts; the renderer only the water.

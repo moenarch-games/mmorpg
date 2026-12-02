@@ -184,6 +184,37 @@ impl WorldRenderer {
             .map_err(js_error)
     }
 
+    /// The page's graphics settings (#1383): the preset and world detail (`low`, `medium` or
+    /// `high`) and the render scale (a share of the canvas, or 0 for dynamic). Throws for a
+    /// preset name it does not know, keeping the settings it had.
+    #[wasm_bindgen(js_name = setGraphicsQuality)]
+    pub fn set_graphics_quality(
+        &self,
+        preset: &str,
+        world_detail: &str,
+        render_scale: f32,
+    ) -> Result<(), JsValue> {
+        use mmorpg_client::graphics::{
+            RenderScale,
+            page::{GraphicsQuality, PageQuality},
+        };
+        let named = |name: &str| {
+            GraphicsQuality::from_name(name)
+                .ok_or_else(|| JsValue::from_str(&format!("unknown graphics preset {name}")))
+        };
+        let quality = PageQuality {
+            preset: named(preset)?,
+            world_detail: named(world_detail)?,
+            render_scale: if render_scale > 0. {
+                RenderScale::Fixed(render_scale)
+            } else {
+                RenderScale::Auto
+            },
+        };
+        self.running.with(|world, _| world.set_quality(quality));
+        Ok(())
+    }
+
     /// The open loot window and the NPC the viewer talks to, which their units turn to.
     #[wasm_bindgen(js_name = setInteraction)]
     pub fn set_interaction(&self, loot_window: bool, npc: Option<u32>) {
@@ -245,6 +276,12 @@ impl WorldRenderer {
                 "lastGpuError": last_gpu_error,
                 "lost": status.lost,
                 "failed": status.failed,
+                // The graphics settings in effect (#1383).
+                "quality": world.quality().preset.name(),
+                "worldDetail": world.quality().world_detail.name(),
+                "shadows": status.shadows,
+                "degradations": status.degradations,
+                "renderScale": status.render_scale,
             })
             .to_string()
         })

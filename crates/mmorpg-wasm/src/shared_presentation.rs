@@ -226,6 +226,16 @@ pub fn is_zone_night(tick: u64) -> bool {
     clock::zone_night(tick)
 }
 
+/// The graphics preset (`low`, `medium` or `high`) first suggested for the browser on the GPU
+/// `renderer` names (`UNMASKED_RENDERER_WEBGL`, else `RENDERER`): `mmorpg_presentation::quality`,
+/// the native client's own rule (#1383).
+#[wasm_bindgen(js_name = suggestGraphicsQuality)]
+#[must_use]
+pub fn suggest_graphics_quality(renderer: &str) -> String {
+    use mmorpg_presentation::quality::{Host, classify, suggest};
+    suggest(classify(renderer), Host::Browser).name().to_owned()
+}
+
 /// The lighting constants a renderer binding sets once, as JSON: the sun path, moonlight, the
 /// bounce colour and the aerial perspective's per-metre coefficients.
 #[wasm_bindgen(js_name = lightingTables)]

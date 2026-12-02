@@ -253,6 +253,8 @@ struct Nature {
     models: Vec<[f32; 16]>,
     /// The presentation clock of the last frame.
     seconds: Option<f64>,
+    /// The graphics preset's level-of-detail bias (#1383): above 1, coarser levels sooner.
+    bias: f64,
 }
 
 impl WorldFrame {
@@ -574,6 +576,7 @@ impl WorldScene {
                 .collect(),
             models: placements.iter().map(|placement| placement.model).collect(),
             seconds: None,
+            bias: 1.,
         };
         let point_lights = mmorpg_presentation::lights::point_lights(&scene, scenery);
         let particle_sites = Arc::new(ParticleSites::new(scenery, &point_lights));
@@ -592,6 +595,12 @@ impl WorldScene {
             scene,
         }
     }
+    /// The graphics preset's level-of-detail bias for the trees, rocks and placed kits (#1383):
+    /// it picks coarser levels nearer the camera, never hides a placement.
+    pub fn set_lod_bias(&self, bias: f64) {
+        self.nature.lock().bias = bias;
+    }
+
     /// Shows each ore vein full, or spent when `spent` (the projection's spent veins) lists it
     /// (#917).
     pub fn show_veins(&self, spent: &[u32]) {
@@ -705,6 +714,7 @@ impl WorldScene {
             lods,
             entries,
             models,
+            bias,
             ..
         } = &mut *nature;
         // The pieces the settlement props' clips turn (#891): mill wheels, sails, signs, vanes;
@@ -716,7 +726,7 @@ impl WorldScene {
             eye.map(f64::from),
             f64::from(fov_y_degrees).to_radians(),
             elapsed,
-            1.,
+            *bias,
             animate,
             None,
         ) {

@@ -120,6 +120,9 @@ export class Ground {
   #changed = true;
   #disposed = false;
   #textured = new Set<string>();
+  /** The layers' textures and the graphics preset's anisotropic filtering of them (#1383). */
+  #textures = new Set<THREE.Texture>();
+  #anisotropy = 1;
 
   constructor(stream: TerrainStreamSource, surfaces: readonly TileDraw[] = [], cutaways: readonly CutawaySurface[] = []) {
     this.#stream = stream;
@@ -232,6 +235,9 @@ export class Ground {
       const mean = descriptor.layers?.find((entry) => entry.layer === layer)?.meanColor;
       if (!source || !mean) { return; }
       const material = source as THREE.MeshStandardMaterial;
+      for (const texture of [material.map, material.normalMap, material.roughnessMap, material.metalnessMap, material.aoMap]) {
+        if (texture) { this.#textures.add(texture); }
+      }
       const variants = [
         { key: layer, overlay: false, far: false },
         { key: `${layer}-overlay`, overlay: true, far: false },
@@ -257,6 +263,7 @@ export class Ground {
       }
       this.#textured.add(layer);
     });
+    this.setAnisotropy(this.#anisotropy, true);
     this.#changed = true;
     return LAYERS.every((layer) => this.#textured.has(layer));
   }
@@ -276,6 +283,20 @@ export class Ground {
     freeHandle(this.#stream);
     this.root.clear();
     this.#changed = true;
+  }
+
+  /**
+   * Anisotropic filtering of the layers' textures (the graphics preset's `textureAnisotropy`, #1383; three caps it at
+   * what the context offers): sharper ground at a glancing view for more texture reads. A change uploads them again.
+   */
+  setAnisotropy(anisotropy: number, force = false): void {
+    if (anisotropy === this.#anisotropy && !force) return;
+    this.#anisotropy = anisotropy;
+    for (const texture of this.#textures) {
+      if (texture.anisotropy === anisotropy) continue;
+      texture.anisotropy = anisotropy;
+      texture.needsUpdate = true;
+    }
   }
 
   /** The drawn root, and whether it changed since the last call. */

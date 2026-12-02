@@ -45,6 +45,11 @@ export type UnitPresenterHandle = {
    */
   frame(elapsedTicks: number, ownBody: Float64Array, seconds: number, dt: number, reducedMotion: boolean, barYaw: number,
     choice: number, headwear: string, previewYaw: number): void;
+  /**
+   * Lays out where each unit stands in a frame sampled like {@link frame}, without draws, imported models, platforms or
+   * effects (#1450): the page's frame while the WebGPU world draws the units.
+   */
+  standFrame(elapsedTicks: number, ownBody: Float64Array, seconds: number, reducedMotion: boolean): void;
   /** Lays out a frame of exactly `units` (`[kind, id, x, y, z, facing]` each), a scrubbed recording's. */
   frameAt(units: Float64Array, seconds: number, dt: number, reducedMotion: boolean, barYaw: number,
     choice: number, headwear: string, previewYaw: number): void;
@@ -472,12 +477,18 @@ export class SharedUnits {
    * scrubbed frame's exact units), lays the frame out in WASM memory and this reads it in place, keeping its renderer
    * nodes and units by draw id and updating them without parsing, matrix copies or new node objects. Each interpolated
    * unit's `state` is its record in `projection`, the newest the page holds.
+   *
+   * `standOnly` lays out only where the sampled units stand and the camera kick (#1450): no nodes, imported models,
+   * platforms or effects, for a page whose units the WebGPU world draws. A scrubbed frame is always laid out whole.
    */
   frame(shown: ShownUnits, projection: ProjectionView, options: { seconds: number; dt: number; reducedMotion: boolean; barYaw: number;
-    look: ViewerLook; previewYaw?: number }): UnitFrameNodes {
+    look: ViewerLook; previewYaw?: number; standOnly?: boolean }): UnitFrameNodes {
     const { seconds, dt, reducedMotion, barYaw, look } = options;
     const previewYaw = options.previewYaw ?? Number.NaN;
-    if (shown.kind === "exact") {
+    if (options.standOnly && shown.kind !== "exact") {
+      this.#index(projection.units);
+      this.#handle.standFrame(shown.elapsedTicks, shown.ownBody ?? NO_BODY, seconds, reducedMotion);
+    } else if (shown.kind === "exact") {
       const units = shown.units;
       if (this.#input.length < units.count * 6) { this.#input = new Float64Array(units.count * 12); }
       const input = this.#input;

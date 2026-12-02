@@ -137,6 +137,11 @@ describe("per-character binding profiles (#41 Q21)", () => {
 });
 
 const DEFAULT_AUDIO = { masterVolume: 80, effectsVolume: 100, uiVolume: 100, muted: false };
+/** `auto` on a device suggested `medium` (the default until the suggestion is known, #1383). */
+const DEFAULT_GRAPHICS = {
+  graphicsQuality: "medium", graphicsQualityAuto: true, quality: { shadows: "medium", lodBias: 1.5, textureAnisotropy: 4 },
+  worldDetail: "medium", renderScale: 1,
+} as const;
 const DEFAULT_WHEELS = {
   enabled: false,
   countUsage: false,
@@ -147,7 +152,7 @@ describe("client preferences over the shared settings session", () => {
   test("a changed field of view persists, reloads and resets", async () => {
     const storage = new MemoryStorage();
     const first = await Preferences.open(storage);
-    expect(first.values()).toEqual({ fieldOfViewDegrees: 50, lookSensitivity: 1, invertVerticalLook: false, holdCamera: "locked", aimStyle: "hold", wheels: DEFAULT_WHEELS, reduceMotion: "system", maxPixelRatio: 1.5, worldDetail: "medium", renderScale: 1, audio: DEFAULT_AUDIO });
+    expect(first.values()).toEqual({ fieldOfViewDegrees: 50, lookSensitivity: 1, invertVerticalLook: false, holdCamera: "locked", aimStyle: "hold", wheels: DEFAULT_WHEELS, reduceMotion: "system", maxPixelRatio: 1.5, ...DEFAULT_GRAPHICS, audio: DEFAULT_AUDIO });
     first.set(SETTING.fieldOfView, { type: "integer", value: 70 });
     first.set(SETTING.reduceMotion, { type: "choice", value: "reduce" });
     first.set(SETTING.renderResolution, { type: "choice", value: "sharp" });
@@ -155,9 +160,49 @@ describe("client preferences over the shared settings session", () => {
 
     const second = await Preferences.open(storage);
     expect(second.problem).toBeNull();
-    expect(second.values()).toEqual({ fieldOfViewDegrees: 70, lookSensitivity: 1, invertVerticalLook: false, holdCamera: "locked", aimStyle: "hold", wheels: DEFAULT_WHEELS, reduceMotion: "reduce", maxPixelRatio: 2, worldDetail: "medium", renderScale: 1, audio: DEFAULT_AUDIO });
+    expect(second.values()).toEqual({ fieldOfViewDegrees: 70, lookSensitivity: 1, invertVerticalLook: false, holdCamera: "locked", aimStyle: "hold", wheels: DEFAULT_WHEELS, reduceMotion: "reduce", maxPixelRatio: 2, ...DEFAULT_GRAPHICS, audio: DEFAULT_AUDIO });
     second.resetAll();
     expect((await Preferences.open(storage)).values().fieldOfViewDegrees).toBe(50);
+  });
+});
+
+describe("graphics quality presets (#1383)", () => {
+  test("auto follows the device's suggestion; world detail and render scale follow the preset until set", async () => {
+    const storage = new MemoryStorage();
+    const preferences = await Preferences.open(storage);
+    const published: string[] = [];
+    preferences.subscribe((values) => published.push(`${values.graphicsQuality}/${values.worldDetail}/${values.renderScale}`));
+    preferences.setSuggestedQuality("low");
+    expect(preferences.values()).toMatchObject({
+      graphicsQuality: "low", graphicsQualityAuto: true, worldDetail: "low", renderScale: 0.75,
+      quality: { shadows: "low", lodBias: 2, textureAnisotropy: 1 },
+    });
+    // Nothing about the suggestion is stored.
+    expect(storage.getItem("mmorpg.settings.user.v1")).toBeNull();
+
+    preferences.set(SETTING.graphicsQuality, { type: "choice", value: "high" });
+    preferences.set(SETTING.worldDetail, { type: "choice", value: "medium" });
+    expect(preferences.values()).toMatchObject({
+      graphicsQuality: "high", graphicsQualityAuto: false, worldDetail: "medium", renderScale: 1,
+      quality: { shadows: "high", lodBias: 1, textureAnisotropy: 8 },
+    });
+    expect(published).toEqual(["medium/medium/1", "low/low/0.75", "high/high/1", "high/medium/1"]);
+
+    // The choice persists and wins over another device's suggestion; resetting the override follows the preset again.
+    const reloaded = await Preferences.open(storage);
+    reloaded.setSuggestedQuality("low");
+    expect(reloaded.values()).toMatchObject({ graphicsQuality: "high", worldDetail: "medium" });
+    reloaded.reset(SETTING.worldDetail);
+    expect(reloaded.values().worldDetail).toBe("high");
+    reloaded.set(SETTING.renderScale, { type: "choice", value: "scale_auto" });
+    expect((await Preferences.open(storage)).values()).toMatchObject({ graphicsQuality: "high", worldDetail: "high", renderScale: "auto" });
+  });
+
+  test("the browser reads the same preset table as the native client", async () => {
+    const { QUALITY_PRESETS } = await import("../src/settings/preferences");
+    const table = (await import("../../content/settings/graphics-quality.json")).default;
+    expect(QUALITY_PRESETS).toEqual(table.presets as typeof QUALITY_PRESETS);
+    expect(Object.keys(QUALITY_PRESETS)).toEqual(["low", "medium", "high"]);
   });
 });
 

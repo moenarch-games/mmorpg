@@ -885,6 +885,40 @@
       }
     },
     {
+      "target": "shared",
+      "definition": {
+        "id": "graphics.quality",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "auto",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "auto"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "graphics.quality",
+        "metadata": {
+          "label_key": "settings.graphics.quality.label",
+          "category_key": "settings.category.graphics",
+          "order": 5,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.quality"
+          ],
+          "description_key": "settings.graphics.quality.description"
+        }
+      }
+    },
+    {
       "target": "browser",
       "definition": {
         "id": "graphics.render_resolution",
@@ -924,6 +958,7 @@
         "kind": {
           "type": "choice",
           "options": [
+            "preset",
             "low",
             "medium",
             "high"
@@ -931,7 +966,7 @@
         },
         "default": {
           "type": "choice",
-          "value": "medium"
+          "value": "preset"
         },
         "scope": "user",
         "apply_mode": "immediate"
@@ -951,12 +986,13 @@
       }
     },
     {
-      "target": "browser",
+      "target": "shared",
       "definition": {
         "id": "graphics.render_scale",
         "kind": {
           "type": "choice",
           "options": [
+            "scale_preset",
             "scale_auto",
             "scale_100",
             "scale_85",
@@ -966,7 +1002,7 @@
         },
         "default": {
           "type": "choice",
-          "value": "scale_100"
+          "value": "scale_preset"
         },
         "scope": "user",
         "apply_mode": "immediate"
@@ -1115,7 +1151,7 @@
     "settings.choice.scale_75": "75%",
     "settings.choice.scale_50": "50%",
     "settings.graphics.render_scale.label": "Render scale",
-    "settings.graphics.render_scale.description": "Draws the 3D world at a fraction of the screen's resolution and scales it up; menus and the HUD stay sharp. Auto lowers it, never below 50%, while the GPU cannot hold 60 frames a second, and raises it again once it can.",
+    "settings.graphics.render_scale.description": "Draws the 3D world at a fraction of the screen's resolution and scales it up; menus and the HUD stay sharp. Auto lowers it, never below 50%, while the GPU cannot hold 60 frames a second, and raises it again once it can. Follows the graphics quality unless set here.",
     "settings.search.render_scale": "graphics render scale resolution dynamic upscale performance gpu fps",
     "settings.choice.sharp": "Sharp (up to 2\u00d7)",
     "settings.choice.locked": "Locked",
@@ -1124,10 +1160,16 @@
     "settings.choice.armed": "Press to aim, click to throw",
     "settings.search.resolution": "graphics resolution pixel ratio quality performance gpu",
     "settings.graphics.world_detail.label": "World detail",
-    "settings.graphics.world_detail.description": "Grass, ambient creatures and the light of lamps and fires. Low draws none of them; high draws the densest grass and furthest out, at a real GPU cost.",
-    "settings.choice.low": "Low (no grass, creatures or lamp light)",
+    "settings.graphics.world_detail.description": "Grass, ambient creatures and the light of lamps and fires. Low draws none of them; high draws the densest grass and furthest out, at a real GPU cost. Follows the graphics quality unless set here.",
+    "settings.choice.low": "Low",
     "settings.choice.medium": "Medium",
     "settings.choice.high": "High",
+    "settings.choice.auto": "Automatic (suggested for this GPU)",
+    "settings.choice.preset": "From graphics quality",
+    "settings.choice.scale_preset": "From graphics quality",
+    "settings.graphics.quality.label": "Graphics quality",
+    "settings.graphics.quality.description": "One preset for shadows, scenery detail, grass, ambient creatures and smoke, render scale and texture filtering. Automatic picks one from this device's graphics card. World detail and render scale follow it unless you set them. Gameplay, collision and targeting are the same at every preset.",
+    "settings.search.quality": "graphics quality preset low medium high automatic shadows detail lod performance gpu fps",
     "settings.search.world_detail": "graphics grass detail foliage quality performance gpu low medium high"
   }
 }

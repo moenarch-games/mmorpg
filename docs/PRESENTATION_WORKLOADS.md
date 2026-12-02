@@ -377,3 +377,38 @@ What this shows and does not:
 - Entry: from a local server and a fresh browser profile the three.js page enabled Enter World after 2.7 s and showed the world 5.7 to 6.5 s after navigation; the WebGPU page after 7.6 to 11.8 s (fetching its 2 059 bundle files, 287 MB) and 18 to 29 s (building and uploading the zone).
 
 The deterministic side is the `gpu-world-frame` operation of `.performance/contract.json`: a world frame calls into the module once for its camera, and once more, with one encode, on the frame that brings a projection.
+
+### The page's share on WebGPU (#1450)
+
+Profiled on 2026-12-02 by the same method and on the same machine, with temporary `performance.now()` timers (removed again) around each `WorldView` stage, the zone advance, the shared unit presenter's frame and the hand-over to the module. Milliseconds of the page's frame callback per world frame on WebGPU, means over 300 frames; before: medians of five views over two runs, after: of two views in one run:
+
+| Page work on a WebGPU frame | before | after |
+| --- | --- | --- |
+| the local zone host's simulation (`source.advance`) | 2.0 | 2.1 |
+| panels for each received projection | 0.3 | 0.3 |
+| unit stage | 0.96 | 0.26 |
+| of it the shared unit presenter's frame | 0.73 | 0.05 |
+| hand-over of each projection (encode in `mmorpg-wasm`, copy, decode in `mmorpg-webgpu`) | 0.12 | 0.11 |
+| HUD stage (bars, markers, minimap, overlay) | 0.50 | 0.47 |
+| input, camera, scenery and render stages | 0.2 | 0.2 |
+| whole page frame | 4.0 | 3.4 |
+
+What the profile showed:
+
+- **About half of the page's share is the zone simulation**, which the three.js client pays equally (2.1 ms there in the same session) and online play does not pay at all. It is not presentation work.
+- **The shared unit presenter cost more on WebGPU than on WebGL 2** (0.7 against 0.27 ms): the page loads no imported models for a world it does not draw, so the presenter laid out every unit as a procedural body, and the page read those draws, all for nothing. It now lays out only where each unit stands and the camera kick (`UnitPresenter::stand`, `SharedUnits.frame` with `standOnly`), which the camera, markers and minimap read; the module poses and draws the units. `gpu-world-frame`'s `largest_frame_unit_draws` holds it at none.
+- **The hand-over** is about 0.1 ms per projection, and was left as it is. The HUD costs the same on both backends.
+
+Whole frames by the busy-hook method of #1382, three rounds alternating before and after so both see the same load, medians (p50 of each run, then the median of the three runs):
+
+| View | WebGPU before | WebGPU after | three.js before | three.js after |
+| --- | --- | --- | --- | --- |
+| `player` | 16.8 | 13.5 | 24.3 | 21.9 |
+| `hub` | 16.6 | 12.6 | 18.8 | 23.8 |
+| `woods` | 16.2 | 11.6 | 17.1 | 17.0 |
+| `lake` | 12.0 | 11.8 | 11.9 | 15.4 |
+| `vale` | 15.0 | 13.5 | 16.3 | 23.0 |
+
+The machine was far busier than for #1382 (load average 14 to 28, other workers' builds and GPU work): the three.js client, whose code did not change, moved by up to 7 ms between rounds and ran three to five times slower than in #1382's runs. These totals cannot resolve a 0.6 ms change; the stage timings above can. They should be taken again on a quiet machine before comparing the backends.
+
+Entry, from the page's startup marks and a timer around the first hand-over (one run): Enter World is enabled about 7 s after navigation, once the bundle files are fetched; after the click the join takes 0.3 s, the module's first projection builds the zone's scene (`WorldScene::new`) for 3.8 s on the main thread, and render-engine's `FrameRenderer::preload` then uploads it for about 8 s, 12 ms a frame. Entry no longer waits for the three.js client's terrain far levels and grass seed on WebGPU, but the worker delivered them about 4.5 s after navigation, before Enter World was enabled, so that saves nothing measurable here; it matters only to a click before them. Time to the world in the three rounds: WebGPU 37.7 s before and 34.1 s after, three.js 11.7 and 9.2 s (medians, within the noise). Building the scene before Enter World was left out: the bundle files are in on the character screen, but the build would freeze that screen for about 4 s, and building it off the main thread or in slices is separate work (Atlas 6.3.i1382-3).

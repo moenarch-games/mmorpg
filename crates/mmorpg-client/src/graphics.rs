@@ -26,6 +26,14 @@ use three_d_core::Vec3;
 use winit::window::Window;
 const FAR_PLANE_METRES: f32 = 1400.;
 
+/// How large the 3D scene is drawn, as a share of the output per axis (#1383).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RenderScale {
+    Fixed(f32),
+    /// Dynamic: render-engine's controller between 50 % and 100 % from the GPU's frame time.
+    Auto,
+}
+
 /// Screen-space interface painted into the finished, resolved frame after the
 /// world, before it is presented. It owns its own GPU resources.
 pub trait Overlay {
@@ -48,6 +56,20 @@ pub struct SceneRenderer {
     format: wgpu::TextureFormat,
     width: u32,
     height: u32,
+    /// The adapter's GPU class, which the `auto` graphics preset is suggested by (#1383); the
+    /// browser page suggests from its own WebGL context.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    gpu: mmorpg_presentation::quality::GpuClass,
+}
+/// The adapter's GPU class: wgpu's device type, or its name where the type says nothing.
+fn gpu_class(info: &wgpu::AdapterInfo) -> mmorpg_presentation::quality::GpuClass {
+    use mmorpg_presentation::quality::{GpuClass, classify};
+    match info.device_type {
+        wgpu::DeviceType::DiscreteGpu => GpuClass::Discrete,
+        wgpu::DeviceType::IntegratedGpu => GpuClass::Integrated,
+        wgpu::DeviceType::Cpu => GpuClass::Software,
+        wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => classify(&info.name),
+    }
 }
 impl SceneRenderer {
     async fn new(
@@ -84,7 +106,17 @@ impl SceneRenderer {
             format,
             width,
             height,
+            gpu: gpu_class(&adapter.get_info()),
         })
+    }
+    /// The renderer's side of the effective graphics settings (#1383).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn set_quality(&mut self, graphics: &crate::settings::Graphics) {
+        self.frame.set_quality(
+            graphics.preset.shadows,
+            graphics.preset.ambient_particles,
+            graphics.render_scale,
+        );
     }
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn resize(&mut self, width: u32, height: u32) {
@@ -216,6 +248,21 @@ impl WindowRenderer {
     #[must_use]
     pub fn viewport(&self) -> [u32; 2] {
         [self.config.width, self.config.height]
+    }
+
+    /// The graphics preset `auto` stands for on this adapter (#1383).
+    #[must_use]
+    pub fn suggested_quality(&self) -> mmorpg_presentation::quality::GraphicsQuality {
+        mmorpg_presentation::quality::suggest(
+            self.renderer.gpu,
+            mmorpg_presentation::quality::Host::Native,
+        )
+    }
+
+    /// Applies the effective graphics settings' shadow profile, ambient particles and render
+    /// scale (#1383); cheap with unchanged settings.
+    pub fn set_quality(&mut self, graphics: &crate::settings::Graphics) {
+        self.renderer.set_quality(graphics);
     }
 
     /// Pick only the actual last successfully presented frame and viewport; a click
@@ -798,10 +845,29 @@ mod tests {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
-            let target = target.create_view(&Default::default());
+            let target_texture = target;
+            let target = target_texture.create_view(&Default::default());
+            // `MMORPG_PROFILE_QUALITY=<low|medium|high>` draws at that graphics preset (#1383),
+            // its render scale included; without it the renderer draws as `high` does.
+            let quality = std::env::var("MMORPG_PROFILE_QUALITY").ok().map(|name| {
+                mmorpg_presentation::quality::GraphicsQuality::from_name(&name)
+                    .expect("MMORPG_PROFILE_QUALITY is low, medium or high")
+            });
+            if let Some(quality) = quality {
+                let preset = *quality.preset();
+                renderer.set_quality(&crate::settings::Graphics {
+                    quality,
+                    preset,
+                    render_scale: crate::settings::RenderScale::Fixed(preset.render_scale as f32),
+                });
+                world.set_lod_bias(preset.lod_bias);
+                let ambient = preset.world_detail != mmorpg_presentation::quality::GraphicsQuality::Low;
+                presentation.set_ambient(ambient);
+                crowded.set_ambient(ambient);
+            }
             let timed = renderer
                 .device
                 .features()
@@ -811,15 +877,19 @@ mod tests {
             }
             let particles_enabled = std::env::var_os("MMORPG_PROFILE_NO_PARTICLES").is_none();
             let info = adapter.get_info();
+            let (resolved, render_scale) = renderer.frame.quality();
             println!(
-                "adapter={} backend={:?} driver={} driver_info={} size={}x{} gpu_timestamps={timed} lights={:?} particles_enabled={particles_enabled}",
+                "adapter={} backend={:?} driver={} driver_info={} size={}x{} gpu_timestamps={timed} lights={:?} particles_enabled={particles_enabled} quality={} shadows={} render_scale={render_scale} degradations={:?}",
                 info.name,
                 info.backend,
                 info.driver,
                 info.driver_info,
                 size[0],
                 size[1],
-                renderer.frame.light_assignment()
+                renderer.frame.light_assignment(),
+                quality.map_or("default", |quality| quality.name()),
+                resolved.profile.name(),
+                resolved.degradations,
             );
             // Statistics leave out the first frames of each view (uploads, pipeline
             // creation); the first frame and the raw lists keep them.
@@ -952,7 +1022,15 @@ mod tests {
                             16 * u64::try_from(samples).expect("benchmark frame count fits u64"),
                         );
                     let frame = presentation.frame(&world, now, view);
-                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    // The timed renderer draws the shot, so the graphics preset applies to it.
+                    renderer.render(&target, &frame, &[], view, None).unwrap();
+                    let pixels = texture_pixels(
+                        &renderer,
+                        &target_texture,
+                        size,
+                        Duration::from_secs(120),
+                    )
+                    .unwrap();
                     image::save_buffer(
                         directory.join(format!("frame-{name}.png")),
                         &pixels,
