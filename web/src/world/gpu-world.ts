@@ -9,7 +9,8 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
-  "push" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free">;
+  "push" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free"
+  | "warm" | "warmStep">;
 
 /**
  * Deterministic work of the page's side of the WebGPU world (the `gpu-world-frame` budget): calls into the module and
@@ -36,7 +37,22 @@ export type GpuWorldReport = {
   state: number; generation: number; frames: number; draws: number; shadowDraws: number; triangles: number; shadowTriangles: number;
   buildMs: number; renderMs: number; frameErrors: number; lastFrameError: string | null; gpuErrors: number; lastGpuError: string | null;
   lost: string | null; failed: string | null;
+  /** Main-thread milliseconds of entering the zone, by step, and of the warm-up before it (#1455). */
+  entry: {
+    sceneryMs: number; sceneMs: number; presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;
+    /** `state`: 0 none, 1 running, 2 done, 3 ended by entering first. */
+    warm: { state: number; ms: number; longestMs: number; pieces: number };
+  };
 };
+
+/** Runs `piece` when the page has a moment, or soon after when the browser cannot say. */
+function whenIdle(piece: () => void): void {
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(piece, { timeout: 500 });
+  } else {
+    setTimeout(piece, 50);
+  }
+}
 
 /** How far the presentation's bundle files are: `failed` names the first one that could not be fetched. */
 export type BundleProgress = { loaded: number; total: number; bytes: number; failed: string | null };
@@ -76,6 +92,8 @@ export class GpuWorld {
   #onProgress: (() => void) | null = null;
   /** The last projection pushed, by identity: a paused source hands the same one over every frame. */
   #pushed: ProjectionView | null = null;
+  /** A warm-up was asked of this renderer. */
+  #warmed = false;
   /** The interaction the renderer was last told. */
   #lootWindow = false;
   #npc: number | null = null;
@@ -180,6 +198,29 @@ export class GpuWorld {
     const built = this.#renderer.push(bytes);
     this.#pushed = projection;
     return built;
+  }
+
+  /**
+   * Prepares zone `zone` for a character of `classId` and `sex` (their wire codes) while the character screen still
+   * shows (#1455): once the bundle files are handed over, the module builds the zone's scene and decodes and uploads
+   * what a new character of that class sees at its spawn, one piece per idle moment and then a slice per animation
+   * frame, so Enter World waits for little of it. Entering first simply ends it. Once per renderer.
+   */
+  warm(zone: number, classId: number, sex: number): void {
+    if (this.#warmed) { return; }
+    this.#warmed = true;
+    const renderer = this.#renderer;
+    void this.bundles.then(() => {
+      renderer.warm(zone, classId, sex);
+      const piece = (): void => {
+        try {
+          if (renderer === this.#renderer && renderer.warmStep()) { whenIdle(piece); }
+        } catch (error) {
+          console.warn("The WebGPU world could not prepare the zone ahead of entry; entering prepares it.", error);
+        }
+      };
+      whenIdle(piece);
+    }, () => undefined);
   }
 
   /** The source restored its connection: the next projections do not blend with the old ones. */

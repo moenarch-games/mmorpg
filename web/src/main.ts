@@ -73,7 +73,7 @@ import { ModeTabs, labelGameMenu } from "./front-end";
 import { createArenaWorld, createPracticeWorld, type ArenaWorld, type PracticeWorld } from "./world/battle-royale/world";
 import type { NetcodeTrialSource } from "./world/battle-royale/netcode-trial";
 import "./world/battle-royale/style.css";
-import type { LinkState, ZoneWorld } from "./world/world-source";
+import { classChoiceCodes, type LinkState, type ZoneWorld } from "./world/world-source";
 import { GraphicsSession } from "./graphics-session";
 import { WorldView, webGpuProjection } from "./world/world-view";
 import type { EntryPreview } from "./world/entry-prebuild";
@@ -1220,6 +1220,8 @@ function updateEntryButton(): void {
     markStartup("enter-enabled");
     // The local zone's terrain physics, so joining it does not prepare that on the way in (#855).
     if (world && chosenWorld() === world) { prewarmLocalZone(); }
+    // The WebGPU world prepares its zone from here on, too (#1455).
+    graphics.entryReady();
   }
   prebuildEntry();
   let entryLabel = "Enter World";
@@ -2979,11 +2981,13 @@ const graphics = new GraphicsSession({
   worldView,
   webgl2Only: scenario !== null,
   current: () => ({ world: activeWorld ?? practiceWorld?.world ?? arenaWorld?.world ?? world, entered: activeWorld !== null }),
+  expectedEntry: () => ({ zone: presentedZone, ...classChoiceCodes(selectedCharacter()) }),
   input: worldInput,
   changed: updateEntryButton,
 }, window.location.search);
 void Promise.all([loadPageWorld(), graphics.started]).then(([loaded]) => {
   worldView.load(loaded);
+
   // Combat sounds (#447) load beside the world; until then, and without them, play is silent.
   void WorldSound.open(soundManifest).then((sound) => { if (sound) { worldView.attachSound(sound); } });
   markStartup("view-loaded");

@@ -15,6 +15,8 @@ export type GraphicsHost = {
   webgl2Only: boolean;
   /** The world the view shows or would enter, and whether the viewer is in it. */
   current(): { world: ZoneWorld | null; entered: boolean };
+  /** The zone the page would enter and the selected character's class and sex as the wire codes them, for the warm-up. */
+  expectedEntry(): { zone: number; classId: number; sex: number };
   input(): WorldInput;
   /** Something the entry button reads changed: bundle progress, or which backend draws. */
   changed(): void;
@@ -236,6 +238,18 @@ export class GraphicsSession {
   #contextRestored(): void {
     window.clearTimeout(this.#contextTimer);
     if (this.#notice.shown?.startsWith("The browser's graphics")) { this.#notice.hide(); }
+  }
+
+  /**
+   * Enter World can be pressed. A world the WebGPU world draws is prepared from now on, while the character screen
+   * shows (#1455): its scene, the figures around the spawn and their uploads, for the character selected now. Not
+   * earlier: its pieces block the page for up to a second or two each, which would only delay this moment. Cheap to
+   * call again.
+   */
+  entryReady(): void {
+    if (!this.#gpu || !this.#host.worldView.gpuDrawn || this.#host.current().entered) { return; }
+    const { zone, classId, sex } = this.#host.expectedEntry();
+    this.#gpu.warm(zone, classId, sex);
   }
 
   /** The backend that draws the loaded world. */

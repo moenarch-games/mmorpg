@@ -115,6 +115,25 @@ impl WorldRenderer {
         Ok(built)
     }
 
+    /// Starts preparing zone `zone` for a character of `class` and `sex` (their wire codes)
+    /// while the page still shows its character screen (#1455): the scene, the figures and
+    /// the uploads entering would otherwise wait for. The page then calls [`Self::warm_step`]
+    /// between its own frames; the animation frames do the rest. Once per page.
+    pub fn warm(&self, zone: u32, class: u8, sex: u8) {
+        self.running
+            .with(|world, _| world.warm(mmorpg_core::ZoneId::new(zone), class, sex));
+    }
+
+    /// Runs one piece of the warm-up, which may block for a second or two. Resolves to whether
+    /// another call has more to do. Throws when the zone cannot be prepared here; entering it
+    /// then does the work, as without a warm-up.
+    #[wasm_bindgen(js_name = warmStep)]
+    pub fn warm_step(&self) -> Result<bool, JsValue> {
+        self.running
+            .with(|world, _| world.warm_step())
+            .map_err(js_error)
+    }
+
     /// The zone source restored its connection: later projections do not blend with old ones.
     pub fn reset(&self) {
         self.running.with(|world, _| world.reset());
@@ -242,6 +261,15 @@ impl WorldRenderer {
                 "shadowTriangles": status.shadow_triangles,
                 "buildMs": status.build_ms,
                 "renderMs": status.render_ms,
+                "entry": {
+                    "sceneryMs": status.entry.scenery_ms,
+                    "sceneMs": status.entry.scene_ms,
+                    "presentationMs": status.entry.presentation_ms,
+                    "uploadBuildMs": status.entry.upload_build_ms,
+                    "uploadMs": status.entry.upload_ms,
+                    "uploadFrames": status.entry.upload_frames,
+                    "warm": { "state": status.warm.state, "ms": status.warm.ms, "longestMs": status.warm.longest_ms, "pieces": status.warm.pieces },
+                },
                 "frameErrors": status.frame_errors,
                 "lastFrameError": status.last_frame_error,
                 "gpuErrors": gpu_errors,

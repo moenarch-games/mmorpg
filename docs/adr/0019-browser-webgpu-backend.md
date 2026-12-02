@@ -29,7 +29,7 @@ A lost WebGPU device is recovered by `render-engine-web` onto a new one, and the
 ## Consequences
 
 - The browser has two presentations of Greyhaven: three.js code in `web/src/world/` and the native client's in Rust. Rules both must agree on already live in `mmorpg-presentation` and `mmorpg-client-model`; a presentation change now shows in the browser through either path, and a native presentation defect is a browser defect on WebGPU.
-- The WebGPU world loads all of Greyhaven's art up front (about 290 MB, 2 059 files) and builds its scene on the main thread, where the three.js client streams by area. This is the largest gap.
+- The WebGPU world loads all of Greyhaven's art up front (about 290 MB, 2 059 files) and builds its scene on the main thread, where the three.js client streams by area. This is the largest gap. Since #1455 the building, decoding and uploading happen on the character screen (Atlas 6.3.i1455); the art is still fetched whole.
 - `wasm-bindgen` moves to 0.2.130, the version `render-engine-web` requires; the `maps` dependency moves with it, because CI builds it with the CLI at this repository's locked version.
 - `mmorpg-webgpu-spike` remains the measurement page of #1291, still embedding its files.
 
