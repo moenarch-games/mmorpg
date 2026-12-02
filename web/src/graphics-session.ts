@@ -96,6 +96,8 @@ export class GraphicsSession {
   #fallbackReason: string | null = null;
   #contextTimer = 0;
   #contextLosses = 0;
+  /** The player is being asked what to do about a stopped WebGPU world. */
+  #asking = false;
   /** Resolves once the backend that draws the first world is decided. */
   readonly started: Promise<void>;
 
@@ -171,28 +173,34 @@ export class GraphicsSession {
    */
   async #gpuStopped(reason: string, restartable: boolean): Promise<void> {
     const gpu = this.#gpu;
-    if (!gpu) { return; }
+    // One answer at a time: a second failure while the player is asked changes nothing they would answer differently.
+    if (!gpu || this.#asking) { return; }
     if (this.preference === "auto") {
       this.#fallBack(reason);
       this.#notice.show("WebGPU graphics stopped. The world continues with WebGL 2.", [], true);
       return;
     }
-    for (let text = reason; ;) {
-      if (!(await this.#ask(`WebGPU graphics stopped. ${text} Retry, or play with WebGL 2.`))) {
-        this.#fallBack(reason);
-        return;
+    this.#asking = true;
+    try {
+      for (let text = reason; ;) {
+        if (!(await this.#ask(`WebGPU graphics stopped. ${text} Retry, or play with WebGL 2.`))) {
+          this.#fallBack(reason);
+          return;
+        }
+        if (!restartable) {
+          window.location.reload();
+          return;
+        }
+        try {
+          await gpu.restart();
+          this.#host.worldView.retryGpu();
+          return;
+        } catch (error) {
+          text = reasonOf(error);
+        }
       }
-      if (!restartable) {
-        window.location.reload();
-        return;
-      }
-      try {
-        await gpu.restart();
-        this.#host.worldView.retryGpu();
-        return;
-      } catch (error) {
-        text = reasonOf(error);
-      }
+    } finally {
+      this.#asking = false;
     }
   }
 

@@ -24,7 +24,7 @@ The [architecture capability map](docs/ARCHITECTURE.md#scope-and-current-state) 
 | Adapter from a zone simulation into `game-server`; host modes | `mmorpg-game-server` |
 | Presentation scenery and shared client presentation (clients only) | `mmorpg-scenery`, `mmorpg-presentation`, `mmorpg-client-model` |
 | Native graphics | `mmorpg-client`: wgpu/winit with `render-engine` and `3d-lab` geometry/camera |
-| Browser graphics | `3d-lab`'s Three.js renderer adapter |
+| Browser graphics | `3d-lab`'s Three.js renderer adapter on WebGL 2; opt-in, Greyhaven on WebGPU through `mmorpg-webgpu` and `render-engine` ([ADR 0019](docs/adr/0019-browser-webgpu-backend.md)) |
 | Browser zone host (single-player demo) | `mmorpg-local-host`, exported by `mmorpg-wasm` (a thin wasm-bindgen adapter); owns no rules |
 | Runtime input semantics | `input-bindings` (both clients) |
 | User-facing settings | `settings` (both clients) |

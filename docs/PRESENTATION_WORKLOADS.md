@@ -352,3 +352,28 @@ What the comparison does and does not show:
 | `crowd` (64 players) | 4.02 → 1.97 | 3.45 → 2.27 | 3 162 → 1 968 | 12.8 M → 5.4 M | 5.27 → 4.24 | 9.96 → 8.84 |
 
 The lit passes are unchanged within noise, and `greyhaven_lighting_shots` before and after differ by at most 0.43 of 255 on average (at most 0.05 % of pixels by more than 24, faint far-cascade edges at the lake): no shadow near the camera is lost. The spike's wall time per frame stayed at 10 to 17 ms and its `Presentation::frame` rose 0.5 to 0.8 ms in that run, which this change does not touch.
+
+## Greyhaven playable on WebGPU (#1382)
+
+The page's WebGPU backend ([ADR 0019](adr/0019-browser-webgpu-backend.md)) beside its three.js client, in play on the local zone host: the same character at its entry (`player`) and at four of the page's debug viewpoints. Chromium 159 (Playwright, headless, ANGLE and WebGPU on Vulkan), RTX 3060 Ti, 1280×720, 2026-12-02, the Vite dev server on the same machine with other workers' builds running: single runs, so the timings are advisory.
+
+Main-thread milliseconds per animation frame (every `requestAnimationFrame` callback of the page, medians and 95th percentiles over 280 frames at the display's 60 Hz, which both hold):
+
+| View | WebGPU | of it the module (build + render) | three.js on WebGL 2 |
+| --- | --- | --- | --- |
+| `player` | 9.6 / 11.1 | 1.6 + 4.1 | 4.6 / 5.9 |
+| `hub` | 10.2 / 12.7 | 1.7 + 4.5 | 4.1 / 5.4 |
+| `woods` | 9.8 / 13.3 | 1.7 + 4.1 | 3.7 / 5.4 |
+| `lake` | 8.6 / 10.3 | 2.0 + 4.3 | 3.3 / 5.2 |
+| `vale` | 8.8 / 10.2 | 1.7 + 4.2 | 3.1 / 4.5 |
+
+With the frame rate limit and vsync off (`--disable-frame-rate-limit --disable-gpu-vsync`) the WebGPU page reached 128 to 143 frames a second and the three.js page 430 to 495 animation frames a second at the same views. The WebGPU world drew 181 to 915 main draws and 785 to 1 696 shadow draws a frame.
+
+What this shows and does not:
+
+- **The three.js client is the cheaper one today**, by about half on the main thread. #1291 measured the opposite on 2026-11-28 (the three.js client's whole frame at 9 to 18 ms, at 1440×900 and other viewpoints, so not the same run). Since then the three.js client's draws were batched (#1420), while the native frame in the browser still pays wgpu's calls into WebGPU for every draw (about 6.5 a draw, render-engine #75). The two were not profiled side by side to say how much of the change each explains.
+- About 6 ms of a WebGPU frame is the module (`Presentation::frame`, then render-engine's `prepare`, `encode` and submit). The other 3 to 4 ms is the page: the shared unit presenter still runs for the camera, markers and minimap, each projection is encoded whole and decoded again for the module, and the interface updates. That part was not profiled further.
+- GPU time was not measured in either backend here.
+- Entry: from a local server and a fresh browser profile the three.js page enabled Enter World after 2.7 s and showed the world 5.7 to 6.5 s after navigation; the WebGPU page after 7.6 to 11.8 s (fetching its 2 059 bundle files, 287 MB) and 18 to 29 s (building and uploading the zone).
+
+The deterministic side is the `gpu-world-frame` operation of `.performance/contract.json`: a world frame calls into the module once for its camera, and once more, with one encode, on the frame that brings a projection.

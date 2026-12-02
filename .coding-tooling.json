@@ -343,8 +343,8 @@
       },
       {
         "id": "browser-presentation",
-        "paths": ["web/src/main.ts", "web/src/styles.css", "web/src/character-*", "web/src/world/**", "web/tests/**"],
-        "instructions": ["docs/adr/0002-browser-embeds-zone-simulation.md", "docs/AVATAR_ASSETS.md", "docs/CHARACTER_CREATION.md"],
+        "paths": ["web/src/main.ts", "web/src/styles.css", "web/src/character-*", "web/src/graphics-session.ts", "web/src/render-backend.ts", "web/src/world/**", "web/tests/**"],
+        "instructions": ["docs/adr/0002-browser-embeds-zone-simulation.md", "docs/adr/0019-browser-webgpu-backend.md", "docs/AVATAR_ASSETS.md", "docs/CHARACTER_CREATION.md"],
         "conventionRefs": ["TS-004", "TS-006", "TEST-001"],
         "capabilities": ["test:unit"],
         "owners": ["moenarch-games/mmorpg"],
