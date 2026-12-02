@@ -159,6 +159,33 @@ fn kit_file(figure: Figure, key: &str, variant: &str) -> Option<(&'static str, K
         })
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) fn request_kit_piece(key: &str, variant: &str) {
+    if let Some((path, files)) = kit_file(Figure::Male, key, variant) {
+        let _ = files.ready(path);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn request_hair(look: &super::PlayerLook) {
+    let Some((entry, fit)) = look.hair_piece() else {
+        return;
+    };
+    match fit.kit {
+        super::HairKit::HairKit => request_kit_piece(entry, presets::HAIR_VARIANT),
+        super::HairKit::Body => {
+            if let Some(path) = super::garments::body_hair(look.figure, entry) {
+                let _ = super::garments::body_files(look.figure).ready(path);
+            }
+        }
+        super::HairKit::Textured => {
+            if let Some(path) = textured_path(entry, fit.variant) {
+                let _ = textured_hair_bundle::files().ready(path);
+            }
+        }
+    }
+}
+
 /// The hair kit's piece `key` in the tintable variant; None without the kit.
 pub(super) fn kit_hair(key: &str) -> Option<Model> {
     kit_file(Figure::Male, key, presets::HAIR_VARIANT)?;
@@ -197,15 +224,19 @@ pub(super) fn textured_hair_kit() -> Option<&'static Value> {
 /// The textured hair kit's piece `key` in the fit `variant` (`male`, `female`), parsed once per
 /// call site's cache; None without the kit or the piece.
 pub(super) fn textured_hair(key: &str, variant: &str) -> Option<Model> {
-    let id = format!("{key}/{variant}");
-    let path = textured_hair_bundle::ENTRIES
-        .iter()
-        .find(|(entry, _)| *entry == id)
-        .map(|(_, path)| *path)?;
+    let path = textured_path(key, variant)?;
     if !textured_hair_bundle::files().ready(path) {
         return None;
     }
     Model::parse(&bundle_glb(path, textured_hair_bundle::files()), "").ok()
+}
+
+fn textured_path(key: &str, variant: &str) -> Option<&'static str> {
+    let id = format!("{key}/{variant}");
+    textured_hair_bundle::ENTRIES
+        .iter()
+        .find(|(entry, _)| *entry == id)
+        .map(|(_, path)| *path)
 }
 
 /// The textured hair kit's styles as `humanoid-appearance` hair rows of both fits, for the chains
@@ -303,26 +334,13 @@ pub(super) fn clips(figure: Figure) -> &'static ClipLibrary {
 
 /// `figure`'s cloth chain poses by clip (#500).
 pub(super) fn secondary(figure: Figure) -> &'static BTreeMap<String, SecondaryPose> {
-    static POSES: OnceLock<Vec<BTreeMap<String, SecondaryPose>>> = OnceLock::new();
-    let poses = POSES.get_or_init(|| {
-        Figure::VARIANTS
-            .iter()
-            .map(|&figure| {
-                secondary_of(file(
-                    figure,
-                    match figure {
-                        Figure::Male => ranger_bundle::MOTIONS,
-                        Figure::Female => ranger_female_bundle::MOTIONS,
-                    },
-                ))
-            })
-            .collect()
-    });
-    let index = Figure::VARIANTS
-        .iter()
-        .position(|&candidate| candidate == figure)
-        .expect("every figure is listed");
-    &poses[index]
+    static FEMALE: OnceLock<BTreeMap<String, SecondaryPose>> = OnceLock::new();
+    match figure {
+        Figure::Male => super::ranger_secondary(),
+        Figure::Female => {
+            FEMALE.get_or_init(|| secondary_of(file(figure, ranger_female_bundle::MOTIONS)))
+        }
+    }
 }
 
 fn list(value: &Value) -> &[Value] {
@@ -413,12 +431,12 @@ fn head_skin_image(figure: Figure, key: &str, name: &str) -> Option<&'static glt
     if figure != Figure::Male {
         return None;
     }
+    let path = entry_path(figure, key, "default")?;
+    if !bundle(figure).ready(path) {
+        return None;
+    }
     let (document, buffers) = ENTRY
         .get_or_init(|| {
-            let Some(path) = entry_path(figure, key, "default") else {
-                eprintln!("head skins keep the authored skin; {key}/default is not embedded");
-                return None;
-            };
             let gltf = gltf::Gltf::from_slice(&bundle_glb(path, bundle(figure))).ok()?;
             let buffers = gltf::import_buffers(&gltf.document, None, gltf.blob).ok()?;
             Some((gltf.document, buffers))
@@ -665,13 +683,12 @@ fn dress(figure: Figure, preset: &Value) -> ResidentLook {
     let mut plates = Vec::new();
     let hidden = strings(&preset["hiddenArmor"]);
     if let Some(armor) = outfit["armor"]["entry"].as_str() {
-        let armor = entry(figure, armor, "default");
         for piece in list(&outfit["armor"]["pieces"]) {
             let (Some(node), Some(at)) = (piece["node"].as_str(), piece["socket"].as_str()) else {
                 continue;
             };
             if !hidden.iter().any(|hidden| hidden == node) {
-                plates.push(held(at, armor.piece(node)));
+                plates.push(held(at, entry(figure, armor, "default").piece(node)));
             }
         }
     }

@@ -449,6 +449,22 @@ Paired single runs from PR #1479 on the reference machine (RTX 3060 Ti, local pr
 
 The fast-link return visit transferred zero art bytes in both builds. In the corresponding three.js run, art settled at 130.6 MB, and at 20 Mbit/s Enter World became enabled at 26.1 s and the world appeared at 27.3 s. The WebGPU entry still pays for the shared humanoid art before it can draw the viewer. The immediate-click wait on the throttled link was 26.4 s. The follow-ups cover [prioritizing the viewer's figure](https://github.com/moenarch-games/mmorpg/issues/1481), [streaming static art](https://github.com/moenarch-games/mmorpg/issues/1480) and [the selection stage](https://github.com/moenarch-games/mmorpg/issues/1484). These measurements cover the Outpost on Chromium. Saved non-spawn entry, changes of selection during warm-up, and other browsers were outside this run.
 
+### Selected character art on WebGPU (#1481)
+
+Cold single visits in Chromium on the RTX 3060 Ti, using the same production-build server and immediate-click Warden at the Outpost as #1470. The throttled server caps total transfers at 20 Mbit/s. Main was `ab98179c`, measured against implementation commit `44271778`. Seconds run from navigation unless the row starts at the click.
+
+| Measurement | Main, fast | Viewer first, fast | Main, 20 Mbit/s | Viewer first, 20 Mbit/s |
+| --- | ---: | ---: | ---: | ---: |
+| Enter World enabled | 9.2 s | 11.3 s | 62.3 s | 62.6 s |
+| Click to visible world | 13.31 s | 9.83 s | 26.59 s | 5.98 s |
+| Navigation to visible world | 22.6 s | 21.2 s | 88.9 s | 68.6 s |
+| Art transferred when the Outpost settled | 152.1 MB | 140.7 MB | 152.1 MB | 140.7 MB |
+| Longest main-thread task between click and world | 2.11 s | 3.34 s | 1.99 s | 2.40 s |
+
+The selected Warden asked for **19,418,875 bytes across 89 files** on both links. These are WebGPU’s original file sizes. The transfer row counts actual bytes served to the entire page, including its three.js character screen and reuse from the service worker. Other units still had 16 and 19 outstanding pieces of art at entry on the fast and throttled visits, respectively. All settled. The longest selected wardrobe decode slice measured 169 ms fast and 141 ms throttled. Long tasks for the static scene and upload remain visible in the whole-entry measurement.
+
+A sampled Chromium main-thread profile of immediate entry attributed 3.13 s inclusive to KTX2-to-PNG conversion on main and 1.11 s after the change. Resident dressing fell from 2.62 s to 0.51 s. Static textures still use the main thread. The WebGPU page now runs the same native conversion for requested character textures in a worker. It prepares the selected body, each garment mesh and each texture family in separate animation frames. Local warm-up reads the stored world and character into a disposable host and passes its player-scoped projection to the renderer. A separate picker run switched from the male Warden to a female Ranger while the Warden was still loading. The Ranger warm-up completed, then entered with 683 scene draws and zero page errors. The local-host projection test covers saved position, facing, class, hair and checkpoint tick. Online entry first learns the viewer’s authoritative location and gear when the host sends its projection.
+
 ### Where a WebGPU frame goes in the module (#1461)
 
 A CPU profile of steady frames in play at the entry (8 s, about 480 frames, 200 µs samples, Chromium 159, RTX 3060 Ti, 681 main and 1 644 shadow draws, 2026-12-02), inclusive main-thread milliseconds a frame:

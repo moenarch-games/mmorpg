@@ -3,6 +3,7 @@ import { ingestedProjection, type ProjectionView } from "../replication";
 import type { GraphicsPreferences } from "../settings/preferences";
 
 import type { WorldRenderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js";
+import { UnitTextures } from "./unit-textures";
 import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
@@ -42,7 +43,7 @@ export type GpuWorldReport = {
   entry: {
     sceneryMs: number; sceneMs: number; presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;
     /** `state`: 0 none, 1 running, 2 done, 3 ended by entering first. */
-    warm: { state: number; ms: number; longestMs: number; pieces: number };
+    warm: { state: number; ms: number; longestMs: number; viewerDecodeMs: number; pieces: number };
   };
 };
 
@@ -74,12 +75,13 @@ export class GpuWorld {
   #renderer: Renderer;
   #canvas: HTMLCanvasElement;
   readonly #art: GpuArt;
+  #textures: UnitTextures | null = null;
   /** The timer that takes up the unit art the module asks for; started with the first warm-up or projection. */
   #artPoll: ReturnType<typeof setInterval> | null = null;
   /** The last projection pushed, by identity: a paused source hands the same one over every frame. */
   #pushed: ProjectionView | null = null;
   /** A warm-up was asked of this renderer. */
-  #warmed = false;
+  #warmed: { key: string } | null = null;
   /** The interaction the renderer was last told. */
   #lootWindow = false;
   #npc: number | null = null;
@@ -122,7 +124,15 @@ export class GpuWorld {
     await module.default();
     const canvas = GpuWorld.#canvasBehind(before);
     try {
-      return new GpuWorld(module, await module.WorldRenderer.start(canvas), canvas, base);
+      const world = new GpuWorld(module, await module.WorldRenderer.start(canvas), canvas, base);
+      try {
+        const textures = new UnitTextures(module.compiledModule());
+        world.#textures = textures;
+        world.#art.convertTexture = (bytes) => textures.convert(bytes);
+      } catch {
+        // Worker creation can be restricted by the browser. The ordinary importer handles KTX2.
+      }
+      return world;
     } catch (error) {
       canvas.remove();
       throw error;
@@ -170,28 +180,37 @@ export class GpuWorld {
     return built;
   }
 
-  /**
-   * Prepares zone `zone` for a character of `classId` and `sex` (their wire codes) while the character screen still
-   * shows (#1455): once the bundle files are handed over, the module builds the zone's scene and decodes and uploads
-   * what a new character of that class sees at its spawn, one piece per idle moment and then a slice per animation
-   * frame, so Enter World waits for little of it. Entering first simply ends it. Once per renderer.
-   */
-  warm(zone: number, classId: number, sex: number): void {
-    if (this.#warmed) { return; }
-    this.#warmed = true;
+  /** Request the selection's own art immediately. Prepare its scene once the static files arrive. */
+  warm(key: string, headwear: string, projection: () => Uint8Array): void {
+    if (this.#warmed?.key === key) { return; }
+    const selection = { key };
+    this.#warmed = selection;
     this.#watchArt();
     const renderer = this.#renderer;
+    try {
+      this.#art.drop();
+      this.setHeadwear(headwear);
+      renderer.warm(projection());
+      this.#art.collect(true);
+    } catch (error) {
+      console.warn("The selected character's entry could not be prepared.", error);
+      return;
+    }
     void this.bundles.then(() => {
-      renderer.warm(zone, classId, sex);
       const piece = (): void => {
         try {
-          if (renderer === this.#renderer && renderer.warmStep()) { whenIdle(piece); }
+          if (selection === this.#warmed && renderer === this.#renderer && renderer.warmStep()) { whenIdle(piece); }
         } catch (error) {
           console.warn("The WebGPU world could not prepare the zone ahead of entry; entering prepares it.", error);
         }
       };
       whenIdle(piece);
     }, () => undefined);
+  }
+
+  /** The selection switched to a source whose entry is unknown until it sends a projection. */
+  cancelWarm(): void {
+    if (this.#warmed && this.#pushed === null) { this.leave(); }
   }
 
   /** The source restored its connection: the next projections do not blend with the old ones. */
@@ -209,6 +228,7 @@ export class GpuWorld {
 
   /** The next zone's presentation starts without a projection or an interaction. */
   #forget(): void {
+    this.#warmed = null;
     this.#pushed = null;
     this.#lootWindow = false;
     this.#npc = null;
@@ -306,6 +326,7 @@ export class GpuWorld {
     if (this.#artPoll !== null) { clearInterval(this.#artPoll); }
     this.#artPoll = null;
     this.#art.stop();
+    this.#textures?.stop();
     this.#renderer.stop();
     this.#renderer.free();
     this.#canvas.remove();

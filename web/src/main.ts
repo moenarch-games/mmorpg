@@ -57,7 +57,7 @@ import {
 } from "./character-roster";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, appearanceFromSave, creatorModel, type CreatorModel, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizeAppearance, customizePhysique, entryPreview, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabDefinitions, appearanceFromSave, creatorModel, type CreatorModel, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizeAppearance, customizePhysique, entryPreview, entryProjection, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { loadPendingPhysique, neutralPhysique, PhysiqueEditor, physiqueLook, savePendingPhysique, type PhysiqueModel } from "./physique";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -1225,8 +1225,9 @@ function updateEntryButton(): void {
     // The local zone's terrain physics, so joining it does not prepare that on the way in (#855).
     if (world && chosenWorld() === world) { prewarmLocalZone(); }
     // The WebGPU world prepares its zone from here on, too (#1455).
-    graphics.entryReady();
+
   }
+  if (worldView.gpuDrawn && !joining && !preparingWorld) { graphics.entryReady(); }
   prebuildEntry();
   let entryLabel = "Enter World";
   if (arenaEntry.selected) { entryLabel = practiceWorld ? "Start practice" : "Join Battle Royale"; }
@@ -2985,7 +2986,17 @@ const graphics = new GraphicsSession({
   worldView,
   webgl2Only: scenario !== null,
   current: () => ({ world: activeWorld ?? practiceWorld?.world ?? arenaWorld?.world ?? world, entered: activeWorld !== null }),
-  expectedEntry: () => ({ zone: presentedZone, ...classChoiceCodes(selectedCharacter()) }),
+  expectedEntry: () => {
+    const characters = localCharacters;
+    if (!world || chosenWorld() !== world || !characters || !selectedEntry()) { return null; }
+    const character = selectedCharacter();
+    const choice = classChoiceCodes(character);
+    const saved = savedAppearance(character);
+    const pending = pendingPhysique(character.id);
+    const key = JSON.stringify([character.id, choice, characterAppearance.hat, saved, pending]);
+    return { key, headwear: characterAppearance.hat, projection: () => entryProjection(characters, character.id, choice.classId, choice.sex,
+      saved ? lookBytes(saved, pending) ?? undefined : undefined, pending ? Uint16Array.from(pending) : undefined) };
+  },
   input: worldInput,
   changed: updateEntryButton,
 }, window.location.search);

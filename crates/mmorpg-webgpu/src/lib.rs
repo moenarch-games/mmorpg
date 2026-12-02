@@ -20,6 +20,20 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsError::new(&error.to_string()).into()
 }
 
+/// The compiled module a unit-texture worker can instantiate without fetching it again.
+#[wasm_bindgen(js_name = compiledModule)]
+#[must_use]
+pub fn compiled_module() -> JsValue {
+    wasm_bindgen::module()
+}
+
+/// Transcode a fetched unit texture for the glTF importer off the page thread.
+#[wasm_bindgen(js_name = unitTexturePng)]
+#[must_use]
+pub fn unit_texture_png(bytes: &[u8]) -> Vec<u8> {
+    mmorpg_client::presentation::ktx2_png(bytes)
+}
+
 /// Every bundle file the presentation reads, as its path under the site's root.
 #[wasm_bindgen(js_name = bundlePaths)]
 #[must_use]
@@ -164,13 +178,12 @@ impl WorldRenderer {
         Ok(built)
     }
 
-    /// Starts preparing zone `zone` for a character of `class` and `sex` (their wire codes)
-    /// while the page still shows its character screen (#1455): the scene, the figures and
-    /// the uploads entering would otherwise wait for. The page then calls [`Self::warm_step`]
-    /// between its own frames; the animation frames do the rest. Once per page.
-    pub fn warm(&self, zone: u32, class: u8, sex: u8) {
+    /// Prepares the selected character's scoped preview, asking for its worn art immediately.
+    pub fn warm(&self, projection: &[u8]) -> Result<(), JsValue> {
+        let snapshot = mmorpg_protocol::decode_complete_snapshot(projection).map_err(js_error)?;
         self.running
-            .with(|world, _| world.warm(mmorpg_core::ZoneId::new(zone), class, sex));
+            .with(|world, _| world.warm(snapshot))
+            .map_err(js_error)
     }
 
     /// Runs one piece of the warm-up, which may block for a second or two. Resolves to whether
@@ -317,7 +330,7 @@ impl WorldRenderer {
                     "uploadBuildMs": status.entry.upload_build_ms,
                     "uploadMs": status.entry.upload_ms,
                     "uploadFrames": status.entry.upload_frames,
-                    "warm": { "state": status.warm.state, "ms": status.warm.ms, "longestMs": status.warm.longest_ms, "pieces": status.warm.pieces },
+                    "warm": { "state": status.warm.state, "ms": status.warm.ms, "longestMs": status.warm.longest_ms, "viewerDecodeMs": status.warm.viewer_decode_ms, "pieces": status.warm.pieces },
                 },
                 "frameErrors": status.frame_errors,
                 "lastFrameError": status.last_frame_error,

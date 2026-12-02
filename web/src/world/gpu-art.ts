@@ -4,7 +4,7 @@
  * garment, a beast) is fetched only once the module asks for it, which it does when a projection shows that unit; until
  * its files arrive the module does not draw the unit. Nothing else is fetched, so a visit downloads what it showed.
  *
- * A file is requested once. Requests run a few at a time, essential ones first, then asked ones in the order asked. An
+ * Requests for the selected viewer share the fetch slots with essential files. Other units follow both groups. An
  * asked file that could not be fetched is handed back to the module after a growing delay, so it asks again while its
  * unit is still shown; requests not started when their zone is left are handed back at once.
  */
@@ -21,15 +21,17 @@ export type ArtModule = {
 /**
  * How far the art is. `loaded` of `total` essential files are handed over, and `failed` names the first that could not
  * be fetched. Of the files the module asked for, `asked` were taken up, `arrived` handed over and `unavailable` given
- * back at least once. `bytes` counts every file handed over, `essentialBytes` the essential ones among them.
+ * back at least once. `bytes` counts every file handed over, `essentialBytes` those of the static world, and `viewerBytes` the original bytes of the selected viewer’s requests.
  */
 export type ArtProgress = {
   loaded: number; total: number; bytes: number; failed: string | null;
-  essentialBytes: number; asked: number; arrived: number; unavailable: number;
+  essentialBytes: number; viewerBytes: number; asked: number; arrived: number; unavailable: number;
 };
 
 /** Files fetched at once; the browser queues the rest of a host's requests anyway. */
 const FETCHES = 8;
+/** Keep capacity for static art even when the viewer’s requests stall. */
+const VIEWER_FETCHES_DURING_ENTRY = FETCHES / 2;
 /** Tries per file: a dropped connection is retried, a missing file is not. */
 const FETCH_TRIES = 3;
 /** The first wait before an asked file that failed may be asked for again, doubling to the longest. */
@@ -62,7 +64,10 @@ export class GpuArt {
   readonly #essential: string[];
   /** Asked files not requested yet, in the order asked. */
   #asked: string[] = [];
+  readonly #viewer: string[] = [];
   #inFlight = 0;
+  #viewerInFlight = 0;
+  convertTexture?: (bytes: Uint8Array) => Promise<Uint8Array>;
   /** How often each asked file failed: its next wait doubles. */
   readonly #failures = new Map<string, number>();
   #progress: ArtProgress;
@@ -86,7 +91,7 @@ export class GpuArt {
     this.#fetch = fetchOne;
     this.#later = later;
     this.#essential = [...module.essentialBundlePaths()];
-    this.#progress = { loaded: 0, total: this.#essential.length, bytes: 0, failed: null, essentialBytes: 0, asked: 0, arrived: 0, unavailable: 0 };
+    this.#progress = { loaded: 0, total: this.#essential.length, bytes: 0, failed: null, essentialBytes: 0, viewerBytes: 0, asked: 0, arrived: 0, unavailable: 0 };
     this.essential = new Promise<void>((resolve, reject) => { this.#settle = { resolve, reject }; });
     // Awaited where a world is entered; a failure before that must not be an unhandled rejection.
     this.essential.catch(() => undefined);
@@ -103,40 +108,48 @@ export class GpuArt {
   }
 
   /** Takes up the files the module asked for since the last call; cheap when it asked for none. */
-  collect(): void {
+  collect(viewer = false): void {
     if (this.#stopped || !this.#module.bundleFilesWanted()) { return; }
     const wanted = this.#module.wantedBundleFiles();
     this.#progress.asked += wanted.length;
-    this.#asked.push(...wanted);
+    (viewer ? this.#viewer : this.#asked).push(...wanted);
     this.#pump();
   }
 
   /** The zone the asked files were for was left: those not requested yet are handed back, to be asked for again if shown again. */
   drop(): void {
-    for (const path of this.#asked.splice(0)) { this.#module.bundleFileUnavailable(path); }
+    const pending = this.#module.bundleFilesWanted() ? this.#module.wantedBundleFiles() : [];
+    for (const path of [...pending, ...this.#viewer.splice(0), ...this.#asked.splice(0)]) {
+      this.#module.bundleFileUnavailable(path);
+    }
   }
 
   /** Requests nothing further; requests under way finish and are handed over. */
   stop(): void {
     this.#stopped = true;
+    this.#viewer.length = 0;
     this.#asked = [];
     this.#essential.length = 0;
   }
 
   #pump(): void {
     while (!this.#stopped && this.#inFlight < FETCHES) {
-      const essential = this.#progress.failed === null && this.#essential.length > 0;
-      const path = essential ? this.#essential.shift() : this.#asked.shift();
+      const viewer = this.#viewer.length > 0 && (this.#essential.length === 0 || this.#viewerInFlight < VIEWER_FETCHES_DURING_ENTRY);
+      const essential = !viewer && this.#progress.failed === null && this.#essential.length > 0;
+      const path = viewer ? this.#viewer.shift() : essential ? this.#essential.shift() : this.#asked.shift();
       if (path === undefined) { return; }
       this.#inFlight += 1;
-      void this.#request(path, essential);
+      if (viewer) { this.#viewerInFlight += 1; }
+      void this.#request(path, essential, viewer);
     }
   }
 
-  async #request(path: string, essential: boolean): Promise<void> {
+  async #request(path: string, essential: boolean, viewer: boolean): Promise<void> {
     try {
       const bytes = await this.#fetch(`${this.#base}${path}`);
-      this.#module.provideBundleFile(path, bytes);
+      const image = !essential && path.startsWith("characters/") && path.endsWith(".ktx2") && this.convertTexture
+        ? await this.convertTexture(bytes) : bytes;
+      this.#module.provideBundleFile(path, image);
       this.#progress.bytes += bytes.byteLength;
       if (essential) {
         this.#progress.loaded += 1;
@@ -144,6 +157,7 @@ export class GpuArt {
         if (this.#progress.loaded === this.#progress.total) { this.#settle?.resolve(); }
       } else {
         this.#progress.arrived += 1;
+        if (viewer) { this.#progress.viewerBytes += bytes.byteLength; }
         this.#failures.delete(path);
       }
     } catch (error) {
@@ -161,6 +175,7 @@ export class GpuArt {
       }
     } finally {
       this.#inFlight -= 1;
+      if (viewer) { this.#viewerInFlight -= 1; }
     }
     this.#onProgress?.();
     this.#pump();
