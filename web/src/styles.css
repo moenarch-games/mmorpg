@@ -1166,3 +1166,57 @@ kbd {
 }
 .pie-wheel-sector[data-empty] { opacity: 0.4; }
 .pie-wheel-sector.lit { color: #ffb24a; background: rgb(255 178 74 / 22%); font-size: 0.92rem; }
+
+/* The world on WebGPU (#1382): its own canvas behind the page's, which stays on top for the pointer and goes
+   see-through while the WebGPU world draws. */
+.world-gpu {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.world-gpu[hidden] { display: none; }
+
+#world.world--over-gpu { opacity: 0; }
+
+/* What the graphics session says: a status line, or a dialog with its answers (#1382). */
+.graphics-notice {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  top: 1.25rem;
+  transform: translateX(-50%);
+  max-width: min(40rem, calc(100vw - 2rem));
+  padding: .75rem 1rem;
+  border: 1px solid var(--panel-border);
+  border-radius: .5rem;
+  background: var(--panel);
+  color: var(--ui-color-text);
+  font: inherit;
+  box-shadow: 0 .5rem 1.5rem #0009;
+}
+
+.graphics-notice[hidden] { display: none; }
+
+.graphics-notice-text { margin: 0; }
+
+.graphics-notice-actions {
+  display: flex;
+  gap: .5rem;
+  margin-top: .6rem;
+}
+
+.graphics-notice-actions:empty { display: none; }
+
+.graphics-notice-actions button {
+  padding: .35rem .8rem;
+  border: 1px solid currentColor;
+  border-radius: .35rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

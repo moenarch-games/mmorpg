@@ -1,6 +1,6 @@
 /**
- * Builds `mmorpg-wasm` for the browser and generates its wasm-bindgen bindings
- * into the ignored `web/src/generated/mmorpg-wasm` directory.
+ * Builds `mmorpg-wasm` and `mmorpg-webgpu` for the browser and generates their wasm-bindgen bindings
+ * into the ignored `web/src/generated/<crate>` directories.
  *
  * Prerequisites: the `wasm32-unknown-unknown` target (installed through
  * `rust-toolchain.toml`). The matching wasm-bindgen CLI is selected from PATH
@@ -15,7 +15,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CRATE = "mmorpg-wasm";
-const ARTIFACT = "mmorpg_wasm";
+const WEBGPU_CRATE = "mmorpg-webgpu";
 const TARGET = "wasm32-unknown-unknown";
 const CARGO_BUILD_TIMEOUT_MS = 20 * 60 * 1000;
 const TOOL_TIMEOUT_MS = 2 * 60 * 1000;
@@ -116,33 +116,50 @@ function removeGenerated(path: string): void {
   rmSync(path, { recursive: true, force: true });
 }
 
-/** Builds the release WASM module and returns the generated bindings directory. */
-export function buildWasm(): string {
+/** Builds the release WASM module of `crate` and returns its generated bindings directory. */
+function buildModule(crate: string): string {
+  const artifact = crate.replaceAll("-", "_");
+  const generated = join(generatedRoot, crate);
   const expected = lockedWasmBindgenVersion(readFileSync(join(repoRoot, "Cargo.lock"), "utf8"));
   const targetDirectory = cargoTargetDirectory();
   const bindgenCli = matchingCli(expected, targetDirectory);
-  run("cargo", ["build", "--profile", "wasm-release", "--locked", "--target", TARGET, "-p", CRATE], CARGO_BUILD_TIMEOUT_MS);
-  const wasm = join(targetDirectory, TARGET, "wasm-release", `${ARTIFACT}.wasm`);
+  run("cargo", ["build", "--profile", "wasm-release", "--locked", "--target", TARGET, "-p", crate], CARGO_BUILD_TIMEOUT_MS);
+  const wasm = join(targetDirectory, TARGET, "wasm-release", `${artifact}.wasm`);
   if (!existsSync(wasm)) {
     throw new Error(`cargo did not produce ${wasm}.`);
   }
   mkdirSync(generatedRoot, { recursive: true });
-  const staging = join(generatedRoot, `.mmorpg-wasm-${process.pid}`);
+  const staging = join(generatedRoot, `.${crate}-${process.pid}`);
   removeGenerated(staging);
   try {
-    run(bindgenCli, ["--target", "web", "--out-name", ARTIFACT, "--out-dir", staging, wasm], TOOL_TIMEOUT_MS);
-    removeGenerated(generatedDirectory);
-    renameSync(staging, generatedDirectory);
+    run(bindgenCli, ["--target", "web", "--out-name", artifact, "--out-dir", staging, wasm], TOOL_TIMEOUT_MS);
+    removeGenerated(generated);
+    renameSync(staging, generated);
   } finally {
     removeGenerated(staging);
   }
-  return generatedDirectory;
+  return generated;
+}
+
+/** Builds `mmorpg-wasm`, the module every page and test needs, and returns its bindings directory. */
+export function buildWasm(): string {
+  return buildModule(CRATE);
+}
+
+/**
+ * Builds `mmorpg-webgpu` (#1382), the world on WebGPU the page loads only when it selected that backend, and returns its
+ * bindings directory. Its bundle files are fetched from the site at run time, but the build still lists them, so
+ * `scripts/fetch-bundles.sh` comes first.
+ */
+export function buildWebGpu(): string {
+  return buildModule(WEBGPU_CRATE);
 }
 
 if (import.meta.main) {
   try {
-    const directory = buildWasm();
-    console.log(`Generated ${relative(webRoot, directory)}`);
+    for (const directory of [buildWasm(), buildWebGpu()]) {
+      console.log(`Generated ${relative(webRoot, directory)}`);
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

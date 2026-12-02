@@ -1,0 +1,235 @@
+//! The browser page's WebGPU world (#1382): `mmorpg_client::graphics::page` exported to `web/`.
+//! The page loads this module only when it selected the WebGPU backend, fetches the bundle files
+//! the presentation reads ([`bundle_paths`], [`provide_bundle_file`]) and then starts a
+//! [`WorldRenderer`] on its canvas. It owns no rules: the page's zone source stays the only
+//! authority it draws from, and every projection arrives as the bytes that source decoded.
+#![cfg(target_arch = "wasm32")]
+
+use mmorpg_client::{
+    bundled,
+    camera::CameraView,
+    graphics::page::{self, PageStatus, Running},
+    picking::Picked,
+};
+use mmorpg_core::EntityRef;
+use wasm_bindgen::prelude::*;
+
+fn js_error(error: impl std::fmt::Display) -> JsValue {
+    JsError::new(&error.to_string()).into()
+}
+
+/// Every bundle file the presentation reads, as its path under the site's root.
+#[wasm_bindgen(js_name = bundlePaths)]
+#[must_use]
+pub fn bundle_paths() -> Vec<String> {
+    bundled::site_paths()
+        .iter()
+        .map(|path| (*path).to_owned())
+        .collect()
+}
+
+/// Hands over the fetched bytes of one of [`bundle_paths`].
+#[wasm_bindgen(js_name = provideBundleFile)]
+pub fn provide_bundle_file(path: &str, bytes: Vec<u8>) {
+    bundled::provide(path, bytes);
+}
+
+/// How many of [`bundle_paths`] are not handed over yet; a world may be entered at zero.
+#[wasm_bindgen(js_name = missingBundleFiles)]
+#[must_use]
+pub fn missing_bundle_files() -> usize {
+    bundled::missing().len()
+}
+
+/// Whether this build presents the world of content `revision`: Greyhaven Vale's, as this build
+/// carries it. The page draws any other world (the arena, a scenario) with its WebGL 2 client.
+#[wasm_bindgen(js_name = carriesContent)]
+#[must_use]
+pub fn carries_content(revision: u64) -> bool {
+    mmorpg_core::greyhaven_vale::content().revision() == revision
+}
+
+/// What [`WorldRenderer::frame`] reports.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorldState {
+    /// No zone is entered: the canvas is clear.
+    Empty = 0,
+    /// The entered zone's static world is uploading; the canvas is clear.
+    Uploading = 1,
+    /// The zone is drawn.
+    Drawing = 2,
+    /// The device is lost and the next one is being created.
+    Recovering = 3,
+    /// No further device could be created: the page must fall back.
+    Failed = 4,
+}
+
+fn state(status: &PageStatus, entered: bool) -> WorldState {
+    if status.failed.is_some() {
+        WorldState::Failed
+    } else if status.lost.is_some() {
+        WorldState::Recovering
+    } else if !entered {
+        WorldState::Empty
+    } else if status.resident {
+        WorldState::Drawing
+    } else {
+        WorldState::Uploading
+    }
+}
+
+/// The page's world on one canvas.
+#[wasm_bindgen]
+pub struct WorldRenderer {
+    running: Running,
+    entered: bool,
+}
+
+#[wasm_bindgen]
+impl WorldRenderer {
+    /// Creates the WebGPU device on `canvas` and starts the frame loop, drawing nothing yet.
+    /// Rejects when the browser has no usable adapter, device or canvas surface, so the page's
+    /// backend selection falls through to WebGL 2.
+    pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<WorldRenderer, JsValue> {
+        std::panic::set_hook(Box::new(|info| {
+            web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
+        }));
+        let running = page::start(canvas).await.map_err(js_error)?;
+        Ok(Self {
+            running,
+            entered: false,
+        })
+    }
+
+    /// Presents a projection the page's zone source decoded, as `mmorpg_protocol` encodes one.
+    /// The first of a zone builds that zone's scene, which takes seconds; resolves to
+    /// whether it did. Throws for content this build does not carry, leaving the world as it was.
+    pub fn push(&mut self, projection: &[u8]) -> Result<bool, JsValue> {
+        let snapshot = mmorpg_protocol::decode_complete_snapshot(projection).map_err(js_error)?;
+        let built = self
+            .running
+            .with(|world, _| world.push(snapshot))
+            .map_err(js_error)?;
+        self.entered = true;
+        Ok(built)
+    }
+
+    /// The zone source restored its connection: later projections do not blend with old ones.
+    pub fn reset(&self) {
+        self.running.with(|world, _| world.reset());
+    }
+
+    /// Leaves the zone; the canvas clears.
+    pub fn leave(&mut self) {
+        self.entered = false;
+        self.running.with(|world, _| world.leave());
+    }
+
+    /// The camera the next animation frame draws from (metres, degrees), and what the last one
+    /// did.
+    #[allow(clippy::too_many_arguments)]
+    pub fn frame(
+        &self,
+        eye_x: f32,
+        eye_y: f32,
+        eye_z: f32,
+        target_x: f32,
+        target_y: f32,
+        target_z: f32,
+        field_of_view_degrees: f32,
+    ) -> WorldState {
+        self.running.with(|world, _| {
+            world.set_view(CameraView {
+                field_of_view_degrees,
+                eye: [eye_x, eye_y, eye_z],
+                target: [target_x, target_y, target_z],
+            });
+            state(world.status(), self.entered)
+        })
+    }
+
+    #[wasm_bindgen(js_name = setReducedMotion)]
+    pub fn set_reduced_motion(&self, reduced: bool) {
+        self.running
+            .with(|world, _| world.set_reduced_motion(reduced));
+    }
+
+    /// The viewer's headwear style as the page's look names it (`wayfarer-hood`, `class`);
+    /// `undefined` wears none. Throws for a style the presentation does not know, keeping
+    /// what the viewer wore.
+    #[wasm_bindgen(js_name = setHeadwear)]
+    pub fn set_headwear(&self, headwear: Option<String>) -> Result<(), JsValue> {
+        self.running
+            .with(|world, _| world.set_headwear(headwear))
+            .map_err(js_error)
+    }
+
+    /// The open loot window and the NPC the viewer talks to, which their units turn to.
+    #[wasm_bindgen(js_name = setInteraction)]
+    pub fn set_interaction(&self, loot_window: bool, npc: Option<u32>) {
+        self.running
+            .with(|world, _| world.set_interaction(loot_window, npc));
+    }
+
+    /// The unit or door under a canvas point (physical pixels from the top left) in the last
+    /// drawn frame, as the page keys them (`creature:108`, `door:3`); `undefined` over none.
+    pub fn pick(&self, x: f64, y: f64, pixel_ratio: f64) -> Result<Option<String>, JsValue> {
+        let picked = self
+            .running
+            .with(|world, _| world.pick([x, y], pixel_ratio))
+            .map_err(js_error)?;
+        Ok(picked.map(|picked| match picked {
+            Picked::Unit(EntityRef::Player(id)) => format!("player:{id}"),
+            Picked::Unit(EntityRef::Creature(id)) => format!("creature:{}", id.get()),
+            Picked::Unit(EntityRef::Npc(id)) => format!("npc:{}", id.get()),
+            Picked::Unit(EntityRef::Minion(id)) => format!("minion:{}", id.get()),
+            Picked::Door(id) => format!("door:{}", id.get()),
+        }))
+    }
+
+    /// Which device the loop is on: 1 for the first, one more after each loss.
+    #[must_use]
+    pub fn generation(&self) -> u32 {
+        self.running.generation()
+    }
+
+    /// The renderer's counters as JSON, for the debug overlay and acceptance scripts; never a
+    /// frame's hot path.
+    #[must_use]
+    pub fn report(&self) -> String {
+        self.running.with(|world, live| {
+            let status = world.status();
+            let (gpu_errors, last_gpu_error) = live.map_or((0, None), |(gpu, _)| gpu.errors());
+            serde_json::json!({
+                "state": state(status, self.entered) as u8,
+                "generation": status.generation,
+                "frames": status.frames,
+                "draws": status.draws,
+                "shadowDraws": status.shadow_draws,
+                "triangles": status.triangles,
+                "shadowTriangles": status.shadow_triangles,
+                "buildMs": status.build_ms,
+                "renderMs": status.render_ms,
+                "frameErrors": status.frame_errors,
+                "lastFrameError": status.last_frame_error,
+                "gpuErrors": gpu_errors,
+                "lastGpuError": last_gpu_error,
+                "lost": status.lost,
+                "failed": status.failed,
+            })
+            .to_string()
+        })
+    }
+
+    /// Loses the device as a GPU reset would, for acceptance of the recovery.
+    #[wasm_bindgen(js_name = loseDevice)]
+    pub fn lose_device(&self) {
+        page::lose_device(&self.running);
+    }
+
+    /// Stops the loop and releases the device; the canvas keeps its last frame.
+    pub fn stop(&self) {
+        self.running.stop();
+    }
+}

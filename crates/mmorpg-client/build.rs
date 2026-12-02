@@ -75,16 +75,35 @@ const EMBED_BUNDLES: &str = "MMORPG_EMBED_BUNDLES";
 /// [`EMBED_BUNDLES`] is `1`. Dev and test builds otherwise read the files from `web/public/` on
 /// first use: every client test binary embedding the bundles made the debug build tens of GB.
 fn embed() -> bool {
-    env::var("PROFILE").as_deref() == Ok("release")
-        || env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
-        || env::var(EMBED_BUNDLES).as_deref() == Ok("1")
+    !provided()
+        && (env::var("PROFILE").as_deref() == Ok("release")
+            || env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
+            || env::var(EMBED_BUNDLES).as_deref() == Ok("1"))
 }
+
+/// Whether the page hands the bundle files over (#1382): the browser's WebGPU renderer
+/// (`mmorpg-webgpu`, the `fetched-bundles` feature on wasm32) fetches them from the site, where
+/// the three.js client already reads them, instead of carrying 340 MB in its module.
+/// [`EMBED_BUNDLES`] still embeds them.
+fn provided() -> bool {
+    env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
+        && env::var_os("CARGO_FEATURE_FETCHED_BUNDLES").is_some()
+        && env::var(EMBED_BUNDLES).as_deref() != Ok("1")
+}
+
+/// The site paths (under `web/public/`) of every bundle file [`write`] listed, for
+/// `bundle_urls.rs`.
+static SITE_PATHS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 fn main() {
     println!("cargo:rerun-if-env-changed={EMBED_BUNDLES}");
     println!("cargo::rustc-check-cfg=cfg(mmorpg_embedded_bundles)");
+    println!("cargo::rustc-check-cfg=cfg(mmorpg_provided_bundles)");
     if embed() {
         println!("cargo:rustc-cfg=mmorpg_embedded_bundles");
+    }
+    if provided() {
+        println!("cargo:rustc-cfg=mmorpg_provided_bundles");
     }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let art = manifest_dir.join("../../web/assets/warden-icons");
@@ -313,6 +332,22 @@ fn main() {
     // Greyhaven's ground layer materials (#525).
     let terrain = manifest_dir.join("../../web/public/scenery/greyhaven.terrain");
     static_bundle("terrain_bundle.rs", &terrain, None, false);
+    write_site_paths();
+}
+
+/// Writes `OUT_DIR/bundle_urls.rs`: every site path [`write`] listed, once each, for the page to
+/// fetch when the files are [`provided`]; empty otherwise.
+fn write_site_paths() {
+    let mut paths = std::mem::take(&mut *SITE_PATHS.lock().expect("one thread"));
+    paths.sort();
+    paths.dedup();
+    let mut code = String::from("pub const SITE_PATHS: &[&str] = &[\n");
+    for path in &paths {
+        code.push_str(&format!("    {path:?},\n"));
+    }
+    code.push_str("];\n");
+    let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it")).join("bundle_urls.rs");
+    fs::write(out, code).expect("OUT_DIR is writable");
 }
 
 /// Every ordinary placed kit of `mmorpg-presentation`'s `placed-kits.json` (#683), embedded as
@@ -766,6 +801,11 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>) {
     files.sort();
     files.dedup();
     let embed = embed();
+    let provided = provided();
+    let public = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../web/public")
+        .canonicalize()
+        .expect("web/public exists");
     code.push_str(if embed {
         "const FILES: crate::bundled::Files = &[\n"
     } else {
@@ -773,12 +813,21 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>) {
          const PATHS: &[(&str, &str)] = &[\n"
     });
     for file in &files {
-        let absolute = bundle.join(file).canonicalize().unwrap_or_else(|error| {
+        let path = bundle.join(file).canonicalize().unwrap_or_else(|error| {
             panic!("bundle file {file} is missing ({error}); run scripts/fetch-bundles.sh")
         });
-        let absolute = absolute.display().to_string();
+        let absolute = path.display().to_string();
         code.push_str(&if embed {
             format!("    ({file:?}, include_bytes!({absolute:?})),\n")
+        } else if provided {
+            let site = path
+                .strip_prefix(&public)
+                .unwrap_or_else(|_| panic!("bundle file {absolute} is outside web/public"))
+                .to_str()
+                .expect("bundle paths are UTF-8")
+                .replace('\\', "/");
+            SITE_PATHS.lock().expect("one thread").push(site.clone());
+            format!("    ({file:?}, {site:?}),\n")
         } else {
             format!("    ({file:?}, {absolute:?}),\n")
         });
@@ -787,6 +836,9 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>) {
     code.push_str(if embed {
         "/// Every bundle file by its bundle path, embedded.\n\
          pub fn files() -> crate::bundled::Files {\n    FILES\n}\n"
+    } else if provided {
+        "/// Every bundle file by its bundle path, as the page handed them over.\n\
+         pub fn files() -> crate::bundled::Files {\n    FILES.get_or_init(|| crate::bundled::provided(PATHS))\n}\n"
     } else {
         "/// Every bundle file by its bundle path, read from `web/public/` on the first call.\n\
          pub fn files() -> crate::bundled::Files {\n    FILES.get_or_init(|| crate::bundled::read(PATHS))\n}\n"

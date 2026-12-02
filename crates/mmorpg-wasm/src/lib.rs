@@ -1537,6 +1537,17 @@ impl ProjectionStore {
         mmorpg_protocol::encode_acknowledged_command(self.0.revisions(), command)
     }
 
+    /// The decoded projection `id` as one complete encoded projection, for the WebGPU world
+    /// (`mmorpg-webgpu`, #1382), which is another module and so cannot read this store;
+    /// `undefined` once the store no longer retains it.
+    pub fn encoded(&self, id: u32) -> Result<Option<Vec<u8>>, JsError> {
+        self.0
+            .get(id)
+            .map(|snapshot| mmorpg_protocol::encode_complete_snapshot(&snapshot))
+            .transpose()
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The store's work so far: `[projections, decodes, boundary bytes, sheet views]`.
     #[must_use]
     pub fn work(&self) -> Vec<f64> {

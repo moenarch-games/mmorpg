@@ -65,6 +65,15 @@ earcut = "=0.4.11"
 # meshoptimizer's decoders in Rust: the C++ library does not build for wasm32-unknown-unknown.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 meshopt-rs = { version = "=0.1.2", features = ["experimental"] }
+# render-engine's browser adapter (#1382): the WebGPU device, the canvas surface, the frame loop
+# and device-loss recovery the page's world runs on (`graphics::page`).
+render-engine-web = { git = "https://github.com/moritzbrantner/render-engine.git", branch = "main" }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+
+[features]
+# On wasm32 the page hands the bundle files over instead of the module embedding them (#1382,
+# `bundled::provide`); `mmorpg-webgpu` turns it on. No effect on other targets.
+fetched-bundles = []
 
 [build-dependencies]
 sha2 = "=0.11.1"

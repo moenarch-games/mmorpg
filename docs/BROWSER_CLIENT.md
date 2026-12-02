@@ -55,6 +55,32 @@ The **action bar** (bottom centre) shows the class kit with keybinds and glyph i
 - Ambient and directional lighting follow a cosmetic twenty-minute noon/dusk/night/dawn cycle; reduced motion holds noon. This clock never changes simulation or NPC behavior. Picking tests the actual rendered transforms. Spell visuals (a Firebolt projectile, Frost Nova ring, Arcane Barrier bubble, Blizzard shards, Ranger arrows and Warden swing arcs) are short-lived renderer nodes driven by projection events, and per-actor poses follow ordinary swing occurrences and accepted abilities, including creature casts. Confirmed positive damage produces bounded target-local impact sparks. Players and creatures fall on observed death, while newly hydrated corpses start settled; death overrides actions. Reduced motion snaps corpses and hides action/effect motion. Units stand at their physics position plus the shared relief.
 - Players are asset-tooling's animated Ranger humanoid (Universal Base Characters with the Ranger outfit, CC0; Atlas 6.3.7, every class and sex alike until more character bundles exist), loaded with 3d-lab's bundle loader (a Warden carries the bundle's sword and shield through 3d-lab's attach API, and a standing Warden holding guard raises the shield with the `Idle_Shield_Loop` clip), and wolves, vermin and boars are animated Quaternius CC0 animals (Atlas 6.3.6), as in the native client; humanoid creatures and NPCs use procedural models. Ranger humanoids also use the bundle's authored takeoff, airborne and landing clips from the projected vertical-motion cue, shared by both clients; their roots remain at the projected body position. Imported models load on demand, with procedural low-poly models (quadruped animals with a trot, compact humanoids; unknown templates fall back to a box) shown while a model loads, with the disposition colour (hostile, neutral, friendly) as an accent that their minimap dots share; corpses lie down.
 
+### Graphics backends
+
+The page draws with one of two backends, chosen by `?renderer=` (#1382, [ADR 0019](adr/0019-browser-webgpu-backend.md), Atlas 6.3.i1382):
+
+| `?renderer=` | Draws Greyhaven with | When WebGPU cannot start, or stops for good |
+| --- | --- | --- |
+| `webgl2` (the default) | three.js on WebGL 2, as described above | not applicable: the WebGPU module is never fetched |
+| `auto` | WebGPU where the browser gives an adapter, else WebGL 2 | goes on with WebGL 2, in the world when you are in it |
+| `webgpu` | WebGPU | asks, with **Retry** and **Play with WebGL 2** |
+
+On WebGPU the world is the native client's: `mmorpg-webgpu` runs its presentation and frame renderer on [render-engine](https://github.com/moritzbrantner/render-engine)'s browser adapter, on a canvas behind the page's. The page keeps the zone source, input, camera, interface, sound and saves, and hands that world the projections it decoded, its camera and the viewer's headwear; a click asks it which unit or door leaf is under the pointer. Local and online play work the same way. The character screen, the arena, review scenarios and the Depths are always drawn by the three.js client.
+
+A lost WebGPU device is replaced and the world uploads again (under ten seconds on the reference machine), with a status line meanwhile. A lost WebGL context is restored by three.js; when it does not come back within eight seconds the page says so and offers a reload.
+
+**WebGPU is opt-in, not the default.** What it lacks against the three.js client, as of #1382:
+
+- **Loading.** It fetches all of Greyhaven's art before entry (2 059 files, 287 MB, cached by the service worker afterwards) and builds and uploads the zone on the main thread, where the three.js client streams by area: on the reference machine from a local server, the world shows 18 to 29 s after opening the page against about 6 s. The module itself is 18 MB.
+- **Frame cost.** Both hold 60 fps on the reference machine, but a WebGPU frame takes 9 to 10 ms of main-thread time against 3 to 5 ms for the three.js client ([measurements](PRESENTATION_WORKLOADS.md#greyhaven-playable-on-webgpu-1382)).
+- **WebGL 2 is still required** for the character screen, so a browser without it cannot start either backend.
+- **Looks the page owns.** The viewer's headwear is handed over; hair, face and physique edits made on the page show only as far as the zone projects them. The world detail and render scale settings, the hitbox overlay, the animation blend inspector, the body overlay, map capture views and the `?profile` frame phases act on the three.js client only.
+- **Local wind-up.** The page predicts the viewer's own attack wind-up for the three.js figure; the WebGPU figure starts it when the zone confirms it (one tick locally, a round trip online).
+- **Differences in what is drawn.** The native presentation's lake mist and campfire particles show; the three.js client's meadow flowers and some streamed rock detail do not. Neither was judged against the other beyond the paired screenshots.
+- **Browsers.** Verified in Chromium 159 on Linux (Vulkan, RTX 3060 Ti) only: not Firefox, Safari, Windows, macOS or a mobile GPU.
+
+`uv run --with playwright scripts/smoke-graphics-backends.py` enters the built page under every preference, with and without a WebGPU adapter, and loses and recovers the device and the WebGL context; `MMORPG_SMOKE_RENDERER=webgpu python3 scripts/smoke-browser-online.py` runs the two-page online test on WebGPU. Both need a GPU.
+
 ## Characters and saves
 
 Each roster character is **durable** (Atlas 3.1.6): entering leases it from browser storage through the same `mmorpg-characters` record and lease rules zone hosts use, and its level, XP, copper, bags, equipment, quests, health, cooldowns and position are committed every five seconds, when the page is hidden and on leaving, then resumed on the next visit; the roster shows its committed level. One tab plays a character at a time (Web Locks); a reloaded page's newer local zone epoch fences the page it replaces. The world is saved beside them (Atlas 3.3.8): the local zone's checkpoint without players resumes on the next visit, one world per browser and one tab at a time; a saved world from another version is reset with a notice. There is no handoff, shared world or multiplayer authority, and browser storage is a development adapter. See [save and load](SAVE_LOAD.md).

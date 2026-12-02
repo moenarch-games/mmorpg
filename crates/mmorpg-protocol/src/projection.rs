@@ -149,7 +149,13 @@ pub fn pack_snapshot_cached(
     acknowledged: SheetRevisions,
     cache: &mut SheetEncodingCache,
 ) -> Result<PackedSnapshot, ProtocolError> {
-    pack(snapshot, None, acknowledged, cache)
+    pack(
+        snapshot,
+        None,
+        acknowledged,
+        cache,
+        MAX_PLAYER_PROJECTION_BYTES,
+    )
 }
 
 /// Publishes a projection from [`mmorpg_core::ZoneSimulation::project_for_publish`], asked with
@@ -165,14 +171,23 @@ pub fn pack_projection_cached(
         current: &projection.sheets,
         held: &projection.held,
     };
-    pack(&projection.snapshot, Some(stamps), acknowledged, cache)
+    pack(
+        &projection.snapshot,
+        Some(stamps),
+        acknowledged,
+        cache,
+        MAX_PLAYER_PROJECTION_BYTES,
+    )
 }
 
+/// Packs within `budget` bytes: [`MAX_PLAYER_PROJECTION_BYTES`] for everything a host
+/// publishes, [`COMPLETE_SNAPSHOT_BYTES`] for a complete hand-over inside one client.
 fn pack(
     snapshot: &ZoneSnapshot,
     stamps: Option<PublishStamps<'_>>,
     acknowledged: SheetRevisions,
     cache: &mut SheetEncodingCache,
+    budget: usize,
 ) -> Result<PackedSnapshot, ProtocolError> {
     if snapshot
         .entities
@@ -188,7 +203,7 @@ fn pack(
         MAX_EVENTS_PER_PLAYER,
         "player projection has too many events",
     )?;
-    let mut payload = Vec::with_capacity(MAX_PLAYER_PROJECTION_BYTES);
+    let mut payload = Vec::with_capacity(budget.min(MAX_PLAYER_PROJECTION_BYTES));
     encode_common_header(
         &mut payload,
         PLAYER_SNAPSHOT_SCOPE,
@@ -261,7 +276,7 @@ fn pack(
     }
     // Sheets the client lacks take what this tick's sections, the viewer and its target leave;
     // the rest wait for a later tick (#544).
-    let mut room = MAX_PLAYER_PROJECTION_BYTES.saturating_sub(
+    let mut room = budget.saturating_sub(
         payload.len()
             + 2
             + world_payload.len()
@@ -302,14 +317,13 @@ fn pack(
     let reserved =
         payload.len() + 1 + usize::from(event_count) * EVENT_RECORD_BYTES + chat_payload.len() + 2;
     // Projectiles (#286) come after the viewer and its target but before other entities.
-    let projectiles = (MAX_PLAYER_PROJECTION_BYTES
-        .saturating_sub(reserved + 1 + 2 * ENTITY_RECORD_BYTES)
+    let projectiles = (budget.saturating_sub(reserved + 1 + 2 * ENTITY_RECORD_BYTES)
         / PROJECTILE_RECORD_BYTES)
         .min(MAX_WIRE_PROJECTILES)
         .min(snapshot.projectiles.len());
     // The projectile count and records, then the debris count byte.
     let reserved = reserved + 1 + projectiles * PROJECTILE_RECORD_BYTES + 1;
-    let planned = (MAX_PLAYER_PROJECTION_BYTES.saturating_sub(reserved) / ENTITY_RECORD_BYTES)
+    let planned = (budget.saturating_sub(reserved) / ENTITY_RECORD_BYTES)
         .min(MAX_WIRE_ENTITIES)
         .min(snapshot.entities.len());
     let visible: BTreeSet<_> = snapshot.entities[..planned]
@@ -345,7 +359,7 @@ fn pack(
     // Projectiles and the debris count follow the entities.
     let projectile_bytes = 1 + projectiles * PROJECTILE_RECORD_BYTES + 1;
     for entity in snapshot.entities.iter().take(planned) {
-        if payload.len() + ENTITY_RECORD_BYTES + projectile_bytes > MAX_PLAYER_PROJECTION_BYTES {
+        if payload.len() + ENTITY_RECORD_BYTES + projectile_bytes > budget {
             break;
         }
         entity.encode(&mut payload)?;
@@ -358,7 +372,7 @@ fn pack(
     }
     // Set-down loads (#1077), then debris (#288), take what the units left; one byte counts
     // both.
-    let room = MAX_PLAYER_PROJECTION_BYTES.saturating_sub(payload.len() + 1);
+    let room = budget.saturating_sub(payload.len() + 1);
     let loads = (room / LOAD_RECORD_BYTES)
         .min(MAX_WIRE_LOADS)
         .min(snapshot.loads.len());
@@ -398,6 +412,52 @@ pub fn encode_snapshot(snapshot: &ZoneSnapshot) -> Result<Vec<u8>, ProtocolError
         ));
     }
     Ok(packed.payload)
+}
+
+/// The bytes a complete projection may take when it is handed from one module of a client to
+/// another ([`encode_complete_snapshot`]): far more than every sheet and every record a
+/// projection can carry.
+pub const COMPLETE_SNAPSHOT_BYTES: usize = 1 << 20;
+
+/// Encodes a decoded projection whole, every sheet included, in the projection layout but
+/// without the datagram budget: what a [`SnapshotDecoder`] assembled over several ticks is
+/// usually larger than one tick may be. For handing a projection from one module of a client
+/// to another (the browser's zone source to its WebGPU world, #1382); never sent to or by a
+/// host, whose payloads stay within [`MAX_PLAYER_PROJECTION_BYTES`]. Decoded by
+/// [`decode_complete_snapshot`].
+///
+/// # Errors
+///
+/// The projection is not one a decoder produces: it lists more records than the layout counts.
+pub fn encode_complete_snapshot(snapshot: &ZoneSnapshot) -> Result<Vec<u8>, ProtocolError> {
+    let packed = pack(
+        snapshot,
+        None,
+        SheetRevisions::default(),
+        &mut SheetEncodingCache::default(),
+        COMPLETE_SNAPSHOT_BYTES,
+    )?;
+    if packed.packed_entities < snapshot.entities.len()
+        || packed.packed_projectiles < snapshot.projectiles.len()
+        || packed.packed_debris < snapshot.debris.len()
+        || packed.packed_loads < snapshot.loads.len()
+        || packed.deferred_sheets
+    {
+        return Err(ProtocolError::new(
+            "player projection lists more than a projection carries",
+        ));
+    }
+    Ok(packed.payload)
+}
+
+/// Decodes what [`encode_complete_snapshot`] encoded: one complete projection.
+///
+/// # Errors
+///
+/// The bytes are not a projection, or are larger than [`COMPLETE_SNAPSHOT_BYTES`].
+pub fn decode_complete_snapshot(payload: &[u8]) -> Result<ZoneSnapshot, ProtocolError> {
+    let (snapshot, _) = decode_projection(payload, &Default::default(), COMPLETE_SNAPSHOT_BYTES)?;
+    Ok(snapshot)
 }
 
 const fn resource_code(kind: ResourceKind) -> u8 {
@@ -454,7 +514,8 @@ impl SnapshotDecoder {
 
     /// Decodes a projection strictly; a malformed one leaves the held sheets as they were.
     pub fn decode(&mut self, payload: &[u8]) -> Result<ZoneSnapshot, ProtocolError> {
-        let (snapshot, sheets) = decode_projection(payload, &self.sheets)?;
+        let (snapshot, sheets) =
+            decode_projection(payload, &self.sheets, MAX_PLAYER_PROJECTION_BYTES)?;
         self.sheets = sheets;
         Ok(snapshot)
     }
@@ -463,8 +524,9 @@ impl SnapshotDecoder {
 fn decode_projection(
     payload: &[u8],
     held: &[Option<ReceivedSheet>; SHEET_COUNT],
+    limit: usize,
 ) -> Result<(ZoneSnapshot, [Option<ReceivedSheet>; SHEET_COUNT]), ProtocolError> {
-    if payload.len() > MAX_PLAYER_PROJECTION_BYTES {
+    if payload.len() > limit {
         return Err(ProtocolError::new(
             "snapshot exceeds the player projection byte budget",
         ));
@@ -2591,6 +2653,26 @@ pub(crate) mod tests {
         assert_eq!(
             encode_snapshot(&snapshot).unwrap_err().to_string(),
             "player projection exceeds the byte budget"
+        );
+        // Inside one client the same projection is handed over whole (#1382): every record and
+        // sheet, in more bytes than a host may send, which the session decoder refuses.
+        let whole = ZoneSnapshot {
+            entities: snapshot.entities[..MAX_WIRE_ENTITIES].to_vec(),
+            ..snapshot.clone()
+        };
+        let complete = encode_complete_snapshot(&whole).unwrap();
+        assert!(complete.len() > MAX_PLAYER_PROJECTION_BYTES);
+        let handed = decode_complete_snapshot(&complete).unwrap();
+        assert_eq!(handed.entities, whole.entities);
+        assert_eq!(handed.events, whole.events);
+        assert_eq!(handed.doors, whole.doors);
+        assert_eq!(
+            encode_complete_snapshot(&snapshot).unwrap_err().to_string(),
+            "player projection lists more than a projection carries"
+        );
+        assert_eq!(
+            decode_snapshot(&complete).unwrap_err().to_string(),
+            "snapshot exceeds the player projection byte budget"
         );
         // Without events, doors, a raid signal or a bag sheet the budget holds 31 records beside
         // the empty loot (1 byte), ability (8), world (9, #1019) and waystone (6, #1388) sheets, and
