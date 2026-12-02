@@ -412,3 +412,16 @@ Whole frames by the busy-hook method of #1382, three rounds alternating before a
 The machine was far busier than for #1382 (load average 14 to 28, other workers' builds and GPU work): the three.js client, whose code did not change, moved by up to 7 ms between rounds and ran three to five times slower than in #1382's runs. These totals cannot resolve a 0.6 ms change; the stage timings above can. They should be taken again on a quiet machine before comparing the backends.
 
 Entry, from the page's startup marks and a timer around the first hand-over (one run): Enter World is enabled about 7 s after navigation, once the bundle files are fetched; after the click the join takes 0.3 s, the module's first projection builds the zone's scene (`WorldScene::new`) for 3.8 s on the main thread, and render-engine's `FrameRenderer::preload` then uploads it for about 8 s, 12 ms a frame. Entry no longer waits for the three.js client's terrain far levels and grass seed on WebGPU, but the worker delivered them about 4.5 s after navigation, before Enter World was enabled, so that saves nothing measurable here; it matters only to a click before them. Time to the world in the three rounds: WebGPU 37.7 s before and 34.1 s after, three.js 11.7 and 9.2 s (medians, within the noise). Building the scene before Enter World was left out: the bundle files are in on the character screen, but the build would freeze that screen for about 4 s, and building it off the main thread or in slices is separate work (Atlas 6.3.i1382-3).
+
+### Entering a warmed-up WebGPU world (#1455)
+
+Where the seconds after Enter World went before, from a CPU profile of one entry (12.5 s of main-thread samples, same machine, Chromium 159, load average 6 to 15): almost all of it is decoding done once per page and then kept. Dressing the residents around the spawn took 2.8 s, the nature library 1.8 s, the Outpost kit 1.2 s and the ground textures 1.1 s; 3.1 s across those is transcoding KTX2 images, re-encoding them as PNG for the glTF importer and decoding them again. Building the scene took 1.9 s, creating the presentation 1.6 s, the first uploads about 2 s.
+
+The warm-up runs that work while the character screen shows, from the moment Enter World can be pressed: the scene, the bundle data in pieces, then a hidden presentation of a throwaway zone's spawn projection, one more unit a frame, with its uploads. Single runs, 2026-12-02:
+
+| | Before | After, warm-up finished | After, Enter World pressed at once |
+| --- | --- | --- | --- |
+| Enter World to the drawn world | 12.1 to 14.4 s | 0.55 to 0.7 s (five runs) | 10.6 s |
+| Main-thread time of entering in the module | about 11 s | 0.05 s | what the warm-up had left |
+
+The warm-up itself took 12.3 to 12.8 s of main-thread time in 80 to 86 pieces. The longest piece was 1.8 to 1.9 s (the nature library); five pieces took over a second (the scene 1.5 s, the Outpost kit 1.2 s, the nature library 1.9 s, the ground textures 1.1 s, the first hidden frame 1.1 s) and each resident 0.2 to 0.8 s. Each piece blocks the character screen for its length, so the turntable hitches while the warm-up runs; it starts only once Enter World is enabled, so it does not delay that. Splitting the four largest further means building those caches incrementally in the native presentation, which this change does not do.
