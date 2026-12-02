@@ -84,9 +84,7 @@ pub(super) fn file(figure: Figure, path: &str) -> &'static [u8] {
     match figure {
         Figure::Male => ranger_file(path),
         Figure::Female => bundle(figure)
-            .iter()
-            .find(|(name, _)| *name == path)
-            .map(|(_, bytes)| *bytes)
+            .get(path)
             .unwrap_or_else(|| panic!("{} file {path} is embedded", figure.character())),
     }
 }
@@ -164,13 +162,14 @@ fn kit_file(figure: Figure, key: &str, variant: &str) -> Option<(&'static str, K
 /// The hair kit's piece `key` in the tintable variant; None without the kit.
 pub(super) fn kit_hair(key: &str) -> Option<Model> {
     kit_file(Figure::Male, key, presets::HAIR_VARIANT)?;
-    Some(entry(Figure::Male, key, presets::HAIR_VARIANT).clone())
+    // None too while its files are not at hand (#1470), the try around it having missed art.
+    crate::bundled::whole(|| entry(Figure::Male, key, presets::HAIR_VARIANT).clone())
 }
 
 /// The hair kit's beard `key` (#677) in its `default` variant; None without the kit.
 pub(super) fn kit_beard(key: &str) -> Option<Model> {
     kit_file(Figure::Male, key, "default")?;
-    Some(entry(Figure::Male, key, "default").clone())
+    crate::bundled::whole(|| entry(Figure::Male, key, "default").clone())
 }
 
 /// The textured hair kit's entries and resources (#1373, asset-tooling #557), embedded by
@@ -203,6 +202,9 @@ pub(super) fn textured_hair(key: &str, variant: &str) -> Option<Model> {
         .iter()
         .find(|(entry, _)| *entry == id)
         .map(|(_, path)| *path)?;
+    if !textured_hair_bundle::files().ready(path) {
+        return None;
+    }
     Model::parse(&bundle_glb(path, textured_hair_bundle::files()), "").ok()
 }
 
@@ -456,39 +458,41 @@ fn embedded(figure: Figure, key: &str, variant: &str) -> bool {
 
 /// An entry of `figure`'s bundle imported once per process: the figure in an outfit variant with
 /// its shared clips, or an item.
+///
+/// While the entry's files are not at hand (#1470) this is a model of nothing and the look
+/// being tried has missed art (`crate::bundled::attempt`): its caller keeps and draws none of it.
 fn entry(figure: Figure, key: &str, variant: &str) -> &'static Model {
     static MODELS: OnceLock<Mutex<HashMap<(Figure, String), &'static Model>>> = OnceLock::new();
+    static NOTHING: OnceLock<Model> = OnceLock::new();
     let mut models = MODELS
         .get_or_init(Mutex::default)
         .lock()
         .expect("the model cache is not poisoned");
-    models
-        .entry((figure, format!("{key}/{variant}")))
-        .or_insert_with(|| {
-            // A kit entry (#675, #677) is a gltf-resources-v1 entry and the figure's own a published
-            // download (#866), each packed into one GLB with its views decoded and textures transcoded.
-            let bytes = kit_file(figure, key, variant).map_or_else(
-                || {
-                    let path = entry_path(figure, key, variant)
-                        .unwrap_or_else(|| panic!("{} embeds {key}/{variant}", figure.character()));
-                    bundle_glb(path, bundle(figure))
-                },
-                |(kit, files)| bundle_glb(kit, files),
-            );
-            let bytes = bytes.as_slice();
-            let model = if is_figure(figure, key) {
-                Model::parse_with_clips(
-                    bytes,
-                    Kind::Ranger.clips().idle,
-                    Some(clips(figure)),
-                    false,
-                )
+    let id = (figure, format!("{key}/{variant}"));
+    if let Some(model) = models.get(&id) {
+        return model;
+    }
+    let (path, files) = kit_file(figure, key, variant).unwrap_or_else(|| {
+        let path = entry_path(figure, key, variant)
+            .unwrap_or_else(|| panic!("{} embeds {key}/{variant}", figure.character()));
+        (path, bundle(figure))
+    });
+    if !files.ready(path) {
+        return NOTHING.get_or_init(Model::empty);
+    }
+    models.entry(id).or_insert_with(|| {
+        // A kit entry (#675, #677) is a gltf-resources-v1 entry and the figure's own a published
+        // download (#866), each packed into one GLB with its views decoded and textures transcoded.
+        let bytes = bundle_glb(path, files);
+        let bytes = bytes.as_slice();
+        let model = if is_figure(figure, key) {
+            Model::parse_with_clips(bytes, Kind::Ranger.clips().idle, Some(clips(figure)), false)
                 .map(|model| model.with_secondary(secondary(figure)))
-            } else {
-                Model::parse(bytes, "")
-            };
-            Box::leak(Box::new(model.expect("a Ranger entry is valid glTF")))
-        })
+        } else {
+            Model::parse(bytes, "")
+        };
+        Box::leak(Box::new(model.expect("a Ranger entry is valid glTF")))
+    })
 }
 
 /// The outfit `preset` wears and its skin's figure entry and variant, in `figure`'s look.
@@ -583,11 +587,11 @@ pub(in crate::presentation) fn residents_drawable() -> bool {
 }
 
 /// The look `resident` wears: its preset, or with a `variety` seed its own variation of it,
-/// built once per process on first use.
+/// built once per process on first use; None while a file of it is not at hand (#1470).
 pub(in crate::presentation) fn resident_look(
     resident: Resident,
     variety: Option<u32>,
-) -> &'static ResidentLook {
+) -> Option<&'static ResidentLook> {
     /// Built looks by preset id and variety seed.
     type Looks = HashMap<(&'static str, Option<u32>), &'static ResidentLook>;
     static LOOKS: OnceLock<Mutex<Looks>> = OnceLock::new();
@@ -599,7 +603,7 @@ pub(in crate::presentation) fn resident_look(
         .expect("the look cache is not poisoned")
         .get(&key)
     {
-        return look;
+        return Some(look);
     }
     let figure = resident.figure();
     let preset = match key.1 {
@@ -607,7 +611,9 @@ pub(in crate::presentation) fn resident_look(
         None => find(&look(figure)["presets"], "id", &id.into()).cloned(),
     }
     .unwrap_or_else(|| panic!("the appearance declares the preset {id}"));
-    let built: &'static ResidentLook = Box::leak(Box::new(dress(figure, &preset)));
+    // A look dressed in a model of nothing is not one: it is dropped and tried again.
+    let built: &'static ResidentLook =
+        Box::leak(Box::new(crate::bundled::whole(|| dress(figure, &preset))?));
     // The first look built wins: a thread that dressed the same look meanwhile draws that one,
     // so every presentation in the process shares one model per look (and its upload keys).
     let mut looks = LOOKS
@@ -615,7 +621,7 @@ pub(in crate::presentation) fn resident_look(
         .lock()
         .expect("the look cache is not poisoned");
     looks.entry(key).or_insert(built);
-    looks[&key]
+    Some(looks[&key])
 }
 
 /// Dresses `figure` in `preset`, as the browser's `residentLooks` and resident `instantiate`.
@@ -750,6 +756,12 @@ fn dress(figure: Figure, preset: &Value) -> ResidentLook {
     }
 }
 
+/// [`resident_look`] in a build that holds its files, as a test's does.
+#[cfg(test)]
+fn held_look(resident: Resident, variety: Option<u32>) -> &'static ResidentLook {
+    resident_look(resident, variety).expect("the build holds its files")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -757,17 +769,17 @@ mod tests {
     #[test]
     fn residents_and_enemies_dress_in_their_presets() {
         assert!(residents_drawable());
-        let brute = resident_look(Resident::RedbrandBrute, Some(3));
+        let brute = held_look(Resident::RedbrandBrute, Some(3));
         // Plate less the bascinet, under the Ironcrest helm, and maybe a beard.
         assert!(brute.plates.items.len() >= 7);
         assert_eq!(brute.items.items.len(), 1);
         assert!(std::ptr::eq(
             brute,
-            resident_look(Resident::RedbrandBrute, Some(3))
+            held_look(Resident::RedbrandBrute, Some(3))
         ));
         // With the Redbrand kit fetched (#675), the bandits wear its belt and bracers.
         if kit().is_some() {
-            let bandit = resident_look(Resident::RedbrandBandit, Some(4));
+            let bandit = held_look(Resident::RedbrandBandit, Some(4));
             let sockets: Vec<&str> = bandit
                 .plates
                 .items
@@ -778,11 +790,8 @@ mod tests {
                 assert!(sockets.contains(&socket), "the bandit's {socket} plate");
             }
         }
-        let garrick = resident_look(Resident::Garrick, Some(9));
-        assert!(std::ptr::eq(
-            garrick,
-            resident_look(Resident::Garrick, None)
-        ));
+        let garrick = held_look(Resident::Garrick, Some(9));
+        assert!(std::ptr::eq(garrick, held_look(Resident::Garrick, None)));
         // Garrick's long hair, and two beards among his plates.
         assert_eq!(garrick.items.items.len(), 1);
         // His broad face and narrow eyes are baked into the head.
@@ -807,7 +816,7 @@ mod tests {
 
     #[test]
     fn hilda_wears_the_tanner_look_on_the_female_figure() {
-        let hilda = resident_look(Resident::Tanner, Some(2));
+        let hilda = held_look(Resident::Tanner, Some(2));
         // Only the tanner's belt on the pelvis: no beards on the female figure.
         assert_eq!(hilda.plates.items.len(), 1);
         assert_eq!(hilda.plates.items[0].0, "pelvis.armor");
@@ -842,7 +851,7 @@ mod fit_tests {
     /// Hilda's belt sits on her skirt and apron through rest, idle and walk (#1053).
     #[test]
     fn hildas_belt_sits_on_her_waist() {
-        let hilda = resident_look(Resident::Tanner, Some(2));
+        let hilda = held_look(Resident::Tanner, Some(2));
         let clips = Kind::Ranger.clips();
         for pose in [
             vec![],

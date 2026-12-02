@@ -40,7 +40,11 @@ pub fn warm(piece: usize) {
     let buildings = Kind::VARIANTS.len();
     let kits = buildings + BUILDING_BUNDLES.len();
     if let Some(&kind) = Kind::VARIANTS.get(piece) {
-        let _ = skinned::asset(kind);
+        // A page's models arrive as its projections show their units (#1470): there is none
+        // to decode ahead.
+        if crate::bundled::holds_all() {
+            let _ = skinned::asset(kind);
+        }
     } else if let Some(bundle) = BUILDING_BUNDLES.get(piece - buildings) {
         let _ = skinned::building_draws_of(bundle);
     } else {
@@ -208,6 +212,14 @@ pub struct Presentation {
     /// The same modules drawn with their textures (#753), each with the walk-in cottage (#843)
     /// whose roof part it is: hidden while the viewer is inside it.
     outpost_textured: Vec<(crate::world::NatureDraw, Option<u32>)>,
+    /// The imported kinds whose models are not decoded yet (#1470): none in a build that holds
+    /// its files; on a page each is decoded when a projection shows it and its files arrived.
+    unloaded: Vec<Kind>,
+    /// The units drawn as procedural stand-ins because a file of their own look had not
+    /// arrived (#1470), each with the record its look is tried again from.
+    stand_ins: BTreeMap<EntityRef, mmorpg_presentation::units::ImportedUnit>,
+    /// How many art files had arrived when the stand-ins were last tried.
+    tried_at: usize,
 }
 
 impl Presentation {
@@ -259,18 +271,12 @@ impl Presentation {
             .collect();
         let mut units_presenter =
             UnitPresenter::new(player_id, Arc::clone(&content), Arc::new(scenery.clone()));
-        for &kind in Kind::VARIANTS {
-            units_presenter.model_ready(kind, skinned::asset(kind).model.clip_durations());
-        }
-        // The Ranger's traversal clips' speeds and authored root paths (#500).
-        units_presenter.model_motions(Kind::Ranger, skinned::ranger_motions());
-        // The residents and humanoid enemies wear their presets on the Ranger (#418, #39).
-        if skinned::residents_drawable() {
-            units_presenter.residents_ready();
-        }
         // The native build embeds the strike and spell effects (#894) too.
         units_presenter.set_effect_kits(true);
-        Ok(Self {
+        let mut presentation = Self {
+            unloaded: Kind::VARIANTS.to_vec(),
+            stand_ins: BTreeMap::new(),
+            tried_at: 0,
             shared_cat: None,
             player_id,
             scenery,
@@ -302,7 +308,83 @@ impl Presentation {
             last_camera: now,
             outpost,
             outpost_textured,
-        })
+        };
+        // A build that holds its files has every model from the start; a page's arrive as its
+        // projections show their units (`Self::load_art`).
+        if crate::bundled::holds_all() {
+            for &kind in Kind::VARIANTS {
+                presentation.kind_loaded(kind);
+            }
+        }
+        Ok(presentation)
+    }
+
+    /// The imported model of `kind` is decoded: its units leave their procedural models.
+    fn kind_loaded(&mut self, kind: Kind) {
+        self.units_presenter
+            .model_ready(kind, skinned::asset(kind).model.clip_durations());
+        if kind == Kind::Ranger {
+            // The Ranger's traversal clips' speeds and authored root paths (#500).
+            self.units_presenter
+                .model_motions(Kind::Ranger, skinned::ranger_motions());
+            // The residents and humanoid enemies wear their presets on the Ranger (#418, #39).
+            if skinned::residents_drawable() {
+                self.units_presenter.residents_ready();
+            }
+        }
+        self.unloaded.retain(|unloaded| *unloaded != kind);
+    }
+
+    /// Takes up the art that arrived since the last frame (#1470). A page hands its unit art
+    /// over piece by piece: a kind `snapshot` shows is asked for and decoded once it is at hand,
+    /// one a frame, since decoding one blocks for a moment; and each unit drawn as a stand-in
+    /// because its own look was incomplete is tried again when files arrived. Nothing to do in
+    /// a build that holds its files.
+    fn load_art(&mut self, snapshot: &ZoneSnapshot) {
+        if !self.unloaded.is_empty() {
+            let wanted = self.units_presenter.unloaded_kinds(snapshot);
+            // Every wanted kind is asked for, not only the first that is at hand.
+            let at_hand: Vec<Kind> = self
+                .unloaded
+                .iter()
+                .copied()
+                .filter(|kind| wanted.contains(kind))
+                .filter(|&kind| skinned::asset_ready(kind))
+                .collect();
+            if let Some(&kind) = at_hand.first() {
+                self.kind_loaded(kind);
+            }
+        }
+        if self.stand_ins.is_empty() {
+            return;
+        }
+        self.stand_ins.retain(|entity, _| {
+            snapshot
+                .entities
+                .iter()
+                .any(|record| record.entity() == *entity)
+        });
+        let arrived = crate::bundled::arrivals();
+        if arrived != self.tried_at {
+            self.tried_at = arrived;
+            self.stand_ins.retain(|_, imported| {
+                !matches!(
+                    crate::bundled::attempt(|| unit_body(imported)),
+                    (Some(_), true)
+                )
+            });
+        }
+        self.units_presenter
+            .set_stand_ins(self.stand_ins.keys().copied().collect());
+    }
+
+    /// How many pieces of unit art the last frames still waited for (#1470): the kinds the
+    /// projection shows and that are not decoded, and the units drawn as stand-ins.
+    #[must_use]
+    pub fn pending_art(&self) -> usize {
+        self.latest().map_or(0, |snapshot| {
+            self.units_presenter.unloaded_kinds(snapshot).len()
+        }) + self.stand_ins.len()
     }
 
     /// Installs optional verified world detail without changing simulation or blocking play.
@@ -675,6 +757,7 @@ impl Presentation {
                 yaw: unit.pose.yaw,
             })
             .collect();
+        self.load_art(&snapshot);
         let frame = self.units_presenter.frame(&FrameInput {
             snapshot: &snapshot,
             units: &units,
@@ -734,75 +817,15 @@ impl Presentation {
                 bent = aimed;
                 &bent
             };
-            let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
-            // A named resident or humanoid enemy wears its preset (#418, #39).
-            let (asset, placement, posed, mut body, figure) =
-                match imported.resident.filter(|_| ranger) {
-                    Some(resident) => {
-                        let (asset, placement, posed, body) =
-                            skinned::resident_look(resident, imported.variety).draws(
-                                &imported.id,
-                                imported.root,
-                                imported.height,
-                                &imported.animation.layers,
-                                imported.tint,
-                                imported.swing,
-                            );
-                        (
-                            asset,
-                            placement,
-                            posed,
-                            body,
-                            mmorpg_presentation::units::imported::Figure::Male,
-                        )
-                    }
-                    None => dressed(imported),
-                };
-            // A player on the woman's body holds her weapons on her own sockets (#1371).
-            if let Some(weapon) = imported
-                .loadout
-                .map(|loadout| skinned::Equipment::loadout_on(figure, loadout))
-            {
-                body.extend(weapon.draws_swung(
-                    &imported.id,
-                    asset,
-                    placement,
-                    &posed,
-                    imported.tint,
-                    imported.swing,
-                    imported.bow,
-                    imported.animation.carry,
-                ));
-                // A throw's item hangs on the belt until the draw and rides in the right hand
-                // until the release (#603, #611).
-                body.extend(weapon.throwable_draws(
-                    &imported.id,
-                    asset,
-                    placement,
-                    &posed,
-                    imported.animation.carry,
-                    imported.tint,
-                ));
-            }
-            // A resident's chore item rides its socket on its routine (#904); a player's carried
-            // load rides its own body's socket at the man's world size (#1077, #1371).
-            if let Some(chore) = imported.animation.carry.chore.filter(|_| ranger)
-                && let Some(item) = match imported.resident {
-                    Some(resident) => skinned::Equipment::chore(resident.figure(), chore),
-                    None => skinned::Equipment::player_chore(figure, chore),
-                }
-            {
-                body.extend(item.draws_swung(
-                    &format!("{}-chore", imported.id),
-                    asset,
-                    placement,
-                    &posed,
-                    imported.tint,
-                    imported.swing,
-                    None,
-                    imported.animation.carry,
-                ));
-            }
+            // A unit whose own look misses a file a page has yet to hand over (#1470) is not
+            // drawn from the pieces that are there: from the next frame it is its procedural
+            // stand-in, until its look can be drawn whole (`Self::load_art`).
+            let (Some((asset, placement, posed, body)), true) =
+                crate::bundled::attempt(|| unit_body(imported))
+            else {
+                self.stand_ins.insert(imported.entity, imported.clone());
+                continue;
+            };
             // Where the caster's spell starts: the next frames' beams leave from there (#612).
             let apply = |m: &[f32; 16], p: [f32; 3]| -> [f32; 3] {
                 std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
@@ -1342,6 +1365,88 @@ fn creature_color(family: CreatureFamily, hostile: bool) -> [f32; 3] {
     }
 }
 
+/// An imported unit's posed model, its model-to-world placement, its pose for the frame and
+/// its draws with what it holds and carries: a named resident or humanoid enemy in its preset
+/// (#418, #39), anyone else as [`dressed`] has them. None while a resident's look is not at
+/// hand; run inside `crate::bundled::attempt`, which says whether any other piece was missing.
+fn unit_body(
+    imported: &mmorpg_presentation::units::ImportedUnit,
+) -> Option<(
+    &'static skinned::Model,
+    three_d_animation::Mat4,
+    skinned::Posed,
+    Vec<crate::world::SceneDraw>,
+)> {
+    let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
+    let (asset, placement, posed, mut body, figure) = match imported.resident.filter(|_| ranger) {
+        Some(resident) => {
+            let (asset, placement, posed, body) =
+                skinned::resident_look(resident, imported.variety)?.draws(
+                    &imported.id,
+                    imported.root,
+                    imported.height,
+                    &imported.animation.layers,
+                    imported.tint,
+                    imported.swing,
+                );
+            (
+                asset,
+                placement,
+                posed,
+                body,
+                mmorpg_presentation::units::imported::Figure::Male,
+            )
+        }
+        None => dressed(imported),
+    };
+    // A player on the woman's body holds her weapons on her own sockets (#1371).
+    if let Some(weapon) = imported
+        .loadout
+        .map(|loadout| skinned::Equipment::loadout_on(figure, loadout))
+    {
+        body.extend(weapon.draws_swung(
+            &imported.id,
+            asset,
+            placement,
+            &posed,
+            imported.tint,
+            imported.swing,
+            imported.bow,
+            imported.animation.carry,
+        ));
+        // A throw's item hangs on the belt until the draw and rides in the right hand
+        // until the release (#603, #611).
+        body.extend(weapon.throwable_draws(
+            &imported.id,
+            asset,
+            placement,
+            &posed,
+            imported.animation.carry,
+            imported.tint,
+        ));
+    }
+    // A resident's chore item rides its socket on its routine (#904); a player's carried
+    // load rides its own body's socket at the man's world size (#1077, #1371).
+    if let Some(chore) = imported.animation.carry.chore.filter(|_| ranger)
+        && let Some(item) = match imported.resident {
+            Some(resident) => skinned::Equipment::chore(resident.figure(), chore),
+            None => skinned::Equipment::player_chore(figure, chore),
+        }
+    {
+        body.extend(item.draws_swung(
+            &format!("{}-chore", imported.id),
+            asset,
+            placement,
+            &posed,
+            imported.tint,
+            imported.swing,
+            None,
+            imported.animation.carry,
+        ));
+    }
+    Some((asset, placement, posed, body))
+}
+
 /// A Ranger player in their class starter outfit and chosen headwear, or the plain imported
 /// model of an animal or hooded Ranger: the posed model, its model-to-world placement, its pose
 /// for the frame and draws.
@@ -1423,7 +1528,7 @@ fn dressed(
     let outfit = imported
         .outfit
         .filter(|_| ranger)
-        .map(|outfit| (outfit, skinned::class_outfit(outfit)));
+        .and_then(|outfit| Some((outfit, skinned::class_outfit(outfit)?)));
     let asset = outfit.map_or(&skinned::asset(imported.kind).model, |(_, worn)| {
         &worn.model
     });
@@ -1483,8 +1588,11 @@ fn dressed(
     };
     let mut body = asset.draws_posed(&imported.id, placement, &posed, imported.tint, &hidden);
     body.extend(plates);
-    if ranger && shows_hair {
-        body.extend(skinned::Equipment::hair().draws_swung(
+    if ranger
+        && shows_hair
+        && let Some(hair) = skinned::Equipment::hair()
+    {
+        body.extend(hair.draws_swung(
             &format!("{}-hair", imported.id),
             asset,
             placement,

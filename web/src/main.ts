@@ -862,6 +862,8 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     // Which backend draws, why, and the WebGPU world's counters (#1382); `loseGraphicsDevice` loses its device.
     graphics: () => graphics.report(),
     loseGraphicsDevice: () => graphics.loseDevice(),
+    // The art files the WebGPU world read so far, as site paths (#1470); null without one.
+    graphicsFilesRead: () => graphics.filesRead(),
     loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: startArea(), art: worldView.artProgress(startArea()), allArt: worldView.artProgress(null), prebuild: worldView.prebuildReport() }),
     // Zone presentation lifecycle (#1005): live three resource counts, and presenting another zone's scenery (the
     // Depths are 20000) while the local host stays where it is; `null` follows the host's zone again.

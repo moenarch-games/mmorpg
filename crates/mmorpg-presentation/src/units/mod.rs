@@ -341,6 +341,9 @@ pub struct UnitPresenter {
     rungs: Vec<crate::climbing::Rungs>,
     rung_lifts: BTreeMap<EntityRef, f64>,
     ready: BTreeSet<Kind>,
+    /// The units whose own look the client cannot draw yet (#1470): they keep their
+    /// procedural models though their kind is loaded.
+    stand_ins: BTreeSet<EntityRef>,
     /// The client draws the residents' appearance presets on the Ranger (#418).
     residents: bool,
     /// The viewer's equipment as last projected: its armour replaces outfit pieces.
@@ -423,6 +426,7 @@ impl UnitPresenter {
             rungs,
             rung_lifts: BTreeMap::new(),
             ready: BTreeSet::new(),
+            stand_ins: BTreeSet::new(),
             residents: false,
             equipment: None,
             blend: imported::Blend::default(),
@@ -556,6 +560,43 @@ impl UnitPresenter {
             self.durations.insert((kind, clip), seconds);
         }
         self.ready.insert(kind);
+    }
+
+    /// The units that keep their procedural models though their kind is loaded (#1470): a
+    /// client whose art arrives piece by piece names those whose own look (a resident's
+    /// outfit, a player's garments) it cannot draw yet, and takes each off again once it can.
+    pub fn set_stand_ins(&mut self, units: BTreeSet<EntityRef>) {
+        self.stand_ins = units;
+    }
+
+    /// The imported kinds `snapshot`'s units are drawn with and that are not loaded yet
+    /// (#1470): what a client that loads its art piece by piece fetches next. A named resident
+    /// or humanoid enemy counts as a Ranger whether or not the residents' looks are loaded.
+    #[must_use]
+    pub fn unloaded_kinds(&self, snapshot: &ZoneSnapshot) -> BTreeSet<Kind> {
+        snapshot
+            .entities
+            .iter()
+            .filter_map(|record| {
+                let entity = record.entity();
+                let humanoid = match entity {
+                    EntityRef::Npc(id) => self
+                        .content
+                        .npc(id)
+                        .and_then(|npc| Resident::of_name(&npc.name)),
+                    EntityRef::Creature(_) => self
+                        .content
+                        .creature_template(CreatureTemplateId::new(record.appearance))
+                        .and_then(|template| Resident::of_creature(&template.name)),
+                    EntityRef::Player(_) | EntityRef::Minion(_) => None,
+                };
+                match humanoid {
+                    Some(_) => Some(Kind::Ranger),
+                    None => Kind::of(entity, record, &self.content),
+                }
+            })
+            .filter(|kind| !self.ready.contains(kind))
+            .collect()
     }
 
     /// An imported model's `humanoid-clips` traversal data (#500): its climb loops' speeds and
@@ -2893,7 +2934,7 @@ impl UnitPresenter {
             Some(_) => Some(Kind::Ranger),
             None => Kind::of(entity, record, &self.content),
         };
-        kind.filter(|kind| self.ready.contains(kind))
+        kind.filter(|kind| self.ready.contains(kind) && !self.stand_ins.contains(&entity))
     }
 
     /// The appearance preset a named NPC (#418) or a humanoid enemy (#39) wears, once the client

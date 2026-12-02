@@ -63,6 +63,9 @@ struct Warm {
     /// How many of the projection's units the presentation has been shown.
     shown: usize,
     presentation: Option<Presentation>,
+    /// The count of art files at hand ([`crate::bundled::arrivals`]) when a frame last took up
+    /// nothing of the art still to come (#1470): the next frame waits for another to arrive.
+    waited_at: Option<usize>,
 }
 
 /// What the warm-up does next. Everything before the frames is one call of
@@ -292,6 +295,7 @@ impl PageWorld {
             projection: None,
             shown: 0,
             presentation: None,
+            waited_at: None,
         });
     }
 
@@ -417,8 +421,15 @@ impl PageWorld {
         if warm.step != WarmStep::Frames {
             return;
         }
-        let began = Instant::now();
         let all = projection.entities.len();
+        // Every unit is shown and the last frame took up none of the art still to come
+        // (#1470): nothing changes until the page hands over another file.
+        let arrived = crate::bundled::arrivals();
+        if warm.shown >= all && warm.waited_at == Some(arrived) {
+            return;
+        }
+        let began = Instant::now();
+        let pending = presentation.pending_art();
         if warm.shown < all {
             warm.shown += 1;
             // Each prefix is a later tick of the same view, so the presentation takes it.
@@ -436,11 +447,18 @@ impl PageWorld {
         );
         let frame = presentation.frame(&scene.world, began, view);
         let uploaded = state.frame.preload(&frame, Instant::now() + UPLOAD_SLICE);
+        // Done once the units' own art arrived and is uploaded too: until then each is the
+        // stand-in the entry would show.
+        let waiting = presentation.pending_art();
         if uploaded && warm.shown >= all {
-            warm.step = WarmStep::Done;
-            warm.presentation = None;
-            warm.projection = None;
-            self.status.warm.state = 2;
+            if waiting == 0 {
+                warm.step = WarmStep::Done;
+                warm.presentation = None;
+                warm.projection = None;
+                self.status.warm.state = 2;
+            } else if waiting == pending {
+                warm.waited_at = Some(arrived);
+            }
         }
         Self::warmed(&mut self.status.warm, began);
     }
@@ -521,6 +539,17 @@ impl PageWorld {
     #[must_use]
     pub const fn status(&self) -> &PageStatus {
         &self.status
+    }
+
+    /// How many pieces of unit art the entered zone (or the warm-up) still waits for (#1470):
+    /// kinds not decoded and units drawn as stand-ins. For the page's report, not a frame.
+    #[must_use]
+    pub fn pending_art(&self) -> usize {
+        self.zone
+            .as_ref()
+            .map(|zone| &zone.presentation)
+            .or_else(|| self.warm.as_ref()?.presentation.as_ref())
+            .map_or(0, Presentation::pending_art)
     }
 
     /// The unit or door under `pixel` (physical pixels from the canvas's top left) in the last

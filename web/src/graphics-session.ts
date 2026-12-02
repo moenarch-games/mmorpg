@@ -275,6 +275,11 @@ export class GraphicsSession {
     };
   }
 
+  /** The art files the WebGPU world read so far, as site paths (what its entries and frames needed); null without one. */
+  filesRead(): string[] | null {
+    return this.#gpu?.filesRead() ?? null;
+  }
+
   /** Loses the WebGPU device as a GPU reset would (acceptance of the recovery); false without a WebGPU world. */
   loseDevice(): boolean {
     this.#gpu?.loseDevice();

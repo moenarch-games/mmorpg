@@ -23,8 +23,12 @@ function renderer(): Renderer {
 }
 
 const MODULE: GpuModule = {
-  bundlePaths: () => [],
+  essentialBundlePaths: () => [],
   provideBundleFile: () => undefined,
+  bundleFilesWanted: () => false,
+  wantedBundleFiles: () => [],
+  bundleFileUnavailable: () => undefined,
+  readBundleFiles: () => [],
   carriesContent: () => true,
   WorldRenderer: { start: () => Promise.reject(new Error("not started in tests")) },
 };

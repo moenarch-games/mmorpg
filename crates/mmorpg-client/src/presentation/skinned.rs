@@ -1586,6 +1586,31 @@ impl Model {
         }
     }
 
+    /// A model of nothing: what stands for an entry whose files are not at hand (#1470) while
+    /// a look is tried, so the try runs to its end; it is never kept or drawn
+    /// (`crate::bundled::attempt`).
+    fn empty() -> Self {
+        Self {
+            rest: Vec::new(),
+            parents: Vec::new(),
+            order: Vec::new(),
+            primitives: Vec::new(),
+            slots: Vec::new(),
+            chains: OnceLock::new(),
+            binds: OnceLock::new(),
+            rests: OnceLock::new(),
+            clips: Arc::default(),
+            names: Vec::new(),
+            joints: Vec::new(),
+            floor: 0.,
+            height: 1.,
+            centre: [0.; 2],
+            head: None,
+            figure: false,
+            lift: 1.,
+        }
+    }
+
     /// The model of glTF node `node` alone: one armour plate of a multi-plate entry.
     fn piece(&self, node: &str) -> Self {
         Self {
@@ -1823,7 +1848,7 @@ type BuildingDraws = Vec<(&'static str, Vec<SceneDraw>)>;
 
 fn building_draws(
     entries: &'static [(&'static str, &'static str)],
-    files: &[(&str, &[u8])],
+    files: crate::bundled::Files,
 ) -> BuildingDraws {
     entries
         .iter()
@@ -1934,35 +1959,46 @@ fn wild_rest_clip(key: &str) -> Option<&'static str> {
 /// A skinned ambient model and its clip lengths by clip name.
 pub(super) type AmbientModel = (Model, BTreeMap<String, f32>);
 
-/// The skinned ambient animal of entry `key` with its clip lengths, each imported once.
+/// The skinned ambient animal of entry `key` with its clip lengths, imported once on its first
+/// use; None for an unknown entry, and while its files are not at hand (#1470), when the animal
+/// is not drawn.
 pub(super) fn ambient_model(key: &str) -> Option<&'static AmbientModel> {
-    static MODELS: OnceLock<Vec<(&'static str, AmbientModel)>> = OnceLock::new();
-    MODELS
-        .get_or_init(|| {
-            let ambient = ambient_bundle::ENTRIES
-                .iter()
-                .map(|entry| (entry, ambient_bundle::files()));
-            let farm = farm_bundle::ENTRIES
-                .iter()
-                .map(|entry| (entry, farm_bundle::files()));
-            let wild = wild_bundle::ENTRIES
-                .iter()
-                .map(|entry| (entry, wild_bundle::files()));
-            ambient
-                .chain(farm)
-                .chain(wild)
-                .map(|(&(key, path), files)| {
-                    let rest = wild_rest_clip(key).unwrap_or("Idle");
-                    let model = Model::parse_textured(&bundle_glb(path, files), rest)
-                        .expect("an ambient animal is valid glTF");
-                    let clips = model.clip_durations().collect();
-                    (key, (model, clips))
-                })
-                .collect()
-        })
+    static MODELS: OnceLock<Mutex<HashMap<&'static str, &'static AmbientModel>>> = OnceLock::new();
+    let models = MODELS.get_or_init(Mutex::default);
+    if let Some(model) = models
+        .lock()
+        .expect("the animal cache is not poisoned")
+        .get(key)
+    {
+        return Some(model);
+    }
+    let ambient = ambient_bundle::ENTRIES
         .iter()
-        .find(|(entry, _)| *entry == key)
-        .map(|(_, model)| model)
+        .map(|entry| (entry, ambient_bundle::files()));
+    let farm = farm_bundle::ENTRIES
+        .iter()
+        .map(|entry| (entry, farm_bundle::files()));
+    let wild = wild_bundle::ENTRIES
+        .iter()
+        .map(|entry| (entry, wild_bundle::files()));
+    let (&(key, path), files) = ambient
+        .chain(farm)
+        .chain(wild)
+        .find(|((entry, _), _)| *entry == key)?;
+    if !files.ready(path) {
+        return None;
+    }
+    let rest = wild_rest_clip(key).unwrap_or("Idle");
+    let model = Model::parse_textured(&bundle_glb(path, files), rest)
+        .expect("an ambient animal is valid glTF");
+    let clips = model.clip_durations().collect();
+    Some(
+        models
+            .lock()
+            .expect("the animal cache is not poisoned")
+            .entry(key)
+            .or_insert_with(|| Box::leak(Box::new((model, clips)))),
+    )
 }
 
 /// Uses the same converter, glTF importer, clip sampler and draw path as embedded animals.
@@ -1982,7 +2018,7 @@ pub(super) fn shared_cat(
         .first()
         .ok_or("Missing cat entry")?
         .path;
-    let model = Model::parse_textured(&bundle_glb(entry, &files), "Idle")
+    let model = Model::parse_textured(&bundle_glb(entry, files.as_slice()), "Idle")
         .map_err(|e| format!("World detail import failed: {e}"))?;
     let clips = model.clip_durations().collect();
     Ok((model, clips))
@@ -2076,12 +2112,10 @@ fn zero_accessors(json: &mut serde_json::Value, append: &mut impl FnMut(&[u8]) -
 /// One GLB of an asset-tooling `gltf-resources-v1` entry or published download (#866): every
 /// external buffer and image becomes a view of a single binary chunk, so the ordinary GLB import
 /// reads it.
-pub(super) fn bundle_glb(entry: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+pub(super) fn bundle_glb<'a>(entry: &str, files: impl crate::bundled::Lookup<'a>) -> Vec<u8> {
     let file = |path: &str| {
         files
-            .iter()
-            .find(|(name, _)| *name == path)
-            .map(|(_, bytes)| *bytes)
+            .file(path)
             .unwrap_or_else(|| panic!("the bundle embeds {path}"))
     };
     let json: serde_json::Value =
@@ -2685,10 +2719,13 @@ impl Equipment {
     }
 
     /// The starter hair (#376: [`STARTER_HAIR`], Brown) on [`HAIR_SOCKET`]; native has no hair
-    /// picker.
-    pub fn hair() -> &'static Self {
+    /// picker. None while its piece's files are not at hand (#1470).
+    pub fn hair() -> Option<&'static Self> {
         static HAIR: OnceLock<Equipment> = OnceLock::new();
-        HAIR.get_or_init(|| {
+        if let Some(hair) = HAIR.get() {
+            return Some(hair);
+        }
+        let built = crate::bundled::whole(|| {
             let key = STARTER_HAIR.entry();
             let mut hair = residents::kit_hair(key).map_or_else(
                 || {
@@ -2698,9 +2735,7 @@ impl Equipment {
                         .iter()
                         .find(|(entry, _)| *entry == id)
                         .map(|&(_, path)| path)
-                        .filter(|&path| {
-                            ranger_bundle::files().iter().any(|(file, _)| *file == path)
-                        });
+                        .filter(|&path| ranger_bundle::files().contains(path));
                     legacy.map_or_else(|| Self::of(&[]), |path| Self::of(&[(path, HAIR_SOCKET)]))
                 },
                 Self::on_head_hair,
@@ -2724,7 +2759,8 @@ impl Equipment {
                 model.tint(&materials, tint);
             }
             hair
-        })
+        })?;
+        Some(HAIR.get_or_init(|| built))
     }
 
     /// A player's chosen hair (#1371, #1373) on its body's [`HAIR_SOCKET`], in its colour, from
@@ -2737,12 +2773,19 @@ impl Equipment {
         static HAIRS: OnceLock<Mutex<Hairs>> = OnceLock::new();
         let (entry, fit) = look.hair_piece()?;
         let figure = look.figure;
-        *HAIRS
-            .get_or_init(Mutex::default)
+        let key = (figure, entry, look.tint());
+        let hairs = HAIRS.get_or_init(Mutex::default);
+        if let Some(hair) = hairs
             .lock()
             .expect("the hair cache is not poisoned")
-            .entry((figure, entry, look.tint()))
-            .or_insert_with(|| {
+            .get(&key)
+        {
+            return *hair;
+        }
+        // Kept only when every file it needed was at hand (#1470): a piece still to come is
+        // tried again, not remembered as missing.
+        let hair = crate::bundled::whole(|| {
+            (|| {
                 let (mut model, sockets, materials) = match fit.kit {
                     HairKit::HairKit => (
                         residents::kit_hair(entry)?,
@@ -2752,6 +2795,9 @@ impl Equipment {
                         tint_materials(residents::look(Figure::Male), entry),
                     ),
                     HairKit::Body => {
+                        if !garments::body_files(figure).base_ready() {
+                            return None;
+                        }
                         let path = garments::body_hair(figure, entry)?;
                         let model =
                             Model::parse(&bundle_glb(path, garments::body_files(figure)), "")
@@ -2786,8 +2832,14 @@ impl Equipment {
                     model.tint(&materials, colour);
                 }
                 let (joint, matrix) = socket_of(&sockets, HAIR_SOCKET)?;
-                Some(&*Box::leak(Box::new(Self::single(model, joint, matrix))))
-            })
+                Some(Self::single(model, joint, matrix))
+            })()
+        })?;
+        *hairs
+            .lock()
+            .expect("the hair cache is not poisoned")
+            .entry(key)
+            .or_insert_with(|| hair.map(|hair| &*Box::leak(Box::new(hair))))
     }
 
     /// A player's beard (#1373): the hair kit piece of its facial hair on the body's
@@ -2799,12 +2851,18 @@ impl Equipment {
         static BEARDS: OnceLock<Mutex<Beards>> = OnceLock::new();
         let entry = look.beard_entry()?;
         let figure = look.figure;
-        *BEARDS
-            .get_or_init(Mutex::default)
+        let key = (entry, look.facial_tint(), look.detail.age);
+        let beards = BEARDS.get_or_init(Mutex::default);
+        if let Some(beard) = beards
             .lock()
             .expect("the beard cache is not poisoned")
-            .entry((entry, look.facial_tint(), look.detail.age))
-            .or_insert_with(|| {
+            .get(&key)
+        {
+            return *beard;
+        }
+        // Kept only when its files were at hand (#1470), as the hair is.
+        let beard = crate::bundled::whole(|| {
+            (|| {
                 let mut model = residents::kit_beard(entry)?;
                 // The beard follows the face's age (#1372: `ages.followers`).
                 model.morph(
@@ -2823,8 +2881,14 @@ impl Equipment {
                 }
                 let at = option["socket"].as_str().unwrap_or(HEADWEAR_SOCKET);
                 let (joint, matrix) = socket_of(garments::sockets(figure)?, at)?;
-                Some(&*Box::leak(Box::new(Self::single(model, joint, matrix))))
-            })
+                Some(Self::single(model, joint, matrix))
+            })()
+        })?;
+        *beards
+            .lock()
+            .expect("the beard cache is not poisoned")
+            .entry(key)
+            .or_insert_with(|| beard.map(|beard| &*Box::leak(Box::new(beard))))
     }
 
     /// `model` alone on `joint` at `matrix`.
@@ -3047,8 +3111,9 @@ pub(super) struct ClassOutfit {
     pub base_hood: bool,
 }
 
-/// The starter outfit of `outfit`'s class, imported once per process on first use.
-pub(super) fn class_outfit(outfit: Outfit) -> &'static ClassOutfit {
+/// The starter outfit of `outfit`'s class, imported once per process on first use; None while
+/// its outfit variant's files are not at hand (#1470).
+pub(super) fn class_outfit(outfit: Outfit) -> Option<&'static ClassOutfit> {
     static OUTFITS: OnceLock<Vec<OnceLock<ClassOutfit>>> = OnceLock::new();
     let slots = OUTFITS.get_or_init(|| {
         ranger_bundle::OUTFITS
@@ -3060,7 +3125,13 @@ pub(super) fn class_outfit(outfit: Outfit) -> &'static ClassOutfit {
         .iter()
         .position(|(preset, _, _)| *preset == outfit.preset())
         .expect("every class preset is embedded");
-    slots[index].get_or_init(|| {
+    if let Some(worn) = slots[index].get() {
+        return Some(worn);
+    }
+    if !ranger_bundle::files().ready(ranger_bundle::OUTFITS[index].1) {
+        return None;
+    }
+    Some(slots[index].get_or_init(|| {
         let (preset_id, path, armor) = ranger_bundle::OUTFITS[index];
         let preset = appearance()["presets"]
             .as_array()
@@ -3112,7 +3183,13 @@ pub(super) fn class_outfit(outfit: Outfit) -> &'static ClassOutfit {
             hood,
             hair: preset["hair"].is_string(),
         }
-    })
+    }))
+}
+
+/// [`class_outfit`] in a build that holds its files, as a test's does.
+#[cfg(test)]
+fn held_outfit(outfit: Outfit) -> &'static ClassOutfit {
+    class_outfit(outfit).expect("the build holds its files")
 }
 
 /// The plates equipped drops wear (`imported::DROP_ARMOR_OUTFIT`), imported once.
@@ -3290,9 +3367,7 @@ impl Equipment {
 
 fn ranger_file(path: &str) -> &'static [u8] {
     ranger_bundle::files()
-        .iter()
-        .find(|(name, _)| *name == path)
-        .map(|(_, bytes)| *bytes)
+        .get(path)
         .expect("the Ranger file is embedded")
 }
 
@@ -3326,7 +3401,30 @@ fn source(kind: Kind) -> std::borrow::Cow<'static, [u8]> {
     bundle_glb(path, wild_bundle::files()).into()
 }
 
-/// The parsed model of `kind`, imported once per process on first use.
+/// Whether the figures' base art is at hand (#1470): both Ranger figures' default entries,
+/// descriptors, clip families, armour and items, which the humanoid code reads without asking
+/// entry by entry. Until then every humanoid keeps its procedural model.
+pub(super) fn humanoids_ready() -> bool {
+    // Both are asked for at once.
+    let male = ranger_bundle::files().base_ready();
+    let female = ranger_female_bundle::files().base_ready();
+    male && female
+}
+
+/// Whether [`asset`] can decode `kind` now (#1470): the figures' base for the Ranger, the
+/// beast's own entry otherwise. Until then its units keep their procedural models.
+pub(super) fn asset_ready(kind: Kind) -> bool {
+    match kind.wild_key() {
+        None => humanoids_ready(),
+        Some(key) => wild_bundle::ENTRIES
+            .iter()
+            .find(|(entry, _)| *entry == key)
+            .is_some_and(|(_, path)| wild_bundle::files().ready(path)),
+    }
+}
+
+/// The parsed model of `kind`, imported once per process on first use, which is after
+/// [`asset_ready`] said it can be.
 pub(super) fn asset(kind: Kind) -> &'static Asset {
     static ASSETS: OnceLock<Vec<OnceLock<Asset>>> = OnceLock::new();
     let slots = ASSETS.get_or_init(|| Kind::VARIANTS.iter().map(|_| OnceLock::new()).collect());
@@ -3389,7 +3487,7 @@ mod rolling_ranger_tests {
         use mmorpg_presentation::units::imported::ARMOR_SOCKETS;
         for &class in mmorpg_core::PlayerClass::VARIANTS {
             let outfit = Outfit::new(class, None);
-            let worn = class_outfit(outfit);
+            let worn = held_outfit(outfit);
             assert!(!worn.plates.items.is_empty(), "{class:?} wears its armour");
             assert!(worn.model.clips.contains_key(Kind::Ranger.clips().idle));
             assert!(
@@ -3404,7 +3502,7 @@ mod rolling_ranger_tests {
         let hooded: Vec<_> = mmorpg_core::PlayerClass::VARIANTS
             .iter()
             .copied()
-            .filter(|&class| !class_outfit(Outfit::new(class, None)).hood.is_empty())
+            .filter(|&class| !held_outfit(Outfit::new(class, None)).hood.is_empty())
             .collect();
         assert_eq!(
             hooded,
@@ -3482,7 +3580,7 @@ mod rolling_ranger_tests {
 
     #[test]
     fn the_spring_rests_on_the_clip_keyed_pose_weighted_by_blend_and_else_on_bind() {
-        let outfit = class_outfit(Outfit::new(mmorpg_core::PlayerClass::Cleric, None));
+        let outfit = held_outfit(Outfit::new(mmorpg_core::PlayerClass::Cleric, None));
         let model = &outfit.model;
         let skirt = model
             .node("skirt_f_01")
@@ -3547,7 +3645,7 @@ mod rolling_ranger_tests {
     #[test]
     fn traversal_clips_turn_the_cloth_chains_by_their_secondary_pose() {
         // The Cleric's robe has the skirt and cape chains (asset-tooling #391).
-        let outfit = class_outfit(Outfit::new(mmorpg_core::PlayerClass::Cleric, None));
+        let outfit = held_outfit(Outfit::new(mmorpg_core::PlayerClass::Cleric, None));
         let model = &outfit.model;
         let Some(skirt) = model.node("skirt_f_01") else {
             panic!("the class outfit has no skirt chain");
@@ -4120,7 +4218,7 @@ mod fit {
     /// frame stands decimetres off. Through rest, idle and walk none clears it by over 3 cm.
     #[test]
     fn the_wardens_plates_sit_on_the_body() {
-        let worn = class_outfit(Outfit::new(mmorpg_core::PlayerClass::Warden, None));
+        let worn = held_outfit(Outfit::new(mmorpg_core::PlayerClass::Warden, None));
         let clips = Kind::Ranger.clips();
         for pose in [
             vec![],
