@@ -712,7 +712,7 @@ fn decode_projection(
         .map(|received| crate::sheet::decode_world_sheet(&received.bytes))
         .transpose()?
         .unwrap_or_default();
-    let (waystones, discoveries) = sheet_bytes(Sheet::Waystones)
+    let (waystones, discoveries, rares) = sheet_bytes(Sheet::Waystones)
         .map(|received| crate::sheet::decode_waystone_sheet(&received.bytes))
         .transpose()?
         .unwrap_or_default();
@@ -783,6 +783,7 @@ fn decode_projection(
             mastery,
             waystones,
             discoveries,
+            rares,
         },
         cooldowns: abilities.cooldowns,
         auras: abilities.auras,
@@ -1211,6 +1212,7 @@ pub(crate) mod tests {
                 },
                 waystones: mmorpg_core::WaystoneSet::EMPTY,
                 discoveries: std::collections::BTreeSet::new(),
+                rares: std::collections::BTreeSet::new(),
             },
             cooldowns: vec![
                 Cooldown {
@@ -1593,10 +1595,11 @@ pub(crate) mod tests {
     const WORLD: usize = TARGET_AURAS + 1 + 9;
     const WORLD_BYTES: usize =
         (2 + 2 * 5) + (2 + 2 * 5) + (4 + 2 + 2 + 4) + (2 + 4) + (1 + 6) + (1 + 12);
-    /// The waystone sheet (#882): none unlocked and no area discovered (#983).
+    /// The waystone sheet (#882): none unlocked, no area discovered (#983) and no rare recorded
+    /// (#1388).
     const WAYSTONES: usize = WORLD + WORLD_BYTES;
     /// The looks sheet (#1371): the viewer's look.
-    const LOOKS: usize = WAYSTONES + 2 + 2;
+    const LOOKS: usize = WAYSTONES + 2 + 2 + 2;
     const LOOKS_BYTES: usize = 1 + 11;
     const SHEETS_END: usize = LOOKS + LOOKS_BYTES;
     const SUMMONED: usize = 1 + 2 * SUMMONED_RECORD_BYTES;
@@ -1620,6 +1623,7 @@ pub(crate) mod tests {
         + 2 * 6
         + 2 * (1 + 9)
         + WORLD_BYTES
+        + 2
         + 2
         + 2
         + LOOKS_BYTES;
@@ -2484,6 +2488,7 @@ pub(crate) mod tests {
                 mastery: mmorpg_core::WeaponMastery::default(),
                 waystones: mmorpg_core::WaystoneSet::EMPTY,
                 discoveries: std::collections::BTreeSet::new(),
+                rares: std::collections::BTreeSet::new(),
             },
             cooldowns: Vec::new(),
             auras: Vec::new(),
@@ -2522,8 +2527,8 @@ pub(crate) mod tests {
             "player projection exceeds the byte budget"
         );
         // Without events, doors, a raid signal or a bag sheet the budget holds 31 records beside
-        // the empty loot (1 byte), ability (8), world (9, #1019) and waystone (2) sheets, and all 32
-        // once the client holds those sheets.
+        // the empty loot (1 byte), ability (8), world (9, #1019) and waystone (6, #1388) sheets, and
+        // all 32 once the client holds those sheets.
         let quiet = ZoneSnapshot {
             events: Vec::new(),
             doors: Vec::new(),
@@ -2534,7 +2539,7 @@ pub(crate) mod tests {
         assert_eq!(packed.packed_entities, 31);
         assert_eq!(
             packed.payload.len(),
-            PLAYER_SNAPSHOT_FIXED_BYTES + 22 + 31 * ENTITY_RECORD_BYTES
+            PLAYER_SNAPSHOT_FIXED_BYTES + 24 + 31 * ENTITY_RECORD_BYTES
         );
         let mut holder = SnapshotDecoder::new();
         holder.decode(&packed.payload).unwrap();
@@ -2591,8 +2596,9 @@ pub(crate) mod tests {
             MAX_CHAT_PER_TICK
         ];
         let packed = pack_snapshot(&chatty).unwrap();
-        // (1,077 − 117 − 16 − 272 − 4 × 84) / 30 = 11 records.
-        assert_eq!(packed.packed_entities, 11);
+        // (1,077 − 117 − 24 − 272 − 4 × 84) / 30 = 10 records: the quiet sheets, the waystone
+        // sheet with its recorded rares (#1388) among them, take 24 bytes.
+        assert_eq!(packed.packed_entities, 10);
         assert_eq!(decode_snapshot(&packed.payload).unwrap().chat, chatty.chat);
         for item in [
             None,

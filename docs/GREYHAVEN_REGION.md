@@ -253,6 +253,23 @@ placed as world dressing (`content/greyhaven/dressing/discoveries.json`) over ge
 65150–65160; the lookout's ladder climbs. The chest, crates and brazier draw one state for every
 player.
 
+## Rare enemies
+
+Two optional rare enemies (#1388, Atlas 5.1.i1388 and 5.3.i1388; `greyhaven_vale::rares`, spawns
+3300–3319; names and places provisional) are found by exploring. Each is a level 5 elite that
+returns 10 minutes after its death, drops its named piece every time and is recorded once in the
+killer's adventurer's journal (the tapper and its eligible party), which both clients show beside
+the world map with the others' rumours:
+
+| Rare | Where | Signs | Fight | Piece |
+| --- | --- | --- | --- | --- |
+| Ironback, territorial | A rock hollow on Southwood's western side among the Southwood Stones, some 200 m off the Southwood Trail | A wallow, scattered bones and a hunter's broken bow on the way in | A great boar's bites and a telegraphed ground stamp (Stomp): step out of its ring | Ironback Hide Jerkin |
+| Redbrand Deserter, wandering | Three abandoned camps on the Westwood Track between Southwood and the Westmere Road: four minutes at each, then the track to the next | A cold fire ring, a bedroll and a red rag at each camp | A heavy blade and an Overhead Smash: step out of the arc before him | Deserter's Faded Cowl |
+
+The Deserter's round is a pure function of the zone clock (`RoamRoute`): where he is follows from
+the time, never from who is looking, and an unseen Deserter is placed at each new stop as it begins.
+The signs are world dressing without colliders (`content/greyhaven/dressing/rares.json`).
+
 ## Grass and houses
 
 Grass grows as blades, not tufts (#832). `mmorpg_presentation::grass` decides where: thickly on

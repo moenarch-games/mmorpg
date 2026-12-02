@@ -779,6 +779,7 @@ impl Codec for CanonicalPlayerSnapshot {
         crate::character::encode_optional_character(payload, player.character.as_ref())?;
         crate::character::encode_depths_record(payload, player.depths);
         crate::character::encode_appearance(payload, &player.appearance);
+        crate::wire::encode_rares(payload, &player.rares)?;
         Ok(())
     }
 
@@ -1212,7 +1213,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let character = crate::character::decode_optional_character(payload, offset)?;
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
-            crate::upgrade::Layout::Current => {
+            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreRare => {
                 crate::character::decode_appearance(payload, offset)?
             }
             // Before #1373 the look ended at the face: clean-shaven, brows in the hair colour.
@@ -1225,11 +1226,19 @@ impl DecodeIn for CanonicalPlayerSnapshot {
                 ..mmorpg_core::Appearance::DEFAULT
             },
         };
+        let rares = match layout {
+            crate::upgrade::Layout::Current => crate::wire::decode_rares(payload, offset)?,
+            // Before #1388 no player had recorded a rare.
+            crate::upgrade::Layout::PreRare
+            | crate::upgrade::Layout::PreFacialHair
+            | crate::upgrade::Layout::PreAppearance => std::collections::BTreeSet::new(),
+        };
         Ok(CanonicalPlayerSnapshot {
             quests,
             waystones,
             discoveries,
             caches,
+            rares,
             mastery,
             practice,
             character,
@@ -3491,6 +3500,7 @@ pub(crate) mod tests {
                     waystones: mmorpg_core::WaystoneSet::EMPTY,
                     discoveries: std::collections::BTreeSet::new(),
                     caches: std::collections::BTreeSet::new(),
+                    rares: std::collections::BTreeSet::new(),
                     mastery: mmorpg_core::WeaponMastery {
                         sword: mmorpg_core::Mastery {
                             level: 1,
@@ -3546,6 +3556,7 @@ pub(crate) mod tests {
                     waystones: mmorpg_core::WaystoneSet::EMPTY,
                     discoveries: std::collections::BTreeSet::new(),
                     caches: std::collections::BTreeSet::new(),
+                    rares: std::collections::BTreeSet::new(),
                     mastery: mmorpg_core::WeaponMastery::default(),
                     practice: Vec::new(),
                     character: None,

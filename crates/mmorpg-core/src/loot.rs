@@ -215,8 +215,9 @@ impl Error for LootTableError {}
 /// (#160), then the beasts of #889; the hybrid finds of #918; Old Scarback, the hunter's cache's
 /// elite bear (#913); the Forest Lynx (#989); the Marsh Adder (#990); the Cave Bat (#995); the
 /// River Crayfish (#996); the Southwood Stag (#997); the Shrine Warden (#1019); the Millbrook
-/// Badger (#998); the Highland Ram (#999); the Bog Toad (#1000); Old Tarnjaw (#1019).
-static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 27]> = LazyLock::new(|| {
+/// Badger (#998); the Highland Ram (#999); the Bog Toad (#1000); Old Tarnjaw (#1019); the rares
+/// Ironback and the Redbrand Deserter (#1388).
+static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 29]> = LazyLock::new(|| {
     use crate::greyhaven_vale::units::templates::*;
     let fur = |weight, quantity| LootOutcome::Item {
         weight,
@@ -248,6 +249,9 @@ static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 27]> = LazyLock::new(
             OLD_SCARBACK,
             table([20, 30], &[fur(3, [3, 5]), gear(boots, 2)]),
         ),
+        // The rares (#1388) always give up their named piece and an elite's purse.
+        (IRONBACK, table([20, 30], &[gear(56, 1)])),
+        (REDBRAND_DESERTER, table([25, 35], &[gear(57, 1)])),
         (CAVE_SPIDER, table([0, 2], &[nothing(1)])),
         (MARSH_LURKER, table([1, 3], &[fur(1, [1, 1]), nothing(2)])),
         // A lynx's pelt is prized: usually one, a little coin.

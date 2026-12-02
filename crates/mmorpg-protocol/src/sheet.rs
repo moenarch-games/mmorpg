@@ -476,6 +476,7 @@ fn encode_sheet(sheet: Sheet, snapshot: &ZoneSnapshot) -> Result<Option<Vec<u8>>
             let mut waystones = Vec::new();
             crate::wire::encode_waystones(&mut waystones, &snapshot.viewer.waystones)?;
             crate::wire::encode_discoveries(&mut waystones, &snapshot.viewer.discoveries)?;
+            crate::wire::encode_rares(&mut waystones, &snapshot.viewer.rares)?;
             budgeted(waystones)
         }
         // Absent without a classed player in view, like the party sheet.
@@ -566,6 +567,7 @@ pub(crate) fn read_sheet<'a>(
         Sheet::Waystones => {
             crate::wire::decode_waystones(payload, offset)?;
             crate::wire::decode_discoveries(payload, offset)?;
+            crate::wire::decode_rares(payload, offset)?;
         }
         Sheet::Looks => {
             read_looks(payload, offset)?;
@@ -707,10 +709,12 @@ fn read_world_sheet(payload: &[u8], offset: &mut usize) -> Result<WorldSheet, Pr
     ))
 }
 
-/// The waystone sheet: unlocked waystones, then discovered areas (#983).
+/// The waystone sheet: unlocked waystones, then discovered areas (#983), then the rares the
+/// viewer recorded in its journal (#1388).
 pub(crate) type WaystoneSheet = (
     mmorpg_core::WaystoneSet,
     std::collections::BTreeSet<mmorpg_core::AreaId>,
+    std::collections::BTreeSet<u32>,
 );
 
 pub(crate) fn decode_waystone_sheet(bytes: &[u8]) -> Result<WaystoneSheet, ProtocolError> {
@@ -718,6 +722,7 @@ pub(crate) fn decode_waystone_sheet(bytes: &[u8]) -> Result<WaystoneSheet, Proto
     let sheet = (
         crate::wire::decode_waystones(bytes, &mut offset)?,
         crate::wire::decode_discoveries(bytes, &mut offset)?,
+        crate::wire::decode_rares(bytes, &mut offset)?,
     );
     ensure_fully_consumed(bytes, offset)?;
     Ok(sheet)

@@ -30,7 +30,7 @@ use crate::{
 /// (`mmorpg_protocol::decode_character_record`) also reads each earlier schema it lists,
 /// filling the fields that schema lacked with their starting values; a record of any other
 /// schema is rejected rather than reinterpreted.
-pub const CHARACTER_RECORD_SCHEMA_VERSION: u16 = 0xf97c;
+pub const CHARACTER_RECORD_SCHEMA_VERSION: u16 = 0x29d9;
 
 /// Longest [`CharacterId`] in bytes.
 pub const MAX_CHARACTER_ID_BYTES: usize = 64;
@@ -96,6 +96,8 @@ pub struct CharacterRecord {
     pub discoveries: std::collections::BTreeSet<crate::AreaId>,
     /// Discovery caches opened (#913), each rewarded once.
     pub caches: std::collections::BTreeSet<u32>,
+    /// Rare enemies recorded in the journal (#1388), each once.
+    pub rares: std::collections::BTreeSet<u32>,
     /// Weapon-family mastery (#915).
     pub mastery: crate::WeaponMastery,
     /// The Redbrand Depths' durable facts about this character (#404 part 3).
@@ -202,6 +204,7 @@ impl ZoneSimulation {
             waystones: (*player.waystones).clone(),
             discoveries: (*player.discoveries).clone(),
             caches: player.caches.clone(),
+            rares: (*player.rares).clone(),
             mastery: player.mastery,
             depths: *player.depths,
             health: player.health,
@@ -294,6 +297,7 @@ impl ZoneSimulation {
         state.waystones = record.waystones.clone().into();
         state.discoveries = record.discoveries.clone().into();
         state.caches = record.caches.clone();
+        state.rares = record.rares.clone().into();
         state.mastery = record.mastery;
         state.depths = record.depths.into();
         // The explicit migration to cosmetic-only appearance (#1370): retired physique values

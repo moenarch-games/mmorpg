@@ -184,6 +184,10 @@ pub struct GameUi {
     selected_quest: Option<mmorpg_core::QuestId>,
     zoom: usize,
     refusal: Option<(String, Instant)>,
+    /// The rares the viewer had recorded when last observed, and the last newly recorded one's
+    /// line (#1388).
+    journal_seen: Option<std::collections::BTreeSet<u32>>,
+    journal_notice: Option<(String, Instant)>,
     roster: RosterWindow,
     /// The entered local character's name, shown in the player frame.
     pub character_name: Option<String>,
@@ -192,6 +196,8 @@ pub struct GameUi {
 }
 
 const REFUSAL_SECONDS: Duration = Duration::from_secs(3);
+/// How long a newly recorded rare's journal line shows (#1388).
+const JOURNAL_NOTICE_SECONDS: Duration = Duration::from_secs(5);
 
 impl GameUi {
     /// Draws the minimap of another zone's scenery (#145).
@@ -228,6 +234,8 @@ impl GameUi {
             selected_quest: None,
             zoom: 1,
             refusal: None,
+            journal_seen: None,
+            journal_notice: None,
             roster: RosterWindow {
                 roster: Roster::default(),
                 problem: None,
@@ -293,6 +301,8 @@ impl GameUi {
         self.sheets = Sheets::default();
         self.selected_bag = None;
         self.refusal = None;
+        self.journal_seen = None;
+        self.journal_notice = None;
         self.dismissed_loot = None;
     }
 
@@ -302,6 +312,17 @@ impl GameUi {
         let refusals = self.logs.receive(snapshot, content);
         if let Some(text) = refusals.last() {
             self.refusal = Some((text.clone(), now));
+        }
+        // A rare newly recorded in the journal (#1388); the first projection only sets the base.
+        let rares = &snapshot.viewer.rares;
+        if let Some(seen) = &self.journal_seen
+            && let Some(line) =
+                mmorpg_client_model::journal::newly_recorded(content, seen, rares).pop()
+        {
+            self.journal_notice = Some((line, now));
+        }
+        if self.journal_seen.as_ref() != Some(rares) {
+            self.journal_seen = Some(rares.clone());
         }
         if snapshot.loot.is_none() {
             self.dismissed_loot = None;
@@ -471,8 +492,12 @@ impl GameUi {
                 self.sheets.quests.as_ref(),
             )
         });
+        let journal = self
+            .world_map
+            .is_some()
+            .then(|| mmorpg_client_model::journal::journal(frame.content, &snapshot.viewer.rares));
         if let Some(map) = &mut self.world_map
-            && !map.show(ctx, Some(snapshot), exploration.as_ref())
+            && !map.show(ctx, Some(snapshot), exploration.as_ref(), journal.as_ref())
         {
             self.world_map = None;
         }
@@ -483,6 +508,11 @@ impl GameUi {
             && now.saturating_duration_since(*at) < REFUSAL_SECONDS
         {
             banner(ctx, "refusal", text, Color32::from_rgb(255, 80, 70), 80.0);
+        }
+        if let Some((text, at)) = &self.journal_notice
+            && now.saturating_duration_since(*at) < JOURNAL_NOTICE_SECONDS
+        {
+            banner(ctx, "journal", text, Color32::from_rgb(255, 211, 77), 112.0);
         }
         if snapshot.viewer.dead {
             egui::Window::new("You died")

@@ -1741,6 +1741,24 @@ mod tests {
         );
     }
 
+    /// The rares' review spots (#1388) start a Warden within sight of each rare.
+    #[test]
+    fn the_rare_review_spots_start_in_sight_of_their_rare() {
+        use mmorpg_core::{CreatureId, EntityRef};
+        for (name, rare) in [("ironback", 3_300), ("redbrand-deserter", 3_301)] {
+            let scenario = Scenario::from_name(name).unwrap();
+            let (host, player) = LocalZoneHost::scenario(scenario, 0).unwrap();
+            let view = decode_snapshot(&host.projection(player).unwrap()).unwrap();
+            assert_eq!(view.viewer.level, 6, "{name}");
+            assert!(
+                view.entities
+                    .iter()
+                    .any(|unit| unit.entity() == EntityRef::Creature(CreatureId::new(rare))),
+                "{name}: the rare is in view"
+            );
+        }
+    }
+
     /// The review spot for the Rogue's three-enemy fight (#949): walking east pulls exactly the
     /// quarry camp's three west bandits, and on the authored ground a Gouge on the nearest and
     /// a circle round another's side land a flanking Sinister Strike.

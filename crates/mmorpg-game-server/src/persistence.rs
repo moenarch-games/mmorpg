@@ -121,6 +121,7 @@ impl GrantId {
             RewardKey::CartDefence { incident } => format!("cart/{incident}/defence"),
             RewardKey::Discovery { area } => format!("discovery/{}", area.get()),
             RewardKey::Cache { cache } => format!("cache/{cache}"),
+            RewardKey::Rare { rare } => format!("rare/{rare}"),
         };
         if key.world_owned() {
             Self::new(format!("world/{world}/zone/{}/{suffix}", zone.get()))

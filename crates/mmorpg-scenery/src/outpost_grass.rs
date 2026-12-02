@@ -60,8 +60,8 @@ mod tests {
         // one biome palette the clients draw (#1268), the Outpost kit buildings' collision generated
         // from their art (#683), every other structure's from what it draws (#683) and the last
         // hand-written collision's: fences, the shrine, the brook crossing and the ramps (#683),
-        // and Stillwater's woodland basin, shore talus and lurkers (#1343).
-        assert_eq!(before.stable_hash(), 0xcab4_5dff_d6ed_25be);
+        // Stillwater's woodland basin, shore talus and lurkers (#1343) and the rare enemies (#1388).
+        assert_eq!(before.stable_hash(), 0x0e67_672b_d035_b490);
         let original: Vec<_> = before
             .props
             .iter()

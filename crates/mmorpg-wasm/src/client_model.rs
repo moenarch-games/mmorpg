@@ -9,7 +9,9 @@ use mmorpg_client_model::{
     chat::{self, LineKind, Logs},
     combat_text, exploration,
     hud::{self, CooldownKind},
-    interaction, manual_aim, mouse_owner,
+    interaction,
+    journal::{self as rare_journal},
+    manual_aim, mouse_owner,
     outbox::{self, MovementCommands},
     pie_menu,
     power_draw::{self, DrawRelease},
@@ -1450,15 +1452,68 @@ pub struct ExplorationMap {
     pub total: u32,
     pub hints: Vec<QuestHint>,
     pub points: Vec<MapPoint>,
+    /// The adventurer's journal of rare enemies (#1388), shown beside the map.
+    pub journal: Journal,
 }
 
-/// The exploration map for the viewer's discovered area IDs and received quest sheet.
+/// One rare enemy in the journal (#1388): its entry once recorded, else its rumour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct JournalEntry {
+    pub rare: u32,
+    pub name: String,
+    pub text: String,
+    pub recorded: bool,
+}
+
+/// The viewer's journal of rare enemies (#1388), `mmorpg-client-model`'s.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct Journal {
+    pub title: String,
+    pub entries: Vec<JournalEntry>,
+    pub recorded: u32,
+    pub total: u32,
+}
+
+/// The lines to show as rares join the viewer's journal between two waystone sheets (#1388).
+#[wasm_bindgen(js_name = newlyRecordedRares)]
+#[must_use]
+pub fn newly_recorded_rares(before: &[u32], after: &[u32]) -> Vec<String> {
+    rare_journal::newly_recorded(
+        &hosted_content(),
+        &before.iter().copied().collect(),
+        &after.iter().copied().collect(),
+    )
+}
+
+/// The exploration map for the viewer's discovered area IDs, received quest sheet and recorded
+/// rares (#1388).
 #[wasm_bindgen(js_name = explorationMap, unchecked_return_type = "ExplorationMap")]
-pub fn exploration_map(discoveries: &[u32], sheet: Ts<QuestSheet>) -> Result<JsValue, JsError> {
+pub fn exploration_map(
+    discoveries: &[u32],
+    sheet: Ts<QuestSheet>,
+    rares: &[u32],
+) -> Result<JsValue, JsError> {
     let sheet = core::QuestSheet::from(&sheet.to_rust()?);
     let discoveries = discoveries.iter().copied().map(core::AreaId::new).collect();
-    let map = exploration::exploration_map(&hosted_content(), &discoveries, Some(&sheet));
+    let content = hosted_content();
+    let map = exploration::exploration_map(&content, &discoveries, Some(&sheet));
+    let journal = rare_journal::journal(&content, &rares.iter().copied().collect());
     to_js(&ExplorationMap {
+        journal: Journal {
+            title: rare_journal::JOURNAL_TITLE.to_owned(),
+            entries: journal
+                .entries
+                .into_iter()
+                .map(|entry| JournalEntry {
+                    rare: entry.rare,
+                    name: entry.name,
+                    text: entry.text,
+                    recorded: entry.recorded,
+                })
+                .collect(),
+            recorded: u32::try_from(journal.recorded).unwrap_or(u32::MAX),
+            total: u32::try_from(journal.total).unwrap_or(u32::MAX),
+        },
         areas: map
             .areas
             .into_iter()

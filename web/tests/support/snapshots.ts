@@ -27,6 +27,7 @@ export const HEALTHY_VIEWER: ViewerState = {
   spearPracticeToNext: 30,
   waystones: [],
   discoveries: [],
+  rares: [],
 };
 
 /** Nothing equipped. */

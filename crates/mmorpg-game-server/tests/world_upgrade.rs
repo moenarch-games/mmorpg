@@ -1,9 +1,9 @@
 //! A stopped Greyhaven world an earlier release saved, upgraded to this release (#1357,
 //! ADR 0015). `fixtures/persistence/greyhaven-<id>/` is the world protocol `<id>` left behind
-//! (365e56 before #1371, e205cd before #1373's facial hair): its rows and checkpoint objects,
-//! recorded by `record_upgrade_fixture` on that release. The PostgreSQL half of the upgrade
-//! (fencing, publication, recovery, grants) is `persistence::upgrade_tests`; this half needs no
-//! database.
+//! (365e56 before #1371, e205cd before #1373's facial hair, 9f142a before #1388's rare enemies'
+//! journal): its rows and checkpoint objects, recorded by `record_upgrade_fixture` on that
+//! release. The PostgreSQL half of the upgrade (fencing, publication, recovery, grants) is
+//! `persistence::upgrade_tests`; this half needs no database.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -15,9 +15,9 @@ use mmorpg_game_server::{
 };
 
 /// Every earlier layout's fixture (`mmorpg_protocol::PREVIOUS_LAYOUTS`), newest first.
-const FIXTURES: [&str; 2] = ["greyhaven-e205cd", "greyhaven-365e56"];
+const FIXTURES: [&str; 3] = ["greyhaven-9f142a", "greyhaven-e205cd", "greyhaven-365e56"];
 /// The oldest, which the content-carry and diagnosis cases read.
-const FIXTURE: &str = FIXTURES[1];
+const FIXTURE: &str = FIXTURES[2];
 const CREATURE: CreatureId = CreatureId::new(220);
 const WORLD_SEED: u64 = 0x1357_0000_0000_5eed;
 

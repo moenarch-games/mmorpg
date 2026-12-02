@@ -135,12 +135,15 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
     // Stillwater's lurkers float over its deeper basin (#1343): they hold their floating depth
     // every tick, so their bodies never sleep, and the idle players' interest reaches more of
     // them. The idle row is re-recorded as measured.
+    // The rare enemies (#1388) add two bodies to every step (720 visits per fixture) and lengthen
+    // the spawn table, which moves the spread fights' creatures; the waystone sheet carries the
+    // viewer's recorded rares. Every row is re-recorded as measured.
     const HEADROOM_PERCENT: usize = 5;
     let recorded: [[usize; 4]; FIXTURES.len()] = [
-        [11_772, 98_640, 311_040, 6_203_392],
-        [14_842, 91_759, 89_280, 2_112_267],
-        [18_224, 100_317, 498_240, 8_885_798],
-        [13_947, 115_262, 2_454_618, 24_589_027],
+        [11_772, 99_360, 311_040, 6_203_424],
+        [14_947, 96_480, 92_160, 2_155_025],
+        [17_945, 105_038, 506_880, 9_261_649],
+        [13_947, 115_982, 2_454_618, 24_591_428],
     ];
     for (fixture, recorded) in FIXTURES.into_iter().zip(recorded) {
         let ceiling = recorded.map(|count| count + count * HEADROOM_PERCENT / 100);

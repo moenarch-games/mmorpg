@@ -1,6 +1,7 @@
 import { ArenaPresentation, classCard } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { CHARACTER_CLASSES, isCharacterClassId, isCharacterSex, type CharacterClassId, type CharacterPreview } from "../../character-selection";
 import { parseCertificateHash, parseSessionRoute } from "../../session/route";
+import { lobbyOfRoute, setupOrigin } from "../../session/webrtc";
 import { EQUIPMENT_SLOT_NAMES, type ContentCatalog } from "../catalog";
 import type { ZoneServer } from "../online-config";
 import { classChoiceCodes, type JoinCharacter } from "../world-source";
@@ -199,14 +200,20 @@ export class BattleRoyaleEntry {
     const trial = this.netcodeTrial();
     const option = trial && NETCODE_OPTIONS.find((candidate) => candidate.id === trial.option);
     const hosted = !this.practice && NETCODE_OPTIONS.find((candidate) => candidate.id === this.#netcodeOption.value);
-    this.#note.textContent = hosted
+    let invited = "";
+    try {
+      invited = !this.practice && this.server()?.lobby
+        ? "Invited match on the host's computer, joined through moenarch.com: a direct connection, or a relay when the networks need one. "
+        : "";
+    } catch { /* an invalid route is reported when joining */ }
+    this.#note.textContent = invited + (hosted
       ? `Netcode trial: ${this.hostedPrediction() ? "predicted movement" : "baseline (interpolated)"} in a hosted match. ` +
         "Hit rewind is the match's own option: its host lists the match id as <id>:rewind."
       : option
       ? `Netcode trial: ${option.name.slice(4)} at ${trial.roundTripMs} ms round trip, against a sparring partner and training targets. Nothing is saved.`
       : this.practice
       ? `Level ${level} practice against training targets, in this browser. Nothing is saved.`
-      : `Level ${level} sandbox. Your world character progress stays separate. A real match host is required.`;
+      : `Level ${level} sandbox. Your world character progress stays separate. A real match host is required.`);
   }
   #defaults(): void {
     if (!this.#presentation) { return; }
@@ -233,6 +240,11 @@ export class BattleRoyaleEntry {
   server(): ZoneServer | null {
     if (this.practice || !this.#server.value.trim()) { return null; }
     const route = parseSessionRoute(this.#server.value.trim(), "battle-royale");
+    const lobbyId = lobbyOfRoute(route);
+    if (lobbyId) {
+      const origin = setupOrigin(new URLSearchParams(window.location.search).get("setupApi"), window.location.hostname);
+      return { route, label: `lobby ${lobbyId}`, certificateHash: null, lobby: { setupOrigin: origin, lobbyId } };
+    }
     const hash = this.#hash.value.trim();
     return { route, label: new URL(route.url).host, certificateHash: hash ? parseCertificateHash(hash) : null };
   }
@@ -244,7 +256,8 @@ export class BattleRoyaleEntry {
   }
   nextMatch(): void {
     const server = this.server();
-    if (!server) { return; }
+    // An invitation names one match's lobby; the next match comes with its own link.
+    if (!server || server.lobby) { return; }
     const id = BigInt(`0x${server.route.matchId.slice(3)}`);
     if (id < 0xffff_ffff_ffff_ffffn) {
       const next = `br-${(id + 1n).toString(16).padStart(16, "0")}`;

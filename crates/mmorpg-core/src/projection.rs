@@ -164,6 +164,8 @@ pub struct ViewerState {
     pub waystones: crate::WaystoneSet,
     /// Named areas the viewer discovered (#916), for the exploration map (#983).
     pub discoveries: std::collections::BTreeSet<crate::AreaId>,
+    /// Rare enemies the viewer recorded in its journal (#1388), on the same sheet.
+    pub rares: std::collections::BTreeSet<u32>,
     /// The harm a Divine Reckoning would draw on against the viewer's target (#936): 0 without
     /// a creature target or stored harm.
     pub reckoning: u16,
@@ -394,7 +396,7 @@ impl ZoneSimulation {
             waystones: Some([
                 viewer.waystones.revision(),
                 viewer.discoveries.revision(),
-                0,
+                viewer.rares.revision(),
                 0,
             ]),
         };
@@ -473,6 +475,11 @@ impl ZoneSimulation {
                     },
                     discoveries: if build_waystones {
                         (*viewer.discoveries).clone()
+                    } else {
+                        BTreeSet::new()
+                    },
+                    rares: if build_waystones {
+                        (*viewer.rares).clone()
                     } else {
                         BTreeSet::new()
                     },

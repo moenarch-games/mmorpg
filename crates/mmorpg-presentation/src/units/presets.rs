@@ -24,13 +24,14 @@ pub const HAIR_KIT_DESCRIPTOR: &str = "hair-descriptor";
 pub const REDBRAND_OUTFIT: &str = "outfit.redbrand";
 
 /// The ids of [`enemy_presets`], in order (`imported::Resident::preset`).
-pub const ENEMY_PRESET_IDS: [&str; 6] = [
+pub const ENEMY_PRESET_IDS: [&str; 7] = [
     "enemy.marauder",
     "enemy.redbrand.bandit",
     "enemy.redbrand.crossbowman",
     "enemy.redbrand.brute",
     "enemy.redbrand.garrick",
     "enemy.redbrand.thorn",
+    "enemy.redbrand.deserter",
 ];
 
 /// The humanoid enemies' presets (#39), authored over the bundle's own outfits, armour,
@@ -89,6 +90,12 @@ fn soldier_enemy_presets() -> Vec<Value> {
             "hair": "hair.buzzed", "tint": "tint.grey", "facialHair": ["beard.short"],
             "hiddenArmor": ["knight.bascinet"], "faction": [0.09, 0.02, 0.03, 1],
             "face": { "eyes": "eyes.base", "face": "face.narrow", "mouth": "mouth.thin", "nose": "nose.long" } }),
+        // The Redbrand Deserter (#1388): the rank and file's coat, its red faded to rust in the
+        // woods, bareheaded with long unkept hair and a full beard.
+        json!({ "id": "enemy.redbrand.deserter", "outfit": "outfit.soldier", "skin": "skin.light",
+            "hair": "hair.long", "tint": "tint.brown", "facialHair": ["beard.full"],
+            "hiddenArmor": ["soldier.kettle-hat"], "faction": [0.16, 0.06, 0.035, 1],
+            "face": { "eyes": "eyes.narrow", "face": "face.broad", "mouth": "mouth.thin", "nose": "nose.broad" } }),
     ]
 }
 
@@ -521,7 +528,7 @@ mod tests {
         let female = figure_appearance(Figure::Female, &bundle, None, None, None);
         assert_eq!(female, bundle);
         let male = figure_appearance(Figure::Male, &bundle, None, None, None);
-        assert_eq!(male["presets"].as_array().map(Vec::len), Some(7));
+        assert_eq!(male["presets"].as_array().map(Vec::len), Some(8));
         assert_eq!(
             super::super::imported::Resident::of_name("Tanner Hilda Brook")
                 .map(super::super::imported::Resident::figure),

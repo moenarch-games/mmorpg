@@ -6,7 +6,8 @@ import { minimapRules } from "./units/panel-views";
 
 // The exploration map (#983) is the shared client model's (`mmorpg-client-model`), the same the
 // native client draws: named areas, the discovered count and approximate quest areas, from the
-// viewer's discovered areas (waystone sheet) and quest sheet only.
+// viewer's discovered areas (waystone sheet) and quest sheet only, with the journal of rare enemies the
+// viewer recorded (#1388).
 
 export type { ExplorationMap, MapArea, QuestHint } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 
@@ -20,10 +21,10 @@ export class Exploration {
   /** The map for `projection`; null before any projection. */
   update(projection: ProjectionView): ExplorationMap {
     const sheet = projection.quests ?? NO_QUESTS;
-    const key = JSON.stringify([projection.viewer.discoveries, sheet.entries]);
+    const key = JSON.stringify([projection.viewer.discoveries, sheet.entries, projection.viewer.rares]);
     if (!this.#map || key !== this.#key) {
       this.#key = key;
-      this.#map = wasm.explorationMap(Uint32Array.from(projection.viewer.discoveries), sheet);
+      this.#map = wasm.explorationMap(Uint32Array.from(projection.viewer.discoveries), sheet, Uint32Array.from(projection.viewer.rares));
     }
     return this.#map;
   }

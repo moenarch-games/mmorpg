@@ -1,5 +1,6 @@
 /**
- * Battle Royale protocol 2, schema 2, ruleset 3 (battle-royale #33). The arena's content
+ * Battle Royale protocol 3, schema 2, ruleset 3 (battle-royale #33; protocol 3, battle-royale #54,
+ * widens build item ids to u32 like the zone's). The arena's content
  * revision is the shared fortress's (#552), read from `ArenaPresentation.contentRevision()`, or its
  * hit-rewind variant's (`hitRewindContentRevision()`, #680) in a match the host runs with rewind.
  * The host sends zone sheets until a character command acknowledges them, as a zone host does
@@ -79,7 +80,7 @@ class Reader {
  */
 export function decodeMatchProjection(bytes: Uint8Array, contentRevisions: readonly bigint[], sheets: ProjectionDecoder): MatchProjection {
   const reader = new Reader(bytes);
-  if (new TextDecoder().decode(reader.bytes(4)) !== "BRPL" || reader.u16() !== 2 || reader.u16() !== 2 || reader.u64() !== 3n) {
+  if (new TextDecoder().decode(reader.bytes(4)) !== "BRPL" || reader.u16() !== 3 || reader.u16() !== 2 || reader.u64() !== 3n) {
     throw new Error("Unsupported Battle Royale projection version.");
   }
   const matchId = reader.u64();
@@ -123,21 +124,21 @@ export function decodeMatchProjection(bytes: Uint8Array, contentRevisions: reado
 export function encodeCharacterCommand(command: WorldCommand, sheets: ProjectionDecoder): Uint8Array {
   const inner = sheets.acknowledge(encodeCommand(command));
   const bytes = new Uint8Array(3 + inner.byteLength);
-  bytes.set([2, 0, 3]);
+  bytes.set([3, 0, 3]);
   bytes.set(inner, 3);
   return bytes;
 }
 
 export function encodeBuild(character: JoinCharacter, equipment: ArenaEquipment): Uint8Array {
   const { classId, sex } = classChoiceCodes(character);
-  const bytes = new Uint8Array(17);
-  bytes.set([2, 0, 2, classId, sex]);
+  const bytes = new Uint8Array(5 + equipment.length * 4);
+  bytes.set([3, 0, 2, classId, sex]);
   const view = new DataView(bytes.buffer);
   equipment.forEach((id, slot) => {
-    if (id !== null && (!Number.isInteger(id) || id < 1 || id > 0xffff)) {
+    if (id !== null && (!Number.isInteger(id) || id < 1 || id > 0xffff_ffff)) {
       throw new Error("Equipment IDs must be catalog item IDs.");
     }
-    view.setUint16(5 + slot * 2, id ?? 0, true);
+    view.setUint32(5 + slot * 4, id ?? 0, true);
   });
   return bytes;
 }
