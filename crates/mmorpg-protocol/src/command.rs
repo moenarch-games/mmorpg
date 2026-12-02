@@ -1183,6 +1183,13 @@ pub(crate) mod tests {
                 face: mmorpg_core::Face::from_codes([1, 2, 2, 0]).unwrap(),
                 facial_hair: mmorpg_core::FacialHair::FullBeard,
                 facial_hair_colour: None,
+                skin_tone: 0,
+                detail: mmorpg_core::FaceDetail {
+                    controls: [255; mmorpg_core::FACE_CONTROLS],
+                    iris: mmorpg_core::Iris::Grey,
+                    age: mmorpg_core::Age::Young,
+                    marks: [255; mmorpg_core::MARKS],
+                },
             }),
             ZoneCommand::UseDoor {
                 door: mmorpg_core::DoorId::new(u32::MAX),

@@ -20,6 +20,8 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Layout {
     Current,
+    /// Before the face detail (#1372): a player's look ended at its facial hair.
+    PreFaceDetail,
     /// Before the rare enemies' journal (#1388): a player's record ended at its look.
     PreRare,
     /// Before facial hair (#1373): a player's look ended at its face.
@@ -32,6 +34,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreFaceDetail => 0x0011_bed9,
             Self::PreRare => 0x009f_142a,
             Self::PreFacialHair => 0x00e2_05cd,
             Self::PreAppearance => 0x0036_5e56,
@@ -51,6 +54,11 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreFaceDetail.protocol_id(),
+        left_by: "#1372 face detail",
+        layout: Layout::PreFaceDetail,
+    },
     PreviousLayout {
         protocol_id: Layout::PreRare.protocol_id(),
         left_by: "#1388 rare enemies' journal",

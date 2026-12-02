@@ -4,8 +4,9 @@
 
 use mmorpg_characters::{CharacterStore, FileEntries, LeaseHolder};
 use mmorpg_core::{
-    Appearance, CharacterId, ClassChoice, Face, FacialHair, HairColour, HairStyle, Physique,
-    PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
+    Age, Appearance, CharacterId, ClassChoice, Face, FaceControl, FaceDetail, FacialHair,
+    HairColour, HairStyle, Iris, Physique, PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId,
+    ZoneSimulation, greyhaven_vale,
 };
 use mmorpg_protocol::{decode_character_record, encode_character_record};
 
@@ -15,8 +16,13 @@ const PRE_APPEARANCE: u16 = 0x1f36;
 /// The record schema before facial hair (#1373).
 const PRE_FACIAL_HAIR: u16 = 0x8c0e;
 /// The look after the physique: hair, hair colour, the face count, four face codes, the facial
-/// hair and its colour.
-const LOOK_BYTES: usize = 3 + mmorpg_core::FACE_FEATURES + 2;
+/// hair and its colour, then the face detail.
+const LOOK_BYTES: usize = 3 + mmorpg_core::FACE_FEATURES + 2 + DETAIL_BYTES;
+/// The skin tone and face detail ending the look (#1372): tone, iris, age, the control count and
+/// controls, the mark count and marks.
+const DETAIL_BYTES: usize = 3 + 1 + mmorpg_core::FACE_CONTROLS + 1 + mmorpg_core::MARKS;
+/// The record schema before the face detail (#1372).
+const PRE_FACE_DETAIL: u16 = 0x29d9;
 
 /// The recorded rares' bytes at the record's end (#1388): their count and IDs.
 fn rares_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
@@ -40,6 +46,19 @@ fn look() -> Appearance {
         // Kept saved on a body that draws none (#1373).
         facial_hair: FacialHair::Moustache,
         facial_hair_colour: Some(HairColour::Grey),
+        // A brown skin, blue eyes, a weathered, lip-scarred face with high cheekbones (#1372).
+        skin_tone: 190,
+        detail: FaceDetail {
+            controls: {
+                let mut controls = FaceDetail::DEFAULT.controls;
+                controls[FaceControl::Cheekbones as usize] = 255;
+                controls[FaceControl::EyeTilt as usize] = 40;
+                controls
+            },
+            iris: Iris::Blue,
+            age: Age::Weathered,
+            marks: [0, 0, 0, 0, 200, 0],
+        },
     }
 }
 
@@ -92,6 +111,8 @@ fn a_look_survives_commit_reload_and_a_session_edit() {
         face: Face::DEFAULT,
         facial_hair: FacialHair::FullBeard,
         facial_hair_colour: None,
+        skin_tone: 0,
+        detail: FaceDetail::DEFAULT,
     };
     zone.apply_command(9, 1, ZoneCommand::CustomizeAppearance(edit))
         .unwrap();
@@ -153,12 +174,12 @@ fn a_record_from_before_the_look_loads_the_default_look_and_keeps_everything_els
 fn a_record_from_before_facial_hair_keeps_its_look_clean_shaven() {
     let record = created("before-facial-hair");
     let bytes = encode_character_record(&record).unwrap();
-    // The facial hair and its colour end the look, before the discoveries, caches, mastery and
-    // recorded rares (#1388), which a record of that schema does not have.
+    // The facial hair, its colour and the face detail end the look, before the discoveries,
+    // caches, mastery and recorded rares (#1388), which a record of that schema does not have.
     let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
-    let facial_at = bytes.len() - after - 2;
+    let facial_at = bytes.len() - after - 2 - DETAIL_BYTES;
     let mut old = bytes[..facial_at].to_vec();
-    old.extend_from_slice(&bytes[facial_at + 2..bytes.len() - rares_bytes(&record)]);
+    old.extend_from_slice(&bytes[facial_at + 2 + DETAIL_BYTES..bytes.len() - rares_bytes(&record)]);
     old[1..3].copy_from_slice(&PRE_FACIAL_HAIR.to_be_bytes());
     let loaded = decode_character_record(&old).unwrap();
     assert_eq!(
@@ -166,6 +187,8 @@ fn a_record_from_before_facial_hair_keeps_its_look_clean_shaven() {
         Appearance {
             facial_hair: FacialHair::CleanShaven,
             facial_hair_colour: None,
+            skin_tone: mmorpg_core::DEFAULT_SKIN_TONE,
+            detail: FaceDetail::DEFAULT,
             ..record.appearance
         },
         "hairstyle, colour, face and physique keep their meaning"
@@ -180,14 +203,58 @@ fn a_record_from_before_facial_hair_keeps_its_look_clean_shaven() {
 }
 
 #[test]
+fn a_record_from_before_the_face_detail_keeps_its_look_with_the_default_face() {
+    let record = created("before-face-detail");
+    let bytes = encode_character_record(&record).unwrap();
+    // The face detail ends the look, before the discoveries, caches, mastery and recorded rares.
+    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
+    let detail_at = bytes.len() - after - DETAIL_BYTES;
+    let mut old = bytes[..detail_at].to_vec();
+    old.extend_from_slice(&bytes[detail_at + DETAIL_BYTES..]);
+    old[1..3].copy_from_slice(&PRE_FACE_DETAIL.to_be_bytes());
+    let loaded = decode_character_record(&old).unwrap();
+    assert_eq!(
+        loaded.appearance,
+        Appearance {
+            skin_tone: mmorpg_core::DEFAULT_SKIN_TONE,
+            detail: FaceDetail::DEFAULT,
+            ..record.appearance
+        },
+        "hair, facial hair, face options and physique keep their meaning"
+    );
+    assert_eq!(
+        mmorpg_core::CharacterRecord {
+            appearance: record.appearance,
+            ..loaded.clone()
+        },
+        record,
+        "progress and the recorded rares are kept"
+    );
+    // Written again in the current schema.
+    let bytes = encode_character_record(&loaded).unwrap();
+    assert_eq!(decode_character_record(&bytes).unwrap(), loaded);
+}
+
+#[test]
 fn unknown_look_codes_fail_closed() {
     let record = created("unknown-look");
     let bytes = encode_character_record(&record).unwrap();
     let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
     let look_at = bytes.len() - after - LOOK_BYTES;
-    // Hair, hair colour, a face code, the facial hair and its colour beyond the catalogue; more
-    // face features than it has.
-    for (offset, value) in [(0, 16), (1, 4), (3, 3), (2, 5), (7, 8), (8, 5)] {
+    // Hair, hair colour, a face code, the facial hair and its colour, the iris and the age
+    // beyond the catalogue; more face features, controls or marks than it has.
+    for (offset, value) in [
+        (0, 16),
+        (1, 4),
+        (3, 3),
+        (2, 5),
+        (7, 8),
+        (8, 5),
+        (10, 7),
+        (11, 5),
+        (12, 26),
+        (38, 7),
+    ] {
         let mut bad = bytes.clone();
         bad[look_at + offset] = value;
         assert!(
@@ -204,9 +271,15 @@ fn unknown_look_codes_fail_closed() {
 fn a_record_from_before_the_journal_loads_with_no_rare_recorded() {
     /// The record schema before the journal: #1373's, with facial hair.
     const PRE_RARE: u16 = 0xf97c;
-    let record = created("before-journal");
+    let mut record = created("before-journal");
+    // That schema's look ends at the facial hair (#1372).
+    record.appearance.skin_tone = mmorpg_core::DEFAULT_SKIN_TONE;
+    record.appearance.detail = FaceDetail::DEFAULT;
     let bytes = encode_character_record(&record).unwrap();
-    let mut old = bytes[..bytes.len() - rares_bytes(&record)].to_vec();
+    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
+    let detail_at = bytes.len() - after - DETAIL_BYTES;
+    let mut old = bytes[..detail_at].to_vec();
+    old.extend_from_slice(&bytes[detail_at + DETAIL_BYTES..bytes.len() - rares_bytes(&record)]);
     old[1..3].copy_from_slice(&PRE_RARE.to_be_bytes());
     let loaded = decode_character_record(&old).unwrap();
     assert!(loaded.rares.is_empty());

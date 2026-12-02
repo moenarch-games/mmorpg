@@ -14,10 +14,11 @@
 //! zone admits the record.
 
 use mmorpg_core::{
-    AbilityId, Appearance, CHARACTER_RECORD_SCHEMA_VERSION, CharacterId, CharacterLocation,
-    CharacterRecord, ClassChoice, Cooldown, DepthsRecord, FACE_FEATURES, Face, FacialHair,
-    HairColour, HairStyle, MAX_CHARACTER_ID_BYTES, MAX_COOLDOWNS, PHYSIQUE_PARAMS, Physique,
-    QuestLog, WaystoneId, WaystoneSet, ZoneId,
+    AbilityId, Age, Appearance, CHARACTER_RECORD_SCHEMA_VERSION, CharacterId, CharacterLocation,
+    CharacterRecord, ClassChoice, Cooldown, DEFAULT_SKIN_TONE, DepthsRecord, FACE_CONTROLS,
+    FACE_FEATURES, Face, FaceDetail, FacialHair, HairColour, HairStyle, Iris, MARKS,
+    MAX_CHARACTER_ID_BYTES, MAX_COOLDOWNS, PHYSIQUE_PARAMS, Physique, QuestLog, WaystoneId,
+    WaystoneSet, ZoneId,
 };
 
 use crate::ProtocolError;
@@ -96,6 +97,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     let has_outcomes = matches!(
         schema,
         CHARACTER_RECORD_SCHEMA_VERSION
+            | PRE_FACE_DETAIL_SCHEMA_VERSION
             | PRE_RARE_SCHEMA_VERSION
             | PRE_FACIAL_HAIR_SCHEMA_VERSION
             | PRE_APPEARANCE_SCHEMA_VERSION
@@ -104,22 +106,37 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     let has_spear = matches!(
         schema,
         CHARACTER_RECORD_SCHEMA_VERSION
+            | PRE_FACE_DETAIL_SCHEMA_VERSION
             | PRE_RARE_SCHEMA_VERSION
             | PRE_FACIAL_HAIR_SCHEMA_VERSION
             | PRE_APPEARANCE_SCHEMA_VERSION
     );
     let has_look = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_RARE_SCHEMA_VERSION | PRE_FACIAL_HAIR_SCHEMA_VERSION
+        CHARACTER_RECORD_SCHEMA_VERSION
+            | PRE_FACE_DETAIL_SCHEMA_VERSION
+            | PRE_RARE_SCHEMA_VERSION
+            | PRE_FACIAL_HAIR_SCHEMA_VERSION
     );
     let has_facial_hair = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_RARE_SCHEMA_VERSION
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_FACE_DETAIL_SCHEMA_VERSION | PRE_RARE_SCHEMA_VERSION
     );
-    let has_rares = schema == CHARACTER_RECORD_SCHEMA_VERSION;
+    let has_rares = matches!(
+        schema,
+        CHARACTER_RECORD_SCHEMA_VERSION | PRE_FACE_DETAIL_SCHEMA_VERSION
+    );
+    let look = if schema == CHARACTER_RECORD_SCHEMA_VERSION {
+        LookLayout::Current
+    } else if has_facial_hair {
+        LookLayout::PreFaceDetail
+    } else {
+        LookLayout::PreFacialHair
+    };
     let (has_physique, quest_set, wide_ids, has_discoveries, has_caches, has_mastery) = match schema
     {
         CHARACTER_RECORD_SCHEMA_VERSION
+        | PRE_FACE_DETAIL_SCHEMA_VERSION
         | PRE_RARE_SCHEMA_VERSION
         | PRE_FACIAL_HAIR_SCHEMA_VERSION
         | PRE_APPEARANCE_SCHEMA_VERSION
@@ -213,7 +230,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     };
     // Records saved before #1371 kept hair and face in the browser alone: the default look.
     let appearance = if has_look {
-        decode_look(payload, offset, physique, has_facial_hair)?
+        decode_look(payload, offset, physique, look)?
     } else {
         Appearance {
             physique,
@@ -274,6 +291,11 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         appearance,
     })
 }
+
+/// The record schema before the face detail (#1372): its look ends at the facial hair. Such
+/// records still load with the default skin tone and face detail; they are written again in the
+/// current schema.
+const PRE_FACE_DETAIL_SCHEMA_VERSION: u16 = 0x29d9;
 
 /// The record schema before the rare enemies' journal (#1388). Such records still load with no
 /// rare recorded; they are written again in the current schema.
@@ -363,9 +385,11 @@ pub(crate) fn decode_physique(
 
 /// The cosmetic appearance (#1371): the physique ([`encode_physique`]), then the look: `hair u8 ·
 /// hair colour u8 · face count u8 · face count × option u8 · facial hair u8 · facial hair colour u8`
-/// (#1373; 0 follows the hair, else a hair colour code plus one), each a stable code of
-/// [`mmorpg_core::Appearance`]. A shorter face list leaves the missing features at their
-/// defaults; an unknown code or more features than the catalogue has fail closed.
+/// (#1373; 0 follows the hair, else a hair colour code plus one) · skin tone u8 · iris u8 · age u8
+/// · control count u8 · control count × value u8 · mark count u8 · mark count × strength u8`
+/// (#1372), each a stable code or byte of [`mmorpg_core::Appearance`]. A shorter face, control or
+/// mark list leaves the missing ones at their defaults; an unknown code or a longer list than the
+/// catalogue has fail closed.
 pub(crate) fn encode_appearance(payload: &mut Vec<u8>, appearance: &Appearance) {
     encode_physique(payload, &appearance.physique);
     payload.push(appearance.hair.code());
@@ -377,15 +401,38 @@ pub(crate) fn encode_appearance(payload: &mut Vec<u8>, appearance: &Appearance) 
     payload.extend_from_slice(&face);
     payload.push(appearance.facial_hair.code());
     payload.push(HairColour::optional_code(appearance.facial_hair_colour));
+    let detail = &appearance.detail;
+    payload.push(appearance.skin_tone);
+    payload.push(detail.iris.code());
+    payload.push(detail.age.code());
+    // Twenty-five controls and six marks: always fit.
+    #[allow(clippy::cast_possible_truncation)]
+    payload.push(FACE_CONTROLS as u8);
+    payload.extend_from_slice(&detail.controls);
+    #[allow(clippy::cast_possible_truncation)]
+    payload.push(MARKS as u8);
+    payload.extend_from_slice(&detail.marks);
 }
 
 /// An appearance alone in its record layout ([`encode_appearance`]): the form the browser
 /// page hands its edited look to `mmorpg-wasm` in.
 #[must_use]
 pub fn encode_appearance_bytes(appearance: &Appearance) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(1 + 2 * PHYSIQUE_PARAMS + 3 + FACE_FEATURES + 2);
+    let mut bytes = Vec::with_capacity(
+        1 + 2 * PHYSIQUE_PARAMS + 3 + FACE_FEATURES + 2 + 3 + 2 + FACE_CONTROLS + MARKS,
+    );
     encode_appearance(&mut bytes, appearance);
     bytes
+}
+
+/// What an appearance's look holds, by the layout that wrote it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LookLayout {
+    Current,
+    /// Before the face detail (#1372): the look ends at the facial hair.
+    PreFaceDetail,
+    /// Before facial hair (#1373): the look ends at the face.
+    PreFacialHair,
 }
 
 /// The appearance [`encode_appearance_bytes`] wrote; anything else, an unknown option code or
@@ -401,28 +448,31 @@ pub(crate) fn decode_appearance(
     payload: &[u8],
     offset: &mut usize,
 ) -> Result<Appearance, ProtocolError> {
-    let physique = decode_physique(payload, offset)?;
-    decode_look(payload, offset, physique, true)
+    decode_appearance_in(payload, offset, LookLayout::Current)
 }
 
-/// An appearance an earlier canonical layout wrote before facial hair (#1373, ADR 0015): its
-/// look ends at the face, so it reads clean-shaven with brows in the hair colour.
-pub(crate) fn decode_appearance_before_facial_hair(
+/// An appearance an earlier canonical layout wrote (ADR 0015): before the face detail (#1372) it
+/// reads the default skin tone and face detail, before facial hair (#1373) also clean-shaven with
+/// brows in the hair colour.
+pub(crate) fn decode_appearance_in(
     payload: &[u8],
     offset: &mut usize,
+    layout: LookLayout,
 ) -> Result<Appearance, ProtocolError> {
     let physique = decode_physique(payload, offset)?;
-    decode_look(payload, offset, physique, false)
+    decode_look(payload, offset, physique, layout)
 }
 
-/// The look after a decoded `physique`: see [`encode_appearance`]. A look of a record before facial
-/// hair (`facial_hair` false) ends at the face: clean-shaven, brows in the hair colour.
+/// The look after a decoded `physique`: see [`encode_appearance`]. A look of an earlier `layout`
+/// keeps the defaults of what it lacks: clean-shaven with brows in the hair colour before facial
+/// hair, the default skin tone and face detail before the face detail.
 fn decode_look(
     payload: &[u8],
     offset: &mut usize,
     physique: Physique,
-    facial_hair: bool,
+    layout: LookLayout,
 ) -> Result<Appearance, ProtocolError> {
+    let facial_hair = layout != LookLayout::PreFacialHair;
     let unknown = || ProtocolError::new("appearance option is unknown");
     let hair = HairStyle::from_code(read_u8(payload, offset)?).ok_or_else(unknown)?;
     let hair_colour = HairColour::from_code(read_u8(payload, offset)?).ok_or_else(unknown)?;
@@ -445,6 +495,11 @@ fn decode_look(
     } else {
         (FacialHair::CleanShaven, None)
     };
+    let (skin_tone, detail) = if layout == LookLayout::Current {
+        decode_complexion(payload, offset)?
+    } else {
+        (DEFAULT_SKIN_TONE, FaceDetail::DEFAULT)
+    };
     Ok(Appearance {
         physique,
         hair,
@@ -452,7 +507,39 @@ fn decode_look(
         face,
         facial_hair,
         facial_hair_colour,
+        skin_tone,
+        detail,
     })
+}
+
+/// The skin tone and face detail after the facial hair (#1372): see [`encode_appearance`].
+fn decode_complexion(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<(u8, FaceDetail), ProtocolError> {
+    let unknown = || ProtocolError::new("appearance option is unknown");
+    let skin_tone = read_u8(payload, offset)?;
+    let iris = Iris::from_code(read_u8(payload, offset)?).ok_or_else(unknown)?;
+    let age = Age::from_code(read_u8(payload, offset)?).ok_or_else(unknown)?;
+    let mut detail = FaceDetail {
+        iris,
+        age,
+        ..FaceDetail::DEFAULT
+    };
+    let controls = decode_u8_count(
+        payload,
+        offset,
+        FACE_CONTROLS,
+        "appearance has too many face controls",
+    )?;
+    for value in detail.controls.iter_mut().take(controls) {
+        *value = read_u8(payload, offset)?;
+    }
+    let marks = decode_u8_count(payload, offset, MARKS, "appearance has too many marks")?;
+    for value in detail.marks.iter_mut().take(marks) {
+        *value = read_u8(payload, offset)?;
+    }
+    Ok((skin_tone, detail))
 }
 
 /// `thorn_defeated` u8 · receipt run u64 · credited u8 · drops u8.

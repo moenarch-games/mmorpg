@@ -371,6 +371,10 @@ impl ZoneSimulation {
                 })
             })
             .collect();
+        // The face detail (#1372) of the viewer and its nearest players only, in priority order.
+        for look in looks.iter_mut().skip(crate::MAX_FACE_DETAILS) {
+            look.look.detail = crate::FaceDetail::DEFAULT;
+        }
         looks.sort_unstable_by_key(|look| look.player);
         work.looks_listed = looks.len();
 

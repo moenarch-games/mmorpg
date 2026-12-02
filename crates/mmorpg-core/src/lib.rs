@@ -117,8 +117,9 @@ pub use ability::{
     ability_by_id,
 };
 pub use appearance::{
-    Appearance, AppearanceView, FACE_FEATURES, Face, FaceFeature, FacialHair, HairColour,
-    HairStyle, InvalidAppearance,
+    Age, Appearance, AppearanceView, DEFAULT_SKIN_TONE, FACE_CONTROLS, FACE_FEATURES, Face,
+    FaceControl, FaceDetail, FaceFeature, FacialHair, HairColour, HairStyle, InvalidAppearance,
+    Iris, MARKS, Mark, byte_value, value_byte,
 };
 pub use areas::{Area, AreaId, MAX_AREA_NAME_BYTES, ZoneAreas};
 pub use aura::{Aura, CastState, Cooldown};
@@ -430,6 +431,11 @@ pub const IDLE_DECISION_INTERVAL_TICKS: u16 = 10;
 /// target and the nearest units. `mmorpg-protocol` packs a projection into
 /// its per-datagram byte budget in this priority order.
 pub const MAX_VISIBLE_ENTITIES: usize = 64;
+/// A projection's players whose face detail (#1372) it carries: the viewer and its nearest
+/// players, in the entities' priority order. The detail shows only up close, and the looks of
+/// every visible player do not fit one budgeted sheet with it; the others' looks carry
+/// [`FaceDetail::DEFAULT`].
+pub const MAX_FACE_DETAILS: usize = 16;
 
 /// Player intent. The session runtime supplies identity and sequence separately.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -47,6 +47,9 @@ pub(crate) enum Sheet {
     /// The public looks of the projected players, the viewer's among them (#1371): sent when a
     /// look changes or a player comes into view, never every tick.
     Looks,
+    /// The face detail of the viewer and its nearest players (#1372, `MAX_FACE_DETAILS`): sent
+    /// like the looks, for each nearby look whose detail is not the default.
+    Faces,
 }
 
 impl Sheet {
@@ -60,6 +63,7 @@ impl Sheet {
         Self::World,
         Self::Waystones,
         Self::Looks,
+        Self::Faces,
     ];
 
     /// The slot of a sheet the core stamps (#1056), in [`SheetStamps`] field order.
@@ -69,7 +73,12 @@ impl Sheet {
             Self::Quests => Some(1),
             Self::World => Some(2),
             Self::Waystones => Some(3),
-            Self::Loot | Self::Abilities | Self::Party | Self::DepthsLoot | Self::Looks => None,
+            Self::Loot
+            | Self::Abilities
+            | Self::Party
+            | Self::DepthsLoot
+            | Self::Looks
+            | Self::Faces => None,
         }
     }
 
@@ -78,7 +87,7 @@ impl Sheet {
     }
 }
 
-pub(crate) const SHEET_COUNT: usize = 9;
+pub(crate) const SHEET_COUNT: usize = 10;
 // The projection's sheet mask and the acknowledgement's held mask are `u16` (#897).
 const _: () = assert!(SHEET_COUNT <= 16);
 
@@ -124,9 +133,17 @@ const _: () = assert!(MAX_LOOKS_SHEET_BYTES <= MAX_BUDGETED_SHEET_BYTES);
 
 /// A look on the wire (#1371, #1373): player ID (`u32`), the hair byte (style in the low five
 /// bits, colour in the high three), the facial hair byte (option in the low nibble, its own colour
-/// in the high one, 0 following the hair), the four face codes two bits each and the four cosmetic
-/// morphs to a byte.
-const LOOK_RECORD_BYTES: usize = 4 + 3 + 4;
+/// in the high one, 0 following the hair), the four face codes two bits each, the four cosmetic
+/// morphs to a byte and the skin tone byte (#1372), seen from afar.
+const LOOK_RECORD_BYTES: usize = 4 + 3 + 4 + 1;
+/// A face detail on the wire (#1372): player ID (`u32`), the iris code in the low nibble and the
+/// age code in the high one, then the face controls and marks a byte each.
+const FACE_RECORD_BYTES: usize = 4 + 1 + mmorpg_core::FACE_CONTROLS + mmorpg_core::MARKS;
+const _: () = assert!(mmorpg_core::Iris::ALL.len() <= 16 && mmorpg_core::Age::ALL.len() <= 16);
+/// The count byte and the detail of every player that carries one.
+const MAX_FACES_SHEET_BYTES: usize = 1 + mmorpg_core::MAX_FACE_DETAILS * FACE_RECORD_BYTES;
+// A full faces sheet fits a tick without events or chat, like the looks sheet.
+const _: () = assert!(MAX_FACES_SHEET_BYTES <= MAX_BUDGETED_SHEET_BYTES);
 // Every code fits its field.
 const _: () = assert!(
     HairStyle::ALL.len() <= 32
@@ -482,6 +499,10 @@ fn encode_sheet(sheet: Sheet, snapshot: &ZoneSnapshot) -> Result<Option<Vec<u8>>
         // Absent without a classed player in view, like the party sheet.
         Sheet::Looks if snapshot.looks.is_empty() => Ok(None),
         Sheet::Looks => encode_looks(&snapshot.looks).map(Some),
+        // Absent with the looks; present, even empty, beside them, so a client never keeps a
+        // detail that reverted to the default.
+        Sheet::Faces if snapshot.looks.is_empty() => Ok(None),
+        Sheet::Faces => encode_faces(&snapshot.looks).map(Some),
     }
 }
 
@@ -572,6 +593,9 @@ pub(crate) fn read_sheet<'a>(
         Sheet::Looks => {
             read_looks(payload, offset)?;
         }
+        Sheet::Faces => {
+            read_faces(payload, offset)?;
+        }
     }
     Ok(&payload[start..*offset])
 }
@@ -599,8 +623,79 @@ fn encode_looks(looks: &[PlayerLook]) -> Result<Vec<u8>, ProtocolError> {
         let [face, eyes, nose, mouth] = look.face.codes();
         bytes.push(face | eyes << 2 | nose << 4 | mouth << 6);
         bytes.extend_from_slice(&look.morphs);
+        bytes.push(look.skin_tone);
     }
     Ok(bytes)
+}
+
+/// The faces sheet (#1372): a count, then the detail of each look in `looks` (ascending player ID)
+/// whose detail is not the default; see [`FACE_RECORD_BYTES`]. The core keeps the detail of its
+/// nearest players only (`mmorpg_core::MAX_FACE_DETAILS`).
+fn encode_faces(looks: &[PlayerLook]) -> Result<Vec<u8>, ProtocolError> {
+    let detailed: Vec<&PlayerLook> = looks
+        .iter()
+        .filter(|look| look.look.detail != mmorpg_core::FaceDetail::DEFAULT)
+        .collect();
+    let mut bytes = Vec::with_capacity(1 + detailed.len() * FACE_RECORD_BYTES);
+    bytes.push(encode_u8_count(
+        detailed.len(),
+        mmorpg_core::MAX_FACE_DETAILS,
+        "player projection has too many face details",
+    )?);
+    for PlayerLook { player, look } in detailed {
+        let detail = &look.detail;
+        bytes.extend_from_slice(&player.to_be_bytes());
+        bytes.push(detail.iris.code() | detail.age.code() << 4);
+        bytes.extend_from_slice(&detail.controls);
+        bytes.extend_from_slice(&detail.marks);
+    }
+    Ok(bytes)
+}
+
+/// A face detail of the faces sheet: the player and its detail.
+type PlayerFace = (u32, mmorpg_core::FaceDetail);
+
+fn read_faces(payload: &[u8], offset: &mut usize) -> Result<Vec<PlayerFace>, ProtocolError> {
+    let count = decode_u8_count(
+        payload,
+        offset,
+        mmorpg_core::MAX_FACE_DETAILS,
+        "snapshot has too many face details",
+    )?;
+    let unknown = || ProtocolError::new("face detail option is unknown");
+    let mut faces: Vec<PlayerFace> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let player = u32::from_be_bytes(take(payload, offset)?);
+        if faces.last().is_some_and(|(last, _)| *last >= player) {
+            return Err(ProtocolError::new("face details are not in player order"));
+        }
+        let codes = read_u8(payload, offset)?;
+        let detail = mmorpg_core::FaceDetail {
+            iris: mmorpg_core::Iris::from_code(codes & 0x0f).ok_or_else(unknown)?,
+            age: mmorpg_core::Age::from_code(codes >> 4).ok_or_else(unknown)?,
+            controls: take(payload, offset)?,
+            marks: take(payload, offset)?,
+        };
+        faces.push((player, detail));
+    }
+    Ok(faces)
+}
+
+/// The faces sheet's details laid onto `looks` (#1372): a detail whose player has no look (a sheet
+/// held from before the player left) is dropped; a look without one keeps the default.
+pub(crate) fn apply_faces_sheet(
+    bytes: &[u8],
+    looks: &mut [PlayerLook],
+) -> Result<(), ProtocolError> {
+    let mut offset = 0;
+    let faces = read_faces(bytes, &mut offset)?;
+    ensure_fully_consumed(bytes, offset)?;
+    for (player, detail) in faces {
+        if let Ok(at) = looks.binary_search_by_key(&player, |look| look.player) {
+            looks[at].look.detail = detail;
+        }
+    }
+    Ok(())
 }
 
 fn read_looks(payload: &[u8], offset: &mut usize) -> Result<Vec<PlayerLook>, ProtocolError> {
@@ -621,6 +716,7 @@ fn read_looks(payload: &[u8], offset: &mut usize) -> Result<Vec<PlayerLook>, Pro
         let facial = read_u8(payload, offset)?;
         let face = read_u8(payload, offset)?;
         let morphs: [u8; 4] = take(payload, offset)?;
+        let skin_tone = read_u8(payload, offset)?;
         let look = AppearanceView {
             hair: HairStyle::from_code(hair & 0x1f).ok_or_else(unknown)?,
             hair_colour: HairColour::from_code(hair >> 5).ok_or_else(unknown)?,
@@ -629,6 +725,8 @@ fn read_looks(payload: &[u8], offset: &mut usize) -> Result<Vec<PlayerLook>, Pro
             face: Face::from_codes([face & 3, face >> 2 & 3, face >> 4 & 3, face >> 6])
                 .map_err(|_| unknown())?,
             morphs,
+            skin_tone,
+            detail: mmorpg_core::FaceDetail::DEFAULT,
         };
         looks.push(PlayerLook { player, look });
     }
