@@ -38,13 +38,14 @@ Units include the viewer and the NPCs and creatures its projection already shows
 
 ## Contracts
 
-`.performance/contract.json` declares the presentation operations beside the zone's; `scripts/operation-work.py` merges the `presentation_work`, `projection_ingest`, `unit_layout` and `seeded_content` examples' samples and the browser operations' samples (below) into the same evidence (`unit-frame` combines `presentation_work`'s and `unit_layout`'s metrics by equal dimensions):
+`.performance/contract.json` declares the presentation operations beside the zone's; `scripts/operation-work.py` merges the `presentation_work`, `projection_ingest`, `unit_layout` and `seeded_content` examples' samples, the native client's `crowd_frame_work` example's and the browser operations' samples (below) into the same evidence (`unit-frame` combines `presentation_work`'s and `unit_layout`'s metrics by equal dimensions):
 
 | Operation | Dimensions | Bound |
 | --- | --- | --- |
 | `camera-only-frames` | measured frames, orbit radius | no static builds, evictions or uploaded bytes; largest frame draws constant in frames |
 | `region-walk` | metres walked | at most `BUILDS_PER_FRAME + GROUP_BUILDS_PER_FRAME` (10) builds a frame |
 | `unit-frame` | animated characters | unit draws linear; geometry uploads constant; browser layout entity lookups and bytes linear; warm-frame layout allocations constant (at most 8) |
+| `native-crowd-frame` | players standing in the native crowd view | one skeleton walk per joint palette, none beyond (items, plates, labels and hands read the figure's one pose); at most 160 palette matrices a figure; palettes, skinned draws, palette matrices and warm-frame allocations linear ([Native crowd frame](#native-crowd-frame-1421)) |
 | `client-interpolate` | projected units (viewer included) | entity records visited by one frame's interpolation linear; warm-frame allocations none |
 | `projection-ingest` | projections ingested (local and online) | at most 1 decode a projection; no unchanged sheet views; no bytes beyond the network payload; sheet views constant |
 | `world-frame` | warm frames | at most 8 presenter stage calls a frame; no panel redraws or render-root list rebuilds while nothing changed; one action-bar decode per projection |
@@ -141,6 +142,33 @@ Both clients draw units with `mmorpg-client-model`'s `SnapshotHistory`, 2 ticks 
 | 9, 17, 33, 64 | 2 × units | 0 |
 
 Before #1058 the native client found each unit's next record with a linear search (quadratic in projected units) and the browser built a map and new unit objects every frame in TypeScript, then sent the sampled units back across the boundary.
+
+## Native crowd frame (#1421)
+
+The #1381 benchmark found the native crowd (`outpost_frame_time`'s `crowd` view) costing far more CPU than GPU. Two costs grew with the figures:
+
+- **Posing.** A figure's body was posed for its palette, then posed again from its local transforms for every held item, plate, hair, beard and headwear socket, its head label and its channel hand: 336 skeleton walks for 113 palettes at 64 players. `Model::frame_pose` now poses it once, and everything on the figure reads that pose (`extra_skeleton_walks`: 0).
+- **Palettes.** asset-tooling's bodies are gltfpack-quantized: each mesh node dequantizes through a uniform scale and offset that its skin carries in every inverse bind matrix, so each mesh added a copy of the 65-joint rig to the figure's palette (845 slots, a 54 KB upload per figure and frame). The scale and offset is now folded into the mesh's bind-pose vertices at load (`BindShape`), and its joints share the palette's slots wherever their inverse binds then agree: 65 slots for one body base, 123 to 133 where one mesh is bound in another pose. The skinned result is the same to within float rounding; the baseline and the change differ in under 0.5 % of the crowd shot's pixels, at silhouette edges.
+
+`crowd_frame_work` (`native-crowd-frame` in the contract) counts one warm `Presentation::frame`; the hub's residents fill the projection up to 64 units, so 8 players already show 76 palettes:
+
+| Players | Skeleton walks (before) | Palette matrices (before) | Largest palette (before) | Warm-frame allocations (before) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 76 (206) | 4,038 (16,717) | 133 (845) | 5,102 (6,021) |
+| 16 | 84 (239) | 4,848 (23,477) | 133 (845) | 6,153 (7,303) |
+| 32 | 100 (302) | 6,294 (36,997) | 133 (845) | 8,174 (9,777) |
+| 64 | 113 (336) | 7,435 (52,292) | 131 (845) | 9,730 (11,753) |
+
+The allocations left are mostly each skinned draw's id and resource-key strings, which #1090's interned keys replace. Frame time at 1920×1080 on the RTX 3060 Ti (`MMORPG_PROFILE_CROWD`, medians of three or four alternating runs started with the load under 3 and the GPU idle; advisory):
+
+| Players | Frame p50 / p95 / p99 ms | `Presentation::frame` | Draw resolution | `prepare` | GPU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 16, before | 11.6 / 13.1 / 15.0 | 2.74 | 0.79 | 1.33 | 4.16 |
+| 16, after | 9.0 / 10.0 / 12.1 | 1.46 | 0.60 | 1.10 | 3.79 |
+| 64, before | 15.2 / 18.1 / 20.1 | 4.33 | 1.13 | 1.89 | 5.13 |
+| 64, after | 10.5 / 11.6 / 14.0 | 2.00 | 0.68 | 1.34 | 4.46 |
+
+The upload `prepare` reports fell from 3.6 MB to 0.7 MB a frame at 64 players. Under contention from another process on the GPU the same baseline measured 21 to 22 ms at 64 players, close to #1381's 23 ms.
 
 ## Browser draw calls at the fixed profile locations (#683)
 

@@ -10,6 +10,9 @@ use std::time::Duration;
 /// What the last [`super::frame::FrameRenderer::render`] did on the CPU.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameProfile {
+    /// Resolving the frame's draws into render-engine instances (meshes, materials, skins and
+    /// their palette uploads) and evicting the unused ones, before `prepare` (#1421).
+    pub instances: Duration,
     /// CPU work to advance cosmetic GPU particles; GPU simulation runs on the encoder.
     pub particle_step: Duration,
     /// `Renderer::prepare`: culling, sorting and the frame's uploads.

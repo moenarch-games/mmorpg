@@ -83,7 +83,7 @@ pub struct SceneDraw {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawSkin {
     /// The posed figure; its draws share one palette, uploaded once per frame.
-    pub figure: String,
+    pub figure: Arc<str>,
     /// Per bind-pose vertex, four palette indices and their weights.
     pub influences: Arc<Influences>,
     /// Per joint, the column-major mesh-local matrix that moves a bind-pose vertex with it:

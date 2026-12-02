@@ -740,9 +740,16 @@ mod tests {
             presentation.push(projection, start).unwrap();
             // The crowd: as many players as a projection shows, on the plaza's spawn grid (two
             // rows of 32, one metre apart), each with a class and sex of its own.
+            // `MMORPG_PROFILE_CROWD=<players>` stands fewer there (#1421).
+            let crowd_size = std::env::var("MMORPG_PROFILE_CROWD")
+                .ok()
+                .and_then(|value| value.parse::<u32>().ok())
+                .map_or(mmorpg_core::MAX_VISIBLE_ENTITIES as u32, |players| {
+                    players.clamp(1, mmorpg_core::MAX_VISIBLE_ENTITIES as u32)
+                });
             let mut crowd =
                 ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            for player in 1..=mmorpg_core::MAX_VISIBLE_ENTITIES as u32 {
+            for player in 1..=crowd_size {
                 crowd.add_player(player).unwrap();
                 let [class, sex] = [player % 7, player / 7 % 2].map(|code| code as u8);
                 crowd
@@ -852,6 +859,7 @@ mod tests {
                 };
                 let [mut frames, mut renders, mut prepares, mut encodes, mut gpus] =
                     std::array::from_fn(|_| Vec::new());
+                let [mut presents, mut resolves] = std::array::from_fn(|_| Vec::new());
                 let mut particle_steps = Vec::new();
                 // GPU time per pass label (several sky or shadow passes summed), in pass order.
                 let mut passes: Vec<(&str, Vec<f64>)> = Vec::new();
@@ -865,6 +873,7 @@ mod tests {
                     let mut frame = presentation.frame(&world, now, view);
                     frame.particles_animated &= particles_enabled;
                     let rendering = Instant::now();
+                    presents.push(ms(rendering - begin));
                     renderer.render(&target, &frame, &[], view, None).unwrap();
                     renderer
                         .device
@@ -878,6 +887,7 @@ mod tests {
                     frames.push(ms(begin.elapsed()));
                     renders.push(ms(rendering.elapsed()));
                     let profile = renderer.frame.profile();
+                    resolves.push(ms(profile.instances));
                     prepares.push(ms(profile.prepare));
                     encodes.push(ms(profile.encode));
                     particle_steps.push(ms(profile.particle_step));
@@ -904,11 +914,13 @@ mod tests {
                     }
                 }
                 println!(
-                    "view={name} {} | {} | {} | {} | {} | {}",
+                    "view={name} {} | {} | {} | {} | {} | {} | {} | {}",
                     stats("frame_ms", &frames),
                     stats("render_ms", &renders),
                     stats("prepare_ms", &prepares),
                     stats("encode_ms", &encodes),
+                    stats("presentation_ms", &presents),
+                    stats("instances_ms", &resolves),
                     stats("particle_step_cpu_ms", &particle_steps),
                     stats("gpu_ms", &gpus),
                 );
@@ -921,13 +933,32 @@ mod tests {
                         format!("{}={:.3}", label.replace(' ', "_"), warm[warm.len() / 2])
                     })
                     .collect();
-                println!("view={name} gpu_pass_median_ms {}", passes.join(" "));
-                let profile = renderer.frame.profile();
+                println!("view={name} gpu_pass_median_ms {}", passes.join(" "));                let profile = renderer.frame.profile();
                 println!(
                     "view={name} prepare_work {:?} world_work_over_view {:?}",
                     profile.work,
                     profile.world - world_before
                 );
+                // `MMORPG_PROFILE_SHOTS=<dir>` saves the view's next frame as `frame-<view>.png`
+                // (#1421): after the same frames at the same clock, two builds' shots match.
+                if let Some(directory) = std::env::var_os("MMORPG_PROFILE_SHOTS") {
+                    let directory = std::path::PathBuf::from(directory);
+                    std::fs::create_dir_all(&directory).unwrap();
+                    let now = start
+                        + Duration::from_millis(
+                            16 * u64::try_from(samples).expect("benchmark frame count fits u64"),
+                        );
+                    let frame = presentation.frame(&world, now, view);
+                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    image::save_buffer(
+                        directory.join(format!("frame-{name}.png")),
+                        &pixels,
+                        size[0],
+                        size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                }
                 println!("view={name} raw frame_ms=[{}]", list(&frames));
                 println!("view={name} raw render_ms=[{}]", list(&renders));
                 println!("view={name} raw gpu_ms=[{}]", list(&gpus));

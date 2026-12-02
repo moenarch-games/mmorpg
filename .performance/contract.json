@@ -1121,6 +1121,71 @@
       ]
     },
     {
+      "id": "native-crowd-frame",
+      "description": "Native client crowd frame (#1421): Presentation::frame over a crowd of players on the Outpost plaza's spawn rows (outpost_frame_time's crowd view). Each figure is posed once a frame and its held items, plates, hair, beard, head label and channel hand read that pose; a quantized mesh's bind shape is folded into its vertices at load, so a figure's palette holds one slot per joint and bind pose instead of a copy of the rig per mesh. Measured on one warm frame by mmorpg-client's crowd_frame_work example; nothing is timed and no GPU is needed.",
+      "dimensions": {
+        "players": {
+          "description": "players standing in the crowd; the projection fills up to 64 units with the hub's residents"
+        }
+      },
+      "scalePoints": [
+        { "players": 8 },
+        { "players": 16 },
+        { "players": 32 },
+        { "players": 64 }
+      ],
+      "metrics": [
+        {
+          "name": "skins",
+          "unit": "palettes",
+          "signal": "operation-count",
+          "notes": "Distinct joint palettes the frame's skinned draws use: each posed figure's, and a swinging hair or beard's own.",
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        },
+        {
+          "name": "skinned_draws",
+          "unit": "draws",
+          "signal": "operation-count",
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        },
+        {
+          "name": "skeleton_walks",
+          "unit": "walks",
+          "signal": "operation-count",
+          "notes": "Joint transforms computed from a figure's local transforms in one warm frame: one per palette. 206, 239, 302 and 336 at 8, 16, 32 and 64 players before #1421.",
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        },
+        {
+          "name": "extra_skeleton_walks",
+          "unit": "walks",
+          "signal": "operation-count",
+          "notes": "Skeleton walks beyond one per palette: none, since items, plates, labels and hands read the figure's one pose. 130 to 223 before #1421 (each socket item and plate posed the figure again).",
+          "budget": { "max": 0 }
+        },
+        {
+          "name": "palette_matrices",
+          "unit": "matrices",
+          "signal": "operation-count",
+          "notes": "Joint palette entries the frame builds and the renderer uploads (64 bytes each). 16,717 to 52,292 before #1421.",
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        },
+        {
+          "name": "largest_palette",
+          "unit": "matrices",
+          "signal": "operation-count",
+          "notes": "The largest figure palette: one slot per joint, a second for the joints of a mesh bound in another pose (65 to 133). 845 before #1421, a copy of the 65-joint rig per quantized mesh.",
+          "budget": { "max": 160 }
+        },
+        {
+          "name": "warm_frame_allocations",
+          "unit": "allocations",
+          "signal": "operation-count",
+          "notes": "Counting allocator around one warm Presentation::frame: still a few strings per skinned draw (its id and resource key, #1090), not per joint. 6,021 to 11,753 before #1421.",
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        }
+      ]
+    },
+    {
       "id": "client-interpolate",
       "description": "Snapshot interpolation both clients draw units with (#1058, mmorpg-client-model's SnapshotHistory, measured through the browser's mmorpg-wasm adapter): one frame sampled 2 ticks behind the newest projection walks the two bracketing projections once.",
       "dimensions": { "entities": { "description": "projected units, the viewer included" } },

@@ -40,6 +40,164 @@ const IDENTITY: M4 = [
     1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
 ];
 
+/// The bind shape a skin's inverse bind matrices carry over the palette's (#1421): a quantized
+/// mesh (gltfpack) dequantizes through its node, which its skin folds into every inverse bind
+/// matrix, `B = C·Q` for the palette's `C` of the same joint and one uniform scale and offset
+/// `Q`. Each such mesh of a figure would otherwise add a copy of the whole rig to the palette
+/// (845 slots for the 65 joints of a dressed player): folded into the mesh's bind-pose vertices
+/// instead, `B·Q⁻¹·(Q·v)` skins them exactly as `B·v` did, and every joint whose `B·Q⁻¹` the
+/// palette already has shares that slot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BindShape {
+    /// `Q`'s uniform scale and offset; folded only when the skin has one.
+    scale: f32,
+    offset: [f32; 3],
+    folded: bool,
+}
+
+/// Whether the inverse bind matrices `a` and `b` agree to within `1e-5` of `b`'s size: a vertex
+/// a metre out moves by at most 10 µm.
+fn same_bind(a: &M4, b: &M4) -> bool {
+    let size = b.iter().fold(1f32, |size, v| size.max(v.abs()));
+    a.iter().zip(b).all(|(x, y)| (x - y).abs() <= 1e-5 * size)
+}
+
+impl BindShape {
+    /// Nothing folded: the skin's slots are matched exactly.
+    const NONE: Self = Self {
+        scale: 1.,
+        offset: [0.; 3],
+        folded: false,
+    };
+
+    /// The shape of `skin` (its joints' nodes and inverse bind matrices) over `slots`: of each
+    /// `Q` a slot of the skin's first joint the palette has gives, when it is a uniform scale
+    /// and offset, the one that lets the most of the skin's joints share a slot.
+    fn of(slots: &[(usize, M4)], skin: &[(usize, M4)]) -> Self {
+        let Some(&(joint, b)) = skin
+            .iter()
+            .find(|(joint, _)| slots.iter().any(|slot| slot.0 == *joint))
+        else {
+            return Self::NONE;
+        };
+        let shared = |shape: Self| {
+            let unfold = shape.inverse();
+            skin.iter()
+                .filter(|(joint, b)| {
+                    let b = mul(b, &unfold);
+                    slots
+                        .iter()
+                        .any(|slot| slot.0 == *joint && same_bind(&slot.1, &b))
+                })
+                .count()
+        };
+        let mut best = (0, Self::NONE);
+        for slot in slots.iter().filter(|slot| slot.0 == joint) {
+            let Some(shape) = Self::between(&slot.1, &b) else {
+                continue;
+            };
+            let count = shared(shape);
+            if count > best.0 {
+                best = (count, shape);
+            }
+        }
+        best.1
+    }
+
+    /// `Q = C⁻¹·B` when it is a uniform scale and offset other than the identity.
+    fn between(c: &M4, b: &M4) -> Option<Self> {
+        let mut matrix = three_d_animation::Mat4::IDENTITY;
+        matrix.elements = *c;
+        let q = mul(&matrix.inverse()?.elements, b);
+        let scale = q[0];
+        let tolerance = 1e-5 * scale.abs().max(1.);
+        let near = |value: f32, to: f32| (value - to).abs() <= tolerance;
+        let uniform = scale > 0.
+            && near(q[5], scale)
+            && near(q[10], scale)
+            && [1, 2, 3, 4, 6, 7, 8, 9, 11].iter().all(|&i| near(q[i], 0.))
+            && near(q[15], 1.);
+        (uniform && q != IDENTITY).then_some(Self {
+            scale,
+            offset: [q[12], q[13], q[14]],
+            folded: true,
+        })
+    }
+
+    /// `Q⁻¹`, which turns a folded skin's inverse bind matrix into the palette's frame.
+    fn inverse(self) -> M4 {
+        let s = 1. / self.scale;
+        let [x, y, z] = self.offset.map(|v| -v * s);
+        [s, 0., 0., 0., 0., s, 0., 0., 0., 0., s, 0., x, y, z, 1.]
+    }
+
+    /// A bind-pose vertex position in the palette's frame.
+    fn point(self, p: [f32; 3]) -> [f32; 3] {
+        if !self.folded {
+            return p;
+        }
+        std::array::from_fn(|i| p[i] * self.scale + self.offset[i])
+    }
+
+    /// A morph target's position offset in the palette's frame.
+    fn offset(self, d: [f32; 3]) -> [f32; 3] {
+        if !self.folded {
+            return d;
+        }
+        d.map(|v| v * self.scale)
+    }
+
+    /// The palette slot of each of `skin`'s joints, added to `slots` where missing: a folded
+    /// skin's joint takes a slot of that joint agreeing with its `B·Q⁻¹`, anything else the slot
+    /// of the same joint and inverse bind matrix.
+    fn slots(self, slots: &mut Vec<(usize, M4)>, skin: &[(usize, M4)]) -> Vec<u16> {
+        let unfold = self.inverse();
+        skin.iter()
+            .map(|&(joint, inverse)| {
+                let (inverse, found) = if self.folded {
+                    let inverse = mul(&inverse, &unfold);
+                    let found = slots
+                        .iter()
+                        .position(|slot| slot.0 == joint && same_bind(&slot.1, &inverse));
+                    (inverse, found)
+                } else {
+                    let found = slots
+                        .iter()
+                        .position(|slot| slot.0 == joint && slot.1 == inverse);
+                    (inverse, found)
+                };
+                let index = found.unwrap_or_else(|| {
+                    slots.push((joint, inverse));
+                    slots.len() - 1
+                });
+                u16::try_from(index).expect("a palette fits u16 joint indices")
+            })
+            .collect()
+    }
+}
+
+/// A figure posed once for a frame ([`Model::frame_pose`], #1421).
+pub(super) struct Posed {
+    /// Each node's model-space transform, chains at rest: where sockets, the head and the hands
+    /// are read.
+    globals: Vec<M4>,
+    /// The joint palette of the figure's own draws, chains swung.
+    palette: Arc<[M4]>,
+}
+
+/// Skeleton walks (a model's joint transforms computed from local transforms) so far, for the
+/// crowd frame's work counts (#1421).
+static SKELETON_WALKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The skeleton walks so far (cumulative; subtract two readings).
+pub(super) fn skeleton_walks() -> u64 {
+    SKELETON_WALKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn walked() {
+    SKELETON_WALKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The sRGB colour (0..=1) of `image`'s nearest texel at `uv`, wrapping like a repeat sampler.
 fn sample(image: &gltf::image::Data, [u, v]: [f32; 2]) -> [f32; 3] {
     use gltf::image::Format as F;
@@ -551,20 +709,10 @@ impl Model {
                 }
                 None => vec![(node.index(), IDENTITY)],
             };
-            // The node's slots in the model's one palette.
-            let remap: Vec<u16> = node_slots
-                .iter()
-                .map(|slot| {
-                    let index = model_slots
-                        .iter()
-                        .position(|s| s.0 == slot.0 && s.1 == slot.1)
-                        .unwrap_or_else(|| {
-                            model_slots.push(*slot);
-                            model_slots.len() - 1
-                        });
-                    u16::try_from(index).expect("a palette fits u16 joint indices")
-                })
-                .collect();
+            // The node's slots in the model's one palette; a quantized mesh's skin shares the
+            // slots of the joints the palette has, its dequantization folded into its vertices.
+            let shape = BindShape::of(&model_slots, &node_slots);
+            let remap = shape.slots(&mut model_slots, &node_slots);
             let skinned = node.skin().is_some();
             // Blender's exporter names the targets in the mesh's `extras.targetNames`.
             let target_names: Vec<String> = mesh
@@ -578,7 +726,7 @@ impl Model {
                 let Some(positions) = reader.read_positions() else {
                     continue;
                 };
-                let positions: Vec<[f32; 3]> = positions.collect();
+                let positions: Vec<[f32; 3]> = positions.map(|p| shape.point(p)).collect();
                 let normals: Vec<[f32; 3]> = reader
                     .read_normals()
                     .map_or_else(|| vec![[0., 1., 0.]; positions.len()], Iterator::collect);
@@ -633,7 +781,9 @@ impl Model {
                     .zip(&target_names)
                     .map(|((positions, normals, _), name)| Target {
                         name: name.clone(),
-                        positions: positions.map_or_else(Vec::new, Iterator::collect),
+                        positions: positions.map_or_else(Vec::new, |deltas| {
+                            deltas.map(|d| shape.offset(d)).collect()
+                        }),
                         normals: normals.map_or_else(Vec::new, Iterator::collect),
                     })
                     .collect();
@@ -812,13 +962,6 @@ impl Model {
         ))
     }
 
-    /// The posed head centre and radius in model space, following the head joint's position.
-    pub fn head(&self, pose: &[Layer]) -> Option<([f32; 3], f32)> {
-        let (joint, offset, radius) = self.head?;
-        let at = self.globals(pose)[joint];
-        Some((std::array::from_fn(|i| at[12 + i] + offset[i]), radius))
-    }
-
     /// Model-to-world placement: scaled to `height` metres, lowest rest point on `root`. A
     /// humanoid figure takes the one figure scale (#1332), so an NPC woman keeps her stature; a
     /// player body is lifted by its `lift` to the one player stature (#1370, #1371).
@@ -875,33 +1018,91 @@ impl Model {
     /// The local transforms and joint transforms of [`Self::globals_swung`].
     fn swung(&self, pose: &[Layer], swing: sway::Swing, frame: [f32; 4]) -> (Vec<Rest>, Vec<M4>) {
         let mut local = self.locals(pose);
-        if !self.chains().is_empty() && swing.chain != [[0.; 2]; sway::CHAIN_DEPTH] {
-            let chains = self.chains();
-            let mut swung: Vec<Option<(usize, usize)>> = vec![None; self.rest.len()];
-            for (index, chain) in chains.iter().enumerate() {
-                for (depth, &node) in chain.nodes.iter().enumerate().take(sway::CHAIN_DEPTH) {
-                    swung[node] = Some((index, depth));
-                }
-            }
-            let mut globals = vec![IDENTITY; self.rest.len()];
-            for &n in &self.order {
-                if let Some((chain, depth)) = swung[n] {
-                    let chain = &chains[chain];
-                    let turn = sway::chain_turn(swing.chain[depth], chain.limit, chain.nodes.len());
-                    let parent =
-                        self.parents[n].map_or(frame, |p| kit::qm(frame, rotation_of(&globals[p])));
-                    let delta = kit::qm(kit::qm(qconj(parent), turn), parent);
-                    let turned = kit::qm(delta, local[n].r);
-                    let len = turned.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
-                    local[n].r = turned.map(|v| v / len);
-                }
-                let l = trs(local[n].t, local[n].r, local[n].s);
-                globals[n] = self.parents[n].map_or(l, |p| mul(&globals[p], &l));
-            }
-            return (local, globals);
-        }
-        let globals = self.globals_of(&local);
+        let globals = self
+            .swing_locals(&mut local, swing, frame)
+            .unwrap_or_else(|| self.globals_of(&local));
         (local, globals)
+    }
+
+    /// Turns the chain joints of the local transforms `local` by `swing` (see
+    /// [`Self::globals_swung`]) and returns the joint transforms; `None`, leaving `local` as it
+    /// is, when the model has no chains or `swing` is at rest.
+    fn swing_locals(
+        &self,
+        local: &mut [Rest],
+        swing: sway::Swing,
+        frame: [f32; 4],
+    ) -> Option<Vec<M4>> {
+        if self.chains().is_empty() || swing.chain == [[0.; 2]; sway::CHAIN_DEPTH] {
+            return None;
+        }
+        let chains = self.chains();
+        let mut swung: Vec<Option<(usize, usize)>> = vec![None; self.rest.len()];
+        for (index, chain) in chains.iter().enumerate() {
+            for (depth, &node) in chain.nodes.iter().enumerate().take(sway::CHAIN_DEPTH) {
+                swung[node] = Some((index, depth));
+            }
+        }
+        walked();
+        let mut globals = vec![IDENTITY; self.rest.len()];
+        for &n in &self.order {
+            if let Some((chain, depth)) = swung[n] {
+                let chain = &chains[chain];
+                let turn = sway::chain_turn(swing.chain[depth], chain.limit, chain.nodes.len());
+                let parent =
+                    self.parents[n].map_or(frame, |p| kit::qm(frame, rotation_of(&globals[p])));
+                let delta = kit::qm(kit::qm(qconj(parent), turn), parent);
+                let turned = kit::qm(delta, local[n].r);
+                let len = turned.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+                local[n].r = turned.map(|v| v / len);
+            }
+            let l = trs(local[n].t, local[n].r, local[n].s);
+            globals[n] = self.parents[n].map_or(l, |p| mul(&globals[p], &l));
+        }
+        Some(globals)
+    }
+
+    /// The figure posed once for a frame (#1421): the joint transforms its sockets, head and
+    /// hands are read from (chains at rest, as [`Self::joint`] reads them) and the palette its
+    /// own draws share (chains swung by `swing`). Every item, plate and label of the figure reads
+    /// this one pose instead of posing the figure again.
+    pub fn frame_pose(&self, pose: &[Layer], swing: sway::Swing) -> Posed {
+        let mut local = self.locals(pose);
+        let globals = self.globals_of(&local);
+        let palette = match self.swing_locals(&mut local, swing, [0., 0., 0., 1.]) {
+            Some(swung) => self.palette(&swung),
+            None => self.palette(&globals),
+        };
+        Posed { globals, palette }
+    }
+
+    /// The model-space transform of the named joint in a pose made by [`Self::frame_pose`].
+    pub fn joint_posed(&self, name: &str, posed: &Posed) -> Option<three_d_animation::Mat4> {
+        let index = self.node(name)?;
+        let mut joint = three_d_animation::Mat4::IDENTITY;
+        joint.elements = *posed.globals.get(index)?;
+        Some(joint)
+    }
+
+    /// The posed head centre and radius in model space, following the head joint, in a pose made by
+    /// [`Self::frame_pose`].
+    pub fn head_posed(&self, posed: &Posed) -> Option<([f32; 3], f32)> {
+        let (joint, offset, radius) = self.head?;
+        let at = posed.globals.get(joint)?;
+        Some((std::array::from_fn(|i| at[12 + i] + offset[i]), radius))
+    }
+
+    /// Draws of the figure `id` in a pose made by [`Self::frame_pose`] under `placement`, without
+    /// the primitives of the `hidden` glTF nodes.
+    pub fn draws_posed(
+        &self,
+        id: &str,
+        placement: three_d_animation::Mat4,
+        posed: &Posed,
+        tint: Option<[f32; 3]>,
+        hidden: &[String],
+    ) -> Vec<SceneDraw> {
+        self.skinned_draws(id, placement, Arc::clone(&posed.palette), tint, hidden)
     }
 
     /// Turns [`UPPER_BODY_ROOT`] `radians` up about the model's +X axis (its facing is +Z),
@@ -928,6 +1129,7 @@ impl Model {
 
     /// Joint transforms for each node's local transform.
     fn globals_of(&self, local: &[Rest]) -> Vec<M4> {
+        walked();
         let mut globals = vec![IDENTITY; self.rest.len()];
         for &n in &self.order {
             let l = trs(local[n].t, local[n].r, local[n].s);
@@ -1118,7 +1320,7 @@ impl Model {
                 let bind = bind.as_ref()?;
                 Some(
                     DrawSkin {
-                        figure: String::new(),
+                        figure: Arc::from(""),
                         influences: Arc::clone(&bind.influences),
                         palette: Arc::clone(&palette),
                     }
@@ -1312,6 +1514,7 @@ impl Model {
 
     /// Draws for one posed instance standing at `root`, scaled to `height` metres, without
     /// the primitives of the `hidden` glTF nodes, its chains swung by `swing` (Atlas 6.6.39).
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn draws(
         &self,
@@ -1410,6 +1613,8 @@ impl Model {
         tint: Option<[f32; 3]>,
         hidden: &[String],
     ) -> Vec<SceneDraw> {
+        // The figure's key, shared by its draws (#1421).
+        let figure: Arc<str> = Arc::from(id);
         self.binds()
             .iter()
             .zip(&self.primitives)
@@ -1424,7 +1629,7 @@ impl Model {
                     model: placement,
                     material: Self::material(p, tint),
                     skin: Some(DrawSkin {
-                        figure: id.to_owned(),
+                        figure: Arc::clone(&figure),
                         influences: Arc::clone(&bind.influences),
                         palette: Arc::clone(&palette),
                     }),
@@ -2198,7 +2403,7 @@ impl Equipment {
         id: &str,
         character: &Model,
         placement: three_d_animation::Mat4,
-        pose: &[Layer],
+        posed: &Posed,
         carry: Carry,
         tint: Option<[f32; 3]>,
     ) -> Vec<SceneDraw> {
@@ -2213,7 +2418,7 @@ impl Equipment {
         let Some((item, (joint, socket))) = shown else {
             return Vec::new();
         };
-        let Some(at) = character.joint(joint, pose) else {
+        let Some(at) = character.joint_posed(joint, posed) else {
             return Vec::new();
         };
         let mut held = three_d_animation::Mat4::IDENTITY;
@@ -2669,7 +2874,7 @@ impl Plates {
         id: &str,
         character: &Model,
         placement: three_d_animation::Mat4,
-        pose: &[Layer],
+        posed: &Posed,
         tint: Option<[f32; 3]>,
         keep: impl Fn(&str) -> bool,
     ) -> Vec<SceneDraw> {
@@ -2678,7 +2883,7 @@ impl Plates {
             if !keep(socket) {
                 continue;
             }
-            let Some(at) = character.joint(joint, pose) else {
+            let Some(at) = character.joint_posed(joint, posed) else {
                 continue;
             };
             let mut held = three_d_animation::Mat4::IDENTITY;
@@ -2790,20 +2995,20 @@ pub(super) fn drop_plates() -> &'static Plates {
 }
 
 impl Equipment {
-    /// Draws of the items held by a character posed at `placement` in `pose`.
+    /// Draws of the items held by a character posed at `placement` in `posed`.
     pub fn draws(
         &self,
         id: &str,
         character: &Model,
         placement: three_d_animation::Mat4,
-        pose: &[Layer],
+        posed: &Posed,
         tint: Option<[f32; 3]>,
     ) -> Vec<SceneDraw> {
         self.draws_swung(
             id,
             character,
             placement,
-            pose,
+            posed,
             tint,
             sway::Swing::default(),
             None,
@@ -2820,7 +3025,7 @@ impl Equipment {
         id: &str,
         character: &Model,
         placement: three_d_animation::Mat4,
-        pose: &[Layer],
+        posed: &Posed,
         tint: Option<[f32; 3]>,
         swing: sway::Swing,
         shot: Option<BowShot>,
@@ -2850,7 +3055,7 @@ impl Equipment {
                 let left = self
                     .hand_off(crossbow, character)
                     .filter(|_| loaded.left_hand)
-                    .zip(character.joint(CROSSBOW_LEFT_JOINT, pose));
+                    .zip(character.joint_posed(CROSSBOW_LEFT_JOINT, posed));
                 let socket = match left {
                     Some((offset, hand)) => mul(&hand.elements, &offset),
                     None => {
@@ -2862,7 +3067,7 @@ impl Equipment {
                         } else {
                             (*joint, matrix)
                         };
-                        let Some(at) = character.joint(joint, pose) else {
+                        let Some(at) = character.joint_posed(joint, posed) else {
                             continue;
                         };
                         mul(&at.elements, &matrix.elements)
@@ -2881,7 +3086,7 @@ impl Equipment {
                 // gone between the shot and the draw (#607).
                 let socket = match (loaded.bolt, crossbow_at) {
                     (Some(Bolt::Hand), _) => {
-                        let Some(at) = character.joint(joint, pose) else {
+                        let Some(at) = character.joint_posed(joint, posed) else {
                             continue;
                         };
                         mul(&at.elements, &matrix.elements)
@@ -2914,7 +3119,7 @@ impl Equipment {
                 (None, None, Some((joint, matrix))) => (*joint, matrix),
                 (None, None, None) => (*joint, matrix),
             };
-            let Some(at) = character.joint(joint, pose) else {
+            let Some(at) = character.joint_posed(joint, posed) else {
                 continue;
             };
             // The item's grip frame is its origin: holder = placement × joint × socket.
@@ -3253,7 +3458,7 @@ mod rolling_ranger_tests {
                 "archer",
                 character,
                 three_d_animation::Mat4::IDENTITY,
-                &pose,
+                &character.frame_pose(&pose, sway::Swing::default()),
                 None,
                 sway::Swing::default(),
                 shot,
@@ -3317,7 +3522,7 @@ mod rolling_ranger_tests {
                 "rogue",
                 character,
                 three_d_animation::Mat4::IDENTITY,
-                &pose,
+                &character.frame_pose(&pose, sway::Swing::default()),
                 None,
                 sway::Swing::default(),
                 None,
@@ -3356,7 +3561,7 @@ mod rolling_ranger_tests {
                 "rogue",
                 character,
                 three_d_animation::Mat4::IDENTITY,
-                &pose,
+                &character.frame_pose(&pose, sway::Swing::default()),
                 carry,
                 None,
             );
@@ -3386,7 +3591,7 @@ mod rolling_ranger_tests {
                     "rogue",
                     character,
                     three_d_animation::Mat4::IDENTITY,
-                    &pose,
+                    &character.frame_pose(&pose, sway::Swing::default()),
                     Carry::default(),
                     None
                 )
@@ -3803,5 +4008,64 @@ mod fit {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod bind_shape_tests {
+    use super::*;
+
+    /// A rigid joint transform: a turn about +Y by `radians` and a translation.
+    fn joint(radians: f32, at: [f32; 3]) -> M4 {
+        let half = radians / 2.;
+        trs(at, [0., half.sin(), 0., half.cos()], [1.; 3])
+    }
+
+    fn apply(m: &M4, p: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
+    }
+
+    /// A second quantized mesh of the same rig (`B = C·Q`) shares the first mesh's slots, and its
+    /// folded vertices skin to where its own inverse binds put them (#1421); a mesh bound in
+    /// another pose keeps its own slots.
+    #[test]
+    fn a_quantized_skin_folds_into_the_palette_it_shares() {
+        let rig: Vec<(usize, M4)> = (0..4)
+            .map(|node| {
+                (
+                    node,
+                    joint(0.3 * node as f32, [0.1, node as f32 * 0.4, -0.2]),
+                )
+            })
+            .collect();
+        let mut slots = Vec::new();
+        let first = BindShape::of(&slots, &rig);
+        assert_eq!(first, BindShape::NONE);
+        assert_eq!(first.slots(&mut slots, &rig), [0, 1, 2, 3]);
+
+        let q = [
+            0.62, 0., 0., 0., 0., 0.62, 0., 0., 0., 0., 0.62, 0., -0.03, 0.41, 0.07, 1.,
+        ];
+        let quantized: Vec<(usize, M4)> =
+            rig.iter().map(|&(node, c)| (node, mul(&c, &q))).collect();
+        let shape = BindShape::of(&slots, &quantized);
+        assert!(shape.folded);
+        assert_eq!(shape.slots(&mut slots, &quantized), [0, 1, 2, 3]);
+        assert_eq!(slots.len(), 4, "no copy of the rig");
+        let vertex = [0.3, -0.7, 1.1];
+        for ((_, b), (_, c)) in quantized.iter().zip(&slots) {
+            let [was, now] = [apply(b, vertex), apply(c, shape.point(vertex))];
+            for (was, now) in was.iter().zip(now) {
+                assert!((was - now).abs() < 1e-5, "{was} != {now}");
+            }
+        }
+
+        let other: Vec<(usize, M4)> = rig
+            .iter()
+            .map(|&(node, c)| (node, mul(&joint(0.2, [0.; 3]), &c)))
+            .collect();
+        let shape = BindShape::of(&slots, &other);
+        assert_eq!(shape, BindShape::NONE);
+        assert_eq!(shape.slots(&mut slots, &other), [4, 5, 6, 7]);
     }
 }
