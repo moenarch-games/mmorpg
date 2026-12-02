@@ -13,7 +13,9 @@ renderer preference (`?renderer=`), with and without a WebGPU adapter:
 - `auto` takes WebGPU where the browser gives an adapter and falls back to WebGL 2, keeping the
   reason, where it gives none;
 - forced WebGPU without an adapter asks, and Play with WebGL 2 enters the world on WebGL 2;
-- a lost and restored WebGL context draws again.
+- a lost and restored WebGL context draws again;
+- left on the character screen, the WebGPU world is prepared there and Enter World waits for none
+  of it (#1455).
 
 Each test saves a screenshot, and `summary.json` holds every test's graphics report (backend,
 attempts, the WebGPU world's draws and frame times) in `artifacts/graphics-backends/`.
@@ -219,6 +221,27 @@ class GraphicsBackends(unittest.TestCase):
         page.wait_for_function(f"{GRAPHICS}.worldState === 'drawing'", timeout=ENTRY_SECONDS * 1000)
         report = self.finish(page, "auto-webgpu")
         self.assertEqual((report["preference"], report["backend"], report["attempts"]), ("auto", "webgpu", []))
+
+    def test_the_character_screen_prepares_the_webgpu_world(self):
+        """The warm-up (#1455): left on the character screen, the page builds, decodes and uploads the
+        zone, and Enter World then waits for none of it."""
+        page = self.open("webgpu", webgpu=True)
+        button = page.get_by_role("button", name=re.compile("^Enter World"))
+        expect(button).to_be_enabled(timeout=ENTRY_SECONDS * 1000)
+        page.wait_for_function(f"{GRAPHICS}.gpu.entry.warm.state === 2", timeout=ENTRY_SECONDS * 1000)
+        warm = page.evaluate(f"{GRAPHICS}.gpu.entry.warm")
+        self.assertGreater(warm["pieces"], 10, "The warm-up ran in pieces")
+        clicked = time.monotonic()
+        button.click()
+        page.wait_for_function(f"{GRAPHICS}.worldState === 'drawing'", timeout=ENTRY_SECONDS * 1000)
+        waited = time.monotonic() - clicked
+        report = self.finish(page, "webgpu-warmed-entry")
+        entry = report["gpu"]["entry"]
+        # The scene was the warm-up's: entering built none, and decoded and uploaded next to nothing.
+        self.assertEqual(entry["sceneMs"], 0)
+        self.assertLess(entry["presentationMs"] + entry["uploadBuildMs"] + entry["uploadMs"], 1000)
+        self.summary["webgpu-warmed-entry"] = {**report, "enterWorldSeconds": round(waited, 2)}
+        self.assertEqual((report["gpu"]["frameErrors"], report["gpu"]["gpuErrors"]), (0, 0))
 
     def test_auto_falls_back_to_webgl2_without_an_adapter(self):
         page = self.open("auto", webgpu=False)

@@ -21,6 +21,47 @@ pub fn skeleton_walks() -> u64 {
     skinned::skeleton_walks()
 }
 
+/// The walk-in building bundles a zone's frame draws ([`skinned::building_draws_of`]).
+const BUILDING_BUNDLES: [&str; 3] = ["greyhaven.inn", "greyhaven.marshal-house", "monuments.kit"];
+
+/// How many pieces [`warm`] has: the bundle data every zone's presentation decodes once for the
+/// process and then keeps.
+#[must_use]
+pub fn warm_pieces() -> usize {
+    Kind::VARIANTS.len() + BUILDING_BUNDLES.len() + 4
+}
+
+/// Decodes piece `piece` of the process-wide presentation data ahead of its first use (#1455):
+/// an imported model, a building bundle, the Outpost kit, the fortifications, the nature
+/// library or the ground textures. Each is what [`Presentation::new`] or a first frame would
+/// decode in one block anyway; asked for here, one at a time, a page spreads them over its
+/// idle moments instead. A piece already decoded, or past the last, does nothing.
+pub fn warm(piece: usize) {
+    let buildings = Kind::VARIANTS.len();
+    let kits = buildings + BUILDING_BUNDLES.len();
+    if let Some(&kind) = Kind::VARIANTS.get(piece) {
+        let _ = skinned::asset(kind);
+    } else if let Some(bundle) = BUILDING_BUNDLES.get(piece - buildings) {
+        let _ = skinned::building_draws_of(bundle);
+    } else {
+        match piece - kits {
+            0 => {
+                let _ = skinned::outpost_draws("");
+            }
+            1 => {
+                let _ = skinned::outpost_draws("greyhaven.fort.");
+            }
+            2 => {
+                let _ = crate::nature::library();
+            }
+            3 => {
+                let _ = crate::ground::library();
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The ambient cat the host may serve as optional world detail (`shared_assets`).
 #[cfg(not(target_arch = "wasm32"))]
 const SHARED_CAT: &str = mmorpg_game_server::shared_assets::CAT;

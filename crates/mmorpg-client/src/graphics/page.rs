@@ -40,6 +40,59 @@ struct Zone {
     presentation: Presentation,
 }
 
+/// Preparing a zone while the page still shows its character screen (#1455): everything
+/// entering it would otherwise do on the way in, in pieces the page runs between its own frames.
+///
+/// What a zone's first frames cost is decoding: the scene, the kits, the residents' figures and
+/// their textures, each cached for the page's life once decoded, and uploading them. So the
+/// warm-up runs the entry's own code early instead of naming those caches: it builds the scene
+/// the entry will use, then presents a projection of a throwaway zone (what a new character of
+/// the chosen class sees at its spawn) to a presentation nobody sees, one more unit each frame,
+/// and uploads what those frames would draw. A character that enters elsewhere finds the scene
+/// and the shared figures ready and decodes only what is new there. Nothing of the throwaway
+/// zone is shown or kept.
+struct Warm {
+    zone: ZoneId,
+    /// The class and sex of the expected character, as the wire codes them.
+    class: u8,
+    sex: u8,
+    step: WarmStep,
+    scenery: Option<Scenery>,
+    projection: Option<ZoneSnapshot>,
+    /// How many of the projection's units the presentation has been shown.
+    shown: usize,
+    presentation: Option<Presentation>,
+}
+
+/// What the warm-up does next. Everything before the frames is one call of
+/// [`PageWorld::warm_step`] each; the units and the uploads take animation frames, which have
+/// the device.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WarmStep {
+    Scenery,
+    /// The scenery's terrain grid, which it keeps: about a third of the scene's build.
+    Grid,
+    Scene,
+    Projection,
+    /// The piece of the process-wide presentation data to decode next
+    /// (`crate::presentation::warm`).
+    Data(usize),
+    Presentation,
+    Frames,
+    Done,
+}
+
+/// How far a warm-up is, for the page's report.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WarmStatus {
+    /// 0: none was asked for; 1: running; 2: done; 3: ended by entering a zone first.
+    pub state: u8,
+    /// Main-thread milliseconds it took so far, its longest single piece, and the pieces run.
+    pub ms: f64,
+    pub longest_ms: f64,
+    pub pieces: u32,
+}
+
 /// What lives on one device.
 pub struct OnDevice {
     frame: FrameRenderer,
@@ -71,6 +124,30 @@ pub struct PageStatus {
     /// The last frame's main-thread milliseconds: building it and rendering it.
     pub build_ms: f64,
     pub render_ms: f64,
+    /// Where entering the zone spent the main thread.
+    pub entry: EntryTimes,
+    /// The warm-up before it.
+    pub warm: WarmStatus,
+}
+
+/// Main-thread milliseconds of entering a zone, by step (#1455).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EntryTimes {
+    /// Composing the zone's scenery from its content.
+    pub scenery_ms: f64,
+    /// Building the static scene from that scenery.
+    pub scene_ms: f64,
+    /// Creating the viewer's presentation.
+    pub presentation_ms: f64,
+    /// Building frames while the static world uploaded, and the uploads themselves, over
+    /// `upload_frames` animation frames.
+    pub upload_build_ms: f64,
+    pub upload_ms: f64,
+    pub upload_frames: u32,
+}
+
+fn ms_since(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1e3
 }
 
 /// The page's world: at most one entered zone, drawn from the page's camera.
@@ -78,6 +155,8 @@ pub struct PageStatus {
 pub struct PageWorld {
     scene: Option<Scene>,
     zone: Option<Zone>,
+    /// Preparing a zone before it is entered; `None` once a zone was entered.
+    warm: Option<Warm>,
     view: Option<CameraView>,
     reduced_motion: bool,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
@@ -112,14 +191,28 @@ impl PageWorld {
     /// The snapshot is of content this build does not carry, or the presentation refuses it.
     pub fn push(&mut self, snapshot: ZoneSnapshot) -> Result<bool, ClientError> {
         let now = Instant::now();
+        // The real zone takes over: whatever the warm-up had left is done on the way in.
+        if self.warm.take().is_some() && self.status.warm.state == 1 {
+            self.status.warm.state = 3;
+        }
         let built = self
             .scene
             .as_ref()
             .is_none_or(|scene| scene.id != snapshot.zone_id);
+        let entered = self
+            .zone
+            .as_ref()
+            .is_some_and(|zone| !built && zone.viewer == snapshot.viewer_id);
+        if !entered {
+            self.status.entry = EntryTimes::default();
+        }
         if built {
             Self::content(&snapshot)?;
             let scenery = scenery_for_zone(snapshot.zone_id);
+            self.status.entry.scenery_ms = ms_since(now);
+            let composed = Instant::now();
             let world = WorldScene::new(&scenery);
+            self.status.entry.scene_ms = ms_since(composed);
             self.zone = None;
             self.scene = Some(Scene {
                 id: snapshot.zone_id,
@@ -127,11 +220,8 @@ impl PageWorld {
                 world,
             });
         }
-        let entered = self
-            .zone
-            .as_ref()
-            .is_some_and(|zone| zone.viewer == snapshot.viewer_id);
         if !entered && let Some(scene) = &self.scene {
+            let creating = Instant::now();
             let mut presentation = Presentation::new(
                 snapshot.viewer_id,
                 scene.scenery.clone(),
@@ -141,6 +231,7 @@ impl PageWorld {
             presentation.set_reduced_motion(self.reduced_motion);
             // An unknown style keeps the presentation's default, as a look it cannot draw would.
             let _ = presentation.set_headwear(self.headwear.as_deref());
+            self.status.entry.presentation_ms = ms_since(creating);
             self.zone = Some(Zone {
                 viewer: snapshot.viewer_id,
                 presentation,
@@ -151,6 +242,175 @@ impl PageWorld {
             zone.presentation.push(snapshot, now)?;
         }
         Ok(built)
+    }
+
+    /// Starts preparing `zone` for a character of `class` and `sex` (their wire codes) before
+    /// it is entered; [`Self::warm_step`] and the animation frames then do the work. Ignored
+    /// while a zone is entered or a warm-up already ran.
+    pub fn warm(&mut self, zone: ZoneId, class: u8, sex: u8) {
+        if self.zone.is_some() || self.status.warm.state != 0 {
+            return;
+        }
+        self.status.warm.state = 1;
+        self.warm = Some(Warm {
+            zone,
+            class,
+            sex,
+            step: WarmStep::Scenery,
+            scenery: None,
+            projection: None,
+            shown: 0,
+            presentation: None,
+        });
+    }
+
+    /// Runs the warm-up's next piece that needs no device. Returns whether another call has
+    /// more to do: `false` once the rest happens in animation frames, or nothing is left.
+    ///
+    /// # Errors
+    ///
+    /// The zone's content is not one this build presents, or its throwaway zone refuses the
+    /// character; the warm-up ends and entering the zone does the work instead.
+    pub fn warm_step(&mut self) -> Result<bool, ClientError> {
+        let Some(warm) = &mut self.warm else {
+            return Ok(false);
+        };
+        let began = Instant::now();
+        let outcome = match warm.step {
+            WarmStep::Scenery => {
+                warm.scenery = Some(scenery_for_zone(warm.zone));
+                warm.step = WarmStep::Grid;
+                Ok(true)
+            }
+            WarmStep::Grid => {
+                if let Some(scenery) = &warm.scenery {
+                    let _ = scenery.terrain_grid(mmorpg_presentation::TERRAIN_STEP_UNITS);
+                }
+                warm.step = WarmStep::Scene;
+                Ok(true)
+            }
+            WarmStep::Scene => {
+                // A scene of this zone built by an earlier visit is the one the entry uses.
+                if let Some(scenery) = warm.scenery.take()
+                    && self
+                        .scene
+                        .as_ref()
+                        .is_none_or(|scene| scene.id != warm.zone)
+                {
+                    let world = WorldScene::new(&scenery);
+                    self.scene = Some(Scene {
+                        id: warm.zone,
+                        scenery,
+                        world,
+                    });
+                }
+                warm.step = WarmStep::Projection;
+                Ok(true)
+            }
+            WarmStep::Projection => {
+                Self::spawn_projection(warm.zone, warm.class, warm.sex).map(|projection| {
+                    warm.projection = Some(projection);
+                    warm.step = WarmStep::Data(0);
+                    true
+                })
+            }
+            WarmStep::Data(piece) => {
+                crate::presentation::warm(piece);
+                warm.step = if piece + 1 < crate::presentation::warm_pieces() {
+                    WarmStep::Data(piece + 1)
+                } else {
+                    WarmStep::Presentation
+                };
+                Ok(true)
+            }
+            WarmStep::Presentation => match (&self.scene, &warm.projection) {
+                (Some(scene), Some(projection)) => Presentation::new(
+                    projection.viewer_id,
+                    scene.scenery.clone(),
+                    content_for_zone(scene.id),
+                    began,
+                )
+                .map(|presentation| {
+                    warm.presentation = Some(presentation);
+                    warm.step = WarmStep::Frames;
+                    false
+                }),
+                _ => Err("the warm-up lost its scene".into()),
+            },
+            WarmStep::Frames | WarmStep::Done => Ok(false),
+        };
+        Self::warmed(&mut self.status.warm, began);
+        if outcome.is_err() {
+            self.warm = None;
+            self.status.warm.state = 3;
+        }
+        outcome
+    }
+
+    /// What a new character of `class` and `sex` sees when it enters `zone`: the first
+    /// projection of a zone built for this alone and dropped again.
+    fn spawn_projection(zone: ZoneId, class: u8, sex: u8) -> Result<ZoneSnapshot, ClientError> {
+        const VISITOR: u32 = 1;
+        let mut simulation =
+            mmorpg_core::ZoneSimulation::with_content(zone, content_for_zone(zone))?;
+        simulation.add_player(VISITOR)?;
+        simulation.apply_command(
+            VISITOR,
+            1,
+            mmorpg_core::ZoneCommand::ChooseClass { class, sex },
+        )?;
+        simulation.advance_tick()?;
+        Ok(simulation.snapshot_for_player(VISITOR)?)
+    }
+
+    /// Counts one piece of the warm-up that began at `began`.
+    fn warmed(status: &mut WarmStatus, began: Instant) {
+        let ms = ms_since(began);
+        status.ms += ms;
+        status.longest_ms = status.longest_ms.max(ms);
+        status.pieces += 1;
+    }
+
+    /// One animation frame of the warm-up: shows its presentation one more unit of the
+    /// projection, so each frame decodes at most that unit's figure, and uploads a slice of
+    /// what the frame would draw. Nothing is drawn.
+    fn warm_frame(&mut self, state: &mut OnDevice) {
+        let (Some(warm), Some(scene)) = (&mut self.warm, &self.scene) else {
+            return;
+        };
+        let (Some(presentation), Some(projection)) = (&mut warm.presentation, &warm.projection)
+        else {
+            return;
+        };
+        if warm.step != WarmStep::Frames {
+            return;
+        }
+        let began = Instant::now();
+        let all = projection.entities.len();
+        if warm.shown < all {
+            warm.shown += 1;
+            // Each prefix is a later tick of the same view, so the presentation takes it.
+            let mut shown = projection.clone();
+            shown.entities.truncate(warm.shown);
+            shown.tick += warm.shown as u64;
+            if presentation.push(shown, began).is_err() {
+                warm.shown = all;
+            }
+        }
+        let view = presentation.camera_view(
+            &mut crate::camera::OrbitCamera::default(),
+            &scene.world,
+            began,
+        );
+        let frame = presentation.frame(&scene.world, began, view);
+        let uploaded = state.frame.preload(&frame, Instant::now() + UPLOAD_SLICE);
+        if uploaded && warm.shown >= all {
+            warm.step = WarmStep::Done;
+            warm.presentation = None;
+            warm.projection = None;
+            self.status.warm.state = 2;
+        }
+        Self::warmed(&mut self.status.warm, began);
     }
 
     /// The viewer's headwear style as the page's look names it (`wayfarer-hood`, `class`);
@@ -287,6 +547,8 @@ impl App for PageWorld {
         }
         let (Some(scene), Some(zone), Some(view)) = (&self.scene, &mut self.zone, self.view) else {
             state.resident = false;
+            // No zone is entered: the frame's time goes to the warm-up, if one runs.
+            self.warm_frame(state);
             Self::clear(gpu, target);
             return;
         };
@@ -296,6 +558,10 @@ impl App for PageWorld {
         if !state.resident {
             state.resident = state.frame.preload(&frame, built + UPLOAD_SLICE);
             self.status.resident = state.resident;
+            let entry = &mut self.status.entry;
+            entry.upload_build_ms += (built - begin).as_secs_f64() * 1e3;
+            entry.upload_ms += ms_since(built);
+            entry.upload_frames += 1;
             if !state.resident {
                 Self::clear(gpu, target);
                 return;
