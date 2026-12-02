@@ -189,7 +189,8 @@ pub struct PageWorld {
     quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
     headwear: Option<String>,
-    picking: WorldPicking,
+    /// The last drawn frame, which [`PageWorld::pick`] picks in.
+    drawn: Option<crate::world::WorldFrame>,
     /// The view and viewport of the last drawn frame, which [`PageWorld::pick`] answers for.
     presented: Option<(CameraView, [u32; 2])>,
     status: PageStatus,
@@ -473,7 +474,7 @@ impl PageWorld {
 
     fn left_frame(&mut self) {
         self.presented = None;
-        self.picking = WorldPicking::default();
+        self.drawn = None;
         self.status.resident = false;
     }
 
@@ -529,7 +530,9 @@ impl PageWorld {
     ///
     /// The last frame's camera cannot be rebuilt.
     pub fn pick(&self, pixel: [f64; 2], pixel_ratio: f64) -> Result<Option<Picked>, ClientError> {
-        let Some((view, viewport)) = self.presented else {
+        let (Some((view, viewport)), Some(frame), Some(zone)) =
+            (self.presented, &self.drawn, &self.zone)
+        else {
             return Ok(None);
         };
         let view_projection = scene_camera(view, viewport)?.view_projection_matrix();
@@ -538,7 +541,11 @@ impl PageWorld {
             Err(PickError::InvalidViewport | PickError::InvalidViewportPoint) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        self.picking.select_frame(
+        // Picking reads the kept frame when a click asks (#1461): a page clicks a few times a
+        // minute, and copying every frame's draws for it cost a quarter millisecond a frame.
+        let mut picking = WorldPicking::default();
+        picking.present(frame, zone.presentation.picked_draws());
+        picking.select_frame(
             ray,
             Some(PickScreen {
                 view_projection,
@@ -639,8 +646,6 @@ impl App for PageWorld {
             .render(&gpu.device, &gpu.queue, target, &frame, &[], view)
         {
             Ok(()) => {
-                self.picking
-                    .present(&frame, zone.presentation.picked_draws());
                 self.presented = Some((view, [info.width.max(1), info.height.max(1)]));
                 let work = state.frame.prepare_work();
                 let status = &mut self.status;
@@ -651,6 +656,9 @@ impl App for PageWorld {
                 status.shadow_triangles = work.cpu_shadow_triangles;
                 status.build_ms = (built - begin).as_secs_f64() * 1e3;
                 status.render_ms = built.elapsed().as_secs_f64() * 1e3;
+                // Kept for a click to pick in; the presentation's picked draws are this frame's
+                // until it builds the next.
+                self.drawn = Some(frame);
             }
             Err(error) => {
                 self.presented = None;

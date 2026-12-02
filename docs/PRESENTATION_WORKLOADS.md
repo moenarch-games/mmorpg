@@ -425,3 +425,21 @@ The warm-up runs that work while the character screen shows, from the moment Ent
 | Main-thread time of entering in the module | about 11 s | 0.05 s | what the warm-up had left |
 
 The warm-up itself took 12.3 to 12.8 s of main-thread time in 80 to 86 pieces. The longest piece was 1.8 to 1.9 s (the nature library); five pieces took over a second (the scene 1.5 s, the Outpost kit 1.2 s, the nature library 1.9 s, the ground textures 1.1 s, the first hidden frame 1.1 s) and each resident 0.2 to 0.8 s. Each piece blocks the character screen for its length, so the turntable hitches while the warm-up runs; it starts only once Enter World is enabled, so it does not delay that. Splitting the four largest further means building those caches incrementally in the native presentation, which this change does not do.
+
+### Where a WebGPU frame goes in the module (#1461)
+
+A CPU profile of steady frames in play at the entry (8 s, about 480 frames, 200 µs samples, Chromium 159, RTX 3060 Ti, 681 main and 1 644 shadow draws, 2026-12-02), inclusive main-thread milliseconds a frame:
+
+| Where | ms / frame |
+| --- | --- |
+| The module's frame (`PageWorld::frame`) | 5.5 |
+| render-engine `prepare` (culling 0.7, writing instances 0.7) | 1.5 |
+| render-engine `encode` (about 1 ms of it calls into WebGPU: vertex buffer 0.33, index buffer 0.12, bind group 0.12) | 0.9 |
+| `FrameRenderer::render` besides those: collecting the frame's instances, hashing map keys, dropping draws | 1.2 |
+| `Presentation::frame` (unit draws 0.7, ambient animals 0.5, the static world 0.2) | 1.6 |
+| Copying the frame for picking (`WorldPicking::present`) | 0.27 |
+| The page's own frame beside it (the local zone's tick 1.2, the interface 0.4, units 0.2) | 2.5 |
+
+Two of those were this repository's and cheap, and are gone from the profile after #1461: the copy for picking (0.27 ms; a click now picks in the kept frame) and SipHash over the frame renderer's map keys (0.52 ms: the retained nature draws are keyed by an 80-byte placement; the maps take `FxHashMap`, 0.05 ms). Together about 0.7 ms of the 5.5, a seventh. The profiles before and after were taken minutes apart on a machine whose load moved every other number by a quarter, so the saving is read from those functions' own samples, not from the totals.
+
+What remains is render-engine's (`prepare`, and the buffer and bind-group calls that repeat the previous draw's) and the presentation's posing of units and ambient animals; neither is a small change.
