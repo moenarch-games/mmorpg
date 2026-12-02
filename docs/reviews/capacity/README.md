@@ -25,7 +25,7 @@ Three changes: the storage worker reads each commit's records from the decoded s
 of restoring the zone (#1462); game-server keeps a zone ticking while one commit is in flight and
 publishes only committed ticks (game-server ADR 0016), with checkpoint snapshots limited apart
 from client frames (ADR 0017); and this host commits multi-tick batches
-([ADR 0020](../../adr/0020-batched-durable-commits.md)), with the window adjustable through
+([ADR 0022](../../adr/0022-batched-durable-commits.md)), with the window adjustable through
 `MMORPG_MAX_UNCOMMITTED_MS` (default 1000; `window=0` below commits serially on the same build,
 as before). Runs from 2026-12-02 (60 s each, 8 GiB cap), on the same shared workstation, whose
 other builds kept the disk busy most of the afternoon; `contention=1` adds a direct-I/O `dd`

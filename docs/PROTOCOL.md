@@ -561,7 +561,7 @@ no client command or player-snapshot version changes. Private canonical snapshot
 with bindings use the `MMOC` v1 adapter envelope described in
 [the admission decision](adr/0003-development-character-admission.md); v2 (#1153)
 adds park-time grants, and v3 (#1449) appends the durable outbox of recent grants and
-departures while it holds anything ([ADR 0020](adr/0020-batched-durable-commits.md)).
+departures while it holds anything ([ADR 0022](adr/0022-batched-durable-commits.md)).
 
 ## Summoned terrain (#293)
 
