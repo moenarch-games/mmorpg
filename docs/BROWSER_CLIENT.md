@@ -2,6 +2,8 @@
 
 `web/` is the GitHub Pages client. It runs the shared Rust zone simulation in the page as a **local single-player zone host** ([ADR 0002](adr/0002-browser-embeds-zone-simulation.md)): the `mmorpg-wasm` crate compiles `mmorpg-core` and `mmorpg-protocol` to WebAssembly and builds the same `ZoneSimulation` and content revision as `mmorpg-zone-host` (zone 1, Greyhaven Vale). There is one implementation of the movement and combat rules; the browser owns none. In a development or self-hosting setup the same page can instead join a real zone host ([online mode](#online-mode)). The Pages build stays local and single-player. How the browser presents the world is described in [the architecture's browser presentation](ARCHITECTURE.md#browser-presentation).
 
+The browser session joins and leaves the world source. Within the view, the renderer lifecycle builds and retains each zone's scenery, manages entry preparation and retires the attachment on return to character selection. World interaction handles pointer capture, gestures, selection and Interact with the shared client rules. The frame supplies picks from whichever renderer draws the world. [Browser session](../web/src/world/active-session.ts), [view lifecycle](../web/src/world/world-view-lifecycle.ts), [world interaction](../web/src/world/world-interaction.ts).
+
 ## Build and run
 
 ```sh

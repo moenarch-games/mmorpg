@@ -8,7 +8,7 @@ import { touchContext, type TouchContext } from "../input/touch-layout";
 import type { ContentCatalog } from "./catalog";
 import { interactPress, nextInteraction, type InteractPress } from "./interaction";
 import type { MovementInput } from "./movement-outbox";
-import { movementInput, pointerOwner, PIXELS_PER_WHEEL_LINE, type CameraMode, type DragMode, type OrbitCamera, type PointerOwner } from "./orbit-camera";
+import { movementInput, pointerOwner, PIXELS_PER_WHEEL_LINE, type CameraMode, type DragMode, type HeldIntent, type OrbitCamera, type PointerOwner } from "./orbit-camera";
 import type { SharedUnits } from "./unit-presenter";
 import { abilitySlots, cancelCast, useAbilitySlot } from "./units/abilities";
 import type { ChatFrame } from "./units/chat-frame";
@@ -22,7 +22,9 @@ import { ShieldGuardHold, canGuard, guardCommand } from "./units/shield-guard";
 import { PointerClick } from "./units/targeting";
 import type { VendorPanel } from "./units/vendor-panel";
 import type { WorldPicking } from "./units/world-picking";
-import type { WorldInput } from "./world-view";
+
+/** `padGuard` is the lane a pad holding the guard trigger aims, or `null` (#156); `rolls` counts dodge-roll presses (#516) like `jumps`. */
+export type WorldInput = { held: HeldIntent; jumps: number; rolls?: number; padGuard?: StrikeHeight | null };
 
 /**
  * Where the opt-in radial wheel usage counters (#653, Atlas 5.2.i653-2) live: this browser's local
@@ -921,4 +923,3 @@ export class WorldInteraction {
 function doorToggle(projection: ProjectionView, door: number): WorldCommand {
   return { kind: "use-door", door, open: !projection.doors.some((view) => view.door === door && view.open) };
 }
-

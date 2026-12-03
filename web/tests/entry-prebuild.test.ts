@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { MAX_COMPOSE_ROUNDS, MAX_PREPARES_PER_ENTRY } from "../src/world/entry-prebuild";
+import { EntryPrebuild, MAX_COMPOSE_ROUNDS, MAX_PREPARES_PER_ENTRY } from "../src/world/entry-prebuild";
 import { STATIC_PARTS, harness, prebuildThenEnter } from "./support/work/entry-prebuild";
 
 // The `entry-prebuild` budget (#855, `.performance/contract.json`): the selection screen builds the static scene once,
@@ -101,4 +101,32 @@ test("entering the world pauses the prebuild; a static scene left unfinished is 
   expect(counts.parts).toBe(1);
   frame();
   expect(counts.frameStaticBuilds).toBe(1);
+});
+
+test("a late prepare from a retired zone cannot settle the same entry in its replacement", async () => {
+  const firstPrepare = Promise.withResolvers<void>();
+  const slices: (() => void)[] = [];
+  let prepares = 0;
+  const prebuild = new EntryPrebuild({
+    staticBuilt: () => true,
+    staticPartReady: () => true,
+    buildStaticPart: () => {},
+    compose: () => true,
+    prepareKey: () => "same-roots",
+    prepare: () => ++prepares === 1 ? firstPrepare.promise : Promise.resolve(),
+  }, (slice) => slices.push(slice));
+  prebuild.request({ at: 1 }, "same-entry", true);
+  slices.shift()!(); // compose
+  slices.shift()!(); // start preparing the old zone
+
+  prebuild.reset();
+  prebuild.request({ at: 1 }, "same-entry", true);
+  firstPrepare.resolve();
+  await Bun.sleep(0);
+  expect(prebuild.prepared).toBe(false);
+  slices.shift()!(); // compose the replacement
+  slices.shift()!(); // the replacement must prepare too
+  await Bun.sleep(0);
+  expect(prepares).toBe(2);
+  expect(prebuild.prepared).toBe(true);
 });

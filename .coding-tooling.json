@@ -397,6 +397,15 @@
             "path": "web/src/world/world-view.ts"
           },
           {
+            "path": "web/src/world/world-view-lifecycle.ts"
+          },
+          {
+            "path": "web/src/world/world-interaction.ts"
+          },
+          {
+            "path": "web/tests/entry-prebuild.test.ts"
+          },
+          {
             "path": "web/tests/scene-building.test.ts"
           }
         ]

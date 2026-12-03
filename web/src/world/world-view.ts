@@ -9,7 +9,7 @@ import type {
   ThreeSceneRenderer,
 } from "@moritzbrantner/three-d-renderer";
 import { entityKey } from "../entity-ref";
-import { ingestedProjection, viewerIndex, type StrikeHeight, type ProjectionView, type UnitRecords } from "../replication";
+import { ingestedProjection, viewerIndex, type ProjectionView, type UnitRecords } from "../replication";
 import { DebugOverlay, FrameRate } from "./debug-overlay";
 import { ENVIRONMENT, environmentAt } from "./environment";
 import { wasm } from "../wasm";
@@ -24,12 +24,11 @@ import {
   OrbitCamera,
   clearSightLine,
   type CameraView,
-  type HeldIntent,
   type Vec3,
 } from "./orbit-camera";
-import { SceneryFrame, buildSceneryScene, type DrawnKits, type SceneryScene } from "./scenery-nodes";
+import type { SceneryFrame, SceneryScene } from "./scenery-nodes";
 import { markStartup } from "../startup-marks";
-import { EntryPrebuild, STATIC_PARTS, type DerivedParts, type EntryPreview, type PrebuildWork } from "./entry-prebuild";
+import type { DerivedParts, EntryPreview } from "./entry-prebuild";
 import { FrameStages, PanelGate, RootRegistry, emptyFrameWork, fixedRootEntry, rootEntry, type FrameWork } from "./frame-stages";
 import type { GreyhavenLighting } from "./lighting";
 import type { GpuWorld, GpuWorldState } from "./gpu-world";
@@ -41,19 +40,7 @@ import { RaidSmoke } from "./raid-smoke";
 import { type RaidSiteSpots, raidSiteAt } from "./raid-aid";
 import type { RaidPrepSpots } from "./raid-prep";
 import { RaidSigns } from "./raid-signs";
-import { WalkInBuildings } from "./walk-in-buildings";
-import { ZoneLifecycle } from "./zone-lifecycle";
-import { KitModules, OUTPOST_BUNDLE, SETTLEMENT_BUNDLE, type KitPlacement } from "./kit-modules";
 import { useBundleKtx2Loader } from "./static-bundle";
-import { BatchedScenery } from "./static-batches";
-import { CompositionKit } from "./composition-kit";
-import { Ground } from "./ground";
-import { Grass } from "./grass";
-import { PlacedKit, type PlacedKitSource } from "./placed-kit";
-import { AmbientAnimals } from "./ambient-animals";
-import { Livestock } from "./livestock";
-import { ArtPrefetch } from "./art-prefetch";
-import { isOutpostArea, kitNearArea, kitNearPoint, shelteredOutpost } from "./crater-streaming";
 import { SkyLayer } from "./sky";
 import { SharedUnits, type AnimationBlend, type ImportedModelKind, type Loadout, type ViewerAnimation, type ViewerLook } from "./unit-presenter";
 
@@ -72,11 +59,10 @@ import { DepthsLootPanel, type DepthsLootElements } from "./units/depths-loot-pa
 import { PartyFrame, type PartyElements } from "./units/party-frame";
 import { nearestAnimal, projectedUnit, type ProjectedUnit } from "./units/projected-units";
 import { ProgressionHud } from "./units/progression-hud";
-import { WorldInteraction, type Intent } from "./world-interaction";
+import { WorldViewLifecycle } from "./world-view-lifecycle";
+import { WorldInteraction, type Intent, type WorldInput } from "./world-interaction";
 import { WorldPicking } from "./units/world-picking";
 import { carriedItems, QuaterniusUnits, type FaceFeature, type Hair, type Headwear } from "./units/quaternius-units";
-import type { ContentCatalog } from "./catalog";
-import type { Area } from "./scenery";
 import type { WorldSource, ZoneWorld } from "./world-source";
 import type { AudioPreferences, WorldSound } from "./world-sound";
 import { profileFacts, profilePhase, profiling } from "./frame-profile";
@@ -180,186 +166,12 @@ export function webGpuProjection(source: THREE.PerspectiveCamera): Matrix4Values
   return gpu as Matrix4Values;
 }
 
-type Box = { min: Vec3; max: Vec3 };
-
-/** Structure collider boxes in metres, for choosing an unobstructed first view. */
-function occluders(world: ZoneWorld): Box[] {
-  const { props, unitsPerMetre } = world.scenery.scenery;
-  const margin = 0.4;
-  return props.flatMap((prop) => {
-    const collider = prop.collider;
-    if (!collider) {
-      return [];
-    }
-    const [cx, cy, cz] = collider.center.map((value) => value / unitsPerMetre) as Vec3;
-    const [hx, hy, hz] = collider.halfExtents.map((value) => value / unitsPerMetre) as Vec3;
-    return [{ min: [cx - hx - margin, cy - hy, cz - hz - margin], max: [cx + hx + margin, cy + hy + margin, cz + hz + margin] }];
-  });
-}
-
-/** Whether the sight line from `target` to `eye` passes through a box (sampled). */
-function obstructed(boxes: readonly Box[], target: Vec3, eye: Vec3): boolean {
-  for (const t of [0.35, 0.6, 0.8, 1]) {
-    const point = [0, 1, 2].map((axis) => target[axis]! + (eye[axis]! - target[axis]!) * t) as Vec3;
-    if (boxes.some((box) => point.every((value, axis) => value >= box.min[axis]! && value <= box.max[axis]!))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** `padGuard` is the lane a pad holding the guard trigger aims, or `null` (#156); `rolls` counts dodge-roll presses (#516) like `jumps`. */
-export type WorldInput = { held: HeldIntent; jumps: number; rolls?: number; padGuard?: StrikeHeight | null };
-
 const NO_DRESSED = new Uint32Array();
-
-/** Areas within this distance of the player (60 m) have their art fetched ahead of arrival. */
-const STREAM_RADIUS_UNITS = 6_000;
 
 /** The viewer's feet XZ in a projection. */
 function entitiesSelf(projection: ProjectionView): [number, number] | null {
   const self = viewerIndex(projection);
   return self >= 0 ? [projection.units.x(self), projection.units.z(self)] : null;
-}
-
-type Bounds = { minXz: readonly [number, number]; maxXz: readonly [number, number] };
-type AreaBounds = Bounds & { id: number };
-
-/** Squared XZ gap between two boxes (0 when they touch or overlap). */
-function boxGapSquared(a: Bounds, b: Bounds): number {
-  const dx = Math.max(a.minXz[0] - b.maxXz[0], 0, b.minXz[0] - a.maxXz[0]);
-  const dz = Math.max(a.minXz[1] - b.maxXz[1], 0, b.minXz[1] - a.maxXz[1]);
-  return dx * dx + dz * dz;
-}
-
-/**
- * Greyhaven's art in pieces (#240): the Ranger, each creature model and the inn load once on
- * first need. A region needs the Ranger, its creatures' models and, for the area the inn stands
- * in, the inn. A failed piece settles too; units awaiting that piece stay hidden. Selection
- * orders the loads by intent (#412, `ArtPrefetch`).
- */
-class RegionArt {
-  readonly #world: ZoneWorld;
-  readonly #innArea: number | null;
-  /** The areas the Outpost kit buildings (#420) stand in. */
-  readonly #outpostAreas: Set<number>;
-  /** The areas the market square's settlement props (#421) stand in. */
-  readonly #settlementAreas: Set<number>;
-  /** The areas the ambient animals (#419) pace in. */
-  readonly #ambientAreas: Set<number>;
-  readonly #prefetch: ArtPrefetch;
-
-  constructor(world: ZoneWorld, models: QuaterniusUnits, inn: WalkInBuildings, outpost: KitModules, settlement: KitModules, ambient: AmbientAnimals, onProgress: () => void) {
-    this.#world = world;
-    const innProp = world.scenery.scenery.props.find((prop) => prop.kind === "inn");
-    this.#innArea = innProp ? world.scenery.areaAt(innProp.position[0], innProp.position[2])?.id ?? null : null;
-    const unit = world.scenery.scenery.unitsPerMetre;
-    const areas = (placements: readonly KitPlacement[]) => new Set(placements.flatMap(({ matrix }) => {
-      const area = world.scenery.areaAt(matrix[12]! * unit, matrix[14]! * unit);
-      return area ? [area.id] : [];
-    }));
-    this.#outpostAreas = areas(world.scenery.outpost.placements);
-    this.#settlementAreas = areas(world.scenery.settlement.placements);
-    this.#ambientAreas = new Set(world.scenery.ambient.anchors.flatMap(([x, z]) => {
-      const area = world.scenery.areaAt(x, z);
-      return area ? [area.id] : [];
-    }));
-    // Bundle glTF files share textures; three's file cache serves a repeat from memory instead
-    // of downloading it again, and is emptied whenever no piece is loading.
-    THREE.Cache.enabled = true;
-    this.#prefetch = new ArtPrefetch(
-      (piece) => (piece === "inn" ? inn.load() : piece === "outpost" ? outpost.load() : piece === "settlement" ? settlement.load()
-        : piece === "ambient" ? ambient.load() : piece === "residents" ? models.preloadResidents() : models.preloadWorld(piece as ImportedModelKind)),
-      (idle) => {
-        if (idle) { THREE.Cache.clear(); }
-        onProgress();
-      },
-    );
-  }
-
-  /** The pieces area `id` needs (every piece for `null`). */
-  #pieces(id: number | null): string[] {
-    if (id === null) {
-      return ["Ranger", "Wolf", "Rat", "Boar", "Bear", "Spider", "Lurker", "Lynx", "Adder", "Bat", "Crayfish", "Stag", "Badger", "Ram", "Toad", "residents", "inn", "outpost", "settlement", "ambient"];
-    }
-    return [
-      "Ranger",
-      ...this.#world.scenery.regionModels(id),
-      ...(id === this.#innArea ? ["inn"] : []),
-      ...(this.#outpostAreas.has(id) ? ["outpost"] : []),
-      ...(this.#settlementAreas.has(id) ? ["settlement"] : []),
-      ...(this.#ambientAreas.has(id) ? ["ambient"] : []),
-    ];
-  }
-
-  /** Starts area `id`'s pieces now (every area's for `null`). */
-  fetch(id: number | null): void {
-    this.#prefetch.request(this.#pieces(id));
-  }
-
-  /**
-   * Selection's plan (#412): area `entry`'s pieces now; once they settled, `others` (other
-   * characters' saved areas, most likely first), then the areas within streaming reach of `entry`.
-   * A later plan replaces the queued remainder. While the selected look's `selection` part loads (#1459), nothing
-   * starts (`figure`) or nothing past the inn (`dress`).
-   */
-  plan(entry: number, others: readonly number[], selection: "figure" | "dress" | null): void {
-    const areas = this.#world.scenery.scenery.areas;
-    const home = areas.find((area) => area.id === entry);
-    // The Outpost's rim screens the other regions from the village floor. Fetch only the
-    // currently selected location during selection; the exit approach warms its neighbours.
-    const near = home && !isOutpostArea(home) ? areas.filter((area) => area.id !== entry && boxGapSquared(area, home) <= STREAM_RADIUS_UNITS ** 2) : [];
-    // First paint the real character on the selection stage. Greyhaven art may be much larger;
-    // starting it in parallel used to compete with the avatar on a cold browser visit.
-    // So does a character selected after another one showed (#1459): its figure and worn items before the inn.
-    if (selection === "figure" || !this.#prefetch.settled("Ranger")) {
-      this.#prefetch.plan({ foreground: this.#prefetch.settled("Ranger") ? [] : ["Ranger"], background: [] });
-      return;
-    }
-    // Then the inn, which alone holds Enter World (#855): the area's other pieces would share its downloads and decodes.
-    if (entry === this.#innArea && !this.#prefetch.settled("inn")) {
-      this.#prefetch.plan({ foreground: ["inn"], background: [] });
-      return;
-    }
-    // The rest waits for the body, garments and hair piece dressing the selected look too (#1459), so they do not queue
-    // behind the area art in the downloads and texture decoder.
-    if (selection) {
-      this.#prefetch.plan({ foreground: [], background: [] });
-      return;
-    }
-    this.#prefetch.plan({
-      foreground: this.#pieces(entry),
-      background: (isOutpostArea(home) ? [] : [...others, ...near.map((area) => area.id)]).flatMap((id) => this.#pieces(id)),
-    });
-  }
-
-  progress(id: number | null): { loaded: number; total: number } {
-    const pieces = this.#pieces(id);
-    return { loaded: pieces.filter((piece) => this.#prefetch.settled(piece)).length, total: pieces.length };
-  }
-
-  /**
-   * Whether area `id` can be entered: only the inn blocks entry, and only in its own area (#395).
-   * Unit art streams independently. Entry also waits for the joined viewer in prepare().
-   */
-  entryReady(id: number): boolean {
-    return id !== this.#innArea || this.#prefetch.settled("inn");
-  }
-
-  /** Fetches the area at `at` and every area within the streaming radius of it. */
-  approach(at: [number, number] | null, areas: readonly AreaBounds[]): void {
-    if (!at) { return; }
-    const sheltered = shelteredOutpost(at, this.#world.scenery.scenery.areas);
-    if (sheltered) {
-      this.fetch(sheltered.id);
-      return;
-    }
-    for (const area of areas) {
-      if (boxGapSquared(area, { minXz: at, maxXz: at }) <= STREAM_RADIUS_UNITS ** 2) {
-        this.fetch(area.id);
-      }
-    }
-  }
 }
 
 /** The viewer's presented unit this frame: the camera's focus and its feet, metres. */
@@ -407,11 +219,6 @@ const NO_KICK = [0, 0, 0] as const;
 const NO_SCENE_FRAME: ReturnType<SceneryFrame["nodes"]> = { nodes: [], instanceBatches: [], visibleBatches: 0, shown: new Uint8Array() };
 /** How long the WebGPU world may take to upload an entered zone before entry fails: a minute. */
 const GPU_UPLOAD_TIMEOUT_MS = 60_000;
-/** The static scene's ground part (`#buildStaticPart`), which waits for the terrain's far levels (#855). */
-const GROUND_PART = STATIC_PARTS - 2;
-/** The static scene's last part, the grass, which waits for the grass's seed (#855). */
-const GRASS_PART = STATIC_PARTS - 1;
-
 function appendAll<T>(into: T[], from: readonly T[]): void {
   for (let index = 0; index < from.length; index += 1) { into.push(from[index]!); }
 }
@@ -436,38 +243,10 @@ export class WorldView {
   readonly #sky: SkyLayer;
   /** Imported unit models (Atlas 6.3.6/6.3.7), skinned once loaded; the shared presenter picks their clips. */
   readonly #models = new QuaterniusUnits((kind) => this.#restClip(kind));
-  /** The walk-in inn and Elden's house (#158), drawn from their asset-tooling bundles once loaded. */
-  #inn: WalkInBuildings | null = null;
-  /** The Outpost kit buildings (#420), drawn from asset-tooling's Outpost kit once loaded; their blockouts until then. */
-  #outpost: KitModules | null = null;
-  #fortifications: KitModules | null = null;
-  /** The market square's settlement props (#421), drawn from asset-tooling's bundle once loaded; their boxes until then. */
-  #settlement: KitModules | null = null;
-  /** The Battle Royale fortress (#591), drawn from asset-tooling's fortress kit once loaded; its graybox until then. */
-  #fortress: CompositionKit | null = null;
-  /** Greyhaven's cosmetic cat, dog and rodent (#419), drawn once their bundle loads. */
-  #ambient: AmbientAnimals | null = null;
-  /** The zone's simulated livestock (#1019), drawn as farm sheep from the presenter's livestock frame. */
-  #livestock: Livestock | null = null;
-  /** Greyhaven's trees, rocks and bushes (#49), drawn from asset-tooling's bundle once loaded; the procedural ones until then. */
-  #nature: PlacedKit | null = null;
-  #climbing: PlacedKit | null = null;
-  #crag: PlacedKit | null = null;
-  #gather: PlacedKit | null = null;
-  /** The ore veins (#917): centre in units and their full and spent `gather` placements. */
-  #veins: readonly { x: number; z: number; full: number; spent: number }[] = [];
-  /** Every ordinary placed kit of the shared inventory (#683), drawn alike: no field or branch per kit. */
-  #kits: readonly PlacedKit[] = [];
-  /** Bundles are fetched only once some authored placement is near the selected area/player. */
-  #placedKits: { kit: PlacedKit; source: PlacedKitSource; requested: boolean }[] = [];
-  #pendingKitArea: Area | null = null;
-  #avatarPrepared = false;
   /** The look the selection screen last named (#979), whose loading the selection screen's background art waits for (#1459). */
   #selectionLook: ViewerLook | null = null;
   /** The body and class the selection turntable last posed (#1459). */
   #previewWho = "";
-  #ground: Ground | null = null;
-  #grass: Grass | null = null;
   #worldDetail: WorldDetail = "medium";
   /** The graphics preset's level-of-detail bias (#1383) for the trees, rocks and building kits; never the climbing grips or gathering nodes, which are gameplay cues. */
   #lodBias = 1;
@@ -476,8 +255,6 @@ export class WorldView {
   #graphics: GraphicsPreferences | null = null;
   /** The roots last submitted to the renderer. */
   #submittedRoots = new Set<THREE.Object3D>();
-  #regions: RegionArt | null = null;
-  #onArtProgress: (() => void) | null = null;
   /** Authored hit/block bursts (#52) on zone-confirmed events; one permanent imported root. */
   readonly #impacts = new ImpactEffects();
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
@@ -531,23 +308,12 @@ export class WorldView {
   #lastInstanceBatches: RendererInstanceBatch[] = [];
   readonly #picking = new WorldPicking();
   #lastSceneryNodes: readonly RendererSceneNode[] = [];
-  /** The presented zone's resource owner (#1005), retired when the next zone loads. */
-  #zone = new ZoneLifecycle();
-  #scene: SceneryScene | null = null;
   readonly #lighting: GreyhavenLighting;
-  #catalog: ContentCatalog | null = null;
-  #zoneName = ZONE_NAME;
-  #arena = false;
   /** The unit nodes of the last frame, for debug readouts. */
   #lastUnitNodes: readonly RendererSceneNode[] = [];
   #lastEffectNodes: readonly RendererSceneNode[] = [];
   /** The projected units of the last frame, for debug readouts. */
   #lastProjectedUnits: readonly ProjectedUnit[] = [];
-  #sceneryFrame: SceneryFrame | null = null;
-  /** The static scene's draw groups, batched per material (#615); the frame's nodes only show and hide them. */
-  #sceneryBatches: BatchedScenery | null = null;
-  #presentationFingerprint: string | null = null;
-  #reliefAt: ((x: number, z: number) => number) | null = null;
   readonly #minimap: MinimapPresenter;
   /** The exploration map (#983) both maps draw, from the viewer's discovered areas and quest sheet. */
   readonly #exploration = new Exploration();
@@ -555,35 +321,13 @@ export class WorldView {
   /** The world map, loaded with the Maps library on the first M so the game starts without it. */
   #worldMap: WorldMap | null = null;
   #worldMapLoading = false;
-  /** The world `load` last readied, so re-selecting it (`refreshArenaWorld`) rebuilds nothing. */
-  #loadedScenery: ZoneWorld["scenery"] | null = null;
-  #loadedArena = false;
-  /** The world `load` last readied, whose static scene and entry view `prebuild` prepares. */
-  #loadedWorld: ZoneWorld | null = null;
-  /** How many of the static scene's parts (`STATIC_PARTS`) are built for the loaded world. */
-  #staticParts = 0;
-  /** The loaded scene's rest transforms, read by the static scene's first part for its second (#855). */
-  #restModels: Float32Array | null = null;
-  /**
-   * Which of the worker's later answers have reached the page's module (#855): the prebuild stops before the ground
-   * until the terrain's far levels did, and before the grass until its seed did.
-   */
-  #derived: DerivedParts = { far: false, grass: false };
-  /** Static scene builds a world frame had to run itself: none once the selection screen prebuilt it (#855). */
-  #frameStaticBuilds = 0;
-  /** The selection screen's prebuild of the entry view (#855). */
-  readonly #prebuild: EntryPrebuild<EntryPreview>;
   /** The prebuild's placeholder frame: the entry view without units. */
   readonly #prebuildFrame = new WorldFrame();
-  /** Hidden copies of the selection stage's nodes, kept through a prebuild's prepare so it evicts none of them. */
-  #selectionStage: RendererSceneNode[] = [];
   /** Moves whenever the render-root list was rebuilt outside a world frame, so a prebuilt view prepares again. */
   #rootsVersion = 0;
-  /** The prebuilt view's renderer nodes and instance batches, hidden, which the turntable's frames keep (#855). */
-  #selectionKeep: { nodes: RendererSceneNode[]; instanceBatches: RendererInstanceBatch[] } | null = null;
-  #buildMs = 0;
   #orbit = new OrbitCamera();
   readonly interaction: WorldInteraction;
+  readonly #lifecycle: WorldViewLifecycle;
   #outbox: MovementOutbox;
   #shownArea: string | null = null;
   #seconds = 0;
@@ -600,17 +344,12 @@ export class WorldView {
   readonly #planHidden = new Set<THREE.Object3D>();
   /** The perspective camera's field of view, restored on leaving the map view. */
   readonly #perspectiveFov: number;
-  #areas: ZoneWorld["scenery"]["scenery"]["areas"] = [];
   #lastWork: RendererWorkObservations | null = null;
-  /** While `prepare` runs its frame: the renderer's pending preparations. */
-  #preparing: { pending: Promise<unknown>[]; signal?: AbortSignal } | null = null;
   /**
    * The WebGPU world (#1382), when the page started that backend: it draws the worlds it carries (Greyhaven) in place of
    * the three.js scene. Null on WebGL 2 and after it failed for good.
    */
   #gpu: GpuWorld | null = null;
-  /** The loaded world is drawn by `#gpu`: none of its three.js art is fetched, built or drawn. */
-  #gpuDrawn = false;
   /** What `#gpu` did on the last world frame; `empty` outside a world it draws. */
   #gpuState: GpuWorldState = "empty";
   /** The viewer is in a world `#gpu` draws: the page's canvas is see-through over the WebGPU canvas. */
@@ -619,11 +358,6 @@ export class WorldView {
   #gpuHeadwear: Headwear | null = null;
   /** Called when the WebGPU world's state changes while it draws the entered world (lost, recovered, failed). */
   onGpuState: ((state: GpuWorldState) => void) | null = null;
-  /** The selection turntable's first frame (#855): `pending` while the renderer prepares its programs and textures. */
-  #previewPrepared: "no" | "pending" | "ready" = "no";
-  /** The turntable's roots changed while its first frame was prepared, so the next frame submits them again. */
-  #previewStale = false;
-  #occluders: Box[] = [];
   /** The viewer's projected unit as last drawn, for debug readouts. */
   #lastSelf: { x: number; z: number; facing: number } | null = null;
   /** The projection the last frame drew, for debug readouts. */
@@ -725,10 +459,10 @@ export class WorldView {
       quests: this.#quests, chat: this.#chat,
       get orbit() { return view.#orbit; },
       get projection() { return view.#lastProjection; },
-      get catalog() { return view.#catalog; },
+      get catalog() { return view.#zone?.world.catalog ?? null; },
       get arena() { return view.#arena; },
       get panelOpen() { return view.panelOpen; },
-      get reliefAt() { return view.#reliefAt; },
+      get reliefAt() { return view.#zone?.scenery.reliefAt ?? null; },
       get units() { return view.#units?.units; },
       get seconds() { return view.#seconds; },
       requireFreeHands: () => this.#requireFreeHands(),
@@ -736,51 +470,60 @@ export class WorldView {
       queue: (intent, onSent) => this.queueIntent(intent, onSent),
     });
     this.#outbox = new MovementOutbox(this.interaction.movement({ held: IDLE_INTENT, jumps: 0 }));
+    this.#lifecycle = new WorldViewLifecycle(this.#models, {
+      settings: () => ({ detail: this.#worldDetail, anisotropy: this.#textureAnisotropy }),
+      rootsChanged: () => this.#rootRegistry.markDirty(),
+      chooseBackend: (world) => this.#chooseBackend(world),
+      loadPanelsAndModels: (world) => this.#loadPanelsAndModels(world),
+      attach: (input, projection) => this.#attach(input, projection),
+      detach: () => this.#detach(),
+      selectionLoading: () => this.#selectionLoading(),
+      animate: () => this.#animate,
+      composeEntry: (entry) => this.#composeEntry(entry),
+      entryPrepareKey: () => this.#entryPrepareKey(),
+      prepareEntry: (entry) => this.#prepareEntry(entry),
+      frame: (world, input, look, now) => this.frame(world, input, look, 0, now),
+    });
     // The render roots in drawing order; `load`, `#buildStatic`, the detail level and a map view mark the registry dirty
     // when an owner is replaced or a condition below changes.
-    const outpostReady = () => (this.#outpost?.drawn ?? false) && (this.#fortifications?.drawn ?? false);
+    const outpostReady = () => (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
     this.#rootRegistry.register([
-      fixedRootEntry("world", () => this.#sceneryBatches),
+      fixedRootEntry("world", () => this.#zone?.sceneryBatches ?? null),
       rootEntry("inhabitant", () => this.#models),
-      rootEntry("world", () => this.#inn),
+      rootEntry("world", () => this.#zone?.inn ?? null),
       // This combined Outpost kit replaces one shared fallback only when both bundles draw.
-      rootEntry("world", () => this.#outpost, outpostReady),
-      rootEntry("world", () => this.#fortifications, outpostReady),
-      rootEntry("world", () => this.#settlement),
-      rootEntry("world", () => this.#fortress),
-      rootEntry("inhabitant", () => this.#ambient, () => this.#worldDetail !== "low"),
-      rootEntry("inhabitant", () => this.#livestock),
-      rootEntry("world", () => this.#nature),
-      rootEntry("world", () => this.#climbing),
-      rootEntry("world", () => this.#crag),
-      rootEntry("world", () => this.#gather),
+      rootEntry("world", () => this.#zone?.outpost ?? null, outpostReady),
+      rootEntry("world", () => this.#zone?.fortifications ?? null, outpostReady),
+      rootEntry("world", () => this.#zone?.settlement ?? null),
+      rootEntry("world", () => this.#zone?.fortress ?? null),
+      rootEntry("inhabitant", () => this.#zone?.ambient ?? null, () => this.#worldDetail !== "low"),
+      rootEntry("inhabitant", () => this.#zone?.livestock ?? null),
+      rootEntry("world", () => this.#zone?.nature ?? null),
+      rootEntry("world", () => this.#zone?.climbing ?? null),
+      rootEntry("world", () => this.#zone?.crag ?? null),
+      rootEntry("world", () => this.#zone?.gather ?? null),
       {
         role: "world",
         revision: () => {
           let revision = 0;
-          for (const kit of this.#kits) { revision += kit.rootsRevision + 1; }
+          for (const kit of this.#zone?.kits ?? []) { revision += kit.rootsRevision + 1; }
           return revision;
         },
-        collect: (into) => { for (const kit of this.#kits) { kit.collectRoots(into); } },
+        collect: (into) => { for (const kit of this.#zone?.kits ?? []) { kit.collectRoots(into); } },
       },
-      fixedRootEntry("ground", () => this.#ground),
-      fixedRootEntry("world", () => this.#grass, () => !this.#plan),
+      fixedRootEntry("ground", () => this.#zone?.ground ?? null),
+      fixedRootEntry("world", () => this.#zone?.grass ?? null, () => !this.#plan),
       fixedRootEntry("world", () => this.#impacts),
       fixedRootEntry("world", () => this.#kitEffects),
       fixedRootEntry("world", () => this.#raidSmoke),
       fixedRootEntry("world", () => this.#raidSigns),
       fixedRootEntry("world", () => this.#hitboxes),
     ]);
-    this.#prebuild = new EntryPrebuild<EntryPreview>({
-      staticBuilt: () => this.#staticParts >= STATIC_PARTS,
-      staticPartReady: () => this.#staticParts === GROUND_PART ? this.#derived.far
-        : this.#staticParts === GRASS_PART ? this.#derived.grass : true,
-      buildStaticPart: () => { if (this.#loadedWorld) { this.#buildStaticPart(this.#loadedWorld); } },
-      compose: (entry) => this.#composeEntry(entry),
-      prepareKey: () => this.#entryPrepareKey(),
-      prepare: (entry) => this.#prepareEntry(entry),
-    });
   }
+
+  get #zone() { return this.#lifecycle.zone; }
+  get #arena(): boolean { return this.#zone?.arena ?? false; }
+  get #gpuDrawn(): boolean { return this.#lifecycle.loaded && (this.#zone?.gpuDrawn ?? false); }
 
   get #animate(): boolean {
     return this.#motion === "system" ? !this.#reducedMotion.matches : this.#motion === "full";
@@ -800,14 +543,13 @@ export class WorldView {
     this.#showGpu(false);
     this.#gpu = gpu;
     if (gpu && this.#graphics) { gpu.setGraphicsQuality(this.#graphics); }
-    this.#gpuDrawn = false;
     // `load` returns early for the world it already loaded: forget it, so the next `load` decides again who draws it.
-    this.#loadedScenery = null;
+    this.#lifecycle.invalidateBackend();
   }
 
   /** Whether the loaded world is drawn on WebGPU. */
   get #selectionGpu(): GpuWorld | null {
-    if (this.#loadedScenery && !this.#gpuDrawn) return null;
+    if (this.#lifecycle.loaded && !this.#gpuDrawn) return null;
     return this.#gpu;
   }
 
@@ -853,7 +595,7 @@ export class WorldView {
   /** The world detail setting (`graphics.world_detail`): how far and how thick the grass grows, if at all. */
   setWorldDetail(detail: WorldDetail): void {
     this.#worldDetail = detail;
-    this.#grass?.setDetail(detail);
+    this.#zone?.grass?.setDetail(detail);
     this.#rootRegistry.markDirty();
   }
 
@@ -867,7 +609,7 @@ export class WorldView {
     this.#lighting.setQuality(quality.shadows);
     this.#lodBias = quality.lodBias;
     this.#textureAnisotropy = quality.textureAnisotropy;
-    this.#ground?.setAnisotropy(quality.textureAnisotropy);
+    this.#zone?.ground?.setAnisotropy(quality.textureAnisotropy);
     this.#graphics = preferences;
     this.#gpu?.setGraphicsQuality(preferences);
   }
@@ -882,7 +624,7 @@ export class WorldView {
    * can name the figure's rest clip, so the download runs beside the world build.
    */
   prefetchPlayer(restClip: (kind: ImportedModelKind) => string, look?: ViewerLook): void {
-    if (!this.#loadedScenery) { this.#restClip = restClip; }
+    if (!this.#lifecycle.loaded) { this.#restClip = restClip; }
     this.#figureKnown = true;
     // The selected figure and its look lead the download (#979).
     if (this.#selectionGpu) return;
@@ -926,158 +668,43 @@ export class WorldView {
    * Readies the loaded world's panels and region art. Its static scene (#526) is built part by part in idle time while
    * the selection screen shows (`prebuild`), or by the first frame if entry comes first.
    */
-  load(world: ZoneWorld): void {
-    const arena = world.arena ?? false;
-    if (this.#loadedScenery === world.scenery && this.#loadedArena === arena) {
-      return; // Re-selecting the same world (`refreshArenaWorld`) must not rebuild it.
-    }
-    // The previous zone's presentation releases everything it owns, once (#1005); its loads still in flight attach
-    // nothing. Retained bundle resources stay, so a revisit reuses them.
-    this.#zone.retire();
-    const zone = this.#zone = new ZoneLifecycle();
-    this.#units?.units.dispose();
-    this.#loadedScenery = world.scenery;
-    this.#loadedArena = arena;
-    this.#loadedWorld = world;
-    // WebGPU draws the worlds it carries (#1382): their three.js art is neither fetched nor built below. A zone it does
-    // not carry (the Depths, the arena) takes the page's canvas back.
+  load(world: ZoneWorld): void { this.#lifecycle.load(world); }
+
+  #chooseBackend(world: ZoneWorld): boolean {
+    // WebGPU draws the worlds it carries. The Depths and arena take the page's canvas back.
     if (this.#gpuDrawn) { this.#gpu?.leave(); }
     this.#showGpu(false);
-    this.#gpuDrawn = !arena && (this.#gpu?.carries(world.scenery.scenery.contentRevision) ?? false);
-    if (!this.#gpuDrawn) this.#gpu?.hidePreview();
+    const drawn = !world.arena && (this.#gpu?.carries(world.scenery.scenery.contentRevision) ?? false);
+    if (!drawn) { this.#gpu?.hidePreview(); }
+    return drawn;
+  }
+
+  #loadPanelsAndModels(world: ZoneWorld): void {
+    this.#units?.units.dispose();
     this.#rootRegistry.markDirty();
-    this.#staticParts = 0;
-    this.#restModels = null;
-    this.#prebuild.reset();
-    this.#avatarPrepared = false;
-    this.#pendingKitArea = null;
     this.#picking.reset();
     this.interaction.resetPicking();
-    const started = performance.now();
-    this.#catalog = world.catalog;
-    this.#zoneName = world.name ?? ZONE_NAME;
-    this.#arena = world.arena ?? false;
     this.#bags.load(world.catalog);
     this.#character.load(world.catalog);
     this.#loot.load(world.catalog);
     this.#vendor.load(world.catalog);
     this.#quests.load(world.catalog, world.scenery.raidPrep?.lookout ?? null);
-    const scenery = world.scenery.scenery;
-    this.#areas = scenery.areas;
-    this.#presentationFingerprint = scenery.presentationFingerprint;
-    this.#reliefAt = world.scenery.reliefAt;
-    this.#scene = null;
-    this.#sceneryFrame = null;
-    this.#ground = null;
-    this.#grass = null;
-    this.#sceneryBatches = null;
     this.#minimap.reset();
-    this.#nature = zone.own(new PlacedKit(world.scenery.nature));
-    this.#climbing = zone.own(new PlacedKit(world.scenery.climbing));
-    this.#crag = zone.own(new PlacedKit(world.scenery.crag));
-    this.#gather = zone.own(new PlacedKit(world.scenery.gather));
-    this.#veins = world.scenery.veins;
-    this.#showVeins([]);
-    this.#kits = world.scenery.kits.map((source) => zone.own(new PlacedKit(source)));
-    this.#placedKits = [
-      { kit: this.#nature, source: world.scenery.nature, requested: false },
-      { kit: this.#climbing, source: world.scenery.climbing, requested: false },
-      { kit: this.#crag, source: world.scenery.crag, requested: false },
-      { kit: this.#gather, source: world.scenery.gather, requested: false },
-      ...this.#kits.map((kit, index) => ({ kit, source: world.scenery.kits[index]!, requested: false })),
-    ];
     this.#restClip = (kind) => world.scenery.importedRestClip(kind);
     this.#figureKnown = true;
-    this.#inn = zone.own(new WalkInBuildings(world.scenery.buildings.set()));
-    const fortEntry = (key: string) => key.startsWith("greyhaven.fort.");
-    this.#outpost = zone.own(new KitModules(OUTPOST_BUNDLE, "Outpost kit", world.scenery.outpost.entries.filter((key) => !fortEntry(key)), world.scenery.outpost.placements.filter(({ key }) => !fortEntry(key)), { wear: true }));
-    this.#fortifications = zone.own(new KitModules(`${import.meta.env.BASE_URL}authored/greyhaven-fort/`, "Greyhaven fortifications", world.scenery.outpost.entries.filter(fortEntry), world.scenery.outpost.placements.filter(({ key }) => fortEntry(key))));
-    this.#settlement = zone.own(new KitModules(SETTLEMENT_BUNDLE, "settlement props", world.scenery.settlement.entries, world.scenery.settlement.placements));
-    // The arena's fortress kit (#591) loads at once: the whole fortress is in view from the courtyard.
-    this.#fortress = world.scenery.fortress ? zone.own(new CompositionKit(world.scenery.fortress)) : null;
-    // Greyhaven's art streams in region by region (#240): the selection screen fetches the
-    // starting area's pieces, and play fetches each area the player approaches.
-    this.#ambient = zone.own(new AmbientAnimals(world.scenery.ambient));
-    this.#livestock = zone.own(new Livestock(world.scenery.livestock));
-    this.#regions = this.#gpuDrawn ? null : new RegionArt(world, this.#models, this.#inn, this.#outpost, this.#settlement, this.#ambient, () => this.#onArtProgress?.());
     this.#raidSites = world.scenery.raidSites;
     this.#raidPrep = world.scenery.raidPrep;
     this.#raidRoof = null;
     this.#units = null;
-    this.#occluders = occluders(world);
-    this.#buildMs = performance.now() - started;
-    // The selected character's imported model owns the first network/decoder work, then the entry area's inn, which
-    // Enter World waits for (#855). Once both settled (including a failed load), background kits can prepare while the
-    // player selects a character or moves through creation. No world entry waits for them.
-    const prewarmed = world.scenery;
-    const fortress = this.#fortress;
-    // The selected look leads (#979); the kits wait for the world's Rangers as they waited for the whole Ranger before.
-    if (this.#gpuDrawn) return;
-    void this.#models.preloadWorld("Ranger").then(() => {
-      if (this.#loadedScenery !== prewarmed || this.#loadedArena !== arena) { return; }
-      this.#avatarPrepared = true;
-      if (this.#gpuDrawn) { return; }
-      this.#loadSelectionKits();
-      void fortress?.load();
-    });
   }
 
-  /**
-   * The selected area's placed kits and the fortifications, once the player figure and the selected area's entry art
-   * have settled (#855): started earlier, their downloads and decodes delay the inn Enter World waits for.
-   */
-  #loadSelectionKits(): void {
-    const area = this.#pendingKitArea;
-    if (this.#gpuDrawn || !this.#avatarPrepared || !area || !(this.#regions?.entryReady(area.id) ?? false) || this.#selectionLoading() !== null) { return; }
-    this.#loadKitsForArea(area);
-    void this.#fortifications?.load();
-  }
-
-  /**
-   * Prebuilds `world`'s entry while the selection screen shows (#855, owner decision 2026-11-23), one idle slice at a
-   * time so the turntable and keys stay smooth: the static scene part by part, then the view at `entry` (the selected
-   * character's expected entry; null builds only the static scene) composed as its first frame would compose it without
-   * units, and once `prepare` allows it (the entry art is in) that view's programs and textures through the lighting's
-   * passes. Enter World then joins into the built scene, and its `prepare` adds what the joined projection changes: the
-   * units. A different character or slot composes and prepares again; the static scene stays. Cheap to call again with
-   * the same arguments; nothing joins. The static scene starts once the worker's scene reached the page, stops before
-   * its ground until `derived.far` says the terrain's far levels did too, and before its grass until `derived.grass` says
-   * the grass's seed did; ask again then.
-   */
   prebuild(world: ZoneWorld, entry: EntryPreview | null, prepare: boolean, derived: DerivedParts): void {
-    if (world.scenery !== this.#loadedScenery || !this.#loadedWorld) { return; }
-    this.#derived = derived;
-    // On WebGPU only the scene's data is built (`#buildStaticPart`); there is no three.js entry view to compose.
-    if (this.#gpuDrawn) {
-      this.#prebuild.request(null, null, false);
-      return;
-    }
-    // The selected look leads the decoder (#1459): the prebuild's kits and textures wait until it has loaded.
-    if (this.#selectionLoading() !== null) {
-      this.#prebuild.pause();
-      return;
-    }
-    const key = entry && `${entry.feet.join(",")}|${entry.facing}|${wasm.zoneSkyHour(entry.tick, this.#animate)}`;
-    // The turntable's first frame prepares its own programs first; a prebuild prepare meanwhile would swap the scene.
-    this.#prebuild.request(entry, key, prepare && this.#previewPrepared !== "pending");
+    // The turntable's first frame prepares its own programs first; a prebuild would swap its scene.
+    this.#lifecycle.prebuild(world, entry, prepare && this.#lifecycle.previewReadiness !== "pending", derived);
   }
 
-  /**
-   * What the turntable's frames draw besides the selection stage, hidden (#855): the prebuilt entry view's renderer
-   * nodes and instance batches, so a selection frame evicts nothing Enter World would build and upload again. Null
-   * before a prebuild prepared a view.
-   */
-  selectionKept(): { nodes: readonly RendererSceneNode[]; instanceBatches: readonly RendererInstanceBatch[] } | null {
-    return this.#selectionKeep;
-  }
-
-  /** The prebuild's deterministic work, whether it settled, and static builds a world frame still ran (#855). */
-  prebuildReport(): PrebuildWork & { settled: boolean; prepared: boolean; frameStaticBuilds: number; keptNodes: number; keptBatches: number } {
-    return {
-      ...this.#prebuild.work, settled: this.#prebuild.settled, prepared: this.#prebuild.prepared, frameStaticBuilds: this.#frameStaticBuilds,
-      keptNodes: this.#selectionKeep?.nodes.length ?? 0, keptBatches: this.#selectionKeep?.instanceBatches.length ?? 0,
-    };
-  }
+  selectionKept(): ReturnType<WorldViewLifecycle["selectionKept"]> { return this.#lifecycle.selectionKept(); }
+  prebuildReport(): ReturnType<WorldViewLifecycle["prebuildReport"]> { return this.#lifecycle.prebuildReport(); }
 
   /**
    * The placeholder frame of the view at `entry` (#855): the camera a session's first frame picks behind the character
@@ -1090,7 +717,7 @@ export class WorldView {
     const orbit = new OrbitCamera();
     let view: CameraView;
     try {
-      this.#lookFirst(orbit, self.focus, self.facing, scene.surfaceY);
+      this.#zone?.lookFirst(orbit, self.focus, self.facing, scene.surfaceY);
       view = orbit.view(self.focus, scene.surfaceY);
     } finally {
       orbit.dispose();
@@ -1114,13 +741,12 @@ export class WorldView {
 
   /** Runs the scenery stage over the placeholder frame at `entry`, leaving the page's last drawn camera as it was. */
   #composeEntryFrame(entry: EntryPreview): WorldFrame | null {
-    const world = this.#loadedWorld;
-    const scene = this.#scene;
-    const sceneryFrame = this.#sceneryFrame;
-    if (!world || !scene || !sceneryFrame) { return null; }
-    const frame = this.#entryFrame(world, scene, sceneryFrame, entry);
+    const world = this.#zone?.world;
+    const built = this.#zone?.builtScene;
+    if (!world || !built) { return null; }
+    const frame = this.#entryFrame(world, built.scene, built.sceneryFrame, entry);
     const lastCamera = this.#lastCamera;
-    this.#loadKitsNearPoint([entry.feet[0], entry.feet[2]]);
+    this.#zone?.loadKitsNearPoint([entry.feet[0], entry.feet[2]]);
     this.#sceneryStage(frame);
     // `enter` redraws the roots with the last drawn camera; the placeholder's must not count as drawn.
     this.#lastCamera = lastCamera;
@@ -1136,7 +762,7 @@ export class WorldView {
 
   /** How much of the static scene has streamed in around the eye: resident groups, near ground tiles and grass cells. */
   #streamed(): string {
-    return `${this.#sceneryBatches?.observe().resident ?? 0}|${this.#ground?.observe().resident ?? 0}|${this.#grass?.observe().cells ?? 0}`;
+    return `${this.#zone?.sceneryBatches?.observe().resident ?? 0}|${this.#zone?.ground?.observe().resident ?? 0}|${this.#zone?.grass?.observe().cells ?? 0}`;
   }
 
   /** What a prebuild prepare covers besides its entry: whether the lighting has loaded, and the render roots. */
@@ -1157,131 +783,20 @@ export class WorldView {
     if (!frame) { return; }
     // The renderer evicts whatever a frame leaves out. The prepare keeps the selection stage's nodes, hidden, and the
     // turntable's frames keep the prepared view's nodes and instance batches, hidden, until Enter World draws them.
-    this.#selectionKeep = {
+    this.#lifecycle.keepEntry({
       nodes: frame.nodes.map((node) => ({ ...node, visible: false })),
       instanceBatches: frame.sceneFrame.instanceBatches.map((batch) => ({ ...batch, visible: false })),
-    };
-    appendAll(frame.nodes, this.#selectionStage);
-    const pending: Promise<unknown>[] = [];
-    this.#preparing = { pending };
-    try {
-      this.#renderStage(frame);
-    } finally {
-      this.#preparing = null;
-    }
+    });
+    appendAll(frame.nodes, this.#lifecycle.selectionStage);
+    const pending = this.#lifecycle.prepareDraw(() => this.#renderStage(frame));
     // The prepare put the world's roots in the renderer's scene; the turntable submits its own again before it draws.
-    this.#previewStale = true;
-    await Promise.all(pending);
+    this.#lifecycle.selectionRootsReplaced();
+    await pending;
     markStartup("prebuild-prepared");
   }
 
-  /** Prepare only the authored kits around the selected area, including the Outpost cliff rim. */
-  #loadKitsForArea(area: Area): void {
-    const units = this.#loadedScenery?.scenery.unitsPerMetre;
-    if (!units) { return; }
-    for (const entry of this.#placedKits) {
-      if (!entry.requested && kitNearArea(entry.source, area, units, 5_000)) {
-        entry.requested = true;
-        void entry.kit.load();
-      }
-    }
-  }
-
-  /** The ordinary placed kit of the shared inventory (#683) called `name`, if the zone has it. */
-  #inventoryKit(name: string): PlacedKit | null {
-    return this.#placedKits.find(({ source }) => source.bundle && source.kit === name)?.kit ?? null;
-  }
-
-  /** Whether an inventory kit that replaces stand-in `name` draws (#1011): the static scene then hides that fallback. */
-  #standInDrawn(name: keyof DrawnKits): boolean {
-    return this.#placedKits.some(({ kit, source }) => source.standIn === name && kit.drawn);
-  }
-
-  /** The terrain already screens distant placed kits; stream new categories on approach. */
-  #loadKitsNearPoint(at: readonly [number, number]): void {
-    if (!this.#avatarPrepared || shelteredOutpost(at, this.#areas)) { return; }
-    const units = this.#loadedScenery?.scenery.unitsPerMetre;
-    if (!units) { return; }
-    for (const entry of this.#placedKits) {
-      if (!entry.requested && kitNearPoint(entry.source, at, units, STREAM_RADIUS_UNITS)) {
-        entry.requested = true;
-        void entry.kit.load();
-      }
-    }
-  }
-
-  /**
-   * Decodes the static scene and places its always-resident parts (#526): far terrain, animated parts and the batches
-   * the groups stream into. Nothing far is decoded or uploaded here; [`BatchedScenery`] streams groups from the first frame.
-   */
-  #buildStatic(world: ZoneWorld): void {
-    while (this.#staticParts < STATIC_PARTS) { this.#buildStaticPart(world); }
-  }
-
-  /**
-   * Builds the loaded world's static scene up to its ground (#855): Enter World clicked before the prebuild finished
-   * builds these while the worker still packs the terrain's far levels.
-   */
-  buildStaticBeforeGround(world: ZoneWorld): void {
-    this.#buildStaticBefore(world, GROUND_PART);
-  }
-
-  /**
-   * Builds the loaded world's static scene up to its grass (#855): Enter World clicked before the prebuild finished
-   * builds these while the worker still derives the grass, which the world's prepare then adds.
-   */
-  buildStaticBeforeGrass(world: ZoneWorld): void {
-    this.#buildStaticBefore(world, GRASS_PART);
-  }
-
-  #buildStaticBefore(world: ZoneWorld, part: number): void {
-    if (world.scenery !== this.#loadedScenery || !this.#loadedWorld) { return; }
-    while (this.#staticParts < part) { this.#buildStaticPart(world); }
-  }
-
-  /**
-   * Builds the static scene's next part (`STATIC_PARTS` in all): the page's module realizing its seeded scene (its
-   * terrain tiles, on the first read of the rest transforms), the decoded scene, the batches its groups stream into, the
-   * ground (its far levels as the worker packed them, once seeded), the grass. The selection screen's prebuild builds one
-   * per idle slice (#855).
-   */
-  #buildStaticPart(world: ZoneWorld): void {
-    const part = this.#staticParts;
-    this.#staticParts += 1;
-    const content = world.scenery.staticScene;
-    if (part === 0) {
-      this.#restModels = content.staticSceneMotion(0, false);
-    } else if (part === 1) {
-      const scene = buildSceneryScene(world.scenery.scenery, content, this.#restModels ?? undefined);
-      this.#restModels = null;
-      this.#scene = scene;
-      this.#sceneryFrame = new SceneryFrame(scene);
-      // WebGPU draws the world (#1382): the page keeps the scene's data (surfaces, rooms, areas) for the camera and the
-      // interface, and builds none of its three.js batches, ground or grass.
-      if (this.#gpuDrawn) {
-        this.#staticParts = STATIC_PARTS;
-        markStartup("static-built");
-      }
-    } else if (part === 2) {
-      this.#sceneryBatches = this.#zone.own(new BatchedScenery(this.#scene!, content.groupStream()));
-      this.#rootRegistry.markDirty();
-    } else if (part === GROUND_PART) {
-      this.#ground = this.#zone.own(new Ground(content.terrainStream(), this.#scene!.surfaces, this.#scene!.cutaways));
-      this.#ground.setAnisotropy(this.#textureAnisotropy);
-      void this.#ground.load(this.#models.ktx2Loader);
-    } else if (part === GRASS_PART) {
-      this.#grass = content.grassCell && content.grassCellMetres
-        ? new Grass({
-          cell: (column, row) => content.grassCell!(column, row), cellMetres: content.grassCellMetres(),
-          ...(content.grassFarCell && content.grassFarCellMetres
-            ? { farCell: (column: number, row: number) => content.grassFarCell!(column, row), farCellMetres: content.grassFarCellMetres() }
-            : {}),
-        }, this.#worldDetail)
-        : null;
-      if (this.#grass) { this.#zone.own(this.#grass); }
-      markStartup("static-built");
-    }
-  }
+  buildStaticBeforeGround(world: ZoneWorld): void { this.#lifecycle.buildStaticBeforeGround(world); }
+  buildStaticBeforeGrass(world: ZoneWorld): void { this.#lifecycle.buildStaticBeforeGrass(world); }
 
   /** The directed-strike action's working binding labels, for the Heroic Strike slot hint. */
   setDirectedBinding(labels: readonly string[]): void {
@@ -1297,10 +812,9 @@ export class WorldView {
   }
 
   /** Starts a session: fresh camera, intent and animation state. */
-  enter(input: WorldInput, projection: ProjectionView | null): void {
-    // Whatever the selection screen prebuilt stays (#855); nothing more is built for it in the world.
-    this.#prebuild.pause();
-    this.#selectionKeep = null;
+  enter(input: WorldInput, projection: ProjectionView | null): void { this.#lifecycle.enter(input, projection); }
+
+  #attach(input: WorldInput, projection: ProjectionView | null): void {
     // The WebGPU world starts empty; its canvas shows with the first world frame, not under the selection screen.
     if (this.#gpuDrawn && this.#gpu) {
       this.#gpu.leave();
@@ -1350,49 +864,8 @@ export class WorldView {
    * compiled its programs and uploaded its textures (#547), so the first drawn world frame does
    * not stall for most of a second. Call it after `enter` and draw nothing else until it resolves.
    */
-  async prepare(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number, signal: AbortSignal): Promise<void> {
-    const projection = world.source.latestProjection();
-    const viewer = projection ? viewerIndex(projection) : -1;
-    if (!projection || viewer < 0) { throw new Error("The projection is missing the viewer's own unit."); }
-    const kind = projection.units.has(viewer, "shapeshifted") ? "Wolf" : "Ranger";
-    if (!this.#gpuDrawn && !await this.#models.preload(kind)) {
-      throw new Error(`The viewer's ${kind} model could not load. Check the bundle files (scripts/fetch-bundles.sh).`);
-    }
-    const deadline = performance.now() + 30_000;
-    while (true) {
-      signal.throwIfAborted();
-      const pending: Promise<unknown>[] = [];
-      this.#preparing = { pending, signal };
-      try {
-        this.frame(world, input, look, 0, now);
-      } finally {
-        this.#preparing = null;
-      }
-      await Promise.all(pending);
-      signal.throwIfAborted();
-      if (this.#gpuDrawn || this.#models.has(`unit-player-${projection.viewerId}`)) { return; }
-      if (performance.now() >= deadline || (kind === "Ranger" && this.#models.playerStatus(look.sex) === "failed")) {
-        throw new Error("The viewer's figure could not be drawn. Check the character bundle files (scripts/fetch-bundles.sh).");
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
-      now = performance.now();
-    }
-  }
-
-  /**
-   * Starts behind the character, or turned in eighth turns until the sight
-   * line clears every structure. The camera itself never collides; this only
-   * frames the first view of a session, deterministically.
-   */
-  #lookFirst(orbit: OrbitCamera, focus: Vec3, facing: number, groundAt: (x: number, z: number) => number): void {
-    for (const step of [0, 2, -2, 1, -1, 3, -3, 4]) {
-      orbit.lookAlong(facing + (step * Math.PI) / 4);
-      const view = orbit.view(focus, groundAt);
-      if (!obstructed(this.#occluders, view.target, view.eye)) {
-        return;
-      }
-    }
-    orbit.lookAlong(facing);
+  prepare(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number, signal: AbortSignal): Promise<void> {
+    return this.#lifecycle.prepare(world, input, look, now, signal);
   }
 
   /** Drops every imported unit model and takes them out of the shared renderer scene. */
@@ -1406,7 +879,9 @@ export class WorldView {
     }
   }
 
-  leave(): void {
+  leave(): void { this.#lifecycle.leave(); }
+
+  #detach(): void {
     this.interaction.cancelPointer();
     if (this.#gpuDrawn) { this.#gpu?.leave(); }
     this.#showGpu(false);
@@ -1435,6 +910,7 @@ export class WorldView {
     this.#panelGate.reset();
     this.#sky.show(false);
     this.#overlay.hide();
+    this.#worldMap?.close();
   }
 
   /**
@@ -1449,12 +925,12 @@ export class WorldView {
    */
   selectionPreview(look: ViewerLook, feet: [number, number, number], yaw: number, height: number, seconds: number,
     camera: RendererCamera, stage: RendererSceneNode[]): boolean {
-    if (this.#selectionStage.length !== stage.length) { this.#selectionStage = stage.map((node) => ({ ...node, visible: false })); }
+    this.#lifecycle.rememberSelectionStage(stage);
     // The first frame waits for the figure so its prepare covers it (#855). Later, a look still loading is posed too
     // (#1459): the unit presenter then drops the previous character, and the stage's roots replace whatever a
     // prebuild prepare left in the renderer, instead of the preview camera drawing the world.
     const ready = this.#figureKnown && this.#selectPlayer(look);
-    if (!this.#figureKnown || (!ready && this.#previewPrepared === "no")) { return true; }
+    if (!this.#figureKnown || (!ready && this.#lifecycle.previewReadiness === "new")) { return true; }
     const viewer = { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex };
     // A look still loading keeps the previous one on the stage (#979), but not another body or class's (#1459).
     const who = `${look.sex}|${look.classId ?? ""}`;
@@ -1474,19 +950,13 @@ export class WorldView {
       placements: carriedItems(look.classId ? CLASS_LOADOUTS[look.classId] : null, false), bowDraw: 0, channel: null,
     }], viewer);
     const { roots, changed } = this.#models.roots();
-    if (this.#previewPrepared === "no") {
-      this.#previewPrepared = "pending";
-      void this.#renderer.prepare({ camera, nodes: stage }, { roots }).catch((error: unknown) => {
-        console.warn("Preparing the selection preview failed; it draws unprepared.", error);
-      }).finally(() => { this.#previewPrepared = "ready"; });
+    if (this.#lifecycle.previewReadiness === "new") {
+      this.#lifecycle.preparingPreview(this.#renderer.prepare({ camera, nodes: stage }, { roots }));
       return false;
     }
-    if (this.#previewPrepared === "pending") {
-      this.#previewStale ||= changed;
-      return false;
-    }
-    if (changed || this.#previewStale) {
-      this.#previewStale = false;
+    const draw = this.#lifecycle.previewFrame(changed);
+    if (draw === "wait") { return false; }
+    if (draw === "submit") {
       this.#renderer.renderImportedRoots({ camera, roots });
     }
     return true;
@@ -1500,7 +970,7 @@ export class WorldView {
     if (!this.#figureKnown) { return { model: "loading", outfit: false }; }
     const status = this.#models.playerStatus(look.sex);
     // Ready once drawn: not while its first frame is still being prepared.
-    const model = status === "ready" && this.#previewPrepared !== "ready" ? "loading" : status;
+    const model = status === "ready" && this.#lifecycle.previewReadiness !== "ready" ? "loading" : status;
     return { model, outfit: model === "ready" && (!look.classId || this.#models.playerOutfitReady(`class.${look.classId}`, look.sex)) };
   }
 
@@ -1578,15 +1048,6 @@ export class WorldView {
     this.#quests.toggleDialog();
   }
 
-  /** Draws each ore vein full, or spent when the projection lists it (#917). */
-  #showVeins(spent: readonly number[]): void {
-    this.#veins.forEach((vein, index) => {
-      const isSpent = spent.includes(index);
-      this.#gather?.setHidden(vein.full, isSpent);
-      this.#gather?.setHidden(vein.spent, !isSpent);
-    });
-  }
-
   toggleQuestLog(): void {
     this.#quests.toggleLog();
   }
@@ -1650,11 +1111,13 @@ export class WorldView {
       return;
     }
     if (this.#worldMapLoading) return;
+    const attachment = this.#lifecycle.attachmentSignal;
+    if (!attachment || attachment.aborted) { return; }
     this.#worldMapLoading = true;
     const self = (): MapSelf | null => this.#lastSelf && { x: this.#lastSelf.x, z: this.#lastSelf.z, yaw: this.#lastSelf.facing };
     void import("./world-map").then(({ WorldMap }) => {
       this.#worldMap = new WorldMap(this.#worldMapHost, self, () => (this.#arena ? null : this.#exploration.map));
-      this.#worldMap.open();
+      if (!attachment.aborted) { this.#worldMap.open(); }
     }).finally(() => { this.#worldMapLoading = false; });
   }
 
@@ -1706,18 +1169,9 @@ export class WorldView {
   /** Input: the static scene once, then queued intents, the guard lane and movement out to the source. */
   #inputStage(frame: WorldFrame): void {
     const { world, input, now } = frame;
-    if (this.#staticParts < STATIC_PARTS) {
-      // Built here only when entry came before the selection screen's prebuild finished (#855).
-      this.#frameStaticBuilds += 1;
-      this.#buildStatic(world);
-    }
-    const scene = this.#scene;
-    const sceneryFrame = this.#sceneryFrame;
-    if (!scene || !sceneryFrame) {
-      throw new Error("The world view has no scenery loaded.");
-    }
-    frame.scene = scene;
-    frame.sceneryFrame = sceneryFrame;
+    const scene = this.#lifecycle.sceneForFrame();
+    frame.scene = scene.scene;
+    frame.sceneryFrame = scene.sceneryFrame;
     const { source } = world;
     this.#partySource = source;
     const latest = source.latestProjection();
@@ -1767,7 +1221,7 @@ export class WorldView {
     frame.projection = projection;
     frame.tick = projection.tick;
     this.#lastProjection = projection;
-    this.#showVeins(projection.depletedVeins);
+    this.#zone?.showVeins(projection.depletedVeins);
     this.interaction.observe(projection, catalog);
   }
 
@@ -1788,10 +1242,10 @@ export class WorldView {
     }
     const units = this.#units.units;
     frame.units = units;
-    if (!this.#units.kitPlatforms && this.#fortress?.drawn) {
+    if (!this.#units.kitPlatforms && this.#zone?.fortress?.drawn) {
       // The fortress kit's lifts (#591) replace the presenter's pillars once drawn.
       this.#units.kitPlatforms = true;
-      units.setKitPlatforms(this.#fortress.platforms);
+      units.setKitPlatforms(this.#zone.fortress.platforms);
     }
     // The strike and spell effect bundles (#894) replace the presenter's primitive shots, beams and flashes once loaded.
     if (!this.#gpuDrawn) { void this.#kitEffects.load(); }
@@ -1801,10 +1255,7 @@ export class WorldView {
     }
     const at = entitiesSelf(projection);
     // On WebGPU the whole world is resident (#1382): no region art streams in around the viewer.
-    if (!this.#gpuDrawn) {
-      this.#regions?.approach(at, scenery.scenery.areas);
-      if (at) { this.#loadKitsNearPoint(at); }
-    }
+    this.#zone?.approach(at);
     for (const [kind, clips, descriptor] of this.#models.drainLoaded()) {
       this.#loadedModels.push([kind, clips, descriptor]);
       units.modelReady(kind, clips, descriptor);
@@ -1835,9 +1286,9 @@ export class WorldView {
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
     // Lise's stray and flock (#1019) are farm sheep, not figures: the presenter poses them from the same sample.
-    if (!this.#gpuDrawn) { this.#livestock?.update(units.livestock(this.#seconds, animate)); }
+    if (!this.#gpuDrawn) { this.#zone?.livestock.update(units.livestock(this.#seconds, animate)); }
     frame.effectNodes = presented.effectNodes;
-    this.#fortress?.place(presented.platforms);
+    this.#zone?.fortress?.place(presented.platforms);
     if (!this.#gpuDrawn) { this.#kitEffects.update(presented.effects); }
     const viewerModel = presented.imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId);
     this.#viewerClip = viewerModel?.clip ?? null;
@@ -1857,7 +1308,7 @@ export class WorldView {
       projected.push(projectedUnit(records, record, placement, catalog));
       if (records.is(record, "player", projection.viewerId)) {
         self = { focus: [unit.feet[0], unit.centreY, unit.feet[2]], x: unit.feet[0], feetY: unit.feet[1], z: unit.feet[2], facing: unit.yaw };
-        this.#showArea(scenery.areaAt(records.x(record), records.z(record))?.name ?? this.#zoneName);
+        this.#showArea(scenery.areaAt(records.x(record), records.z(record))?.name ?? world.name ?? ZONE_NAME);
       } else {
         others.push(this.#minimapUnit(records, record, unitsPerMetre, dots));
       }
@@ -1908,18 +1359,18 @@ export class WorldView {
       ? frame.anchors.get(entityKey(mode.target)) : undefined;
     this.#orbit.track(self.focus, opponent ? [opponent.x, opponent.feetY + 1, opponent.z] : null, deltaSeconds);
     this.#lastSelf = { x: self.x, z: self.z, facing: self.facing };
-    this.#inn?.update(projection.doors, [self.x, self.feetY, self.z], deltaSeconds, !animate);
+    this.#zone?.inn.update(projection.doors, [self.x, self.feetY, self.z], deltaSeconds, !animate);
     // A walk-in cottage's roof lifts away while the viewer is inside it (#843).
-    this.#outpost?.hideCottages(this.#inn?.cottagesInside([self.x, self.feetY, self.z]) ?? new Set());
+    this.#zone?.outpost.hideCottages(this.#zone?.inn.cottagesInside([self.x, self.feetY, self.z]) ?? new Set());
     this.#raidSigns.update(projection.raid, this.#raidPrep, scene.surfaceY, unitsPerMetre);
     if (this.#framePending) {
       this.#framePending = false;
-      this.#lookFirst(this.#orbit, self.focus, self.facing, scene.surfaceY);
+      this.#zone?.lookFirst(this.#orbit, self.focus, self.facing, scene.surfaceY);
     }
     const orbit = this.#orbit.view(self.focus, scene.surfaceY);
     // The arena and authored indoor rooms use an adaptive boom, retaining normal orbit controls.
-    const indoor = this.#inn?.camera(orbit, [self.x, self.feetY, self.z], deltaSeconds, !animate) ?? orbit;
-    const view = this.#plan ? planPose(this.#plan) : this.#flyTo ?? (this.#arena ? clearSightLine(indoor, this.#occluders) : indoor);
+    const indoor = this.#zone?.inn.camera(orbit, [self.x, self.feetY, self.z], deltaSeconds, !animate) ?? orbit;
+    const view = this.#plan ? planPose(this.#plan) : this.#flyTo ?? (this.#arena ? clearSightLine(indoor, this.#zone?.occluders ?? []) : indoor);
     frame.view = view;
     // A blow the viewer struck or took kicks the camera a moment (#900); zero under reduced motion.
     const kick = this.#plan || this.#flyTo ? NO_KICK : presented.kick;
@@ -1929,8 +1380,8 @@ export class WorldView {
     if (this.#plan) { applyPlanProjection(this.#camera, this.#plan); }
     // Ambient creatures and the settlement props' node clips (#891: mill wheels, sails, signs, vanes and scarecrows)
     // sample by the posed camera's view and distance (#1095). Low world detail draws no ambient creatures.
-    if (this.#worldDetail !== "low") { this.#ambient?.update(this.#camera, this.#seconds, animate); }
-    this.#settlement?.update(this.#camera, this.#seconds, animate);
+    if (this.#worldDetail !== "low") { this.#zone?.ambient.update(this.#camera, this.#seconds, animate); }
+    this.#zone?.settlement.update(this.#camera, this.#seconds, animate);
     this.interaction.positionOverlays(projection, unitsPerMetre, deltaSeconds, now);
     if (this.#sound) {
       const right = new THREE.Vector3().setFromMatrixColumn(this.#camera.matrixWorld, 0);
@@ -1946,28 +1397,28 @@ export class WorldView {
       return;
     }
     const { world, view, self, deltaSeconds, animate, tick } = frame;
-    const outpostReady = (this.#outpost?.drawn ?? false) && (this.#fortifications?.drawn ?? false);
-    const kits = { outpost: outpostReady, settlementProps: this.#settlement?.drawn ?? false, nature: this.#nature?.drawn ?? false, limestone: this.#standInDrawn("limestone"), climbing: this.#climbing?.drawn ?? false, crag: this.#crag?.drawn ?? false, fortress: this.#fortress?.drawn ?? false };
-    const batches = this.#sceneryBatches;
-    if (batches) { batches.stream(view.eye, { ...kits, dressed: this.#fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED }); }
+    const outpostReady = (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
+    const kits = { outpost: outpostReady, settlementProps: this.#zone?.settlement.drawn ?? false, nature: this.#zone?.nature.drawn ?? false, limestone: this.#zone?.standInDrawn("limestone") ?? false, climbing: this.#zone?.climbing.drawn ?? false, crag: this.#zone?.crag.drawn ?? false, fortress: this.#zone?.fortress?.drawn ?? false };
+    const batches = this.#zone?.sceneryBatches;
+    if (batches) { batches.stream(view.eye, { ...kits, dressed: this.#zone?.fortress?.drawn ? world.scenery.dressedProps?.() ?? NO_DRESSED : NO_DRESSED }); }
     const sceneFrame = frame.sceneryFrame.nodes(view.eye, { seconds: this.#seconds, animate, viewer: [self.x, self.feetY, self.z], kits, resident: batches ? (group) => batches.resident(group) : () => true });
     frame.sceneFrame = sceneFrame;
     // A map view's eye is high only to clear the terrain: its ground streams as if standing on it.
-    this.#ground?.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown);
-    if (!this.#plan) { this.#grass?.update(view.eye, [self.x, self.feetY, self.z], this.#seconds, animate); }
+    this.#zone?.ground?.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown);
+    if (!this.#plan) { this.#zone?.grass?.update(view.eye, [self.x, self.feetY, self.z], this.#seconds, animate); }
     // The sun cascades cast only what the kits draw: they keep off-screen casters whose shadow reaches the view (#1038).
     const sun = this.#lighting.sunShadowDirection;
-    this.#nature?.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
-    this.#climbing?.update(this.#camera, deltaSeconds, animate, sun);
-    this.#crag?.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
-    this.#gather?.update(this.#camera, deltaSeconds, animate, sun);
-    for (const kit of this.#kits) { kit.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias); }
-    this.#fortress?.update(this.#camera, deltaSeconds, animate, this.#lodBias);
+    this.#zone?.nature.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
+    this.#zone?.climbing.update(this.#camera, deltaSeconds, animate, sun);
+    this.#zone?.crag.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
+    this.#zone?.gather.update(this.#camera, deltaSeconds, animate, sun);
+    for (const kit of this.#zone?.kits ?? []) { kit.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias); }
+    this.#zone?.fortress?.update(this.#camera, deltaSeconds, animate, this.#lodBias);
     this.#lastSceneryNodes = sceneFrame.nodes;
     this.#barYaw = Math.atan2(view.target[0] - view.eye[0], view.target[2] - view.eye[2]);
     // The batches draw the static groups and animated parts; the renderer only the water.
-    this.#sceneryBatches?.show(sceneFrame.nodes);
-    const rendered = this.#sceneryBatches?.undrawn(sceneFrame.nodes) ?? sceneFrame.nodes;
+    this.#zone?.sceneryBatches?.show(sceneFrame.nodes);
+    const rendered = this.#zone?.sceneryBatches?.undrawn(sceneFrame.nodes) ?? sceneFrame.nodes;
     frame.batchedNodes = sceneFrame.nodes.length - rendered.length;
     const nodes: RendererSceneNode[] = [];
     if (!this.#plan?.groundOnly) { appendAll(nodes, rendered); }
@@ -1993,11 +1444,11 @@ export class WorldView {
     this.#lighting.apply({
       hour,
       sky: true,
-      interior: Math.max(this.#scene?.interior([self.x, self.feetY, self.z]) ?? 0, this.#inn?.interior([self.x, self.feetY, self.z]) ?? 0),
+      interior: Math.max(this.#zone?.scene?.interior([self.x, self.feetY, self.z]) ?? 0, this.#zone?.inn.interior([self.x, self.feetY, self.z]) ?? 0),
       fog: !this.#plan,
       viewer: this.#arena ? null : [self.x, self.z],
       // Low world detail lights no lamps or fires: each local light is shaded on every lit pixel near it.
-      pointLights: this.#worldDetail === "low" ? null : this.#inn?.pointLights(this.#scene?.pointLights(this.#seconds, animate) ?? new Float32Array()) ?? this.#scene?.pointLights(this.#seconds, animate) ?? null,
+      pointLights: this.#worldDetail === "low" ? null : this.#zone?.inn.pointLights(this.#zone?.scene?.pointLights(this.#seconds, animate) ?? new Float32Array()) ?? this.#zone?.scene?.pointLights(this.#seconds, animate) ?? null,
       // Water ripples move with the presentation clock; reduced motion holds them still (#1342).
       seconds: animate ? this.#seconds : 0,
     });
@@ -2048,8 +1499,8 @@ export class WorldView {
       this.#gpuHeadwear = headwear;
       gpu.setHeadwear(headwear);
     }
-    if (this.#preparing) {
-      this.#preparing.pending.push(this.#gpuUploaded(gpu, eye, target, this.#preparing.signal));
+    if (this.#lifecycle.preparation) {
+      this.#lifecycle.preparation.pending.push(this.#gpuUploaded(gpu, eye, target, this.#lifecycle.preparation.signal));
       frame.stopped = true;
       return;
     }
@@ -2100,9 +1551,9 @@ export class WorldView {
     // passes, wiping the sky (#600). The environment's fog still fogs the unlit sprites.
     const { background: _background, ...withoutBackground } = environment;
     const rendererFrame = { camera, nodes, instanceBatches: this.#plan?.groundOnly ? [] : sceneFrame.instanceBatches, environment: withoutBackground };
-    if (this.#preparing) {
+    if (this.#lifecycle.preparation) {
       // `prepare` (#547): the first world frame's programs and textures, without drawing it.
-      this.#preparing.pending.push(this.#renderer.prepare(rendererFrame, { roots: roots.slice() }));
+      this.#lifecycle.preparation.pending.push(this.#renderer.prepare(rendererFrame, { roots: roots.slice() }));
       // The prepare submitted these roots: the first drawn frame need not submit them again, which draws a whole extra
       // frame (#855). A selection frame drawn since detaches them, which the next world frame notices.
       this.#submittedRoots = new Set(roots);
@@ -2328,7 +1779,7 @@ export class WorldView {
     for (let index = 0; units && index < units.count; index += 1) {
       if (units.kind(index) === "player" && units.id(index) !== viewerId && !units.has(index, "dead")) { selectablePlayers.add(units.id(index)); }
     }
-    return this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#inn?.pickables() ?? []), ...[this.#outpost, this.#fortifications, this.#settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
+    return this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#zone?.inn.pickables() ?? []), ...[this.#zone?.outpost, this.#zone?.fortifications, this.#zone?.settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
   }
 
   /**
@@ -2345,11 +1796,7 @@ export class WorldView {
    * `others` (other characters' saved areas) and `entry`'s neighbours.
    */
   prefetchSelection(entry: number, others: readonly number[]): void {
-    this.#pendingKitArea = this.#areas.find((area) => area.id === entry) ?? null;
-    // The WebGPU world's art is its bundle files, fetched whole from the page's start (#1382).
-    if (this.#gpuDrawn) { return; }
-    this.#regions?.plan(entry, others, this.#selectionLoading());
-    this.#loadSelectionKits();
+    this.#zone?.prefetchSelection(entry, others, this.#selectionLoading());
   }
 
   /**
@@ -2361,7 +1808,7 @@ export class WorldView {
       const { loaded, total } = this.#gpu.bundleProgress;
       return { loaded, total };
     }
-    return this.#regions?.progress(id) ?? { loaded: 0, total: 0 };
+    return this.#zone?.artProgress(id) ?? { loaded: 0, total: 0 };
   }
 
   /**
@@ -2373,12 +1820,12 @@ export class WorldView {
       const { loaded, total, failed } = this.#gpu.bundleProgress;
       return loaded === total && !failed;
     }
-    return this.#regions?.entryReady(id) ?? false;
+    return this.#zone?.entryArtReady(id) ?? false;
   }
 
   /** Called whenever another art piece settles. */
   set onArtProgress(callback: (() => void) | null) {
-    this.#onArtProgress = callback;
+    this.#lifecycle.onArtProgress = callback;
   }
 
   /** Debug-only hooks for screenshots and measurements; the simulation never sees them. */
@@ -2421,9 +1868,9 @@ export class WorldView {
       },
       controls: () => ({ mode: this.interaction.cameraMode, pointer: this.interaction.pointerOwner, heading: this.#orbit.heading }),
       /** Named areas with their bounds in simulation units, for tools that walk the regions. */
-      areas: () => structuredClone(this.#areas),
+      areas: () => structuredClone(this.#zone?.scenery.scenery.areas ?? []),
       /** Starts every area's art, which otherwise streams in around the character. */
-      fetchAllArt: () => this.#regions?.fetch(null),
+      fetchAllArt: () => this.#zone?.fetchAllArt(),
       /** An orthographic map of the world alone (no units or fog) over an XZ rectangle in metres; `null` leaves it. */
       planView: (plan: PlanView | null) => {
         this.#plan = plan;
@@ -2436,10 +1883,9 @@ export class WorldView {
         }
       },
       reliefAt: (x: number, z: number) => {
-        if (!this.#reliefAt) {
-          throw new Error("Scenery is not loaded");
-        }
-        return this.#reliefAt(x, z);
+        const reliefAt = this.#zone?.scenery.reliefAt;
+        if (!reliefAt) { throw new Error("Scenery is not loaded"); }
+        return reliefAt(x, z);
       },
       /** Node IDs the last frame drew for one unit, e.g. `unit-creature-108`. */
       /** Includes `<identity>-model` while the unit is drawn by its imported Quaternius model. */
@@ -2454,39 +1900,39 @@ export class WorldView {
       /** Copies of actual submitted geometry transforms, never a simulation control. */
       unitNodes: (identity: string) => structuredClone(this.#lastUnitNodes.filter((node) => node.id.startsWith(`${identity}-`))),
       /** The walk-in inn (#158): whether its bundle loaded and which entries the last frame showed. */
-      inn: () => this.#inn?.observe("greyhaven.inn") ?? null,
+      inn: () => this.#zone?.inn.observe("greyhaven.inn") ?? null,
       /** Elden's private home (#158), likewise. */
-      marshalHouse: () => this.#inn?.observe("greyhaven.marshal-house") ?? null,
+      marshalHouse: () => this.#zone?.inn.observe("greyhaven.marshal-house") ?? null,
       /** The Outpost kit buildings (#420): whether their modules loaded and which are placed. */
-      outpost: () => this.#outpost?.observe() ?? null,
-      fortifications: () => this.#fortifications?.observe() ?? null,
+      outpost: () => this.#zone?.outpost.observe() ?? null,
+      fortifications: () => this.#zone?.fortifications.observe() ?? null,
       /** The Battle Royale fortress kit (#591): whether it is drawn, its entries, pieces and drawn levels. */
-      fortress: () => this.#fortress?.observe() ?? null,
+      fortress: () => this.#zone?.fortress?.observe() ?? null,
       /** The market square's settlement props (#421): whether they loaded and which are placed. */
-      settlement: () => this.#settlement?.observe() ?? null,
+      settlement: () => this.#zone?.settlement.observe() ?? null,
       /** Greyhaven's trees, rocks and bushes (#49): whether the bundle loaded, and how many instances each entry level draws. */
-      nature: () => this.#nature?.observe() ?? null,
+      nature: () => this.#zone?.nature.observe() ?? null,
       /** Greyhaven's ladders, ropes and ivy (#621): whether the climbing kit loaded, and how many instances each part level draws. */
-      climbing: () => this.#climbing?.observe() ?? null,
+      climbing: () => this.#zone?.climbing.observe() ?? null,
       /** Greyhaven's highland crags (#668): whether the crag kit loaded, and how many instances each module level draws. */
-      crag: () => this.#crag?.observe() ?? null,
+      crag: () => this.#zone?.crag.observe() ?? null,
       /** The limestone blocks Greyhaven's rocks are drawn as (asset-tooling#536), likewise. */
-      limestone: () => this.#inventoryKit("limestone")?.observe() ?? null,
+      limestone: () => this.#zone?.inventoryKit("limestone")?.observe() ?? null,
       /** The stones along Greyhaven's watercourses (asset-tooling#538), likewise. */
-      river: () => this.#inventoryKit("river")?.observe() ?? null,
+      river: () => this.#zone?.inventoryKit("river")?.observe() ?? null,
       /** Any ordinary placed kit of the shared inventory (#683) by name, likewise. */
-      placedKit: (name: string) => this.#inventoryKit(name)?.observe() ?? null,
-      ground: () => this.#ground?.observe() ?? null,
+      placedKit: (name: string) => this.#zone?.inventoryKit(name)?.observe() ?? null,
+      ground: () => this.#zone?.ground?.observe() ?? null,
       /** The grass field (#832): resident cells, clumps and triangles drawn last frame, or null without one. */
-      grass: () => this.#grass?.observe() ?? null,
+      grass: () => this.#zone?.grass?.observe() ?? null,
       /** The walk-in cottages (#843) the viewer stands in, and how many Outpost kit parts are cottage roofs. */
-      cottages: (feet: [number, number, number]) => ({ inside: [...(this.#inn?.cottagesInside(feet) ?? [])], roofs: this.#outpost?.cottageRoofCount() ?? 0 }),
+      cottages: (feet: [number, number, number]) => ({ inside: [...(this.#zone?.inn.cottagesInside(feet) ?? [])], roofs: this.#zone?.outpost.cottageRoofCount() ?? 0 }),
       /** Applies a world detail level as the setting would. */
       setWorldDetail: (detail: WorldDetail) => this.setWorldDetail(detail),
       /** The static groups (#526): how many exist, are resident, and of the merged ones are in their batches. */
-      staticStream: () => this.#sceneryBatches?.observe() ?? null,
+      staticStream: () => this.#zone?.sceneryBatches?.observe() ?? null,
       /** The ambient animals (#419): whether they loaded, and each one's entry, clip and feet. */
-      ambient: () => this.#ambient?.observe() ?? null,
+      ambient: () => this.#zone?.ambient.observe() ?? null,
       /** The strike and spell effect bundles (#894): whether they loaded, their entries and the effects last shown. */
       kitEffects: () => this.#kitEffects.observe(),
       /** The units of the last projection (kind, id, creature family, position in metres). */
@@ -2494,9 +1940,9 @@ export class WorldView {
       /** The projected animal (wolf, boar, vermin) nearest to a point in metres, or null. */
       nearestAnimal: (x: number, z: number) => nearestAnimal(this.#lastProjectedUnits, x, z),
       stats: () => ({
-        presentationFingerprint: this.#presentationFingerprint,
-        buildMs: Number(this.#buildMs.toFixed(1)),
-        scene: this.#scene?.stats ?? null,
+        presentationFingerprint: this.#zone?.scenery.scenery.presentationFingerprint ?? null,
+        buildMs: Number((this.#zone?.buildMs ?? 0).toFixed(1)),
+        scene: this.#zone?.scene?.stats ?? null,
         frame: this.#overlay.latest,
         self: this.#lastSelf,
       }),

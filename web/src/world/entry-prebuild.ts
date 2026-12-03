@@ -83,6 +83,7 @@ export class EntryPrebuild<Entry> {
   #preparedKey: string | null = null;
   #prepares = 0;
   #preparing = false;
+  #generation = 0;
 
   constructor(target: PrebuildTarget<Entry>, schedule: IdleScheduler = idleScheduler) {
     this.#target = target;
@@ -112,6 +113,7 @@ export class EntryPrebuild<Entry> {
 
   /** Forgets every view composed or prepared (a newly loaded world); the next request starts over. */
   reset(): void {
+    this.#generation += 1;
     this.#active = false;
     this.#entry = null;
     this.#entryKey = null;
@@ -172,6 +174,7 @@ export class EntryPrebuild<Entry> {
       if (this.#target.compose(this.#entry!) || this.#rounds >= MAX_COMPOSE_ROUNDS) { this.#composedKey = this.#entryKey; }
     } else if (pending === "prepare") {
       const key = this.#prepareKey(this.#entry!);
+      const generation = this.#generation;
       this.work.prepares += 1;
       this.#prepares += 1;
       this.#preparing = true;
@@ -179,7 +182,7 @@ export class EntryPrebuild<Entry> {
         console.warn("Prebuilding the entry view failed; Enter World prepares it instead.", error);
       }).finally(() => {
         this.#preparing = false;
-        this.#preparedKey = key;
+        if (generation === this.#generation) { this.#preparedKey = key; }
         this.#next();
       });
       measure(pending, started);
