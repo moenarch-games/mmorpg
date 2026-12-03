@@ -40,7 +40,7 @@ jobs:
       asset_cache_key: ${{ steps.assets.outputs.key }}
       asset_cache_paths: ${{ steps.assets.outputs.paths }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -272,7 +272,7 @@ jobs:
       SETTINGS_ONLY: ${{ needs.scope.outputs.settings_only }}
       PARTITION: ${{ matrix.partition }}/${{ strategy.job-total }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -365,7 +365,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-clippy
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -409,7 +409,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-work-contract
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -465,7 +465,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-runtime-budgets
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -507,7 +507,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -527,7 +527,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Restore the asset bundles
@@ -589,7 +589,7 @@ jobs:
       group: ${{ github.workflow }}-seed-cargo-cache-${{ matrix.cache }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -657,7 +657,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       # The `@moritzbrantner/maps` git dependency builds its WASM package when it is installed.
