@@ -538,3 +538,7 @@ mod tests {
         assert_eq!(local_player_alias("Aria"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "party_encounter_tests.rs"]
+mod encounter_tests;

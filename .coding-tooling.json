@@ -52,6 +52,7 @@
           "crates/mmorpg-core/src/action/**",
           "crates/mmorpg-core/src/melee.rs",
           "crates/mmorpg-core/src/combat.rs",
+          "crates/mmorpg-core/src/encounter.rs",
           "crates/mmorpg-core/src/training.rs",
           "crates/mmorpg-client-model/src/training.rs",
           "crates/mmorpg-client/src/ui/training.rs",
