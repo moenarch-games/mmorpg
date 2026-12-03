@@ -1246,7 +1246,8 @@
           "name": "warm_frame_allocations",
           "unit": "allocations",
           "signal": "operation-count",
-          "notes": "Counting allocator around one warm Presentation::frame: still a few strings per skinned draw (its id and resource key, #1090), not per joint. 6,021 to 11,753 before #1421.",
+          "notes": "Counting allocator around one warm Presentation::frame. Skinned draws reuse numeric mesh, part and palette keys (#1090). The accepted workload uses 1,698 to 3,861 allocations across the four scale points.",
+          "budget": { "max": 5000 },
           "growth": [{ "dimension": "players", "bound": "linear" }]
         }
       ]

@@ -1,4 +1,4 @@
-/** A worker runs the native client's KTX2-to-PNG conversion once per requested unit image. */
+/** A worker runs the native client's KTX2-to-RGBA conversion once per requested unit image. */
 export class UnitTextures {
   readonly #worker: Worker;
   #next = 0;

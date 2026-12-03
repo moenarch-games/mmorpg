@@ -189,7 +189,7 @@ impl Preview {
             let [sx, sy, sz] = scale;
             let k = 0.65;
             draws.push(lowering.draw(&mmorpg_presentation::Draw {
-                resource_key: piece.id.clone(),
+                resource_key: piece.id.as_str().into(),
                 id: piece.id,
                 geometry: std::sync::Arc::new(shape),
                 model: matrix(at(

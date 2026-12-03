@@ -20,7 +20,6 @@ pub fn skeleton_walks() -> u64 {
 #[cfg(target_arch = "wasm32")]
 pub(crate) use skinned::garments::ViewerPiece;
 #[cfg(target_arch = "wasm32")]
-pub use skinned::ktx2_png;
 
 /// Ask for the viewer's figure and worn entries while the page is fetching its static world.
 #[cfg(target_arch = "wasm32")]
@@ -1156,10 +1155,7 @@ impl Presentation {
                     // The renderer keys a palette by figure; two animals of one species
                     // can hold different samples.
                     draws: model.draws_placed(
-                        &match pose.npc {
-                            Some(npc) => format!("livestock-{npc}"),
-                            None => format!("ambient-{index}"),
-                        },
+                        &crate::world::DrawKey::animal(pose.npc, index),
                         placement,
                         &[layer],
                         None,
@@ -1184,7 +1180,7 @@ impl Presentation {
                         }),
                 );
             } else {
-                draws.extend(model.draws_placed(pose.key, placement, &[layer], None));
+                draws.extend(model.draws_placed(&pose.key.into(), placement, &[layer], None));
             }
         }
     }
@@ -1466,6 +1462,7 @@ fn prepare_unit_art(imported: &mmorpg_presentation::units::ImportedUnit) {
 /// (#418, #39), anyone else as [`dressed`] has them. None while a resident's look is not at
 /// hand; run inside `crate::bundled::attempt`, which says whether any other piece was missing.
 fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose_view::Body> {
+    let id = crate::world::DrawKey::unit(imported.entity);
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
     if ranger && !crate::bundled::holds_all() && !ranger_ready(imported) {
         return None;
@@ -1474,7 +1471,7 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
         Some(resident) => {
             let (asset, placement, posed, body) =
                 skinned::resident_look(resident, imported.variety)?.draws(
-                    &imported.id,
+                    &id,
                     imported.root,
                     imported.height,
                     &imported.animation.layers,
@@ -1497,7 +1494,7 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
         .map(|loadout| skinned::Equipment::loadout_on(figure, loadout))
     {
         body.extend(weapon.draws_swung(
-            &imported.id,
+            &id,
             asset,
             placement,
             &posed,
@@ -1509,7 +1506,7 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
         // A throw's item hangs on the belt until the draw and rides in the right hand
         // until the release (#603, #611).
         body.extend(weapon.throwable_draws(
-            &imported.id,
+            &id,
             asset,
             placement,
             &posed,
@@ -1526,7 +1523,7 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
         }
     {
         body.extend(item.draws_swung(
-            &format!("{}-chore", imported.id),
+            &id.part(crate::world::keys::Part::Chore),
             asset,
             placement,
             &posed,
@@ -1552,6 +1549,7 @@ fn dressed(
     mmorpg_presentation::units::imported::Figure,
 )> {
     use mmorpg_presentation::units::appearance::PlayerLook;
+    let id = crate::world::DrawKey::unit(imported.entity);
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
     let hat = imported.headwear;
     // Every player wears their class outfit and equipped drops from the garment library on the
@@ -1573,7 +1571,7 @@ fn dressed(
         let asset = look.model;
         let placement = asset.placement(imported.root, imported.height);
         let posed = asset.frame_pose(&imported.animation.layers, imported.swing);
-        let mut body = asset.draws_posed(&imported.id, placement, &posed, imported.tint, &[]);
+        let mut body = asset.draws_posed(&id, placement, &posed, imported.tint, &[]);
         // The player's own hair (#1371), unless a garment (a hood, helm or cowl) or the viewer's
         // headwear hides it; everyone else wears their outfit's headwear.
         if hat.is_none_or(|hat| !skinned::hides_hair(hat))
@@ -1581,7 +1579,7 @@ fn dressed(
             && let Some(hair) = skinned::Equipment::player_hair(&player_look)
         {
             body.extend(hair.draws_swung(
-                &format!("{}-hair", imported.id),
+                &id.part(crate::world::keys::Part::Hair),
                 asset,
                 placement,
                 &posed,
@@ -1594,7 +1592,7 @@ fn dressed(
         // The player's beard (#1373) stays under any hood or helm, which hide only the hair.
         if let Some(beard) = skinned::Equipment::player_beard(&player_look) {
             body.extend(beard.draws_swung(
-                &format!("{}-beard", imported.id),
+                &id.part(crate::world::keys::Part::Beard),
                 asset,
                 placement,
                 &posed,
@@ -1609,7 +1607,7 @@ fn dressed(
             .and_then(|hat| skinned::Equipment::headwear_on(player_look.figure, hat))
         {
             body.extend(items.draws(
-                &format!("{}-head", imported.id),
+                &id.part(crate::world::keys::Part::Head),
                 asset,
                 placement,
                 &posed,
@@ -1658,21 +1656,19 @@ fn dressed(
         let replaced = outfit.replaced();
         let class_head = head == Some(player::Hat::Class);
         let item = matches!(head, Some(player::Hat::Cap | player::Hat::Helm));
-        plates.extend(worn.plates.draws(
-            &imported.id,
-            asset,
-            placement,
-            &posed,
-            imported.tint,
-            |socket| !replaced.contains(&socket) && (class_head || socket != HEAD_ARMOR),
-        ));
+        plates.extend(
+            worn.plates
+                .draws(&id, asset, placement, &posed, imported.tint, |socket| {
+                    !replaced.contains(&socket) && (class_head || socket != HEAD_ARMOR)
+                }),
+        );
         if replaced
             .iter()
             .any(|&socket| !(item && socket == HEAD_ARMOR))
             && let Some(drops) = skinned::drop_plates()
         {
             plates.extend(drops.draws(
-                &format!("{}-drop", imported.id),
+                &id.part(crate::world::keys::Part::Drop),
                 asset,
                 placement,
                 &posed,
@@ -1688,14 +1684,14 @@ fn dressed(
         }
         hat.is_some_and(|hat| !skinned::hides_hair(hat))
     };
-    let mut body = asset.draws_posed(&imported.id, placement, &posed, imported.tint, &hidden);
+    let mut body = asset.draws_posed(&id, placement, &posed, imported.tint, &hidden);
     body.extend(plates);
     if ranger
         && shows_hair
         && let Some(hair) = skinned::Equipment::hair()
     {
         body.extend(hair.draws_swung(
-            &format!("{}-hair", imported.id),
+            &id.part(crate::world::keys::Part::Hair),
             asset,
             placement,
             &posed,
@@ -1707,7 +1703,7 @@ fn dressed(
     }
     if let Some(items) = hat.flatten().and_then(skinned::Equipment::headwear) {
         body.extend(items.draws(
-            &format!("{}-head", imported.id),
+            &id.part(crate::world::keys::Part::Head),
             asset,
             placement,
             &posed,
@@ -1730,7 +1726,7 @@ pub(crate) fn observed_imported_draws(count: usize, time: f32) -> Vec<crate::wor
     (0..count)
         .flat_map(|unit| {
             model.draws(
-                &format!("observed-{unit}"),
+                &format!("observed-{unit}").into(),
                 Frame {
                     p: [(unit % 10) as f64 * 2.0, 0.0, (unit / 10) as f64 * 2.0],
                     q: [0.0, 0.0, 0.0, 1.0],

@@ -53,16 +53,18 @@ pub fn compiled_module() -> JsValue {
 }
 
 /// Transcode a fetched unit texture for the glTF importer off the page thread.
-#[wasm_bindgen(js_name = unitTexturePng)]
+#[wasm_bindgen(js_name = unitTextureRgba)]
 #[must_use]
-pub fn unit_texture_png(bytes: &[u8]) -> Vec<u8> {
-    mmorpg_client::presentation::ktx2_png(bytes)
+pub fn unit_texture_rgba(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    mmorpg_client::ground::encoded_mips(bytes, Some(1))
+        .ok_or_else(|| js_error("invalid unit texture"))
 }
 
 /// Transcode one ground image on the texture worker, including every authored mip level.
 #[wasm_bindgen(js_name = terrainTextureMips)]
 pub fn terrain_texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
-    mmorpg_client::ground::terrain_mips(bytes).ok_or_else(|| js_error("invalid terrain texture"))
+    mmorpg_client::ground::encoded_mips(bytes, None)
+        .ok_or_else(|| js_error("invalid terrain texture"))
 }
 
 /// Every bundle file the presentation reads, as its path under the site's root.

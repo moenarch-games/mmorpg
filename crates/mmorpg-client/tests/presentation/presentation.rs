@@ -305,7 +305,7 @@ fn health_bars_follow_the_latest_health_and_clear_on_reset_or_death() {
         presentation
             .unit_draws(sampled, view)
             .into_iter()
-            .find(|draw| draw.id == "unit-player-1-health-1")
+            .find(|draw| draw.id == "unit-player-1-health-1".into())
             .map(|draw| {
                 let m = draw.model.elements;
                 m[0].hypot(m[2])

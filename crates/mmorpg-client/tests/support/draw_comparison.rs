@@ -94,7 +94,8 @@ fn unique_index<'a, T>(
 }
 
 pub fn compare_draws(actual: &[SceneDraw], expected: &Value, resources: &Value) {
-    let by_id = unique_index(actual.iter().map(|draw| (draw.id.as_str(), draw)), "actual");
+    let ids: Vec<_> = actual.iter().map(|draw| draw.id.to_string()).collect();
+    let by_id = unique_index(ids.iter().map(String::as_str).zip(actual), "actual");
     let expected_by_id = unique_index(
         expected
             .as_array()
@@ -153,6 +154,7 @@ pub fn compare_draws(actual: &[SceneDraw], expected: &Value, resources: &Value) 
             assert!(
                 actual
                     .resource_key
+                    .to_string()
                     .contains(draw["source_key"].as_str().unwrap()),
                 "asset identity lost: {id}"
             );

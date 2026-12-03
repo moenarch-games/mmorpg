@@ -9,7 +9,7 @@
 //! draw from its texture array. Without the body or the kit, players keep the Ranger figure.
 
 use super::{
-    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb,
+    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb, decode_glb_image,
     linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
 };
 use mmorpg_core::{ItemId, PlayerClass};
@@ -225,9 +225,7 @@ fn material_image(
                 }))?;
             let material = document.materials().find(|m| m.name() == Some(name))?;
             let texture = material.pbr_metallic_roughness().base_color_texture()?;
-            let image =
-                gltf::image::Data::from_source(texture.texture().source().source(), None, buffers)
-                    .ok()?;
+            let image = decode_glb_image(texture.texture().source(), buffers).ok()?;
             Some(&*Box::leak(Box::new(image)))
         })
 }
@@ -356,7 +354,7 @@ struct Garment {
 /// Decodes the garment scene `key/variant` into the shared merge's source primitives.
 fn decode(key: &str, variant: &str) -> Option<Garment> {
     let bytes = kit_glb(key, variant)?;
-    let (document, buffers, _) = gltf::import_slice(&bytes).ok()?;
+    let (document, buffers, _) = super::import_glb(&bytes).ok()?;
     let mut garment = Garment {
         scene: SourceScene::default(),
         joints: Vec::new(),
@@ -478,7 +476,7 @@ fn layers(library: &Library, family: &str) -> Layers {
         .expect("the garment textures are not poisoned")
         .entry(family.to_owned())
         .or_insert_with(|| {
-            let decoded = bytes.and_then(|bytes| gltf::import_slice(&bytes).ok());
+            let decoded = bytes.and_then(|bytes| super::import_glb(&bytes).ok());
             let textures: Vec<Option<DrawTexture>> = found
                 .textures
                 .iter()

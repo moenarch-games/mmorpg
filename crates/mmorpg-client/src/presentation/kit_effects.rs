@@ -64,7 +64,7 @@ struct Clip {
 /// One primitive: its node, its meshes (one, or one per baked morph weight) and material.
 struct Part {
     node: usize,
-    meshes: Vec<(String, Arc<Mesh>)>,
+    meshes: Vec<(crate::world::ResourceKey, Arc<Mesh>)>,
     /// The node's rest morph weight.
     weight: f32,
     color: [f32; 3],
@@ -92,7 +92,7 @@ fn srgb(c: f32) -> f32 {
 
 impl Effect {
     fn parse(key: &str, bytes: &[u8]) -> Result<Self, gltf::Error> {
-        let (document, buffers, _) = gltf::import_slice(bytes)?;
+        let (document, buffers, _) = super::skinned::import_glb(bytes)?;
         let mut parents = vec![None; document.nodes().len()];
         let mut rest = Vec::new();
         for node in document.nodes() {
@@ -165,7 +165,10 @@ impl Effect {
                         },
                     )
                     .ok()?;
-                    Some((format!("kit-effect:{key}:{index}:{step}"), Arc::new(mesh)))
+                    Some((
+                        format!("kit-effect:{key}:{index}:{step}").into(),
+                        Arc::new(mesh),
+                    ))
                 };
                 #[allow(clippy::cast_precision_loss)]
                 let meshes: Vec<_> = if target.is_some() {
@@ -313,7 +316,7 @@ impl Effect {
                 .min(part.meshes.len() - 1);
             let (key, mesh) = &part.meshes[step];
             out.push(SceneDraw {
-                id: format!("kit-effect-{}-{index}", instance.id),
+                id: crate::world::DrawKey::kit_effect(instance.id, index),
                 resource_key: key.clone(),
                 mesh: Arc::clone(mesh),
                 model: Mat4 {

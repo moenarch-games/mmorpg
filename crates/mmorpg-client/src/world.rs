@@ -4,7 +4,9 @@
 //! resource once) and only selects visible groups and animated transforms per frame.
 //! Legacy blockout fields remain available for picking and tests.
 pub(crate) mod geometry;
+pub(crate) mod keys;
 pub use crate::environment::Lighting;
+pub use keys::{DrawKey, ResourceKey};
 use std::{collections::BTreeMap, sync::Arc};
 use three_d_animation::Mat4;
 
@@ -69,8 +71,8 @@ pub struct GroundMaterial {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneDraw {
-    pub id: String,
-    pub resource_key: String,
+    pub id: DrawKey,
+    pub resource_key: ResourceKey,
     pub mesh: Arc<three_d_core::Mesh>,
     pub model: Mat4,
     pub material: DrawMaterial,
@@ -83,7 +85,7 @@ pub struct SceneDraw {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawSkin {
     /// The posed figure; its draws share one palette, uploaded once per frame.
-    pub figure: Arc<str>,
+    pub figure: DrawKey,
     /// Per bind-pose vertex, four palette indices and their weights.
     pub influences: Arc<Influences>,
     /// Per joint, the column-major mesh-local matrix that moves a bind-pose vertex with it:
@@ -331,18 +333,19 @@ type NatureState = Locked<Nature>;
 
 /// Lowers shared draws, uploading each distinct resource's mesh once.
 #[derive(Default)]
-pub(crate) struct Lowering(BTreeMap<String, Arc<three_d_core::Mesh>>);
+pub(crate) struct Lowering(BTreeMap<ResourceKey, Arc<three_d_core::Mesh>>);
 
 impl Lowering {
     pub(crate) fn draw(&mut self, draw: &mmorpg_presentation::Draw) -> SceneDraw {
         use geometry::ToMesh;
+        let resource_key = ResourceKey::from(draw.resource_key.as_str());
         let mesh = self
             .0
-            .entry(draw.resource_key.clone())
+            .entry(resource_key.clone())
             .or_insert_with(|| Arc::new(draw.geometry.mesh()));
         SceneDraw {
-            id: draw.id.clone(),
-            resource_key: draw.resource_key.clone(),
+            id: draw.id.as_str().into(),
+            resource_key,
             mesh: Arc::clone(mesh),
             model: Mat4 {
                 elements: draw.model,
@@ -355,18 +358,16 @@ impl Lowering {
     /// Drops meshes whose resources no longer appear in `draws`; per-frame
     /// unit and effect geometry would otherwise accumulate.
     pub(crate) fn retain_used(&mut self, draws: &[SceneDraw]) {
-        let used: std::collections::BTreeSet<_> = draws
-            .iter()
-            .map(|draw| draw.resource_key.as_str())
-            .collect();
-        self.0.retain(|key, _| used.contains(key.as_str()));
+        let used: std::collections::BTreeSet<_> =
+            draws.iter().map(|draw| &draw.resource_key).collect();
+        self.0.retain(|key, _| used.contains(key));
     }
 }
 
 /// Lowers streamed static draws (#526): a resource's mesh is shared while any resident batch
 /// holds it and lowered again once every holder was evicted, so the renderer frees it.
 #[derive(Clone, Debug, Default)]
-struct StreamedLowering(BTreeMap<String, std::sync::Weak<three_d_core::Mesh>>);
+struct StreamedLowering(BTreeMap<ResourceKey, std::sync::Weak<three_d_core::Mesh>>);
 
 impl StreamedLowering {
     fn batch(&mut self, draws: &[mmorpg_presentation::Draw]) -> DrawBatch {
@@ -374,19 +375,19 @@ impl StreamedLowering {
         draws
             .iter()
             .map(|draw| {
+                let resource_key = ResourceKey::from(draw.resource_key.as_str());
                 let mesh = self
                     .0
-                    .get(&draw.resource_key)
+                    .get(&resource_key)
                     .and_then(std::sync::Weak::upgrade)
                     .unwrap_or_else(|| {
                         let mesh = Arc::new(draw.geometry.mesh());
-                        self.0
-                            .insert(draw.resource_key.clone(), Arc::downgrade(&mesh));
+                        self.0.insert(resource_key.clone(), Arc::downgrade(&mesh));
                         mesh
                     });
                 SceneDraw {
-                    id: draw.id.clone(),
-                    resource_key: draw.resource_key.clone(),
+                    id: draw.id.as_str().into(),
+                    resource_key,
                     mesh,
                     model: Mat4 {
                         elements: draw.model,

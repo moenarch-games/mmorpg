@@ -2,7 +2,10 @@
 //! into joint palettes on the CPU. Each figure draws its model's shared bind-pose meshes with its
 //! palette, which the renderer skins on the GPU (#595); picking poses a clicked body itself.
 //! Presentation only; the authoritative body box still comes from content.
-use crate::world::{DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture, SceneDraw};
+use crate::world::{
+    DrawKey, DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture, ResourceKey,
+    SceneDraw, keys::Part,
+};
 use mmorpg_presentation::units::{
     appearance::PlayerLook,
     chores::Chore,
@@ -381,8 +384,8 @@ impl Clips {
         family
             .decoded
             .get_or_init(|| {
-                let (document, buffers, _) = gltf::import_slice(packed_glb(family.file))
-                    .expect("a clip family is valid glTF");
+                let (document, buffers, _) =
+                    import_glb(&packed_glb(family.file)).expect("a clip family is valid glTF");
                 let mut clips = read_clips(&document, &buffers, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *self
@@ -648,18 +651,13 @@ fn chain_table() -> &'static [sway::Chain] {
 /// per-vertex palette influences. Every figure of the model shares it (#595).
 #[derive(Clone)]
 struct Bind {
-    key: String,
+    key: ResourceKey,
     mesh: Arc<Mesh>,
     influences: Arc<Influences>,
 }
 
 /// A primitive baked in a fixed pose: its resource key and mesh.
-type Baked = (String, Arc<Mesh>);
-
-/// A resource key unique to `mesh`'s allocation, which the renderer's `Weak` keeps from reuse.
-fn mesh_key(kind: &str, mesh: &Arc<Mesh>) -> String {
-    format!("{kind}:{:p}", Arc::as_ptr(mesh))
-}
+type Baked = (ResourceKey, Arc<Mesh>);
 
 impl Model {
     pub fn parse(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
@@ -679,7 +677,7 @@ impl Model {
         library: Option<&ClipLibrary>,
         textured: bool,
     ) -> Result<Self, gltf::Error> {
-        let (document, buffers, images) = gltf::import_slice(bytes)?;
+        let (document, buffers, images) = import_glb(bytes)?;
         // Each image uploads once however many materials sample it.
         let mut uploads = BTreeMap::new();
         let count = document.nodes().len();
@@ -846,7 +844,7 @@ impl Model {
                         nodes.entry(name.clone()).or_insert(index);
                     }
                 }
-                let (base, buffers, _) = gltf::import_slice(&library.base)?;
+                let (base, buffers, _) = import_glb(&library.base)?;
                 let loaded = read_clips(&base, &buffers, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *nodes
@@ -1105,7 +1103,7 @@ impl Model {
     /// the primitives of the `hidden` glTF nodes.
     pub fn draws_posed(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         posed: &Posed,
         tint: Option<[f32; 3]>,
@@ -1307,7 +1305,7 @@ impl Model {
                     .ok()?;
                     let mesh = Arc::new(mesh);
                     Some(Bind {
-                        key: mesh_key("imported", &mesh),
+                        key: ResourceKey::baked(),
                         mesh,
                         influences: Arc::new(Influences {
                             joints: p.influences.iter().map(|i| i.map(|(j, _)| j)).collect(),
@@ -1329,7 +1327,7 @@ impl Model {
                 let bind = bind.as_ref()?;
                 Some(
                     DrawSkin {
-                        figure: Arc::from(""),
+                        figure: "".into(),
                         influences: Arc::clone(&bind.influences),
                         palette: Arc::clone(&palette),
                     }
@@ -1346,7 +1344,7 @@ impl Model {
                 .into_iter()
                 .map(|mesh| {
                     let mesh = Arc::new(mesh?);
-                    Some((mesh_key("imported-rest", &mesh), mesh))
+                    Some((ResourceKey::baked(), mesh))
                 })
                 .collect()
         })
@@ -1666,7 +1664,7 @@ impl Model {
     #[allow(clippy::too_many_arguments)]
     pub fn draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         root: Frame,
         height: f64,
         pose: &[Layer],
@@ -1683,7 +1681,7 @@ impl Model {
     /// in the character's model frame.
     fn draws_swung_placed(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         tint: Option<[f32; 3]>,
         swing: sway::Swing,
@@ -1700,7 +1698,7 @@ impl Model {
     /// or with an empty pose the rest geometry, baked once.
     pub fn draws_placed(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         pose: &[Layer],
         tint: Option<[f32; 3]>,
@@ -1721,7 +1719,7 @@ impl Model {
     /// `moved.1` from its rest in its parent's frame: a bow's drawn nock (#556).
     fn draws_moved(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         moved: Option<(usize, [f32; 3])>,
         tint: Option<[f32; 3]>,
@@ -1755,14 +1753,12 @@ impl Model {
     /// bind pose, without the primitives of the `hidden` glTF nodes.
     fn skinned_draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         palette: Arc<[M4]>,
         tint: Option<[f32; 3]>,
         hidden: &[String],
     ) -> Vec<SceneDraw> {
-        // The figure's key, shared by its draws (#1421).
-        let figure: Arc<str> = Arc::from(id);
         self.binds()
             .iter()
             .zip(&self.primitives)
@@ -1771,13 +1767,13 @@ impl Model {
             .filter_map(|(index, (bind, p))| {
                 let bind = bind.as_ref()?;
                 Some(SceneDraw {
-                    id: format!("{id}-mesh-{index}"),
+                    id: id.part(Part::Mesh(index)),
                     resource_key: bind.key.clone(),
                     mesh: Arc::clone(&bind.mesh),
                     model: placement,
                     material: Self::material(p, tint),
                     skin: Some(DrawSkin {
-                        figure: Arc::clone(&figure),
+                        figure: id.clone(),
                         influences: Arc::clone(&bind.influences),
                         palette: Arc::clone(&palette),
                     }),
@@ -1789,7 +1785,7 @@ impl Model {
     /// Draws of the rest geometry under `placement`: static meshes, baked once.
     fn rest_draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         tint: Option<[f32; 3]>,
     ) -> Vec<SceneDraw> {
@@ -1800,7 +1796,7 @@ impl Model {
             .filter_map(|(index, (rest, p))| {
                 let (key, mesh) = rest.as_ref()?;
                 Some(SceneDraw {
-                    id: format!("{id}-mesh-{index}"),
+                    id: id.part(Part::Mesh(index)),
                     resource_key: key.clone(),
                     mesh: Arc::clone(mesh),
                     model: placement,
@@ -1901,7 +1897,7 @@ pub(super) fn building_part(
     let Some(draws) = crate::bundled::whole(|| {
         let model = Model::parse(&bundle_glb(path, files), "")
             .expect("a walk-in building entry is valid glTF");
-        model.draws_placed(key, three_d_animation::Mat4::IDENTITY, &[], None)
+        model.draws_placed(&key.into(), three_d_animation::Mat4::IDENTITY, &[], None)
     }) else {
         return &[];
     };
@@ -2051,20 +2047,56 @@ fn resolve(base: &str, uri: &str) -> String {
     parts.join("/")
 }
 
-/// A KTX2 image's base level as an RGBA8 PNG.
-pub fn ktx2_png(bytes: &[u8]) -> Vec<u8> {
-    let (width, height, levels) =
-        crate::ground::transcode_ktx2(bytes, Some(1)).expect("a bundle KTX2 image transcodes");
-    use image::ImageEncoder as _;
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new_with_quality(
-        &mut png,
-        image::codecs::png::CompressionType::Fast,
-        image::codecs::png::FilterType::NoFilter,
-    )
-    .write_image(&levels[0], width, height, image::ExtendedColorType::Rgba8)
-    .expect("an RGBA8 image encodes as PNG");
-    png
+type ImportedGltf = (
+    gltf::Document,
+    Vec<gltf::buffer::Data>,
+    Vec<gltf::image::Data>,
+);
+
+/// Imports regular glTF images through gltf and passes Basis textures to the
+/// same material readers as decoded RGBA8. WebGPU can decode the base level
+/// on its texture worker and supply it in the ground adapter's RGBA format.
+fn decode_glb_image(
+    image: gltf::Image<'_>,
+    buffers: &[gltf::buffer::Data],
+) -> gltf::Result<gltf::image::Data> {
+    let source = image.source();
+    let gltf::image::Source::View {
+        view,
+        mime_type: "image/ktx2",
+    } = source
+    else {
+        return gltf::image::Data::from_source(source, None, buffers);
+    };
+
+    let start = view.offset();
+    let bytes = &buffers[view.buffer().index()].0[start..start + view.length()];
+    let (width, height, levels) = if crate::ground::is_ktx2(bytes) {
+        crate::ground::transcode_ktx2(bytes, Some(1))
+    } else {
+        crate::ground::decoded_mips(bytes)
+    }
+    .ok_or(gltf::Error::UnsupportedImageEncoding)?;
+    Ok(gltf::image::Data {
+        pixels: levels
+            .into_iter()
+            .next()
+            .ok_or(gltf::Error::UnsupportedImageEncoding)?,
+        format: gltf::image::Format::R8G8B8A8,
+        width,
+        height,
+    })
+}
+
+pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
+    let gltf = gltf::Gltf::from_slice(bytes)?;
+    let document = gltf.document;
+    let buffers = gltf::import_buffers(&document, None, gltf.blob)?;
+    let images = document
+        .images()
+        .map(|image| decode_glb_image(image, &buffers))
+        .collect::<gltf::Result<_>>()?;
+    Ok((document, buffers, images))
 }
 
 /// Gives every accessor without a buffer view or sparse storage (all zeros, such as the Redbrand
@@ -2218,24 +2250,24 @@ fn glb<'a>(
         };
         external.push(index);
         let bytes = read_image(&uri);
-        // The `gltf` crate decodes PNG and JPEG only: a KTX2 (Basis Universal) image, such as the
-        // Outpost kit's (asset-tooling#511), is transcoded here and re-encoded as a PNG.
-        let png = crate::ground::is_ktx2(bytes).then(|| ktx2_png(bytes));
-        let bytes = png.as_deref().unwrap_or(bytes);
         let offset = append(bytes);
         views.push(
             serde_json::json!({"buffer": 0, "byteOffset": offset, "byteLength": bytes.len()}),
         );
         if let Some(image) = image.as_object_mut() {
             image.remove("uri");
-            if png.is_some() || (uri.ends_with(".ktx2") && bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
-            {
-                image.insert("mimeType".into(), "image/png".into());
+            if uri.ends_with(".ktx2") {
+                let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    "image/png"
+                } else {
+                    "image/ktx2"
+                };
+                image.insert("mimeType".into(), mime.into());
             }
         }
     }
     zero_accessors(&mut json, &mut append);
-    // KHR_texture_basisu's source becomes the texture's core source, now a PNG.
+    // Read the Basis image through the texture's core source.
     crate::ground::basisu_as_core(&mut json);
     let first = json["bufferViews"].as_array().map_or(0, Vec::len);
     for (view, index) in external.into_iter().enumerate() {
@@ -2564,7 +2596,7 @@ impl Equipment {
     /// placed by `placement`.
     pub fn throwable_draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         character: &Model,
         placement: three_d_animation::Mat4,
         posed: &Posed,
@@ -2601,7 +2633,7 @@ impl Equipment {
             .get_or_init(|| {
                 Model::parse(&ranger_model(path), "").expect("a throwable is valid glTF")
             })
-            .draws_placed(&format!("{id}-{}", item.name()), held, &[], tint)
+            .draws_placed(&id.part(item.into()), held, &[], tint)
     }
 
     /// The socket items of a loadout (asset-tooling #375, #379), as the shared presentation
@@ -3086,7 +3118,7 @@ impl Plates {
     /// Draws of the plates whose socket `keep` accepts, on a character posed at `placement`.
     pub fn draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         character: &Model,
         placement: three_d_animation::Mat4,
         posed: &Posed,
@@ -3103,7 +3135,7 @@ impl Plates {
             };
             let mut held = three_d_animation::Mat4::IDENTITY;
             held.elements = mul(&mul(&placement.elements, &at.elements), &matrix.elements);
-            draws.extend(model.draws_placed(&format!("{id}-plate-{index}"), held, &[], tint));
+            draws.extend(model.draws_placed(&id.part(Part::Plate(index)), held, &[], tint));
         }
         draws
     }
@@ -3235,7 +3267,7 @@ impl Equipment {
     /// Draws of the items held by a character posed at `placement` in `posed`.
     pub fn draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         character: &Model,
         placement: three_d_animation::Mat4,
         posed: &Posed,
@@ -3259,7 +3291,7 @@ impl Equipment {
     #[allow(clippy::too_many_arguments)]
     pub fn draws_swung(
         &self,
-        id: &str,
+        id: &DrawKey,
         character: &Model,
         placement: three_d_animation::Mat4,
         posed: &Posed,
@@ -3285,7 +3317,7 @@ impl Equipment {
             let placed = |socket: &M4| {
                 let mut held = three_d_animation::Mat4::IDENTITY;
                 held.elements = mul(&placement.elements, socket);
-                model.draws_placed(&format!("{id}-item-{index}"), held, &[], tint)
+                model.draws_placed(&id.part(Part::Item(index)), held, &[], tint)
             };
             if let Some(crossbow) = self.crossbow.as_ref().filter(|c| c.index == index) {
                 // Through the reload's hand-off it rides the left hand where it was (#607).
@@ -3369,7 +3401,7 @@ impl Equipment {
                 let mut held = three_d_animation::Mat4::IDENTITY;
                 held.elements = mul(&placement.elements, &socket);
                 let moved = bow.nock.map(|nock| (nock, BOW_DRAW_AXIS.map(|a| a * draw)));
-                draws.extend(model.draws_moved(&format!("{id}-item-{index}"), held, moved, tint));
+                draws.extend(model.draws_moved(&id.part(Part::Item(index)), held, moved, tint));
                 continue;
             }
             if let Some(turn) = turn.filter(|_| self.hanging.get(index) == Some(&true)) {
@@ -3382,7 +3414,7 @@ impl Equipment {
             held.elements = mul(&placement.elements, &socket);
             // A chain's hair or beard swings on its own skin; anything else rests as baked.
             draws.extend(model.draws_swung_placed(
-                &format!("{id}-item-{index}"),
+                &id.part(Part::Item(index)),
                 held,
                 tint,
                 swing,
@@ -3803,7 +3835,7 @@ mod rolling_ranger_tests {
         };
         let origin = |shot: Option<BowShot>| {
             let draws = equipment.draws_swung(
-                "archer",
+                &"archer".into(),
                 character,
                 three_d_animation::Mat4::IDENTITY,
                 &character.frame_pose(&pose, sway::Swing::default()),
@@ -3867,7 +3899,7 @@ mod rolling_ranger_tests {
         let pose = [Layer::single("Idle_Loop", 0.)];
         let right = |carry: Carry| {
             let draws = equipment.draws_swung(
-                "rogue",
+                &"rogue".into(),
                 character,
                 three_d_animation::Mat4::IDENTITY,
                 &character.frame_pose(&pose, sway::Swing::default()),
@@ -3906,7 +3938,7 @@ mod rolling_ranger_tests {
         // The bundle's flask hangs on the belt, then rides in the hand (#611).
         let flask = |carry: Carry| {
             let draws = equipment.throwable_draws(
-                "rogue",
+                &"rogue".into(),
                 character,
                 three_d_animation::Mat4::IDENTITY,
                 &character.frame_pose(&pose, sway::Swing::default()),
@@ -3936,7 +3968,7 @@ mod rolling_ranger_tests {
         assert!(
             equipment
                 .throwable_draws(
-                    "rogue",
+                    &"rogue".into(),
                     character,
                     three_d_animation::Mat4::IDENTITY,
                     &character.frame_pose(&pose, sway::Swing::default()),
@@ -4069,7 +4101,7 @@ mod rolling_ranger_tests {
         let idle = Kind::Ranger.clips().idle;
         let draws = |unit: usize, time: f32| {
             model.draws(
-                &format!("observed-{unit}"),
+                &format!("observed-{unit}").into(),
                 Frame {
                     p: [0.0; 3],
                     q: [0.0, 0.0, 0.0, 1.0],
@@ -4094,7 +4126,8 @@ mod rolling_ranger_tests {
             assert_eq!(a.palette.len(), model.slots.len());
         }
         // Items at rest are static meshes, baked once.
-        let rest = || model.draws_placed("rest", three_d_animation::Mat4::IDENTITY, &[], None);
+        let rest =
+            || model.draws_placed(&"rest".into(), three_d_animation::Mat4::IDENTITY, &[], None);
         let (once, again) = (rest(), rest());
         assert!(once.iter().all(|draw| draw.skin.is_none()));
         assert!(
