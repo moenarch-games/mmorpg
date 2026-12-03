@@ -28,6 +28,15 @@
     },
     "scopes": [
       {
+        "id": "staged-site-authoring",
+        "paths": ["content/greyhaven/authoring/site_*.py", "crates/mmorpg-world-studio/src/server.rs", "crates/mmorpg-world-studio/frontend/src/SiteReview.tsx"],
+        "instructions": ["docs/WORLD_STUDIO.md", "docs/GENERATION_FIXTURE.md", "docs/TERRAIN_CANDIDATE.md", "docs/WORLD_LAYOUT_EDITOR.md", "docs/decisions/atlas.md"],
+        "conventionRefs": ["DESIGN-006", "REPO-019", "TEST-001"],
+        "capabilities": ["build"],
+        "components": ["crates/mmorpg-world-studio/frontend"],
+        "owners": ["moenarch-games/mmorpg"]
+      },
+      {
         "id": "terrain-review",
         "paths": ["content/greyhaven/authoring/terrain-review.ts", "crates/production-studio/frontend/src/terrain/**", "crates/production-studio/frontend/src/TaskView.tsx"],
         "instructions": ["docs/TERRAIN_REVIEW.md", "docs/PRODUCTION_STUDIO.md", "docs/TERRAIN_CANDIDATE.md", "docs/WORLD_STUDIO.md", "docs/adr/0020-production-studio-review-service.md"],
