@@ -24,4 +24,7 @@ errors. The before-and-after ground audit found identical heights at 4,411 sampl
 and horizontal positions matched. Delving Heights' adoption check confirmed the original source
 and refinement bytes and all 2,029 exact-protected samples.
 
+The Eastwater Fen wolf meadow and its northern approach stay open at the foot of the backhill.
+The solo Ranger firing-line and Druid/Ranger co-op tests both pass on the final terrain.
+
 Shared conventions revision `d3f519264c4de4f086d19a1c704de47fba37c5a4`.

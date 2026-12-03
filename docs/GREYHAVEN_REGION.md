@@ -56,6 +56,8 @@ the Millbrook backhill and the wooded eastern shoulder frame the open floor of t
 another rise behind the Downs. Existing roads follow the gaps between the hills. The Outpost
 keep and palisade can be seen from both the top of the Millbrook Climb and Wolfrun's ledge. The
 basin rim, Greyfang cave and Delving Run ravine retain their distinct rock faces and approaches.
+The hills ease away from the Eastwater Fen wolf meadow and its northern approach, keeping the
+Ranger's firing line and the Druid's approach open.
 
 [Review the 4 m terrain comparison and the approaches in game](reviews/greyhaven-vale-terrain/README.md).
 
