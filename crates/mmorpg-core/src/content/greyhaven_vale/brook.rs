@@ -3,9 +3,9 @@
 use crate::{StaticCollider, WaterChannel, WaterVolume};
 
 pub const SURFACE: i32 = -5;
-pub const HALF_WIDTH: i32 = 90;
-/// Shallow village bed, with clearance for the terrain grid beside the protected spawn plaza.
-pub const BED_DEPTH: i32 = 35;
+/// The village water volume covers the broadest cut. The terrain sets the actual banks.
+pub const HALF_WIDTH: i32 = 380;
+const BANK_APRON: i32 = 270;
 
 /// Upper water shares Stillwater's level and has an explicit direction through the lake.
 pub const UPPER_SURFACE: i32 = super::lake::SURFACE;
@@ -91,8 +91,17 @@ fn distance(points: &[[i32; 2]], x: i32, z: i32) -> i32 {
 /// Clear scenery relief and trunk placement from the authored water banks too.
 #[must_use]
 pub fn wet_ground(x: i32, z: i32) -> bool {
-    bed_depth(x, z) > 0
-        || upper_distance(x, z) < 650
+    village_profile(x, z).is_some_and(|(distance, width, _)| {
+        let legacy_bank = (-4800..=900).contains(&x)
+            && (1400..=9400).contains(&z)
+            && !((-1600..=1600).contains(&x) && (1200..=2800).contains(&z));
+        distance
+            < if legacy_bank {
+                (width + BANK_APRON).max(550)
+            } else {
+                width + BANK_APRON
+            }
+    }) || upper_distance(x, z) < 650
         || super::lake::near_shore(x, z, 250)
         || under_sink(x, z)
 }
@@ -122,18 +131,64 @@ pub fn upper_ground(x: i32, z: i32, base: i32) -> i32 {
     base.min(cut)
 }
 
-/// A soft bank cut sampled onto the existing authoritative terrain grid. The whole spawn
-/// lattice and its interpolation neighbours stay level; there is no client-only river bed.
+/// Distance, waterline half-width and centre depth at the closest point on the lower course.
+/// The authored widths and depths interpolate along the same segments as the current.
+fn village_profile(x: i32, z: i32) -> Option<(i32, i32, i32)> {
+    if !(-4900..=1050).contains(&x) || !(1300..=9500).contains(&z) {
+        return None;
+    }
+    let data = super::landscape::data();
+    let (index, squared) = village()
+        .windows(2)
+        .enumerate()
+        .map(|(i, p)| {
+            (
+                i,
+                crate::reach::segment_distance_squared([x, z], p[0], p[1]),
+            )
+        })
+        .min_by_key(|&(_, squared)| squared)?;
+    let [ax, az] = village()[index];
+    let [bx, bz] = village()[index + 1];
+    let (dx, dz) = (bx - ax, bz - az);
+    let length = dx * dx + dz * dz;
+    let along = ((x - ax) * dx + (z - az) * dz).clamp(0, length);
+    let [width, depth] = std::array::from_fn(|axis| {
+        let a = data.village_bed[index][axis];
+        let b = data.village_bed[index + 1][axis];
+        a + (b - a) * along / length
+    });
+    Some((squared.isqrt() as i32, width, depth))
+}
+
+/// Cut the village river into the authoritative terrain. The curved bed rises to gravel at
+/// its edges; a short apron connects it to the original ground. Retain the protected spawn
+/// lattice and interpolation neighbours, and the original grades at the western crossing
+/// and beneath the limestone sink.
 #[must_use]
-pub fn bed_depth(x: i32, z: i32) -> i32 {
-    if (-1600..=1600).contains(&x) && (1200..=2800).contains(&z) {
-        return 0;
+pub(super) fn village_ground(x: i32, z: i32, base: i32) -> i32 {
+    if base >= 100 || ((-1600..=1600).contains(&x) && (1200..=2800).contains(&z)) {
+        return base;
     }
-    if !(-4800..=900).contains(&x) || !(1400..=9400).contains(&z) {
-        return 0;
+    let Some((distance, width, depth)) = village_profile(x, z) else {
+        return base;
+    };
+    if z >= 8000 || x <= -2800 {
+        return base - 35 * (550 - distance).max(0) / 550;
     }
-    let distance = distance(village(), x, z).min(550);
-    BED_DEPTH * (550 - distance) / 550
+    // The approach timbers end at z=36 m. Keep their south landing dry.
+    if (-400..=0).contains(&x) && z == 3600 {
+        return base.max(SURFACE + 16);
+    }
+    if distance <= width {
+        let depth = depth * (width * width - distance * distance) / (width * width);
+        return base.min(SURFACE - depth);
+    }
+    let apron = (width + BANK_APRON - distance).max(0);
+    // At grid samples just outside a narrow reach the bank stays at least ankle-dry. A
+    // submerged adjoining sample then meets it before the physical channel's outer limit.
+    let bank = base.max(SURFACE + 10);
+    base + (bank - base) * apron / BANK_APRON
 }
 
 /// The crossing's, culvert's and sink's placements: where they stand, which scenery levels and

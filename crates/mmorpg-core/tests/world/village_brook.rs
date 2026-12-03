@@ -61,6 +61,29 @@ impl Walker {
         [x, y - 90., z]
     }
 }
+
+#[test]
+fn the_village_river_has_wide_pools_and_shallow_access() {
+    let content = greyhaven_vale::content();
+    let river = content
+        .waters()
+        .iter()
+        .find(|water| water.name == "Greyhaven Brook")
+        .unwrap();
+    let depth = |x, z| {
+        assert!(river.contains(x, z));
+        river.surface - content.definition().ground_at(x, z)
+    };
+    // Both sides of the mill pool are wet four metres apart, across the old 1.8 m course.
+    for z in [2550, 2950] {
+        assert!(depth(-2200, z) > 5);
+    }
+    let pool = depth(-2200, 2800);
+    let riffle = depth(-660, 5850);
+    assert!(pool >= 75 && (10..=55).contains(&riffle));
+    assert!(depth(0, 3600) <= 0, "the footbridge landing stays dry");
+}
+
 #[test]
 fn brook_bridge_ford_gate_culvert_and_recovery() {
     let content = greyhaven_vale::content();
@@ -188,6 +211,16 @@ fn brook_bridge_ford_gate_culvert_and_recovery() {
         gate.feet()[0] > -3000.,
         "the mill bank crossing stays accessible: {:?}",
         gate.feet()
+    );
+    let roads = greyhaven_vale::roads();
+    let bank = roads.iter().find(|r| r.name == "Mill Bank Walk").unwrap();
+    for &[x, z] in bank.points {
+        gate.go(x as f32, z as f32);
+    }
+    assert_eq!(
+        WaterMode::of_feet(content.waters(), gate.feet().map(|v| v.round() as i32)),
+        WaterMode::Dry,
+        "the mill path reaches a dry bank beside the pool"
     );
     // The new lintels and faceted walls leave the remaining road gates usable.
     for (start, target) in [

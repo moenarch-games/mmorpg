@@ -1,5 +1,26 @@
 # Greyhaven's Waterworn Gorge
 
+## The Greywater through Greyhaven Outpost (#1301)
+
+The Greywater flows into Stillwater from the northwest. The lake's rim outlet follows the
+west side of Redbrand Hollow to the cascade. Below the fall, the river enters the Outpost
+through the mill's wheel bay. It bends past the market footbridge and the washer's bank,
+exits beneath the southern palisade and disappears into the limestone sink. The regional
+Greywater rises below the south rim and continues past the hamlets.
+
+The river runs over pale gravel shallows and scours deeper pools inside the west palisade
+and downstream of the culvert. The mill, bridge and culvert constrict the river. Mill Bank
+Walk leads from the stone mill passage along the north bank to the first pool. Broken
+clusters of stones and reeds leave the banks open, while foam marks the cascade, mill and
+riffle. The upper watercourse joins Stillwater's calm surface at its existing shoreline.
+
+`content/greyhaven/landscape.json` gives the lower course a half-width and centre depth
+at each control point, in centimetres. Core interpolates them along the channel and carves
+the 4 m collision terrain. That terrain determines the water's actual depth and banks within
+the existing downstream current volume. Both clients use the same rendered terrain and water
+material. The Outpost gates, market bridge, lake ford, mill and regional trade routes retain
+their established alignments.
+
 ## Review version
 
 The playable brook, bridge and western slopes now combine short clustered turf,

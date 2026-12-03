@@ -23,8 +23,9 @@ as separate boxes:
 The Vale lies in a basin under the Crown mountains. The land rises north to the mountains and
 falls away west and south. Two rivers drain it:
 
-- **Greywater:** the village brook leaves the Vale south through the farmland and the King's Road
-  Downs.
+- **Greywater:** Stillwater feeds the [rocky river through Greyhaven Outpost](GREYHAVEN_BROOK.md#the-greywater-through-greyhaven-outpost-1301).
+  It passes beneath the south palisade, sinks into limestone, and rises below the rim to run
+  through the farmland and the King's Road Downs.
 - **Fenwater:** the Marsh Lake drains east past a ford at Fenwater Crossing.
 
 Mountain streams feed both basins:

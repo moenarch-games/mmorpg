@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 pub struct Landscape {
     pub watercourses: Watercourses,
     pub paths: Vec<Path>,
+    pub village_bed: Vec<[i32; 2]>,
     pub basin: Basin,
     pub forests: Vec<Forest>,
     // Blender consumes this authoring profile; runtime collision comes from its exported mesh.
@@ -89,6 +90,13 @@ static LANDSCAPE: LazyLock<Landscape> = LazyLock::new(|| {
             "authored watercourses need connected, nonzero segments"
         );
     }
+    assert!(
+        landscape.village_bed.len() == landscape.watercourses.village.len()
+            && landscape.village_bed.iter().all(|&[width, depth]| {
+                (1..=super::brook::HALF_WIDTH).contains(&width) && (1..=130).contains(&depth)
+            }),
+        "each village river station needs a valid bed width and depth"
+    );
     for path in &landscape.paths {
         assert!(
             !path.name.is_empty()
