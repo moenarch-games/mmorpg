@@ -213,6 +213,57 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
 }
 
 #[test]
+fn a_shot_through_each_dummys_torso_hits_but_its_outstretched_arm_does_not() {
+    let training = practice([2, 0]);
+    let content = training.content().clone();
+    let state = training.snapshot().unwrap();
+    for (index, (dummy, sleeve_offset)) in DUMMIES.iter().zip([40., 75., -55.]).enumerate() {
+        let aim = |offset: f32| {
+            let mut placed = state.clone();
+            // Straight west, close enough that a sleeve shot is outside the 15-degree centre aim.
+            placed.players[0].position = [-490., 90., dummy.position[1] as f32 + offset];
+            let mut zone = ZoneSimulation::from_snapshot(placed, content.clone()).unwrap();
+            let mut view = zone.snapshot_for_player(1).unwrap();
+            let mut range = Range::new(&view, content.clone()).unwrap();
+            range
+                .submit(ZoneCommand::Training(Control::RefillResource))
+                .unwrap();
+            range
+                .submit(ZoneCommand::UseAbility {
+                    ability: ids::FIREBOLT.get(),
+                    target: None,
+                    facing: Some(WEST),
+                })
+                .unwrap();
+            let mut fired = false;
+            for _ in 0..usize::from(mmorpg_core::TICK_HZ) * 3 {
+                zone.advance_tick().unwrap();
+                view = zone.snapshot_for_player(1).unwrap();
+                range.present(&mut view, true).unwrap();
+                fired |= view.events.iter().any(|event| matches!(event, ZoneEvent::AbilityUsed { ability, .. } if *ability == ids::FIREBOLT));
+            }
+            assert!(fired);
+            view.viewer.training.unwrap()
+        };
+        let centre = aim(0.);
+        assert_eq!(
+            centre.hits,
+            1,
+            "dummy {} should take a centred hit",
+            dummy.id.get()
+        );
+        assert_eq!(usize::from(centre.log[0].dummy), index);
+        let sleeve = aim(sleeve_offset);
+        assert_eq!(
+            sleeve.total,
+            0,
+            "dummy {} should not take sleeve damage",
+            dummy.id.get()
+        );
+    }
+}
+
+#[test]
 fn the_host_refuses_training_resets_and_forged_dummy_targets_before_paying_or_resolving() {
     let zone = practice([2, 0]);
     let content = zone.content().clone();
