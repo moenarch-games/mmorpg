@@ -827,6 +827,8 @@ const SEED_ROLLING: u64 = 0x4752_4559_4841_5645;
 const SEED_DETAIL: u64 = 0x5641_4c45_4445_5441;
 const SEED_TINT: u64 = 0x5449_4e54_5449_4e54;
 const SEED_PROPS: u64 = 0x5052_4f50_5345_4544;
+/// The first accepted backdrop tree in the established Greyhaven landscape starts here.
+const SEED_BACKGROUND_TREES: u64 = 0x5052_4f50_5345_941a;
 const SEED_MASSIF: u64 = 0x4d41_5353_4946_2121;
 const SEED_CRAGS: u64 = 0x4352_4147_5321_2121;
 const LAKE: Water = Water {
@@ -2027,7 +2029,9 @@ impl Placer<'_> {
             }
         }
         // Background forest on the slopes at least 4 m beyond the boundary walls, below the
-        // rock line (#424, #810).
+        // rock line (#424, #810). Its stream is independent of changes to the Vale's
+        // paths and local scatter.
+        let mut rng = Rng::new(SEED_BACKGROUND_TREES);
         let beyond_walls = |at: [i32; 2]| {
             [(0, 0), (-400, 0), (400, 0), (0, -400), (0, 400)]
                 .iter()

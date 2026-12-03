@@ -24,7 +24,7 @@ pub const SLUICE_STOP: PieceId = PieceId::new(7);
 pub const SLUICE_GATE: MechanismId = MechanismId::new(4);
 /// The stop across the brook, between the last bend above the mill and its wheel.
 const SLUICE_AT: [i32; 2] = [-735, 6_200];
-/// Half its width across the brook (the brook is 1.8 m wide), height and depth along it.
+/// Half its width across the mill race, height and depth along it.
 const SLUICE_HALF: [i32; 3] = [110, 45, 30];
 
 /// The fold's structure site and its hurdles.

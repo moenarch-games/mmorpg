@@ -124,7 +124,10 @@ pub(crate) fn cascade() -> Geometry {
         [-46.4, 10.8],
         [-45.8, 4.8],
         [-44., 1.4],
-        [-42.4, metres(content::SURFACE) + 0.012],
+        [
+            metres(content::village()[0][0]),
+            metres(content::SURFACE) + 0.012,
+        ],
     ];
     let mut fall = Geometry::default();
     for pair in profile.windows(2) {
@@ -359,7 +362,7 @@ pub(crate) fn build(
             .map(|(name, geometry, current)| stream_draw(name, geometry, current)),
     );
     let level = metres(content::SURFACE) + 0.012;
-    water.push(draw("greyhaven-waterfall", cascade(), 0x9ed1d2, 0.78));
+    water.push(draw("greyhaven-waterfall", cascade(), 0x9fb8af, 0.56));
     // The region's rivers (#816), each reach at its own surface.
     for river in &mmorpg_core::greyhaven_vale::design::data().rivers {
         for (index, reach) in river.reaches.iter().enumerate() {
@@ -825,13 +828,11 @@ mod tests {
         let channel = content::channel();
         let [(_, ribbon, _), ..] = outpost_water_ribbons(&grid);
         let level = metres(content::SURFACE) + 0.012;
-        for [x, z] in water_course(village_drawn()) {
-            let bed = surface(&grid, x, z);
-            assert!(
-                bed < level - 0.015,
-                "dry course at {x:.2},{z:.2}, bed {bed:.3}"
-            );
-        }
+        let dry: Vec<_> = water_course(village_drawn())
+            .into_iter()
+            .filter(|&[x, z]| surface(&grid, x, z) >= level - 0.015)
+            .collect();
+        assert!(dry.is_empty(), "dry parts of the village course: {dry:?}");
         for &[x, y, z] in &ribbon.p {
             assert!(channel.contains((x * 100.).round() as i32, (z * 100.).round() as i32));
             assert!(

@@ -79,7 +79,7 @@ fn the_village_river_has_wide_pools_and_shallow_access() {
         assert!(depth(-2200, z) > 5);
     }
     let pool = depth(-2200, 2800);
-    let riffle = depth(-660, 5850);
+    let riffle = depth(-735, 6200);
     assert!(pool >= 75 && (10..=55).contains(&riffle));
     assert!(depth(0, 3600) <= 0, "the footbridge landing stays dry");
 }

@@ -164,15 +164,15 @@ pub fn placements(house: [i32; 2]) -> Vec<Placement> {
             }
         })
         .collect();
-    // A produce stall on the south edge of the gathering space, clear of the spawn slots.
+    // The lower market stands on the dry verge between the keep and the spawn plaza.
     placements.push(Placement {
         item: Item::Stall,
-        position: [-1200, 0, 2950],
+        position: [-1250, 0, 960],
         yaw: 32768,
     });
     placements.push(Placement {
         item: Item::Barrel,
-        position: [-1450, 0, 2900],
+        position: [-1060, 0, 980],
         yaw: 0,
     });
     placements

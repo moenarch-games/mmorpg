@@ -163,8 +163,7 @@ fn village_profile(x: i32, z: i32) -> Option<(i32, i32, i32)> {
 
 /// Cut the village river into the authoritative terrain. The curved bed rises to gravel at
 /// its edges; a short apron connects it to the original ground. Retain the protected spawn
-/// lattice and interpolation neighbours, and the original grades at the western crossing
-/// and beneath the limestone sink.
+/// lattice and interpolation neighbours, and the original grades at the mill, culvert and sink.
 #[must_use]
 pub(super) fn village_ground(x: i32, z: i32, base: i32) -> i32 {
     if base >= 100 || ((-1600..=1600).contains(&x) && (1200..=2800).contains(&z)) {
@@ -173,12 +172,21 @@ pub(super) fn village_ground(x: i32, z: i32, base: i32) -> i32 {
     let Some((distance, width, depth)) = village_profile(x, z) else {
         return base;
     };
-    if z >= 8000 || x <= -2800 {
+    if (4800..=5200).contains(&z) || z >= 8000 || x <= -2800 {
         return base - 35 * (550 - distance).max(0) / 550;
     }
     // The approach timbers end at z=36 m. Keep their south landing dry.
     if (-400..=0).contains(&x) && z == 3600 {
         return base.max(SURFACE + 16);
+    }
+    // At the Millbrook sluice the existing stone stop spans a narrow run, with its
+    // control on the east bank. Shape the two rows that meet underneath it.
+    if (6000..=6400).contains(&z) {
+        match x {
+            -800 => return base.min(SURFACE - 22),
+            -1200 | -400 => return base.max(SURFACE + 47),
+            _ => {}
+        }
     }
     if distance <= width {
         let depth = depth * (width * width - distance * distance) / (width * width);

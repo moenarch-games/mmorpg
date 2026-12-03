@@ -13,6 +13,10 @@ and downstream of the culvert. The mill, bridge and culvert constrict the river.
 Walk leads from the stone mill passage along the north bank to the first pool. Broken
 clusters of stones and reeds leave the banks open, while foam marks the cascade, mill and
 riffle. The upper watercourse joins Stillwater's calm surface at its existing shoreline.
+The Millbrook sluice retains a narrow run beneath its stone stop and a dry bank for its
+lever. The lower market stalls and goods sit on dry ground below the keep, off the
+Marshal's route. The tanner's racks, tailor's loom and riverfront lamp stand above
+the new waterline.
 
 `content/greyhaven/landscape.json` gives the lower course a half-width and centre depth
 at each control point, in centimetres. Core interpolates them along the channel and carves
