@@ -1,4 +1,4 @@
-import { ArenaMovementPrediction, ArenaPresentation, LocalZone, UnitPresenter } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { MovementPrediction, ArenaPresentation, LocalZone, UnitPresenter } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { decodeCatalog } from "../catalog";
 import type { CompositionDressing } from "../composition-kit";
 import type { LocalWorld } from "../local-world";
@@ -94,7 +94,7 @@ export function createArenaWorld(
   local: LocalWorld,
   server: ZoneServer,
   selectedEquipment: (character: JoinCharacter) => ArenaEquipment | null,
-  predicted = false,
+  baselineDiagnostic = false,
 ): ArenaWorld {
   const presentation = new ArenaPresentation();
   const standardEquipment = (character: JoinCharacter): ArenaEquipment =>
@@ -106,7 +106,7 @@ export function createArenaWorld(
       : webTransportConnector(server.certificateHash),
     contentRevisions: { baseline: presentation.contentRevision(), hitRewind: presentation.hitRewindContentRevision() },
     equipment: (character) => selectedEquipment(character) ?? standardEquipment(character),
-    ...(predicted ? { prediction: () => ArenaMovementPrediction.forHostedArena() } : {}),
+    ...(baselineDiagnostic ? {} : { createPrediction: () => MovementPrediction.forHostedArena() }),
   });
   return {
     world: { source, scenery: arenaScenery(local, presentation), catalog: decodeCatalog(presentation.catalog()), name: "Battle Royale", arena: true },
@@ -137,7 +137,7 @@ export function createPracticeWorld(
     ? new NetcodeTrialSource(() => {
       const { classId, sex, equipment } = codes();
       return LocalZone.forArenaTrial(classId, sex, equipment, trial.option === "rewind");
-    }, () => new ArenaMovementPrediction(), trial)
+    }, () => new MovementPrediction(), trial)
     : new ScenarioSource(() => {
       const { classId, sex, equipment } = codes();
       return LocalZone.forPracticeArena(classId, sex, equipment);

@@ -584,6 +584,43 @@ class OnlineAcceptance(unittest.TestCase):
             self.wait_for(page, f"{door} === false")
         self.evidence["doorOpenerAt"] = self.projection(opener)["entities"][0]["position"]
 
+    def test_own_movement_is_predicted_before_the_host_acknowledges(self):
+        page = self.open_player("prediction")
+        page.evaluate("window.__uplinkDelayMs = 600")
+        evidence = page.evaluate("""() => new Promise((resolve, reject) => {
+          const source = window.__valeDebug.worldSource();
+          const before = source.latestProjection();
+          const self = before.units.find("player", before.viewerId);
+          const start = [before.units.x(self), before.units.z(self)];
+          const seq = source.sendCommand({kind: "move", forward: 1, strafe: 0, facing: 0});
+          function frame() {
+            const projection = source.latestProjection();
+            const body = source.shown().ownBody;
+            if (projection.acknowledgedSequence >= seq) {
+              reject(new Error("The zone answered before local movement became visible"));
+            } else if (body && Math.hypot(body[0] - start[0], body[2] - start[1]) > 1) {
+              resolve({sequence: seq, acknowledged: projection.acknowledgedSequence,
+                       displacement: Math.hypot(body[0] - start[0], body[2] - start[1])});
+            } else {
+              requestAnimationFrame(frame);
+            }
+          }
+          requestAnimationFrame(frame);
+        })""")
+        page.evaluate("""() => {
+          window.__uplinkDelayMs = 0;
+          window.__valeDebug.worldSource().sendCommand({kind: "move", forward: 0, strafe: 0, facing: 0});
+        }""")
+        self.wait_for(page, """seq => {
+          const source = window.__valeDebug.worldSource();
+          const projection = source.latestProjection();
+          const body = source.shown().ownBody;
+          const self = projection.units.find("player", projection.viewerId);
+          return body && projection.acknowledgedSequence > seq &&
+            Math.hypot(body[0] - projection.units.x(self), body[2] - projection.units.z(self)) <= 1;
+        }""", evidence["sequence"])
+        self.evidence["movementBeforeAcknowledgement"] = evidence
+
     def test_two_pages_share_one_zone_host(self):
         runner = self.open_player("runner")
         watcher = self.open_player("watcher")

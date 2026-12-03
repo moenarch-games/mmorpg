@@ -20,6 +20,7 @@ use std::{
 use mmorpg_client_model::{
     impact::{ImpactKind, impact_cues},
     interpolation::{Pose, SnapshotHistory},
+    prediction::OwnBodyPose,
 };
 use mmorpg_core::{
     ClassChoice, CreatureId, EntityKind, EntityRef, EntitySnapshot, NpcId, ZoneSnapshot,
@@ -411,7 +412,7 @@ impl Units {
     pub fn interpolate(&mut self, elapsed_ticks: f64, own_body: &[f64]) -> Result<(), String> {
         let own = match own_body.len() {
             0 => None,
-            7 => Some(own_body),
+            7 => OwnBodyPose::from_components(own_body),
             _ => return Err("the own body must be seven numbers".into()),
         };
         let sample = self
@@ -424,9 +425,8 @@ impl Units {
             let mut record = record.clone();
             let (position, facing) = match own {
                 Some(own) if record.kind == EntityKind::Player && record.id == self.player_id => {
-                    record.velocity = [own[4], own[5], own[6]]
-                        .map(|value| value.round().clamp(-128., 127.) as i8);
-                    ([own[0], own[1], own[2]], own[3])
+                    record.velocity = own.velocity;
+                    (own.pose.position, own.pose.facing)
                 }
                 _ => (pose.position, pose.facing),
             };

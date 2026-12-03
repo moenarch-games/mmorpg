@@ -7,14 +7,24 @@ use game_server::{
     BrowserRoutePrefix, MatchId, ReconnectToken, SnapshotFrame, SnapshotReassembler, WELCOME_BYTES,
     Welcome,
 };
+use mmorpg_client_model::{
+    interpolation::Pose,
+    prediction::{OwnBodyPose, PredictedMovement},
+};
 use mmorpg_core::{
     CharacterId, ClassChoice, EntityKind, EntityRef, TICK_HZ, TransferId, ZoneCommand, ZoneId,
     ZoneSnapshot,
 };
 use mmorpg_protocol::{RedirectNotice, SnapshotDecoder};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{collections::BTreeSet, error::Error, fmt, path::Path, time::Duration};
-use tokio::sync::Mutex;
+use std::{
+    collections::BTreeSet,
+    error::Error,
+    fmt,
+    path::Path,
+    time::{Duration, Instant},
+};
+use tokio::sync::{Mutex, watch};
 use url::Url;
 use wtransport::{
     ClientConfig, Connection, Endpoint, VarInt,
@@ -216,9 +226,94 @@ pub struct ClientSession {
     followed: Option<TransferId>,
     /// The route service this session resolves its character through (#1356).
     directory: Option<RouteDirectory>,
+    prediction: Option<MovementPrediction>,
+}
+
+/// Two successive locally simulated poses for presentation between prediction ticks.
+#[derive(Clone, Copy, Debug)]
+pub struct PredictedBody {
+    previous: [f64; 3],
+    current: Pose,
+    at: Instant,
+}
+
+impl PredictedBody {
+    #[must_use]
+    pub fn sample(self, now: Instant) -> OwnBodyPose {
+        let fraction =
+            (now.saturating_duration_since(self.at).as_secs_f64() * f64::from(TICK_HZ)).min(1.0);
+        let speed = std::array::from_fn::<_, 3, _>(|axis| {
+            self.current.position[axis] - self.previous[axis]
+        });
+        let position = std::array::from_fn(|axis| self.previous[axis] + speed[axis] * fraction);
+        OwnBodyPose::new(
+            Pose {
+                position,
+                ..self.current
+            },
+            speed,
+        )
+    }
+}
+
+struct MovementPrediction {
+    model: PredictedMovement,
+    body: watch::Sender<Option<PredictedBody>>,
 }
 
 impl ClientSession {
+    pub(crate) fn reset_prediction(&mut self) {
+        self.prediction = None;
+    }
+
+    /// Only content verified by this connection may provide collision for the own-body view.
+    pub(crate) fn reconcile_prediction(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+    ) -> Result<Option<watch::Receiver<Option<PredictedBody>>>, mmorpg_core::ZoneError> {
+        if snapshot.viewer.dead {
+            self.reset_prediction();
+            return Ok(None);
+        }
+        if self.prediction.is_none() {
+            let content = mmorpg_core::content_for_zone(snapshot.zone_id);
+            if content.revision() != snapshot.content_revision {
+                return Ok(None);
+            }
+            self.prediction = Some(MovementPrediction {
+                model: PredictedMovement::new(snapshot.zone_id, content)?,
+                body: watch::channel(None).0,
+            });
+        }
+        let Some(prediction) = &mut self.prediction else {
+            return Ok(None);
+        };
+        prediction.model.reconcile_snapshot(snapshot)?;
+        Ok(Some(prediction.body.subscribe()))
+    }
+
+    pub(crate) fn step_prediction(&mut self) -> Result<(), mmorpg_core::ZoneError> {
+        if let Some(prediction) = &mut self.prediction {
+            prediction.model.step()?;
+            if let Some((position, facing)) = prediction.model.position() {
+                let position = position.map(f64::from);
+                let previous = prediction
+                    .body
+                    .borrow()
+                    .map_or(position, |body| body.current.position);
+                prediction.body.send_replace(Some(PredictedBody {
+                    previous,
+                    current: Pose {
+                        position,
+                        facing: f64::from(facing),
+                    },
+                    at: Instant::now(),
+                }));
+            }
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn is_peer_session(&self) -> bool {
         self.rtc.is_some()
@@ -296,6 +391,7 @@ impl ClientSession {
             character: None,
             followed: None,
             directory: None,
+            prediction: None,
         })
     }
 
@@ -345,6 +441,7 @@ impl ClientSession {
                 character: None,
                 followed: None,
                 directory: None,
+                prediction: None,
             })
         })
         .await
@@ -1101,6 +1198,12 @@ impl ClientSession {
                 .map_err(SessionError::Send)?;
         }
         self.sequence = sequence;
+        if let Some(prediction) = &mut self.prediction {
+            prediction
+                .model
+                .sent(sequence, command)
+                .map_err(|error| SessionError::InvalidData(error.into()))?;
+        }
         Ok(())
     }
 

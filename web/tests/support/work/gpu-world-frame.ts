@@ -14,10 +14,12 @@ import { playerEntity, testSnapshot } from "../snapshots";
 export const PROJECTIONS = 8;
 
 /** A renderer that draws nothing: the page's side of the boundary is what is counted. */
-function renderer(): Renderer {
+function renderer(recordOwnBody: (length: number) => void): Renderer {
   return {
     preview: () => undefined, previewState: () => 2,
-    push: () => false, reset: () => undefined, leave: () => undefined, frame: () => 2, setReducedMotion: () => undefined, setHeadwear: () => undefined,
+    push: () => false, reset: () => undefined, leave: () => undefined,
+    frame: (...args: Parameters<Renderer["frame"]>) => { recordOwnBody(args[7].length); return 2; },
+    setReducedMotion: () => undefined, setHeadwear: () => undefined,
     setGraphicsQuality: () => undefined,
     setInteraction: () => undefined, pick: () => undefined, report: () => "{}", loseDevice: () => undefined, stop: () => undefined, free: () => undefined,
   } as unknown as Renderer;
@@ -43,8 +45,13 @@ const MODULE: GpuModule = {
  */
 export function gpuWorldFrames(frames: number): {
   previewUpdates: number; largestFrameModuleCalls: number; largestProjectionEncodes: number; largestFrameUnitDraws: number; fewestFrameUnits: number;
+  largestFrameOwnBodyScalars: number;
 } {
-  const world = new GpuWorld(MODULE, renderer(), {} as HTMLCanvasElement, "/");
+  let largestFrameOwnBodyScalars = 0;
+  const world = new GpuWorld(MODULE, renderer((length) => {
+    largestFrameOwnBodyScalars = Math.max(largestFrameOwnBodyScalars, length);
+  }), {} as HTMLCanvasElement, "/");
+  const ownBody = new Float64Array([0, 90, 0, 0, 0, 0, 0]);
   const before = gpuWorldWork().previewUpdates;
   for (let frame = 0; frame < frames; frame++) {
     world.preview("unchanged picker", () => [0, 1, [], undefined, 0, 48, 0, 1, -3, 0, 1, 0]);
@@ -67,19 +74,20 @@ export function gpuWorldFrames(frames: number): {
       const callsBefore = gpuWorldWork().moduleCalls;
       world.push(projection);
       world.setInteraction(false, null);
-      const presented = units.frame(interpolated(frame / frames), projection, {
+      ownBody[0] = tick * 10 + frame;
+      const presented = units.frame(interpolated(frame / frames, ownBody), projection, {
         seconds: (tick + frame / frames) / 60, dt: 1 / (60 * frames), reducedMotion: false, barYaw: 0, look: LOOK, standOnly: true,
       });
       units.takeAudio();
       largestFrameUnitDraws = Math.max(largestFrameUnitDraws, presented.nodes.length + presented.imported.length + presented.platforms.length + presented.effects.length);
       fewestFrameUnits = Math.min(fewestFrameUnits, presented.units.length);
-      world.frame([0, 2, -6], [0, 1, 0], 50);
+      world.frame([0, 2, -6], [0, 1, 0], 50, ownBody);
       largestFrameModuleCalls = Math.max(largestFrameModuleCalls, gpuWorldWork().moduleCalls - callsBefore);
     }
     largestProjectionEncodes = Math.max(largestProjectionEncodes, gpuWorldWork().encodes - encodesBefore);
   }
   units.dispose();
-  return { previewUpdates, largestFrameModuleCalls, largestProjectionEncodes, largestFrameUnitDraws, fewestFrameUnits };
+  return { previewUpdates, largestFrameModuleCalls, largestProjectionEncodes, largestFrameUnitDraws, fewestFrameUnits, largestFrameOwnBodyScalars };
 }
 
 /** The viewer's look: the presenter would dress it, were it drawing. */

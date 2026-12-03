@@ -83,6 +83,7 @@ use crate::{ClientError, camera::CameraView};
 use mmorpg_client_model::{
     impact::impact_cues,
     interpolation::{Pose, SnapshotHistory},
+    prediction::OwnBodyPose,
 };
 use mmorpg_core::{EntityRef, EntitySnapshot, TICK_HZ, ZoneContent, ZoneSnapshot};
 use mmorpg_presentation::geometry::{metres_f32, metres_of, position_f32};
@@ -139,6 +140,7 @@ pub struct Presentation {
     content: Arc<ZoneContent>,
     /// Received projections, sampled 2 ticks behind the newest (`mmorpg-client-model`, #1058).
     history: SnapshotHistory<ZoneSnapshot>,
+    predicted_body: Option<OwnBodyPose>,
     latest_received: Instant,
     picked_draws: Vec<(EntityRef, crate::world::SceneDraw)>,
     /// Shared procedural units, poses, spell visuals and imported-model clip choice (#184).
@@ -248,6 +250,7 @@ impl Presentation {
             scenery,
             content,
             history: SnapshotHistory::default(),
+            predicted_body: None,
             latest_received: now,
             picked_draws: Vec::new(),
             units_presenter,
@@ -470,6 +473,7 @@ impl Presentation {
         self.lowering = crate::world::Lowering::default();
         self.last_draw = now;
         self.history.reset();
+        self.predicted_body = None;
         self.latest_received = now;
     }
 
@@ -531,6 +535,11 @@ impl Presentation {
         self.history.latest()
     }
 
+    /// Overrides only the local viewer's presented movement between authoritative projections.
+    pub fn set_predicted_body(&mut self, body: Option<OwnBodyPose>) {
+        self.predicted_body = body;
+    }
+
     /// The units drawn now, sampled 2 ticks behind the newest projection and closing the gap
     /// while it stalls (`mmorpg-client-model`'s [`SnapshotHistory::sample`], #1058); packet
     /// loss holds the latest pose.
@@ -550,11 +559,20 @@ impl Presentation {
             .iter()
             .zip(&poses)
             .map(|(record, pose)| {
+                let mut record = record.clone();
+                let pose = if record.entity() == EntityRef::Player(self.player_id)
+                    && let Some(body) = &self.predicted_body
+                {
+                    record.velocity = body.velocity;
+                    &body.pose
+                } else {
+                    pose
+                };
                 (
                     record.entity(),
                     UnitPose {
                         pose: self.placed(pose),
-                        record: record.clone(),
+                        record,
                     },
                 )
             })

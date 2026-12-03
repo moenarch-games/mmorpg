@@ -1253,6 +1253,22 @@
       ]
     },
     {
+      "id": "own-movement-prediction",
+      "description": "Hosted client movement (#1508): reconcile the own Greyhaven body and run one fresh tick with the shared movement and physics rules.",
+      "dimensions": { "pending_ticks": { "description": "ticks of local movement with the intent still awaiting acknowledgement" } },
+      "scalePoints": [{ "pending_ticks": 3 }, { "pending_ticks": 6 }, { "pending_ticks": 9 }, { "pending_ticks": 180 }],
+      "metrics": [
+        {
+          "name": "physics_ticks",
+          "unit": "ticks",
+          "signal": "operation-count",
+          "notes": "One fresh local tick plus the actual reconciliation replay, bounded by mmorpg-client-model's MAX_REPLAY_TICKS.",
+          "budget": { "max": 121 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "linear" }]
+        }
+      ]
+    },
+    {
       "id": "client-interpolate",
       "description": "Snapshot interpolation both clients draw units with (#1058, mmorpg-client-model's SnapshotHistory, measured through the browser's mmorpg-wasm adapter): one frame sampled 2 ticks behind the newest projection walks the two bracketing projections once.",
       "dimensions": { "entities": { "description": "projected units, the viewer included" } },
@@ -1936,6 +1952,13 @@
           "signal": "operation-count",
           "notes": "Complete projections encoded for the module while one projection was shown.",
           "budget": { "max": 1 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
+        {
+          "name": "largest_frame_own_body_scalars",
+          "unit": "values",
+          "signal": "operation-count",
+          "notes": "The predicted viewer pose and velocity cross with the camera, with no separate call.",
           "growth": [{ "dimension": "frames", "bound": "constant" }]
         },
         {

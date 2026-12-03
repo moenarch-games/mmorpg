@@ -1,7 +1,7 @@
 //! Owns network progress, bounded resume, input delivery and shutdown for a window.
 use crate::{
     ClientError,
-    network::{ClientSession, SessionError},
+    network::{ClientSession, PredictedBody, SessionError},
 };
 use mmorpg_client_model::outbox::{
     MovementCommands, MovementInput, MovementOutbox, RESEND_INTERVAL_MS,
@@ -134,6 +134,7 @@ pub enum NetworkUpdate {
         connection_epoch: u32,
         snapshot: Arc<ZoneSnapshot>,
         refusal: Option<RefusalReceipt>,
+        own_body: Option<watch::Receiver<Option<PredictedBody>>>,
     },
     /// Pre-entry connection failure: character selection retains a live retry consumer.
     Failed(String),
@@ -582,6 +583,9 @@ async fn run_connected_session(
     let mut characters_open = true;
     let mut heartbeat = tokio::time::interval(RESEND_INTERVAL);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut prediction_clock =
+        tokio::time::interval(Duration::from_secs(1) / u32::from(mmorpg_core::TICK_HZ));
+    prediction_clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut outbox = Outbox::new(*input.borrow_and_update(), Instant::now());
     outbox.class_confirmed = session.has_durable_character();
     outbox.set_look(
@@ -669,6 +673,10 @@ async fn run_connected_session(
                 // The owning window has closed; it also requests shutdown.
                 Err(_) => { session.release_character().await?; return Ok(()); },
             },
+            _ = prediction_clock.tick() => {
+                session.step_prediction()?;
+                None
+            },
             snapshot = session.receive_snapshot() => match snapshot {
                 Ok(snapshot) => {
                     if last_tick.is_none_or(|tick| snapshot.tick > tick) {
@@ -683,7 +691,7 @@ async fn run_connected_session(
                         outbox.observe(&snapshot);
                         last_tick = Some(snapshot.tick);
                         last_snapshot = Instant::now();
-                        publish(updates, &session, snapshot);
+                        publish(updates, &mut session, snapshot)?;
                     }
                     None
                 }
@@ -691,6 +699,7 @@ async fn run_connected_session(
             },
         };
         if let Some(SessionError::Redirected(notice)) = &failure {
+            session.reset_prediction();
             updates.send_replace(NetworkUpdate::Travelling(notice.destination));
             tokio::select! {
                 biased;
@@ -716,6 +725,7 @@ async fn run_connected_session(
                 return Err(error.into());
             }
             updates.send_replace(NetworkUpdate::Reconnecting);
+            session.reset_prediction();
             let resumed = tokio::select! {
                 biased;
                 _ = &mut shutdown => { session.release_character().await?; return Ok(()); },
@@ -750,7 +760,7 @@ async fn run_connected_session(
             outbox.observe(&snapshot);
             last_tick = Some(snapshot.tick);
             last_snapshot = Instant::now();
-            publish(updates, &session, snapshot);
+            publish(updates, &mut session, snapshot)?;
             // Read only the current input after recovery; no buffered commands.
             outbox.resume(*input.borrow_and_update());
             heartbeat.reset();
@@ -760,10 +770,11 @@ async fn run_connected_session(
 
 fn publish(
     updates: &watch::Sender<NetworkUpdate>,
-    session: &ClientSession,
+    session: &mut ClientSession,
     snapshot: ZoneSnapshot,
-) {
+) -> Result<(), mmorpg_core::ZoneError> {
     let connection_epoch = session.connection_epoch();
+    let own_body = session.reconcile_prediction(&snapshot)?;
     let refusal = snapshot
         .events
         .iter()
@@ -792,7 +803,9 @@ fn publish(
         connection_epoch,
         snapshot: Arc::new(snapshot),
         refusal,
+        own_body,
     });
+    Ok(())
 }
 
 #[cfg(test)]

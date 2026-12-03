@@ -101,12 +101,16 @@ The native/browser producers must agree on the new protocol ID.
 
 ## Arena netcode trial (#680, Atlas 5.9.i680)
 
-Three options a tester compares in an arena match; nothing is assumed to win and the owner picks
-what stays.
+The owner selected **predicted movement** for normal native and browser hosted play, including
+arena matches (#1508, Atlas 5.9.i680-4). The host resolves hit eligibility, impact, dodge, parry
+and clash on its present timeline. The existing bounded combo-input grace still resolves on
+arrival, and the local wind-up remains reversible until the zone replies.
+
+Practice offers three comparisons.
 
 1. **Baseline:** zone authority, every unit drawn 2 ticks (33 ms) behind the newest projection,
-   the own body included (today's online path; 67 ms before #1058).
-2. **Predicted movement** (per client): `mmorpg_client_model::prediction::PredictedMovement`
+   the own body included.
+2. **Predicted movement** (production default): `mmorpg_client_model::prediction::PredictedMovement`
    moves the own body at once with `mmorpg_core::MovementPredictor`, a private zone over the same
    content holding only that body, so it is the zone's own movement and physics. It keeps every
    sent command until a projection acknowledges it; the first acknowledgement dates the command
@@ -125,15 +129,13 @@ what stays.
    cover; eligibility, damage and deaths stay in the present. **Clashes are never rewound**: a
    clash compares two swings launched from different views of the past, so it reads the
    present. The position history is canonical (`RewindFrame`s for the last cap of ticks), so a
-   restored zone rewinds exactly like the original (`cargo test -p mmorpg-core --test
-   hit_rewind`). A command without an observation counts as on time (interpolation only).
+   restored zone rewinds exactly like the original (`cargo test -p mmorpg-core --test combat hit_rewind::`). A command without an observation counts as on time (interpolation only).
 
 The cap is tuning: at 50 ms round trip a hit is rewound fully (3 + 4 ticks); from about 85 ms on
 the cap is reached. In the browser the Loadout's **Practice** route offers the option and a
-simulated round trip (see [BATTLE_ROYALE.md](BATTLE_ROYALE.md#netcode-trial-680)). A hosted
-Battle Royale match chooses rewind per match through its arena content
-(`battle_royale_core::arena::content_for`, host configuration `<id>:rewind`), and the browser's
-hosted source predicts the own body when the client picks option 2 or 3.
+simulated round trip (see [BATTLE_ROYALE.md](BATTLE_ROYALE.md#netcode-trial-680)). In hosted
+Battle Royale, a diagnostic host can opt a match into rewind with `<id>:rewind`. The ordinary
+hosted join UI has no netcode selector.
 
 ## Mode observations and continuation
 

@@ -33,6 +33,7 @@ export function gpuWorldWork(): Readonly<typeof work> {
 export type GpuWorldState = "empty" | "uploading" | "drawing" | "recovering" | "failed";
 
 const STATES: readonly GpuWorldState[] = ["empty", "uploading", "drawing", "recovering", "failed"];
+const NO_OWN_BODY = new Float64Array(0);
 
 /** How often the module is asked which unit art it wants (#1470): a cheap call, off the frame's path. */
 const ART_POLL_MS = 100;
@@ -305,10 +306,10 @@ export class GpuWorld {
     this.#npc = null;
   }
 
-  /** Sets the camera the next animation frame draws from (metres, degrees) and returns what the last one did. */
-  frame(eye: readonly [number, number, number], target: readonly [number, number, number], fieldOfViewDegrees: number): GpuWorldState {
+  /** Sets the next frame's camera and own-body pose and returns what the last frame did. */
+  frame(eye: readonly [number, number, number], target: readonly [number, number, number], fieldOfViewDegrees: number, ownBody: Float64Array | null = null): GpuWorldState {
     work.moduleCalls += 1;
-    return STATES[this.#renderer.frame(eye[0], eye[1], eye[2], target[0], target[1], target[2], fieldOfViewDegrees)] ?? "failed";
+    return STATES[this.#renderer.frame(eye[0], eye[1], eye[2], target[0], target[1], target[2], fieldOfViewDegrees, ownBody ?? NO_OWN_BODY)] ?? "failed";
   }
 
   setReducedMotion(reduced: boolean): void {

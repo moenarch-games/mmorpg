@@ -1,0 +1,68 @@
+import type { ProjectionView } from "../replication";
+
+/** The subset of the wasm `MovementPrediction` this source drives. */
+export type PredictionHandle = {
+  sent(sequence: number, command: Uint8Array): void;
+  step(): void;
+  acknowledge(tick: bigint, acknowledged: number): void;
+  reconcile(tick: bigint, x: number, y: number, z: number, vx: number, vy: number, vz: number, facing: number): void;
+  position(): Float32Array;
+  free(): void;
+};
+
+/**
+ * The predicted own body (#680) a source drives: commands as it sends them, `step()` and
+ * `record()` once per local tick, and every projection it receives, the newest restarting the
+ * prediction from the zone's own answer. `ownBody` puts the own body where the prediction stands,
+ * between its last two recorded ticks.
+ */
+export class OwnBodyPrediction {
+  readonly #handle: PredictionHandle;
+  #reconciled = false;
+  /** The predicted own body after the previous and the latest local tick: `[x, y, z, facing]`. */
+  #predicted: [Float32Array | null, Float32Array | null] = [null, null];
+  readonly #body = new Float64Array(7);
+
+  constructor(handle: PredictionHandle) { this.#handle = handle; }
+
+  /** `bytes` are the plain or observed zone command wire bytes sent under `sequence`. */
+  sent(sequence: number, bytes: Uint8Array): void { this.#handle.sent(sequence, bytes); }
+
+  /** One local tick of the prediction. */
+  step(): void { this.#handle.step(); }
+
+  /** Every projection received, in order: each acknowledges, the newest reconciles. */
+  receive(snapshots: readonly ProjectionView[]): void {
+    for (const snapshot of snapshots) { this.#handle.acknowledge(snapshot.tick, snapshot.acknowledgedSequence); }
+    const newest = snapshots.at(-1);
+    const own = newest ? newest.units.find("player", newest.viewerId) : -1;
+    if (!newest || own < 0) { return; }
+    const units = newest.units;
+    this.#handle.reconcile(newest.tick, units.x(own), units.y(own), units.z(own), units.vx(own), units.vy(own), units.vz(own), units.facing(own));
+    this.#reconciled = true;
+  }
+
+  /** Remembers where the prediction stands after this local tick, once it was reconciled. */
+  record(): void {
+    if (!this.#reconciled) { return; }
+    const position = this.#handle.position();
+    this.#predicted = [this.#predicted[1], position.length === 4 ? position : null];
+  }
+
+  /**
+   * The viewer's own body where the prediction puts it, `alpha` into the tick, as the unit
+   * presenter takes it (`[x, y, z, facing, vx, vy, vz]`, #1058); null before it reconciled.
+   */
+  ownBody(alpha: number): Float64Array | null {
+    const [previous, current] = this.#predicted;
+    if (!current) { return null; }
+    const from = previous ?? current;
+    const at = (axis: number) => from[axis]! + (current[axis]! - from[axis]!) * alpha;
+    const body = this.#body;
+    body[0] = at(0); body[1] = at(1); body[2] = at(2); body[3] = current[3]!;
+    for (let axis = 0; axis < 3; axis += 1) { body[4 + axis] = current[axis]! - from[axis]!; }
+    return body;
+  }
+
+  free(): void { this.#handle.free(); }
+}

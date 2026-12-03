@@ -115,12 +115,13 @@ def run(host_binary: Path):
         cleanup.callback(browser.close)
         pages = []
         errors = []
-        for _ in range(2):
+        for suffix in ("", "&netcode=baseline"):
             context = browser.new_context(viewport={"width": 1600, "height": 1000}, reduced_motion="no-preference")
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(url)
+            page.goto(url + suffix)
             expect(page.locator("#enter-world")).to_be_enabled(timeout=30_000)
+            expect(page.locator("#arena-netcode")).to_be_hidden()
             pages.append(page)
         first, second = pages
         first.locator("label:has(#arena-class-arcanist)").click()
@@ -132,6 +133,8 @@ def run(host_binary: Path):
         first.wait_for_function(f"{SOURCE}.latestProjection()?.viewer.classChoice?.classId === 'arcanist'")
         for page in pages:
             expect(page.locator("#arena-class-arcanist")).to_be_disabled()
+            page.wait_for_function(
+                f"{SOURCE}.predicted && {SOURCE}.hitRewind === false && {SOURCE}.shown().ownBody !== null")
         first.locator("#world").focus()
         first.keyboard.press("Tab")
         first.wait_for_function(f"{SOURCE}.latestProjection()?.viewer.target?.kind === 'player'")
