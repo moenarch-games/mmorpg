@@ -447,6 +447,7 @@ impl WorldRenderer {
                 "generation": status.generation,
                 "frames": status.frames,
                 "draws": status.draws,
+                "combatMarkDraws": status.combat_mark_draws,
                 "shadowDraws": status.shadow_draws,
                 "triangles": status.triangles,
                 "shadowTriangles": status.shadow_triangles,

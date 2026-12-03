@@ -989,6 +989,16 @@ impl World {
         dispatch!(self, &mut self.worlds, world => world.set_terrain(id, terrain));
     }
 
+    /// One short-lived query window of authored terrain. Its preparation never evicts
+    /// the shared zone heightfield from the backend's retained terrain cache.
+    pub fn set_query_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
+        match &mut self.worlds {
+            Worlds::Engine(world) => world.set_query_terrain(id, terrain),
+            #[cfg(feature = "physics-ab")]
+            Worlds::Rapier(world) => world.set_terrain(id, terrain),
+        }
+    }
+
     /// The height (units) of the authored ground straight below or above `(x, z)`, if any.
     #[must_use]
     pub fn terrain_height(&self, x: i32, z: i32) -> Option<f32> {

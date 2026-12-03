@@ -550,41 +550,7 @@ impl ZoneSimulation {
         practice_only: bool,
     ) -> Result<Self, ZoneError> {
         let definition = content.definition();
-        let gravity = definition.gravity();
-        let mut world = World::new(Vec3i::new(gravity[0], gravity[1], gravity[2]));
-        let spawn = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
-        for collider in definition.colliders() {
-            if let Some(mesh) = definition
-                .static_meshes()
-                .iter()
-                .find(|mesh| mesh.id == collider.id)
-            {
-                world
-                    .add_body(RigidBody::static_mesh(mesh).map_err(physics_error)?)
-                    .map_err(physics_error)?;
-                continue;
-            }
-            // The flat ground the spawn grid stands on is a floor half-space at y = 0 (#271).
-            if is_ground(collider, spawn) {
-                let id = crate::physics::BodyId(u64::from(collider.id));
-                world
-                    .add_body(RigidBody::floor(id, 0))
-                    .map_err(physics_error)?;
-                // Authored hills rise from the flat ground under the same identity (#159).
-                if let Some(terrain) = definition.terrain() {
-                    world.set_terrain(id, terrain.clone());
-                }
-                continue;
-            }
-            let id = crate::physics::BodyId(u64::from(collider.id));
-            let (position, half) = (vector(collider.position), vector(collider.half_extents));
-            // A rock (#49) collides as its authored convex proxy inside its box.
-            let body = match content.rock(collider.id) {
-                Some(shape) => RigidBody::rock(id, position, half, shape),
-                None => RigidBody::fixed(id, position, half),
-            };
-            world.add_body(body).map_err(physics_error)?;
-        }
+        let mut world = authored_collision(&content)?;
         for body in world_limit_bodies() {
             world.add_body(body).map_err(physics_error)?;
         }
@@ -1789,6 +1755,50 @@ pub(crate) fn physics_error(error: crate::physics::PhysicsError) -> ZoneError {
     ZoneError::new(error.to_string())
 }
 
+fn authored_collision(content: &ZoneContent) -> Result<World, ZoneError> {
+    let definition = content.definition();
+    let mut world = World::new(vector(definition.gravity()));
+    let spawn = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
+    for collider in definition.colliders() {
+        let meshes = definition.static_meshes();
+        let body = if meshes
+            .binary_search_by_key(&collider.id, |mesh| mesh.id)
+            .is_err()
+            && is_ground(collider, spawn)
+        {
+            let id = crate::physics::BodyId(u64::from(collider.id));
+            world
+                .add_body(RigidBody::floor(id, 0))
+                .map_err(physics_error)?;
+            if let Some(terrain) = definition.terrain() {
+                world.set_terrain(id, terrain.clone());
+            }
+            continue;
+        } else {
+            authored_collider(content, collider)?
+        };
+        world.add_body(body).map_err(physics_error)?;
+    }
+    Ok(world)
+}
+
+/// A fixed authored body in the same shape used by the zone.
+pub fn authored_collider(
+    content: &ZoneContent,
+    collider: &crate::StaticCollider,
+) -> Result<RigidBody, ZoneError> {
+    let meshes = content.definition().static_meshes();
+    if let Ok(index) = meshes.binary_search_by_key(&collider.id, |mesh| mesh.id) {
+        return RigidBody::static_mesh(&meshes[index]).map_err(physics_error);
+    }
+    let id = crate::physics::BodyId(u64::from(collider.id));
+    let (position, half) = (vector(collider.position), vector(collider.half_extents));
+    Ok(match content.rock(collider.id) {
+        Some(shape) => RigidBody::rock(id, position, half, shape),
+        None => RigidBody::fixed(id, position, half),
+    })
+}
+
 /// Whether `collider` is the flat ground the spawn grid stands on (feet at `spawn`): its top at
 /// y = 0 under the spawn. It becomes the floor half-space, and the terrain shares its ID.
 fn is_ground(collider: &crate::StaticCollider, spawn: [i32; 3]) -> bool {
@@ -1797,16 +1807,22 @@ fn is_ground(collider: &crate::StaticCollider, spawn: [i32; 3]) -> bool {
     y + hy == 0 && (x - spawn[0]).abs() <= hx && (z - spawn[2]).abs() <= hz
 }
 
-impl ZoneSimulation {
-    /// The ground's body (#57): the floor half-space and the terrain rising from it.
-    pub(crate) fn ground_body(&self) -> Option<crate::physics::BodyId> {
-        let definition = self.content.definition();
-        let spawn = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
-        definition
-            .colliders()
+impl ZoneDefinition {
+    /// The floor under the spawn grid, which also identifies the authored heightfield.
+    #[must_use]
+    pub fn authored_floor(&self) -> Option<crate::physics::BodyId> {
+        let spawn = self.spawn_grid().feet(0).unwrap_or([0; 3]);
+        self.colliders()
             .iter()
             .find(|collider| is_ground(collider, spawn))
             .map(|collider| crate::physics::BodyId(u64::from(collider.id)))
+    }
+}
+
+impl ZoneSimulation {
+    /// The ground's body (#57): the floor half-space and the terrain rising from it.
+    pub(crate) fn ground_body(&self) -> Option<crate::physics::BodyId> {
+        self.content.definition().authored_floor()
     }
 }
 

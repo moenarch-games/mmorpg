@@ -1670,6 +1670,7 @@ export class WorldView {
   #pushProjection(units: SharedUnits, projection: ProjectionView): void {
     const ingested = ingestedProjection(projection);
     if (ingested && this.#units) {
+      units.setCombatMarks(!this.#gpuDrawn);
       units.push(ingested, this.#seconds, presentedCombat(projection));
       this.#units.pushed = projection;
       if (this.#gpuDrawn) { this.#pushToGpu(projection); }
