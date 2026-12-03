@@ -1344,6 +1344,14 @@
           "notes": "Action-bar projection decodes (#1091) over warm hud frames showing one projection: the class HUD hands the module each projection once (ActionBarCache).",
           "budget": { "max": 1 },
           "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
+        {
+          "name": "largest_scene_light_reply",
+          "unit": "bytes",
+          "signal": "operation-count",
+          "notes": "The sceneLight crossing returns one fixed-size Float32Array per lighting bind, including regional fog and light colours (#1299).",
+          "budget": { "max": 108 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
         }
       ]
     },

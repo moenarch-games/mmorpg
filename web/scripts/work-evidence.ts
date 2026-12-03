@@ -35,7 +35,7 @@ const { greyhavenScenery, warmSceneryFrames } = await import("../tests/support/w
 const { staticBatchView } = await import("../tests/support/work/static-batch-views");
 const { sceneryDecodeWork } = await import("../tests/support/work/scenery-decode");
 const { largestFrameCascadeRedraws, largestFrameKitShadowCasterExtraPercent, unitShadowTrianglePercent } = await import("../tests/support/work/sun-shadow-casters");
-const { warmActionBar, warmWorldFrames } = await import("../tests/support/work/world-frame");
+const { largestSceneLightReply, warmActionBar, warmWorldFrames } = await import("../tests/support/work/world-frame");
 
 type Point = Record<string, number>;
 type Measure = (point: Point) => Record<string, number> | Promise<Record<string, number>>;
@@ -60,6 +60,7 @@ const MEASUREMENTS: Record<string, Measure> = {
       panel_renders: panelRenders,
       root_rebuilds: rootRebuilds,
       action_bar_decodes: warmActionBar(frames).bar.decodes,
+      largest_scene_light_reply: largestSceneLightReply(frames),
     };
   },
   "scenery-frame": (point) => {

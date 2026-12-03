@@ -37,7 +37,7 @@ import { loadWasm, wasm } from "../wasm";
 
 /** The shared lighting constants (`mmorpg_presentation::lighting`), read from the module once it loaded. */
 export type LightingTables = {
-  noonElevationDegrees: number; moonLagHours: number; moonLux: number; moonColor: Vec3; bounceColor: Vec3;
+  noonElevationDegrees: number; moonLagHours: number;
   /** Aerial perspective (#526): contrast falls to 5 % here; the per-metre coefficients below redden distance least. */
   fogVisibilityMetres: number; fogExtinction: Vec3; fogInscattering: Vec3;
 };
@@ -105,15 +105,20 @@ const METALLIC = 0.02;
  * canvas is then transparent where nothing is drawn, so the CSS sky shows.
  */
 type SceneLight = {
-  elevation: number; ev100: number; transmission: number; environmentIntensity: number; bounceNits: number; sunShadows: boolean;
-  sunlight: Vec3; ambientColor: Vec3; ambientNits: number;
+  ev100: number; transmission: number; environmentIntensity: number; bounceNits: number; sunShadows: boolean;
+  ambientNits: number; sunLux: number; moonLux: number; fogDensity: number;
+  sunlight: Vec3; ambientColor: Vec3; sunColor: Vec3; moonColor: Vec3; bounceColor: Vec3; fogColor: Vec3;
 };
 
-function sceneLight(toSunUp: number, interior: number, sky: boolean): SceneLight {
-  const v = wasm.sceneLight(toSunUp, interior, sky, RAW_SUNLIGHT);
+function sceneLight(toSunUp: number, frame: LightingFrame): SceneLight {
+  const { hour, interior, sky, viewer } = frame;
+  const v = wasm.sceneLight(toSunUp, interior, sky, RAW_SUNLIGHT, hour, viewer?.[0], viewer?.[1]);
+  // The wasm binding returns adjacent RGB triples after the scalar fields.
+  const rgb = (at: number): Vec3 => [v[at]!, v[at + 1]!, v[at + 2]!];
   return {
-    elevation: v[0]!, ev100: v[1]!, transmission: v[2]!, environmentIntensity: v[3]!, bounceNits: v[4]!, sunShadows: v[5] === 1,
-    sunlight: [v[6]!, v[7]!, v[8]!], ambientColor: [v[9]!, v[10]!, v[11]!], ambientNits: v[12]!,
+    ev100: v[0]!, transmission: v[1]!, environmentIntensity: v[2]!, bounceNits: v[3]!, sunShadows: v[4] === 1,
+    ambientNits: v[5]!, sunLux: v[6]!, moonLux: v[7]!, fogDensity: v[8]!,
+    sunlight: rgb(9), ambientColor: rgb(12), sunColor: rgb(15), moonColor: rgb(18), bounceColor: rgb(21), fogColor: rgb(24),
   };
 }
 
@@ -182,7 +187,11 @@ export function litObject<T extends THREE.Object3D>(root: T): T {
  * (the selection stage), the fog colour (`#rrggbb`, null for none) and the point lights.
  */
 /** `seconds`: the presentation clock water ripples move with (#1342, three-lighting `Lighting.time`); 0 when omitted. */
-export type LightingFrame = { hour: number; sky: boolean; interior: number; fog: string | null; pointLights: Float32Array | null; seconds?: number };
+export type LightingFrame = {
+  hour: number; sky: boolean; interior: number; fog: boolean; pointLights: Float32Array | null; seconds?: number;
+  /** Projected player's X and Z in metres, absent on the character stage and in the arena. */
+  viewer: readonly [number, number] | null;
+};
 
 const negate = ([x, y, z]: Vec3): Vec3 => [-x, -y, -z];
 
@@ -305,7 +314,7 @@ export class GreyhavenLighting {
     const { hour, fog, pointLights } = frame;
     const shared = lightingTables();
     const sun = dayCycle.toSun(hour);
-    const light = sceneLight(sun[1], frame.interior, frame.sky);
+    const light = sceneLight(sun[1], frame);
     const { transmission } = light;
     lighting.ev100 = light.ev100;
     lighting.time = frame.seconds ?? 0;
@@ -315,30 +324,31 @@ export class GreyhavenLighting {
       lighting.sky = { ...DEFAULT_SKY, environmentIntensity: light.environmentIntensity };
       lighting.clearColor = [0, 0, 0];
       lighting.clearAlpha = 1;
-      lighting.sun = { direction: negate(sun), color: [1, 1, 1], illuminance: RAW_SUNLIGHT * transmission, shadows };
+      lighting.sun = { direction: negate(sun), color: light.sunColor, illuminance: light.sunLux * transmission, shadows };
       if (shadows) { this.#sunShadow = negate(sun); }
-      lighting.moon = { direction: negate(dayCycle.toMoon(hour)), color: shared.moonColor, illuminance: shared.moonLux * transmission };
+      lighting.moon = { direction: negate(dayCycle.toMoon(hour)), color: light.moonColor, illuminance: light.moonLux * transmission };
       // The sky's environment light is the ambient light, plus the sunlit ground's bounce by day.
-      lighting.ambient = { color: shared.bounceColor, brightness: light.bounceNits };
+      lighting.ambient = { color: light.bounceColor, brightness: light.bounceNits };
     } else {
       lighting.sky = null;
       lighting.moon = null;
       lighting.clearAlpha = 0;
       const lux = Math.max(...light.sunlight);
       // One directional light: the sun while it outshines the moon, then the moon.
-      if (lux > shared.moonLux) {
+      if (lux > light.moonLux) {
         lighting.sun = { direction: negate(sun), color: light.sunlight.map((channel) => channel / lux) as unknown as Vec3, illuminance: lux * transmission, shadows };
         if (shadows) { this.#sunShadow = negate(sun); }
       } else {
         const moon = dayCycle.toMoon(hour);
-        lighting.sun = moon[1] > 0 ? { direction: negate(moon), color: shared.moonColor, illuminance: shared.moonLux * transmission, shadows: null } : null;
+        lighting.sun = moon[1] > 0 ? { direction: negate(moon), color: light.moonColor, illuminance: light.moonLux * transmission, shadows: null } : null;
       }
       lighting.ambient = { color: light.ambientColor, brightness: light.ambientNits };
     }
-    lighting.fog = fog === null ? null : {
-      color: [...linearRgb(fog), 1],
-      falloff: FogFalloff.atmospheric(shared.fogExtinction, shared.fogInscattering),
-    };
+    const scaleFog = ([r, g, b]: Vec3): Vec3 => [r * light.fogDensity, g * light.fogDensity, b * light.fogDensity];
+    lighting.fog = fog ? {
+      color: [linear(light.fogColor[0]), linear(light.fogColor[1]), linear(light.fogColor[2]), 1],
+      falloff: FogFalloff.atmospheric(scaleFog(shared.fogExtinction), scaleFog(shared.fogInscattering)),
+    } : null;
     const lights: PointLight[] = [];
     if (pointLights) {
       for (let index = 0; index + 8 <= pointLights.length; index += 8) {

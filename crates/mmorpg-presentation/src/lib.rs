@@ -393,6 +393,7 @@ impl SceneBuild {
                 self.groups.extend(cliffs::groups(scenery));
                 self.groups.append(&mut self.brook);
                 self.groups.extend(outpost_kit::fallbacks(scenery));
+                self.groups.extend(outpost_kit::west_lane_windows(scenery));
             }
             7 => {
                 let weights = if let Some((prefix, weights)) = self.seed.take() {
