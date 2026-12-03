@@ -3759,6 +3759,7 @@ version = "0.1.0"
 dependencies = [
  "mmorpg-character-wasm",
  "mmorpg-client",
+ "mmorpg-client-model",
  "mmorpg-core",
  "mmorpg-presentation",
  "mmorpg-protocol",

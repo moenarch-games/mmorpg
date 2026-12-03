@@ -135,6 +135,7 @@ pub enum NetworkUpdate {
         snapshot: Arc<ZoneSnapshot>,
         refusal: Option<RefusalReceipt>,
         own_body: Option<watch::Receiver<Option<PredictedBody>>>,
+        presented_combat: mmorpg_client_model::solo_combat::PresentedCombatEvents,
     },
     /// Pre-entry connection failure: character selection retains a live retry consumer.
     Failed(String),
@@ -774,7 +775,7 @@ fn publish(
     snapshot: ZoneSnapshot,
 ) -> Result<(), mmorpg_core::ZoneError> {
     let connection_epoch = session.connection_epoch();
-    let own_body = session.reconcile_prediction(&snapshot)?;
+    let prediction = session.reconcile_prediction(&snapshot)?;
     let refusal = snapshot
         .events
         .iter()
@@ -803,7 +804,8 @@ fn publish(
         connection_epoch,
         snapshot: Arc::new(snapshot),
         refusal,
-        own_body,
+        own_body: prediction.body,
+        presented_combat: prediction.presented,
     });
     Ok(())
 }

@@ -379,15 +379,7 @@ impl ZoneSimulation {
         );
         // The shared swing geometry: reach, arc (a body centred on the striker is always in
         // it) and the height band above the striker's feet.
-        if !sim_combat::swing::swing_covers(
-            feet,
-            sweep.centre,
-            centre,
-            half,
-            PLAYER_REACH_UNITS,
-            sweep.half_width,
-            sweep.height.band(),
-        ) {
+        if !sweep.covers(feet, centre, half) {
             return Ok(None);
         }
         let distance = xz_distance_squared([origin.x, origin.z], [centre.x, centre.z]);
@@ -417,6 +409,18 @@ pub(crate) struct Sweep {
 }
 
 impl Sweep {
+    pub(crate) fn covers(self, feet: Vec3i, centre: Vec3i, half: Vec3i) -> bool {
+        sim_combat::swing::swing_covers(
+            feet,
+            self.centre,
+            centre,
+            half,
+            PLAYER_REACH_UNITS,
+            self.half_width,
+            self.height.band(),
+        )
+    }
+
     /// The whole arc of a strike aimed at `aim` from `facing`.
     pub(crate) const fn full(facing: u16, aim: StrikeAim) -> Self {
         Self {

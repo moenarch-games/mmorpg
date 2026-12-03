@@ -262,11 +262,18 @@ impl WorldRenderer {
     /// Presents a projection the page's zone source decoded, as `mmorpg_protocol` encodes one.
     /// The first of a zone builds that zone's scene, which takes seconds; resolves to
     /// whether it did. Throws for content this build does not carry, leaving the world as it was.
-    pub fn push(&mut self, projection: &[u8]) -> Result<bool, JsValue> {
+    pub fn push(&mut self, projection: &[u8], events: Option<Vec<f64>>) -> Result<bool, JsValue> {
         let snapshot = mmorpg_protocol::decode_complete_snapshot(projection).map_err(js_error)?;
         let built = self
             .running
-            .with(|world, _| world.push(snapshot))
+            .with(|world, _| {
+                world.push(
+                    snapshot,
+                    mmorpg_client_model::solo_combat::PresentedCombatEvents::from_components(
+                        events.as_deref().unwrap_or_default(),
+                    ),
+                )
+            })
             .map_err(js_error)?;
         self.entered = true;
         Ok(built)
@@ -309,6 +316,12 @@ impl WorldRenderer {
     pub fn leave(&mut self) {
         self.entered = false;
         self.running.with(|world, _| world.leave());
+    }
+
+    /// Cosmetic feedback from the page's current local prediction.
+    #[wasm_bindgen(js_name = predictCombat)]
+    pub fn predict_combat(&mut self, values: &[f64]) {
+        self.running.with(|world, _| world.predict_combat(values));
     }
 
     /// The next animation frame's camera (metres, degrees) and optional predicted viewer pose.

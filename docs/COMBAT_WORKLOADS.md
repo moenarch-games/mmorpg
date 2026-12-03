@@ -347,3 +347,31 @@ export MMORPG_NATIVE_TRAINING_SNAPSHOT="$(mktemp)"
 cargo test -p mmorpg-client --test client --locked outpost_practice_keeps_the_native_session
 MMORPG_SMOKE_FRAME_DIR=artifacts/training-native cargo test -p mmorpg-client --lib --locked the_egui_interface_paints_over_the_native_world -- --ignored
 ```
+
+## Hosted solo sword feedback
+
+Combat prediction uses the client's existing movement state, one projected wolf, and at most
+one pending strike. It queries the same standing trace or timed arc slice the zone uses.
+The server rolls and resolves the actual outcome. The client's current health estimate stays above
+zero for a living creature, and the next ordered projection settles the estimate. The prediction
+makes no extra calls to the host and performs no server work on behalf of it.
+
+The deterministic `prediction_work` example emits the observations and contact queries under
+`own-movement-prediction`. To compare real input-to-contact timing, build the browser production
+bundle, then run each of these for `MMORPG_COMBAT_RTT_MS` set to 0, 50, 100 and 150. Repeat with
+`MMORPG_BASELINE_COMBAT=1` for authority-only feedback. Both paths use the same local UDP delay
+relay and an isolated Warden record near Greyhaven's ordinary Timber Wolf. Set `MMORPG_COMBAT_CASE` to `moving`, `miss`,
+`denied`, `stale` or `dodge` for the other outcomes. `MMORPG_COMBAT_DUPLICATE=1` repeats real snapshot datagrams inside
+the Chromium probe before it reconnects. Set `MMORPG_COMBAT_PROFILE=1` to include the existing browser frame profiler
+in the trace.
+
+```sh
+cargo test --locked -p mmorpg-client --test client solo_combat::ordinary_solo -- --ignored --nocapture
+MMORPG_SMOKE_RENDERER=webgl2 uv run --with playwright scripts/smoke-combat-prediction.py
+```
+
+The native trace prints the first local and confirmed impacts in milliseconds. The Chromium trace
+in `artifacts/solo-combat/` includes the local estimate, projection events, final HP and Rage,
+and the resumed identity. Compare like scenarios at the same added RTT and renderer. These measure
+one local feedback path with a little extra client work. The server still runs the same combat and
+publication steps.

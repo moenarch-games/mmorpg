@@ -52,6 +52,7 @@ export type OnlineZoneOptions = {
   activityProtocol?: ActivityProtocol;
   /** Builds the own-body prediction over the validated projection's zone content. */
   createPrediction?: (zoneId: number) => PredictionHandle;
+  soloCombat?: boolean;
   clock?: SessionClock;
   /**
    * The page presents zone `zoneId` and returns that zone's content revision (#145): on join, the
@@ -142,6 +143,7 @@ export class OnlineZoneSource implements WorldSource {
   readonly #connector: SessionConnector;
   readonly #clock: SessionClock;
   readonly #activityProtocol: ActivityProtocol | null;
+  readonly #soloCombat: boolean;
   readonly #createPrediction: OnlineZoneOptions["createPrediction"];
   readonly #predictionClock = new FixedTickClock();
   #prediction: OwnBodyPrediction | null = null;
@@ -183,6 +185,7 @@ export class OnlineZoneSource implements WorldSource {
     this.#clock = options.clock ?? browserClock;
     this.#activityProtocol = options.activityProtocol ?? null;
     this.#createPrediction = options.createPrediction;
+    this.#soloCombat = options.soloCombat === true;
   }
 
   join(character: JoinCharacter = DEFAULT_JOIN_CHARACTER): Promise<number> {
@@ -301,6 +304,10 @@ export class OnlineZoneSource implements WorldSource {
     try {
       await link.connection.control(wasm.encodePartyRequest({ kind: "hello", name }));
     } catch { /* Parties are simply unavailable without a service. */ }
+  }
+
+  combatOverlay(): Float64Array | undefined {
+    return this.#prediction?.combatOverlay();
   }
 
   latestProjection(): ProjectionView | null {
@@ -562,7 +569,7 @@ export class OnlineZoneSource implements WorldSource {
     if (this.#finished || snapshot.viewer.dead) {
       this.#resetPrediction();
     } else if (this.#phase.kind === "connected" && !this.#prediction && this.#createPrediction) {
-      this.#prediction = new OwnBodyPrediction(this.#createPrediction(snapshot.zoneId));
+      this.#prediction = new OwnBodyPrediction(this.#createPrediction(snapshot.zoneId), this.#soloCombat);
     }
     if (this.#finished) {
       // Retain the final projection for result presentation, with no more input or reconnects.

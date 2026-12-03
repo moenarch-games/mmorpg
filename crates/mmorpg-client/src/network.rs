@@ -16,7 +16,10 @@ use mmorpg_core::{
     ZoneSnapshot,
 };
 use mmorpg_protocol::{RedirectNotice, SnapshotDecoder};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use std::{
     collections::BTreeSet,
     error::Error,
@@ -230,9 +233,12 @@ pub struct ClientSession {
     prediction: Option<MovementPrediction>,
 }
 
+use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
+
 /// Two successive locally simulated poses for presentation between prediction ticks.
 #[derive(Clone, Copy, Debug)]
 pub struct PredictedBody {
+    pub combat: CombatOverlay,
     previous: [f64; 3],
     current: Pose,
     at: Instant,
@@ -262,6 +268,12 @@ struct MovementPrediction {
     body: watch::Sender<Option<PredictedBody>>,
 }
 
+#[derive(Default)]
+pub(crate) struct ReconciledPrediction {
+    pub body: Option<watch::Receiver<Option<PredictedBody>>>,
+    pub presented: PresentedCombatEvents,
+}
+
 impl ClientSession {
     pub(crate) fn reset_prediction(&mut self) {
         self.prediction = None;
@@ -271,26 +283,39 @@ impl ClientSession {
     pub(crate) fn reconcile_prediction(
         &mut self,
         snapshot: &ZoneSnapshot,
-    ) -> Result<Option<watch::Receiver<Option<PredictedBody>>>, mmorpg_core::ZoneError> {
+    ) -> Result<ReconciledPrediction, mmorpg_core::ZoneError> {
         if snapshot.viewer.dead {
             self.reset_prediction();
-            return Ok(None);
+            return Ok(ReconciledPrediction::default());
         }
         if self.prediction.is_none() {
             let content = mmorpg_core::content_for_zone(snapshot.zone_id);
             if content.revision() != snapshot.content_revision {
-                return Ok(None);
+                return Ok(ReconciledPrediction::default());
+            }
+            let mut model = PredictedMovement::new(snapshot.zone_id, Arc::clone(&content))?;
+            if std::env::var_os("MMORPG_BASELINE_COMBAT").is_none() {
+                model.enable_solo_combat(&content);
             }
             self.prediction = Some(MovementPrediction {
-                model: PredictedMovement::new(snapshot.zone_id, content)?,
+                model,
                 body: watch::channel(None).0,
             });
         }
         let Some(prediction) = &mut self.prediction else {
-            return Ok(None);
+            return Ok(ReconciledPrediction::default());
         };
         prediction.model.reconcile_snapshot(snapshot)?;
-        Ok(Some(prediction.body.subscribe()))
+        let presented = prediction.model.observe_combat(snapshot);
+        prediction.body.send_modify(|body| {
+            if let Some(body) = body {
+                body.combat = prediction.model.combat_overlay();
+            }
+        });
+        Ok(ReconciledPrediction {
+            body: Some(prediction.body.subscribe()),
+            presented,
+        })
     }
 
     pub(crate) fn step_prediction(&mut self) -> Result<(), mmorpg_core::ZoneError> {
@@ -303,6 +328,7 @@ impl ClientSession {
                     .borrow()
                     .map_or(position, |body| body.current.position);
                 prediction.body.send_replace(Some(PredictedBody {
+                    combat: prediction.model.combat_overlay(),
                     previous,
                     current: Pose {
                         position,

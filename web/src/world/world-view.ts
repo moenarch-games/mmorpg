@@ -1,3 +1,4 @@
+import { presentedCombat } from "./own-body-prediction";
 import * as THREE from "three";
 import type {
   Matrix4Values,
@@ -179,6 +180,7 @@ type FrameSelf = { focus: Vec3; x: number; feetY: number; z: number; facing: num
 
 /** One world frame's shared state (#1060): one object reused every frame; each stage fills what later stages read. */
 class WorldFrame {
+  combatOverlay: Float64Array | undefined;
   stopped = false;
   world!: ZoneWorld;
   input!: WorldInput;
@@ -1242,6 +1244,8 @@ export class WorldView {
       this.#units = { viewerId: projection.viewerId, units, pushed: null, residents: false, kitPlatforms: false, effectKits: false };
     }
     const units = this.#units.units;
+    const combat = source.combatOverlay?.();
+    frame.combatOverlay = combat;
     frame.units = units;
     if (!this.#units.kitPlatforms && this.#zone?.fortress?.drawn) {
       // The fortress kit's lifts (#591) replace the presenter's pillars once drawn.
@@ -1271,6 +1275,10 @@ export class WorldView {
     }
     // The join projection (and a paused source's) reaches the presenter without an advance.
     if (this.#units.pushed !== projection) { this.#pushProjection(units, projection); }
+    if (combat) {
+      units.predictCombat(combat, this.#seconds);
+      if (this.#gpuDrawn) { this.#gpu?.predictCombat(combat); }
+    }
     // The pushed projections' sound cues (#447); taken even while silent so none play late.
     const sounds = units.takeAudio();
     this.#sound?.apply(sounds);
@@ -1588,7 +1596,7 @@ export class WorldView {
     const { projection, now, self, view } = frame;
     const { scenery, catalog } = frame.world;
     this.#combatHud.update(projection, now);
-    this.#classHud.update(projection, catalog, now);
+    this.#classHud.update(projection, catalog, now, frame.combatOverlay);
     this.#weaponMode.textContent = projection.viewer.weaponDrawn
       ? "Combat · Sheathe weapon [H]"
       : "Exploration · Draw weapon [H]";
@@ -1661,7 +1669,7 @@ export class WorldView {
   #pushProjection(units: SharedUnits, projection: ProjectionView): void {
     const ingested = ingestedProjection(projection);
     if (ingested && this.#units) {
-      units.push(ingested, this.#seconds);
+      units.push(ingested, this.#seconds, presentedCombat(projection));
       this.#units.pushed = projection;
       if (this.#gpuDrawn) { this.#pushToGpu(projection); }
     }

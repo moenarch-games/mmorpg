@@ -100,6 +100,7 @@ impl Sheets {
 
 /// Read-only inputs of one interface frame.
 pub struct UiFrame<'a> {
+    pub combat_overlay: mmorpg_client_model::solo_combat::CombatOverlay,
     pub snapshot: Option<&'a ZoneSnapshot>,
     pub content: &'a ZoneContent,
     pub hud: Option<&'a CombatHud>,
@@ -828,13 +829,15 @@ impl GameUi {
                         Color32::from_rgb(40, 170, 60),
                     );
                     if let Some(resource) = viewer.resource {
+                        let estimate = frame.combat_overlay.resource;
+                        let value = estimate.unwrap_or(f32::from(resource.value));
+                        let prefix = if estimate.is_some() { "≈" } else { "" };
                         bar(
                             ui,
-                            fraction(u32::from(resource.value), u32::from(resource.max)),
+                            value / f32::from(resource.max.max(1)),
                             format!(
-                                "{} {} / {}",
+                                "{} {prefix}{value:.0} / {}",
                                 resource.kind.name(),
-                                resource.value,
                                 resource.max
                             ),
                             resource_color(resource.kind),
@@ -954,12 +957,28 @@ impl GameUi {
                             if unit.flags.dead {
                                 ui.label("Dead");
                             } else {
-                                bar(
-                                    ui,
-                                    f32::from(unit.health_percent) / 100.0,
-                                    format!("{}%", unit.health_percent),
-                                    Color32::from_rgb(40, 170, 60),
-                                );
+                                let estimate = frame
+                                    .combat_overlay
+                                    .target_health
+                                    .filter(|(target, _)| *target == unit.entity());
+                                let percent =
+                                    estimate.map_or(f32::from(unit.health_percent), |(_, hp)| hp);
+                                let text = frame
+                                    .combat_overlay
+                                    .impact
+                                    .filter(|impact| impact.target == unit.entity())
+                                    .map_or_else(
+                                        || {
+                                            format!(
+                                                "{}{percent:.0}%",
+                                                if estimate.is_some() { "≈" } else { "" }
+                                            )
+                                        },
+                                        |impact| {
+                                            format!("≈{percent:.0}% (−{} estimated)", impact.damage)
+                                        },
+                                    );
+                                bar(ui, percent / 100.0, text, Color32::from_rgb(40, 170, 60));
                             }
                         }
                         None => {

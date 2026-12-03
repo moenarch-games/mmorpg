@@ -38,6 +38,7 @@ use std::{
     sync::Arc,
 };
 
+use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
 use mmorpg_core::{
     AbilityId, ClassChoice, CreatureTemplate, CreatureTemplateId, EntityKind, EntityRef,
     EntitySnapshot, PLAYER_HALF_EXTENTS_UNITS, ProjectileKind, PropKind, StrikeAim, StrikeHeight,
@@ -352,6 +353,9 @@ pub struct UnitPresenter {
     blend: imported::Blend,
     /// The local player's unanswered attack preparation.
     preparation: Option<LocalPreparation>,
+    provisional_swing: Option<u32>,
+    provisional_impact: Option<u32>,
+    provisional_health: Option<(EntityRef, f32)>,
     /// The development body overlay (#39): each unit's authoritative body drawn over its model.
     bodies: bool,
     /// Each unit under a stun the client saw the zone apply, until when (#582).
@@ -429,6 +433,9 @@ impl UnitPresenter {
             equipment: None,
             blend: imported::Blend::default(),
             preparation: None,
+            provisional_swing: None,
+            provisional_impact: None,
+            provisional_health: None,
             bodies: false,
             stuns: BTreeMap::new(),
             hastes: BTreeMap::new(),
@@ -635,6 +642,9 @@ impl UnitPresenter {
         self.foot_locks.clear();
         self.equipment = None;
         self.preparation = None;
+        self.provisional_swing = None;
+        self.provisional_impact = None;
+        self.provisional_health = None;
         self.resources = Resources::default();
         self.structures =
             crate::structures::Structures::on_scenery(self.content.pieces(), &self.scenery);
@@ -643,6 +653,16 @@ impl UnitPresenter {
 
     /// Observes a newly received projection; spell visuals start from its events.
     pub fn push(&mut self, snapshot: &ZoneSnapshot, seconds: f64) {
+        self.push_after_prediction(snapshot, seconds, PresentedCombatEvents::default());
+    }
+
+    /// Observes confirmed outcomes, skipping only animations this presenter already played.
+    pub fn push_after_prediction(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+        seconds: f64,
+        presented: PresentedCombatEvents,
+    ) {
         let anchors = snapshot
             .entities
             .iter()
@@ -672,10 +692,88 @@ impl UnitPresenter {
         }
         // Accepted strikes start their clips (Atlas 6.6.45): the event, never a clip, is the
         // attack. Every received projection is read, so a frame spanning several ticks keeps them.
-        let viewer = EntityRef::Player(snapshot.viewer_id);
         self.social(snapshot, seconds);
         self.alert(snapshot, seconds);
         self.horns.retain(|_, horn| horn.held(seconds));
+        let skip = |candidate: Option<(usize, u32)>, sequence| {
+            candidate
+                .filter(|&(_, predicted)| sequence == Some(predicted))
+                .map(|(index, _)| index)
+        };
+        let start = skip(presented.start, self.provisional_swing);
+        let impact = skip(presented.impact, self.provisional_impact);
+        self.animate_events(
+            snapshot,
+            snapshot
+                .events
+                .iter()
+                .enumerate()
+                .filter_map(|(index, event)| {
+                    (Some(index) != start && Some(index) != impact).then_some(*event)
+                }),
+            seconds,
+        );
+    }
+
+    /// Presents just the reversible local animation and minor contact reaction.
+    pub fn predict_combat(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+        overlay: CombatOverlay,
+        seconds: f64,
+    ) {
+        use mmorpg_core::{PredictedStrike, StrikeVariant, WeaponFamily};
+        let source = EntityRef::Player(snapshot.viewer_id);
+        self.provisional_health = overlay.target_health;
+        if let Some(swing) = overlay.swing
+            && self.provisional_swing != Some(swing.sequence)
+            && self.class_of(snapshot, source).is_some()
+        {
+            self.provisional_swing = Some(swing.sequence);
+            let event = match swing.attack {
+                PredictedStrike::Basic { aim } => ZoneEvent::StrikeBegan {
+                    source,
+                    family: WeaponFamily::Sword,
+                    variant: StrikeVariant::First,
+                    contact: swing.contact_ticks,
+                    aim,
+                },
+                PredictedStrike::Directed { aim } if swing.active_ticks > 0 => {
+                    ZoneEvent::SwingBegan {
+                        source,
+                        ability: mmorpg_core::ability::ids::HEROIC_STRIKE,
+                        facing: swing.facing,
+                        aim,
+                        startup: u8::try_from(swing.contact_ticks).unwrap_or_default(),
+                        active: u8::try_from(swing.active_ticks).unwrap_or_default(),
+                    }
+                }
+                PredictedStrike::Directed { aim } => ZoneEvent::StrikeSwept {
+                    source,
+                    target: None,
+                    ability: mmorpg_core::ability::ids::HEROIC_STRIKE,
+                    aim,
+                },
+            };
+            self.animate_events(snapshot, std::iter::once(event), seconds);
+        }
+        if let Some(impact) = overlay.impact
+            && self.provisional_impact != Some(impact.sequence)
+            && self.class_of(snapshot, impact.target).is_some()
+        {
+            self.provisional_impact = Some(impact.sequence);
+            self.react(snapshot, impact.target, Reaction::Chest, seconds);
+            self.impact(snapshot, source, [source, impact.target], seconds);
+        }
+    }
+
+    fn animate_events(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+        events: impl Iterator<Item = ZoneEvent>,
+        seconds: f64,
+    ) {
+        let viewer = EntityRef::Player(snapshot.viewer_id);
         // The units that resolved a knockback this projection (#538): their hits throw the
         // target back, a large creature's stomp or smash shoves it round.
         let knockers: BTreeMap<EntityRef, Reaction> = snapshot
@@ -691,14 +789,14 @@ impl UnitPresenter {
         // A swing covering several units reports one attack each; it is still one swing, so a
         // twin-dagger holder alternates hands per swing (#603).
         let mut swingers = BTreeSet::new();
-        for event in &snapshot.events {
-            if let ZoneEvent::AttackPerformed { source, .. } = *event
+        for event in events {
+            if let ZoneEvent::AttackPerformed { source, .. } = event
                 && !swingers.insert(source)
             {
                 continue;
             }
             // Reactions and casts (#538) follow the zone's resolved blows and casts.
-            match *event {
+            match event {
                 ZoneEvent::DamageTaken {
                     source,
                     target,
@@ -906,7 +1004,7 @@ impl UnitPresenter {
             // instead, lets it go; its accepted strike commits it below.
             // A held bow draw (#607) has sent nothing yet, so no refusal can answer it.
             if self.preparation.is_some()
-                && match *event {
+                && match event {
                     ZoneEvent::Error { .. } => self
                         .preparation
                         .is_some_and(|preparation| preparation.answer_by.is_some()),
@@ -920,7 +1018,7 @@ impl UnitPresenter {
             // directed strike slashes toward its aim; an ordinary swing toward where its target
             // stands from the swinger (#582), derived here from the projection.
             // A supportive ability on another player touches the ally (#609).
-            let (source, ability, aim, resolved, ally) = match *event {
+            let (source, ability, aim, resolved, ally) = match event {
                 // A player's basic strike showed when it began (#885); its contact adds none.
                 ZoneEvent::AttackPerformed {
                     source: EntityRef::Player(_),
@@ -3053,7 +3151,14 @@ impl UnitPresenter {
             [bar_width + 0.04, 0.12 * scale, 0.04],
             HEALTH_BAR_BACKGROUND,
         )];
-        let width = bar_width * f32::from(unit.record.health_percent.min(100)) / 100.0;
+        let hp = self
+            .provisional_health
+            .filter(|(target, _)| *target == unit.record.entity() && !unit.record.flags.dead)
+            .map_or_else(
+                || f32::from(unit.record.health_percent.min(100)),
+                |(_, hp)| hp,
+            );
+        let width = bar_width * hp / 100.0;
         if width > 0.0 {
             // Local +X is screen-left. Shift the fill toward that edge, and
             // toward the eye (-local Z) so the background cannot obscure it.
@@ -3137,6 +3242,106 @@ fn bed_of(npc: mmorpg_core::NpcId) -> Option<[f64; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_presented_solo_swing_and_flinch_do_not_play_twice_on_confirmation() {
+        use mmorpg_client_model::solo_combat::{ProvisionalImpact, ProvisionalSwing};
+        use mmorpg_core::{
+            CreatureId, PlayerClass, PredictedStrike, Sex, StrikeVariant, WeaponFamily, ZoneId,
+            ZoneSimulation,
+        };
+
+        let id = ZoneId::new(1);
+        let content = mmorpg_core::content_for_zone(id);
+        let mut zone = ZoneSimulation::with_content(id, Arc::clone(&content)).unwrap();
+        zone.create_character(
+            1,
+            ClassChoice {
+                class: PlayerClass::Warden,
+                sex: Sex::Male,
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+        let mut snapshot = zone.snapshot_for_player(1).unwrap();
+        let player = EntityRef::Player(1);
+        let wolf = EntityRef::Creature(CreatureId::new(108));
+        if snapshot
+            .entities
+            .iter()
+            .all(|entity| entity.entity() != wolf)
+        {
+            let mut projected = snapshot.entities[0].clone();
+            projected.kind = EntityKind::Creature;
+            projected.id = wolf.id();
+            projected.appearance = mmorpg_core::greyhaven_vale::units::templates::TIMBER_WOLF.get();
+            snapshot.entities.push(projected);
+        }
+        let mut presenter =
+            UnitPresenter::new(1, content, Arc::new(mmorpg_scenery::scenery_for_zone(id)));
+        presenter.model_ready(Kind::Ranger, [(Kind::Ranger.clips().attack.to_owned(), 1.)]);
+        let wolf_clips = Kind::Wolf.clips();
+        let reacts = wolf_clips.reactions.map_or(Vec::new(), |reacts| {
+            reacts
+                .light
+                .into_iter()
+                .chain([reacts.heavy])
+                .collect::<Vec<_>>()
+        });
+        presenter.model_ready(
+            Kind::Wolf,
+            reacts
+                .into_iter()
+                .chain(Kind::Wolf.reaction(Reaction::Chest))
+                .map(|clip| (clip.to_owned(), 0.3)),
+        );
+        let overlay = CombatOverlay {
+            swing: Some(ProvisionalSwing {
+                sequence: 7,
+                attack: PredictedStrike::Basic { aim: Some(0) },
+                facing: 0,
+                contact_ticks: 12,
+                active_ticks: 0,
+            }),
+            impact: Some(ProvisionalImpact {
+                sequence: 7,
+                target: wolf,
+                damage: 6,
+            }),
+            ..CombatOverlay::default()
+        };
+        presenter.predict_combat(&snapshot, overlay, 0.0);
+        let played = [player, wolf].map(|unit| presenter.playbacks[&unit].actions_begun());
+        assert!(played.into_iter().all(|actions| actions > 0));
+        presenter.predict_combat(&snapshot, overlay, 0.1);
+        snapshot.events = vec![
+            ZoneEvent::StrikeBegan {
+                source: player,
+                family: WeaponFamily::Sword,
+                variant: StrikeVariant::First,
+                contact: 12,
+                aim: Some(0),
+            },
+            ZoneEvent::DamageDealt {
+                source: player,
+                target: wolf,
+                amount: 4,
+                critical: true,
+            },
+        ];
+        presenter.push_after_prediction(
+            &snapshot,
+            0.15,
+            PresentedCombatEvents {
+                start: Some((0, 7)),
+                impact: Some((1, 7)),
+            },
+        );
+        assert_eq!(
+            [player, wolf].map(|unit| presenter.playbacks[&unit].actions_begun()),
+            played
+        );
+    }
 
     #[test]
     fn projected_run_velocity_reads_as_the_run_speed() {

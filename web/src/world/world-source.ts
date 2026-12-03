@@ -100,6 +100,8 @@ export type WorldSource = {
   advance(deltaSeconds: number): readonly ProjectionView[];
   /** The newest decoded projection addressed to the joined player, if any. */
   latestProjection(): ProjectionView | null;
+  /** Provisional display values for the hosted viewer's current solo strike. */
+  combatOverlay?(): Float64Array | undefined;
   /** Which units the frame draws now (#1058). */
   shown(): ShownUnits;
   /** `reconnecting` while the source restores its connection; always `connected` for a local zone. */

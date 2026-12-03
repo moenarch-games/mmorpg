@@ -5,8 +5,10 @@
 //! (`docs/ARCHITECTURE.md`: no second movement implementation). It never decides anything:
 //! the client reconciles it against each projection by [`MovementPredictor::reset`]ting it to
 //! the zone's projected own state at the projection's tick and replaying the movement it sent
-//! since, as the zone's `acknowledged_sequence` tells it. Other units, auras and combat are
-//! absent, so the zone's answer corrects whatever they changed.
+//! since, as the zone's `acknowledged_sequence` tells it. Other units, auras and combat do not
+//! enter the private movement world. A solo combat estimate (#1514) can query one projected wolf
+//! against the current predicted body through the same contact geometry. The query owns no
+//! gameplay state.
 
 use std::sync::Arc;
 
@@ -16,6 +18,38 @@ use crate::zone::{Axis, physics_error};
 use crate::{EntityRef, PlayerId, ZoneCommand, ZoneContent, ZoneError, ZoneId, ZoneSimulation};
 
 const PLAYER: PlayerId = 1;
+
+/// The two ordinary sword inputs supported by solo combat prediction.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PredictedStrike {
+    Basic { aim: Option<i16> },
+    Directed { aim: crate::StrikeAim },
+}
+
+/// A speculative contact estimate for one projected wolf. It is never a zone event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PredictedContact {
+    pub damage: u16,
+    pub health_percent: u8,
+}
+
+impl PredictedStrike {
+    /// The standing first strike's authored wind-up; an untimed slash contacts on input.
+    #[must_use]
+    pub fn contact_ticks(self, hand: Option<crate::ItemId>) -> u16 {
+        match self {
+            Self::Basic { .. } => {
+                crate::shaped_strike(
+                    crate::WeaponFamily::Sword,
+                    crate::StrikeVariant::First,
+                    hand,
+                )
+                .contact_ticks
+            }
+            Self::Directed { .. } => 0,
+        }
+    }
+}
 
 /// A client's prediction of its own body (#680).
 pub struct MovementPredictor {
@@ -117,6 +151,105 @@ impl MovementPredictor {
             .update_player(PLAYER, |player| player.jump_pending = false);
         self.zone.tick = next;
         self.zone.world.take_query_failure().map_err(physics_error)
+    }
+
+    /// Authored startup and active ticks for an ordinary aimed slash.
+    #[must_use]
+    pub fn directed_timing(&self) -> Option<(u16, u16)> {
+        self.zone
+            .content
+            .timed_combat()
+            .map(|timing| (timing.startup_ticks(), timing.active_ticks()))
+    }
+
+    /// Estimates ordinary contact against one projected Timber Wolf using the owning strike
+    /// rules and predicted player body. Only current positions enter the query. A private
+    /// server roll can still miss, crit or choose a different amount.
+    #[must_use]
+    pub fn solo_contact(
+        &self,
+        (attack, slice): (PredictedStrike, Option<u16>),
+        facing: u16,
+        wolf: &crate::EntitySnapshot,
+        hand: Option<crate::ItemId>,
+        weapon: [u16; 2],
+        stance: crate::MeleeStance,
+    ) -> Option<PredictedContact> {
+        use crate::{StrikeVariant, WaterMode, WeaponFamily};
+        let template = self
+            .zone
+            .content
+            .creature_template(crate::content::greyhaven_vale::units::templates::TIMBER_WOLF)?;
+        let origin = self.zone.player_position(PLAYER).ok()?;
+        let [x, y, z] = wolf.position;
+        let [hx, hy, hz] = template.half_extents;
+        let centre = Vec3i::new(x, y, z);
+        let half = Vec3i::new(hx, hy, hz);
+        let feet = Vec3i::new(
+            origin.x,
+            origin.y - crate::PLAYER_HALF_EXTENTS_UNITS[1],
+            origin.z,
+        );
+        let waters = self.zone.content.waters();
+        if self.zone.player_water_mode(origin) != WaterMode::Dry
+            || WaterMode::of_body(waters, [x, y - hy, z], 2 * hy) != WaterMode::Dry
+        {
+            return None;
+        }
+        let weapon = match attack {
+            PredictedStrike::Basic { aim } => {
+                let profile = crate::shaped_strike(WeaponFamily::Sword, StrikeVariant::First, hand);
+                let trace = crate::combat::BasicTrace::new(
+                    WeaponFamily::Sword,
+                    StrikeVariant::First,
+                    hand,
+                    profile,
+                );
+                if !trace.covers(feet, facing, aim, centre, half) {
+                    return None;
+                }
+                let [low, high] = sim_combat::melee::scaled_damage(weapon, profile.damage_percent);
+                u32::midpoint(low.into(), high.into())
+            }
+            PredictedStrike::Directed { aim } => {
+                let sweep = match (self.directed_timing(), slice) {
+                    (Some((startup, active)), Some(tick)) if tick < active => crate::Swing {
+                        ability: crate::ability::ids::HEROIC_STRIKE,
+                        facing,
+                        aim,
+                        elapsed: startup + tick + 1,
+                        startup,
+                        active,
+                        struck: [None; crate::SWING_HITS],
+                        rewind: 0,
+                    }
+                    .slice(tick),
+                    (None, None) => crate::strike::Sweep::full(facing, aim),
+                    _ => return None,
+                };
+                if !sweep.covers(feet, centre, half)
+                    || !self
+                        .zone
+                        .sight_between([origin.x, origin.y, origin.z], wolf.position)
+                {
+                    return None;
+                }
+                let ability = crate::ability_by_id(crate::ability::ids::HEROIC_STRIKE)?;
+                crate::casting::weapon_strike_damage(
+                    u32::midpoint(weapon[0].into(), weapon[1].into()),
+                    ability.effect,
+                )
+            }
+        };
+        let damage = crate::stance::scale(weapon, stance.damage_percent());
+        let max = template.max_health(wolf.level);
+        let health = (max * u32::from(wolf.health_percent) / 100).max(1);
+        // Keep a living target visibly alive even when this estimate would be lethal.
+        let staged = health.saturating_sub(damage).max(1);
+        Some(PredictedContact {
+            damage: u16::try_from(damage.min(health.saturating_sub(1))).unwrap_or(u16::MAX),
+            health_percent: crate::unit::health_percent(staged, max).min(wolf.health_percent),
+        })
     }
 
     /// The tick the prediction stands at.

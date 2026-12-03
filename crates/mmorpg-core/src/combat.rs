@@ -58,6 +58,46 @@ pub(crate) fn trace_scale(
     }
 }
 
+/// The authored trace of a basic strike, reusable for one projected body.
+pub(crate) struct BasicTrace {
+    trace: sim_combat::trace::StrikeTrace,
+    scale: sim_combat::trace::TraceScale,
+}
+
+impl BasicTrace {
+    pub(crate) fn new(
+        family: crate::WeaponFamily,
+        variant: crate::StrikeVariant,
+        main_hand: Option<crate::ItemId>,
+        profile: crate::StrikeProfile,
+    ) -> Self {
+        let look = crate::WeaponLook::of_item(main_hand);
+        let (_, trace) = crate::strike_geometry(family, variant, look);
+        Self {
+            trace,
+            scale: trace_scale(family, variant, main_hand, profile),
+        }
+    }
+
+    pub(crate) fn covers(
+        &self,
+        feet: Vec3i,
+        facing: u16,
+        aim: Option<i16>,
+        centre: Vec3i,
+        half: Vec3i,
+    ) -> bool {
+        let pitch = aim.unwrap_or_else(|| {
+            sim_combat::trace::aim_pitch(
+                &self.trace,
+                centre.y - half.y - feet.y,
+                centre.y + half.y - feet.y,
+            )
+        });
+        sim_combat::trace::trace_covers(feet, facing, &self.trace, pitch, self.scale, centre, half)
+    }
+}
+
 impl ZoneSimulation {
     /// Step 1: every player's queued intents in `(player id, sequence)` order.
     pub(crate) fn consume_intents(&mut self) -> Result<(), ZoneError> {
@@ -715,22 +755,13 @@ impl ZoneSimulation {
     ) -> Result<Vec<EntityRef>, ZoneError> {
         // The slash of the weapon drawn (#1378): its look's own, else its family's.
         let main_hand = self.main_hand(player_id);
-        let look = crate::WeaponLook::of_item(main_hand);
-        let (_, trace) = crate::strike_geometry(family, variant, look);
-        let scale = trace_scale(family, variant, main_hand, profile);
+        let trace = BasicTrace::new(family, variant, main_hand, profile);
         let [x, y, z] = self.player_feet(player_id)?;
         let feet = Vec3i::new(x, y, z);
         let mut covered = Vec::new();
         for (entity, centre, half) in self.trace_candidates(player_id, feet, profile)? {
             // The camera's aim (#1319) holds for every body; without one, each is aimed at.
-            let pitch = aim.unwrap_or_else(|| {
-                sim_combat::trace::aim_pitch(
-                    &trace,
-                    centre.y - half.y - feet.y,
-                    centre.y + half.y - feet.y,
-                )
-            });
-            if !sim_combat::trace::trace_covers(feet, facing, &trace, pitch, scale, centre, half) {
+            if !trace.covers(feet, facing, aim, centre, half) {
                 continue;
             }
             if matches!(entity, EntityRef::Player(_))

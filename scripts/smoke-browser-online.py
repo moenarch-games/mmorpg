@@ -117,6 +117,10 @@ class OnlineAcceptance(unittest.TestCase):
             raise
 
     @classmethod
+    def host_environment(cls):
+        return {}
+
+    @classmethod
     def start(cls, dist: Path):
         executable = build_zone_host()
         temporary = tempfile.TemporaryDirectory(prefix="mmorpg-online-smoke-")
@@ -134,6 +138,7 @@ class OnlineAcceptance(unittest.TestCase):
             "MMORPG_ROUTE_PREFIX": "/game",
             "MMORPG_RECONNECT_GRACE_TICKS": str(GRACE_TICKS),
             "MMORPG_DRAIN_GRACE_MS": "200",
+            **cls.host_environment(),
         })
         cls.host_log = ARTIFACTS / "zone-host.log"
         log = cls.host_log.open("w")
@@ -182,8 +187,11 @@ class OnlineAcceptance(unittest.TestCase):
             except Exception as error:  # Keep cleaning up; the first failure is already reported.
                 print(f"cleanup failed: {error}")
 
+    def player_context(self, animated):
+        return self.browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="no-preference" if animated else "reduce")
+
     def open_player(self, name: str, *, animated=False, class_label=None):
-        context = self.browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="no-preference" if animated else "reduce")
+        context = self.player_context(animated)
         context.add_init_script("""(() => {
           const Original = window.WebTransport;
           window.__acceptanceNodes = identity => window.__valeDebug.unitNodes(identity).map(({id,transform,modelMatrix}) => ({id,transform,modelMatrix}));

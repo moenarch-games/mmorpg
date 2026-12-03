@@ -1266,6 +1266,38 @@
           "notes": "One fresh local tick plus the actual reconciliation replay, bounded by mmorpg-client-model's MAX_REPLAY_TICKS.",
           "budget": { "max": 121 },
           "growth": [{ "dimension": "pending_ticks", "bound": "linear" }]
+        },
+        {
+          "name": "combat_entities_checked",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Solo PvE prediction (#1514) examines the current projection no more than once for the viewer and one eligible wolf.",
+          "budget": { "max": 64 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
+        },
+        {
+          "name": "combat_events_checked",
+          "unit": "events",
+          "signal": "operation-count",
+          "notes": "Reconciliation examines the newly delivered authority events once, never during the movement replay.",
+          "budget": { "max": 16 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
+        },
+        {
+          "name": "combat_contacts_tested",
+          "unit": "queries",
+          "signal": "operation-count",
+          "notes": "A standing strike tests one projected wolf once. An aimed slash tests at most one wolf per authored active slice and stops on contact.",
+          "budget": { "max": 9 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
+        },
+        {
+          "name": "combat_overlay_values",
+          "unit": "values",
+          "signal": "size",
+          "notes": "Numeric components copied across a Wasm boundary for the one active provisional overlay. The inactive overlay is empty.",
+          "budget": { "max": 12 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
         }
       ]
     },

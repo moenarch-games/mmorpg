@@ -1,3 +1,4 @@
+import { presentedCombat } from "./own-body-prediction";
 import { faceEditorOptions, randomAppearance, type PickerBindings } from "./character-picker";
 import type { FaceFeature, PlayerAppearanceOptions } from "./units/quaternius-units";
 import { isHatStyle } from "../character-customization";
@@ -16,7 +17,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
-  "push" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free"
+  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free"
   | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene">>;
 
 /**
@@ -195,10 +196,12 @@ export class GpuWorld {
     }
     work.encodes += 1;
     work.moduleCalls += 1;
-    const built = this.#renderer.push(bytes);
+    const built = this.#renderer.push(bytes, presentedCombat(projection));
     this.#pushed = projection;
     return built;
   }
+
+  predictCombat(values: Float64Array): void { this.#renderer.predictCombat(values); }
 
   #previewKey: string | null = null;
   #previewState: GpuWorldState = "empty";

@@ -20,6 +20,7 @@ use std::sync::Arc;
 use mmorpg_core::{MovementPredictor, ZoneCommand, ZoneContent, ZoneError, ZoneId, ZoneSnapshot};
 
 use crate::interpolation::Pose;
+use crate::solo_combat::{CombatOverlay, PresentedCombatEvents, SoloCombat, SoloCombatWork};
 
 /// The local viewer's presented movement, in the same units as a projected entity.
 #[derive(Clone, Copy, Debug)]
@@ -76,6 +77,7 @@ pub struct PredictedMovement {
     offset: i64,
     /// Local ticks run.
     local: u64,
+    combat: Option<SoloCombat>,
 }
 
 const fn is_movement(command: ZoneCommand) -> bool {
@@ -98,6 +100,7 @@ impl PredictedMovement {
             acknowledged: 0,
             offset: 0,
             local: 0,
+            combat: None,
         })
     }
 
@@ -123,6 +126,9 @@ impl PredictedMovement {
             after: self.local,
             movement,
         });
+        if let Some(combat) = &mut self.combat {
+            combat.sent(sequence, command, self.local, &self.predictor);
+        }
         Ok(())
     }
 
@@ -132,7 +138,11 @@ impl PredictedMovement {
     /// Fails when the private zone does.
     pub fn step(&mut self) -> Result<(), ZoneError> {
         self.local += 1;
-        self.predictor.step()
+        self.predictor.step()?;
+        if let Some(combat) = &mut self.combat {
+            combat.step(self.local, &self.predictor);
+        }
+        Ok(())
     }
 
     /// A projection at zone tick `tick` acknowledged commands up to `acknowledged`; call it
@@ -223,6 +233,40 @@ impl PredictedMovement {
             own.facing,
         )
         .map(|_| ())
+    }
+
+    /// Enables solo combat for a content-verified ordinary hosted session.
+    pub fn enable_solo_combat(&mut self, content: &ZoneContent) {
+        if content.player_combat_policy() == mmorpg_core::PlayerCombatPolicy::Safe
+            && content.hit_rewind().is_none()
+        {
+            self.combat = Some(SoloCombat::default());
+        }
+    }
+
+    /// Feeds each delivered projection to combat at most once.
+    pub fn observe_combat(&mut self, snapshot: &ZoneSnapshot) -> PresentedCombatEvents {
+        self.combat
+            .as_mut()
+            .map_or_else(PresentedCombatEvents::default, |combat| {
+                combat.observe(snapshot, self.local)
+            })
+    }
+
+    /// Current visual-only overrides from one tentative strike.
+    #[must_use]
+    pub fn combat_overlay(&self) -> CombatOverlay {
+        self.combat
+            .as_ref()
+            .map_or_else(CombatOverlay::default, |combat| combat.overlay(self.local))
+    }
+
+    /// Work from the same observation and contact path both clients drive.
+    #[must_use]
+    pub fn solo_combat_work(&self) -> SoloCombatWork {
+        self.combat
+            .as_ref()
+            .map_or_else(SoloCombatWork::default, |combat| combat.work)
     }
 
     /// The predicted centre in exact units, and the facing.

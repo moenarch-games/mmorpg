@@ -261,12 +261,16 @@ export class ClassHud {
   }
 
   /** Redraws the frames, bars and slots from the newest projection. */
-  update(snapshot: ProjectionView, catalog: ContentCatalog, now: number): void {
+  update(snapshot: ProjectionView, catalog: ContentCatalog, now: number, combat?: Float64Array): void {
     this.#catalog = catalog;
     this.#latest = snapshot;
     this.#updateBar(snapshot, catalog);
-    this.#updatePlayer(snapshot);
-    this.#updateTarget(snapshot, catalog);
+    const resource = combat?.[9] ?? -1;
+    this.#updatePlayer(snapshot, resource >= 0 ? resource : undefined);
+    const target = snapshot.viewer.target;
+    const health = combat?.[8] ?? -1;
+    this.#updateTarget(snapshot, catalog, target?.kind === "creature" && target.id === combat?.[6] && health >= 0
+      ? health : undefined, combat?.[7] !== undefined && combat[7] >= 0 ? combat[7] : undefined);
     this.#updateCast(snapshot, catalog, now);
     this.#updateGuard(snapshot);
     this.#expireText(now);
@@ -504,7 +508,7 @@ export class ClassHud {
     }
   }
 
-  #updatePlayer(snapshot: ProjectionView): void {
+  #updatePlayer(snapshot: ProjectionView, provisionalResource?: number): void {
     const viewer = snapshot.viewer;
     const className = viewer.classChoice?.classId;
     setText(this.#player.name, `${className ? className[0]!.toUpperCase() + className.slice(1) : "Adventurer"} · Lv ${viewer.level}`);
@@ -514,8 +518,8 @@ export class ClassHud {
     this.#player.resource.parentElement!.hidden = resource === null;
     if (resource) {
       setData(this.#player.resource.parentElement!, "resource", RESOURCE_CLASS[resource.kind]);
-      this.#fillBar(this.#player.resource, resource.value, resource.max);
-      setText(this.#player.resourceText, `${resourceName(resource.kind)} ${resource.value} / ${resource.max}`);
+      this.#fillBar(this.#player.resource, provisionalResource ?? resource.value, resource.max);
+      setText(this.#player.resourceText, `${resourceName(resource.kind)} ${provisionalResource === undefined ? resource.value : `≈${Math.round(provisionalResource)}`} / ${resource.max}`);
     }
     this.#renderAuras(this.#player.buffs, this.#player.debuffs, panelViews(snapshot).playerAuras);
   }
@@ -527,7 +531,7 @@ export class ClassHud {
     fill.parentElement?.setAttribute("aria-valuemax", String(max));
   }
 
-  #updateTarget(snapshot: ProjectionView, catalog: ContentCatalog): void {
+  #updateTarget(snapshot: ProjectionView, catalog: ContentCatalog, provisionalHealth?: number, provisionalDamage?: number): void {
     const target = snapshot.viewer.target;
     const units = snapshot.units;
     const record = findEntity(snapshot, target);
@@ -542,9 +546,11 @@ export class ClassHud {
     const dead = seen && units.has(record, "dead");
     setText(frame.name, seen ? `${shown} · Lv ${units.level(record)}` : shown);
     const percent = seen && !dead ? units.healthPercent(record) : 0;
-    setStyle(frame.health, "--fill", `${percent}%`);
+    setStyle(frame.health, "--fill", `${seen && !dead ? provisionalHealth ?? percent : percent}%`);
     frame.health.parentElement?.setAttribute("aria-valuenow", String(percent));
-    setText(frame.healthText, seen ? (dead ? "Dead" : `${percent}%`) : "Out of sight");
+    const estimate = provisionalHealth === undefined ? `${percent}%`
+      : `≈${Math.round(provisionalHealth)}%${provisionalDamage === undefined ? "" : ` (−${provisionalDamage} estimated)`}`;
+    setText(frame.healthText, seen ? (dead ? "Dead" : estimate) : "Out of sight");
     this.#renderAuras(frame.buffs, frame.debuffs, panelViews(snapshot).targetAuras);
     const cast = snapshot.targetDetail.cast;
     frame.cast.hidden = cast === null;
