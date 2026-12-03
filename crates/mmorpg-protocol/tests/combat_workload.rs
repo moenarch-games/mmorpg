@@ -138,9 +138,11 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
     // The rare enemies (#1388) add two bodies to every step (720 visits per fixture) and lengthen
     // the spawn table, which moves the spread fights' creatures; the waystone sheet carries the
     // viewer's recorded rares. Every row is re-recorded as measured.
+    // The three Outpost practice targets (#1466) each add one interest candidate for every
+    // idle viewer each tick: 3 targets × 16 viewers × 360 ticks = 17,280 candidate checks.
     const HEADROOM_PERCENT: usize = 5;
     let recorded: [[usize; 4]; FIXTURES.len()] = [
-        [11_772, 99_360, 311_040, 6_203_424],
+        [11_772, 99_360, 328_320, 6_203_424],
         [14_947, 96_480, 92_160, 2_155_025],
         [17_945, 105_038, 506_880, 9_261_649],
         [13_947, 115_982, 2_454_618, 24_591_428],

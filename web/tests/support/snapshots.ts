@@ -28,6 +28,7 @@ export const HEALTHY_VIEWER: ViewerState = {
   waystones: [],
   discoveries: [],
   rares: [],
+  training: null,
 };
 
 /** Nothing equipped. */

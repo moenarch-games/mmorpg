@@ -375,3 +375,43 @@ fn a_live_encounter_refuses_refills_and_practice_shots_do_not_survive_departure(
             .any(|shot| shot.owner == owner)
     );
 }
+
+#[test]
+fn attacking_a_selected_live_target_uses_the_pre_practice_clocks() {
+    let zone = practice([2, 0]);
+    let mut state = zone.snapshot().unwrap();
+    let clocks = &mut state.players[0].combat.abilities;
+    clocks.resource = 5;
+    clocks.global_cooldown = 30;
+    clocks.global_cooldown_total = 30;
+    let mut zone = ZoneSimulation::from_snapshot(state, zone.content().clone()).unwrap();
+    send(&mut zone, 1, ZoneCommand::Training(Control::ResetCooldowns));
+    send(&mut zone, 1, ZoneCommand::Training(Control::RefillResource));
+    let practice = zone.snapshot_for_player(1).unwrap().viewer;
+    assert_eq!(practice.global_cooldown, 0);
+    assert!(practice.resource.unwrap().value > 5);
+
+    let crate_target = EntityRef::Creature(mmorpg_core::CreatureId::new(901));
+    send(&mut zone, 1, ZoneCommand::SelectTarget(Some(crate_target)));
+    send(
+        &mut zone,
+        1,
+        ZoneCommand::UseAbility {
+            ability: ids::FIREBOLT.get(),
+            target: None,
+            facing: None,
+        },
+    );
+    let view = zone.snapshot_for_player(1).unwrap();
+    assert_eq!(view.viewer.target, Some(crate_target));
+    assert!(view.viewer.global_cooldown > 0);
+    assert_eq!(view.viewer.resource.unwrap().value, 5);
+    assert!(view.viewer.cast.is_none());
+    assert!(view.events.iter().any(|e| matches!(
+        e,
+        mmorpg_core::ZoneEvent::Error {
+            code: mmorpg_core::ErrorCode::NotReady,
+            ..
+        }
+    )));
+}

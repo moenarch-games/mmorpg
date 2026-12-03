@@ -181,23 +181,28 @@ impl ZoneSimulation {
             return Ok(true);
         };
         let alive = player.is_alive();
-        match intent {
+        // A live target selected in the yard still receives ordinary, fully paid attacks.
+        // An explicitly aimed ability takes precedence over the player's selection.
+        let practice_target =
+            |target: Option<EntityRef>| target.is_none_or(|unit| self.is_training_dummy(unit));
+        let practice = match intent {
             PlayerIntent::UseAbility {
                 ability, target, ..
-            } => {
-                let exercise = crate::ability_by_id(crate::AbilityId::new(ability))
-                    .is_some_and(|a| crate::training::exercise(a.effect));
-                if exercise && target.is_none_or(|unit| self.is_training_dummy(unit)) {
-                    self.start_training(player_id, now);
-                } else {
-                    self.end_training(player_id);
-                }
-            }
+            } => Some(
+                crate::ability_by_id(crate::AbilityId::new(ability))
+                    .is_some_and(|a| crate::training::exercise(a.effect))
+                    && practice_target(target.or(player.target)),
+            ),
             PlayerIntent::DirectedStrike { .. } | PlayerIntent::Swing { .. } => {
-                self.start_training(player_id, now)
+                Some(practice_target(player.target))
             }
-            PlayerIntent::ChooseClass { .. } => self.end_training(player_id),
-            _ => {}
+            PlayerIntent::ChooseClass { .. } => Some(false),
+            _ => None,
+        };
+        match practice {
+            Some(true) => self.start_training(player_id, now),
+            Some(false) => self.end_training(player_id),
+            None => {}
         }
         let refusal = match intent {
             PlayerIntent::Training(control) => self.training_control(player_id, control, now),
