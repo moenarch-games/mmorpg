@@ -506,6 +506,42 @@ fn templates_follow_the_design_contract() {
                 2600,
                 600000
             ),
+            (
+                "Small Practice Dummy",
+                Prop,
+                CreatureBehaviour::Prop(PropKind::TrainingDummy),
+                [1, 1],
+                false,
+                1000,
+                0,
+                [1, 1],
+                2000,
+                300000
+            ),
+            (
+                "Tall Practice Dummy",
+                Prop,
+                CreatureBehaviour::Prop(PropKind::TrainingDummy),
+                [1, 1],
+                false,
+                1000,
+                0,
+                [1, 1],
+                2000,
+                300000
+            ),
+            (
+                "Armored Practice Dummy",
+                Prop,
+                CreatureBehaviour::Prop(PropKind::TrainingDummy),
+                [1, 1],
+                false,
+                1000,
+                0,
+                [1, 1],
+                2000,
+                300000
+            ),
         ]
     );
     let wolf = content
@@ -564,6 +600,9 @@ fn spawns_populate_their_subzones() {
             .or_default() += 1;
     }
     let expected = BTreeMap::from([
+        ((greyhaven_vale::vale::OUTPOST, "Small Practice Dummy"), 1),
+        ((greyhaven_vale::vale::OUTPOST, "Tall Practice Dummy"), 1),
+        ((greyhaven_vale::vale::OUTPOST, "Armored Practice Dummy"), 1),
         ((greyhaven_vale::vale::WOLFRUN_WOODS, "Timber Wolf"), 12),
         ((greyhaven_vale::vale::WOLFRUN_WOODS, "Young Boar"), 6),
         ((greyhaven_vale::vale::MILLBROOK_FARM, "Grain Rat"), 6),

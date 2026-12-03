@@ -52,7 +52,20 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
     let mut zone = practice([2, 0]);
     let id = CharacterId::new("yard").unwrap();
     let record = zone.capture_character(1, id.clone()).unwrap();
+    for slot in 0..mmorpg_core::MAX_PLAYERS_PER_ZONE {
+        let feet = greyhaven_vale::SPAWN_GRID
+            .feet(u16::try_from(slot).unwrap())
+            .unwrap();
+        assert!(
+            !mmorpg_core::training::within_yard(feet),
+            "spawn slot {slot}"
+        );
+    }
     for (i, dummy) in DUMMIES.iter().enumerate() {
+        let [x, z] = dummy.position;
+        assert!(
+            greyhaven_vale::road_distance(x, z) > i64::from(greyhaven_vale::ROAD_CLEARANCE_UNITS)
+        );
         let entity = EntityRef::Creature(dummy.id);
         let view = zone.snapshot_for_player(1).unwrap();
         let body = view.entities.iter().find(|e| e.entity() == entity).unwrap();

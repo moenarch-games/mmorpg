@@ -1001,8 +1001,9 @@ impl ZoneSimulation {
         if self.is_training_dummy(target) {
             // Damage still goes through the attack's hit, guard and absorption rules. A
             // dummy reports the result without losing health, entering combat or paying out.
-            if self.in_training_yard(player_id) {
+            if self.practising(player_id) && self.in_training_yard(player_id) {
                 let dealt = self.absorb(target, source, amount);
+                self.gain_faith(player_id, dealt);
                 self.notify(
                     player_id,
                     ZoneEvent::DamageDealt {
