@@ -356,7 +356,7 @@ fn fallback_name(kit: Option<Kit>) -> &'static str {
         Some(Kit::Graybox(_)) => ":fallback-graybox",
     }
 }
-fn bounds(points: impl Iterator<Item = V>) -> ([f64; 2], [f64; 2]) {
+pub(crate) fn bounds(points: impl Iterator<Item = V>) -> ([f64; 2], [f64; 2]) {
     points.fold(
         ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]),
         |(mut lo, mut hi), p| {

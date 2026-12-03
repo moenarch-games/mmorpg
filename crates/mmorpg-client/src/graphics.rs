@@ -1383,9 +1383,7 @@ mod tests {
                 if let Some(hour) = hour {
                     // The shot's hour sets the fog colour too, as in the browser capture
                     // (render-engine#102); the content's lights stay.
-                    let at = crate::world::Lighting::at(hour);
-                    frame.lighting.hour = at.hour;
-                    frame.lighting.fog = at.fog;
+                    frame.lighting.set_hour(hour);
                 }
                 let pixels = readback(&frame, &[], view, size, None).await.unwrap();
                 image::save_buffer(

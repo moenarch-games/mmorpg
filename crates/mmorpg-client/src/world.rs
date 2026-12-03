@@ -291,7 +291,7 @@ pub struct WorldScene {
     /// Additional caller-authored presentation geometry, rendered and picked with the world.
     pub additional_draws: Vec<SceneDraw>,
     scene: StaticScene,
-    cave_lighting: bool,
+    greyhaven: bool,
     building_interiors: mmorpg_presentation::buildings::WalkInSet,
     /// The static groups and terrain tiles resident around the camera (#526).
     statics: Locked<Statics>,
@@ -596,7 +596,7 @@ impl WorldScene {
         Self {
             nature: NatureState::new(nature),
             veins,
-            cave_lighting: scenery.greyhaven(),
+            greyhaven: scenery.greyhaven(),
             building_interiors: mmorpg_presentation::buildings::WalkInSet::all(scenery),
             additional_draws: Vec::new(),
             point_lights,
@@ -676,8 +676,17 @@ impl WorldScene {
             }
         }
         draws.extend(self.additional_draws.iter().cloned());
-        let mut lighting = Lighting::at(mmorpg_presentation::clock::pages_hour(seconds, animate));
-        lighting.interior = if self.cave_lighting {
+        let outpost = match viewer {
+            Some([x, _, z]) if self.greyhaven => {
+                mmorpg_presentation::lighting::outpost_weight(x, z)
+            }
+            _ => 0.,
+        };
+        let mut lighting = Lighting::for_outpost(
+            mmorpg_presentation::clock::pages_hour(seconds, animate),
+            outpost,
+        );
+        lighting.interior = if self.greyhaven {
             mmorpg_presentation::lights::cave_interior(viewer)
         } else {
             0.
