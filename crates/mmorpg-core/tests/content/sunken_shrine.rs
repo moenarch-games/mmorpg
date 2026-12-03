@@ -27,6 +27,7 @@ fn zone_with_player_at(centre: [i32; 3], with_quest: bool) -> ZoneSimulation {
     if with_quest {
         // Quests 1–5 turned in; The Sunken Shrine accepted.
         state.players[0].quests = QuestLog {
+            taught: Default::default(),
             entries: vec![QuestEntry {
                 quest: THE_SUNKEN_SHRINE,
                 progress: [0; 3],

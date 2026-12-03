@@ -429,7 +429,11 @@ export class ClassHud {
     setStyle(button, "--sweep", `${degrees.toFixed(1)}deg`);
     const seconds = state.cooldown?.seconds ?? null;
     setText(slot.timer, seconds === null ? "" : String(seconds));
-    setText(slot.unlock, state.learned ? "" : `Lv ${state.unlockLevel}`);
+    const quest = state.lesson && this.#catalog?.quests.get(state.lesson);
+    const trainer = quest && this.#catalog?.npcs.get(quest.giver);
+    const note = quest && trainer ? `${state.exercise ? "Practice" : "Learn"} ${quest.name} with ${trainer.name} (level ${state.unlockLevel})` : null;
+    setData(button, "lesson", note);
+    setText(slot.unlock, state.exercise ? "Practice" : state.learned ? "" : note ? "Trainer" : `Lv ${state.unlockLevel}`);
   }
 
   #tooltipFor(index: number): void {
@@ -467,9 +471,10 @@ export class ClassHud {
         : "Directed strike: unbound. Assign it in Settings › Controls.";
       tooltip.append(directed);
     }
-    if (tip.note) {
+    const trainingNote = button.dataset.lesson || tip.note;
+    if (trainingNote) {
       const note = document.createElement("em");
-      note.textContent = tip.note;
+      note.textContent = trainingNote;
       tooltip.append(note);
     }
     tooltip.hidden = false;

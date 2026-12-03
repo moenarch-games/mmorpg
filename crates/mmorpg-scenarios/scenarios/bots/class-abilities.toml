@@ -1,5 +1,5 @@
-# Classes and abilities through the hosted runtime. A Warden, a Ranger and an
-# Arcanist choose their classes in the hub, are refused abilities they cannot
+# Classes and abilities through the hosted runtime. A returning Warden retains Heroic
+# Strike. A Ranger and Arcanist choose their classes in the hub. They are refused abilities they cannot
 # use yet, and walk in a column along the vale-wolf-hunt route (each bot five
 # ticks behind the one ahead, so all three keep to the clear trunk-grid
 # lines) into Wolfrun Woods. Timber Wolf 108 engages the Warden at the front.
@@ -14,6 +14,7 @@ digest_interval = 200
 
 [[bots]]
 name = "warden"
+returning_class = "warden"
 
 [[bots]]
 name = "ranger"
@@ -35,13 +36,6 @@ action = "join"
 tick = 0
 bot = "arcanist"
 action = "join"
-
-[[steps]]
-tick = 0
-bot = "warden"
-action = "choose_class"
-class = "warden"
-sex = "male"
 
 [[steps]]
 tick = 0

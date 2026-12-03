@@ -669,6 +669,8 @@ pub struct GuardState {
 #[tsify(missing_as_null)]
 pub struct ViewerState {
     #[serde(default)]
+    pub trainer_access: [u8; 2],
+    #[serde(default)]
     #[tsify(
         type = "{ started: bigint; total: bigint; hits: number; crits: number; rolling: number; log: { tick: bigint; ability: number; dummy: number; damage: number; outcome: 'hit' | 'critical' | 'miss' | 'block' }[] } | null"
     )]
@@ -936,6 +938,10 @@ pub struct QuestMarker {
 /// NPCs.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct QuestSheet {
+    #[serde(default)]
+    pub class: Option<ClassId>,
+    #[serde(default)]
+    pub level: u8,
     pub completed: Vec<u32>,
     pub entries: Vec<QuestEntry>,
     pub markers: Vec<QuestMarker>,
@@ -944,6 +950,8 @@ pub struct QuestSheet {
 impl From<&QuestSheet> for core::QuestSheet {
     fn from(sheet: &QuestSheet) -> Self {
         Self {
+            class: sheet.class.map(Into::into),
+            level: sheet.level,
             completed: sheet
                 .completed
                 .iter()
@@ -2222,6 +2230,7 @@ impl ProjectionPage {
             viewer_id: snapshot.viewer_id,
             frame,
             viewer: ViewerState {
+                trainer_access: viewer.trainer_access,
                 training: viewer.training.clone(),
                 copper: viewer.copper,
                 experience: viewer.experience,
@@ -2319,6 +2328,8 @@ impl ProjectionPage {
                 .as_ref()
                 .filter(|_| quests)
                 .map(|sheet| QuestSheet {
+                    class: sheet.class.map(Into::into),
+                    level: sheet.level,
                     completed: sheet.completed.iter().map(|quest| quest.get()).collect(),
                     entries: sheet
                         .entries
@@ -2451,6 +2462,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             zone_id: core::ZoneId::new(snapshot.zone_id),
             tick: snapshot.tick,
             viewer: core::ViewerState {
+                trainer_access: viewer.trainer_access,
                 training: viewer.training.clone(),
                 copper: viewer.copper,
                 experience: viewer.experience,

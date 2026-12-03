@@ -922,7 +922,14 @@ impl ZoneSimulation {
                         );
                     }
                 });
-                self.player_melee_hits(player_id, target, u32::from(amount), critical, now)
+                let before = (target
+                    == EntityRef::Creature(crate::apprenticeship::SPARRING_PARTNER))
+                .then(|| self.struck_health(target));
+                self.player_melee_hits(player_id, target, u32::from(amount), critical, now)?;
+                if before.is_some_and(|before| self.struck_health(target) < before) {
+                    self.try_drill(player_id, crate::apprenticeship::Drill::BuildRage);
+                }
+                Ok(())
             }
         }
     }
@@ -1053,6 +1060,13 @@ impl ZoneSimulation {
         if !prop && !self.smoke.is_empty() && source == EntityRef::Player(player_id) {
             self.release_from_smoke(player_id, creature_id);
         }
+        if creature_id == crate::apprenticeship::SPARRING_PARTNER
+            && dealt > 0
+            && self.training_ability == Some((source, crate::ability::ids::HEROIC_STRIKE))
+            && source == EntityRef::Player(player_id)
+        {
+            self.try_drill(player_id, crate::apprenticeship::Drill::HeroicStrike);
+        }
         self.gain_faith(player_id, dealt);
         self.notify(
             player_id,
@@ -1164,7 +1178,10 @@ impl ZoneSimulation {
         if left == 0 && amount > 0 {
             return Ok(());
         }
-        let dealt = left.min(player.health);
+        // The courtyard veteran pulls the blow that would fell a recruit.
+        let floor =
+            u32::from(source == EntityRef::Creature(crate::apprenticeship::SPARRING_PARTNER));
+        let dealt = left.min(player.health.saturating_sub(floor));
         player.health -= dealt;
         player.sitting = crate::Sitting::No;
         let dead = player.health == 0;
@@ -1188,6 +1205,9 @@ impl ZoneSimulation {
                 },
             );
             self.gain_faith(attacker, dealt);
+        }
+        if dealt > 0 && !dead && crate::apprenticeship::Drill::TakeBlow.target(source) {
+            self.try_drill(player_id, crate::apprenticeship::Drill::TakeBlow);
         }
         // A creature's own hit feeds the Divine Reckoning pools it concerns (#936).
         if let EntityRef::Creature(creature_id) = source {
@@ -1597,7 +1617,8 @@ impl ZoneSimulation {
         let (spawn, _) = Self::creature_content(&self.content, creature_id)?;
         let template = spawn.template;
         // The depths boss pays through its committed outcome; his adds pay nothing (#404).
-        let pays_rewards = !self.pays_no_kill_rewards(creature_id);
+        let pays_rewards = !crate::apprenticeship::reserved(&self.content, creature_id)
+            && !self.pays_no_kill_rewards(creature_id);
         // The rolls belong to this life alone (#861): no other death or fight moves them.
         let generation = self
             .creatures
@@ -1943,7 +1964,8 @@ impl ZoneSimulation {
             };
             // A prop (#288) stands again only once no unit stands on its spot; night raiders
             // (#530) only when an incident commits them.
-            let waits_for_incident = content.is_raider(creature_id)
+            let waits_for_incident = crate::apprenticeship::reserved(&content, creature_id)
+                || content.is_raider(creature_id)
                 || content.is_depths_creature(creature_id)
                 || content.is_hunt_beast(creature_id)
                 || content.is_cart_bandit(creature_id)

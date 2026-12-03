@@ -392,7 +392,13 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
     let mut script = Script::new();
     assert_eq!(
         script.sheet.markers,
-        [marker(MARSHAL, QuestMarker::Available)]
+        [
+            marker(MARSHAL, QuestMarker::Available),
+            marker(
+                mmorpg_core::apprenticeship::YARD_MASTER,
+                QuestMarker::Available
+            )
+        ]
     );
 
     // The Wolfrun Cart (#984): the Marshal sends the Warden up the Wolfrun Trail after the

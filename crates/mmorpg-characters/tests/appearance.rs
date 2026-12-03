@@ -24,9 +24,25 @@ const DETAIL_BYTES: usize = 3 + 1 + mmorpg_core::FACE_CONTROLS + 1 + mmorpg_core
 /// The record schema before the face detail (#1372).
 const PRE_FACE_DETAIL: u16 = 0x29d9;
 
-/// The recorded rares' bytes at the record's end (#1388): their count and IDs.
+/// Bytes for the recorded rares (#1388): their count and IDs.
 fn rares_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
     2 + 4 * record.rares.len()
+}
+
+/// Bytes for trainer-taught ability IDs appended to the character record (#1251).
+fn taught_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
+    1 + 4 * record.quests.taught.len()
+}
+
+fn before_taught_payload(record: &mmorpg_core::CharacterRecord) -> Vec<u8> {
+    let mut bytes = encode_character_record(record).unwrap();
+    bytes.truncate(bytes.len() - taught_bytes(record));
+    bytes
+}
+
+/// Discoveries, caches, mastery and rares follow the look in the old record.
+fn after_look_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
+    4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(record)
 }
 
 fn zone() -> ZoneSimulation {
@@ -138,10 +154,10 @@ fn a_look_survives_commit_reload_and_a_session_edit() {
 #[test]
 fn a_record_from_before_the_look_loads_the_default_look_and_keeps_everything_else() {
     let record = created("before-look");
-    let bytes = encode_character_record(&record).unwrap();
+    let bytes = before_taught_payload(&record);
     // The look sits after the physique, before the discoveries, caches, mastery and recorded rares
     // (#1388), which a record of that schema does not have.
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
+    let after = after_look_bytes(&record);
     let look_at = bytes.len() - after - LOOK_BYTES;
     let mut old = bytes[..look_at].to_vec();
     old.extend_from_slice(&bytes[look_at + LOOK_BYTES..bytes.len() - rares_bytes(&record)]);
@@ -173,10 +189,10 @@ fn a_record_from_before_the_look_loads_the_default_look_and_keeps_everything_els
 #[test]
 fn a_record_from_before_facial_hair_keeps_its_look_clean_shaven() {
     let record = created("before-facial-hair");
-    let bytes = encode_character_record(&record).unwrap();
+    let bytes = before_taught_payload(&record);
     // The facial hair, its colour and the face detail end the look, before the discoveries,
     // caches, mastery and recorded rares (#1388), which a record of that schema does not have.
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
+    let after = after_look_bytes(&record);
     let facial_at = bytes.len() - after - 2 - DETAIL_BYTES;
     let mut old = bytes[..facial_at].to_vec();
     old.extend_from_slice(&bytes[facial_at + 2 + DETAIL_BYTES..bytes.len() - rares_bytes(&record)]);
@@ -205,9 +221,9 @@ fn a_record_from_before_facial_hair_keeps_its_look_clean_shaven() {
 #[test]
 fn a_record_from_before_the_face_detail_keeps_its_look_with_the_default_face() {
     let record = created("before-face-detail");
-    let bytes = encode_character_record(&record).unwrap();
+    let bytes = before_taught_payload(&record);
     // The face detail ends the look, before the discoveries, caches, mastery and recorded rares.
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
+    let after = after_look_bytes(&record);
     let detail_at = bytes.len() - after - DETAIL_BYTES;
     let mut old = bytes[..detail_at].to_vec();
     old.extend_from_slice(&bytes[detail_at + DETAIL_BYTES..]);
@@ -239,7 +255,7 @@ fn a_record_from_before_the_face_detail_keeps_its_look_with_the_default_face() {
 fn unknown_look_codes_fail_closed() {
     let record = created("unknown-look");
     let bytes = encode_character_record(&record).unwrap();
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
+    let after = after_look_bytes(&record) + taught_bytes(&record);
     let look_at = bytes.len() - after - LOOK_BYTES;
     // Hair, hair colour, a face code, the facial hair and its colour, the iris and the age
     // beyond the catalogue; more face features, controls or marks than it has.
@@ -275,8 +291,8 @@ fn a_record_from_before_the_journal_loads_with_no_rare_recorded() {
     // That schema's look ends at the facial hair (#1372).
     record.appearance.skin_tone = mmorpg_core::DEFAULT_SKIN_TONE;
     record.appearance.detail = FaceDetail::DEFAULT;
-    let bytes = encode_character_record(&record).unwrap();
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + rares_bytes(&record);
+    let bytes = before_taught_payload(&record);
+    let after = after_look_bytes(&record);
     let detail_at = bytes.len() - after - DETAIL_BYTES;
     let mut old = bytes[..detail_at].to_vec();
     old.extend_from_slice(&bytes[detail_at + DETAIL_BYTES..bytes.len() - rares_bytes(&record)]);

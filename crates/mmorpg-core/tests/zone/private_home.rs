@@ -37,6 +37,7 @@ fn zone_at(tick: u64, quests: QuestLog) -> ZoneSimulation {
 /// Elden's first quest, just taken.
 fn cart() -> QuestLog {
     QuestLog {
+        taught: Default::default(),
         entries: vec![QuestEntry {
             quest: CART,
             progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
@@ -51,6 +52,7 @@ fn lake_scouted() -> QuestLog {
     let mut progress = [0; mmorpg_core::MAX_QUEST_OBJECTIVES];
     progress[0] = 1;
     QuestLog {
+        taught: Default::default(),
         entries: vec![QuestEntry {
             quest: SCOUT,
             progress,

@@ -57,10 +57,14 @@ fn native_warden_slot_one_spends_rage_and_projects_global_cooldown() {
     zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
         .unwrap();
     zone.advance_tick().unwrap();
-    // A nearby enemy and earned rage are the initial authoritative fixture.
+    // The Warden has learned Heroic Strike and earned rage beside a nearby enemy.
     let mut state = zone.snapshot().unwrap();
     state.players[0].position = mmorpg_core::physics::from_units([0, 90, -2_000]);
     state.players[0].combat.abilities.resource = 40;
+    state.players[0]
+        .quests
+        .taught
+        .insert(mmorpg_core::ability::ids::HEROIC_STRIKE);
     state.creatures[0].position = mmorpg_core::physics::from_units([100, 45, -2_000]);
     // Facing the creature to the east: Heroic Strike lands where the Warden faces (#517).
     state.players[0].facing = 16_384;

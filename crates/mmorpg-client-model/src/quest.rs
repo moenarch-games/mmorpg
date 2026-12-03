@@ -23,7 +23,8 @@ fn active(sheet: &QuestSheet, quest: QuestId) -> bool {
 /// prerequisite and required quests (#1019) turned in.
 #[must_use]
 pub fn available(sheet: &QuestSheet, quest: &Quest) -> bool {
-    !active(sheet, quest.id)
+    quest.open_to(sheet.class, sheet.level)
+        && !active(sheet, quest.id)
         && !turned_in(sheet, quest.id)
         && quest
             .prerequisite
@@ -282,6 +283,7 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
         ),
         // Westmere's pedlar (#1019): "Learn where the net-cutters' stash is from Pedlar Ivo, or
         // find it yourself"; Interact at the NPC asks for the lead.
+        QuestObjective::Drill { drill } => drill.label().to_owned(),
         QuestObjective::Lead { npc, spot } => format!(
             "Learn where {} is from {}, or find it yourself",
             content
@@ -368,6 +370,7 @@ pub const fn counted(objective: QuestObjective) -> bool {
         | QuestObjective::Sight { .. }
         | QuestObjective::Ambush { .. }
         | QuestObjective::Crossing { .. }
+        | QuestObjective::Drill { .. }
         | QuestObjective::Lead { .. } => false,
     }
 }
@@ -564,6 +567,17 @@ pub const fn marker_glyph(marker: QuestMarker) -> &'static str {
         QuestMarker::Available => "!",
         QuestMarker::Complete | QuestMarker::InProgress => "?",
     }
+}
+
+/// Names of the techniques the trainer teaches at this turn-in.
+#[must_use]
+pub fn technique_rewards(quest: &Quest) -> Option<String> {
+    let names = quest
+        .techniques()
+        .filter_map(mmorpg_core::ability_by_id)
+        .map(|ability| ability.name)
+        .collect::<Vec<_>>();
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// A quest's brief (#1280): its text, who gives it and takes it back, each objective as the
@@ -1039,6 +1053,8 @@ mod tests {
 
     fn sheet(completed: &[QuestId], entries: Vec<QuestEntry>) -> QuestSheet {
         QuestSheet {
+            class: Default::default(),
+            level: Default::default(),
             completed: completed.iter().copied().collect(),
             entries,
             markers: Vec::new(),
@@ -1089,6 +1105,7 @@ mod tests {
                     | QuestObjective::Sight { .. }
                     | QuestObjective::Ambush { .. }
                     | QuestObjective::Crossing { .. }
+                    | QuestObjective::Drill { .. }
                     | QuestObjective::Lead { .. } => {
                         assert_eq!(view.text, format!("{} (done)", view.label));
                     }

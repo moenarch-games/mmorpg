@@ -232,6 +232,10 @@ fn starter_tables_are_pinned_and_cover_every_hosted_template() {
         // The rares (#1388): always their named piece and an elite's purse.
         ([20, 30], vec![gear(56)]),
         ([25, 35], vec![gear(57)]),
+        // The courtyard partner, horn scout and patrol raider reward the lesson, not loot.
+        ([0, 0], vec![nothing(1)]),
+        ([0, 0], vec![nothing(1)]),
+        ([0, 0], vec![nothing(1)]),
     ];
     let content = greyhaven_vale::content();
     // Breakable props (#288) drop nothing and have no table.

@@ -15,6 +15,9 @@ use crate::{CreatureId, CreatureTemplateId, NpcId, SeatId};
 pub mod templates {
     use crate::CreatureTemplateId;
 
+    pub const YARD_PARTNER: CreatureTemplateId = CreatureTemplateId::new(40);
+    pub const HORN_SCOUT: CreatureTemplateId = CreatureTemplateId::new(41);
+    pub const PATROL_RAIDER: CreatureTemplateId = CreatureTemplateId::new(42);
     pub const TIMBER_WOLF: CreatureTemplateId = CreatureTemplateId::new(1);
     pub const YOUNG_BOAR: CreatureTemplateId = CreatureTemplateId::new(2);
     pub const GRAIN_RAT: CreatureTemplateId = CreatureTemplateId::new(3);
@@ -174,12 +177,15 @@ type TemplateRow = (
 );
 
 #[rustfmt::skip]
-const TEMPLATES: [TemplateRow; 38] = {
+const TEMPLATES: [TemplateRow; 41] = {
     use CreatureBehaviour::{Aggressive, Neutral, Prop};
     use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Ram, Redbrand, Spider, Stag, Toad, Vermin, Wolf};
     use crate::PropKind;
     use templates::*;
     [
+        (YARD_PARTNER, "Courtyard Sparring Partner", Marauder, Neutral, [1,1], false, 150, 0, [1,1], 0, crate::ticks_from_ms(5_000), RESPAWN_TICKS, HUMANOID),
+        (HORN_SCOUT, "Redbrand Horn Scout", Redbrand, Neutral, [2,2], false, 130, 0, [2,3], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
+        (PATROL_RAIDER, "Roadside Raider", Redbrand, Neutral, [3,3], false, 100, 0, [3,4], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
         (TIMBER_WOLF, "Timber Wolf", Wolf, Aggressive, [1, 2], false, 42, 14, [2, 4], 1, crate::ticks_from_ms(2_000), RESPAWN_TICKS, WOLF),
         (YOUNG_BOAR, "Young Boar", Boar, Neutral, [1, 2], false, 48, 14, [2, 4], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, BOAR),
         (GRAIN_RAT, "Grain Rat", Vermin, Neutral, [1, 1], false, 30, 0, [1, 3], 0, crate::ticks_from_ms(1_600), RESPAWN_TICKS, RAT),
@@ -429,7 +435,9 @@ const GUARD: &str = "Greyhaven Guard";
 type NpcRow = (u32, &'static str, NpcRole, u8, [i32; 2], u16);
 
 #[rustfmt::skip]
-const NPCS: [NpcRow; 24] = [
+const NPCS: [NpcRow; 26] = [
+    (72, "Sergeant Ada Greywatch", NpcRole::QuestGiver, 6, [-290, 940], 0),
+    (73, "Wounded Road Guard", NpcRole::Guard, 3, crate::apprenticeship::GUARD_AT, 16384),
     (1, "Marshal Elden Greywatch", NpcRole::QuestGiver, 10, [-2_200, 900], 0),
     (2, "Tanner Hilda Brook", NpcRole::QuestGiver, 5, [-2_400, 3_150], 32_768),
     // Inside the inn, behind its bar, facing the room (#158).
@@ -584,6 +592,7 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
             wander_radius: 0,
             levels: None,
         }))
+        .chain(crate::apprenticeship::spawns())
         .chain(super::raid::raider_spawns())
         // Bandit Highlands garrison (#502).
         .chain(super::highland_bandits::spawns())

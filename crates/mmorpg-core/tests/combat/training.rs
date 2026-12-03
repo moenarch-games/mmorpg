@@ -42,6 +42,10 @@ fn practice(classes: [u8; 2]) -> ZoneSimulation {
         p.position = [-465., 90., z as f32];
         p.facing = WEST;
         p.combat.level = 7;
+        p.quests.taught = mmorpg_core::apprenticeship::previously_taught(
+            p.combat.abilities.class.unwrap().class,
+            7,
+        );
         p.combat.health = mmorpg_core::unit::player_max_health(7);
     }
     ZoneSimulation::from_snapshot(state, content).unwrap()

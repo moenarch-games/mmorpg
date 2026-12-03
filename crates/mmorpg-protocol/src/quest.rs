@@ -130,6 +130,35 @@ pub(crate) fn decode_entries(
     Ok(entries)
 }
 
+/// Ordered, stable catalog identities of permanently taught techniques.
+pub(crate) fn encode_taught(
+    payload: &mut Vec<u8>,
+    taught: &std::collections::BTreeSet<mmorpg_core::AbilityId>,
+) -> Result<(), ProtocolError> {
+    let count =
+        u8::try_from(taught.len()).map_err(|_| ProtocolError::new("too many taught abilities"))?;
+    payload.push(count);
+    for id in taught {
+        payload.extend_from_slice(&id.get().to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(crate) fn decode_taught(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<std::collections::BTreeSet<mmorpg_core::AbilityId>, ProtocolError> {
+    let mut taught = std::collections::BTreeSet::new();
+    for _ in 0..read_u8(payload, offset)? {
+        let id = mmorpg_core::AbilityId::new(u32::from_be_bytes(take(payload, offset)?));
+        if id.get() == 0 || taught.last().is_some_and(|last| *last >= id) {
+            return Err(ProtocolError::new("invalid taught ability order"));
+        }
+        taught.insert(id);
+    }
+    Ok(taught)
+}
+
 /// Canonical and durable: turned-in quests, then entries.
 /// The canonical log: turned-in quests, entries, then the decisions' outcomes (#1019): `count u16 ·
 /// count × (quest u32 · option u8)`, in ascending quest order.
@@ -161,6 +190,7 @@ pub(crate) fn decode_log(
     let completed = decode_completed(payload, offset, width)?;
     let entries = decode_entries(payload, offset, width)?;
     let mut log = QuestLog {
+        taught: Default::default(),
         entries,
         completed,
         outcomes: std::collections::BTreeMap::new(),
@@ -191,6 +221,7 @@ pub(crate) fn decode_log(
 /// budget leaves a quiet tick.
 pub(crate) fn encode_sheet(payload: &mut Vec<u8>, sheet: &QuestSheet) -> Result<(), ProtocolError> {
     let start = payload.len();
+    payload.push((sheet.level << 4) | sheet.class.map_or(0, |class| class.code() + 1));
     encode_completed(payload, &sheet.completed)?;
     encode_entries(payload, &sheet.entries)?;
     payload.extend_from_slice(
@@ -217,6 +248,15 @@ pub(crate) fn decode_sheet(
     payload: &[u8],
     offset: &mut usize,
 ) -> Result<QuestSheet, ProtocolError> {
+    let qualification = read_u8(payload, offset)?;
+    let level = qualification >> 4;
+    let class = (qualification & 15)
+        .checked_sub(1)
+        .map(|code| {
+            mmorpg_core::PlayerClass::from_code(code)
+                .ok_or_else(|| ProtocolError::new("invalid quest class"))
+        })
+        .transpose()?;
     let completed = decode_completed(payload, offset, QuestIdWidth::Word)?;
     let entries = decode_entries(payload, offset, QuestIdWidth::Word)?;
     if entries.iter().any(|entry| completed.contains(&entry.quest)) {
@@ -239,6 +279,8 @@ pub(crate) fn decode_sheet(
         markers.push(NpcMarker { npc, marker });
     }
     Ok(QuestSheet {
+        class,
+        level,
         completed,
         entries,
         markers,
@@ -263,6 +305,8 @@ mod tests {
         npcs.sort_unstable();
         npcs.dedup();
         let sheet = QuestSheet {
+            class: Default::default(),
+            level: Default::default(),
             completed: quests.iter().map(|quest| quest.id).collect(),
             entries: (1..=MAX_QUEST_LOG)
                 .map(|quest| QuestEntry {
@@ -284,6 +328,7 @@ mod tests {
 
         let first = sheet.completed.first().copied().unwrap();
         let log = QuestLog {
+            taught: Default::default(),
             entries: Vec::new(),
             completed: sheet.completed,
             outcomes: [(first, 2)].into(),

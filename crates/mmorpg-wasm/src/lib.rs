@@ -160,7 +160,7 @@ pub fn entry_preview(
         ),
     };
     let tick = checkpoint
-        .and_then(|bytes| mmorpg_protocol::decode_canonical_snapshot(&bytes).ok())
+        .and_then(|bytes| mmorpg_protocol::decode_upgradable_canonical_snapshot(&bytes).ok())
         .map_or(0, |snapshot| snapshot.tick);
     #[expect(
         clippy::cast_precision_loss,

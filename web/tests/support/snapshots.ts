@@ -29,6 +29,7 @@ export const HEALTHY_VIEWER: ViewerState = {
   discoveries: [],
   rares: [],
   training: null,
+  trainerAccess: [0, 0],
 };
 
 /** Nothing equipped. */

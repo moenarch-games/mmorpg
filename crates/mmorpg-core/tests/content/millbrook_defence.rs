@@ -162,6 +162,7 @@ fn farmhand(done: QuestId) -> Player {
         next = content.quest(quest).unwrap().prerequisite;
     }
     record.quests = QuestLog {
+        taught: Default::default(),
         entries: Vec::new(),
         completed,
         outcomes: Default::default(),

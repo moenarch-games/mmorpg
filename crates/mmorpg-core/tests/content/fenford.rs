@@ -300,13 +300,13 @@ fn fenfords_spots_stand_on_their_ground_and_its_people_at_their_posts() {
     for item in [quests::ROPE_BLOCK, quests::SMUGGLERS_TOKEN] {
         assert_eq!(sell_price(item), 0);
     }
-    // The catalogue holds IDs 1-86 since slice 7 (`westmere`).
+    // The regional story has IDs 1–86 through Westmere. The Warden lessons use 101–105.
     let ids: Vec<u32> = content
         .quests()
         .iter()
         .map(|quest| quest.id.get())
         .collect();
-    assert_eq!(ids, (1..=86).collect::<Vec<_>>(), "86 quests");
+    assert_eq!(ids, (1..=86).chain(101..=105).collect::<Vec<_>>());
 }
 
 #[test]

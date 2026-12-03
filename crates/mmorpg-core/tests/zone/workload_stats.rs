@@ -49,6 +49,12 @@ fn tick_work_counts_real_ai_and_engine_work_without_entering_recovery() {
             .lures()
             .iter()
             .filter(|lure| lure.rises.is_some())
+            .count()
+        // The Warden's lesson opponents wait until a recruit starts the exercise.
+        + content
+            .creature_spawns()
+            .iter()
+            .filter(|spawn| mmorpg_core::apprenticeship::reserved(&content, spawn.id))
             .count();
     // Far-away idle creatures sleep and near ones decide on their staggered tick (#814).
     let thinking = content.creature_spawns().len() - props - raiders;

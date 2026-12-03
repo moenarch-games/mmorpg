@@ -153,6 +153,8 @@ pub struct SlotState {
     pub learned: bool,
     /// Level at which the class learns the ability.
     pub unlock_level: u8,
+    pub lesson: Option<u32>,
+    pub exercise: bool,
     /// The class resource is below the cost.
     pub resource_short: bool,
     /// The target is known and farther than the ability reaches.
@@ -168,6 +170,8 @@ impl From<hud::SlotState> for SlotState {
             ability: slot.ability,
             learned: slot.learned,
             unlock_level: slot.unlock_level,
+            lesson: slot.lesson.map(core::QuestId::get),
+            exercise: slot.exercise,
             resource_short: slot.resource_short,
             out_of_range: slot.out_of_range,
             casting: slot.casting,
@@ -1045,6 +1049,14 @@ pub fn quest_views(sheet: Ts<QuestSheet>) -> Result<JsValue, JsError> {
         &sheet,
         &hosted_content(),
     )))
+}
+
+/// Techniques learned at turn-in, as the native quest panel displays them.
+#[wasm_bindgen(js_name = questTechniqueRewards)]
+pub fn quest_technique_rewards(id: u32) -> Option<String> {
+    hosted_content()
+        .quest(core::QuestId::new(id))
+        .and_then(quest::technique_rewards)
 }
 
 /// `quest` at `progress`, one count per objective; `null` for an unknown quest.

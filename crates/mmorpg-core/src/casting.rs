@@ -195,6 +195,7 @@ impl ZoneSimulation {
                     EntityRef::Npc(_) | EntityRef::Minion(_) => false,
                 };
                 if !alive
+                    || !self.technique_access(player_id, ability.id).permits(entity)
                     || self.training_blocks(EntityRef::Player(player_id), entity)
                     || !self.visible_to(player_id, entity)?
                 {
@@ -454,6 +455,9 @@ impl ZoneSimulation {
         let Some(ability) = learned(choice.class, player.level, AbilityId::new(ability)) else {
             return Some(Err(ErrorCode::NotLearned));
         };
+        if self.technique_access(player_id, ability.id) == crate::apprenticeship::Access::Locked {
+            return Some(Err(ErrorCode::NotLearned));
+        }
         if directed && !crate::strike::has_directed_mode(ability.id) {
             return Some(Err(ErrorCode::NotLearned));
         }
@@ -686,7 +690,17 @@ impl ZoneSimulation {
                     // The stun's interruption of a player's cast follows the
                     // action graph.
                     if !matches!(victim, EntityRef::Player(_)) || self.stun_cancels_cast() {
-                        self.interrupt_cast(victim, Some(source), Some(lockout_ticks));
+                        let horn = victim == EntityRef::Creature(crate::apprenticeship::SCOUT)
+                            && self
+                                .creatures
+                                .get(&crate::apprenticeship::SCOUT)
+                                .and_then(|c| c.cast)
+                                .is_some_and(|cast| cast.ability == ids::SIGNAL_HORN);
+                        let interrupted =
+                            self.interrupt_cast(victim, Some(source), Some(lockout_ticks));
+                        if horn && interrupted && ability.id == ids::SHIELD_BASH {
+                            self.try_drill(player_id, crate::apprenticeship::Drill::SilenceHorn);
+                        }
                     }
                     if let Some(stun) = aura(0) {
                         self.hostile_aura(player_id, victim, stun)?;
@@ -718,18 +732,29 @@ impl ZoneSimulation {
             AbilityEffect::Cleave { extra, radius } => {
                 if let Some(victim) = target {
                     let centre = self.unit_position(victim)?;
+                    let access = self.technique_access(player_id, ability.id);
                     let mut victims = vec![victim];
                     victims.extend(
                         self.living_hostiles_near(player_id, [centre[0], centre[2]], radius)?
                             .into_iter()
-                            .filter(|&other| other != victim)
+                            .filter(|&other| other != victim && access.permits(other))
                             .take(usize::from(extra)),
                     );
+                    let mut landed = 0;
                     for victim in victims {
+                        let before = crate::apprenticeship::Drill::Cleave
+                            .target(victim)
+                            .then(|| self.struck_health(victim));
                         // Each victim's own stance answers the blow (#884).
                         let amount = self.weapon_roll(victim, melee);
                         let amount = self.stance_damage(player_id, Some(victim), amount)?;
                         self.player_melee_hits(player_id, victim, amount, false, now)?;
+                        if before.is_some_and(|before| self.struck_health(victim) < before) {
+                            landed += 1;
+                        }
+                    }
+                    if landed >= 2 {
+                        self.try_drill(player_id, crate::apprenticeship::Drill::Cleave);
                     }
                 }
             }
@@ -1143,6 +1168,15 @@ impl ZoneSimulation {
     /// props take the damage from `attacker`. With an exploding `source` (an explosive barrel)
     /// living players within reach are hurt by that source too.
     pub(crate) fn detonate(&mut self, blast: Detonation, now: u64) -> Result<(), ZoneError> {
+        self.resolve_detonation(blast, now, None)
+    }
+
+    pub(crate) fn resolve_detonation(
+        &mut self,
+        blast: Detonation,
+        now: u64,
+        leap: Option<AbilityId>,
+    ) -> Result<(), ZoneError> {
         let Detonation {
             attacker,
             source,
@@ -1153,13 +1187,21 @@ impl ZoneSimulation {
             knockback,
             fallback,
         } = blast;
+        let access = leap.map_or(crate::apprenticeship::Access::Known, |id| {
+            self.technique_access(attacker, id)
+        });
+        if access == crate::apprenticeship::Access::Locked {
+            return Ok(());
+        }
+        let mut landed = 0;
         for (victim, distance) in self.blast_victims(
             centre,
             radius,
             source.is_some()
                 || self.content.player_combat_policy() == crate::PlayerCombatPolicy::FreeForAll,
         )? {
-            if self.training_blocks(EntityRef::Player(attacker), victim) {
+            if !access.permits(victim) || self.training_blocks(EntityRef::Player(attacker), victim)
+            {
                 continue;
             }
             if source.is_none()
@@ -1173,6 +1215,9 @@ impl ZoneSimulation {
                 .inclusive(u32::from(damage[0]), u32::from(damage[1]))
                 + bonus;
             let amount = shared_amount(roll, share);
+            let before = (leap == Some(ids::HEROIC_LEAP)
+                && crate::apprenticeship::Drill::Leap.target(victim))
+            .then(|| self.struck_health(victim));
             match (victim, source) {
                 (EntityRef::Creature(creature_id), _) => {
                     self.player_damages_creature(attacker, creature_id, amount, false, now)?;
@@ -1191,6 +1236,9 @@ impl ZoneSimulation {
                 }
                 _ => continue,
             }
+            if before.is_some_and(|before| self.struck_health(victim) < before) {
+                landed += 1;
+            }
             if self.is_training_dummy(victim) {
                 continue;
             }
@@ -1203,7 +1251,11 @@ impl ZoneSimulation {
                 Some(attacker),
             )?;
         }
-        if self.practising(attacker) {
+        if landed >= 2 {
+            self.try_drill(attacker, crate::apprenticeship::Drill::Leap);
+        }
+        if self.practising(attacker) || matches!(access, crate::apprenticeship::Access::Exercise(_))
+        {
             return Ok(());
         }
         // Destructible pieces (#305) take the blast's top roll, after the units it reached.
@@ -2174,6 +2226,12 @@ impl ZoneSimulation {
         ability: AbilityId,
         amount: u32,
     ) {
+        if ability == ids::RALLYING_CRY
+            && healer == EntityRef::Player(player_id)
+            && !self.rally_can_heal(player_id)
+        {
+            return;
+        }
         let Some(player) = self.players.get_mut(&player_id) else {
             return;
         };
@@ -2185,6 +2243,9 @@ impl ZoneSimulation {
             return;
         }
         player.health += healed;
+        if ability == ids::RALLYING_CRY && healer == EntityRef::Player(player_id) {
+            self.try_drill(player_id, crate::apprenticeship::Drill::Rally);
+        }
         let healed_unit = EntityRef::Player(player_id);
         // An engaged creature always holds its swing bit (#1086), so only those are read.
         self.creatures.update_active_where(

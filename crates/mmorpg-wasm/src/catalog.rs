@@ -150,6 +150,7 @@ fn objective(objective: mmorpg_core::QuestObjective) -> ObjectiveExport {
         QuestObjective::Crossing { npc } => ("crossing", npc.get(), None),
         QuestObjective::Outflank { template, .. } => ("outflank", template.get(), None),
         // Westmere's pedlar (#1019).
+        QuestObjective::Drill { drill } => ("drill", drill.steward().get(), None),
         QuestObjective::Lead { npc, spot } => ("lead", npc.get(), Some(spot.get())),
     };
     ObjectiveExport {

@@ -67,6 +67,7 @@ fn start(fight: &Fight) -> ZoneSimulation {
         (ground(fight.warden) + 95) as f32,
         fight.warden[1] as f32,
     ];
+    state.players[0].quests.taught.insert(ids::SHIELD_BASH);
     state.players[0].combat.abilities.resource = 100;
     let record = state
         .creatures
