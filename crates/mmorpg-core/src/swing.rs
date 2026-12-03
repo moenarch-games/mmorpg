@@ -312,7 +312,7 @@ impl Swing {
     /// The slice of the arc active tick `tick` sweeps. Slices are contiguous and together are
     /// the whole arc; the blade travels toward the aimed side, a centre strike right to left.
     #[allow(clippy::cast_possible_truncation)]
-    fn slice(&self, tick: u16) -> Sweep {
+    pub(crate) fn slice(&self, tick: u16) -> Sweep {
         let whole = self.whole();
         let total = 2 * u32::from(STRIKE_ARC_HALF_WIDTH);
         let active = u32::from(self.active.max(1));

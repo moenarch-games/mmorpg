@@ -1366,6 +1366,33 @@ impl UnitPresenter {
             .is_some()
     }
 
+    /// Presents a real projection and skips any animation already shown locally for it.
+    #[wasm_bindgen(js_name = pushAfterPrediction)]
+    pub fn push_after_prediction(
+        &mut self,
+        store: &ProjectionStore,
+        id: u32,
+        seconds: f64,
+        events: &[f64],
+    ) {
+        if let Some(snapshot) = store.0.get(id) {
+            self.0.push_after_prediction(
+                snapshot,
+                seconds,
+                mmorpg_client_model::solo_combat::PresentedCombatEvents::from_components(events),
+            );
+        }
+    }
+
+    /// The provisional display for one local strike.
+    #[wasm_bindgen(js_name = predictCombat)]
+    pub fn predict_combat(&mut self, values: &[f64], seconds: f64) {
+        self.0.predict_combat(
+            mmorpg_client_model::solo_combat::CombatOverlay::from_components(values),
+            seconds,
+        );
+    }
+
     pub fn reset(&mut self) {
         self.0.reset();
     }
@@ -2172,9 +2199,14 @@ impl MovementPrediction {
 
     /// A prediction over the same zone content the ordinary host runs.
     #[wasm_bindgen(js_name = forZone)]
-    pub fn for_zone(zone_id: u32) -> Result<MovementPrediction, JsError> {
+    pub fn for_zone(zone_id: u32, baseline: Option<bool>) -> Result<MovementPrediction, JsError> {
         let zone_id = mmorpg_core::ZoneId::new(zone_id);
-        Self::over(zone_id, mmorpg_core::content_for_zone(zone_id))
+        let content = mmorpg_core::content_for_zone(zone_id);
+        let mut model = Self::over(zone_id, content.clone())?;
+        if baseline != Some(true) {
+            model.inner.enable_solo_combat(&content);
+        }
+        Ok(model)
     }
 
     fn over(
@@ -2226,6 +2258,20 @@ impl MovementPrediction {
             .reconcile(tick, [x, y, z], [vx, vy, vz], facing)
             .map(|_| ())
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Observes an already-decoded projection and returns the ordinals of matched visual events.
+    #[wasm_bindgen(js_name = observeCombat)]
+    pub fn observe_combat(&mut self, store: &ProjectionStore, id: u32) -> Vec<f64> {
+        store.0.get(id).map_or_else(Vec::new, |snapshot| {
+            self.inner.observe_combat(&snapshot).components()
+        })
+    }
+
+    /// The current short-lived combat visuals, in presentation-only components.
+    #[wasm_bindgen(js_name = combatOverlay)]
+    pub fn combat_overlay(&self) -> Vec<f64> {
+        self.inner.combat_overlay().components()
     }
 
     /// The predicted centre in units and facing: `[x, y, z, facing]`.

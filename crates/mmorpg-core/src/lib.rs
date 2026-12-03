@@ -292,7 +292,7 @@ pub use physique::{
     InvalidPhysique, PHYSIQUE_NEUTRAL, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique, PhysiqueParam,
 };
 pub use platform::{Platform, PlatformId, PlatformPhase};
-pub use prediction::MovementPredictor;
+pub use prediction::{MovementPredictor, PredictedContact, PredictedStrike};
 pub use progression::{
     MAX_PLAYER_LEVEL, discovery_experience, experience_to_next_level, kill_experience,
 };
@@ -339,7 +339,7 @@ pub use routine::{
 pub use seat::{PostureView, SEAT_REACH_UNITS, Seat, SeatId, Sitting};
 pub use signal::{SIGNAL_REACH_UNITS, SignalCall};
 use sim_combat::class;
-pub use sim_combat::class::{ClassChoice, PlayerClass, ResourceKind, Sex};
+pub use sim_combat::class::{ClassChoice, PlayerClass, RAGE_PER_HIT_DEALT, ResourceKind, Sex};
 pub use sim_combat::melee::{
     BladeSweep, CHAIN_LENGTH, CHAIN_WINDOW_TICKS, FOLLOW_UP_WINDOW_TICKS, FamilyMelee,
     LANDING_STRIKE_RECOVERY_PERCENT, LANDING_STRIKE_TOLERANCE_TICKS, MAX_CONTACT_TICKS,

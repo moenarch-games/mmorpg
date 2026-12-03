@@ -413,7 +413,11 @@ impl PageWorld {
     /// # Errors
     ///
     /// The snapshot is of content this build does not carry, or the presentation refuses it.
-    pub fn push(&mut self, snapshot: ZoneSnapshot) -> Result<bool, ClientError> {
+    pub fn push(
+        &mut self,
+        snapshot: ZoneSnapshot,
+        events: mmorpg_client_model::solo_combat::PresentedCombatEvents,
+    ) -> Result<bool, ClientError> {
         self.hide_preview();
         let now = Instant::now();
         let built = self
@@ -474,7 +478,8 @@ impl PageWorld {
             self.left_frame();
         }
         if let Some(zone) = &mut self.zone {
-            zone.presentation.push(snapshot, now)?;
+            zone.presentation
+                .push_after_prediction(snapshot, now, events)?;
         }
         Ok(false)
     }
@@ -719,6 +724,16 @@ impl PageWorld {
         self.scene_seed = bytes;
     }
 
+    /// Cosmetic feedback from the page's ordinary hosted prediction.
+    pub fn predict_combat(&mut self, values: &[f64]) {
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_combat_overlay(
+                mmorpg_client_model::solo_combat::CombatOverlay::from_components(values),
+                Instant::now(),
+            );
+        }
+    }
+
     /// The camera and predicted own pose the next frames are drawn with.
     pub fn set_view(&mut self, view: CameraView, own_body: &[f64]) {
         self.view = Some(view);
@@ -896,7 +911,7 @@ impl App for PageWorld {
                     return;
                 }
             }
-            if let Err(error) = self.push(snapshot) {
+            if let Err(error) = self.push(snapshot, Default::default()) {
                 self.status.failed = Some(error.to_string());
                 return;
             }

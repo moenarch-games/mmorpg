@@ -93,6 +93,20 @@ fn cast_quiet(creature: &crate::creature::CreatureState) -> bool {
     !creature.is_alive() || (creature.cast.is_none() && creature.ability_timer == 0)
 }
 
+/// Scales one weapon roll by the authored technique's damage terms.
+pub(crate) fn weapon_strike_damage(weapon: u32, effect: AbilityEffect) -> u32 {
+    if let AbilityEffect::WeaponStrike {
+        numerator,
+        denominator,
+        bonus,
+    } = effect
+    {
+        weapon * u32::from(numerator) / u32::from(denominator.max(1)) + u32::from(bonus)
+    } else {
+        0
+    }
+}
+
 impl ZoneSimulation {
     /// A one-time class choice; the resource starts at the class's start value.
     /// Content that never bound the ability catalog keeps it out of its
@@ -1082,14 +1096,9 @@ impl ZoneSimulation {
         victim: EntityRef,
         effect: AbilityEffect,
     ) -> u32 {
-        let AbilityEffect::WeaponStrike {
-            numerator,
-            denominator,
-            bonus,
-        } = effect
-        else {
+        if !matches!(effect, AbilityEffect::WeaponStrike { .. }) {
             return 0;
-        };
+        }
         let Some(melee) = self
             .players
             .get(&player_id)
@@ -1098,7 +1107,7 @@ impl ZoneSimulation {
             return 0;
         };
         let weapon = self.weapon_roll(victim, melee);
-        weapon * u32::from(numerator) / u32::from(denominator.max(1)) + u32::from(bonus)
+        weapon_strike_damage(weapon, effect)
     }
 
     /// Weapon damage against `victim`: one uniform draw in the player's melee range.

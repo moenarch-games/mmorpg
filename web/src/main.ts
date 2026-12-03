@@ -732,6 +732,7 @@ function prebuildEntry(): void {
 /** A zone host world over WebTransport, drawn with the scenery the page loaded. */
 function createOnlineEntry(local: LocalWorld, server: ZoneServer): Extract<SessionTarget, { kind: "online" }> {
   const account = AccountSignIn.forWorld(server, import.meta.env, location.origin);
+  const baselineCombat = new URLSearchParams(location.search).get("combat") === "baseline";
   const world: ZoneWorld = {
     ...local,
     source: new OnlineZoneSource({
@@ -742,7 +743,8 @@ function createOnlineEntry(local: LocalWorld, server: ZoneServer): Extract<Sessi
       connector: webTransportConnector(server.certificateHash),
       resolveCharacterId: (id) => navigator.locks.request("mmorpg-online-character-ids", () => onlineCharacterId(window.localStorage, id)),
       enterZone: (zoneId) => presentWorldZone(world, zoneId),
-      createPrediction: (zoneId) => wasm.MovementPrediction.forZone(zoneId),
+      createPrediction: (zoneId) => wasm.MovementPrediction.forZone(zoneId, baselineCombat),
+      soloCombat: !baselineCombat,
     }),
   };
   return { kind: "online", world, account, server };

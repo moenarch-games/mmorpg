@@ -32,25 +32,33 @@ const EAST: u16 = 16_384;
 const SOUTH: u16 = 32_768;
 
 /// A real WebTransport zone host on an OS-assigned port with disposable TLS.
-struct LocalHost {
+pub(super) struct LocalHost {
     temporary: tempfile::TempDir,
-    certificate: PathBuf,
-    url: String,
+    pub(super) certificate: PathBuf,
+    pub(super) url: String,
     shutdown: tokio::sync::mpsc::Sender<()>,
     task: tokio::task::JoinHandle<Result<(), Box<dyn std::error::Error + Send + Sync>>>,
 }
 
-enum HostMode {
+pub(super) enum HostMode {
     Anonymous(MatchHost<ZoneGameServerAdapter>),
     Persistent(PathBuf),
 }
 
 impl LocalHost {
-    fn start(host: MatchHost<ZoneGameServerAdapter>, zone_id: ZoneId) -> Self {
+    pub(super) fn start(host: MatchHost<ZoneGameServerAdapter>, zone_id: ZoneId) -> Self {
         Self::start_mode(HostMode::Anonymous(host), zone_id)
     }
 
-    fn start_mode(mode: HostMode, zone_id: ZoneId) -> Self {
+    pub(super) fn start_mode(mode: HostMode, zone_id: ZoneId) -> Self {
+        Self::start_mode_with_grace(mode, zone_id, mmorpg_core::golden::t30(20))
+    }
+
+    pub(super) fn start_mode_with_grace(
+        mode: HostMode,
+        zone_id: ZoneId,
+        reconnect_grace_ticks: u64,
+    ) -> Self {
         let temporary = tempfile::tempdir().unwrap();
         let certificate = temporary.path().join("cert.pem");
         let key = temporary.path().join("key.pem");
@@ -99,7 +107,7 @@ impl LocalHost {
                             directory,
                             recovery_directory: None,
                             zone_ids: vec![zone_id],
-                            reconnect_grace_ticks: mmorpg_core::golden::t30(20),
+                            reconnect_grace_ticks,
                         },
                         config,
                         game_server::MatchHostStatusConfig { port: 0 },
@@ -126,7 +134,7 @@ impl LocalHost {
         self.temporary.path()
     }
 
-    async fn stop(self) {
+    pub(super) async fn stop(self) {
         self.shutdown.send(()).await.unwrap();
         tokio::time::timeout(Duration::from_secs(3), self.task)
             .await
@@ -1272,7 +1280,7 @@ fn is_at_rest(player: &EntitySnapshot) -> bool {
     player.position[1] == PLAYER_HALF_EXTENTS_UNITS[1] && player.velocity[1] == 0
 }
 
-async fn next_snapshot(
+pub(super) async fn next_snapshot(
     receiver: &mut watch::Receiver<NetworkUpdate>,
 ) -> Result<(u32, Arc<ZoneSnapshot>), ClientError> {
     loop {

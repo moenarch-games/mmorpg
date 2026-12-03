@@ -1,4 +1,4 @@
-import type { ProjectionView } from "../replication";
+import { ingestedProjection, type IngestedProjection, type ProjectionView } from "../replication";
 
 /** The subset of the wasm `MovementPrediction` this source drives. */
 export type PredictionHandle = {
@@ -7,8 +7,15 @@ export type PredictionHandle = {
   acknowledge(tick: bigint, acknowledged: number): void;
   reconcile(tick: bigint, x: number, y: number, z: number, vx: number, vy: number, vz: number, facing: number): void;
   position(): Float32Array;
+  observeCombat?(store: IngestedProjection["store"], id: number): Float64Array;
+  combatOverlay?(): Float64Array;
   free(): void;
 };
+
+const COMBAT_MATCHES = new WeakMap<ProjectionView, Float64Array>();
+export function presentedCombat(projection: ProjectionView): Float64Array | undefined {
+  return COMBAT_MATCHES.get(projection);
+}
 
 /**
  * The predicted own body (#680) a source drives: commands as it sends them, `step()` and
@@ -19,11 +26,15 @@ export type PredictionHandle = {
 export class OwnBodyPrediction {
   readonly #handle: PredictionHandle;
   #reconciled = false;
+  readonly #soloCombat: boolean;
   /** The predicted own body after the previous and the latest local tick: `[x, y, z, facing]`. */
   #predicted: [Float32Array | null, Float32Array | null] = [null, null];
   readonly #body = new Float64Array(7);
 
-  constructor(handle: PredictionHandle) { this.#handle = handle; }
+  constructor(handle: PredictionHandle, soloCombat = false) {
+    this.#handle = handle;
+    this.#soloCombat = soloCombat;
+  }
 
   /** `bytes` are the plain or observed zone command wire bytes sent under `sequence`. */
   sent(sequence: number, bytes: Uint8Array): void { this.#handle.sent(sequence, bytes); }
@@ -33,7 +44,14 @@ export class OwnBodyPrediction {
 
   /** Every projection received, in order: each acknowledges, the newest reconciles. */
   receive(snapshots: readonly ProjectionView[]): void {
-    for (const snapshot of snapshots) { this.#handle.acknowledge(snapshot.tick, snapshot.acknowledgedSequence); }
+    for (const snapshot of snapshots) {
+      this.#handle.acknowledge(snapshot.tick, snapshot.acknowledgedSequence);
+      const ingested = this.#soloCombat && this.#handle.observeCombat && ingestedProjection(snapshot);
+      if (ingested) {
+        const events = this.#handle.observeCombat?.(ingested.store, ingested.id);
+        if (events?.length) { COMBAT_MATCHES.set(snapshot, events); }
+      }
+    }
     const newest = snapshots.at(-1);
     const own = newest ? newest.units.find("player", newest.viewerId) : -1;
     if (!newest || own < 0) { return; }
@@ -63,6 +81,8 @@ export class OwnBodyPrediction {
     for (let axis = 0; axis < 3; axis += 1) { body[4 + axis] = current[axis]! - from[axis]!; }
     return body;
   }
+
+  combatOverlay(): Float64Array | undefined { return this.#soloCombat ? this.#handle.combatOverlay?.() : undefined; }
 
   free(): void { this.#handle.free(); }
 }

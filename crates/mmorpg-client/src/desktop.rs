@@ -1561,6 +1561,7 @@ impl App {
         };
         let frame = UiFrame {
             snapshot: presentation.latest(),
+            combat_overlay: presentation.combat_overlay(),
             content: presentation.content(),
             hud: self.scene.hud.as_ref(),
             names: &names,
@@ -2198,6 +2199,7 @@ impl ApplicationHandler for App {
                         snapshot,
                         refusal,
                         own_body,
+                        presented_combat,
                     } => {
                         // The first projection after Enter World enters the zone behind the
                         // stage; a later one from another zone (#145) travels.
@@ -2252,7 +2254,11 @@ impl ApplicationHandler for App {
                                 audio.reset();
                             }
                         }
-                        if let Err(error) = self.scene.presentation.push((*snapshot).clone(), now) {
+                        if let Err(error) = self.scene.presentation.push_after_prediction(
+                            (*snapshot).clone(),
+                            now,
+                            presented_combat,
+                        ) {
                             self.fail(event_loop, error);
                             return;
                         }
@@ -2420,6 +2426,16 @@ impl ApplicationHandler for App {
                     })
                     .flatten();
                 let view = capture_view.unwrap_or(view);
+                let combat = match &*self.session.updates.borrow() {
+                    NetworkUpdate::Snapshot {
+                        own_body: Some(body),
+                        ..
+                    } => body
+                        .borrow()
+                        .map_or_else(Default::default, |body| body.combat),
+                    _ => Default::default(),
+                };
+                self.scene.presentation.set_combat_overlay(combat, now);
                 let frame = match &mut self.scene.stage {
                     Some(stage) => stage.presentation.frame(&stage.world, now, view),
                     None => self.scene.presentation.frame(&self.scene.world, now, view),

@@ -3336,6 +3336,7 @@ mod tests {
             }
             let hud = CombatHud::from_projection(&projection);
             let ui_frame = UiFrame {
+                combat_overlay: Default::default(),
                 snapshot: (!selection_evidence).then_some(&projection),
                 content: &content,
                 hud: Some(&hud),

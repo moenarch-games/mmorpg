@@ -28,6 +28,8 @@ export type UnitPresenterHandle = {
   setChannelOrigins(origins: Float64Array): void;
   /** Observes the session's projection `id` from its store (#1009); false once the store no longer retains it. */
   push(store: IngestedProjection["store"], id: number, seconds: number): boolean;
+  pushAfterPrediction?(store: IngestedProjection["store"], id: number, seconds: number, events: Float64Array): void;
+  predictCombat?(values: Float64Array, seconds: number): void;
   reset(): void;
   prepare(ability: number, seconds: number): void;
   aimPreparation(aim: StrikeAim): void;
@@ -402,7 +404,13 @@ export class SharedUnits {
   }
 
   /** Observes a projection a session ingested (#1009), decoded once in its store. */
-  push(projection: IngestedProjection, seconds: number): boolean {
+  predictCombat(values: Float64Array, seconds: number): void { this.#handle.predictCombat?.(values, seconds); }
+
+  push(projection: IngestedProjection, seconds: number, events?: Float64Array): boolean {
+    if (events && this.#handle.pushAfterPrediction) {
+      this.#handle.pushAfterPrediction(projection.store, projection.id, seconds, events);
+      return true;
+    }
     return this.#handle.push(projection.store, projection.id, seconds);
   }
 

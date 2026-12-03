@@ -230,7 +230,17 @@ impl Units {
     /// (#1009) and shared with it. A projection newer than the history's newest joins it and
     /// queues its confirmed impacts.
     pub fn push(&mut self, snapshot: Rc<ZoneSnapshot>, seconds: f64) {
-        self.presenter.push(&snapshot, seconds);
+        self.push_after_prediction(snapshot, seconds, Default::default());
+    }
+
+    pub fn push_after_prediction(
+        &mut self,
+        snapshot: Rc<ZoneSnapshot>,
+        seconds: f64,
+        events: mmorpg_client_model::solo_combat::PresentedCombatEvents,
+    ) {
+        self.presenter
+            .push_after_prediction(&snapshot, seconds, events);
         let presenter = &self.presenter;
         self.audio_ops.extend(
             self.audio
@@ -265,6 +275,16 @@ impl Units {
             self.impacts.drain(..excess);
         }
         self.latest = Some(snapshot);
+    }
+
+    pub fn predict_combat(
+        &mut self,
+        overlay: mmorpg_client_model::solo_combat::CombatOverlay,
+        seconds: f64,
+    ) {
+        if let Some(snapshot) = &self.latest {
+            self.presenter.predict_combat(snapshot, overlay, seconds);
+        }
     }
 
     pub fn reset(&mut self) {

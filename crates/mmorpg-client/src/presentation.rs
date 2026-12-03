@@ -80,6 +80,7 @@ const SHARED_CAT: &str = "greyhaven.ambient.cat";
 use web_time::Instant;
 
 use crate::{ClientError, camera::CameraView};
+use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
 use mmorpg_client_model::{
     impact::impact_cues,
     interpolation::{Pose, SnapshotHistory},
@@ -91,6 +92,7 @@ use mmorpg_presentation::units::{
     FrameInput, SampledUnit, UnitPresenter, Viewer, imported::Kind, player,
 };
 use mmorpg_scenery::Scenery;
+
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::Arc,
@@ -141,6 +143,7 @@ pub struct Presentation {
     /// Received projections, sampled 2 ticks behind the newest (`mmorpg-client-model`, #1058).
     history: SnapshotHistory<ZoneSnapshot>,
     predicted_body: Option<OwnBodyPose>,
+    combat_overlay: CombatOverlay,
     latest_received: Instant,
     picked_draws: Vec<(EntityRef, crate::world::SceneDraw)>,
     /// Shared procedural units, poses, spell visuals and imported-model clip choice (#184).
@@ -251,6 +254,7 @@ impl Presentation {
             content,
             history: SnapshotHistory::default(),
             predicted_body: None,
+            combat_overlay: CombatOverlay::default(),
             latest_received: now,
             picked_draws: Vec::new(),
             units_presenter,
@@ -474,10 +478,21 @@ impl Presentation {
         self.last_draw = now;
         self.history.reset();
         self.predicted_body = None;
+        self.combat_overlay = CombatOverlay::default();
         self.latest_received = now;
     }
 
     pub fn push(&mut self, snapshot: ZoneSnapshot, now: Instant) -> Result<bool, ClientError> {
+        self.push_after_prediction(snapshot, now, PresentedCombatEvents::default())
+    }
+
+    /// The zone projection and the local visual cues it may have already presented.
+    pub fn push_after_prediction(
+        &mut self,
+        snapshot: ZoneSnapshot,
+        now: Instant,
+        presented: PresentedCombatEvents,
+    ) -> Result<bool, ClientError> {
         if snapshot.content_revision != self.scenery.content_revision {
             return Err("snapshot content revision mismatch".into());
         }
@@ -503,9 +518,10 @@ impl Presentation {
                 return Ok(false);
             }
         }
-        self.units_presenter.push(
+        self.units_presenter.push_after_prediction(
             &snapshot,
             now.saturating_duration_since(self.origin).as_secs_f64(),
+            presented,
         );
         let presenter = &self.units_presenter;
         self.audio_ops.extend(
@@ -538,6 +554,23 @@ impl Presentation {
     /// Overrides only the local viewer's presented movement between authoritative projections.
     pub fn set_predicted_body(&mut self, body: Option<OwnBodyPose>) {
         self.predicted_body = body;
+    }
+
+    /// Updates visual combat estimates between confirmed projections.
+    pub fn set_combat_overlay(&mut self, overlay: CombatOverlay, now: Instant) {
+        self.combat_overlay = overlay;
+        if let Some(snapshot) = self.history.latest() {
+            self.units_presenter.predict_combat(
+                snapshot,
+                overlay,
+                now.saturating_duration_since(self.origin).as_secs_f64(),
+            );
+        }
+    }
+
+    #[must_use]
+    pub const fn combat_overlay(&self) -> CombatOverlay {
+        self.combat_overlay
     }
 
     /// The units drawn now, sampled 2 ticks behind the newest projection and closing the gap
