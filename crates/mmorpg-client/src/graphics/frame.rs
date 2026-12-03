@@ -461,7 +461,7 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
             illuminance: lighting::MOON_LUX * light.transmission,
         }),
         // The sky's environment light is the ambient light.
-        sky: Some(Sky {
+        sky: lighting.sky.then_some(Sky {
             environment_intensity: Some(light.environment_intensity),
             ..Sky::default()
         }),
@@ -485,7 +485,7 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
             brightness: light.bounce_nits,
         },
         environment: None,
-        fog: Some(Fog {
+        fog: lighting.sky.then_some(Fog {
             color: linear3(fog.color).extend(1.),
             falloff: {
                 let (extinction, inscattering) = lighting::fog_coefficients(fog.visibility);

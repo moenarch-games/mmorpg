@@ -1,3 +1,6 @@
+import { faceEditorOptions, randomAppearance } from "./wasm-runtime";
+import type { FaceFeature, PlayerAppearanceOptions } from "./units/quaternius-units";
+import { isHatStyle } from "../character-customization";
 import type { EntityKind, EntityRef } from "../entity-ref";
 import { ingestedProjection, type ProjectionView } from "../replication";
 import type { GraphicsPreferences } from "../settings/preferences";
@@ -9,17 +12,18 @@ import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
 export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles"> & ArtModule & {
+  creatorCapabilities?(female: boolean): string;
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
   "push" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free"
-  | "warm" | "warmStep"> & Partial<Pick<WorldRenderer,"seedGrids" | "seedScene">>;
+  | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene">>;
 
 /**
  * Deterministic work of the page's side of the WebGPU world (the `gpu-world-frame` budget): calls into the module and
  * projections encoded for it.
  */
-const work = { moduleCalls: 0, encodes: 0 };
+const work = { moduleCalls: 0, encodes: 0, previewUpdates: 0 };
 
 export function gpuWorldWork(): Readonly<typeof work> {
   return { ...work };
@@ -101,7 +105,13 @@ export class GpuWorld {
   /** Starts taking up the unit art the module asks for: from the first warm-up or projection on, something may. */
   #watchArt(): void {
     if (this.#artPoll !== null) { return; }
-    this.#artPoll = setInterval(() => { this.#art.collect(); }, ART_POLL_MS);
+    this.#artPoll = setInterval(() => {
+      this.#art.collect();
+      if (this.#previewKey !== null) {
+        const state = STATES[this.#renderer.previewState()] ?? "failed";
+        if (state !== this.#previewState) { this.#previewState = state; this.onPreviewState?.(state); }
+      }
+    }, ART_POLL_MS);
     // Never what keeps a script or a test alive.
     (this.#artPoll as { unref?: () => void }).unref?.();
   }
@@ -163,6 +173,7 @@ export class GpuWorld {
    * Throws for a projection no session ingested or of content this build does not carry.
    */
   push(projection: ProjectionView): boolean {
+    this.#previewKey = null;
     if (projection === this.#pushed) { return false; }
     this.#watchArt();
     const ingested = ingestedProjection(projection);
@@ -179,6 +190,53 @@ export class GpuWorld {
     const built = this.#renderer.push(bytes);
     this.#pushed = projection;
     return built;
+  }
+
+  #previewKey: string | null = null;
+  #previewState: GpuWorldState = "empty";
+  onPreviewState: ((state: GpuWorldState) => void) | null = null;
+
+  readonly #creator = new Map<string, { options: PlayerAppearanceOptions; features: FaceFeature[]; controls: string[] }>();
+  creator(sex: "male" | "female") {
+    const cached = this.#creator.get(sex);
+    if (cached) return cached;
+    const raw = this.#module.creatorCapabilities?.(sex === "female");
+    if (!raw) return undefined;
+    const data: {
+      descriptor: { face?: { features?: FaceFeature[] } };
+      hair: { hair: { id: string }[]; facialHair: { id: string }[] };
+      controls: string[]; headwear: string[];
+    } = JSON.parse(raw);
+    const options: PlayerAppearanceOptions = {
+      headwear: data.headwear.filter(isHatStyle),
+      hair: data.hair.hair.map(row => row.id), facialHair: data.hair.facialHair.map(row => row.id),
+      knight: true, face: faceEditorOptions(data.descriptor),
+      random: seed => randomAppearance(`humanoid.body.${sex}`, data.descriptor, seed),
+    };
+    const result = { options, features: data.descriptor.face?.features ?? [], controls: data.controls };
+    this.#creator.set(sex, result);
+    return result;
+  }
+
+  preview(key: string, inputs: () => Parameters<WorldRenderer["preview"]>): void {
+    if (this.#previewKey === key) return;
+    this.#previewKey = key;
+    this.#previewState = "uploading";
+    this.#watchArt();
+    this.#renderer.preview(...inputs());
+    work.previewUpdates += 1;
+    this.#art.collect(true);
+  }
+
+  hidePreview(): void {
+    if (this.#previewKey === null) return;
+    this.#previewKey = null;
+    this.#renderer.hidePreview();
+    this.#canvas.hidden = true;
+  }
+
+  previewReady(): boolean {
+    return this.#previewState === "drawing";
   }
 
   /** Request the selection's own art immediately. Prepare its scene once the static files arrive. */
@@ -233,6 +291,7 @@ export class GpuWorld {
 
   /** The next zone's presentation starts without a projection or an interaction. */
   #forget(): void {
+    this.#previewKey = null;
     this.#warmed = null;
     this.#pushed = null;
     this.#lootWindow = false;

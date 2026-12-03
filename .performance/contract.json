@@ -1876,6 +1876,14 @@
       "scalePoints": [{ "frames": 1 }, { "frames": 4 }, { "frames": 16 }],
       "metrics": [
         {
+          "name": "unchanged_preview_updates",
+          "unit": "updates",
+          "signal": "operation-count",
+          "notes": "Look and camera submissions while several picker frames show the same character at the same angle. The native stage animates between submissions.",
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
+        {
           "name": "largest_frame_module_calls",
           "unit": "calls",
           "signal": "operation-count",

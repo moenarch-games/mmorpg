@@ -871,6 +871,11 @@ export class WorldView {
   }
 
   /** Whether the loaded world is drawn on WebGPU. */
+  get #selectionGpu(): GpuWorld | null {
+    if (this.#loadedScenery && !this.#gpuDrawn) return null;
+    return this.#gpu;
+  }
+
   get gpuDrawn(): boolean {
     return this.#gpuDrawn;
   }
@@ -956,6 +961,7 @@ export class WorldView {
     if (!this.#loadedScenery) { this.#restClip = restClip; }
     this.#figureKnown = true;
     // The selected figure and its look lead the download (#979).
+    if (this.#selectionGpu) return;
     if (look) { this.#selectPlayer(look); }
     void this.#models.preload("Ranger");
   }
@@ -963,6 +969,7 @@ export class WorldView {
   /** Names `look` the player look the Ranger loads first (#979), starting its figure once the Ranger has started. */
   selectPlayer(look: ViewerLook): void {
     this.#selectionLook = look;
+    if (this.#selectionGpu) return;
     this.#models.selectPlayer(look.sex, look.classId ? CLASS_LOADOUTS[look.classId] : null, viewerHeadwear(look), viewerHair(look));
   }
 
@@ -979,6 +986,7 @@ export class WorldView {
    * only the inn Enter World needs starts once the stage can show the figure.
    */
   selectionLookLoading(): boolean {
+    if (this.#selectionGpu) return !this.#selectionGpu.previewReady();
     return this.#selectionLoading() !== null;
   }
 
@@ -1012,6 +1020,7 @@ export class WorldView {
     if (this.#gpuDrawn) { this.#gpu?.leave(); }
     this.#showGpu(false);
     this.#gpuDrawn = !arena && (this.#gpu?.carries(world.scenery.scenery.contentRevision) ?? false);
+    if (!this.#gpuDrawn) this.#gpu?.hidePreview();
     this.#rootRegistry.markDirty();
     this.#staticParts = 0;
     this.#restModels = null;
@@ -1065,7 +1074,7 @@ export class WorldView {
     // starting area's pieces, and play fetches each area the player approaches.
     this.#ambient = zone.own(new AmbientAnimals(world.scenery.ambient));
     this.#livestock = zone.own(new Livestock(world.scenery.livestock));
-    this.#regions = new RegionArt(world, this.#models, this.#inn, this.#outpost, this.#settlement, this.#ambient, () => this.#onArtProgress?.());
+    this.#regions = this.#gpuDrawn ? null : new RegionArt(world, this.#models, this.#inn, this.#outpost, this.#settlement, this.#ambient, () => this.#onArtProgress?.());
     this.#raidSites = world.scenery.raidSites;
     this.#raidPrep = world.scenery.raidPrep;
     this.#raidRoof = null;
@@ -1078,6 +1087,7 @@ export class WorldView {
     const prewarmed = world.scenery;
     const fortress = this.#fortress;
     // The selected look leads (#979); the kits wait for the world's Rangers as they waited for the whole Ranger before.
+    if (this.#gpuDrawn) return;
     void this.#models.preloadWorld("Ranger").then(() => {
       if (this.#loadedScenery !== prewarmed || this.#loadedArena !== arena) { return; }
       this.#avatarPrepared = true;

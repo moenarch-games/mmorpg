@@ -3,9 +3,6 @@ import { InstancedLevels } from "./instanced-levels";
 import { loadBundleGltfs, readBundleAttachment, shareMaterials } from "./static-bundle";
 import { retainedBundle } from "./zone-lifecycle";
 
-/** The rolling `fortress-kit` bundle `scripts/fetch-bundles.sh` places in `web/public` (#591). */
-export const FORTRESS_BUNDLE = `${import.meta.env.BASE_URL}scenery/fortress.kit/`;
-
 /** What the shared Rust presentation draws of a composition kit (`mmorpg_presentation::composition`). */
 export type CompositionDressing = {
   /** Every entry key drawn, sorted. */

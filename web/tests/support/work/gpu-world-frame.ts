@@ -16,6 +16,7 @@ export const PROJECTIONS = 8;
 /** A renderer that draws nothing: the page's side of the boundary is what is counted. */
 function renderer(): Renderer {
   return {
+    preview: () => undefined, previewState: () => 2,
     push: () => false, reset: () => undefined, leave: () => undefined, frame: () => 2, setReducedMotion: () => undefined, setHeadwear: () => undefined,
     setGraphicsQuality: () => undefined,
     setInteraction: () => undefined, pick: () => undefined, report: () => "{}", loseDevice: () => undefined, stop: () => undefined, free: () => undefined,
@@ -40,9 +41,14 @@ const MODULE: GpuModule = {
  * imported models, platforms and effects the page's presenter laid out in one frame, and the fewest units it placed.
  */
 export function gpuWorldFrames(frames: number): {
-  largestFrameModuleCalls: number; largestProjectionEncodes: number; largestFrameUnitDraws: number; fewestFrameUnits: number;
+  previewUpdates: number; largestFrameModuleCalls: number; largestProjectionEncodes: number; largestFrameUnitDraws: number; fewestFrameUnits: number;
 } {
   const world = new GpuWorld(MODULE, renderer(), {} as HTMLCanvasElement, "/");
+  const before = gpuWorldWork().previewUpdates;
+  for (let frame = 0; frame < frames; frame++) {
+    world.preview("unchanged picker", () => [0, 1, [], undefined, 0, 48, 0, 1, -3, 0, 1, 0]);
+  }
+  const previewUpdates = gpuWorldWork().previewUpdates - before;
   const units = new SharedUnits(new wasm.UnitPresenter(1));
   const decoder = new ProjectionDecoder();
   let largestFrameModuleCalls = 0;
@@ -72,7 +78,7 @@ export function gpuWorldFrames(frames: number): {
     largestProjectionEncodes = Math.max(largestProjectionEncodes, gpuWorldWork().encodes - encodesBefore);
   }
   units.dispose();
-  return { largestFrameModuleCalls, largestProjectionEncodes, largestFrameUnitDraws, fewestFrameUnits };
+  return { previewUpdates, largestFrameModuleCalls, largestProjectionEncodes, largestFrameUnitDraws, fewestFrameUnits };
 }
 
 /** The viewer's look: the presenter would dress it, were it drawing. */

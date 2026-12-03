@@ -228,6 +228,44 @@ class GraphicsBackends(unittest.TestCase):
         report = self.finish(page, "auto-webgpu")
         self.assertEqual((report["preference"], report["backend"], report["attempts"]), ("auto", "webgpu", []))
 
+    def test_webgpu_picker_and_creator_without_webgl(self):
+        def without_webgl(page):
+            page.add_init_script("""(() => {
+                const get = HTMLCanvasElement.prototype.getContext;
+                window.webglContextsAsked = 0;
+                HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
+                    if (kind === "webgl2" || kind === "webgl") { window.webglContextsAsked++; return null; }
+                    return get.call(this, kind, ...args);
+                };
+            })()""")
+
+        page = self.open("webgpu", webgpu=True, service_worker=False, before_navigation=without_webgl)
+        expect(page.locator("#enter-world")).to_be_enabled(timeout=ENTRY_SECONDS * 1000)
+        self.assertEqual(page.evaluate("window.webglContextsAsked"), 0)
+        self.assertFalse(any(re.search(r"/assets/(three-|renderer-|page-presentation-|quaternius-units-)", url)
+                             for url in self.requests), "Cold picker fetched a three.js presentation chunk")
+        self.finish(page, "webgpu-picker")
+        page.locator("#rotate-right").click()
+        expect(page.locator("#preview-surface")).not_to_have_attribute("aria-valuenow", "0")
+        page.locator("#reset-rotation").click()
+        page.locator("#create-character").click()
+        page.locator('label:has(input[name="characterClass"][value="ranger"])').click()
+        page.locator("#creation-next").click()
+        page.locator('label:has(input[name="characterSex"][value="female"])').click()
+        page.locator('[data-creator-tab="face"]').click()
+        expect(page.locator("#face-close-up")).to_have_attribute("aria-pressed", "true")
+        page.locator("#creator-random").click()
+        page.wait_for_function("window.__valeDebug.selectionStage().outfit", timeout=ENTRY_SECONDS * 1000)
+        self.finish(page, "webgpu-creator-face")
+        page.locator("#creator-undo").click()
+        page.locator("#cancel-character-creation").click()
+        if page.locator("#creation-discard-confirm").is_visible():
+            page.locator("#creation-discard-confirm").click()
+        self.enter(page)
+        page.wait_for_function(f"{GRAPHICS}.worldState === 'drawing'", timeout=ENTRY_SECONDS * 1000)
+        self.assertEqual(page.evaluate("window.webglContextsAsked"), 0)
+        self.assertEqual(self.errors, [])
+
     def test_the_character_screen_prepares_the_webgpu_world(self):
         """The warm-up (#1455): left on the character screen, the page builds, decodes and uploads the
         zone, and Enter World then waits for none of it."""

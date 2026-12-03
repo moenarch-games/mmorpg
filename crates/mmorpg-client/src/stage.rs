@@ -13,7 +13,8 @@ use mmorpg_core::{
     ZONE_START_TIME, ZoneContent, ZoneId, ZoneSnapshot,
 };
 use mmorpg_scenery::{PropKind, Scenery};
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
+use web_time::Instant;
 
 /// The stage's local viewer, never a real player's ID on the wire.
 const VIEWER: u32 = 0;

@@ -208,7 +208,17 @@ export class GreyhavenLighting {
    * Loads the tone-mapping LUTs from `base`, where `vite.config.ts` copies them (`luts/`), and the module that owns the
    * lighting curves; nothing draws before.
    */
-  constructor(base: string) {
+  readonly #base: string;
+  #started = false;
+  constructor(base: string, deferred = false) {
+    this.#base = base;
+    if (!deferred) this.start();
+  }
+
+  start(): void {
+    if (this.#started) return;
+    this.#started = true;
+    const base = this.#base;
     void Promise.all([loadToneMappingLuts({
       tonyMcMapface: `${base}luts/tony_mc_mapface.ktx2`,
       agx: `${base}luts/AgX-default_contrast.ktx2`,
