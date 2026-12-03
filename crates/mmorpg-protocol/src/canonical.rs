@@ -821,7 +821,13 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let facing = u16::from_be_bytes(take(payload, offset)?);
         let forward = i8::from_be_bytes(take(payload, offset)?);
         let strafe = i8::from_be_bytes(take(payload, offset)?);
-        let [jump_pending, has_training] = crate::wire::read_flags(read_u8(payload, offset)?)?;
+        let flags = read_u8(payload, offset)?;
+        let [jump_pending, has_training] = if layout == crate::upgrade::Layout::Current {
+            crate::wire::read_flags(flags)?
+        } else {
+            let [jump] = crate::wire::read_flags(flags)?;
+            [jump, false]
+        };
         let rise = i8::from_be_bytes(take(payload, offset)?);
         let breath = mmorpg_core::Breath {
             remaining: u16::from_be_bytes(take(payload, offset)?),

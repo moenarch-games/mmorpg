@@ -189,3 +189,53 @@ pub fn geometry(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Geometry {
     }
     g
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+
+    #[test]
+    fn both_presenters_get_the_selected_physics_box_and_the_actual_winding_slash() {
+        let content = greyhaven_vale::content();
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+        zone.add_player(1).unwrap();
+        let mut state = zone.snapshot().unwrap();
+        state.players[0].position = [-465., 90., 200.];
+        let mut zone = ZoneSimulation::from_snapshot(state, content.clone()).unwrap();
+        let selected = EntityRef::Creature(DUMMIES[1].id);
+        zone.apply_command(1, 1, ZoneCommand::SelectTarget(Some(selected)))
+            .unwrap();
+        zone.apply_command(
+            1,
+            2,
+            ZoneCommand::Swing {
+                facing: 49_152,
+                aim: Some(0),
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+
+        let view = zone.snapshot_for_player(1).unwrap();
+        let lines = geometry(&view, &content);
+        let debug = zone.hitbox_debug();
+        let body = debug.bodies.iter().find(|b| b.entity == selected).unwrap();
+        let corner =
+            |axis: usize, side: i32| (body.centre[axis] + body.half[axis] * side) as f32 / 100.;
+        assert_eq!(lines.targets.len(), 24);
+        assert_eq!(lines.selected.len(), 12);
+        for line in &lines.selected {
+            for p in line {
+                for (axis, &value) in p.iter().enumerate() {
+                    assert!(value == corner(axis, -1) || value == corner(axis, 1));
+                }
+            }
+        }
+        let slash = &debug.strikes[0].slash;
+        assert!(!slash.segments.is_empty());
+        for &[grip, tip] in &slash.segments {
+            assert!(lines.strikes.contains(&[metres(grip), metres(tip)]));
+        }
+    }
+}
