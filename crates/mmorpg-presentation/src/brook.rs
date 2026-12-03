@@ -10,7 +10,10 @@ use crate::{
     ground::{self, Ground, Layer},
     terrain::{noise, surface},
 };
-use mmorpg_core::greyhaven_vale::{brook as content, lake};
+use mmorpg_core::{
+    WaterChannel,
+    greyhaven_vale::{brook as content, lake},
+};
 use mmorpg_scenery::{Scenery, TerrainGrid};
 use std::sync::Arc;
 
@@ -65,8 +68,105 @@ pub(crate) fn water_course(points: &[[i32; 2]]) -> Vec<[f64; 2]> {
     stations
 }
 
+/// Draw the lower channel through its limestone sink, and the two reaches that join Stillwater.
+/// The water volumes and the rendered terrain jointly define their visible footprint.
+pub(crate) fn outpost_water_ribbons(g: &TerrainGrid) -> [(&'static str, Geometry, i32); 3] {
+    let village = content::channel();
+    let lake = (lake::CENTRE.map(metres), lake::RADII.map(metres));
+    [
+        (
+            "greyhaven-brook",
+            village_drawn(),
+            None,
+            Some(&village),
+            content::CURRENT,
+        ),
+        (
+            "stillwater-inflow",
+            content::inflow(),
+            Some(lake),
+            None,
+            content::INFLOW_CURRENT,
+        ),
+        (
+            "stillwater-outlet",
+            content::outlet(),
+            Some(lake),
+            None,
+            content::OUTLET_CURRENT,
+        ),
+    ]
+    .map(|(name, points, joins, channel, current)| {
+        let (width, surface) = if channel.is_some() {
+            (content::HALF_WIDTH, content::SURFACE)
+        } else {
+            (content::UPPER_HALF_WIDTH, content::UPPER_SURFACE)
+        };
+        (
+            name,
+            water_ribbon(
+                points,
+                metres(width),
+                metres(surface) + 0.012,
+                g,
+                joins,
+                channel,
+            ),
+            current,
+        )
+    })
+}
+
+/// The fall from the rim outlet to the plunge pool.
+pub(crate) fn cascade() -> Geometry {
+    let profile = [
+        [-48., metres(content::UPPER_SURFACE) + 0.012],
+        [-46.4, 10.8],
+        [-45.8, 4.8],
+        [-44., 1.4],
+        [
+            metres(content::village()[0][0]),
+            metres(content::SURFACE) + 0.012,
+        ],
+    ];
+    let mut fall = Geometry::default();
+    for pair in profile.windows(2) {
+        fall.face(&[
+            [pair[0][0], pair[0][1], 23.45],
+            [pair[0][0], pair[0][1], 24.55],
+            [pair[1][0], pair[1][1], 24.55],
+            [pair[1][0], pair[1][1], 23.45],
+        ]);
+    }
+    fall
+}
+
 /// A stream surface vertex: position, texture coordinates in metres and tangent.
 type Vertex = ([f64; 3], [f64; 2], [f64; 4]);
+
+/// Distance in metres from a channel's centre to the wet edge in direction `normal`.
+pub(crate) fn wet_edge(
+    g: &TerrainGrid,
+    [x, z]: [f64; 2],
+    [nx, nz]: [f64; 2],
+    reach: f64,
+    level: f64,
+) -> f64 {
+    let wet = |d| surface(g, x + nx * d, z + nz * d) < level - 0.015;
+    if wet(reach) {
+        return reach;
+    }
+    let (mut inside, mut outside) = (0., reach);
+    for _ in 0..7 {
+        let middle = (inside + outside) / 2.;
+        if wet(middle) {
+            inside = middle;
+        } else {
+            outside = middle;
+        }
+    }
+    inside
+}
 
 /// The part of convex polygon `corners` where `kept` holds, its new corners found by bisection
 /// along the crossing edges with their attributes interpolated (Sutherland–Hodgman).
@@ -120,6 +220,7 @@ fn water_ribbon(
     level: f64,
     g: &TerrainGrid,
     lake: Option<([f64; 2], [f64; 2])>,
+    village: Option<&WaterChannel>,
 ) -> Geometry {
     let line = water_course(points);
     let row = |i: usize| {
@@ -131,31 +232,16 @@ fn water_ribbon(
         let edge = |side: f64| {
             // Slightly uneven edges stay inside the authoritative water lane; world-space noise
             // keeps neighbouring rows joined.
-            let width = half_width * (0.86 + 0.14 * noise(centre[0], centre[1], 1.7, 570. + side));
-            let (x, z) = (centre[0] + nx * side * width, centre[1] + nz * side * width);
-            // The physical water lane can meet the four-metre terrain mesh partway across a bank.
-            // Stop the visible surface at that intersection instead of letting its translucent
-            // plane cut through higher ground.
-            let mut inside: f64 = 0.;
-            let mut outside: f64 = 1.;
-            if surface(g, x, z) < level - 0.015 {
-                inside = 1.;
+            let width = if village.is_some() {
+                half_width
             } else {
-                for _ in 0..7 {
-                    let middle = (inside + outside) / 2.;
-                    let sx = centre[0] + (x - centre[0]) * middle;
-                    let sz = centre[1] + (z - centre[1]) * middle;
-                    if surface(g, sx, sz) < level - 0.015 {
-                        inside = middle;
-                    } else {
-                        outside = middle;
-                    }
-                }
-            }
+                half_width * (0.86 + 0.14 * noise(centre[0], centre[1], 1.7, 570. + side))
+            };
+            let distance = wet_edge(g, centre, [nx * side, nz * side], width, level);
             [
-                centre[0] + (x - centre[0]) * inside,
+                centre[0] + nx * side * distance,
                 level,
-                centre[1] + (z - centre[1]) * inside,
+                centre[1] + nz * side * distance,
             ]
         };
         [edge(1.), [centre[0], level, centre[1]], edge(-1.)]
@@ -176,6 +262,10 @@ fn water_ribbon(
     // surfaces over one bed would show as a band.
     let kept = |p: [f64; 3]| {
         lake.is_none_or(|(c, r)| ((p[0] - c[0]) / r[0]).hypot((p[2] - c[1]) / r[1]) >= 1.)
+            && village.is_none_or(|channel| {
+                channel.contains((p[0] * 100.).round() as i32, (p[2] * 100.).round() as i32)
+                    && surface(g, p[0], p[2]) < level - 0.015
+            })
     };
     let mut channel = Geometry::default();
     for i in 0..line.len() - 1 {
@@ -219,34 +309,8 @@ pub(crate) fn build(
     }
     let mut banks = Geometry::default();
     let mut shingle = Geometry::default();
-    for (name, points, half_width, water_surface, current) in [
-        (
-            "greyhaven-brook",
-            village_drawn(),
-            content::HALF_WIDTH,
-            content::SURFACE,
-            content::CURRENT,
-        ),
-        (
-            "stillwater-inflow",
-            content::inflow(),
-            content::UPPER_HALF_WIDTH,
-            content::UPPER_SURFACE,
-            content::INFLOW_CURRENT,
-        ),
-        (
-            "stillwater-outlet",
-            content::outlet(),
-            content::UPPER_HALF_WIDTH,
-            content::UPPER_SURFACE,
-            content::OUTLET_CURRENT,
-        ),
-    ] {
-        let half_width = metres(half_width);
-        let level = metres(water_surface) + 0.012;
-        // The upper water runs into and out of Stillwater, at its level: the lake draws its mouths.
-        let joins = (water_surface == content::UPPER_SURFACE)
-            .then(|| (lake::CENTRE.map(metres), lake::RADII.map(metres)));
+    let half_width = metres(content::UPPER_HALF_WIDTH);
+    for points in [content::inflow(), content::outlet()] {
         for i in 0..points.len() - 1 {
             let a = points[i].map(metres);
             let z = points[i + 1].map(metres);
@@ -291,30 +355,14 @@ pub(crate) fn build(
                 }
             }
         }
-        water.push(stream_draw(
-            name,
-            water_ribbon(points, half_width, level, g, joins),
-            current,
-        ));
     }
+    water.extend(
+        outpost_water_ribbons(g)
+            .into_iter()
+            .map(|(name, geometry, current)| stream_draw(name, geometry, current)),
+    );
     let level = metres(content::SURFACE) + 0.012;
-    let mut fall = Geometry::default();
-    let cascade = [
-        [-48., metres(content::UPPER_SURFACE) + 0.012],
-        [-46.4, 10.8],
-        [-45.8, 4.8],
-        [-44., 1.4],
-        [-42.4, level],
-    ];
-    for pair in cascade.windows(2) {
-        fall.face(&[
-            [pair[0][0], pair[0][1], 23.45],
-            [pair[0][0], pair[0][1], 24.55],
-            [pair[1][0], pair[1][1], 24.55],
-            [pair[1][0], pair[1][1], 23.45],
-        ]);
-    }
-    water.push(draw("greyhaven-waterfall", fall, 0x9ed1d2, 0.78));
+    water.push(draw("greyhaven-waterfall", cascade(), 0x9fb8af, 0.56));
     // The region's rivers (#816), each reach at its own surface.
     for river in &mmorpg_core::greyhaven_vale::design::data().rivers {
         for (index, reach) in river.reaches.iter().enumerate() {
@@ -328,6 +376,7 @@ pub(crate) fn build(
                     metres(river.half_width),
                     metres(reach.surface) + 0.012,
                     g,
+                    None,
                     None,
                 ),
                 mmorpg_core::greyhaven_vale::design::RIVER_CURRENT,
@@ -365,6 +414,12 @@ pub(crate) fn build(
             [-32.7, level + 0.006, 20.],
             [-31.2, level + 0.006, 20.],
             0.65,
+        ),
+        (
+            "riffle",
+            [-12.2, level + 0.006, 31.7],
+            [-10.1, level + 0.006, 32.],
+            0.75,
         ),
     ] {
         let dx = end[0] - start[0];
@@ -490,14 +545,15 @@ pub(crate) fn build(
             shingle.add(&chip, at(x, y - 0.025, z, r, 0.045 + r * 0.08, r * 0.7));
         }
     }
-    // Sparse bank reeds, safely outside the water lane.
+    // Discrete colonies leave the gravel bars and the approaches in view.
     for (x, z) in [
-        (-41., 15.),
-        (-29., 25.),
-        (-18., 32.8),
-        (5., 40.),
-        (-6.5, 61.),
-        (-9.5, 86.),
+        (-41., 24.9),
+        (-27., 26.),
+        (-19., 25.6),
+        (-9., 34.8),
+        (-2.5, 42.8),
+        (-9.2, 55.8),
+        (-4.2, 70.7),
     ] {
         reeds(b, g, x, z);
     }
@@ -676,7 +732,7 @@ mod tests {
             &mut vec![],
             &mut animated,
         );
-        for disturbance in ["brook-plunge-foam", "brook-mill-foam"] {
+        for disturbance in ["brook-plunge-foam", "brook-mill-foam", "brook-riffle-foam"] {
             assert!(
                 animated.iter().any(|part| part
                     .draws
@@ -737,11 +793,10 @@ mod tests {
     }
 
     #[test]
-    fn brook_water_clears_the_actual_terrain_triangles() {
+    fn upper_water_clears_the_terrain_to_the_lake() {
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         for (points, water_surface, width) in [
-            (content::village(), content::SURFACE, 0.85),
             (content::inflow(), content::UPPER_SURFACE, 1.25),
             (content::outlet(), content::UPPER_SURFACE, 1.25),
         ] {
@@ -763,6 +818,27 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn village_water_covers_the_course_and_meets_its_actual_banks() {
+        let scenery = mmorpg_scenery::greyhaven_vale_scenery();
+        let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
+        let channel = content::channel();
+        let [(_, ribbon, _), ..] = outpost_water_ribbons(&grid);
+        let level = metres(content::SURFACE) + 0.012;
+        let dry: Vec<_> = water_course(village_drawn())
+            .into_iter()
+            .filter(|&[x, z]| surface(&grid, x, z) >= level - 0.015)
+            .collect();
+        assert!(dry.is_empty(), "dry parts of the village course: {dry:?}");
+        for &[x, y, z] in &ribbon.p {
+            assert!(channel.contains((x * 100.).round() as i32, (z * 100.).round() as i32));
+            assert!(
+                surface(&grid, x, z) <= y - 0.014,
+                "water on a bank at {x:.2},{z:.2}"
+            );
         }
     }
 }

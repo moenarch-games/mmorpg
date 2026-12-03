@@ -20,6 +20,7 @@
 use crate::colour::{mix, rgb, shade};
 use crate::geometry::{Geometry, V, metres, metres_of, norm, overlaps};
 use crate::terrain::{SampleNormals, ground_biomes, height, noise, surface};
+use mmorpg_core::greyhaven_vale::brook;
 use mmorpg_scenery::{Biome, Scenery, TerrainGrid};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -511,6 +512,7 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
     let woodland_lake = s
         .greyhaven()
         .then(mmorpg_core::greyhaven_vale::stillwater_lake);
+    let river = s.greyhaven().then(brook::channel);
     let mut layers: [Vec<f64>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0.; count]);
     let mut colors: [Vec<u32>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0; count]);
     for i in 0..count {
@@ -620,12 +622,32 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
             .filter(|lake| lake.contains(ux, uz))
             .map(|lake| metres(lake.surface) - metres(g.heights[i]))
             .filter(|depth| *depth > 0.);
-        let (forest, gravel, mud, sand, path, rock, bed_colors) = match depth {
-            Some(depth) => {
+        let river_depth = river
+            .as_ref()
+            .filter(|_| (-4900..=1050).contains(&ux) && (1300..8000).contains(&uz))
+            .filter(|river| river.contains(ux, uz))
+            .map(|_| metres(brook::SURFACE - g.heights[i]));
+        let (forest, gravel, mud, sand, path, rock, bed_colors) = match (depth, river_depth) {
+            (Some(depth), _) => {
                 let (gravel, mud, sand) = lake_bed(depth, x, z, breakup);
                 (0., gravel, mud, sand, 0., 0., Some(LAKE_BED_COLORS))
             }
-            None => (forest, gravel, mud, sand, path, rock, None),
+            (None, Some(depth)) => {
+                // Wet gravel on the margins and riffles, dark silt where the bends scour out
+                // a pool. Both materials follow the physical bed and feather onto the bank.
+                let wet = smoothstep(-0.15, 0.12, depth);
+                let silt = smoothstep(0.35, 0.9, depth + breakup * 0.24);
+                (
+                    forest * (1. - wet),
+                    (1. - silt) * (0.6 + 0.4 * wet),
+                    (silt * wet).max(0.30 * wet),
+                    0.,
+                    path * (1. - wet),
+                    0.,
+                    Some([0x4d653b, 0x9b947b, 0x514b3c, 0xcdbb88, 0x827154, 0x8b877e]),
+                )
+            }
+            (None, None) => (forest, gravel, mud, sand, path, rock, None),
         };
         for (at, (weight, color)) in [forest, gravel, mud, sand, path, rock]
             .into_iter()
@@ -835,13 +857,18 @@ pub(crate) fn roads(layers: &mut Layers, s: &Scenery, g: &TerrainGrid) {
                         [-(width + EDGE), -width, width, width + EDGE][strip]
                     };
                     let (px, pz) = (x + nx * offset, z + nz * offset);
+                    let ground = surface(g, px, pz);
                     let in_water = crossing
                         && waters.iter().any(|w| {
-                            w.contains((px * 100.).round() as i32, (pz * 100.).round() as i32)
+                            ground < metres(w.surface)
+                                && w.contains(
+                                    (px * 100.).round() as i32,
+                                    (pz * 100.).round() as i32,
+                                )
                         });
                     vertex(
                         out,
-                        [px, surface(g, px, pz) + lift, pz],
+                        [px, ground + lift, pz],
                         up,
                         color(px, pz),
                         if in_water {

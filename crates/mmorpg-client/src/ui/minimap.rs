@@ -83,6 +83,7 @@ impl Minimap {
             radius,
             Color32::from_rgb(74, 98, 58),
         ));
+        let water_color = Color32::from_rgb(70, 120, 170);
         for water in &self.layers.water {
             let steps = 24;
             let points: Vec<Pos2> = (0..steps)
@@ -95,11 +96,27 @@ impl Minimap {
                 })
                 .collect();
             if points.iter().any(|p| inside(*p)) {
-                painter.add(Shape::convex_polygon(
-                    points,
-                    Color32::from_rgb(70, 120, 170),
-                    Stroke::NONE,
-                ));
+                painter.add(Shape::convex_polygon(points, water_color, Stroke::NONE));
+            }
+        }
+        for stream in &self.layers.streams {
+            if !stream.near(origin, range) {
+                continue;
+            }
+            let mut mesh = egui::Mesh::default();
+            for &point in &stream.points {
+                mesh.colored_vertex(to_screen(point), water_color);
+            }
+            for triangle in stream.indices.as_chunks::<3>().0 {
+                if triangle
+                    .iter()
+                    .all(|index| inside(mesh.vertices[*index as usize].pos))
+                {
+                    mesh.indices.extend_from_slice(triangle);
+                }
+            }
+            if !mesh.indices.is_empty() {
+                painter.add(Shape::mesh(mesh));
             }
         }
         for road in &self.layers.roads {

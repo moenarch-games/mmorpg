@@ -834,11 +834,7 @@ fn authored_ground(column: i32, row: i32) -> i32 {
         let base = cave::approach_ground(x, z, base);
         let base = base + landscape::brook_relief(x, z);
         let base = brook::upper_ground(x, z, base);
-        base - if base < 100 {
-            brook::bed_depth(x, z)
-        } else {
-            0
-        } + paint::height_delta(column, row)
+        brook::village_ground(x, z, base) + paint::height_delta(column, row)
     }
 }
 

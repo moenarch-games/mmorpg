@@ -861,6 +861,20 @@ mod tests {
         );
         assert_eq!(value["unitsPerMetre"], 100);
         assert_eq!(value["playerHalfExtents"], serde_json::json!([30, 90, 30]));
+        let streams = value["minimap"]["streams"].as_array().unwrap();
+        assert_eq!(
+            streams.len(),
+            4,
+            "the connected Outpost watercourse and cascade"
+        );
+        assert!(streams.iter().all(|stream| {
+            stream["points"]
+                .as_array()
+                .is_some_and(|points| !points.is_empty())
+                && stream["indices"]
+                    .as_array()
+                    .is_some_and(|indices| !indices.is_empty())
+        }));
         let names: Vec<_> = value["areas"]
             .as_array()
             .unwrap()

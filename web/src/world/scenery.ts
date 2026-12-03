@@ -117,6 +117,7 @@ export type MinimapGeometry = {
   max: XZ;
   roads: { points: readonly XZ[]; width: number }[];
   water: { center: XZ; radii: XZ }[];
+  streams: { points: readonly XZ[]; indices: readonly number[] }[];
   buildings: { kind: string; corners: readonly XZ[] }[];
   trees: { kind: string; center: XZ; radius: number }[];
 };
@@ -494,7 +495,7 @@ function mapPoint(value: unknown, name: string, min?: number): XZ {
 }
 
 function decodeMinimap(value: unknown): MinimapGeometry {
-  const map = object(value, ["min", "max", "roads", "water", "buildings", "trees"], "minimap");
+  const map = object(value, ["min", "max", "roads", "water", "streams", "buildings", "trees"], "minimap");
   const min = mapPoint(map.min, "minimap min");
   const max = mapPoint(map.max, "minimap max");
   if (min[0] >= max[0] || min[1] >= max[1]) { fail("minimap bounds are inverted or empty"); }
@@ -509,6 +510,17 @@ function decodeMinimap(value: unknown): MinimapGeometry {
     water: list(map.water, "minimap water", 64).map((value) => {
       const water = object(value, ["center", "radii"], "minimap lake");
       return { center: mapPoint(water.center, "minimap lake center"), radii: mapPoint(water.radii, "minimap lake radii", 0) };
+    }),
+    streams: list(map.streams, "minimap streams", 8).map((value) => {
+      const stream = object(value, ["points", "indices"], "minimap stream");
+      const points = list(stream.points, "minimap stream points", 4096)
+        .map((point) => mapPoint(point, "minimap stream point"));
+      const rawIndices = list(stream.indices, "minimap stream indices", 8192);
+      const indices = integers(rawIndices, rawIndices.length, "minimap stream indices", 0);
+      if (indices.length % 3 !== 0 || indices.some((index) => index >= points.length)) {
+        fail("minimap stream indices must form triangles over its points");
+      }
+      return { points, indices };
     }),
     buildings: list(map.buildings, "minimap buildings", MAX_PROPS).map((value) => {
       const building = object(value, ["kind", "corners"], "minimap building");

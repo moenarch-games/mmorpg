@@ -23,7 +23,7 @@
     {"id":"market-barrel-3","asset":"settlement.props.barrel","position":[2810,0,2440],"yaw":32768,"scale":[1000,1000,1000]},
     {"id":"market-signpost-1","asset":"settlement.props.signpost","position":[2010,0,2480],"yaw":0,"scale":[1000,1000,1000]},
     {"id":"market-crate-4","asset":"settlement.props.crate","position":[2890,0,2450],"yaw":37319,"scale":[1000,1000,1000]},
-    {"id":"market-stall-3","asset":"settlement.props.stall","position":[-1200,-12,2950],"yaw":32768,"scale":[1000,1000,1000]},
-    {"id":"market-barrel-4","asset":"settlement.props.barrel","position":[-1450,-7,2900],"yaw":0,"scale":[1000,1000,1000]}
+    {"id":"market-stall-3","asset":"settlement.props.stall","position":[-1250,0,960],"yaw":32768,"scale":[1000,1000,1000]},
+    {"id":"market-barrel-4","asset":"settlement.props.barrel","position":[-1060,0,980],"yaw":0,"scale":[1000,1000,1000]}
   ]
 }

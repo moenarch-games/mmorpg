@@ -20,25 +20,24 @@
 use std::collections::BTreeMap;
 
 use mmorpg_characters::{EntryBackend, EntryChange, LeaseHolder, StoreError};
+use mmorpg_core::greyhaven_vale::{inn, structures};
 use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, ZoneCommand, ZoneEvent};
 use mmorpg_protocol::{decode_snapshot, encode_command};
 use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost};
 
-/// The script: the arcanist targets a crate by the smithy (prop 901) and walks south-east
-/// from the spawn plaza, then turns toward the crates; its Firebolt from the open strikes one.
-/// It walks on behind the inn, targets the crate beside it (prop 900) and turns toward it; the
-/// inn stops that Firebolt (#517: missiles fly where the caster faces). The first aims at the
-/// crate's north half, clear of the cart in front of the inn (#683: sliding past the keep's
-/// drawn buttresses leaves the caster 5 cm further south than past its old box).
-const MOVES: [(u64, i8, u16); 4] = [
-    (0, 1, 24_576),
-    (160, 0, 13_937),
-    (290, 1, 24_576),
-    (340, 0, 11_649),
+/// Walk east through the spawn plaza to pass south of the lower market, then turn toward the
+/// smithy crates from open ground. For the second shot, step north until the inn lies
+/// between the caster and the remaining crate (#517: missiles fly where the caster faces).
+const MOVES: [(u64, i8, u16); 5] = [
+    (0, 1, 16_384),
+    (100, 1, 24_576),
+    (160, 0, 15_500),
+    (290, 1, 28_672),
+    (355, 0, 12_300),
 ];
-/// `(tick, prop)`: a crate by the smithy first, then the one beside it.
-const TARGETS: [(u64, u32); 2] = [(4, 901), (342, 900)];
-const CASTS: [u64; 2] = [162, 344];
+/// `(tick, prop)`: the nearer smithy crate first, then the one beside it.
+const TARGETS: [(u64, u32); 2] = [(4, 900), (357, 901)];
+const CASTS: [u64; 2] = [162, 359];
 const FIREBOLT: u32 = 9;
 const TICKS: u64 = 520;
 /// When set, the path this test writes the native digest to (16 hex digits and a newline).
@@ -111,6 +110,12 @@ fn sight_session() -> u64 {
     };
     let mut digest = 0xcbf2_9ce4_8422_2325_u64;
     let (mut struck, mut blocked_hits, mut started) = (0, 0, 0);
+    let mut stuck_in_inn = false;
+    let (wall_min, wall_max) = structures::walk_in_parts("greyhaven.inn")
+        .iter()
+        .find(|part| part.name == "wall left")
+        .expect("the inn has a west wall")
+        .bounds();
     for tick in 0..TICKS {
         if let Some(&(_, forward, facing)) = MOVES.iter().find(|(at, ..)| *at == tick) {
             send(
@@ -143,6 +148,16 @@ fn sight_session() -> u64 {
         host.tick().unwrap();
         let projection = host.projection(player).unwrap();
         let snapshot = decode_snapshot(&projection).unwrap();
+        if tick >= CASTS[1] {
+            stuck_in_inn |= snapshot.projectiles.iter().any(|projectile| {
+                projectile.stuck
+                    && (0..3).all(|axis| {
+                        let relative = projectile.position[axis] - inn::ORIGIN[axis];
+                        // The projection rounds the impact to centimetres.
+                        (wall_min[axis] - 1..=wall_max[axis] + 1).contains(&relative)
+                    })
+            });
+        }
         // The whole projection, broken props' debris included (#1109).
         digest = fnv(digest, &projection);
         for event in snapshot.events {
@@ -157,8 +172,8 @@ fn sight_session() -> u64 {
     }
     // The session exercises both sight decisions: a clear line and the inn in the way.
     assert!(
-        started == 2 && struck > 0 && blocked_hits == 0,
-        "started {started}, struck {struck}, behind the inn {blocked_hits}"
+        started == 2 && struck > 0 && blocked_hits == 0 && stuck_in_inn,
+        "started {started}, struck {struck}, behind the inn {blocked_hits}, stuck in inn {stuck_in_inn}"
     );
     digest
 }

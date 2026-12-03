@@ -1,5 +1,45 @@
 # Greyhaven's Waterworn Gorge
 
+## The Greywater through Greyhaven Outpost (#1301)
+
+The Greywater flows into Stillwater from the northwest. The lake's rim outlet follows the
+west side of Redbrand Hollow to the cascade. Below the fall, the river enters the Outpost
+through the mill's wheel bay. It bends past the market footbridge and the washer's bank,
+exits beneath the southern palisade and disappears into the limestone sink. The regional
+Greywater rises below the south rim and continues past the hamlets.
+
+The river runs over pale gravel shallows and scours deeper pools inside the west palisade
+and downstream of the culvert. The mill, bridge and culvert constrict the river. Mill Bank
+Walk leads from the stone mill passage along the north bank to the first pool. Broken
+clusters of stones and reeds leave the banks open, while foam marks the cascade, mill and
+riffle. The upper watercourse joins Stillwater's calm surface at its existing shoreline.
+The Millbrook sluice retains a narrow run beneath its stone stop and a dry bank for its
+lever. The lower market stalls and goods sit on dry ground below the keep, off the
+Marshal's route. The tanner's racks, tailor's loom and riverfront lamp stand above
+the new waterline.
+
+`content/greyhaven/landscape.json` gives the lower course a half-width and centre depth
+at each control point, in centimetres. Core interpolates them along the channel and carves
+the 4 m collision terrain. That terrain determines the water's actual depth and banks within
+the existing downstream current volume. Both clients use the same rendered terrain and water
+material. Their local maps trace the same water ribbons and cascade. The Outpost gates,
+market bridge, lake ford, mill and regional trade routes retain their established alignments.
+
+![The Greywater bends past the western mill inside Greyhaven Outpost](images/greywater-outpost.jpg)
+
+![Stillwater's outlet at the lake's woodland shore](images/greywater-stillwater-outlet.jpg)
+
+The native views use the game's default daylight. The Outpost view looks from
+`[-7.5, 13, 44]` m toward `[-19.5, 2.1, 24]` m. The lake view looks from
+`[-64, 13.8, -28]` m toward `[-73, 11.4, -40]` m.
+
+In Chromium WebGL2, movement commands took a player from the regular Outpost spawn across
+the market footbridge and back, onto the pool bank via Mill Bank Walk, and outside the
+palisade through the mill's stone passage. The player reached the west bank without jumping
+or teleporting.
+
+Shared conventions revision `d3f519264c4de4f086d19a1c704de47fba37c5a4`.
+
 ## Review version
 
 The playable brook, bridge and western slopes now combine short clustered turf,
