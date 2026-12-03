@@ -167,6 +167,7 @@ export function canSendCharacterCommand(command: WorldCommand, phase: MatchPhase
     case "cancel-cast":
     case "command-minions":
       return phase === "combat";
+    case "training":
     case "loot":
     case "release-spirit":
     case "move-item":

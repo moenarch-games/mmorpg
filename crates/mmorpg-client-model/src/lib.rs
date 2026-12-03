@@ -43,6 +43,7 @@ pub mod quest;
 pub mod targeting;
 pub mod texts;
 pub mod theme;
+pub mod training;
 pub mod world_map;
 
 #[cfg(test)]

@@ -60,6 +60,15 @@ mirror!(
     }
 );
 mirror!(
+    #[serde(rename_all = "kebab-case")]
+    TrainingControl = core::training::Control {
+        ResetResource,
+        RefillResource,
+        ResetCooldowns,
+        ClearStats
+    }
+);
+mirror!(
     /// A sitting unit, or a resident in bed or getting up (#619).
     #[serde(rename_all = "kebab-case")]
     PostureView = core::PostureView {
@@ -363,7 +372,8 @@ mirror!(
         ExplosiveBarrel,
         Fence,
         HeavyCrate,
-        Boulder
+        Boulder,
+        TrainingDummy
     }
 );
 mirror!(
@@ -658,6 +668,11 @@ pub struct GuardState {
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct ViewerState {
+    #[serde(default)]
+    #[tsify(
+        type = "{ started: bigint; total: bigint; hits: number; crits: number; rolling: number; log: { tick: bigint; ability: number; dummy: number; damage: number; outcome: 'hit' | 'critical' | 'miss' | 'block' }[] } | null"
+    )]
+    pub training: Option<core::training::TrainingView>,
     pub copper: u32,
     pub experience: u32,
     pub experience_to_next_level: u32,
@@ -2207,6 +2222,7 @@ impl ProjectionPage {
             viewer_id: snapshot.viewer_id,
             frame,
             viewer: ViewerState {
+                training: viewer.training.clone(),
                 copper: viewer.copper,
                 experience: viewer.experience,
                 experience_to_next_level: viewer.experience_to_next_level,
@@ -2435,6 +2451,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             zone_id: core::ZoneId::new(snapshot.zone_id),
             tick: snapshot.tick,
             viewer: core::ViewerState {
+                training: viewer.training.clone(),
                 copper: viewer.copper,
                 experience: viewer.experience,
                 experience_to_next_level: viewer.experience_to_next_level,
@@ -2714,6 +2731,9 @@ pub enum WorldCommand {
     SetWeaponDrawn {
         drawn: bool,
     },
+    Training {
+        control: TrainingControl,
+    },
     /// The player's own look (#1371): appearance bytes from `appearanceFromSave`.
     CustomizeAppearance {
         look: Vec<u8>,
@@ -2916,6 +2936,7 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
                 lane: lane.map(Into::into),
             },
             C::SetWeaponDrawn { drawn } => Self::SetWeaponDrawn(drawn),
+            C::Training { control } => Self::Training(control.into()),
             C::CustomizeAppearance { look } => Self::CustomizeAppearance(
                 mmorpg_protocol::decode_appearance_bytes(&look)
                     .map_err(|error| error.to_string())?,

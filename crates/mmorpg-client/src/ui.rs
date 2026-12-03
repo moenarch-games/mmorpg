@@ -15,6 +15,7 @@ mod panels;
 pub mod settings;
 mod splash;
 pub mod theme;
+mod training;
 pub mod world_labels;
 pub mod world_map;
 
@@ -181,6 +182,8 @@ pub struct GameUi {
     pub sheets: Sheets,
     pub logs: Logs,
     minimap: MinimapLayers,
+    training_open: bool,
+    training_geometry: bool,
     pub bags_open: bool,
     pub character_open: bool,
     pub quest_log_open: bool,
@@ -234,6 +237,8 @@ impl GameUi {
             sheets: Sheets::default(),
             logs: Logs::default(),
             minimap: MinimapLayers::new(scenery),
+            training_open: true,
+            training_geometry: false,
             bags_open: false,
             character_open: false,
             quest_log_open: false,
@@ -570,6 +575,7 @@ impl GameUi {
         );
         self.unit_frames(ctx, frame, snapshot, &mut intents);
         self.action_bar(ctx, frame, snapshot, &mut intents);
+        self.training_panel(ctx, frame, snapshot, &mut intents);
         self.minimap_and_tracker(ctx, frame, snapshot);
         let exploration = self.world_map.is_some().then(|| {
             mmorpg_client_model::exploration::exploration_map(

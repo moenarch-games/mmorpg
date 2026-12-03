@@ -1,3 +1,4 @@
+import { TrainingPanel } from "./world/training-panel";
 import stagePieces from "../../content/ui/character-stage.json";
 import { onlineCharacterId, hasOnlineCharacterId } from "./world/online-character-identity";
 import { enableFrameProfile, profileBegin, profileEnd, profiling } from "./world/frame-profile";
@@ -2018,10 +2019,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const trainingPanel = new TrainingPanel(document.body, (control) => {
+  activeWorld?.source.sendCommand({ kind: "training", control });
+});
+const trainingPoint = (point: number[]) => worldView.trainingScreenPoint(point);
 let lastWeaponDrawn: boolean | null = null;
 function frame(now: number) {
   // Re-arm first: one failed frame must never stop the render loop.
   requestAnimationFrame(frame);
+  if (entryState.phase !== "world") { trainingPanel.update(null, trainingPoint); }
   // Drawing anything while the world prepares would evict what it compiled and uploaded.
   if (preparingWorld) { return; }
   const deltaSeconds = frameDeltaSeconds(now, lastTime);
@@ -2038,6 +2044,7 @@ function frame(now: number) {
       const timing = renderScale === "auto" && !profiling();
       if (timing) gpuFrameTimer()?.begin();
       worldView.frame(activeWorld, worldInput(), viewerLook(), paused ? 0 : deltaSeconds, now);
+      trainingPanel.update(activeWorld.source.latestProjection(), trainingPoint);
       // The hitbox debug overlay (#1311): the local zone's own hit geometry round the viewer.
       if (hitboxesOn) {
         const view = activeWorld.source.hitboxDebug?.() ?? null;
