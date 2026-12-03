@@ -978,6 +978,24 @@ impl ZoneSimulation {
             );
             return self.engage(creature_id, source, true);
         }
+        if self.is_training_dummy(target) {
+            // Damage still goes through the attack's hit, guard and absorption rules. A
+            // dummy reports the result without losing health, entering combat or paying out.
+            if self.in_training_yard(player_id) {
+                let dealt = self.absorb(target, source, amount);
+                self.notify(
+                    player_id,
+                    ZoneEvent::DamageDealt {
+                        source,
+                        target,
+                        amount: u16::try_from(dealt).unwrap_or(u16::MAX),
+                        critical,
+                    },
+                );
+                self.observe_damage(source, target, dealt, critical);
+            }
+            return Ok(());
+        }
         // A resting boss locks its attempt's profile before the first damage resolves (#276).
         if creature.ai != CreatureAi::Engaged && self.is_boss(creature_id)? {
             self.engage(creature_id, source, true)?;

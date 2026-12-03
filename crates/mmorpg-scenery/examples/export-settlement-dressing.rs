@@ -135,6 +135,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }));
         }
     }
+    for dummy in &mmorpg_core::training::DUMMIES {
+        let [x, z] = dummy.position;
+        placements.push(json!({
+            "id": format!("training-dummy-{}", dummy.id.get()),
+            "asset": "settlement.props.scarecrow",
+            "position": [x, terrain.height_at(x, z), z],
+            "yaw": 0,
+            "scale": [dummy.scale, dummy.scale, dummy.scale],
+        }));
+    }
     println!(
         "{}",
         mmorpg_scenery::layout::dressing_json("settlements", &placements)?

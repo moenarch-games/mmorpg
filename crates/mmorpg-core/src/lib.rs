@@ -101,6 +101,7 @@ mod summoned;
 pub mod supply;
 mod swing;
 mod threat_cache;
+pub mod training;
 mod transfer;
 pub mod trap;
 mod vendor;

@@ -287,12 +287,14 @@ impl crate::ZoneSimulation {
             EntityRef::Player(attacker),
             EntityRef::Creature(creature_id),
         );
-        self.update_player(attacker, |player| {
-            player.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
-        });
-        if let Some(creature) = self.creatures.get_mut(&creature_id) {
-            creature.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
-            creature.add_threat(source, 0);
+        if !self.is_training_dummy(target) {
+            self.update_player(attacker, |player| {
+                player.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
+            });
+            if let Some(creature) = self.creatures.get_mut(&creature_id) {
+                creature.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
+                creature.add_threat(source, 0);
+            }
         }
         let event = crate::ZoneEvent::Blocked {
             source,

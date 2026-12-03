@@ -77,6 +77,9 @@ pub mod templates {
     pub const IRONBACK: CreatureTemplateId = CreatureTemplateId::new(35);
     /// The Redbrand Deserter (#1388), the wandering rare: a former enforcer roaming abandoned
     /// camps on the Westwood Track.
+    pub const SMALL_DUMMY: CreatureTemplateId = CreatureTemplateId::new(37);
+    pub const TALL_DUMMY: CreatureTemplateId = CreatureTemplateId::new(38);
+    pub const ARMORED_DUMMY: CreatureTemplateId = CreatureTemplateId::new(39);
     pub const REDBRAND_DESERTER: CreatureTemplateId = CreatureTemplateId::new(36);
 }
 
@@ -171,7 +174,7 @@ type TemplateRow = (
 );
 
 #[rustfmt::skip]
-const TEMPLATES: [TemplateRow; 35] = {
+const TEMPLATES: [TemplateRow; 38] = {
     use CreatureBehaviour::{Aggressive, Neutral, Prop};
     use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Ram, Redbrand, Spider, Stag, Toad, Vermin, Wolf};
     use crate::PropKind;
@@ -190,6 +193,10 @@ const TEMPLATES: [TemplateRow; 35] = {
         (BARREL, "Barrel", CreatureFamily::Prop, Prop(PropKind::Barrel), [1, 1], false, 15, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BARREL_BOX),
         (EXPLOSIVE_BARREL, "Blasting Powder Barrel", CreatureFamily::Prop, Prop(PropKind::ExplosiveBarrel), [1, 1], false, 10, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BARREL_BOX),
         (FENCE, "Fence", CreatureFamily::Prop, Prop(PropKind::Fence), [1, 1], false, 18, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, FENCE_BOX),
+        // Heights and widths follow the settlement scarecrow at 65%, 120% and 90%.
+        (SMALL_DUMMY, "Small Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [52, 68, 20]),
+        (TALL_DUMMY, "Tall Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [96, 126, 38]),
+        (ARMORED_DUMMY, "Armored Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [72, 95, 29]),
         // A large creature (#297): slow heavy swings, shoves and stomps.
         (HILL_OGRE, "Hill Ogre", Ogre, Aggressive, [5, 5], false, 300, 0, [9, 15], 1, crate::ticks_from_ms(2_800), RESPAWN_TICKS, OGRE),
         // A movable prop (#58): knockbacks slide it; it breaks like a crate.
@@ -569,6 +576,14 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
                     levels: None,
                 }),
         )
+        .chain(crate::training::DUMMIES.iter().map(|dummy| CreatureSpawn {
+            id: dummy.id,
+            template: dummy.template,
+            position: dummy.position,
+            facing: 0,
+            wander_radius: 0,
+            levels: None,
+        }))
         .chain(super::raid::raider_spawns())
         // Bandit Highlands garrison (#502).
         .chain(super::highland_bandits::spawns())
@@ -707,6 +722,7 @@ pub fn greyhaven_shielded() -> Vec<CreatureTemplateId> {
     let mut shields = shielded();
     shields.push(templates::RIVER_CRAYFISH);
     shields.push(templates::MILLBROOK_BADGER);
+    shields.push(templates::ARMORED_DUMMY);
     shields
 }
 
