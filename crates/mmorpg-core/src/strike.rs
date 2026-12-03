@@ -228,7 +228,7 @@ impl ZoneSimulation {
         aim: StrikeAim,
         now: u64,
     ) -> Result<(), ZoneError> {
-        self.with_training_ability(EntityRef::Player(player_id), ability, |zone| {
+        self.with_ability_attribution(EntityRef::Player(player_id), ability, |zone| {
             zone.resolve_strike_resolves(player_id, ability, victim, aim, now)
         })
     }

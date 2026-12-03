@@ -623,7 +623,7 @@ impl ZoneSimulation {
         percent: u32,
         now: u64,
     ) -> Result<(), ZoneError> {
-        self.with_training_ability(EntityRef::Player(player_id), ability.id, |zone| {
+        self.with_ability_attribution(EntityRef::Player(player_id), ability.id, |zone| {
             zone.resolve_apply_player_effect_scaled(player_id, ability, target, percent, now)
         })
     }
@@ -1002,7 +1002,7 @@ impl ZoneSimulation {
         centre: [i32; 3],
         now: u64,
     ) -> Result<(), ZoneError> {
-        self.with_training_ability(EntityRef::Player(player_id), ability.id, |zone| {
+        self.with_ability_attribution(EntityRef::Player(player_id), ability.id, |zone| {
             zone.resolve_player_burst(player_id, ability, centre, now)
         })
     }
@@ -1574,7 +1574,7 @@ impl ZoneSimulation {
             let level = player.level;
             // Channels scale with the caster's primary stat like every other spell (#884).
             let bonus = u32::from(player.damage_bonus());
-            self.with_training_ability(EntityRef::Player(player_id), ability.id, |zone| {
+            self.with_ability_attribution(EntityRef::Player(player_id), ability.id, |zone| {
                 match (ability.effect, cast.point) {
                     (
                         AbilityEffect::Blizzard {
@@ -2179,7 +2179,7 @@ impl ZoneSimulation {
         amount: u16,
         now: u64,
     ) -> Result<(), ZoneError> {
-        self.with_training_ability(aura.caster, aura.ability, |zone| {
+        self.with_ability_attribution(aura.caster, aura.ability, |zone| {
             zone.resolve_pulse(unit, aura, kind, amount, now)
         })
     }

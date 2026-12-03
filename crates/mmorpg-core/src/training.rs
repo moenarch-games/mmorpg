@@ -226,18 +226,16 @@ pub struct Session {
 impl ZoneSimulation {
     /// Effects may nest (for example a projectile that triggers a burst). Restore the enclosing
     /// attribution as soon as the individual resolution finishes, including on an error.
-    pub(crate) fn with_training_ability<T>(
+    /// Both authoritative trainer lessons and the private practice journal consume it.
+    pub(crate) fn with_ability_attribution<T>(
         &mut self,
         source: EntityRef,
         ability: crate::AbilityId,
         resolve: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        if !self.practice_only {
-            return resolve(self);
-        }
-        let prior = self.training_ability.replace((source, ability));
+        let prior = self.resolving_ability.replace((source, ability));
         let result = resolve(self);
-        self.training_ability = prior;
+        self.resolving_ability = prior;
         result
     }
 
@@ -430,7 +428,7 @@ impl ZoneSimulation {
         session.journal.record(Attack {
             tick: self.tick.saturating_add(1),
             ability: self
-                .training_ability
+                .resolving_ability
                 .filter(|(owner, _)| *owner == source)
                 .map_or(0, |(_, ability)| ability.get()),
             dummy: u8::try_from(dummy).unwrap_or_default(),

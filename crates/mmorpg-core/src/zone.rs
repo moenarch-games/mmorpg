@@ -405,7 +405,7 @@ pub struct ZoneSimulation {
     pub(crate) projectiles: BTreeMap<u32, crate::Projectile>,
     /// Only a client-owned range sets this. Runtime setup, never canonical.
     pub(crate) practice_only: bool,
-    pub(crate) training_ability: Option<(EntityRef, crate::AbilityId)>,
+    pub(crate) resolving_ability: Option<(EntityRef, crate::AbilityId)>,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
@@ -667,7 +667,7 @@ impl ZoneSimulation {
             doors: crate::revisioned::Revisioned::default(),
             projectiles: BTreeMap::new(),
             practice_only,
-            training_ability: None,
+            resolving_ability: None,
             next_projectile: 1,
             forced: BTreeMap::new(),
             debris: BTreeMap::new(),

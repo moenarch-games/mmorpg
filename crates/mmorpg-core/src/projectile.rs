@@ -801,7 +801,7 @@ impl ZoneSimulation {
         percent: u32,
         now: u64,
     ) -> Result<bool, ZoneError> {
-        self.with_training_ability(projectile.owner, projectile.ability, |zone| {
+        self.with_ability_attribution(projectile.owner, projectile.ability, |zone| {
             zone.resolve_projectile_strikes(projectile, unit, percent, now)
         })
     }

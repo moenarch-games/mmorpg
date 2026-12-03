@@ -1058,7 +1058,7 @@ impl ZoneSimulation {
         }
         if creature_id == crate::apprenticeship::SPARRING_PARTNER
             && dealt > 0
-            && self.training_ability == Some((source, crate::ability::ids::HEROIC_STRIKE))
+            && self.resolving_ability == Some((source, crate::ability::ids::HEROIC_STRIKE))
             && source == EntityRef::Player(player_id)
         {
             self.try_drill(player_id, crate::apprenticeship::Drill::HeroicStrike);
