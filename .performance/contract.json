@@ -101,6 +101,14 @@
           "budget": { "max": 0 }
         },
         {
+          "name": "techniques_checked",
+          "unit": "checks",
+          "signal": "operation-count",
+          "notes": "Only the viewing character's six trainer-taught techniques are queried.",
+          "budget": { "max": 6 },
+          "growth": [{ "dimension": "population", "bound": "constant" }]
+        },
+        {
           "name": "looks_listed",
           "unit": "looks",
           "signal": "operation-count",

@@ -64,6 +64,8 @@ fn default_interval() -> u64 {
 #[serde(deny_unknown_fields)]
 pub struct BotSpec {
     pub name: String,
+    /// A returning level-one character with its previous release's eligible repertoire.
+    pub returning_class: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -958,6 +960,30 @@ impl Runner<'_> {
         let token = self.bots[index].mint_token();
         Ok(match self.runtime(|runtime| runtime.admit(token))? {
             Ok(lease) => {
+                if let Some(name) = &self.scenario.bots[index].returning_class {
+                    let class = mmorpg_core::PlayerClass::from_code(class_code(name))
+                        .ok_or_else(|| format!("unknown returning class {name}"))?;
+                    let zone = ZoneId::new(self.scenario.zone);
+                    let character =
+                        mmorpg_core::CharacterId::new(self.scenario.bots[index].name.clone())
+                            .map_err(|e| e.to_string())?;
+                    let mut record = mmorpg_core::CharacterRecord::fresh(
+                        zone,
+                        mmorpg_core::content_for_zone(zone),
+                        mmorpg_core::ClassChoice {
+                            class,
+                            sex: mmorpg_core::Sex::Male,
+                        },
+                        character,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    record.quests.taught =
+                        mmorpg_core::apprenticeship::previously_taught(class, record.level);
+                    let input = ZoneGameServerAdapter::character_admission_input(&record)
+                        .map_err(|e| e.to_string())?;
+                    self.runtime(|runtime| runtime.submit_host_input(lease.player_id, &input))?
+                        .map_err(|e| e.to_string())?;
+                }
                 let bot = &mut self.bots[index];
                 bot.first_player.get_or_insert(lease.player_id);
                 bot.lease = Some(lease);

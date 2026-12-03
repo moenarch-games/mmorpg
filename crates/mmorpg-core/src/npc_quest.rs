@@ -348,7 +348,7 @@ impl ZoneSimulation {
         };
         match objective {
             QuestObjective::Drill { drill } => {
-                if !self.begin_drill(drill)? {
+                if !self.begin_drill(player_id, drill)? {
                     return Ok(Some((ErrorCode::CartResting, target)));
                 }
             }

@@ -24,8 +24,9 @@ use mmorpg_core::{
     greyhaven_vale,
 };
 use mmorpg_protocol::{
-    ProtocolError, decode_boss_outcome, decode_canonical_snapshot, decode_observed_command,
-    encode_boss_outcome, encode_canonical_snapshot, pack_snapshot,
+    ProtocolError, decode_boss_outcome, decode_observed_command,
+    decode_upgradable_canonical_snapshot, encode_boss_outcome, encode_canonical_snapshot,
+    pack_snapshot,
 };
 
 /// The zone the local host simulates. It matches `mmorpg-zone-host`'s default
@@ -348,18 +349,24 @@ impl LocalZoneHost {
 
     /// Resumes the world of a [`Self::world_checkpoint`]: the hosted content
     /// at the saved tick with its creatures, corpses, timers and RNG, and no
-    /// players. Bytes of another version or content, corrupt bytes or a
-    /// checkpoint holding players fail closed.
+    /// players. A supported previous release carries its stopped world forward through
+    /// the same content migration as a durable host.
     pub fn from_world_checkpoint(bytes: &[u8]) -> Result<Self, LocalZoneError> {
-        let snapshot = decode_canonical_snapshot(bytes).map_err(LocalZoneError::Command)?;
+        let snapshot =
+            decode_upgradable_canonical_snapshot(bytes).map_err(LocalZoneError::Command)?;
         if snapshot.zone_id != LOCAL_ZONE_ID || !snapshot.players.is_empty() {
             return Err(LocalZoneError::Zone(ZoneError::new(
                 "a world checkpoint is the local zone without players",
             )));
         }
         let world_seed = snapshot.world_seed;
-        let mut zone = ZoneSimulation::from_snapshot(snapshot, hosted_content())
-            .map_err(LocalZoneError::Zone)?;
+        let content = hosted_content();
+        let mut zone = if snapshot.content_revision == content.revision() {
+            ZoneSimulation::from_snapshot(snapshot, content)
+        } else {
+            ZoneSimulation::carried_from(&snapshot, content).map(|(zone, _)| zone)
+        }
+        .map_err(LocalZoneError::Zone)?;
         zone.enable_depths_entry();
         Ok(Self {
             zone,

@@ -250,7 +250,8 @@ impl QuestObjective {
             | Self::Sight { .. }
             | Self::Ambush { .. }
             | Self::Crossing { .. }
-            | Self::Lead { .. } | Self::Drill { .. } => 1,
+            | Self::Lead { .. }
+            | Self::Drill { .. } => 1,
         }
     }
 
@@ -976,7 +977,8 @@ pub(crate) fn quest_sheet(
         })
         .collect();
     QuestSheet {
-        class, level,
+        class,
+        level,
         completed: log.completed.clone(),
         entries,
         markers: markers(content, log, bag, depths, night, class, level),
@@ -1306,7 +1308,9 @@ impl ZoneSimulation {
             .players
             .get(&player_id)
             .ok_or_else(|| ZoneError::new("quest player is absent"))?;
-        if !available(&player.quests, definition) || !definition.open_to(player.class.map(|c| c.class), player.level) {
+        if !available(&player.quests, definition)
+            || !definition.open_to(player.class.map(|c| c.class), player.level)
+        {
             return Ok(Some((ErrorCode::InvalidQuest, target)));
         }
         if !self.within_quest_reach(player_id, npc)? {
@@ -1745,7 +1749,8 @@ impl ZoneSimulation {
                         | QuestObjective::Ambush { .. }
                         | QuestObjective::Crossing { .. }
                         | QuestObjective::Outflank { .. }
-                        | QuestObjective::Lead { .. } | QuestObjective::Drill { .. } => false,
+                        | QuestObjective::Lead { .. }
+                        | QuestObjective::Drill { .. } => false,
                     };
                     if done {
                         reached.push((slot, index));

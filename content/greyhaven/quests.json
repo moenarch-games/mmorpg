@@ -879,11 +879,55 @@
       "objectives": [{"defend": {"npc": 31}}, {"aid": {"chore": "mend", "count": 1}}],
       "rewards": {"experience": 550, "copper": 40, "choices": [8, 5]}
     },
-    {"id": 87, "name": "A Soldier's Discipline", "text": "The Marshal needs a steady blade on the Wolfrun cart trail. Ask me to begin. Build Rage with ordinary attacks on the courtyard partner, then land Heroic Strike. Report to the Marshal for your training.", "giver": 72, "ender": 1, "objectives": [{"drill": {"drill": "build_rage"}}, {"drill": {"drill": "heroic_strike"}}], "rewards": {"experience": 15, "copper": 1, "choices": []}},
-    {"id": 88, "name": "Silence the Horn", "text": "A Redbrand scout lurks outside the east gate. Speak to the east guard, draw your weapon and attack the scout. Save ten Rage to Shield Bash while his horn sounds. Stop the call before his partner comes.", "giver": 72, "ender": 72, "prerequisite": 87, "objectives": [{"drill": {"drill": "silence_horn"}}], "rewards": {"experience": 30, "copper": 2, "choices": []}},
-    {"id": 89, "name": "The Broken Patrol", "text": "Our wounded road guard is just east of the gate. Speak to him. Stand at least eight metres west of the raider, face east along the road and Charge. Knock him more than three metres clear of the guard.", "giver": 72, "ender": 4, "prerequisite": 88, "objectives": [{"drill": {"drill": "break_patrol"}}], "rewards": {"experience": 45, "copper": 3, "choices": []}},
-    {"id": 90, "name": "Stand Your Ground", "text": "Speak to me outside the Millbrook farmhouse to face the raiders. Take a blow, then use Rallying Cry to mend it. Draw both raiders together, step back and land Heroic Leap among them.", "giver": 4, "ender": 4, "prerequisite": 89, "objectives": [{"drill": {"drill": "take_blow"}}, {"drill": {"drill": "rally"}}, {"drill": {"drill": "leap"}}], "rewards": {"experience": 60, "copper": 4, "choices": []}},
-    {"id": 91, "name": "The Warden's Oath", "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, strike two with one Cleave and get his cargo across. Report to Marshal Elden as a defender.", "giver": 4, "ender": 1, "prerequisite": 90, "objectives": [{"drill": {"drill": "cleave"}}, {"crossing": {"npc": 64}}], "rewards": {"experience": 75, "copper": 5, "choices": []}}
+    {
+      "id": 101,
+      "name": "A Soldier's Discipline",
+      "text": "The Marshal needs a steady blade on the Wolfrun cart trail. Ask me to begin. Build Rage with ordinary attacks on the courtyard partner, then land Heroic Strike. Report to the Marshal for your training.",
+      "giver": 72,
+      "ender": 1,
+      "objectives": [{"drill": "build_rage"}, {"drill": "heroic_strike"}],
+      "rewards": {"experience": 15, "copper": 1, "choices": []}
+    },
+    {
+      "id": 102,
+      "name": "Silence the Horn",
+      "text": "A Redbrand scout lurks outside the east gate. Speak to the east guard, draw your weapon and attack the scout. Save ten Rage to Shield Bash while his horn sounds. Stop the call before his partner comes.",
+      "giver": 72,
+      "ender": 72,
+      "prerequisite": 101,
+      "objectives": [{"drill": "silence_horn"}],
+      "rewards": {"experience": 30, "copper": 2, "choices": []}
+    },
+    {
+      "id": 103,
+      "name": "The Broken Patrol",
+      "text": "Our wounded road guard is just east of the gate. Speak to him. Stand at least eight metres west of the raider, face east along the road and Charge. Knock him more than three metres clear of the guard.",
+      "giver": 72,
+      "ender": 4,
+      "prerequisite": 102,
+      "objectives": [{"drill": "break_patrol"}],
+      "rewards": {"experience": 45, "copper": 3, "choices": []}
+    },
+    {
+      "id": 104,
+      "name": "Stand Your Ground",
+      "text": "Speak to me outside the Millbrook farmhouse to face the raiders. Take a blow, then use Rallying Cry to mend it. Draw both raiders together, step back and land Heroic Leap among them.",
+      "giver": 4,
+      "ender": 4,
+      "prerequisite": 103,
+      "objectives": [{"drill": "take_blow"}, {"drill": "rally"}, {"drill": "leap"}],
+      "rewards": {"experience": 60, "copper": 4, "choices": []}
+    },
+    {
+      "id": 105,
+      "name": "The Warden's Oath",
+      "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, strike two with one Cleave and get his cargo across. Report to Marshal Elden as a defender.",
+      "giver": 4,
+      "ender": 1,
+      "prerequisite": 104,
+      "objectives": [{"drill": "cleave"}, {"crossing": {"npc": 64}}],
+      "rewards": {"experience": 75, "copper": 5, "choices": []}
+    }
   ],
   "departures": [
     {"npc": 34, "quest": 50, "outcome": 1},

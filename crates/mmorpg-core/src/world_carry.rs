@@ -184,7 +184,8 @@ impl ZoneSimulation {
     /// Whether creature `id` stands only once an incident commits it (#530, #991, #992, #1019).
     pub(crate) fn waits_for_incident(&self, id: crate::CreatureId) -> bool {
         let content = &self.content;
-        crate::apprenticeship::reserved(content, id) || content.is_raider(id)
+        crate::apprenticeship::reserved(content, id)
+            || content.is_raider(id)
             || content.is_depths_creature(id)
             || content.is_hunt_beast(id)
             || content.is_cart_bandit(id)

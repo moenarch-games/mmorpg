@@ -96,7 +96,11 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     }
     let schema = u16::from_be_bytes(take(payload, offset)?);
     let has_taught = schema == CHARACTER_RECORD_SCHEMA_VERSION;
-    let schema = if has_taught { PRE_APPRENTICESHIP_SCHEMA_VERSION } else { schema };
+    let schema = if has_taught {
+        PRE_APPRENTICESHIP_SCHEMA_VERSION
+    } else {
+        schema
+    };
     let has_outcomes = matches!(
         schema,
         PRE_APPRENTICESHIP_SCHEMA_VERSION
@@ -123,7 +127,9 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     );
     let has_facial_hair = matches!(
         schema,
-        PRE_APPRENTICESHIP_SCHEMA_VERSION | PRE_FACE_DETAIL_SCHEMA_VERSION | PRE_RARE_SCHEMA_VERSION
+        PRE_APPRENTICESHIP_SCHEMA_VERSION
+            | PRE_FACE_DETAIL_SCHEMA_VERSION
+            | PRE_RARE_SCHEMA_VERSION
     );
     let has_rares = matches!(
         schema,

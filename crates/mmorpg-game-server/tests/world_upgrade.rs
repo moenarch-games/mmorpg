@@ -87,6 +87,30 @@ fn baseline(image: &RecoveryImage) -> Vec<u8> {
 }
 
 #[test]
+fn the_previous_release_wardens_record_keeps_eligible_techniques_without_completing_lessons() {
+    use mmorpg_characters::{decode_entry, encode_entry};
+    use mmorpg_core::{CharacterId, QuestId, ability::ids};
+    let rows = std::fs::read_to_string(fixture(FIXTURES[0]).join("database.sql")).unwrap();
+    let row: serde_json::Value = rows
+        .lines()
+        .find_map(|line| line.strip_prefix("mmorpg_characters.entries\t"))
+        .map(|json| serde_json::from_str(json).unwrap())
+        .unwrap();
+    let id = CharacterId::new(row["character_id"].as_str().unwrap()).unwrap();
+    let entry = decode_entry(&id, &hex(row["entry"].as_str().unwrap())).unwrap();
+    let quests = &entry.record.as_ref().unwrap().quests;
+    assert_eq!(
+        quests.taught,
+        [ids::HEROIC_STRIKE, ids::SHIELD_BASH, ids::CHARGE].into()
+    );
+    assert_eq!(quests.completed, [QuestId::new(1), QuestId::new(3)].into());
+    assert_eq!(
+        decode_entry(&id, &encode_entry(&entry).unwrap()).unwrap(),
+        entry
+    );
+}
+
+#[test]
 fn an_earlier_releases_stopped_world_upgrades_to_this_release() {
     for name in FIXTURES {
         upgrades(name);

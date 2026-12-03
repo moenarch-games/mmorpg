@@ -104,6 +104,7 @@ fn reader_with(log: QuestLog) -> Player {
 /// One who has brought Hilda her sacks back (*The Wolfrun Cart*).
 fn reader() -> Player {
     reader_with(QuestLog {
+        taught: Default::default(),
         entries: Vec::new(),
         completed: [quests::THE_WOLFRUN_CART].into(),
         outcomes: Default::default(),
@@ -210,6 +211,7 @@ fn reading_the_wolfrun_carts_signs_one_by_one_completes_cut_sacks_red_rags() {
 #[test]
 fn the_tanners_ledger_is_read_at_both_ends_of_the_millbrook_road() {
     let mut player = reader_with(QuestLog {
+        taught: Default::default(),
         entries: vec![QuestEntry {
             quest: quests::THE_TANNERS_LEDGER,
             progress: [0, 0, 0],

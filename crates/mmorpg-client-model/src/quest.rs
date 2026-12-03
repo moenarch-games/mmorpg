@@ -23,7 +23,8 @@ fn active(sheet: &QuestSheet, quest: QuestId) -> bool {
 /// prerequisite and required quests (#1019) turned in.
 #[must_use]
 pub fn available(sheet: &QuestSheet, quest: &Quest) -> bool {
-    quest.open_to(sheet.class, sheet.level) && !active(sheet, quest.id)
+    quest.open_to(sheet.class, sheet.level)
+        && !active(sheet, quest.id)
         && !turned_in(sheet, quest.id)
         && quest
             .prerequisite
@@ -369,7 +370,8 @@ pub const fn counted(objective: QuestObjective) -> bool {
         | QuestObjective::Sight { .. }
         | QuestObjective::Ambush { .. }
         | QuestObjective::Crossing { .. }
-        | QuestObjective::Drill { .. } | QuestObjective::Lead { .. } => false,
+        | QuestObjective::Drill { .. }
+        | QuestObjective::Lead { .. } => false,
     }
 }
 
@@ -1040,6 +1042,8 @@ mod tests {
 
     fn sheet(completed: &[QuestId], entries: Vec<QuestEntry>) -> QuestSheet {
         QuestSheet {
+            class: Default::default(),
+            level: Default::default(),
             completed: completed.iter().copied().collect(),
             entries,
             markers: Vec::new(),
@@ -1090,7 +1094,8 @@ mod tests {
                     | QuestObjective::Sight { .. }
                     | QuestObjective::Ambush { .. }
                     | QuestObjective::Crossing { .. }
-                    | QuestObjective::Drill { .. } | QuestObjective::Lead { .. } => {
+                    | QuestObjective::Drill { .. }
+                    | QuestObjective::Lead { .. } => {
                         assert_eq!(view.text, format!("{} (done)", view.label));
                     }
                 }

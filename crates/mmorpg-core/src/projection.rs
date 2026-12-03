@@ -133,6 +133,8 @@ pub struct GuardView {
 /// The viewer's own exact unit state.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ViewerState {
+    /// Trainer technique masks in apprenticeship::TECHNIQUES order: locked, exercise-only.
+    pub trainer_access: [u8; 2],
     pub training: Option<crate::training::TrainingView>,
     pub copper: u32,
     pub experience: u32,
@@ -207,6 +209,8 @@ pub struct ProjectionWork {
     /// Looks listed for the appearance sheet (#1371): one per projected player with a class,
     /// read from the entity records already built, never the zone population.
     pub looks_listed: usize,
+    /// Trainer technique availability checks for this viewer only.
+    pub techniques_checked: usize,
 }
 
 /// A projected player's public cosmetic appearance (#1371). Only the look travels: never
@@ -374,6 +378,7 @@ impl ZoneSimulation {
             entity_records_built: entities.len(),
             sheets_built: 0,
             looks_listed: 0,
+            techniques_checked: 0,
         };
         let mut looks: Vec<PlayerLook> = entities
             .iter()
@@ -408,7 +413,9 @@ impl ZoneSimulation {
                 viewer.quests.revision(),
                 viewer.inventory.revision(),
                 viewer.depths.revision(),
-                u64::from(night) | (u64::from(viewer.level) << 1) | (u64::from(viewer.class.map_or(0, |choice| choice.appearance())) << 9),
+                u64::from(night)
+                    | (u64::from(viewer.level) << 1)
+                    | (u64::from(viewer.class.map_or(0, |choice| choice.appearance())) << 9),
             ]),
             // The raid signal is per viewer and rare; a world sheet carrying it is always built.
             world: raid.is_none().then_some([views_stamp, 0, 0, 0]),
@@ -455,6 +462,7 @@ impl ZoneSimulation {
                 zone_id: self.zone_id,
                 tick: self.tick,
                 viewer: ViewerState {
+                    trainer_access: self.trainer_view(player_id, &mut work.techniques_checked),
                     training: if let Some(session) = &viewer.training {
                         let (mut view, _) = session.journal.project(self.tick);
                         view.strike = viewer.melee.pending.map(|pending| {

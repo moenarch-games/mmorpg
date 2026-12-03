@@ -823,7 +823,10 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let forward = i8::from_be_bytes(take(payload, offset)?);
         let strafe = i8::from_be_bytes(take(payload, offset)?);
         let flags = read_u8(payload, offset)?;
-        let [jump_pending, has_training] = if matches!(layout, crate::upgrade::Layout::Current | crate::upgrade::Layout::PreApprenticeship) {
+        let [jump_pending, has_training] = if matches!(
+            layout,
+            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreApprenticeship
+        ) {
             crate::wire::read_flags(flags)?
         } else {
             let [jump] = crate::wire::read_flags(flags)?;
@@ -1228,7 +1231,9 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         quests.taught = if layout == crate::upgrade::Layout::Current {
             crate::quest::decode_taught(payload, offset)?
         } else {
-            class.map_or_else(Default::default, |choice| mmorpg_core::apprenticeship::previously_taught(choice.class, level))
+            class.map_or_else(Default::default, |choice| {
+                mmorpg_core::apprenticeship::previously_taught(choice.class, level)
+            })
         };
         let waystones = crate::wire::decode_waystones(payload, offset)?;
         let discoveries = crate::wire::decode_discoveries(payload, offset)?;
@@ -1238,7 +1243,9 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let character = crate::character::decode_optional_character(payload, offset)?;
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
-            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreApprenticeship | crate::upgrade::Layout::PreTraining => {
+            crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreApprenticeship
+            | crate::upgrade::Layout::PreTraining => {
                 crate::character::decode_appearance(payload, offset)?
             }
             // Before #1372 the look ended at the facial hair: the default skin tone and face.
@@ -1780,7 +1787,7 @@ pub(crate) fn decode_canonical_in(
     }
     let doors = decode_canonical_doors(payload, &mut offset)?;
     let (next_projectile, projectiles) = decode_projectiles(payload, &mut offset)?;
-    let forced = decode_forced(payload, &mut offset)?;
+    let forced = decode_forced(payload, &mut offset, layout)?;
     let (next_debris, debris) = decode_debris(payload, &mut offset)?;
     let boulders = decode_boulders(payload, &mut offset)?;
     let traps = decode_traps(payload, &mut offset)?;
@@ -3161,6 +3168,25 @@ fn encode_forced(
             }
             payload
                 .extend_from_slice(&moving.leap.map_or(0, |ability| ability.get()).to_be_bytes());
+            match moving.patrol {
+                None => payload.push(0),
+                Some(evidence) => {
+                    let from = match evidence {
+                        mmorpg_core::PatrolImpact::Approach { from } => {
+                            payload.push(1);
+                            from
+                        }
+                        mmorpg_core::PatrolImpact::Knockback { by, from } => {
+                            payload.push(2);
+                            payload.extend_from_slice(&by.to_be_bytes());
+                            from
+                        }
+                    };
+                    for axis in from {
+                        payload.extend_from_slice(&axis.to_be_bytes());
+                    }
+                }
+            }
         }
         payload.extend_from_slice(&state.immune.to_be_bytes());
     }
@@ -3178,6 +3204,7 @@ fn decode_flag(payload: &[u8], offset: &mut usize) -> Result<bool, ProtocolError
 fn decode_forced(
     payload: &[u8],
     offset: &mut usize,
+    layout: crate::upgrade::Layout,
 ) -> Result<Vec<(EntityRef, mmorpg_core::ForcedState)>, ProtocolError> {
     let count = decode_u16_count(payload, offset, MAX_FORCED, "too many forced moves")?;
     let mut forced = Vec::with_capacity(count);
@@ -3201,7 +3228,29 @@ fn decode_forced(
                 0 => None,
                 id => Some(mmorpg_core::AbilityId::new(id)),
             };
+            let patrol = if layout == crate::upgrade::Layout::Current {
+                match crate::wire::read_u8(payload, offset)? {
+                    0 => None,
+                    1 => Some(mmorpg_core::PatrolImpact::Approach {
+                        from: [
+                            i32::from_be_bytes(take(payload, offset)?),
+                            i32::from_be_bytes(take(payload, offset)?),
+                        ],
+                    }),
+                    2 => Some(mmorpg_core::PatrolImpact::Knockback {
+                        by: u32::from_be_bytes(take(payload, offset)?),
+                        from: [
+                            i32::from_be_bytes(take(payload, offset)?),
+                            i32::from_be_bytes(take(payload, offset)?),
+                        ],
+                    }),
+                    _ => return Err(ProtocolError::new("unknown patrol impact")),
+                }
+            } else {
+                None
+            };
             Some(mmorpg_core::ForcedMove {
+                patrol,
                 velocity,
                 remaining,
                 charge,
@@ -3320,6 +3369,7 @@ pub(crate) mod tests {
                     EntityRef::Player(1),
                     mmorpg_core::ForcedState {
                         moving: Some(mmorpg_core::ForcedMove {
+                            patrol: None,
                             velocity: [0, 45],
                             remaining: 12,
                             charge: Some((wolf, 300)),
@@ -3332,6 +3382,7 @@ pub(crate) mod tests {
                     EntityRef::Player(2),
                     mmorpg_core::ForcedState {
                         moving: Some(mmorpg_core::ForcedMove {
+                            patrol: None,
                             velocity: [100, 0],
                             remaining: 40,
                             charge: None,
@@ -4211,6 +4262,7 @@ pub(crate) mod tests {
             PlayerIntent::SetDown,
         ]);
         snapshot.players[0].quests = mmorpg_core::QuestLog {
+            taught: Default::default(),
             entries: vec![
                 mmorpg_core::QuestEntry {
                     quest: mmorpg_core::QuestId::new(3),

@@ -243,6 +243,8 @@ impl ZoneSimulation {
     ) -> Result<(), ZoneError> {
         let source = EntityRef::Player(player_id);
 
+        let access = self.technique_access(player_id, ability);
+        let victim = victim.filter(|unit| access.permits(*unit));
         let target = victim;
         self.notify_units(
             [Some(source), target],

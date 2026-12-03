@@ -523,7 +523,7 @@ export function decodeCatalog(json: string): ContentCatalog {
       }
       // Farm defence (#1019): a defence starts at a known NPC; an aid chore is 1 mend or 2 tend.
       // The flock (#1019): a stray is herded, a watch starts at a known NPC.
-      if ((kind === "defend" || kind === "decide" || kind === "herd" || kind === "watch" || kind === "recruit") && !npcsById.has(target)) {
+      if ((kind === "drill" || kind === "defend" || kind === "decide" || kind === "herd" || kind === "watch" || kind === "recruit") && !npcsById.has(target)) {
         fail(`${label} names an unknown NPC`);
       }
       if (kind === "aid" && target !== 1 && target !== 2) {

@@ -132,6 +132,8 @@ impl LabSetup {
             &format!("action-lab-{}", self.class.name()),
             LAB_LOCATION,
         )?;
+        record.quests.taught =
+            mmorpg_core::apprenticeship::previously_taught(self.class, self.level);
         let mut slots: [Option<ItemId>; EQUIPMENT_SLOTS] = match self.gear {
             Gear::Starter => *record.equipment.slots(),
             Gear::Standard => *EphemeralCharacterBuild::standard(self.choice())

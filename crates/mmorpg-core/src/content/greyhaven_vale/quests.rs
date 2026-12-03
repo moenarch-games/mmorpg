@@ -495,7 +495,7 @@ impl From<OptionSource> for DecisionOption {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 enum ObjectiveSource {
-    Drill { drill: crate::apprenticeship::Drill },
+    Drill(crate::apprenticeship::Drill),
     Kill {
         template: u32,
         count: u8,
@@ -764,7 +764,7 @@ impl From<ObjectiveSource> for QuestObjective {
                 count,
             },
             // Westmere's stranger (#1019).
-            ObjectiveSource::Drill { drill } => Self::Drill { drill },
+            ObjectiveSource::Drill(drill) => Self::Drill { drill },
             ObjectiveSource::Lead { npc, spot } => Self::Lead {
                 npc: NpcId::new(npc),
                 spot: crate::EvidenceId::new(spot),

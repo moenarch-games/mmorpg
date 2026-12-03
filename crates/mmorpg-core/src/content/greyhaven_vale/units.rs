@@ -15,6 +15,9 @@ use crate::{CreatureId, CreatureTemplateId, NpcId, SeatId};
 pub mod templates {
     use crate::CreatureTemplateId;
 
+    pub const YARD_PARTNER: CreatureTemplateId = CreatureTemplateId::new(40);
+    pub const HORN_SCOUT: CreatureTemplateId = CreatureTemplateId::new(41);
+    pub const PATROL_RAIDER: CreatureTemplateId = CreatureTemplateId::new(42);
     pub const TIMBER_WOLF: CreatureTemplateId = CreatureTemplateId::new(1);
     pub const YOUNG_BOAR: CreatureTemplateId = CreatureTemplateId::new(2);
     pub const GRAIN_RAT: CreatureTemplateId = CreatureTemplateId::new(3);
@@ -180,9 +183,9 @@ const TEMPLATES: [TemplateRow; 41] = {
     use crate::PropKind;
     use templates::*;
     [
-        (CreatureTemplateId::new(40), "Courtyard Sparring Partner", Marauder, Neutral, [1,1], false, 150, 0, [1,1], 0, crate::ticks_from_ms(5_000), RESPAWN_TICKS, HUMANOID),
-        (CreatureTemplateId::new(41), "Redbrand Horn Scout", Redbrand, Neutral, [2,2], false, 130, 0, [2,3], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
-        (CreatureTemplateId::new(42), "Roadside Raider", Redbrand, Neutral, [3,3], false, 100, 0, [3,4], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
+        (YARD_PARTNER, "Courtyard Sparring Partner", Marauder, Neutral, [1,1], false, 150, 0, [1,1], 0, crate::ticks_from_ms(5_000), RESPAWN_TICKS, HUMANOID),
+        (HORN_SCOUT, "Redbrand Horn Scout", Redbrand, Neutral, [2,2], false, 130, 0, [2,3], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
+        (PATROL_RAIDER, "Roadside Raider", Redbrand, Neutral, [3,3], false, 100, 0, [3,4], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
         (TIMBER_WOLF, "Timber Wolf", Wolf, Aggressive, [1, 2], false, 42, 14, [2, 4], 1, crate::ticks_from_ms(2_000), RESPAWN_TICKS, WOLF),
         (YOUNG_BOAR, "Young Boar", Boar, Neutral, [1, 2], false, 48, 14, [2, 4], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, BOAR),
         (GRAIN_RAT, "Grain Rat", Vermin, Neutral, [1, 1], false, 30, 0, [1, 3], 0, crate::ticks_from_ms(1_600), RESPAWN_TICKS, RAT),

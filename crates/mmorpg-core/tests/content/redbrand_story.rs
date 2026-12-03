@@ -40,6 +40,7 @@ fn character(name: &str, garrick_slain: u8) -> CharacterRecord {
     donor.advance_tick().unwrap();
     let mut record = donor.capture_character(1, id(name)).unwrap();
     record.quests = QuestLog {
+        taught: Default::default(),
         entries: vec![QuestEntry {
             quest: quests::GARRICK_REDBRAND_QUEST,
             progress: [garrick_slain, 0, 0],
