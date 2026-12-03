@@ -250,6 +250,7 @@ export class OnlineZoneSource implements WorldSource {
       throw new Error("Join the world before sending commands.");
     }
     const bytes = this.#zoneCommand(command);
+    if (!this.#activityProtocol && command.kind !== "move" && this.#sheets.practiceCommand(bytes)) return null;
     const payload = this.#wrapCommand(bytes);
     if (command.kind === "move") {
       this.#facing = command.facing;
@@ -610,6 +611,7 @@ export class OnlineZoneSource implements WorldSource {
       return;
     }
     this.#resumeAvailable = false;
+    this.#sheets.resetPractice();
     this.#resetPrediction();
     // Close first so the host observes the end and moves the player into its reconnect grace.
     this.#closeLink();

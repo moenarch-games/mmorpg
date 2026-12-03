@@ -76,6 +76,25 @@ impl ZoneSimulation {
             let mut waiting = Vec::new();
             let mut trigger_seen = false;
             for queued in intents {
+                if !self.practice_only {
+                    let explicit = match queued.intent {
+                        PlayerIntent::UseAbility { target, .. }
+                        | PlayerIntent::SelectTarget(target) => target,
+                        _ => None,
+                    };
+                    if matches!(queued.intent, PlayerIntent::Training(_))
+                        || explicit.is_some_and(|target| self.is_training_dummy(target))
+                    {
+                        self.notify(
+                            player_id,
+                            ZoneEvent::Error {
+                                code: ErrorCode::NotAttackable,
+                                target: explicit,
+                            },
+                        );
+                        continue;
+                    }
+                }
                 // Both arms round a load (#1077): nothing that needs a hand starts, authored or
                 // not.
                 if crate::carry::needs_hands(&queued.intent)
@@ -181,29 +200,6 @@ impl ZoneSimulation {
             return Ok(true);
         };
         let alive = player.is_alive();
-        // A live target selected in the yard still receives ordinary, fully paid attacks.
-        // An explicitly aimed ability takes precedence over the player's selection.
-        let practice_target =
-            |target: Option<EntityRef>| target.is_none_or(|unit| self.is_training_dummy(unit));
-        let practice = match intent {
-            PlayerIntent::UseAbility {
-                ability, target, ..
-            } => Some(
-                crate::ability_by_id(crate::AbilityId::new(ability))
-                    .is_some_and(|a| crate::training::exercise(a.effect))
-                    && practice_target(target.or(player.target)),
-            ),
-            PlayerIntent::DirectedStrike { .. } | PlayerIntent::Swing { .. } => {
-                Some(practice_target(player.target))
-            }
-            PlayerIntent::ChooseClass { .. } => Some(false),
-            _ => None,
-        };
-        match practice {
-            Some(true) => self.start_training(player_id, now),
-            Some(false) => self.end_training(player_id),
-            None => {}
-        }
         let refusal = match intent {
             PlayerIntent::Training(control) => self.training_control(player_id, control, now),
             PlayerIntent::Swing { .. } if !alive => Some((ErrorCode::YouAreDead, None)),
@@ -1062,7 +1058,7 @@ impl ZoneSimulation {
         }
         if creature_id == crate::apprenticeship::SPARRING_PARTNER
             && dealt > 0
-            && self.training_ability == Some((source, crate::ability::ids::HEROIC_STRIKE))
+            && self.resolving_ability == Some((source, crate::ability::ids::HEROIC_STRIKE))
             && source == EntityRef::Player(player_id)
         {
             self.try_drill(player_id, crate::apprenticeship::Drill::HeroicStrike);

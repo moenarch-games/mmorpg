@@ -190,6 +190,124 @@ pub fn geometry(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Geometry {
     g
 }
 
+/// One client connection's practice. Consumed commands must stop here before
+/// the caller takes a transport sequence or submits to a local/remote host.
+#[derive(Default)]
+pub struct Practice {
+    range: Option<mmorpg_core::training::Range>,
+    link: Option<(mmorpg_core::ZoneId, mmorpg_core::PlayerId, u64)>,
+    yard_content: bool,
+    host_target: Option<EntityRef>,
+    latest_tick: Option<u64>,
+    held_abilities: std::collections::BTreeSet<u32>,
+}
+
+impl Practice {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn receive(&mut self, snapshot: &mut ZoneSnapshot) -> Result<(), mmorpg_core::ZoneError> {
+        let link = (
+            snapshot.zone_id,
+            snapshot.viewer_id,
+            snapshot.content_revision,
+        );
+        if self.link != Some(link) {
+            self.reset();
+            let content = mmorpg_core::content_for_zone(snapshot.zone_id);
+            self.yard_content = content.revision() == snapshot.content_revision
+                && content.training_yard().is_some();
+        }
+        if self
+            .latest_tick
+            .is_some_and(|latest| snapshot.tick <= latest)
+        {
+            return Ok(());
+        }
+        self.link = Some(link);
+        self.latest_tick = Some(snapshot.tick);
+        if !self.yard_content || snapshot.viewer.training.is_none() {
+            self.range = None;
+            return Ok(());
+        }
+        self.host_target = snapshot.viewer.target;
+        let range = match &mut self.range {
+            Some(range) => range,
+            None => self.range.insert(mmorpg_core::training::Range::new(
+                snapshot,
+                mmorpg_core::content_for_zone(snapshot.zone_id),
+            )?),
+        };
+        range.present(
+            snapshot,
+            range.target().is_some() || self.host_target.is_none(),
+        )?;
+        Ok(())
+    }
+
+    pub fn consume(
+        &mut self,
+        command: mmorpg_core::ZoneCommand,
+    ) -> Result<bool, mmorpg_core::ZoneError> {
+        use mmorpg_core::ZoneCommand as C;
+        use mmorpg_core::training::{dummy_target, exercise_ability};
+
+        if let C::ReleaseAbility { ability, .. } = command {
+            return Ok(self.held_abilities.remove(&ability));
+        }
+        let Some(range) = &mut self.range else {
+            // Targets and resets for this client-only feature never take a wire sequence,
+            // even when a stale control is pressed after the host closed the yard.
+            return Ok(match command {
+                C::Training(_) => true,
+                C::SelectTarget(Some(target))
+                | C::UseAbility {
+                    target: Some(target),
+                    ..
+                } => self.yard_content && dummy_target(target),
+                _ => false,
+            });
+        };
+        let local = range.target().is_some() || self.host_target.is_none();
+        let consume = match command {
+            C::Training(_) => true,
+            C::SelectTarget(Some(target)) if dummy_target(target) => true,
+            C::SelectTarget(target) => {
+                range.submit(C::SelectTarget(None))?;
+                if target.is_some() {
+                    self.host_target = target;
+                }
+                return Ok(target.is_none() && self.host_target.is_none());
+            }
+            C::Swing { .. } | C::CancelCast => local,
+            C::DirectedStrike { ability, .. } => local && exercise_ability(ability),
+            C::UseAbility {
+                ability, target, ..
+            } => {
+                if target.is_some_and(dummy_target) && !exercise_ability(ability) {
+                    return Ok(true);
+                }
+                exercise_ability(ability) && target.map_or(local, dummy_target)
+            }
+            C::Guard { .. } | C::SetWeaponDrawn(_) => {
+                range.submit(command)?;
+                return Ok(false);
+            }
+            _ => false,
+        };
+        if consume {
+            range.submit(command)?;
+            if let C::UseAbility { ability, .. } | C::DirectedStrike { ability, .. } = command {
+                self.held_abilities.insert(ability);
+            }
+        } else if let C::UseAbility { ability, .. } | C::DirectedStrike { ability, .. } = command {
+            self.held_abilities.remove(&ability);
+        }
+        Ok(consume)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,22 +322,26 @@ mod tests {
         state.players[0].position = [-465., 90., 200.];
         let mut zone = ZoneSimulation::from_snapshot(state, content.clone()).unwrap();
         let selected = EntityRef::Creature(DUMMIES[1].id);
-        zone.apply_command(1, 1, ZoneCommand::SelectTarget(Some(selected)))
-            .unwrap();
-        zone.apply_command(
-            1,
-            2,
-            ZoneCommand::Swing {
-                facing: 49_152,
-                aim: Some(0),
-            },
+        let mut range = mmorpg_core::training::Range::new(
+            &zone.snapshot_for_player(1).unwrap(),
+            content.clone(),
         )
         .unwrap();
+        range
+            .submit(ZoneCommand::SelectTarget(Some(selected)))
+            .unwrap();
+        range
+            .submit(ZoneCommand::Swing {
+                facing: 49_152,
+                aim: Some(0),
+            })
+            .unwrap();
         zone.advance_tick().unwrap();
 
-        let view = zone.snapshot_for_player(1).unwrap();
+        let mut view = zone.snapshot_for_player(1).unwrap();
+        range.present(&mut view, true).unwrap();
         let lines = geometry(&view, &content);
-        let debug = zone.hitbox_debug();
+        let debug = range.hitbox_debug();
         let body = debug.bodies.iter().find(|b| b.entity == selected).unwrap();
         let corner =
             |axis: usize, side: i32| (body.centre[axis] + body.half[axis] * side) as f32 / 100.;

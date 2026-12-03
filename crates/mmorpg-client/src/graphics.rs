@@ -3101,7 +3101,14 @@ mod tests {
         use mmorpg_client_model::hud::CombatHud;
         use mmorpg_core::{EntityRef, NpcId, ZoneCommand};
         let high_dpi = std::env::var("MMORPG_NATIVE_ABILITY_ART_DPI").as_deref() == Ok("2");
-        let size = if high_dpi { [2560, 1440] } else { [1280, 720] };
+        let training_evidence = std::env::var_os("MMORPG_NATIVE_TRAINING_SNAPSHOT");
+        let size = if training_evidence.is_some() {
+            [1600, 1080]
+        } else if high_dpi {
+            [2560, 1440]
+        } else {
+            [1280, 720]
+        };
         let scale = if high_dpi { 2.0 } else { 1.0 };
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
@@ -3133,6 +3140,21 @@ mod tests {
                 if projection.inventory.is_some() {
                     break projection;
                 }
+            };
+            let projection = if let Some(path) = &training_evidence {
+                let snapshot =
+                    mmorpg_protocol::decode_complete_snapshot(&std::fs::read(path).unwrap())
+                        .unwrap();
+                assert!(
+                    snapshot
+                        .viewer
+                        .training
+                        .as_ref()
+                        .is_some_and(|view| view.hits == 3)
+                );
+                snapshot
+            } else {
+                projection
             };
             // The Characters screen on the selection stage, with two roster characters.
             let selection_evidence =
@@ -3282,32 +3304,34 @@ mod tests {
             let names = |entity| presentation.unit_name(entity);
             // Cosmetic combat events float over the units they concern.
             let mut struck = projection.clone();
-            struck.events.extend([
-                mmorpg_core::ZoneEvent::DamageDealt {
-                    source: EntityRef::Player(1),
-                    target: EntityRef::Npc(NpcId::new(3)),
-                    amount: 27,
-                    critical: true,
-                },
-                mmorpg_core::ZoneEvent::Healed {
-                    source: EntityRef::Player(1),
-                    target: EntityRef::Player(1),
-                    ability: mmorpg_core::AbilityId::new(1),
-                    amount: 12,
-                },
-            ]);
+            if training_evidence.is_none() {
+                struck.events.extend([
+                    mmorpg_core::ZoneEvent::DamageDealt {
+                        source: EntityRef::Player(1),
+                        target: EntityRef::Npc(NpcId::new(3)),
+                        amount: 27,
+                        critical: true,
+                    },
+                    mmorpg_core::ZoneEvent::Healed {
+                        source: EntityRef::Player(1),
+                        target: EntityRef::Player(1),
+                        ability: mmorpg_core::AbilityId::new(1),
+                        amount: 12,
+                    },
+                ]);
+            }
             ui.observe(&struck, &content, now);
             let world_map_evidence =
                 std::env::var("MMORPG_NATIVE_WORLD_MAP_EVIDENCE").as_deref() == Ok("1");
             if world_map_evidence {
                 ui.toggle(crate::controls::Panel::WorldMap);
-            } else {
+            } else if training_evidence.is_none() {
                 ui.bags_open = true;
                 ui.character_open = true;
             }
             let mut npc = NpcContext::default();
             npc.observe(&projection);
-            if !world_map_evidence {
+            if !world_map_evidence && training_evidence.is_none() {
                 npc.open(NpcId::new(3));
             }
             let hud = CombatHud::from_projection(&projection);
@@ -3372,7 +3396,9 @@ mod tests {
                 .await
                 .unwrap();
             save_frame(
-                if warden_art && high_dpi {
+                if training_evidence.is_some() {
+                    "training.ppm"
+                } else if warden_art && high_dpi {
                     "warden-2x.ppm"
                 } else if warden_art {
                     "warden.ppm"

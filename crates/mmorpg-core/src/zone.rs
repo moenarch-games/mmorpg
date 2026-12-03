@@ -403,7 +403,9 @@ pub struct ZoneSimulation {
         crate::revisioned::Revisioned<BTreeMap<crate::DoorId, crate::door::DoorState>>,
     /// Flying and stuck projectiles by ID (#286).
     pub(crate) projectiles: BTreeMap<u32, crate::Projectile>,
-    pub(crate) training_ability: Option<(EntityRef, crate::AbilityId)>,
+    /// Only a client-owned range sets this. Runtime setup, never canonical.
+    pub(crate) practice_only: bool,
+    pub(crate) resolving_ability: Option<(EntityRef, crate::AbilityId)>,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
@@ -538,6 +540,15 @@ impl ZoneSimulation {
         content: Arc<ZoneContent>,
         world_seed: u64,
     ) -> Result<Self, ZoneError> {
+        Self::without_creatures_in(zone_id, content, world_seed, false)
+    }
+
+    pub(crate) fn without_creatures_in(
+        zone_id: ZoneId,
+        content: Arc<ZoneContent>,
+        world_seed: u64,
+        practice_only: bool,
+    ) -> Result<Self, ZoneError> {
         let definition = content.definition();
         let gravity = definition.gravity();
         let mut world = World::new(Vec3i::new(gravity[0], gravity[1], gravity[2]));
@@ -616,7 +627,7 @@ impl ZoneSimulation {
         // Each further raid site keeps its own state (#1019).
         let site_raids = vec![crate::RaidState::default(); content.raids().len().saturating_sub(1)];
         let mut interest = InterestIndex::default();
-        for npc in content.npcs() {
+        for npc in content.npcs().iter().filter(|_| !practice_only) {
             let entity = EntityRef::Npc(npc.id);
             world
                 .add_body(RigidBody::fixed(
@@ -634,7 +645,9 @@ impl ZoneSimulation {
         }
         // The debris, prop and boulder response worlds hold the static world from the start, so
         // the first break does not build them (#666); later static changes sync incrementally.
-        world.prepare_response_lanes().map_err(physics_error)?;
+        if !practice_only {
+            world.prepare_response_lanes().map_err(physics_error)?;
+        }
         Ok(Self {
             zone_id,
             tick: 0,
@@ -653,7 +666,8 @@ impl ZoneSimulation {
             creature_scratch: crate::creature_store::CreatureScratch::default(),
             doors: crate::revisioned::Revisioned::default(),
             projectiles: BTreeMap::new(),
-            training_ability: None,
+            practice_only,
+            resolving_ability: None,
             next_projectile: 1,
             forced: BTreeMap::new(),
             debris: BTreeMap::new(),
@@ -1152,13 +1166,7 @@ impl ZoneSimulation {
         self.discover_waystones();
         self.discover_areas()?;
         self.open_caches()?;
-        self.advance_casts(now)?;
-        // Timed swings clash, parry and sweep before projectiles fly (#679).
-        self.advance_swings(now)?;
-        self.clash_projectiles();
-        self.advance_projectiles(now)?;
-        self.advance_auras(now)?;
-        self.resolve_combat(now)?;
+        self.advance_player_combat(now)?;
         self.advance_traps(now)?;
         self.advance_sitting();
         self.update_timers(now)?;
@@ -1203,6 +1211,18 @@ impl ZoneSimulation {
         // A physics query the engine refused this tick, or since the last one, fails the tick
         // instead of panicking the host (#1151).
         self.world.take_query_failure().map_err(physics_error)?;
+        Ok(())
+    }
+
+    /// Combat tick shared by the authoritative simulation and the practice range.
+    pub(crate) fn advance_player_combat(&mut self, now: u64) -> Result<(), ZoneError> {
+        self.advance_casts(now)?;
+        // Timed swings clash, parry and sweep before projectiles fly (#679).
+        self.advance_swings(now)?;
+        self.clash_projectiles();
+        self.advance_projectiles(now)?;
+        self.advance_auras(now)?;
+        self.resolve_combat(now)?;
         Ok(())
     }
 
@@ -1468,7 +1488,7 @@ impl ZoneSimulation {
 
     /// Step 5: re-reads every body's position and moves index memberships
     /// only when a cell changes. Corpses, NPCs and standing props (#288) do not move.
-    fn update_interest(&mut self) -> Result<(), ZoneError> {
+    pub(crate) fn update_interest(&mut self) -> Result<(), ZoneError> {
         let content = &self.content;
         let creatures = &self.creatures;
         // An awake creature's body holds its decision bit (#1086); the asleep ones are

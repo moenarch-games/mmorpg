@@ -57,6 +57,7 @@ pub struct Ingested {
 #[derive(Default)]
 pub struct ProjectionStore {
     decoder: mmorpg_protocol::SnapshotDecoder,
+    practice: mmorpg_client_model::training::Practice,
     retained: VecDeque<(u32, Rc<ZoneSnapshot>)>,
     work: IngestWork,
 }
@@ -90,12 +91,28 @@ impl ProjectionStore {
     }
 
     fn decode(&mut self, payload: &[u8]) -> Result<Ingested, String> {
-        let snapshot = self
+        let mut snapshot = self
             .decoder
             .decode(payload)
             .map_err(|error| error.to_string())?;
         self.work.decodes += 1;
+        self.practice
+            .receive(&mut snapshot)
+            .map_err(|error| error.to_string())?;
         Ok(self.keep(snapshot))
+    }
+
+    pub fn practice_command(&mut self, payload: &[u8]) -> Result<bool, String> {
+        let command = mmorpg_protocol::decode_observed_command(payload)
+            .map(|(command, _)| command)
+            .map_err(|error| error.to_string())?;
+        self.practice
+            .consume(command)
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn reset_practice(&mut self) {
+        self.practice.reset();
     }
 
     fn keep(&mut self, snapshot: ZoneSnapshot) -> Ingested {

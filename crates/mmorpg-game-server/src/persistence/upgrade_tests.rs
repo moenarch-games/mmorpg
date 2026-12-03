@@ -528,18 +528,38 @@ fn grants(url: &str) -> Vec<(String, String)> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_saved_world_upgrades_through_postgres_and_recovers_without_duplicate_grants() {
+    upgrades_saved_world(SAVED).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_previous_training_world_requires_a_content_upgrade_without_changing_character_records()
+{
+    upgrades_saved_world("greyhaven-038785").await;
+}
+
+fn stored_character_bytes(url: &str) -> Vec<u8> {
+    mmorpg_postgres::connect(url)
+        .unwrap()
+        .query_one(
+            "SELECT entry FROM mmorpg_characters.entries WHERE character_id=$1",
+            &[&CHARACTER],
+        )
+        .unwrap()
+        .get(0)
+}
+
+async fn upgrades_saved_world(fixture: &str) {
     let Some(database) = tokio::task::spawn_blocking(Database::create).await.unwrap() else {
         return;
     };
     let url = database.url.clone();
-    let saved = fixtures().join(SAVED);
+    let saved = fixtures().join(fixture);
     let release: serde_json::Value =
         serde_json::from_slice(&std::fs::read(saved.join("release.json")).unwrap()).unwrap();
-    let scratch = std::env::temp_dir().join(format!("mmorpg-upgrade-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&scratch);
-    copy_tree(&saved.join("checkpoints"), &scratch);
-    let checkpoints = scratch.clone();
-    let (mut coordinator, before) = {
+    let scratch = tempfile::tempdir().unwrap();
+    let checkpoints = scratch.path().to_path_buf();
+    copy_tree(&saved.join("checkpoints"), &checkpoints);
+    let (mut coordinator, before, character_before) = {
         let url = url.clone();
         let rows = std::fs::read_to_string(saved.join("database.sql")).unwrap();
         tokio::task::spawn_blocking(move || {
@@ -547,6 +567,7 @@ async fn a_saved_world_upgrades_through_postgres_and_recovers_without_duplicate_
             (
                 Coordinator(mmorpg_postgres::connect(&url).unwrap()),
                 grants(&url),
+                stored_character_bytes(&url),
             )
         })
         .await
@@ -634,6 +655,17 @@ async fn a_saved_world_upgrades_through_postgres_and_recovers_without_duplicate_
         "{first}"
     );
     assert!(matches!(again, super::upgrade::Outcome::Current), "{again}");
+
+    let character_after = {
+        let url = url.clone();
+        tokio::task::spawn_blocking(move || stored_character_bytes(&url))
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        character_after, character_before,
+        "the world upgrade leaves durable character clocks and records intact"
+    );
 
     // The upgraded world recovers under this release, its world identity kept.
     let fence = tokio::task::spawn_blocking(move || coordinator.grant(ZONE, HOST, 2))
@@ -736,5 +768,4 @@ async fn a_saved_world_upgrades_through_postgres_and_recovers_without_duplicate_
     .unwrap();
     // The committed grants are exactly the saved ones, under the same world identity.
     assert_eq!(after, before);
-    let _ = std::fs::remove_dir_all(&scratch);
 }

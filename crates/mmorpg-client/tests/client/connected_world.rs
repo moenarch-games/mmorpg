@@ -137,6 +137,177 @@ impl LocalHost {
 }
 
 #[tokio::test]
+async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separate() {
+    use mmorpg_core::{
+        EntityRef, ZoneCommand,
+        ability::ids,
+        training::{Control, DUMMIES, Outcome},
+    };
+    let zone_id = ZoneId::new(1);
+    let content = greyhaven_vale::content();
+    let revision = content.revision();
+    let mut host = MatchHost::new(1).unwrap();
+    host.insert(
+        zone_match_id(zone_id).unwrap(),
+        MatchRuntime::new(
+            ZoneGameServerAdapter::with_content(zone_id, content).unwrap(),
+            60,
+        ),
+    )
+    .map_err(|failure| failure.into_parts().0)
+    .unwrap();
+    let local = LocalHost::start(host, zone_id);
+    let result = tokio::time::timeout(Duration::from_secs(60), async {
+        let connect = || ClientSession::connect(&local.url, Some(&local.certificate), zone_id, revision);
+        let mut actor = connect().await?;
+        let mut watcher = connect().await?;
+        actor.send_choose_class(2, 0).await?;
+        watcher.send_choose_class(2, 0).await?;
+        assert!(actor.receive_snapshot().await?.viewer.training.is_none());
+        for point in [[-400, 1250], [-400, 540]] {
+            walk_to_practice_point(&mut watcher, point).await?;
+        }
+        // Keep the witness near the dummies, outside the attacker's movement route.
+        walk_to_practice_point(&mut watcher, [-300, 540]).await?;
+        for point in [[-430, 1250], [-430, 330]] {
+            walk_to_practice_point(&mut actor, point).await?;
+        }
+        let admitted = actor.receive_snapshot().await?;
+        assert!(admitted.viewer.training.is_some(), "{:?}", admitted.entities[0].position);
+        let ack = admitted.acknowledged_sequence;
+        let mut shown = admitted.clone();
+        let firebolt = ids::FIREBOLT.get();
+        let first = EntityRef::Creature(DUMMIES[0].id);
+        actor.send_select_target(Some(first)).await?;
+        actor.send_command(ZoneCommand::Swing { facing: EAST, aim: Some(0) }).await?;
+        while !shown.viewer.training.as_ref().unwrap().log.iter().any(|hit| hit.outcome == Outcome::Miss) {
+            shown = actor.receive_snapshot().await?;
+            assert!(shown.tick < admitted.tick + 180);
+        }
+        for (index, dummy) in DUMMIES.iter().enumerate() {
+            let target = EntityRef::Creature(dummy.id);
+            let facing = heading_to(shown.entities[0].position, dummy.position);
+            actor.send_command(ZoneCommand::Training(Control::ResetCooldowns)).await?;
+            actor.send_command(ZoneCommand::Training(Control::RefillResource)).await?;
+            actor.send_select_target(Some(target)).await?;
+            actor.send_command(ZoneCommand::UseAbility { ability: firebolt, target: Some(target), facing: Some(facing) }).await?;
+            let deadline = shown.tick + 250;
+            loop {
+                shown = actor.receive_snapshot().await?;
+                assert_eq!(shown.acknowledged_sequence, ack, "private input consumed no wire sequence");
+                let report = shown.viewer.training.as_ref().unwrap();
+                if report.log.iter().any(|hit| hit.dummy as usize == index && hit.damage > 0) {
+                    break;
+                }
+                assert!(shown.tick < deadline, "dummy {}: {report:?}, feedback: {:?}", dummy.id.get(), shown.events);
+            }
+        }
+        let report = shown.viewer.training.as_ref().unwrap();
+        assert_eq!(report.hits, 3);
+        assert_eq!(report.total, report.log.iter().map(|hit| u64::from(hit.damage)).sum::<u64>());
+        assert_eq!(shown.viewer.health, admitted.viewer.health);
+        assert_eq!(shown.viewer.experience, admitted.viewer.experience);
+        assert_eq!(shown.viewer.copper, admitted.viewer.copper);
+        assert_eq!(shown.viewer.mastery, admitted.viewer.mastery);
+        let observed = loop {
+            let snapshot = watcher.receive_snapshot().await?;
+            assert!(snapshot.viewer.training.as_ref().is_none_or(|report| report.total == 0));
+            assert!(!snapshot.events.iter().any(|event| matches!(event,
+                mmorpg_core::ZoneEvent::DamageObserved { target, .. } if mmorpg_core::training::dummy_target(*target)
+            )));
+            if snapshot.tick >= shown.tick {
+                break snapshot;
+            }
+        };
+        assert!(observed.viewer.training.is_some(), "witness remains eligible");
+        let target = EntityRef::Creature(DUMMIES[0].id);
+        watcher.send_command(ZoneCommand::UseAbility {
+            ability: firebolt,
+            target: Some(target),
+            facing: Some(heading_to(observed.entities[0].position, DUMMIES[0].position)),
+        }).await?;
+        loop {
+            let mine = watcher.receive_snapshot().await?;
+            assert!(mine.tick < observed.tick + 250);
+            if mine.viewer.training.as_ref().is_some_and(|journal| journal.hits == 1) {
+                assert_eq!(mine.acknowledged_sequence, observed.acknowledged_sequence);
+                break;
+            }
+        }
+        let other = loop {
+            let snapshot = actor.receive_snapshot().await?;
+            if snapshot.tick >= observed.tick + 180 {
+                break snapshot;
+            }
+        };
+        assert_eq!(other.viewer.training.unwrap().total, report.total);
+        if let Some(path) = std::env::var_os("MMORPG_NATIVE_TRAINING_SNAPSHOT") {
+            std::fs::write(path, mmorpg_protocol::encode_complete_snapshot(&shown)?)?;
+        }
+        actor.send_command(ZoneCommand::Training(Control::ResetCooldowns)).await?;
+        actor.send_command(ZoneCommand::Training(Control::RefillResource)).await?;
+        actor.send_command(ZoneCommand::Training(Control::ClearStats)).await?;
+        let reset = loop {
+            let snapshot = actor.receive_snapshot().await?;
+            let journal = snapshot.viewer.training.as_ref().unwrap();
+            if snapshot.cooldowns.is_empty() && journal.total == 0 {
+                break snapshot;
+            }
+        };
+        assert_eq!(reset.viewer.resource.unwrap().value, reset.viewer.resource.unwrap().max);
+        assert_eq!(reset.acknowledged_sequence, ack);
+        walk_to_practice_point(&mut actor, [0, 330]).await?;
+        let ordinary = actor.receive_snapshot().await?;
+        assert!(ordinary.viewer.training.is_none());
+        assert_eq!(ordinary.viewer.resource, admitted.viewer.resource);
+        assert_eq!(ordinary.cooldowns, admitted.cooldowns);
+        assert_eq!(ordinary.viewer.experience, admitted.viewer.experience);
+        assert_eq!(ordinary.viewer.health, admitted.viewer.health);
+        actor.disconnect().await;
+        watcher.disconnect().await;
+        Ok::<(), ClientError>(())
+    }).await;
+    local.stop().await;
+    result.unwrap().unwrap();
+}
+
+fn heading_to([x, _, z]: [i32; 3], [goal_x, goal_z]: [i32; 2]) -> u16 {
+    (f64::from(goal_x - x).atan2(f64::from(goal_z - z)) * 65_536.0 / std::f64::consts::TAU).round()
+        as i32 as u16
+}
+
+async fn walk_to_practice_point(
+    session: &mut ClientSession,
+    [x, z]: [i32; 2],
+) -> Result<(), ClientError> {
+    let mut snapshot = session.receive_snapshot().await?;
+    let deadline = snapshot.tick + 360;
+    loop {
+        let at = snapshot.entities[0].position;
+        let facing = heading_to(at, [x, z]);
+        if (at[0] - x).abs() <= 38 && (at[2] - z).abs() <= 38 {
+            session.send_move(0, 0, facing).await?;
+            let ack = snapshot.acknowledged_sequence;
+            while snapshot.acknowledged_sequence <= ack || snapshot.entities[0].velocity != [0; 3] {
+                snapshot = session.receive_snapshot().await?;
+                assert!(snapshot.tick < deadline);
+            }
+            return Ok(());
+        }
+        session.send_move(1, 0, facing).await?;
+        let next = snapshot.tick + 5;
+        while snapshot.tick < next {
+            snapshot = session.receive_snapshot().await?;
+        }
+        assert!(
+            snapshot.tick < deadline,
+            "host movement reached {:?} toward [{x}, {z}]",
+            snapshot.entities[0].position
+        );
+    }
+}
+
+#[tokio::test]
 async fn corpse_loot_crosses_real_transport_and_resume_without_double_credit() {
     use mmorpg_core::{
         CreatureBehaviour, CreatureId, CreatureSpawn, EntityRef, ItemId, LootOutcome, LootTable,
