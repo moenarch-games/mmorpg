@@ -8,6 +8,8 @@ cargo run --release -p mmorpg-presentation --example presentation_work --locked 
 coding-tooling performance work --root .                                                  # declared bounds (performance:work)
 ```
 
+The December 3 measurements record paired 1080p browser captures, serial native frames, cold and warmed picker entries, and the existing runtime and work checks. The report lists the measured compositor path and the limits of the hardware, combat, and crowd coverage. [December hardware-tier rebenchmark (#1469)](reviews/hardware-tiers/README.md#december-rebenchmark-1469).
+
 ## Work dimensions
 
 | Dimension | Greyhaven value | Where it is counted |
