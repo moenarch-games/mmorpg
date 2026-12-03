@@ -463,24 +463,12 @@ impl ZoneSimulation {
                 tick: self.tick,
                 viewer: ViewerState {
                     trainer_access: self.trainer_view(player_id, &mut work.techniques_checked),
-                    training: if let Some(session) = &viewer.training {
-                        let (mut view, _) = session.journal.project(self.tick);
-                        view.strike = viewer.melee.pending.map(|pending| {
-                            let profile = crate::melee::strike_profile_of(
-                                viewer,
-                                pending.family,
-                                pending.variant,
-                            );
-                            self.strike_descriptor(player_id, viewer.facing, pending, profile)
-                        });
-                        Some(view)
-                    } else {
-                        self.in_training_yard(player_id)
-                            .then(|| crate::training::TrainingView {
-                                started: self.tick,
-                                ..Default::default()
-                            })
-                    },
+                    training: self
+                        .training_eligible(
+                            player_id,
+                            crate::threat_cache::in_combat(viewer, player_id, &threatened),
+                        )
+                        .then(crate::training::TrainingView::default),
                     copper: viewer.copper,
                     experience: viewer.experience,
                     experience_to_next_level: crate::experience_to_next_level(viewer.level)
@@ -639,7 +627,7 @@ impl ZoneSimulation {
     }
 
     /// A living player's or creature's cast and auras.
-    fn target_detail(&self, target: EntityRef) -> TargetDetail {
+    pub(crate) fn target_detail(&self, target: EntityRef) -> TargetDetail {
         let (cast, auras) = match target {
             EntityRef::Player(player_id) => match self.players.get(&player_id) {
                 Some(player) if player.is_alive() => (player.cast, player.auras.as_slice()),
@@ -898,7 +886,7 @@ impl ZoneSimulation {
     }
 }
 
-fn cast_view(cast: crate::CastState) -> Option<CastView> {
+pub(crate) fn cast_view(cast: crate::CastState) -> Option<CastView> {
     let ability = crate::ability_by_id(cast.ability)?;
     Some(CastView {
         ability: cast.ability,

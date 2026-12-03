@@ -321,3 +321,29 @@ changed. The `creature-tick` operation in `.performance/contract.json` holds the
 
 Visits before #1086 are five systems times every creature; allocations come from a counting
 allocator around `advance_tick` (`crates/mmorpg-core/tests/support/creature_tick.rs`).
+
+
+## Outpost practice (#1516)
+
+The host supplies the player’s eligible yard pose. Native and browser clients
+run the same core combat steps for a disposable range with three dummy bodies.
+Only the trainee sees the effects and journal. The work contract measures the
+eight-tick catch-up cap, five-second damage window and eight recent attacks.
+
+The hosted browser acceptance exercises the existing HUD, three targets,
+a miss, resets, independent practice and exit. It saves the HUD capture and
+transport evidence under `artifacts/browser-online/`.
+
+```sh
+MMORPG_SMOKE_RENDERER=webgl2 uv run --with playwright scripts/smoke-browser-online.py OnlineAcceptance.test_outpost_practice_keeps_the_hud_and_combat_private
+MMORPG_SMOKE_RENDERER=webgpu uv run --with playwright scripts/smoke-browser-online.py OnlineAcceptance.test_outpost_practice_keeps_the_hud_and_combat_private
+```
+
+The native transport test can save its client projection for the existing
+offscreen HUD review. Use a disposable destination outside the workspace.
+
+```sh
+export MMORPG_NATIVE_TRAINING_SNAPSHOT="$(mktemp)"
+cargo test -p mmorpg-client --test client --locked outpost_practice_keeps_the_native_session
+MMORPG_SMOKE_FRAME_DIR=artifacts/training-native cargo test -p mmorpg-client --lib --locked the_egui_interface_paints_over_the_native_world -- --ignored
+```

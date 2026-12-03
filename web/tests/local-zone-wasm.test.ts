@@ -64,6 +64,52 @@ function run(source: LocalZoneSource, ticks: number): void {
 }
 
 describe("WASM local zone host", () => {
+  test("Pages practice overlays the local host without submitting or saving a hit", async () => {
+    const zone = new wasm.LocalZone();
+    const source = new LocalZoneSource(() => zone, testCharacters());
+    const character = { id: "local-1", classId: "arcanist", sex: "female" } as const;
+    const player = await source.join(character);
+    const raw = () => decodeSnapshot(zone.projection(player));
+    const expected = raw().viewer;
+    const walk = (x: number, z: number) => {
+      for (let tries = 0; tries < 75; tries += 1) {
+        const [px,,pz] = self(source).position;
+        const facing = Math.round(Math.atan2(x - px, z - pz) * 65_536 / (2 * Math.PI)) & 65_535;
+        const stopped = Math.abs(x - px) <= 38 && Math.abs(z - pz) <= 38;
+        source.sendCommand({ kind: "move", facing, forward: stopped ? 0 : 1, strafe: 0 });
+        run(source, 5);
+        if (stopped) return;
+      }
+      throw new Error(`The host did not reach ${x}, ${z}`);
+    };
+    walk(-370, 1250);
+    walk(-370, 245);
+    const admitted = source.latestProjection()!;
+    const target = { kind: "creature", id: 905 } as const;
+    expect(admitted.viewer.training).not.toBeNull();
+    expect(source.sendCommand({ kind: "training", control: "refill-resource" })).toBeNull();
+    expect(source.sendCommand({
+      kind: "use-ability", ability: 9, target, facing: yawToward(entitiesOf(admitted), target.id),
+    })).toBeNull();
+    run(source, 145);
+    const privateView = source.latestProjection()!;
+    expect(privateView.viewer.training?.hits).toBe(1);
+    expect(privateView.acknowledgedSequence).toBe(admitted.acknowledgedSequence);
+    expect(raw().viewer.training?.hits).toBe(0);
+    expect(raw().viewer.resource).toEqual(expected.resource);
+    expect(raw().viewer.health).toBe(expected.health);
+    expect(raw().viewer.experience).toBe(expected.experience);
+    expect(raw().cooldowns).toEqual([]);
+    source.leave();
+
+    const playerOnReturn = await source.join(character);
+    const returned = decodeSnapshot(zone.projection(playerOnReturn));
+    expect(returned.viewer.resource).toEqual(expected.resource);
+    expect(returned.viewer.training?.hits ?? 0).toBe(0);
+    expect(source.latestProjection()?.viewer.training?.hits ?? 0).toBe(0);
+    source.leave();
+  }, 20_000);
+
   test("the authored Redbrand mouth is traversable and replays deterministically in WASM", () => {
     const traverse = () => {
       const zone = wasm.LocalZone.forScenario("greyfang-mouth", 0n);

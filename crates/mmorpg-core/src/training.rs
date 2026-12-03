@@ -37,6 +37,19 @@ pub const fn within_yard([x, y, z]: [i32; 3]) -> bool {
     x >= -735 && x <= -230 && z >= -245 && z <= 655 && y >= 0 && y <= 550
 }
 
+fn yard_dummy(content: &crate::ZoneContent, id: CreatureId) -> bool {
+    content
+        .creature_spawn(id)
+        .and_then(|spawn| content.creature_template(spawn.template))
+        .is_some_and(|template| template.prop() == Some(crate::PropKind::TrainingDummy))
+}
+
+/// The content includes the permanent Outpost practice yard.
+#[must_use]
+pub fn has_yard(content: &crate::ZoneContent) -> bool {
+    DUMMIES.iter().all(|dummy| yard_dummy(content, dummy.id))
+}
+
 impl ZoneSimulation {
     pub(crate) fn is_training_dummy(&self, unit: EntityRef) -> bool {
         let EntityRef::Creature(id) = unit else {
@@ -45,10 +58,7 @@ impl ZoneSimulation {
         if !(905..=907).contains(&id.get()) {
             return false;
         }
-        self.content
-            .creature_spawn(id)
-            .and_then(|spawn| self.content.creature_template(spawn.template))
-            .is_some_and(|template| template.prop() == Some(crate::PropKind::TrainingDummy))
+        yard_dummy(&self.content, id)
     }
 
     /// The authority checks the character and the zone's content, including on hosted joins.
@@ -218,6 +228,9 @@ impl ZoneSimulation {
         ability: crate::AbilityId,
         resolve: impl FnOnce(&mut Self) -> T,
     ) -> T {
+        if !self.practice_only {
+            return resolve(self);
+        }
         let prior = self.training_ability.replace((source, ability));
         let result = resolve(self);
         self.training_ability = prior;
@@ -235,31 +248,36 @@ impl ZoneSimulation {
         self.players.get(&id).is_some_and(|p| p.training.is_some())
     }
 
-    pub(crate) fn start_training(&mut self, id: PlayerId, now: u64) {
-        if self.practising(id) || !self.in_training_yard(id) || self.player_in_combat(id) {
-            return;
+    pub(crate) fn training_eligible(&self, id: PlayerId, in_combat: bool) -> bool {
+        if in_combat || !self.in_training_yard(id) || self.carrying(id) {
+            return false;
         }
         let source = EntityRef::Player(id);
-        let Some(p) = self.players.get_mut(&id) else {
-            return;
-        };
-        // An ordinary cast, buff or shot must finish before practice takes any clocks.
-        if !p.is_alive()
-            || p.cast.is_some()
-            || !p.auras.is_empty()
-            || p.swing.is_some()
-            || p.melee != crate::MeleeState::default()
-            || p.strike_recovery != 0
-            || p.combo.is_some()
-            || self
-                .projectiles
-                .values()
-                .any(|shot| shot.owner == source && !shot.is_stuck())
+        self.players.get(&id).is_some_and(|p| {
+            p.is_alive()
+                && p.cast.is_none()
+                && p.auras.is_empty()
+                && p.swing.is_none()
+                && p.melee == crate::MeleeState::default()
+                && !p.swing_queued
+                && p.strike_recovery == 0
+                && p.combo.is_none()
+        }) && !self
+            .projectiles
+            .values()
+            .any(|shot| shot.owner == source && !shot.is_stuck())
+    }
+
+    pub(crate) fn start_training(&mut self, id: PlayerId, now: u64) {
+        if !self.practice_only
+            || self.practising(id)
+            || !self.training_eligible(id, self.player_in_combat(id))
         {
             return;
         }
         let mut journal = Journal::default();
         journal.view.started = now;
+        let p = self.players.get_mut(&id).expect("eligible trainee");
         p.training = Some(Box::new(Session {
             resource: p.resource,
             global_cooldown: p.global_cooldown,
@@ -313,6 +331,9 @@ impl ZoneSimulation {
         control: Control,
         now: u64,
     ) -> Option<(crate::ErrorCode, Option<EntityRef>)> {
+        if !self.practice_only {
+            return Some((crate::ErrorCode::NotAttackable, None));
+        }
         if !self.in_training_yard(id) {
             return Some((crate::ErrorCode::OutOfRange, None));
         }
@@ -351,8 +372,14 @@ impl ZoneSimulation {
     }
 
     pub(crate) fn training_event(&mut self, id: PlayerId, event: crate::ZoneEvent) {
-        use crate::ZoneEvent::{Blocked, DamageDealt, Miss};
-        let Some(session) = self.players.get_mut(&id).and_then(|p| p.training.as_mut()) else {
+        if !self.practice_only {
+            return;
+        }
+        use crate::ZoneEvent::{AttackPerformed, Blocked, DamageDealt, Miss, StrikeSwept};
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let Some(session) = player.training.as_mut() else {
             return;
         };
         let (source, target, damage, outcome) = match event {
@@ -372,6 +399,18 @@ impl ZoneSimulation {
                 },
             ),
             Miss { source, target } => (source, target, 0, Outcome::Miss),
+            AttackPerformed {
+                source,
+                target: None,
+            }
+            | StrikeSwept {
+                source,
+                target: None,
+                ..
+            } => {
+                let Some(target) = player.target else { return };
+                (source, target, 0, Outcome::Miss)
+            }
             Blocked { source, target, .. } => (source, target, 0, Outcome::Block),
             _ => return,
         };
@@ -470,4 +509,315 @@ impl TrainingStrike {
             },
         )
     }
+}
+
+/// Maximum combat steps a range will catch up when a projected pose arrives.
+pub const MAX_RANGE_CATCH_UP_TICKS: u64 = 8;
+
+/// Work done by one client-side combat update.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RangeWork {
+    pub combat_ticks_advanced: u64,
+    pub damage_buckets_read: usize,
+    pub attack_rows_copied: usize,
+}
+
+/// A disposable combat range driven by an admitted character's projected pose. The range
+/// owns no session, character record, world tick or network output.
+pub struct Range {
+    zone: ZoneSimulation,
+    player: PlayerId,
+    facing: u16,
+    inventory_revision: u64,
+    trainer_access: [u8; 2],
+}
+
+impl Range {
+    pub fn new(
+        snapshot: &crate::ZoneSnapshot,
+        content: std::sync::Arc<crate::ZoneContent>,
+    ) -> Result<Self, crate::ZoneError> {
+        if snapshot.viewer.training.is_none()
+            || content.revision() != snapshot.content_revision
+            || !has_yard(&content)
+        {
+            return Err(crate::ZoneError::new(
+                "practice requires an admitted yard projection",
+            ));
+        }
+        let player = snapshot.viewer_id;
+        let mut zone = ZoneSimulation::without_creatures_in(snapshot.zone_id, content, 0, true)?;
+        for dummy in DUMMIES {
+            zone.spawn_creature(dummy.id)?;
+        }
+        zone.add_player(player)?;
+        zone.tick = snapshot.tick;
+        zone.update_player(player, |p| {
+            p.facing = snapshot.entities.first().map_or(0, |entity| entity.facing);
+            p.health = snapshot.viewer.health;
+            p.global_cooldown = snapshot.viewer.global_cooldown;
+            p.global_cooldown_total = snapshot.viewer.global_cooldown_total;
+            p.cooldowns.clone_from(&snapshot.cooldowns);
+            p.resource.value = snapshot.viewer.resource.map_or(0, |r| r.value);
+            p.target = None;
+        });
+        let mut range = Self {
+            zone,
+            player,
+            facing: snapshot.entities.first().map_or(0, |entity| entity.facing),
+            inventory_revision: u64::MAX,
+            trainer_access: [u8::MAX; 2],
+        };
+        range.observe_pose(snapshot)?;
+        Ok(range)
+    }
+
+    /// The projected host position is the pose practice resolves against. Private combat
+    /// does not advance physics, drive a second movement controller, or tick world content.
+    fn observe_pose(&mut self, snapshot: &crate::ZoneSnapshot) -> Result<(), crate::ZoneError> {
+        use crate::zone::{physics_error, vector};
+        let pose = snapshot
+            .entities
+            .first()
+            .filter(|entity| entity.entity() == EntityRef::Player(self.player))
+            .ok_or_else(|| crate::ZoneError::new("practice projection has no own pose"))?;
+        let body = crate::entity::body_id(EntityRef::Player(self.player));
+        if self
+            .zone
+            .world
+            .body(body)
+            .is_some_and(|b| b.position() != vector(pose.position))
+        {
+            self.zone
+                .world
+                .set_position(body, vector(pose.position))
+                .map_err(physics_error)?;
+            self.zone.update_interest()?;
+        }
+        let velocity = pose
+            .velocity
+            .map(|axis| i32::from(axis) * crate::physics::SUBUNITS_PER_UNIT);
+        self.zone
+            .world
+            .set_velocity(body, vector(velocity))
+            .map_err(physics_error)?;
+        let facing_changed = self.facing != pose.facing;
+        self.facing = pose.facing;
+        let equipment_changed = snapshot.inventory_revision != self.inventory_revision;
+        let access_changed = snapshot.viewer.trainer_access != self.trainer_access;
+        self.inventory_revision = snapshot.inventory_revision;
+        self.trainer_access = snapshot.viewer.trainer_access;
+        self.zone.update_player(self.player, |p| {
+            if facing_changed {
+                p.facing = pose.facing;
+            }
+            p.class = snapshot.viewer.class;
+            p.level = snapshot.viewer.level;
+            p.mastery = snapshot.viewer.mastery;
+            if equipment_changed {
+                p.equipment = snapshot.equipment.unwrap_or_default().into();
+            }
+            if access_changed {
+                p.quests.taught = crate::apprenticeship::TECHNIQUES
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| {
+                        (self.trainer_access[0] | self.trainer_access[1]) & (1 << index) == 0
+                    })
+                    .map(|(_, (ability, _))| *ability)
+                    .collect();
+            }
+        });
+        Ok(())
+    }
+
+    /// The same underlying geometry used by this range's live combat.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn hitbox_debug(&self) -> crate::HitboxDebug {
+        self.zone.hitbox_debug()
+    }
+
+    #[must_use]
+    pub fn target(&self) -> Option<EntityRef> {
+        self.zone.players[&self.player].target
+    }
+
+    /// These commands can change the range. Every command beyond this allowlist remains
+    /// a host command, and a range has no way to forward one or publish a canonical image.
+    pub fn submit(&mut self, command: crate::ZoneCommand) -> Result<(), crate::ZoneError> {
+        use crate::ZoneCommand as C;
+        let permitted = match command {
+            C::Training(_)
+            | C::Swing { .. }
+            | C::CancelCast
+            | C::Guard { .. }
+            | C::SetWeaponDrawn(_) => true,
+            C::SelectTarget(target) => target.is_none_or(dummy_target),
+            C::UseAbility {
+                ability, target, ..
+            } => exercise_ability(ability) && target.is_none_or(dummy_target),
+            C::DirectedStrike { ability, .. } => exercise_ability(ability),
+            _ => false,
+        };
+        if !permitted {
+            return Err(crate::ZoneError::new("command cannot run in practice"));
+        }
+        // Selection is UI state. Apply it immediately so another input in the same frame
+        // routes based on the newly selected dummy, before the next projection arrives.
+        if let C::SelectTarget(target) = command {
+            self.zone.update_player(self.player, |p| p.target = target);
+        } else {
+            let sequence = self.zone.players[&self.player]
+                .last_sequence
+                .saturating_add(1);
+            self.zone.apply_command(self.player, sequence, command)?;
+            if matches!(
+                command,
+                C::Swing { .. } | C::DirectedStrike { .. } | C::UseAbility { .. }
+            ) {
+                self.zone
+                    .start_training(self.player, self.zone.tick.saturating_add(1));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn present(
+        &mut self,
+        snapshot: &mut crate::ZoneSnapshot,
+        show_private_combat: bool,
+    ) -> Result<RangeWork, crate::ZoneError> {
+        if snapshot.tick <= self.zone.tick {
+            return Ok(RangeWork::default());
+        }
+        self.observe_pose(snapshot)?;
+        // A dropped projection can be followed by a burst. Bound catch-up and age clocks
+        // in host ticks rather than treating presentation frames as simulation time.
+        self.zone.tick = self
+            .zone
+            .tick
+            .max(snapshot.tick.saturating_sub(MAX_RANGE_CATCH_UP_TICKS));
+        let combat_ticks_advanced = snapshot.tick - self.zone.tick;
+        let mut feedback = Vec::new();
+        while self.zone.tick < snapshot.tick {
+            let zone = &mut self.zone;
+            let now = zone.tick + 1;
+            zone.players
+                .get_mut(&self.player)
+                .expect("range player")
+                .events
+                .clear();
+            zone.consume_intents()?;
+            zone.update_landings()?;
+            zone.advance_player_combat(now)?;
+            zone.update_timers(now)?;
+            zone.advance_combos();
+            zone.tick = now;
+            feedback.extend_from_slice(&zone.players[&self.player].events);
+        }
+        self.zone
+            .world
+            .take_query_failure()
+            .map_err(crate::zone::physics_error)?;
+        let (damage_buckets_read, attack_rows_copied) =
+            self.overlay(snapshot, show_private_combat, feedback);
+        Ok(RangeWork {
+            combat_ticks_advanced,
+            damage_buckets_read,
+            attack_rows_copied,
+        })
+    }
+
+    fn overlay(
+        &self,
+        snapshot: &mut crate::ZoneSnapshot,
+        show_private_combat: bool,
+        feedback: Vec<crate::ZoneEvent>,
+    ) -> (usize, usize) {
+        let p = &self.zone.players[&self.player];
+        let (mut view, buckets) = p.training.as_ref().map_or_else(
+            || {
+                (
+                    TrainingView {
+                        started: self.zone.tick,
+                        ..Default::default()
+                    },
+                    0,
+                )
+            },
+            |session| session.journal.project(self.zone.tick),
+        );
+        let rows = view.log.len();
+        if show_private_combat {
+            view.strike = p.melee.pending.map(|pending| {
+                let profile = crate::melee::strike_profile_of(p, pending.family, pending.variant);
+                self.zone
+                    .strike_descriptor(self.player, p.facing, pending, profile)
+            });
+            snapshot.viewer.target = p.target;
+            snapshot.viewer.resource =
+                snapshot
+                    .viewer
+                    .resource
+                    .map(|resource| crate::ResourceView {
+                        value: p.resource.value,
+                        ..resource
+                    });
+            snapshot.viewer.cast = p.cast.and_then(crate::projection::cast_view);
+            snapshot.viewer.global_cooldown = p.global_cooldown;
+            snapshot.viewer.global_cooldown_total = p.global_cooldown_total;
+            snapshot.viewer.stance = self.zone.melee_stance(self.player, p.target).ok().flatten();
+            snapshot.viewer.combo = self.zone.combo_phase(p);
+            snapshot.viewer.weapon_drawn |= p.weapon_drawn;
+            snapshot.cooldowns.clone_from(&p.cooldowns);
+            snapshot.target_of_target = None;
+            snapshot.target_detail = p
+                .target
+                .map_or_else(Default::default, |target| self.zone.target_detail(target));
+            if let Some(own) = snapshot.entities.first_mut() {
+                own.flags.weapon_drawn |= p.weapon_drawn;
+                // Private combat faces its aim, while the host still supplies the body position.
+                if view.strike.is_some() || p.cast.is_some() {
+                    own.facing = p.facing;
+                }
+            }
+        }
+        snapshot.viewer.training = Some(view);
+        // Keep ordinary feedback first and stay within the projection's wire limits.
+        snapshot.events.extend(
+            feedback
+                .into_iter()
+                .take(crate::events::MAX_EVENTS_PER_PLAYER.saturating_sub(snapshot.events.len())),
+        );
+        let remaining =
+            crate::projectile::MAX_VISIBLE_PROJECTILES.saturating_sub(snapshot.projectiles.len());
+        if let Some(own) = snapshot.entities.first() {
+            for mut shot in self
+                .zone
+                .projectile_views(own.position)
+                .into_iter()
+                .take(remaining)
+            {
+                shot.id = u16::MAX.wrapping_sub(shot.id);
+                if snapshot.projectiles.iter().all(|host| host.id != shot.id) {
+                    snapshot.projectiles.push(shot);
+                }
+            }
+        }
+        (buckets, rows)
+    }
+}
+
+/// Identifies the three yard targets in a command or projection.
+#[must_use]
+pub fn dummy_target(target: EntityRef) -> bool {
+    DUMMIES
+        .iter()
+        .any(|dummy| target == EntityRef::Creature(dummy.id))
+}
+
+#[must_use]
+pub fn exercise_ability(ability: u32) -> bool {
+    crate::ability_by_id(crate::AbilityId::new(ability)).is_some_and(|a| exercise(a.effect))
 }

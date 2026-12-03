@@ -213,6 +213,7 @@ pub struct ClientSession {
     observed: AtomicU64,
     /// The newest copy of every sheet (#544); every command echoes the revisions it holds.
     sheets: std::sync::Mutex<SnapshotDecoder>,
+    practice: std::sync::Mutex<mmorpg_client_model::training::Practice>,
     resume_available: bool,
     zone_id: ZoneId,
     content_revision: u64,
@@ -382,6 +383,7 @@ impl ClientSession {
             facing: 0,
             observed: AtomicU64::new(0),
             sheets: std::sync::Mutex::new(SnapshotDecoder::new()),
+            practice: std::sync::Mutex::default(),
             resume_available: true,
             zone_id,
             content_revision: mmorpg_core::content_for_zone(zone_id).revision(),
@@ -432,6 +434,7 @@ impl ClientSession {
                 facing: 0,
                 observed: AtomicU64::new(0),
                 sheets: std::sync::Mutex::new(SnapshotDecoder::new()),
+                practice: std::sync::Mutex::default(),
                 resume_available: true,
                 zone_id,
                 content_revision,
@@ -940,6 +943,10 @@ impl ClientSession {
 
     /// Interrupt transport while retaining the in-memory resume identity.
     pub async fn disconnect(&self) {
+        self.practice
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reset();
         if let Some(rtc) = &self.rtc {
             if let Some(rtc) = rtc.lock().await.as_ref() {
                 let _ = rtc.disconnect().await;
@@ -1162,6 +1169,15 @@ impl ClientSession {
 
     /// Sends any zone command under the next sequence; the zone validates it.
     pub async fn send_command(&mut self, command: ZoneCommand) -> Result<(), SessionError> {
+        if self
+            .practice
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .consume(command)
+            .map_err(|error| SessionError::InvalidData(Box::new(error)))?
+        {
+            return Ok(());
+        }
         let sequence = self
             .sequence
             .checked_add(1)
@@ -1246,7 +1262,7 @@ impl ClientSession {
                                 SessionError::Redirected(Box::new(notice))
                             }));
                     }
-                    let snapshot = self
+                    let mut snapshot = self
                         .decode_snapshot(frame)
                         .map_err(SessionError::InvalidData)?;
                     if self.durable_character && snapshot.viewer.class.is_none() {
@@ -1254,6 +1270,11 @@ impl ClientSession {
                     }
                     self.observed
                         .fetch_max(snapshot.tick.saturating_add(1), Ordering::Relaxed);
+                    self.practice
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .receive(&mut snapshot)
+                        .map_err(|error| SessionError::InvalidData(Box::new(error)))?;
                     return Ok(snapshot);
                 }
             }

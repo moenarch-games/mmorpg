@@ -15,7 +15,8 @@ use mmorpg_game_server::{
 };
 
 /// Every earlier layout's fixture (`mmorpg_protocol::PREVIOUS_LAYOUTS`), newest first.
-const FIXTURES: [&str; 6] = [
+const FIXTURES: [&str; 7] = [
+    "greyhaven-038785",
     "greyhaven-c76b3f",
     "greyhaven-fe4dd1",
     "greyhaven-11bed9",
@@ -24,7 +25,7 @@ const FIXTURES: [&str; 6] = [
     "greyhaven-365e56",
 ];
 /// The oldest, which the content-carry and diagnosis cases read.
-const FIXTURE: &str = FIXTURES[5];
+const FIXTURE: &str = "greyhaven-365e56";
 const CREATURE: CreatureId = CreatureId::new(220);
 const WORLD_SEED: u64 = 0x1357_0000_0000_5eed;
 
@@ -90,7 +91,7 @@ fn baseline(image: &RecoveryImage) -> Vec<u8> {
 fn the_previous_release_wardens_record_keeps_eligible_techniques_without_completing_lessons() {
     use mmorpg_characters::{decode_entry, encode_entry};
     use mmorpg_core::{CharacterId, QuestId, ability::ids};
-    let rows = std::fs::read_to_string(fixture(FIXTURES[0]).join("database.sql")).unwrap();
+    let rows = std::fs::read_to_string(fixture("greyhaven-c76b3f").join("database.sql")).unwrap();
     let row: serde_json::Value = rows
         .lines()
         .find_map(|line| line.strip_prefix("mmorpg_characters.entries\t"))

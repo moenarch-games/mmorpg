@@ -1201,6 +1201,19 @@ impl ProjectionStore {
         Ok(wire::IngestedProjection::from(ingested).into_ts()?)
     }
 
+    /// Consumes a private practice input before it gets a host command sequence.
+    #[wasm_bindgen(js_name = practiceCommand)]
+    pub fn practice_command(&mut self, payload: &[u8]) -> Result<bool, JsError> {
+        self.0
+            .practice_command(payload)
+            .map_err(|error| JsError::new(&error))
+    }
+
+    #[wasm_bindgen(js_name = resetPractice)]
+    pub fn reset_practice(&mut self) {
+        self.0.reset_practice();
+    }
+
     /// Encoded command bytes wrapped with the sheet revisions held.
     #[must_use]
     pub fn acknowledge(&self, command: &[u8]) -> Vec<u8> {

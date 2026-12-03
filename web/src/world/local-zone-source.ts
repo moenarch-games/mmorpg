@@ -182,6 +182,7 @@ export class LocalZoneSource implements WorldSource {
     this.#releaseWorld = null;
     this.#zone = null;
     this.#latest = null;
+    this.#projections = null;
     this.#clock.reset();
     try {
       if (zone) {
@@ -196,12 +197,13 @@ export class LocalZoneSource implements WorldSource {
     }
   }
 
-  sendCommand(command: WorldCommand): number {
+  sendCommand(command: WorldCommand): number | null {
     const player = this.#requirePlayer();
+    const payload = encodeCommand(command);
+    if (command.kind !== "move" && this.#projections?.practiceCommand(payload)) return null;
     if (this.#sequence >= MAX_SEQUENCE) {
       throw new Error("Command sequences are exhausted for this player.");
     }
-    const payload = encodeCommand(command);
     this.#sequence += 1;
     if (!this.#requireZone().submit(player, this.#sequence, payload)) {
       throw new Error(`The local zone ignored fresh sequence ${this.#sequence}.`);

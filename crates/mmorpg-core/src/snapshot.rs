@@ -963,7 +963,7 @@ impl ZoneSimulation {
             .filter_map(|(&id, p)| p.training.is_some().then_some(id))
             .collect();
         for player in trainees {
-            zone.check_training_exit(player);
+            zone.end_training(player);
         }
         Ok(zone)
     }

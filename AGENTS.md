@@ -104,6 +104,8 @@ A test that reads a fetched bundle panics with the `scripts/fetch-bundles.sh` hi
 
 ## Authority
 
+- Run simulation locally wherever possible and predict shared gameplay where practical. The single fenced zone writer still owns outcomes that affect other players, persistent progress or the shared world, including PvE rewards. Delegate expensive computation only when correctness can be preserved and benefits measured (Atlas 1.1.i1516).
+
 - `mmorpg-core` owns deterministic zone-local gameplay and interest/visibility policy.
 - Physics Engine (`physics-engine`, through `sim-foundation/src/physics.rs`, Atlas 2.1.i330 and 2.1.i1134) is the default collision/character backend in production and WASM, including immutable authored triangle meshes and fixed convex rock hulls. Physics Engine also owns free-rotating debris and upright movable-prop contacts against those authored shapes, through isolated retained static response worlds with canonical pieces transferred in and out each tick. Rapier (`rapier3d`) and backend selectors compile only under the non-default `physics-ab` diagnostic feature; production has no fallback. Never silently approximate authored collision with bounding boxes. `mmorpg-core` retains movement intent, gravity/jumps and all gameplay outcomes; authoritative f32 positions and velocities are rounded only for gameplay/network views. Preserve deterministic replay and use the non-default `physics-ab` feature only for A/B diagnostics, not for enabling the engine.
 - `game-server` owns reusable transport/session/tick/reconnect/replay/recovery behavior. Keep MMO adapters thin.
