@@ -141,7 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "id": format!("training-dummy-{}", dummy.id.get()),
             "asset": "settlement.props.scarecrow",
             "position": [x, terrain.height_at(x, z), z],
-            "yaw": 0,
+            "yaw": YAW_QUARTER_TURN,
             "scale": [dummy.scale, dummy.scale, dummy.scale],
         }));
     }

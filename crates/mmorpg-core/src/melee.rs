@@ -411,7 +411,9 @@ impl ZoneSimulation {
             let thrust = crate::mastery::running_thrust(state, pending.family, pending.variant);
             let follow_up = (chained || thrust) && !state.swing_queued;
             self.update_player(player_id, |player| {
-                player.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
+                if player.training.is_none() {
+                    player.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
+                }
                 if thrust {
                     player.melee.chain = 1;
                     player.melee.window = player.swing_timer.saturating_add(CHAIN_WINDOW_TICKS);

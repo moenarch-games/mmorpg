@@ -66,6 +66,7 @@ const SET_DOWN_INTENT: u8 = 36;
 const DECIDE_INTENT: u8 = 37;
 /// Working a mechanism (#1019): its ID (u32).
 const OPERATE_INTENT: u8 = 38;
+const TRAINING_INTENT: u8 = 39;
 const ALIVE: u8 = 1;
 const CORPSE: u8 = 2;
 const DESPAWNED: u8 = 3;
@@ -450,7 +451,10 @@ impl Codec for CanonicalPlayerSnapshot {
         payload.extend_from_slice(&player.facing.to_be_bytes());
         payload.extend_from_slice(&player.forward.to_be_bytes());
         payload.extend_from_slice(&player.strafe.to_be_bytes());
-        payload.push(u8::from(player.jump_pending));
+        payload.push(crate::wire::flag_byte(&[
+            player.jump_pending,
+            player.combat.training.is_some(),
+        ]));
         payload.extend_from_slice(&player.rise.to_be_bytes());
         payload.extend_from_slice(&player.breath.remaining.to_be_bytes());
         payload.extend_from_slice(&player.breath.drowning.to_be_bytes());
@@ -516,6 +520,10 @@ impl Codec for CanonicalPlayerSnapshot {
                     payload.push(DECIDE_INTENT);
                     payload.extend_from_slice(&npc.get().to_be_bytes());
                     payload.push(option);
+                    continue;
+                }
+                PlayerIntent::Training(control) => {
+                    payload.extend_from_slice(&[TRAINING_INTENT, control as u8]);
                     continue;
                 }
                 PlayerIntent::Operate(mechanism) => {
@@ -780,6 +788,9 @@ impl Codec for CanonicalPlayerSnapshot {
         crate::character::encode_depths_record(payload, player.depths);
         crate::character::encode_appearance(payload, &player.appearance);
         crate::wire::encode_rares(payload, &player.rares)?;
+        if let Some(session) = &player.combat.training {
+            crate::training::encode_session(payload, session)?;
+        }
         Ok(())
     }
 
@@ -810,11 +821,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let facing = u16::from_be_bytes(take(payload, offset)?);
         let forward = i8::from_be_bytes(take(payload, offset)?);
         let strafe = i8::from_be_bytes(take(payload, offset)?);
-        let jump_pending = match read_u8(payload, offset)? {
-            0 => false,
-            1 => true,
-            _ => return Err(ProtocolError::new("jump flag must be 0 or 1")),
-        };
+        let [jump_pending, has_training] = crate::wire::read_flags(read_u8(payload, offset)?)?;
         let rise = i8::from_be_bytes(take(payload, offset)?);
         let breath = mmorpg_core::Breath {
             remaining: u16::from_be_bytes(take(payload, offset)?),
@@ -880,6 +887,12 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             if code == DECIDE_INTENT {
                 let npc = mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?));
                 intents.push(PlayerIntent::Decide(npc, read_u8(payload, offset)?));
+                continue;
+            }
+            if code == TRAINING_INTENT {
+                let control = mmorpg_core::training::Control::from_code(read_u8(payload, offset)?)
+                    .ok_or_else(|| ProtocolError::new("invalid training control"))?;
+                intents.push(PlayerIntent::Training(control));
                 continue;
             }
             if code == OPERATE_INTENT {
@@ -1213,7 +1226,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let character = crate::character::decode_optional_character(payload, offset)?;
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
-            crate::upgrade::Layout::Current => {
+            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreTraining => {
                 crate::character::decode_appearance(payload, offset)?
             }
             // Before #1372 the look ended at the facial hair: the default skin tone and face.
@@ -1237,9 +1250,9 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             },
         };
         let rares = match layout {
-            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFaceDetail => {
-                crate::wire::decode_rares(payload, offset)?
-            }
+            crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreTraining
+            | crate::upgrade::Layout::PreFaceDetail => crate::wire::decode_rares(payload, offset)?,
             // Before #1388 no player had recorded a rare.
             crate::upgrade::Layout::PreRare
             | crate::upgrade::Layout::PreFacialHair
@@ -1274,6 +1287,9 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             inventory_revision,
             equipment,
             combat: CanonicalPlayerCombat {
+                training: has_training
+                    .then(|| crate::training::decode_session(payload, offset).map(Box::new))
+                    .transpose()?,
                 level,
                 experience,
                 health,
@@ -3412,6 +3428,7 @@ pub(crate) mod tests {
                     ])
                     .unwrap(),
                     combat: CanonicalPlayerCombat {
+                        training: None,
                         experience: 63,
                         level: 2,
                         health: 17,
@@ -4105,7 +4122,7 @@ pub(crate) mod tests {
         let jump_flag = 16 + 32 + 2 + 32;
         assert_eq!(encoded[jump_flag], 1);
         for (offset, value, message) in [
-            (jump_flag, 2, "jump flag must be 0 or 1"),
+            (jump_flag, 4, "reserved flag bits are set"),
             (0, encoded[0] ^ 1, "unsupported snapshot protocol id"),
             (3, 2, "unexpected snapshot scope"),
             (48, 2, "snapshot exceeds configured zone player capacity"),

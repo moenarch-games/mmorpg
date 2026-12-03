@@ -28,6 +28,7 @@ use crate::{
 /// A queued discrete intent, consumed by the next tick in sequence order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlayerIntent {
+    Training(crate::training::Control),
     SelectTarget(Option<EntityRef>),
     Loot(crate::LootClaim),
     /// A weapon swing (#517) toward `facing`, resolved by the next tick or once the swing
@@ -192,6 +193,7 @@ pub struct ThreatEntry {
 /// Unit and combat state of a player.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CanonicalPlayerCombat {
+    pub training: Option<Box<crate::training::Session>>,
     pub level: u8,
     /// Current-level XP; zero at the starter cap.
     pub experience: u32,
@@ -276,6 +278,7 @@ impl Default for CanonicalPlayerCombat {
     /// A freshly admitted player: level 1, full health, no target.
     fn default() -> Self {
         Self {
+            training: None,
             level: PLAYER_START_LEVEL,
             experience: 0,
             health: player_max_health(PLAYER_START_LEVEL),
@@ -478,7 +481,11 @@ impl CanonicalZoneSnapshot {
         else {
             return false;
         };
-        self.players.remove(index);
+        let departing = self.players.remove(index);
+        if departing.combat.training.is_some() {
+            self.projectiles
+                .retain(|shot| shot.owner != EntityRef::Player(player_id));
+        }
         self.parties.retain(|(player, _)| *player != player_id);
         if let Some(rewards) = &mut self.rewards {
             rewards.remove_player(player_id);
@@ -608,6 +615,7 @@ impl ZoneSimulation {
                     inventory_revision: state.inventory_revision,
                     equipment: *state.equipment,
                     combat: CanonicalPlayerCombat {
+                        training: state.training.clone(),
                         level: state.level,
                         experience: state.experience,
                         health: state.health,
@@ -949,6 +957,14 @@ impl ZoneSimulation {
         zone.validate_references()?;
         zone.rebuild_interest()?;
         zone.track_swimming()?;
+        let trainees: Vec<_> = zone
+            .players
+            .iter()
+            .filter_map(|(&id, p)| p.training.is_some().then_some(id))
+            .collect();
+        for player in trainees {
+            zone.check_training_exit(player);
+        }
         Ok(zone)
     }
 
@@ -1035,6 +1051,22 @@ impl ZoneSimulation {
             ));
         }
         validate_player_abilities(&combat.abilities, combat.level, combat.health > 0)?;
+        if let Some(session) = &combat.training {
+            let reserve = CanonicalPlayerAbilities {
+                class: combat.abilities.class,
+                resource: session.resource.value,
+                resource_ticks: session.resource.ticks,
+                mana_delay: session.resource.delay,
+                global_cooldown: session.global_cooldown,
+                global_cooldown_total: session.global_cooldown_total,
+                cooldowns: session.cooldowns.clone(),
+                ..Default::default()
+            };
+            validate_player_abilities(&reserve, combat.level, true)?;
+            if !session.journal.valid_at(self.tick) {
+                return Err(ZoneError::new("invalid training journal"));
+            }
+        }
         if combat
             .combo
             .is_some_and(|combo| !combo.is_valid() || combat.health == 0)
@@ -1142,6 +1174,7 @@ impl ZoneSimulation {
                 intents_dropped: combat.intents_dropped,
                 last_observed: combat.last_observed,
                 events: combat.events,
+                training: combat.training,
                 class: combat.abilities.class,
                 resource: ResourceClock {
                     value: combat.abilities.resource,

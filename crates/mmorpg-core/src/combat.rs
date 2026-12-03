@@ -181,7 +181,26 @@ impl ZoneSimulation {
             return Ok(true);
         };
         let alive = player.is_alive();
+        match intent {
+            PlayerIntent::UseAbility {
+                ability, target, ..
+            } => {
+                let exercise = crate::ability_by_id(crate::AbilityId::new(ability))
+                    .is_some_and(|a| crate::training::exercise(a.effect));
+                if exercise && target.is_none_or(|unit| self.is_training_dummy(unit)) {
+                    self.start_training(player_id, now);
+                } else {
+                    self.end_training(player_id);
+                }
+            }
+            PlayerIntent::DirectedStrike { .. } | PlayerIntent::Swing { .. } => {
+                self.start_training(player_id, now)
+            }
+            PlayerIntent::ChooseClass { .. } => self.end_training(player_id),
+            _ => {}
+        }
         let refusal = match intent {
+            PlayerIntent::Training(control) => self.training_control(player_id, control, now),
             PlayerIntent::Swing { .. } if !alive => Some((ErrorCode::YouAreDead, None)),
             // The swing turns the player; combat resolution swings once the timer allows.
             PlayerIntent::Swing { facing, aim } => {
@@ -455,6 +474,7 @@ impl ZoneSimulation {
     }
 
     pub(crate) fn notify(&mut self, player_id: PlayerId, event: ZoneEvent) {
+        self.training_event(player_id, event);
         if let Some(player) = self.players.get_mut(&player_id) {
             push_event(&mut player.events, event);
         }
@@ -1120,6 +1140,7 @@ impl ZoneSimulation {
         {
             return Ok(());
         }
+        self.end_training(player_id);
         let left = self.absorb(target, source, amount);
         let Some(player) = self.players.get_mut(&player_id) else {
             return Ok(());

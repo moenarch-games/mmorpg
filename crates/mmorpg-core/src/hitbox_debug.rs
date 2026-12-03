@@ -169,37 +169,57 @@ impl ZoneSimulation {
         pending: crate::PendingStrike,
         profile: crate::StrikeProfile,
     ) -> sim_combat::trace::PlacedTrace {
-        let (family, variant) = (pending.family, pending.variant);
-        let main_hand = self.main_hand(player_id);
-        let (_, trace) =
-            crate::strike_geometry(family, variant, crate::WeaponLook::of_item(main_hand));
-        let Ok([x, y, z]) = self.player_feet(player_id) else {
-            return sim_combat::trace::PlacedTrace::default();
+        let Ok(at) = self.player_feet(player_id) else {
+            return Default::default();
         };
+        self.strike_descriptor(player_id, facing, pending, profile)
+            .slash(at, facing)
+    }
+
+    pub(crate) fn strike_descriptor(
+        &self,
+        player_id: PlayerId,
+        facing: u16,
+        pending: crate::PendingStrike,
+        profile: crate::StrikeProfile,
+    ) -> crate::training::TrainingStrike {
+        let (family, variant) = (pending.family, pending.variant);
+        let item = self.main_hand(player_id);
+        let (_, trace) = crate::strike_geometry(family, variant, crate::WeaponLook::of_item(item));
+        let [x, y, z] = self.player_feet(player_id).unwrap_or_default();
         let feet = sim_foundation::physics::Vec3i::new(x, y, z);
-        let aimed = self
-            .trace_candidates(player_id, feet, profile)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(_, centre, _)| {
-                sim_combat::swing::within_arc(
-                    [centre.x - feet.x, centre.z - feet.z],
-                    facing,
-                    crate::trig::YAW_QUARTER_TURN,
-                )
-            })
-            .min_by_key(|(_, centre, _)| {
-                crate::trig::xz_length(centre.x - feet.x, centre.z - feet.z)
-            })
-            .map_or(0, |(_, centre, half)| {
-                sim_combat::trace::aim_pitch(
-                    &trace,
-                    centre.y - half.y - feet.y,
-                    centre.y + half.y - feet.y,
-                )
-            });
-        let pitch = pending.aim.unwrap_or(aimed);
-        let scale = crate::combat::trace_scale(family, variant, main_hand, profile);
-        sim_combat::trace::place(feet, facing, &trace, pitch, scale)
+        let pitch = pending.aim.unwrap_or_else(|| {
+            self.trace_candidates(player_id, feet, profile)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(_, centre, _)| {
+                    sim_combat::swing::within_arc(
+                        [centre.x - feet.x, centre.z - feet.z],
+                        facing,
+                        crate::trig::YAW_QUARTER_TURN,
+                    )
+                })
+                .min_by_key(|(_, centre, _)| {
+                    crate::trig::xz_length(centre.x - feet.x, centre.z - feet.z)
+                })
+                .map_or(0, |(_, centre, half)| {
+                    sim_combat::trace::aim_pitch(
+                        &trace,
+                        centre.y - half.y - feet.y,
+                        centre.y + half.y - feet.y,
+                    )
+                })
+        });
+        let scale = crate::combat::trace_scale(family, variant, item, profile);
+        crate::training::TrainingStrike {
+            family: family.code(),
+            variant: variant.code(),
+            item: item.map_or(0, crate::ItemId::get),
+            pitch,
+            reach: u16::try_from(profile.reach_units).unwrap_or(u16::MAX),
+            half_width: profile.half_width,
+            stretch: u16::try_from(scale.reach_permille).unwrap_or(u16::MAX),
+            thickness: u16::try_from(scale.radius_permille).unwrap_or(u16::MAX),
+        }
     }
 }

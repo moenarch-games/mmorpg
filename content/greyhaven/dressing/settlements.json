@@ -879,8 +879,8 @@
     {"asset":"settlement.props.fishing-nets","id":"settlement-prop-58-fishing-nets","position":[-70200,-1879,4100],"scale":[1000,1000,1000],"yaw":16384},
     {"asset":"settlement.props.jetty","id":"settlement-prop-59-jetty","position":[-70750,-2000,4400],"scale":[1000,1000,1000],"yaw":0},
     {"asset":"settlement.props.rowing-boat","id":"settlement-prop-60-rowing-boat","position":[-70950,-2025,4580],"scale":[1000,1000,1000],"yaw":0},
-    {"asset":"settlement.props.scarecrow","id":"training-dummy-905","position":[-1570,0,1240],"scale":[650,650,650],"yaw":0},
-    {"asset":"settlement.props.scarecrow","id":"training-dummy-906","position":[-1400,0,1240],"scale":[1200,1200,1200],"yaw":0},
-    {"asset":"settlement.props.scarecrow","id":"training-dummy-907","position":[-1210,0,1240],"scale":[900,900,900],"yaw":0}
+    {"asset":"settlement.props.scarecrow","id":"training-dummy-905","position":[-600,0,375],"scale":[650,650,650],"yaw":16384},
+    {"asset":"settlement.props.scarecrow","id":"training-dummy-906","position":[-600,0,200],"scale":[1200,1200,1200],"yaw":16384},
+    {"asset":"settlement.props.scarecrow","id":"training-dummy-907","position":[-600,0,15],"scale":[900,900,900],"yaw":16384}
   ]
 }

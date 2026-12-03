@@ -188,6 +188,23 @@ mod tests {
         let (decoded, reads) = trace::fields(&canonical, decode_canonical_snapshot);
         decoded.expect("canonical snapshot");
         layout.push_str(&describe_fields("canonical", &canonical, &reads));
+        let mut sample = Vec::new();
+        crate::training::encode_session(&mut sample, &crate::training::tests::session()).unwrap();
+        let (decoded, reads) = trace::fields(&sample, |bytes| {
+            crate::training::decode_session(bytes, &mut 0)
+        });
+        decoded.expect("training session");
+        layout.push_str(&describe_fields("training-session", &sample, &reads));
+        sample.clear();
+        let view = crate::training::tests::projection()
+            .viewer
+            .training
+            .unwrap();
+        crate::training::encode_view(&mut sample, &view, usize::MAX).unwrap();
+        let (decoded, reads) =
+            trace::fields(&sample, |bytes| crate::training::decode_view(bytes, &mut 0));
+        decoded.expect("training projection");
+        layout.push_str(&describe_fields("training-view", &sample, &reads));
         for (message, snapshot) in [
             (
                 "player-snapshot",

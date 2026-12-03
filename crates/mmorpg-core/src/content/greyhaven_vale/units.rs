@@ -580,7 +580,7 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
             id: dummy.id,
             template: dummy.template,
             position: dummy.position,
-            facing: 0,
+            facing: crate::trig::YAW_QUARTER_TURN,
             wander_radius: 0,
             levels: None,
         }))
