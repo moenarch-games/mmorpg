@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = [
     ("mmorpg-protocol", "operation_work"),
     ("mmorpg-core", "training_journal_work"),
+    ("mmorpg-core", "claimed_encounter_work"),
     ("mmorpg-core", "creature_tick_work"),
     ("mmorpg-core", "escort_step_work"),
     ("mmorpg-core", "carry_step_work"),

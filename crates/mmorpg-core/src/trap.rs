@@ -698,6 +698,10 @@ impl ZoneSimulation {
                 let dealt = amount.min(creature.health);
                 creature.health -= dealt;
                 creature.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
+                if dealt > 0 {
+                    creature.environmental_damage_until =
+                        now.saturating_add(u64::from(crate::unit::COMBAT_LINGER_TICKS));
+                }
                 if creature.health == 0 {
                     self.creature_dies(id, None, now)?;
                 } else {

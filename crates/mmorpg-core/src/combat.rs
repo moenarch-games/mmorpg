@@ -1074,7 +1074,10 @@ impl ZoneSimulation {
         creature.health -= dealt;
         if !prop {
             creature.add_threat(source, dealt);
-            creature.tapped_by.get_or_insert(player_id);
+            if creature.tapped_by.is_none() {
+                creature.tapped_by = Some(player_id);
+                creature.claimed_at = Some(now);
+            }
         }
         // Damage is meaningful contribution to a boss attempt (#276, 5.1.74).
         if dealt > 0
@@ -1156,6 +1159,8 @@ impl ZoneSimulation {
         player.health -= dealt;
         player.sitting = crate::Sitting::No;
         player.combat_timer = COMBAT_LINGER_TICKS;
+        player.environmental_damage_until =
+            self.tick.saturating_add(u64::from(COMBAT_LINGER_TICKS));
         player.calm_ticks = 0;
         if player.health == 0 {
             self.player_dies(player_id, None)?;

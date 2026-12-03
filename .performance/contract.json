@@ -46,6 +46,18 @@
       ]
     },
     {
+      "id": "project-claimed-encounters",
+      "description": "Resolve isolated PvE claims for multiple recipients against one unchanged zone view. Index each engaged creature once and inspect only the connected edges per query.",
+      "dimensions": { "viewers": { "description": "distinct player projections with a selected tapped target" } },
+      "scalePoints": [{ "viewers": 1 }, { "viewers": 8 }, { "viewers": 32 }],
+      "metrics": [
+        { "name": "index_builds", "unit": "builds", "signal": "operation-count", "budget": { "max": 1 } },
+        { "name": "indexed_creatures", "unit": "creatures", "signal": "operation-count", "budget": { "max": 32 }, "growth": [{ "dimension": "viewers", "bound": "linear" }] },
+        { "name": "indexed_sources", "unit": "sources", "signal": "operation-count", "budget": { "max": 64 }, "growth": [{ "dimension": "viewers", "bound": "linear" }] },
+        { "name": "largest_component_edges_read", "unit": "edges", "signal": "operation-count", "budget": { "max": 1 }, "growth": [{ "dimension": "viewers", "bound": "constant" }] }
+      ]
+    },
+    {
       "id": "project-training-journal",
       "description": "Advance one private client range after a projection gap and read the trainee’s five-second damage window and eight latest attacks.",
       "dimensions": { "ticks": { "description": "ticks of journal history and ticks between projected poses" } },

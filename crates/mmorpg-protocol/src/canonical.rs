@@ -454,6 +454,7 @@ impl Codec for CanonicalPlayerSnapshot {
         payload.push(crate::wire::flag_byte(&[
             player.jump_pending,
             player.combat.training.is_some(),
+            player.combat.environmental_damage_until != 0,
         ]));
         payload.extend_from_slice(&player.rise.to_be_bytes());
         payload.extend_from_slice(&player.breath.remaining.to_be_bytes());
@@ -474,6 +475,9 @@ impl Codec for CanonicalPlayerSnapshot {
         payload.push(u8::from(combat.weapon_drawn));
         for timer in [combat.swing_timer, combat.combat_timer, combat.calm_ticks] {
             payload.extend_from_slice(&timer.to_be_bytes());
+        }
+        if combat.environmental_damage_until != 0 {
+            payload.extend_from_slice(&combat.environmental_damage_until.to_be_bytes());
         }
         payload.push(encode_u8_count(
             combat.intents.len(),
@@ -823,14 +827,17 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let forward = i8::from_be_bytes(take(payload, offset)?);
         let strafe = i8::from_be_bytes(take(payload, offset)?);
         let flags = read_u8(payload, offset)?;
-        let [jump_pending, has_training] = if matches!(
-            layout,
-            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreApprenticeship
-        ) {
-            crate::wire::read_flags(flags)?
-        } else {
-            let [jump] = crate::wire::read_flags(flags)?;
-            [jump, false]
+        use crate::upgrade::Layout;
+        let [jump_pending, has_training, has_environmental_damage] = match layout {
+            Layout::Current => crate::wire::read_flags(flags)?,
+            Layout::PreEncounterClaim | Layout::PreApprenticeship => {
+                let [jump, training] = crate::wire::read_flags(flags)?;
+                [jump, training, false]
+            }
+            _ => {
+                let [jump] = crate::wire::read_flags(flags)?;
+                [jump, false, false]
+            }
         };
         let rise = i8::from_be_bytes(take(payload, offset)?);
         let breath = mmorpg_core::Breath {
@@ -853,6 +860,11 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let swing_timer = u16::from_be_bytes(take(payload, offset)?);
         let combat_timer = u16::from_be_bytes(take(payload, offset)?);
         let calm_ticks = u16::from_be_bytes(take(payload, offset)?);
+        let environmental_damage_until = if has_environmental_damage {
+            u64::from_be_bytes(take(payload, offset)?)
+        } else {
+            0
+        };
         let intent_count = decode_u8_count(
             payload,
             offset,
@@ -1228,7 +1240,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         }
         let mut quests =
             crate::quest::decode_log(payload, offset, crate::quest::QuestIdWidth::Word, true)?;
-        quests.taught = if layout == crate::upgrade::Layout::Current {
+        quests.taught = if matches!(layout, Layout::Current | Layout::PreEncounterClaim) {
             crate::quest::decode_taught(payload, offset)?
         } else {
             class.map_or_else(Default::default, |choice| {
@@ -1244,6 +1256,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEncounterClaim
             | crate::upgrade::Layout::PreApprenticeship
             | crate::upgrade::Layout::PreTraining => {
                 crate::character::decode_appearance(payload, offset)?
@@ -1270,6 +1283,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEncounterClaim
             | crate::upgrade::Layout::PreApprenticeship
             | crate::upgrade::Layout::PreTraining
             | crate::upgrade::Layout::PreFaceDetail => crate::wire::decode_rares(payload, offset)?,
@@ -1318,6 +1332,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
                 swing_aim,
                 swing_timer,
                 combat_timer,
+                environmental_damage_until,
                 weapon_drawn,
                 calm_ticks,
                 intents,
@@ -1518,6 +1533,65 @@ fn decode_auras(payload: &[u8], offset: &mut usize) -> Result<Vec<Aura>, Protoco
     Ok(auras)
 }
 
+pub(crate) struct CreatureClaim {
+    pub tapped_by: Option<mmorpg_core::PlayerId>,
+    pub claimed_at: Option<u64>,
+    pub environmental_damage_until: u64,
+}
+
+impl CreatureClaim {
+    pub(crate) fn encode(&self, payload: &mut Vec<u8>) {
+        payload.push(crate::wire::flag_byte(&[
+            self.tapped_by.is_some(),
+            self.claimed_at.is_some(),
+            self.environmental_damage_until != 0,
+        ]));
+        payload.extend_from_slice(&self.tapped_by.unwrap_or(0).to_be_bytes());
+        if let Some(claimed_at) = self.claimed_at {
+            payload.extend_from_slice(&claimed_at.to_be_bytes());
+        }
+        if self.environmental_damage_until != 0 {
+            payload.extend_from_slice(&self.environmental_damage_until.to_be_bytes());
+        }
+    }
+
+    pub(crate) fn decode(
+        payload: &[u8],
+        offset: &mut usize,
+        layout: crate::upgrade::Layout,
+    ) -> Result<Self, ProtocolError> {
+        let [tapped, has_claim, has_environmental_damage] =
+            if layout == crate::upgrade::Layout::Current {
+                crate::wire::read_flags(read_u8(payload, offset)?)?
+            } else {
+                [read_bool(payload, offset)?, false, false]
+            };
+        let tapper = u32::from_be_bytes(take(payload, offset)?);
+        let tapped_by = match (tapped, tapper) {
+            (true, tapper) => Some(tapper),
+            (false, 0) => None,
+            (false, _) => return Err(ProtocolError::new("malformed creature tap")),
+        };
+        let claimed_at = if has_claim && tapped {
+            Some(u64::from_be_bytes(take(payload, offset)?))
+        } else if has_claim {
+            return Err(ProtocolError::new("creature claim needs a tapper"));
+        } else {
+            None
+        };
+        let environmental_damage_until = if has_environmental_damage {
+            u64::from_be_bytes(take(payload, offset)?)
+        } else {
+            0
+        };
+        Ok(Self {
+            tapped_by,
+            claimed_at,
+            environmental_damage_until,
+        })
+    }
+}
+
 /// A canonical creature record: its whole continuation state, variable in length.
 impl Codec for CanonicalCreatureSnapshot {
     fn encode(&self, payload: &mut Vec<u8>) -> Result<(), ProtocolError> {
@@ -1568,8 +1642,12 @@ impl Codec for CanonicalCreatureSnapshot {
         encode_creature_attack(payload, creature.attack);
         payload.extend_from_slice(&creature.combat_timer.to_be_bytes());
         payload.extend_from_slice(&creature.wary_ticks.to_be_bytes());
-        payload.push(u8::from(creature.tapped_by.is_some()));
-        payload.extend_from_slice(&creature.tapped_by.unwrap_or(0).to_be_bytes());
+        CreatureClaim {
+            tapped_by: creature.tapped_by,
+            claimed_at: creature.claimed_at,
+            environmental_damage_until: creature.environmental_damage_until,
+        }
+        .encode(payload);
         payload.push(u8::from(creature.loot.is_some()));
         if let Some(rewards) = creature.loot {
             crate::loot::encode_rewards(payload, rewards);
@@ -1604,6 +1682,16 @@ impl Codec for CanonicalCreatureSnapshot {
     }
 
     fn decode(payload: &[u8], offset: &mut usize) -> Result<Self, ProtocolError> {
+        Self::decode_in(payload, offset, crate::upgrade::Layout::Current)
+    }
+}
+
+impl DecodeIn for CanonicalCreatureSnapshot {
+    fn decode_in(
+        payload: &[u8],
+        offset: &mut usize,
+        layout: crate::upgrade::Layout,
+    ) -> Result<Self, ProtocolError> {
         let creature_id = CreatureId::new(u32::from_be_bytes(take(payload, offset)?));
         let generation = u64::from_be_bytes(take(payload, offset)?);
         if generation == 0 {
@@ -1665,13 +1753,11 @@ impl Codec for CanonicalCreatureSnapshot {
         let attack = decode_creature_attack(payload, offset)?;
         let combat_timer = u16::from_be_bytes(take(payload, offset)?);
         let wary_ticks = u16::from_be_bytes(take(payload, offset)?);
-        let tapped = read_bool(payload, offset)?;
-        let tapper = u32::from_be_bytes(take(payload, offset)?);
-        let tapped_by = match (tapped, tapper) {
-            (true, tapper) => Some(tapper),
-            (false, 0) => None,
-            (false, _) => return Err(ProtocolError::new("malformed creature tap")),
-        };
+        let CreatureClaim {
+            tapped_by,
+            claimed_at,
+            environmental_damage_until,
+        } = CreatureClaim::decode(payload, offset, layout)?;
         let loot = if read_bool(payload, offset)? {
             Some(crate::loot::decode_rewards(payload, offset)?)
         } else {
@@ -1731,6 +1817,8 @@ impl Codec for CanonicalCreatureSnapshot {
             combat_timer,
             wary_ticks,
             tapped_by,
+            claimed_at,
+            environmental_damage_until,
             loot,
             loot_party,
             abilities,
@@ -1783,7 +1871,11 @@ pub(crate) fn decode_canonical_in(
     )?;
     let mut creatures = Vec::with_capacity(creature_count);
     for _ in 0..creature_count {
-        creatures.push(CanonicalCreatureSnapshot::decode(payload, &mut offset)?);
+        creatures.push(CanonicalCreatureSnapshot::decode_in(
+            payload,
+            &mut offset,
+            layout,
+        )?);
     }
     let doors = decode_canonical_doors(payload, &mut offset)?;
     let (next_projectile, projectiles) = decode_projectiles(payload, &mut offset)?;
@@ -3228,7 +3320,10 @@ fn decode_forced(
                 0 => None,
                 id => Some(mmorpg_core::AbilityId::new(id)),
             };
-            let patrol = if layout == crate::upgrade::Layout::Current {
+            let patrol = if matches!(
+                layout,
+                crate::upgrade::Layout::Current | crate::upgrade::Layout::PreEncounterClaim
+            ) {
                 match crate::wire::read_u8(payload, offset)? {
                     0 => None,
                     1 => Some(mmorpg_core::PatrolImpact::Approach {
@@ -3502,6 +3597,7 @@ pub(crate) mod tests {
                         weapon_drawn: true,
                         swing_timer: 12,
                         combat_timer: 149,
+                        environmental_damage_until: 0,
                         calm_ticks: 0,
                         intents: queued([
                             PlayerIntent::SelectTarget(Some(EntityRef::Npc(NpcId::new(2)))),
@@ -3689,6 +3785,8 @@ pub(crate) mod tests {
                     combat_timer: 150,
                     wary_ticks: 0,
                     tapped_by: Some(7),
+                    claimed_at: None,
+                    environmental_damage_until: 0,
                     loot_party: Vec::new(),
                     abilities: CanonicalCreatureAbilities::default(),
                     encounter: Some(mmorpg_core::BossEncounter {
@@ -3718,6 +3816,8 @@ pub(crate) mod tests {
                     combat_timer: 0,
                     wary_ticks: 0,
                     tapped_by: Some(8),
+                    claimed_at: None,
+                    environmental_damage_until: 0,
                     loot_party: Vec::new(),
                     abilities: CanonicalCreatureAbilities::default(),
                     encounter: None,
@@ -3750,6 +3850,8 @@ pub(crate) mod tests {
                     combat_timer: 0,
                     wary_ticks: 0,
                     tapped_by: None,
+                    claimed_at: None,
+                    environmental_damage_until: 0,
                     loot_party: Vec::new(),
                     abilities: CanonicalCreatureAbilities::default(),
                     encounter: None,
@@ -3773,6 +3875,8 @@ pub(crate) mod tests {
                     combat_timer: 0,
                     wary_ticks: 0,
                     tapped_by: None,
+                    claimed_at: None,
+                    environmental_damage_until: 0,
                     loot_party: Vec::new(),
                     abilities: CanonicalCreatureAbilities::default(),
                     encounter: None,
@@ -4186,7 +4290,7 @@ pub(crate) mod tests {
         let jump_flag = 16 + 32 + 2 + 32;
         assert_eq!(encoded[jump_flag], 1);
         for (offset, value, message) in [
-            (jump_flag, 4, "reserved flag bits are set"),
+            (jump_flag, 8, "reserved flag bits are set"),
             (0, encoded[0] ^ 1, "unsupported snapshot protocol id"),
             (3, 2, "unexpected snapshot scope"),
             (48, 2, "snapshot exceeds configured zone player capacity"),
@@ -4378,7 +4482,8 @@ pub(crate) mod tests {
             // A pending bite (#889) follows the swing timer: `0` for none.
             (ai + 12 + 1 + 9 + 2, 3, "malformed creature attack"),
             // The tap follows the combat timer and the wary ticks (#949).
-            (ai + 12 + 1 + 9 + 7, 2, "boolean field must be 0 or 1"),
+            (ai + 12 + 1 + 9 + 7, 8, "reserved flag bits are set"),
+            (ai + 12 + 1 + 9 + 7, 2, "malformed creature tap"),
             (ai + 12 + 1 + 9 + 7, 0, "malformed creature tap"),
             (50, 5, "snapshot exceeds the creature spawn capacity"),
         ] {
@@ -4470,6 +4575,21 @@ pub(crate) mod tests {
 
     /// The golden snapshot's players and creatures, each with its free physics state and
     /// identity drawn at random, round-trip record by record.
+    fn claimed_snapshot() -> CanonicalZoneSnapshot {
+        let mut snapshot = snapshot();
+        snapshot.players[0].combat.environmental_damage_until = 152;
+        snapshot.creatures[0].claimed_at = Some(5);
+        snapshot.creatures[1].environmental_damage_until = 131;
+        snapshot
+    }
+
+    #[test]
+    fn canonical_claim_and_world_interference_round_trip() {
+        let snapshot = claimed_snapshot();
+        let encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
+    }
+
     #[test]
     fn canonical_players_and_creatures_round_trip() {
         use crate::codec::generate::{CASES, Gen, round_trip};

@@ -663,6 +663,18 @@ pub struct GuardState {
     pub broken: u16,
 }
 
+/// The zone's identity for the selected, currently isolated ordinary fight.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimedEncounterId {
+    pub zone: u32,
+    pub anchor: u32,
+    #[tsify(type = "bigint")]
+    pub generation: u64,
+    #[tsify(type = "bigint")]
+    pub claimed_at: u64,
+}
+
 /// The viewer's own exact state.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
@@ -675,6 +687,8 @@ pub struct ViewerState {
         type = "{ started: bigint; total: bigint; hits: number; crits: number; rolling: number; log: { tick: bigint; ability: number; dummy: number; damage: number; outcome: 'hit' | 'critical' | 'miss' | 'block' }[] } | null"
     )]
     pub training: Option<core::training::TrainingView>,
+    #[serde(default)]
+    pub claimed_encounter: Option<ClaimedEncounterId>,
     pub copper: u32,
     pub experience: u32,
     pub experience_to_next_level: u32,
@@ -2232,6 +2246,12 @@ impl ProjectionPage {
             viewer: ViewerState {
                 trainer_access: viewer.trainer_access,
                 training: viewer.training.clone(),
+                claimed_encounter: viewer.claimed_encounter.map(|claim| ClaimedEncounterId {
+                    zone: claim.zone.get(),
+                    anchor: claim.anchor.get(),
+                    generation: claim.generation,
+                    claimed_at: claim.claimed_at,
+                }),
                 copper: viewer.copper,
                 experience: viewer.experience,
                 experience_to_next_level: viewer.experience_to_next_level,
@@ -2464,6 +2484,14 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             viewer: core::ViewerState {
                 trainer_access: viewer.trainer_access,
                 training: viewer.training.clone(),
+                claimed_encounter: viewer
+                    .claimed_encounter
+                    .map(|claim| core::ClaimedEncounterId {
+                        zone: core::ZoneId::new(claim.zone),
+                        anchor: core::CreatureId::new(claim.anchor),
+                        generation: claim.generation,
+                        claimed_at: claim.claimed_at,
+                    }),
                 copper: viewer.copper,
                 experience: viewer.experience,
                 experience_to_next_level: viewer.experience_to_next_level,

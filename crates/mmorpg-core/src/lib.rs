@@ -42,6 +42,7 @@ mod den;
 mod depths;
 mod depths_boss;
 mod door;
+mod encounter;
 mod ephemeral;
 mod equipment;
 mod events;
@@ -206,6 +207,10 @@ pub use depths_boss::{
 pub use door::{
     CanonicalDoor, DOOR_COOLDOWN_TICKS, DOOR_REACH_UNITS, Door, DoorBox, DoorId, DoorView,
     NPC_SIGHT_HEIGHT_UNITS,
+};
+pub use encounter::{
+    ClaimedEncounter, ClaimedEncounterId, EncounterBlocker, EncounterParty, EncounterWork,
+    MAX_CLAIMED_ENCOUNTER_CREATURES,
 };
 pub use entity::{CreatureId, CreatureTemplateId, EntityKind, EntityRef, MinionId, NpcId};
 pub use ephemeral::EphemeralCharacterBuild;

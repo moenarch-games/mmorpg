@@ -541,6 +541,24 @@ impl GameSimulation for ZoneGameServerAdapter {
         &self,
         player_id: game_server::PlayerId,
     ) -> Result<SimulationSnapshot, SimulationError> {
+        self.project_viewer(player_id, None)
+    }
+
+    fn snapshot_for_with_context(
+        &self,
+        player_id: game_server::PlayerId,
+        context: game_server::PlayerSnapshotContext<'_>,
+    ) -> Result<SimulationSnapshot, SimulationError> {
+        self.project_viewer(player_id, Some(context))
+    }
+}
+
+impl ZoneGameServerAdapter {
+    fn project_viewer(
+        &self,
+        player_id: game_server::PlayerId,
+        context: Option<game_server::PlayerSnapshotContext<'_>>,
+    ) -> Result<SimulationSnapshot, SimulationError> {
         self.ensure_authority()?;
         if let Some(parked) = self.parked_characters.get(&player_id) {
             return Ok(parked.projection.clone());
@@ -559,6 +577,24 @@ impl GameSimulation for ZoneGameServerAdapter {
             .zone
             .project_for_publish(player_id, &cache.held())
             .map_err(map_zone_error)?;
+        if let Some(context) = context
+            && let Some(mmorpg_core::EntityRef::Creature(target)) =
+                projection.snapshot.viewer.target
+            && projection.snapshot.viewer.training.is_none()
+            && projection
+                .snapshot
+                .entities
+                .iter()
+                .any(|entity| entity.entity() == mmorpg_core::EntityRef::Creature(target))
+        {
+            projection.snapshot.viewer.claimed_encounter =
+                self.zone
+                    .observable_claim(player_id, target, |participant| {
+                        context.is_connected(participant)
+                            && !self.parked_characters.contains_key(&participant)
+                            && !self.departing.contains_key(&participant)
+                    });
+        }
         // Feedback of earlier ticks no projection carried goes first (#1449).
         self.feedback
             .lock()

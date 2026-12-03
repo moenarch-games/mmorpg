@@ -414,6 +414,8 @@ Every step is idempotent per transfer ID. Recovery reconciles a host's frozen or
 
 Parties (#404) are cross-zone, so membership has one owner outside any zone: the fenced party directory (`mmorpg_control_plane::party`, shared PostgreSQL store for trusted-LAN handoff hosts, in-process elsewhere). Zones hold only each player's versioned view as canonical state, set by a trusted host input, and share kill XP, kill credit and corpse eligibility from those views; the directory never touches gameplay. See [ADR 0008](adr/0008-party-directory.md).
 
+The zone's ordinary PvE encounter classifier (#1513) starts at a first-damage tap and follows live threat and effect links to a bounded component. It verifies the current party views and returns confirmed-only eligibility for contested fights, public encounters, PvP, world interference, and unavailable participants. The hosted projection also checks runtime connection state, including reconnect grace. A derived index shares creature edges across viewers of unchanged state. The fenced zone host owns rewards and execution. The claim is a read-only input for future party prediction.
+
 ## Logical-zone partitioning
 
 `mmorpg-control-plane::LogicalZone` is the in-memory reference contract for distributing one busy logical zone over several hosts (#146, Atlas 1.1.2 and 1.3). It decides only which partition owns which entity; the zone reports entity columns and interaction edges and keeps every gameplay outcome.

@@ -354,6 +354,7 @@ fn a_wipe_resets_the_attempt_within_the_run_and_a_later_kill_counts_once() {
         for creature in &mut state.creatures {
             creature.threat.clear();
             creature.tapped_by = None;
+            creature.claimed_at = None;
         }
     });
     tick(&mut zone, mmorpg_core::WIPE_DELAY_TICKS + 2);

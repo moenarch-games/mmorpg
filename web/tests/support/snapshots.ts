@@ -29,6 +29,7 @@ export const HEALTHY_VIEWER: ViewerState = {
   discoveries: [],
   rares: [],
   training: null,
+  claimedEncounter: null,
   trainerAccess: [0, 0],
 };
 

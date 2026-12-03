@@ -206,6 +206,7 @@ pub struct CanonicalPlayerCombat {
     pub swing_aim: Option<i16>,
     pub swing_timer: u16,
     pub combat_timer: u16,
+    pub environmental_damage_until: u64,
     /// Explicit weapon mode, independent of the combat threat/regen timer (#802).
     pub weapon_drawn: bool,
     pub calm_ticks: u16,
@@ -287,6 +288,7 @@ impl Default for CanonicalPlayerCombat {
             swing_aim: None,
             swing_timer: 0,
             combat_timer: 0,
+            environmental_damage_until: 0,
             weapon_drawn: false,
             calm_ticks: 0,
             intents: Vec::new(),
@@ -379,6 +381,9 @@ pub struct CanonicalCreatureSnapshot {
     /// Ticks it still guards its flank after one was struck (#949).
     pub wary_ticks: u16,
     pub tapped_by: Option<PlayerId>,
+    /// Tick of the claim. Older layouts retain reward ownership with no attempt stamp.
+    pub claimed_at: Option<u64>,
+    pub environmental_damage_until: u64,
     pub loot: Option<crate::LootRewards>,
     /// The tapper's party members who share the corpse (#404), ascending.
     pub loot_party: Vec<PlayerId>,
@@ -532,6 +537,7 @@ impl CanonicalZoneSnapshot {
             );
             crate::creature::release_departed_loot(
                 &mut creature.tapped_by,
+                &mut creature.claimed_at,
                 &mut creature.loot_party,
                 &mut creature.loot,
                 player_id,
@@ -624,6 +630,12 @@ impl ZoneSimulation {
                         swing_aim: state.swing_aim,
                         swing_timer: state.swing_timer,
                         combat_timer: state.combat_timer,
+                        environmental_damage_until: if state.environmental_damage_until > self.tick
+                        {
+                            state.environmental_damage_until
+                        } else {
+                            0
+                        },
                         weapon_drawn: state.weapon_drawn,
                         calm_ticks: state.calm_ticks,
                         intents: state.intents.clone(),
@@ -712,6 +724,12 @@ impl ZoneSimulation {
                     combat_timer: creature.combat_timer,
                     wary_ticks: creature.wary_ticks,
                     tapped_by: creature.tapped_by,
+                    claimed_at: creature.claimed_at,
+                    environmental_damage_until: if creature.environmental_damage_until > self.tick {
+                        creature.environmental_damage_until
+                    } else {
+                        0
+                    },
                     loot_party: creature.loot_party.clone(),
                     loot: creature.loot,
                     abilities: CanonicalCreatureAbilities {
@@ -1168,6 +1186,7 @@ impl ZoneSimulation {
                 swing_aim: combat.swing_aim,
                 swing_timer: combat.swing_timer,
                 combat_timer: combat.combat_timer,
+                environmental_damage_until: combat.environmental_damage_until,
                 weapon_drawn: combat.weapon_drawn,
                 calm_ticks: combat.calm_ticks,
                 intents: combat.intents,
@@ -1207,6 +1226,12 @@ impl ZoneSimulation {
     fn restore_creature(&mut self, record: CanonicalCreatureSnapshot) -> Result<(), ZoneError> {
         if record.generation == 0 {
             return Err(ZoneError::new("creature life identity must be nonzero"));
+        }
+        if record
+            .claimed_at
+            .is_some_and(|tick| tick > self.tick || record.tapped_by.is_none())
+        {
+            return Err(ZoneError::new("invalid PvE claim time"));
         }
         let content = Arc::clone(&self.content);
         let expected = content
@@ -1410,6 +1435,8 @@ impl ZoneSimulation {
                 combat_timer: record.combat_timer,
                 wary_ticks: record.wary_ticks,
                 tapped_by: record.tapped_by,
+                claimed_at: record.claimed_at,
+                environmental_damage_until: record.environmental_damage_until,
                 loot: record.loot,
                 loot_party: record.loot_party,
                 ability_timer: record.abilities.ability_timer,
