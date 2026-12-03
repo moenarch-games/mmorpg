@@ -389,8 +389,8 @@ async function initializeView(): Promise<WorldView> {
   camera = new presentation.three.PerspectiveCamera(50, 1, 0.2, 1_400);
   previewCamera = new presentation.three.PerspectiveCamera(48, 1, 0.1, 80);
   worldView = new presentation.WorldView(renderer, camera, lighting, worldElements);
-  worldView.onPointerLockLost = openGameMenu;
-  worldView.onWheelAction = input.wheelAction;
+  worldView.interaction.onPointerLockLost = openGameMenu;
+  worldView.interaction.onWheelAction = input.wheelAction;
   worldView.onArtProgress = updateEntryButton;
   graphics?.attachView(worldView);
   if (new URLSearchParams(location.search).has("debug")) {
@@ -434,11 +434,11 @@ function applyPreferences(preferences: ClientPreferences): void {
   if (worldView) {
     camera.fov = preferences.fieldOfViewDegrees;
     camera.updateProjectionMatrix();
-    worldView.setLookSensitivity(preferences.lookSensitivity);
-    worldView.setLookInversion(preferences.invertVerticalLook);
-    worldView.setHoldCamera(preferences.holdCamera);
-    worldView.setAimStyle(preferences.aimStyle);
-    worldView.setWheels(preferences.wheels);
+    worldView.interaction.setLookSensitivity(preferences.lookSensitivity);
+    worldView.interaction.setLookInversion(preferences.invertVerticalLook);
+    worldView.interaction.setHoldCamera(preferences.holdCamera);
+    worldView.interaction.setAimStyle(preferences.aimStyle);
+    worldView.interaction.setWheels(preferences.wheels);
     worldView.setMotionPreference(preferences.reduceMotion);
     worldView.setAudioPreferences(preferences.audio);
     worldView.setWorldDetail(preferences.worldDetail);
@@ -550,7 +550,7 @@ const settingsPanel = new SettingsPanel({
     settingsOpen = open;
     // Opening or closing Settings never leaves movement, a drag or an action held.
     input.retire(open ? "settingsOpened" : "settingsClosed");
-    worldView?.cancelPointer();
+    worldView?.interaction.cancelPointer();
     lastTime = performance.now();
   },
 });
@@ -1274,7 +1274,7 @@ function openGameMenu(): void {
     return;
   }
   input.retire("gameMenuOpened");
-  worldView?.cancelPointer();
+  worldView?.interaction.cancelPointer();
   labelGameMenu(active.kind === "arena" || active.kind === "practice" ? "battle-royale" : "world", {
     resume: requireElement<HTMLButtonElement>("#game-menu-resume"),
     settings: requireElement<HTMLButtonElement>("#game-menu-settings"),
@@ -1293,7 +1293,7 @@ requireElement<HTMLButtonElement>("#game-menu-resume").addEventListener("click",
   gameMenu.close();
   canvas.focus({ preventScroll: true });
   // The browser may refuse a lock right after its Escape; the next world click retries.
-  worldView.recapture();
+  worldView.interaction.recapture();
 });
 requireElement<HTMLButtonElement>("#game-menu-settings").addEventListener("click", () => {
   gameMenu.close();
@@ -1327,13 +1327,13 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   canvas.focus();
-  worldView.pointerDown(event);
+  worldView.interaction.pointerDown(event);
 });
-canvas.addEventListener("pointermove", (event) => worldView?.pointerMove(event));
+canvas.addEventListener("pointermove", (event) => worldView?.interaction.pointerMove(event));
 for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-  canvas.addEventListener(name, (event) => worldView?.pointerEnd(event));
+  canvas.addEventListener(name, (event) => worldView?.interaction.pointerEnd(event));
 }
-document.addEventListener("pointerlockchange", () => worldView?.pointerLockChanged());
+document.addEventListener("pointerlockchange", () => worldView?.interaction.pointerLockChanged());
 canvas.addEventListener("contextmenu", (event) => {
   if (session.active !== null) {
     event.preventDefault();
@@ -1344,7 +1344,7 @@ canvas.addEventListener("wheel", (event) => {
     return;
   }
   event.preventDefault();
-  worldView.wheel(event);
+  worldView.interaction.wheel(event);
 }, { passive: false });
 
 // A mouse click leaves focus on a HUD or panel button (or a panel moves it to its close button),
@@ -1361,12 +1361,12 @@ document.addEventListener("click", (event) => {
   }
 });
 window.addEventListener("blur", () => {
-  worldView?.cancelPointer();
+  worldView?.interaction.cancelPointer();
   input.resetTouch();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    worldView?.cancelPointer();
+    worldView?.interaction.cancelPointer();
     input.resetTouch();
   }
 });

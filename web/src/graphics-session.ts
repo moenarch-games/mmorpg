@@ -1,7 +1,8 @@
 import { NoGraphicsBackendError, type Attempt } from "@moritzbrantner/three-lighting/backend";
 import { backendFailureText, rendererPreference, startBackend, type RendererPreference } from "./render-backend";
 import { GpuWorld, type GpuWorldReport, type GpuWorldState } from "./world/gpu-world";
-import type { WorldInput, WorldView } from "./world/world-view";
+import type { WorldInput } from "./world/world-interaction";
+import type { WorldView } from "./world/world-view";
 import type { ZoneWorld } from "./world/world-source";
 
 /** What the session asks of the page it runs in. */
