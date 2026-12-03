@@ -32,22 +32,26 @@ pub const DUMMIES: [Dummy; 3] = [
     },
 ];
 
+/// The authored region and bodies admitted to private combat practice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Yard {
+    pub min: [i32; 3],
+    pub max: [i32; 3],
+    pub targets: [CreatureId; 3],
+}
+
 /// The yard between the keep and the north gate road, in centimetres.
-pub const fn within_yard([x, y, z]: [i32; 3]) -> bool {
-    x >= -735 && x <= -230 && z >= -245 && z <= 655 && y >= 0 && y <= 550
-}
+pub const OUTPOST_YARD: Yard = Yard {
+    min: [-735, 0, -245],
+    max: [-230, 550, 655],
+    targets: [DUMMIES[0].id, DUMMIES[1].id, DUMMIES[2].id],
+};
 
-fn yard_dummy(content: &crate::ZoneContent, id: CreatureId) -> bool {
-    content
-        .creature_spawn(id)
-        .and_then(|spawn| content.creature_template(spawn.template))
-        .is_some_and(|template| template.prop() == Some(crate::PropKind::TrainingDummy))
-}
-
-/// The content includes the permanent Outpost practice yard.
-#[must_use]
-pub fn has_yard(content: &crate::ZoneContent) -> bool {
-    DUMMIES.iter().all(|dummy| yard_dummy(content, dummy.id))
+impl Yard {
+    #[must_use]
+    pub fn contains(self, point: [i32; 3]) -> bool {
+        (0..3).all(|axis| (self.min[axis]..=self.max[axis]).contains(&point[axis]))
+    }
 }
 
 impl ZoneSimulation {
@@ -55,18 +59,18 @@ impl ZoneSimulation {
         let EntityRef::Creature(id) = unit else {
             return false;
         };
-        if !(905..=907).contains(&id.get()) {
-            return false;
-        }
-        yard_dummy(&self.content, id)
+        self.content
+            .training_yard()
+            .is_some_and(|yard| yard.targets.contains(&id))
     }
 
     /// The authority checks the character and the zone's content, including on hosted joins.
     #[must_use]
     pub fn in_training_yard(&self, player: PlayerId) -> bool {
-        self.player_position(player)
-            .is_ok_and(|at| within_yard([at.x, at.y, at.z]))
-            && self.is_training_dummy(EntityRef::Creature(DUMMIES[1].id))
+        self.content.training_yard().is_some_and(|yard| {
+            self.player_position(player)
+                .is_ok_and(|at| yard.contains([at.x, at.y, at.z]))
+        })
     }
 }
 
@@ -537,18 +541,19 @@ impl Range {
         snapshot: &crate::ZoneSnapshot,
         content: std::sync::Arc<crate::ZoneContent>,
     ) -> Result<Self, crate::ZoneError> {
-        if snapshot.viewer.training.is_none()
-            || content.revision() != snapshot.content_revision
-            || !has_yard(&content)
-        {
+        if snapshot.viewer.training.is_none() || content.revision() != snapshot.content_revision {
             return Err(crate::ZoneError::new(
                 "practice requires an admitted yard projection",
             ));
         }
+        let targets = content
+            .training_yard()
+            .ok_or_else(|| crate::ZoneError::new("practice yard is missing from zone content"))?
+            .targets;
         let player = snapshot.viewer_id;
         let mut zone = ZoneSimulation::without_creatures_in(snapshot.zone_id, content, 0, true)?;
-        for dummy in DUMMIES {
-            zone.spawn_creature(dummy.id)?;
+        for target in targets {
+            zone.spawn_creature(target)?;
         }
         zone.add_player(player)?;
         zone.tick = snapshot.tick;

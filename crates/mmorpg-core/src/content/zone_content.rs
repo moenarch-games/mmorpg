@@ -56,6 +56,7 @@ pub struct ZoneContent {
     /// afterwards, so every `with_*` refreshes the revision without rehashing the terrain (#1008).
     simulation_fingerprint: u64,
     character_persistence: CharacterPersistence,
+    training_yard: Option<crate::training::Yard>,
     player_combat: PlayerCombatPolicy,
     /// Timed swings and clashes (#679); `None` resolves strikes at once.
     timed_combat: Option<crate::TimedCombat>,
@@ -263,6 +264,7 @@ impl ZoneContent {
             fingerprint: 0,
             simulation_fingerprint: 0,
             character_persistence: CharacterPersistence::Durable,
+            training_yard: None,
             player_combat: PlayerCombatPolicy::Safe,
             timed_combat: None,
             hit_rewind: None,
@@ -348,6 +350,7 @@ impl ZoneContent {
             fingerprint: 0,
             simulation_fingerprint: 0,
             character_persistence: CharacterPersistence::Durable,
+            training_yard: None,
             player_combat: PlayerCombatPolicy::Safe,
             timed_combat: None,
             hit_rewind: None,
@@ -2010,7 +2013,52 @@ impl ZoneContent {
         hash.finish()
     }
 
+    pub(crate) fn with_training_yard(
+        mut self,
+        yard: crate::training::Yard,
+    ) -> Result<Self, ZoneError> {
+        if yard.min.iter().zip(yard.max).any(|(&min, max)| min >= max)
+            || yard.targets.windows(2).any(|ids| ids[0] >= ids[1])
+            || yard.targets.iter().any(|&id| {
+                self.creature_entry(id).is_none_or(|(spawn, template)| {
+                    let [x, z] = spawn.position;
+                    template.prop() != Some(crate::PropKind::TrainingDummy)
+                        || !yard.contains([x, self.definition.ground_at(x, z), z])
+                })
+            })
+        {
+            return Err(ZoneError::new(
+                "training yard must contain its three stationary dummy spawns",
+            ));
+        }
+        self.training_yard = Some(yard);
+        self.fingerprint = self.compute_fingerprint();
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn training_yard(&self) -> Option<crate::training::Yard> {
+        self.training_yard
+    }
+
     fn compute_fingerprint(&self) -> u64 {
+        let fingerprint = self.compute_rewind_fingerprint();
+        let Some(yard) = self.training_yard else {
+            return fingerprint;
+        };
+        let mut hash = Fnv1a::new();
+        hash.bytes(b"mmorpg.zone-content/private-training-yard-v1");
+        hash.u64(fingerprint);
+        for bound in yard.min.into_iter().chain(yard.max) {
+            hash.i32(bound);
+        }
+        for target in yard.targets {
+            hash.u32(target.get());
+        }
+        hash.finish()
+    }
+
+    fn compute_rewind_fingerprint(&self) -> u64 {
         let fingerprint = self.compute_rare_fingerprint();
         let Some(rewind) = self.hit_rewind else {
             return fingerprint;

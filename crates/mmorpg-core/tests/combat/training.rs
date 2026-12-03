@@ -63,7 +63,7 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
             .feet(u16::try_from(slot).unwrap())
             .unwrap();
         assert!(
-            !mmorpg_core::training::within_yard(feet),
+            !mmorpg_core::training::OUTPOST_YARD.contains(feet),
             "spawn slot {slot}"
         );
     }

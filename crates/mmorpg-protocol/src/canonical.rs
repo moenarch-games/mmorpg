@@ -825,9 +825,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let flags = read_u8(payload, offset)?;
         let [jump_pending, has_training] = if matches!(
             layout,
-            crate::upgrade::Layout::Current
-                | crate::upgrade::Layout::PreLocalTraining
-                | crate::upgrade::Layout::PreApprenticeship
+            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreApprenticeship
         ) {
             crate::wire::read_flags(flags)?
         } else {
@@ -1230,10 +1228,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         }
         let mut quests =
             crate::quest::decode_log(payload, offset, crate::quest::QuestIdWidth::Word, true)?;
-        quests.taught = if matches!(
-            layout,
-            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreLocalTraining
-        ) {
+        quests.taught = if layout == crate::upgrade::Layout::Current {
             crate::quest::decode_taught(payload, offset)?
         } else {
             class.map_or_else(Default::default, |choice| {
@@ -1249,7 +1244,6 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreLocalTraining
             | crate::upgrade::Layout::PreApprenticeship
             | crate::upgrade::Layout::PreTraining => {
                 crate::character::decode_appearance(payload, offset)?
@@ -1276,7 +1270,6 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
-            | crate::upgrade::Layout::PreLocalTraining
             | crate::upgrade::Layout::PreApprenticeship
             | crate::upgrade::Layout::PreTraining
             | crate::upgrade::Layout::PreFaceDetail => crate::wire::decode_rares(payload, offset)?,
@@ -3235,10 +3228,7 @@ fn decode_forced(
                 0 => None,
                 id => Some(mmorpg_core::AbilityId::new(id)),
             };
-            let patrol = if matches!(
-                layout,
-                crate::upgrade::Layout::Current | crate::upgrade::Layout::PreLocalTraining
-            ) {
+            let patrol = if layout == crate::upgrade::Layout::Current {
                 match crate::wire::read_u8(payload, offset)? {
                     0 => None,
                     1 => Some(mmorpg_core::PatrolImpact::Approach {

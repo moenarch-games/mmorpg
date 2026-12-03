@@ -217,7 +217,7 @@ impl Practice {
             self.reset();
             let content = mmorpg_core::content_for_zone(snapshot.zone_id);
             self.yard_content = content.revision() == snapshot.content_revision
-                && mmorpg_core::training::has_yard(&content);
+                && content.training_yard().is_some();
         }
         if self
             .latest_tick
@@ -265,7 +265,7 @@ impl Practice {
                 | C::UseAbility {
                     target: Some(target),
                     ..
-                } => dummy_target(target),
+                } => self.yard_content && dummy_target(target),
                 _ => false,
             });
         };

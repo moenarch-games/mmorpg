@@ -2577,7 +2577,8 @@ fn content_with_spawns(
                     .collect(),
             )?
             .with_depths_threshold(cave::depths_threshold())
-            .with_gather_nodes(ore::veins())?,
+            .with_gather_nodes(ore::veins())?
+            .with_training_yard(crate::training::OUTPOST_YARD)?,
     ))
 }
 

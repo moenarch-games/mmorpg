@@ -14,7 +14,7 @@ use mmorpg_game_server::{
     world_upgrade::{CheckpointIdentity, convert_boundary},
 };
 
-/// Every earlier layout's fixture (`mmorpg_protocol::PREVIOUS_LAYOUTS`), newest first.
+/// Stopped-world fixtures for previous content and layout boundaries, newest first.
 const FIXTURES: [&str; 7] = [
     "greyhaven-038785",
     "greyhaven-c76b3f",
@@ -122,14 +122,27 @@ fn an_earlier_releases_stopped_world_upgrades_to_this_release() {
 fn upgrades(name: &str) {
     let (reference, image) = saved_world_of(name);
     let identity = identity(&reference);
-    // A real cross-protocol upgrade: this release cannot serve the saved checkpoint as it is.
-    assert_ne!(identity.protocol_id, mmorpg_protocol::PROTOCOL_ID);
+    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
     assert!(mmorpg_protocol::reads_canonical_layout(
         identity.protocol_id
     ));
-    assert!(mmorpg_protocol::decode_canonical_snapshot(&baseline(&image)).is_err());
-
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    if identity.protocol_id == mmorpg_protocol::PROTOCOL_ID {
+        assert_ne!(identity.content_revision, content.revision());
+        let (_, previous) = saved_world_of(name);
+        let refused = MatchRuntime::restore_from_recovery(
+            ZoneGameServerAdapter::with_content(mmorpg_core::GREYHAVEN_ZONE, Arc::clone(&content))
+                .unwrap(),
+            previous,
+        )
+        .err()
+        .expect("old Greyhaven content must use the stopped-world upgrade");
+        assert!(
+            refused.to_string().contains("content identity"),
+            "{refused}"
+        );
+    } else {
+        assert!(mmorpg_protocol::decode_canonical_snapshot(&baseline(&image)).is_err());
+    }
     let next_player = image.sessions.next_player_id;
     let (converted, carried) = convert_boundary(image, identity, &content).unwrap();
     assert_eq!(converted.current_tick, identity.tick);

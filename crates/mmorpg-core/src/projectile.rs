@@ -596,10 +596,9 @@ impl ZoneSimulation {
             let segment = projectile.velocity;
             let practice = matches!(projectile.owner, EntityRef::Player(id) if self.practising(id));
             if practice
-                && !crate::training::within_yard(crate::physics::to_units(add(
-                    projectile.position,
-                    segment,
-                )))
+                && self.content.training_yard().is_some_and(|yard| {
+                    !yard.contains(crate::physics::to_units(add(projectile.position, segment)))
+                })
             {
                 self.projectiles.remove(&id);
                 continue;
