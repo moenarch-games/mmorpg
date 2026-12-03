@@ -46,7 +46,7 @@ export class WorldPicking {
     units: readonly RendererSceneNode[],
     instanceBatches: readonly RendererInstanceBatch[] = [],
     models: readonly { entity: EntityRef; object: THREE.Object3D }[] = [],
-    buildings: readonly { door: number | null; object: THREE.Object3D }[] = [],
+    buildings: readonly { door: number | null; object: THREE.Object3D; trainingTarget?(hit: THREE.Intersection): number | undefined }[] = [],
     attackablePlayers: ReadonlySet<number> = NO_ATTACKABLE_PLAYERS,
     viewport?: PickViewport,
   ): Picked | null {
@@ -103,14 +103,17 @@ export class WorldPicking {
       }
     }
     // Imported buildings occlude like scenery; their door leaf is itself a target.
-    for (const { door, object } of buildings) {
+    for (const { door, object, trainingTarget } of buildings) {
       if (viewport && door !== null && object.visible) {
         this.#addProxy(proxies, { kind: "door", id: door }, new THREE.Box3().setFromObject(object));
       }
       for (const hit of this.#raycaster.intersectObject(object, true)) {
         if (hit.distance < this.#raycaster.far) {
           this.#raycaster.far = hit.distance;
-          target = door === null ? null : { kind: "door", id: door };
+          const dummy = trainingTarget?.(hit);
+          target = dummy === undefined
+            ? door === null ? null : { kind: "door", id: door }
+            : { kind: "creature", id: dummy };
         }
       }
     }

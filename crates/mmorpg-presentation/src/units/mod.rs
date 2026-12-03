@@ -29,6 +29,7 @@ pub mod strike_aim;
 pub mod sway;
 pub mod swim;
 pub mod sword;
+mod training_guides;
 pub mod traps;
 pub mod traversal;
 
@@ -329,6 +330,7 @@ pub struct UnitPresenter {
     /// The projection tick each bursting flask or bomb (#290) was first seen bursting.
     bursts: BTreeMap<u16, u64>,
     effects: effects::Effects,
+    training_guides: training_guides::Guides,
     /// The pooled strike and spell effects (#894).
     kit_effects: kit_effects::KitEffects,
     durations: BTreeMap<(Kind, String), f32>,
@@ -421,6 +423,7 @@ impl UnitPresenter {
             deaths: BTreeMap::new(),
             bursts: BTreeMap::new(),
             effects: effects::Effects::default(),
+            training_guides: training_guides::Guides::default(),
             kit_effects: kit_effects::KitEffects::default(),
             durations: BTreeMap::new(),
             motions: BTreeMap::new(),
@@ -491,6 +494,10 @@ impl UnitPresenter {
     /// presented model, so a gross mismatch between the two is visible. Presentation only.
     pub fn set_body_overlay(&mut self, shown: bool) {
         self.bodies = shown;
+    }
+
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.training_guides.set_shown(shown);
     }
 
     /// Whether the body overlay is shown.
@@ -629,6 +636,7 @@ impl UnitPresenter {
         self.calm.clear();
         self.bursts.clear();
         self.effects.clear();
+        self.training_guides.clear();
         self.kit_effects.clear();
         self.doors.clear();
         self.copper = None;
@@ -2519,6 +2527,8 @@ impl UnitPresenter {
                 .extend(self.kit_effects.frame(seconds, &anchors, reduced));
         }
         self.projectiles(&mut out.draws, &mut out.effects, snapshot, seconds);
+        self.training_guides
+            .append(snapshot, &self.content, &mut out.draws);
         self.platforms(&mut out, snapshot);
         let viewer = input
             .units

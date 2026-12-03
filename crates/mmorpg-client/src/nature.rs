@@ -282,6 +282,7 @@ struct LevelSource {
     files: Files,
     source: Option<usize>,
     node: Option<usize>,
+    training_part: bool,
 }
 
 struct Catalog {
@@ -316,6 +317,8 @@ fn catalog() -> &'static Catalog {
                             files: source.files(),
                             source: Some(index),
                             node: None,
+                            training_part: entry
+                                == mmorpg_presentation::settlement_props::SCARECROW,
                         });
                     }
                 }
@@ -328,6 +331,7 @@ fn catalog() -> &'static Catalog {
                 files,
                 source: None,
                 node: None,
+                training_part: false,
             }]
         }));
         let mut first_mover = vec![None; levels.len()];
@@ -341,6 +345,7 @@ fn catalog() -> &'static Catalog {
                         files: level.files,
                         source: level.source,
                         node: Some(node),
+                        training_part: level.training_part,
                     }]);
                 }
             }
@@ -351,6 +356,10 @@ fn catalog() -> &'static Catalog {
             first_mover,
         }
     })
+}
+
+pub(crate) fn is_training_part(entry: usize, level: usize) -> bool {
+    catalog().levels[entry][level].training_part
 }
 
 pub(crate) fn level_count(entry: usize) -> usize {

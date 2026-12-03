@@ -158,6 +158,7 @@ export type SceneryContent = StaticSceneContent & {
    */
   kitEntries(kit: string): string[];
   kitKeys(kit: string): string[];
+  settlementTrainingTargets(): Uint32Array;
   kitModels(kit: string): Float32Array;
   kitWear(kit: string): Float32Array;
   KitLods: new (kit: string, descriptor: string) => KitLodsHandle;
@@ -240,7 +241,7 @@ export type SceneryProvider = {
   /** The Outpost kit buildings' entries and placed modules (#420), column-major matrices in metres. */
   readonly outpost: { entries: readonly string[]; placements: readonly { key: string; matrix: Float32Array; wear?: number; cottage?: number }[] };
   /** The market square's settlement-prop entries and placed props (#421), column-major matrices in metres. */
-  readonly settlement: { entries: readonly string[]; placements: readonly { key: string; matrix: Float32Array }[] };
+  readonly settlement: { entries: readonly string[]; placements: readonly { key: string; matrix: Float32Array; trainingTarget?: number }[] };
   /** A composition kit drawn over the zone's graybox (the Battle Royale fortress kit, #591), if the zone has one. */
   readonly fortress: CompositionKitSource | null;
   /** Greyhaven's trees, rocks and bushes from the `greyhaven-nature` bundle (#49). */
@@ -664,7 +665,14 @@ export function createSceneryProvider(content: SceneryContent, exported?: Scener
         placements: kitPlacements(content, "outpost").map((placement, index) => ({ ...placement, wear: wear[index] ?? 0, ...(cottage.has(index) ? { cottage: cottage.get(index)! } : {}) })),
       };
     })(),
-    settlement: { entries: content.kitEntries("settlement"), placements: kitPlacements(content, "settlement") },
+    settlement: (() => {
+      const targets = content.settlementTrainingTargets();
+      const placements = kitPlacements(content, "settlement").map((placement, index) => {
+        const trainingTarget = targets[index];
+        return trainingTarget ? { ...placement, trainingTarget } : placement;
+      });
+      return { entries: content.kitEntries("settlement"), placements };
+    })(),
     fortress: null,
     nature: placedKit(content, "nature"),
     climbing: placedKit(content, "climbing"),

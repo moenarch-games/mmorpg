@@ -2,12 +2,8 @@ import type { ProjectionView } from "../replication";
 import type { TrainingControl } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../wasm";
 
-type Lines = ReturnType<typeof wasm.trainingGeometry>;
-type Project = (point: number[]) => readonly [number, number] | null;
-
 export class TrainingPanel {
   readonly #root = document.createElement("aside");
-  readonly #overlay = document.createElement("canvas");
   readonly #controls = new Map<TrainingControl, HTMLButtonElement>();
   readonly #values = new Map<string, HTMLElement>();
   readonly #log = document.createElement("div");
@@ -15,9 +11,8 @@ export class TrainingPanel {
   readonly #compact = document.createElement("span");
   readonly #body = document.createElement("div");
   #projection: ProjectionView | null = null;
-  #lines: Lines | null = null;
 
-  constructor(parent: HTMLElement, send: (control: TrainingControl) => void) {
+  constructor(parent: HTMLElement, send: (control: TrainingControl) => void, private readonly showGeometry: (shown: boolean) => void) {
     this.#root.className = "training-panel";
     this.#root.setAttribute("aria-label", "Training");
     this.#root.hidden = true;
@@ -61,7 +56,7 @@ export class TrainingPanel {
     const label = document.createElement("label");
     label.append(this.#toggle, " Show hitboxes and hurtboxes");
     controls.append(label);
-    this.#toggle.addEventListener("change", () => { this.#projection = null; });
+    this.#toggle.addEventListener("change", () => this.showGeometry(this.#toggle.checked));
     const button = (control: TrainingControl, text: string) => {
       const node = document.createElement("button");
       node.type = "button";
@@ -75,20 +70,16 @@ export class TrainingPanel {
     button("reset-cooldowns", "Reset cooldowns");
     button("clear-stats", "Clear statistics");
     row(section("Target"), "Selected", "target");
-    this.#overlay.className = "training-geometry";
-    this.#overlay.hidden = true;
-    this.#overlay.setAttribute("aria-hidden", "true");
-    parent.append(this.#overlay, this.#root);
+    parent.append(this.#root);
   }
 
-  update(projection: ProjectionView | null, project: Project): void {
+  update(projection: ProjectionView | null): void {
     if (!projection?.viewer.training) {
       if (!this.#root.hidden) {
         this.#root.hidden = true;
-        this.#overlay.hidden = true;
         this.#toggle.checked = false;
+        this.showGeometry(false);
         this.#projection = null;
-        this.#lines = null;
       }
       return;
     }
@@ -111,26 +102,6 @@ export class TrainingPanel {
           node.textContent = `${control === "reset-resource" ? "Reset" : "Refill"} ${view.resource || "resource"}`;
         }
       }
-      this.#lines = this.#toggle.checked ? wasm.trainingGeometry(projection) : null;
-    }
-    this.#overlay.hidden = !this.#lines;
-    if (!this.#lines) { return; }
-    const canvas = this.#overlay;
-    if (canvas.width !== window.innerWidth) { canvas.width = window.innerWidth; }
-    if (canvas.height !== window.innerHeight) { canvas.height = window.innerHeight; }
-    const context = canvas.getContext("2d");
-    if (!context) { return; }
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.lineWidth = 2;
-    for (const [lines, color] of [[this.#lines.targets, "#67ea92"], [this.#lines.selected, "#ffd75e"], [this.#lines.strikes, "#ff906b"]] as const) {
-      context.strokeStyle = color;
-      context.beginPath();
-      for (const [a,b] of lines) {
-        if (!a || !b) { continue; }
-        const start = project(a), end = project(b);
-        if (start && end) { context.moveTo(...start); context.lineTo(...end); }
-      }
-      context.stroke();
     }
   }
 }

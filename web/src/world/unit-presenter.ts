@@ -22,6 +22,7 @@ export type UnitPresenterHandle = {
   residentsReady(): void;
   setBlend(lowerSeconds: number, upperSeconds: number, lowerWeight: number, upperWeight: number): void;
   setBodyOverlay(shown: boolean): void;
+  setTrainingGeometry(shown: boolean): void;
   setInteraction(lootWindow: boolean, npc: number | undefined): void;
   setKitPlatforms(platforms: Uint32Array): void;
   setEffectKits(drawn: boolean): void;
@@ -376,6 +377,10 @@ export class SharedUnits {
   /** Shows or hides the development body overlay (#39): each unit's authoritative body over its model. */
   setBodyOverlay(shown: boolean): void {
     this.#handle.setBodyOverlay(shown);
+  }
+
+  setTrainingGeometry(shown: boolean): void {
+    this.#handle.setTrainingGeometry(shown);
   }
 
   /** What the page's windows are open toward this frame (#619): the viewer's loot kneel and the NPC it talks to. */
