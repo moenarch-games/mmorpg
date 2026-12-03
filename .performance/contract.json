@@ -36,6 +36,22 @@
   ],
   "operations": [
     {
+      "id": "combat-mark-frame",
+      "description": "Place contacts on authored blade samples, and render the bounded local mark and fragment pool after repeated melee hits.",
+      "dimensions": { "hits": { "description": "confirmed weapon contacts before the frame" } },
+      "scalePoints": [{ "hits": 1 }, { "hits": 32 }, { "hits": 128 }],
+      "metrics": [
+        { "name": "box_samples", "unit": "samples", "signal": "operation-count", "budget": { "max": 3584 } },
+        { "name": "surface_queries", "unit": "queries", "signal": "operation-count", "budget": { "max": 192 } },
+        { "name": "static_candidates_indexed", "unit": "records", "signal": "operation-count", "budget": { "max": 16384 } },
+        { "name": "static_bodies_built", "unit": "bodies", "signal": "operation-count", "budget": { "max": 128 } },
+        { "name": "terrain_samples_built", "unit": "samples", "signal": "operation-count", "budget": { "max": 256 } },
+        { "name": "warm_static_bodies_built", "unit": "bodies", "signal": "operation-count", "budget": { "max": 0 } },
+        { "name": "marks_visited", "unit": "marks", "signal": "operation-count", "budget": { "max": 32 } },
+        { "name": "draws", "unit": "draws", "signal": "operation-count", "budget": { "max": 160 } }
+      ]
+    },
+    {
       "id": "draw-training-guides",
       "description": "Draw the visible training guides before and during a basic strike, reusing unchanged projection geometry across frames.",
       "dimensions": { "frames": { "description": "rendered frames split between the standing and winding projections" } },

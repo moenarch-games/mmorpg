@@ -71,6 +71,8 @@
           "crates/mmorpg-core/tests/combat/**",
           "crates/mmorpg-presentation/src/units/imported/**",
           "crates/mmorpg-presentation/src/units/contact.rs",
+          "crates/mmorpg-presentation/src/units/combat_marks.rs",
+          "crates/mmorpg-presentation/src/units/combat_marks/**",
           "crates/mmorpg-presentation/src/units/effects.rs",
           "crates/mmorpg-client-model/src/impact.rs",
           "crates/mmorpg-client-model/src/hud.rs",

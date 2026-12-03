@@ -11,6 +11,8 @@ pub mod appearance;
 pub mod breakables;
 pub mod cart;
 pub mod chores;
+mod combat_marks;
+pub use combat_marks::Work as CombatMarkWork;
 pub mod contact;
 pub mod creator;
 pub mod creatures;
@@ -331,6 +333,8 @@ pub struct UnitPresenter {
     bursts: BTreeMap<u16, u64>,
     effects: effects::Effects,
     training_guides: training_guides::Guides,
+    combat_marks: combat_marks::Marks,
+    draws_combat_marks: bool,
     /// The pooled strike and spell effects (#894).
     kit_effects: kit_effects::KitEffects,
     durations: BTreeMap<(Kind, String), f32>,
@@ -424,6 +428,8 @@ impl UnitPresenter {
             bursts: BTreeMap::new(),
             effects: effects::Effects::default(),
             training_guides: training_guides::Guides::default(),
+            combat_marks: combat_marks::Marks::default(),
+            draws_combat_marks: true,
             kit_effects: kit_effects::KitEffects::default(),
             durations: BTreeMap::new(),
             motions: BTreeMap::new(),
@@ -637,6 +643,7 @@ impl UnitPresenter {
         self.bursts.clear();
         self.effects.clear();
         self.training_guides.clear();
+        self.combat_marks = combat_marks::Marks::default();
         self.kit_effects.clear();
         self.doors.clear();
         self.copper = None;
@@ -657,6 +664,26 @@ impl UnitPresenter {
         self.structures =
             crate::structures::Structures::on_scenery(self.content.pieces(), &self.scenery);
         self.summoned = crate::summoned::Summoned::default();
+    }
+
+    /// The WebGPU page's layout-only presenter leaves contact geometry to the renderer.
+    pub fn set_combat_marks(&mut self, drawn: bool) {
+        if self.draws_combat_marks && !drawn {
+            self.combat_marks = combat_marks::Marks::default();
+        }
+        self.draws_combat_marks = drawn;
+    }
+
+    #[must_use]
+    pub const fn combat_mark_work(&self) -> CombatMarkWork {
+        self.combat_marks.work
+    }
+
+    /// This projection already has surface-specific contact feedback for the viewer's blow.
+    #[must_use]
+    pub fn has_material_contact(&self, source: EntityRef, target: EntityRef) -> bool {
+        source == EntityRef::Player(self.player_id)
+            && self.combat_marks.confirmed.contains(&Some(target))
     }
 
     /// Observes a newly received projection; spell visuals start from its events.
@@ -688,16 +715,26 @@ impl UnitPresenter {
                 )
             })
             .collect();
-        self.effects.push(snapshot, seconds, &anchors);
-        let scenery = &self.scenery;
-        self.kit_effects
-            .push(snapshot, seconds, &anchors, |position| {
-                rendered_on(scenery, position)
-            });
         // The sheet comes only on change ticks; it holds until the next one.
         if let Some(equipment) = snapshot.equipment {
             self.equipment = Some(equipment);
         }
+        if self.draws_combat_marks {
+            self.combat_marks.observe(
+                snapshot,
+                &self.content,
+                &self.scenery,
+                self.equipment,
+                seconds,
+            );
+        }
+        let contacts = &self.combat_marks.confirmed;
+        self.effects.push(snapshot, seconds, &anchors, contacts);
+        let scenery = &self.scenery;
+        self.kit_effects
+            .push(snapshot, seconds, &anchors, contacts, |position| {
+                rendered_on(scenery, position)
+            });
         // Accepted strikes start their clips (Atlas 6.6.45): the event, never a clip, is the
         // attack. Every received projection is read, so a frame spanning several ticks keeps them.
         self.social(snapshot, seconds);
@@ -2591,6 +2628,29 @@ impl UnitPresenter {
                 travelled,
             ));
         }
+        self.combat_marks.draw(
+            &mut self.resources,
+            |target| {
+                let anchor = anchors.get(&target)?;
+                let recoil = self
+                    .recoils
+                    .get(&target)
+                    .filter(|_| !reduced)
+                    .map_or([0.; 3], |hit| hit.recoil(seconds));
+                Some(Frame {
+                    p: [
+                        anchor.feet[0] + recoil[0],
+                        anchor.centre + recoil[1],
+                        anchor.feet[2] + recoil[2],
+                    ],
+                    q: qa(1, anchor.yaw),
+                })
+            },
+            eye,
+            seconds,
+            reduced,
+            &mut out.draws,
+        );
         self.resources.retire_unused();
         out.kick = self.settle_kick(seconds, reduced);
         out

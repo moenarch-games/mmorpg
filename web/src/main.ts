@@ -5,7 +5,7 @@ import { enableFrameProfile, profileBegin, profileEnd, profiling } from "./world
 import { GpuFrameTimer, RenderScaleController, effectiveScale } from "./world/render-scale";
 import type * as THREE from "three";
 import type { GreyhavenLighting } from "./world/lighting";
-import { completeProjection, standInView, type ProjectionView, type ZoneSnapshot } from "./replication";
+import { completeProjection, ProjectionDecoder, standInView, type ProjectionView, type ZoneSnapshot } from "./replication";
 import type { GpuWorld } from "./world/gpu-world";
 import {
   type ThreeSceneRenderer,
@@ -566,6 +566,7 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     // The complete projection a page view stands for, and the page view of a complete fixture projection (#1084).
     complete: (view: ProjectionView | ZoneSnapshot | null) => (view ? completeProjection(view) : null),
     pageView: (snapshot: ZoneSnapshot) => standInView(snapshot),
+    projectionReplay: () => new ProjectionDecoder(),
     // Which backend draws, why, and the WebGPU world's counters (#1382); `loseGraphicsDevice` loses its device.
     graphics: () => graphics?.report(),
     loseGraphicsDevice: () => graphics?.loseDevice(),

@@ -28,6 +28,7 @@ export type UnitPresenterHandle = {
   setEffectKits(drawn: boolean): void;
   setChannelOrigins(origins: Float64Array): void;
   /** Observes the session's projection `id` from its store (#1009); false once the store no longer retains it. */
+  setCombatMarks(drawn: boolean): void;
   push(store: IngestedProjection["store"], id: number, seconds: number): boolean;
   pushAfterPrediction?(store: IngestedProjection["store"], id: number, seconds: number, events: Float64Array): void;
   predictCombat?(values: Float64Array, seconds: number): void;
@@ -300,6 +301,7 @@ export function appearanceCode(look: Pick<ViewerLook, "classId" | "sex">): numbe
 
 export class SharedUnits {
   readonly #handle: UnitPresenterHandle;
+  #combatMarks = true;
   /** The strings the presenter interned, by index (#1057), and what each names once derived. */
   #strings: string[] = [];
   #nodeNames: (string | undefined)[] = [];
@@ -409,6 +411,13 @@ export class SharedUnits {
   }
 
   /** Observes a projection a session ingested (#1009), decoded once in its store. */
+  setCombatMarks(drawn: boolean): void {
+    if (this.#combatMarks !== drawn) {
+      this.#handle.setCombatMarks(drawn);
+      this.#combatMarks = drawn;
+    }
+  }
+
   predictCombat(values: Float64Array, seconds: number): void { this.#handle.predictCombat?.(values, seconds); }
 
   push(projection: IngestedProjection, seconds: number, events?: Float64Array): boolean {

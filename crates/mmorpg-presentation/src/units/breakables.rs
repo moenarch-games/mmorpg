@@ -91,6 +91,10 @@ fn boulder(resources: &mut Resources, id: &str, centre: Frame, radius: f64) -> V
     draws
 }
 
+pub(super) const ROUNDEL_HEIGHT: f64 = 0.63;
+pub(super) const ROUNDEL_RADIUS: f64 = 0.113;
+pub(super) const ROUNDEL_FACE: f64 = 0.168;
+
 /// The dressed scarecrow is a settlement-kit placement in the world. The standing unit
 /// carries its target roundel and, on the guarded target, plate over its hat, chest and arms.
 pub fn training_target(
@@ -165,9 +169,9 @@ pub fn training_target(
         }
     }
     for (name, radius, depth, colour) in [
-        ("roundel", 0.113, 0.152, 0xd7b77d),
+        ("roundel", ROUNDEL_RADIUS, 0.152, 0xd7b77d),
         ("ring", 0.082, 0.157, 0x9e422e),
-        ("bullseye", 0.044, 0.162, 0xe2c893),
+        ("bullseye", 0.044, ROUNDEL_FACE - 0.006, 0xe2c893),
     ] {
         draws.push(resources.primitive(
             format!("{id}-{name}"),
@@ -175,7 +179,7 @@ pub fn training_target(
             colour,
             child(
                 root,
-                [0., h * 0.63, h * depth],
+                [0., h * ROUNDEL_HEIGHT, h * depth],
                 qa(0, std::f64::consts::FRAC_PI_2),
             ),
         ));

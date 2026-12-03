@@ -471,7 +471,13 @@ impl Effects {
     }
 
     /// Consumes one received projection; identities never share animation state.
-    pub fn push(&mut self, s: &ZoneSnapshot, now: f64, anchors: &BTreeMap<EntityRef, Anchor>) {
+    pub fn push(
+        &mut self,
+        s: &ZoneSnapshot,
+        now: f64,
+        anchors: &BTreeMap<EntityRef, Anchor>,
+        material_contacts: &[Option<EntityRef>],
+    ) {
         let session = (s.zone_id.get(), s.viewer_id, s.content_revision);
         if self.session != Some(session) || self.last_tick.is_some_and(|tick| s.tick < tick) {
             self.clear();
@@ -479,12 +485,18 @@ impl Effects {
         }
         if self.last_tick != Some(s.tick) {
             self.last_tick = Some(s.tick);
-            self.spawn(s, now, anchors);
+            self.spawn(s, now, anchors, material_contacts);
         }
         self.sync(s, now, anchors);
     }
 
-    fn spawn(&mut self, s: &ZoneSnapshot, now: f64, anchors: &BTreeMap<EntityRef, Anchor>) {
+    fn spawn(
+        &mut self,
+        s: &ZoneSnapshot,
+        now: f64,
+        anchors: &BTreeMap<EntityRef, Anchor>,
+        material_contacts: &[Option<EntityRef>],
+    ) {
         let visible: BTreeSet<_> = s.entities.iter().map(|e| e.entity()).collect();
         self.dead = s
             .entities
@@ -698,7 +710,10 @@ impl Effects {
                     target,
                     amount,
                     critical,
-                } if amount > 0 => {
+                } if amount > 0
+                    && (source != EntityRef::Player(s.viewer_id)
+                        || !material_contacts.contains(&Some(target))) =>
+                {
                     self.add(
                         Visual::Impact { critical },
                         0,

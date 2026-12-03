@@ -2993,6 +2993,79 @@ mod tests {
         });
     }
 
+    /// Replays the combat-mark acceptance recordings through the native world renderer.
+    #[test]
+    #[ignore = "requires a GPU and MMORPG_COMBAT_MARK_RECORDINGS"]
+    fn combat_mark_shots() {
+        let directory = std::path::PathBuf::from(
+            std::env::var_os("MMORPG_COMBAT_MARK_RECORDINGS").expect("combat mark recordings"),
+        );
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            for case in std::fs::read_dir(directory).unwrap() {
+                let case = case.unwrap().path();
+                let mut files: Vec<_> = std::fs::read_dir(&case)
+                    .unwrap()
+                    .map(|file| file.unwrap().path())
+                    .filter(|file| file.extension().is_some_and(|ext| ext == "bin"))
+                    .collect();
+                files.sort();
+                let camera: std::collections::BTreeMap<String, [f32; 3]> =
+                    serde_json::from_slice(&std::fs::read(case.join("camera.json")).unwrap())
+                        .unwrap();
+                let view = CameraView {
+                    eye: camera["eye"],
+                    target: camera["target"],
+                    field_of_view_degrees: 45.0,
+                };
+                let base = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), base).unwrap();
+                let mut at = base;
+                for (index, file) in files.into_iter().enumerate() {
+                    let projection =
+                        mmorpg_protocol::decode_complete_snapshot(&std::fs::read(file).unwrap())
+                            .unwrap();
+                    at = base + Duration::from_secs_f64(index as f64 / 60.);
+                    presentation.push(projection, at).unwrap();
+                    let _ = presentation.frame(&world, at, view);
+                }
+                let size = [960, 720];
+                let impact = presentation.frame(&world, at, view);
+                assert_eq!(
+                    impact
+                        .draws
+                        .iter()
+                        .any(|draw| draw.id.starts_with("fx-combat-mark-")),
+                    !case.ends_with("miss"),
+                    "{case:?}"
+                );
+                let expired = presentation.frame(&world, at + Duration::from_secs(4), view);
+                assert!(
+                    !expired
+                        .draws
+                        .iter()
+                        .any(|draw| draw.id.starts_with("fx-combat-mark-")),
+                    "{case:?}"
+                );
+                for (phase, frame) in [("contact", impact), ("expired", expired)] {
+                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    image::save_buffer(
+                        case.join(format!("native-{phase}.png")),
+                        &pixels,
+                        size[0],
+                        size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                }
+            }
+        });
+    }
+
     /// Reviewable ground evidence (#525): the woods, vale, lake and hub debug viewpoints and a
     /// walking-height view of the Outpost road at noon, and the climbing kit (#621), as PNGs in
     /// `MMORPG_GROUND_SHOTS`.

@@ -256,6 +256,7 @@ pub struct PageStatus {
     /// What render-engine's last `prepare` drew.
     pub draws: u32,
     pub shadow_draws: u32,
+    pub combat_mark_draws: usize,
     pub triangles: u64,
     pub shadow_triangles: u64,
     /// The last frame's main-thread milliseconds: building it and rendering it.
@@ -1009,6 +1010,7 @@ impl App for PageWorld {
                 let status = &mut self.status;
                 status.frames += 1;
                 status.draws = work.draws;
+                status.combat_mark_draws = zone.presentation.combat_mark_draws();
                 status.shadow_draws = work.shadow_draws;
                 status.triangles = work.cpu_triangles;
                 status.shadow_triangles = work.cpu_shadow_triangles;

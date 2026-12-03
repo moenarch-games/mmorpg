@@ -1361,6 +1361,11 @@ impl UnitPresenter {
         self.0.set_interaction(loot_window, npc);
     }
 
+    #[wasm_bindgen(js_name = setCombatMarks)]
+    pub fn set_combat_marks(&mut self, drawn: bool) {
+        self.0.set_combat_marks(drawn);
+    }
+
     /// Observes the session's projection `id` from `store` (#1009), decoded once when it was
     /// ingested; `false`, changing nothing, once the store no longer retains it.
     pub fn push(&mut self, store: &ProjectionStore, id: u32, seconds: f64) -> bool {

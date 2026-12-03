@@ -530,8 +530,11 @@ impl Presentation {
                 .push(&snapshot, |unit| presenter.rendered(unit.position)),
         );
         // Each accepted (strictly newer) projection admits its impacts exactly once.
-        self.impacts
-            .extend(impact_cues(&snapshot).map(|cue| (cue.kind, cue.source, cue.target)));
+        self.impacts.extend(
+            impact_cues(&snapshot)
+                .filter(|cue| !presenter.has_material_contact(cue.source, cue.target))
+                .map(|cue| (cue.kind, cue.source, cue.target)),
+        );
         while self.impacts.len() > MAX_PENDING_IMPACTS {
             self.impacts.pop_front();
         }
@@ -539,6 +542,11 @@ impl Presentation {
         // The history restarts itself after a stall of more than 30 s.
         self.history.push(snapshot);
         Ok(true)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn combat_mark_draws(&self) -> usize {
+        self.units_presenter.combat_mark_work().draws
     }
 
     /// Takes the sound cues and fades of the projections pushed since the last call.

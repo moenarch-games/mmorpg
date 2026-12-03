@@ -375,3 +375,46 @@ in `artifacts/solo-combat/` includes the local estimate, projection events, fina
 and the resumed identity. Compare like scenarios at the same added RTT and renderer. These measure
 one local feedback path with a little extra client work. The server still runs the same combat and
 publication steps.
+
+## Directional combat marks (#1515)
+
+The shared unit presenter keeps the weapon trail, the brief material burst, and the
+fading surface mark distinct. Local practice and fixed-world contacts stay in the
+viewer’s presentation. Ordinary melee uses the existing confirmed damage or block
+alongside the strike report. Immediate reversible solo combat feedback still uses
+the existing prediction and correction path.
+
+Basic strikes reuse the sampled weapon trace and the private range's strike scale
+and facing while winding up. Directed sweeps use the reported side and height
+band to place the corresponding family trace. Practice marks fit the blade samples
+against the authored dummy's broad body plus narrower approximations of its straw,
+arms and plate. Other units attach to the presented body root and yaw, including
+interpolated movement. A mark moves with the root through locomotion. Skinned limb
+deformation, exact mesh projection across seams, spells, landings without a blade
+trace, and arbitrary dynamic scenery materials are outside the surface fit.
+
+A local whiff can hit fixed authored geometry without damage. The nearby query
+uses the zone's collision meshes, exact rock hulls and a window of the real
+heightfield. The material table covers terrain and selected wood and stone prop
+families, plus the metal anvil on Greyhaven's smith bench. An uncovered surface
+receives no mark. The world queries retain one blade-sized window and reuse it
+for repeat strikes. The mark pool holds 32 marks for up to 3.2 seconds, fades
+with age and culls at 26 metres. An absent target, large discontinuity, yard
+stats reset or presenter reset clears the corresponding marks. Reduced motion
+keeps the mark and suppresses its moving fragments.
+
+Run the shared numeric checks and export the same real combat projections for
+renderer review. Use a fresh recording directory for each run.
+
+```sh
+export MMORPG_COMBAT_MARK_RECORDINGS="$(mktemp -d)"
+cargo test -p mmorpg-presentation --lib --locked combat_marks -- --nocapture
+cargo test -p mmorpg-client --lib --locked combat_mark_shots -- --ignored
+(cd web && bun run build)
+uv run --with playwright scripts/review-shots.py --gpu --renderer webgl2 --combat-recordings "$MMORPG_COMBAT_MARK_RECORDINGS" --out artifacts/combat-marks/webgl2
+uv run --with playwright scripts/review-shots.py --gpu --renderer webgpu --combat-recordings "$MMORPG_COMBAT_MARK_RECORDINGS" --out artifacts/combat-marks/webgpu
+```
+
+The `combat-mark-frame` operation in `.performance/contract.json` measures
+blade samples, fixed-world queries and body setup, active marks, and draws
+through the regular presentation work example.

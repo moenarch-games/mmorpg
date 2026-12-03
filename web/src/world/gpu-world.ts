@@ -42,6 +42,7 @@ const ART_POLL_MS = 100;
 /** The renderer's counters (`WorldRenderer.report`), for the debug report and acceptance scripts. */
 export type GpuWorldReport = {
   state: number; generation: number; frames: number; draws: number; shadowDraws: number; triangles: number; shadowTriangles: number;
+  combatMarkDraws: number;
   buildMs: number; renderMs: number; frameErrors: number; lastFrameError: string | null; gpuErrors: number; lastGpuError: string | null;
   lost: string | null; failed: string | null;
   /** Unit art still to come (#1470): the kinds the projection shows that are not decoded, and the units not drawn yet. */

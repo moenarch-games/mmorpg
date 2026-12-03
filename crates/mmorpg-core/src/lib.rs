@@ -410,6 +410,7 @@ pub use waystone::{
 };
 pub use weapon_look::{WeaponLook, strike_geometry};
 pub use world_carry::CarryReport;
+pub use zone::authored_collider;
 pub use zone::{MAX_PENDING_INTENTS, MAX_SEQUENCE_GAP, ZoneSimulation, ZoneTickWork};
 
 /// Gravity of the authored zones and the test arenas: 9 m/s² down, in subunits per tick².

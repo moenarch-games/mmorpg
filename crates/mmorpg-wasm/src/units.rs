@@ -233,6 +233,10 @@ impl Units {
     /// Observes one received projection, decoded once by the session's projection store
     /// (#1009) and shared with it. A projection newer than the history's newest joins it and
     /// queues its confirmed impacts.
+    pub fn set_combat_marks(&mut self, drawn: bool) {
+        self.presenter.set_combat_marks(drawn);
+    }
+
     pub fn push(&mut self, snapshot: Rc<ZoneSnapshot>, seconds: f64) {
         self.push_after_prediction(snapshot, seconds, Default::default());
     }
@@ -268,13 +272,17 @@ impl Units {
             self.history.reset();
         }
         if self.history.push(Rc::clone(&snapshot)) {
-            self.impacts.extend(impact_cues(&snapshot).map(|cue| {
-                let kind = match cue.kind {
-                    ImpactKind::Hit => 0,
-                    ImpactKind::Block => 1,
-                };
-                [kind, kind_code(cue.target.kind()), cue.target.id()]
-            }));
+            self.impacts.extend(
+                impact_cues(&snapshot)
+                    .filter(|cue| !presenter.has_material_contact(cue.source, cue.target))
+                    .map(|cue| {
+                        let kind = match cue.kind {
+                            ImpactKind::Hit => 0,
+                            ImpactKind::Block => 1,
+                        };
+                        [kind, kind_code(cue.target.kind()), cue.target.id()]
+                    }),
+            );
             let excess = self.impacts.len().saturating_sub(MAX_PENDING_IMPACTS);
             self.impacts.drain(..excess);
         }
