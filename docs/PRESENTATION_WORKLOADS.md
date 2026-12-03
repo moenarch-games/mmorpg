@@ -542,6 +542,19 @@ The baseline picker profile attributed 1.71 s to its first preview call, includi
 
 The picker transferred 40.7 MB of non-art resources on the local server. Completed WASM responses by the picker accounted for 20.05 MB for the browser world and character model, 18.71 MB for WebGPU, and 0.56 MB for settings. Both main modules are used before entry in the current design. The creator and world entry were exercised with WebGL contexts refused. A separate Chromium visit walked away from spawn, returned to character selection, reloaded, resumed the exact saved position and moved again.
 
+### Shared Greyhaven data after the picker
+
+The browser fetches the authored nature placements once after revealing the character. The scenery worker builds the immutable base terrain and colliders alongside the picker, and the local host and WebGPU reuse that same-build data when assembling Greyhaven. WebGPU still checks the resulting content revision.
+
+Cold 1280 × 720 Outpost visits in Chromium with Vulkan used the same local production server, limited to 20 Mbit/s with uncompressed responses and service workers blocked. Each column is one visit, clicking as soon as the probe found Enter World enabled. The baseline uses the lightweight WebGPU stage from `b7300e6c`. Both modules use the `wasm-release` profile for `wasm32-unknown-unknown` with Rust 1.100.1.
+
+| Measurement | Lightweight stage | Shared nature file | Shared nature file and world data |
+| --- | ---: | ---: | ---: |
+| Two main Wasm modules before the figure | 38.76 MB | 29.96 MB | 29.97 MB |
+| Navigation to visible character | 25.3 s | 21.9 s | 21.8 s |
+| Navigation to Enter World enabled | 26.5 s | 25.9 s | 24.7 s |
+| Navigation to the first world frame | 36.1 s | 35.7 s | 34.3 s |
+
 ## WebGPU unit and animal poses (#1483)
 
 The page tests imported figures and animals against the camera's side planes with padding for the body and its gear. Within 18 m it samples changing poses every frame, from 18 to 45 m at 20 Hz, and beyond 45 m at 8 Hz. Held draws follow the current world transform. A settled ordinary idle can hold its sample while its clock advances. Chores, grazing, gestures and blends keep their animation. A figure returning to view samples the current clip immediately. Posed picking geometry, labels and channel hands use the same sample as the body.
