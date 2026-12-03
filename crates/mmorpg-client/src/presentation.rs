@@ -1010,14 +1010,12 @@ impl Presentation {
         // The sun, moon and sky follow the zone's time of day, with reduced motion stepping once
         // per zone hour instead of drifting; flames flicker on the client clock.
         if let Some(tick) = self.latest().map(|snapshot| snapshot.tick) {
-            let interior = frame.lighting.interior;
-            let lights = std::mem::take(&mut frame.lighting.point_lights);
-            frame.lighting = crate::world::Lighting::at(mmorpg_presentation::clock::sky_hour(
-                tick,
-                !self.reduced_motion,
-            ));
-            frame.lighting.point_lights = lights;
-            frame.lighting.interior = interior;
+            frame
+                .lighting
+                .set_hour(mmorpg_presentation::clock::sky_hour(
+                    tick,
+                    !self.reduced_motion,
+                ));
         }
         frame.draws.extend(self.draw_units(now, view, viewer_only));
         frame.impacts = self.take_impacts();

@@ -251,9 +251,6 @@ pub fn lighting_tables() -> String {
     json!({
         "noonElevationDegrees": lighting::NOON_ELEVATION_DEGREES,
         "moonLagHours": lighting::MOON_LAG_HOURS,
-        "moonLux": lighting::MOON_LUX,
-        "moonColor": lighting::MOON_COLOR,
-        "bounceColor": lighting::BOUNCE_COLOR,
         "fogVisibilityMetres": lighting::FOG_VISIBILITY_METRES,
         "fogExtinction": extinction,
         "fogInscattering": inscattering,
@@ -261,24 +258,45 @@ pub fn lighting_tables() -> String {
     .to_string()
 }
 
-/// One frame's [`lighting::SceneLight`] as `[elevation, ev100, transmission,
-/// environmentIntensity, bounceNits, sunShadows (0 or 1), sunlight r, g, b, ambient r, g, b,
-/// ambientNits]`.
+/// One frame's shared lighting and fog, packed as scalars and RGB triples for the
+/// Three.js binding. The Outpost grade follows the projected player in Greyhaven.
 #[wasm_bindgen(js_name = sceneLight)]
 #[must_use]
-pub fn scene_light(to_sun_up: f32, interior: f32, sky: bool, raw_sunlight: f32) -> Vec<f32> {
-    let light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight);
-    let mut out = vec![
-        light.elevation,
+pub fn scene_light(
+    to_sun_up: f32,
+    interior: f32,
+    sky: bool,
+    raw_sunlight: f32,
+    hour: f32,
+    viewer_x: Option<f64>,
+    viewer_z: Option<f64>,
+) -> Vec<f32> {
+    let outpost = match (viewer_x, viewer_z) {
+        (Some(x), Some(z)) if crate::scenery::hosted_scenery().greyhaven() => {
+            lighting::outpost_weight(x, z)
+        }
+        _ => 0.,
+    };
+    let light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
+    let fog = lighting::Fog::at(hour, outpost);
+    let mut out = Vec::with_capacity(27);
+    out.extend([
         light.ev100,
         light.transmission,
         light.environment_intensity,
         light.bounce_nits,
         f32::from(u8::from(light.sun_shadows)),
-    ];
+        light.ambient_nits,
+        light.sun_lux,
+        light.moon_lux,
+        lighting::FOG_VISIBILITY_METRES / fog.visibility,
+    ]);
     out.extend(light.sunlight);
     out.extend(light.ambient_color);
-    out.push(light.ambient_nits);
+    out.extend(light.sun_color);
+    out.extend(light.moon_color);
+    out.extend(light.bounce_color);
+    out.extend(fog.color);
     out
 }
 
@@ -294,7 +312,7 @@ mod tests {
         assert_eq!(tables["hair"]["parted"], "hair.simple-parted");
         assert_eq!(tables["signalHorn"]["item"], "equipment.tool.signal-horn");
         assert!(!tables["chores"].as_array().unwrap().is_empty());
-        assert_eq!(scene_light(1.0, 0.0, true, 1.0).len(), 13);
+        assert_eq!(scene_light(1., 0., true, 1., 12., None, None).len(), 27);
         assert_eq!(
             tables["throwables"]["carriers"],
             json!(["dagger", "dagger.twin", "bow-and-quiver.dagger.twin"])

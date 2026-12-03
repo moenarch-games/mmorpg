@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { DayCycle, RAW_SUNLIGHT } from "@moritzbrantner/three-lighting";
 import {
   FrameStages,
   PanelGate,
@@ -14,6 +15,8 @@ import {
 import type { ProjectionView } from "../../../src/replication";
 import { BagState } from "../../../src/world/units/bag-state";
 import { ActionBarCache } from "../../../src/world/units/ability-state";
+import { lightingTables } from "../../../src/world/lighting";
+import { wasm } from "../../../src/wasm";
 import { pageView, playerEntity, testSnapshot } from "../snapshots";
 
 // The `world-frame` measurement (#1060, #1120): `web/tests/frame-stages.test.ts` asserts its bounds and
@@ -109,4 +112,18 @@ export function warmActionBar(frames: number) {
     if (bar.changed(latest) !== null) { redecoded += 1; }
   }
   return { bar, latest, first, redecoded };
+}
+
+/** Largest reply copied from the shared lighting binding over a lap of the Outpost grade. */
+export function largestSceneLightReply(frames: number): number {
+  let bytes = 0;
+  const { noonElevationDegrees, moonLagHours } = lightingTables();
+  const cycle = new DayCycle({ noonElevation: THREE.MathUtils.degToRad(noonElevationDegrees), moonLagHours });
+  for (let frame = 0; frame < frames; frame += 1) {
+    const hour = 24 * frame / frames;
+    const x = -22 - 160 * frame / frames;
+    const light = wasm.sceneLight(cycle.toSun(hour)[1], 0, true, RAW_SUNLIGHT, hour, x, 18);
+    bytes = Math.max(bytes, light.byteLength);
+  }
+  return bytes;
 }

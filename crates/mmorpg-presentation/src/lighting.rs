@@ -5,6 +5,8 @@
 //! moon from [`NOON_ELEVATION_DEGREES`] and [`MOON_LAG_HOURS`] and turns [`SceneLight`] into its
 //! scene. Presentation only: nothing here feeds gameplay.
 
+use crate::colour::{mix, rgb};
+
 /// Greyhaven's sun path: 60° above the southern horizon at noon ...
 pub const NOON_ELEVATION_DEGREES: f32 = 60.0;
 /// ... and the moon opposite, 12 hours behind.
@@ -43,6 +45,48 @@ pub const FOG_CONTRAST_THRESHOLD: f32 = 0.05;
 pub const FOG_EXTINCTION: [f32; 3] = [1.1, 1.0, 0.9];
 /// See [`FOG_EXTINCTION`].
 pub const FOG_INSCATTERING: [f32; 3] = [0.9, 1.0, 1.1];
+
+/// The Outpost, western mill and Wolfrun approach share one light grade (#1299).
+/// Blend back to the wider Vale over the outskirts. Use the character's position
+/// so orbiting the camera cannot change the grade.
+#[must_use]
+pub fn outpost_weight(x: f64, z: f64) -> f32 {
+    let distance = (x + 22.).hypot(z - 18.);
+    let t = ((135. - distance) / 65.).clamp(0., 1.);
+    (t * t * (3. - 2. * t)) as f32
+}
+
+/// Aerial perspective at a cosmetic hour. Colour is sRGB and displayed without exposure.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fog {
+    pub color: [f32; 3],
+    pub visibility: f32,
+}
+
+impl Fog {
+    #[must_use]
+    pub fn at(hour: f32, outpost: f32) -> Self {
+        let elevation = (f64::from(hour - 12.) / 24. * std::f64::consts::TAU).cos();
+        let amount = ((elevation + 0.15) / 0.8).clamp(0., 1.);
+        let daylight = amount * amount * (3. - 2. * amount);
+        let dusk = (1. - elevation * elevation).powi(3);
+        let horizon = mix(mix(0x38475e, 0xcfe0ea, daylight), 0xe4a176, dusk * 0.55);
+        let vale = mix(horizon, 0x9faeb3, daylight);
+        let woodland = mix(mix(0x2d4d57, 0x849f9c, daylight), 0x778784, dusk * 0.35);
+        Self {
+            color: rgb(mix(vale, woodland, f64::from(outpost))),
+            visibility: blend(FOG_VISIBILITY_METRES, 1250., outpost),
+        }
+    }
+}
+
+fn blend(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn blend_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    std::array::from_fn(|i| blend(a[i], b[i], t))
+}
 
 /// Without the atmosphere the sun is filtered by an analytic Earth atmosphere: Bevy's Rayleigh,
 /// Mie and ozone optical depths at the zenith, over the Kasten–Young air mass.
@@ -132,6 +176,14 @@ pub struct SceneLight {
     pub environment_intensity: f32,
     /// The [`BOUNCE_COLOR`] fill's brightness in cd/m², by daylight.
     pub bounce_nits: f32,
+    /// Direct sun colour and lux before atmospheric attenuation.
+    pub sun_color: [f32; 3],
+    pub sun_lux: f32,
+    /// Moon colour and lux before atmospheric attenuation.
+    pub moon_color: [f32; 3],
+    pub moon_lux: f32,
+    /// Linear RGB of the low diffuse fill.
+    pub bounce_color: [f32; 3],
     /// Whether the sun casts shadows (above [`SHADOWLESS_BELOW`]).
     pub sun_shadows: bool,
     /// Without the atmosphere: the analytic sunlight's lux per linear RGB channel ...
@@ -147,30 +199,48 @@ impl SceneLight {
     /// direction towards it), the viewer `interior` (0 outdoors, 1 in a cave) and the
     /// atmosphere drawing the `sky` (the world) or not (the character-selection stage, whose
     /// studio fill stays). `raw_sunlight` is the renderer's sunlight above the atmosphere, lux.
+    /// `outpost` is the share of the Outpost grade at the viewer (zero for other scenes).
     #[must_use]
-    pub fn new(to_sun_up: f32, interior: f32, sky: bool, raw_sunlight: f32) -> Self {
+    pub fn new(to_sun_up: f32, interior: f32, sky: bool, raw_sunlight: f32, outpost: f32) -> Self {
         let elevation = sun_elevation(to_sun_up);
         let interior = interior.clamp(0.0, 1.0);
-        let exposure = ev100(elevation);
+        let outpost = outpost * (1. - interior);
+        let night = (-elevation / 10.).clamp(0., 1.);
+        let exposure = ev100(elevation) - 0.3 * outpost * night;
         let transmission = 10_f32.powf(-3.0 * interior);
         // Keep the night/cave fill while allowing daylight relief and cast shadows to read.
         let daylight = (elevation / 15.0).clamp(0.0, 1.0);
-        let sky_fill = if sky { 0.9 - 0.25 * daylight } else { 0.9 };
+        let sky_fill = if sky {
+            0.9 - 0.25 * daylight + 0.25 * outpost * daylight
+        } else {
+            0.9
+        };
         let environment_intensity =
             (sky_fill + (1.0 - sky_fill) * interior) * 10_f32.powf(-interior);
         let twilight = (1.0 - elevation.abs() / 8.0).max(0.0);
+        let sun_color = blend_rgb([1.; 3], [0.83, 0.94, 1.], outpost * daylight);
+        let sun_lux = raw_sunlight * blend(1., 0.65, outpost * daylight);
+        let sun_transmission = sunlight(elevation);
         Self {
             elevation,
             ev100: exposure + (exposure.min(7.5) - exposure) * interior,
             transmission,
             environment_intensity,
-            bounce_nits: BOUNCE_NITS * daylight * transmission,
+            bounce_nits: (blend(BOUNCE_NITS, 4800., outpost) * daylight + 0.32 * outpost * night)
+                * transmission,
+            sun_color,
+            sun_lux,
+            moon_color: blend_rgb(MOON_COLOR, [0.60, 0.91, 1.], outpost),
+            moon_lux: blend(MOON_LUX, 2.8, outpost),
+            bounce_color: blend_rgb(BOUNCE_COLOR, [0.75, 0.96, 0.98], outpost),
             sun_shadows: elevation > SHADOWLESS_BELOW,
-            sunlight: sunlight(elevation).map(|share| share * raw_sunlight),
-            ambient_color: std::array::from_fn(|i| {
-                SKY_COLOR[i] + (TWILIGHT_COLOR[i] - SKY_COLOR[i]) * twilight
-            }),
-            ambient_nits: interpolate(&SKY_AMBIENT, elevation)
+            sunlight: std::array::from_fn(|i| sun_transmission[i] * sun_color[i] * sun_lux),
+            ambient_color: blend_rgb(
+                blend_rgb(SKY_COLOR, TWILIGHT_COLOR, twilight),
+                [0.72, 0.91, 0.96],
+                outpost,
+            ),
+            ambient_nits: (interpolate(&SKY_AMBIENT, elevation) + 0.32 * outpost * night)
                 * transmission
                 * environment_intensity,
         }
@@ -194,14 +264,14 @@ mod tests {
     #[test]
     fn a_cave_darkens_the_outdoor_light_and_opens_the_exposure() {
         let noon = 60f32.to_radians().sin();
-        let outdoors = SceneLight::new(noon, 0.0, true, 1.0);
-        let cave = SceneLight::new(noon, 1.0, true, 1.0);
+        let outdoors = SceneLight::new(noon, 0.0, true, 1.0, 0.);
+        let cave = SceneLight::new(noon, 1.0, true, 1.0, 0.);
         assert_eq!(outdoors.ev100, 15.0);
         assert_eq!(cave.ev100, 7.5);
         assert!((cave.transmission - 1e-3).abs() < 1e-6);
         assert!(outdoors.sun_shadows);
         assert!((outdoors.bounce_nits - BOUNCE_NITS).abs() < 1e-2);
-        assert!(!SceneLight::new(-0.2, 0.0, true, 1.0).sun_shadows);
+        assert!(!SceneLight::new(-0.2, 0.0, true, 1.0, 0.).sun_shadows);
     }
 
     #[test]
@@ -212,5 +282,26 @@ mod tests {
         assert_eq!(sunlight(-1.0), [0.0; 3]);
         let (extinction, inscattering) = fog_coefficients(FOG_VISIBILITY_METRES);
         assert!(extinction[0] > extinction[2] && inscattering[2] > inscattering[0]);
+    }
+
+    #[test]
+    fn outpost_light_reaches_the_wolfrun_approach_and_fades_into_the_vale() {
+        let wolfrun = outpost_weight(-70., 17.);
+        let outskirts = outpost_weight(-122., 18.);
+        let far = outpost_weight(-160., 18.);
+        assert_eq!(wolfrun, 1.);
+        assert!(outskirts > 0. && outskirts < wolfrun);
+        assert_eq!(far, 0.);
+        assert!(Fog::at(12., wolfrun).visibility < Fog::at(12., far).visibility);
+        let noon = 60_f32.to_radians().sin();
+        let local = SceneLight::new(noon, 0., true, 1., wolfrun);
+        let vale = SceneLight::new(noon, 0., true, 1., far);
+        assert!(
+            local.sun_lux < vale.sun_lux
+                && local.environment_intensity > vale.environment_intensity
+        );
+        let midnight = SceneLight::new(-noon, 0., true, 1., wolfrun);
+        assert!(midnight.bounce_nits > 0.);
+        assert!(midnight.moon_color[1] > midnight.moon_color[0]);
     }
 }

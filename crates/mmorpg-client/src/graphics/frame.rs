@@ -436,7 +436,13 @@ fn standard_material(m: &DrawMaterial) -> StandardMaterial {
 #[must_use]
 pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
     let to_sun = DAY_CYCLE.to_sun(lighting.hour);
-    let light = SceneLight::new(to_sun.y, lighting.interior, true, RAW_SUNLIGHT);
+    let light = SceneLight::new(
+        to_sun.y,
+        lighting.interior,
+        true,
+        RAW_SUNLIGHT,
+        lighting.outpost,
+    );
     let fog = &lighting.fog;
     Scene {
         camera: Camera {
@@ -451,14 +457,14 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
         clear_color: Vec3::ZERO,
         sun: Some(Sun {
             direction: -to_sun,
-            color: Vec3::ONE,
-            illuminance: RAW_SUNLIGHT * light.transmission,
+            color: Vec3::from(light.sun_color),
+            illuminance: light.sun_lux * light.transmission,
             shadows: light.sun_shadows.then_some(SUN_SHADOWS),
         }),
         moon: Some(Moon {
             direction: -DAY_CYCLE.to_moon(lighting.hour),
-            color: Vec3::from(lighting::MOON_COLOR),
-            illuminance: lighting::MOON_LUX * light.transmission,
+            color: Vec3::from(light.moon_color),
+            illuminance: light.moon_lux * light.transmission,
         }),
         // The sky's environment light is the ambient light.
         sky: lighting.sky.then_some(Sky {
@@ -481,7 +487,7 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
         shadow_maps: ShadowMapSizes::default(),
         // The sunlit ground's bounce by day, beside the sky's environment light.
         ambient: Ambient {
-            color: Vec3::from(lighting::BOUNCE_COLOR),
+            color: Vec3::from(light.bounce_color),
             brightness: light.bounce_nits,
         },
         environment: None,
