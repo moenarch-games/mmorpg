@@ -10,7 +10,7 @@
     { "id": 6, "name": "Greyfang Ridge", "footprint": [[-208, -208], [208, -153]], "seeds": [[-80, -135], [64, -138], [110, -135]], "features": ["Greyfang Ridge Pines", "Greyfang Ridge East Pines", "Greyfang Ridge Rocks", "Greyfang Ridge East Rocks"] },
     { "id": 7, "name": "Southmeadow Downs", "footprint": [[-208, 120], [208, 208]], "features": ["Southmeadow West Copse", "Southmeadow East Copse"] },
     { "id": 8, "name": "Hollowpine Reach", "footprint": [[-208, -120], [-156, 120]], "features": ["Hollowpine Reach"] },
-    { "id": 9, "name": "Eastwater Fen", "footprint": [[120, -120], [208, 120]], "features": ["Eastwater Alders"] },
+    { "id": 9, "name": "Eastwater Fen", "footprint": [[120, -120], [208, 120]], "seeds": [[162, 112]], "features": ["Eastwater Alders"] },
     { "id": 10, "name": "Sunken Shrine", "footprint": [[-152, -56], [-148, -52]], "place": true, "reach": 0 },
     { "id": 11, "name": "Farmland and Hamlets", "footprint": [[-208, 208], [208, 640]], "features": ["Hamlet Hedgerows"] },
     { "id": 12, "name": "Bandit Highlands", "footprint": [[-208, -632], [208, -208]], "features": ["Highland Pines", "Highland Stones"] },
