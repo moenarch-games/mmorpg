@@ -112,7 +112,7 @@ Design contract and step plan: [docs/STARTER_ZONE.md](docs/STARTER_ZONE.md). Eac
 - [x] Connect a native wgpu/winit client to the shared WebTransport session protocol.
 - [x] Verify two clients share authoritative movement and key-release acknowledgements.
 - [x] Resume native sessions with retained player identity, increasing sequences and presentation reset.
-- Add live zone routing. Account authentication exists on the PostgreSQL durable host (OpenID Connect ID tokens and server-owned rosters, [ADR 0017](docs/adr/0017-account-authentication.md)); a deployment's identity provider, an integrated native sign-in and browser account play remain.
+- Add live zone routing. Account authentication exists on the PostgreSQL durable host (OpenID Connect ID tokens and server-owned rosters, [ADR 0017](docs/adr/0017-account-authentication.md)); native and direct-browser clients sign in with PKCE and select server-owned characters. Live hosted-provider registration and rollout remain.
 - [x] Share immutable collision geometry and player dimensions between the server and native client.
 - [x] Extend this contract to authored visual assets and their provenance through `asset-tooling` ([#39](https://github.com/moenarch-games/mmorpg/issues/39)).
 - Consume `3d-lab` procedural skeletal animation for two-bone IK, foot placement/locking, pelvis correction and surface-normal alignment against client-visible shared collision geometry; it remains presentation over server-owned movement and physics truth.
