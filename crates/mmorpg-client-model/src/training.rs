@@ -202,6 +202,14 @@ pub struct Practice {
     held_abilities: std::collections::BTreeSet<u32>,
 }
 
+fn reserves_regular_combat(target: Option<EntityRef>) -> bool {
+    // NPCs can be selected for interactions, but a practice swing does not attack them.
+    matches!(
+        target,
+        Some(EntityRef::Player(_) | EntityRef::Creature(_) | EntityRef::Minion(_))
+    )
+}
+
 impl Practice {
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -241,7 +249,7 @@ impl Practice {
         };
         range.present(
             snapshot,
-            range.target().is_some() || self.host_target.is_none(),
+            range.target().is_some() || !reserves_regular_combat(self.host_target),
         )?;
         Ok(())
     }
@@ -269,7 +277,7 @@ impl Practice {
                 _ => false,
             });
         };
-        let local = range.target().is_some() || self.host_target.is_none();
+        let local = range.target().is_some() || !reserves_regular_combat(self.host_target);
         let consume = match command {
             C::Training(_) => true,
             C::SelectTarget(Some(target)) if dummy_target(target) => true,
@@ -311,7 +319,53 @@ impl Practice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{NpcId, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+
+    #[test]
+    fn a_selected_guard_does_not_send_a_practice_swing_to_the_host() {
+        let content = greyhaven_vale::content();
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+        zone.add_player(1).unwrap();
+        zone.apply_command(
+            1,
+            1,
+            ZoneCommand::ChooseClass {
+                class: mmorpg_core::PlayerClass::Druid.code(),
+                sex: 0,
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+        let mut state = zone.snapshot().unwrap();
+        state.players[0].position = [-465., 90., 200.];
+        state.players[0].combat.weapon_drawn = true;
+        let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+        let guard = EntityRef::Npc(NpcId::new(6));
+        zone.apply_command(1, 2, ZoneCommand::SelectTarget(Some(guard)))
+            .unwrap();
+        zone.advance_tick().unwrap();
+        let mut practice = Practice::default();
+        let mut snapshot = zone.snapshot_for_player(1).unwrap();
+        practice.receive(&mut snapshot).unwrap();
+        assert_eq!(snapshot.viewer.target, Some(guard));
+        assert!(
+            practice
+                .consume(ZoneCommand::Swing {
+                    facing: 49_152,
+                    aim: Some(0),
+                })
+                .unwrap()
+        );
+
+        for _ in 0..40 {
+            zone.advance_tick().unwrap();
+            snapshot = zone.snapshot_for_player(1).unwrap();
+            practice.receive(&mut snapshot).unwrap();
+        }
+        assert_eq!(snapshot.viewer.target, Some(guard));
+        let training = snapshot.viewer.training.unwrap();
+        assert!(training.total > 0);
+    }
 
     #[test]
     fn both_presenters_get_the_selected_physics_box_and_the_actual_winding_slash() {

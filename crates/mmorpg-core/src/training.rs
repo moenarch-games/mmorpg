@@ -558,6 +558,7 @@ impl Range {
         zone.update_player(player, |p| {
             p.facing = snapshot.entities.first().map_or(0, |entity| entity.facing);
             p.health = snapshot.viewer.health;
+            p.weapon_drawn = snapshot.viewer.weapon_drawn;
             p.global_cooldown = snapshot.viewer.global_cooldown;
             p.global_cooldown_total = snapshot.viewer.global_cooldown_total;
             p.cooldowns.clone_from(&snapshot.cooldowns);
@@ -758,7 +759,11 @@ impl Range {
                 self.zone
                     .strike_descriptor(self.player, p.facing, pending, profile)
             });
-            snapshot.viewer.target = p.target;
+            if let Some(target) = p.target {
+                snapshot.viewer.target = Some(target);
+                snapshot.target_of_target = None;
+                snapshot.target_detail = self.zone.target_detail(target);
+            }
             snapshot.viewer.resource =
                 snapshot
                     .viewer
@@ -774,10 +779,6 @@ impl Range {
             snapshot.viewer.combo = self.zone.combo_phase(p);
             snapshot.viewer.weapon_drawn |= p.weapon_drawn;
             snapshot.cooldowns.clone_from(&p.cooldowns);
-            snapshot.target_of_target = None;
-            snapshot.target_detail = p
-                .target
-                .map_or_else(Default::default, |target| self.zone.target_detail(target));
             if let Some(own) = snapshot.entities.first_mut() {
                 own.flags.weapon_drawn |= p.weapon_drawn;
                 // Private combat faces its aim, while the host still supplies the body position.
