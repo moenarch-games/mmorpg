@@ -38,6 +38,12 @@ rustc-hash = "=2.1.3"
 # The desktop application: window, input, audio, network, settings, identity and the host it can
 # run. The browser spike (#1291) builds only the presentation and rendering modules (`lib.rs`).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Browser-based desktop sign-in for account worlds (ADR 0017).
+openidconnect = { version = "=4.1.0", default-features = false, features = ["reqwest", "timing-resistant-secret-traits"] }
+# The HTTP transport supported by openidconnect 4, using the platform's trusted roots.
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots"] }
+open = "=5.4.5"
+axum = { version = "=0.8.8", default-features = false, features = ["http1", "tokio", "query"] }
 getrandom = "=0.4.3"
 ring = "=0.17.14"
 tempfile = "=3.27.0"
@@ -50,6 +56,7 @@ game-audio = { git = "https://github.com/moritzbrantner/game-audio.git", branch 
 meshopt = "=0.7.0"
 game-server = { workspace = true, features = ["webrtc-transport"] }
 mmorpg-game-server = { path = "../mmorpg-game-server" }
+mmorpg-characters.workspace = true
 tokio.workspace = true
 url = "=2.5.8"
 wtransport = { version = "=0.7.2", default-features = false, features = ["ring"] }

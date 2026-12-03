@@ -7,6 +7,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod account_characters;
 #[cfg(not(target_arch = "wasm32"))]
+mod account_signin;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod audio;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod autopilot;

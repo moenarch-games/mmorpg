@@ -1477,6 +1477,49 @@ impl App {
         let mut intents = Vec::new();
         let settings_was_open = self.ui.settings.open;
         let output = egui.context.run_pass(raw, |ctx| {
+            if let NetworkUpdate::AccountRoster {
+                roster,
+                class,
+                suggested,
+                choose,
+            } = &network
+            {
+                egui::Window::new("Account characters")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .show(ctx, |ui| {
+                        ui.label(
+                            "Choose a saved character, or create one with the local slot’s class and body.",
+                        );
+                        for entry in roster {
+                            let label = format!(
+                                "{} · {:?} {} · level {}",
+                                entry.character_id.as_str(),
+                                entry.class.sex,
+                                entry.class.class.name(),
+                                entry.level.unwrap_or(1)
+                            );
+                            let button = egui::Button::selectable(
+                                suggested.as_ref() == Some(&entry.character_id),
+                                label,
+                            );
+                            if ui.add(button).clicked() {
+                                let _ = choose.try_send(mmorpg_client::session::AccountChoice::Play(entry.clone()));
+                            }
+                        }
+                        if ui
+                            .add_enabled(roster.len() < mmorpg_characters::MAX_ACCOUNT_CHARACTERS, egui::Button::new(format!("Create {:?} {}", class.sex, class.class.name())))
+                            .clicked()
+                        {
+                            let _ = choose.try_send(mmorpg_client::session::AccountChoice::Create);
+                        }
+                        if ui.button("Cancel").clicked() {
+                            let _ = choose.try_send(mmorpg_client::session::AccountChoice::Cancel);
+                        }
+                    });
+                return;
+            }
             intents = self.ui.show(ctx, &frame, &mut self.npc_context, now);
             if self.grabbed {
                 let painter = ctx.layer_painter(egui::LayerId::new(
@@ -1977,7 +2020,9 @@ impl ApplicationHandler for App {
                 let now = Instant::now();
                 let update = self.updates.borrow_and_update().clone();
                 match update {
-                    NetworkUpdate::Waiting | NetworkUpdate::Joining(_) => {}
+                    NetworkUpdate::Waiting
+                    | NetworkUpdate::Joining(_)
+                    | NetworkUpdate::AccountRoster { .. } => {}
                     NetworkUpdate::Reconnecting => {
                         self.retire_pointer();
                         self.npc_context.close();

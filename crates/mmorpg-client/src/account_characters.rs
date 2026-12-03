@@ -4,10 +4,10 @@
 //! account characters it has played, so the slot resumes the same one. A slot that has
 //! none adopts the account's oldest character of its class that no other local slot
 //! plays (one created on another device), else the world creates a new one.
+use mmorpg_client_model::account::Slots;
 use mmorpg_core::{CharacterId, ClassChoice};
 use mmorpg_protocol::account::RosterEntry;
 use std::{
-    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::Write,
     path::Path,
@@ -20,9 +20,7 @@ const MAX_BYTES: usize = 131_072;
 /// from the world's identity provider, kept fresh by the player's sign-in helper.
 pub const TOKEN_FILE_VARIABLE: &str = "MMORPG_ACCOUNT_TOKEN_FILE";
 
-type Slots = BTreeMap<String, Vec<String>>;
-
-fn load(directory: &Path) -> Result<Slots, String> {
+pub(crate) fn load(directory: &Path) -> Result<Slots, String> {
     let bytes = match fs::read(directory.join(FILE)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Slots::new()),
@@ -37,23 +35,19 @@ fn load(directory: &Path) -> Result<Slots, String> {
 /// The character `local_id` plays from `roster`, if it has or may adopt one.
 #[must_use]
 pub fn choose(
-    slots: &BTreeMap<String, Vec<String>>,
+    slots: &Slots,
     local_id: &str,
     class: ClassChoice,
     roster: &[RosterEntry],
 ) -> Option<CharacterId> {
-    let mine = slots.get(local_id);
-    if let Some(entry) = roster.iter().find(|entry| {
-        entry.class == class
-            && mine.is_some_and(|ids| ids.iter().any(|id| id == entry.character_id.as_str()))
-    }) {
-        return Some(entry.character_id.clone());
-    }
-    let used: BTreeSet<&str> = slots.values().flatten().map(String::as_str).collect();
-    roster
-        .iter()
-        .find(|entry| entry.class == class && !used.contains(entry.character_id.as_str()))
-        .map(|entry| entry.character_id.clone())
+    mmorpg_client_model::account::choose(
+        slots,
+        local_id,
+        roster
+            .iter()
+            .filter(|entry| entry.class == class)
+            .map(|entry| &entry.character_id),
+    )
 }
 
 /// [`choose`] over the remembered slots in `directory`.
@@ -78,9 +72,10 @@ pub fn remember(directory: &Path, local_id: &str, id: &CharacterId) -> Result<()
     lock.lock().map_err(|error| error.to_string())?;
     let mut slots = load(directory)?;
     let ids = slots.entry(local_id.to_owned()).or_default();
-    if ids.iter().any(|known| known == id.as_str()) {
+    if ids.last().is_some_and(|known| known == id.as_str()) {
         return Ok(());
     }
+    ids.retain(|known| known != id.as_str());
     ids.push(id.as_str().to_owned());
     let bytes = serde_json::to_vec(&slots).map_err(|error| error.to_string())?;
     if bytes.len() > MAX_BYTES {
@@ -142,6 +137,18 @@ mod tests {
         assert_eq!(
             choose(&slots, "local-1", warden, &roster).unwrap().as_str(),
             "a-old"
+        );
+        // Two identical class/body slots on a fresh device can play both distinct records.
+        slots.insert("local-1".into(), vec!["a-old".into()]);
+        assert_eq!(
+            choose(&slots, "local-2", warden, &roster).unwrap().as_str(),
+            "a-new"
+        );
+        // An explicit choice on this slot takes precedence over its older selection.
+        slots.insert("local-1".into(), vec!["a-old".into(), "a-new".into()]);
+        assert_eq!(
+            choose(&slots, "local-1", warden, &roster).unwrap().as_str(),
+            "a-new"
         );
         slots.insert("local-1".into(), vec!["a-new".into()]);
         // A slot keeps its own character; another slot never takes it.
