@@ -144,6 +144,7 @@ pub(crate) struct PlayerState {
     pub(crate) swing_timer: u16,
     /// Ticks the player stays in combat after dealing or taking an attack.
     pub(crate) combat_timer: u16,
+    pub(crate) environmental_damage_until: u64,
     /// The owner's explicit draw/sheathe choice; not the threat timer (#802).
     pub(crate) weapon_drawn: bool,
     /// Ticks spent out of combat, driving regeneration.
@@ -261,6 +262,7 @@ impl PlayerState {
             swing_timer: 0,
             melee: crate::MeleeState::default(),
             combat_timer: 0,
+            environmental_damage_until: 0,
             weapon_drawn: false,
             calm_ticks: 0,
             intents: Vec::new(),
@@ -435,6 +437,8 @@ pub struct ZoneSimulation {
     pub(crate) minions: crate::revisioned::Revisioned<BTreeMap<crate::MinionId, crate::Minion>>,
     /// The threatened-player set shared by recipient projections (#1006); derived, never canonical.
     pub(crate) threat_cache: crate::threat_cache::ThreatCache,
+    /// Recipient claim queries share these derived combat edges (#1513).
+    pub(crate) encounter_index: crate::encounter::EncounterIndex,
     /// The zone-wide projection views of the current tick (#1056); derived, never canonical.
     pub(crate) zone_view_cache: crate::zone_views::ZoneViewCache,
     pub(crate) next_minion: u32,
@@ -681,6 +685,7 @@ impl ZoneSimulation {
             resolving_late: 0,
             minions: crate::revisioned::Revisioned::default(),
             threat_cache: crate::threat_cache::ThreatCache::default(),
+            encounter_index: Default::default(),
             zone_view_cache: crate::zone_views::ZoneViewCache::default(),
             next_minion: 1,
             raid: crate::RaidState::default(),
@@ -845,6 +850,9 @@ impl ZoneSimulation {
                     &mut creature.loot,
                     player_id,
                 );
+                if creature.tapped_by.is_none() {
+                    creature.claimed_at = None;
+                }
             },
         );
         for player in self.players.values_mut() {

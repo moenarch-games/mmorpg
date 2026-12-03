@@ -85,6 +85,7 @@ pub fn exhaustive_projection(
         viewer: ViewerState {
             trainer_access: Default::default(),
             training: None,
+            claimed_encounter: None,
             copper: observer.copper,
             experience: combat.experience,
             experience_to_next_level: mmorpg_core::experience_to_next_level(combat.level).unwrap(),

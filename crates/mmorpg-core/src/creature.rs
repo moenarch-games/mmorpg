@@ -83,6 +83,9 @@ pub(crate) struct CreatureState {
     pub(crate) wary_ticks: u16,
     /// The first player who damaged it since it last reset.
     pub(crate) tapped_by: Option<crate::PlayerId>,
+    /// Tick of the authoritative tap, for the current creature encounter only.
+    pub(crate) claimed_at: Option<u64>,
+    pub(crate) environmental_damage_until: u64,
     pub(crate) loot: Option<crate::LootRewards>,
     /// The tapper's party members who shared this corpse's loot eligibility at its death, in
     /// ascending ID order; empty while alive (#404, Atlas 5.3.6).
@@ -189,6 +192,8 @@ impl CreatureState {
             combat_timer: 0,
             wary_ticks: 0,
             tapped_by: None,
+            claimed_at: None,
+            environmental_damage_until: 0,
             loot: None,
             loot_party: Vec::new(),
             ability_timer: 0,
@@ -215,6 +220,8 @@ impl CreatureState {
     pub(crate) fn reset(&mut self) {
         self.calm();
         self.tapped_by = None;
+        self.claimed_at = None;
+        self.environmental_damage_until = 0;
     }
 
     /// Leaves the world without a corpse at tick `died_at` until a respawn or an incident

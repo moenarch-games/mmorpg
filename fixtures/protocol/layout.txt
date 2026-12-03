@@ -1074,6 +1074,13 @@ training-view @54 4B
 training-view @58 2B
 training-view @60 1B
 training-view @61 1B
+canonical-creature-claim @0 1B
+canonical-creature-claim @1 4B
+canonical-creature-claim @5 8B
+canonical-creature-claim @13 8B
+projected-claim @0 4B
+projected-claim @4 8B
+projected-claim @12 8B
 player-snapshot @0 3B
 player-snapshot @3 1B
 player-snapshot @4 4B

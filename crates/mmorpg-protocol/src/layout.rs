@@ -205,6 +205,38 @@ mod tests {
             trace::fields(&sample, |bytes| crate::training::decode_view(bytes, &mut 0));
         decoded.expect("training projection");
         layout.push_str(&describe_fields("training-view", &sample, &reads));
+        sample.clear();
+        crate::canonical::CreatureClaim {
+            tapped_by: Some(7),
+            claimed_at: Some(5),
+            environmental_damage_until: 13,
+        }
+        .encode(&mut sample);
+        let (decoded, reads) = trace::fields(&sample, |bytes| {
+            crate::canonical::CreatureClaim::decode(bytes, &mut 0, crate::upgrade::Layout::Current)
+        });
+        decoded.expect("canonical creature claim");
+        layout.push_str(&describe_fields(
+            "canonical-creature-claim",
+            &sample,
+            &reads,
+        ));
+        sample.clear();
+        let zone = ZoneId::new(1);
+        crate::projection::encode_claim(
+            &mut sample,
+            mmorpg_core::ClaimedEncounterId {
+                zone,
+                anchor: mmorpg_core::CreatureId::new(4),
+                generation: 3,
+                claimed_at: 5,
+            },
+        );
+        let (decoded, reads) = trace::fields(&sample, |bytes| {
+            crate::projection::read_claim(bytes, &mut 0, zone)
+        });
+        decoded.expect("projected encounter claim");
+        layout.push_str(&describe_fields("projected-claim", &sample, &reads));
         for (message, snapshot) in [
             (
                 "player-snapshot",

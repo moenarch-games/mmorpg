@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use mmorpg_core::{
-    CastView, ClassChoice, EntityKind, EntitySnapshot, GLOBAL_COOLDOWN_TICKS, GuardView,
+    CastView, ClassChoice, EntityKind, EntityRef, EntitySnapshot, GLOBAL_COOLDOWN_TICKS, GuardView,
     MAX_CHAT_PER_TICK, MAX_EVENTS_PER_PLAYER, MAX_VISIBLE_ENTITIES, PlayerProjection, ResourceKind,
     ResourceView, TargetDetail, ViewerState, ZoneEvent, ZoneSnapshot,
 };
@@ -228,11 +228,22 @@ fn pack(
         viewer.in_combat,
         viewer.training.is_some(),
         viewer.trainer_access != [0, 0],
+        viewer.claimed_encounter.is_some(),
     ]));
     if viewer.trainer_access != [0, 0] {
         payload.extend_from_slice(&viewer.trainer_access);
     }
     encode_entity_ref(&mut payload, viewer.target);
+    if let Some(claim) = viewer.claimed_encounter {
+        if claim.zone != snapshot.zone_id
+            || claim.generation == 0
+            || claim.claimed_at > snapshot.tick
+            || !matches!(viewer.target, Some(EntityRef::Creature(_)))
+        {
+            return Err(ProtocolError::new("invalid projected encounter claim"));
+        }
+        encode_claim(&mut payload, claim);
+    }
     // Class appearances fit seven bits. The high bit carries the distinct
     // drawn/sheathed choice without growing the projection datagram (#802).
     payload.push(
@@ -475,6 +486,25 @@ pub fn decode_complete_snapshot(payload: &[u8]) -> Result<ZoneSnapshot, Protocol
     Ok(snapshot)
 }
 
+pub(crate) fn encode_claim(payload: &mut Vec<u8>, claim: mmorpg_core::ClaimedEncounterId) {
+    payload.extend_from_slice(&claim.anchor.get().to_be_bytes());
+    payload.extend_from_slice(&claim.generation.to_be_bytes());
+    payload.extend_from_slice(&claim.claimed_at.to_be_bytes());
+}
+
+pub(crate) fn read_claim(
+    payload: &[u8],
+    offset: &mut usize,
+    zone: mmorpg_core::ZoneId,
+) -> Result<mmorpg_core::ClaimedEncounterId, ProtocolError> {
+    Ok(mmorpg_core::ClaimedEncounterId {
+        zone,
+        anchor: mmorpg_core::CreatureId::new(u32::from_be_bytes(take(payload, offset)?)),
+        generation: u64::from_be_bytes(take(payload, offset)?),
+        claimed_at: u64::from_be_bytes(take(payload, offset)?),
+    })
+}
+
 const fn resource_code(kind: ResourceKind) -> u8 {
     match kind {
         ResourceKind::Rage => 1,
@@ -558,7 +588,8 @@ fn decode_projection(
     let experience = u32::from_be_bytes(take(payload, &mut offset)?);
     let experience_to_next_level = u32::from_be_bytes(take(payload, &mut offset)?);
     let copper = u32::from_be_bytes(take(payload, &mut offset)?);
-    let [dead, in_combat, has_training, has_trainer] = read_flags(read_u8(payload, &mut offset)?)?;
+    let [dead, in_combat, has_training, has_trainer, has_claim] =
+        read_flags(read_u8(payload, &mut offset)?)?;
     let trainer_access = if has_trainer {
         take(payload, &mut offset)?
     } else {
@@ -571,6 +602,18 @@ fn decode_projection(
         return Err(ProtocolError::new("invalid trainer access masks"));
     }
     let target = decode_entity_ref(payload, &mut offset)?;
+    let claimed_encounter = if has_claim {
+        let claim = read_claim(payload, &mut offset, zone_id)?;
+        if claim.generation == 0
+            || claim.claimed_at > tick
+            || !matches!(target, Some(EntityRef::Creature(_)))
+        {
+            return Err(ProtocolError::new("invalid projected encounter claim"));
+        }
+        Some(claim)
+    } else {
+        None
+    };
     if !(1..=10).contains(&level)
         || (level == 10 && (experience != 0 || experience_to_next_level != 0))
         || (level < 10 && (experience_to_next_level == 0 || experience >= experience_to_next_level))
@@ -855,6 +898,7 @@ fn decode_projection(
         viewer: ViewerState {
             trainer_access,
             training,
+            claimed_encounter,
             experience,
             experience_to_next_level,
             copper,
@@ -1266,6 +1310,7 @@ pub(crate) mod tests {
             viewer: ViewerState {
                 trainer_access: Default::default(),
                 training: None,
+                claimed_encounter: None,
                 copper: 42,
                 experience: 37,
                 experience_to_next_level: 400,
@@ -1743,6 +1788,37 @@ pub(crate) mod tests {
         + 2
         + LOOKS_BYTES
         + FACES_BYTES;
+
+    fn claimed_fixture_snapshot() -> ZoneSnapshot {
+        let mut snapshot = fixture_snapshot();
+        snapshot.viewer.claimed_encounter = Some(mmorpg_core::ClaimedEncounterId {
+            zone: snapshot.zone_id,
+            anchor: mmorpg_core::CreatureId::new(WOLF.id()),
+            generation: 3,
+            claimed_at: 97,
+        });
+        snapshot
+    }
+
+    #[test]
+    fn the_host_can_publish_or_withdraw_a_claim_without_changing_the_target() {
+        let mut snapshot = claimed_fixture_snapshot();
+        let mut decoder = super::SnapshotDecoder::new();
+        let decoded = decoder
+            .decode(&encode_snapshot(&snapshot).unwrap())
+            .unwrap();
+        assert_eq!(
+            decoded.viewer.claimed_encounter,
+            snapshot.viewer.claimed_encounter
+        );
+        snapshot.tick += 1;
+        snapshot.viewer.claimed_encounter = None;
+        let decoded = decoder
+            .decode(&encode_snapshot(&snapshot).unwrap())
+            .unwrap();
+        assert_eq!(decoded.viewer.target, snapshot.viewer.target);
+        assert!(decoded.viewer.claimed_encounter.is_none());
+    }
 
     #[test]
     fn player_snapshot_matches_the_shared_golden_fixture() {
@@ -2631,6 +2707,7 @@ pub(crate) mod tests {
             viewer: ViewerState {
                 trainer_access: Default::default(),
                 training: None,
+                claimed_encounter: None,
                 copper: 0,
                 health: u32::MAX,
                 max_health: u32::MAX,
