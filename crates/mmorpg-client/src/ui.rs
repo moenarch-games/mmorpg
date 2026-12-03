@@ -24,7 +24,7 @@ use crate::{
     roster::{Headwear, MAX_CHARACTERS, Roster},
 };
 use egui::{Align2, Color32, RichText, Vec2};
-use minimap::MinimapLayers;
+use minimap::Minimap;
 use mmorpg_client_model::{
     chat::{self, LineKind, Logs},
     front_end::{self, MenuAction, Mode, Platform},
@@ -181,7 +181,7 @@ pub struct GameUi {
     pub settings: settings::SettingsWindow,
     pub sheets: Sheets,
     pub logs: Logs,
-    minimap: MinimapLayers,
+    minimap: Minimap,
     training_open: bool,
     training_geometry: bool,
     pub bags_open: bool,
@@ -220,7 +220,7 @@ const JOURNAL_NOTICE_SECONDS: Duration = Duration::from_secs(5);
 impl GameUi {
     /// Draws the minimap of another zone's scenery (#145).
     pub fn set_scenery(&mut self, scenery: &Scenery) {
-        self.minimap = MinimapLayers::new(scenery);
+        self.minimap = Minimap::new(scenery);
     }
 
     #[must_use]
@@ -236,7 +236,7 @@ impl GameUi {
             settings: settings::SettingsWindow::default(),
             sheets: Sheets::default(),
             logs: Logs::default(),
-            minimap: MinimapLayers::new(scenery),
+            minimap: Minimap::new(scenery),
             training_open: true,
             training_geometry: false,
             bags_open: false,

@@ -1,7 +1,7 @@
 import type { EnvironmentStyle } from "./environment";
 import {
-  COARSE_MARGIN_METRES, buildMinimapLayers, buildMinimapVectors, coarseMinimapFrame, fullMinimapFrame, minimapTerrainSource, paintMinimapImage,
-  vectorsWithin, type MinimapDisturbance, type MinimapExploration, type MinimapImage, type MinimapUnit,
+  COARSE_MARGIN_METRES, buildMinimapLayers, coarseMinimapFrame, fullMinimapFrame, minimapTerrainSource, paintMinimapImage,
+  styleMinimapVectors, vectorsWithin, type MinimapDisturbance, type MinimapExploration, type MinimapImage, type MinimapUnit,
 } from "./minimap";
 import { rasterizeMinimapTerrain, type MinimapLayers, type MinimapRasterRequest, type MinimapRasterResult, type MinimapVectors } from "./minimap-raster";
 import type { Scenery } from "./scenery";
@@ -95,7 +95,7 @@ export class MinimapPresenter {
         this.#finish(scenery, retained);
         return;
       }
-      this.#vectors = buildMinimapVectors(scenery, this.#environment);
+      this.#vectors = styleMinimapVectors(scenery, this.#environment);
       this.#showCoarse(scenery, self);
       this.#platform.whenIdle(() => this.#refine(scenery));
       return;
@@ -118,7 +118,7 @@ export class MinimapPresenter {
   #refine(scenery: Scenery): void {
     if (this.#scenery !== scenery || this.#refined || this.#worker) { return; }
     const vectors = this.#vectors!;
-    const frame = fullMinimapFrame();
+    const frame = fullMinimapFrame(scenery.minimap);
     const worker = this.#platform.createWorker();
     if (!worker) {
       this.#buildOnPage(scenery);
@@ -148,7 +148,7 @@ export class MinimapPresenter {
 
   #buildOnPage(scenery: Scenery): void {
     if (this.#scenery === scenery && !this.#refined) {
-      this.#finish(scenery, this.#platform.paint(buildMinimapLayers(scenery, this.#environment)));
+      this.#finish(scenery, this.#platform.paint(buildMinimapLayers(scenery, this.#environment, this.#vectors!)));
     }
   }
 

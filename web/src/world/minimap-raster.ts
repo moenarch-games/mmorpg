@@ -17,9 +17,9 @@ export type MinimapFrame = {
 
 /** The map's vector features, in metres. */
 export type MinimapVectors = {
-  roads: { points: (readonly [number, number])[]; width: number; color: Color }[];
+  roads: { points: readonly (readonly [number, number])[]; width: number; color: Color }[];
   water: { center: readonly [number, number]; radii: readonly [number, number]; color: Color }[];
-  buildings: { corners: (readonly [number, number])[]; color: Color }[];
+  buildings: { corners: readonly (readonly [number, number])[]; color: Color }[];
   trees: { center: readonly [number, number]; radius: number; color: Color }[];
 };
 

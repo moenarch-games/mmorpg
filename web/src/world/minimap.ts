@@ -3,7 +3,7 @@ import {
   minimapFrame, paintMinimapLayers, rasterizeMinimapTerrain,
   type MinimapFrame, type MinimapLayers, type MinimapTerrainSource, type MinimapVectors,
 } from "./minimap-raster";
-import type { Color, Scenery } from "./scenery";
+import type { Color, MinimapGeometry, Scenery } from "./scenery";
 import { minimapRules, type MinimapDotClass } from "./units/panel-views";
 
 /**
@@ -13,15 +13,14 @@ import { minimapRules, type MinimapDotClass } from "./units/panel-views";
  * points up (or north up), with the player's arrow in the middle and other
  * units as dots. `MinimapPresenter` decides which image it shows.
  *
- * Its rules are `mmorpg-client-model`'s `minimap` (#1280), as the native client draws them: the zoom radii, building
- * kinds and landmark range are read once per page (`minimapRules`), each unit's dot class and the raid disturbance
+ * Its rules are `mmorpg-client-model`'s `minimap` (#1280), as the native client draws them: the zoom radii
+ * and landmark range are read once per page (`minimapRules`), each unit's dot class and the raid disturbance
  * once per projection (`panelViews`). Only the per-frame projection runs here, held to the shared `minimap::offset`
  * by its test, since it runs for every dot every frame (Atlas 7.1.i1256).
  */
 export type { MinimapLayers } from "./minimap-raster";
 
-/** The playable rectangle and 4 m beyond its walls: Greyhaven Vale, Farmland and Hamlets south of it (#424), the Bandit Highlands north of it (#425) and the Marsh-Lake Wetlands east of it (#426). */
-export const MINIMAP_BOUNDS_METRES = { min: [-212, -636], max: [636, 644] } as const;
+/** Full map resolution, in pixels per metre. */
 const PIXELS_PER_METRE = 2;
 /** The coarse local map: 1 px/m in a square reaching this far past the widest zoom plus `COARSE_MARGIN_METRES`. */
 const COARSE_PIXELS_PER_METRE = 1;
@@ -35,8 +34,8 @@ function channels(color: Color): [number, number, number] {
 }
 
 /** The whole mapped rectangle at full resolution. */
-export function fullMinimapFrame(): MinimapFrame {
-  return minimapFrame(MINIMAP_BOUNDS_METRES.min, MINIMAP_BOUNDS_METRES.max, PIXELS_PER_METRE);
+export function fullMinimapFrame({ min, max }: Pick<MinimapGeometry, "min" | "max">): MinimapFrame {
+  return minimapFrame(min, max, PIXELS_PER_METRE);
 }
 
 /** The coarse map's square around `center` (metres), on whole metres. */
@@ -75,61 +74,30 @@ export function vectorsWithin(vectors: MinimapVectors, frame: MinimapFrame): Min
   };
 }
 
-/** Deterministic map layers for a scenery value; pure, no DOM. */
-export function buildMinimapLayers(scenery: Scenery, style: EnvironmentStyle): MinimapLayers {
-  const frame = fullMinimapFrame();
-  return { ...frame, terrain: rasterizeMinimapTerrain(minimapTerrainSource(scenery, style), frame), ...buildMinimapVectors(scenery, style) };
+/** Rasterizes the full map with the same styled vectors as the coarse map and worker. */
+export function buildMinimapLayers(scenery: Scenery, style: EnvironmentStyle, vectors = styleMinimapVectors(scenery, style)): MinimapLayers {
+  const frame = fullMinimapFrame(scenery.minimap);
+  return { ...frame, terrain: rasterizeMinimapTerrain(minimapTerrainSource(scenery, style), frame), ...vectors };
 }
 
-/** Deterministic vector layers for a scenery value; pure, no DOM. */
-export function buildMinimapVectors(scenery: Scenery, style: EnvironmentStyle): MinimapVectors {
-  const { unitsPerMetre } = scenery;
-  const { min, max } = MINIMAP_BOUNDS_METRES;
-  const metres = (units: number) => units / unitsPerMetre;
+/** Resolves the browser palette for the shared geometry. */
+export function styleMinimapVectors(scenery: Scenery, style: EnvironmentStyle): MinimapVectors {
   const { palette } = style;
-  const buildingKinds: ReadonlySet<string> = new Set(minimapRules().buildingKinds);
-  const buildings: MinimapVectors["buildings"] = [];
-  const trees: MinimapVectors["trees"] = [];
-  for (const prop of scenery.props) {
-    const x = metres(prop.position[0]);
-    const z = metres(prop.position[2]);
-    if (x < min[0] - 10 || x > max[0] + 10 || z < min[1] - 10 || z > max[1] + 10) {
-      continue;
-    }
-    if (prop.kind === "tree-oak" || prop.kind === "tree-pine" || prop.kind === "tree-birch") {
-      const color = prop.kind === "tree-pine" ? palette.pineNeedles : prop.kind === "tree-birch" ? palette.birchLeaves : palette.oakLeaves;
-      trees.push({ center: [x, z], radius: 1.6 * (prop.collider ? 1 : prop.scale), color: shadeColor(color, 0.85) });
-      continue;
-    }
-    if (!buildingKinds.has(prop.kind)) {
-      continue;
-    }
-    const hx = metres(prop.halfExtents[0]);
-    const hz = metres(prop.halfExtents[2]);
-    const yaw = (prop.yaw / 65_536) * 2 * Math.PI;
-    const cos = Math.cos(yaw);
-    const sin = Math.sin(yaw);
-    const corners = ([[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]] as const)
-      .map(([lx, lz]) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos] as const);
-    const color: Color = prop.kind === "cliff"
-      ? palette.rockDark
-      : prop.kind === "palisade" || prop.kind === "gate-post" || prop.kind === "fence" ? palette.woodDark
-        : prop.kind === "barn" ? palette.barnRed : prop.kind === "keep" ? palette.stone : palette.roofRed;
-    buildings.push({ corners, color });
-  }
+  const roadColor = mixColor(style.biomeColors.road ?? "#a4865c", "#e8d8b0", 0.25);
+  const waterColor = mixColor(style.water.color, "#9fd0e0", 0.2);
   return {
-    roads: scenery.roads.map((road) => ({
-      points: road.points.map(([x, z]) => [metres(x), metres(z)] as const),
-      width: metres(road.halfWidth) * 2,
-      color: mixColor(style.biomeColors.road ?? "#a4865c", "#e8d8b0", 0.25),
-    })),
-    water: scenery.water.map((water) => ({
-      center: [metres(water.centerXz[0]), metres(water.centerXz[1])],
-      radii: [metres(water.radiiXz[0]), metres(water.radiiXz[1])],
-      color: mixColor(style.water.color, "#9fd0e0", 0.2),
-    })),
-    buildings,
-    trees,
+    roads: scenery.minimap.roads.map((road) => ({ ...road, color: roadColor })),
+    water: scenery.minimap.water.map((water) => ({ ...water, color: waterColor })),
+    buildings: scenery.minimap.buildings.map(({ kind, corners }) => {
+      const color = kind === "cliff" ? palette.rockDark
+        : kind === "palisade" || kind === "gate-post" || kind === "fence" ? palette.woodDark
+          : kind === "barn" ? palette.barnRed : kind === "keep" ? palette.stone : palette.roofRed;
+      return { corners, color };
+    }),
+    trees: scenery.minimap.trees.map(({ kind, center, radius }) => {
+      const color = kind === "tree-pine" ? palette.pineNeedles : kind === "tree-birch" ? palette.birchLeaves : palette.oakLeaves;
+      return { center, radius, color: shadeColor(color, 0.85) };
+    }),
   };
 }
 
