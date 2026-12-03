@@ -35,7 +35,7 @@ fn animated_effect_meshes_retire_after_last_draw_and_session_reset() {
     let first = p.unit_draws(now + Duration::from_millis(100), view);
     let bubble = first
         .iter()
-        .find(|d| d.id.ends_with("-bubble"))
+        .find(|d| d.id.to_string().ends_with("-bubble"))
         .expect("accepted Barrier must produce actual bubble mesh");
     let old = Arc::downgrade(&bubble.mesh);
     drop(first);
@@ -44,7 +44,10 @@ fn animated_effect_meshes_retire_after_last_draw_and_session_reset() {
         old.upgrade().is_none(),
         "old animated radius geometry retained after no draw owns it"
     );
-    let bubble = next.iter().find(|d| d.id.ends_with("-bubble")).unwrap();
+    let bubble = next
+        .iter()
+        .find(|d| d.id.to_string().ends_with("-bubble"))
+        .unwrap();
     let active = Arc::downgrade(&bubble.mesh);
     drop(next);
     p.push(expired, now + Duration::from_secs(2)).unwrap();

@@ -40,7 +40,7 @@ impl ResidentLook {
     /// for the frame (#1421), which its plates and worn items read.
     pub fn draws(
         &self,
-        id: &str,
+        id: &crate::world::DrawKey,
         root: Frame,
         height: f64,
         pose: &[Layer],
@@ -58,7 +58,7 @@ impl ResidentLook {
                 .draws(id, &self.model, placement, &posed, tint, |_| true),
         );
         draws.extend(self.items.draws_swung(
-            &format!("{id}-worn"),
+            &id.part(crate::world::keys::Part::Worn),
             &self.model,
             placement,
             &posed,

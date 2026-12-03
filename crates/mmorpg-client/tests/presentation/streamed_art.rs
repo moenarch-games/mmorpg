@@ -18,7 +18,7 @@ fn drawn(presentation: &mut Presentation, world: &WorldScene, now: Instant) -> V
         .frame(world, now, view)
         .draws
         .into_iter()
-        .map(|draw| draw.id)
+        .map(|draw| draw.id.to_string())
         .collect();
     ids.sort();
     ids

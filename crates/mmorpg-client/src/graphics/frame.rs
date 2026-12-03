@@ -116,7 +116,7 @@ struct CachedBatch {
     retained: Vec<InstanceId>,
     /// Whether this frame draws the batch.
     drawn: bool,
-    meshes: Vec<String>,
+    meshes: Vec<crate::world::ResourceKey>,
     materials: Vec<MaterialKey>,
 }
 
@@ -743,10 +743,10 @@ pub(super) struct FrameRenderer {
     ambient_particles: bool,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
     auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
-    meshes: FxHashMap<String, CachedMesh>,
+    meshes: FxHashMap<crate::world::ResourceKey, CachedMesh>,
     materials: FxHashMap<MaterialKey, CachedMaterial>,
     /// Joint palettes by figure.
-    skins: FxHashMap<Arc<str>, CachedSkin>,
+    skins: FxHashMap<crate::world::DrawKey, CachedSkin>,
     /// A palette converted for upload; the allocation is kept across frames.
     palette: Vec<Mat4>,
     batches: FxHashMap<usize, CachedBatch>,
@@ -1083,7 +1083,7 @@ impl FrameRenderer {
             palette.clear();
             palette.extend(skin.palette.iter().map(Mat4::from_cols_array));
         };
-        let cached = match skins.get_mut(&*skin.figure) {
+        let cached = match skins.get_mut(&skin.figure) {
             Some(cached) => {
                 cached.used = true;
                 if std::ptr::addr_eq(cached.palette.as_ptr(), Arc::as_ptr(&skin.palette)) {
@@ -1098,7 +1098,7 @@ impl FrameRenderer {
                 convert();
                 let id = world.add_skin(palette);
                 skins.insert(
-                    Arc::clone(&skin.figure),
+                    skin.figure.clone(),
                     CachedSkin {
                         id,
                         palette: Arc::downgrade(&skin.palette),
@@ -1167,7 +1167,10 @@ impl FrameRenderer {
             world_from_local: Mat4::from_cols_array(&draw.model.elements),
             skin: draw.skin.as_ref().map(|skin| self.skin(skin)),
             shadow: ShadowCasting {
-                sun_cascades: shadow::sun_cascades(&draw.id),
+                sun_cascades: draw
+                    .id
+                    .named()
+                    .map_or(MAX_CASCADES as u8, shadow::sun_cascades),
                 proxies,
                 ..ShadowCasting::ALL
             },
@@ -1314,7 +1317,7 @@ impl FrameRenderer {
                     true
                 });
             let skin = draw.skin.as_ref().is_none_or(|skin| {
-                self.skins.get_mut(&*skin.figure).is_some_and(|cached| {
+                self.skins.get_mut(&skin.figure).is_some_and(|cached| {
                     cached.used = true;
                     true
                 })
@@ -1342,11 +1345,11 @@ impl FrameRenderer {
             for draw in batch.iter().filter(|draw| drawn(draw)) {
                 debug_assert!(draw.skin.is_none(), "a batch never changes, so never poses");
                 instances.push(self.instance(draw));
-                meshes.insert(draw.resource_key.as_str());
+                meshes.insert(draw.resource_key.clone());
                 materials.insert(material_key(&draw.material));
             }
             for mesh in &meshes {
-                self.meshes.get_mut(*mesh).expect("resolved above").batches += 1;
+                self.meshes.get_mut(mesh).expect("resolved above").batches += 1;
             }
             for material in &materials {
                 self.materials
@@ -1361,7 +1364,7 @@ impl FrameRenderer {
                     instances,
                     retained: Vec::new(),
                     drawn: false,
-                    meshes: meshes.into_iter().map(str::to_owned).collect(),
+                    meshes: meshes.into_iter().collect(),
                     materials: materials.into_iter().collect(),
                 },
             );

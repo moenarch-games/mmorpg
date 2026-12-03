@@ -40,7 +40,7 @@ pub struct WorldPicking {
 /// Unit bodies are handled with their identities. Health bars, target markers and spell
 /// effects never become selectable bodies or occluders.
 fn pickable(draw: &SceneDraw) -> bool {
-    !draw.id.starts_with("unit-") && !draw.id.starts_with("fx-") && draw.material.opacity > 0.
+    !draw.id.is_unit_or_effect() && draw.material.opacity > 0.
 }
 
 impl WorldPicking {

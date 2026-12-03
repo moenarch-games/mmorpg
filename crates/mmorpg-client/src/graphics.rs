@@ -584,7 +584,7 @@ async fn offscreen_pixels(
         let [x, y, z] = b.size;
         let [tx, ty, tz] = b.position;
         frame.draws.push(SceneDraw {
-            id: format!("compatibility-box-{i}"),
+            id: format!("compatibility-box-{i}").into(),
             resource_key: "compatibility-cube".into(),
             mesh: Arc::clone(&cube),
             model: three_d_animation::Mat4 {
@@ -681,8 +681,8 @@ mod tests {
                 batches: Vec::new(),
                 draws: (0..3)
                     .map(|id| crate::world::SceneDraw {
-                        id: format!("loading-{id}"),
-                        resource_key: format!("loading-{id}"),
+                        id: format!("loading-{id}").into(),
+                        resource_key: format!("loading-{id}").into(),
                         mesh: Arc::new(three_d_core::Mesh::unit_cube()),
                         model: three_d_animation::Mat4::IDENTITY,
                         material: crate::world::DrawMaterial {
