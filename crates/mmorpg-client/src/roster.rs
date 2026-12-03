@@ -200,16 +200,22 @@ impl Roster {
         {
             return Err("A character with that name already exists in this local roster.".into());
         }
-        let retired = self
-            .path
-            .as_ref()
-            .and_then(|path| path.parent())
+        let directory = self.path.as_ref().and_then(|path| path.parent());
+        let retired = directory
             .map(crate::online_identity::load)
+            .transpose()?
+            .unwrap_or_default();
+        let account_slots = directory
+            .map(crate::account_characters::load)
             .transpose()?
             .unwrap_or_default();
         let id = (1..)
             .map(|n| format!("local-{n}"))
-            .find(|id| !retired.contains_key(id) && self.characters.iter().all(|c| &c.id != id))
+            .find(|id| {
+                !retired.contains_key(id)
+                    && !account_slots.contains_key(id)
+                    && self.characters.iter().all(|c| &c.id != id)
+            })
             .expect("a free slot exists below the slot limit");
         self.characters.push(LocalCharacter {
             id,

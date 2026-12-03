@@ -106,6 +106,10 @@ The browser also offers the first [Battle Royale PvP activity](BATTLE_ROYALE.md)
 
 ## Online mode
 
+For a registered account world, set `VITE_ZONE_SERVER` to its canonical direct WebTransport admission URL and set `VITE_OIDC_ISSUER` and `VITE_OIDC_AUDIENCE` when building the page. Serve the page over HTTPS and register its exact `<base>/signin.html` callback. The provider must allow public code exchange with PKCE and cross-origin discovery, token and JWKS requests. The zone host must allow the page origin. Public WebTransport certificates use normal browser trust. A private development certificate requires its actual SHA-256 digest in the build’s `VITE_ZONE_CERT_HASH`. A different query-supplied route or digest cannot receive an account credential.
+
+Select **Play online**, then **Enter World** and complete the sign-in popup. **Account characters** shows every server ID, class, body and level. Choose any listed character or create one with the local slot’s class and body. New devices can distinguish same-class characters by their server IDs. Cancel returns to character selection. In a direct session a handoff can authenticate another zone under the same game origin and route prefix. The offline demo runs without any registration. [Account security and registration](adr/0017-account-authentication.md).
+
 The same page can join a real zone host instead of its local zone, over WebTransport with the `game-server` session protocol: the browser counterpart of the native client, and the transport swap [ADR 0002](adr/0002-browser-embeds-zone-simulation.md) kept open. It is a development and self-hosting mode; the GitHub Pages build stays offline.
 
 ```sh

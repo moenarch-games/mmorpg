@@ -27,6 +27,7 @@
 pub use mmorpg_local_host::{
     action_lab, host, lab_diagnostics, lab_experiment, lab_promotion, scenario,
 };
+pub mod account;
 pub mod arena_presentation;
 pub mod camera;
 pub mod catalog;

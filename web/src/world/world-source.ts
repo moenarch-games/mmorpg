@@ -38,6 +38,8 @@ export function interpolated(elapsedTicks: number, ownBody: Float64Array | null 
  * created with (#634); a stored one keeps its own.
  */
 export type JoinCharacter = {
+  /** On an account world, null creates and a server-issued ID selects an existing character. */
+  accountCharacter?: string | null;
   name?: string; id: string; classId: "warden" | "ranger" | "arcanist" | "necromancer" | "rogue" | "cleric" | "druid"; sex: "female" | "male"; physique?: readonly number[];
   /**
    * The page's saved look as appearance bytes (`appearanceFromSave`, #1371): a never-stored local character is created

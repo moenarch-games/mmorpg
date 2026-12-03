@@ -28,6 +28,7 @@ use wtransport::{
 /// redirect notice or an earlier session named, and after a lost session resolves anew.
 #[derive(Clone)]
 pub struct RouteDirectory {
+    url: Url,
     client: mmorpg_game_server::routing::RouteClient,
 }
 
@@ -37,6 +38,7 @@ impl RouteDirectory {
     pub fn new(url: &str, certificate: Option<&Path>) -> Result<Self, ClientError> {
         let pem = certificate.map(std::fs::read).transpose()?;
         Ok(Self {
+            url: Url::parse(url)?,
             client: mmorpg_game_server::routing::RouteClient::new(url, pem.as_deref())?,
         })
     }
@@ -50,16 +52,23 @@ impl RouteDirectory {
         character: Option<&CharacterId>,
         patience: Duration,
     ) -> Result<mmorpg_game_server::routing::RouteAnswer, ClientError> {
+        let authenticated = crate::account_signin::trusted(&self.url)
+            || std::env::var_os(crate::account_characters::TOKEN_FILE_VARIABLE).is_some();
+        let token = if authenticated {
+            Some(crate::account_signin::token(&self.url, true).await?)
+        } else {
+            None
+        };
         let deadline = tokio::time::Instant::now() + patience;
         loop {
-            let token = match std::env::var_os(crate::account_characters::TOKEN_FILE_VARIABLE) {
-                Some(_) => Some(crate::account_characters::id_token()?),
-                None => None,
-            };
             match self.client.resolve(token.as_deref(), character).await {
                 Ok(answer) => return Ok(answer),
                 Err(failure) if failure.retryable() && tokio::time::Instant::now() < deadline => {
                     tokio::time::sleep(RECONNECT_SETTLE).await;
+                }
+                Err(mmorpg_game_server::routing::RouteFailure::Refused(_)) if authenticated => {
+                    crate::account_signin::forget().await;
+                    return Err("The directory refused the account route. Check the character and sign in again.".into());
                 }
                 Err(failure) => return Err(format!("No route to the world: {failure}").into()),
             }
@@ -178,9 +187,11 @@ enum CharacterService {
 pub struct ClientSession {
     // The endpoint and its verified TLS configuration outlive every connection.
     endpoint: Option<Endpoint<Client>>,
+    certificate: Option<std::path::PathBuf>,
     connection: Option<Connection>,
     reassembler: Mutex<SnapshotReassembler>,
     route: Option<SessionRoute>,
+    initial_origin: Option<url::Origin>,
     rtc: Option<Mutex<Option<game_server::webrtc_transport::WebRtcClient>>>,
     owner: Option<mmorpg_game_server::local_world::RunningWorld>,
     welcome: Welcome,
@@ -198,6 +209,7 @@ pub struct ClientSession {
     durable_character: bool,
     /// What the host's character service is, once asked (`None` before).
     character_service: Option<CharacterService>,
+    created_account_character: bool,
     /// The claimed character, which a redirect notice moves to another zone (#145).
     character: Option<(CharacterId, ClassChoice)>,
     /// The transfer this session followed last; its notice is never followed twice.
@@ -263,8 +275,10 @@ impl ClientSession {
         let zone_id = ZoneId::new(1);
         Ok(Self {
             endpoint: None,
+            certificate: None,
             connection: None,
             route: None,
+            initial_origin: None,
             rtc: Some(Mutex::new(Some(transport))),
             owner: None,
             reassembler: Mutex::new(SnapshotReassembler::new()),
@@ -278,6 +292,7 @@ impl ClientSession {
             content_revision: mmorpg_core::content_for_zone(zone_id).revision(),
             durable_character: false,
             character_service: None,
+            created_account_character: false,
             character: None,
             followed: None,
             directory: None,
@@ -291,6 +306,7 @@ impl ClientSession {
         content_revision: u64,
     ) -> Result<Self, ClientError> {
         let route = SessionRoute::parse(url)?;
+        crate::account_signin::prepare(&route.url).await?;
         tokio::time::timeout(CONNECT_TIMEOUT, async {
             let builder = ClientConfig::builder().with_bind_default();
             let config = match certificate {
@@ -308,8 +324,10 @@ impl ClientSession {
             let welcome = read_welcome(&connection).await?;
             Ok(Self {
                 endpoint: Some(endpoint),
+                certificate: certificate.map(Path::to_owned),
                 connection: Some(connection),
                 reassembler: Mutex::new(SnapshotReassembler::new()),
+                initial_origin: Some(route.url.origin()),
                 route: Some(route),
                 rtc: None,
                 owner: None,
@@ -323,6 +341,7 @@ impl ClientSession {
                 content_revision,
                 durable_character: false,
                 character_service: None,
+                created_account_character: false,
                 character: None,
                 followed: None,
                 directory: None,
@@ -418,6 +437,14 @@ impl ClientSession {
             }
             (true, _) => return Err("unsupported character service".into()),
         };
+        if self
+            .route
+            .as_ref()
+            .is_some_and(|route| crate::account_signin::trusted(&route.url))
+            && !matches!(service, CharacterService::Account { .. })
+        {
+            return Err("The configured account world did not offer account admission.".into());
+        }
         self.character_service = Some(service);
         Ok(service != CharacterService::Anonymous)
     }
@@ -431,19 +458,42 @@ impl ClientSession {
         ))
     }
 
-    /// Signs this session in with the current ID token ([`crate::account_characters::id_token`])
+    /// Signs this session in with the current ID token
     /// and returns the account's roster. Every session (another zone, another device)
     /// signs in anew; the world refuses expired, revoked or foreign tokens.
     pub async fn authenticate_account(
         &mut self,
     ) -> Result<Vec<mmorpg_protocol::account::RosterEntry>, ClientError> {
-        let token = crate::account_characters::id_token()?;
-        let request = mmorpg_protocol::account::encode_authenticate(&token)
+        let token = self.account_token().await?;
+        self.authenticate_with(&token).await
+    }
+
+    pub(crate) async fn account_token(&self) -> Result<String, ClientError> {
+        let url = &self
+            .route
+            .as_ref()
+            .ok_or("Account credentials require a direct TLS connection.")?
+            .url;
+        crate::account_signin::token(
+            url,
+            self.initial_origin.as_ref() == Some(&url.origin()) || self.directory.is_some(),
+        )
+        .await
+    }
+
+    pub(crate) async fn authenticate_with(
+        &mut self,
+        token: &str,
+    ) -> Result<Vec<mmorpg_protocol::account::RosterEntry>, ClientError> {
+        let request = mmorpg_protocol::account::encode_authenticate(token)
             .map_err(|error| error.to_string())?;
         let response = self.character_control(&request).await?;
         if !response.accepted {
-            let reason = String::from_utf8_lossy(&response.payload);
-            return Err(format!("The world refused the account sign-in: {reason}").into());
+            crate::account_signin::forget().await;
+            return Err(
+                "The world refused account sign-in. Sign in again or contact the world operator."
+                    .into(),
+            );
         }
         let roster = mmorpg_protocol::account::decode_roster(&response.payload)
             .map_err(|error| error.to_string())?;
@@ -468,6 +518,43 @@ impl ClientSession {
             crate::account_characters::remember(&directory, local_id, &id)?;
             return Ok(id);
         }
+        let id = self.create_account_character(class).await?;
+        crate::account_characters::remember(&directory, local_id, &id)?;
+        Ok(id)
+    }
+
+    /// The roster-only session closes before the human chooses. Re-resolve the chosen
+    /// character and admit a fresh session before creating or claiming a character.
+    pub async fn reopen_account(
+        &mut self,
+        character: Option<&CharacterId>,
+    ) -> Result<(), ClientError> {
+        let session = if let Some(directory) = self.directory.clone() {
+            Self::connect_routed(directory, character, self.certificate.as_deref()).await?
+        } else {
+            let route = self
+                .route
+                .as_ref()
+                .ok_or("Account play requires a direct TLS connection.")?;
+            Self::connect(
+                route.url.as_str(),
+                self.certificate.as_deref(),
+                self.zone_id,
+                self.content_revision,
+            )
+            .await?
+        };
+        *self = session;
+        if !self.account_service().await? {
+            return Err("The destination did not offer account admission.".into());
+        }
+        Ok(())
+    }
+
+    pub async fn create_account_character(
+        &mut self,
+        class: ClassChoice,
+    ) -> Result<CharacterId, ClientError> {
         let request =
             mmorpg_protocol::account::encode_create(class).map_err(|error| error.to_string())?;
         let response = self.character_control(&request).await?;
@@ -475,9 +562,8 @@ impl ClientSession {
             let reason = String::from_utf8_lossy(&response.payload);
             return Err(format!("The world could not create the character: {reason}").into());
         }
-        let id = mmorpg_protocol::account::decode_created(&response.payload)
-            .map_err(|error| error.to_string())?;
-        crate::account_characters::remember(&directory, local_id, &id)?;
+        let id = mmorpg_protocol::account::decode_created(&response.payload)?;
+        self.created_account_character = true;
         Ok(id)
     }
 
@@ -681,6 +767,10 @@ impl ClientSession {
             *self.sheets_mut() = SnapshotDecoder::new();
             self.zone_id = zone;
             self.content_revision = mmorpg_core::content_for_zone(zone).revision();
+            let from_account = matches!(
+                self.character_service,
+                Some(CharacterService::Account { .. })
+            );
             self.route = Some(route);
             self.character_service = None;
             if !self.character_service_enabled().await? {
@@ -689,6 +779,8 @@ impl ClientSession {
             // A new session in the destination zone signs in again (#1354).
             if self.account_service().await? {
                 self.authenticate_account().await?;
+            } else if from_account {
+                return Err("The destination did not offer account admission.".into());
             }
             while !self.try_claim(id, class).await? {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -696,6 +788,14 @@ impl ClientSession {
             self.resume_available = true;
             Ok(())
         }
+    }
+
+    #[must_use]
+    pub(crate) fn accepts_slot_look(&self) -> bool {
+        !matches!(
+            self.character_service,
+            Some(CharacterService::Account { .. })
+        ) || self.created_account_character
     }
 
     #[must_use]

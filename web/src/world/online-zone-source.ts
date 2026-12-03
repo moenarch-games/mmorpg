@@ -1,5 +1,7 @@
 import { encodeCommand, encodeObservedCommand, isTimingSensitive, type WorldCommand } from "../command-wire";
 import { ProjectionDecoder, TICK_HZ, decodeRedirectNotice, isRedirectNotice, type ProjectionView } from "../replication";
+import { accountCharacter } from "./account-character";
+import type { AccountSignIn } from "../session/account-signin";
 import { browserClock, type SessionClock, type SessionConnection, type SessionConnector, type SessionEnd } from "../session/connection";
 import { decodeWelcome, type SnapshotFrame, type Welcome } from "../session/frames";
 import { parseSessionRoute, reconnectUrl, type SessionRoute } from "../session/route";
@@ -44,6 +46,7 @@ export type OnlineZoneOptions = {
   contentRevision: bigint;
   connector: SessionConnector;
   resolveCharacterId?: (localId: string) => Promise<string>;
+  account?: Pick<AccountSignIn, "token" | "forget"> | null;
   activityProtocol?: ActivityProtocol;
   clock?: SessionClock;
   /**
@@ -141,6 +144,7 @@ export class OnlineZoneSource implements WorldSource {
   #welcome: Welcome | null = null;
   #durable = false;
   #finished = false;
+  readonly #account: OnlineZoneOptions["account"];
   #resolveCharacterId: (localId: string) => Promise<string>;
   #outbox = new SequencedOutbox();
   /** The zone's sheets as last received (#544); every command echoes their revisions. */
@@ -164,6 +168,7 @@ export class OnlineZoneSource implements WorldSource {
   constructor(options: OnlineZoneOptions) {
     this.#route = options.route;
     this.#joinRoute = options.route;
+    this.#account = options.account;
     this.#contentRevision = options.contentRevision;
     this.#enterZone = options.enterZone ?? null;
     this.#connector = options.connector;
@@ -665,14 +670,27 @@ export class OnlineZoneSource implements WorldSource {
   }
 
   async #claimCharacter(link: Link): Promise<void> {
-    if (this.#activityProtocol || !link.connection.control) { return; }
-    const capability = await link.connection.control(new Uint8Array([1, 0]));
-    if (!capability.accepted) { return; }
-    if (!sameBytes(capability.payload, new Uint8Array([1, 1]))) {
-      throw new Error("The zone host has an unsupported character service.");
+    if (this.#activityProtocol) return;
+    if (!link.connection.control) {
+      if (this.#account) throw new Error("The configured world has no account admission service.");
+      return;
     }
-    if (link !== this.#link) { return; }
-    this.#characterId = await this.#resolveCharacterId(this.#character.id);
+    const capability = await link.connection.control(new Uint8Array([1, 0]));
+    if (link !== this.#link) return;
+    if (this.#account || sameBytes(capability.payload, new Uint8Array([1, 5]))) {
+      await this.#authenticate(link, capability);
+      if (link !== this.#link) return;
+      const { classId, sex } = classChoiceCodes(this.#character);
+      this.#characterId = await accountCharacter(link.connection.control.bind(link.connection),
+        this.#character, 1 + classId * 2 + sex);
+    } else {
+      if (!capability.accepted) return;
+      if (!sameBytes(capability.payload, new Uint8Array([1, 1]))) {
+        throw new Error("The zone host has an unsupported character service.");
+      }
+      this.#characterId = await this.#resolveCharacterId(this.#character.id);
+    }
+    if (link !== this.#link) return;
     const claimed = await link.connection.control(this.#claimRequest(this.#characterId));
     if (!claimed.accepted || !sameBytes(claimed.payload, new Uint8Array([1, 1]))) {
       throw new Error("The zone host refused this character. It may already be in play.");
@@ -680,6 +698,20 @@ export class OnlineZoneSource implements WorldSource {
     if (link !== this.#link) { return; }
     this.#durable = true;
     this.#classAcknowledged = true;
+  }
+
+  async #authenticate(link: Link, capability: { accepted: boolean; payload: Uint8Array }): Promise<Uint8Array> {
+    if (!this.#account || !link.connection.control || !capability.accepted ||
+        !sameBytes(capability.payload, new Uint8Array([1, 5]))) {
+      throw new Error("Account sign-in requires a configured account world.");
+    }
+    const token = this.#account.token(this.#route);
+    const response = await link.connection.control(wasm.accountAuthentication(token));
+    if (!response.accepted) {
+      this.#account.forget();
+      throw new Error("The world refused account sign-in. Enter again to sign in.");
+    }
+    return response.payload;
   }
 
   #claimRequest(characterId: string): Uint8Array {
@@ -701,7 +733,9 @@ export class OnlineZoneSource implements WorldSource {
       throw new Error("The destination zone host has no character service.");
     }
     const capability = await control(new Uint8Array([1, 0]));
-    if (!capability.accepted || !sameBytes(capability.payload, new Uint8Array([1, 1]))) {
+    if (this.#account) {
+      await this.#authenticate(link, capability);
+    } else if (!capability.accepted || !sameBytes(capability.payload, new Uint8Array([1, 1]))) {
       throw new Error("The destination zone host has no supported character service.");
     }
     const request = this.#claimRequest(this.#characterId);

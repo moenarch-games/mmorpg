@@ -322,6 +322,11 @@
         "paths": [
           "crates/mmorpg-client-model/src/**",
           "crates/mmorpg-wasm/src/client_model.rs",
+          "crates/mmorpg-wasm/src/account.rs",
+          "crates/mmorpg-client/src/account_characters.rs",
+          "crates/mmorpg-client/src/account_signin.rs",
+          "web/src/session/account-signin.ts",
+          "web/src/world/account-character.ts",
           "crates/mmorpg-wasm/src/camera.rs",
           "crates/mmorpg-client/src/camera.rs",
           "crates/mmorpg-client/src/roster.rs",
