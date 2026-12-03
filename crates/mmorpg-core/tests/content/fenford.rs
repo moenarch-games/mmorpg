@@ -306,7 +306,7 @@ fn fenfords_spots_stand_on_their_ground_and_its_people_at_their_posts() {
         .iter()
         .map(|quest| quest.id.get())
         .collect();
-    assert_eq!(ids, (1..=86).collect::<Vec<_>>(), "86 quests");
+    assert_eq!(ids, (1..=91).collect::<Vec<_>>(), "91 quests");
 }
 
 #[test]

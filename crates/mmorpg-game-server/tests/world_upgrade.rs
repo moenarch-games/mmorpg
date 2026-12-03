@@ -15,7 +15,8 @@ use mmorpg_game_server::{
 };
 
 /// Every earlier layout's fixture (`mmorpg_protocol::PREVIOUS_LAYOUTS`), newest first.
-const FIXTURES: [&str; 5] = [
+const FIXTURES: [&str; 6] = [
+    "greyhaven-c76b3f",
     "greyhaven-fe4dd1",
     "greyhaven-11bed9",
     "greyhaven-9f142a",
@@ -23,7 +24,7 @@ const FIXTURES: [&str; 5] = [
     "greyhaven-365e56",
 ];
 /// The oldest, which the content-carry and diagnosis cases read.
-const FIXTURE: &str = FIXTURES[4];
+const FIXTURE: &str = FIXTURES[5];
 const CREATURE: CreatureId = CreatureId::new(220);
 const WORLD_SEED: u64 = 0x1357_0000_0000_5eed;
 

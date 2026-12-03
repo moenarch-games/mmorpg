@@ -48,7 +48,7 @@ pub(super) fn spawns() -> Vec<CreatureSpawn> {
 /// The signaler's call and the partner it brings.
 #[must_use]
 pub fn signal_calls() -> Vec<SignalCall> {
-    vec![SignalCall {
+    vec![SignalCall {caller: crate::apprenticeship::SCOUT, partner: crate::apprenticeship::REINFORCEMENT}, SignalCall {
         caller: SIGNALER,
         partner: PARTNER,
     }]

@@ -1597,7 +1597,7 @@ impl ZoneSimulation {
         let (spawn, _) = Self::creature_content(&self.content, creature_id)?;
         let template = spawn.template;
         // The depths boss pays through its committed outcome; his adds pay nothing (#404).
-        let pays_rewards = !self.pays_no_kill_rewards(creature_id);
+        let pays_rewards = !crate::apprenticeship::reserved(&self.content, creature_id) && !self.pays_no_kill_rewards(creature_id);
         // The rolls belong to this life alone (#861): no other death or fight moves them.
         let generation = self
             .creatures
@@ -1943,7 +1943,7 @@ impl ZoneSimulation {
             };
             // A prop (#288) stands again only once no unit stands on its spot; night raiders
             // (#530) only when an incident commits them.
-            let waits_for_incident = content.is_raider(creature_id)
+            let waits_for_incident = crate::apprenticeship::reserved(&content, creature_id) || content.is_raider(creature_id)
                 || content.is_depths_creature(creature_id)
                 || content.is_hunt_beast(creature_id)
                 || content.is_cart_bandit(creature_id)

@@ -130,6 +130,28 @@ pub(crate) fn decode_entries(
     Ok(entries)
 }
 
+/// Ordered, stable catalog identities of permanently taught techniques.
+pub(crate) fn encode_taught(payload: &mut Vec<u8>, taught: &std::collections::BTreeSet<mmorpg_core::AbilityId>) -> Result<(), ProtocolError> {
+    let count = u8::try_from(taught.len()).map_err(|_| ProtocolError::new("too many taught abilities"))?;
+    payload.push(count);
+    for id in taught {
+        payload.extend_from_slice(&id.get().to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(crate) fn decode_taught(payload: &[u8], offset: &mut usize) -> Result<std::collections::BTreeSet<mmorpg_core::AbilityId>, ProtocolError> {
+    let mut taught = std::collections::BTreeSet::new();
+    for _ in 0..read_u8(payload, offset)? {
+        let id = mmorpg_core::AbilityId::new(u32::from_be_bytes(take(payload, offset)?));
+        if id.get() == 0 || taught.last().is_some_and(|last| *last >= id) {
+            return Err(ProtocolError::new("invalid taught ability order"));
+        }
+        taught.insert(id);
+    }
+    Ok(taught)
+}
+
 /// Canonical and durable: turned-in quests, then entries.
 /// The canonical log: turned-in quests, entries, then the decisions' outcomes (#1019): `count u16 ·
 /// count × (quest u32 · option u8)`, in ascending quest order.
@@ -161,6 +183,7 @@ pub(crate) fn decode_log(
     let completed = decode_completed(payload, offset, width)?;
     let entries = decode_entries(payload, offset, width)?;
     let mut log = QuestLog {
+        taught: Default::default(),
         entries,
         completed,
         outcomes: std::collections::BTreeMap::new(),

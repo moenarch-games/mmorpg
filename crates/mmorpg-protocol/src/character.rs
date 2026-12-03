@@ -83,6 +83,7 @@ pub fn encode_character_record(record: &CharacterRecord) -> Result<Vec<u8>, Prot
     crate::wire::encode_caches(&mut payload, &record.caches)?;
     crate::wire::encode_mastery(&mut payload, record.mastery);
     crate::wire::encode_rares(&mut payload, &record.rares)?;
+    crate::quest::encode_taught(&mut payload, &record.quests.taught)?;
     Ok(payload)
 }
 
@@ -94,9 +95,11 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         ));
     }
     let schema = u16::from_be_bytes(take(payload, offset)?);
+    let has_taught = schema == CHARACTER_RECORD_SCHEMA_VERSION;
+    let schema = if has_taught { PRE_APPRENTICESHIP_SCHEMA_VERSION } else { schema };
     let has_outcomes = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION
+        PRE_APPRENTICESHIP_SCHEMA_VERSION
             | PRE_FACE_DETAIL_SCHEMA_VERSION
             | PRE_RARE_SCHEMA_VERSION
             | PRE_FACIAL_HAIR_SCHEMA_VERSION
@@ -105,7 +108,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     );
     let has_spear = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION
+        PRE_APPRENTICESHIP_SCHEMA_VERSION
             | PRE_FACE_DETAIL_SCHEMA_VERSION
             | PRE_RARE_SCHEMA_VERSION
             | PRE_FACIAL_HAIR_SCHEMA_VERSION
@@ -113,20 +116,20 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     );
     let has_look = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION
+        PRE_APPRENTICESHIP_SCHEMA_VERSION
             | PRE_FACE_DETAIL_SCHEMA_VERSION
             | PRE_RARE_SCHEMA_VERSION
             | PRE_FACIAL_HAIR_SCHEMA_VERSION
     );
     let has_facial_hair = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_FACE_DETAIL_SCHEMA_VERSION | PRE_RARE_SCHEMA_VERSION
+        PRE_APPRENTICESHIP_SCHEMA_VERSION | PRE_FACE_DETAIL_SCHEMA_VERSION | PRE_RARE_SCHEMA_VERSION
     );
     let has_rares = matches!(
         schema,
-        CHARACTER_RECORD_SCHEMA_VERSION | PRE_FACE_DETAIL_SCHEMA_VERSION
+        PRE_APPRENTICESHIP_SCHEMA_VERSION | PRE_FACE_DETAIL_SCHEMA_VERSION
     );
-    let look = if schema == CHARACTER_RECORD_SCHEMA_VERSION {
+    let look = if schema == PRE_APPRENTICESHIP_SCHEMA_VERSION {
         LookLayout::Current
     } else if has_facial_hair {
         LookLayout::PreFaceDetail
@@ -135,7 +138,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     };
     let (has_physique, quest_set, wide_ids, has_discoveries, has_caches, has_mastery) = match schema
     {
-        CHARACTER_RECORD_SCHEMA_VERSION
+        PRE_APPRENTICESHIP_SCHEMA_VERSION
         | PRE_FACE_DETAIL_SCHEMA_VERSION
         | PRE_RARE_SCHEMA_VERSION
         | PRE_FACIAL_HAIR_SCHEMA_VERSION
@@ -181,11 +184,12 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     };
     let inventory = decode_inventory_ids(payload, offset, items)?;
     let equipment = decode_equipment_ids(payload, offset, items)?;
-    let quests = if quest_set {
+    let mut quests = if quest_set {
         decode_log(payload, offset, quest_ids, has_outcomes)?
     } else {
         let completed = decode_completed_mask(payload, offset)?;
         QuestLog {
+            taught: Default::default(),
             entries: decode_entries(payload, offset, quest_ids)?,
             completed,
             outcomes: std::collections::BTreeMap::new(),
@@ -257,6 +261,11 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     } else {
         std::collections::BTreeSet::new()
     };
+    quests.taught = if has_taught {
+        crate::quest::decode_taught(payload, offset)?
+    } else {
+        mmorpg_core::apprenticeship::previously_taught(class.class, level)
+    };
     if *offset != payload.len() {
         return Err(ProtocolError::new(
             "character record contains trailing bytes",
@@ -291,6 +300,9 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         appearance,
     })
 }
+
+/// The last schema in which level alone granted the Warden kit.
+const PRE_APPRENTICESHIP_SCHEMA_VERSION: u16 = 0x7a3c;
 
 /// The record schema before the face detail (#1372): its look ends at the facial hair. Such
 /// records still load with the default skin tone and face detail; they are written again in the

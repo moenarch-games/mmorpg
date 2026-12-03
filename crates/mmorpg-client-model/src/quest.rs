@@ -23,7 +23,7 @@ fn active(sheet: &QuestSheet, quest: QuestId) -> bool {
 /// prerequisite and required quests (#1019) turned in.
 #[must_use]
 pub fn available(sheet: &QuestSheet, quest: &Quest) -> bool {
-    !active(sheet, quest.id)
+    quest.open_to(sheet.class, sheet.level) && !active(sheet, quest.id)
         && !turned_in(sheet, quest.id)
         && quest
             .prerequisite
@@ -282,6 +282,7 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
         ),
         // Westmere's pedlar (#1019): "Learn where the net-cutters' stash is from Pedlar Ivo, or
         // find it yourself"; Interact at the NPC asks for the lead.
+        QuestObjective::Drill { drill } => drill.label().to_owned(),
         QuestObjective::Lead { npc, spot } => format!(
             "Learn where {} is from {}, or find it yourself",
             content
@@ -368,7 +369,7 @@ pub const fn counted(objective: QuestObjective) -> bool {
         | QuestObjective::Sight { .. }
         | QuestObjective::Ambush { .. }
         | QuestObjective::Crossing { .. }
-        | QuestObjective::Lead { .. } => false,
+        | QuestObjective::Drill { .. } | QuestObjective::Lead { .. } => false,
     }
 }
 
@@ -1089,7 +1090,7 @@ mod tests {
                     | QuestObjective::Sight { .. }
                     | QuestObjective::Ambush { .. }
                     | QuestObjective::Crossing { .. }
-                    | QuestObjective::Lead { .. } => {
+                    | QuestObjective::Drill { .. } | QuestObjective::Lead { .. } => {
                         assert_eq!(view.text, format!("{} (done)", view.label));
                     }
                 }

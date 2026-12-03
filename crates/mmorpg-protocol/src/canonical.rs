@@ -779,6 +779,7 @@ impl Codec for CanonicalPlayerSnapshot {
             crate::chat::encode_line(payload, line);
         }
         crate::quest::encode_log(payload, &player.quests)?;
+        crate::quest::encode_taught(payload, &player.quests.taught)?;
         crate::wire::encode_waystones(payload, &player.waystones)?;
         crate::wire::encode_discoveries(payload, &player.discoveries)?;
         crate::wire::encode_caches(payload, &player.caches)?;
@@ -822,7 +823,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let forward = i8::from_be_bytes(take(payload, offset)?);
         let strafe = i8::from_be_bytes(take(payload, offset)?);
         let flags = read_u8(payload, offset)?;
-        let [jump_pending, has_training] = if layout == crate::upgrade::Layout::Current {
+        let [jump_pending, has_training] = if matches!(layout, crate::upgrade::Layout::Current | crate::upgrade::Layout::PreApprenticeship) {
             crate::wire::read_flags(flags)?
         } else {
             let [jump] = crate::wire::read_flags(flags)?;
@@ -1222,8 +1223,13 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         for _ in 0..chat_count {
             chat.push(crate::chat::decode_line(payload, offset)?);
         }
-        let quests =
+        let mut quests =
             crate::quest::decode_log(payload, offset, crate::quest::QuestIdWidth::Word, true)?;
+        quests.taught = if layout == crate::upgrade::Layout::Current {
+            crate::quest::decode_taught(payload, offset)?
+        } else {
+            class.map_or_else(Default::default, |choice| mmorpg_core::apprenticeship::previously_taught(choice.class, level))
+        };
         let waystones = crate::wire::decode_waystones(payload, offset)?;
         let discoveries = crate::wire::decode_discoveries(payload, offset)?;
         let caches = crate::wire::decode_caches(payload, offset)?;
@@ -1232,7 +1238,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let character = crate::character::decode_optional_character(payload, offset)?;
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
-            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreTraining => {
+            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreApprenticeship | crate::upgrade::Layout::PreTraining => {
                 crate::character::decode_appearance(payload, offset)?
             }
             // Before #1372 the look ended at the facial hair: the default skin tone and face.
@@ -1257,6 +1263,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreApprenticeship
             | crate::upgrade::Layout::PreTraining
             | crate::upgrade::Layout::PreFaceDetail => crate::wire::decode_rares(payload, offset)?,
             // Before #1388 no player had recorded a rare.

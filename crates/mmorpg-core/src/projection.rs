@@ -408,7 +408,7 @@ impl ZoneSimulation {
                 viewer.quests.revision(),
                 viewer.inventory.revision(),
                 viewer.depths.revision(),
-                u64::from(night),
+                u64::from(night) | (u64::from(viewer.level) << 1) | (u64::from(viewer.class.map_or(0, |choice| choice.appearance())) << 9),
             ]),
             // The raid signal is per viewer and rare; a world sheet carrying it is always built.
             world: raid.is_none().then_some([views_stamp, 0, 0, 0]),
@@ -542,6 +542,8 @@ impl ZoneSimulation {
                         &viewer.inventory,
                         *viewer.depths,
                         night,
+                        viewer.class.map(|choice| choice.class),
+                        viewer.level,
                     )
                 }),
                 loot: match viewer.target {

@@ -118,7 +118,7 @@ export type QuestObjectiveRecord =
         | "sight"
         | "ambush"
         | "crossing"
-        | "outflank";
+        | "drill" | "outflank";
       target: number;
       count: number;
     }
@@ -199,7 +199,7 @@ const OBJECTIVE_KINDS = [
   "sight",
   "ambush",
   "crossing",
-  "outflank",
+  "drill", "outflank",
   "lead",
 ] as const;
 const CLASS_NAMES: readonly ClassName[] = ["warden", "ranger", "arcanist", "necromancer", "rogue", "cleric", "druid"];

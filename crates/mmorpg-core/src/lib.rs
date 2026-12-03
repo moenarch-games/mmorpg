@@ -102,6 +102,7 @@ pub mod supply;
 mod swing;
 mod threat_cache;
 pub mod training;
+pub mod apprenticeship;
 mod transfer;
 pub mod trap;
 mod vendor;
