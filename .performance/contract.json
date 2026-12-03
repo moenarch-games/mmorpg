@@ -1860,6 +1860,17 @@
       ]
     },
     {
+      "id": "webgpu-pose-frame",
+      "description": "Skeleton walks through the page camera's actual unit and animal draws (#1483). crowd_frame_work samples the Outpost crowd at rest, turns away, then returns and compares the first visible frame's picked geometry and palettes.",
+      "dimensions": { "players": { "description": "players on the Outpost plaza" } },
+      "scalePoints": [{ "players": 8 }, { "players": 16 }, { "players": 32 }, { "players": 64 }],
+      "metrics": [
+        { "name": "offscreen_skeleton_walks", "unit": "walks", "signal": "operation-count", "budget": { "max": 0 }, "growth": [{ "dimension": "players", "bound": "constant" }] },
+        { "name": "far_held_skeleton_walks", "unit": "walks", "signal": "operation-count", "budget": { "max": 0 }, "growth": [{ "dimension": "players", "bound": "constant" }] },
+        { "name": "resting_skeleton_walks", "unit": "walks", "signal": "operation-count", "budget": { "max": 0 }, "growth": [{ "dimension": "players", "bound": "constant" }] }
+      ]
+    },
+    {
       "id": "webgpu-static-levels",
       "description": "Closest distinct missing static art levels admitted per frame (#1480), over repeated placements in reverse distance order. Measured by crowd_frame_work through the renderer's NearestLevels.",
       "dimensions": { "placements": { "description": "placements considered" } },

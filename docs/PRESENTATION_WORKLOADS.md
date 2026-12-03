@@ -524,3 +524,18 @@ On the RTX 3060 Ti in Chromium with Vulkan, a fresh 1280 × 720 browser context 
 The selected figure, worn clothing, attachments and their textures use the WebGPU world's fitted-asset cache. The existing 78 shared effect files account for 0.75 MB. The WebGL area planner and three.js world, renderer, figure-loader and texture-transcoder chunks stay off the cold WebGPU picker. The small backend selector, local simulation WASM and WebGPU presentation WASM still load. At entry the page imports its shared world view for the HUD, input and camera. Waiting on the picker gives the existing idle warm-up time to request more of the future entry view, so a later network sample includes that work.
 
 The fitted model and authored stage pieces draw through each backend's own lighting and materials. The graphics smoke captures the Warden and a randomized female Ranger in the creator's face close-up with WebGL contexts refused. It exercises rotation, class and body changes, undo, entry and device recovery. WebGL 2 keeps its selection-stage prebuild.
+
+## WebGPU unit and animal poses (#1483)
+
+The page tests imported figures and animals against the camera's side planes with padding for the body and its gear. Within 18 m it samples changing poses every frame, from 18 to 45 m at 20 Hz, and beyond 45 m at 8 Hz. Held draws follow the current world transform. A settled ordinary idle can hold its sample while its clock advances. Chores, grazing, gestures and blends keep their animation. A figure returning to view samples the current clip immediately. Posed picking geometry, labels and channel hands use the same sample as the body.
+
+Chromium on the RTX 3060 Ti profiled the Outpost in live play at 1280 × 720. Each eight-second visit waited for zero pending unit art and for requested files to arrive before the profiler's five-second warm-up. These are inclusive main-thread milliseconds per rendered frame from one visit per build.
+
+| Outpost CPU | Main at `7f2d4bdb` (487 frames) | Camera-aware poses (486 frames) |
+| --- | ---: | ---: |
+| WebGPU module frame | 4.685 | 3.459 |
+| Presentation frame | 1.663 | 0.869 |
+| Unit draws | 0.691 | 0.318 |
+| Animal draws | 0.526 | 0.099 |
+
+Both visits finished with 614 camera draws. A preliminary profile taken while resident meshes were still decoding measured 4.615 and 5.061 ms per module frame respectively. The steady comparison describes the loaded view. The deterministic `webgpu-pose-frame` workload counts skeleton walks on the actual page presentation at four Outpost crowd sizes and compares picking geometry across a camera turn away and back.
