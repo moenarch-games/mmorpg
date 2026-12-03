@@ -553,13 +553,13 @@ fn crate_smash_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 pub const BARREL_CHAIN_TICKS: usize = mmorpg_core::golden::t30(300) as usize;
 
 /// The Arcanist, 9 m south of the barrels: beyond every blast, within Firebolt's reach.
-const BARREL_CHAIN_PLAYERS: [(u32, [f32; 2]); 1] = [(1, [-1_060.0, 2_060.0])];
+const BARREL_CHAIN_PLAYERS: [(u32, [f32; 2]); 1] = [(1, [340.0, 2_060.0])];
 
 /// The first chain barrel's spawn ID: above every Greyhaven creature.
 pub const BARREL_CHAIN_FIRST: u32 = 9_000;
 
-/// Greyhaven with sixteen powder barrels in a 4×4 grid, 1.2 m apart, north of the spawn plaza,
-/// and the Arcanist placed south of them.
+/// Greyhaven with sixteen powder barrels in a 4×4 grid, 1.2 m apart, north of the spawn plaza
+/// and east of the lower market. The Arcanist stands due south of the nearest barrel.
 fn barrel_chain_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
     let zone = placed_zone_in(barrel_chain_content()?, &BARREL_CHAIN_PLAYERS)?;
     let mut state = zone.snapshot()?;
@@ -591,7 +591,7 @@ fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Bo
         id: CreatureId::new(BARREL_CHAIN_FIRST + index),
         template: barrel,
         position: [
-            -1_180 + 120 * i32::try_from(index % 4).expect("column"),
+            220 + 120 * i32::try_from(index % 4).expect("column"),
             800 + 120 * i32::try_from(index / 4).expect("row"),
         ],
         facing: 0,
