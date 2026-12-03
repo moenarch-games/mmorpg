@@ -228,6 +228,7 @@ impl Presentation {
                         level: 0,
                         fade: 1.,
                         model: part.model,
+                        training_target: None,
                     },
                     roofs.get(&index).copied(),
                 ))
@@ -680,6 +681,10 @@ impl Presentation {
     pub fn toggle_body_overlay(&mut self) {
         let shown = !self.units_presenter.body_overlay();
         self.units_presenter.set_body_overlay(shown);
+    }
+
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.units_presenter.set_training_geometry(shown);
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {

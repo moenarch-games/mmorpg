@@ -286,7 +286,7 @@ impl WindowRenderer {
             Err(PickError::InvalidViewport | PickError::InvalidViewportPoint) => return Ok(None),
             Err(e) => return Err(e.into()),
         };
-        self.picking.select_frame(
+        self.picking.select_with_training(
             ray,
             Some(crate::picking::PickScreen {
                 view_projection,
@@ -294,6 +294,7 @@ impl WindowRenderer {
                 pixel,
                 margin,
             }),
+            self.renderer.frame.training_meshes(),
         )
     }
     /// Uploads what `frame` will draw without presenting it, until `deadline`; true once all of

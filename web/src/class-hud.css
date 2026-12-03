@@ -438,4 +438,3 @@
 .training-row { display: flex; justify-content: space-between; gap: .6rem; }
 .training-log { max-height: 6rem; overflow: auto; white-space: pre-line; font-variant-numeric: tabular-nums; }
 .training-panel label { display: block; margin: .3rem 0; }
-.training-geometry { position: fixed; inset: 0; z-index: 2; pointer-events: none; }

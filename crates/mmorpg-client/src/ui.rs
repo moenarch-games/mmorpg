@@ -53,6 +53,7 @@ pub enum UiIntent {
     Quit,
     /// Request a selection; `None` clears it.
     Select(Option<EntityRef>),
+    TrainingGeometry(bool),
     /// Open the selected NPC's context.
     Talk,
     /// Close the NPC context.

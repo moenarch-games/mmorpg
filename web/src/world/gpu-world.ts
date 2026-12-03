@@ -17,7 +17,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
-  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "pick" | "report" | "loseDevice" | "stop" | "free"
+  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setTrainingGeometry" | "pick" | "report" | "loseDevice" | "stop" | "free"
   | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene">>;
 
 /**
@@ -46,6 +46,7 @@ export type GpuWorldReport = {
   lost: string | null; failed: string | null;
   /** Unit art still to come (#1470): the kinds the projection shows that are not decoded, and the units not drawn yet. */
   pendingArt: number;
+  trainingGeometry: boolean;
   /** Main-thread milliseconds of entering the zone, by step, and of the warm-up before it (#1455). */
   entry: {
     sceneryMs: number; sceneMs: number; presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;
@@ -317,6 +318,10 @@ export class GpuWorld {
 
   setReducedMotion(reduced: boolean): void {
     this.#renderer.setReducedMotion(reduced);
+  }
+
+  setTrainingGeometry(shown: boolean): void {
+    this.#renderer.setTrainingGeometry(shown);
   }
 
   /**

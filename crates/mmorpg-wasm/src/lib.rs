@@ -1350,6 +1350,11 @@ impl UnitPresenter {
         self.0.set_body_overlay(shown);
     }
 
+    #[wasm_bindgen(js_name = setTrainingGeometry)]
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.0.set_training_geometry(shown);
+    }
+
     /// What the page's windows are open toward this frame (#619). Presentation only.
     #[wasm_bindgen(js_name = setInteraction)]
     pub fn set_interaction(&mut self, loot_window: bool, npc: Option<u32>) {
@@ -1975,6 +1980,24 @@ pub fn kit_models(kit: &str) -> Result<Vec<f32>, JsError> {
         .1
         .iter()
         .flat_map(|part| part.model)
+        .collect())
+}
+
+/// Training creature identities for the Outpost's placed scarecrows. Other
+/// settlement placements have identity zero. The order matches `kitModels`.
+///
+/// # Errors
+///
+/// If the settlement kit is missing from the shared placement inventory.
+#[wasm_bindgen(js_name = settlementTrainingTargets)]
+pub fn settlement_training_targets() -> Result<Vec<u32>, JsError> {
+    Ok(kit_parts("settlement")?
+        .1
+        .iter()
+        .map(|part| {
+            mmorpg_presentation::settlement_props::training_target(part.entry, &part.model)
+                .map_or(0, mmorpg_core::CreatureId::get)
+        })
         .collect())
 }
 

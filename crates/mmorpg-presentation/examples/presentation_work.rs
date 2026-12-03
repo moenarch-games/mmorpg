@@ -177,6 +177,84 @@ fn garment_dress(characters: usize, looks: usize) -> DressWork {
     }
 }
 
+fn training_guides() -> Vec<String> {
+    use mmorpg_core::{EntityRef, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale, training};
+    use mmorpg_presentation::units::{FrameInput, UnitPresenter, Viewer};
+    use std::{collections::BTreeSet, sync::Arc};
+
+    let content = greyhaven_vale::content();
+    let scenery = Arc::new(greyhaven_vale_scenery());
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+    zone.add_player(1).unwrap();
+    let mut canonical = zone.snapshot().unwrap();
+    canonical.players[0].position = [-465., 90., 200.];
+    let mut zone = ZoneSimulation::from_snapshot(canonical, content.clone()).unwrap();
+    let standing = zone.snapshot_for_player(1).unwrap();
+    let mut range = training::Range::new(&standing, content.clone()).unwrap();
+    range
+        .submit(ZoneCommand::SelectTarget(Some(EntityRef::Creature(
+            training::DUMMIES[1].id,
+        ))))
+        .unwrap();
+    range
+        .submit(ZoneCommand::Swing {
+            facing: 49_152,
+            aim: Some(0),
+        })
+        .unwrap();
+    zone.advance_tick().unwrap();
+    let mut winding = zone.snapshot_for_player(1).unwrap();
+    range.present(&mut winding, true).unwrap();
+    assert!(
+        !mmorpg_client_model::training::geometry(&winding, &content)
+            .strikes
+            .is_empty()
+    );
+
+    [2, 16, 128]
+        .into_iter()
+        .map(|frames| {
+            let mut presenter = UnitPresenter::new(1, content.clone(), scenery.clone());
+            presenter.set_training_geometry(true);
+            let mut meshes = BTreeSet::new();
+            let mut most_draws = 0;
+            for index in 0..frames {
+                let snapshot = if index < frames / 2 {
+                    &standing
+                } else {
+                    &winding
+                };
+                let drawing = presenter.frame(&FrameInput {
+                    snapshot,
+                    units: &[],
+                    viewer: Viewer::default(),
+                    seconds: 0.,
+                    dt: 0.,
+                    reduced_motion: false,
+                    bar_yaw: 0.,
+                });
+                let mut draws = 0;
+                for draw in drawing.draws {
+                    if draw.id == "fx-training-guides" {
+                        draws += 1;
+                        meshes.insert(draw.resource_key);
+                    }
+                }
+                most_draws = most_draws.max(draws);
+            }
+            assert_ne!(most_draws, 0);
+            assert_eq!(meshes.len(), 2);
+            sample(
+                &[("frames", frames)],
+                &[
+                    ("largest_frame_draws", most_draws),
+                    ("geometry_builds", meshes.len()),
+                ],
+            )
+        })
+        .collect()
+}
+
 fn main() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
@@ -258,6 +336,7 @@ fn main() {
         ("unit-frame", unit_frames),
         ("garment-dress", dress),
         ("static-scene-batching", batching),
+        ("draw-training-guides", training_guides()),
     ]
     .into_iter()
     .map(|(id, samples)| format!("{{\"id\":\"{id}\",\"samples\":[{}]}}", samples.join(",")))

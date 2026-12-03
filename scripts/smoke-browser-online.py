@@ -479,7 +479,7 @@ class OnlineAcceptance(unittest.TestCase):
         self.wait_for(witness, "() => window.__practiceView().viewer.training.hits === 1")
         self.assertEqual(actor.evaluate("window.__practiceView().viewer.training.total"), report["total"])
         hud.get_by_text("Show hitboxes and hurtboxes").click()
-        expect(actor.locator(".training-geometry")).to_be_visible()
+        self.wait_for(actor, "() => window.__valeDebug.trainingGeometryDrawn()")
         actor.screenshot(path=str(ARTIFACTS / f"outpost-training-{RENDERER or 'webgl2'}-hud.png"))
         hud.get_by_role("button", name=re.compile("^Training")).click()
         expect(hud.get_by_role("button", name=re.compile("^Training.*DPS"))).to_have_attribute("aria-expanded", "false")

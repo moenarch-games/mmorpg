@@ -806,12 +806,12 @@ export class WorldView {
     this.#classHud.setDirectedBinding(labels);
   }
 
-  /** World metres to viewport pixels using the camera shared by both graphics backends. */
-  trainingScreenPoint(point: number[]): readonly [number, number] | null {
-    const p = new THREE.Vector3(point[0], point[1], point[2]).project(this.#camera);
-    if (p.z < -1 || p.z > 1) { return null; }
-    const rect = this.#elements.canvas.getBoundingClientRect();
-    return [rect.left + (p.x + 1) * rect.width / 2, rect.top + (1 - p.y) * rect.height / 2];
+  #trainingGeometry = false;
+
+  showTrainingGeometry(shown: boolean): void {
+    this.#trainingGeometry = shown;
+    this.#units?.units.setTrainingGeometry(shown);
+    this.#gpu?.setTrainingGeometry(shown);
   }
 
   /** Starts a session: fresh camera, intent and animation state. */
@@ -1241,6 +1241,7 @@ export class WorldView {
       for (const [kind, clips, descriptor] of this.#loadedModels) { units.modelReady(kind, clips, descriptor); }
       if (this.#blend) { units.setBlend(this.#blend); }
       if (this.#bodyOverlay) { units.setBodyOverlay(true); }
+      if (this.#trainingGeometry) { units.setTrainingGeometry(true); }
       this.#units = { viewerId: projection.viewerId, units, pushed: null, residents: false, kitPlatforms: false, effectKits: false };
     }
     const units = this.#units.units;
@@ -1858,6 +1859,9 @@ export class WorldView {
         vertexColoredNodes: this.#lastSceneryNodes.filter((node) => node.geometry.kind === "mesh" && node.geometry.colors?.length).length,
         emissiveNodes: this.#lastSceneryNodes.filter((node) => node.emissive !== undefined).length,
       }),
+      trainingGeometryDrawn: () => this.#gpuDrawn
+        ? this.#gpu?.report().trainingGeometry === true
+        : this.#lastEffectNodes.some(({ id }) => id === "fx-training-guides"),
       viewpoints: Object.keys(DEBUG_VIEWPOINTS),
       flyTo: (name: string) => {
         const viewpoint = DEBUG_VIEWPOINTS[name];

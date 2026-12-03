@@ -326,6 +326,7 @@ pub struct PageWorld {
     scene_seed: Vec<u8>,
     view: Option<CameraView>,
     reduced_motion: bool,
+    training_geometry: bool,
     /// The page's graphics settings (#1383): its preset, world detail and render scale.
     quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
@@ -465,6 +466,7 @@ impl PageWorld {
                 now,
             )?;
             presentation.set_reduced_motion(self.reduced_motion);
+            presentation.set_training_geometry(self.training_geometry);
             presentation.set_ambient(self.quality.world_detail != GraphicsQuality::Low);
             // An unknown style keeps the presentation's default, as a look it cannot draw would.
             let _ = presentation.set_headwear(self.headwear.as_deref());
@@ -754,6 +756,13 @@ impl PageWorld {
         }
     }
 
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.training_geometry = shown;
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_training_geometry(shown);
+        }
+    }
+
     /// The page's graphics settings (#1383): the preset's shadow profile, ambient particles
     /// and level-of-detail bias, the ambient creatures by world detail, and the render scale.
     /// Visual only, as on the desktop.
@@ -798,13 +807,29 @@ impl PageWorld {
             .map_or(0, Presentation::pending_art)
     }
 
+    /// The last presented frame included the depth-tested training geometry.
+    #[must_use]
+    pub fn training_geometry_drawn(&self) -> bool {
+        self.drawn.as_ref().is_some_and(|frame| {
+            frame
+                .draws
+                .iter()
+                .any(|draw| draw.id.named() == Some("fx-training-guides"))
+        })
+    }
+
     /// The unit or door under `pixel` (physical pixels from the canvas's top left) in the last
     /// drawn frame, within the shared near-miss margin scaled by `pixel_ratio`.
     ///
     /// # Errors
     ///
     /// The last frame's camera cannot be rebuilt.
-    pub fn pick(&self, pixel: [f64; 2], pixel_ratio: f64) -> Result<Option<Picked>, ClientError> {
+    pub fn pick(
+        &self,
+        device: &OnDevice,
+        pixel: [f64; 2],
+        pixel_ratio: f64,
+    ) -> Result<Option<Picked>, ClientError> {
         let (Some((view, viewport)), Some(frame), Some(zone)) =
             (self.presented, &self.drawn, &self.zone)
         else {
@@ -820,7 +845,7 @@ impl PageWorld {
         // minute, and copying every frame's draws for it cost a quarter millisecond a frame.
         let mut picking = WorldPicking::default();
         picking.present(frame, zone.presentation.picked_draws());
-        picking.select_frame(
+        picking.select_with_training(
             ray,
             Some(PickScreen {
                 view_projection,
@@ -828,6 +853,7 @@ impl PageWorld {
                 pixel,
                 margin: NEAR_MISS_PIXELS * pixel_ratio,
             }),
+            device.frame.training_meshes(),
         )
     }
 

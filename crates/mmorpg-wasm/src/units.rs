@@ -181,6 +181,10 @@ impl Units {
         self.presenter.set_body_overlay(shown);
     }
 
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.presenter.set_training_geometry(shown);
+    }
+
     /// What the page's windows are open toward this frame (#619): the loot window, and the NPC
     /// a dialogue, quest or vendor window faces.
     pub fn set_interaction(&mut self, loot_window: bool, npc: Option<u32>) {

@@ -41,6 +41,7 @@ use std::{
     sync::{Arc, Weak},
 };
 use three_d_core::Mesh;
+use three_d_projective::picking::CullMode;
 
 /// Greyhaven's sun path (`mmorpg_presentation::lighting`) on render-engine.
 pub const DAY_CYCLE: DayCycle = DayCycle {
@@ -519,6 +520,7 @@ struct NaturePart {
     fades: Vec<MaterialId>,
     /// A layered surface's overlay (`crate::nature::Part::overlay`).
     overlay: bool,
+    training_mesh: Option<Box<(Mesh, CullMode)>>,
 }
 
 /// The `greyhaven-nature` library, uploaded once: its textures, then per entry, per level, its
@@ -584,11 +586,12 @@ impl NatureGpu {
                     uploaded.push(Vec::new());
                 }
                 let uploaded = &mut uploaded[level];
+                let training = crate::nature::is_training_part(entry, level);
                 for part in &parts[uploaded.len()..] {
                     if past(deadline) {
                         return false;
                     }
-                    uploaded.push(Self::part(world, textures, part));
+                    uploaded.push(Self::part(world, textures, part, training));
                 }
             }
         }
@@ -596,7 +599,12 @@ impl NatureGpu {
         true
     }
 
-    fn part(world: &mut World, textures: &[TextureId], part: &crate::nature::Part) -> NaturePart {
+    fn part(
+        world: &mut World,
+        textures: &[TextureId],
+        part: &crate::nature::Part,
+        training: bool,
+    ) -> NaturePart {
         let texture = |slot: Option<usize>| slot.map(|i| textures[i]);
         let material = StandardMaterial {
             base_color_texture: texture(part.textures.base_color),
@@ -622,6 +630,22 @@ impl NatureGpu {
                 .collect(),
             material: world.add_material(&material),
             overlay: part.overlay,
+            training_mesh: training.then(|| {
+                let vertices = part
+                    .mesh
+                    .positions
+                    .iter()
+                    .map(|p| three_d_core::Vec3::new(p.x, p.y, p.z))
+                    .collect();
+                let mesh = Mesh::new(vertices, part.mesh.indices.clone())
+                    .expect("the authored training mesh has valid triangles");
+                let cull = if part.material.double_sided {
+                    CullMode::None
+                } else {
+                    CullMode::Back
+                };
+                Box::new((mesh, cull))
+            }),
         }
     }
 
@@ -672,11 +696,12 @@ impl NatureGpu {
                 for texture in &self.decoder.textures()[self.textures.len()..] {
                     self.textures.push(world.add_texture(texture));
                 }
+                let training = crate::nature::is_training_part(key.0, key.1);
                 self.streamed.insert(
                     key,
                     parts
                         .iter()
-                        .map(|part| Self::part(world, &self.textures, part))
+                        .map(|part| Self::part(world, &self.textures, part, training))
                         .collect(),
                 );
                 self.waiting.remove(&key);
@@ -687,14 +712,17 @@ impl NatureGpu {
         near_ready
     }
 
-    /// The instances of one drawn tree or rock level: settled, or its dissolve copy.
-    fn instances(&self, draw: &crate::world::NatureDraw, out: &mut Vec<Instance>) {
-        let Some(parts) = self
-            .levels
+    fn parts(&self, draw: &crate::world::NatureDraw) -> Option<&[NaturePart]> {
+        self.levels
             .get(draw.entry)
             .and_then(|levels| levels.get(draw.level))
             .or_else(|| self.streamed.get(&(draw.entry, draw.level)))
-        else {
+            .map(Vec::as_slice)
+    }
+
+    /// The instances of one drawn tree or rock level: settled, or its dissolve copy.
+    fn instances(&self, draw: &crate::world::NatureDraw, out: &mut Vec<Instance>) {
+        let Some(parts) = self.parts(draw) else {
             return;
         };
         let world_from_local = Mat4::from_cols_array(&draw.model);
@@ -754,6 +782,7 @@ pub(super) struct FrameRenderer {
     nature_drawn: FxHashMap<NatureKey, RetainedNature>,
     /// Scratch space for one nature draw's instances; the allocation is kept across frames.
     nature_scratch: Vec<Instance>,
+    training_drawn: Vec<(mmorpg_core::CreatureId, crate::world::NatureDraw)>,
     /// This frame's listed (not retained) instances; the allocation is kept across frames.
     instances: Vec<Instance>,
     hud_pipeline: wgpu::RenderPipeline,
@@ -849,6 +878,7 @@ impl FrameRenderer {
             batches: FxHashMap::default(),
             nature_drawn: FxHashMap::default(),
             nature_scratch: Vec::new(),
+            training_drawn: Vec::new(),
             instances: Vec::new(),
             hud_pipeline,
             hud_buffer: device.create_buffer(&wgpu::BufferDescriptor {
@@ -1211,8 +1241,10 @@ impl FrameRenderer {
             world,
             nature_drawn,
             nature_scratch,
+            training_drawn,
             ..
         } = self;
+        training_drawn.clear();
         if !frame.nature.is_empty() {
             if crate::bundled::holds_all() {
                 nature.upload(world, None);
@@ -1228,6 +1260,9 @@ impl FrameRenderer {
                     continue;
                 }
                 shown.fade = 1.;
+            }
+            if let Some(target) = shown.training_target {
+                training_drawn.push((target, shown));
             }
             let draw = &shown;
             let retained = nature_drawn.entry(nature_key(draw)).or_default();
@@ -1253,6 +1288,27 @@ impl FrameRenderer {
             retained.used = 0;
             keep
         });
+    }
+
+    /// The authored training-target meshes from the last submitted frame.
+    pub(super) fn training_meshes(&self) -> impl Iterator<Item = crate::picking::TrainingMesh<'_>> {
+        self.training_drawn.iter().flat_map(|(id, draw)| {
+            self.nature
+                .parts(draw)
+                .into_iter()
+                .flatten()
+                .filter_map(|part| {
+                    let (mesh, cull) = part.training_mesh.as_deref()?;
+                    Some(crate::picking::TrainingMesh {
+                        target: mmorpg_core::EntityRef::Creature(*id),
+                        mesh,
+                        model: three_d_animation::Mat4 {
+                            elements: draw.model,
+                        },
+                        cull: *cull,
+                    })
+                })
+        })
     }
 
     /// Uploads what `frame` draws into the world without drawing it, stopping at `deadline`

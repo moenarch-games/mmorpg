@@ -1424,6 +1424,9 @@ impl App {
                     input.selections = input.selections.wrapping_add(1);
                 });
             }
+            UiIntent::TrainingGeometry(shown) => {
+                self.scene.presentation.set_training_geometry(shown);
+            }
             UiIntent::Talk => {
                 self.world_action(WorldAction::Interact);
             }

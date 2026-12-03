@@ -959,13 +959,12 @@ function revealStage(look: ViewerLook): void {
 
 const trainingPanel = new TrainingPanel(document.body, (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
-});
-const trainingPoint = (point: number[]) => worldView.trainingScreenPoint(point);
+}, (shown) => worldView.showTrainingGeometry(shown));
 function frame(now: number) {
   // Re-arm first: one failed frame must never stop the render loop.
   requestAnimationFrame(frame);
   const active = session.active;
-  if (!active) { trainingPanel.update(null, trainingPoint); }
+  if (!active) { trainingPanel.update(null); }
   // Drawing anything while the world prepares would evict what it compiled and uploaded.
   if (session.state.phase === "preparing" || session.state.phase === "resetting") { return; }
   const deltaSeconds = frameDeltaSeconds(now, lastTime);
@@ -983,7 +982,7 @@ function frame(now: number) {
       const timing = renderScale === "auto" && !profiling();
       if (timing) gpuFrameTimer()?.begin();
       worldView.frame(activeWorld, input.sample(), entry.preview.look(), paused ? 0 : deltaSeconds, now);
-      trainingPanel.update(activeWorld.source.latestProjection(), trainingPoint);
+      trainingPanel.update(activeWorld.source.latestProjection());
       // The hitbox debug overlay (#1311): the local zone's own hit geometry round the viewer.
       if (hitboxesOn) {
         const view = activeWorld.source.hitboxDebug?.() ?? null;

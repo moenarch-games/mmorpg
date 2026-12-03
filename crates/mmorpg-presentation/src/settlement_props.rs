@@ -71,7 +71,7 @@ pub const ENTRIES: [&str; 74] = [
     "settlement.props.pottery",
     "settlement.props.rowing-boat",
     "settlement.props.rug",
-    "settlement.props.scarecrow",
+    SCARECROW,
     "settlement.props.settle",
     "settlement.props.shop-sign-baker",
     "settlement.props.shop-sign-smith",
@@ -153,6 +153,28 @@ pub fn parts(scenery: &Scenery) -> Vec<Part> {
 #[must_use]
 pub fn placements(scenery: &Scenery) -> Vec<Placement> {
     world_dressing::placements(scenery, Kit::SettlementProps)
+}
+
+/// The authored figure that dresses the three live training targets.
+pub const SCARECROW: &str = "settlement.props.scarecrow";
+
+/// The private target dressed by this placement. Decorative scarecrows have no target.
+#[must_use]
+pub fn training_target(entry: &str, model: &[f32; 16]) -> Option<mmorpg_core::CreatureId> {
+    if entry != SCARECROW {
+        return None;
+    }
+    let xz = [model[12], model[14]];
+    mmorpg_core::training::DUMMIES.iter().find_map(|dummy| {
+        xz.into_iter()
+            .zip(dummy.position)
+            .all(|(metres, units)| {
+                (f64::from(metres) * f64::from(mmorpg_core::UNITS_PER_METRE) - f64::from(units))
+                    .abs()
+                    < 0.5
+            })
+            .then_some(dummy.id)
+    })
 }
 
 /// Each prop's one level (the bundle ships only `default`) and its bounds, from the

@@ -258,6 +258,7 @@ pub struct NatureDraw {
     pub level: usize,
     pub fade: f32,
     pub model: [f32; 16],
+    pub(crate) training_target: Option<mmorpg_core::CreatureId>,
 }
 
 /// The trees' and rocks' placements and their level-of-detail state (#49).
@@ -266,6 +267,7 @@ struct Nature {
     lods: mmorpg_presentation::nature::Lods,
     entries: Vec<usize>,
     models: Vec<[f32; 16]>,
+    training_targets: Vec<Option<mmorpg_core::CreatureId>>,
     /// The presentation clock of the last frame.
     seconds: Option<f64>,
     /// The graphics preset's level-of-detail bias (#1383): above 1, coarser levels sooner.
@@ -589,6 +591,15 @@ impl WorldScene {
                 })
                 .collect(),
             models: placements.iter().map(|placement| placement.model).collect(),
+            training_targets: placements
+                .iter()
+                .map(|placement| {
+                    mmorpg_presentation::settlement_props::training_target(
+                        placement.entry,
+                        &placement.model,
+                    )
+                })
+                .collect(),
             seconds: None,
             bias: 1.,
         };
@@ -740,6 +751,7 @@ impl WorldScene {
             lods,
             entries,
             models,
+            training_targets,
             bias,
             ..
         } = &mut *nature;
@@ -756,11 +768,13 @@ impl WorldScene {
             None,
         ) {
             let (entry, model) = (entries[shown.placement], models[shown.placement]);
+            let training_target = training_targets[shown.placement];
             draws.push(NatureDraw {
                 entry,
                 level: shown.level,
                 fade: shown.fade,
                 model,
+                training_target,
             });
             for mover in crate::nature::movers_for(entry) {
                 let posed = render_engine::glam::Mat4::from_cols_array(&model) * mover.pose(clock);
@@ -769,6 +783,7 @@ impl WorldScene {
                     level: 0,
                     fade: shown.fade,
                     model: posed.to_cols_array(),
+                    training_target,
                 });
             }
         }

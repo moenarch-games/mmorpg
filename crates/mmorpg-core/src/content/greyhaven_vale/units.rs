@@ -199,10 +199,11 @@ const TEMPLATES: [TemplateRow; 41] = {
         (BARREL, "Barrel", CreatureFamily::Prop, Prop(PropKind::Barrel), [1, 1], false, 15, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BARREL_BOX),
         (EXPLOSIVE_BARREL, "Blasting Powder Barrel", CreatureFamily::Prop, Prop(PropKind::ExplosiveBarrel), [1, 1], false, 10, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BARREL_BOX),
         (FENCE, "Fence", CreatureFamily::Prop, Prop(PropKind::Fence), [1, 1], false, 18, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, FENCE_BOX),
-        // Heights and widths follow the settlement scarecrow at 65%, 120% and 90%.
-        (SMALL_DUMMY, "Small Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [52, 68, 20]),
-        (TALL_DUMMY, "Tall Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [96, 126, 38]),
-        (ARMORED_DUMMY, "Armored Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [72, 95, 29]),
+        // Fit the 32 cm torso half width of the settlement scarecrow at each scale.
+        // The outstretched sleeves and crossbar do not take damage.
+        (SMALL_DUMMY, "Small Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [21, 68, 20]),
+        (TALL_DUMMY, "Tall Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [39, 126, 38]),
+        (ARMORED_DUMMY, "Armored Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [29, 95, 29]),
         // A large creature (#297): slow heavy swings, shoves and stomps.
         (HILL_OGRE, "Hill Ogre", Ogre, Aggressive, [5, 5], false, 300, 0, [9, 15], 1, crate::ticks_from_ms(2_800), RESPAWN_TICKS, OGRE),
         // A movable prop (#58): knockbacks slide it; it breaks like a crate.

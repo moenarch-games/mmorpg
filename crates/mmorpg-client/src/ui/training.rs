@@ -1,5 +1,5 @@
 use super::{GameUi, UiFrame, UiIntent};
-use egui::{Align2, Color32, RichText, Vec2};
+use egui::{Align2, RichText, Vec2};
 use mmorpg_client_model::training;
 use mmorpg_core::{ZoneCommand, ZoneSnapshot, training::Control};
 
@@ -12,24 +12,11 @@ impl GameUi {
         intents: &mut Vec<UiIntent>,
     ) {
         let Some(view) = training::readout(snapshot, frame.content) else {
-            self.training_geometry = false;
+            if std::mem::take(&mut self.training_geometry) {
+                intents.push(UiIntent::TrainingGeometry(false));
+            }
             return;
         };
-        if self.training_geometry {
-            let g = training::geometry(snapshot, frame.content);
-            let painter = ctx.layer_painter(egui::LayerId::background());
-            for (lines, color) in [
-                (g.targets, Color32::LIGHT_GREEN),
-                (g.selected, Color32::GOLD),
-                (g.strikes, Color32::LIGHT_RED),
-            ] {
-                for [a, b] in lines {
-                    if let (Some(a), Some(b)) = ((frame.project)(a), (frame.project)(b)) {
-                        painter.line_segment([a, b], egui::Stroke::new(1.6, color));
-                    }
-                }
-            }
-        }
         egui::Area::new(egui::Id::unique("outpost-training"))
             .anchor(
                 if self.training_open {
@@ -94,7 +81,15 @@ impl GameUi {
                     egui::CollapsingHeader::new("Practice controls")
                         .default_open(true)
                         .show(ui, |ui| {
-                            ui.checkbox(&mut self.training_geometry, "Show hitboxes and hurtboxes");
+                            if ui
+                                .checkbox(
+                                    &mut self.training_geometry,
+                                    "Show hitboxes and hurtboxes",
+                                )
+                                .changed()
+                            {
+                                intents.push(UiIntent::TrainingGeometry(self.training_geometry));
+                            }
                             for (label, cmd) in [
                                 (format!("Reset {}", view.resource), Control::ResetResource),
                                 (format!("Refill {}", view.resource), Control::RefillResource),

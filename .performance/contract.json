@@ -36,6 +36,16 @@
   ],
   "operations": [
     {
+      "id": "draw-training-guides",
+      "description": "Draw the visible training guides before and during a basic strike, reusing unchanged projection geometry across frames.",
+      "dimensions": { "frames": { "description": "rendered frames split between the standing and winding projections" } },
+      "scalePoints": [{ "frames": 2 }, { "frames": 16 }, { "frames": 128 }],
+      "metrics": [
+        { "name": "largest_frame_draws", "unit": "draws", "signal": "operation-count", "budget": { "max": 1 } },
+        { "name": "geometry_builds", "unit": "meshes", "signal": "operation-count", "budget": { "max": 2 } }
+      ]
+    },
+    {
       "id": "project-training-journal",
       "description": "Advance one private client range after a projection gap and read the trainee’s five-second damage window and eight latest attacks.",
       "dimensions": { "ticks": { "description": "ticks of journal history and ticks between projected poses" } },

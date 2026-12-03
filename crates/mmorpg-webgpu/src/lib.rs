@@ -356,6 +356,12 @@ impl WorldRenderer {
             .with(|world, _| world.set_reduced_motion(reduced));
     }
 
+    #[wasm_bindgen(js_name = setTrainingGeometry)]
+    pub fn set_training_geometry(&self, shown: bool) {
+        self.running
+            .with(|world, _| world.set_training_geometry(shown));
+    }
+
     /// The viewer's headwear style as the page's look names it (`wayfarer-hood`, `class`);
     /// `undefined` wears none. Throws for a style the presentation does not know, keeping
     /// what the viewer wore.
@@ -409,7 +415,10 @@ impl WorldRenderer {
     pub fn pick(&self, x: f64, y: f64, pixel_ratio: f64) -> Result<Option<String>, JsValue> {
         let picked = self
             .running
-            .with(|world, _| world.pick([x, y], pixel_ratio))
+            .with(|world, device| match device {
+                Some((_, state)) => world.pick(state, [x, y], pixel_ratio),
+                None => Ok(None),
+            })
             .map_err(js_error)?;
         Ok(picked.map(|picked| match picked {
             Picked::Unit(EntityRef::Player(id)) => format!("player:{id}"),
@@ -460,6 +469,7 @@ impl WorldRenderer {
                 "failed": status.failed,
                 // Unit art still to come (#1470): kinds not decoded and units not drawn yet.
                 "pendingArt": world.pending_art(),
+                "trainingGeometry": world.training_geometry_drawn(),
                 // The graphics settings in effect (#1383).
                 "quality": world.quality().preset.name(),
                 "worldDetail": world.quality().world_detail.name(),
