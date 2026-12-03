@@ -523,7 +523,7 @@ dependencies = [
 [[package]]
 name = "battle-royale-core"
 version = "0.1.0"
-source = "git+https://github.com/moenarch-games/battle-royale.git?branch=main#0b0098b55d3ea8943bc26ebd904b34556487f660"
+source = "git+https://github.com/moenarch-games/battle-royale.git?branch=main#c69f39177000cec89e67fff3dcdf55d72b0235cb"
 dependencies = [
  "mmorpg-core",
 ]
