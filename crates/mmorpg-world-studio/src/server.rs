@@ -66,6 +66,46 @@ async fn state(State(studio): State<Arc<Studio>>) -> Json<serde_json::Value> {
     Json(studio.snapshot())
 }
 
+/// Run the same offline producer as the CLI. Its locked review store lives under
+/// artifacts, separate from paint imports and any live placement source.
+async fn site_request(
+    studio: &Studio,
+    request: serde_json::Value,
+) -> Result<Json<serde_json::Value>, Refusal> {
+    let output = tokio::process::Command::new("uv")
+        .current_dir(studio.repo())
+        .args([
+            "run",
+            "content/greyhaven/authoring/site_review.py",
+            "--store",
+        ])
+        .arg(studio.repo().join("artifacts/studio/sites"))
+        .arg(request.to_string())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|error| Refusal::Invalid(format!("Could not run the site producer: {error}")))?;
+    if !output.status.success() {
+        return Err(Refusal::Invalid(
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map(Json)
+        .map_err(|error| Refusal::Invalid(format!("Could not read the site review: {error}")))
+}
+
+async fn sites(State(studio): State<Arc<Studio>>) -> Result<Json<serde_json::Value>, Refusal> {
+    site_request(&studio, serde_json::json!({"action": "status"})).await
+}
+
+async fn review_site(
+    State(studio): State<Arc<Studio>>,
+    Json(request): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, Refusal> {
+    site_request(&studio, request).await
+}
+
 async fn refresh_tiles(State(studio): State<Arc<Studio>>) -> StatusCode {
     studio.refresh_tiles();
     StatusCode::ACCEPTED
@@ -176,6 +216,16 @@ fn app(studio: Arc<Studio>) -> Router {
     let tiles = ServeDir::new(studio.tiles_root());
     Router::new()
         .route("/api/state", get(state))
+        .route(
+            "/api/sites",
+            get(sites)
+                .post(review_site)
+                .layer(DefaultBodyLimit::max(8192)),
+        )
+        .nest_service(
+            "/site-revisions",
+            ServeDir::new(studio.repo().join("artifacts/studio/sites/revisions")),
+        )
         .route("/api/tiles", post(refresh_tiles))
         .route("/api/exports", post(create_export))
         .route("/api/exports/{id}/document", get(document))
