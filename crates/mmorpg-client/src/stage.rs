@@ -173,6 +173,22 @@ pub fn presentation(
     Ok(presentation)
 }
 
+/// A preview needs a local player projection, but no zone layout or colliders.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn web_presentation(now: Instant) -> Result<Presentation, ClientError> {
+    let definition = mmorpg_core::ZoneDefinition::new(mmorpg_core::STANDARD_GRAVITY, Vec::new())?;
+    let content = Arc::new(ZoneContent::new(
+        definition,
+        mmorpg_core::ZoneAreas::default(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        [0; 2],
+    )?);
+    let scenery = Scenery::graybox(content.revision(), &[], &[], &[]);
+    presentation(scenery, content, ZoneId::new(1), now)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
