@@ -11,7 +11,7 @@ import { UnitTextures } from "./unit-textures";
 import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
-export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedNatureDressing"> & ArtModule & {
+export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedWorldData"> & ArtModule & {
   creatorCapabilities?(female: boolean): string;
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
@@ -168,8 +168,8 @@ export class GpuWorld {
     return this.#module.carriesContent(revision);
   }
 
-  seedNatureDressing(bytes: Uint8Array): void {
-    this.#module.seedNatureDressing(bytes);
+  seedWorldData(nature: Uint8Array, content: Int32Array | null): void {
+    this.#module.seedWorldData(nature, content ?? undefined);
   }
 
   /**

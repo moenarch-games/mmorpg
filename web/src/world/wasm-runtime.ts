@@ -40,7 +40,7 @@ export async function loadLocalWorld(
   characters: LocalCharacters,
   wasmReady: () => void,
   figureFirst: Promise<unknown>,
-  seedRenderer: (nature: Uint8Array) => void,
+  seedRenderer: (nature: Uint8Array, content: Int32Array | null) => void,
 ): Promise<LocalWorld> {
   markStartup("wasm-fetch");
   // The terrain grids and the zone content's base parts are the slowest pure derivations; a later visit reuses them per
@@ -64,12 +64,12 @@ export async function loadLocalWorld(
   // The worker can build collision data while the figure loads. Both renderers and the worker
   // share one subsequent fetch of the presentation-only placements.
   await figureFirst;
+  let nature: Uint8Array;
   try {
     const response = await fetch(new URL("../../../content/greyhaven/dressing/nature.json", import.meta.url));
     if (!response.ok) { throw new Error(`The Greyhaven nature placements could not load (HTTP ${response.status}).`); }
-    const nature = new Uint8Array(await response.arrayBuffer());
+    nature = new Uint8Array(await response.arrayBuffer());
     generated.seedNatureDressing(nature);
-    seedRenderer(nature);
     derived.supplyNature(nature);
   } catch (error) {
     derived.stop();
@@ -79,12 +79,18 @@ export async function loadLocalWorld(
   // The zone content (built once, the catalog's source): its costly base parts are seeded, from the cache or from the
   // worker, before the rest is built; then yield to the page once
   // before the scenery's turn.
+  let sharedSeed = cachedSeed;
   if (!(cachedSeed && generated.LocalZone.seedHostedContent(cachedSeed))) {
     const content = await derived.content;
-    if (content && generated.LocalZone.seedHostedContent(content) && release) {
-      void writeDerived(storage, location.origin, release, CONTENT_SEED, new Uint8Array(content.buffer, content.byteOffset, content.byteLength));
+    sharedSeed = null;
+    if (content && generated.LocalZone.seedHostedContent(content)) {
+      sharedSeed = content;
+      if (release) {
+        void writeDerived(storage, location.origin, release, CONTENT_SEED, new Uint8Array(content.buffer, content.byteOffset, content.byteLength));
+      }
     }
   }
+  seedRenderer(nature, sharedSeed);
   generated.catalog();
   await nextTask();
   const reused = cached !== null && generated.seedTerrainGrids(cached);
