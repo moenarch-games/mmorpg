@@ -52,7 +52,7 @@ export function createWorldInput(host: InputHost) {
     },
     // A lifted face reports its slot's release like the key-up (#485); under Settings it is retired.
     onRelease: (action, phase) => runRelease(action, host.modal() ? "cancel" : phase),
-    onInteract: () => host.view()?.touchInteract(),
+    onInteract: () => host.view()?.interaction.touchInteract(),
     onSettings: () => requireElement<HTMLButtonElement>("#world-settings").click(),
     onReset: host.reset,
     // On phones chat is collapsed to this button; it shows while its field has focus.
@@ -62,7 +62,7 @@ export function createWorldInput(host: InputHost) {
     },
     context: () => {
       // The touch controls update only during a frame of an entered world.
-      return host.view()!.touchContext();
+      return host.view()!.interaction.touchContext();
     },
     facesKey: () => host.view()!.hotbarKey,
     faces: () => host.view()!.hotbarFaces(),
@@ -109,10 +109,10 @@ export function createWorldInput(host: InputHost) {
         });
         return;
       case "combat.toggleWeapon":
-        worldView.toggleWeapon();
+        worldView.interaction.toggleWeapon();
         return;
       case "combat.swing":
-        worldView.swing();
+        worldView.interaction.swing();
         return;
       case "ability.slot1":
       case "ability.slot2":
@@ -134,7 +134,7 @@ export function createWorldInput(host: InputHost) {
       case "ability.slot18":
       case "ability.slot19":
       case "ability.slot20": {
-        worldView.pressSlot(Number(action.slice("ability.slot".length)));
+        worldView.interaction.pressSlot(Number(action.slice("ability.slot".length)));
         return;
       }
       case "combat.cancelCast":
@@ -161,7 +161,7 @@ export function createWorldInput(host: InputHost) {
         worldView.toggleVendor();
         return;
       case "ui.talk":
-        worldView.interact();
+        worldView.interaction.interact();
         return;
       case "ui.toggleWorldMap":
         worldView.toggleWorldMap();
@@ -203,7 +203,7 @@ export function createWorldInput(host: InputHost) {
     }
     const slot = Number(action.slice("ability.slot".length));
     // A held power shot fires on its deliberate release, ahead of the release report (#607).
-    worldView.releaseSlot(slot, phase === "cancel");
+    worldView.interaction.releaseSlot(slot, phase === "cancel");
     const catalog = world.catalog;
     worldView.queueIntent((projection) => {
       const use = useAbilitySlot(slot, projection, catalog);
@@ -223,19 +223,19 @@ export function createWorldInput(host: InputHost) {
     switch (action) {
       case "combat.directedStrike":
         if (!open || phase === "cancel") {
-          worldView.cancelDirectedStrike();
+          worldView.interaction.cancelDirectedStrike();
         } else if (phase === "press") {
-          worldView.beginDirectedStrike();
+          worldView.interaction.beginDirectedStrike();
         } else {
-          worldView.releaseDirectedStrike();
+          worldView.interaction.releaseDirectedStrike();
         }
         return;
       case "combat.guard":
         // Release and every retirement lower the guard; only a press in the open world raises it.
         if (phase === "press" && open) {
-          worldView.beginGuard();
+          worldView.interaction.beginGuard();
         } else {
-          worldView.endGuard();
+          worldView.interaction.endGuard();
         }
         return;
       case "wheel.fixed":
@@ -243,9 +243,9 @@ export function createWorldInput(host: InputHost) {
         // Radial wheels (#653): a press in the open world opens one; a release flicks, keeps a tapped
         // wheel open, or cancels; every retirement cancels without an action.
         if (phase === "press") {
-          if (open) { worldView.pressWheel(action === "wheel.fixed" ? "fixed" : "context"); }
+          if (open) { worldView.interaction.pressWheel(action === "wheel.fixed" ? "fixed" : "context"); }
         } else {
-          worldView.releaseWheel(phase === "cancel" || !open);
+          worldView.interaction.releaseWheel(phase === "cancel" || !open);
         }
         return;
       }
@@ -265,7 +265,7 @@ export function createWorldInput(host: InputHost) {
       const emote = id.slice("emote.".length) as "wave" | "bow" | "cheer" | "laugh" | "point";
       worldView.queueIntent(() => ({ kind: "emote", emote }));
     } else if (id.startsWith("ability.slot")) {
-      worldView.useSlot(Number(id.slice("ability.slot".length)));
+      worldView.interaction.useSlot(Number(id.slice("ability.slot".length)));
     } else if ((GAME_ACTIONS as readonly string[]).includes(id)) {
       runAction(id as GameAction);
     }
