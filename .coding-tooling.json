@@ -374,12 +374,21 @@
       },
       {
         "id": "browser-presentation",
-        "paths": ["content/ui/character-stage.json", "crates/mmorpg-character-wasm/**", "web/src/main.ts", "web/src/styles.css", "web/src/character-*", "web/src/graphics-session.ts", "web/src/render-backend.ts", "web/src/world/**", "web/tests/**"],
-        "instructions": ["docs/adr/0002-browser-embeds-zone-simulation.md", "docs/adr/0019-browser-webgpu-backend.md", "docs/AVATAR_ASSETS.md", "docs/CHARACTER_CREATION.md"],
+        "paths": ["content/ui/character-stage.json", "crates/mmorpg-character-wasm/**", "web/src/main.ts", "web/src/styles.css", "web/src/character-*", "web/src/graphics-session.ts", "web/src/input/world-input.ts", "web/src/page-shell.ts", "web/src/render-backend.ts", "web/src/world/**", "web/tests/**"],
+        "instructions": ["docs/adr/0002-browser-embeds-zone-simulation.md", "docs/adr/0019-browser-webgpu-backend.md", "docs/AVATAR_ASSETS.md", "docs/CHARACTER_CREATION.md", "docs/BROWSER_CLIENT.md"],
         "conventionRefs": ["TS-004", "TS-006", "TEST-001"],
         "capabilities": ["test:unit"],
         "owners": ["moenarch-games/mmorpg"],
         "examples": [
+          {
+            "path": "web/src/character-entry.ts"
+          },
+          {
+            "path": "web/src/world/active-session.ts"
+          },
+          {
+            "path": "web/src/input/world-input.ts"
+          },
           {
             "path": "web/src/world/world-view.ts"
           },
