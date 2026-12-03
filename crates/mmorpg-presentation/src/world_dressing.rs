@@ -17,6 +17,8 @@
 //! ([`stand_in`]).
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
+#[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
+use std::sync::OnceLock;
 
 use mmorpg_core::UNITS_PER_METRE;
 use mmorpg_scenery::Scenery;
@@ -29,8 +31,8 @@ use crate::{
     lod::Placement,
 };
 
-/// Greyhaven Vale's dressing files.
-const GREYHAVEN: [&str; 21] = [
+/// Greyhaven's dressing files before the nature placements, in placement order.
+const BEFORE_NATURE: [&str; 7] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/vale.json"
@@ -61,12 +63,10 @@ const GREYHAVEN: [&str; 21] = [
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/settlements.json"
     )),
-    // The nature bundle's trees, bushes and rocks (#49), composed offline by
-    // `examples/export-nature-dressing.rs`.
-    include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../content/greyhaven/dressing/nature.json"
-    )),
+];
+
+/// The remaining dressing files, after the nature placements in placement order.
+const AFTER_NATURE: [&str; 13] = [
     // The remaining procedural barrels, crates, carts, signposts, lamps, waystones and fences
     // as settlement props over their colliders, composed offline by
     // `examples/export-prop-dressing.rs`.
@@ -143,6 +143,14 @@ const GREYHAVEN: [&str; 21] = [
         "/../../content/greyhaven/dressing/basin-rim.json"
     )),
 ];
+
+fn greyhaven_sources(nature: &str) -> Vec<&str> {
+    BEFORE_NATURE
+        .into_iter()
+        .chain([nature])
+        .chain(AFTER_NATURE)
+        .collect()
+}
 
 /// Every kit that draws dressing, by its asset keys' prefix, with the static-scene fallback
 /// ([`Kit`]) it hides while drawn, if it has one.
@@ -414,13 +422,44 @@ pub fn parse(sources: &[&str]) -> Result<Vec<Placed>, String> {
     Ok(placements)
 }
 
-static GREYHAVEN_PLACED: LazyLock<Vec<Placed>> =
-    LazyLock::new(|| parse(&GREYHAVEN).expect("committed Greyhaven dressing is valid"));
+#[cfg(not(all(target_arch = "wasm32", feature = "fetched-nature-dressing")))]
+static GREYHAVEN_PLACED: LazyLock<Vec<Placed>> = LazyLock::new(|| {
+    parse(&greyhaven_sources(include_str!(
+        "../../../content/greyhaven/dressing/nature.json"
+    )))
+    .expect("committed Greyhaven dressing is valid")
+});
+
+#[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
+static GREYHAVEN_PLACED: OnceLock<Vec<Placed>> = OnceLock::new();
+
+/// Installs the authored nature placements before the browser derives its static world.
+///
+/// # Errors
+///
+/// The source is not valid UTF-8 dressing or placements have already been installed.
+#[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
+pub fn seed_nature(bytes: &[u8]) -> Result<(), String> {
+    let nature = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+    let placements = parse(&greyhaven_sources(nature))?;
+    GREYHAVEN_PLACED
+        .set(placements)
+        .map_err(|_| "Greyhaven dressing has already been installed".to_owned())
+}
 
 /// Every committed placement, whichever scenery shows it.
 #[must_use]
 pub fn committed() -> &'static [Placed] {
-    &GREYHAVEN_PLACED
+    #[cfg(not(all(target_arch = "wasm32", feature = "fetched-nature-dressing")))]
+    {
+        &GREYHAVEN_PLACED
+    }
+    #[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
+    {
+        GREYHAVEN_PLACED
+            .get()
+            .expect("the browser installs Greyhaven dressing before building scenery")
+    }
 }
 
 /// The committed placements whose asset key starts with `prefix`, in file order.
@@ -433,11 +472,7 @@ pub fn with_prefix(prefix: &str) -> impl Iterator<Item = &'static Placed> {
 /// Every placement on `s`; only Greyhaven Vale is dressed.
 #[must_use]
 pub fn placed(s: &Scenery) -> &'static [Placed] {
-    if s.greyhaven() {
-        &GREYHAVEN_PLACED
-    } else {
-        &[]
-    }
+    if s.greyhaven() { committed() } else { &[] }
 }
 
 /// The placements `kit` draws on `s`, in file order.

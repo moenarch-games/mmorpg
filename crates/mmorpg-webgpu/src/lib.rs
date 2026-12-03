@@ -20,6 +20,12 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsError::new(&error.to_string()).into()
 }
 
+/// Installs the site's nature dressing before preparing a world frame.
+#[wasm_bindgen(js_name = seedNatureDressing)]
+pub fn seed_nature_dressing(bytes: &[u8]) -> Result<(), JsValue> {
+    mmorpg_presentation::world_dressing::seed_nature(bytes).map_err(js_error)
+}
+
 /// Creator capabilities from the shared fitted body's metadata.
 #[wasm_bindgen(js_name = creatorCapabilities)]
 pub fn creator_capabilities(female: bool) -> String {

@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The Pages client serves the largest presentation-only source as a shared URL.
+fetched-nature-dressing = []
+
 # Client-only, renderer-neutral and WASM-compatible: the native client lowers
 # its draws to wgpu meshes and `mmorpg-wasm` exports them to the browser.
 # Hosts never depend on it (mmorpg-game-server/tests/dependency_boundary.rs).

@@ -11,10 +11,12 @@ import type { SceneryExportParts } from "./scenery";
 /**
  * What the page sends the worker: the compiled module at once, then what the derived-data cache held for this release
  * (#526, #855): the terrain grids and the zone content's base parts (`LocalZone.hostedContentSeed`), each or both null.
+ * The authored nature placements arrive once the character has been shown.
  */
 export type DerivedWorldRequest =
   | { kind: "module"; module: WebAssembly.Module }
-  | { kind: "cached"; grids: Uint8Array | null; content: Int32Array | null };
+  | { kind: "cached"; grids: Uint8Array | null; content: Int32Array | null }
+  | { kind: "nature"; bytes: Uint8Array };
 
 /** The terrain grids (`terrainGridCache`) and the scenery export's parts (`scenery`, #1085). */
 export type DerivedScenery = { grids: Uint8Array; scenery: SceneryExportParts };
@@ -50,6 +52,8 @@ export type DerivedWorldMessage =
  */
 export type DerivedWorld = {
   supplyCached(grids: Uint8Array | null, content: Int32Array | null): void;
+  supplyNature(bytes: Uint8Array): void;
+  stop(): void;
   content: Promise<Int32Array | null>;
   scenery: Promise<DerivedScenery | null>;
   scene: Promise<DerivedScene | null>;
@@ -79,7 +83,8 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
   const worker = create();
   if (!worker) {
     return {
-      supplyCached: () => {}, content: Promise.resolve(null), scenery: Promise.resolve(null), scene: Promise.resolve(null),
+      supplyCached: () => {}, supplyNature: () => {}, stop: () => {},
+      content: Promise.resolve(null), scenery: Promise.resolve(null), scene: Promise.resolve(null),
       far: Promise.resolve(null), grass: Promise.resolve(null),
     };
   }
@@ -124,7 +129,12 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
     fail(event.message);
   };
   worker.postMessage({ kind: "module", module });
-  return { supplyCached: (grids, content) => { worker.postMessage({ kind: "cached", grids, content }); }, content, scenery, scene, far, grass };
+  return {
+    supplyCached: (grids, content) => { worker.postMessage({ kind: "cached", grids, content }); },
+    supplyNature: (bytes) => { worker.postMessage({ kind: "nature", bytes }); },
+    stop: () => { worker.terminate(); },
+    content, scenery, scene, far, grass,
+  };
 }
 
 

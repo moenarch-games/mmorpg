@@ -101,6 +101,13 @@ fn character_id(value: &str) -> Result<CharacterId, JsError> {
     CharacterId::new(value).map_err(|error| JsError::new(&error.to_string()))
 }
 
+/// Installs the site's nature dressing before deriving the static scene.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = seedNatureDressing)]
+pub fn seed_nature_dressing(bytes: &[u8]) -> Result<(), JsError> {
+    mmorpg_presentation::world_dressing::seed_nature(bytes).map_err(|error| JsError::new(&error))
+}
+
 /// The authoritative simulation rate (`mmorpg_core::TICK_HZ`) the local host
 /// advances at; the browser's `TICK_HZ` must equal it.
 #[wasm_bindgen(js_name = tickHz)]

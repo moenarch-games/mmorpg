@@ -241,6 +241,13 @@ class GraphicsBackends(unittest.TestCase):
 
         page = self.open("webgpu", webgpu=True, service_worker=False, before_navigation=without_webgl)
         expect(page.locator("#enter-world")).to_be_enabled(timeout=ENTRY_SECONDS * 1000)
+        nature_after_figure = page.evaluate(r"""() => {
+            const figure = performance.getEntriesByName('vale:character-shown', 'mark')[0];
+            return performance.getEntriesByType('resource')
+                .filter(entry => /\/assets\/nature-.*\.json$/.test(entry.name))
+                .map(entry => Boolean(figure && entry.startTime >= figure.startTime));
+        }""")
+        self.assertEqual(nature_after_figure, [True], "The page starts one shared nature download after revealing the figure")
         self.assertEqual(page.evaluate("window.webglContextsAsked"), 0)
         self.assertFalse(any(re.search(r"/assets/(three-|renderer-|page-presentation-|quaternius-units-)", url)
                              for url in self.requests), "Cold picker fetched a three.js presentation chunk")

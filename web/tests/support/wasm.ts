@@ -8,5 +8,9 @@ import { buildWasm } from "../../scripts/build-wasm";
  * every test decodes projections and encodes commands with the Rust wire code (#541).
  */
 const directory = buildWasm();
-const generated = (await import(join(directory, "mmorpg_wasm.js"))) as { initSync(options: { module: BufferSource }): unknown };
+const generated = (await import(join(directory, "mmorpg_wasm.js"))) as {
+  initSync(options: { module: BufferSource }): unknown;
+  seedNatureDressing(bytes: Uint8Array): void;
+};
 generated.initSync({ module: readFileSync(join(directory, "mmorpg_wasm_bg.wasm")) });
+generated.seedNatureDressing(readFileSync(new URL("../../../content/greyhaven/dressing/nature.json", import.meta.url)));

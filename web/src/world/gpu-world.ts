@@ -11,7 +11,7 @@ import { UnitTextures } from "./unit-textures";
 import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
-export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles"> & ArtModule & {
+export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedNatureDressing"> & ArtModule & {
   creatorCapabilities?(female: boolean): string;
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
@@ -166,6 +166,10 @@ export class GpuWorld {
   /** Whether this build draws the world of content `revision` (Greyhaven); the three.js client draws any other. */
   carries(revision: bigint): boolean {
     return this.#module.carriesContent(revision);
+  }
+
+  seedNatureDressing(bytes: Uint8Array): void {
+    this.#module.seedNatureDressing(bytes);
   }
 
   /**
