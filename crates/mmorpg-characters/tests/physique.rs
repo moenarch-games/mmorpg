@@ -97,6 +97,11 @@ const PRE_QUEST_SET: u16 = 0x9d41;
 /// The schema before physique (#633).
 const PRE_PHYSIQUE: u16 = 0x6671;
 
+/// The current record ends with the taught-technique count and its stable IDs.
+fn taught_bytes(record: &CharacterRecord) -> usize {
+    1 + 4 * record.quests.taught.len()
+}
+
 /// The record's bytes in a layout from before #882 under `schema`: `u16` item IDs, one-byte
 /// quest and ability IDs and a `u32` waystone mask (bit `id - 1`). Before the quest set (#862)
 /// the turned-in quests were a `u32` mask too, and before physique (#633) the tail was absent.
@@ -204,9 +209,13 @@ fn older_records_load_neutral_and_keep_everything_else() {
     // The look (#1371: hair, colour, face count and four face codes), the discovered areas
     // (#916) and opened caches (#913) follow the physique: a u16 count and a u32 per entry each;
     // then the sword and spear mastery (#915): a u8 level and a u16 progress each; then the
-    // recorded rares (#1388), none: a u16 count.
-    let after =
-        LOOK_BYTES + 4 + 4 * (customized.discoveries.len() + customized.caches.len()) + 6 + 2;
+    // recorded rares (#1388), none: a u16 count; then the taught techniques (#1251).
+    let after = LOOK_BYTES
+        + 4
+        + 4 * (customized.discoveries.len() + customized.caches.len())
+        + 6
+        + 2
+        + taught_bytes(&customized);
     let tail = bytes.len() - after - 1 - 2 * PHYSIQUE_PARAMS;
     let mut five = bytes[..tail].to_vec();
     five.push(5);
@@ -242,6 +251,11 @@ fn records_with_the_quest_mask_load_with_the_same_quests_turned_in() {
         .capture_character(1, CharacterId::new("before-quest-set").unwrap())
         .unwrap();
     record.quests.completed = [1, 2, 13, 32].map(QuestId::new).into();
+    // Those releases granted a level-1 Warden Heroic Strike automatically.
+    record
+        .quests
+        .taught
+        .insert(mmorpg_core::ability::ids::HEROIC_STRIKE);
 
     // The schema before the set (#862), and the pre-physique one before that.
     let migrated = decode_character_record(&legacy_bytes(&record, PRE_QUEST_SET)).unwrap();
@@ -329,12 +343,12 @@ fn a_record_from_before_spear_mastery_keeps_the_sword_and_starts_the_spear_untra
     };
     let bytes = encode_character_record(&record).unwrap();
     assert_eq!(decode_character_record(&bytes).unwrap(), record);
-    // The old layout: the old schema token, no look (#1371), no spear bytes after the sword's and
-    // no recorded rares (#1388).
-    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 6 + 2;
+    // The old layout has no look (#1371), spear mastery, rare journal or taught techniques.
+    let tail = 3 + 2 + taught_bytes(&record);
+    let after = 4 + 4 * (record.discoveries.len() + record.caches.len()) + 3 + tail;
     let look = bytes.len() - after - LOOK_BYTES;
     let mut old = bytes[..look].to_vec();
-    old.extend_from_slice(&bytes[look + LOOK_BYTES..bytes.len() - 2 - 3]);
+    old.extend_from_slice(&bytes[look + LOOK_BYTES..bytes.len() - tail]);
     old[1..3].copy_from_slice(&PRE_SPEAR.to_be_bytes());
     let loaded = decode_character_record(&old).unwrap();
     assert_eq!(loaded.mastery.sword, record.mastery.sword);

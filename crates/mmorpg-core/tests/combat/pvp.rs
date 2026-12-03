@@ -1,6 +1,9 @@
 //! Explicit arena policy stays outside ordinary safe-world combat.
 use crate::support;
-use mmorpg_core::{PlayerCombatPolicy, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::ability::ids;
+use mmorpg_core::{
+    PlayerClass, PlayerCombatPolicy, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale,
+};
 use std::sync::Arc;
 
 #[test]
@@ -118,6 +121,18 @@ fn two_classes_on(content: Arc<ZoneContent>, classes: [u8; 2]) -> ZoneSimulation
     for (index, player) in state.players.iter_mut().enumerate() {
         player.position = mmorpg_core::physics::from_units([index as i32 * 100, 90, -2000]);
         player.combat.abilities.resource = 40;
+        // These duels exercise targeting and contact with the techniques already taught.
+        if player
+            .combat
+            .abilities
+            .class
+            .is_some_and(|choice| choice.class == PlayerClass::Warden)
+        {
+            player
+                .quests
+                .taught
+                .extend([ids::HEROIC_STRIKE, ids::SHIELD_BASH, ids::CHARGE]);
+        }
         // North of the Outpost lies a discoverable area (#1063); its experience is no PvP reward.
         player.discoveries = content.discoveries().iter().copied().collect();
         // The two face each other (+X and -X), so aimed abilities find the opponent (#517).

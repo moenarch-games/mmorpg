@@ -68,8 +68,9 @@ fn brook_bridge_ford_gate_culvert_and_recovery() {
     // ... the Core Vale's wounded watchman and courier, Millbrook's farmfolk, the farmland
     // tower's watchman, Lise's four ewes, the Tollys, the granary hands, Barrowdown's grave
     // robber, the Downs road's lookout, Fenford's watchman, boatman and carter, Netter Ilsa's
-    // sister on the Marsh Lake, and Westmere's angler, pedlar and two lodge hands (#1019).
-    assert_eq!(content.npcs().len(), 69);
+    // sister on the Marsh Lake, Westmere's angler, pedlar and two lodge hands (#1019),
+    // and the courtyard instructor and wounded patrol guard (#1251).
+    assert_eq!(content.npcs().len(), 71);
     for id in 60000..=60002 {
         assert!(content.definition().colliders().iter().any(|c| c.id == id));
     }
