@@ -872,6 +872,8 @@ impl Resident {
         match name {
             "Marshal Elden Greywatch" => Some(Self::Marshal),
             "Greyhaven Guard"
+            | "Sergeant Ada Greywatch"
+            | "Wounded Road Guard"
             | "Watchman Garth"
             | "Watchman Pell"
             | "Guardsman Tam Hollis"
@@ -940,11 +942,15 @@ impl Resident {
     pub fn of_creature(name: &str) -> Option<Self> {
         match name {
             // Barrowdown's grave robber (#1019) wears the marauder's kit.
-            "Field Marauder" | "Grave Robber" => Some(Self::Marauder),
-            // The Downs supply patrol's packbearer (#1019) wears the bandit's kit too.
-            "Redbrand Bandit" | "Redbrand Courier" | "Redbrand Packbearer" => {
-                Some(Self::RedbrandBandit)
+            "Courtyard Sparring Partner" | "Field Marauder" | "Grave Robber" => {
+                Some(Self::Marauder)
             }
+            // The Downs supply patrol's packbearer (#1019) wears the bandit's kit too.
+            "Redbrand Horn Scout"
+            | "Roadside Raider"
+            | "Redbrand Bandit"
+            | "Redbrand Courier"
+            | "Redbrand Packbearer" => Some(Self::RedbrandBandit),
             "Redbrand Crossbowman" => Some(Self::RedbrandCrossbowman),
             "Redbrand Brute" => Some(Self::RedbrandBrute),
             "Garrick Redbrand" => Some(Self::Garrick),
@@ -1347,6 +1353,9 @@ mod tests {
                 Some("resident.farmer"),
                 Some("resident.tanner"),
                 Some("resident.farmer"),
+                // The yard sergeant and wounded road guard (#1251).
+                Some("resident.guard"),
+                Some("resident.guard"),
             ])
             .collect::<Vec<_>>()
         );
@@ -1393,6 +1402,9 @@ mod tests {
                 "enemy.redbrand.bandit",
                 // The rare Redbrand Deserter (#1388) wears his own faded red.
                 "enemy.redbrand.deserter",
+                "enemy.marauder",
+                "enemy.redbrand.bandit",
+                "enemy.redbrand.bandit",
             ]
         );
         // Each is authored in the shared presets both clients draw.

@@ -409,6 +409,9 @@ impl GameUi {
                                 "Rewards: {} XP, {} copper",
                                 quest.rewards.experience, quest.rewards.copper
                             ));
+                            if let Some(techniques) = quest::technique_rewards(quest) {
+                                ui.label(format!("Learn {techniques}"));
+                            }
                             if !quest.rewards.choices.is_empty() {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label("Choose one:");

@@ -1051,6 +1051,14 @@ pub fn quest_views(sheet: Ts<QuestSheet>) -> Result<JsValue, JsError> {
     )))
 }
 
+/// Techniques learned at turn-in, as the native quest panel displays them.
+#[wasm_bindgen(js_name = questTechniqueRewards)]
+pub fn quest_technique_rewards(id: u32) -> Option<String> {
+    hosted_content()
+        .quest(core::QuestId::new(id))
+        .and_then(quest::technique_rewards)
+}
+
 /// `quest` at `progress`, one count per objective; `null` for an unknown quest.
 #[wasm_bindgen(js_name = questView, unchecked_return_type = "QuestView | null")]
 pub fn quest_view(quest: u32, progress: &[u8]) -> Result<JsValue, JsError> {

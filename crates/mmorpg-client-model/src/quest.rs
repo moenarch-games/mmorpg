@@ -569,6 +569,17 @@ pub const fn marker_glyph(marker: QuestMarker) -> &'static str {
     }
 }
 
+/// Names of the techniques the trainer teaches at this turn-in.
+#[must_use]
+pub fn technique_rewards(quest: &Quest) -> Option<String> {
+    let names = quest
+        .techniques()
+        .filter_map(mmorpg_core::ability_by_id)
+        .map(|ability| ability.name)
+        .collect::<Vec<_>>();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
 /// A quest's brief (#1280): its text, who gives it and takes it back, each objective as the
 /// quest log labels it ([`objective_label`], with the count a counted objective needs) and what
 /// the giver hands over (#1019), a loan coming back at the turn-in.
