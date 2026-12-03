@@ -61,6 +61,8 @@ describe("scenery export boundary (format v3)", () => {
       { structures: [{ ...structure, prop: 999 }] },
       { roads: [{ name: "Stub", halfWidth: 150, points: [[0, 0]] }] },
       { roads: [{ name: "Thin", halfWidth: 0, points: [[0, 0], [1, 1]] }] },
+      { minimap: undefined },
+      { minimap: { min: [-1, -1], max: [1, 1], roads: [], water: [], buildings: [], trees: [{ kind: "tree-oak", center: [0, 0], radius: -1 }] } },
       { terrain: { ...terrain, heights: [0] } },
       { terrain: { ...terrain, biomes: (terrain.biomes as number[]).map(() => 42) } },
       { farTerrain: undefined },

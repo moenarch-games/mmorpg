@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ENVIRONMENT } from "../src/world/environment";
 import {
-  Minimap, buildMinimapLayers, buildMinimapVectors, clampToRim, coarseMinimapFrame, DOT_COLORS, fullMinimapFrame, minimapOffset, minimapRotation,
+  Minimap, buildMinimapLayers, styleMinimapVectors, clampToRim, coarseMinimapFrame, DOT_COLORS, fullMinimapFrame, minimapOffset, minimapRotation,
   minimapTerrainSource, type MinimapElements, type MinimapImage,
 } from "../src/world/minimap";
 import { MinimapPresenter, type MinimapPresenterPlatform, type MinimapWorker } from "../src/world/minimap-presenter";
@@ -43,7 +43,7 @@ function previousTerrainRaster(scenery: Scenery): Uint8ClampedArray {
   });
   const channels = (color: string) => { const value = Number.parseInt(color.slice(1), 16); return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]; };
   const colorOf = new Map(scenery.biomes.map((biome) => [biome.id, channels(ENVIRONMENT.biomeColors[biome.name] ?? biome.color)]));
-  const { min, width, height, pixelsPerMetre } = fullMinimapFrame();
+  const { min, width, height, pixelsPerMetre } = fullMinimapFrame(scenery.minimap);
   const step = terrain.step / unitsPerMetre;
   const originX = terrain.originXz[0] / unitsPerMetre;
   const originZ = terrain.originXz[1] / unitsPerMetre;
@@ -180,7 +180,7 @@ describe("minimap layers", () => {
     expect(layers.roads[0]!.width).toBeCloseTo(3, 9);
     expect(layers.water[0]!.center).toEqual([6, -12]);
     expect(layers.trees.length).toBe(3);
-    expect(layers.buildings.length).toBeGreaterThan(5);
+    expect(layers.buildings[0]?.corners).toBe(scenery.minimap.buildings[0]?.corners);
     expect(buildMinimapLayers(scenery, ENVIRONMENT)).toEqual(layers);
   });
 
@@ -192,7 +192,7 @@ describe("minimap layers", () => {
   test("a window on the same pixel grid is exactly the matching crop of the full map", () => {
     const scenery = fixtureScenery();
     const source = minimapTerrainSource(scenery, ENVIRONMENT);
-    const full = fullMinimapFrame();
+    const full = fullMinimapFrame(scenery.minimap);
     const fullPixels = rasterizeMinimapTerrain(source, full);
     const window = minimapFrame([-20, -30], [30, 15], full.pixelsPerMetre);
     const pixels = rasterizeMinimapTerrain(source, window);
@@ -208,7 +208,7 @@ describe("minimap layers", () => {
   test("the worker's job hands the terrain back without a copy when it cannot paint", () => {
     const scenery = fixtureScenery();
     const frame = coarseMinimapFrame({ x: 0, z: 0 });
-    const { result, transfer } = runMinimapRaster({ source: minimapTerrainSource(scenery, ENVIRONMENT), frame, vectors: buildMinimapVectors(scenery, ENVIRONMENT) });
+    const { result, transfer } = runMinimapRaster({ source: minimapTerrainSource(scenery, ENVIRONMENT), frame, vectors: styleMinimapVectors(scenery, ENVIRONMENT) });
     expect("terrain" in result).toBe(true);
     if ("terrain" in result) {
       expect(transfer).toEqual([result.terrain.buffer]);
@@ -233,7 +233,7 @@ describe("minimap image", () => {
     const minimap = new Minimap(elements);
     const self = { x: 10, z: -20 };
     const coarse = coarseMinimapFrame(self);
-    const full = fullMinimapFrame();
+    const full = fullMinimapFrame(fixtureScenery().minimap);
     minimap.show({ source: {} as HTMLCanvasElement, frame: coarse });
     minimap.draw(self, 0, 0, []);
     minimap.show({ source: {} as HTMLCanvasElement, frame: full });
@@ -260,13 +260,13 @@ describe("minimap presenter", () => {
     idle.shift()!();
     expect(worker.posted).toHaveLength(1);
     const { message, transfer } = worker.posted[0]!;
-    expect(message.frame).toEqual(fullMinimapFrame());
+    expect(message.frame).toEqual(fullMinimapFrame(scenery.minimap));
     expect(transfer).toEqual([(message.source.heights as Int32Array).buffer, (message.source.biomes as Uint8Array).buffer]);
     const full = bitmap();
     worker.answer({ bitmap: full });
     expect(shown).toHaveLength(2);
     expect(shown[1]!.source).toBe(full);
-    expect(shown[1]!.frame).toEqual(fullMinimapFrame());
+    expect(shown[1]!.frame).toEqual(fullMinimapFrame(scenery.minimap));
     expect(worker.terminated).toBe(true);
     presenter.update(scenery, { x: 500, z: 500 });
     expect(shown).toHaveLength(2); // Refined: no more coarse maps.

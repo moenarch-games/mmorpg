@@ -4,8 +4,9 @@
 //! browser reads it through the `SceneryExport` handle (#1085): small metadata as JSON
 //! ([`SceneryExport::metadata_json`]) and every bulk field (terrain heights and biomes, prop
 //! records, structures) as a typed array, so decoding creates nothing per terrain sample. Its
-//! serde form, the same fields in one JSON document, stays the fingerprint's input and the
-//! native world reference's. It maps the hosted content's `mmorpg-scenery` value, the same one
+//! scenery fields are the fingerprint's input; the native world reference receives those
+//! fields and the derived minimap together as JSON. This maps the hosted content's
+//! `mmorpg-scenery` value, the same one
 //! the native client draws, onto that format:
 //!
 //! - **terrain**: [`Scenery::terrain_grid`] every [`TERRAIN_STEP_UNITS`]
@@ -43,6 +44,7 @@ use mmorpg_core::{
     PLAYER_HALF_EXTENTS_UNITS, StaticCollider, UNITS_PER_METRE, ZoneAreas, ZoneContent, ZoneId,
     content_for_zone, seam_test,
 };
+use mmorpg_presentation::minimap::{MapBounds, MinimapLayers};
 use mmorpg_scenery::{PropKind, Scenery, TerrainGrid, scenery_for_zone};
 use serde::Serialize;
 
@@ -133,6 +135,32 @@ pub struct SceneryExport {
     pub roads: Vec<RoadExport>,
     pub water: Vec<Water>,
     pub areas: Vec<AreaExport>,
+    /// Derived from the placements already covered by the fingerprint.
+    #[serde(skip)]
+    minimap: MinimapExport,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct MinimapExport {
+    #[serde(flatten)]
+    bounds: MapBounds,
+    #[serde(flatten)]
+    layers: MinimapLayers,
+}
+
+impl MinimapExport {
+    fn new(scenery: &Scenery) -> Self {
+        // The Vale, the farmland south of it (#424), the highlands north of it (#425)
+        // and the wetlands east of it (#426).
+        let bounds = MapBounds {
+            min: [-212.0, -636.0],
+            max: [636.0, 644.0],
+        };
+        Self {
+            bounds,
+            layers: MinimapLayers::for_image(scenery, bounds),
+        }
+    }
 }
 
 /// A regular height grid. Sample `(column, row)` lies at
@@ -269,15 +297,26 @@ pub fn hosted_scenery_export() -> &'static SceneryExport {
     EXPORT.get(|_| hosted_export())
 }
 
-/// The export's serde form as one JSON document (the native world reference's input). Serializing
-/// plain data cannot fail.
+/// The complete export as one JSON document for the native world reference.
 #[must_use]
 pub fn hosted_scenery_json() -> &'static str {
     static JSON: PerZone<String> = PerZone::new();
-    JSON.get(|_| {
-        serde_json::to_string(hosted_scenery_export())
-            .expect("scenery export is plain serializable data")
+    JSON.get(|_| reference_scenery_json(hosted_scenery_export()))
+}
+
+fn reference_scenery_json(scenery: &SceneryExport) -> String {
+    #[derive(Serialize)]
+    struct ReferenceExport<'a> {
+        #[serde(flatten)]
+        scenery: &'a SceneryExport,
+        minimap: &'a MinimapExport,
+    }
+
+    serde_json::to_string(&ReferenceExport {
+        scenery,
+        minimap: &scenery.minimap,
     })
+    .expect("scenery export is plain serializable data")
 }
 
 /// A terrain grid's shape without its samples: the metadata's `terrain` and `farTerrain`.
@@ -301,7 +340,7 @@ impl From<&Terrain> for TerrainShape {
     }
 }
 
-/// Every field of the export but its bulk arrays, in the serde form's field order.
+/// The web export's metadata, without its bulk arrays.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Metadata<'a> {
@@ -318,15 +357,15 @@ struct Metadata<'a> {
     roads: &'a [RoadExport],
     water: &'a [Water],
     areas: &'a [AreaExport],
+    minimap: &'a MinimapExport,
 }
 
 /// Fields per [`SceneryExport::structure_records`] record.
 pub const STRUCTURE_RECORD_FIELDS: usize = 8;
 
 impl SceneryExport {
-    /// The small metadata as JSON (#1085): every field but the terrain samples, prop records and
-    /// structures, with each grid's shape (`originXz`, `step`, `columns`, `rows`) in place of its
-    /// grid.
+    /// The metadata as JSON (#1085), including the minimap geometry. The terrain grids contribute
+    /// only their shapes; samples, prop records and structures cross as typed arrays.
     #[must_use]
     pub fn metadata_json(&self) -> String {
         serde_json::to_string(&Metadata {
@@ -343,6 +382,7 @@ impl SceneryExport {
             roads: &self.roads,
             water: &self.water,
             areas: &self.areas,
+            minimap: &self.minimap,
         })
         .expect("scenery metadata is plain serializable data")
     }
@@ -440,6 +480,7 @@ pub(crate) fn export(
             })
             .collect(),
         areas: area_exports(areas),
+        minimap: MinimapExport::new(scenery),
     };
     refresh_presentation_fingerprint(&mut export);
     export
@@ -790,7 +831,11 @@ mod tests {
     #[test]
     fn export_is_deterministic_lean_json_with_core_areas_and_roads() {
         let json = hosted_scenery_json();
-        assert_eq!(json, serde_json::to_string(&hosted_export()).unwrap());
+        let fresh = hosted_export();
+        assert!(
+            json == reference_scenery_json(&fresh),
+            "the full reference differs between exports"
+        );
         // Denser western/northern woods and the authored hideout export 1,548,250 bytes; the
         // whole region's terrain grid (#810, about 7× the samples) brings it to 6,091,179, and the
         // redesigned region's forests, rock fields and undergrowth (#816) to 7,907,239.
