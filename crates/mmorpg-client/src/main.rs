@@ -385,7 +385,7 @@ fn main() -> Result<(), ClientError> {
                         })
                         .await
                     } else {
-                        match &session_directory {
+                        let mut connected = match &session_directory {
                             // Where the directory publishes the chosen character now (#1356).
                             Some(directory) => {
                                 ClientSession::connect_routed(
@@ -404,7 +404,16 @@ fn main() -> Result<(), ClientError> {
                                 )
                                 .await
                             }
+                        }?;
+                        if selected.global_id.is_none() && connected.account_service().await? {
+                            mmorpg_client::session::pick_account_character(
+                                &mut connected,
+                                &selected,
+                                &update_sender,
+                            )
+                            .await?;
                         }
+                        Ok(connected)
                     }
                 };
                 let result = tokio::select! {

@@ -1114,6 +1114,9 @@ async fn next_snapshot(
             NetworkUpdate::Failed(error) | NetworkUpdate::Ended(error) => {
                 return Err(error.clone().into());
             }
+            NetworkUpdate::AccountRoster { .. } => {
+                return Err("Unexpected account selection in a development session".into());
+            }
             NetworkUpdate::Waiting
             | NetworkUpdate::Joining(_)
             | NetworkUpdate::Reconnecting

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Greyhaven sign-in</title>
+  <script>
+    const reply = location.search;
+    history.replaceState(null, "", location.pathname);
+    const state = new URLSearchParams(reply).get("state");
+    if (state && /^[A-Za-z0-9_-]{32,128}$/.test(state)) {
+      const channel = new BroadcastChannel("mmorpg-signin-" + state);
+      channel.postMessage(reply);
+      channel.close();
+    }
+  </script>
+</head>
+<body>Return to the game to continue.</body>
+</html>

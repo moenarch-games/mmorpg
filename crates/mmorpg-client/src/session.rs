@@ -109,7 +109,20 @@ pub struct RefusalReceipt {
 }
 
 #[derive(Clone)]
+pub enum AccountChoice {
+    Play(mmorpg_protocol::account::RosterEntry),
+    Create,
+    Cancel,
+}
+
+#[derive(Clone)]
 pub enum NetworkUpdate {
+    AccountRoster {
+        roster: Vec<mmorpg_protocol::account::RosterEntry>,
+        class: mmorpg_core::ClassChoice,
+        suggested: Option<mmorpg_core::CharacterId>,
+        choose: tokio::sync::mpsc::Sender<AccountChoice>,
+    },
     Joining(String),
     Waiting,
     Reconnecting,
@@ -393,6 +406,59 @@ pub struct CharacterSelection {
     pub look: Option<mmorpg_core::Appearance>,
 }
 
+/// The interactive picker holds no connection or character lease while waiting. The fresh
+/// connection must authenticate and claim the selected server record before it can play.
+pub async fn pick_account_character(
+    session: &mut ClientSession,
+    selected: &CharacterSelection,
+    updates: &watch::Sender<NetworkUpdate>,
+) -> Result<(), ClientError> {
+    let credential = session.account_token().await?;
+    let roster = session.authenticate_with(&credential).await?;
+    session.disconnect().await;
+    let directory = crate::roster::config_dir().ok_or("No character configuration directory")?;
+    let suggested =
+        crate::account_characters::chosen(&directory, &selected.local_id, selected.class, &roster)?;
+    let (choose, mut reply) = tokio::sync::mpsc::channel(1);
+    updates.send_replace(NetworkUpdate::AccountRoster {
+        roster,
+        class: selected.class,
+        suggested,
+        choose,
+    });
+    let choice = reply
+        .recv()
+        .await
+        .ok_or("Account character selection closed")?;
+    let existing = match choice {
+        AccountChoice::Play(entry) => Some(entry),
+        AccountChoice::Create => None,
+        AccountChoice::Cancel => return Err("Account character selection cancelled.".into()),
+    };
+    updates.send_replace(NetworkUpdate::Joining(
+        "Opening the account character…".into(),
+    ));
+    session
+        .reopen_account(existing.as_ref().map(|entry| &entry.character_id))
+        .await?;
+    if session.account_token().await? != credential {
+        return Err(
+            "The account credential changed during selection. Open the roster again.".into(),
+        );
+    }
+    session.authenticate_with(&credential).await?;
+    let (id, class) = match existing {
+        Some(entry) => (entry.character_id, entry.class),
+        None => (
+            session.create_account_character(selected.class).await?,
+            selected.class,
+        ),
+    };
+    session.claim_character(&id, class).await?;
+    crate::account_characters::remember(&directory, &selected.local_id, &id)?;
+    Ok(())
+}
+
 pub async fn run_session_with_characters(
     session: ClientSession,
     input: watch::Receiver<PlayerInput>,
@@ -426,7 +492,7 @@ pub async fn run_session_with_detail(
         _ = &mut shutdown => return Ok(()),
         enabled = session.character_service_enabled() => enabled?,
     };
-    if !enabled {
+    if !enabled || session.has_durable_character() {
         return run_connected_session(session, input, characters, party, updates, shutdown, detail)
             .await;
     }
@@ -447,11 +513,9 @@ pub async fn run_session_with_detail(
         Some(id) => id,
         // An account world (#1354): the slot's character from the account's roster.
         None if account => {
-            updates.send_replace(NetworkUpdate::Joining("Signing in to your account…".into()));
-            tokio::select! {
-                _ = &mut shutdown => { return Ok(()); },
-                id = session.account_character(&selected.local_id, selected.class) => id?,
-            }
+            session
+                .account_character(&selected.local_id, selected.class)
+                .await?
         }
         None => {
             let directory =
@@ -524,6 +588,7 @@ async fn run_connected_session(
         characters
             .borrow()
             .as_ref()
+            .filter(|_| session.accepts_slot_look())
             .and_then(|selection| selection.look),
     );
     let mut last_snapshot = Instant::now();
@@ -546,7 +611,9 @@ async fn run_connected_session(
                         .as_ref()
                         .and_then(|selection| selection.name.clone());
                     announced = false;
-                    outbox.set_look(characters.borrow().as_ref().and_then(|selection| selection.look));
+                    let look = characters.borrow().as_ref()
+                        .filter(|_| session.accepts_slot_look()).and_then(|selection| selection.look);
+                    outbox.set_look(look);
                 } else {
                     characters_open = false;
                 }

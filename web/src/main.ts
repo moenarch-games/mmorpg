@@ -1,5 +1,6 @@
 import { TrainingPanel } from "./world/training-panel";
 import stagePieces from "../../content/ui/character-stage.json";
+import { hasAccountCharacter, selectAccountCharacter } from "./world/account-character";
 import { onlineCharacterId, hasOnlineCharacterId } from "./world/online-character-identity";
 import { enableFrameProfile, profileBegin, profileEnd, profiling } from "./world/frame-profile";
 import { GpuFrameTimer, RenderScaleController, effectiveScale } from "./world/render-scale";
@@ -70,6 +71,7 @@ import "./action-lab.css";
 import { scenarioChoice, type ScenarioChoice, type ScenarioSource } from "./world/scenario-source";
 import { webTransportConnector } from "./session/webtransport";
 import { onlineChoice, type ZoneServer } from "./world/online-config";
+import { AccountSignIn } from "./session/account-signin";
 import { OnlineZoneSource } from "./world/online-zone-source";
 import { BattleRoyaleEntry, matchStatus } from "./world/battle-royale/entry";
 import { ModeTabs, labelGameMenu } from "./front-end";
@@ -1317,11 +1319,15 @@ function selectedEntry(): EntryPreview | null {
   return entry;
 }
 
+let onlineAccount: AccountSignIn | null = null;
+
 /** A zone host world over WebTransport, drawn with the scenery the page loaded. */
 function createOnlineWorld(local: LocalWorld, server: ZoneServer): ZoneWorld {
+  onlineAccount = AccountSignIn.forWorld(server, import.meta.env, location.origin);
   const online: ZoneWorld = {
     ...local,
     source: new OnlineZoneSource({
+      account: onlineAccount,
       route: server.route,
       // Projections must come from the content revision this scenery shows.
       contentRevision: local.scenery.scenery.contentRevision,
@@ -1768,7 +1774,7 @@ function finishCharacterCreation(): void {
     const character = createCharacterPreview(
       creationDraft,
       characters,
-      (id) => hasRetainedCharacterSaves(window.localStorage, id) || hasOnlineCharacterId(window.localStorage, id),
+      (id) => hasRetainedCharacterSaves(window.localStorage, id) || hasOnlineCharacterId(window.localStorage, id) || hasAccountCharacter(window.localStorage, id),
     );
     characters = [...characters, character];
     const persisted = persistCreatedRoster();
@@ -2220,6 +2226,17 @@ async function enterWorld(): Promise<void> {
   loading.entryPrograms = null;
   joining = target;
   updateEntryButton();
+  if (target === onlineWorld && onlineAccount) {
+    try {
+      await onlineAccount.prepare();
+      if (joining !== target) return;
+    } catch (error) {
+      joining = null;
+      worldFailure = errorMessage(error);
+      updateEntryButton();
+      return;
+    }
+  }
   if (!worldView) {
     try {
       const view = await ensureWorldView();
@@ -2253,9 +2270,13 @@ async function enterWorld(): Promise<void> {
     // edited since it last reached a host. Battle Royale keeps its own entry.
     const savedLook = arenaEntry.selected ? null : savedAppearance(character);
     const saved = savedLook ? lookBytes(savedLook, pending) : null;
-    const look = server ? unsentLook(entryCharacter.id, saved) : saved;
-    await target.source.join({ ...(entryCharacter.name ? { name: entryCharacter.name } : {}), id: entryCharacter.id, classId: entryCharacter.classId, sex: entryCharacter.sex, ...(pending ? { physique: pending } : {}), ...(look ? { look } : {}) });
-    if (server && look) { markLookSent(entryCharacter.id, look); }
+    const accountChoice = target === onlineWorld && server && onlineAccount
+      ? await selectAccountCharacter(onlineAccount, server, entryCharacter) : null;
+    const look = accountChoice
+      ? (accountChoice.accountCharacter === null ? saved : null)
+      : (server ? unsentLook(entryCharacter.id, saved) : saved);
+    await target.source.join({ ...(entryCharacter.name ? { name: entryCharacter.name } : {}), id: entryCharacter.id, classId: entryCharacter.classId, sex: entryCharacter.sex, ...accountChoice, ...(pending ? { physique: pending } : {}), ...(look ? { look } : {}) });
+    if (server && !accountChoice && look) { markLookSent(entryCharacter.id, look); }
     markStartup("joined");
   } catch (error) {
     console.error(error);

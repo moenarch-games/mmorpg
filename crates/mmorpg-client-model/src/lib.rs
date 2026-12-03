@@ -16,6 +16,7 @@
 //! every command.
 #![forbid(unsafe_code)]
 
+pub mod account;
 pub mod camera;
 pub mod character_name;
 pub mod chat;
