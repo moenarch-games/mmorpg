@@ -9,7 +9,8 @@
 //! skins and headwear) are simply absent. Presentation only.
 use super::{
     ClipLibrary, Equipment, Model, Plates, Posed, SecondaryPose, appearance, bundle_glb,
-    ranger_bundle, ranger_clips, ranger_female_bundle, ranger_file, secondary_of, socket, strings,
+    decode_glb_image, ranger_bundle, ranger_clips, ranger_female_bundle, ranger_file, secondary_of,
+    socket, strings,
 };
 use crate::world::SceneDraw;
 use mmorpg_presentation::units::{
@@ -450,9 +451,7 @@ fn head_skin_image(figure: Figure, key: &str, name: &str) -> Option<&'static glt
         .or_insert_with(|| {
             let material = document.materials().find(|m| m.name() == Some(name))?;
             let texture = material.pbr_metallic_roughness().base_color_texture()?;
-            let image =
-                gltf::image::Data::from_source(texture.texture().source().source(), None, buffers)
-                    .ok()?;
+            let image = decode_glb_image(texture.texture().source(), buffers).ok()?;
             Some(Box::leak(Box::new(image)))
         })
 }
@@ -828,6 +827,13 @@ mod tests {
                 .iter()
                 .zip(&authored.primitives)
                 .any(|(own, base)| own.positions != base.positions)
+        );
+        let mut aged_preset = preset;
+        aged_preset["age"] = "age.old".into();
+        assert!(
+            head_skin(Figure::Male, &aged_preset)
+                .is_some_and(|(_, image)| !image.pixels.is_empty()),
+            "the resident's painted age skin decodes from the fetched kit"
         );
     }
 

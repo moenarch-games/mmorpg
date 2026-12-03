@@ -9,7 +9,7 @@
 //! draw from its texture array. Without the body or the kit, players keep the Ranger figure.
 
 use super::{
-    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb,
+    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb, decode_glb_image,
     linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
 };
 use mmorpg_core::{ItemId, PlayerClass};
@@ -225,9 +225,7 @@ fn material_image(
                 }))?;
             let material = document.materials().find(|m| m.name() == Some(name))?;
             let texture = material.pbr_metallic_roughness().base_color_texture()?;
-            let image =
-                gltf::image::Data::from_source(texture.texture().source().source(), None, buffers)
-                    .ok()?;
+            let image = decode_glb_image(texture.texture().source(), buffers).ok()?;
             Some(&*Box::leak(Box::new(image)))
         })
 }

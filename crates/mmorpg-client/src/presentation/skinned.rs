@@ -2047,14 +2047,46 @@ fn resolve(base: &str, uri: &str) -> String {
     parts.join("/")
 }
 
-/// Imports regular glTF images through gltf, and passes Basis textures to the
-/// same material readers as decoded RGBA8. WebGPU can decode the base level
-/// on its texture worker and supply it in the ground adapter's RGBA format.
 type ImportedGltf = (
     gltf::Document,
     Vec<gltf::buffer::Data>,
     Vec<gltf::image::Data>,
 );
+
+/// Imports regular glTF images through gltf and passes Basis textures to the
+/// same material readers as decoded RGBA8. WebGPU can decode the base level
+/// on its texture worker and supply it in the ground adapter's RGBA format.
+fn decode_glb_image(
+    image: gltf::Image<'_>,
+    buffers: &[gltf::buffer::Data],
+) -> gltf::Result<gltf::image::Data> {
+    let source = image.source();
+    let gltf::image::Source::View {
+        view,
+        mime_type: "image/ktx2",
+    } = source
+    else {
+        return gltf::image::Data::from_source(source, None, buffers);
+    };
+
+    let start = view.offset();
+    let bytes = &buffers[view.buffer().index()].0[start..start + view.length()];
+    let (width, height, levels) = if crate::ground::is_ktx2(bytes) {
+        crate::ground::transcode_ktx2(bytes, Some(1))
+    } else {
+        crate::ground::decoded_mips(bytes)
+    }
+    .ok_or(gltf::Error::UnsupportedImageEncoding)?;
+    Ok(gltf::image::Data {
+        pixels: levels
+            .into_iter()
+            .next()
+            .ok_or(gltf::Error::UnsupportedImageEncoding)?,
+        format: gltf::image::Format::R8G8B8A8,
+        width,
+        height,
+    })
+}
 
 pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
     let gltf = gltf::Gltf::from_slice(bytes)?;
@@ -2062,34 +2094,7 @@ pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
     let buffers = gltf::import_buffers(&document, None, gltf.blob)?;
     let images = document
         .images()
-        .map(|image| {
-            let source = image.source();
-            if let gltf::image::Source::View {
-                view,
-                mime_type: "image/ktx2",
-            } = source
-            {
-                let start = view.offset();
-                let bytes = &buffers[view.buffer().index()].0[start..start + view.length()];
-                let (width, height, levels) = if crate::ground::is_ktx2(bytes) {
-                    crate::ground::transcode_ktx2(bytes, Some(1))
-                } else {
-                    crate::ground::decoded_mips(bytes)
-                }
-                .ok_or(gltf::Error::UnsupportedImageEncoding)?;
-                Ok(gltf::image::Data {
-                    pixels: levels
-                        .into_iter()
-                        .next()
-                        .ok_or(gltf::Error::UnsupportedImageEncoding)?,
-                    format: gltf::image::Format::R8G8B8A8,
-                    width,
-                    height,
-                })
-            } else {
-                gltf::image::Data::from_source(source, None, &buffers)
-            }
-        })
+        .map(|image| decode_glb_image(image, &buffers))
         .collect::<gltf::Result<_>>()?;
     Ok((document, buffers, images))
 }
