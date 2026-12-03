@@ -218,7 +218,7 @@ function refreshArenaWorld(): void {
     } else if (arenaEntry.selected) {
       const server = arenaEntry.server();
       if (server) {
-        const arena = createArenaWorld(local, server, () => arenaEntry.equipment(), arenaEntry.hostedPrediction());
+        const arena = createArenaWorld(local, server, () => arenaEntry.equipment(), arenaEntry.hostedBaselineDiagnostic());
         arenaRoute = { kind: "arena", server, ...arena };
       }
     }
@@ -256,9 +256,8 @@ function showArenaMatch(target: SessionTarget): void {
   arenaStatus.hidden = !match || viewerId === undefined;
   if (!match || viewerId === undefined) { return; }
   const status = matchStatus(match, viewerId);
-  // The netcode trial (#680): this client's movement option and the match's hit rewind.
-  const detail = `${status.detail} · ${source.predicted ? "predicted movement" : "interpolated movement"}` +
-    ` · ${source.hitRewind ? "hit rewind" : "no hit rewind"}`;
+  const diagnostic = [!source.predicted ? "baseline movement" : null, source.hitRewind ? "hit rewind" : null].filter(Boolean);
+  const detail = diagnostic.length ? `${status.detail} · Diagnostic: ${diagnostic.join(" · ")}` : status.detail;
   if (arenaResult.textContent !== status.result) { arenaResult.textContent = status.result; }
   if (arenaProgress.textContent !== detail) { arenaProgress.textContent = detail; }
   arenaNext.hidden = !status.canConfigure;
@@ -743,6 +742,7 @@ function createOnlineEntry(local: LocalWorld, server: ZoneServer): Extract<Sessi
       connector: webTransportConnector(server.certificateHash),
       resolveCharacterId: (id) => navigator.locks.request("mmorpg-online-character-ids", () => onlineCharacterId(window.localStorage, id)),
       enterZone: (zoneId) => presentWorldZone(world, zoneId),
+      createPrediction: (zoneId) => wasm.MovementPrediction.forZone(zoneId),
     }),
   };
   return { kind: "online", world, account, server };

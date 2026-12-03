@@ -1,5 +1,5 @@
-//! Predicted own movement, reconciled against `acknowledged_sequence` (#680, Atlas 5.9.i680):
-//! the second arena netcode option, chosen per client.
+//! Predicted own movement for hosted play, reconciled against `acknowledged_sequence`
+//! (#1508, Atlas 5.9.i680-4).
 //!
 //! The client moves its own body at once with [`mmorpg_core::MovementPredictor`] (the zone's
 //! own movement rules and physics) and keeps every command it sent until the zone
@@ -18,6 +18,39 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use mmorpg_core::{MovementPredictor, ZoneCommand, ZoneContent, ZoneError, ZoneId, ZoneSnapshot};
+
+use crate::interpolation::Pose;
+
+/// The local viewer's presented movement, in the same units as a projected entity.
+#[derive(Clone, Copy, Debug)]
+pub struct OwnBodyPose {
+    pub pose: Pose,
+    pub velocity: [i8; 3],
+}
+
+impl OwnBodyPose {
+    #[must_use]
+    pub fn new(pose: Pose, velocity: [f64; 3]) -> Self {
+        #[allow(clippy::cast_possible_truncation)]
+        let velocity = velocity.map(|axis| axis.round() as i8);
+        Self { pose, velocity }
+    }
+
+    /// The browser's optional own-body override uses seven scalar components.
+    #[must_use]
+    pub fn from_components(body: &[f64]) -> Option<Self> {
+        let &[x, y, z, facing, vx, vy, vz] = body else {
+            return None;
+        };
+        Some(Self::new(
+            Pose {
+                position: [x, y, z],
+                facing,
+            },
+            [vx, vy, vz],
+        ))
+    }
+}
 
 /// The most ticks one reconciliation replays; a longer gap restarts from the zone's answer.
 pub const MAX_REPLAY_TICKS: u64 = 120;
@@ -68,8 +101,8 @@ impl PredictedMovement {
         })
     }
 
-    /// The client sent `command` under `sequence`: movement moves the prediction from the
-    /// next tick on.
+    /// The client submitted `command` under `sequence`: movement moves the prediction from the
+    /// next tick on. A queued held intent can be replaced under the same sequence before delivery.
     ///
     /// # Errors
     /// Fails for malformed movement.
@@ -77,6 +110,13 @@ impl PredictedMovement {
         let movement = is_movement(command).then_some(command);
         if let Some(movement) = movement {
             self.predictor.apply(movement)?;
+        }
+        if self
+            .sent
+            .back()
+            .is_some_and(|sent| sent.sequence == sequence)
+        {
+            self.sent.pop_back();
         }
         self.sent.push_back(Sent {
             sequence,
@@ -120,7 +160,7 @@ impl PredictedMovement {
     }
 
     /// Restarts the prediction from the zone's own body at zone tick `tick` (centre in
-    /// units, velocity in whole units per tick, facing) and replays the movement sent since.
+    /// units, velocity in whole units per tick, facing) and returns the number of replayed ticks.
     ///
     /// # Errors
     /// Fails when the private zone does.
@@ -130,7 +170,7 @@ impl PredictedMovement {
         centre: [i32; 3],
         velocity: [i32; 3],
         facing: u16,
-    ) -> Result<(), ZoneError> {
+    ) -> Result<u64, ZoneError> {
         self.predictor.reset(tick, centre, velocity, facing)?;
         self.predictor.stop();
         for command in self.held.into_iter().flatten() {
@@ -161,7 +201,7 @@ impl PredictedMovement {
         for (_, command) in pending {
             self.predictor.apply(command)?;
         }
-        Ok(())
+        Ok(ticks)
     }
 
     /// [`Self::acknowledge`] and [`Self::reconcile`] with `snapshot`, the newest projection,
@@ -182,6 +222,7 @@ impl PredictedMovement {
             own.velocity.map(i32::from),
             own.facing,
         )
+        .map(|_| ())
     }
 
     /// The predicted centre in exact units, and the facing.

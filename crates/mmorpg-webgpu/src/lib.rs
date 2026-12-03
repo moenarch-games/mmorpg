@@ -311,8 +311,7 @@ impl WorldRenderer {
         self.running.with(|world, _| world.leave());
     }
 
-    /// The camera the next animation frame draws from (metres, degrees), and what the last one
-    /// did.
+    /// The next animation frame's camera (metres, degrees) and optional predicted viewer pose.
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &self,
@@ -323,13 +322,17 @@ impl WorldRenderer {
         target_y: f32,
         target_z: f32,
         field_of_view_degrees: f32,
+        own_body: &[f64],
     ) -> WorldState {
         self.running.with(|world, _| {
-            world.set_view(CameraView {
-                field_of_view_degrees,
-                eye: [eye_x, eye_y, eye_z],
-                target: [target_x, target_y, target_z],
-            });
+            world.set_view(
+                CameraView {
+                    field_of_view_degrees,
+                    eye: [eye_x, eye_y, eye_z],
+                    target: [target_x, target_y, target_z],
+                },
+                own_body,
+            );
             state(world.status(), self.entered)
         })
     }

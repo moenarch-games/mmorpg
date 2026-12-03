@@ -54,8 +54,8 @@ GPU_ARGS = ["--enable-gpu", "--use-angle=vulkan", "--ignore-gpu-blocklist", "--e
 # Entering the world: the WebGPU world first fetches its bundle files, builds its zone and uploads it.
 ENTRY_TIMEOUT_MS = 90_000 if RENDERER else 15_000
 ZONE_ID = 1
-GRACE_TICKS = 30
-TICK_HZ = 30
+TICK_HZ = 60
+GRACE_TICKS = TICK_HZ
 READY_TIMEOUT_S = 60
 # Units per metre; the run must carry the character well past its neighbours on the spawn grid.
 MIN_RUN_UNITS = 300
@@ -583,6 +583,64 @@ class OnlineAcceptance(unittest.TestCase):
         for page in (opener, watcher):
             self.wait_for(page, f"{door} === false")
         self.evidence["doorOpenerAt"] = self.projection(opener)["entities"][0]["position"]
+
+    def test_own_movement_is_predicted_before_the_host_acknowledges(self):
+        page = self.open_player("prediction")
+        page.evaluate("""() => {
+          window.__uplinkDelayMs = 600;
+          const source = window.__valeDebug.worldSource();
+          const initial = source.latestProjection();
+          const self = initial.units.find("player", initial.viewerId);
+          const start = [initial.units.x(self), initial.units.z(self)];
+          const send = source.sendCommand.bind(source);
+          let sequence = null;
+          source.sendCommand = command => {
+            const sent = send(command);
+            if (command.kind === "move" && command.forward !== 0) { sequence ??= sent; }
+            return sent;
+          };
+          function frame() {
+            const projection = source.latestProjection();
+            const body = source.shown().ownBody;
+            const displacement = body ? Math.hypot(body[0] - start[0], body[2] - start[1]) : 0;
+            if (sequence !== null && displacement > 1) {
+              window.__predictionEvidence = {sequence, acknowledged: projection.acknowledgedSequence, displacement};
+              source.sendCommand = send;
+            } else {
+              requestAnimationFrame(frame);
+            }
+          }
+          requestAnimationFrame(frame);
+        }""")
+        page.keyboard.down("KeyW")
+        try:
+            self.wait_for(page, "Boolean(window.__predictionEvidence)", timeout_ms=3000)
+        finally:
+            page.evaluate("window.__uplinkDelayMs = 0")
+            page.keyboard.up("KeyW")
+        evidence = page.evaluate("window.__predictionEvidence")
+        self.assertLess(evidence["acknowledged"], evidence["sequence"])
+        self.wait_for(page, """seq => {
+          const source = window.__valeDebug.worldSource();
+          const projection = source.latestProjection();
+          const body = source.shown().ownBody;
+          const self = projection.units.find("player", projection.viewerId);
+          return body && projection.acknowledgedSequence > seq &&
+            Math.hypot(body[0] - projection.units.x(self), body[2] - projection.units.z(self)) <= 1;
+        }""", evidence["sequence"])
+        self.evidence["movementBeforeAcknowledgement"] = evidence
+        before_resume = self.projection(page)
+        page.evaluate("window.__actualTransports.at(-1).close({closeCode:0, reason:'test prediction after resume'})")
+        self.wait_for(page, """() => {
+          const source = window.__valeDebug.worldSource();
+          return window.__transportKinds.length === 2 && source.linkState() === 'connected' &&
+            source.shown().ownBody !== null;
+        }""")
+        resumed = self.projection(page)
+        self.assertEqual(page.evaluate("window.__transportKinds"), [False, True])
+        self.assertEqual(resumed["viewerId"], before_resume["viewerId"])
+        self.assertGreater(resumed["tick"], before_resume["tick"])
+        self.evidence["predictionResume"] = {"viewerId": resumed["viewerId"], "tick": resumed["tick"]}
 
     def test_two_pages_share_one_zone_host(self):
         runner = self.open_player("runner")

@@ -11,7 +11,7 @@ const WARDEN_STANDARD = new Uint16Array(6);
 function trial(option: NetcodeOption, roundTripMs: number): NetcodeTrialSource {
   return new NetcodeTrialSource(
     () => wasm.LocalZone.forArenaTrial(0, 1, WARDEN_STANDARD, option === "rewind") as unknown as TrialZoneHandle,
-    () => new wasm.ArenaMovementPrediction(),
+    () => new wasm.MovementPrediction(),
     { option, roundTripMs },
   );
 }
@@ -37,10 +37,10 @@ describe("arena netcode trial (#680)", () => {
     expect(linkTicks(150)).toEqual({ up: 4, down: 5 });
   });
 
-  test("the baseline answers a command a round trip later; prediction moves at once and agrees", async () => {
+  test.each([50, 100, 150])("prediction moves before the zone answers at %i ms round trip", async (delay) => {
     const results: Record<string, { acknowledgedAt: number; firstMove: number }> = {};
-    for (const option of ["baseline", "predicted"] as const) {
-      const source = trial(option, 100);
+    for (const option of ["baseline", "predicted", "rewind"] as const) {
+      const source = trial(option, delay);
       const viewer = await source.join();
       // Every option has the welcome projection at once; the page enters the world from it.
       expect(source.latestProjection()?.viewerId).toBe(viewer);
@@ -63,13 +63,13 @@ describe("arena netcode trial (#680)", () => {
       expect(Math.abs(ownZ(source, viewer) - zoneZ)).toBeLessThanOrEqual(1);
       source.leave();
     }
-    // 100 ms is 3 ticks up and 3 back, after the command waits for the next tick: the zone
-    // acknowledges on the round trip either way.
-    expect(results.baseline!.acknowledgedAt).toBe(7);
-    expect(results.predicted!.acknowledgedAt).toBe(7);
-    // Only the prediction moves the own body before the zone's answer arrives.
-    expect(results.predicted!.firstMove).toBeLessThan(3);
-    expect(results.baseline!.firstMove).toBeGreaterThanOrEqual(results.baseline!.acknowledgedAt);
+    const ticks = linkTicks(delay);
+    const acknowledgedAt = ticks.up + ticks.down + 1;
+    for (const result of Object.values(results)) { expect(result.acknowledgedAt).toBe(acknowledgedAt); }
+    expect(results.predicted!.firstMove).toBeGreaterThan(0);
+    expect(results.predicted!.firstMove).toBeLessThan(acknowledgedAt);
+    expect(results.rewind!.firstMove).toBe(results.predicted!.firstMove);
+    expect(results.baseline!.firstMove).toBeGreaterThanOrEqual(acknowledgedAt);
   });
 
   test("a match with rewind admits a sparring partner that closes in", async () => {

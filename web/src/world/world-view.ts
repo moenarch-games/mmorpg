@@ -195,6 +195,7 @@ class WorldFrame {
   animate = false;
   units!: SharedUnits;
   presented!: ReturnType<SharedUnits["frame"]>;
+  ownBody: Float64Array | null = null;
   /** Each presented unit's feet by entity key; cleared and refilled every frame. */
   readonly anchors = new Map<string, { x: number; feetY: number; z: number }>();
   others: MinimapUnit[] = [];
@@ -1277,6 +1278,7 @@ export class WorldView {
     profilePhase("projection");
     const { unitsPerMetre } = scenery.scenery;
     const shown = source.shown();
+    frame.ownBody = shown.kind === "interpolated" ? shown.ownBody : null;
     // On WebGPU the world poses the units (#1382): the page's presenter lays out only where they stand (#1450).
     if (this.#gpuDrawn) {
       this.#gpu?.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc ?? null);
@@ -1506,7 +1508,7 @@ export class WorldView {
     }
     this.#showGpu(true);
     // A world that refused a projection stays failed until the page restarts or replaces it.
-    if (this.#gpuState !== "failed") { this.#setGpuState(gpu.frame(eye, target, this.#perspectiveFov)); }
+    if (this.#gpuState !== "failed") { this.#setGpuState(gpu.frame(eye, target, this.#perspectiveFov, frame.ownBody)); }
     profilePhase("render");
   }
 

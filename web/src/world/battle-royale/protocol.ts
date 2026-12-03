@@ -6,7 +6,7 @@
  * The host sends zone sheets until a character command acknowledges them, as a zone host does
  * (#544), so projections decode through the session's `ProjectionDecoder`.
  */
-import { encodeCommand, type WorldCommand } from "../../command-wire";
+import type { WorldCommand } from "../../command-wire";
 import type { ProjectionDecoder, ProjectionView } from "../../replication";
 import { classChoiceCodes, type JoinCharacter } from "../world-source";
 
@@ -121,8 +121,8 @@ export function decodeMatchProjection(bytes: Uint8Array, contentRevisions: reado
 }
 
 /** A character command echoing the sheet revisions `sheets` holds, so the host stops resending them. */
-export function encodeCharacterCommand(command: WorldCommand, sheets: ProjectionDecoder): Uint8Array {
-  const inner = sheets.acknowledge(encodeCommand(command));
+export function encodeCharacterCommand(command: Uint8Array, sheets: ProjectionDecoder): Uint8Array {
+  const inner = sheets.acknowledge(command);
   const bytes = new Uint8Array(3 + inner.byteLength);
   bytes.set([3, 0, 3]);
   bytes.set(inner, 3);

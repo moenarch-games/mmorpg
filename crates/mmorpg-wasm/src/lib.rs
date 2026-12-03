@@ -2134,37 +2134,43 @@ fn arena_build(
     .map_err(|error| JsError::new(&error.to_string()))
 }
 
-/// Predicted own movement for the arena netcode trial (#680): `mmorpg-client-model`'s
-/// reconciliation over the zone's own movement rules, for the practice arena's content or a
-/// hosted match's fortress.
+/// Predicted own movement: `mmorpg-client-model`'s reconciliation over the zone's movement rules.
 #[wasm_bindgen]
-pub struct ArenaMovementPrediction {
+pub struct MovementPrediction {
     inner: mmorpg_client_model::prediction::PredictedMovement,
 }
 
 #[wasm_bindgen]
-impl ArenaMovementPrediction {
+impl MovementPrediction {
     #[wasm_bindgen(constructor)]
-    pub fn new() -> Result<ArenaMovementPrediction, JsError> {
-        Self::over(arena_presentation::trial_content(false))
+    pub fn new() -> Result<MovementPrediction, JsError> {
+        Self::over(
+            host::ARENA_ZONE_ID,
+            arena_presentation::trial_content(false),
+        )
     }
 
     /// A prediction over the fortress a hosted match runs: the same bodies, lifts and movement
     /// rules whether or not the match rewinds hits.
     #[wasm_bindgen(js_name = forHostedArena)]
-    pub fn for_hosted_arena() -> Result<ArenaMovementPrediction, JsError> {
-        Self::over(arena_presentation::fortress())
+    pub fn for_hosted_arena() -> Result<MovementPrediction, JsError> {
+        Self::over(host::ARENA_ZONE_ID, arena_presentation::fortress())
+    }
+
+    /// A prediction over the same zone content the ordinary host runs.
+    #[wasm_bindgen(js_name = forZone)]
+    pub fn for_zone(zone_id: u32) -> Result<MovementPrediction, JsError> {
+        let zone_id = mmorpg_core::ZoneId::new(zone_id);
+        Self::over(zone_id, mmorpg_core::content_for_zone(zone_id))
     }
 
     fn over(
+        zone_id: mmorpg_core::ZoneId,
         content: std::sync::Arc<mmorpg_core::ZoneContent>,
-    ) -> Result<ArenaMovementPrediction, JsError> {
+    ) -> Result<MovementPrediction, JsError> {
         Ok(Self {
-            inner: mmorpg_client_model::prediction::PredictedMovement::new(
-                host::ARENA_ZONE_ID,
-                content,
-            )
-            .map_err(|error| JsError::new(&error.to_string()))?,
+            inner: mmorpg_client_model::prediction::PredictedMovement::new(zone_id, content)
+                .map_err(|error| JsError::new(&error.to_string()))?,
         })
     }
 
@@ -2205,6 +2211,7 @@ impl ArenaMovementPrediction {
     ) -> Result<(), JsError> {
         self.inner
             .reconcile(tick, [x, y, z], [vx, vy, vz], facing)
+            .map(|_| ())
             .map_err(|error| JsError::new(&error.to_string()))
     }
 

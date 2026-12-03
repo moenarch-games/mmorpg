@@ -437,7 +437,7 @@ test("a completed activity retains its final projection without input or reconne
   const source = new OnlineZoneSource({
     route: parseSessionRoute(host.url), contentRevision: 2n, connector: host.connector, clock,
     activityProtocol: {
-      encodeCommand,
+      wrapCommand: (bytes) => bytes,
       initialCommand: () => encodeCommand({ kind: "choose-class", classId: 0, sex: 1 }),
       decodeProjection: (payload) => ({ snapshot: decodeSnapshot(payload), finished }),
     },

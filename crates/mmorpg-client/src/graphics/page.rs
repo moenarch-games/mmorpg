@@ -719,9 +719,14 @@ impl PageWorld {
         self.scene_seed = bytes;
     }
 
-    /// The camera the next frames are drawn from.
-    pub fn set_view(&mut self, view: CameraView) {
+    /// The camera and predicted own pose the next frames are drawn with.
+    pub fn set_view(&mut self, view: CameraView, own_body: &[f64]) {
         self.view = Some(view);
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_predicted_body(
+                mmorpg_client_model::prediction::OwnBodyPose::from_components(own_body),
+            );
+        }
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {

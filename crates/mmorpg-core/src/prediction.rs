@@ -1,5 +1,4 @@
-//! Predicted own movement for a client (#680, Atlas 5.9.i680), a netcode option an arena tester
-//! may choose per client.
+//! Predicted own movement for hosted play (#1508, Atlas 5.9.i680-4).
 //!
 //! The predictor is a private [`ZoneSimulation`] over the same content holding only the
 //! viewer's own body, so it moves with exactly the zone's movement rules and physics
@@ -52,6 +51,7 @@ impl MovementPredictor {
     ) -> Result<(), ZoneError> {
         // Lifts and other schedules read the tick.
         self.zone.tick = tick;
+        self.zone.schedule_platforms(tick, true)?;
         let body = body_id(EntityRef::Player(PLAYER));
         let [x, y, z] = centre;
         self.zone
@@ -96,12 +96,27 @@ impl MovementPredictor {
         });
     }
 
-    /// Runs one tick of the zone's own movement and physics.
+    /// Runs one tick of the zone's movement and physics for the private body.
     ///
     /// # Errors
     /// Fails when the private zone does.
     pub fn step(&mut self) -> Result<(), ZoneError> {
-        self.zone.advance_tick()
+        let next = self
+            .zone
+            .tick
+            .checked_add(1)
+            .ok_or_else(|| ZoneError::new("prediction tick overflow"))?;
+        self.zone
+            .update_player(PLAYER, |player| player.events.clear());
+        self.zone.consume_intents()?;
+        self.zone.drive_players()?;
+        self.zone.schedule_platforms(next, false)?;
+        self.zone.world.step().map_err(physics_error)?;
+        self.zone.update_landings()?;
+        self.zone
+            .update_player(PLAYER, |player| player.jump_pending = false);
+        self.zone.tick = next;
+        self.zone.world.take_query_failure().map_err(physics_error)
     }
 
     /// The tick the prediction stands at.

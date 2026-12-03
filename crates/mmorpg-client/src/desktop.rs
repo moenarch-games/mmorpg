@@ -2162,6 +2162,7 @@ impl ApplicationHandler for App {
                     | NetworkUpdate::Joining(_)
                     | NetworkUpdate::AccountRoster { .. } => {}
                     NetworkUpdate::Reconnecting => {
+                        self.scene.presentation.set_predicted_body(None);
                         self.retire_pointer();
                         self.panels.npc_context.close();
                         self.control.world_controls.set_interaction(false);
@@ -2171,6 +2172,7 @@ impl ApplicationHandler for App {
                         self.display.title.clear();
                     }
                     NetworkUpdate::Travelling(zone) => {
+                        self.scene.presentation.set_predicted_body(None);
                         self.retire_pointer();
                         self.panels.npc_context.close();
                         self.control.world_controls.set_interaction(false);
@@ -2195,6 +2197,7 @@ impl ApplicationHandler for App {
                         connection_epoch,
                         snapshot,
                         refusal,
+                        own_body,
                     } => {
                         // The first projection after Enter World enters the zone behind the
                         // stage; a later one from another zone (#145) travels.
@@ -2253,6 +2256,9 @@ impl ApplicationHandler for App {
                             self.fail(event_loop, error);
                             return;
                         }
+                        self.scene.presentation.set_predicted_body(
+                            own_body.and_then(|body| body.borrow().map(|pose| pose.sample(now))),
+                        );
                         let sounds = self.scene.presentation.take_audio();
                         if let Some(audio) = &mut self.scene.audio {
                             audio.apply(sounds, now);

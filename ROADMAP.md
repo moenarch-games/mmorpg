@@ -117,7 +117,7 @@ Design contract and step plan: [docs/STARTER_ZONE.md](docs/STARTER_ZONE.md). Eac
 - [x] Extend this contract to authored visual assets and their provenance through `asset-tooling` ([#39](https://github.com/moenarch-games/mmorpg/issues/39)).
 - Consume `3d-lab` procedural skeletal animation for two-bone IK, foot placement/locking, pelvis correction and surface-normal alignment against client-visible shared collision geometry; it remains presentation over server-owned movement and physics truth.
 - Add bounded motion warping for interactions and attacks only from server-owned target/cue data; warped presentation must not change authoritative transforms, hits, cooldowns, recovery, zone handoff or replay state.
-- Add optional shared-physics prediction and acknowledgement-based reconciliation. Own-movement prediction exists as an arena netcode option (`mmorpg_core::prediction`, #680); it is not the default.
+- [x] Predict own movement and reconcile to authoritative acknowledgements in normal hosted play. Combat resolves in the zone’s present. Baseline movement and capped timed-swing body-hit rewind remain arena diagnostics (#1508, Atlas 5.9.i680-4).
 - [x] Reuse `input-bindings` for semantic actions/profiles and `settings` for the unified settings surface ([#41](https://github.com/moenarch-games/mmorpg/issues/41)).
 - Keep server-authoritative interest/projection limits out of ordinary client preferences; expose only safe client-side camera/presentation tuning or explicit diagnostics.
 - Integrate social functionality with `social-service` only at the boundary that service actually owns.
