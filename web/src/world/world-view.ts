@@ -684,7 +684,7 @@ export class WorldView {
   #areas: ZoneWorld["scenery"]["scenery"]["areas"] = [];
   #lastWork: RendererWorkObservations | null = null;
   /** While `prepare` runs its frame: the renderer's pending preparations. */
-  #preparing: Promise<unknown>[] | null = null;
+  #preparing: { pending: Promise<unknown>[]; signal?: AbortSignal } | null = null;
   /**
    * The WebGPU world (#1382), when the page started that backend: it draws the worlds it carries (Greyhaven) in place of
    * the three.js scene. Null on WebGL 2 and after it failed for good.
@@ -1238,7 +1238,7 @@ export class WorldView {
     };
     appendAll(frame.nodes, this.#selectionStage);
     const pending: Promise<unknown>[] = [];
-    this.#preparing = pending;
+    this.#preparing = { pending };
     try {
       this.#renderStage(frame);
     } finally {
@@ -1778,7 +1778,7 @@ export class WorldView {
    * compiled its programs and uploaded its textures (#547), so the first drawn world frame does
    * not stall for most of a second. Call it after `enter` and draw nothing else until it resolves.
    */
-  async prepare(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number): Promise<void> {
+  async prepare(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number, signal: AbortSignal): Promise<void> {
     const projection = world.source.latestProjection();
     const viewer = projection ? viewerIndex(projection) : -1;
     if (!projection || viewer < 0) { throw new Error("The projection is missing the viewer's own unit."); }
@@ -1788,14 +1788,16 @@ export class WorldView {
     }
     const deadline = performance.now() + 30_000;
     while (true) {
+      signal.throwIfAborted();
       const pending: Promise<unknown>[] = [];
-      this.#preparing = pending;
+      this.#preparing = { pending, signal };
       try {
         this.frame(world, input, look, 0, now);
       } finally {
         this.#preparing = null;
       }
       await Promise.all(pending);
+      signal.throwIfAborted();
       if (this.#gpuDrawn || this.#models.has(`unit-player-${projection.viewerId}`)) { return; }
       if (performance.now() >= deadline || (kind === "Ranger" && this.#models.playerStatus(look.sex) === "failed")) {
         throw new Error("The viewer's figure could not be drawn. Check the character bundle files (scripts/fetch-bundles.sh).");
@@ -2601,7 +2603,7 @@ export class WorldView {
       gpu.setHeadwear(headwear);
     }
     if (this.#preparing) {
-      this.#preparing.push(this.#gpuUploaded(gpu, eye, target));
+      this.#preparing.pending.push(this.#gpuUploaded(gpu, eye, target, this.#preparing.signal));
       frame.stopped = true;
       return;
     }
@@ -2612,10 +2614,11 @@ export class WorldView {
   }
 
   /** Resolves once the WebGPU world draws the entered zone from `eye`; rejects when it failed or took too long. */
-  #gpuUploaded(gpu: GpuWorld, eye: Vec3, target: Vec3): Promise<void> {
+  #gpuUploaded(gpu: GpuWorld, eye: Vec3, target: Vec3, signal?: AbortSignal): Promise<void> {
     const started = performance.now();
     return new Promise((resolve, reject) => {
       const poll = (): void => {
+        if (signal?.aborted) { reject(signal.reason); return; }
         const state = this.#gpuState === "failed" ? "failed" : gpu.frame(eye, target, this.#perspectiveFov);
         if (state === "drawing") {
           this.#setGpuState(state);
@@ -2653,7 +2656,7 @@ export class WorldView {
     const rendererFrame = { camera, nodes, instanceBatches: this.#plan?.groundOnly ? [] : sceneFrame.instanceBatches, environment: withoutBackground };
     if (this.#preparing) {
       // `prepare` (#547): the first world frame's programs and textures, without drawing it.
-      this.#preparing.push(this.#renderer.prepare(rendererFrame, { roots: roots.slice() }));
+      this.#preparing.pending.push(this.#renderer.prepare(rendererFrame, { roots: roots.slice() }));
       // The prepare submitted these roots: the first drawn frame need not submit them again, which draws a whole extra
       // frame (#855). A selection frame drawn since detaches them, which the next world frame notices.
       this.#submittedRoots = new Set(roots);

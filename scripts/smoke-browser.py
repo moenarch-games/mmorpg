@@ -864,7 +864,8 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertNotRegex(self.page.locator("body").text_content(), re.compile(r"saved (facing|position)", re.IGNORECASE),
                             "No text may claim world state is saved; the demo cannot persist it")
         self.open_appearance()
-        self.page.locator('[data-hat-style="ironcrest-helm"]').click()
+        self.page.get_by_role("tab", name="Hair & facial hair").click()
+        self.page.get_by_role("button", name="Iron helm").click()
         self.enter_world()
         expect(self.page.locator("#area-name")).to_have_text("Greyhaven Outpost")
         expect(self.page.locator("#objective")).to_contain_text("No active quests")

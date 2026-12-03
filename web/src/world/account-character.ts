@@ -15,18 +15,22 @@ export function hasAccountCharacter(storage: Storage, slot: string): boolean {
 }
 
 /** Leave the roster-only session before waiting for a human; leases start on the later claim. */
-export async function selectAccountCharacter(account: AccountSignIn, server: ZoneServer, character: JoinCharacter): Promise<Pick<JoinCharacter, "accountCharacter" | "classId" | "sex">> {
+export async function selectAccountCharacter(account: AccountSignIn, server: ZoneServer, character: JoinCharacter, signal: AbortSignal): Promise<Pick<JoinCharacter, "accountCharacter" | "classId" | "sex">> {
+  signal.throwIfAborted();
   const conn = webTransportConnector(server.certificateHash)(server.route.url, () => {});
   const { classId, sex } = classChoiceCodes(character);
   const appearance = 1 + classId * 2 + sex;
   const list = async () => {
     decodeWelcome(await conn.welcome);
+    signal.throwIfAborted();
     if (!conn.control) throw new Error("The world has no account service.");
     const capability = await conn.control(new Uint8Array([1, 0]));
+    signal.throwIfAborted();
     if (!capability.accepted || capability.payload.length !== 2 || capability.payload[0] !== 1 || capability.payload[1] !== 5) {
       throw new Error("The configured world did not offer account admission.");
     }
     const response = await conn.control(wasm.accountAuthentication(account.token(server.route)));
+    signal.throwIfAborted();
     if (!response.accepted) {
       account.forget();
       throw new Error("The world refused account sign-in. Enter again to sign in.");
@@ -36,9 +40,18 @@ export async function selectAccountCharacter(account: AccountSignIn, server: Zon
     return wasm.accountRoster(response.payload, raw, character.id, appearance);
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const roster = await Promise.race([list(), new Promise<never>((_, reject) => {
+  let cancelList = () => {};
+  const cancelled = new Promise<never>((_, reject) => {
+    cancelList = () => reject(signal.reason);
+    signal.addEventListener("abort", cancelList, { once: true });
     timer = setTimeout(() => reject(new Error("The account roster request timed out.")), 10_000);
-  })]).finally(() => { clearTimeout(timer); conn.close(); });
+  });
+  const roster = await Promise.race([list(), cancelled]).finally(() => {
+    signal.removeEventListener("abort", cancelList);
+    clearTimeout(timer);
+    conn.close();
+  });
+  signal.throwIfAborted();
 
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label", "Account characters");
@@ -61,16 +74,22 @@ export async function selectAccountCharacter(account: AccountSignIn, server: Zon
   button(`Create ${character.sex} ${character.classId}`, "create", roster.full);
   button("Cancel", "");
   document.body.append(dialog);
+  const cancel = () => dialog.close();
   try {
     await new Promise<void>((resolve) => {
       dialog.onclose = () => resolve();
       dialog.showModal();
+      signal.addEventListener("abort", cancel, { once: true });
     });
+    signal.throwIfAborted();
     if (!dialog.returnValue) throw new Error("Character selection cancelled.");
     const picked = roster.entries.find(entry => entry.id === dialog.returnValue);
     if (picked) return { accountCharacter: picked.id, classId: picked.class, sex: picked.sex };
     return { accountCharacter: null, classId: character.classId, sex: character.sex };
-  } finally { dialog.remove(); }
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    dialog.remove();
+  }
 }
 
 export async function accountCharacter(control: Control, character: JoinCharacter, appearance: number): Promise<string> {
