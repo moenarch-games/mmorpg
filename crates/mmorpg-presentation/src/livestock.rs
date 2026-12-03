@@ -70,6 +70,7 @@ fn pose(scenery: &Scenery, unit: &SampledUnit, seconds: f64, animate: bool) -> P
         parts.push(rz(std::f64::consts::FRAC_PI_2));
     }
     Pose {
+        npc: Some(unit.record.id),
         key: SHEEP,
         model: matrix(compose(&parts)),
         clip,

@@ -192,6 +192,8 @@ const BEATS: [Beat; 52] = [
 /// One posed animal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
+    /// A projected livestock NPC, or an ambient animal at its fixed beat index.
+    pub npc: Option<u32>,
     pub key: &'static str,
     /// Column-major model-to-world matrix, metres: origin on the ground, head along the heading.
     pub model: [f32; 16],
@@ -291,6 +293,7 @@ pub fn poses(scenery: &Scenery, seconds: f64, animate: bool) -> Vec<Pose> {
             #[allow(clippy::cast_possible_truncation)]
             let lift = scenery.surface_at(feet[0].round() as i32, feet[1].round() as i32);
             Pose {
+                npc: None,
                 key: beat.key,
                 model: matrix(compose(&[
                     translate(metres_of(feet[0]), metres(lift), metres_of(feet[1])),

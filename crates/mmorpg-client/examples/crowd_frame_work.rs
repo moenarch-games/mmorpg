@@ -65,6 +65,7 @@ struct CrowdWork {
     largest_palette: usize,
     skeleton_walks: u64,
     allocations: u64,
+    page: serde_json::Value,
 }
 
 fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
@@ -107,7 +108,58 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
             largest_palette = largest_palette.max(skin.palette.len());
         }
     }
+    let viewport = [1280, 720];
+    let now = at(WARM_FRAMES + 1);
+    presentation.set_reduced_motion(true);
+    let sample = |presentation: &mut Presentation, view, time| {
+        let before = mmorpg_client::presentation::skeleton_walks();
+        let _ = presentation.page_frame(world, time, view, viewport, false);
+        mmorpg_client::presentation::skeleton_walks() - before
+    };
+    sample(&mut presentation, CROWD_VIEW, now);
+    let now = now + Duration::from_millis(16);
+    let resting = sample(&mut presentation, CROWD_VIEW, now);
+    let visible_draws = presentation.picked_draws().to_vec();
+    let away = CameraView {
+        eye: [0., 500., 32.],
+        target: [0., 510., 33.],
+        ..CROWD_VIEW
+    };
+    let offscreen = sample(&mut presentation, away, now);
+    assert!(
+        presentation
+            .picked_draws()
+            .iter()
+            .all(|(_, draw)| draw.skin.is_none())
+    );
+    let returning = sample(&mut presentation, CROWD_VIEW, now);
+    assert!(returning > 0 && !visible_draws.is_empty());
+    assert!(
+        presentation.picked_draws() == visible_draws,
+        "the first returning frame restores the complete posed bodies"
+    );
+    // From above the Outpost every figure is in the far band. Clips advance 16 ms;
+    // a warm frame holds their matrices until their next sample.
+    presentation.set_reduced_motion(false);
+    let far = CameraView {
+        eye: [0., 110., 210.],
+        ..CROWD_VIEW
+    };
+    for frame in 0..20 {
+        sample(
+            &mut presentation,
+            far,
+            now + Duration::from_millis(150 * frame),
+        );
+    }
+    // A turn out and back synchronizes the samples, irrespective of individual clip clocks.
+    let later = now + Duration::from_secs(3);
+    sample(&mut presentation, away, later);
+    assert!(sample(&mut presentation, far, later) > 0);
+    let far_held = sample(&mut presentation, far, later + Duration::from_millis(16));
+    let page = serde_json::json!({"dimensions":{"players":players}, "metrics":{"offscreen_skeleton_walks":offscreen, "resting_skeleton_walks":resting, "far_held_skeleton_walks":far_held}});
     CrowdWork {
+        page,
         skins: palettes.len(),
         unit_draws: skinned.len(),
         palette_matrices,
@@ -120,10 +172,12 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
 fn main() {
     let scenery = greyhaven_vale_scenery();
     let world = WorldScene::new(&scenery);
+    let mut page = Vec::new();
     let samples: Vec<String> = [8, 16, 32, 64]
         .into_iter()
         .map(|players| {
             let work = crowd(players, &world);
+            page.push(work.page);
             format!(
                 "{{\"dimensions\":{{\"players\":{players}}},\"metrics\":{{\"skins\":{},\"skinned_draws\":{},\"skeleton_walks\":{},\"extra_skeleton_walks\":{},\"palette_matrices\":{},\"largest_palette\":{},\"warm_frame_allocations\":{}}}}}",
                 work.skins,
@@ -147,8 +201,9 @@ fn main() {
         serde_json::json!({"dimensions":{"placements":placements},"metrics":{"candidate_levels":candidates,"queue_allocations":allocations}})
     }).collect();
     println!(
-        "{{\"operations\":[{{\"id\":\"native-crowd-frame\",\"samples\":[{}]}},{{\"id\":\"webgpu-static-levels\",\"samples\":{}}}]}}",
+        "{{\"operations\":[{{\"id\":\"native-crowd-frame\",\"samples\":[{}]}},{{\"id\":\"webgpu-pose-frame\",\"samples\":{}}},{{\"id\":\"webgpu-static-levels\",\"samples\":{}}}]}}",
         samples.join(","),
+        serde_json::Value::Array(page),
         serde_json::Value::Array(static_levels)
     );
 }

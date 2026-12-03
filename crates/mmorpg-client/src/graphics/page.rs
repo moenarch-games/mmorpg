@@ -923,9 +923,13 @@ impl App for PageWorld {
             return;
         };
         let begin = Instant::now();
-        let frame = zone
-            .presentation
-            .frame_for_entry(&scene.world, begin, view, !state.resident);
+        let frame = zone.presentation.page_frame(
+            &scene.world,
+            begin,
+            view,
+            [info.width, info.height],
+            !state.resident,
+        );
         let built = Instant::now();
         if !state.resident {
             // Uploaded, and the viewer's own figure with it: its art is asked for by these
