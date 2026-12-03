@@ -1,4 +1,4 @@
-import { faceEditorOptions, randomAppearance } from "./wasm-runtime";
+import { faceEditorOptions, randomAppearance, type PickerBindings } from "./character-picker";
 import type { FaceFeature, PlayerAppearanceOptions } from "./units/quaternius-units";
 import { isHatStyle } from "../character-customization";
 import type { EntityKind, EntityRef } from "../entity-ref";
@@ -94,7 +94,10 @@ export class GpuWorld {
   readonly bundles: Promise<void>;
 
   /** Over a started renderer of `module`; `start` is the page's way in, and tests hand in stand-ins. */
-  constructor(module: GpuModule, renderer: Renderer, canvas: HTMLCanvasElement, base: string) {
+  constructor(
+    module: GpuModule, renderer: Renderer, canvas: HTMLCanvasElement, base: string,
+    readonly pickerBindings: PickerBindings | null = null,
+  ) {
     this.#module = module;
     this.#renderer = renderer;
     this.#canvas = canvas;
@@ -135,7 +138,7 @@ export class GpuWorld {
     await module.default();
     const canvas = GpuWorld.#canvasBehind(before);
     try {
-      const world = new GpuWorld(module, await module.WorldRenderer.start(canvas), canvas, base);
+      const world = new GpuWorld(module, await module.WorldRenderer.start(canvas), canvas, base, module);
       try {
         const textures = new UnitTextures(module.compiledModule());
         world.#textures = textures;

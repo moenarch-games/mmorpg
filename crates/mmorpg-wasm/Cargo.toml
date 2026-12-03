@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 strum.workspace = true
 mmorpg-characters.workspace = true
+mmorpg-character-wasm.workspace = true
 mmorpg-core.workspace = true
 # The shared Battle Royale fortress content (#552), the one definition of its collision.
 battle-royale-core.workspace = true

@@ -1,5 +1,5 @@
 import type { FaceDetail } from "./character-customization";
-import type { FaceEditorOptions } from "./world/wasm-runtime";
+import type { FaceEditorOptions } from "./world/character-picker";
 
 /** What the face detail editor reports (#1372): a live preview while a slider moves, a kept change when it settles. */
 export type FaceDetailEvents = {

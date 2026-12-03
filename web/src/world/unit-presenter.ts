@@ -6,7 +6,7 @@ import type { ShownUnits } from "./world-source";
 import type { SoundOps } from "./world-sound";
 import type { Color } from "./scenery";
 import { freeHandle } from "./zone-lifecycle";
-import type { FaceDetailSave } from "./wasm-runtime";
+import type { FaceDetailSave } from "./character-picker";
 
 /**
  * The shared unit presentation (#184): `mmorpg-presentation` draws units with procedural art,
