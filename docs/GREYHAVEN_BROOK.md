@@ -25,6 +25,21 @@ the existing downstream current volume. Both clients use the same rendered terra
 material. Their local maps trace the same water ribbons and cascade. The Outpost gates,
 market bridge, lake ford, mill and regional trade routes retain their established alignments.
 
+![The Greywater bends past the western mill inside Greyhaven Outpost](images/greywater-outpost.jpg)
+
+![Stillwater's outlet at the lake's woodland shore](images/greywater-stillwater-outlet.jpg)
+
+The native views use the game's default daylight. The Outpost view looks from
+`[-7.5, 13, 44]` m toward `[-19.5, 2.1, 24]` m. The lake view looks from
+`[-64, 13.8, -28]` m toward `[-73, 11.4, -40]` m.
+
+In Chromium WebGL2, movement commands took a player from the regular Outpost spawn across
+the market footbridge and back, onto the pool bank via Mill Bank Walk, and outside the
+palisade through the mill's stone passage. The player reached the west bank without jumping
+or teleporting.
+
+Shared conventions revision `d3f519264c4de4f086d19a1c704de47fba37c5a4`.
+
 ## Review version
 
 The playable brook, bridge and western slopes now combine short clustered turf,
