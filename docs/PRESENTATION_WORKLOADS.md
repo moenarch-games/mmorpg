@@ -525,6 +525,36 @@ The selected figure, worn clothing, attachments and their textures use the WebGP
 
 The fitted model and authored stage pieces draw through each backend's own lighting and materials. The graphics smoke captures the Warden and a randomized female Ranger in the creator's face close-up with WebGL contexts refused. It exercises rotation, class and body changes, undo, entry and device recovery. WebGL 2 keeps its selection-stage prebuild.
 
+### Lightweight WebGPU picker initialization
+
+The WebGPU picker builds the authored stage geometry directly and gives its fitted character a local one-player projection. This removes the call that built a static scene and then discarded its draws. The native stage uses its existing path.
+
+Cold Outpost visits on Chromium and the RTX 3060 Ti used the same local production server and immediate-click probe. The baseline was `d656a811`. Each column is one visit.
+
+| Measurement | Baseline, fast | Lightweight stage, fast | Lightweight stage, 20 Mbit/s |
+| --- | ---: | ---: | ---: |
+| Navigation to Enter World enabled | 5.0 s | 4.6 s | 27.5 s |
+| Click to visible world | 4.92 s | 5.13 s | 9.31 s |
+| Navigation to visible world | 9.9 s | 9.8 s | 36.9 s |
+| Longest task before Enter World was enabled | 1,715 ms | 1,376 ms | 1,468 ms |
+
+The baseline picker profile attributed 1.71 s to its first preview call, including 0.85 s in static scene construction. The new profile did not show that constructor among the sampled hotspots. A separate content compatibility check still initialized Greyhaven on the page (0.82 s inclusive). The fast-link run showed little change in time to visible entry.
+
+The picker transferred 40.7 MB of non-art resources on the local server. Completed WASM responses by the picker accounted for 20.05 MB for the browser world and character model, 18.71 MB for WebGPU, and 0.56 MB for settings. Both main modules are used before entry in the current design. The creator and world entry were exercised with WebGL contexts refused. A separate Chromium visit walked away from spawn, returned to character selection, reloaded, resumed the exact saved position and moved again.
+
+### Shared Greyhaven data after the picker
+
+The browser fetches the authored nature placements once after revealing the character. The scenery worker builds the immutable base terrain and colliders alongside the picker, and the local host and WebGPU reuse that same-build data when assembling Greyhaven. WebGPU still checks the resulting content revision.
+
+Cold 1280 × 720 Outpost visits in Chromium with Vulkan used the same local production server, limited to 20 Mbit/s with uncompressed responses and service workers blocked. Each column is one visit, clicking as soon as the probe found Enter World enabled. The baseline uses the lightweight WebGPU stage from `b7300e6c`. Both modules use the `wasm-release` profile for `wasm32-unknown-unknown` with Rust 1.100.1.
+
+| Measurement | Lightweight stage | Shared nature file | Shared nature file and world data |
+| --- | ---: | ---: | ---: |
+| Two main Wasm modules before the figure | 38.76 MB | 29.96 MB | 29.97 MB |
+| Navigation to visible character | 25.3 s | 21.9 s | 21.8 s |
+| Navigation to Enter World enabled | 26.5 s | 25.9 s | 24.7 s |
+| Navigation to the first world frame | 36.1 s | 35.7 s | 34.3 s |
+
 ## WebGPU unit and animal poses (#1483)
 
 The page tests imported figures and animals against the camera's side planes with padding for the body and its gear. Within 18 m it samples changing poses every frame, from 18 to 45 m at 20 Hz, and beyond 45 m at 8 Hz. Held draws follow the current world transform. A settled ordinary idle can hold its sample while its clock advances. Chores, grazing, gestures and blends keep their animation. A figure returning to view samples the current clip immediately. Posed picking geometry, labels and channel hands use the same sample as the body.

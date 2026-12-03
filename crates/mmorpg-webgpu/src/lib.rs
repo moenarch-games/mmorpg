@@ -20,6 +20,17 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsError::new(&error.to_string()).into()
 }
 
+/// Installs the site's nature dressing and reuses the worker's immutable Greyhaven base parts.
+/// A missing or invalid seed leaves the normal content construction available.
+#[wasm_bindgen(js_name = seedWorldData)]
+pub fn seed_world_data(nature: &[u8], base: Option<Vec<i32>>) -> Result<(), JsValue> {
+    mmorpg_presentation::world_dressing::seed_nature(nature).map_err(js_error)?;
+    if let Some(base) = base {
+        mmorpg_core::greyhaven_vale::base_seed::install(&base);
+    }
+    Ok(())
+}
+
 /// Creator capabilities from the shared fitted body's metadata.
 #[wasm_bindgen(js_name = creatorCapabilities)]
 pub fn creator_capabilities(female: bool) -> String {

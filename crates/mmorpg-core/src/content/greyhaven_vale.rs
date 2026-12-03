@@ -26,6 +26,7 @@ use crate::{Area, AreaId, Terrain, ZoneAreas};
 pub mod adder;
 pub mod badger;
 pub mod barrowdown;
+pub mod base_seed;
 pub mod basin;
 pub mod basin_rim;
 pub mod bat;

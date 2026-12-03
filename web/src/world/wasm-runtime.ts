@@ -36,7 +36,12 @@ function contentSeed(bytes: Uint8Array | null): Int32Array | null {
  * for `figureFirst` (#1331, owner decision: the selected character loads and shows before any of the world does); the
  * worker that derives the scenery starts at once, off the page's thread, and fetches nothing.
  */
-export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () => void = () => {}, figureFirst: Promise<unknown> = Promise.resolve()): Promise<LocalWorld> {
+export async function loadLocalWorld(
+  characters: LocalCharacters,
+  wasmReady: () => void,
+  figureFirst: Promise<unknown>,
+  seedRenderer: (nature: Uint8Array, content: Int32Array | null) => void,
+): Promise<LocalWorld> {
   markStartup("wasm-fetch");
   // The terrain grids and the zone content's base parts are the slowest pure derivations; a later visit reuses them per
   // release (#526, #855), here and in the worker. Read beside the module's download, so neither waits for the other.
@@ -56,18 +61,36 @@ export async function loadLocalWorld(characters: LocalCharacters, wasmReady: () 
   const derived = deriveWorld(module);
   const { release, grids: cached, content: cachedSeed } = await reuse;
   derived.supplyCached(cached, cachedSeed);
-  // The worker has what it needs to go on; the page's own world build waits for the figure.
+  // The worker can build collision data while the figure loads. Both renderers and the worker
+  // share one subsequent fetch of the presentation-only placements.
   await figureFirst;
+  let nature: Uint8Array;
+  try {
+    const response = await fetch(new URL("../../../content/greyhaven/dressing/nature.json", import.meta.url));
+    if (!response.ok) { throw new Error(`The Greyhaven nature placements could not load (HTTP ${response.status}).`); }
+    nature = new Uint8Array(await response.arrayBuffer());
+    generated.seedNatureDressing(nature);
+    derived.supplyNature(nature);
+  } catch (error) {
+    derived.stop();
+    throw error;
+  }
   markStartup("world-build");
   // The zone content (built once, the catalog's source): its costly base parts are seeded, from the cache or from the
   // worker, before the rest is built; then yield to the page once
   // before the scenery's turn.
+  let sharedSeed = cachedSeed;
   if (!(cachedSeed && generated.LocalZone.seedHostedContent(cachedSeed))) {
     const content = await derived.content;
-    if (content && generated.LocalZone.seedHostedContent(content) && release) {
-      void writeDerived(storage, location.origin, release, CONTENT_SEED, new Uint8Array(content.buffer, content.byteOffset, content.byteLength));
+    sharedSeed = null;
+    if (content && generated.LocalZone.seedHostedContent(content)) {
+      sharedSeed = content;
+      if (release) {
+        void writeDerived(storage, location.origin, release, CONTENT_SEED, new Uint8Array(content.buffer, content.byteOffset, content.byteLength));
+      }
     }
   }
+  seedRenderer(nature, sharedSeed);
   generated.catalog();
   await nextTask();
   const reused = cached !== null && generated.seedTerrainGrids(cached);

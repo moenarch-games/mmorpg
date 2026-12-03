@@ -3363,6 +3363,7 @@ version = "0.1.0"
 dependencies = [
  "mmorpg-client",
  "mmorpg-core",
+ "mmorpg-presentation",
  "mmorpg-protocol",
  "serde_json",
  "wasm-bindgen",

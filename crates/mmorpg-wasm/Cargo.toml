@@ -22,7 +22,7 @@ mmorpg-protocol.workspace = true
 # host (mmorpg-local-host) never links it (mmorpg-game-server/tests/dependency_boundary.rs).
 mmorpg-scenery.workspace = true
 # Presentation only: the shared static world the browser draws (#184).
-mmorpg-presentation.workspace = true
+mmorpg-presentation = { workspace = true, features = ["fetched-nature-dressing"] }
 # The client rules the native client shares (#543): HUD, chat, movement outbox, quest views.
 mmorpg-client-model.workspace = true
 # The local zone host (#1160): gameplay only, never presentation; this crate exports it.

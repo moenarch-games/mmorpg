@@ -167,14 +167,9 @@ impl Preview {
             size: [f64; 3],
             color: String,
         }
-        let zone = ZoneId::new(1);
-        let content = content_for_zone(zone);
-        let scenery = crate::stage::scenery(&content);
-        let world = crate::stage::world(&scenery);
-        let presentation = crate::stage::presentation(scenery, content, zone, Instant::now())?;
-        let mut frame = world.frame(0., false, camera.eye, None);
-        frame.lighting = crate::world::Lighting::at(15.);
-        frame.lighting.sky = false;
+        let presentation = crate::stage::web_presentation(Instant::now())?;
+        let mut lighting = crate::world::Lighting::at(15.);
+        lighting.sky = false;
         let pieces: Vec<Piece> =
             serde_json::from_str(include_str!("../../../../content/ui/character-stage.json"))?;
         let mut lowering = crate::world::Lowering::default();
@@ -211,8 +206,20 @@ impl Preview {
                 ),
             }));
         }
-        frame.batches = vec![draws.into()];
-        frame.draws.clear();
+        let frame = crate::world::WorldFrame {
+            eye: camera.eye,
+            forward: [0.; 2],
+            art_area: None,
+            batches: vec![draws.into()],
+            draws: Vec::new(),
+            lighting,
+            particle_sites: Default::default(),
+            particle_seconds: 0.,
+            particles_animated: false,
+            impacts: Vec::new(),
+            nature: Vec::new(),
+            occluders: Vec::new(),
+        };
         Ok(Self {
             presentation,
             camera,
