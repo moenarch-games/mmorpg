@@ -108,7 +108,8 @@ pub(crate) fn west_lane_windows(scenery: &Scenery) -> Option<crate::Group> {
     }
     let (min, max) = bounds(geometry.p.iter().copied());
     let mut glass = material(0x2d3539, false);
-    glass.emissive = [0.35, 0.22, 0.09];
+    // Use byte channels so Pages' hex export preserves the same emissive colour.
+    glass.emissive = crate::colour::rgb(0x593817);
     Some(Group {
         draws: vec![Draw {
             id: WINDOW_LIGHT.to_owned(),

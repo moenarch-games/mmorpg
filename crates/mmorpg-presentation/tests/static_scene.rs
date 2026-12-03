@@ -33,8 +33,8 @@ fn transform(model: &[f32; 16], p: V) -> V {
     ]
 }
 
-/// Scene-wide draws: terrain, ground layers (#525), lake beds and the worn handholds (#512) that
-/// run over the terrain as well as the rock props.
+/// Scene-wide draws: terrain, ground layers (#525), lake beds, worn handholds (#512) and
+/// authored dressing that stays in the scene when the fixture replaces its props.
 fn scene_wide(draw: &Draw) -> bool {
     draw.id.starts_with("static-all-")
         || draw.id.starts_with("static-ground-")
@@ -48,7 +48,10 @@ fn scene_wide(draw: &Draw) -> bool {
         || draw.id.starts_with("settlement-fallback-")
         // The bare curb under a well windlass (#891) is the dressing's, whichever props are shown.
         || draw.id.contains(":settlement-curb:")
-        || matches!(draw.id.as_str(), "brook-wet-banks" | "brook-bank-shingle")
+        || matches!(
+            draw.id.as_str(),
+            "brook-wet-banks" | "brook-bank-shingle" | "outpost-west-lane-window-light"
+        )
 }
 
 /// Prop draws (everything but [`scene_wide`] ones) in world space.
