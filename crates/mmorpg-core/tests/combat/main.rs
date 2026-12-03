@@ -50,6 +50,7 @@ mod signal_call;
 mod thrown_weapons;
 mod timed_swing;
 mod tinker_setup;
+mod training;
 mod trap_shove;
 mod trick_shots;
 mod weapon_families;

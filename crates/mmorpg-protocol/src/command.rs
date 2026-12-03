@@ -77,6 +77,7 @@ const OPERATE_TAG: u8 = 45;
 /// The sender's own look (#1371): version, tag, the appearance
 /// ([`crate::character::encode_appearance`]): stable option codes only.
 const CUSTOMIZE_APPEARANCE_TAG: u8 = 46;
+const TRAINING_TAG: u8 = 47;
 /// Version, tag, ability (u32), retired (0 key up, 1 retired).
 const RELEASE_ABILITY_COMMAND_BYTES: usize = 7;
 /// Version, tag, observed tick (u64), before the inner command's tag.
@@ -131,6 +132,7 @@ pub fn encode_command(command: ZoneCommand) -> Vec<u8> {
             payload.push(option);
             payload
         }
+        ZoneCommand::Training(control) => vec![PROTOCOL_BYTE, TRAINING_TAG, control as u8],
         ZoneCommand::Operate { mechanism } => word_command(OPERATE_TAG, mechanism),
         ZoneCommand::Lift { source } => {
             word_command(LIFT_TAG, source.map_or(0, mmorpg_core::LoadSpotId::get))
@@ -456,6 +458,14 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
                 ));
             }
             Ok(ZoneCommand::CustomizeAppearance(appearance))
+        }
+        TRAINING_TAG => {
+            let [_, _, code] = payload else {
+                return Err(ProtocolError::new("invalid training control"));
+            };
+            mmorpg_core::training::Control::from_code(*code)
+                .map(ZoneCommand::Training)
+                .ok_or_else(|| ProtocolError::new("invalid training control"))
         }
         OPERATE_TAG => Ok(ZoneCommand::Operate {
             mechanism: decode_word_command(payload, "operate")?,
@@ -1147,6 +1157,7 @@ pub(crate) mod tests {
                 option: 2,
             },
             ZoneCommand::Operate { mechanism: 3 },
+            ZoneCommand::Training(mmorpg_core::training::Control::RefillResource),
             ZoneCommand::Lift {
                 source: Some(mmorpg_core::LoadSpotId::new(1)),
             },
@@ -1356,6 +1367,7 @@ pub(crate) mod tests {
                 ZoneCommand::Decide { npc, option } => {
                     format!("decide {} {option}", npc.get())
                 }
+                ZoneCommand::Training(control) => format!("training {control:?}"),
                 ZoneCommand::Operate { mechanism } => format!("operate {mechanism}"),
                 ZoneCommand::CustomizeAppearance(_) => "customize_appearance".to_owned(),
                 ZoneCommand::Lift { source } => {

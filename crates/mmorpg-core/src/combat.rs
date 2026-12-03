@@ -181,7 +181,31 @@ impl ZoneSimulation {
             return Ok(true);
         };
         let alive = player.is_alive();
+        // A live target selected in the yard still receives ordinary, fully paid attacks.
+        // An explicitly aimed ability takes precedence over the player's selection.
+        let practice_target =
+            |target: Option<EntityRef>| target.is_none_or(|unit| self.is_training_dummy(unit));
+        let practice = match intent {
+            PlayerIntent::UseAbility {
+                ability, target, ..
+            } => Some(
+                crate::ability_by_id(crate::AbilityId::new(ability))
+                    .is_some_and(|a| crate::training::exercise(a.effect))
+                    && practice_target(target.or(player.target)),
+            ),
+            PlayerIntent::DirectedStrike { .. } | PlayerIntent::Swing { .. } => {
+                Some(practice_target(player.target))
+            }
+            PlayerIntent::ChooseClass { .. } => Some(false),
+            _ => None,
+        };
+        match practice {
+            Some(true) => self.start_training(player_id, now),
+            Some(false) => self.end_training(player_id),
+            None => {}
+        }
         let refusal = match intent {
+            PlayerIntent::Training(control) => self.training_control(player_id, control, now),
             PlayerIntent::Swing { .. } if !alive => Some((ErrorCode::YouAreDead, None)),
             // The swing turns the player; combat resolution swings once the timer allows.
             PlayerIntent::Swing { facing, aim } => {
@@ -455,6 +479,7 @@ impl ZoneSimulation {
     }
 
     pub(crate) fn notify(&mut self, player_id: PlayerId, event: ZoneEvent) {
+        self.training_event(player_id, event);
         if let Some(player) = self.players.get_mut(&player_id) {
             push_event(&mut player.events, event);
         }
@@ -978,6 +1003,25 @@ impl ZoneSimulation {
             );
             return self.engage(creature_id, source, true);
         }
+        if self.is_training_dummy(target) {
+            // Damage still goes through the attack's hit, guard and absorption rules. A
+            // dummy reports the result without losing health, entering combat or paying out.
+            if self.practising(player_id) && self.in_training_yard(player_id) {
+                let dealt = self.absorb(target, source, amount);
+                self.gain_faith(player_id, dealt);
+                self.notify(
+                    player_id,
+                    ZoneEvent::DamageDealt {
+                        source,
+                        target,
+                        amount: u16::try_from(dealt).unwrap_or(u16::MAX),
+                        critical,
+                    },
+                );
+                self.observe_damage(source, target, dealt, critical);
+            }
+            return Ok(());
+        }
         // A resting boss locks its attempt's profile before the first damage resolves (#276).
         if creature.ai != CreatureAi::Engaged && self.is_boss(creature_id)? {
             self.engage(creature_id, source, true)?;
@@ -1102,6 +1146,7 @@ impl ZoneSimulation {
         {
             return Ok(());
         }
+        self.end_training(player_id);
         let left = self.absorb(target, source, amount);
         let Some(player) = self.players.get_mut(&player_id) else {
             return Ok(());

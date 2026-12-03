@@ -1644,6 +1644,14 @@ export class WorldView {
     this.#aimLanding.toggleAttribute("hidden", point.z > 1);
   }
 
+  /** World metres to viewport pixels using the camera shared by both graphics backends. */
+  trainingScreenPoint(point: number[]): readonly [number, number] | null {
+    const p = new THREE.Vector3(point[0], point[1], point[2]).project(this.#camera);
+    if (p.z < -1 || p.z > 1) { return null; }
+    const rect = this.#elements.canvas.getBoundingClientRect();
+    return [rect.left + (p.x + 1) * rect.width / 2, rect.top + (1 - p.y) * rect.height / 2];
+  }
+
   /** Escape drops a held draw before any other meaning; `true` if it did. */
   cancelPowerDraw(): boolean {
     return this.#powerDraw.cancel();

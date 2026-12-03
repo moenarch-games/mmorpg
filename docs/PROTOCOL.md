@@ -51,6 +51,9 @@ The shared session runtime supplies player identity, connection epoch and comman
 | RaidPrepare | 3 | `[protocol, tag = 33, step: u8]` (#532: 0 investigate, 1 report, `2 + k` brace `k` below 3; see [Night raid forewarning](#night-raid-forewarning-and-preparation-532)) |
 | RollDepthsDrop | 12 | `[protocol, tag = 34, run: u64, drop: u8, choice: u8]` (#404: 0 need, 1 greed, 2 pass; see [Private depths instances](#private-depths-instances-404-part-2)) |
 | ClaimDepthsDrop | 11 | `[protocol, tag = 35, run: u64, drop: u8]` (#404; takes a held boss drop) |
+| Training | 3 | `[protocol, tag = 47, control: u8]` (#1466, 0 reset the active resource to its class starting value, 1 refill it, 2 reset cooldowns, 3 clear statistics) |
+
+A training command acts on its authenticated sender inside the Outpost yard. The zone refuses it outside the yard or during an ordinary encounter. The optional training section before the sheet mask belongs to the viewer. It carries the session start tick, total damage, hits, criticals, damage over five seconds and up to eight recent resolutions. A pending basic strike includes the weapon look, aim and geometry scale used by the hit test. Packet pressure can shorten the recent log, oldest first. A canonical player with an active session keeps the original clocks and the per-tick damage buckets required to continue exactly. Character saves and departures use the original clocks and discard practice effects.
 
 Version 14 adds `Rise` (tag 25, #274): held swim intent like `Move`, kept until the next `Rise`. It acts only while the player swims (feet more than 1.3 m under a water volume's surface) and is otherwise ignored; values outside -1..=1 are malformed payloads.
 
@@ -421,6 +424,10 @@ Version 13 adds channel 2 (emote) to chat records in player projections and cano
 Version 12 and earlier snapshots/checkpoints, version 7 and earlier commands and old recovery bundles fail closed. Historical fixtures remain rejection evidence. This change provides no automatic migration; arrange an explicit migration or fresh development recovery state before upgrading a standalone host.
 
 ## Quests: snapshot v14 and command v9
+
+| Training | 3 | `[protocol, tag = 47, control: u8]` (#1466, 0 reset the active resource to its class starting value, 1 refill it, 2 reset cooldowns, 3 clear statistics) |
+
+A training command acts on its authenticated sender inside the Outpost yard. The zone refuses it outside the yard or during an ordinary encounter. The optional training section before the sheet mask belongs to the viewer. It carries the session start tick, total damage, hits, criticals, damage over five seconds and up to eight recent resolutions. A pending basic strike includes the weapon look, aim and geometry scale used by the hit test. Packet pressure can shorten the recent log, oldest first. A canonical player with an active session keeps the original clocks and the per-tick damage buckets required to continue exactly. Character saves and departures use the original clocks and discard practice effects.
 
 Version 14 adds the quest part to the self sheet, a quest item to loot sheets and canonical corpse rewards, quest events 14 and 15, error codes 26–28, pending intent codes 15–17 and each player's quest log to canonical records. The projection's fixed part is unchanged (105 bytes), so `MAX_WIRE_ENTITIES` stays 46; with every section full the viewer and its target still fit (1,003 of 1,077 bytes). Command version 9 adds tags 18–20 and rejects v8. Item catalog revision 3 adds the Wolf Pelt (item 10, stacks to 10), vendor catalog revision 2 prices it, quest catalog revision 1 is the Greyhaven chain, and Greyhaven revision 9 binds all three (fingerprint `2630ca15716973f3`) and keeps the existing AI/combat seed; quest drops draw nothing from the loot stream. The WASM `catalog()` export is format v6: `questCatalogRevision` and `quests` (`[{id, name, text, giver, ender, prerequisite, objectives: [{kind, target, source, count}], experience, copper, choices}]`; objective order is the progress slot, choice order the reward index) list the quests.
 

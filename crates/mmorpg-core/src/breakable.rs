@@ -88,7 +88,7 @@ pub const fn debris_pieces(kind: PropKind) -> &'static [DebrisPiece] {
         PropKind::Barrel | PropKind::ExplosiveBarrel => &BARREL_PIECES,
         PropKind::Fence => &FENCE_PIECES,
         // A boulder never breaks (#299).
-        PropKind::Boulder => &[],
+        PropKind::Boulder | PropKind::TrainingDummy => &[],
     }
 }
 
@@ -430,7 +430,10 @@ mod tests {
         assert!((x - 100.0).abs() < 1.0e-3 && z.abs() < 1.0e-3, "{x} {z}");
         for &kind in PropKind::VARIANTS {
             // A boulder never breaks (#299).
-            assert_eq!(debris_pieces(kind).is_empty(), kind == PropKind::Boulder);
+            assert_eq!(
+                debris_pieces(kind).is_empty(),
+                matches!(kind, PropKind::Boulder | PropKind::TrainingDummy)
+            );
         }
     }
 }

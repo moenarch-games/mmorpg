@@ -176,6 +176,7 @@ fn require_durable_characters(content: &crate::ZoneContent) -> Result<(), ZoneEr
 ///
 /// [`CanonicalZoneSnapshot::capture_character`]: crate::CanonicalZoneSnapshot::capture_character
 struct DurableFacts<'a> {
+    training: Option<&'a crate::training::Session>,
     class: Option<ClassChoice>,
     level: u8,
     experience: u32,
@@ -226,11 +227,18 @@ impl DurableFacts<'_> {
             mastery: self.mastery,
             depths: self.depths,
             health: self.health,
-            resource: self.resource,
-            resource_ticks: self.resource_ticks,
-            mana_delay: self.mana_delay,
-            global_cooldown: self.global_cooldown,
-            cooldowns: self.cooldowns.to_vec(),
+            resource: self.training.map_or(self.resource, |r| r.resource.value),
+            resource_ticks: self
+                .training
+                .map_or(self.resource_ticks, |r| r.resource.ticks),
+            mana_delay: self.training.map_or(self.mana_delay, |r| r.resource.delay),
+            global_cooldown: self
+                .training
+                .map_or(self.global_cooldown, |r| r.global_cooldown),
+            cooldowns: self
+                .training
+                .map_or(self.cooldowns, |r| r.cooldowns.as_slice())
+                .to_vec(),
             location: CharacterLocation {
                 zone_id,
                 position: [self.position.x, self.position.y, self.position.z],
@@ -262,6 +270,7 @@ impl crate::CanonicalZoneSnapshot {
         let combat = &player.combat;
         let abilities = &combat.abilities;
         DurableFacts {
+            training: combat.training.as_deref(),
             class: abilities.class,
             level: combat.level,
             experience: combat.experience,
@@ -323,6 +332,7 @@ impl ZoneSimulation {
             .get(&player_id)
             .ok_or_else(|| ZoneError::new("unknown player"))?;
         DurableFacts {
+            training: player.training.as_deref(),
             class: player.class,
             level: player.level,
             experience: player.experience,

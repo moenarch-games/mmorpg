@@ -133,6 +133,7 @@ pub struct GuardView {
 /// The viewer's own exact unit state.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ViewerState {
+    pub training: Option<crate::training::TrainingView>,
     pub copper: u32,
     pub experience: u32,
     pub experience_to_next_level: u32,
@@ -454,6 +455,24 @@ impl ZoneSimulation {
                 zone_id: self.zone_id,
                 tick: self.tick,
                 viewer: ViewerState {
+                    training: if let Some(session) = &viewer.training {
+                        let (mut view, _) = session.journal.project(self.tick);
+                        view.strike = viewer.melee.pending.map(|pending| {
+                            let profile = crate::melee::strike_profile_of(
+                                viewer,
+                                pending.family,
+                                pending.variant,
+                            );
+                            self.strike_descriptor(player_id, viewer.facing, pending, profile)
+                        });
+                        Some(view)
+                    } else {
+                        self.in_training_yard(player_id)
+                            .then(|| crate::training::TrainingView {
+                                started: self.tick,
+                                ..Default::default()
+                            })
+                    },
                     copper: viewer.copper,
                     experience: viewer.experience,
                     experience_to_next_level: crate::experience_to_next_level(viewer.level)

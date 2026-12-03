@@ -228,7 +228,21 @@ impl ZoneSimulation {
         aim: StrikeAim,
         now: u64,
     ) -> Result<(), ZoneError> {
+        self.with_training_ability(EntityRef::Player(player_id), ability, |zone| {
+            zone.resolve_strike_resolves(player_id, ability, victim, aim, now)
+        })
+    }
+
+    fn resolve_strike_resolves(
+        &mut self,
+        player_id: PlayerId,
+        ability: AbilityId,
+        victim: Option<EntityRef>,
+        aim: StrikeAim,
+        now: u64,
+    ) -> Result<(), ZoneError> {
         let source = EntityRef::Player(player_id);
+
         let target = victim;
         self.notify_units(
             [Some(source), target],
@@ -245,6 +259,7 @@ impl ZoneSimulation {
             let amount = self.weapon_strike_amount(player_id, victim, effect);
             let amount = self.stance_damage(player_id, target, amount)?;
             let before = self.struck_health(victim);
+            let practice_before = self.training_hits(player_id);
             self.player_melee_hits_at(player_id, victim, amount, false, now, Some(aim.height))?;
             // The landed technique banks practice for the wielded family (#915).
             if let Some(family) = self
@@ -258,7 +273,9 @@ impl ZoneSimulation {
             // first unit a cleaving swing so struck (#909); every further unit it so
             // struck counts toward the cleave follow-up (#910). The swing cleared any
             // earlier opening as it began.
-            if ability == crate::ability::ids::HEROIC_STRIKE && self.struck_health(victim) < before
+            if ability == crate::ability::ids::HEROIC_STRIKE
+                && (self.struck_health(victim) < before
+                    || self.training_hits(player_id) > practice_before)
             {
                 self.update_player(player_id, |player| {
                     player.combo = Some(match player.combo {

@@ -157,6 +157,7 @@ pub(crate) struct PlayerState {
     /// Events of the current tick.
     pub(crate) events: Vec<ZoneEvent>,
     /// The one-time class choice; `None` keeps the class-agnostic baseline.
+    pub(crate) training: Option<Box<crate::training::Session>>,
     pub(crate) class: Option<crate::ClassChoice>,
     /// The class resource and its regeneration timers (zero without a class).
     pub(crate) resource: crate::class::ResourceClock,
@@ -266,6 +267,7 @@ impl PlayerState {
             intents_dropped: false,
             last_observed: 0,
             events: Vec::new(),
+            training: None,
             class: None,
             resource: crate::class::ResourceClock::default(),
             global_cooldown: 0,
@@ -401,6 +403,7 @@ pub struct ZoneSimulation {
         crate::revisioned::Revisioned<BTreeMap<crate::DoorId, crate::door::DoorState>>,
     /// Flying and stuck projectiles by ID (#286).
     pub(crate) projectiles: BTreeMap<u32, crate::Projectile>,
+    pub(crate) training_ability: Option<(EntityRef, crate::AbilityId)>,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
@@ -650,6 +653,7 @@ impl ZoneSimulation {
             creature_scratch: crate::creature_store::CreatureScratch::default(),
             doors: crate::revisioned::Revisioned::default(),
             projectiles: BTreeMap::new(),
+            training_ability: None,
             next_projectile: 1,
             forced: BTreeMap::new(),
             debris: BTreeMap::new(),
@@ -792,6 +796,7 @@ impl ZoneSimulation {
         if self.players.contains_key(&player_id) && self.release_load(player_id).is_err() {
             self.loads.remove(&player_id);
         }
+        self.end_training(player_id);
         if self.players.remove(&player_id).is_none() {
             return false;
         }
@@ -912,6 +917,7 @@ impl ZoneSimulation {
         // Validate completely before mutating: a malformed command changes nothing.
         let alive = player.is_alive();
         let intent = match command {
+            ZoneCommand::Training(control) => Some(PlayerIntent::Training(control)),
             ZoneCommand::Move {
                 forward,
                 strafe,

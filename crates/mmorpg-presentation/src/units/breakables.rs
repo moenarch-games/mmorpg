@@ -55,6 +55,7 @@ fn piece_color(kind: PropKind, index: usize) -> u32 {
             }
         }
         PropKind::Boulder => ROCK,
+        PropKind::TrainingDummy => WOOD,
     }
 }
 
@@ -85,6 +86,98 @@ fn boulder(resources: &mut Resources, id: &str, centre: Frame, radius: f64) -> V
             Primitive::Ball(radius * 0.28),
             DARK_ROCK,
             child(body, offset, qa(1, 0.)),
+        ));
+    }
+    draws
+}
+
+/// The dressed scarecrow is a settlement-kit placement in the world. The standing unit
+/// carries its target roundel and, on the guarded target, plate over its hat, chest and arms.
+pub fn training_target(
+    resources: &mut Resources,
+    id: &str,
+    root: Frame,
+    template: &mmorpg_core::CreatureTemplate,
+) -> Vec<Draw> {
+    let h = metres(template.half_extents[1]) * 2.;
+    let armored = template.id == mmorpg_core::greyhaven_vale::units::templates::ARMORED_DUMMY;
+    let mut draws = Vec::new();
+    if armored {
+        let steel = 0x7d8b99;
+        let edge = 0xa2aab0;
+        let shaded = 0x3c4650;
+        for (name, p, shape, colour) in [
+            (
+                "helm",
+                [0., 0.88, 0.],
+                Primitive::Post(h * 0.136, h * 0.14),
+                steel,
+            ),
+            (
+                "helmet-brim",
+                [0., 0.89, 0.],
+                Primitive::Post(h * 0.153, h * 0.027),
+                edge,
+            ),
+            (
+                "visor",
+                [0., 0.865, 0.131],
+                Primitive::Box([h * 0.17, h * 0.018, h * 0.012]),
+                shaded,
+            ),
+            (
+                "nose-guard",
+                [0., 0.852, 0.143],
+                Primitive::Box([h * 0.018, h * 0.075, h * 0.015]),
+                edge,
+            ),
+            (
+                "cuirass",
+                [0., 0.63, 0.],
+                Primitive::Box([h * 0.29, h * 0.27, h * 0.26]),
+                steel,
+            ),
+            (
+                "waist-band",
+                [0., 0.512, 0.],
+                Primitive::Box([h * 0.30, h * 0.025, h * 0.264]),
+                shaded,
+            ),
+            (
+                "left-pauldron",
+                [-0.19, 0.72, 0.],
+                Primitive::Ball(h * 0.105),
+                steel,
+            ),
+            (
+                "right-pauldron",
+                [0.19, 0.72, 0.],
+                Primitive::Ball(h * 0.105),
+                steel,
+            ),
+        ] {
+            draws.push(resources.primitive(
+                format!("{id}-{name}"),
+                shape,
+                colour,
+                child(root, p.map(|axis| axis * h), qa(1, 0.)),
+            ));
+        }
+    }
+    for (name, radius, depth, colour) in [
+        ("roundel", 0.113, 0.152, 0xd7b77d),
+        ("ring", 0.082, 0.157, 0x9e422e),
+        ("bullseye", 0.044, 0.162, 0xe2c893),
+    ] {
+        draws.push(resources.primitive(
+            format!("{id}-{name}"),
+            Primitive::Post(h * radius, h * 0.012),
+            colour,
+            child(
+                root,
+                [0., h * 0.63, h * depth],
+                qa(0, std::f64::consts::FRAC_PI_2),
+            ),
         ));
     }
     draws

@@ -79,6 +79,7 @@ pub fn exhaustive_projection(
         zone_id: canonical.zone_id,
         tick: canonical.tick,
         viewer: ViewerState {
+            training: None,
             copper: observer.copper,
             experience: combat.experience,
             experience_to_next_level: mmorpg_core::experience_to_next_level(combat.level).unwrap(),

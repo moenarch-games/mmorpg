@@ -101,6 +101,7 @@ mod summoned;
 pub mod supply;
 mod swing;
 mod threat_cache;
+pub mod training;
 mod transfer;
 pub mod trap;
 mod vendor;
@@ -440,6 +441,8 @@ pub const MAX_FACE_DETAILS: usize = 16;
 /// Player intent. The session runtime supplies identity and sequence separately.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ZoneCommand {
+    /// Use a practice control inside the Outpost yard. The zone checks eligibility.
+    Training(training::Control),
     /// Held movement relative to `facing`: `forward` and `strafe` are each in
     /// `-1..=1`; positive strafe is the character's right.
     Move {

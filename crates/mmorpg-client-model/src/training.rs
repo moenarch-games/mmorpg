@@ -1,0 +1,241 @@
+//! Player-facing readout of the zone's practice journal and its hit-geometry overlay.
+use mmorpg_core::training::{DUMMIES, Outcome};
+use mmorpg_core::{
+    AbilityId, EntityKind, EntityRef, TICK_HZ, ZoneContent, ZoneSnapshot, ability_by_id,
+};
+use serde::Serialize;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Readout {
+    pub current: String,
+    pub average: String,
+    pub total: String,
+    pub elapsed: String,
+    pub hits: String,
+    pub critical: String,
+    pub target: String,
+    pub resource: String,
+    pub log: Vec<String>,
+}
+
+fn clock(ticks: u64) -> String {
+    let seconds = ticks / u64::from(TICK_HZ);
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+fn rate(value: u64, ticks: u64) -> String {
+    let tenths = value.saturating_mul(10 * u64::from(TICK_HZ)) / ticks.max(1);
+    format!("{}.{:01}", tenths / 10, tenths % 10)
+}
+
+#[must_use]
+pub fn readout(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<Readout> {
+    let view = snapshot.viewer.training.as_ref()?;
+    let elapsed = snapshot.tick.saturating_sub(view.started);
+    let name = |index: usize| {
+        DUMMIES
+            .get(index)
+            .and_then(|d| content.creature_template(d.template))
+            .map_or("Practice dummy", |t| t.name.as_str())
+    };
+    Some(Readout {
+        current: rate(view.rolling.into(), mmorpg_core::training::WINDOW),
+        average: rate(view.total, elapsed),
+        total: view.total.to_string(),
+        elapsed: clock(elapsed),
+        hits: view.hits.to_string(),
+        critical: format!(
+            "{} ({}%)",
+            view.crits,
+            u64::from(view.crits) * 100 / u64::from(view.hits.max(1))
+        ),
+        target: DUMMIES
+            .iter()
+            .position(|d| Some(EntityRef::Creature(d.id)) == snapshot.viewer.target)
+            .map_or("None", name)
+            .to_owned(),
+        resource: snapshot
+            .viewer
+            .resource
+            .map_or(String::new(), |r| format!("{:?}", r.kind)),
+        log: view
+            .log
+            .iter()
+            .rev()
+            .map(|attack| {
+                let ability = ability_by_id(AbilityId::new(attack.ability))
+                    .map_or("Basic strike", |a| a.name);
+                let result = match attack.outcome {
+                    Outcome::Hit => attack.damage.to_string(),
+                    Outcome::Critical => format!("{} crit", attack.damage),
+                    Outcome::Miss => "Miss".into(),
+                    Outcome::Block => "Blocked".into(),
+                };
+                format!(
+                    "{}  {} → {} · {}",
+                    clock(attack.tick.saturating_sub(view.started)),
+                    ability,
+                    name(usize::from(attack.dummy)),
+                    result
+                )
+            })
+            .collect(),
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Geometry {
+    pub targets: Vec<[[f32; 3]; 2]>,
+    pub selected: Vec<[[f32; 3]; 2]>,
+    pub strikes: Vec<[[f32; 3]; 2]>,
+}
+
+fn metres(p: [i32; 3]) -> [f32; 3] {
+    p.map(|a| a as f32 / 100.)
+}
+
+/// The three projected bodies and the viewer's winding basic attack, in world metres.
+#[must_use]
+pub fn geometry(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Geometry {
+    let mut g = Geometry {
+        targets: Vec::new(),
+        selected: Vec::new(),
+        strikes: Vec::new(),
+    };
+    let Some(view) = &snapshot.viewer.training else {
+        return g;
+    };
+    for e in &snapshot.entities {
+        if e.kind != EntityKind::Creature || !DUMMIES.iter().any(|d| d.id.get() == e.id) {
+            continue;
+        }
+        let Some(t) = content.creature_template(mmorpg_core::CreatureTemplateId::new(e.appearance))
+        else {
+            continue;
+        };
+        let half = t.body_half_extents(e.facing);
+        let corner = |n: u8| {
+            metres(std::array::from_fn(|i| {
+                e.position[i] + if n & (1 << i) == 0 { -half[i] } else { half[i] }
+            }))
+        };
+        let out = if snapshot.viewer.target == Some(e.entity()) {
+            &mut g.selected
+        } else {
+            &mut g.targets
+        };
+        for n in 0..8 {
+            for bit in [1, 2, 4] {
+                if n & bit == 0 {
+                    out.push([corner(n), corner(n | bit)]);
+                }
+            }
+        }
+    }
+    let Some(strike) = view.strike else {
+        return g;
+    };
+    let Some(viewer) = snapshot.entities.first() else {
+        return g;
+    };
+    let [x, y, z] = viewer.position;
+    let feet = [x, y - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], z];
+    let slash = strike.slash(feet, viewer.facing);
+    if slash.segments.is_empty() {
+        let Some(family) = mmorpg_core::WeaponFamily::from_code(strike.family) else {
+            return g;
+        };
+        let [lo, hi] = mmorpg_core::FamilyMelee::of(family).band;
+        let half = i32::from(strike.half_width);
+        for h in [lo, hi] {
+            let start = metres([feet[0], feet[1] + h, feet[2]]);
+            let mut last = start;
+            for step in 0..=24 {
+                let yaw = (i32::from(viewer.facing) - half + 2 * half * step / 24) as u16;
+                let (dx, dz) = mmorpg_core::trig::direction(yaw);
+                let offset = |v: i32| {
+                    (i64::from(v) * i64::from(strike.reach)
+                        / i64::from(mmorpg_core::trig::TRIG_ONE)) as i32
+                };
+                let end = metres([feet[0] + offset(dx), feet[1] + h, feet[2] + offset(dz)]);
+                g.strikes.push([last, end]);
+                last = end;
+            }
+            g.strikes.push([last, start]);
+        }
+    } else {
+        let mut previous: Option<[[f32; 3]; 3]> = None;
+        for [grip, tip] in slash.segments {
+            let [grip, tip] = [metres(grip), metres(tip)];
+            let d: [f32; 3] = std::array::from_fn(|i| tip[i] - grip[i]);
+            let length = d
+                .iter()
+                .map(|a| a * a)
+                .sum::<f32>()
+                .sqrt()
+                .max(f32::EPSILON);
+            let edge =
+                std::array::from_fn(|i| tip[i] + d[i] * slash.radius as f32 / (100. * length));
+            let points = [grip, tip, edge];
+            g.strikes.push([grip, tip]);
+            if let Some(old) = previous {
+                for (a, b) in old.into_iter().zip(points) {
+                    g.strikes.push([a, b]);
+                }
+            }
+            previous = Some(points);
+        }
+    }
+    g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+
+    #[test]
+    fn both_presenters_get_the_selected_physics_box_and_the_actual_winding_slash() {
+        let content = greyhaven_vale::content();
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+        zone.add_player(1).unwrap();
+        let mut state = zone.snapshot().unwrap();
+        state.players[0].position = [-465., 90., 200.];
+        let mut zone = ZoneSimulation::from_snapshot(state, content.clone()).unwrap();
+        let selected = EntityRef::Creature(DUMMIES[1].id);
+        zone.apply_command(1, 1, ZoneCommand::SelectTarget(Some(selected)))
+            .unwrap();
+        zone.apply_command(
+            1,
+            2,
+            ZoneCommand::Swing {
+                facing: 49_152,
+                aim: Some(0),
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+
+        let view = zone.snapshot_for_player(1).unwrap();
+        let lines = geometry(&view, &content);
+        let debug = zone.hitbox_debug();
+        let body = debug.bodies.iter().find(|b| b.entity == selected).unwrap();
+        let corner =
+            |axis: usize, side: i32| (body.centre[axis] + body.half[axis] * side) as f32 / 100.;
+        assert_eq!(lines.targets.len(), 24);
+        assert_eq!(lines.selected.len(), 12);
+        for line in &lines.selected {
+            for p in line {
+                for (axis, &value) in p.iter().enumerate() {
+                    assert!(value == corner(axis, -1) || value == corner(axis, 1));
+                }
+            }
+        }
+        let slash = &debug.strikes[0].slash;
+        assert!(!slash.segments.is_empty());
+        for &[grip, tip] in &slash.segments {
+            assert!(lines.strikes.contains(&[metres(grip), metres(tip)]));
+        }
+    }
+}

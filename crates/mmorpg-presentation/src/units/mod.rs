@@ -2963,6 +2963,9 @@ impl UnitPresenter {
             })
             .flatten();
         if let Some((kind, t)) = template.and_then(|t| Some((t.prop()?, t))) {
+            if kind == PropKind::TrainingDummy {
+                return breakables::training_target(&mut self.resources, id, root, t);
+            }
             return breakables::standing(
                 &mut self.resources,
                 id,

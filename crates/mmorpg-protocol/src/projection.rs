@@ -96,7 +96,8 @@ pub(crate) const MAX_QUIET_TICK_BYTES: usize =
 // With every list full, a full event section and four 80-byte chat lines, the viewer and its
 // target always fit: 111 + 16 × 17 + 4 × 86 + summoned + traps + 2 × 29 ≤ 1,077 bytes.
 // Sheets (#544) take what that leaves and wait for a later tick when they do not fit.
-const _: () = assert!(MAX_PER_TICK_BYTES <= MAX_PLAYER_PROJECTION_BYTES);
+const _: () =
+    assert!(MAX_PER_TICK_BYTES + crate::training::VIEW_HEADER <= MAX_PLAYER_PROJECTION_BYTES);
 // A tick without events or chat carries the bag, loot, ability and boss loot sheets at their
 // largest at once; the party sheet and the quest, world and waystone sheets, bounded by the
 // budget alone, each fit such a tick by itself (#862, #882).
@@ -221,7 +222,11 @@ fn pack(
     payload.extend_from_slice(&viewer.experience.to_be_bytes());
     payload.extend_from_slice(&viewer.experience_to_next_level.to_be_bytes());
     payload.extend_from_slice(&viewer.copper.to_be_bytes());
-    payload.push(flag_byte(&[viewer.dead, viewer.in_combat]));
+    payload.push(flag_byte(&[
+        viewer.dead,
+        viewer.in_combat,
+        viewer.training.is_some(),
+    ]));
     encode_entity_ref(&mut payload, viewer.target);
     // Class appearances fit seven bits. The high bit carries the distinct
     // drawn/sheathed choice without growing the projection datagram (#802).
@@ -288,6 +293,11 @@ fn pack(
             + 1
             + 1,
     );
+    if let Some(view) = &viewer.training {
+        let start = payload.len();
+        crate::training::encode_view(&mut payload, view, room)?;
+        room = room.saturating_sub(payload.len() - start);
+    }
     let mask_offset = payload.len();
     payload.extend_from_slice(&[0, 0]);
     let mut mask = 0_u16;
@@ -543,7 +553,7 @@ fn decode_projection(
     let experience = u32::from_be_bytes(take(payload, &mut offset)?);
     let experience_to_next_level = u32::from_be_bytes(take(payload, &mut offset)?);
     let copper = u32::from_be_bytes(take(payload, &mut offset)?);
-    let [dead, in_combat] = read_flags(read_u8(payload, &mut offset)?)?;
+    let [dead, in_combat, has_training] = read_flags(read_u8(payload, &mut offset)?)?;
     let target = decode_entity_ref(payload, &mut offset)?;
     if !(1..=10).contains(&level)
         || (level == 10 && (experience != 0 || experience_to_next_level != 0))
@@ -632,6 +642,9 @@ fn decode_projection(
     }
     let target_of_target = decode_entity_ref(payload, &mut offset)?;
     let target_cast = Option::<CastView>::decode(payload, &mut offset)?;
+    let training = has_training
+        .then(|| crate::training::decode_view(payload, &mut offset))
+        .transpose()?;
     if target.is_none() && target_cast.is_some() {
         return Err(ProtocolError::new("target detail needs a target"));
     }
@@ -824,6 +837,7 @@ fn decode_projection(
         zone_id,
         tick,
         viewer: ViewerState {
+            training,
             experience,
             experience_to_next_level,
             copper,
@@ -1233,6 +1247,7 @@ pub(crate) mod tests {
             zone_id: ZoneId::new(42),
             tick: 99,
             viewer: ViewerState {
+                training: None,
                 copper: 42,
                 experience: 37,
                 experience_to_next_level: 400,
@@ -2592,6 +2607,7 @@ pub(crate) mod tests {
             zone_id: ZoneId::new(u32::MAX),
             tick: u64::MAX,
             viewer: ViewerState {
+                training: None,
                 copper: 0,
                 health: u32::MAX,
                 max_health: u32::MAX,
