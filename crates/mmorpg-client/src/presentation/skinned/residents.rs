@@ -578,7 +578,7 @@ fn files(resident: Resident) -> Option<Vec<(String, String)>> {
 }
 
 /// Whether every resident's and humanoid enemy's preset can be drawn from the embedded
-/// downloads; otherwise they keep their procedural models.
+/// downloads. Residents stay hidden while their art is unavailable.
 pub(in crate::presentation) fn residents_drawable() -> bool {
     let missing: Vec<String> = Resident::VARIANTS
         .iter()
@@ -597,7 +597,7 @@ pub(in crate::presentation) fn residents_drawable() -> bool {
         .collect();
     if !missing.is_empty() {
         eprintln!(
-            "residents keep their procedural models; missing {} (run scripts/fetch-bundles.sh)",
+            "resident models unavailable: missing {} (run scripts/fetch-bundles.sh)",
             missing.join(", ")
         );
     }

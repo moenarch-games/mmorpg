@@ -292,7 +292,6 @@ let figureSettled = false;
 let settleFigureShown: () => void = () => {};
 const figureShown = new Promise<void>((resolve) => { settleFigureShown = resolve; });
 function settleFigure(): void {
-  if (figureSettled) { return; }
   figureSettled = true;
   settleFigureShown();
   updateEntryButton();
@@ -1186,10 +1185,11 @@ function chosenWorld(): ZoneWorld | null {
 
 /** Whether the selected figure has settled on the stage, which Enter World waits for (#1331); scenarios skip selection. */
 function figureReady(): boolean {
-  return figureSettled || scenario !== null;
+  return (figureSettled && stageLoader.dataset.state !== "failed") || scenario !== null;
 }
 
 function entryNote(character: CharacterPreview): string {
+  if (stageLoader.dataset.state === "failed") { return stageLoaderText.textContent ?? "The character model could not load."; }
   if (!figureReady() && !worldLoadError && online.kind !== "invalid") { return "Preparing your character…"; }
   if (arenaEntry.selected) {
     if (!world) { return worldLoadError ?? "Loading characters…"; }
@@ -1376,6 +1376,10 @@ function showLinkState(state: LinkState): void {
 
 function refreshSelectionPresentation(): void {
   const character = previewCharacter();
+  if (stageLoader.dataset.state === "failed" && characterSelect.dataset.sex !== character.sex) {
+    stageLoader.dataset.state = "loading";
+    stageLoaderText.textContent = "Preparing your character…";
+  }
   characterSelect.dataset.hat = characterAppearance.hat;
   characterSelect.dataset.sex = character.sex;
   characterSelect.dataset.characterClass = character.classId;
@@ -1959,15 +1963,14 @@ const OUTFIT_GRACE_MS = 1500;
 /**
  * The stage stays veiled by a loading animation until the real character can stand on it in its
  * class outfit, so the first thing the player sees is their character, never a stand-in. If the
- * model cannot load at all, the veil lifts on the empty stage and says so. Either way the figure has settled: the world
- * starts loading and Enter World can be enabled (#1331).
+ * model cannot load, the stage reports the missing bundle and entry stays disabled.
  */
 function revealStage(look: ViewerLook): void {
   if (stageLoader.dataset.state !== "loading") { return; }
   const status = selectionGpu() ? previewStatus : worldView.selectionPreviewStatus(look);
   if (status.model === "failed") {
     stageLoader.dataset.state = "failed";
-    stageLoaderText.textContent = "The character model could not load. You can still enter the world.";
+    stageLoaderText.textContent = "The character model could not load. Check the character bundle files (scripts/fetch-bundles.sh).";
     settleFigure();
     return;
   }
@@ -2173,7 +2176,7 @@ function artReady(): boolean {
 
 /**
  * Whether the starting area's entry-blocking art has settled: only the inn, where it stands.
- * The Ranger and creatures enter as procedural stand-ins and swap in once loaded (#395).
+ * The joined viewer waits for their own model during world preparation.
  */
 function entryArtReady(): boolean {
   const area = startArea();
@@ -2297,8 +2300,8 @@ async function enterWorld(): Promise<void> {
     loading.entryPrograms = programCount() - programsBefore;
     markStartup("world-prepared");
   } catch (error) {
-    // The first drawn frame compiles instead, and fails visibly there if the world is broken.
-    console.error(error);
+    returnToCharacters(`Could not prepare the world: ${errorMessage(error)}`);
+    return;
   } finally {
     preparingWorld = false;
   }

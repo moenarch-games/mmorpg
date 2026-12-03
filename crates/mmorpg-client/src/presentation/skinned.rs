@@ -3523,7 +3523,7 @@ pub(super) fn ranger_model_ready() -> bool {
 }
 
 /// Whether [`asset`] can decode `kind` now (#1470): the figures' base for the Ranger, the
-/// beast's own entry otherwise. Until then its units keep their procedural models.
+/// beast's own entry otherwise. Its units stay hidden while the files load.
 pub(super) fn asset_ready(kind: Kind) -> bool {
     match kind.wild_key() {
         None if ranger_durations().is_some() => {

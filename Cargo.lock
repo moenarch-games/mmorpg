@@ -3299,7 +3299,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "strum",
- "tobj",
 ]
 
 [[package]]

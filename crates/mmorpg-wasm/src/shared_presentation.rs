@@ -10,7 +10,7 @@ use mmorpg_presentation::{
         imported::{
             BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_ITEM, BOLT_SCALE, BOW_DRAW_AXIS, BOW_NOCK_JOINT,
             CROSSBOW_ITEM, CROSSBOW_LEFT_JOINT, Carry, DROP_ARMOR_OUTFIT, HAIR_SOCKET,
-            HAIR_VARIANT, HEADWEAR_FIGURE, HairStyle, Hat, Loadout, RESIDENT_HEADWEAR,
+            HAIR_VARIANT, HEADWEAR_FIGURE, HairStyle, Hat, Loadout, Outfit, RESIDENT_HEADWEAR,
             THROWABLE_SOCKET, Throwable, UPPER_BODY_ROOT, placements,
         },
         signal,
@@ -92,6 +92,11 @@ fn tables() -> Value {
         .items()
         .map(|chore| (chore.item, chore.socket))
         .collect();
+    let class_trim: serde_json::Map<_, _> = mmorpg_core::PlayerClass::VARIANTS
+        .iter()
+        .map(|&class| Outfit::new(class, None))
+        .map(|outfit| (outfit.preset().to_owned(), json!(outfit.trim())))
+        .collect();
     let (translation, rotation) = BOLT_GROOVE;
     json!({
         "headwear": headwear,
@@ -125,6 +130,7 @@ fn tables() -> Value {
         "hangingSockets": HANGING_SOCKETS,
         "upperBodyRoot": UPPER_BODY_ROOT,
         "dropArmorOutfit": DROP_ARMOR_OUTFIT,
+        "classTrim": class_trim,
         "hairCatalogue": hair_catalogue(),
     })
 }

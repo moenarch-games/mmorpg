@@ -9,8 +9,8 @@ import { freeHandle } from "./zone-lifecycle";
 import type { FaceDetailSave } from "./wasm-runtime";
 
 /**
- * The shared unit presentation (#184): `mmorpg-presentation` draws procedural players,
- * creatures and NPCs, their locomotion and action poses, spell visuals, health bars and
+ * The shared unit presentation (#184): `mmorpg-presentation` draws units with procedural art,
+ * their locomotion and action poses, spell visuals, health bars and
  * target rings, and picks each imported model's clip, exactly as the native client does.
  * This adapter feeds it the received projections and says how far each frame lags the newest (the
  * presenter interpolates them itself, #1058), turns its draws into renderer nodes and keeps the

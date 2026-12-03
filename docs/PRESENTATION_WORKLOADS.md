@@ -31,10 +31,10 @@ coding-tooling performance work --root .                                        
 
 | Scenario | Units | Unit draws | Distinct geometries | Geometry uploads |
 | --- | ---: | ---: | ---: | ---: |
-| one moving character | 26 | 444 | 180 | 136 |
-| dense crowd, 64 wolves (8 moving) | 89 | 1,389 | 180 | 136 |
+| one moving character | 26 | 79 | 10 | 0 |
+| dense crowd, 64 wolves (8 moving) | 89 | 268 | 10 | 0 |
 
-Units include the viewer and the NPCs and creatures its projection already shows. Unit draws are rebuilt every frame and grow linearly with A whatever Δ is; geometry is shared per shape, so uploads do not grow with A or Δ. The uploads after warm-up come from breathing animal torsos, whose box size is part of their geometry key (one new mesh per breathing family and frame); this is recorded, not yet fixed.
+Units include the viewer and the NPCs and creatures its projection already shows. The workload registers the Ranger and wolf models. Unit draws count shared primitive draws and imported figure requests. Wolves share one model and upload no procedural body geometry.
 
 ## Contracts
 
@@ -44,7 +44,7 @@ Units include the viewer and the NPCs and creatures its projection already shows
 | --- | --- | --- |
 | `camera-only-frames` | measured frames, orbit radius | no static builds, evictions or uploaded bytes; largest frame draws constant in frames |
 | `region-walk` | metres walked | at most `BUILDS_PER_FRAME + GROUP_BUILDS_PER_FRAME` (10) builds a frame |
-| `unit-frame` | animated characters | unit draws linear; geometry uploads constant; browser layout entity lookups and bytes linear; warm-frame layout allocations constant (at most 8) |
+| `unit-frame` | animated characters | unit draws linear; no geometry uploads after warm-up; browser layout entity lookups and bytes linear; no warm-frame layout allocations |
 | `native-crowd-frame` | players standing in the native crowd view | one skeleton walk per joint palette, none beyond (items, plates, labels and hands read the figure's one pose); at most 160 palette matrices a figure; palettes, skinned draws, palette matrices and warm-frame allocations linear ([Native crowd frame](#native-crowd-frame-1421)) |
 | `client-interpolate` | projected units (viewer included) | entity records visited by one frame's interpolation linear; warm-frame allocations none |
 | `projection-ingest` | projections ingested (local and online) | at most 1 decode a projection; no unchanged sheet views; no bytes beyond the network payload; sheet views constant |
@@ -126,12 +126,12 @@ cargo run --release -p mmorpg-wasm --example unit_layout --locked      # samples
 
 | Characters | Entity lookups | Layout bytes | Warm-frame allocations |
 | ---: | ---: | ---: | ---: |
-| 8 | 33 | 48 480 | 3 |
-| 16 | 41 | 60 192 | 3 |
-| 32 | 57 | 83 616 | 3 |
-| 64 | 89 | 130 464 | 3 |
+| 8 | 42 | 12 672 | 0 |
+| 16 | 58 | 16 096 | 0 |
+| 32 | 90 | 22 944 | 0 |
+| 64 | 154 | 36 640 | 0 |
 
-The allocator counts the adapter's own sampling and layout, not the shared presenter's frame, whose draws still own their strings. The three allocations of a warm frame intern the breathing torsos' new geometry keys (above). Before #1057 the frame crossed as one JSON string, every sampled and imported unit searched the projection's records linearly, and the page parsed it and copied every matrix into a new node.
+The allocator counts the adapter's own sampling and layout, not the shared presenter's frame, whose draws still own their strings. A warm frame allocates nothing in the adapter with the wolf model loaded. Before #1057 the frame crossed as one JSON string, every sampled and imported unit searched the projection's records linearly, and the page parsed it and copied every matrix into a new node.
 
 ## Snapshot interpolation (#1058)
 

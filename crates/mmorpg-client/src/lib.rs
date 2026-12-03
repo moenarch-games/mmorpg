@@ -46,7 +46,6 @@ pub mod shared_assets;
 pub mod stage;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ui;
-pub mod unit_models;
 pub mod world;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod world_controls;

@@ -1,15 +1,13 @@
 import * as THREE from "three";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import type { ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
+import type { RendererSceneNode, ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { LitMaterial } from "@moritzbrantner/three-lighting";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
 import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
-import { characterVisualProfile } from "../../character-visuals";
-import type { CharacterClassId } from "../../character-selection";
 import { carriedPlacements, declaredChains, equipmentTables, faceEditorOptions, faceLook, figureAppearance, figureScale, loadoutAttachments, randomAppearance, swordArmPose, varyPreset, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../wasm-runtime";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
@@ -82,6 +80,7 @@ type EquipmentTables = {
   upperBodyRoot: string;
   /** The bundle outfit whose plates an equipped drop wears (`imported::DROP_ARMOR_OUTFIT`, #379). */
   dropArmorOutfit: string;
+  classTrim: Record<string, [number, number, number]>;
 };
 
 let equipment: EquipmentTables | null = null;
@@ -229,8 +228,7 @@ export type LoadedModel = [QuaterniusKind, [string, number][], string | null];
  * for the Ranger humanoid bundle's glTF entries (Atlas 6.3.7) and the wildlife release's beasts
  * (#889), `SkeletonUtils.clone` per unit, `AnimationMixer` for clips and ordinary parenting
  * under the bundle's `humanoid-sockets` joints for carried equipment. Each model
- * loads on first use and is instantiated per unit; until it has loaded the shared presenter keeps
- * drawing the procedural model. Clip choice and clock come from the shared presenter (#184).
+ * loads on first use and is instantiated per unit once ready. Clip choice and clock come from the shared presenter (#184).
  * Presentation only.
  */
 /** The beasts' `greyhaven-wildlife` entries (#889), which `scripts/fetch-bundles.sh` places in `web/public/scenery/`. */
@@ -322,7 +320,7 @@ type Asset = {
   itemsReady?: (figure: string, keys: readonly string[]) => boolean;
   /**
    * Ranger only: settles with the male's `humanoid-clips` descriptor once he and everything the
-   * world's Rangers may wear have loaded (#979); the presenter draws imported Rangers from then on.
+   * world's Rangers may wear have loaded (#979), for background streaming.
    */
   worldReady?: Promise<string>;
   /** Rest (idle at 0) bounds: lowest point, height and horizontal centre, model space. */
@@ -1609,8 +1607,7 @@ export function lookItems(loadout: Loadout, headwear: Headwear | null, hair: Hai
 /**
  * The Ranger figures (#493), each loaded once on first ask; concurrent asks share the load (#979).
  * `first` settles with the first figure to load: whichever selection asked first, so the
- * picker's female shows without waiting for the male. A failed figure other than the male asks
- * for the male in its place; `first` fails only with him.
+ * picker's female shows without waiting for the male. If a figure fails, the other can still supply the shared clips. `first` fails once both have failed.
  */
 type RangerFigures = {
   figures: ReadonlyMap<string, FigureBundle>;
@@ -1652,7 +1649,10 @@ function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
       }, (error: unknown) => {
         failed.add(character);
         console.warn(`The Ranger figure ${character} failed to load.`, error);
-        if (character === MALE) { failFirst(error); } else { figure(MALE).catch(() => {}); }
+        if (character === MALE || character === FEMALE) {
+          const other = character === MALE ? FEMALE : MALE;
+          if (failed.has(other)) { failFirst(error); } else { void figure(other).catch(() => {}); }
+        }
         throw error;
       });
       loadingFigures.set(character, pending);
@@ -2014,7 +2014,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const clips = new Map(lead.sources.durations());
   const itemsReady = (character: string, wanted: readonly string[]): boolean =>
     playerReady(character) && (figures.get(character)?.itemsReady(wanted) ?? false);
-  return { clips, get motions() { return figures.get(MALE)?.motions ?? lead.motions; }, worldReady, itemsReady,
+  return { clips, descriptor: lead.descriptor, get motions() { return figures.get(MALE)?.motions ?? lead.motions; }, worldReady, itemsReady,
     instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled,
     playerFailed: (character) => failedFigures.has(character),
     playerOptions: (character) => figures.get(character)?.options,
@@ -2037,14 +2037,6 @@ async function dropPieces(appearance: unknown, load: (key: string, variant: stri
     pieces.set(piece.socket, node);
   }
   return pieces;
-}
-
-/** The class colour of a `class.<id>` preset's `classTrim` (#379): `character-visuals` accent, linear. */
-function classTrimColor(preset: string): [number, number, number] | null {
-  const classId = preset.startsWith("class.") ? preset.slice("class.".length) as CharacterClassId : null;
-  if (!classId) { return null; }
-  const color = new THREE.Color(characterVisualProfile({ classId, sex: "male" }).shoulderColor);
-  return [color.r, color.g, color.b];
 }
 
 /**
@@ -2235,7 +2227,7 @@ export async function residentLooks(appearance: unknown, look: Pick<HeadLook, "t
     const factionColor = rgb(preset.faction);
     const factionMaterials = strings(outfit.faction?.materials);
     const trimMaterials = strings(outfit.classTrim?.materials);
-    const trimColor = classTrimColor(preset.id);
+    const trimColor = equipmentOf().classTrim[preset.id] ?? null;
     const hood = outfit.garments?.find((garment) => garment.id === outfit.hood);
     const morphsOf = (list: OptionList | undefined, option: unknown): Record<string, number> => {
       const morphs = list?.options?.find((candidate) => candidate.id === option)?.morphs;
@@ -2273,6 +2265,7 @@ export class QuaterniusUnits {
   readonly #rest: RestClip;
   readonly #assets = new Map<QuaterniusKind, Asset | "loading" | "failed">();
   readonly #settled = new Map<QuaterniusKind, Promise<boolean>>();
+  readonly #hiddenBars = new Set<string>();
   readonly #instances = new Map<string, Instance>();
   readonly #loaded: LoadedModel[] = [];
   #rootsChanged = false;
@@ -2318,18 +2311,17 @@ export class QuaterniusUnits {
       this.#settled.set(kind, (kind === "Ranger" ? loadRanger(this.#rangerFigures(), () => this.#player) : loadAnimal(this.#loader, kind, this.#rest(kind))).then(
         (asset) => {
           this.#assets.set(kind, asset);
+          this.#loaded.push([kind, [...asset.clips], asset.descriptor ?? null]);
+          // Each figure brings the shared clip names. Its own look can draw while other figures and equipment stream.
           if (asset.worldReady) {
-            // The world's Rangers switch to imported models once the male and their items have loaded (#979).
-            void asset.worldReady.then((descriptor) => { this.#loaded.push([kind, [...asset.clips], descriptor]); }, (error: unknown) => {
-              console.warn("The male Ranger figure failed to load; the world's Rangers keep their procedural models.", error);
+            void asset.worldReady.catch((error: unknown) => {
+              console.warn("The world Ranger bundle could not finish loading (scripts/fetch-bundles.sh).", error);
             });
-          } else {
-            this.#loaded.push([kind, [...asset.clips], asset.descriptor ?? null]);
           }
           return true;
         },
         (error: unknown) => {
-          console.warn(`Unit model ${kind} failed to load; keeping the procedural model.`, error);
+          console.warn(`Unit model ${kind} failed to load; check the unit bundles (scripts/fetch-bundles.sh).`, error);
           this.#assets.set(kind, "failed");
           return false;
         },
@@ -2371,7 +2363,7 @@ export class QuaterniusUnits {
 
   /**
    * Loads the residents' appearance presets (#418) after the Ranger; settles true once they can
-   * be drawn, false when they failed (the residents then keep their procedural models).
+   * be drawn, false when they failed (those residents stay hidden).
    */
   preloadResidents(): Promise<boolean> {
     this.#residents ??= this.preload("Ranger").then(async (ready) => {
@@ -2382,7 +2374,7 @@ export class QuaterniusUnits {
       this.#residentsLoaded = true;
       return true;
     }).catch((error: unknown) => {
-      console.warn("The residents' looks failed to load; keeping their procedural models.", error);
+      console.warn("The residents' looks failed to load; check the character bundles (scripts/fetch-bundles.sh).", error);
       return false;
     });
     return this.#residents;
@@ -2486,27 +2478,36 @@ export class QuaterniusUnits {
     return typeof asset === "object" ? asset.physiqueSupport?.(sex === "female" ? FEMALE : MALE) ?? [] : [];
   }
 
+  /** A figure whose individual look is loading has no health bar until it appears. */
+  visibleNodes(nodes: readonly RendererSceneNode[]): readonly RendererSceneNode[] {
+    return this.#hiddenBars.size === 0 ? nodes : nodes.filter((node) => !this.#hiddenBars.has(node.id));
+  }
+
+  #hideBars(id: string): void {
+    this.#hiddenBars.add(`${id}-health-0`);
+    this.#hiddenBars.add(`${id}-health-1`);
+  }
+
   /**
    * Poses every imported unit, and returns where each caster's spell starts in the world: its `channel`
    * point on the posed hand (#612), for {@link SharedUnits.setChannelOrigins}.
    */
   update(units: readonly ImportedRequest[], viewer: { headwear: Headwear; hair: Hair; face: FaceChoice; physique?: PhysiqueLook | null; sex?: "male" | "female"; detail?: FaceDetailSave | null }):
     { entity: EntityRef; point: [number, number, number] }[] {
+    this.#hiddenBars.clear();
     const seen = new Set<string>();
     const origins: { entity: EntityRef; point: [number, number, number] }[] = [];
     for (const unit of units) {
       const asset = this.#assets.get(unit.kind);
       if (typeof asset !== "object") { continue; }
-      seen.add(unit.id);
       let instance = this.#instances.get(unit.id);
       // Every player wears their own look from the shared resolver (#1371); the selection preview, which has none,
       // the page's look. Only the viewer wears its chosen headwear.
       const own = unit.headwear && unit.kind === "Ranger";
       const look = unit.kind !== "Ranger" || unit.resident ? null
         : unit.look ?? (own ? { sex: viewer.sex ?? "male", hair: viewer.hair, face: viewer.face, physique: viewer.physique ?? null, detail: viewer.detail ?? null } : null);
-      const dressed = look !== null;
       const playerFigure = look?.sex === "female" ? FEMALE : MALE;
-      if (unit.kind === "Ranger" && dressed && !asset.playerReady?.(playerFigure)) { continue; }
+      if (unit.kind === "Ranger" && !unit.resident && asset.playerReady?.(playerFigure) === false) { this.#hideBars(unit.id); continue; }
       const resident = unit.kind === "Ranger" && this.#residentsLoaded ? unit.resident : null;
       // Until its preset loads, a player keeps the bundle's default look.
       let outfit: ClassOutfit | null = null;
@@ -2540,13 +2541,19 @@ export class QuaterniusUnits {
           ...(dress.garments && dress.hair ? [hairPiece(dress.hair, dress.garments.sex)?.key] : []).filter((key): key is string => key !== undefined),
           ...(dress.load ? [dress.load.item] : [])])) {
         // Its figure or worn items still load (#979): the previous look stays until they have.
-        if (instance && instance.kind === unit.kind) { this.#pose(instance, asset, unit); }
+        if (unit.id === "selection-preview" && instance && instance.kind === unit.kind) {
+          seen.add(unit.id);
+          this.#pose(instance, asset, unit);
+        } else {
+          this.#hideBars(unit.id);
+        }
         continue;
       }
       if (instance && changed) {
         this.#drop(unit.id, instance);
         instance = undefined;
       }
+      seen.add(unit.id);
       instance ??= this.#create(unit, dress, asset);
       this.#pose(instance, asset, unit);
       const hand = unit.channel && jointOf(instance.posable.model, instance.joints, unit.channel.joint);

@@ -20,9 +20,7 @@ LAUNCHER_INPUTS = (
     "scripts/dev-native.sh", "scripts/lib/dev-native.py", "scripts/lib/dev-tls.sh",
 )
 NATIVE_ASSET_INPUTS = (
-    "web/assets/medieval-character-kit/archer.obj",
-    "web/assets/medieval-character-kit/manifest.json",
-    "web/assets/medieval-character-kit/materials.json",
+    "web/assets/warden-icons/warden-1-512.png",
     "web/public/characters/humanoid.ranger.male/DIGESTS",
     "web/public/characters/humanoid.ranger.female/DIGESTS",
     "web/public/characters/humanoid.equipment/DIGESTS",

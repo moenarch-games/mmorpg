@@ -2,12 +2,6 @@
 //! Units stand on the shared presentation relief: a rendered position is the
 //! physics position plus `Scenery::height_at` at its XZ, never fed back.
 //!
-//! Units are low-poly models (`unit_models`) fitted to their collision box:
-//! humanoid players and NPCs, quadruped or humanoid creatures by template
-//! family, and a box with a nose for unknown templates. Creatures are coloured
-//! by disposition (hostile red-ish, neutral yellow-ish) and shaded by family,
-//! NPCs green-ish; corpses lie flat, and the viewer's target stands on a
-//! marker. Names come from the zone content.
 use strum::VariantArray;
 mod keyframes;
 mod pose_view;
@@ -86,19 +80,12 @@ const SHARED_CAT: &str = "greyhaven.ambient.cat";
 // std's on native targets; in a browser the page's clock (#1291).
 use web_time::Instant;
 
-use crate::{
-    ClientError,
-    camera::CameraView,
-    unit_models::{Gait, MODEL_BOX_BUDGET, Placement, UnitModel, append_unit},
-};
+use crate::{ClientError, camera::CameraView};
 use mmorpg_client_model::{
     impact::impact_cues,
     interpolation::{Pose, SnapshotHistory},
 };
-use mmorpg_core::{
-    CreatureFamily, CreatureTemplateId, EntityKind, EntityRef, EntitySnapshot, NpcRole,
-    PLAYER_HALF_EXTENTS_UNITS, TICK_HZ, UNITS_PER_METRE, ZoneContent, ZoneSnapshot,
-};
+use mmorpg_core::{EntityRef, EntitySnapshot, TICK_HZ, ZoneContent, ZoneSnapshot};
 use mmorpg_presentation::geometry::{metres_f32, metres_of, position_f32};
 use mmorpg_presentation::units::{
     FrameInput, SampledUnit, UnitPresenter, Viewer, imported::Kind, player,
@@ -110,30 +97,10 @@ use std::{
     time::Duration,
 };
 
-/// Longest frame gap the walk cycle advances over.
-const MAX_GAIT_STEP_SECONDS: f32 = 0.25;
 /// The armour socket headwear and helms sit on.
 const HEAD_ARMOR: &str = "head.armor";
-const SELF_COLOR: [f32; 3] = [0.95, 0.75, 0.25];
-const PLAYER_COLOR: [f32; 3] = [0.3, 0.6, 0.95];
-const FRIENDLY_COLOR: [f32; 3] = [0.3, 0.62, 0.36];
-const GUARD_COLOR: [f32; 3] = [0.22, 0.52, 0.3];
-const TAPPED_COLOR: [f32; 3] = [0.5, 0.5, 0.5];
-/// Summoned skeletons (#295): bone white.
-const MINION_COLOR: [f32; 3] = [0.85, 0.82, 0.7];
-/// A Druid's companion (#296): leaf green.
-const COMPANION_COLOR: [f32; 3] = [0.5, 0.77, 0.42];
-const TARGET_MARKER_COLOR: [f32; 3] = [0.95, 0.82, 0.35];
-const HEALTH_BAR_WIDTH: f32 = 1.0;
-const HEALTH_BAR_BACKGROUND: [f32; 3] = [0.12, 0.12, 0.14];
-const HEALTH_BAR_FILL: [f32; 3] = [0.18, 0.9, 0.25];
-
 /// Bound on confirmed impacts awaiting a frame; the oldest are dropped first.
 const MAX_PENDING_IMPACTS: usize = 32;
-
-/// One model (at most [`MODEL_BOX_BUDGET`] boxes) and two health-bar boxes per
-/// projected unit, plus one target marker.
-pub const MAX_SCENE_BOXES: usize = (MODEL_BOX_BUDGET + 2) * mmorpg_core::MAX_VISIBLE_ENTITIES + 1;
 
 /// A box rotated by `yaw` radians about +Y (0 keeps local +Z on world +Z).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -174,11 +141,6 @@ pub struct Presentation {
     /// Received projections, sampled 2 ticks behind the newest (`mmorpg-client-model`, #1058).
     history: SnapshotHistory<ZoneSnapshot>,
     latest_received: Instant,
-    /// Walk-cycle phase and eased swing per visible unit.
-    gaits: BTreeMap<EntityRef, Gait>,
-    /// Time of the previous `scene` call.
-    last_scene: Instant,
-    picked_bodies: Vec<(EntityRef, SceneBox)>,
     picked_draws: Vec<(EntityRef, crate::world::SceneDraw)>,
     /// Shared procedural units, poses, spell visuals and imported-model clip choice (#184).
     units_presenter: UnitPresenter,
@@ -246,7 +208,6 @@ impl Presentation {
         if content.revision() != scenery.content_revision {
             return Err("scenery and zone content revisions differ".into());
         }
-        mmorpg_presentation::units::archer::validate()?;
         let buildings = mmorpg_presentation::buildings::WalkInSet::all(&scenery);
         let outpost_parts = mmorpg_presentation::outpost_kit::parts(&scenery);
         let roofs: std::collections::BTreeMap<usize, u32> =
@@ -272,9 +233,6 @@ impl Presentation {
             UnitPresenter::new(player_id, Arc::clone(&content), Arc::new(scenery.clone()));
         // The native build embeds the strike and spell effects (#894) too.
         units_presenter.set_effect_kits(true);
-        // A unit is drawn in its own art or not at all (#1470, owner decision 2026-12-02): on a
-        // page, whose art arrives piece by piece, no procedural model stands in meanwhile.
-        units_presenter.set_awaits_art(true);
         let mut presentation = Self {
             viewer_awaited: false,
             unloaded: Kind::VARIANTS.to_vec(),
@@ -292,9 +250,6 @@ impl Presentation {
             content,
             history: SnapshotHistory::default(),
             latest_received: now,
-            gaits: BTreeMap::new(),
-            last_scene: now,
-            picked_bodies: Vec::new(),
             picked_draws: Vec::new(),
             units_presenter,
             audio: mmorpg_presentation::audio::AudioCues::default(),
@@ -329,7 +284,7 @@ impl Presentation {
         Ok(presentation)
     }
 
-    /// The imported model of `kind` is decoded: its units leave their procedural models.
+    /// The imported model of `kind` is decoded: its units can now appear.
     fn kind_loaded(&mut self, kind: Kind) {
         if kind == Kind::Ranger
             && !crate::bundled::holds_all()
@@ -504,20 +459,17 @@ impl Presentation {
     /// Start a new connection epoch without blending with obsolete samples.
     pub fn reset(&mut self, now: Instant) {
         self.camera_framed = false;
-        self.picked_bodies.clear();
         self.picked_draws.clear();
         self.held_units.clear();
         self.held_animals.clear();
         self.offscreen_art.clear();
         self.labels.clear();
-        self.gaits.clear();
         self.units_presenter.reset();
         self.audio_ops.extend(self.audio.reset());
         self.impacts.clear();
         self.unit_centres.clear();
         self.lowering = crate::world::Lowering::default();
         self.last_draw = now;
-        self.last_scene = now;
         self.history.reset();
         self.latest_received = now;
     }
@@ -631,77 +583,6 @@ impl Presentation {
                 EntityRef::Creature(_) | EntityRef::Npc(_) | EntityRef::Minion(_) => None,
             })
             .collect()
-    }
-
-    /// Per-frame unit models, living-unit health bars, plus a marker under
-    /// the viewer's target. Static scenery is uploaded once (`world::WorldScene`).
-    #[must_use]
-    pub fn scene(&mut self, now: Instant, view: CameraView) -> Vec<SceneBox> {
-        let target = self.latest().and_then(|latest| latest.viewer.target);
-        let bar_yaw = (view.target[0] - view.eye[0]).atan2(view.target[2] - view.eye[2]);
-        // A stall must not fast-forward the limbs.
-        let dt = now
-            .saturating_duration_since(self.last_scene)
-            .as_secs_f32()
-            .min(MAX_GAIT_STEP_SECONDS);
-        self.last_scene = self.last_scene.max(now);
-        let units = self.units(now);
-        self.gaits.retain(|entity, _| units.contains_key(entity));
-        let mut boxes = Vec::new();
-        self.picked_bodies.clear();
-        for (entity, unit) in units {
-            let (color, half) = self.unit_look(entity, &unit.record);
-            let size = half.map(|value| value * 2.0);
-            let pose = unit.pose;
-            // Rendered positions are body centres; the feet are half a body lower.
-            let feet = pose.position[1] - half[1];
-            if target == Some(entity) {
-                boxes.push(SceneBox {
-                    position: [pose.position[0], feet + 0.02, pose.position[2]],
-                    size: [size[0] + 0.7, 0.04, size[2] + 0.7],
-                    color: TARGET_MARKER_COLOR,
-                    yaw: pose.yaw,
-                });
-            }
-            let corpse = unit.record.flags.dead && entity.kind() == EntityKind::Creature;
-            // Horizontal speed in m/s of the sample this pose interpolates from.
-            let [vx, _, vz] = unit.record.velocity;
-            let speed = (vx as f32).hypot(vz as f32) / UNITS_PER_METRE as f32 * TICK_HZ as f32;
-            let state = self.gaits.entry(entity).or_insert(Gait {
-                phase: (unit.record.id % 64) as f32,
-                swing: 0.0,
-            });
-            *state = state.step(speed, dt);
-            let gait = *state;
-            let start = boxes.len();
-            append_unit(
-                &mut boxes,
-                self.unit_model(entity, &unit.record),
-                color,
-                Placement {
-                    centre: pose.position,
-                    half,
-                    yaw: pose.yaw,
-                },
-                gait,
-                corpse,
-            );
-            self.picked_bodies
-                .extend(boxes[start..].iter().map(|part| (entity, *part)));
-            if !unit.record.flags.dead && entity.kind() != EntityKind::Npc {
-                append_health_bar(
-                    &mut boxes,
-                    [
-                        pose.position[0],
-                        pose.position[1] + half[1] + 0.3,
-                        pose.position[2],
-                    ],
-                    unit.record.health_percent,
-                    bar_yaw,
-                );
-            }
-        }
-        boxes
     }
 
     /// The same starter class appearance selected by browser character creation: every class
@@ -1410,12 +1291,6 @@ impl Presentation {
         }
     }
 
-    /// Body geometry from the last rendered scene, with MMO identity retained.
-    #[must_use]
-    pub fn picked_bodies(&self) -> &[(EntityRef, SceneBox)] {
-        &self.picked_bodies
-    }
-
     #[must_use]
     pub fn content(&self) -> &ZoneContent {
         &self.content
@@ -1540,136 +1415,11 @@ impl Presentation {
         ))
     }
 
-    /// The model a unit is drawn with, from the zone content.
-    fn unit_model(&self, entity: EntityRef, record: &EntitySnapshot) -> UnitModel {
-        let template = (entity.kind() == EntityKind::Creature)
-            .then(|| {
-                self.content
-                    .creature_template(CreatureTemplateId::new(record.appearance))
-            })
-            .flatten();
-        let role = match entity {
-            EntityRef::Npc(id) => self.content.npc(id).map(|npc| npc.role),
-            _ => None,
-        };
-        // A Druid's companion (#296) is a wolf.
-        let companion = entity.kind() == EntityKind::Minion
-            && mmorpg_core::is_companion(mmorpg_core::minion_ability(record.appearance));
-        UnitModel::choose(
-            entity.kind(),
-            if companion {
-                Some(mmorpg_core::CreatureFamily::Wolf)
-            } else {
-                template.map(|template| template.family)
-            },
-            template.is_some_and(|template| template.elite),
-            role,
-        )
-    }
-
-    /// Colour and half extents in metres of a unit.
-    fn unit_look(&self, entity: EntityRef, record: &EntitySnapshot) -> ([f32; 3], [f32; 3]) {
-        let character = position_f32(PLAYER_HALF_EXTENTS_UNITS);
-        match entity {
-            EntityRef::Player(id) if id == self.player_id => (SELF_COLOR, character),
-            EntityRef::Player(_) => (PLAYER_COLOR, character),
-            EntityRef::Minion(_) => {
-                let ability = mmorpg_core::minion_ability(record.appearance);
-                let color = if mmorpg_core::is_companion(ability) {
-                    COMPANION_COLOR
-                } else {
-                    MINION_COLOR
-                };
-                (
-                    color,
-                    position_f32(mmorpg_core::minion_half_extents(ability)),
-                )
-            }
-            EntityRef::Npc(id) => {
-                let guard = self
-                    .content
-                    .npc(id)
-                    .is_some_and(|npc| npc.role == NpcRole::Guard);
-                (if guard { GUARD_COLOR } else { FRIENDLY_COLOR }, character)
-            }
-            EntityRef::Creature(_) => {
-                let template = self
-                    .content
-                    .creature_template(CreatureTemplateId::new(record.appearance));
-                let half =
-                    template.map_or(character, |template| position_f32(template.half_extents));
-                let family = template.map_or(CreatureFamily::Wolf, |template| template.family);
-                let color = if record.flags.tapped_by_other {
-                    TAPPED_COLOR
-                } else {
-                    creature_color(family, record.flags.hostile)
-                };
-                (color, half)
-            }
-        }
-    }
-
     /// Metres, lifted by the presentation relief under the unit.
     pub fn rendered(&self, position: [i32; 3]) -> [f32; 3] {
         let relief = self.scenery.height_at(position[0], position[2]);
         let [x, y, z] = position_f32(position);
         [x, y + metres_f32(relief), z]
-    }
-}
-
-fn append_health_bar(boxes: &mut Vec<SceneBox>, position: [f32; 3], percent: u8, yaw: f32) {
-    boxes.push(SceneBox {
-        position,
-        size: [HEALTH_BAR_WIDTH + 0.04, 0.12, 0.04],
-        color: HEALTH_BAR_BACKGROUND,
-        yaw,
-    });
-    let width = HEALTH_BAR_WIDTH * f32::from(percent.min(100)) / 100.0;
-    if width > 0.0 {
-        // Local +X is screen-left. Shift the fill toward that edge, and
-        // toward the eye (-local Z) so the background cannot obscure it.
-        let left = (HEALTH_BAR_WIDTH - width) / 2.0;
-        let front = -0.035;
-        boxes.push(SceneBox {
-            position: [
-                position[0] + left * yaw.cos() + front * yaw.sin(),
-                position[1],
-                position[2] + front * yaw.cos() - left * yaw.sin(),
-            ],
-            size: [width, 0.08, 0.02],
-            color: HEALTH_BAR_FILL,
-            yaw,
-        });
-    }
-}
-
-/// Hostile creatures red-ish, neutral ones yellow-ish, shaded per family.
-fn creature_color(family: CreatureFamily, hostile: bool) -> [f32; 3] {
-    let shade = match family {
-        CreatureFamily::Wolf => 0.0,
-        CreatureFamily::Boar => 0.04,
-        CreatureFamily::Vermin => 0.08,
-        CreatureFamily::Marauder => 0.12,
-        CreatureFamily::Mirefin => 0.16,
-        CreatureFamily::Redbrand => 0.2,
-        CreatureFamily::Prop => 0.24,
-        CreatureFamily::Ogre => 0.28,
-        CreatureFamily::Bear => 0.06,
-        CreatureFamily::Spider => 0.1,
-        CreatureFamily::Lurker => 0.14,
-        CreatureFamily::Lynx => 0.02,
-        CreatureFamily::Adder => 0.12,
-        CreatureFamily::Bat => 0.08,
-        CreatureFamily::Crayfish => 0.06,
-        CreatureFamily::Stag => 0.06,
-        CreatureFamily::Badger => 0.1,
-        CreatureFamily::Ram => 0.04,
-        CreatureFamily::Toad => 0.12,
-    };
-    if hostile {
-        [0.78 - shade, 0.24 + shade * 0.5, 0.18]
-    } else {
-        [0.8 - shade * 0.5, 0.68 - shade, 0.2]
     }
 }
 
@@ -1682,7 +1432,7 @@ fn ranger_ready(imported: &mmorpg_presentation::units::ImportedUnit) -> bool {
     skinned::figure_ready(figure)
         & skinned::attachments_ready(
             imported.loadout,
-            imported.headwear.and_then(|head| head.hat),
+            imported.headwear.flatten(),
             imported.animation.carry.chore,
         )
 }
@@ -1701,7 +1451,7 @@ fn prepare_unit_art(imported: &mmorpg_presentation::units::ImportedUnit) {
                 None,
             )
         });
-        let hat = imported.headwear.map(|head| head.hat);
+        let hat = imported.headwear;
         let _ = skinned::garments::dressed(
             imported.outfit.map(|outfit| outfit.class),
             imported.outfit.map_or([None; 4], |outfit| outfit.items),
@@ -1805,7 +1555,7 @@ fn dressed(
 )> {
     use mmorpg_presentation::units::appearance::PlayerLook;
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
-    let hat = imported.headwear.map(|look| look.hat);
+    let hat = imported.headwear;
     // Every player wears their class outfit and equipped drops from the garment library on the
     // generic body of their body base, in their own look (#1332, #1338 f, #1371); without the
     // body or kit, the Ranger figure in its class outfit.
