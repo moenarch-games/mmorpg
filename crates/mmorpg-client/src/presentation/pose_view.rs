@@ -127,7 +127,7 @@ pub(super) fn same_art(old: &ImportedUnit, unit: &ImportedUnit) -> bool {
         && old.look == unit.look
         && old.outfit == unit.outfit
         && old.loadout == unit.loadout
-        && old.headwear.map(|v| v.hat) == unit.headwear.map(|v| v.hat)
+        && old.headwear == unit.headwear
         && old.animation.carry.chore == unit.animation.carry.chore
 }
 

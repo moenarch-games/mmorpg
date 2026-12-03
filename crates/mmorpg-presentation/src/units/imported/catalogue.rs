@@ -762,12 +762,18 @@ impl Outfit {
             .collect()
     }
 
-    /// The class colour on the outfit's `classTrim` materials as a linear base colour: the
-    /// class accent ([`crate::units::player::Look::shoulder`], `shoulderColor` in the browser's
-    /// `character-visuals.ts`).
+    /// The class accent on outfit trim in linear colour space.
     #[must_use]
     pub fn trim(self) -> [f32; 3] {
-        let hex = crate::units::player::Look::new(self.class.code(), false, None, false).shoulder;
+        let hex = match self.class {
+            PlayerClass::Warden => 0x6e8f84,
+            PlayerClass::Ranger => 0x788868,
+            PlayerClass::Arcanist => 0x8580a0,
+            PlayerClass::Necromancer => 0x4b3e5e,
+            PlayerClass::Rogue => 0x4f4038,
+            PlayerClass::Cleric => 0xd9b44a,
+            PlayerClass::Druid => 0x6f5a3a,
+        };
         let linear = |byte: u32| {
             let c = (byte & 0xff) as f32 / 255.;
             if c <= 0.040_45 {

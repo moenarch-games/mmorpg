@@ -1,4 +1,4 @@
-//! Shared unit presentation (#184 part 2): procedural players, creatures and NPCs,
+//! Shared unit presentation (#184 part 2): procedural units and imported figures,
 //! locomotion and action poses, spell visuals, health bars and target rings, and the
 //! clip choice for imported models. Both clients feed it sampled (interpolated)
 //! units and their latest projection; each client then skins its imported models
@@ -8,7 +8,6 @@
 //! physics position plus `Scenery::height_at` at its XZ, never fed back.
 pub mod animation;
 pub mod appearance;
-pub mod archer;
 pub mod breakables;
 pub mod cart;
 pub mod chores;
@@ -40,9 +39,9 @@ use std::{
 };
 
 use mmorpg_core::{
-    AbilityId, ClassChoice, CreatureFamily, CreatureTemplate, CreatureTemplateId, EntityKind,
-    EntityRef, EntitySnapshot, PLAYER_HALF_EXTENTS_UNITS, ProjectileKind, PropKind, StrikeAim,
-    StrikeHeight, StrikeSide, UNITS_PER_METRE, ZoneContent, ZoneEvent, ZoneSnapshot,
+    AbilityId, ClassChoice, CreatureTemplate, CreatureTemplateId, EntityKind, EntityRef,
+    EntitySnapshot, PLAYER_HALF_EXTENTS_UNITS, ProjectileKind, PropKind, StrikeAim, StrikeHeight,
+    StrikeSide, UNITS_PER_METRE, ZoneContent, ZoneEvent, ZoneSnapshot,
 };
 use mmorpg_scenery::Scenery;
 
@@ -53,7 +52,7 @@ use crate::{
 };
 use imported::{Kind, Loadout, Outfit, Playback, Reaction, Region, Resident};
 use kit::{Frame, IQ, Primitive, Resources, offset, qa, qm};
-use player::{Hat, Look};
+use player::Hat;
 
 const HEALTH_BAR_WIDTH: f32 = 1.0;
 const HEALTH_BAR_BACKGROUND: [f32; 3] = [0.12, 0.12, 0.14];
@@ -223,7 +222,7 @@ pub struct ImportedUnit {
     /// A player's class starter outfit (asset-tooling #379); residents and animals have none.
     pub outfit: Option<Outfit>,
     /// The living viewer wears their headwear on the posed head (see [`UnitPresenter::headwear`]).
-    pub headwear: Option<Look>,
+    pub headwear: Option<Option<Hat>>,
     /// A player's resolved look (#1371): its body, hair, face and cosmetic morphs, the same for
     /// every client and viewer; residents, animals and a shifted Druid have none.
     pub look: Option<appearance::PlayerLook>,
@@ -341,9 +340,6 @@ pub struct UnitPresenter {
     rungs: Vec<crate::climbing::Rungs>,
     rung_lifts: BTreeMap<EntityRef, f64>,
     ready: BTreeSet<Kind>,
-    /// The client draws a unit only in its own art (#1470): one whose imported model or own
-    /// look is still to come is not drawn, where otherwise its procedural model stands in.
-    awaits_art: bool,
     /// The units whose own look the client cannot draw yet though their kind is loaded.
     awaited: BTreeSet<EntityRef>,
     /// The client draws the residents' appearance presets on the Ranger (#418).
@@ -428,7 +424,6 @@ impl UnitPresenter {
             rungs,
             rung_lifts: BTreeMap::new(),
             ready: BTreeSet::new(),
-            awaits_art: false,
             awaited: BTreeSet::new(),
             residents: false,
             equipment: None,
@@ -551,27 +546,17 @@ impl UnitPresenter {
     }
 
     /// The client has loaded the residents' appearance presets (#418): once the Ranger is ready
-    /// too, the named residents are imported Rangers instead of procedural models.
+    /// too, the named residents can be drawn in their own outfits.
     pub fn residents_ready(&mut self) {
         self.residents = true;
     }
 
-    /// An imported model is loaded: its clip lengths in seconds. Until then its units keep
-    /// their procedural models.
+    /// An imported model is loaded: its clip lengths in seconds. Its units can now appear.
     pub fn model_ready(&mut self, kind: Kind, clips: impl IntoIterator<Item = (String, f32)>) {
         for (clip, seconds) in clips {
             self.durations.insert((kind, clip), seconds);
         }
         self.ready.insert(kind);
-    }
-
-    /// Whether a unit is drawn only in its own art (#1470, owner decision 2026-12-02: no
-    /// stand-in models): a client whose art arrives piece by piece then draws nothing for a
-    /// unit whose imported model is not loaded or whose own look it named as still to come
-    /// ([`Self::set_awaited`]), neither body nor health bar, until the art is there. Off, such
-    /// a unit keeps its procedural model meanwhile.
-    pub fn set_awaits_art(&mut self, awaits: bool) {
-        self.awaits_art = awaits;
     }
 
     /// The units whose own look (a resident's outfit, a player's garments) the client cannot
@@ -580,10 +565,9 @@ impl UnitPresenter {
         self.awaited = units;
     }
 
-    /// The imported kind a unit is drawn with once it is loaded: a named resident or humanoid
-    /// enemy is a Ranger whether or not the residents' looks are loaded.
-    fn art_kind(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<Kind> {
-        let humanoid = match entity {
+    /// The model and appearance preset a unit needs, independent of what has loaded.
+    fn art(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<(Kind, Option<Resident>)> {
+        let resident = match entity {
             EntityRef::Npc(id) => self
                 .content
                 .npc(id)
@@ -594,20 +578,16 @@ impl UnitPresenter {
                 .and_then(|template| Resident::of_creature(&template.name)),
             EntityRef::Player(_) | EntityRef::Minion(_) => None,
         };
-        match humanoid {
-            Some(_) => Some(Kind::Ranger),
-            None => Kind::of(entity, record, &self.content),
+        match resident {
+            Some(preset) => Some((Kind::Ranger, Some(preset))),
+            None => Kind::of(entity, record, &self.content).map(|kind| (kind, None)),
         }
     }
 
-    /// Whether the unit's art is still to come and nothing is drawn for it meanwhile
-    /// ([`Self::set_awaits_art`]).
-    fn awaits(&self, entity: EntityRef, record: &EntitySnapshot) -> bool {
-        self.awaits_art
-            && (self.awaited.contains(&entity)
-                || self
-                    .art_kind(entity, record)
-                    .is_some_and(|kind| !self.ready.contains(&kind)))
+    fn drawable(&self, entity: EntityRef, (kind, resident): (Kind, Option<Resident>)) -> bool {
+        self.ready.contains(&kind)
+            && (resident.is_none() || self.residents)
+            && !self.awaited.contains(&entity)
     }
 
     /// The imported kinds `snapshot`'s units are drawn with and that are not loaded yet
@@ -617,7 +597,7 @@ impl UnitPresenter {
         snapshot
             .entities
             .iter()
-            .filter_map(|record| self.art_kind(record.entity(), record))
+            .filter_map(|record| self.art(record.entity(), record).map(|(kind, _)| kind))
             .filter(|kind| !self.ready.contains(kind))
             .collect()
     }
@@ -2025,9 +2005,10 @@ impl UnitPresenter {
             let id = unit_id(entity, unit.record.id);
             let dead = unit.record.flags.dead;
             let start = out.draws.len();
-            let awaited = self.awaits(entity, &unit.record);
-            if let Some(kind) = self.imported_kind(entity, &unit.record) {
-                let resident = self.resident(entity, &unit.record);
+            let art = self.art(entity, &unit.record);
+            let drawable = art.filter(|&model| self.drawable(entity, model));
+            let awaited = art.is_some() && drawable.is_none();
+            if let Some((kind, resident)) = drawable {
                 // Only the viewer's guard is projected; the shield rises once the zone's guard
                 // protects (#156, #384), not while slash or landing recovery holds it back.
                 // The raised shield shows the guard's lane (#582).
@@ -2326,14 +2307,7 @@ impl UnitPresenter {
                         }
                         _ => None,
                     },
-                    headwear: (viewer && !dead && !shifted).then(|| {
-                        Look::new(
-                            input.viewer.choice.map_or(0, |c| c.class.code()),
-                            input.viewer.choice.is_none_or(|c| c.sex.code() == 0),
-                            input.viewer.headwear,
-                            false,
-                        )
-                    }),
+                    headwear: (viewer && !dead && !shifted).then_some(input.viewer.headwear),
                     swing: sway::Swing::default(),
                     bow: None,
                     aim: self.aims.get(&entity).map_or(0., |aim| aim.at(seconds)),
@@ -2381,7 +2355,7 @@ impl UnitPresenter {
                 } else {
                     self.effects.action_for(entity, seconds)
                 };
-                let body = self.procedural(entity, unit, &id, root, half, loc, action, life, input);
+                let body = self.procedural(entity, unit, &id, root, half, loc, action, life);
                 out.draws.extend(body);
             }
             let body = start..out.draws.len();
@@ -2957,28 +2931,16 @@ impl UnitPresenter {
     }
 
     fn imported_kind(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<Kind> {
-        let kind = match self.resident(entity, record) {
-            Some(_) => Some(Kind::Ranger),
-            None => Kind::of(entity, record, &self.content),
-        };
-        kind.filter(|kind| self.ready.contains(kind) && !self.awaited.contains(&entity))
+        self.art(entity, record)
+            .filter(|&model| self.drawable(entity, model))
+            .map(|(kind, _)| kind)
     }
 
-    /// The appearance preset a named NPC (#418) or a humanoid enemy (#39) wears, once the client
-    /// draws resident looks.
     fn resident(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<Resident> {
-        if !self.residents {
-            return None;
-        }
-        match entity {
-            EntityRef::Npc(id) => Resident::of_name(&self.content.npc(id)?.name),
-            EntityRef::Creature(_) => Resident::of_creature(
-                &self
-                    .content
-                    .creature_template(CreatureTemplateId::new(record.appearance))?
-                    .name,
-            ),
-            EntityRef::Player(_) | EntityRef::Minion(_) => None,
+        if self.residents {
+            self.art(entity, record)?.1
+        } else {
+            None
         }
     }
 
@@ -2992,48 +2954,8 @@ impl UnitPresenter {
         loc: animation::Locomotion,
         action: Option<animation::Action>,
         life: animation::Life,
-        input: &FrameInput<'_>,
     ) -> Vec<Draw> {
         let dead = life.dead();
-        if let EntityRef::Player(id_num) = entity {
-            let other = id_num != self.player_id;
-            // Other players are drawn in the viewer's chosen look until per-player looks exist.
-            let choice = input.viewer.choice;
-            let look = Look::new(
-                choice.map_or(0, |c| c.class.code()),
-                choice.is_none_or(|c| c.sex.code() == 0),
-                input.viewer.headwear,
-                other,
-            );
-            let base = animation::pose(
-                if dead {
-                    animation::Locomotion::default()
-                } else {
-                    loc
-                },
-                look.stance,
-            );
-            let posed = animation::action(base, action);
-            let bow_turn = posed.twist - base.twist;
-            // A dead player falls onto its back about its body centre.
-            let root = if dead {
-                let t = life.fall();
-                let s = t * t * (3. - 2. * t);
-                let half_y = f64::from(half[1]);
-                kit::root(
-                    root.p,
-                    2. * root.q[1].atan2(root.q[3]),
-                    half_y,
-                    Some((
-                        kit::tilt(-std::f64::consts::FRAC_PI_2 * s, 0., 0.),
-                        half_y + (0.18 - half_y) * s,
-                    )),
-                )
-            } else {
-                root
-            };
-            return player::nodes(&mut self.resources, id, root, look, posed, bow_turn);
-        }
         let template = (entity.kind() == EntityKind::Creature)
             .then(|| {
                 self.content
@@ -3051,10 +2973,7 @@ impl UnitPresenter {
         }
         // A summoned skeleton (#295): a deliberately plain bone-white placeholder humanoid until
         // the owner's undead art exists; no final minion art is invented here.
-        // A Druid's companion (#296) is drawn as a wolf with a leaf-green accent.
-        let companion = entity.kind() == EntityKind::Minion
-            && mmorpg_core::is_companion(mmorpg_core::minion_ability(unit.record.appearance));
-        if entity.kind() == EntityKind::Minion && !companion {
+        if entity.kind() == EntityKind::Minion {
             return creatures::skeleton(
                 &mut self.resources,
                 id,
@@ -3065,60 +2984,18 @@ impl UnitPresenter {
                 life,
             );
         }
-        let family = if companion {
-            Some(CreatureFamily::Wolf)
-        } else {
-            template.map(|t| t.family)
-        };
-        let role = match entity {
-            EntityRef::Npc(id) => self.content.npc(id).map(|n| n.role),
-            _ => None,
-        };
-        let accent = if companion {
-            0x7fc46a
-        } else {
-            family.map_or(0x4f9d5d, |f| creatures::accent(&unit.record, f))
-        };
+        let family = template.map(|t| t.family);
+        let accent = family.map_or(0x4f9d5d, |f| creatures::accent(&unit.record, f));
         let half = half.map(f64::from);
-        if let Some(
-            f @ (CreatureFamily::Wolf
-            | CreatureFamily::Boar
-            | CreatureFamily::Vermin
-            | CreatureFamily::Bear
-            | CreatureFamily::Spider
-            | CreatureFamily::Lurker
-            | CreatureFamily::Lynx
-            | CreatureFamily::Adder
-            | CreatureFamily::Bat
-            | CreatureFamily::Crayfish
-            | CreatureFamily::Stag
-            | CreatureFamily::Badger
-            | CreatureFamily::Ram
-            | CreatureFamily::Toad),
-        ) = family
+        if family.is_some()
+            || matches!(entity, EntityRef::Npc(id) if self.content.npc(id).is_some())
         {
-            return creatures::animal(
-                &mut self.resources,
-                id,
-                root,
-                half,
-                f,
-                accent,
-                loc,
-                action,
-                life,
-            );
-        }
-        if family.is_some() || role.is_some() {
             return creatures::humanoid(
                 &mut self.resources,
                 id,
                 root,
                 half,
                 family,
-                role,
-                template.is_some_and(|t| t.elite),
-                template.is_some_and(|t| self.content.is_shielded(t.id)),
                 accent,
                 loc,
                 // NPCs keep their idle; only creatures act.

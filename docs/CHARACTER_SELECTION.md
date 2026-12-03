@@ -34,7 +34,7 @@ The browser and the native client draw the same selection screens from one descr
 - **The stage shows only the real character.** The browser veils its stage with a turning
   gold sigil ("Preparing your character…") until the real model can stand there in its class
   outfit (at most 1.5 s more for the outfit), then lifts the veil; there is no stand-in figure.
-  If the model fails to load, the veil lifts on the empty stage and says so. The native client
+  If the model fails to load, selection reports the missing bundle. WebGL 2 reveals the joined world once the viewer has a posed figure, including when a different character was selected after the stage first appeared. The native client
   draws its own stage and loads nothing of the zone until Enter World
   ([NATIVE_CLIENT.md](NATIVE_CLIENT.md)).
 

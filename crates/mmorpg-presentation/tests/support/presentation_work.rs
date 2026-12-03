@@ -16,7 +16,7 @@ use mmorpg_core::{
     greyhaven_vale,
 };
 use mmorpg_presentation::tiles::{BUILDS_PER_FRAME, Level, Streamer};
-use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
+use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer, imported::Kind};
 use mmorpg_presentation::{Draw, GROUP_BUILDS_PER_FRAME, Kits, StaticScene};
 
 /// The village hub, where a fresh character's camera starts (metres).
@@ -224,7 +224,7 @@ pub struct UnitWork {
     pub frames: usize,
     /// Presented units in the last frame (animated characters A, the viewer included).
     pub units: usize,
-    /// Procedural draws in the last frame.
+    /// Shared draws and imported figure requests in the last frame.
     pub unit_draws: usize,
     /// Distinct geometries the measured frames drew.
     pub geometries: usize,
@@ -273,6 +273,8 @@ pub fn crowd(characters: usize, moving: usize, frames: usize) -> UnitWork {
     }
     let scenery = Arc::new(mmorpg_scenery::greyhaven_vale_scenery());
     let mut presenter = UnitPresenter::new(1, content, scenery);
+    presenter.model_ready(Kind::Ranger, []);
+    presenter.model_ready(Kind::Wolf, []);
     let mut uploaded: BTreeMap<String, usize> = BTreeMap::new();
     let mut work = UnitWork::default();
     let mut drawn = BTreeSet::new();
@@ -317,7 +319,7 @@ pub fn crowd(characters: usize, moving: usize, frames: usize) -> UnitWork {
         if frame > 0 {
             work.frames += 1;
             work.units = out.units.len();
-            work.unit_draws = out.draws.len();
+            work.unit_draws = out.draws.len() + out.imported.len();
         }
     }
     work.geometries = drawn.len();

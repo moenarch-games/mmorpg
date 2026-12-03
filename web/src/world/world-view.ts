@@ -269,7 +269,7 @@ function boxGapSquared(a: Bounds, b: Bounds): number {
 /**
  * Greyhaven's art in pieces (#240): the Ranger, each creature model and the inn load once on
  * first need. A region needs the Ranger, its creatures' models and, for the area the inn stands
- * in, the inn. A failed piece settles too; its units keep their procedural stand-ins. Selection
+ * in, the inn. A failed piece settles too; units awaiting that piece stay hidden. Selection
  * orders the loads by intent (#412, `ArtPrefetch`).
  */
 class RegionArt {
@@ -374,7 +374,7 @@ class RegionArt {
 
   /**
    * Whether area `id` can be entered: only the inn blocks entry, and only in its own area (#395).
-   * Units enter as procedural stand-ins and swap to their models once those settle.
+   * Unit art streams independently. Entry also waits for the joined viewer in prepare().
    */
   entryReady(id: number): boolean {
     return id !== this.#innArea || this.#prefetch.settled("inn");
@@ -1771,14 +1771,30 @@ export class WorldView {
    * not stall for most of a second. Call it after `enter` and draw nothing else until it resolves.
    */
   async prepare(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number): Promise<void> {
-    const pending: Promise<unknown>[] = [];
-    this.#preparing = pending;
-    try {
-      this.frame(world, input, look, 0, now);
-    } finally {
-      this.#preparing = null;
+    const projection = world.source.latestProjection();
+    const viewer = projection ? viewerIndex(projection) : -1;
+    if (!projection || viewer < 0) { throw new Error("The projection is missing the viewer's own unit."); }
+    const kind = projection.units.has(viewer, "shapeshifted") ? "Wolf" : "Ranger";
+    if (!this.#gpuDrawn && !await this.#models.preload(kind)) {
+      throw new Error(`The viewer's ${kind} model could not load. Check the bundle files (scripts/fetch-bundles.sh).`);
     }
-    await Promise.all(pending);
+    const deadline = performance.now() + 30_000;
+    while (true) {
+      const pending: Promise<unknown>[] = [];
+      this.#preparing = pending;
+      try {
+        this.frame(world, input, look, 0, now);
+      } finally {
+        this.#preparing = null;
+      }
+      await Promise.all(pending);
+      if (this.#gpuDrawn || this.#models.has(`unit-player-${projection.viewerId}`)) { return; }
+      if (performance.now() >= deadline || (kind === "Ranger" && this.#models.playerStatus(look.sex) === "failed")) {
+        throw new Error("The viewer's figure could not be drawn. Check the character bundle files (scripts/fetch-bundles.sh).");
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      now = performance.now();
+    }
   }
 
   /**
@@ -1870,7 +1886,7 @@ export class WorldView {
     }
     const clip = this.#restClip("Ranger");
     const length = this.#models.clipLength("Ranger", clip) ?? 1;
-    // Reduced motion holds the idle pose, as it does for the procedural figure.
+    // Reduced motion holds the idle pose.
     const time = this.#animate ? seconds % length : 0;
     this.#models.update([{
       id: "selection-preview", kind: "Ranger", entity: { kind: "player", id: 0 }, feet, yaw, pitch: 0, heightMetres: height,
@@ -2081,12 +2097,12 @@ export class WorldView {
     this.interact();
   }
 
-  /** The imported clip the shared presenter chose for the viewer last frame, or null when procedural (#381). */
+  /** The imported clip the shared presenter chose for the viewer last frame, or null before its model loads (#381). */
   get viewerClip(): string | null {
     return this.#viewerClip;
   }
 
-  /** The viewer's layered animation last frame (#384): each region's target clip and the posed layers, or null when procedural. */
+  /** The viewer's layered animation last frame (#384): each region's target clip and the posed layers, or null before its model loads. */
   get viewerAnimation(): ViewerAnimation | null {
     return this.#viewerAnimation;
   }
@@ -2420,7 +2436,7 @@ export class WorldView {
     this.#impacts.update(now);
     const roof = this.#roofOf(projection.raid ? (this.#raidSite(projection.units.count > 0 ? projection.units.position(0) : null)?.area ?? null) : null, scenery.scenery);
     this.#raidSmoke.update(projection.raid, roof?.top ?? null, roof?.span ?? [0, 0], now);
-    frame.unitNodes = this.#plan ? NO_NODES : presented.nodes;
+    frame.unitNodes = this.#plan ? NO_NODES : this.#models.visibleNodes(presented.nodes);
   }
 
   /** Camera: the orbit follows the viewer (or a focused opponent), rooms adapt the boom, and the listener follows the eye. */

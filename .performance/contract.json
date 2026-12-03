@@ -1073,7 +1073,8 @@
           "name": "geometry_uploads",
           "unit": "geometries",
           "signal": "operation-count",
-          "notes": "New unit geometries over 64 frames after a warm-up frame; breathing animal torsos still add one per family and frame (advisory).",
+          "budget": { "max": 0 },
+          "notes": "New unit geometries over 64 frames after a warm-up frame. Imported wolves reuse their model.",
           "growth": [{ "dimension": "characters", "bound": "constant" }]
         },
         {
@@ -1094,8 +1095,8 @@
           "name": "warm_frame_allocations",
           "unit": "allocations",
           "signal": "operation-count",
-          "notes": "Counting allocator around the adapter's sampling and layout of one warm frame (the shared presenter's own frame excluded); only the breathing torsos' new keys intern a string.",
-          "budget": { "max": 8 },
+          "notes": "Counting allocator around the adapter's sampling and layout of one warm frame (the shared presenter's own frame excluded); the imported wolves share their clip and resource keys.",
+          "budget": { "max": 0 },
           "growth": [{ "dimension": "characters", "bound": "constant" }]
         }
       ]

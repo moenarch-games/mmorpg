@@ -98,13 +98,6 @@ fn effects(frame: &UnitFrame) -> Vec<&str> {
 
 #[test]
 fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
-    // The same frames without any event are the rest pose to compare against.
-    let mut idle = scene();
-    idle.presenter.push(&idle.snapshot, 0.);
-    frame(&mut idle, 0.);
-    idle.snapshot.tick += 1;
-    idle.presenter.push(&idle.snapshot, 1.);
-    let rest = body(&frame(&mut idle, 1.1), idle.wolf);
     let mut scene = scene();
     scene.presenter.push(&scene.snapshot, 0.);
     frame(&mut scene, 0.);
@@ -141,11 +134,6 @@ fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
     scene.snapshot.viewer.guard.protecting = true;
     scene.presenter.push(&scene.snapshot, 1.);
     let acting = frame(&mut scene, 1.1);
-    assert_ne!(
-        body(&acting, scene.wolf),
-        rest,
-        "the attacker swings its own model"
-    );
     let fx = effects(&acting);
     for suffix in ["-flash", "-plate", "-sweep-0", "-shield"] {
         assert!(
@@ -160,24 +148,24 @@ fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
 }
 
 #[test]
-fn a_witnessed_death_falls_while_a_corpse_seen_dead_lies_settled() {
+fn an_imported_unit_waits_for_its_kind_and_residents_wait_for_their_preset() {
     let mut scene = scene();
     scene.presenter.push(&scene.snapshot, 0.);
-    frame(&mut scene, 0.);
-    scene.snapshot.tick += 1;
-    scene.snapshot.entities.last_mut().unwrap().flags.dead = true;
-    scene.presenter.push(&scene.snapshot, 1.);
-    let falling = body(&frame(&mut scene, 1.), scene.wolf);
-    let fallen = body(&frame(&mut scene, 1.05), scene.wolf);
-    assert_ne!(falling, fallen, "the body is still falling");
-    for step in 0..20 {
-        frame(&mut scene, 1.1 + f64::from(step) * 0.05);
-    }
-    let settled = body(&frame(&mut scene, 3.), scene.wolf);
-    let mut fresh = self::scene();
-    fresh.snapshot.entities.last_mut().unwrap().flags.dead = true;
-    fresh.presenter.push(&fresh.snapshot, 0.);
-    assert_eq!(body(&frame(&mut fresh, 0.), fresh.wolf), settled);
+    let hidden = frame(&mut scene, 0.);
+    assert!(hidden.imported.is_empty());
+    assert!(body(&hidden, EntityRef::Player(1)).is_empty());
+    scene.presenter.model_ready(Kind::Ranger, []);
+    let player = frame(&mut scene, 0.1);
+    assert!(
+        player
+            .imported
+            .iter()
+            .any(|unit| unit.entity == EntityRef::Player(1))
+    );
+    assert!(body(&player, scene.wolf).is_empty());
+    scene.presenter.residents_ready();
+    let ready = frame(&mut scene, 0.2);
+    assert!(ready.imported.iter().any(|unit| unit.entity == scene.wolf));
 }
 
 #[test]

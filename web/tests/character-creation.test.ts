@@ -17,7 +17,6 @@ import {
   saveCreatedCharacters,
 } from "../src/character-roster";
 import { storageKeyForCharacter } from "../src/character-customization";
-import { characterVisualProfile } from "../src/character-visuals";
 
 function memory() {
   const values = new Map<string, string>();
@@ -115,19 +114,6 @@ test("roster parsing fails closed for corrupt schema, duplicate identity, and in
     storage.values.set(characterRosterStorageKey(), raw);
     assert.throws(() => loadCreatedCharacters(storage));
   }
-});
-
-test("sex affects presentation geometry while class changes palette and main-hand style", () => {
-  const femaleRanger = characterVisualProfile({ sex: "female", classId: "ranger" });
-  const maleRanger = characterVisualProfile({ sex: "male", classId: "ranger" });
-  assert.notEqual(femaleRanger.shoulderSpan, maleRanger.shoulderSpan);
-  assert.equal(femaleRanger.weapon, "bow");
-
-  const warden = characterVisualProfile({ sex: "female", classId: "warden" });
-  const arcanist = characterVisualProfile({ sex: "female", classId: "arcanist" });
-  assert.equal(warden.weapon, "sword");
-  assert.equal(arcanist.weapon, "staff");
-  assert.notEqual(warden.chestColor, arcanist.chestColor);
 });
 
 test("never reissues an identity whose legacy checkpoint or appearance save still exists", () => {
