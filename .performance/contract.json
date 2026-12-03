@@ -36,6 +36,16 @@
   ],
   "operations": [
     {
+      "id": "project-training-journal",
+      "description": "Publish a trainee's five-second damage window and eight most recent attacks.",
+      "dimensions": { "ticks": { "description": "ticks of continuous practice with a resolved attack each tick" } },
+      "scalePoints": [{ "ticks": 30 }, { "ticks": 300 }, { "ticks": 1800 }],
+      "metrics": [
+        { "name": "damage_buckets_read", "unit": "ticks", "signal": "operation-count", "budget": { "max": 300 } },
+        { "name": "attack_rows_copied", "unit": "records", "signal": "operation-count", "budget": { "max": 8 } }
+      ]
+    },
+    {
       "id": "project-one-viewer",
       "description": "Project one viewer's visible snapshot: candidate work follows its local neighbourhood, not the zone population.",
       "dimensions": {

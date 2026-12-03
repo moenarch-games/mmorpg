@@ -150,7 +150,8 @@ impl Journal {
                 .all(|(a, b)| a.0 < b.0)
     }
 
-    fn record(&mut self, attack: Attack) {
+    /// Append one resolved attack in simulation tick order.
+    pub fn record(&mut self, attack: Attack) {
         let v = &mut self.view;
         if matches!(attack.outcome, Outcome::Hit | Outcome::Critical) {
             v.total = v.total.saturating_add(u64::from(attack.damage));
@@ -180,15 +181,19 @@ impl Journal {
         v.log.push(attack);
     }
 
-    pub(crate) fn at(&self, now: u64) -> TrainingView {
+    /// The readout plus the number of tick buckets visited by this projection.
+    #[must_use]
+    pub fn project(&self, now: u64) -> (TrainingView, usize) {
         let mut view = self.view.clone();
-        view.rolling = self
-            .samples
-            .iter()
-            .rev()
-            .take_while(|(tick, _)| now.saturating_sub(*tick) < WINDOW)
-            .fold(0_u32, |sum, (_, damage)| sum.saturating_add(*damage));
-        view
+        let mut visited = 0;
+        for &(tick, damage) in self.samples.iter().rev() {
+            visited += 1;
+            if now.saturating_sub(tick) >= WINDOW {
+                break;
+            }
+            view.rolling = view.rolling.saturating_add(damage);
+        }
+        (view, visited)
     }
 }
 

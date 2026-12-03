@@ -427,7 +427,11 @@ impl ZoneSimulation {
                     if clashed.contains(&first) {
                         break;
                     }
-                    if clashed.contains(&second) || !self.players_are_hostile(first, second) {
+                    if clashed.contains(&second)
+                        || self.practising(first)
+                        || self.practising(second)
+                        || !self.players_are_hostile(first, second)
+                    {
                         continue;
                     }
                     if self.swing_reaches(first, second)? && self.swing_reaches(second, first)? {
@@ -440,7 +444,9 @@ impl ZoneSimulation {
         }
         if timed.clashes.parries {
             for &(player_id, _) in &active {
-                self.parry_projectiles(player_id, timed)?;
+                if !self.practising(player_id) {
+                    self.parry_projectiles(player_id, timed)?;
+                }
             }
         }
         for (player_id, tick) in active {
@@ -608,6 +614,9 @@ impl ZoneSimulation {
             .projectiles
             .values()
             .filter_map(|projectile| {
+                if matches!(projectile.owner, EntityRef::Player(id) if self.practising(id)) {
+                    return None;
+                }
                 let (radius, rules) = timed.interception(projectile)?;
                 let mut path = *projectile;
                 path.velocity = self.projectile_velocity(projectile);

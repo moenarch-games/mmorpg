@@ -96,7 +96,8 @@ pub(crate) const MAX_QUIET_TICK_BYTES: usize =
 // With every list full, a full event section and four 80-byte chat lines, the viewer and its
 // target always fit: 111 + 16 × 17 + 4 × 86 + summoned + traps + 2 × 29 ≤ 1,077 bytes.
 // Sheets (#544) take what that leaves and wait for a later tick when they do not fit.
-const _: () = assert!(MAX_PER_TICK_BYTES <= MAX_PLAYER_PROJECTION_BYTES);
+const _: () =
+    assert!(MAX_PER_TICK_BYTES + crate::training::VIEW_HEADER <= MAX_PLAYER_PROJECTION_BYTES);
 // A tick without events or chat carries the bag, loot, ability and boss loot sheets at their
 // largest at once; the party sheet and the quest, world and waystone sheets, bounded by the
 // budget alone, each fit such a tick by itself (#862, #882).

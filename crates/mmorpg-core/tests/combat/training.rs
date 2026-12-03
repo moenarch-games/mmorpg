@@ -22,7 +22,7 @@ fn ticks(zone: &mut ZoneSimulation, n: usize) {
     }
 }
 
-fn practice() -> ZoneSimulation {
+fn practice(classes: [u8; 2]) -> ZoneSimulation {
     let content = greyhaven_vale::content();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
     for player in [1, 2] {
@@ -32,7 +32,7 @@ fn practice() -> ZoneSimulation {
             &mut zone,
             player,
             ZoneCommand::ChooseClass {
-                class: if player == 1 { 2 } else { 0 },
+                class: classes[(player - 1) as usize],
                 sex: 0,
             },
         );
@@ -49,7 +49,7 @@ fn practice() -> ZoneSimulation {
 
 #[test]
 fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private_clocks() {
-    let mut zone = practice();
+    let mut zone = practice([2, 0]);
     let id = CharacterId::new("yard").unwrap();
     let record = zone.capture_character(1, id.clone()).unwrap();
     for (i, dummy) in DUMMIES.iter().enumerate() {
@@ -231,4 +231,134 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
             ..
         }
     )));
+}
+
+#[test]
+fn same_tick_delayed_pulse_basic_strike_and_other_caster_keep_their_own_attribution() {
+    let mut zone = practice([3, 2]);
+    let target = EntityRef::Creature(DUMMIES[1].id);
+    send(
+        &mut zone,
+        1,
+        ZoneCommand::UseAbility {
+            ability: ids::CORRUPTION.get(),
+            target: Some(target),
+            facing: Some(WEST),
+        },
+    );
+    ticks(&mut zone, 10);
+    send(
+        &mut zone,
+        1,
+        ZoneCommand::Swing {
+            facing: WEST,
+            aim: None,
+        },
+    );
+    // Recover at the tick before the already-fired spell's next pulse and the basic's contact.
+    let mut state = zone.snapshot().unwrap();
+    let unit = state
+        .creatures
+        .iter_mut()
+        .find(|c| c.creature_id == DUMMIES[1].id)
+        .unwrap();
+    let aura = unit
+        .abilities
+        .auras
+        .iter_mut()
+        .find(|a| a.ability == ids::CORRUPTION)
+        .unwrap();
+    let spec = mmorpg_core::ability_by_id(aura.ability)
+        .unwrap()
+        .aura()
+        .unwrap();
+    aura.remaining = spec.duration - spec.period + 1;
+    state.players[0]
+        .combat
+        .melee
+        .pending
+        .as_mut()
+        .unwrap()
+        .contact = 1;
+    let now = state.tick + 1;
+    let mut zone = ZoneSimulation::from_snapshot(state, zone.content().clone()).unwrap();
+    send(
+        &mut zone,
+        2,
+        ZoneCommand::UseAbility {
+            ability: ids::FROST_NOVA.get(),
+            target: None,
+            facing: Some(WEST),
+        },
+    );
+    let report = |id| {
+        zone.snapshot_for_player(id)
+            .unwrap()
+            .viewer
+            .training
+            .unwrap()
+            .log
+            .into_iter()
+            .filter(|a| a.tick == now)
+            .map(|a| a.ability)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(report(1), [ids::CORRUPTION.get(), 0]);
+    assert_eq!(report(2), [ids::FROST_NOVA.get(); 3]);
+}
+
+#[test]
+fn a_live_encounter_refuses_refills_and_practice_shots_do_not_survive_departure() {
+    let mut zone = practice([3, 0]);
+    let mut real = zone.snapshot().unwrap();
+    real.players[0].combat.combat_timer = 120;
+    let mut live = ZoneSimulation::from_snapshot(real, zone.content().clone()).unwrap();
+    send(&mut live, 1, ZoneCommand::Training(Control::RefillResource));
+    assert!(
+        live.snapshot_for_player(1)
+            .unwrap()
+            .events
+            .iter()
+            .any(|e| matches!(
+                e,
+                mmorpg_core::ZoneEvent::Error {
+                    code: mmorpg_core::ErrorCode::InCombat,
+                    ..
+                }
+            ))
+    );
+    send(
+        &mut zone,
+        1,
+        ZoneCommand::UseAbility {
+            ability: ids::CORRUPTION.get(),
+            target: None,
+            facing: Some(0),
+        },
+    );
+    let owner = EntityRef::Player(1);
+    assert!(
+        zone.snapshot()
+            .unwrap()
+            .projectiles
+            .iter()
+            .any(|shot| shot.owner == owner)
+    );
+    assert!(
+        !zone
+            .playerless_snapshot()
+            .unwrap()
+            .projectiles
+            .iter()
+            .any(|shot| shot.owner == owner)
+    );
+    zone.remove_player(1);
+    assert!(
+        !zone
+            .snapshot()
+            .unwrap()
+            .projectiles
+            .iter()
+            .any(|shot| shot.owner == owner)
+    );
 }

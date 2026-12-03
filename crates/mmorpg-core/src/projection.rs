@@ -456,7 +456,7 @@ impl ZoneSimulation {
                 tick: self.tick,
                 viewer: ViewerState {
                     training: if let Some(session) = &viewer.training {
-                        let mut view = session.journal.at(self.tick);
+                        let (mut view, _) = session.journal.project(self.tick);
                         view.strike = viewer.melee.pending.map(|pending| {
                             let profile = crate::melee::strike_profile_of(
                                 viewer,
