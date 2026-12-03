@@ -464,8 +464,8 @@
       },
       {
         "id": "native-client",
-        "paths": ["crates/mmorpg-client/**"],
-        "instructions": ["docs/NATIVE_CLIENT.md", "docs/PROTOCOL.md", "docs/adr/0001-native-client.md"],
+        "paths": ["crates/mmorpg-client/**", "crates/mmorpg-webgpu/**"],
+        "instructions": ["docs/NATIVE_CLIENT.md", "docs/PRESENTATION_WORKLOADS.md", "docs/PROTOCOL.md", "docs/adr/0001-native-client.md"],
         "conventionRefs": ["RUST-001", "RUST-002", "TEST-001"],
         "capabilities": ["test:unit"],
         "owners": ["moenarch-games/mmorpg"]

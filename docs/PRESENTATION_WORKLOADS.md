@@ -161,7 +161,9 @@ The #1381 benchmark found the native crowd (`outpost_frame_time`'s `crowd` view)
 | 32 | 100 (302) | 6,294 (36,997) | 133 (845) | 8,174 (9,777) |
 | 64 | 113 (336) | 7,435 (52,292) | 131 (845) | 9,730 (11,753) |
 
-The allocations left are mostly each skinned draw's id and resource-key strings, which #1090's interned keys replace. Frame time at 1920×1080 on the RTX 3060 Ti (`MMORPG_PROFILE_CROWD`, medians of three or four alternating runs started with the load under 3 and the GPU idle; advisory):
+#1090 gives each skinned draw a numeric figure and part key and reuses the baked mesh's key. Native and WebGPU use those same identities. The warm allocation counts at 8, 16, 32 and 64 players are 1,698, 3,128, 3,715 and 3,861. The figures still use one skeleton walk per palette.
+
+Frame time at 1920×1080 on the RTX 3060 Ti during #1421 (`MMORPG_PROFILE_CROWD`, medians of three or four alternating runs started with the load under 3 and the GPU idle, advisory):
 
 | Players | Frame p50 / p95 / p99 ms | `Presentation::frame` | Draw resolution | `prepare` | GPU |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -466,6 +468,8 @@ Cold single visits in Chromium on the RTX 3060 Ti, using the same production-bui
 The selected Warden asked for **19,418,875 bytes across 89 files** on both links. These are WebGPU’s original file sizes. The transfer row counts actual bytes served to the entire page, including its three.js character screen and reuse from the service worker. Other units still had 16 and 19 outstanding pieces of art at entry on the fast and throttled visits, respectively. All settled. The longest selected wardrobe decode slice measured 169 ms fast and 141 ms throttled. Long tasks for the static scene and upload remain visible in the whole-entry measurement.
 
 A sampled Chromium main-thread profile of immediate entry attributed 3.13 s inclusive to KTX2-to-PNG conversion on main and 1.11 s after the change. Resident dressing fell from 2.62 s to 0.51 s. Static textures still use the main thread. The WebGPU page now runs the same native conversion for requested character textures in a worker. It prepares the selected body, each garment mesh and each texture family in separate animation frames. Local warm-up reads the stored world and character into a disposable host and passes its player-scoped projection to the renderer. A separate picker run switched from the male Warden to a female Ranger while the Warden was still loading. The Ranger warm-up completed, then entered with 683 scene draws and zero page errors. The local-host projection test covers saved position, facing, class, hair and checkpoint tick. Online entry first learns the viewer’s authoritative location and gear when the host sends its projection.
+
+The #1090 importer consumes decoded RGBA8 from both direct KTX2 imports and the WebGPU worker. The worker transfers the base level for model textures, and material preparation builds their mip levels as before.
 
 ### Static WebGPU art by area and detail level (#1480)
 
