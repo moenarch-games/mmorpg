@@ -25,6 +25,7 @@ and horizontal positions matched. Delving Heights' adoption check confirmed the 
 and refinement bytes and all 2,029 exact-protected samples.
 
 The Eastwater Fen wolf meadow and its northern approach stay open at the foot of the backhill.
-The solo Ranger firing-line and Druid/Ranger co-op tests both pass on the final terrain.
+The map groups all three wolf posts in the Fen. The eastern shoulder rises gradually enough to
+walk. The solo Ranger firing-line and Druid/Ranger co-op tests pass on this ground.
 
 Shared conventions revision `d3f519264c4de4f086d19a1c704de47fba37c5a4`.

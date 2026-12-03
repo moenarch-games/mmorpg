@@ -191,7 +191,7 @@ def shape_landforms(H, X, Z, design, step):
         (west, north), (east, south) = clearing["bounds"]
         dx = np.maximum(np.maximum(west - X, X - east), 0)
         dz = np.maximum(np.maximum(north - Z, Z - south), 0)
-        weight = np.minimum(weight, smoothstep(0, 48, np.hypot(dx, dz)))
+        weight = np.minimum(weight, smoothstep(0, clearing.get("fade", 48), np.hypot(dx, dz)))
     return H + rise * weight
 
 

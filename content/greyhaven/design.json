@@ -110,7 +110,7 @@
       {"name": "Barrowdown backhill", "at": [688, 483], "radii": [164, 129], "rotation": 25, "rise": 28}
     ],
     "clearings": [
-      {"name": "Eastwater Fen wolf meadow and approach", "bounds": [[112, 52], [188, 146]]},
+      {"name": "Eastwater Fen wolf meadow and approach", "bounds": [[112, 52], [188, 146]], "fade": 76},
       {"name": "Southmeadow crossing and field", "bounds": [[48, 147], [137, 223]]},
       {"name": "West Hamlet and fields", "bounds": [[-203, 252], [-4, 407]]},
       {"name": "East Hamlet and fields", "bounds": [[36, 245], [195, 534]]},
