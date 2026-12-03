@@ -846,13 +846,11 @@ impl ZoneSimulation {
                 crate::creature::forget_departed(&mut creature.threat, &mut creature.cast, entity);
                 crate::creature::release_departed_loot(
                     &mut creature.tapped_by,
+                    &mut creature.claimed_at,
                     &mut creature.loot_party,
                     &mut creature.loot,
                     player_id,
                 );
-                if creature.tapped_by.is_none() {
-                    creature.claimed_at = None;
-                }
             },
         );
         for player in self.players.values_mut() {

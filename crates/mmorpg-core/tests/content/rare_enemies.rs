@@ -250,6 +250,7 @@ fn ironback_is_recorded_once_by_its_tapper_through_replay_recovery_and_a_saved_c
         };
         ironback.threat.clear();
         ironback.tapped_by = None;
+        ironback.claimed_at = None;
         ironback.loot = None;
         ironback.loot_party.clear();
     });

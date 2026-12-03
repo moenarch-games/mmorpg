@@ -537,6 +537,7 @@ impl CanonicalZoneSnapshot {
             );
             crate::creature::release_departed_loot(
                 &mut creature.tapped_by,
+                &mut creature.claimed_at,
                 &mut creature.loot_party,
                 &mut creature.loot,
                 player_id,

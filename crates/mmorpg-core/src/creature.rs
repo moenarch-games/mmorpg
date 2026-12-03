@@ -504,16 +504,18 @@ impl ZoneSimulation {
 
 /// A departing player's claim on a creature's corpse (Atlas 5.3.6): it leaves the sharing
 /// party, and a departed tapper hands the corpse to the party's first mate, or to nobody, with
-/// its quest item, which is nobody else's to claim. The one rule [`crate::ZoneSimulation`]
-/// and a playerless checkpoint apply.
+/// its quest item, which is nobody else's to claim. The encounter stamp belongs to the
+/// departed tapper. Both the live simulation and playerless checkpoints apply this rule.
 pub(crate) fn release_departed_loot(
     tapped_by: &mut Option<crate::PlayerId>,
+    claimed_at: &mut Option<u64>,
     loot_party: &mut Vec<crate::PlayerId>,
     loot: &mut Option<crate::LootRewards>,
     departed: crate::PlayerId,
 ) {
     loot_party.retain(|mate| *mate != departed);
     if *tapped_by == Some(departed) {
+        *claimed_at = None;
         if loot_party.is_empty() {
             *tapped_by = None;
             *loot = None;
