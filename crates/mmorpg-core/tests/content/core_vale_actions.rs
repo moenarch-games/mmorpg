@@ -44,6 +44,7 @@ impl World {
             donor.advance_tick().unwrap();
             let mut record = donor.capture_character(player, id(player)).unwrap();
             record.quests = QuestLog {
+                taught: Default::default(),
                 entries: Vec::new(),
                 completed: completed.iter().copied().collect(),
                 outcomes: Default::default(),

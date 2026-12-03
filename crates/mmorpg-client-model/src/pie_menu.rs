@@ -209,7 +209,7 @@ impl Wheel {
             if let Some(class) = class {
                 for (index, ability) in class_kit(class).into_iter().enumerate() {
                     let offensive = ability_by_id(AbilityId::new(ability)).is_some_and(|ability| {
-                        viewer.level >= ability.level
+                        crate::hud::usable(ability, viewer)
                             && matches!(
                                 ability.range,
                                 mmorpg_core::AbilityRange::Melee

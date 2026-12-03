@@ -373,7 +373,7 @@ describe("WASM local zone host", () => {
     expect(projection.viewer).toEqual({
       copper: 0, health: 50, maxHealth: 50, experience: 0, experienceToNextLevel: 100, level: 1, dead: false, inCombat: false, weaponDrawn: false, target: null,
       classChoice: { classId: "arcanist", sex: "female" }, resource: { kind: "mana", value: 110, max: 110 }, cast: null, globalCooldown: 0, globalCooldownTotal: 0, damage: { min: 3, max: 6 },
-      guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], training: null,
+      guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], training: null, trainerAccess: [0, 0],
     });
     expect(() => zone.submit(player, 1, Uint8Array.of(1, 1, 0, 0, 0, 0))).toThrow();
     expect(zone.submit(player, 1, encodeCommand({ kind: "jump" }))).toBe(true);
@@ -618,7 +618,7 @@ describe("WASM local zone combat intents", () => {
       "Timber Wolf", "Young Boar", "Grain Rat", "Field Marauder", "Mirefin Lurker", "Redbrand Bandit", "Garrick Redbrand",
       "Redbrand Crossbowman", "Crate", "Barrel", "Blasting Powder Barrel", "Fence", "Hill Ogre", "Heavy Crate", "Redbrand Brute", "Loose Boulder",
       "Brown Bear", "Cave Spider", "Marsh Lurker", "Old Scarback", "Forest Lynx", "Marsh Adder", "Cave Bat", "River Crayfish", "Southwood Stag", "Redbrand Courier", "Shrine Warden", "Grave Robber", "Redbrand Packbearer", "Millbrook Badger", "Highland Ram", "Bog Toad", "Old Tarnjaw", "Ironback", "Redbrand Deserter",
-      "Small Practice Dummy", "Tall Practice Dummy", "Armored Practice Dummy", "Captain Ulric Thorn",
+      "Small Practice Dummy", "Tall Practice Dummy", "Armored Practice Dummy", "Courtyard Sparring Partner", "Redbrand Horn Scout", "Roadside Raider", "Captain Ulric Thorn",
     ]);
     expect(catalog.creatureTemplates.get(11)?.prop).toBe("explosive_barrel");
     expect(catalog.creatureTemplates.get(13)?.family).toBe("ogre");
@@ -662,14 +662,14 @@ describe("WASM local zone combat intents", () => {
   });
 
   test("a directed Heroic Strike reaches the zone, which validates it like the slot's ability", async () => {
-    for (const [classId, code] of [["warden", "not-enough-resource"], ["ranger", "not-learned"]] as const) {
+    for (const classId of ["warden", "ranger"] as const) {
       const { source } = createLocalWorld(wasm, testCharacters());
       await source.join({ id: "local-1", classId, sex: "male" });
       run(source, 1);
-      // A fresh Warden has no Rage yet; the zone, not the client, refuses the swing.
+      // Neither a new recruit awaiting the first lesson nor a Ranger knows Heroic Strike.
       source.sendCommand({ kind: "directed-strike", ability: 1, facing: 0, aim: { side: "left", height: "high" } });
       run(source, 1);
-      expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code, target: null }]);
+      expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "not-learned", target: null }]);
     }
   });
 

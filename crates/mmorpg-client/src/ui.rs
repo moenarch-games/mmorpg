@@ -1036,7 +1036,13 @@ impl GameUi {
                                         );
                                         let name = definition.map_or("?", |ability| ability.name);
                                         let locked = !slot.learned;
-                                        let label = if locked {
+                                        let lesson =
+                                            slot.lesson.and_then(|id| frame.content.quest(id));
+                                        let label = if slot.exercise {
+                                            format!("{key}\n{name}\nPractice")
+                                        } else if locked && lesson.is_some() {
+                                            format!("{key}\n{name}\nTrainer")
+                                        } else if locked {
                                             format!("{key}\n{name}\nLv {}", slot.unlock_level)
                                         } else {
                                             format!("{key}\n{name}")
@@ -1091,7 +1097,18 @@ impl GameUi {
                                         if response.clicked() {
                                             intents.push(UiIntent::AbilitySlot(index as u8 + 1));
                                         }
-                                        response.on_hover_text(if locked {
+                                        response.on_hover_text(if let Some(quest) = lesson {
+                                            let trainer = frame
+                                                .content
+                                                .npc(quest.giver)
+                                                .map_or("the trainer", |npc| npc.name.as_str());
+                                            let verb =
+                                                if slot.exercise { "Practice" } else { "Learn" };
+                                            format!(
+                                                "{verb} {} with {trainer} (level {})",
+                                                quest.name, slot.unlock_level
+                                            )
+                                        } else if locked {
                                             format!(
                                                 "{name} · unlocks at level {}",
                                                 slot.unlock_level

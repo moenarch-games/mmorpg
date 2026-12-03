@@ -310,6 +310,8 @@ fn quest_hints(content: &ZoneContent, sheet: &QuestSheet, areas: &[MapArea]) -> 
                             .map(Area::id)
                     }),
                 // The site the defence's NPC keeps, or the aid quest's ender keeps (#1019).
+                QuestObjective::Drill { drill } => content.npc(drill.steward())
+                    .and_then(|npc| content.areas().area_at(npc.position[0],npc.position[1])).map(Area::id),
                 QuestObjective::Defend { npc } => {
                     content.raid_of_steward(npc).and_then(|(_, site)| {
                         let [x, z] = site.centre();

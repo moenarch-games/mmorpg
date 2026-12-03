@@ -6,6 +6,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod apprenticeship;
 mod barrowdown;
 mod bog_toad;
 mod carry_delivery;

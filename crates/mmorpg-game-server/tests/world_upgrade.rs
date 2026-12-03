@@ -15,7 +15,8 @@ use mmorpg_game_server::{
 };
 
 /// Every earlier layout's fixture (`mmorpg_protocol::PREVIOUS_LAYOUTS`), newest first.
-const FIXTURES: [&str; 5] = [
+const FIXTURES: [&str; 6] = [
+    "greyhaven-c76b3f",
     "greyhaven-fe4dd1",
     "greyhaven-11bed9",
     "greyhaven-9f142a",
@@ -23,7 +24,7 @@ const FIXTURES: [&str; 5] = [
     "greyhaven-365e56",
 ];
 /// The oldest, which the content-carry and diagnosis cases read.
-const FIXTURE: &str = FIXTURES[4];
+const FIXTURE: &str = FIXTURES[5];
 const CREATURE: CreatureId = CreatureId::new(220);
 const WORLD_SEED: u64 = 0x1357_0000_0000_5eed;
 
@@ -83,6 +84,30 @@ fn baseline(image: &RecoveryImage) -> Vec<u8> {
         panic!("a stopped world's checkpoint is one baseline");
     };
     baseline.snapshot.payload.clone()
+}
+
+#[test]
+fn the_previous_release_wardens_record_keeps_eligible_techniques_without_completing_lessons() {
+    use mmorpg_characters::{decode_entry, encode_entry};
+    use mmorpg_core::{CharacterId, QuestId, ability::ids};
+    let rows = std::fs::read_to_string(fixture(FIXTURES[0]).join("database.sql")).unwrap();
+    let row: serde_json::Value = rows
+        .lines()
+        .find_map(|line| line.strip_prefix("mmorpg_characters.entries\t"))
+        .map(|json| serde_json::from_str(json).unwrap())
+        .unwrap();
+    let id = CharacterId::new(row["character_id"].as_str().unwrap()).unwrap();
+    let entry = decode_entry(&id, &hex(row["entry"].as_str().unwrap())).unwrap();
+    let quests = &entry.record.as_ref().unwrap().quests;
+    assert_eq!(
+        quests.taught,
+        [ids::HEROIC_STRIKE, ids::SHIELD_BASH, ids::CHARGE].into()
+    );
+    assert_eq!(quests.completed, [QuestId::new(1), QuestId::new(3)].into());
+    assert_eq!(
+        decode_entry(&id, &encode_entry(&entry).unwrap()).unwrap(),
+        entry
+    );
 }
 
 #[test]

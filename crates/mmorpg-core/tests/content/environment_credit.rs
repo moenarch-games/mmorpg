@@ -49,6 +49,7 @@ fn with_quest(zone: ZoneSimulation) -> ZoneSimulation {
     let mut state = zone.snapshot().unwrap();
     for player in &mut state.players {
         player.quests = QuestLog {
+            taught: Default::default(),
             entries: vec![QuestEntry {
                 quest: QUEST,
                 progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],

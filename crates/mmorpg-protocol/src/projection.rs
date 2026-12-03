@@ -82,7 +82,8 @@ pub const MAX_WIRE_ENTITIES: usize =
 const MAX_EVENT_SECTION_BYTES: usize = MAX_EVENTS_PER_PLAYER * EVENT_RECORD_BYTES;
 const MAX_CHAT_SECTION_BYTES: usize = MAX_CHAT_PER_TICK * crate::chat::MAX_CHAT_RECORD_BYTES;
 /// Every per-tick section at its largest, with the viewer and its target.
-const MAX_PER_TICK_BYTES: usize = PLAYER_SNAPSHOT_FIXED_BYTES
+const MAX_PER_TICK_BYTES: usize = 2
+    + PLAYER_SNAPSHOT_FIXED_BYTES
     + MAX_EVENT_SECTION_BYTES
     + MAX_CHAT_SECTION_BYTES
     + mmorpg_core::MAX_VISIBLE_SUMMONED * SUMMONED_RECORD_BYTES
@@ -226,7 +227,11 @@ fn pack(
         viewer.dead,
         viewer.in_combat,
         viewer.training.is_some(),
+        viewer.trainer_access != [0, 0],
     ]));
+    if viewer.trainer_access != [0, 0] {
+        payload.extend_from_slice(&viewer.trainer_access);
+    }
     encode_entity_ref(&mut payload, viewer.target);
     // Class appearances fit seven bits. The high bit carries the distinct
     // drawn/sheathed choice without growing the projection datagram (#802).
@@ -553,7 +558,18 @@ fn decode_projection(
     let experience = u32::from_be_bytes(take(payload, &mut offset)?);
     let experience_to_next_level = u32::from_be_bytes(take(payload, &mut offset)?);
     let copper = u32::from_be_bytes(take(payload, &mut offset)?);
-    let [dead, in_combat, has_training] = read_flags(read_u8(payload, &mut offset)?)?;
+    let [dead, in_combat, has_training, has_trainer] = read_flags(read_u8(payload, &mut offset)?)?;
+    let trainer_access = if has_trainer {
+        take(payload, &mut offset)?
+    } else {
+        [0, 0]
+    };
+    let [locked, exercise] = trainer_access;
+    if locked & exercise != 0
+        || (locked | exercise) >> mmorpg_core::apprenticeship::TECHNIQUES.len() != 0
+    {
+        return Err(ProtocolError::new("invalid trainer access masks"));
+    }
     let target = decode_entity_ref(payload, &mut offset)?;
     if !(1..=10).contains(&level)
         || (level == 10 && (experience != 0 || experience_to_next_level != 0))
@@ -837,6 +853,7 @@ fn decode_projection(
         zone_id,
         tick,
         viewer: ViewerState {
+            trainer_access,
             training,
             experience,
             experience_to_next_level,
@@ -1247,6 +1264,7 @@ pub(crate) mod tests {
             zone_id: ZoneId::new(42),
             tick: 99,
             viewer: ViewerState {
+                trainer_access: Default::default(),
                 training: None,
                 copper: 42,
                 experience: 37,
@@ -1508,6 +1526,8 @@ pub(crate) mod tests {
     /// NPC 1 and grey `?` over NPC 2: 4 + 1 + 4 + 1 + 2 × 3 bytes.
     fn quest_sheet() -> mmorpg_core::QuestSheet {
         mmorpg_core::QuestSheet {
+            class: Default::default(),
+            level: Default::default(),
             completed: [mmorpg_core::QuestId::new(1)].into(),
             entries: vec![mmorpg_core::QuestEntry {
                 quest: mmorpg_core::QuestId::new(2),
@@ -1529,6 +1549,8 @@ pub(crate) mod tests {
     /// Twenty-two turned-in quests, ten active ones with full progress bytes and eight markers.
     fn full_quest_sheet() -> mmorpg_core::QuestSheet {
         mmorpg_core::QuestSheet {
+            class: Default::default(),
+            level: Default::default(),
             completed: (11..=32).map(mmorpg_core::QuestId::new).collect(),
             entries: (1..=10)
                 .map(|quest| mmorpg_core::QuestEntry {
@@ -1672,7 +1694,7 @@ pub(crate) mod tests {
     const STATS: usize = EQUIPMENT + EQUIPMENT_RECORD_BYTES;
     const QUESTS: usize = STATS + 8;
     /// The fixture's quest sheet: one turned-in quest, one entry and two markers.
-    const QUEST_BYTES: usize = 2 + 4 + 1 + crate::quest::QUEST_ENTRY_BYTES + 2 + 2 * 5;
+    const QUEST_BYTES: usize = 1 + 2 + 4 + 1 + crate::quest::QUEST_ENTRY_BYTES + 2 + 2 * 5;
     /// The loot sheet: no corpse sheet.
     const LOOT: usize = QUESTS + QUEST_BYTES;
     /// The ability sheet: its target, then the cooldown, aura and target aura lists.
@@ -1753,7 +1775,7 @@ pub(crate) mod tests {
         assert_eq!(
             encoded[QUESTS..LOOT],
             [
-                0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 2, 0, 0, 0, 1, 1, 0, 0, 0, 2, 2
+                0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 2, 0, 0, 0, 1, 1, 0, 0, 0, 2, 2
             ],
             "the quest sheet follows the bag sheet"
         );
@@ -2083,11 +2105,11 @@ pub(crate) mod tests {
                 1,
                 "malformed event record",
             ),
-            (QUESTS + 5, 0, "quest id is out of range"),
-            (QUESTS + 6, 11, "quest log exceeds its capacity"),
-            (QUESTS + 10, 1, "an active quest is also turned in"),
-            (QUESTS + 20, 4, "unknown quest marker"),
-            (QUESTS + 24, 1, "quest markers are not ordered"),
+            (QUESTS + 6, 0, "quest id is out of range"),
+            (QUESTS + 7, 11, "quest log exceeds its capacity"),
+            (QUESTS + 11, 1, "an active quest is also turned in"),
+            (QUESTS + 21, 4, "unknown quest marker"),
+            (QUESTS + 25, 1, "quest markers are not ordered"),
             (FIRST_ENTITY, 0, "unknown entity kind"),
             (FIRST_ENTITY, 5, "unknown entity kind"),
             (wolf_record + 27, 101, "health percent exceeds 100"),
@@ -2607,6 +2629,7 @@ pub(crate) mod tests {
             zone_id: ZoneId::new(u32::MAX),
             tick: u64::MAX,
             viewer: ViewerState {
+                trainer_access: Default::default(),
                 training: None,
                 copper: 0,
                 health: u32::MAX,

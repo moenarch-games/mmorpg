@@ -35,6 +35,8 @@ The runners own no rules. They drive the existing authorities and compare what t
 ## Bot scenarios
 
 A bot scenario advances one zone hosted with the shared Greyhaven Vale content, including its creatures and NPCs; bots spawn on the hub plaza (slot 0 at (−1550, 1250), then 100 units apart along +X). Ticks are stepped explicitly with `MatchRuntime::advance_tick`. Each bot's snapshot bytes come from `MatchRuntime::snapshot_for` and are decoded with `mmorpg_protocol::decode_snapshot`; a snapshot for another zone, tick or viewer is an error. Reconnect tokens are deterministic per bot.
+A bot with `returning_class` joins with a level-one character record holding the techniques its class knew before trainer lessons. The class-abilities scenario uses this for its Warden and admits the record through the zone host.
+
 
 ```toml
 name = "two-bots-move"      # [A-Za-z0-9_-]

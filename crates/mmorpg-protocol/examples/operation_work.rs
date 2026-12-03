@@ -146,6 +146,7 @@ struct Publication {
     records: Vec<usize>,
     /// Looks each viewer's projection listed (#1371), in viewer order.
     looks: Vec<usize>,
+    techniques_checked: Vec<usize>,
     zone_views_built: usize,
     sheets_built: usize,
 }
@@ -164,6 +165,7 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
         let mut publication = Publication {
             records: Vec::with_capacity(viewers.len()),
             looks: Vec::with_capacity(viewers.len()),
+            techniques_checked: Vec::with_capacity(viewers.len()),
             zone_views_built: 0,
             sheets_built: 0,
         };
@@ -182,6 +184,9 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
             publication
                 .records
                 .push(projection.work.entity_records_built);
+            publication
+                .techniques_checked
+                .push(projection.work.techniques_checked);
             publication.looks.push(projection.work.looks_listed);
             publication.sheets_built += projection.work.sheets_built;
         }
@@ -230,6 +235,7 @@ fn project_one_viewer(population: usize, local: usize) -> Result<String> {
             ("zone_views_built", published.zone_views_built),
             ("sheets_built", published.sheets_built),
             ("looks_listed", published.looks[0]),
+            ("techniques_checked", published.techniques_checked[0]),
         ],
     ))
 }

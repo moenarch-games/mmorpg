@@ -4124,6 +4124,7 @@ impl ZoneContent {
                         hash.u32(template.get());
                         hash.u8(count);
                     }
+                    crate::QuestObjective::Drill { drill } => hash.u8(drill as u8),
                     crate::QuestObjective::Lead { npc, spot } => {
                         hash.u32(npc.get());
                         hash.u32(spot.get());

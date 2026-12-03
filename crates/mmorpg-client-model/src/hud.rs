@@ -71,6 +71,8 @@ pub struct SlotState {
     pub learned: bool,
     /// Level at which the class learns the ability.
     pub unlock_level: u8,
+    pub lesson: Option<mmorpg_core::QuestId>,
+    pub exercise: bool,
     /// The class resource is below the cost.
     pub resource_short: bool,
     /// The target is known and farther than the ability reaches.
@@ -192,6 +194,14 @@ pub fn slot_cooldown(
     }
 }
 
+/// Whether the zone has unlocked this slot or lent it for its current exercise.
+#[must_use]
+pub fn usable(ability: &Ability, viewer: &ViewerState) -> bool {
+    viewer.level >= ability.level
+        && mmorpg_core::apprenticeship::trainer(ability.id)
+            .is_none_or(|(bit, _)| viewer.trainer_access[0] & bit == 0)
+}
+
 /// What the slot holding `ability` shows; `distance` is [`target_distance`].
 #[must_use]
 pub fn slot_state(
@@ -206,9 +216,13 @@ pub fn slot_state(
         AbilityRange::Friendly(_) => None,
         range => range.reach(),
     };
+    let lesson = mmorpg_core::apprenticeship::trainer(ability.id)
+        .filter(|(bit, _)| (viewer.trainer_access[0] | viewer.trainer_access[1]) & bit != 0);
     SlotState {
         ability: ability.id.get(),
-        learned: viewer.level >= ability.level,
+        learned: usable(ability, viewer),
+        lesson: lesson.map(|(_, quest)| quest),
+        exercise: lesson.is_some_and(|(bit, _)| viewer.trainer_access[1] & bit != 0),
         unlock_level: ability.level,
         resource_short: viewer
             .resource

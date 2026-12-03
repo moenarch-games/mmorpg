@@ -217,7 +217,7 @@ impl Error for LootTableError {}
 /// River Crayfish (#996); the Southwood Stag (#997); the Shrine Warden (#1019); the Millbrook
 /// Badger (#998); the Highland Ram (#999); the Bog Toad (#1000); Old Tarnjaw (#1019); the rares
 /// Ironback and the Redbrand Deserter (#1388).
-static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 29]> = LazyLock::new(|| {
+static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 32]> = LazyLock::new(|| {
     use crate::greyhaven_vale::units::templates::*;
     let fur = |weight, quantity| LootOutcome::Item {
         weight,
@@ -239,6 +239,9 @@ static CATALOG: LazyLock<[(CreatureTemplateId, LootTable); 29]> = LazyLock::new(
     let table =
         |money, outcomes| LootTable::new(money, outcomes).expect("starter loot content is valid");
     [
+        (YARD_PARTNER, table([0, 0], &[nothing(1)])),
+        (HORN_SCOUT, table([0, 0], &[nothing(1)])),
+        (PATROL_RAIDER, table([0, 0], &[nothing(1)])),
         (TIMBER_WOLF, table([0, 2], &[fur(3, [1, 2]), nothing(1)])),
         (YOUNG_BOAR, table([0, 3], &[fur(1, [1, 1]), nothing(1)])),
         (GRAIN_RAT, table([0, 1], &[fur(1, [1, 1]), nothing(3)])),

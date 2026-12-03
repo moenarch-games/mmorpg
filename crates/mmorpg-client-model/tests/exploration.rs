@@ -57,6 +57,8 @@ fn discoveries_and_quest_hints_follow_the_received_sheets() {
         progress: Default::default(),
     };
     let sheet = |entry: QuestEntry| QuestSheet {
+        class: Default::default(),
+        level: Default::default(),
         completed: BTreeSet::new(),
         entries: vec![entry],
         markers: Vec::new(),
@@ -117,6 +119,8 @@ fn a_hidden_find_reads_its_directions_and_marks_nothing_on_the_map() {
 
     let content = greyhaven_vale::content();
     let sheet = |quest: u32, progress: [u8; 3]| QuestSheet {
+        class: Default::default(),
+        level: Default::default(),
         completed: BTreeSet::new(),
         entries: vec![QuestEntry {
             quest: QuestId::new(quest),
@@ -208,6 +212,8 @@ fn points_of_interest_follow_discovery_and_the_quest_sheet() {
     let all: BTreeSet<_> = content.discoveries().iter().copied().collect();
     let marshal = content.npcs()[0].id;
     let sheet = QuestSheet {
+        class: Default::default(),
+        level: Default::default(),
         completed: BTreeSet::new(),
         entries: Vec::new(),
         markers: vec![NpcMarker {
