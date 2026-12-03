@@ -498,6 +498,19 @@ Two of those were this repository's and cheap, and are gone from the profile aft
 
 What remains is render-engine's (`prepare`, and the buffer and bind-group calls that repeat the previous draw's) and the presentation's posing of units and ambient animals; neither is a small change.
 
+### Render-engine instance uploads on WebGPU (#1482)
+
+MMORPG adopts render-engine [#222](https://github.com/moritzbrantner/render-engine/pull/222), which reuses viewport culling storage and combines adjacent dirty retained rows and listed instances in an upload. Sparse edits still leave wide clean gaps on the GPU. The prior engine already reused consecutive material and mesh bindings.
+
+The browser comparison kept the game at `0384caab` and changed the engine from `21ea9cc0` to the tree merged as `c2b5d475`. Chromium used the RTX 3060 Ti at 1280 × 720. Instance-buffer writes were counted over 240 frames with the zone projection held. The CPU profile columns are separate eight-second visits in live play, inclusive main-thread milliseconds per frame.
+
+| View | Instance-buffer writes / frame | Module ms / frame | Prepare ms / frame | Encode ms / frame |
+| --- | ---: | ---: | ---: | ---: |
+| Outpost | 5 → 4 | 5.446 → 5.174 | 1.597 → 1.569 | 0.930 → 0.850 |
+| Hub | 26 → 23 | 5.645 → 5.711 | 1.741 → 1.786 | 0.813 → 0.790 |
+
+Draw and bind counts varied by less than one call per frame in the live visits. The live hub also varied in upload count, so the held projection is the comparison for instance writes. Paired live screenshots differed on average by less than 0.3 of 255 per color channel, and the engine's retained image-parity tests passed. Native `scale_frame` on the same GPU had median wall time 1.092 → 1.090 ms and median GPU time 1.58 ms in both builds, across three trials each. These single browser runs do not establish a general CPU time improvement.
+
 ## WebGPU character screen (#1484)
 
 On the RTX 3060 Ti in Chromium with Vulkan, a fresh 1280 × 720 browser context visited the production bundle at `?debug&renderer=webgpu` with service workers blocked. The comparison used the default Warden at the first poll where Enter World was enabled, the stage reported its model and outfit ready, and the selected look had finished loading. The local HTTP server counted completed art responses. Code is the encoded response size of completed JavaScript and WASM resources in the page resource-timing buffer (raised to 10,000 entries). Decimal MB, one cold visit per build.
