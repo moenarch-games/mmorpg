@@ -104,7 +104,7 @@
       {"name": "Crown foothill", "at": [-515, -303], "radii": [132, 117], "rotation": -32, "rise": 29},
       {"name": "Southmeadow shoulder", "at": [-223, 215], "radii": [145, 127], "rotation": 23, "rise": 33},
       {"name": "Southwood shoulder", "at": [-329, 398], "radii": [147, 168], "rotation": 21, "rise": 38},
-      {"name": "Millbrook backhill", "at": [213, 115], "radii": [129, 88], "rotation": 23, "rise": 24},
+      {"name": "Millbrook backhill", "at": [215, 132], "radii": [130, 94], "rotation": 23, "rise": 21},
       {"name": "Greywater east shoulder", "at": [309, 282], "radii": [137, 161], "rotation": -26, "rise": 42},
       {"name": "Downs north hill", "at": [388, 438], "radii": [135, 144], "rotation": -30, "rise": 32},
       {"name": "Barrowdown backhill", "at": [688, 483], "radii": [164, 129], "rotation": 25, "rise": 28}
@@ -115,7 +115,7 @@
       {"name": "East Hamlet and fields", "bounds": [[36, 245], [195, 534]]},
       {"name": "Farmland tower", "bounds": [[-23, 410], [43, 474]]},
       {"name": "South Hamlet and fields", "bounds": [[-181, 499], [114, 603]]},
-      {"name": "Barrowdown, Ring and lookout", "bounds": [[418, 555], [672, 722]]},
+      {"name": "Barrowdown, Ring and lookout", "bounds": [[418, 543], [688, 722]]},
       {"name": "Southwood camps", "bounds": [[-552, 291], [-444, 576]]}
     ]
   },
