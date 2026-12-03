@@ -117,11 +117,11 @@ pub const SETTLEMENT_PROPS: [Prop; 61] = [
     prop("forge", [2_700, -250], 0),
     on("shop-sign-smith", [2_550, 800], 0, SIGN),
     prop("hide-frame", [-3_070, 3_050], 1),
-    prop("hide-frame", [-3_110, 2_860], 1),
+    prop("hide-frame", [-3_110, 2_810], 1),
     // The tailor's and the baker's signs over the square, and the tailor's loom by her door.
     on("shop-sign-tailor", [-900, 3_500], 2, SIGN - 30),
     on("shop-sign-baker", [1_000, 3_500], 2, SIGN - 10),
-    prop("loom", [-620, 3_850], 2),
+    prop("loom", [-545, 3_850], 2),
     // Banners by the south gate.
     prop("banner-village", [-285, 5_500], 0),
     prop("pennant-village", [450, 5_400], 0),

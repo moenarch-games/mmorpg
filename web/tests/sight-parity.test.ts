@@ -30,7 +30,7 @@ function runNativeSessions(): { sight: string; physical: Map<string, string> } {
     const result = spawnSync("cargo", ["test", "--locked", "-p", "mmorpg-wasm", "--test", "sight_parity"], {
       cwd: repository,
       env: { ...process.env, MMORPG_SIGHT_DIGEST_OUT: sight, MMORPG_PHYSICAL_DIGESTS_OUT: physical },
-      stdio: ["ignore", "ignore", "inherit"],
+      stdio: ["ignore", "inherit", "inherit"],
       timeout: 20 * 60 * 1000,
     });
     if (result.error || result.status !== 0) {
@@ -46,10 +46,16 @@ function runNativeSessions(): { sight: string; physical: Map<string, string> } {
   }
 }
 
-// The arcanist turns toward the crates before each Firebolt: missiles fly where it faces (#517).
-const MOVES = new Map<number, [number, number]>([[0, [1, 24_576]], [160, [0, 13_937]], [290, [1, 24_576]], [340, [0, 11_649]]]);
-const TARGETS = new Map<number, number>([[4, 901], [342, 900]]);
-const INN_CAST = 344;
+// Walk through the plaza around the lower market, then cast from open ground and from behind the inn.
+const MOVES = new Map<number, [number, number]>([
+  [0, [1, 16_384]],
+  [100, [1, 24_576]],
+  [160, [0, 15_500]],
+  [290, [1, 28_672]],
+  [355, [0, 12_300]],
+]);
+const TARGETS = new Map<number, number>([[4, 900], [357, 901]]);
+const INN_CAST = 359;
 const CASTS = [162, INN_CAST];
 const FIREBOLT = 9;
 const TICKS = 520;

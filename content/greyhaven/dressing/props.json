@@ -2,7 +2,7 @@
   "version": 1,
   "area": "greyhaven-props",
   "placements": [
-    {"id":"prop-108-standing-stone","asset":"settlement.props.standing-stone","position":[-550,-19,3050],"yaw":0,"scale":[490,1041,490],"collider":108},
+    {"id":"prop-108-standing-stone","asset":"settlement.props.standing-stone","position":[-550,-20,3050],"yaw":0,"scale":[490,1041,490],"collider":108},
     {"id":"prop-210-fence-0","asset":"settlement.props.fence","position":[5100,864,5600],"yaw":0,"scale":[1000,1000,1000],"collider":210},
     {"id":"prop-210-fence-1","asset":"settlement.props.fence","position":[5300,969,5600],"yaw":0,"scale":[1000,1000,1000],"collider":210},
     {"id":"prop-210-fence-2","asset":"settlement.props.fence","position":[5500,1035,5600],"yaw":0,"scale":[1000,1000,1000],"collider":210},
