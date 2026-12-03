@@ -555,6 +555,19 @@ Cold 1280 × 720 Outpost visits in Chromium with Vulkan used the same local prod
 | Navigation to Enter World enabled | 26.5 s | 25.9 s | 24.7 s |
 | Navigation to the first world frame | 36.1 s | 35.7 s | 34.3 s |
 
+### WebGPU character screen before the simulation
+
+The page uses the WebGPU module's character bindings for the roster, stored looks and creator. It starts the simulation and wire module download once the figure has shown, with the existing timeout for a figure that never loads. The Chromium graphics smoke holds the simulation response while it rotates the character, randomizes a new look and undoes the edit.
+
+One cold visit per build used the same Outpost, Chromium and 20 Mbit/s uncompressed server setup as above. The baseline was `afd301ca`.
+
+| Measurement | Before | With WebGPU picker bindings |
+| --- | ---: | ---: |
+| Main Wasm requested before the figure | 29.97 MB | 14.58 MB |
+| Navigation to visible character | 21.8 s | 15.3 s |
+| Navigation to Enter World enabled | 24.7 s | 24.7 s |
+| Navigation to the first world frame | 33.8 s | 34.4 s |
+
 ## WebGPU unit and animal poses (#1483)
 
 The page tests imported figures and animals against the camera's side planes with padding for the body and its gear. Within 18 m it samples changing poses every frame, from 18 to 45 m at 20 Hz, and beyond 45 m at 8 Hz. Held draws follow the current world transform. A settled ordinary idle can hold its sample while its clock advances. Chores, grazing, gestures and blends keep their animation. A figure returning to view samples the current clip immediately. Posed picking geometry, labels and channel hands use the same sample as the body.

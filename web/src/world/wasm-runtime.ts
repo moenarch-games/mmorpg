@@ -11,7 +11,6 @@ import type { ActionGraph, LabOptions, LabSetup } from "./action-lab";
 import type { EntryPreview } from "./entry-prebuild";
 import type { ConfigCheck, LabComparison, LabConfig, LabNetwork, LabRun, LabScenario } from "./lab-experiment";
 import type { ZoneWorld } from "./world-source";
-import type { PhysiqueModel } from "../physique";
 
 /** The derived-cache name of the presented scenery's terrain grids. */
 const TERRAIN_GRIDS = "terrain-grids";
@@ -31,14 +30,12 @@ function contentSeed(bytes: Uint8Array | null): Int32Array | null {
 
 /**
  * Fetches and instantiates the generated `mmorpg-wasm` module, then builds the
- * local world over this browser's character storage. `wasmReady` runs as soon as the module is
- * usable, before the world build, so the player figure can start downloading (#855). The world build on the page waits
+ * local world over this browser's character storage. The world build on the page waits
  * for `figureFirst` (#1331, owner decision: the selected character loads and shows before any of the world does); the
- * worker that derives the scenery starts at once, off the page's thread, and fetches nothing.
+ * scenery worker starts as soon as the world module is ready and fetches nothing itself.
  */
 export async function loadLocalWorld(
   characters: LocalCharacters,
-  wasmReady: () => void,
   figureFirst: Promise<unknown>,
   seedRenderer: (nature: Uint8Array, content: Int32Array | null) => void,
 ): Promise<LocalWorld> {
@@ -55,7 +52,6 @@ export async function loadLocalWorld(
   });
   const module = await loadWasm();
   markStartup("wasm-ready");
-  wasmReady();
   // A worker derives the scenery export and the static scene meanwhile (#855); this instance seeds the scene and decodes
   // the export's parts as the worker read them (#1085).
   const derived = deriveWorld(module);
@@ -263,11 +259,6 @@ export const labExperiments: LabExperiments = {
   },
 };
 
-/** The area id of a stored local character's committed location, or null (#240). */
-export function committedArea(characters: LocalCharacters, characterId: string): number | null {
-  return generated.committedArea(characters.entries, characterId) ?? null;
-}
-
 /**
  * Where and when a local character's next entry is expected to start (#855): its feet in core units, its facing in
  * radians and the zone tick of its first projection, from its committed record and the browser's saved world. The
@@ -281,139 +272,6 @@ export function entryPreview(characters: LocalCharacters, characterId: string): 
 /** The first player-scoped view of a read-only copy of the selected character's local world. */
 export function entryProjection(characters: LocalCharacters, id: string, classId: number, sex: number, look?: Uint8Array, physique?: Uint16Array): Uint8Array {
   return generated.entryProjection(characters.entries, id, classId, sex, characters.loadWorld(), look, physique);
-}
-
-/** The committed level of a stored local character, or null if it was never played. */
-export function committedLevel(characters: LocalCharacters, characterId: string): number | null {
-  return generated.committedLevel(characters.entries, characterId) ?? null;
-}
-
-/** `mmorpg-core`'s physique layout (#634, #1370): the values and which are cosmetic; call after the module loaded. */
-export function physiqueModel(): PhysiqueModel {
-  return JSON.parse(generated.physiqueModel()) as PhysiqueModel;
-}
-
-/** The committed physique of a stored local character, or null if it was never played. */
-export function committedPhysique(characters: LocalCharacters, characterId: string): number[] | null {
-  const values = generated.committedPhysique(characters.entries, characterId);
-  return values ? Array.from(values) : null;
-}
-
-/**
- * Saves `values` to a stored local character under its lease while this tab holds it; rejects
- * while another tab plays it. Resolves false, changing nothing, for a character never stored.
- */
-export async function customizePhysique(characters: LocalCharacters, characterId: string, values: readonly number[]): Promise<boolean> {
-  const release = await characters.hold(characterId);
-  try {
-    return generated.customizePhysique(characters.entries, characterId, Uint16Array.from(values), characters.nextZoneEpoch());
-  } finally {
-    release();
-  }
-}
-
-/**
- * A character's look (#1371) as the appearance bytes every look call takes: the save's hairstyle, hair colour and face
- * with the fixed-point `physique`, and its facial hair with that hair's own colour (`hair` follows the hair, #1373).
- * Ids the catalogue does not know read as that part's default.
- */
-export function appearanceFromSave(hair: string, hairColor: string, face: Readonly<Record<string, string>>, physique: readonly number[],
-  facialHair = "clean-shaven", facialHairColor = "hair", detail: FaceDetailSave | null = null): Uint8Array {
-  return generated.appearanceFromSave(hair, hairColor, JSON.stringify(face), Uint16Array.from(physique), facialHair,
-    facialHairColor === "hair" ? undefined : facialHairColor, detail === null ? undefined : JSON.stringify(detail));
-}
-
-/**
- * A saved face detail (#1372, `mmorpg-wasm`'s `face_detail`): the skin tone in [0, 1], the iris and age keys, each
- * face control's value in [0, 1] (0.5 neutral) and each mark's strength in [0, 1]. Missing values are their defaults.
- */
-export type FaceDetailSave = {
-  skinTone?: number; iris?: string; age?: string;
-  controls?: Readonly<Record<string, number>>; marks?: Readonly<Record<string, number>>;
-};
-
-/** One face editor option (#1372): a stable key and the descriptor's label (marks also their overlay group). */
-export type FaceEditorOption = { id: string; label: string; group?: string };
-/**
- * What a player body's face offers the editor (#1372, `units::face::editor_options`, shared with the native editor of
- * #1374): its controls, the skin tone's stops, irises, ages, marks and authored presets. A capability it lacks is absent.
- */
-export type FaceEditorOptions = {
-  controls: FaceEditorOption[];
-  skinTone: { stops: { id: string; label: string; factor: number[] }[]; default: number } | null;
-  irises: FaceEditorOption[]; ages: FaceEditorOption[]; marks: FaceEditorOption[];
-  presets: { id: string; label: string; controls: Record<string, number>; features: Record<string, string> | null }[];
-};
-
-/** The face editor's options of a body's `humanoid-appearance`; call after the module loaded. */
-export function faceEditorOptions(appearance: unknown): FaceEditorOptions {
-  return JSON.parse(generated.faceEditorOptions(JSON.stringify(appearance))) as FaceEditorOptions;
-}
-
-/**
- * What a player body draws for a saved face detail (#1372, `units::face`, as the native client draws it): control and
- * age morph weights, the painted skin's age, the complexion overlays over the head material, the skin tone and the iris.
- * `appearance` is the body's `humanoid-appearance` JSON text.
- */
-export type FaceDetailLook = {
-  morphs: Record<string, number>; ageSkin: string;
-  overlays: { material: string; weight: number }[]; overlayMaterial: string | null; neutral: number | null;
-  tone: { factor: [number, number, number]; materials: string[] } | null;
-  iris: { material: string; option: string } | null;
-};
-export function faceLook(appearance: string, detail: FaceDetailSave): FaceDetailLook {
-  return JSON.parse(generated.faceLook(appearance, JSON.stringify(detail))) as FaceDetailLook;
-}
-
-/** How the preview frames a creator group (#1374): the whole figure, or a close-up of the head. */
-export type CreatorFraming = "full-body" | "face";
-/**
- * The creator's shared layout (#1374, `mmorpg_client_model::creator::layout`, the native editor's too): the six groups
- * in order with their headings, hints and framing, and the group id of each part, face feature and descriptor control
- * group.
- */
-export type CreatorModel = {
-  groups: { id: string; label: string; hint: string; framing: CreatorFraming }[];
-  parts: Record<string, string>; features: Record<string, string>; controlGroups: Record<string, string>;
-};
-export function creatorModel(): CreatorModel {
-  return JSON.parse(generated.creatorModel()) as CreatorModel;
-}
-
-/** A random look in the page's save shape (#1374, the shared `units::creator::random_look`). */
-export type RandomLook = {
-  hair: string; hairColor: string; face: Record<string, string>; facialHair: string; facialHairColor: string;
-  detail: FaceDetailSave; physique: number[];
-};
-/** A random look for the player body `body` (`humanoid.body.female`) from its `humanoid-appearance` `descriptor`. */
-export function randomAppearance(body: string, descriptor: unknown, seed: number): RandomLook {
-  return JSON.parse(generated.randomAppearance(body, JSON.stringify(descriptor), seed >>> 0)) as RandomLook;
-}
-
-/** One editor option of the shared appearance capability metadata (#1373, `units::hair::editor_options`). */
-export type AppearanceOption = { id: string; label: string; swatch?: string };
-/** What a player body offers the appearance editor (#1373), shared with the native editor of #1374. */
-export type AppearanceOptions = {
-  figure: string; hair: AppearanceOption[]; defaultHair: string; hairColours: AppearanceOption[];
-  facialHair: AppearanceOption[]; facialHairColours: AppearanceOption[];
-};
-
-/** The appearance editor's options for the player body `body` (`humanoid.body.male`); call after the module loaded. */
-export function appearanceOptions(body: string): AppearanceOptions {
-  return JSON.parse(generated.appearanceOptions(body)) as AppearanceOptions;
-}
-
-/**
- * Saves the look `look` (appearance bytes) to a stored local character under its lease while this tab holds it (#1371);
- * rejects while another tab plays it. Resolves false, changing nothing, for a character never stored.
- */
-export async function customizeAppearance(characters: LocalCharacters, characterId: string, look: Uint8Array): Promise<boolean> {
-  const release = await characters.hold(characterId);
-  try {
-    return generated.customizeAppearance(characters.entries, characterId, look, characters.nextZoneEpoch());
-  } finally {
-    release();
-  }
 }
 
 /**

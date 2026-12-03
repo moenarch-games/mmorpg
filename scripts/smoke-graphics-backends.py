@@ -229,8 +229,12 @@ class GraphicsBackends(unittest.TestCase):
         self.assertEqual((report["preference"], report["backend"], report["attempts"]), ("auto", "webgpu", []))
 
     def test_webgpu_picker_and_creator_without_webgl(self):
+        world_wasm = []
+
         def without_webgl(page):
+            page.route("**/assets/mmorpg_wasm_bg-*.wasm", lambda route: world_wasm.append(route))
             page.add_init_script("""(() => {
+                performance.setResourceTimingBufferSize(4000);
                 const get = HTMLCanvasElement.prototype.getContext;
                 window.webglContextsAsked = 0;
                 HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
@@ -240,14 +244,9 @@ class GraphicsBackends(unittest.TestCase):
             })()""")
 
         page = self.open("webgpu", webgpu=True, service_worker=False, before_navigation=without_webgl)
-        expect(page.locator("#enter-world")).to_be_enabled(timeout=ENTRY_SECONDS * 1000)
-        nature_after_figure = page.evaluate(r"""() => {
-            const figure = performance.getEntriesByName('vale:character-shown', 'mark')[0];
-            return performance.getEntriesByType('resource')
-                .filter(entry => /\/assets\/nature-.*\.json$/.test(entry.name))
-                .map(entry => Boolean(figure && entry.startTime >= figure.startTime));
-        }""")
-        self.assertEqual(nature_after_figure, [True], "The page starts one shared nature download after revealing the figure")
+        page.wait_for_function("performance.getEntriesByName('vale:character-shown', 'mark').length === 1",
+                               timeout=ENTRY_SECONDS * 1000)
+        expect(page.locator("#enter-world")).to_be_disabled()
         self.assertEqual(page.evaluate("window.webglContextsAsked"), 0)
         self.assertFalse(any(re.search(r"/assets/(three-|renderer-|page-presentation-|quaternius-units-)", url)
                              for url in self.requests), "Cold picker fetched a three.js presentation chunk")
@@ -268,7 +267,17 @@ class GraphicsBackends(unittest.TestCase):
         page.locator("#cancel-character-creation").click()
         if page.locator("#creation-discard-confirm").is_visible():
             page.locator("#creation-discard-confirm").click()
+        self.assertEqual(len(world_wasm), 1, "The picker can edit a character while the simulation download is held")
+        world_wasm[0].continue_()
         self.enter(page)
+        loads_after_figure = page.evaluate(r"""() => {
+            const figure = performance.getEntriesByName('vale:character-shown', 'mark')[0];
+            const after = pattern => performance.getEntriesByType('resource')
+                .filter(entry => pattern.test(entry.name))
+                .map(entry => Boolean(figure && entry.startTime >= figure.startTime));
+            return [after(/\/assets\/nature-.*\.json$/), after(/\/assets\/mmorpg_wasm_bg-.*\.wasm$/)];
+        }""")
+        self.assertEqual(loads_after_figure, [[True], [True]], "Nature and world Wasm each load once after the figure")
         page.wait_for_function(f"{GRAPHICS}.worldState === 'drawing'", timeout=ENTRY_SECONDS * 1000)
         self.assertEqual(page.evaluate("window.webglContextsAsked"), 0)
         self.assertEqual(self.errors, [])

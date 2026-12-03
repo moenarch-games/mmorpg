@@ -16,6 +16,7 @@ members = [
   "crates/mmorpg-client-model",
   "crates/mmorpg-local-host",
   "crates/mmorpg-wasm",
+  "crates/mmorpg-character-wasm",
   "crates/mmorpg-webgpu",
   "crates/mmorpg-webgpu-spike",
   "crates/mmorpg-world-studio",
@@ -40,6 +41,7 @@ sim-combat = { path = "crates/sim-combat" }
 mmorpg-core = { path = "crates/mmorpg-core" }
 mmorpg-control-plane = { path = "crates/mmorpg-control-plane" }
 mmorpg-characters = { path = "crates/mmorpg-characters" }
+mmorpg-character-wasm = { path = "crates/mmorpg-character-wasm" }
 mmorpg-postgres = { path = "crates/mmorpg-postgres" }
 mmorpg-protocol = { path = "crates/mmorpg-protocol" }
 mmorpg-game-server = { path = "crates/mmorpg-game-server" }

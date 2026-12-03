@@ -58,7 +58,8 @@ import {
 } from "./character-roster";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, appearanceFromSave, creatorModel, type CreatorModel, committedArea, committedLevel, committedPhysique, createScenarioWorld, customizeAppearance, customizePhysique, entryPreview, entryProjection, importedRestClip, labExperiments, loadLocalWorld, physiqueModel, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabDefinitions, createScenarioWorld, entryPreview, entryProjection, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { appearanceFromSave, creatorModel, type CreatorModel, committedArea, committedLevel, committedPhysique, customizeAppearance, customizePhysique, physiqueModel, usePickerBindings } from "./world/character-picker";
 import { loadPendingPhysique, neutralPhysique, PhysiqueEditor, physiqueLook, savePendingPhysique, type PhysiqueModel } from "./physique";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -319,7 +320,7 @@ const online = onlineChoice(window.location.search, {
   certificateHash: import.meta.env.VITE_ZONE_CERT_HASH,
 });
 let world: LocalWorld | null = null;
-/** This browser's stored local characters; set once the local world loads. */
+/** This browser's character storage, available once the picker bindings load. */
 let localCharacters: LocalCharacters | null = null;
 let onlineWorld: ZoneWorld | null = null;
 /** The world the player is in; null on the selection screen. */
@@ -444,7 +445,7 @@ function loadCreatedRoster(): CharacterPreview[] {
 /** The committed level of a played local character, else the roster's level. */
 function displayLevel(character: CharacterPreview): number {
   if (arenaEntry.selected) { return character.level; }
-  if (!localCharacters || !world) {
+  if (!localCharacters) {
     return character.level;
   }
   try {
@@ -679,7 +680,7 @@ function ensureWorldView(): Promise<WorldView> {
   return initializingView ??= initializeView();
 }
 async function initializeView(): Promise<WorldView> {
-  presentation = await import("./world/page-presentation");
+  [presentation] = await Promise.all([import("./world/page-presentation"), loadWasm()]);
   const display = presentation.pageRenderer(canvas, target => { drawTarget = target; }, webGlFailure);
   lighting = display.lighting;
   renderer = display.renderer;
@@ -800,8 +801,10 @@ function suggestedQuality(): GraphicsQuality {
   const suggested = wasm.suggestGraphicsQuality(name);
   return isGraphicsQuality(suggested) ? suggested : "medium";
 }
-void Promise.all([preferences, loadWasm()]).then(([loaded]) => loaded.setSuggestedQuality(suggestedQuality()))
-  .catch((error: unknown) => console.error(error));
+function applySuggestedQuality(): void {
+  void preferences.then((loaded) => loaded.setSuggestedQuality(suggestedQuality()))
+    .catch((error: unknown) => console.error(error));
+}
 
 // Each character's bindings are its own input-bindings profile, swapped in when the selection changes.
 let boundCharacterId: string | null = null;
@@ -3031,7 +3034,7 @@ function prefetchLook(): ViewerLook | undefined {
  */
 const FIGURE_FIRST_LIMIT_MS = 20_000;
 
-function loadPageWorld(): Promise<LocalWorld> {
+async function loadPageWorld(): Promise<LocalWorld> {
   // Without browser storage the characters still follow the record and lease rules, for this visit only.
   const characters = new LocalCharacters(browserStorage() ?? new VisitStorage(), navigator.locks);
   // The selected figure loads and shows first (#1331, owner decision): the page builds the world, and every world
@@ -3039,12 +3042,16 @@ function loadPageWorld(): Promise<LocalWorld> {
   const figureFirst = scenario
     ? Promise.resolve()
     : Promise.race([figureShown, new Promise((resolve) => { window.setTimeout(resolve, FIGURE_FIRST_LIMIT_MS); })]);
-  return loadLocalWorld(characters, () => {
-    // The stored characters and their physique are readable now, so the figure shows with its saved body.
-    localCharacters = characters;
-    installPhysiqueEditor();
-    worldView?.prefetchPlayer(importedRestClip, prefetchLook());
-  }, figureFirst, (nature, content) => selectionGpu()?.seedWorldData(nature, content));
+  const picker = selectionGpu()?.pickerBindings;
+  if (picker) { usePickerBindings(picker); }
+  localCharacters = characters;
+  installPhysiqueEditor();
+  renderRoster();
+  worldView?.prefetchPlayer(importedRestClip, prefetchLook());
+  backendDecided = true;
+  // The WebGPU module can render and edit the stored look while the world module is still unloaded.
+  if (picker) { await figureFirst; }
+  return loadLocalWorld(characters, figureFirst, (nature, content) => selectionGpu()?.seedWorldData(nature, content));
 }
 // Which backend draws the world (#1382): decided before the first world loads, so its art is fetched for that backend.
 // A review scenario or the Action Lab scrubs and inspects with the three.js client's tools, so it stays on WebGL 2.
@@ -3055,6 +3062,7 @@ graphics = new GraphicsSession({
   ensureView: async () => {
     const view = await ensureWorldView();
     enableWebGl();
+    applySuggestedQuality();
     view.setGpuWorld(null);
     if (physique) view.prefetchPlayer(importedRestClip, prefetchLook());
     return view;
@@ -3078,7 +3086,7 @@ graphics = new GraphicsSession({
 void graphics.started.then(async () => {
   if (!selectionGpu()) { await ensureWorldView(); enableWebGl(); }
   else if (appliedPreferences) applyPreferences(appliedPreferences);
-  backendDecided = true;
+  applySuggestedQuality();
   return loadPageWorld();
 }).then((loaded) => {
   worldView?.load(loaded);

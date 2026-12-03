@@ -8,7 +8,8 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
 import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
-import { carriedPlacements, declaredChains, equipmentTables, faceEditorOptions, faceLook, figureAppearance, figureScale, loadoutAttachments, randomAppearance, swordArmPose, varyPreset, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../wasm-runtime";
+import { carriedPlacements, declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset } from "../wasm-runtime";
+import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
