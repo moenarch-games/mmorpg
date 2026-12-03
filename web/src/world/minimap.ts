@@ -88,6 +88,7 @@ export function styleMinimapVectors(scenery: Scenery, style: EnvironmentStyle): 
   return {
     roads: scenery.minimap.roads.map((road) => ({ ...road, color: roadColor })),
     water: scenery.minimap.water.map((water) => ({ ...water, color: waterColor })),
+    streams: scenery.minimap.streams.map((stream) => ({ ...stream, color: waterColor })),
     buildings: scenery.minimap.buildings.map(({ kind, corners }) => {
       const color = kind === "cliff" ? palette.rockDark
         : kind === "palisade" || kind === "gate-post" || kind === "fence" ? palette.woodDark

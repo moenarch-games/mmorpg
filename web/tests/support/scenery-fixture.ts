@@ -94,6 +94,7 @@ export function fixtureExport(patch: Record<string, unknown> = {}): Record<strin
       min: [-212, -636], max: [636, 644],
       roads: [{ width: 3, points: [[-16, 0], [0, 0], [16, 4]] }],
       water: [{ center: [6, -12], radii: [7, 4] }],
+      streams: [],
       buildings: [{ kind: "keep", corners: [[-21, -18], [-3, -18], [-3, -6], [-21, -6]] }],
       trees: [
         { kind: "tree-oak", center: [-12, -2], radius: 1.632 },

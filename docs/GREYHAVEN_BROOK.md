@@ -22,8 +22,8 @@ the new waterline.
 at each control point, in centimetres. Core interpolates them along the channel and carves
 the 4 m collision terrain. That terrain determines the water's actual depth and banks within
 the existing downstream current volume. Both clients use the same rendered terrain and water
-material. The Outpost gates, market bridge, lake ford, mill and regional trade routes retain
-their established alignments.
+material. Their local maps trace the same water ribbons and cascade. The Outpost gates,
+market bridge, lake ford, mill and regional trade routes retain their established alignments.
 
 ## Review version
 

@@ -8,6 +8,7 @@ use serde::Serialize;
 pub struct MinimapLayers {
     pub roads: Vec<Road>,
     pub water: Vec<Water>,
+    pub streams: Vec<Stream>,
     pub buildings: Vec<Building>,
     pub trees: Vec<Tree>,
 }
@@ -22,6 +23,24 @@ pub struct Road {
 pub struct Water {
     pub center: [f32; 2],
     pub radii: [f32; 2],
+}
+
+/// Faces projected onto the XZ plane from the same ribbons the game draws.
+#[derive(Clone, Debug, Serialize)]
+pub struct Stream {
+    pub points: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    #[serde(skip)]
+    bounds: [[f32; 2]; 2],
+}
+
+impl Stream {
+    /// Whether this geometry can reach a map window around `center`.
+    #[must_use]
+    pub fn near(&self, center: [f32; 2], radius: f32) -> bool {
+        let [min, max] = self.bounds;
+        (0..2).all(|axis| center[axis] >= min[axis] - radius && center[axis] <= max[axis] + radius)
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -115,10 +134,44 @@ impl MinimapLayers {
         Self {
             roads,
             water,
+            streams: streams(scenery),
             buildings,
             trees,
         }
     }
+}
+
+fn streams(scenery: &Scenery) -> Vec<Stream> {
+    if !scenery.greyhaven() {
+        return Vec::new();
+    }
+    let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
+    crate::brook::outpost_water_ribbons(&grid)
+        .into_iter()
+        .map(|(_, geometry, _)| geometry)
+        .chain(std::iter::once(crate::brook::cascade()))
+        .map(|geometry| {
+            let mut min = [f32::INFINITY; 2];
+            let mut max = [f32::NEG_INFINITY; 2];
+            let points = geometry
+                .p
+                .into_iter()
+                .map(|[x, _, z]| {
+                    let point = [x as f32, z as f32];
+                    for axis in 0..2 {
+                        min[axis] = min[axis].min(point[axis]);
+                        max[axis] = max[axis].max(point[axis]);
+                    }
+                    point
+                })
+                .collect();
+            Stream {
+                points,
+                indices: geometry.indices,
+                bounds: [min, max],
+            }
+        })
+        .collect()
 }
 
 fn metres(units: i32) -> f32 {
