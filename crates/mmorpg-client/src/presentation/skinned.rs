@@ -381,8 +381,8 @@ impl Clips {
         family
             .decoded
             .get_or_init(|| {
-                let (document, buffers, _) = gltf::import_slice(packed_glb(family.file))
-                    .expect("a clip family is valid glTF");
+                let (document, buffers, _) =
+                    import_glb(&packed_glb(family.file)).expect("a clip family is valid glTF");
                 let mut clips = read_clips(&document, &buffers, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *self
@@ -679,7 +679,7 @@ impl Model {
         library: Option<&ClipLibrary>,
         textured: bool,
     ) -> Result<Self, gltf::Error> {
-        let (document, buffers, images) = gltf::import_slice(bytes)?;
+        let (document, buffers, images) = import_glb(bytes)?;
         // Each image uploads once however many materials sample it.
         let mut uploads = BTreeMap::new();
         let count = document.nodes().len();
@@ -846,7 +846,7 @@ impl Model {
                         nodes.entry(name.clone()).or_insert(index);
                     }
                 }
-                let (base, buffers, _) = gltf::import_slice(&library.base)?;
+                let (base, buffers, _) = import_glb(&library.base)?;
                 let loaded = read_clips(&base, &buffers, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *nodes
@@ -2051,20 +2051,51 @@ fn resolve(base: &str, uri: &str) -> String {
     parts.join("/")
 }
 
-/// A KTX2 image's base level as an RGBA8 PNG.
-pub fn ktx2_png(bytes: &[u8]) -> Vec<u8> {
-    let (width, height, levels) =
-        crate::ground::transcode_ktx2(bytes, Some(1)).expect("a bundle KTX2 image transcodes");
-    use image::ImageEncoder as _;
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new_with_quality(
-        &mut png,
-        image::codecs::png::CompressionType::Fast,
-        image::codecs::png::FilterType::NoFilter,
-    )
-    .write_image(&levels[0], width, height, image::ExtendedColorType::Rgba8)
-    .expect("an RGBA8 image encodes as PNG");
-    png
+/// Imports regular glTF images through gltf, and passes Basis textures to the
+/// same material readers as decoded RGBA8. WebGPU can decode the base level
+/// on its texture worker and supply it in the ground adapter's RGBA format.
+type ImportedGltf = (
+    gltf::Document,
+    Vec<gltf::buffer::Data>,
+    Vec<gltf::image::Data>,
+);
+
+pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
+    let gltf = gltf::Gltf::from_slice(bytes)?;
+    let document = gltf.document;
+    let buffers = gltf::import_buffers(&document, None, gltf.blob)?;
+    let images = document
+        .images()
+        .map(|image| {
+            let source = image.source();
+            if let gltf::image::Source::View {
+                view,
+                mime_type: "image/ktx2",
+            } = source
+            {
+                let start = view.offset();
+                let bytes = &buffers[view.buffer().index()].0[start..start + view.length()];
+                let (width, height, levels) = if crate::ground::is_ktx2(bytes) {
+                    crate::ground::transcode_ktx2(bytes, Some(1))
+                } else {
+                    crate::ground::decoded_mips(bytes)
+                }
+                .ok_or(gltf::Error::UnsupportedImageEncoding)?;
+                Ok(gltf::image::Data {
+                    pixels: levels
+                        .into_iter()
+                        .next()
+                        .ok_or(gltf::Error::UnsupportedImageEncoding)?,
+                    format: gltf::image::Format::R8G8B8A8,
+                    width,
+                    height,
+                })
+            } else {
+                gltf::image::Data::from_source(source, None, &buffers)
+            }
+        })
+        .collect::<gltf::Result<_>>()?;
+    Ok((document, buffers, images))
 }
 
 /// Gives every accessor without a buffer view or sparse storage (all zeros, such as the Redbrand
@@ -2218,24 +2249,24 @@ fn glb<'a>(
         };
         external.push(index);
         let bytes = read_image(&uri);
-        // The `gltf` crate decodes PNG and JPEG only: a KTX2 (Basis Universal) image, such as the
-        // Outpost kit's (asset-tooling#511), is transcoded here and re-encoded as a PNG.
-        let png = crate::ground::is_ktx2(bytes).then(|| ktx2_png(bytes));
-        let bytes = png.as_deref().unwrap_or(bytes);
         let offset = append(bytes);
         views.push(
             serde_json::json!({"buffer": 0, "byteOffset": offset, "byteLength": bytes.len()}),
         );
         if let Some(image) = image.as_object_mut() {
             image.remove("uri");
-            if png.is_some() || (uri.ends_with(".ktx2") && bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
-            {
-                image.insert("mimeType".into(), "image/png".into());
+            if uri.ends_with(".ktx2") {
+                let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    "image/png"
+                } else {
+                    "image/ktx2"
+                };
+                image.insert("mimeType".into(), mime.into());
             }
         }
     }
     zero_accessors(&mut json, &mut append);
-    // KHR_texture_basisu's source becomes the texture's core source, now a PNG.
+    // Read the Basis image through the texture's core source.
     crate::ground::basisu_as_core(&mut json);
     let first = json["bufferViews"].as_array().map_or(0, Vec::len);
     for (view, index) in external.into_iter().enumerate() {

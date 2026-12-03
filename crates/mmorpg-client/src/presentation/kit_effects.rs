@@ -92,7 +92,7 @@ fn srgb(c: f32) -> f32 {
 
 impl Effect {
     fn parse(key: &str, bytes: &[u8]) -> Result<Self, gltf::Error> {
-        let (document, buffers, _) = gltf::import_slice(bytes)?;
+        let (document, buffers, _) = super::skinned::import_glb(bytes)?;
         let mut parents = vec![None; document.nodes().len()];
         let mut rest = Vec::new();
         for node in document.nodes() {

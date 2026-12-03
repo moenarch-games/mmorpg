@@ -101,11 +101,11 @@ pub(crate) fn transcode_ktx2(
 
 const RGBA_MIPS: &[u8; 4] = b"RGM1";
 
-/// Transferable RGBA8 mip levels from the page's texture worker. Only the terrain importer
-/// receives this in place of its KTX2 bytes. The authored mip chain stays intact.
+/// Transferable RGBA8 levels from the page's texture worker. The terrain importer
+/// uses the whole authored mip chain, while skinned models read the base level.
 #[cfg(target_arch = "wasm32")]
-pub fn terrain_mips(bytes: &[u8]) -> Option<Vec<u8>> {
-    let (width, height, levels) = transcode_ktx2(bytes, None)?;
+pub fn encoded_mips(bytes: &[u8], levels: Option<u32>) -> Option<Vec<u8>> {
+    let (width, height, levels) = transcode_ktx2(bytes, levels)?;
     let mut out = Vec::with_capacity(12 + levels.iter().map(Vec::len).sum::<usize>());
     out.extend_from_slice(RGBA_MIPS);
     out.extend_from_slice(&width.to_le_bytes());
@@ -116,7 +116,7 @@ pub fn terrain_mips(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn decoded_mips(bytes: &[u8]) -> Option<(u32, u32, Vec<Vec<u8>>)> {
+pub(crate) fn decoded_mips(bytes: &[u8]) -> Option<(u32, u32, Vec<Vec<u8>>)> {
     let bytes = bytes.strip_prefix(RGBA_MIPS)?;
     let (width, bytes) = bytes.split_first_chunk::<4>()?;
     let (height, mut bytes) = bytes.split_first_chunk::<4>()?;
