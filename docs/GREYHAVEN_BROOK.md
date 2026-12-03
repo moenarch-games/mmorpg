@@ -1224,6 +1224,11 @@ The existing roads, crossing, guard posts and approaches define the route.
 | Habitation | [Shared lights](../crates/mmorpg-presentation/src/lights.rs) tune the existing Outpost lamps to 1,120 lm, with pools that fade within 10 m. [Outpost kit dressing](../crates/mmorpg-presentation/src/outpost_kit.rs) gives five selected panes a low amber emission under the existing mullions. The surrounding windows and lanes provide darker breaks. |
 | Woodland and banks | The existing Wolfrun conifers and undergrowth, basin scrub, brook reeds and bank stones supply changes in scale and clustered cover. Reuse Greyhaven Nature, the approved ground cover, the authored watermill, palisade and keep, and the Outpost building and settlement-prop kits. |
 
+Sun and moon radiance use 17 grades across the outer fade. Render-engine can
+reuse its filtered sky lighting between those steps while the fog, fill and
+exposure continue to blend smoothly. Changing the hour turns the lights and
+lets the atmosphere filter them, with the regional radiance held at its grade.
+
 For the in-game reference, enter Greyhaven with the default Warden and keep the normal
 shoulder camera. Start at X = −15.5 m, Z = 12.5 m. The market lane reaches (−15.6, 21.4)
 and turns west along the brook to (−28, 21.4). Cross at (−34, 21.5), follow the bank through

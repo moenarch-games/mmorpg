@@ -218,8 +218,13 @@ impl SceneLight {
         let environment_intensity =
             (sky_fill + (1.0 - sky_fill) * interior) * 10_f32.powf(-interior);
         let twilight = (1.0 - elevation.abs() / 8.0).max(0.0);
-        let sun_color = blend_rgb([1.; 3], [0.83, 0.94, 1.], outpost * daylight);
-        let sun_lux = raw_sunlight * blend(1., 0.65, outpost * daylight);
+        // Render-engine compares directional radiance exactly when reusing the sky's
+        // filtered environment. Its atmosphere already attenuates and reddens the
+        // moving sun. Keep only the regional grade here, in steps across the fade,
+        // so an advancing clock or a small movement does not refilter every frame.
+        let sky_grade = (outpost * 16.).round() / 16.;
+        let sun_color = blend_rgb([1.; 3], [0.83, 0.94, 1.], sky_grade);
+        let sun_lux = raw_sunlight * blend(1., 0.65, sky_grade);
         let sun_transmission = sunlight(elevation);
         Self {
             elevation,
@@ -230,8 +235,8 @@ impl SceneLight {
                 * transmission,
             sun_color,
             sun_lux,
-            moon_color: blend_rgb(MOON_COLOR, [0.60, 0.91, 1.], outpost),
-            moon_lux: blend(MOON_LUX, 2.8, outpost),
+            moon_color: blend_rgb(MOON_COLOR, [0.60, 0.91, 1.], sky_grade),
+            moon_lux: blend(MOON_LUX, 2.8, sky_grade),
             bounce_color: blend_rgb(BOUNCE_COLOR, [0.75, 0.96, 0.98], outpost),
             sun_shadows: elevation > SHADOWLESS_BELOW,
             sunlight: std::array::from_fn(|i| sun_transmission[i] * sun_color[i] * sun_lux),
@@ -303,5 +308,32 @@ mod tests {
         let midnight = SceneLight::new(-noon, 0., true, 1., wolfrun);
         assert!(midnight.bounce_nits > 0.);
         assert!(midnight.moon_color[1] > midnight.moon_color[0]);
+    }
+
+    #[test]
+    fn sky_grade_keeps_directional_radiance_stable_through_the_day_and_between_fade_steps() {
+        let radiance = |x, elevation: f32| {
+            let light = SceneLight::new(
+                elevation.to_radians().sin(),
+                0.,
+                true,
+                127_500.,
+                outpost_weight(x, 18.),
+            );
+            [
+                light
+                    .sun_color
+                    .map(|c| c * light.sun_lux * light.transmission),
+                light
+                    .moon_color
+                    .map(|c| c * light.moon_lux * light.transmission),
+            ]
+        };
+        let grade = radiance(-112., 0.);
+        for elevation in [-60., -4., 0., 2., 10., 60.] {
+            assert_eq!(radiance(-112., elevation), grade);
+            assert_eq!(radiance(-112.1, elevation), grade);
+        }
+        assert_ne!(radiance(-130., 0.), grade);
     }
 }
