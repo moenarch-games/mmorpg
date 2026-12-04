@@ -67,7 +67,7 @@ fn submitted_frame_mesh_material_transform_and_environment_change_actual_pixels(
         let mut geometry = frame.clone();
         for draw in &mut geometry.draws {
             draw.mesh = Arc::new(three_d_core::Mesh::unit_cube());
-            draw.resource_key = format!("acceptance-cube:{}", draw.id);
+            draw.resource_key = format!("acceptance-cube:{}", draw.id).into();
         }
         let after = offscreen_frame_pixels(&geometry, &[], view).await.unwrap();
         changed(&before, &after, "mesh geometry");
@@ -108,7 +108,7 @@ fn submitted_frame_mesh_material_transform_and_environment_change_actual_pixels(
                     )
                     .unwrap(),
                 );
-                draw.resource_key = format!("acceptance-colors:{}", draw.id);
+                draw.resource_key = format!("acceptance-colors:{}", draw.id).into();
             }
         }
         let colored = offscreen_frame_pixels(&vertex_colors, &[], view)

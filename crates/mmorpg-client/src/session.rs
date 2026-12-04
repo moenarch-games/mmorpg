@@ -1,7 +1,7 @@
 //! Owns network progress, bounded resume, input delivery and shutdown for a window.
 use crate::{
     ClientError,
-    network::{ClientSession, SessionError},
+    network::{ClientSession, PredictedBody, SessionError},
 };
 use mmorpg_client_model::outbox::{
     MovementCommands, MovementInput, MovementOutbox, RESEND_INTERVAL_MS,
@@ -109,7 +109,20 @@ pub struct RefusalReceipt {
 }
 
 #[derive(Clone)]
+pub enum AccountChoice {
+    Play(mmorpg_protocol::account::RosterEntry),
+    Create,
+    Cancel,
+}
+
+#[derive(Clone)]
 pub enum NetworkUpdate {
+    AccountRoster {
+        roster: Vec<mmorpg_protocol::account::RosterEntry>,
+        class: mmorpg_core::ClassChoice,
+        suggested: Option<mmorpg_core::CharacterId>,
+        choose: tokio::sync::mpsc::Sender<AccountChoice>,
+    },
     Joining(String),
     Waiting,
     Reconnecting,
@@ -121,6 +134,8 @@ pub enum NetworkUpdate {
         connection_epoch: u32,
         snapshot: Arc<ZoneSnapshot>,
         refusal: Option<RefusalReceipt>,
+        own_body: Option<watch::Receiver<Option<PredictedBody>>>,
+        presented_combat: mmorpg_client_model::solo_combat::PresentedCombatEvents,
     },
     /// Pre-entry connection failure: character selection retains a live retry consumer.
     Failed(String),
@@ -135,6 +150,8 @@ pub enum NetworkUpdate {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Outgoing {
     choose: Option<(u8, u8)>,
+    /// The character's durable look (#1374), sent as the session's own edit.
+    look: Option<mmorpg_core::Appearance>,
     select: Option<Option<EntityRef>>,
     swing: Option<(u16, i16)>,
     release: bool,
@@ -150,6 +167,11 @@ impl Outgoing {
     async fn deliver(self, session: &mut ClientSession) -> Result<(), SessionError> {
         if let Some((class, sex)) = self.choose {
             session.send_choose_class(class, sex).await?;
+        }
+        if let Some(look) = self.look {
+            session
+                .send_command(ZoneCommand::CustomizeAppearance(look))
+                .await?;
         }
         if let Some(target) = self.select {
             session.send_select_target(target).await?;
@@ -238,7 +260,14 @@ struct Outbox {
     dead: bool,
     /// The guard lane last sent; `None` before any or after a resume.
     sent_guard: Option<Option<mmorpg_core::StrikeHeight>>,
+    /// The chosen character's look to send once a class is confirmed (#1374), and how many
+    /// more times the heartbeat may send it before a projection shows it.
+    look: Option<mmorpg_core::Appearance>,
+    look_sends: u8,
 }
+
+/// How often one connection sends the character's look before a projection shows it.
+const LOOK_SENDS: u8 = 5;
 
 impl Outbox {
     fn new(input: PlayerInput, now: Instant) -> Self {
@@ -249,7 +278,24 @@ impl Outbox {
             class_confirmed: false,
             dead: false,
             sent_guard: Some(None),
+            look: None,
+            look_sends: 0,
         }
+    }
+
+    /// Sends `look` as the session's own edit once a projection confirms a class, repeated by
+    /// the heartbeat until a projection shows it, at most [`LOOK_SENDS`] times.
+    fn set_look(&mut self, look: Option<mmorpg_core::Appearance>) {
+        self.look = look.map(mmorpg_core::Appearance::cosmetic);
+        self.look_sends = LOOK_SENDS;
+    }
+
+    fn pending_look(&mut self) -> Option<mmorpg_core::Appearance> {
+        let look = self
+            .look
+            .filter(|_| self.class_confirmed && self.look_sends > 0)?;
+        self.look_sends -= 1;
+        Some(look)
     }
 
     fn ms(&self, now: Instant) -> f64 {
@@ -261,6 +307,21 @@ impl Outbox {
     fn observe(&mut self, snapshot: &ZoneSnapshot) {
         self.class_confirmed |= snapshot.viewer.class.is_some();
         self.dead = snapshot.viewer.dead;
+        // The face detail travels in its own sheet; the public view shows the edit arrived.
+        if let Some(look) = self.look
+            && let Ok(at) = snapshot
+                .looks
+                .binary_search_by_key(&snapshot.viewer_id, |look| look.player)
+        {
+            let projected = snapshot.looks[at].look;
+            let sent = mmorpg_core::AppearanceView {
+                detail: projected.detail,
+                ..look.view()
+            };
+            if projected == sent {
+                self.look_sends = 0;
+            }
+        }
     }
 
     /// The guard lane to send when it differs from the last one sent.
@@ -289,8 +350,9 @@ impl Outbox {
             .movement
             .update(movement_input(input), self.ms(now), self.dead, aimed);
         Outgoing {
-            // The heartbeat alone retries the class choice.
+            // The heartbeat alone retries the class choice and sends the look.
             choose: None,
+            look: None,
             select: (pressed.selections != handled.selections).then_some(input.target),
             swing: (pressed.swings != handled.swings).then_some((input.facing, input.swing_aim)),
             release: pressed.releases != handled.releases,
@@ -313,6 +375,7 @@ impl Outbox {
     fn heartbeat(&mut self, input: PlayerInput, now: Instant) -> Outgoing {
         Outgoing {
             choose: input.class_choice.filter(|_| !self.class_confirmed),
+            look: self.pending_look(),
             guard: self.guard(input),
             movement: self
                 .movement
@@ -341,6 +404,61 @@ pub struct CharacterSelection {
     pub local_id: String,
     pub class: mmorpg_core::ClassChoice,
     pub global_id: Option<mmorpg_core::CharacterId>,
+    /// The character's durable look (#1374), sent as the session's own edit on entry.
+    pub look: Option<mmorpg_core::Appearance>,
+}
+
+/// The interactive picker holds no connection or character lease while waiting. The fresh
+/// connection must authenticate and claim the selected server record before it can play.
+pub async fn pick_account_character(
+    session: &mut ClientSession,
+    selected: &CharacterSelection,
+    updates: &watch::Sender<NetworkUpdate>,
+) -> Result<(), ClientError> {
+    let credential = session.account_token().await?;
+    let roster = session.authenticate_with(&credential).await?;
+    session.disconnect().await;
+    let directory = crate::roster::config_dir().ok_or("No character configuration directory")?;
+    let suggested =
+        crate::account_characters::chosen(&directory, &selected.local_id, selected.class, &roster)?;
+    let (choose, mut reply) = tokio::sync::mpsc::channel(1);
+    updates.send_replace(NetworkUpdate::AccountRoster {
+        roster,
+        class: selected.class,
+        suggested,
+        choose,
+    });
+    let choice = reply
+        .recv()
+        .await
+        .ok_or("Account character selection closed")?;
+    let existing = match choice {
+        AccountChoice::Play(entry) => Some(entry),
+        AccountChoice::Create => None,
+        AccountChoice::Cancel => return Err("Account character selection cancelled.".into()),
+    };
+    updates.send_replace(NetworkUpdate::Joining(
+        "Opening the account character…".into(),
+    ));
+    session
+        .reopen_account(existing.as_ref().map(|entry| &entry.character_id))
+        .await?;
+    if session.account_token().await? != credential {
+        return Err(
+            "The account credential changed during selection. Open the roster again.".into(),
+        );
+    }
+    session.authenticate_with(&credential).await?;
+    let (id, class) = match existing {
+        Some(entry) => (entry.character_id, entry.class),
+        None => (
+            session.create_account_character(selected.class).await?,
+            selected.class,
+        ),
+    };
+    session.claim_character(&id, class).await?;
+    crate::account_characters::remember(&directory, &selected.local_id, &id)?;
+    Ok(())
 }
 
 pub async fn run_session_with_characters(
@@ -376,7 +494,7 @@ pub async fn run_session_with_detail(
         _ = &mut shutdown => return Ok(()),
         enabled = session.character_service_enabled() => enabled?,
     };
-    if !enabled {
+    if !enabled || session.has_durable_character() {
         return run_connected_session(session, input, characters, party, updates, shutdown, detail)
             .await;
     }
@@ -397,11 +515,9 @@ pub async fn run_session_with_detail(
         Some(id) => id,
         // An account world (#1354): the slot's character from the account's roster.
         None if account => {
-            updates.send_replace(NetworkUpdate::Joining("Signing in to your account…".into()));
-            tokio::select! {
-                _ = &mut shutdown => { return Ok(()); },
-                id = session.account_character(&selected.local_id, selected.class) => id?,
-            }
+            session
+                .account_character(&selected.local_id, selected.class)
+                .await?
         }
         None => {
             let directory =
@@ -468,8 +584,18 @@ async fn run_connected_session(
     let mut characters_open = true;
     let mut heartbeat = tokio::time::interval(RESEND_INTERVAL);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut prediction_clock =
+        tokio::time::interval(Duration::from_secs(1) / u32::from(mmorpg_core::TICK_HZ));
+    prediction_clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut outbox = Outbox::new(*input.borrow_and_update(), Instant::now());
     outbox.class_confirmed = session.has_durable_character();
+    outbox.set_look(
+        characters
+            .borrow()
+            .as_ref()
+            .filter(|_| session.accepts_slot_look())
+            .and_then(|selection| selection.look),
+    );
     let mut last_snapshot = Instant::now();
     let mut last_tick = None;
     loop {
@@ -490,6 +616,9 @@ async fn run_connected_session(
                         .as_ref()
                         .and_then(|selection| selection.name.clone());
                     announced = false;
+                    let look = characters.borrow().as_ref()
+                        .filter(|_| session.accepts_slot_look()).and_then(|selection| selection.look);
+                    outbox.set_look(look);
                 } else {
                     characters_open = false;
                 }
@@ -545,6 +674,10 @@ async fn run_connected_session(
                 // The owning window has closed; it also requests shutdown.
                 Err(_) => { session.release_character().await?; return Ok(()); },
             },
+            _ = prediction_clock.tick() => {
+                session.step_prediction()?;
+                None
+            },
             snapshot = session.receive_snapshot() => match snapshot {
                 Ok(snapshot) => {
                     if last_tick.is_none_or(|tick| snapshot.tick > tick) {
@@ -559,7 +692,7 @@ async fn run_connected_session(
                         outbox.observe(&snapshot);
                         last_tick = Some(snapshot.tick);
                         last_snapshot = Instant::now();
-                        publish(updates, &session, snapshot);
+                        publish(updates, &mut session, snapshot)?;
                     }
                     None
                 }
@@ -567,6 +700,7 @@ async fn run_connected_session(
             },
         };
         if let Some(SessionError::Redirected(notice)) = &failure {
+            session.reset_prediction();
             updates.send_replace(NetworkUpdate::Travelling(notice.destination));
             tokio::select! {
                 biased;
@@ -592,6 +726,7 @@ async fn run_connected_session(
                 return Err(error.into());
             }
             updates.send_replace(NetworkUpdate::Reconnecting);
+            session.reset_prediction();
             let resumed = tokio::select! {
                 biased;
                 _ = &mut shutdown => { session.release_character().await?; return Ok(()); },
@@ -626,7 +761,7 @@ async fn run_connected_session(
             outbox.observe(&snapshot);
             last_tick = Some(snapshot.tick);
             last_snapshot = Instant::now();
-            publish(updates, &session, snapshot);
+            publish(updates, &mut session, snapshot)?;
             // Read only the current input after recovery; no buffered commands.
             outbox.resume(*input.borrow_and_update());
             heartbeat.reset();
@@ -636,10 +771,11 @@ async fn run_connected_session(
 
 fn publish(
     updates: &watch::Sender<NetworkUpdate>,
-    session: &ClientSession,
+    session: &mut ClientSession,
     snapshot: ZoneSnapshot,
-) {
+) -> Result<(), mmorpg_core::ZoneError> {
     let connection_epoch = session.connection_epoch();
+    let prediction = session.reconcile_prediction(&snapshot)?;
     let refusal = snapshot
         .events
         .iter()
@@ -668,7 +804,10 @@ fn publish(
         connection_epoch,
         snapshot: Arc::new(snapshot),
         refusal,
+        own_body: prediction.body,
+        presented_combat: prediction.presented,
     });
+    Ok(())
 }
 
 #[cfg(test)]

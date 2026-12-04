@@ -4,7 +4,9 @@
 //! resource once) and only selects visible groups and animated transforms per frame.
 //! Legacy blockout fields remain available for picking and tests.
 pub(crate) mod geometry;
+pub(crate) mod keys;
 pub use crate::environment::Lighting;
+pub use keys::{DrawKey, ResourceKey};
 use std::{collections::BTreeMap, sync::Arc};
 use three_d_animation::Mat4;
 
@@ -69,8 +71,8 @@ pub struct GroundMaterial {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneDraw {
-    pub id: String,
-    pub resource_key: String,
+    pub id: DrawKey,
+    pub resource_key: ResourceKey,
     pub mesh: Arc<three_d_core::Mesh>,
     pub model: Mat4,
     pub material: DrawMaterial,
@@ -83,7 +85,7 @@ pub struct SceneDraw {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawSkin {
     /// The posed figure; its draws share one palette, uploaded once per frame.
-    pub figure: Arc<str>,
+    pub figure: DrawKey,
     /// Per bind-pose vertex, four palette indices and their weights.
     pub influences: Arc<Influences>,
     /// Per joint, the column-major mesh-local matrix that moves a bind-pose vertex with it:
@@ -209,8 +211,21 @@ impl ParticleSites {
     }
 }
 
+/// Behind-camera placements may still cross the view at arm's length. Farther away only
+/// the forward half of the shared entry ring competes for the first frame's files.
+pub(crate) fn entry_art_in_view(offset: [f32; 2], forward: [f32; 2]) -> bool {
+    let squared = offset[0] * offset[0] + offset[1] * offset[1];
+    squared <= (mmorpg_presentation::GROUP_ENTRY_METRES as f32).powi(2)
+        && (squared <= 8.0_f32.powi(2) || offset[0] * forward[0] + offset[1] * forward[1] >= 0.)
+}
+
 #[derive(Clone, Debug)]
 pub struct WorldFrame {
+    pub eye: [f32; 3],
+    /// Planar direction toward the camera target for entry-art scheduling.
+    pub forward: [f32; 2],
+    /// The selected area or sheltered Outpost floor, used to order streamed entries.
+    pub art_area: Option<[[f32; 2]; 2]>,
     /// Unchanging draws shown this frame.
     pub batches: Vec<DrawBatch>,
     /// Draws sampled this frame: units, effects, animated props and door swings.
@@ -243,6 +258,7 @@ pub struct NatureDraw {
     pub level: usize,
     pub fade: f32,
     pub model: [f32; 16],
+    pub(crate) training_target: Option<mmorpg_core::CreatureId>,
 }
 
 /// The trees' and rocks' placements and their level-of-detail state (#49).
@@ -251,8 +267,11 @@ struct Nature {
     lods: mmorpg_presentation::nature::Lods,
     entries: Vec<usize>,
     models: Vec<[f32; 16]>,
+    training_targets: Vec<Option<mmorpg_core::CreatureId>>,
     /// The presentation clock of the last frame.
     seconds: Option<f64>,
+    /// The graphics preset's level-of-detail bias (#1383): above 1, coarser levels sooner.
+    bias: f64,
 }
 
 impl WorldFrame {
@@ -276,7 +295,7 @@ pub struct WorldScene {
     /// Additional caller-authored presentation geometry, rendered and picked with the world.
     pub additional_draws: Vec<SceneDraw>,
     scene: StaticScene,
-    cave_lighting: bool,
+    greyhaven: bool,
     building_interiors: mmorpg_presentation::buildings::WalkInSet,
     /// The static groups and terrain tiles resident around the camera (#526).
     statics: Locked<Statics>,
@@ -316,18 +335,19 @@ type NatureState = Locked<Nature>;
 
 /// Lowers shared draws, uploading each distinct resource's mesh once.
 #[derive(Default)]
-pub(crate) struct Lowering(BTreeMap<String, Arc<three_d_core::Mesh>>);
+pub(crate) struct Lowering(BTreeMap<ResourceKey, Arc<three_d_core::Mesh>>);
 
 impl Lowering {
     pub(crate) fn draw(&mut self, draw: &mmorpg_presentation::Draw) -> SceneDraw {
         use geometry::ToMesh;
+        let resource_key = ResourceKey::from(draw.resource_key.as_str());
         let mesh = self
             .0
-            .entry(draw.resource_key.clone())
+            .entry(resource_key.clone())
             .or_insert_with(|| Arc::new(draw.geometry.mesh()));
         SceneDraw {
-            id: draw.id.clone(),
-            resource_key: draw.resource_key.clone(),
+            id: draw.id.as_str().into(),
+            resource_key,
             mesh: Arc::clone(mesh),
             model: Mat4 {
                 elements: draw.model,
@@ -340,18 +360,16 @@ impl Lowering {
     /// Drops meshes whose resources no longer appear in `draws`; per-frame
     /// unit and effect geometry would otherwise accumulate.
     pub(crate) fn retain_used(&mut self, draws: &[SceneDraw]) {
-        let used: std::collections::BTreeSet<_> = draws
-            .iter()
-            .map(|draw| draw.resource_key.as_str())
-            .collect();
-        self.0.retain(|key, _| used.contains(key.as_str()));
+        let used: std::collections::BTreeSet<_> =
+            draws.iter().map(|draw| &draw.resource_key).collect();
+        self.0.retain(|key, _| used.contains(key));
     }
 }
 
 /// Lowers streamed static draws (#526): a resource's mesh is shared while any resident batch
 /// holds it and lowered again once every holder was evicted, so the renderer frees it.
 #[derive(Clone, Debug, Default)]
-struct StreamedLowering(BTreeMap<String, std::sync::Weak<three_d_core::Mesh>>);
+struct StreamedLowering(BTreeMap<ResourceKey, std::sync::Weak<three_d_core::Mesh>>);
 
 impl StreamedLowering {
     fn batch(&mut self, draws: &[mmorpg_presentation::Draw]) -> DrawBatch {
@@ -359,19 +377,19 @@ impl StreamedLowering {
         draws
             .iter()
             .map(|draw| {
+                let resource_key = ResourceKey::from(draw.resource_key.as_str());
                 let mesh = self
                     .0
-                    .get(&draw.resource_key)
+                    .get(&resource_key)
                     .and_then(std::sync::Weak::upgrade)
                     .unwrap_or_else(|| {
                         let mesh = Arc::new(draw.geometry.mesh());
-                        self.0
-                            .insert(draw.resource_key.clone(), Arc::downgrade(&mesh));
+                        self.0.insert(resource_key.clone(), Arc::downgrade(&mesh));
                         mesh
                     });
                 SceneDraw {
-                    id: draw.id.clone(),
-                    resource_key: draw.resource_key.clone(),
+                    id: draw.id.as_str().into(),
+                    resource_key,
                     mesh,
                     model: Mat4 {
                         elements: draw.model,
@@ -398,33 +416,21 @@ struct Statics {
     lowering: StreamedLowering,
     groups: Vec<Option<DrawBatch>>,
     /// The far levels: per chunk level (`Tiles::chunks`), then per tile.
-    far: Vec<Vec<DrawBatch>>,
+    far: Vec<Vec<Option<DrawBatch>>>,
     near: mmorpg_presentation::tiles::Streamer<DrawBatch>,
 }
 
 impl Statics {
     fn new(scene: &StaticScene) -> Self {
-        let mut lowering = StreamedLowering::default();
         let tiles = &scene.terrain;
-        let mut far: Vec<Vec<DrawBatch>> = tiles
+        let mut far: Vec<_> = tiles
             .chunks
             .iter()
-            .map(|level| {
-                level
-                    .iter()
-                    .map(|chunk| lowering.batch(&chunk.far))
-                    .collect()
-            })
+            .map(|chunks| vec![None; chunks.len()])
             .collect();
-        far.push(
-            tiles
-                .tiles
-                .iter()
-                .map(|tile| lowering.batch(&tile.far))
-                .collect(),
-        );
+        far.push(vec![None; tiles.tiles.len()]);
         Self {
-            lowering,
+            lowering: StreamedLowering::default(),
             groups: vec![None; scene.groups.len()],
             far,
             near: mmorpg_presentation::tiles::Streamer::default(),
@@ -462,9 +468,10 @@ impl Statics {
         }
         let tiles = &scene.terrain;
         evicted |= !near
-            .update(
+            .update_entry(
                 tiles,
                 eye.map(f64::from),
+                crate::bundled::holds_all(),
                 mmorpg_presentation::tiles::BUILDS_PER_FRAME,
                 |index| lowering.batch(&tiles.near(index)),
             )
@@ -477,7 +484,15 @@ impl Statics {
             }
         }
         for (level, index) in tiles.far_cover(&shows_near) {
-            batches.push(Arc::clone(&far[level][index]));
+            let batch = far[level][index].get_or_insert_with(|| {
+                let draws = if level == tiles.chunks.len() {
+                    &tiles.tiles[index].far
+                } else {
+                    &tiles.chunks[level][index].far
+                };
+                lowering.batch(draws)
+            });
+            batches.push(Arc::clone(batch));
         }
         if evicted {
             lowering.prune();
@@ -508,6 +523,10 @@ fn material(
 impl WorldScene {
     #[must_use]
     pub fn new(scenery: &Scenery) -> Self {
+        Self::from_static(scenery, StaticScene::new(scenery))
+    }
+
+    pub(crate) fn from_static(scenery: &Scenery, scene: StaticScene) -> Self {
         let mut props = Vec::new();
         for prop in &scenery.props {
             // Collider-backed props are their exact physics body; decorations stand on the
@@ -520,7 +539,6 @@ impl WorldScene {
             let base = metres(prop.position[1] + relief);
             blockout(prop, base, &mut props);
         }
-        let scene = StaticScene::new(scenery);
         let mut lowering = Lowering::default();
         let statics = Locked::new(Statics::new(&scene));
         let water_draws = scene.water.iter().map(|draw| lowering.draw(draw)).collect();
@@ -573,14 +591,24 @@ impl WorldScene {
                 })
                 .collect(),
             models: placements.iter().map(|placement| placement.model).collect(),
+            training_targets: placements
+                .iter()
+                .map(|placement| {
+                    mmorpg_presentation::settlement_props::training_target(
+                        placement.entry,
+                        &placement.model,
+                    )
+                })
+                .collect(),
             seconds: None,
+            bias: 1.,
         };
         let point_lights = mmorpg_presentation::lights::point_lights(&scene, scenery);
         let particle_sites = Arc::new(ParticleSites::new(scenery, &point_lights));
         Self {
             nature: NatureState::new(nature),
             veins,
-            cave_lighting: scenery.greyhaven(),
+            greyhaven: scenery.greyhaven(),
             building_interiors: mmorpg_presentation::buildings::WalkInSet::all(scenery),
             additional_draws: Vec::new(),
             point_lights,
@@ -592,6 +620,12 @@ impl WorldScene {
             scene,
         }
     }
+    /// The graphics preset's level-of-detail bias for the trees, rocks and placed kits (#1383):
+    /// it picks coarser levels nearer the camera, never hides a placement.
+    pub fn set_lod_bias(&self, bias: f64) {
+        self.nature.lock().bias = bias;
+    }
+
     /// Shows each ore vein full, or spent when `spent` (the projection's spent veins) lists it
     /// (#917).
     pub fn show_veins(&self, spent: &[u32]) {
@@ -654,8 +688,17 @@ impl WorldScene {
             }
         }
         draws.extend(self.additional_draws.iter().cloned());
-        let mut lighting = Lighting::at(mmorpg_presentation::clock::pages_hour(seconds, animate));
-        lighting.interior = if self.cave_lighting {
+        let outpost = match viewer {
+            Some([x, _, z]) if self.greyhaven => {
+                mmorpg_presentation::lighting::outpost_weight(x, z)
+            }
+            _ => 0.,
+        };
+        let mut lighting = Lighting::for_outpost(
+            mmorpg_presentation::clock::pages_hour(seconds, animate),
+            outpost,
+        );
+        lighting.interior = if self.greyhaven {
             mmorpg_presentation::lights::cave_interior(viewer)
         } else {
             0.
@@ -676,6 +719,9 @@ impl WorldScene {
             })
             .collect();
         WorldFrame {
+            eye,
+            forward: [0.; 2],
+            art_area: None,
             batches,
             draws,
             lighting,
@@ -705,35 +751,39 @@ impl WorldScene {
             lods,
             entries,
             models,
+            training_targets,
+            bias,
             ..
         } = &mut *nature;
         // The pieces the settlement props' clips turn (#891): mill wheels, sails, signs, vanes;
         // held at their first key under reduced motion.
-        let movers = crate::nature::movers();
         let clock = if animate { seconds } else { 0. };
         let mut draws = Vec::new();
         for shown in lods.update(
             eye.map(f64::from),
             f64::from(fov_y_degrees).to_radians(),
             elapsed,
-            1.,
+            *bias,
             animate,
             None,
         ) {
             let (entry, model) = (entries[shown.placement], models[shown.placement]);
+            let training_target = training_targets[shown.placement];
             draws.push(NatureDraw {
                 entry,
                 level: shown.level,
                 fade: shown.fade,
                 model,
+                training_target,
             });
-            for mover in movers.get(entry).into_iter().flatten() {
+            for mover in crate::nature::movers_for(entry) {
                 let posed = render_engine::glam::Mat4::from_cols_array(&model) * mover.pose(clock);
                 draws.push(NatureDraw {
                     entry: mover.piece,
                     level: 0,
                     fade: shown.fade,
                     model: posed.to_cols_array(),
+                    training_target,
                 });
             }
         }

@@ -75,10 +75,17 @@ pub fn exhaustive_projection(
         inventory: Some(observer.inventory.clone()),
         equipment: Some(observer.equipment),
         // The oracle's content has no quests.
-        quests: Some(mmorpg_core::QuestSheet::default()),
+        quests: Some(mmorpg_core::QuestSheet {
+            class: combat.abilities.class.map(|choice| choice.class),
+            level: combat.level,
+            ..Default::default()
+        }),
         zone_id: canonical.zone_id,
         tick: canonical.tick,
         viewer: ViewerState {
+            trainer_access: Default::default(),
+            training: None,
+            claimed_encounter: None,
             copper: observer.copper,
             experience: combat.experience,
             experience_to_next_level: mmorpg_core::experience_to_next_level(combat.level).unwrap(),

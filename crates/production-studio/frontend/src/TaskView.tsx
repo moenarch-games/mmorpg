@@ -9,6 +9,7 @@ import { LAYERS as VIEWER_LAYERS, requestFrom, type ViewRequest } from "./viewer
 
 // three.js loads only when a task is opened.
 const Viewer = lazy(() => import("./viewer/Viewer"));
+const TerrainReview = lazy(() => import("./terrain/TerrainReview"));
 
 const VERDICT_LABEL: Record<Verdict, string> = { approve: "Approved", request_changes: "Changes requested", reject: "Rejected" };
 const ACTION_LABEL: Record<string, string> = {
@@ -50,6 +51,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
   // The viewer hands the comment form an anchor; a comment's anchor asks the viewer for its view.
   const [draft, setDraft] = useState<{ anchor: Anchor; nonce: number } | null>(null);
   const [viewRequest, setViewRequest] = useState<{ anchor: ViewRequest; nonce: number } | null>(null);
+  const [terrainRequest, setTerrainRequest] = useState<{ anchor: Anchor; nonce: number } | null>(null);
 
   // Another revision is another review: earlier outcomes do not carry over.
   useEffect(() => { setRefusal(null); setNotice(null); }, [route.revision]);
@@ -176,7 +178,8 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
 
       <div ref={viewerBox}>
         <Suspense fallback={<section className="review3d"><h3 id="viewer-heading">3D review</h3><p>Loading the viewer…</p></section>}>
-          <Viewer
+          {viewed.manifest.review_config.terrain ? <TerrainReview token={token} project={project.id} revision={viewed} task={task}
+            onAnchor={(anchor) => { setDraft({ anchor, nonce: Date.now() }); document.getElementById("comment-body")?.focus(); }} request={terrainRequest} /> : <Viewer
             token={token}
             project={project.id}
             revision={viewed}
@@ -186,7 +189,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
               document.getElementById("comment-body")?.focus();
             }}
             request={viewRequest}
-          />
+          />}
         </Suspense>
         {Object.keys(viewed.manifest.review_config).length > 0 && (
           <details><summary>Review configuration</summary><pre>{JSON.stringify(viewed.manifest.review_config, null, 2)}</pre></details>
@@ -250,6 +253,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
         busy={busy}
         draft={draft}
         onShow={(anchor) => {
+          setTerrainRequest({ anchor, nonce: Date.now() });
           setViewRequest({ anchor: requestFrom(anchor), nonce: Date.now() });
           viewerBox.current?.scrollIntoView({ block: "start" });
         }}
@@ -478,7 +482,7 @@ function Comments({ project, task, viewed, highlighted, busy, onComment, draft, 
               <p className="anchors">
                 {anchorText(comment.anchor).map((part) => <span key={part} className="chip">{part}</span>)}
                 {comment.revision === viewed.number && (
-                  <button type="button" className="quiet" onClick={() => onShow(comment.anchor)}>Show in 3D</button>
+                  <button type="button" className="quiet" onClick={() => onShow(comment.anchor)}>{viewed.manifest.review_config.terrain ? "Show terrain view" : "Show in 3D"}</button>
                 )}
               </p>
             )}

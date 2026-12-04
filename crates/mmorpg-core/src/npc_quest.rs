@@ -347,6 +347,11 @@ impl ZoneSimulation {
             return Ok(Some((ErrorCode::InvalidQuest, target)));
         };
         match objective {
+            QuestObjective::Drill { drill } => {
+                if !self.begin_drill(player_id, drill)? {
+                    return Ok(Some((ErrorCode::CartResting, target)));
+                }
+            }
             QuestObjective::UseItem { item, .. } => {
                 let player = self
                     .players

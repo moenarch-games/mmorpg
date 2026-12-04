@@ -228,7 +228,23 @@ impl ZoneSimulation {
         aim: StrikeAim,
         now: u64,
     ) -> Result<(), ZoneError> {
+        self.with_ability_attribution(EntityRef::Player(player_id), ability, |zone| {
+            zone.resolve_strike_resolves(player_id, ability, victim, aim, now)
+        })
+    }
+
+    fn resolve_strike_resolves(
+        &mut self,
+        player_id: PlayerId,
+        ability: AbilityId,
+        victim: Option<EntityRef>,
+        aim: StrikeAim,
+        now: u64,
+    ) -> Result<(), ZoneError> {
         let source = EntityRef::Player(player_id);
+
+        let access = self.technique_access(player_id, ability);
+        let victim = victim.filter(|unit| access.permits(*unit));
         let target = victim;
         self.notify_units(
             [Some(source), target],
@@ -245,6 +261,7 @@ impl ZoneSimulation {
             let amount = self.weapon_strike_amount(player_id, victim, effect);
             let amount = self.stance_damage(player_id, target, amount)?;
             let before = self.struck_health(victim);
+            let practice_before = self.training_hits(player_id);
             self.player_melee_hits_at(player_id, victim, amount, false, now, Some(aim.height))?;
             // The landed technique banks practice for the wielded family (#915).
             if let Some(family) = self
@@ -258,7 +275,9 @@ impl ZoneSimulation {
             // first unit a cleaving swing so struck (#909); every further unit it so
             // struck counts toward the cleave follow-up (#910). The swing cleared any
             // earlier opening as it began.
-            if ability == crate::ability::ids::HEROIC_STRIKE && self.struck_health(victim) < before
+            if ability == crate::ability::ids::HEROIC_STRIKE
+                && (self.struck_health(victim) < before
+                    || self.training_hits(player_id) > practice_before)
             {
                 self.update_player(player_id, |player| {
                     player.combo = Some(match player.combo {
@@ -360,15 +379,7 @@ impl ZoneSimulation {
         );
         // The shared swing geometry: reach, arc (a body centred on the striker is always in
         // it) and the height band above the striker's feet.
-        if !sim_combat::swing::swing_covers(
-            feet,
-            sweep.centre,
-            centre,
-            half,
-            PLAYER_REACH_UNITS,
-            sweep.half_width,
-            sweep.height.band(),
-        ) {
+        if !sweep.covers(feet, centre, half) {
             return Ok(None);
         }
         let distance = xz_distance_squared([origin.x, origin.z], [centre.x, centre.z]);
@@ -398,6 +409,18 @@ pub(crate) struct Sweep {
 }
 
 impl Sweep {
+    pub(crate) fn covers(self, feet: Vec3i, centre: Vec3i, half: Vec3i) -> bool {
+        sim_combat::swing::swing_covers(
+            feet,
+            self.centre,
+            centre,
+            half,
+            PLAYER_REACH_UNITS,
+            self.half_width,
+            self.height.band(),
+        )
+    }
+
     /// The whole arc of a strike aimed at `aim` from `facing`.
     pub(crate) const fn full(facing: u16, aim: StrikeAim) -> Self {
         Self {

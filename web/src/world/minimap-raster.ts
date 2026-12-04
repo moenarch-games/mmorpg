@@ -17,9 +17,10 @@ export type MinimapFrame = {
 
 /** The map's vector features, in metres. */
 export type MinimapVectors = {
-  roads: { points: (readonly [number, number])[]; width: number; color: Color }[];
+  streams: { points: readonly (readonly [number, number])[]; indices: readonly number[]; color: Color }[];
+  roads: { points: readonly (readonly [number, number])[]; width: number; color: Color }[];
   water: { center: readonly [number, number]; radii: readonly [number, number]; color: Color }[];
-  buildings: { corners: (readonly [number, number])[]; color: Color }[];
+  buildings: { corners: readonly (readonly [number, number])[]; color: Color }[];
   trees: { center: readonly [number, number]; radius: number; color: Color }[];
 };
 
@@ -163,6 +164,20 @@ export function paintMinimapLayers(context: CanvasRenderingContext2D | Offscreen
     context.fillStyle = water.color;
     context.beginPath();
     context.ellipse(water.center[0], water.center[1], water.radii[0], water.radii[1], 0, 0, 2 * Math.PI);
+    context.fill();
+  }
+  for (const stream of layers.streams) {
+    context.fillStyle = stream.color;
+    context.beginPath();
+    for (let i = 0; i < stream.indices.length; i += 3) {
+      const a = stream.points[stream.indices[i]!]!;
+      const b = stream.points[stream.indices[i + 1]!]!;
+      const c = stream.points[stream.indices[i + 2]!]!;
+      context.moveTo(...a);
+      context.lineTo(...b);
+      context.lineTo(...c);
+      context.closePath();
+    }
     context.fill();
   }
   context.lineCap = "round";

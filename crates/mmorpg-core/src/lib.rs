@@ -14,6 +14,7 @@ pub mod ability;
 pub mod action;
 mod ai;
 mod appearance;
+pub mod apprenticeship;
 mod areas;
 mod aura;
 mod boss;
@@ -41,6 +42,7 @@ mod den;
 mod depths;
 mod depths_boss;
 mod door;
+mod encounter;
 mod ephemeral;
 mod equipment;
 mod events;
@@ -101,6 +103,8 @@ mod summoned;
 pub mod supply;
 mod swing;
 mod threat_cache;
+pub mod training;
+pub use forced::PatrolImpact;
 mod transfer;
 pub mod trap;
 mod vendor;
@@ -204,6 +208,10 @@ pub use door::{
     CanonicalDoor, DOOR_COOLDOWN_TICKS, DOOR_REACH_UNITS, Door, DoorBox, DoorId, DoorView,
     NPC_SIGHT_HEIGHT_UNITS,
 };
+pub use encounter::{
+    ClaimedEncounter, ClaimedEncounterId, EncounterBlocker, EncounterParty, EncounterWork,
+    MAX_CLAIMED_ENCOUNTER_CREATURES,
+};
 pub use entity::{CreatureId, CreatureTemplateId, EntityKind, EntityRef, MinionId, NpcId};
 pub use ephemeral::EphemeralCharacterBuild;
 pub use equipment::{
@@ -289,7 +297,7 @@ pub use physique::{
     InvalidPhysique, PHYSIQUE_NEUTRAL, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique, PhysiqueParam,
 };
 pub use platform::{Platform, PlatformId, PlatformPhase};
-pub use prediction::MovementPredictor;
+pub use prediction::{MovementPredictor, PredictedContact, PredictedStrike};
 pub use progression::{
     MAX_PLAYER_LEVEL, discovery_experience, experience_to_next_level, kill_experience,
 };
@@ -336,7 +344,7 @@ pub use routine::{
 pub use seat::{PostureView, SEAT_REACH_UNITS, Seat, SeatId, Sitting};
 pub use signal::{SIGNAL_REACH_UNITS, SignalCall};
 use sim_combat::class;
-pub use sim_combat::class::{ClassChoice, PlayerClass, ResourceKind, Sex};
+pub use sim_combat::class::{ClassChoice, PlayerClass, RAGE_PER_HIT_DEALT, ResourceKind, Sex};
 pub use sim_combat::melee::{
     BladeSweep, CHAIN_LENGTH, CHAIN_WINDOW_TICKS, FOLLOW_UP_WINDOW_TICKS, FamilyMelee,
     LANDING_STRIKE_RECOVERY_PERCENT, LANDING_STRIKE_TOLERANCE_TICKS, MAX_CONTACT_TICKS,
@@ -402,6 +410,7 @@ pub use waystone::{
 };
 pub use weapon_look::{WeaponLook, strike_geometry};
 pub use world_carry::CarryReport;
+pub use zone::authored_collider;
 pub use zone::{MAX_PENDING_INTENTS, MAX_SEQUENCE_GAP, ZoneSimulation, ZoneTickWork};
 
 /// Gravity of the authored zones and the test arenas: 9 m/s² down, in subunits per tick².
@@ -440,6 +449,8 @@ pub const MAX_FACE_DETAILS: usize = 16;
 /// Player intent. The session runtime supplies identity and sequence separately.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ZoneCommand {
+    /// Use a practice control inside the Outpost yard. The zone checks eligibility.
+    Training(training::Control),
     /// Held movement relative to `facing`: `forward` and `strafe` are each in
     /// `-1..=1`; positive strafe is the character's right.
     Move {

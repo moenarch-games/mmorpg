@@ -10,7 +10,7 @@ The browser client draws through three.js on WebGL 2, lit by render-engine's thr
 
 **Two backends, one page.** The page keeps one of each concern: its zone source (local host or WebTransport), input, camera, interface, sound and saves do not know which backend draws. `mmorpg-webgpu` exports the native client's presentation (`mmorpg_client::graphics::page`: `Presentation`, `WorldScene` and the frame renderer as a `render-engine-web` app) to the page. The page hands it each projection its source decoded (re-encoded whole by `mmorpg-wasm`'s `ProjectionStore`, since the two are separate modules), the camera it computed and the viewer's presentation choices, and asks it what is under the pointer. Nothing in it decides gameplay, and it never reads the zone.
 
-**WebGL 2 always starts.** The three.js client draws the character screen and every world the WebGPU module does not carry (the arena, review scenarios, the Depths), and is what a failed WebGPU world falls back to, in place. So the WebGPU canvas sits behind the page's canvas, which keeps the pointer and goes see-through while the WebGPU world draws. A world drawn on WebGPU fetches, builds and draws none of its three.js art: only the scene's data (surfaces, rooms, areas), which the camera and the interface read.
+**The selected backend draws the character screen (#1484).** WebGPU draws the shared picker stage and its fitted player. The three.js client starts on WebGL 2 for the default, fallback and unsupported worlds (the arena, review scenarios and the Depths). So the WebGPU canvas sits behind the page's canvas, which keeps the pointer and goes see-through while the WebGPU world draws. A world drawn on WebGPU fetches, builds and draws none of its three.js art: only the scene's data (surfaces, rooms, areas), which the camera and the interface read.
 
 **Selection.** `?renderer=` names the preference; `web/src/render-backend.ts` maps it to `selectBackend`'s order:
 
@@ -22,14 +22,17 @@ The browser client draws through three.js on WebGL 2, lit by render-engine's thr
 
 A lost WebGPU device is recovered by `render-engine-web` onto a new one, and the world uploads again from the CPU-side presentation, with a status line meanwhile. A lost WebGL context is restored by three.js; when it does not come back the page says so and offers a reload.
 
-**Assets are fetched, not embedded.** The spike embedded every bundle file in its module (341 MB). `mmorpg-client`'s `fetched-bundles` feature makes `build.rs` list each bundle file by its path under the site instead; the page fetches them (the same files the three.js client reads, cached by the service worker) and hands them over before a world is entered. The module is 18 MB.
+**Assets are fetched, not embedded.** The spike embedded every bundle file in its module (341 MB). `mmorpg-client`'s `fetched-bundles` feature makes `build.rs` list each bundle file by its path under the site instead; the page fetches them (the same files the three.js client reads, cached by the service worker) and hands them over. The module is 18 MB.
+
+**Art readiness follows each entry (#1470, #1480).** `build.rs` lists each entry's glTF, buffers and textures in `bundled::Art`. The two shared effect bundles are essential. The renderer asks for each optional entry through the existing file queue as a projection or camera needs it. The selected character's figure has priority, and projected units appear in their own art (Atlas 6.2.i1470). For static objects, entry prioritizes nearby placements in front of the camera. The renderer draws an object's own coarsest authored level first and retains its immutable meshes and materials as finer levels arrive. The native client uses the same importers with the fetched bundles available locally. The streamed-art test withholds files to check that each dependency is requested before it is read.
 
 **Staged rollout.** The default stays `webgl2`. WebGPU becomes the default (`DEFAULT_RENDERER = "auto"`) once the gaps listed in the browser guide are closed and the owner accepts the result on real hardware; nothing else changes then.
 
 ## Consequences
 
 - The browser has two presentations of Greyhaven: three.js code in `web/src/world/` and the native client's in Rust. Rules both must agree on already live in `mmorpg-presentation` and `mmorpg-client-model`; a presentation change now shows in the browser through either path, and a native presentation defect is a browser defect on WebGPU.
-- The WebGPU world loads all of Greyhaven's art up front (about 290 MB, 2 059 files) and builds its scene on the main thread, where the three.js client streams by area. This is the largest gap.
+- The character screen prepares the selected location in slices. The WebGPU module can reuse the scenery worker's terrain grids, weights and scene identity. The page's texture worker converts requested character and ground textures. Entry and the WebGPU picker share the main thread and fitted player caches. [Cold-entry timings and matched views](../PRESENTATION_WORKLOADS.md#static-webgpu-art-by-area-and-detail-level-1480).
+- Every piece of unit art has two states in the native presentation, at hand or not, and every cache of it must keep only whole results. A new reader of an optional bundle that forgets to ask first panics on the page; `tests/presentation/streamed_art.rs` runs the presentation as such a page and fails the same way.
 - `wasm-bindgen` moves to 0.2.130, the version `render-engine-web` requires; the `maps` dependency moves with it, because CI builds it with the CLI at this repository's locked version.
 - `mmorpg-webgpu-spike` remains the measurement page of #1291, still embedding its files.
 

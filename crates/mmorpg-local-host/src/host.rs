@@ -24,8 +24,9 @@ use mmorpg_core::{
     greyhaven_vale,
 };
 use mmorpg_protocol::{
-    ProtocolError, decode_boss_outcome, decode_canonical_snapshot, decode_observed_command,
-    encode_boss_outcome, encode_canonical_snapshot, pack_snapshot,
+    ProtocolError, decode_boss_outcome, decode_observed_command,
+    decode_upgradable_canonical_snapshot, encode_boss_outcome, encode_canonical_snapshot,
+    pack_snapshot,
 };
 
 /// The zone the local host simulates. It matches `mmorpg-zone-host`'s default
@@ -48,92 +49,9 @@ pub fn hosted_definition() -> ZoneDefinition {
     hosted_content().definition().clone()
 }
 
-/// [`hosted_content`]'s costly base parts ([`greyhaven_vale::base_parts`]) as one array, for
-/// another instance of this build to [`seed_hosted_content`] with (#855), whether straight from
-/// the browser's world-build worker or from the page's release-keyed cache of it: the terrain's
-/// height count and heights, the collider count and each collider's ID (bits), position and half
-/// extents, then each dressing piece's ID (bits), kind, feet, quarter turns and scale.
-#[must_use]
-pub fn hosted_content_seed() -> Vec<i32> {
-    let (heights, colliders, pieces) = greyhaven_vale::base_parts();
-    let mut seed =
-        Vec::with_capacity(2 + heights.len() + colliders.len() * 7 + pieces.len() * PIECE_LEN);
-    seed.push(i32::try_from(heights.len()).unwrap_or(i32::MAX));
-    seed.extend_from_slice(heights);
-    seed.push(i32::try_from(colliders.len()).unwrap_or(i32::MAX));
-    for collider in colliders {
-        seed.push(collider.id.cast_signed());
-        seed.extend(collider.position.into_iter().chain(collider.half_extents));
-    }
-    for piece in pieces {
-        seed.extend([
-            piece.id.cast_signed(),
-            i32::from(piece.kind.index()),
-            piece.at[0],
-            piece.at[1],
-            i32::from(piece.quarters),
-            i32::from(piece.scale_permille),
-        ]);
-    }
-    seed
-}
-
-/// The numbers one dressing piece takes in a [`hosted_content_seed`].
-const PIECE_LEN: usize = 6;
-
-/// Seeds [`hosted_content`]'s base parts from a [`hosted_content_seed`] of this same build, so
-/// this instance need not build them; false, changing nothing, when they were built already or
-/// the seed is malformed or invalid. The content is then assembled and validated as usual.
-pub fn seed_hosted_content(seed: &[i32]) -> bool {
-    decode_seed(seed).is_some_and(|(heights, colliders, pieces)| {
-        greyhaven_vale::seed_base(heights, colliders, pieces)
-    })
-}
-
-/// The parts of a [`hosted_content_seed`].
-type SeedParts = (
-    Vec<i32>,
-    Vec<mmorpg_core::StaticCollider>,
-    Vec<greyhaven_vale::dressing::Piece>,
-);
-
-/// The heights, colliders and dressing of a [`hosted_content_seed`]; `None` when malformed.
-fn decode_seed(seed: &[i32]) -> Option<SeedParts> {
-    let (&count, rest) = seed.split_first()?;
-    let (heights, rest) = rest.split_at_checked(usize::try_from(count).ok()?)?;
-    let (&count, rest) = rest.split_first()?;
-    let (colliders, pieces) =
-        rest.split_at_checked(usize::try_from(count).ok()?.checked_mul(7)?)?;
-    let (colliders, []) = colliders.as_chunks::<7>() else {
-        return None;
-    };
-    let (pieces, []) = pieces.as_chunks::<PIECE_LEN>() else {
-        return None;
-    };
-    let colliders = colliders
-        .iter()
-        .map(
-            |&[id, x, y, z, half_x, half_y, half_z]| mmorpg_core::StaticCollider {
-                id: id.cast_unsigned(),
-                position: [x, y, z],
-                half_extents: [half_x, half_y, half_z],
-            },
-        )
-        .collect();
-    let pieces = pieces
-        .iter()
-        .map(|&[id, kind, x, z, quarters, scale]| {
-            Some(greyhaven_vale::dressing::Piece {
-                id: id.cast_unsigned(),
-                kind: *greyhaven_vale::dressing::Kind::ALL.get(usize::try_from(kind).ok()?)?,
-                at: [x, z],
-                quarters: u8::try_from(quarters).ok()?,
-                scale_permille: u16::try_from(scale).ok()?,
-            })
-        })
-        .collect::<Option<_>>()?;
-    Some((heights.to_vec(), colliders, pieces))
-}
+pub use greyhaven_vale::base_seed::{
+    encode as hosted_content_seed, install as seed_hosted_content,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LocalZoneError {
@@ -431,18 +349,24 @@ impl LocalZoneHost {
 
     /// Resumes the world of a [`Self::world_checkpoint`]: the hosted content
     /// at the saved tick with its creatures, corpses, timers and RNG, and no
-    /// players. Bytes of another version or content, corrupt bytes or a
-    /// checkpoint holding players fail closed.
+    /// players. A supported previous release carries its stopped world forward through
+    /// the same content migration as a durable host.
     pub fn from_world_checkpoint(bytes: &[u8]) -> Result<Self, LocalZoneError> {
-        let snapshot = decode_canonical_snapshot(bytes).map_err(LocalZoneError::Command)?;
+        let snapshot =
+            decode_upgradable_canonical_snapshot(bytes).map_err(LocalZoneError::Command)?;
         if snapshot.zone_id != LOCAL_ZONE_ID || !snapshot.players.is_empty() {
             return Err(LocalZoneError::Zone(ZoneError::new(
                 "a world checkpoint is the local zone without players",
             )));
         }
         let world_seed = snapshot.world_seed;
-        let mut zone = ZoneSimulation::from_snapshot(snapshot, hosted_content())
-            .map_err(LocalZoneError::Zone)?;
+        let content = hosted_content();
+        let mut zone = if snapshot.content_revision == content.revision() {
+            ZoneSimulation::from_snapshot(snapshot, content)
+        } else {
+            ZoneSimulation::carried_from(&snapshot, content).map(|(zone, _)| zone)
+        }
+        .map_err(LocalZoneError::Zone)?;
         zone.enable_depths_entry();
         Ok(Self {
             zone,
@@ -457,6 +381,38 @@ impl LocalZoneHost {
             sparring_partner: None,
             world_seed,
         })
+    }
+
+    /// Rehearses a local entry on a private copy without acquiring a lease or writing storage.
+    /// Restore the same checkpoint the real entry can use, and project only the viewer's sheet.
+    pub fn entry_preview(
+        checkpoint: Option<&[u8]>,
+        record: Option<mmorpg_core::CharacterRecord>,
+        class: ClassChoice,
+        look: Appearance,
+    ) -> Result<Vec<u8>, LocalZoneError> {
+        const VIEWER: PlayerId = 1;
+        let mut host = checkpoint
+            .and_then(|bytes| Self::from_world_checkpoint(bytes).ok())
+            .map_or_else(Self::new, Ok)?;
+        match record {
+            Some(mut record) => {
+                if let Some(migrated) = migrated_look(&record.appearance, look) {
+                    record.customize_appearance(migrated);
+                }
+                host.zone.admit_character(VIEWER, &record)
+            }
+            None => host
+                .zone
+                .create_character(VIEWER, class)
+                .and_then(|()| host.zone.customize_appearance(VIEWER, look)),
+        }
+        .map_err(LocalZoneError::Zone)?;
+        let projection = host
+            .zone
+            .snapshot_for_player(VIEWER)
+            .map_err(LocalZoneError::Zone)?;
+        mmorpg_protocol::encode_complete_snapshot(&projection).map_err(LocalZoneError::Command)
     }
 
     /// The world without its players, as canonical snapshot bytes (#40,
@@ -869,30 +825,35 @@ pub fn migrate_stored_look<B: EntryBackend>(
     saved: Appearance,
     holder: LeaseHolder,
 ) -> Result<bool, LocalZoneError> {
-    // Everything but the physique (which the record keeps) at its default.
-    let unchosen = |look: &Appearance| {
-        Appearance {
-            physique: Appearance::DEFAULT.physique,
-            ..*look
-        } == Appearance::DEFAULT
-    };
-    if unchosen(&saved) {
+    if !has_saved_look(saved) {
         return Ok(false);
     }
     let held = store
         .committed(character_id)
         .map_err(LocalZoneError::Store)?;
-    if held.is_none_or(|committed| !unchosen(&committed.record.appearance)) {
+    if held.is_none_or(|committed| migrated_look(&committed.record.appearance, saved).is_none()) {
         return Ok(false);
     }
     edit_stored(store, character_id, holder, |record| {
-        let migrated = Appearance {
-            physique: record.appearance.physique,
-            ..saved
+        let Some(migrated) = migrated_look(&record.appearance, saved) else {
+            return false;
         };
         record.customize_appearance(migrated);
         true
     })
+}
+
+/// A pre-durable look supplies hair and face only when the stored record has never chosen them.
+fn migrated_look(stored: &Appearance, saved: Appearance) -> Option<Appearance> {
+    (has_saved_look(saved) && !has_saved_look(*stored)).then_some(Appearance {
+        physique: stored.physique,
+        ..saved
+    })
+}
+
+/// The record may already have a durable physique before hair and face were first stored.
+fn has_saved_look(look: Appearance) -> bool {
+    look.with_physique(Appearance::DEFAULT.physique) != Appearance::DEFAULT
 }
 
 /// Acquires a stored character's lease as `holder`, applies `edit` to its record and commits and
@@ -1360,6 +1321,38 @@ mod tests {
     }
 
     #[test]
+    fn selection_preview_uses_the_saved_position_class_and_look() {
+        let mut host = LocalZoneHost::new().unwrap();
+        let viewer = host.join_as(0, 1).unwrap();
+        host.tick().unwrap();
+        let checkpoint = host.world_checkpoint().unwrap();
+        let mut record = host
+            .zone
+            .capture_character(viewer, CharacterId::new("selected").unwrap())
+            .unwrap();
+        record.location.position[0] += 500;
+        record.location.facing = 12345;
+        record.appearance.hair = mmorpg_core::HairStyle::Bald;
+        let other = ClassChoice {
+            class: mmorpg_core::PlayerClass::Ranger,
+            sex: mmorpg_core::Sex::Female,
+        };
+        let bytes = LocalZoneHost::entry_preview(
+            Some(&checkpoint),
+            Some(record.clone()),
+            other,
+            Appearance::DEFAULT,
+        )
+        .unwrap();
+        let preview = mmorpg_protocol::decode_complete_snapshot(&bytes).unwrap();
+        assert_eq!(preview.tick, host.current_tick());
+        assert_eq!(preview.viewer.class, Some(record.class));
+        assert_eq!(preview.entities[0].position, record.location.position);
+        assert_eq!(preview.entities[0].facing, record.location.facing);
+        assert_eq!(preview.looks[0].look.hair, mmorpg_core::HairStyle::Bald);
+    }
+
+    #[test]
     fn a_world_checkpoint_resumes_the_world_without_its_players() {
         let mut host = LocalZoneHost::new().unwrap();
         let player = host.join_as(0, 1).unwrap();
@@ -1413,20 +1406,6 @@ mod tests {
         let snapshot = decode_snapshot(&host.projection(other).unwrap()).unwrap();
         assert_eq!(snapshot.viewer.class, None);
         assert_eq!(snapshot.events.len(), 1);
-    }
-
-    #[test]
-    fn the_content_seed_carries_the_built_base_parts() {
-        let seed = hosted_content_seed();
-        let (heights, colliders, pieces) = greyhaven_vale::base_parts();
-        assert!(!pieces.is_empty());
-        assert_eq!(
-            decode_seed(&seed),
-            Some((heights.to_vec(), colliders.to_vec(), pieces.to_vec()))
-        );
-        // Built already, so a seed changes nothing; a malformed one is refused.
-        assert!(!seed_hosted_content(&seed));
-        assert_eq!(decode_seed(&seed[..seed.len() - 1]), None);
     }
 
     #[test]

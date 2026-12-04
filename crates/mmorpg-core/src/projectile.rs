@@ -594,6 +594,15 @@ impl ZoneSimulation {
                 }
             }
             let segment = projectile.velocity;
+            let practice = matches!(projectile.owner, EntityRef::Player(id) if self.practising(id));
+            if practice
+                && self.content.training_yard().is_some_and(|yard| {
+                    !yard.contains(crate::physics::to_units(add(projectile.position, segment)))
+                })
+            {
+                self.projectiles.remove(&id);
+                continue;
+            }
             let hit = self.world.cast_ray(projectile.position, segment, |body| {
                 self.projectile_meets(projectile.owner, body)
                     && entity_of(body).is_none_or(|unit| !projectile.passes(unit))
@@ -641,7 +650,7 @@ impl ZoneSimulation {
                 projectile.position = add(point, scale(n, BOUNCE_CLEARANCE_UNITS));
                 projectile.bounces += 1;
                 self.projectiles.insert(id, projectile);
-                if let Some(piece) = self.piece_of_body(hit.body) {
+                if !practice && let Some(piece) = self.piece_of_body(hit.body) {
                     self.damage_piece(
                         piece,
                         crate::PROJECTILE_PIECE_DAMAGE,
@@ -652,7 +661,7 @@ impl ZoneSimulation {
                         },
                     )?;
                 }
-                if let Some(obstacle) = self.summoned_of_body(hit.body) {
+                if !practice && let Some(obstacle) = self.summoned_of_body(hit.body) {
                     self.damage_summoned(obstacle, crate::PROJECTILE_SUMMONED_DAMAGE);
                 }
                 continue;
@@ -699,7 +708,7 @@ impl ZoneSimulation {
             self.projectiles.insert(id, projectile);
             if let Some(unit) = unit {
                 self.projectile_strikes(projectile, unit, 100, now)?;
-            } else if let Some(piece) = self.piece_of_body(hit.body) {
+            } else if !practice && let Some(piece) = self.piece_of_body(hit.body) {
                 // A shot into a destructible piece chips it (#305).
                 self.damage_piece(
                     piece,
@@ -710,7 +719,7 @@ impl ZoneSimulation {
                         _ => None,
                     },
                 )?;
-            } else if let Some(obstacle) = self.summoned_of_body(hit.body) {
+            } else if !practice && let Some(obstacle) = self.summoned_of_body(hit.body) {
                 // A shot into summoned terrain (#293) chips it.
                 self.damage_summoned(obstacle, crate::PROJECTILE_SUMMONED_DAMAGE);
             }
@@ -751,6 +760,9 @@ impl ZoneSimulation {
         match entity_of(body) {
             None => true,
             Some(unit) => {
+                if self.training_blocks(owner, unit) {
+                    return false;
+                }
                 let opposing = match (owner, unit) {
                     (EntityRef::Player(attacker), EntityRef::Player(victim)) => {
                         self.players_are_hostile(attacker, victim)
@@ -783,6 +795,18 @@ impl ZoneSimulation {
     /// ability lands on a valid victim (the tracked target, or anything a free shot meets) at
     /// `percent` of its damage. Returns whether it landed on a hostile victim.
     fn projectile_strikes(
+        &mut self,
+        projectile: Projectile,
+        unit: EntityRef,
+        percent: u32,
+        now: u64,
+    ) -> Result<bool, ZoneError> {
+        self.with_ability_attribution(projectile.owner, projectile.ability, |zone| {
+            zone.resolve_projectile_strikes(projectile, unit, percent, now)
+        })
+    }
+
+    fn resolve_projectile_strikes(
         &mut self,
         projectile: Projectile,
         unit: EntityRef,

@@ -298,6 +298,10 @@ fn the_sluice_is_looked_over_cleared_by_its_gate_and_chokes_again() {
         .mechanism(hamlet::SLUICE_GATE)
         .unwrap()
         .at;
+    assert_eq!(
+        mmorpg_core::WaterMode::of_feet(world.zone.content().waters(), gate),
+        mmorpg_core::WaterMode::Dry
+    );
     world.at_spot(1, gate);
     let events = world.send(
         1,

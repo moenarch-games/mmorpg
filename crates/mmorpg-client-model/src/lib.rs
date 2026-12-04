@@ -16,10 +16,12 @@
 //! every command.
 #![forbid(unsafe_code)]
 
+pub mod account;
 pub mod camera;
 pub mod character_name;
 pub mod chat;
 pub mod combat_text;
+pub mod creator;
 pub mod exploration;
 pub mod front_end;
 pub mod hud;
@@ -39,9 +41,11 @@ pub mod pie_menu;
 pub mod power_draw;
 pub mod prediction;
 pub mod quest;
+pub mod solo_combat;
 pub mod targeting;
 pub mod texts;
 pub mod theme;
+pub mod training;
 pub mod world_map;
 
 #[cfg(test)]

@@ -162,6 +162,8 @@ pub enum PropKind {
     /// A movable sphere (#299): units roll it by walking into it, knockbacks and blasts send it
     /// fast, and it hurts what it rolls into at speed. It cannot be broken.
     Boulder,
+    /// A permanent scarecrow used for combat practice.
+    TrainingDummy,
 }
 
 impl PropKind {
@@ -195,6 +197,7 @@ impl PropKind {
             Self::Fence => "fence",
             Self::HeavyCrate => "heavy_crate",
             Self::Boulder => "boulder",
+            Self::TrainingDummy => "training_dummy",
         }
     }
 
@@ -208,6 +211,7 @@ impl PropKind {
             Self::Fence => 3,
             Self::HeavyCrate => 4,
             Self::Boulder => 5,
+            Self::TrainingDummy => 6,
         }
     }
 
@@ -220,6 +224,7 @@ impl PropKind {
             3 => Some(Self::Fence),
             4 => Some(Self::HeavyCrate),
             5 => Some(Self::Boulder),
+            6 => Some(Self::TrainingDummy),
             _ => None,
         }
     }

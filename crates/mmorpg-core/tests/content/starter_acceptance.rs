@@ -1,12 +1,13 @@
 //! Starter-zone acceptance (#24): on the hosted Greyhaven Vale content, a new
-//! Warden fights Field Marauders through ordinary commands until it reaches
+//! Warden who has had the first lesson fights Field Marauders through ordinary commands until reaching
 //! level 2 and a marauder drops gear, claims that drop and equips it. Every
 //! outcome comes from the real templates, loot tables and zone RNG.
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
-    EntityKind, ItemId, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale, item_template,
+    ClassChoice, EntityKind, ItemId, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation,
+    greyhaven_vale, item_template,
 };
 
 /// Ten seconds of ticks per fight; far more than any marauder needs.
@@ -65,10 +66,19 @@ fn bag_slot(view: &mmorpg_core::ZoneSnapshot, item: ItemId) -> Option<u8> {
 #[test]
 fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-    zone.add_player(1).unwrap();
+    zone.create_character(
+        1,
+        ClassChoice {
+            class: PlayerClass::Warden,
+            sex: Sex::Female,
+        },
+    )
+    .unwrap();
     // Setup only: the walk from the hub is covered by `vale-wolf-hunt`.
     let mut state = zone.snapshot().unwrap();
     state.players[0].position = mmorpg_core::physics::from_units(START);
+    // The courtyard lesson is exercised in the apprenticeship tests.
+    state.players[0].quests.taught.insert(ids::HEROIC_STRIKE);
     // The farm was discovered before (#916): only combat counts here.
     state.players[0].discoveries = zone.content().discoveries().iter().copied().collect();
     let zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
@@ -78,8 +88,6 @@ fn a_new_warden_reaches_level_two_and_equips_a_marauder_drop() {
         walking: false,
         facing: 0,
     };
-    script.send(ZoneCommand::ChooseClass { class: 0, sex: 1 });
-
     let drop;
     let mut claimed_gear = None;
     let mut ticks = 0;

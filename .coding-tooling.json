@@ -7,6 +7,10 @@
   },
   "requiredCapabilities": ["format:check", "lint", "build", "test:unit"],
   "capabilityCommands": {
+    "crates/production-studio/frontend": {
+      "build": ["bun", "run", "build"],
+      "test:unit": ["bun", "test"]
+    },
     ".": {
       "format:check": ["cargo", "fmt", "--all", "--", "--check"],
       "lint": ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"],
@@ -24,12 +28,35 @@
     },
     "scopes": [
       {
+        "id": "staged-site-authoring",
+        "paths": ["content/greyhaven/authoring/site_*.py", "crates/mmorpg-world-studio/src/server.rs", "crates/mmorpg-world-studio/frontend/src/SiteReview.tsx"],
+        "instructions": ["docs/WORLD_STUDIO.md", "docs/GENERATION_FIXTURE.md", "docs/TERRAIN_CANDIDATE.md", "docs/WORLD_LAYOUT_EDITOR.md", "docs/decisions/atlas.md"],
+        "conventionRefs": ["DESIGN-006", "REPO-019", "TEST-001"],
+        "capabilities": ["build"],
+        "components": ["crates/mmorpg-world-studio/frontend"],
+        "owners": ["moenarch-games/mmorpg"]
+      },
+      {
+        "id": "terrain-review",
+        "paths": ["content/greyhaven/authoring/terrain-review.ts", "crates/production-studio/frontend/src/terrain/**", "crates/production-studio/frontend/src/TaskView.tsx"],
+        "instructions": ["docs/TERRAIN_REVIEW.md", "docs/PRODUCTION_STUDIO.md", "docs/TERRAIN_CANDIDATE.md", "docs/WORLD_STUDIO.md", "docs/adr/0020-production-studio-review-service.md"],
+        "conventionRefs": ["DESIGN-006", "TS-001", "TS-003", "TEST-001"],
+        "capabilities": ["build", "test:unit"],
+        "components": ["crates/production-studio/frontend"],
+        "owners": ["moenarch-games/mmorpg"]
+      },
+      {
         "id": "combat-actions",
         "paths": [
           "crates/mmorpg-core/src/action.rs",
           "crates/mmorpg-core/src/action/**",
           "crates/mmorpg-core/src/melee.rs",
           "crates/mmorpg-core/src/combat.rs",
+          "crates/mmorpg-core/src/encounter.rs",
+          "crates/mmorpg-core/src/training.rs",
+          "crates/mmorpg-client-model/src/training.rs",
+          "crates/mmorpg-client/src/ui/training.rs",
+          "web/src/world/training-panel.ts",
           "crates/mmorpg-core/src/strike.rs",
           "crates/mmorpg-core/src/swing.rs",
           "crates/mmorpg-core/src/combo.rs",
@@ -44,6 +71,8 @@
           "crates/mmorpg-core/tests/combat/**",
           "crates/mmorpg-presentation/src/units/imported/**",
           "crates/mmorpg-presentation/src/units/contact.rs",
+          "crates/mmorpg-presentation/src/units/combat_marks.rs",
+          "crates/mmorpg-presentation/src/units/combat_marks/**",
           "crates/mmorpg-presentation/src/units/effects.rs",
           "crates/mmorpg-client-model/src/impact.rs",
           "crates/mmorpg-client-model/src/hud.rs",
@@ -55,7 +84,7 @@
           "crates/mmorpg-wasm/src/units.rs",
           "crates/mmorpg-wasm/src/lib.rs",
           "crates/mmorpg-wasm/examples/action-lab.rs",
-          "crates/mmorpg-client/src/unit_models.rs",
+          "crates/mmorpg-presentation/src/units/mod.rs",
           "crates/mmorpg-client/src/presentation.rs",
           "web/src/world/action-lab.ts",
           "web/src/world/lab-experiment.ts",
@@ -122,6 +151,15 @@
           "crates/mmorpg-core/tests/combat/action_traversal.rs",
           "crates/mmorpg-core/tests/combat/movement_strikes.rs",
           "crates/mmorpg-client-model/src/prediction.rs",
+          "crates/mmorpg-client-model/src/solo_combat.rs",
+          "crates/mmorpg-client-model/tests/solo_combat.rs",
+          "crates/mmorpg-client/tests/client/solo_combat.rs",
+          "scripts/smoke-combat-prediction.py",
+          "crates/mmorpg-client/src/network.rs",
+          "crates/mmorpg-client/src/session.rs",
+          "web/src/world/own-body-prediction.ts",
+          "web/src/world/online-zone-source.ts",
+          "web/src/world/battle-royale/source.ts",
           "crates/mmorpg-client-model/src/outbox.rs",
           "crates/mmorpg-local-host/src/action_lab.rs",
           "crates/mmorpg-local-host/src/lab_experiment.rs",
@@ -131,7 +169,7 @@
           "web/src/world/orbit-camera.ts",
           "crates/mmorpg-presentation/src/units/traversal.rs"
         ],
-        "instructions": ["docs/decisions/atlas.md", "docs/CONTROLS.md", "docs/PHYSICS_AB.md", "docs/SCENARIOS.md"],
+        "instructions": ["docs/decisions/atlas.md", "docs/CONTROLS.md", "docs/PHYSICS_AB.md", "docs/SCENARIOS.md", "docs/COMBAT_WORKLOADS.md"],
         "conventionRefs": ["AGENT-006", "DESIGN-006", "REPO-019", "TEST-001"],
         "capabilities": ["test:unit"],
         "owners": ["moenarch-games/mmorpg", "moritzbrantner/physics-engine"],
@@ -296,6 +334,11 @@
         "paths": [
           "crates/mmorpg-client-model/src/**",
           "crates/mmorpg-wasm/src/client_model.rs",
+          "crates/mmorpg-wasm/src/account.rs",
+          "crates/mmorpg-client/src/account_characters.rs",
+          "crates/mmorpg-client/src/account_signin.rs",
+          "web/src/session/account-signin.ts",
+          "web/src/world/account-character.ts",
           "crates/mmorpg-wasm/src/camera.rs",
           "crates/mmorpg-client/src/camera.rs",
           "crates/mmorpg-client/src/roster.rs",
@@ -304,11 +347,13 @@
           "crates/mmorpg-client/src/gamepad.rs",
           "crates/mmorpg-client/src/hud.rs",
           "crates/mmorpg-client/src/ui/**",
-          "crates/mmorpg-client/src/unit_models.rs",
+          "crates/mmorpg-presentation/src/minimap.rs",
+          "crates/mmorpg-presentation/src/units/mod.rs",
           "crates/mmorpg-client/src/presentation.rs",
           "web/src/character-*.ts",
           "web/src/input/**",
           "web/src/world/orbit-camera.ts",
+          "web/src/world/minimap*.ts",
           "web/src/world/units/**",
           "web/src/world/unit-presenter.ts",
           "web/src/world/impact-effects.ts",
@@ -330,6 +375,7 @@
           { "path": "crates/mmorpg-client-model/src/hud.rs" },
           { "path": "crates/mmorpg-client-model/src/quest.rs" },
           { "path": "crates/mmorpg-client-model/src/impact.rs" },
+          { "path": "crates/mmorpg-presentation/src/minimap.rs" },
           { "path": "crates/mmorpg-client/src/camera.rs" },
           { "path": "crates/mmorpg-client/src/roster.rs" },
           { "path": "crates/mmorpg-wasm/src/camera.rs" },
@@ -338,19 +384,38 @@
           { "path": "web/src/character-selection.ts" },
           { "path": "crates/mmorpg-client/tests/presentation/native_presentation_parity.rs" },
           { "path": "web/tests/camera-boom.test.ts" },
+          { "path": "web/tests/minimap.test.ts" },
           { "path": "web/tests/quest-state.test.ts" }
         ]
       },
       {
         "id": "browser-presentation",
-        "paths": ["web/src/main.ts", "web/src/styles.css", "web/src/character-*", "web/src/graphics-session.ts", "web/src/render-backend.ts", "web/src/world/**", "web/tests/**"],
-        "instructions": ["docs/adr/0002-browser-embeds-zone-simulation.md", "docs/adr/0019-browser-webgpu-backend.md", "docs/AVATAR_ASSETS.md", "docs/CHARACTER_CREATION.md"],
+        "paths": ["content/ui/character-stage.json", "crates/mmorpg-character-wasm/**", "web/src/main.ts", "web/src/styles.css", "web/src/character-*", "web/src/graphics-session.ts", "web/src/input/world-input.ts", "web/src/page-shell.ts", "web/src/render-backend.ts", "web/src/world/**", "web/tests/**"],
+        "instructions": ["docs/adr/0002-browser-embeds-zone-simulation.md", "docs/adr/0019-browser-webgpu-backend.md", "docs/AVATAR_ASSETS.md", "docs/CHARACTER_CREATION.md", "docs/BROWSER_CLIENT.md"],
         "conventionRefs": ["TS-004", "TS-006", "TEST-001"],
         "capabilities": ["test:unit"],
         "owners": ["moenarch-games/mmorpg"],
         "examples": [
           {
+            "path": "web/src/character-entry.ts"
+          },
+          {
+            "path": "web/src/world/active-session.ts"
+          },
+          {
+            "path": "web/src/input/world-input.ts"
+          },
+          {
             "path": "web/src/world/world-view.ts"
+          },
+          {
+            "path": "web/src/world/world-view-lifecycle.ts"
+          },
+          {
+            "path": "web/src/world/world-interaction.ts"
+          },
+          {
+            "path": "web/tests/entry-prebuild.test.ts"
           },
           {
             "path": "web/tests/scene-building.test.ts"
@@ -433,8 +498,8 @@
       },
       {
         "id": "native-client",
-        "paths": ["crates/mmorpg-client/**"],
-        "instructions": ["docs/NATIVE_CLIENT.md", "docs/PROTOCOL.md", "docs/adr/0001-native-client.md"],
+        "paths": ["crates/mmorpg-client/**", "crates/mmorpg-webgpu/**"],
+        "instructions": ["docs/NATIVE_CLIENT.md", "docs/PRESENTATION_WORKLOADS.md", "docs/PROTOCOL.md", "docs/adr/0001-native-client.md"],
         "conventionRefs": ["RUST-001", "RUST-002", "TEST-001"],
         "capabilities": ["test:unit"],
         "owners": ["moenarch-games/mmorpg"]

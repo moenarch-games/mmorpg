@@ -1,0 +1,21 @@
+[package]
+name = "mmorpg-character-wasm"
+description = "Shared browser bindings for character storage and the appearance editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mmorpg-characters.workspace = true
+mmorpg-client-model.workspace = true
+mmorpg-core.workspace = true
+mmorpg-local-host.workspace = true
+mmorpg-presentation.workspace = true
+mmorpg-protocol.workspace = true
+serde_json = "=1.0.154"
+wasm-bindgen = "0.2"
+
+[lints]
+workspace = true

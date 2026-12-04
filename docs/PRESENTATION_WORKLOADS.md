@@ -8,6 +8,8 @@ cargo run --release -p mmorpg-presentation --example presentation_work --locked 
 coding-tooling performance work --root .                                                  # declared bounds (performance:work)
 ```
 
+The December 3 measurements record paired 1080p browser captures, serial native frames, cold and warmed picker entries, and the existing runtime and work checks. The report lists the measured compositor path and the limits of the hardware, combat, and crowd coverage. [December hardware-tier rebenchmark (#1469)](reviews/hardware-tiers/README.md#december-rebenchmark-1469).
+
 ## Work dimensions
 
 | Dimension | Greyhaven value | Where it is counted |
@@ -31,10 +33,10 @@ coding-tooling performance work --root .                                        
 
 | Scenario | Units | Unit draws | Distinct geometries | Geometry uploads |
 | --- | ---: | ---: | ---: | ---: |
-| one moving character | 26 | 444 | 180 | 136 |
-| dense crowd, 64 wolves (8 moving) | 89 | 1,389 | 180 | 136 |
+| one moving character | 26 | 79 | 10 | 0 |
+| dense crowd, 64 wolves (8 moving) | 89 | 268 | 10 | 0 |
 
-Units include the viewer and the NPCs and creatures its projection already shows. Unit draws are rebuilt every frame and grow linearly with A whatever Δ is; geometry is shared per shape, so uploads do not grow with A or Δ. The uploads after warm-up come from breathing animal torsos, whose box size is part of their geometry key (one new mesh per breathing family and frame); this is recorded, not yet fixed.
+Units include the viewer and the NPCs and creatures its projection already shows. The workload registers the Ranger and wolf models. Unit draws count shared primitive draws and imported figure requests. Wolves share one model and upload no procedural body geometry.
 
 ## Contracts
 
@@ -44,7 +46,7 @@ Units include the viewer and the NPCs and creatures its projection already shows
 | --- | --- | --- |
 | `camera-only-frames` | measured frames, orbit radius | no static builds, evictions or uploaded bytes; largest frame draws constant in frames |
 | `region-walk` | metres walked | at most `BUILDS_PER_FRAME + GROUP_BUILDS_PER_FRAME` (10) builds a frame |
-| `unit-frame` | animated characters | unit draws linear; geometry uploads constant; browser layout entity lookups and bytes linear; warm-frame layout allocations constant (at most 8) |
+| `unit-frame` | animated characters | unit draws linear; no geometry uploads after warm-up; browser layout entity lookups and bytes linear; no warm-frame layout allocations |
 | `native-crowd-frame` | players standing in the native crowd view | one skeleton walk per joint palette, none beyond (items, plates, labels and hands read the figure's one pose); at most 160 palette matrices a figure; palettes, skinned draws, palette matrices and warm-frame allocations linear ([Native crowd frame](#native-crowd-frame-1421)) |
 | `client-interpolate` | projected units (viewer included) | entity records visited by one frame's interpolation linear; warm-frame allocations none |
 | `projection-ingest` | projections ingested (local and online) | at most 1 decode a projection; no unchanged sheet views; no bytes beyond the network payload; sheet views constant |
@@ -126,12 +128,12 @@ cargo run --release -p mmorpg-wasm --example unit_layout --locked      # samples
 
 | Characters | Entity lookups | Layout bytes | Warm-frame allocations |
 | ---: | ---: | ---: | ---: |
-| 8 | 33 | 48 480 | 3 |
-| 16 | 41 | 60 192 | 3 |
-| 32 | 57 | 83 616 | 3 |
-| 64 | 89 | 130 464 | 3 |
+| 8 | 42 | 12 672 | 0 |
+| 16 | 58 | 16 096 | 0 |
+| 32 | 90 | 22 944 | 0 |
+| 64 | 154 | 36 640 | 0 |
 
-The allocator counts the adapter's own sampling and layout, not the shared presenter's frame, whose draws still own their strings. The three allocations of a warm frame intern the breathing torsos' new geometry keys (above). Before #1057 the frame crossed as one JSON string, every sampled and imported unit searched the projection's records linearly, and the page parsed it and copied every matrix into a new node.
+The allocator counts the adapter's own sampling and layout, not the shared presenter's frame, whose draws still own their strings. A warm frame allocates nothing in the adapter with the wolf model loaded. Before #1057 the frame crossed as one JSON string, every sampled and imported unit searched the projection's records linearly, and the page parsed it and copied every matrix into a new node.
 
 ## Snapshot interpolation (#1058)
 
@@ -159,7 +161,9 @@ The #1381 benchmark found the native crowd (`outpost_frame_time`'s `crowd` view)
 | 32 | 100 (302) | 6,294 (36,997) | 133 (845) | 8,174 (9,777) |
 | 64 | 113 (336) | 7,435 (52,292) | 131 (845) | 9,730 (11,753) |
 
-The allocations left are mostly each skinned draw's id and resource-key strings, which #1090's interned keys replace. Frame time at 1920×1080 on the RTX 3060 Ti (`MMORPG_PROFILE_CROWD`, medians of three or four alternating runs started with the load under 3 and the GPU idle; advisory):
+#1090 gives each skinned draw a numeric figure and part key and reuses the baked mesh's key. Native and WebGPU use those same identities. The warm allocation counts at 8, 16, 32 and 64 players are 1,698, 3,128, 3,715 and 3,861. The figures still use one skeleton walk per palette.
+
+Frame time at 1920×1080 on the RTX 3060 Ti during #1421 (`MMORPG_PROFILE_CROWD`, medians of three or four alternating runs started with the load under 3 and the GPU idle, advisory):
 
 | Players | Frame p50 / p95 / p99 ms | `Presentation::frame` | Draw resolution | `prepare` | GPU |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -377,3 +381,210 @@ What this shows and does not:
 - Entry: from a local server and a fresh browser profile the three.js page enabled Enter World after 2.7 s and showed the world 5.7 to 6.5 s after navigation; the WebGPU page after 7.6 to 11.8 s (fetching its 2 059 bundle files, 287 MB) and 18 to 29 s (building and uploading the zone).
 
 The deterministic side is the `gpu-world-frame` operation of `.performance/contract.json`: a world frame calls into the module once for its camera, and once more, with one encode, on the frame that brings a projection.
+
+### The page's share on WebGPU (#1450)
+
+Profiled on 2026-12-02 by the same method and on the same machine, with temporary `performance.now()` timers (removed again) around each `WorldView` stage, the zone advance, the shared unit presenter's frame and the hand-over to the module. Milliseconds of the page's frame callback per world frame on WebGPU, means over 300 frames; before: medians of five views over two runs, after: of two views in one run:
+
+| Page work on a WebGPU frame | before | after |
+| --- | --- | --- |
+| the local zone host's simulation (`source.advance`) | 2.0 | 2.1 |
+| panels for each received projection | 0.3 | 0.3 |
+| unit stage | 0.96 | 0.26 |
+| of it the shared unit presenter's frame | 0.73 | 0.05 |
+| hand-over of each projection (encode in `mmorpg-wasm`, copy, decode in `mmorpg-webgpu`) | 0.12 | 0.11 |
+| HUD stage (bars, markers, minimap, overlay) | 0.50 | 0.47 |
+| input, camera, scenery and render stages | 0.2 | 0.2 |
+| whole page frame | 4.0 | 3.4 |
+
+What the profile showed:
+
+- **About half of the page's share is the zone simulation**, which the three.js client pays equally (2.1 ms there in the same session) and online play does not pay at all. It is not presentation work.
+- **The shared unit presenter cost more on WebGPU than on WebGL 2** (0.7 against 0.27 ms): the page loads no imported models for a world it does not draw, so the presenter laid out every unit as a procedural body, and the page read those draws, all for nothing. It now lays out only where each unit stands and the camera kick (`UnitPresenter::stand`, `SharedUnits.frame` with `standOnly`), which the camera, markers and minimap read; the module poses and draws the units. `gpu-world-frame`'s `largest_frame_unit_draws` holds it at none.
+- **The hand-over** is about 0.1 ms per projection, and was left as it is. The HUD costs the same on both backends.
+
+Whole frames by the busy-hook method of #1382, three rounds alternating before and after so both see the same load, medians (p50 of each run, then the median of the three runs):
+
+| View | WebGPU before | WebGPU after | three.js before | three.js after |
+| --- | --- | --- | --- | --- |
+| `player` | 16.8 | 13.5 | 24.3 | 21.9 |
+| `hub` | 16.6 | 12.6 | 18.8 | 23.8 |
+| `woods` | 16.2 | 11.6 | 17.1 | 17.0 |
+| `lake` | 12.0 | 11.8 | 11.9 | 15.4 |
+| `vale` | 15.0 | 13.5 | 16.3 | 23.0 |
+
+The machine was far busier than for #1382 (load average 14 to 28, other workers' builds and GPU work): the three.js client, whose code did not change, moved by up to 7 ms between rounds and ran three to five times slower than in #1382's runs. These totals cannot resolve a 0.6 ms change; the stage timings above can. They should be taken again on a quiet machine before comparing the backends.
+
+Entry, from the page's startup marks and a timer around the first hand-over (one run): Enter World is enabled about 7 s after navigation, once the bundle files are fetched; after the click the join takes 0.3 s, the module's first projection builds the zone's scene (`WorldScene::new`) for 3.8 s on the main thread, and render-engine's `FrameRenderer::preload` then uploads it for about 8 s, 12 ms a frame. Entry no longer waits for the three.js client's terrain far levels and grass seed on WebGPU, but the worker delivered them about 4.5 s after navigation, before Enter World was enabled, so that saves nothing measurable here; it matters only to a click before them. Time to the world in the three rounds: WebGPU 37.7 s before and 34.1 s after, three.js 11.7 and 9.2 s (medians, within the noise). Building the scene before Enter World was left out: the bundle files are in on the character screen, but the build would freeze that screen for about 4 s, and building it off the main thread or in slices is separate work (Atlas 6.3.i1382-3).
+
+### Entering a warmed-up WebGPU world (#1455)
+
+Where the seconds after Enter World went before, from a CPU profile of one entry (12.5 s of main-thread samples, same machine, Chromium 159, load average 6 to 15): almost all of it is decoding done once per page and then kept. Dressing the residents around the spawn took 2.8 s, the nature library 1.8 s, the Outpost kit 1.2 s and the ground textures 1.1 s; 3.1 s across those is transcoding KTX2 images, re-encoding them as PNG for the glTF importer and decoding them again. Building the scene took 1.9 s, creating the presentation 1.6 s, the first uploads about 2 s.
+
+The warm-up runs that work while the character screen shows, from the moment Enter World can be pressed: the scene, the bundle data in pieces, then a hidden presentation of a throwaway zone's spawn projection, one more unit a frame, with its uploads. Single runs, 2026-12-02:
+
+| | Before | After, warm-up finished | After, Enter World pressed at once |
+| --- | --- | --- | --- |
+| Enter World to the drawn world | 12.1 to 14.4 s | 0.55 to 0.7 s (five runs) | 10.6 s |
+| Main-thread time of entering in the module | about 11 s | 0.05 s | what the warm-up had left |
+
+The warm-up itself took 12.3 to 12.8 s of main-thread time in 80 to 86 pieces. The longest piece was 1.8 to 1.9 s (the nature library); five pieces took over a second (the scene 1.5 s, the Outpost kit 1.2 s, the nature library 1.9 s, the ground textures 1.1 s, the first hidden frame 1.1 s) and each resident 0.2 to 0.8 s. Each piece blocks the character screen for its length, so the turntable hitches while the warm-up runs; it starts only once Enter World is enabled, so it does not delay that. Splitting the four largest further means building those caches incrementally in the native presentation, which this change does not do.
+
+### Streamed unit art on WebGPU (#1470)
+
+WebGPU now fetches 993 static world files before enabling Enter World. The character-screen warm-up then requests the art needed by its spawn projection. On entry, the module requests art for the units in the live projection. The service worker caches both sets of files. Units with imported models appear when their own art is drawable, and the entry screen waits up to 30 seconds for the player's figure. Failed optional requests retry with backoff while the art is needed.
+
+Paired single runs from PR #1479 on the reference machine (RTX 3060 Ti, local production build in Chromium), with a new Warden at the Outpost. Art sizes are decimal MB. Total art includes the three.js selection stage.
+
+| Cold visit | Before | Streamed |
+| --- | ---: | ---: |
+| WebGPU bundles required to enable Enter World | 289.9 MB | 70.4 MB |
+| Total art when Enter World became enabled | 292.4 MB | 103.9 MB |
+| Total art after the Outpost's units settled | 292.4 MB | 152.1 MB |
+| Navigation to Enter World enabled | 9.0 s | 6.4 s |
+| Navigation to the drawn world, immediate click | 20.7 s | 19.1 s |
+| Click to the drawn world, immediate click | 11.7 s | 12.7 s |
+| Click to the drawn world, after warm-up | 0.59 s | 0.59 s |
+| Navigation to Enter World enabled, 20 Mbit/s | 137.6 s | 60.4 s |
+| Navigation to the drawn world, immediate click at 20 Mbit/s | 147.6 s | 86.9 s |
+| Longest entry task, immediate click | 5.58 s | 2.01 s |
+| Browser renderer / GPU process memory sampled at early entry | 3,785 / 569 MiB | 3,762 / 566 MiB |
+| Frame time p50 / p95 / p99 at the Outpost | 6.5 / 7.8 / 8.8 ms | 6.7 / 8.7 / 9.5 ms |
+
+The fast-link return visit transferred zero art bytes in both builds. In the corresponding three.js run, art settled at 130.6 MB, and at 20 Mbit/s Enter World became enabled at 26.1 s and the world appeared at 27.3 s. The WebGPU entry still pays for the shared humanoid art before it can draw the viewer. The immediate-click wait on the throttled link was 26.4 s. The follow-ups cover [prioritizing the viewer's figure](https://github.com/moenarch-games/mmorpg/issues/1481), [streaming static art](https://github.com/moenarch-games/mmorpg/issues/1480) and [the selection stage](https://github.com/moenarch-games/mmorpg/issues/1484). These measurements cover the Outpost on Chromium. Saved non-spawn entry, changes of selection during warm-up, and other browsers were outside this run.
+
+### Selected character art on WebGPU (#1481)
+
+Cold single visits in Chromium on the RTX 3060 Ti, using the same production-build server and immediate-click Warden at the Outpost as #1470. The throttled server caps total transfers at 20 Mbit/s. Main was `ab98179c`, measured against implementation commit `44271778`. Seconds run from navigation unless the row starts at the click.
+
+| Measurement | Main, fast | Viewer first, fast | Main, 20 Mbit/s | Viewer first, 20 Mbit/s |
+| --- | ---: | ---: | ---: | ---: |
+| Enter World enabled | 9.2 s | 11.3 s | 62.3 s | 62.6 s |
+| Click to visible world | 13.31 s | 9.83 s | 26.59 s | 5.98 s |
+| Navigation to visible world | 22.6 s | 21.2 s | 88.9 s | 68.6 s |
+| Art transferred when the Outpost settled | 152.1 MB | 140.7 MB | 152.1 MB | 140.7 MB |
+| Longest main-thread task between click and world | 2.11 s | 3.34 s | 1.99 s | 2.40 s |
+
+The selected Warden asked for **19,418,875 bytes across 89 files** on both links. These are WebGPU’s original file sizes. The transfer row counts actual bytes served to the entire page, including its three.js character screen and reuse from the service worker. Other units still had 16 and 19 outstanding pieces of art at entry on the fast and throttled visits, respectively. All settled. The longest selected wardrobe decode slice measured 169 ms fast and 141 ms throttled. Long tasks for the static scene and upload remain visible in the whole-entry measurement.
+
+A sampled Chromium main-thread profile of immediate entry attributed 3.13 s inclusive to KTX2-to-PNG conversion on main and 1.11 s after the change. Resident dressing fell from 2.62 s to 0.51 s. Static textures still use the main thread. The WebGPU page now runs the same native conversion for requested character textures in a worker. It prepares the selected body, each garment mesh and each texture family in separate animation frames. Local warm-up reads the stored world and character into a disposable host and passes its player-scoped projection to the renderer. A separate picker run switched from the male Warden to a female Ranger while the Warden was still loading. The Ranger warm-up completed, then entered with 683 scene draws and zero page errors. The local-host projection test covers saved position, facing, class, hair and checkpoint tick. Online entry first learns the viewer’s authoritative location and gear when the host sends its projection.
+
+The #1090 importer consumes decoded RGBA8 from both direct KTX2 imports and the WebGPU worker. The worker transfers the base level for model textures, and material preparation builds their mip levels as before.
+
+### Static WebGPU art by area and detail level (#1480)
+
+Cold production builds on Chromium and the RTX 3060 Ti, local fast link, Warden at the Outpost, immediate click. Main was `0384caab`. The server counted actual art bytes after service-worker reuse. Both runs tagged WebGPU requests by the queue that issued them. The other-page column includes the three.js picker. MB are decimal.
+
+| Build and checkpoint | Static WebGPU MB | Viewer-priority MB | Other WebGPU units MB | Other page art MB | Total art MB | Longest page task |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main, Enter World enabled | 70.44 | 4.15 | 0.00 | 33.43 | 108.0 | 1,369 ms |
+| Streamed, Enter World enabled | 0.75 | 0.01 | 0.00 | 32.35 | 33.1 | 1,418 ms |
+| Main, visible world | 70.44 | 4.15 | 13.43 | 33.43 | 121.4 | 2,400 ms |
+| Streamed, visible world | 23.55 | 3.24 | 0.91 | 33.43 | 61.1 | 481 ms |
+
+The renderer read **12.85 MB** of the transferred static files by its first drawn frame. Another 1.57 MB had been requested before that frame, and 9.13 MB was requested after drawing began but reached the browser before the measurement checkpoint. Click to visible world took 5.65 s. After another eight seconds the Outpost had transferred 110.0 MB of art across the whole page, including 39.75 MB from WebGPU's static queue. The entry total remains inside the three.js comparison range of 54–91 MB. The largest timed scene-construction slice was 114 ms (scenery generation), and 112 ms in the screenshot run. Browser task timings include work outside these construction slices.
+
+Matched 1280 × 720 views show main on the left and streamed art on the right. The driver captured the Outpost at entry, then moved the camera to the hub, woods and lake, waiting four seconds at each. [Outpost](reviews/webgpu-static-streaming/outpost.jpg) · [Hub](reviews/webgpu-static-streaming/hub.jpg) · [Woods](reviews/webgpu-static-streaming/woods.jpg) · [Lake](reviews/webgpu-static-streaming/lake.jpg)
+
+### Where a WebGPU frame goes in the module (#1461)
+
+A CPU profile of steady frames in play at the entry (8 s, about 480 frames, 200 µs samples, Chromium 159, RTX 3060 Ti, 681 main and 1 644 shadow draws, 2026-12-02), inclusive main-thread milliseconds a frame:
+
+| Where | ms / frame |
+| --- | --- |
+| The module's frame (`PageWorld::frame`) | 5.5 |
+| render-engine `prepare` (culling 0.7, writing instances 0.7) | 1.5 |
+| render-engine `encode` (about 1 ms of it calls into WebGPU: vertex buffer 0.33, index buffer 0.12, bind group 0.12) | 0.9 |
+| `FrameRenderer::render` besides those: collecting the frame's instances, hashing map keys, dropping draws | 1.2 |
+| `Presentation::frame` (unit draws 0.7, ambient animals 0.5, the static world 0.2) | 1.6 |
+| Copying the frame for picking (`WorldPicking::present`) | 0.27 |
+| The page's own frame beside it (the local zone's tick 1.2, the interface 0.4, units 0.2) | 2.5 |
+
+Two of those were this repository's and cheap, and are gone from the profile after #1461: the copy for picking (0.27 ms; a click now picks in the kept frame) and SipHash over the frame renderer's map keys (0.52 ms: the retained nature draws are keyed by an 80-byte placement; the maps take `FxHashMap`, 0.05 ms). Together about 0.7 ms of the 5.5, a seventh. The profiles before and after were taken minutes apart on a machine whose load moved every other number by a quarter, so the saving is read from those functions' own samples, not from the totals.
+
+What remains is render-engine's (`prepare`, and the buffer and bind-group calls that repeat the previous draw's) and the presentation's posing of units and ambient animals; neither is a small change.
+
+### Render-engine instance uploads on WebGPU (#1482)
+
+MMORPG adopts render-engine [#222](https://github.com/moritzbrantner/render-engine/pull/222), which reuses viewport culling storage and combines adjacent dirty retained rows and listed instances in an upload. Sparse edits still leave wide clean gaps on the GPU. The prior engine already reused consecutive material and mesh bindings.
+
+The browser comparison kept the game at `0384caab` and changed the engine from `21ea9cc0` to the tree merged as `c2b5d475`. Chromium used the RTX 3060 Ti at 1280 × 720. Instance-buffer writes were counted over 240 frames with the zone projection held. The CPU profile columns are separate eight-second visits in live play, inclusive main-thread milliseconds per frame.
+
+| View | Instance-buffer writes / frame | Module ms / frame | Prepare ms / frame | Encode ms / frame |
+| --- | ---: | ---: | ---: | ---: |
+| Outpost | 5 → 4 | 5.446 → 5.174 | 1.597 → 1.569 | 0.930 → 0.850 |
+| Hub | 26 → 23 | 5.645 → 5.711 | 1.741 → 1.786 | 0.813 → 0.790 |
+
+Draw and bind counts varied by less than one call per frame in the live visits. The live hub also varied in upload count, so the held projection is the comparison for instance writes. Paired live screenshots differed on average by less than 0.3 of 255 per color channel, and the engine's retained image-parity tests passed. Native `scale_frame` on the same GPU had median wall time 1.092 → 1.090 ms and median GPU time 1.58 ms in both builds, across three trials each. These single browser runs do not establish a general CPU time improvement.
+
+## WebGPU character screen (#1484)
+
+On the RTX 3060 Ti in Chromium with Vulkan, a fresh 1280 × 720 browser context visited the production bundle at `?debug&renderer=webgpu` with service workers blocked. The comparison used the default Warden at the first poll where Enter World was enabled, the stage reported its model and outfit ready, and the selected look had finished loading. The local HTTP server counted completed art responses. Code is the encoded response size of completed JavaScript and WASM resources in the page resource-timing buffer (raised to 10,000 entries). Decimal MB, one cold visit per build.
+
+| Before pressing Enter World | Main at `ed83ec2d` | WebGPU picker |
+| --- | ---: | ---: |
+| Art sent by the server | 38.32 MB | 20.16 MB |
+| Completed art requests | 349 | 167 |
+| JavaScript and WASM | 42.50 MB | 40.38 MB |
+
+The selected figure, worn clothing, attachments and their textures use the WebGPU world's fitted-asset cache. The existing 78 shared effect files account for 0.75 MB. The WebGL area planner and three.js world, renderer, figure-loader and texture-transcoder chunks stay off the cold WebGPU picker. The small backend selector, local simulation WASM and WebGPU presentation WASM still load. At entry the page imports its shared world view for the HUD, input and camera. Waiting on the picker gives the existing idle warm-up time to request more of the future entry view, so a later network sample includes that work.
+
+The fitted model and authored stage pieces draw through each backend's own lighting and materials. The graphics smoke captures the Warden and a randomized female Ranger in the creator's face close-up with WebGL contexts refused. It exercises rotation, class and body changes, undo, entry and device recovery. WebGL 2 keeps its selection-stage prebuild.
+
+### Lightweight WebGPU picker initialization
+
+The WebGPU picker builds the authored stage geometry directly and gives its fitted character a local one-player projection. This removes the call that built a static scene and then discarded its draws. The native stage uses its existing path.
+
+Cold Outpost visits on Chromium and the RTX 3060 Ti used the same local production server and immediate-click probe. The baseline was `d656a811`. Each column is one visit.
+
+| Measurement | Baseline, fast | Lightweight stage, fast | Lightweight stage, 20 Mbit/s |
+| --- | ---: | ---: | ---: |
+| Navigation to Enter World enabled | 5.0 s | 4.6 s | 27.5 s |
+| Click to visible world | 4.92 s | 5.13 s | 9.31 s |
+| Navigation to visible world | 9.9 s | 9.8 s | 36.9 s |
+| Longest task before Enter World was enabled | 1,715 ms | 1,376 ms | 1,468 ms |
+
+The baseline picker profile attributed 1.71 s to its first preview call, including 0.85 s in static scene construction. The new profile did not show that constructor among the sampled hotspots. A separate content compatibility check still initialized Greyhaven on the page (0.82 s inclusive). The fast-link run showed little change in time to visible entry.
+
+The picker transferred 40.7 MB of non-art resources on the local server. Completed WASM responses by the picker accounted for 20.05 MB for the browser world and character model, 18.71 MB for WebGPU, and 0.56 MB for settings. Both main modules are used before entry in the current design. The creator and world entry were exercised with WebGL contexts refused. A separate Chromium visit walked away from spawn, returned to character selection, reloaded, resumed the exact saved position and moved again.
+
+### Shared Greyhaven data after the picker
+
+The browser fetches the authored nature placements once after revealing the character. The scenery worker builds the immutable base terrain and colliders alongside the picker, and the local host and WebGPU reuse that same-build data when assembling Greyhaven. WebGPU still checks the resulting content revision.
+
+Cold 1280 × 720 Outpost visits in Chromium with Vulkan used the same local production server, limited to 20 Mbit/s with uncompressed responses and service workers blocked. Each column is one visit, clicking as soon as the probe found Enter World enabled. The baseline uses the lightweight WebGPU stage from `b7300e6c`. Both modules use the `wasm-release` profile for `wasm32-unknown-unknown` with Rust 1.100.1.
+
+| Measurement | Lightweight stage | Shared nature file | Shared nature file and world data |
+| --- | ---: | ---: | ---: |
+| Two main Wasm modules before the figure | 38.76 MB | 29.96 MB | 29.97 MB |
+| Navigation to visible character | 25.3 s | 21.9 s | 21.8 s |
+| Navigation to Enter World enabled | 26.5 s | 25.9 s | 24.7 s |
+| Navigation to the first world frame | 36.1 s | 35.7 s | 34.3 s |
+
+### WebGPU character screen before the simulation
+
+The page uses the WebGPU module's character bindings for the roster, stored looks and creator. It starts the simulation and wire module download once the figure has shown, with the existing timeout for a figure that never loads. The Chromium graphics smoke holds the simulation response while it rotates the character, randomizes a new look and undoes the edit.
+
+One cold visit per build used the same Outpost, Chromium and 20 Mbit/s uncompressed server setup as above. The baseline was `afd301ca`.
+
+| Measurement | Before | With WebGPU picker bindings |
+| --- | ---: | ---: |
+| Main Wasm requested before the figure | 29.97 MB | 14.58 MB |
+| Navigation to visible character | 21.8 s | 15.3 s |
+| Navigation to Enter World enabled | 24.7 s | 24.7 s |
+| Navigation to the first world frame | 33.8 s | 34.4 s |
+
+## WebGPU unit and animal poses (#1483)
+
+The page tests imported figures and animals against the camera's side planes with padding for the body and its gear. Within 18 m it samples changing poses every frame, from 18 to 45 m at 20 Hz, and beyond 45 m at 8 Hz. Held draws follow the current world transform. A settled ordinary idle can hold its sample while its clock advances. Chores, grazing, gestures and blends keep their animation. A figure returning to view samples the current clip immediately. Posed picking geometry, labels and channel hands use the same sample as the body.
+
+Chromium on the RTX 3060 Ti profiled the Outpost in live play at 1280 × 720. Each eight-second visit waited for zero pending unit art and for requested files to arrive before the profiler's five-second warm-up. These are inclusive main-thread milliseconds per rendered frame from one visit per build.
+
+| Outpost CPU | Main at `7f2d4bdb` (487 frames) | Camera-aware poses (486 frames) |
+| --- | ---: | ---: |
+| WebGPU module frame | 4.685 | 3.459 |
+| Presentation frame | 1.663 | 0.869 |
+| Unit draws | 0.691 | 0.318 |
+| Animal draws | 0.526 | 0.099 |
+
+Both visits finished with 614 camera draws. A preliminary profile taken while resident meshes were still decoding measured 4.615 and 5.061 ms per module frame respectively. The steady comparison describes the loaded view. The deterministic `webgpu-pose-frame` workload counts skeleton walks on the actual page presentation at four Outpost crowd sizes and compares picking geometry across a camera turn away and back.

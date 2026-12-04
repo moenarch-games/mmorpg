@@ -26,15 +26,15 @@ const look = { classId: "warden", sex: "female", headwear: "ironcrest-helm" } as
 const NAMED_RESIDENTS = new Set(["Marshal Elden Greywatch", "Innkeeper Bram Tolliver", "Farmer Osric Mill", "Brother Aldous", "Tanner Hilda Brook"]);
 
 describe("the shared unit presenter in the browser", () => {
-  test("draws every interpolated unit procedurally until its imported model is ready", async () => {
+  test("places every interpolated unit and hides imported units while their models load", async () => {
     const { world, projection, units } = await joined();
     const shown = world.source.shown();
     const frame = units.frame(shown, projection, { seconds: 0, dt: 0, reducedMotion: false, barYaw: 0, look });
     expect(frame.units.map((unit) => unit.identity).sort()).toEqual(entitiesOf(projection).map((e) => `unit-${e.kind}-${e.entityId}`).sort());
     expect(frame.imported).toEqual([]);
     const viewer = frame.units.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId)!;
-    expect(viewer.body.length).toBeGreaterThan(5);
-    expect(viewer.body.every((node) => node.id.startsWith(`${viewer.identity}-`))).toBe(true);
+    expect(viewer.body).toEqual([]);
+    expect(frame.nodes.some((node) => node.id.startsWith(`${viewer.identity}-`))).toBe(false);
     for (const node of frame.nodes) {
       if (node.geometry.kind === "mesh") { expectValidMesh(node.geometry, node.id); }
     }
@@ -52,6 +52,7 @@ describe("the shared unit presenter in the browser", () => {
     const { world, projection, units } = await joined();
     const shown = world.source.shown();
     const options = { dt: 0.1, reducedMotion: false, barYaw: 0, look } as const;
+    units.modelReady("Ranger", [["Idle_Loop", 2]]);
     const first = units.frame(shown, projection, { ...options, seconds: 0 });
     const nodes = new Map(first.nodes.map((node) => [node.id, node]));
     const next = units.frame(shown, projection, { ...options, seconds: 0.5 });
@@ -70,6 +71,28 @@ describe("the shared unit presenter in the browser", () => {
     expect(next.records.id(units.unitOf({ kind: "player", id: projection.viewerId })!.record)).toBe(projection.viewerId);
   });
 
+  test("a stand-only frame places every unit where the whole frame does, and lays out nothing to draw (#1450)", async () => {
+    const { world, projection, units } = await joined();
+    const { units: whole } = await joined();
+    const shown = world.source.shown();
+    const options = { seconds: 0.25, dt: 0.1, reducedMotion: false, barYaw: 0, look } as const;
+    const drawn = whole.frame(shown, projection, options);
+    const placed = units.frame(shown, projection, { ...options, standOnly: true });
+    expect(placed.nodes).toEqual([]);
+    expect(placed.imported).toEqual([]);
+    expect(placed.effects).toEqual([]);
+    expect(placed.platforms).toEqual([]);
+    const where = (frame: typeof drawn) => frame.units.map(({ entity, identity, feet, centreY, yaw, label, record }) => ({ entity, identity, feet, centreY, yaw, label, record }));
+    expect(where(placed)).toEqual(where(drawn));
+    expect(placed.kick).toEqual(drawn.kick);
+    // Back to whole frames (a fallback to WebGL 2 in place), the bodies are laid out again with their geometry.
+    const again = units.frame(shown, projection, { ...options, seconds: 0.35 });
+    expect(again.nodes.length).toBe(drawn.nodes.length);
+    for (const node of again.nodes) {
+      if (node.geometry.kind === "mesh") { expectValidMesh(node.geometry, node.id); }
+    }
+  });
+
   test("a ready model is requested with its chosen clip, sword and shield and headwear", async () => {
     const { world, projection, units } = await joined();
     units.modelReady("Ranger", [["Idle_Loop", 2], ["Walk_Loop", 1], ["Jog_Fwd_Loop", 1], ["Sword_Attack", 1], ["Death01", 1], ["Idle_Shield_Loop", 1]]);
@@ -82,7 +105,7 @@ describe("the shared unit presenter in the browser", () => {
     // Standing idle, the whole body plays one clip (#384).
     expect(viewer.layers).toEqual([{ clip: "Idle_Loop", time: 0, weight: 1, mask: "all" }]);
     expect(viewer.lower).toEqual(["Idle_Loop", 0]);
-    // Residents stay procedural until their presets loaded.
+    // Residents wait for their own presets.
     expect(frame.imported.some((unit) => unit.entity.kind === "npc")).toBe(false);
   });
 

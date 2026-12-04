@@ -60,6 +60,8 @@ impl QuestId {
 /// One thing a quest asks for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QuestObjective {
+    /// A specific combat outcome, credited by the owning zone to its performer.
+    Drill { drill: crate::apprenticeship::Drill },
     /// Kill `count` creatures of `template` as their tapper.
     Kill {
         template: CreatureTemplateId,
@@ -248,7 +250,8 @@ impl QuestObjective {
             | Self::Sight { .. }
             | Self::Ambush { .. }
             | Self::Crossing { .. }
-            | Self::Lead { .. } => 1,
+            | Self::Lead { .. }
+            | Self::Drill { .. } => 1,
         }
     }
 
@@ -291,6 +294,7 @@ impl QuestObjective {
             Self::Crossing { .. } => 29,
             Self::Outflank { .. } => 30,
             Self::Lead { .. } => 31,
+            Self::Drill { .. } => 32,
         }
     }
 
@@ -312,6 +316,7 @@ impl QuestObjective {
             | Self::Ambush { npc }
             | Self::Crossing { npc }
             | Self::Lead { npc, .. } => Some(npc),
+            Self::Drill { drill } => Some(drill.steward()),
             _ => None,
         }
     }
@@ -741,6 +746,7 @@ pub(crate) fn validate_quests(
                 }
                 // A lead (#1019) points at a known spot that a later objective of the quest
                 // inspects or takes from, once per spot, at a known NPC.
+                QuestObjective::Drill { drill } => content.npc(drill.steward()).is_some(),
                 QuestObjective::Lead { npc, spot } => {
                     content.npc(npc).is_some()
                         && content.evidence_spot(spot).is_some()
@@ -831,6 +837,8 @@ impl QuestEntry {
 /// order and the turned-in quests, as many as content defines.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct QuestLog {
+    /// Trainer-taught catalog IDs. A character keeps a technique when a lesson changes.
+    pub taught: BTreeSet<crate::AbilityId>,
     pub entries: Vec<QuestEntry>,
     pub completed: BTreeSet<QuestId>,
     /// The option each turned-in quest with a decision was turned in with (#1019), 1-based:
@@ -901,6 +909,8 @@ pub struct NpcMarker {
 /// markers of every quest NPC that shows one, in NPC-ID order.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct QuestSheet {
+    pub class: Option<crate::PlayerClass>,
+    pub level: u8,
     pub completed: BTreeSet<QuestId>,
     pub entries: Vec<QuestEntry>,
     pub markers: Vec<NpcMarker>,
@@ -952,6 +962,8 @@ pub(crate) fn quest_sheet(
     bag: &Inventory,
     depths: DepthsRecord,
     night: bool,
+    class: Option<crate::PlayerClass>,
+    level: u8,
 ) -> QuestSheet {
     let entries = log
         .entries
@@ -965,9 +977,11 @@ pub(crate) fn quest_sheet(
         })
         .collect();
     QuestSheet {
+        class,
+        level,
         completed: log.completed.clone(),
         entries,
-        markers: markers(content, log, bag, depths, night),
+        markers: markers(content, log, bag, depths, night, class, level),
     }
 }
 
@@ -981,6 +995,8 @@ pub(crate) fn markers(
     bag: &Inventory,
     depths: DepthsRecord,
     night: bool,
+    class: Option<crate::PlayerClass>,
+    level: u8,
 ) -> Vec<NpcMarker> {
     let mut npcs: Vec<NpcId> = content
         .quests()
@@ -1002,6 +1018,7 @@ pub(crate) fn markers(
                         }
                     }
                     None if quest.giver == npc
+                        && quest.open_to(class, level)
                         && available(log, quest)
                         && !(night && content.private_home(npc).is_some()) =>
                     {
@@ -1291,7 +1308,9 @@ impl ZoneSimulation {
             .players
             .get(&player_id)
             .ok_or_else(|| ZoneError::new("quest player is absent"))?;
-        if !available(&player.quests, definition) {
+        if !available(&player.quests, definition)
+            || !definition.open_to(player.class.map(|c| c.class), player.level)
+        {
             return Ok(Some((ErrorCode::InvalidQuest, target)));
         }
         if !self.within_quest_reach(player_id, npc)? {
@@ -1431,6 +1450,7 @@ impl ZoneSimulation {
             .entries
             .retain(|candidate| candidate.quest != definition.id);
         player.quests.completed.insert(definition.id);
+        player.quests.taught.extend(definition.techniques());
         // The decision (#1019) stays with the character.
         if let Some(index) = decided {
             player
@@ -1729,7 +1749,8 @@ impl ZoneSimulation {
                         | QuestObjective::Ambush { .. }
                         | QuestObjective::Crossing { .. }
                         | QuestObjective::Outflank { .. }
-                        | QuestObjective::Lead { .. } => false,
+                        | QuestObjective::Lead { .. }
+                        | QuestObjective::Drill { .. } => false,
                     };
                     if done {
                         reached.push((slot, index));

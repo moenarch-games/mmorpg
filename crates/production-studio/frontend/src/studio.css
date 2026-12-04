@@ -47,6 +47,8 @@ a { color: var(--lapis); }
 .signin { min-height: 100%; display: grid; place-items: center; padding: 1rem; background: var(--moss); }
 .signin form { max-width: 30rem; background: var(--vellum); padding: 1.5rem; border-radius: 4px; border-top: 6px solid var(--survey); }
 .signin h1 { font-size: 1.6rem; margin-bottom: 0.4rem; }
+.signin-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0.8rem 0; }
+.signin details { margin-top: 0.8rem; }
 
 .studio { display: flex; flex-direction: column; height: 100%; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.25rem; padding: 0.5rem 1rem; background: var(--moss); color: var(--vellum); border-bottom: 4px solid var(--survey); }
@@ -182,3 +184,17 @@ a { color: var(--lapis); }
 .status.unsupported { background: #f6e3bf; color: var(--amber); }
 .findings tr.mismatch td { background: #fdf1f1; }
 .anchors .quiet { margin-left: 0.3rem; }
+/* Terrain maps are evidence from the producer, shared pan/zoom never edits terrain. */
+.terrain-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin-block: 1rem; }
+.terrain-controls label { display: grid; gap: .3rem; }
+.terrain-panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.terrain-panes figure { margin: 0; min-width: 0; }
+.terrain-panes .terrain-historical { grid-column: 1 / -1; }
+.terrain-historical .terrain-map { aspect-ratio: 2.4; }
+.terrain-panes figcaption { font-weight: bold; margin-bottom: .4rem; }
+.terrain-map { position: relative; overflow: hidden; aspect-ratio: 1.2; background: var(--moss); touch-action: none; cursor: grab; }
+.terrain-map img { position: absolute; object-fit: contain; max-width: none; user-select: none; }
+.terrain-stages { display: flex; flex-wrap: wrap; gap: 1rem; padding-left: 1.4rem; }
+.terrain-stages [aria-current] { font-weight: bold; }
+.terrain-review pre { max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .terrain-panes { grid-template-columns: 1fr; } }

@@ -383,3 +383,13 @@ mod tests {
         assert_eq!(views.minimap_dots.len() + 1, snapshot.entities.len());
     }
 }
+
+/// Shared native/browser training readout.
+#[wasm_bindgen(js_name = trainingPanel, unchecked_return_type = "{ current:string; average:string; total:string; elapsed:string; hits:string; critical:string; target:string; resource:string; log:string[] } | null")]
+pub fn training_panel(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
+    let snapshot = core_snapshot(&snapshot)?;
+    to_js(&mmorpg_client_model::training::readout(
+        &snapshot,
+        &hosted_content(),
+    ))
+}

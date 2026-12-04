@@ -10,7 +10,8 @@ import { raidSites, type RaidSiteSpots } from "./raid-aid";
  * `mmorpg.scenery`), which maps the Rust `mmorpg-scenery` value the native
  * client draws: a terrain grid and a coarse far ring of the same relief,
  * props as compact records (kind, feet anchor, yaw, scale, body box) with the
- * exact collider box of every structure, roads, water and named areas. The
+ * exact collider box of every structure, roads, water, named areas and the
+ * shared minimap vectors in metres. The
  * export is a `SceneryExport` handle (#1085): small metadata as JSON and every
  * bulk field as a typed array, which the decoded terrain keeps as it is, so
  * decoding creates no JS object or string per terrain sample. The render loop
@@ -110,6 +111,17 @@ export type Road = { name: string; halfWidth: number; points: readonly XZ[] };
 export type Water = { centerXz: XZ; radiiXz: XZ; surfaceY: number };
 export type Area = { id: number; name: string; minXz: XZ; maxXz: XZ };
 
+/** Static map geometry built in mmorpg-presentation, in metres. */
+export type MinimapGeometry = {
+  min: XZ;
+  max: XZ;
+  roads: { points: readonly XZ[]; width: number }[];
+  water: { center: XZ; radii: XZ }[];
+  streams: { points: readonly XZ[]; indices: readonly number[] }[];
+  buildings: { kind: string; corners: readonly XZ[] }[];
+  trees: { kind: string; center: XZ; radius: number }[];
+};
+
 export type Scenery = {
   source: string;
   contentRevision: bigint;
@@ -125,6 +137,7 @@ export type Scenery = {
   roads: readonly Road[];
   water: readonly Water[];
   areas: readonly Area[];
+  minimap: MinimapGeometry;
 };
 
 /** What the WASM module exposes about static zone content. */
@@ -145,6 +158,7 @@ export type SceneryContent = StaticSceneContent & {
    */
   kitEntries(kit: string): string[];
   kitKeys(kit: string): string[];
+  settlementTrainingTargets(): Uint32Array;
   kitModels(kit: string): Float32Array;
   kitWear(kit: string): Float32Array;
   KitLods: new (kit: string, descriptor: string) => KitLodsHandle;
@@ -227,7 +241,7 @@ export type SceneryProvider = {
   /** The Outpost kit buildings' entries and placed modules (#420), column-major matrices in metres. */
   readonly outpost: { entries: readonly string[]; placements: readonly { key: string; matrix: Float32Array; wear?: number; cottage?: number }[] };
   /** The market square's settlement-prop entries and placed props (#421), column-major matrices in metres. */
-  readonly settlement: { entries: readonly string[]; placements: readonly { key: string; matrix: Float32Array }[] };
+  readonly settlement: { entries: readonly string[]; placements: readonly { key: string; matrix: Float32Array; trainingTarget?: number }[] };
   /** A composition kit drawn over the zone's graybox (the Battle Royale fortress kit, #591), if the zone has one. */
   readonly fortress: CompositionKitSource | null;
   /** Greyhaven's trees, rocks and bushes from the `greyhaven-nature` bundle (#49). */
@@ -466,6 +480,65 @@ function decodeRoad(value: unknown, index: number): Road {
   return { name: text(road.name, `road ${index} name`), halfWidth: int(road.halfWidth, `road ${index} half width`, 1), points };
 }
 
+function finite(value: unknown, name: string, min = -Infinity): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min) {
+    fail(`${name} must be a finite number in range`);
+  }
+  return value;
+}
+
+function mapPoint(value: unknown, name: string, min?: number): XZ {
+  const point = list(value, name, 2);
+  if (point.length !== 2) {
+    fail(`${name} must have two coordinates`);
+  }
+  return [finite(point[0], name, min), finite(point[1], name, min)];
+}
+
+function decodeMinimap(value: unknown): MinimapGeometry {
+  const map = object(value, ["min", "max", "roads", "water", "streams", "buildings", "trees"], "minimap");
+  const min = mapPoint(map.min, "minimap min");
+  const max = mapPoint(map.max, "minimap max");
+  if (min[0] >= max[0] || min[1] >= max[1]) { fail("minimap bounds are inverted or empty"); }
+  return {
+    min, max,
+    roads: list(map.roads, "minimap roads", MAX_ROADS).map((value) => {
+      const road = object(value, ["points", "width"], "minimap road");
+      const points = list(road.points, "minimap road points", MAX_ROAD_POINTS);
+      if (points.length < 2) { fail("minimap road needs at least two points"); }
+      return { points: points.map((point) => mapPoint(point, "minimap road point")), width: finite(road.width, "minimap road width", 0) };
+    }),
+    water: list(map.water, "minimap water", 64).map((value) => {
+      const water = object(value, ["center", "radii"], "minimap lake");
+      return { center: mapPoint(water.center, "minimap lake center"), radii: mapPoint(water.radii, "minimap lake radii", 0) };
+    }),
+    streams: list(map.streams, "minimap streams", 8).map((value) => {
+      const stream = object(value, ["points", "indices"], "minimap stream");
+      const points = list(stream.points, "minimap stream points", 4096)
+        .map((point) => mapPoint(point, "minimap stream point"));
+      const rawIndices = list(stream.indices, "minimap stream indices", 8192);
+      const indices = integers(rawIndices, rawIndices.length, "minimap stream indices", 0);
+      if (indices.length % 3 !== 0 || indices.some((index) => index >= points.length)) {
+        fail("minimap stream indices must form triangles over its points");
+      }
+      return { points, indices };
+    }),
+    buildings: list(map.buildings, "minimap buildings", MAX_PROPS).map((value) => {
+      const building = object(value, ["kind", "corners"], "minimap building");
+      const corners = list(building.corners, "minimap building corners", 4);
+      if (corners.length !== 4) { fail("minimap building needs four corners"); }
+      return {
+        kind: text(building.kind, "minimap building kind"),
+        corners: corners.map((corner) => mapPoint(corner, "minimap building corner")),
+      };
+    }),
+    trees: list(map.trees, "minimap trees", MAX_PROPS).map((value) => {
+      const tree = object(value, ["kind", "center", "radius"], "minimap tree");
+      return { kind: text(tree.kind, "minimap tree kind"), center: mapPoint(tree.center, "minimap tree center"), radius: finite(tree.radius, "minimap tree radius", 0) };
+    }),
+  };
+}
+
 /**
  * Strictly decodes the export at the WASM boundary; unknown shapes fail closed. The metadata is checked field by field,
  * the bulk arrays by length and range only, and the terrain arrays become the grids as they are (#1085).
@@ -479,7 +552,7 @@ export function decodeScenery(parts: SceneryExportParts): Scenery {
   }
   const root = object(parsed, [
     "format", "source", "contentRevision", "presentationFingerprint", "unitsPerMetre", "playerHalfExtents",
-    "terrain", "farTerrain", "biomes", "propKinds", "roads", "water", "areas",
+    "terrain", "farTerrain", "biomes", "propKinds", "roads", "water", "areas", "minimap",
   ], "export");
   if (root.format !== FORMAT) {
     fail(`unsupported format ${String(root.format)}`);
@@ -539,6 +612,7 @@ export function decodeScenery(parts: SceneryExportParts): Scenery {
       };
     }),
     areas,
+    minimap: decodeMinimap(root.minimap),
   };
 }
 
@@ -591,7 +665,14 @@ export function createSceneryProvider(content: SceneryContent, exported?: Scener
         placements: kitPlacements(content, "outpost").map((placement, index) => ({ ...placement, wear: wear[index] ?? 0, ...(cottage.has(index) ? { cottage: cottage.get(index)! } : {}) })),
       };
     })(),
-    settlement: { entries: content.kitEntries("settlement"), placements: kitPlacements(content, "settlement") },
+    settlement: (() => {
+      const targets = content.settlementTrainingTargets();
+      const placements = kitPlacements(content, "settlement").map((placement, index) => {
+        const trainingTarget = targets[index];
+        return trainingTarget ? { ...placement, trainingTarget } : placement;
+      });
+      return { entries: content.kitEntries("settlement"), placements };
+    })(),
     fortress: null,
     nature: placedKit(content, "nature"),
     climbing: placedKit(content, "climbing"),

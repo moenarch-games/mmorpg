@@ -49,6 +49,7 @@ impl Player {
 /// A level 3 character who has finished *The Wolfrun Cart*, beside the Marshal.
 fn walker() -> Player {
     walker_with(QuestLog {
+        taught: Default::default(),
         entries: Vec::new(),
         completed: [quests::THE_WOLFRUN_CART].into(),
         outcomes: Default::default(),
@@ -160,6 +161,7 @@ fn characters_saved_under_the_old_wolf_quests_still_load() {
     let mut progress = [0; mmorpg_core::MAX_QUEST_OBJECTIVES];
     progress[0] = 5;
     let player = walker_with(QuestLog {
+        taught: Default::default(),
         entries: vec![QuestEntry {
             quest: quests::THE_WOLFRUN_CART,
             progress,
@@ -176,6 +178,7 @@ fn characters_saved_under_the_old_wolf_quests_still_load() {
     );
 
     let mut player = walker_with(QuestLog {
+        taught: Default::default(),
         entries: Vec::new(),
         completed: [quests::THE_WOLFRUN_CART, quests::PELTS_FOR_THE_TANNER].into(),
         outcomes: Default::default(),

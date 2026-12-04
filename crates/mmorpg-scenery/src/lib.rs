@@ -31,6 +31,7 @@
 //! platform builds identical scenery ([`Scenery::stable_hash`]).
 
 mod geometry;
+pub mod grid_cache;
 pub mod layout;
 mod outpost_grass;
 mod outpost_relief;
@@ -826,6 +827,8 @@ const SEED_ROLLING: u64 = 0x4752_4559_4841_5645;
 const SEED_DETAIL: u64 = 0x5641_4c45_4445_5441;
 const SEED_TINT: u64 = 0x5449_4e54_5449_4e54;
 const SEED_PROPS: u64 = 0x5052_4f50_5345_4544;
+/// The first accepted backdrop tree in the established Greyhaven landscape starts here.
+const SEED_BACKGROUND_TREES: u64 = 0x5052_4f50_5345_941a;
 const SEED_MASSIF: u64 = 0x4d41_5353_4946_2121;
 const SEED_CRAGS: u64 = 0x4352_4147_5321_2121;
 const LAKE: Water = Water {
@@ -871,6 +874,42 @@ pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
         }
         zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => redbrand_depths_scenery(),
         _ => greyhaven_vale_scenery(),
+    }
+}
+
+/// Schedulable equivalent of `scenery_for_zone`. Greyhaven's base scatter, zone definition,
+/// and authored layout are prepared separately so the browser can yield between them.
+#[derive(Default)]
+pub struct SceneryBuild {
+    base: Option<Scenery>,
+    definition: Option<mmorpg_core::ZoneDefinition>,
+}
+
+impl SceneryBuild {
+    pub fn advance(&mut self, zone: mmorpg_core::ZoneId) -> Option<Scenery> {
+        if matches!(
+            zone,
+            mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE
+        ) || mmorpg_core::redbrand_depths::is_depths_zone(zone)
+        {
+            return Some(scenery_for_zone(zone));
+        }
+        if self.base.is_none() {
+            self.base = Some(base_scenery());
+            return None;
+        }
+        if self.definition.is_none() {
+            self.definition = Some(greyhaven_vale::greyhaven_vale_definition());
+            return None;
+        }
+        Some(
+            layout::compose_base(
+                self.base.take()?,
+                greyhaven_vale::layout::SOURCE,
+                &self.definition.take()?,
+            )
+            .expect("committed scenery layout is valid"),
+        )
     }
 }
 
@@ -1990,7 +2029,9 @@ impl Placer<'_> {
             }
         }
         // Background forest on the slopes at least 4 m beyond the boundary walls, below the
-        // rock line (#424, #810).
+        // rock line (#424, #810). Its stream is independent of changes to the Vale's
+        // paths and local scatter.
+        let mut rng = Rng::new(SEED_BACKGROUND_TREES);
         let beyond_walls = |at: [i32; 2]| {
             [(0, 0), (-400, 0), (400, 0), (0, -400), (0, 400)]
                 .iter()

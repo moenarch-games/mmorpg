@@ -64,6 +64,8 @@ fn default_interval() -> u64 {
 #[serde(deny_unknown_fields)]
 pub struct BotSpec {
     pub name: String,
+    /// A returning level-one character with its previous release's eligible repertoire.
+    pub returning_class: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -732,6 +734,9 @@ impl Bot {
     }
 }
 
+/// Sees the zone after each tick of a run: its tick, and whether it is the run's last.
+pub type TickObserver<'a> = &'a mut dyn FnMut(u64, bool, &ZoneGameServerAdapter);
+
 struct Runner<'a> {
     scenario: &'a BotScenario,
     host: MatchHost<ZoneGameServerAdapter>,
@@ -739,11 +744,20 @@ struct Runner<'a> {
     bots: Vec<Bot>,
     report: Report,
     satisfied: Vec<bool>,
+    observer: Option<TickObserver<'a>>,
 }
 
 /// Runs a scenario. `Err` means the harness itself could not be built or
 /// driven; scenario failures are recorded in the returned report instead.
 pub fn run(scenario: &BotScenario) -> Result<Report, String> {
+    run_observed(scenario, None)
+}
+
+/// [`run`], handing the zone to `observer` after every tick (#1449); it never changes the run.
+pub fn run_observed<'a>(
+    scenario: &'a BotScenario,
+    observer: Option<TickObserver<'a>>,
+) -> Result<Report, String> {
     let zone_id = ZoneId::new(scenario.zone);
     let host = build_zone_host([zone_id], scenario.reconnect_grace_ticks)
         .map_err(|error| error.to_string())?;
@@ -773,6 +787,7 @@ pub fn run(scenario: &BotScenario) -> Result<Report, String> {
         bots,
         report: Report::new(SCHEMA),
         satisfied: vec![false; scenario.expect.len()],
+        observer,
     };
     runner.run()?;
     Ok(runner.report)
@@ -835,6 +850,14 @@ impl Runner<'_> {
                     json!({ "tick": observed, "error": error.to_string() }),
                 );
                 break;
+            }
+            if let Some(observer) = self.observer.as_mut() {
+                let last = observed == scenario.ticks;
+                self.host
+                    .with_runtime_mut(&self.match_id, |runtime| {
+                        observer(observed, last, runtime.simulation());
+                    })
+                    .ok_or_else(|| format!("match {} is not hosted", self.match_id.as_str()))?;
             }
             let changed = self.observe(observed)?;
             let checked = self.evaluate(observed);
@@ -937,6 +960,30 @@ impl Runner<'_> {
         let token = self.bots[index].mint_token();
         Ok(match self.runtime(|runtime| runtime.admit(token))? {
             Ok(lease) => {
+                if let Some(name) = &self.scenario.bots[index].returning_class {
+                    let class = mmorpg_core::PlayerClass::from_code(class_code(name))
+                        .ok_or_else(|| format!("unknown returning class {name}"))?;
+                    let zone = ZoneId::new(self.scenario.zone);
+                    let character =
+                        mmorpg_core::CharacterId::new(self.scenario.bots[index].name.clone())
+                            .map_err(|e| e.to_string())?;
+                    let mut record = mmorpg_core::CharacterRecord::fresh(
+                        zone,
+                        mmorpg_core::content_for_zone(zone),
+                        mmorpg_core::ClassChoice {
+                            class,
+                            sex: mmorpg_core::Sex::Male,
+                        },
+                        character,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    record.quests.taught =
+                        mmorpg_core::apprenticeship::previously_taught(class, record.level);
+                    let input = ZoneGameServerAdapter::character_admission_input(&record)
+                        .map_err(|e| e.to_string())?;
+                    self.runtime(|runtime| runtime.submit_host_input(lease.player_id, &input))?
+                        .map_err(|e| e.to_string())?;
+                }
                 let bot = &mut self.bots[index];
                 bot.first_player.get_or_insert(lease.player_id);
                 bot.lease = Some(lease);

@@ -252,8 +252,7 @@ class LauncherAcceptance(unittest.TestCase):
         that failure and recover after restoration, without promising a missing
         asset can produce a valid native executable.
         """
-        assets = [f"web/assets/medieval-character-kit/{name}"
-                  for name in ['archer.obj', 'manifest.json', 'materials.json']]
+        assets = ["web/assets/warden-icons/warden-1-512.png"]
         originals = {}
         for name in assets:
             path = self.repo/name; path.parent.mkdir(parents=True, exist_ok=True)

@@ -41,6 +41,9 @@ Sources, all opt-in and read-only:
   startup marks;
 - `--combat` (#1381): the `arcanist-pack` review scenario, the wolf pack pulled and cast at, as `combat`;
   `--size WxH` runs the main scenarios at another viewport (hardware tier benchmarks, docs/reviews/hardware-tiers/).
+- `--renderer webgl2|webgpu` (#1469): profile the same routes with either renderer, with the CPU time
+  inside animation callbacks measured on both. WebGPU reports sampled render-engine CPU time and draws.
+- `--entry immediate|warmed` measures startup alone, on the first visit and a reload in the same context.
 
 Runtime budgets (#1256): `--budgets .performance/runtime.json --baseline .performance/browser-baseline.json`
 checks the `browser` section's scenarios. A ceiling crossed exits non-zero after the report; a metric worse
@@ -97,6 +100,9 @@ TRACE_CATEGORIES = [
     "toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing",
     "v8", "v8.execute", "gpu", "viz", "cc", "benchmark", "loading",
 ]
+WEBGPU_ARGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native"]
+ART_DIRECTORIES = {"authored", "buildings", "characters", "effects", "scenery", "sounds"}
+GRAPHICS = "window.__valeDebug.graphics()"
 
 INIT_SCRIPT = r"""(() => {
   const probe = window.__probe = {
@@ -120,7 +126,8 @@ INIT_SCRIPT = r"""(() => {
       }
     }).observe({ type: "long-animation-frame", buffered: true });
   } catch {}
-  for (const Type of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+  const profile = new URLSearchParams(location.search).has("profile");
+  for (const Type of profile ? [window.WebGLRenderingContext, window.WebGL2RenderingContext] : []) {
     if (!Type) continue;
     const count = (mode, n, instances) => { probe.draws++; if (mode === 4) probe.triangles += (n / 3) * (instances ?? 1); };
     const wrap = (name, fn) => { const original = Type.prototype[name]; if (original) Type.prototype[name] = function (...a) { fn(a); return original.apply(this, a); }; };
@@ -170,6 +177,39 @@ INIT_SCRIPT = r"""(() => {
   };
 })();"""
 
+RAF_PROBE = r"""(() => {
+  const schedule = window.requestAnimationFrame.bind(window);
+  let frames = [], current, snapshots = [], sampledAt = -Infinity;
+  const webgpu = new URLSearchParams(location.search).get("renderer") === "webgpu";
+  window.requestAnimationFrame = (callback) => schedule((raf) => {
+    if (current?.raf !== raf) {
+      current = { raf, cpu: 0 };
+      frames.push(current);
+    }
+    const start = performance.now();
+    try { callback(raf); }
+    finally { current.cpu += performance.now() - start; }
+    if (webgpu && raf - sampledAt >= 125) {
+      sampledAt = raf;
+      const graphics = window.__valeDebug?.graphics();
+      if (graphics?.worldState === "drawing" && graphics.gpu) snapshots.push({ raf, ...graphics.gpu });
+    }
+  });
+  window.__probe.takeRaf = () => {
+    const capture = { frames: frames.slice(0, -1), webgpu, gpu: snapshots };
+    frames = current ? [current] : [];
+    snapshots = [];
+    return capture;
+  };
+})();"""
+
+LONG_TASK_PROBE = r"""(() => {
+  const tasks = window.__longTasks = [];
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) tasks.push(entry.duration);
+  }).observe({ type: "longtask", buffered: true });
+})();"""
+
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -179,6 +219,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, *_args):
         pass
+
+    def copyfile(self, source, outputfile):
+        super().copyfile(source, outputfile)
+        # Count completed HTTP bodies, including service-worker requests that reach the server.
+        # Cached hits and 304 responses never get here.
+        if hasattr(self.server, "transfer"):
+            directory = self.path.lstrip("/").split("/", 1)[0]
+            with self.server.transfer_lock:
+                self.server.transfer["art" if directory in ART_DIRECTORIES else "other"] += source.tell()
 
 
 def webgl_renderer(browser):
@@ -205,12 +254,21 @@ def dist(values):
             "max": round(max(values), 2) if values else None, "mean": round(statistics.fmean(values), 2) if values else None}
 
 
+# `--quality` (#1383): the graphics preset the page draws, through its `?quality=` suggestion override; empty draws
+# the device's own suggestion.
+QUALITY_QUERY = ""
+
+
 class Session:
-    def __init__(self, browser, url, width, height, scale, activity=None, scenario=None):
+    def __init__(self, browser, url, width, height, scale, activity=None, scenario=None, *, renderer=None, entry=False):
         self.width, self.height, self.scale = width, height, scale
         self.activity = activity
+        self.backend = renderer
+        self.entry = entry
         self.context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=scale)
-        self.context.add_init_script(INIT_SCRIPT)
+        # Install both together. Playwright does not order separate init scripts.
+        extra_probe = LONG_TASK_PROBE if entry else RAF_PROBE if renderer else ""
+        self.context.add_init_script(INIT_SCRIPT + extra_probe)
         self.page = self.context.new_page()
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
@@ -218,15 +276,30 @@ class Session:
         self.outpost_files = {}
         self.page.on("response", lambda response: "/buildings/outpost.kit/" in response.url and self.outpost_files.__setitem__(
             response.url, int(response.headers.get("content-length", "0"))))
-        started = time.monotonic()
+        self.url = url + "?debug" + ("" if entry else "&profile") + QUALITY_QUERY
+        if renderer:
+            self.url += f"&renderer={renderer}"
         if scenario:
             # A review scenario (#371) skips selection and enters its world directly.
-            self.page.goto(url + f"?debug&profile&scenario={scenario}&seed=1")
+            self.url += f"&scenario={scenario}&seed=1"
+            started = time.monotonic()
+            self.page.goto(self.url)
             expect(self.page.locator(".hud").first).to_be_visible(timeout=120_000)
+            self.cold_selection_s = round(time.monotonic() - started, 2)
         else:
-            self.page.goto(url + "?debug&profile" + (f"&activity={activity}" if activity else ""))
-            expect(self.enter_button()).to_be_enabled(timeout=60_000)
-        self.cold_selection_s = round(time.monotonic() - started, 2)
+            if activity:
+                self.url += f"&activity={activity}"
+            self.cold_selection_s = self.navigate()
+
+    def navigate(self, *, reload=False):
+        started = time.monotonic()
+        ready = "domcontentloaded" if self.entry else "load"
+        if reload:
+            self.page.reload(wait_until=ready)
+        else:
+            self.page.goto(self.url, wait_until=ready)
+        expect(self.enter_button()).to_be_enabled(timeout=120_000)
+        return round(time.monotonic() - started, 2)
 
     def enter_button(self):
         # The Battle Royale practice arena (#550, #552) enters through its own button.
@@ -240,10 +313,20 @@ class Session:
         })""", count)
 
     def take(self):
-        return {"frames": self.page.evaluate("window.__valeProfile.take()"), **self.page.evaluate("window.__probe.take()"),
-                "gpuSupported": self.page.evaluate("window.__valeProfile.gpuSupported()")}
+        return self.page.evaluate("""() => ({
+          frames: window.__valeProfile.take(), ...window.__probe.take(),
+          gpuSupported: window.__valeProfile.gpuSupported(), rafProbe: window.__probe.takeRaf?.()
+        })""")
 
     def renderer(self):
+        if self.backend == "webgpu":
+            return self.page.evaluate("""async () => {
+              const canvas = document.querySelector("canvas.world-gpu");
+              const adapter = await navigator.gpu.requestAdapter();
+              const { vendor, architecture, description, device } = adapter.info;
+              return { renderer: { vendor, architecture, description, device },
+                drawingBuffer: [canvas.width, canvas.height], devicePixelRatio };
+            }""")
         return self.page.evaluate("""() => { const gl = document.querySelector('#world').getContext('webgl2');
           const d = gl.getExtension('WEBGL_debug_renderer_info');
           return { renderer: d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : null,
@@ -254,8 +337,10 @@ class Session:
         self.page.locator("#world").focus()
         self.enter_button().focus()
         self.page.keyboard.press("Enter")
-        expect(self.page.locator("#character-select")).to_be_hidden(timeout=60_000)
+        expect(self.page.locator("#character-select")).to_be_hidden(timeout=120_000)
         expect(self.page.locator(".hud")).to_be_visible()
+        if self.backend == "webgpu":
+            self.page.wait_for_function(f"{GRAPHICS}.worldState === 'drawing'", timeout=120_000)
         if self.activity == "battle-royale":
             # The fortress kit (#591) is the arena's art; profile it, not the graybox it replaces.
             # A bundle that cannot load leaves the graybox, which is profiled instead.
@@ -351,6 +436,33 @@ def gpu_summary(frames, supported):
 
 
 def summarize(sample, seconds):
+    probe = sample.get("rafProbe") or {}
+    callback_frames = probe.get("frames", [])
+    callbacks = {"rafCallbackCpuMs": dist([f["cpu"] for f in callback_frames])} if callback_frames else {}
+    if probe.get("webgpu"):
+        gpu = probe["gpu"]
+        if len(gpu) < 2:
+            raise RuntimeError("WebGPU did not supply two frame counter samples")
+        span = (gpu[-1]["raf"] - gpu[0]["raf"]) / 1000
+        return {
+            "seconds": seconds,
+            "observedSpanSeconds": round(span, 3),
+            "drawnFrames": gpu[-1]["frames"] - gpu[0]["frames"],
+            "fps": round((gpu[-1]["frames"] - gpu[0]["frames"]) / span, 1) if span else None,
+            "rafIntervalMs": dist([b["raf"] - a["raf"] for a, b in zip(callback_frames, callback_frames[1:])]),
+            **callbacks,
+            "rendererCpuMs": dist([f["buildMs"] + f["renderMs"] for f in gpu]),
+            "gpuMs": "unsupported",
+            "drawCallsPerFrame": pct([f["draws"] + f["shadowDraws"] for f in gpu], 50),
+            "trianglesPerFrame": pct([f["triangles"] + f["shadowTriangles"] for f in gpu], 50),
+            "pendingArt": gpu[-1]["pendingArt"],
+            "frameErrors": gpu[-1]["frameErrors"],
+            "gpuErrors": gpu[-1]["gpuErrors"],
+            "longAnimationFrames": {
+                "count": len(sample["loaf"]),
+                "worst": sorted(sample["loaf"], key=lambda e: -e["duration"])[:3],
+            },
+        }
     frames = sample["frames"]
     raf = [b["raf"] - a["raf"] for a, b in zip(frames, frames[1:])]
     cpu = [f["end"] - f["start"] for f in frames]
@@ -359,11 +471,14 @@ def summarize(sample, seconds):
     span = (frames[-1]["raf"] - frames[0]["raf"]) / 1000 if len(frames) > 1 else 0
     return {
         "seconds": seconds,
+        "observedSpanSeconds": round(span, 3),
+        "drawnFrames": len(raf),
         # Frames over their own requestAnimationFrame span (#1381, #1422), not over the requested seconds: the
         # recording runs longer when the page's main thread delays the probe's evaluate, which overstated the rate.
         "fps": round((len(frames) - 1) / span, 1) if span > 0 else None,
         "rafIntervalMs": dist(raf),
         "cpuFrameMs": dist(cpu),
+        **callbacks,
         "phasesMs": {name: {"p50": d["p50"], "p95": d["p95"], "p99": d["p99"], "max": d["max"]} for name, d in phases.items()},
         "worstCpuFrame": {"ms": round(worst["end"] - worst["start"], 2), "phases": {k: round(v, 2) for k, v in worst["phases"].items()}} if worst else None,
         # The five slowest frames with what the renderer created in them: churn marks a resource stall.
@@ -488,14 +603,23 @@ def move_rotate(session, seconds, trace=None, browser=None):
     session.take()
     if trace:
         browser.start_tracing(page=page, path=str(trace), categories=TRACE_CATEGORIES)
-    started = time.monotonic()
     page.keyboard.down("KeyW")
     page.mouse.move(x, y)
     page.mouse.down()
+    started = time.monotonic()
     steps = int(seconds * 30)
     for step in range(steps):
-        page.mouse.move(x + 200 * ((step % 60) / 60 - 0.5), y, steps=1)
-        page.wait_for_timeout(33)
+        mouse_x = x + 200 * ((step % 60) / 60 - 0.5)
+        if session.backend:
+            # Use the same input clock for the two renderers. Slow Playwright round trips
+            # can skip an input, but they must not make the character run for twice as long.
+            deadline = started + (step + 1) / 30
+            if time.monotonic() < deadline:
+                page.mouse.move(mouse_x, y)
+                time.sleep(max(0, deadline - time.monotonic()))
+        else:
+            page.mouse.move(mouse_x, y, steps=1)
+            page.wait_for_timeout(33)
     page.mouse.up()
     page.keyboard.up("KeyW")
     elapsed = time.monotonic() - started
@@ -527,9 +651,73 @@ def memory(session):
     mb = lambda name: round(metrics[name] / 2**20, 1) if name in metrics else None
     return {"jsHeapUsedMB": mb("JSHeapUsedSize"), "jsHeapTotalMB": mb("JSHeapTotalSize"),
             "domNodes": metrics.get("Nodes"),
-            "renderer": session.page.evaluate("window.__valeDebug.rendererMemory?.() ?? null"),
+            "renderer": None if session.backend == "webgpu" else session.page.evaluate("window.__valeDebug.rendererMemory?.() ?? null"),
             "loading": session.page.evaluate("(() => { const r = window.__valeDebug.loadingReport?.();"
                                              " return r ? { marks: r.marks } : null; })()")}
+
+
+def entry_visits(browser, url, args, server):
+    """Compare the first visit and a cache-warm reload without enabling frame profiling."""
+    for kind in server.transfer:
+        server.transfer[kind] = 0
+    session = Session(browser, url, *args.size, 1, renderer=args.renderer, entry=True)
+    page = session.page
+
+    def checkpoint():
+        tasks = page.evaluate("window.__longTasks.splice(0)")
+        with server.transfer_lock:
+            transferred = dict(server.transfer)
+        graphics = page.evaluate(GRAPHICS)
+        return {
+            "transferBytes": transferred,
+            "longTasks": {"count": len(tasks), "maxMs": round(max(tasks, default=0), 2),
+                          "totalMs": round(sum(tasks), 2)},
+            "worldLoading": page.evaluate("window.__valeDebug.loadingReport()"),
+            "backend": graphics["backend"],
+            "webgpuWarmup": graphics["gpu"]["entry"]["warm"] if graphics["gpu"] else None,
+            "webgpuPendingArt": graphics["gpu"]["pendingArt"] if graphics["gpu"] else None,
+        }
+
+    visits = {}
+    try:
+        for visit in ("cold", "reload"):
+            if visit == "cold":
+                selection = session.cold_selection_s
+            else:
+                session.errors.clear()
+                with server.transfer_lock:
+                    for kind in server.transfer:
+                        server.transfer[kind] = 0
+                selection = session.navigate(reload=True)
+            picker = checkpoint()
+            started_waiting = time.monotonic()
+            if args.entry == "warmed":
+                if args.renderer == "webgpu":
+                    page.wait_for_function(f"{GRAPHICS}.gpu?.entry.warm.state === 2", timeout=120_000)
+                else:
+                    page.wait_for_function("""() => {
+                      const r = window.__valeDebug.loadingReport();
+                      return r.art.total > 0 && r.art.loaded === r.art.total && r.prebuild?.prepared;
+                    }""", timeout=120_000)
+            wait = time.monotonic() - started_waiting
+            clicked = time.monotonic()
+            session.enter_world()
+            page.wait_for_function("window.__valeDebug.loadingReport().playableMs !== null")
+            from_enter = time.monotonic() - clicked
+            entered = checkpoint()
+            page.wait_for_timeout(8_000)
+            later = checkpoint()
+            if later["backend"] != args.renderer:
+                raise RuntimeError(f"Requested {args.renderer}, drew with {later['backend']}")
+            visits[visit] = {
+                "selectionSeconds": selection, "pickerWaitSeconds": round(wait, 2),
+                "enterToWorldSeconds": round(from_enter, 2), "picker": picker,
+                "firstFrame": entered, "afterEightSeconds": later,
+                "memory": memory(session), "pageErrors": list(session.errors),
+            }
+    finally:
+        session.close()
+    return visits
 
 
 COMBAT_SCENARIO = "arcanist-pack"
@@ -538,7 +726,7 @@ COMBAT_SCENARIO = "arcanist-pack"
 def combat(browser, url, args, width, height):
     """Combat (#1381): the `arcanist-pack` review scenario, a level 8 Arcanist at Wolfrun Woods' edge facing the wolf
     pack. W pulls the pack, then Tab and the first action-bar keys cast into it while the frames are recorded."""
-    session = Session(browser, url, width, height, 1, scenario=COMBAT_SCENARIO)
+    session = Session(browser, url, width, height, 1, scenario=COMBAT_SCENARIO, renderer=args.renderer)
     loaded = session.cold_selection_s
     page = session.page
     page.locator("#world").focus()
@@ -706,6 +894,10 @@ def main():
     parser.add_argument("--channel", default="chromium",
                         help="Playwright browser channel, e.g. chrome (default chromium: new headless, not the headless shell)")
     parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--renderer", choices=["webgl2", "webgpu"],
+                        help="force a renderer and enable comparable animation-callback measurements")
+    parser.add_argument("--entry", choices=["immediate", "warmed"],
+                        help="measure picker and world entry on a first visit and a cache-warm reload")
     parser.add_argument("--no-sweep", action="store_true", help="skip the viewport/pixel-ratio sweep")
     parser.add_argument("--fill-test", action="store_true",
                         help=f"also profile idle, move-rotate, dense-woods and dense-hub at pixel ratio {FILL_RATIO}, per GPU pass")
@@ -721,6 +913,8 @@ def main():
     parser.add_argument("--write-baseline", type=Path, help="with --budgets, write the measured values here as a baseline")
     parser.add_argument("--size", type=lambda value: tuple(int(part) for part in value.split("x")), default=(1440, 900),
                         help="viewport of the main run, <width>x<height> (default 1440x900, the budgets' size)")
+    parser.add_argument("--quality", choices=["low", "medium", "high"],
+                        help="draw this graphics preset (#1383) instead of the one the page suggests for the GPU")
     parser.add_argument("--combat", action="store_true",
                         help=f"also profile combat: the {COMBAT_SCENARIO} review scenario, pulling the wolf pack and casting")
     args = parser.parse_args()
@@ -730,7 +924,16 @@ def main():
         parser.error("--budgets are measured at 1440x900; leave out --size")
     if args.combat and args.activity:
         parser.error("--combat is a Greyhaven review scenario; leave out --activity")
+    if args.renderer == "webgpu" and (args.combat or args.activity or args.fill_test or args.budgets):
+        parser.error("these workloads require WebGL 2")
+    if args.entry and (not args.renderer or args.activity or args.combat or args.fill_test or args.budgets):
+        parser.error("--entry requires --renderer and measures Greyhaven startup alone")
+    global QUALITY_QUERY
+    QUALITY_QUERY = f"&quality={args.quality}" if args.quality else ""
     gpu_args = ["--enable-gpu", *ANGLE_ARGS[args.angle], "--ignore-gpu-blocklist"]
+    if args.renderer:
+        # Both halves of a paired run use the same Chromium configuration. The page selects its renderer.
+        gpu_args = [flag for flag in gpu_args if not flag.startswith("--enable-features=")] + WEBGPU_ARGS
     # The arena's overview: the whole fortress from above its south side.
     overview = ((0, 70, -150), (0, 0, 0)) if args.activity else "vale"
 
@@ -738,6 +941,9 @@ def main():
     if not (dist_dir / "index.html").is_file():
         raise SystemExit("Build the production web bundle first (cd web && bun run build).")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(dist_dir)))
+    if args.entry:
+        server.transfer = {"art": 0, "other": 0}
+        server.transfer_lock = threading.Lock()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}/mmorpg/"
     # Other work on the machine inflates every CPU phase alike; the load is part of the record.
@@ -747,64 +953,21 @@ def main():
         browser = playwright.chromium.launch(headless=not args.headed, channel=args.channel, args=gpu_args)
         report["browser"] = {"version": browser.version, "channel": args.channel,
                              "headless": not args.headed, "args": gpu_args}
+        cdp = browser.new_browser_cdp_session()
+        gpu_info = cdp.send("SystemInfo.getInfo")["gpu"]
+        report["browser"]["gpu"] = {"devices": gpu_info["devices"], "features": gpu_info["featureStatus"]}
+        cdp.detach()
         # Before the game loads: on a software rasterizer the page alone takes minutes.
         renderer = webgl_renderer(browser)
         if SOFTWARE_RENDERERS.search(renderer or ""):
             raise SystemExit(f"Chromium renders in software ({renderer}), not on the GPU: "
                              f"try another --angle than {args.angle}, or --headed on a display.")
         report["activity"] = args.activity or "greyhaven"
-        session = Session(browser, url, *args.size, 1, args.activity)
-        report["coldSelectionSeconds"] = session.cold_selection_s
-        session.frames(60)
-        if args.activity:
-            session.enter_world()
-            session.frames(10)
+        if args.entry:
+            report["entry"] = {"renderer": args.renderer, "policy": args.entry, "viewport": list(args.size),
+                               "visits": entry_visits(browser, url, args, server)}
         else:
-            report["scenarios"]["selection-keys"] = selection_keys(session)
-        report["display"] = {"viewport": list(args.size), "deviceScaleFactor": 1, **session.renderer()}
-        session.warm()
-        if not args.activity:
-            kit = session.page.evaluate("window.__valeDebug.outpost()") or {}
-            report["outpostKit"] = {"loaded": kit.get("loaded"), "wornMaterials": kit.get("worn"), "textureBytes": kit.get("textureBytes"),
-                                    "downloadBytes": sum(session.outpost_files.values()), "downloadFiles": len(session.outpost_files)}
-        report["scenarios"]["idle"] = summarize(session.record(args.seconds), args.seconds)
-        report["scenarios"]["idle"]["cpuProfile"] = cpu_profile(session, lambda: session.page.wait_for_timeout(args.seconds * 1000))
-        trace = None
-        if args.trace:
-            args.trace.mkdir(parents=True, exist_ok=True)
-            trace = args.trace / "move-rotate.trace.json"
-        report["scenarios"]["move-rotate"] = move_rotate(session, args.seconds, trace, browser)
-        if trace:
-            report["scenarios"]["move-rotate"]["trace"] = {"path": str(trace), **analyze_trace(trace)}
-        report["scenarios"]["key-to-motion"] = key_to_motion(session)
-        views = [("overview", overview)] if args.activity else [
-            ("dense-woods", "woods"), ("dense-hub", "hub"),
-            ("western-lake", "lake"), ("overview", overview),
-        ]
-        for name, viewpoint in views:
-            report["scenarios"][name] = view(session, viewpoint, args.seconds)
-        report["pageErrors"] = session.errors
-        # The exports called most since the module was instantiated (#1256): what each frame's crossings are.
-        totals = session.page.evaluate("window.__valeProfile.wasmBoundary?.() ?? null")
-        report["wasmBoundary"] = totals and {"counted": totals["counted"], "topExports": totals["exports"][:20]}
-        report["memory"] = memory(session)
-        session.close()
-        if args.combat:
-            report["scenarios"]["combat"] = combat(browser, url, args, *args.size)
-        if args.fill_test:
-            report["fillTest"] = fill_test(browser, url, args, report["scenarios"])
-        if not args.no_sweep:
-            for width, height, scale in SWEEP:
-                sweep = Session(browser, url, width, height, scale, args.activity)
-                sweep.enter_world()
-                sweep.warm()
-                idle = summarize(sweep.record(args.seconds / 2), args.seconds / 2)
-                seen = view(sweep, overview, args.seconds / 2)
-                report["sweep"].append({"viewport": [width, height], "deviceScaleFactor": scale, **sweep.renderer(),
-                                        "idle": {k: idle[k] for k in ("fps", "rafIntervalMs", "cpuFrameMs", "gpuMs")},
-                                        "overview": {k: seen[k] for k in ("fps", "rafIntervalMs", "cpuFrameMs", "gpuMs", "drawCallsPerFrame")},
-                                        "pageErrors": sweep.errors})
-                sweep.close()
+            profile_world(browser, url, args, report, overview)
         browser.close()
     report["loadAverageAtEnd"] = [round(x, 1) for x in os.getloadavg()]
     server.shutdown()
@@ -827,6 +990,69 @@ def main():
     print(text)
     if failed:
         sys.exit(1)
+
+
+def profile_world(browser, url, args, report, overview):
+    session = Session(browser, url, *args.size, 1, args.activity, renderer=args.renderer)
+    report["coldSelectionSeconds"] = session.cold_selection_s
+    session.frames(60)
+    if args.activity:
+        session.enter_world()
+        session.frames(10)
+    elif args.renderer:
+        session.enter_world()
+    else:
+        report["scenarios"]["selection-keys"] = selection_keys(session)
+    report["display"] = {"viewport": list(args.size), "deviceScaleFactor": 1, **session.renderer()}
+    report["graphics"] = session.page.evaluate("window.__graphicsQuality?.() ?? null")
+    session.warm(8.0 if args.renderer else 3.0)
+    if not args.activity and args.renderer != "webgpu":
+        kit = session.page.evaluate("window.__valeDebug.outpost()") or {}
+        report["outpostKit"] = {"loaded": kit.get("loaded"), "wornMaterials": kit.get("worn"), "textureBytes": kit.get("textureBytes"),
+                                "downloadBytes": sum(session.outpost_files.values()), "downloadFiles": len(session.outpost_files)}
+    report["scenarios"]["idle"] = summarize(session.record(args.seconds), args.seconds)
+    report["scenarios"]["idle"]["cpuProfile"] = cpu_profile(session, lambda: session.page.wait_for_timeout(args.seconds * 1000))
+    trace = None
+    if args.trace:
+        args.trace.mkdir(parents=True, exist_ok=True)
+        trace = args.trace / "move-rotate.trace.json"
+    report["scenarios"]["move-rotate"] = move_rotate(session, args.seconds, trace, browser)
+    if trace:
+        report["scenarios"]["move-rotate"]["trace"] = {"path": str(trace), **analyze_trace(trace)}
+    if not args.renderer:
+        report["scenarios"]["key-to-motion"] = key_to_motion(session)
+    views = [("overview", overview)] if args.activity else [
+        ("dense-woods", "woods"), ("dense-hub", "hub"),
+        ("western-lake", "lake"), ("overview", overview),
+    ]
+    for name, viewpoint in views:
+        report["scenarios"][name] = view(session, viewpoint, args.seconds)
+    report["pageErrors"] = session.errors
+    if args.renderer:
+        report["graphicsBackend"] = session.page.evaluate(GRAPHICS)
+        if report["graphicsBackend"]["backend"] != args.renderer:
+            raise RuntimeError(f"Requested {args.renderer}, drew with {report['graphicsBackend']['backend']}")
+    # The exports called most since the module was instantiated (#1256): what each frame's crossings are.
+    totals = session.page.evaluate("window.__valeProfile.wasmBoundary?.() ?? null")
+    report["wasmBoundary"] = totals and {"counted": totals["counted"], "topExports": totals["exports"][:20]}
+    report["memory"] = memory(session)
+    session.close()
+    if args.combat:
+        report["scenarios"]["combat"] = combat(browser, url, args, *args.size)
+    if args.fill_test:
+        report["fillTest"] = fill_test(browser, url, args, report["scenarios"])
+    if not args.no_sweep:
+        for width, height, scale in SWEEP:
+            sweep = Session(browser, url, width, height, scale, args.activity, renderer=args.renderer)
+            sweep.enter_world()
+            sweep.warm()
+            idle = summarize(sweep.record(args.seconds / 2), args.seconds / 2)
+            seen = view(sweep, overview, args.seconds / 2)
+            report["sweep"].append({"viewport": [width, height], "deviceScaleFactor": scale, **sweep.renderer(),
+                                    "idle": {k: idle.get(k) for k in ("fps", "rafIntervalMs", "cpuFrameMs", "gpuMs")},
+                                    "overview": {k: seen.get(k) for k in ("fps", "rafIntervalMs", "cpuFrameMs", "gpuMs", "drawCallsPerFrame")},
+                                    "pageErrors": sweep.errors})
+            sweep.close()
 
 
 if __name__ == "__main__":

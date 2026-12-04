@@ -506,6 +506,78 @@ fn templates_follow_the_design_contract() {
                 2600,
                 600000
             ),
+            (
+                "Small Practice Dummy",
+                Prop,
+                CreatureBehaviour::Prop(PropKind::TrainingDummy),
+                [1, 1],
+                false,
+                1000,
+                0,
+                [1, 1],
+                2000,
+                300000
+            ),
+            (
+                "Tall Practice Dummy",
+                Prop,
+                CreatureBehaviour::Prop(PropKind::TrainingDummy),
+                [1, 1],
+                false,
+                1000,
+                0,
+                [1, 1],
+                2000,
+                300000
+            ),
+            (
+                "Armored Practice Dummy",
+                Prop,
+                CreatureBehaviour::Prop(PropKind::TrainingDummy),
+                [1, 1],
+                false,
+                1000,
+                0,
+                [1, 1],
+                2000,
+                300000
+            ),
+            (
+                "Courtyard Sparring Partner",
+                Marauder,
+                Neutral,
+                [1, 1],
+                false,
+                150,
+                0,
+                [1, 1],
+                5000,
+                60000
+            ),
+            (
+                "Redbrand Horn Scout",
+                Redbrand,
+                Neutral,
+                [2, 2],
+                false,
+                130,
+                0,
+                [2, 3],
+                2000,
+                60000
+            ),
+            (
+                "Roadside Raider",
+                Redbrand,
+                Neutral,
+                [3, 3],
+                false,
+                100,
+                0,
+                [3, 4],
+                2000,
+                60000
+            ),
         ]
     );
     let wolf = content
@@ -524,6 +596,7 @@ fn spawns_populate_their_subzones() {
         // (#991), and `merchant_cart` the cart's robbers (#992).
         if content.is_raider(spawn.id)
             || content.is_hunt_beast(spawn.id)
+            || mmorpg_core::apprenticeship::reserved(&content, spawn.id)
             || content.is_cart_bandit(spawn.id)
             // The courier's foe (#1019) stands only once he is unmasked at the east gate, and the
             // watch's wolves only while Lise's fold is watched.
@@ -564,6 +637,9 @@ fn spawns_populate_their_subzones() {
             .or_default() += 1;
     }
     let expected = BTreeMap::from([
+        ((greyhaven_vale::vale::OUTPOST, "Small Practice Dummy"), 1),
+        ((greyhaven_vale::vale::OUTPOST, "Tall Practice Dummy"), 1),
+        ((greyhaven_vale::vale::OUTPOST, "Armored Practice Dummy"), 1),
         ((greyhaven_vale::vale::WOLFRUN_WOODS, "Timber Wolf"), 12),
         ((greyhaven_vale::vale::WOLFRUN_WOODS, "Young Boar"), 6),
         ((greyhaven_vale::vale::MILLBROOK_FARM, "Grain Rat"), 6),
@@ -758,6 +834,7 @@ fn creatures_stay_out_of_sight_of_the_spawn_plaza() {
             // Night raiders (#530) stand only during an incident, on the farm's outskirts, and
             // the cart's robbers (#992) only during an ambush, in the Millbrook Climb's cutting.
             || content.is_raider(spawn.id)
+            || mmorpg_core::apprenticeship::reserved(&content, spawn.id)
             || content.is_cart_bandit(spawn.id)
             // The courier's foe (#1019) stands only once he is unmasked at the east gate.
             || content.is_confrontation_foe(spawn.id)
@@ -966,6 +1043,12 @@ fn npcs_stand_at_their_posts() {
                 NpcRole::Resident,
                 Some(greyhaven_vale::settlements::WESTMERE_LODGE)
             ),
+            ("Sergeant Ada Greywatch", NpcRole::QuestGiver, outpost),
+            (
+                "Wounded Road Guard",
+                NpcRole::Guard,
+                Some(greyhaven_vale::vale::MILLBROOK_FARM)
+            ),
         ])
         .collect::<Vec<_>>()
     );
@@ -995,6 +1078,7 @@ fn the_hosted_zone_spawns_every_creature_and_rests_deterministically() {
         // (#991) for a confrontation day, and the cart's robbers (#992) for an ambush.
         if content.is_raider(spawn.id)
             || content.is_hunt_beast(spawn.id)
+            || mmorpg_core::apprenticeship::reserved(&content, spawn.id)
             || content.is_cart_bandit(spawn.id)
             // The courier's foe (#1019) stands only once he is unmasked at the east gate, and the
             // watch's wolves only while Lise's fold is watched.
@@ -1118,6 +1202,7 @@ fn the_hosted_zone_spawns_every_creature_and_rests_deterministically() {
         // their own ranges.
         if content.is_raider(spawn.id)
             || content.is_hunt_beast(spawn.id)
+            || mmorpg_core::apprenticeship::reserved(&content, spawn.id)
             || content.is_cart_bandit(spawn.id)
             // The courier's foe (#1019) stands only once he is unmasked at the east gate, and the
             // watch's wolves only while Lise's fold is watched.

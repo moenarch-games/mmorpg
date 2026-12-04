@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json` (#138, #645, #855, #1009, #1057, #1058, #1086, #1120, #1141, #1146, #1148, #1149, #1152, #1019, #1077, #949, #1139, #1358, #1421).
+"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json` (#138, #645, #855, #1009, #1057, #1058, #1086, #1120, #1141, #1146, #1148, #1149, #1152, #1019, #1077, #949, #1139, #1358, #1421, #1449).
 
 Runs the deterministic zone (`mmorpg-protocol`, `mmorpg-core`, `sim-foundation`) and client presentation
 (`mmorpg-presentation`, `mmorpg-wasm`) work examples and the browser operations' Bun entry
@@ -16,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = [
     ("mmorpg-protocol", "operation_work"),
+    ("mmorpg-core", "training_journal_work"),
+    ("mmorpg-core", "claimed_encounter_work"),
     ("mmorpg-core", "creature_tick_work"),
     ("mmorpg-core", "escort_step_work"),
     ("mmorpg-core", "carry_step_work"),
@@ -30,11 +32,13 @@ EXAMPLES = [
     ("mmorpg-game-server", "departure_poll_work"),
     ("mmorpg-game-server", "arrival_expiry_work"),
     ("mmorpg-game-server", "zone_transit_work"),
+    ("mmorpg-game-server", "durable_commit_work"),
     ("mmorpg-game-server", "zone_operations_work"),
     ("mmorpg-control-plane", "directory_poll_work"),
     ("sim-foundation", "mover_pairs_work"),
     ("mmorpg-presentation", "presentation_work"),
     ("mmorpg-client", "crowd_frame_work"),
+    ("mmorpg-client-model", "prediction_work"),
     ("mmorpg-wasm", "projection_ingest"),
     ("mmorpg-wasm", "unit_layout"),
     ("mmorpg-wasm", "seeded_content"),

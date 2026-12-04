@@ -4,8 +4,9 @@
 //! browser reads it through the `SceneryExport` handle (#1085): small metadata as JSON
 //! ([`SceneryExport::metadata_json`]) and every bulk field (terrain heights and biomes, prop
 //! records, structures) as a typed array, so decoding creates nothing per terrain sample. Its
-//! serde form, the same fields in one JSON document, stays the fingerprint's input and the
-//! native world reference's. It maps the hosted content's `mmorpg-scenery` value, the same one
+//! scenery fields are the fingerprint's input; the native world reference receives those
+//! fields and the derived minimap together as JSON. This maps the hosted content's
+//! `mmorpg-scenery` value, the same one
 //! the native client draws, onto that format:
 //!
 //! - **terrain**: [`Scenery::terrain_grid`] every [`TERRAIN_STEP_UNITS`]
@@ -43,6 +44,7 @@ use mmorpg_core::{
     PLAYER_HALF_EXTENTS_UNITS, StaticCollider, UNITS_PER_METRE, ZoneAreas, ZoneContent, ZoneId,
     content_for_zone, seam_test,
 };
+use mmorpg_presentation::minimap::{MapBounds, MinimapLayers};
 use mmorpg_scenery::{PropKind, Scenery, TerrainGrid, scenery_for_zone};
 use serde::Serialize;
 
@@ -106,10 +108,10 @@ pub fn presented_content() -> Arc<ZoneContent> {
 pub const SCENERY_FORMAT: &str = "mmorpg.scenery";
 /// Where this export's props and terrain come from.
 pub const SCENERY_SOURCE: &str = "mmorpg-scenery";
-/// Terrain sample spacing: 4 m, 951 × 691 samples over [`mmorpg_scenery::TERRAIN_BOUNDS`].
-pub const TERRAIN_STEP_UNITS: i32 = 400;
 /// Far ring sample spacing: 20 m, 231 × 179 samples over [`mmorpg_scenery::FAR_TERRAIN_BOUNDS`].
-pub const FAR_TERRAIN_STEP_UNITS: i32 = 2_000;
+pub use mmorpg_scenery::grid_cache::FAR_TERRAIN_STEP_UNITS;
+/// Terrain sample spacing: 4 m, 951 × 691 samples over [`mmorpg_scenery::TERRAIN_BOUNDS`].
+pub use mmorpg_scenery::grid_cache::TERRAIN_STEP_UNITS;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -133,6 +135,32 @@ pub struct SceneryExport {
     pub roads: Vec<RoadExport>,
     pub water: Vec<Water>,
     pub areas: Vec<AreaExport>,
+    /// Derived from the placements already covered by the fingerprint.
+    #[serde(skip)]
+    minimap: MinimapExport,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct MinimapExport {
+    #[serde(flatten)]
+    bounds: MapBounds,
+    #[serde(flatten)]
+    layers: MinimapLayers,
+}
+
+impl MinimapExport {
+    fn new(scenery: &Scenery) -> Self {
+        // The Vale, the farmland south of it (#424), the highlands north of it (#425)
+        // and the wetlands east of it (#426).
+        let bounds = MapBounds {
+            min: [-212.0, -636.0],
+            max: [636.0, 644.0],
+        };
+        Self {
+            bounds,
+            layers: MinimapLayers::for_image(scenery, bounds),
+        }
+    }
 }
 
 /// A regular height grid. Sample `(column, row)` lies at
@@ -235,114 +263,12 @@ pub fn hosted_scenery() -> &'static Scenery {
     SCENERY.get(scenery_for_zone)
 }
 
-const GRID_CACHE_MAGIC: &[u8; 4] = b"TGC1";
-
-/// The presented scenery's terrain grids, serialized for the browser's per-release derived-data
-/// cache (#526): the magic, the content revision, then per grid (near, then far) its step,
-/// origin, columns and rows (little-endian) and per vertex its height, biome and colour.
-#[must_use]
 pub fn terrain_grid_cache() -> Vec<u8> {
-    let scenery = hosted_scenery();
-    let mut out = Vec::new();
-    out.extend_from_slice(GRID_CACHE_MAGIC);
-    out.extend_from_slice(&scenery.content_revision.to_le_bytes());
-    for grid in [
-        scenery.terrain_grid(TERRAIN_STEP_UNITS),
-        scenery.far_terrain_grid(FAR_TERRAIN_STEP_UNITS),
-    ] {
-        for value in [grid.step, grid.origin[0], grid.origin[1]] {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        out.extend_from_slice(&(grid.columns as u32).to_le_bytes());
-        out.extend_from_slice(&(grid.rows as u32).to_le_bytes());
-        for height in &grid.heights {
-            out.extend_from_slice(&height.to_le_bytes());
-        }
-        for biome in &grid.biomes {
-            let index = mmorpg_scenery::Biome::VARIANTS
-                .iter()
-                .position(|known| known == biome)
-                .expect("every biome is listed");
-            out.push(index as u8);
-        }
-        for color in &grid.colors {
-            out.extend_from_slice(color);
-        }
-    }
-    out
+    mmorpg_scenery::grid_cache::encode(hosted_scenery())
 }
 
-/// Reuses grids serialized by [`terrain_grid_cache`] for the presented scenery: false and
-/// nothing seeded when the bytes are damaged or from another content revision.
-#[must_use]
 pub fn seed_terrain_grids(bytes: &[u8]) -> bool {
-    let scenery = hosted_scenery();
-    let Some(mut cursor) = bytes.strip_prefix(GRID_CACHE_MAGIC) else {
-        return false;
-    };
-    let Some(revision) = take::<8>(&mut cursor).map(u64::from_le_bytes) else {
-        return false;
-    };
-    if revision != scenery.content_revision {
-        return false;
-    }
-    let (Some(near), Some(far)) = (parse_grid(&mut cursor), parse_grid(&mut cursor)) else {
-        return false;
-    };
-    if !cursor.is_empty() || near.step != TERRAIN_STEP_UNITS || far.step != FAR_TERRAIN_STEP_UNITS {
-        return false;
-    }
-    scenery.seed_grid(false, TERRAIN_STEP_UNITS, near);
-    scenery.seed_grid(true, FAR_TERRAIN_STEP_UNITS, far);
-    true
-}
-
-fn take<const N: usize>(cursor: &mut &[u8]) -> Option<[u8; N]> {
-    let (head, rest) = cursor.split_first_chunk::<N>()?;
-    *cursor = rest;
-    Some(*head)
-}
-
-fn parse_grid(cursor: &mut &[u8]) -> Option<TerrainGrid> {
-    let step = i32::from_le_bytes(take(cursor)?);
-    let origin = [
-        i32::from_le_bytes(take(cursor)?),
-        i32::from_le_bytes(take(cursor)?),
-    ];
-    let columns = u32::from_le_bytes(take(cursor)?) as usize;
-    let rows = u32::from_le_bytes(take(cursor)?) as usize;
-    let cells = columns.checked_mul(rows)?;
-    if cursor.len() < cells.checked_mul(8)? {
-        return None;
-    }
-    let (height_bytes, rest) = cursor.split_at(cells * 4);
-    let heights = height_bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|chunk| i32::from_le_bytes(*chunk))
-        .collect();
-    let (biome_bytes, rest) = rest.split_at(cells);
-    let biomes = biome_bytes
-        .iter()
-        .map(|&index| {
-            mmorpg_scenery::Biome::VARIANTS
-                .get(usize::from(index))
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let (color_bytes, rest) = rest.split_at(cells * 3);
-    let colors = color_bytes.as_chunks::<3>().0.to_vec();
-    *cursor = rest;
-    Some(TerrainGrid {
-        origin,
-        step,
-        columns,
-        rows,
-        heights,
-        biomes,
-        colors,
-    })
+    mmorpg_scenery::grid_cache::seed(hosted_scenery(), bytes)
 }
 
 /// Presentation relief at `(x, z)` in units; clients raise units by it.
@@ -371,15 +297,26 @@ pub fn hosted_scenery_export() -> &'static SceneryExport {
     EXPORT.get(|_| hosted_export())
 }
 
-/// The export's serde form as one JSON document (the native world reference's input). Serializing
-/// plain data cannot fail.
+/// The complete export as one JSON document for the native world reference.
 #[must_use]
 pub fn hosted_scenery_json() -> &'static str {
     static JSON: PerZone<String> = PerZone::new();
-    JSON.get(|_| {
-        serde_json::to_string(hosted_scenery_export())
-            .expect("scenery export is plain serializable data")
+    JSON.get(|_| reference_scenery_json(hosted_scenery_export()))
+}
+
+fn reference_scenery_json(scenery: &SceneryExport) -> String {
+    #[derive(Serialize)]
+    struct ReferenceExport<'a> {
+        #[serde(flatten)]
+        scenery: &'a SceneryExport,
+        minimap: &'a MinimapExport,
+    }
+
+    serde_json::to_string(&ReferenceExport {
+        scenery,
+        minimap: &scenery.minimap,
     })
+    .expect("scenery export is plain serializable data")
 }
 
 /// A terrain grid's shape without its samples: the metadata's `terrain` and `farTerrain`.
@@ -403,7 +340,7 @@ impl From<&Terrain> for TerrainShape {
     }
 }
 
-/// Every field of the export but its bulk arrays, in the serde form's field order.
+/// The web export's metadata, without its bulk arrays.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Metadata<'a> {
@@ -420,15 +357,15 @@ struct Metadata<'a> {
     roads: &'a [RoadExport],
     water: &'a [Water],
     areas: &'a [AreaExport],
+    minimap: &'a MinimapExport,
 }
 
 /// Fields per [`SceneryExport::structure_records`] record.
 pub const STRUCTURE_RECORD_FIELDS: usize = 8;
 
 impl SceneryExport {
-    /// The small metadata as JSON (#1085): every field but the terrain samples, prop records and
-    /// structures, with each grid's shape (`originXz`, `step`, `columns`, `rows`) in place of its
-    /// grid.
+    /// The metadata as JSON (#1085), including the minimap geometry. The terrain grids contribute
+    /// only their shapes; samples, prop records and structures cross as typed arrays.
     #[must_use]
     pub fn metadata_json(&self) -> String {
         serde_json::to_string(&Metadata {
@@ -445,6 +382,7 @@ impl SceneryExport {
             roads: &self.roads,
             water: &self.water,
             areas: &self.areas,
+            minimap: &self.minimap,
         })
         .expect("scenery metadata is plain serializable data")
     }
@@ -542,6 +480,7 @@ pub(crate) fn export(
             })
             .collect(),
         areas: area_exports(areas),
+        minimap: MinimapExport::new(scenery),
     };
     refresh_presentation_fingerprint(&mut export);
     export
@@ -892,7 +831,11 @@ mod tests {
     #[test]
     fn export_is_deterministic_lean_json_with_core_areas_and_roads() {
         let json = hosted_scenery_json();
-        assert_eq!(json, serde_json::to_string(&hosted_export()).unwrap());
+        let fresh = hosted_export();
+        assert!(
+            json == reference_scenery_json(&fresh),
+            "the full reference differs between exports"
+        );
         // Denser western/northern woods and the authored hideout export 1,548,250 bytes; the
         // whole region's terrain grid (#810, about 7× the samples) brings it to 6,091,179, and the
         // redesigned region's forests, rock fields and undergrowth (#816) to 7,907,239.
@@ -918,6 +861,20 @@ mod tests {
         );
         assert_eq!(value["unitsPerMetre"], 100);
         assert_eq!(value["playerHalfExtents"], serde_json::json!([30, 90, 30]));
+        let streams = value["minimap"]["streams"].as_array().unwrap();
+        assert_eq!(
+            streams.len(),
+            4,
+            "the connected Outpost watercourse and cascade"
+        );
+        assert!(streams.iter().all(|stream| {
+            stream["points"]
+                .as_array()
+                .is_some_and(|points| !points.is_empty())
+                && stream["indices"]
+                    .as_array()
+                    .is_some_and(|indices| !indices.is_empty())
+        }));
         let names: Vec<_> = value["areas"]
             .as_array()
             .unwrap()

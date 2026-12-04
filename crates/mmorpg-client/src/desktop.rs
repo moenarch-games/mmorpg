@@ -66,13 +66,13 @@ struct Stage {
 fn prepare_zone(
     zone: ZoneId,
     updates: watch::Receiver<NetworkUpdate>,
-    headwear: &'static str,
+    headwear: Option<&'static str>,
 ) -> (Scenery, WorldScene) {
     let scenery = mmorpg_scenery::scenery_for_zone(zone);
     let world = WorldScene::new(&scenery);
     // The trees, rocks and climbing kit and the ground textures, imported once per process.
     let _ = mmorpg_client::nature::library();
-    let _ = mmorpg_client::ground::library();
+    mmorpg_client::ground::library();
     let waited = Instant::now() + Duration::from_secs(30);
     let snapshot = loop {
         if let NetworkUpdate::Snapshot { snapshot, .. } = &*updates.borrow()
@@ -90,7 +90,7 @@ fn prepare_zone(
     if let Some(snapshot) = snapshot
         && let Ok(mut presentation) =
             Presentation::new(snapshot.viewer_id, scenery.clone(), content, now)
-        && presentation.set_headwear(Some(headwear)).is_ok()
+        && presentation.set_headwear(headwear).is_ok()
         && presentation.push((*snapshot).clone(), now).is_ok()
     {
         let mut camera = OrbitCamera::default();
@@ -159,63 +159,75 @@ pub fn run(
         presentation.set_default_appearance(class);
     }
     let mut app = App {
-        runtime,
-        window: None,
-        renderer: None,
-        world,
-        presentation,
-        stage,
-        preparing: None,
-        zone_id,
-        title: String::new(),
-        connection_epoch: None,
-        zone: None,
-        last_refusal: None,
-        input,
-        characters,
-        updates,
-        party,
-        detail,
-        smoke: smoke::Smoke::enabled(),
-        camera: OrbitCamera::default(),
-        camera_control: CameraControl::default(),
-        grabbed: false,
-        last_look_frame: Instant::now(),
-        orbit_buttons: HashSet::new(),
-        cursor: None,
-        mouse: MouseOwners::default(),
-        wheels: Wheels::default(),
-        quit: false,
-        recapture_click: false,
-        pad_guard: None,
-        error: None,
-        frames,
-        rendered: 0,
-        next_frame: Instant::now(),
-        abilities: character
-            .map(|(class, _)| class_kit(class))
-            .unwrap_or_default(),
-        controls: NativeControls::new(),
-        power_draw: PowerDraw::default(),
-        hud: None,
-        world_controls: WorldControls::new(),
-        npc_context: NpcContext::default(),
-        pointer_origin: None,
-        ui,
-        egui: None,
-        choosing: character.is_none(),
-        chat_focused: false,
-        gilrs: open_gamepads(),
-        pad: PadControls::new(),
-        pad_ui: Vec::new(),
-        focused: true,
-        last_pad_sample: Instant::now(),
-        bindings_revision: 0,
-        modifiers: winit::keyboard::ModifiersState::empty(),
-        audio: mmorpg_client::audio::GameAudio::new(),
+        display: DisplayState {
+            window: None,
+            renderer: None,
+            title: String::new(),
+            quit: false,
+            error: None,
+            frames,
+            rendered: 0,
+            next_frame: Instant::now(),
+        },
+        scene: SceneState {
+            world,
+            presentation,
+            stage,
+            preparing: None,
+            zone_id,
+            zone: None,
+            hud: None,
+            close_up: 0.0,
+            close_up_at: None,
+            audio: mmorpg_client::audio::GameAudio::new(),
+            detail,
+            smoke: smoke::Smoke::enabled(),
+        },
+        session: SessionState {
+            runtime,
+            connection_epoch: None,
+            last_refusal: None,
+            input,
+            characters,
+            updates,
+            party,
+        },
+        control: PlayerControls {
+            camera: OrbitCamera::default(),
+            camera_control: CameraControl::default(),
+            grabbed: false,
+            last_look_frame: Instant::now(),
+            orbit_buttons: HashSet::new(),
+            cursor: None,
+            mouse: MouseOwners::default(),
+            wheels: Wheels::default(),
+            recapture_click: false,
+            pad_guard: None,
+            abilities: character
+                .map(|(class, _)| class_kit(class))
+                .unwrap_or_default(),
+            controls: NativeControls::new(),
+            power_draw: PowerDraw::default(),
+            world_controls: WorldControls::new(),
+            pointer_origin: None,
+            gilrs: open_gamepads(),
+            pad: PadControls::new(),
+            focused: true,
+            last_pad_sample: Instant::now(),
+            bindings_revision: 0,
+            modifiers: winit::keyboard::ModifiersState::empty(),
+        },
+        panels: InterfaceState {
+            npc_context: NpcContext::default(),
+            ui,
+            egui: None,
+            choosing: character.is_none(),
+            chat_focused: false,
+            pad_ui: Vec::new(),
+        },
     };
     event_loop.run_app(&mut app)?;
-    match app.error {
+    match app.display.error {
         Some(error) => Err(error.into()),
         None => Ok(()),
     }
@@ -328,10 +340,20 @@ impl Wheels {
     }
 }
 
-struct App {
-    runtime: Arc<tokio::runtime::Runtime>,
+struct DisplayState {
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
+    /// The window title last set, so it changes only when its text does.
+    title: String,
+    /// The game menu's Quit was chosen; the event loop exits on its next wait.
+    quit: bool,
+    error: Option<String>,
+    frames: Option<u32>,
+    rendered: u32,
+    next_frame: Instant,
+}
+
+struct SceneState {
     /// Static geometry uploaded when the window's renderer is created.
     world: WorldScene,
     presentation: Presentation,
@@ -342,18 +364,30 @@ struct App {
     preparing: Option<Preparing>,
     /// The zone the window connects to.
     zone_id: ZoneId,
-    /// The window title last set, so it changes only when its text does.
-    title: String,
-    connection_epoch: Option<u32>,
     /// The zone of the projections presented, once one arrived.
     zone: Option<mmorpg_core::ZoneId>,
+    /// The combat HUD of the latest projection.
+    hud: Option<CombatHud>,
+    /// How far the stage camera has moved toward the creator's face close-up (#1374), eased.
+    close_up: f32,
+    close_up_at: Option<Instant>,
+    /// Combat sounds (#447); `None` when the bundle manifest is unusable.
+    audio: Option<mmorpg_client::audio::GameAudio>,
+    detail: mmorpg_client::shared_assets::Updates,
+    smoke: Option<smoke::Smoke>,
+}
+
+struct SessionState {
+    runtime: Arc<tokio::runtime::Runtime>,
+    connection_epoch: Option<u32>,
     last_refusal: Option<(u32, mmorpg_client::session::RefusalReceipt)>,
     input: watch::Sender<PlayerInput>,
     characters: watch::Sender<Option<CharacterSelection>>,
     updates: watch::Receiver<NetworkUpdate>,
     party: PartyClient,
-    detail: mmorpg_client::shared_assets::Updates,
-    smoke: Option<smoke::Smoke>,
+}
+
+struct PlayerControls {
     camera: OrbitCamera,
     camera_control: CameraControl,
     /// Actual OS grab, not an assumption about the window manager.
@@ -369,26 +403,30 @@ struct App {
     wheels: Wheels,
     /// A left press in released free look: its click selects under the cursor, or recaptures.
     recapture_click: bool,
-    /// The game menu's Quit was chosen; the event loop exits on its next wait.
-    quit: bool,
     /// The lane the pad's held left trigger aims with the right stick (#156).
     pad_guard: Option<mmorpg_core::StrikeHeight>,
-    error: Option<String>,
-    frames: Option<u32>,
-    rendered: u32,
-    next_frame: Instant,
     /// Ability IDs on action-bar slots 1–10: the class kit in catalog order.
     abilities: Vec<u32>,
     /// Ability slots and cast cancelling through the shared input runtime.
     controls: NativeControls,
     /// The held Aimed or Piercing Shot draw, the shared rule the browser also runs (#607).
     power_draw: PowerDraw,
-    /// The combat HUD of the latest projection.
-    hud: Option<CombatHud>,
     world_controls: WorldControls,
-    npc_context: NpcContext,
     /// A left press remains a click only within five physical pixels.
     pointer_origin: Option<PhysicalPosition<f64>>,
+    /// Gamepad devices; `None` where the platform offers none.
+    gilrs: Option<gilrs::Gilrs>,
+    /// Gamepad actions and held movement through the shared input runtime.
+    pad: PadControls,
+    /// Pads act only while the window has focus.
+    focused: bool,
+    last_pad_sample: Instant,
+    bindings_revision: u64,
+    modifiers: winit::keyboard::ModifiersState,
+}
+
+struct InterfaceState {
+    npc_context: NpcContext,
     /// The egui interface (#183): panels, frames and their intents.
     ui: GameUi,
     egui: Option<EguiWindow>,
@@ -396,19 +434,16 @@ struct App {
     choosing: bool,
     /// The chat field owned the keyboard after the last interface frame.
     chat_focused: bool,
-    /// Gamepad devices; `None` where the platform offers none.
-    gilrs: Option<gilrs::Gilrs>,
-    /// Gamepad actions and held movement through the shared input runtime.
-    pad: PadControls,
     /// Pad focus navigation for the next interface pass.
     pad_ui: Vec<egui::Event>,
-    /// Pads act only while the window has focus.
-    focused: bool,
-    last_pad_sample: Instant,
-    bindings_revision: u64,
-    modifiers: winit::keyboard::ModifiersState,
-    /// Combat sounds (#447); `None` when the bundle manifest is unusable.
-    audio: Option<mmorpg_client::audio::GameAudio>,
+}
+
+struct App {
+    display: DisplayState,
+    scene: SceneState,
+    session: SessionState,
+    control: PlayerControls,
+    panels: InterfaceState,
 }
 
 /// Opens the platform's gamepads; a platform without gamepad support keeps
@@ -450,18 +485,21 @@ impl App {
     /// Whether an interface (a window, the menu, chat, Settings, an NPC context) or a lost
     /// focus or connection owns the pointer.
     fn interface_owns_pointer(&self) -> bool {
-        !self.focused
+        !self.control.focused
             || !self.connected()
-            || self.choosing
-            || self.chat_focused
-            || self.ui.settings.open
-            || self.npc_context.npc.is_some()
-            || self.ui.windows_open(self.presentation.latest())
+            || self.panels.choosing
+            || self.panels.chat_focused
+            || self.panels.ui.settings.open
+            || self.panels.npc_context.npc.is_some()
+            || self
+                .panels
+                .ui
+                .windows_open(self.scene.presentation.latest())
     }
 
     fn pointer_owner(&self) -> PointerOwner {
-        self.camera_control.pointer_owner(
-            self.mouse.gesture().is_some(),
+        self.control.camera_control.pointer_owner(
+            self.control.mouse.gesture().is_some(),
             self.interface_owns_pointer(),
         )
     }
@@ -469,20 +507,22 @@ impl App {
     fn sync_cursor(&mut self) {
         // An interface ends a held gesture without firing (#636).
         let interface = self.interface_owns_pointer();
-        if interface && self.mouse.gesture().is_some() {
+        if interface && self.control.mouse.gesture().is_some() {
             self.interrupt_gesture();
         }
         // A gesture keeps the capture free look had: its motion stays relative and the cursor
         // never jumps (#636).
         // A manual aim (#649) captures the pointer even from focus: its motion steers the
         // shoulder camera, and the focus's free cursor returns when it ends.
-        let wants_grab = self.camera_control.pointer_owner(false, interface)
+        let wants_grab = self.control.camera_control.pointer_owner(false, interface)
             == PointerOwner::Camera
-            || (!interface && self.mouse.gesture() == Some(Gesture::Aim));
-        if wants_grab == self.grabbed {
+            || (!interface && self.control.mouse.gesture() == Some(Gesture::Aim));
+        if wants_grab == self.control.grabbed {
             return;
         }
-        let Some(window) = &self.window else { return };
+        let Some(window) = &self.display.window else {
+            return;
+        };
         if wants_grab {
             // Locked pointer supplies raw DeviceEvent mouse motion even at the window edge.
             if window
@@ -490,14 +530,14 @@ impl App {
                 .or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Confined))
                 .is_ok()
             {
-                self.grabbed = true;
+                self.control.grabbed = true;
                 window.set_cursor_visible(false);
             }
         } else {
             let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None);
             window.set_cursor_visible(true);
-            self.grabbed = false;
-            self.cursor = None;
+            self.control.grabbed = false;
+            self.control.cursor = None;
             self.retire_pointer();
         }
     }
@@ -506,27 +546,30 @@ impl App {
     /// target never locks or turns the view.
     fn track_focus(&mut self, now: Instant) {
         let dt = now
-            .saturating_duration_since(self.last_look_frame)
+            .saturating_duration_since(self.control.last_look_frame)
             .as_secs_f32()
             .min(1.0 / 15.0);
-        self.last_look_frame = now;
-        self.camera_control.set_focus(None);
-        self.mouse.set_focus(false);
-        self.camera
-            .track(self.presentation.camera_target(now), None, dt);
+        self.control.last_look_frame = now;
+        self.control.camera_control.set_focus(None);
+        self.control.mouse.set_focus(false);
+        self.control
+            .camera
+            .track(self.scene.presentation.camera_target(now), None, dt);
         self.sync_cursor();
         self.update_movement();
     }
 
     fn retire_pointer(&mut self) {
-        self.pointer_origin = None;
-        self.orbit_buttons.clear();
-        self.world_controls.reset();
+        self.control.pointer_origin = None;
+        self.control.orbit_buttons.clear();
+        self.control.world_controls.reset();
     }
 
     fn connected(&self) -> bool {
-        matches!(*self.updates.borrow(), NetworkUpdate::Snapshot { .. })
-            && !self.presentation.is_stalled(Instant::now())
+        matches!(
+            *self.session.updates.borrow(),
+            NetworkUpdate::Snapshot { .. }
+        ) && !self.scene.presentation.is_stalled(Instant::now())
     }
 
     /// Selects (or swings the door) under the cursor or crosshair; `true` if anything was picked.
@@ -534,20 +577,30 @@ impl App {
         if !self.connected() {
             return false;
         }
-        let cursor = if self.grabbed {
-            let Some(size) = self.window.as_ref().map(|window| window.inner_size()) else {
+        let cursor = if self.control.grabbed {
+            let Some(size) = self
+                .display
+                .window
+                .as_ref()
+                .map(|window| window.inner_size())
+            else {
                 return false;
             };
             PhysicalPosition::new(f64::from(size.width) / 2.0, f64::from(size.height) / 2.0)
         } else {
-            let Some(cursor) = self.cursor else {
+            let Some(cursor) = self.control.cursor else {
                 return false;
             };
             cursor
         };
-        let scale = self.window.as_ref().map_or(1., |w| w.scale_factor());
+        let scale = self
+            .display
+            .window
+            .as_ref()
+            .map_or(1., |w| w.scale_factor());
         let margin = mmorpg_client::picking::NEAR_MISS_PIXELS * scale;
         let result = self
+            .display
             .renderer
             .as_ref()
             .map(|r| r.pick([cursor.x, cursor.y], margin));
@@ -561,7 +614,7 @@ impl App {
         };
         // A click on the door leaf asks the zone to swing it; the zone checks reach (#158).
         if let Some(mmorpg_client::picking::Picked::Door(door)) = picked {
-            let command = self.presentation.toggle_door(door);
+            let command = self.scene.presentation.toggle_door(door);
             self.send_interaction(command);
             return true;
         }
@@ -569,9 +622,9 @@ impl App {
             Some(mmorpg_client::picking::Picked::Unit(target)) => Some(target),
             _ => None,
         };
-        if picked.is_none() && matches!(self.camera_control.mode(), CameraMode::Focus(_)) {
+        if picked.is_none() && matches!(self.control.camera_control.mode(), CameraMode::Focus(_)) {
             // With Escape now the game menu (#636), a focused click on empty world clears it.
-            self.input.send_modify(|input| {
+            self.session.input.send_modify(|input| {
                 input.target = None;
                 input.selections = input.selections.wrapping_add(1);
             });
@@ -579,16 +632,16 @@ impl App {
         if let Some(target) = target {
             // Only a current visible creature, NPC or other player can become a requested
             // target; another player may be a friend to heal or shield (#303).
-            if self.presentation.latest().is_some_and(|s| {
+            if self.scene.presentation.latest().is_some_and(|s| {
                 s.entities.iter().any(|e| {
                     e.entity() == target
                         && (matches!(e.kind, EntityKind::Creature | EntityKind::Npc)
                             || (e.kind == EntityKind::Player && e.id != s.viewer_id))
                 })
             }) {
-                self.npc_context.close();
-                self.world_controls.set_interaction(false);
-                self.input.send_modify(|input| {
+                self.panels.npc_context.close();
+                self.control.world_controls.set_interaction(false);
+                self.session.input.send_modify(|input| {
                     input.target = Some(target);
                     input.selections = input.selections.wrapping_add(1);
                 });
@@ -602,11 +655,15 @@ impl App {
             WorldAction::Cancel => {
                 // Escape is the game menu (#636): an NPC context or an open window closes first,
                 // otherwise the menu opens. Right click, not Escape, cancels gestures and casts.
-                if self.npc_context.npc.is_some() {
-                    self.npc_context.close();
-                    self.world_controls.set_interaction(false);
+                if self.panels.npc_context.npc.is_some() {
+                    self.panels.npc_context.close();
+                    self.control.world_controls.set_interaction(false);
                     self.retire_pointer();
-                } else if !self.ui.close_window(self.presentation.latest()) {
+                } else if !self
+                    .panels
+                    .ui
+                    .close_window(self.scene.presentation.latest())
+                {
                     self.open_game_menu();
                 }
                 self.sync_cursor();
@@ -615,50 +672,52 @@ impl App {
             WorldAction::Interact if self.connected() => {
                 // One ladder for both clients and touch (#1252), from `mmorpg-client-model`.
                 use mmorpg_client_model::interaction::{Interaction, Press, SHEATHE_FIRST, press};
-                let Some(snapshot) = self.presentation.latest() else {
+                let Some(snapshot) = self.scene.presentation.latest() else {
                     return true;
                 };
                 let entries = self
+                    .panels
                     .npc_context
                     .quests
                     .as_ref()
                     .map_or(&[][..], |sheet| &sheet.entries);
-                match press(snapshot, self.presentation.content(), entries) {
+                match press(snapshot, self.scene.presentation.content(), entries) {
                     Press::Nothing => {}
-                    Press::SheatheFirst => self.npc_context.feedback = SHEATHE_FIRST.into(),
+                    Press::SheatheFirst => self.panels.npc_context.feedback = SHEATHE_FIRST.into(),
                     Press::Interact(Interaction::Command(command)) => {
                         if let mmorpg_core::ZoneCommand::QuestAction { npc } = command
                             && let Some(objective) = mmorpg_client_model::quest::quest_action_at(
-                                self.presentation.content(),
+                                self.scene.presentation.content(),
                                 entries,
                                 npc,
                             )
                         {
-                            self.npc_context.feedback = mmorpg_client_model::quest::objective_label(
-                                objective,
-                                self.presentation.content(),
-                            );
+                            self.panels.npc_context.feedback =
+                                mmorpg_client_model::quest::objective_label(
+                                    objective,
+                                    self.scene.presentation.content(),
+                                );
                         }
                         self.send_interaction(command);
                     }
                     Press::Interact(Interaction::Talk { npc, selected }) => {
                         if !selected {
-                            self.input.send_modify(|input| {
+                            self.session.input.send_modify(|input| {
                                 input.target = Some(EntityRef::Npc(npc));
                                 input.selections = input.selections.wrapping_add(1);
                             });
                         }
-                        self.npc_context.open(npc);
-                        self.world_controls.set_interaction(true);
+                        self.panels.npc_context.open(npc);
+                        self.control.world_controls.set_interaction(true);
                         // A context owns the number keys until closed.
-                        self.controls.focus_lost();
+                        self.control.controls.focus_lost();
                         self.update_movement();
                     }
                 }
                 return true;
             }
             WorldAction::NextNpc if self.connected() => {
-                if let Some(snapshot) = self.presentation.latest() {
+                if let Some(snapshot) = self.scene.presentation.latest() {
                     let mut npcs: Vec<_> = snapshot
                         .entities
                         .iter()
@@ -673,30 +732,38 @@ impl App {
                         .map_or(0, |i| i + 1);
                     if !npcs.is_empty() {
                         let target = npcs[index % npcs.len()];
-                        self.input.send_modify(|i| {
+                        self.session.input.send_modify(|i| {
                             i.target = Some(target);
                             i.selections = i.selections.wrapping_add(1);
                         });
-                        self.npc_context.close();
-                        self.world_controls.set_interaction(false);
+                        self.panels.npc_context.close();
+                        self.control.world_controls.set_interaction(false);
                     }
                 }
             }
             WorldAction::Primary | WorldAction::Sell if self.connected() => {
-                let selected = self.presentation.latest().and_then(|s| s.viewer.target);
-                if self.npc_context.npc.map(EntityRef::Npc) == selected
-                    && let Some(command) = self
-                        .npc_context
-                        .action(self.presentation.content(), action == WorldAction::Sell)
+                let selected = self
+                    .scene
+                    .presentation
+                    .latest()
+                    .and_then(|s| s.viewer.target);
+                if self.panels.npc_context.npc.map(EntityRef::Npc) == selected
+                    && let Some(command) = self.panels.npc_context.action(
+                        self.scene.presentation.content(),
+                        action == WorldAction::Sell,
+                    )
                 {
-                    self.npc_context.feedback = "request sent".into();
-                    self.input.send_modify(|input| {
+                    self.panels.npc_context.feedback = "request sent".into();
+                    self.session.input.send_modify(|input| {
                         input.interaction = Some(command);
                         input.interactions = input.interactions.wrapping_add(1);
                     });
                 }
             }
-            WorldAction::Details => self.npc_context.next_detail(self.presentation.content()),
+            WorldAction::Details => self
+                .panels
+                .npc_context
+                .next_detail(self.scene.presentation.content()),
             WorldAction::Previous
             | WorldAction::Next
             | WorldAction::RewardPrevious
@@ -707,8 +774,8 @@ impl App {
                 } else {
                     1
                 };
-                self.npc_context.navigate(
-                    self.presentation.content(),
+                self.panels.npc_context.navigate(
+                    self.scene.presentation.content(),
                     delta,
                     matches!(
                         action,
@@ -728,7 +795,7 @@ impl App {
     }
 
     fn stop(&self) {
-        self.input.send_if_modified(|input| {
+        self.session.input.send_if_modified(|input| {
             let moving = input.forward != 0 || input.strafe != 0;
             input.forward = 0;
             input.strafe = 0;
@@ -738,13 +805,14 @@ impl App {
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl ToString) {
         self.stop();
-        self.error = Some(error.to_string());
+        self.display.error = Some(error.to_string());
         event_loop.exit();
     }
 
     /// Whether the latest projection shows the player dead.
     fn dead(&self) -> bool {
-        self.presentation
+        self.scene
+            .presentation
             .latest()
             .is_some_and(|latest| latest.viewer.dead)
     }
@@ -755,15 +823,18 @@ impl App {
             forward,
             strafe,
             steering,
-        } = held_movement(self.controls.movement(), self.pad.movement());
+        } = held_movement(
+            self.control.controls.movement(),
+            self.control.pad.movement(),
+        );
         let facing = (steering
-            || self.grabbed
-            || matches!(self.camera_control.mode(), CameraMode::Focus(_)))
-        .then(|| self.camera.facing());
+            || self.control.grabbed
+            || matches!(self.control.camera_control.mode(), CameraMode::Focus(_)))
+        .then(|| self.control.camera.facing());
         // Held Jump ascends and held Descend descends while swimming (#274); the zone ignores
         // the rise out of the water.
-        let rise = (self.controls.rise() + self.pad.rise()).clamp(-1, 1);
-        self.input.send_if_modified(|input| {
+        let rise = (self.control.controls.rise() + self.control.pad.rise()).clamp(-1, 1);
+        self.session.input.send_if_modified(|input| {
             let next = PlayerInput {
                 forward,
                 strafe,
@@ -779,13 +850,15 @@ impl App {
 
     /// One jump; the session drops presses made while dead.
     fn jump(&self) {
-        self.input
+        self.session
+            .input
             .send_modify(|input| input.jumps = input.jumps.wrapping_add(1));
     }
 
     /// A dodge roll (#516), dropped like a jump while dead; the zone decides whether it starts.
     fn roll(&self) {
-        self.input
+        self.session
+            .input
             .send_modify(|input| input.rolls = input.rolls.wrapping_add(1));
     }
 
@@ -795,8 +868,8 @@ impl App {
         if self.connected() && !self.dead() {
             self.drop_power_draw();
             // The camera's pitch aims the slash high or low (#1319).
-            let aim = self.camera.swing_aim();
-            self.input.send_modify(|input| {
+            let aim = self.control.camera.swing_aim();
+            self.session.input.send_modify(|input| {
                 input.swings = input.swings.wrapping_add(1);
                 input.swing_aim = aim;
             });
@@ -805,9 +878,9 @@ impl App {
 
     /// Lets go of a held draw without a shot; `true` if there was one (#607).
     fn drop_power_draw(&mut self) -> bool {
-        let dropped = self.power_draw.cancel();
+        let dropped = self.control.power_draw.cancel();
         if dropped {
-            self.presentation.abandon_attack_preparation();
+            self.scene.presentation.abandon_attack_preparation();
         }
         dropped
     }
@@ -815,11 +888,13 @@ impl App {
     /// A gesture ended without firing (#636): a strike's wind-up goes, a guard lowers.
     fn gesture_ended(&mut self, ended: Option<Gesture>) {
         match ended {
-            Some(Gesture::Hold(Hold::Strike)) => self.presentation.abandon_attack_preparation(),
+            Some(Gesture::Hold(Hold::Strike)) => {
+                self.scene.presentation.abandon_attack_preparation()
+            }
             Some(Gesture::Hold(Hold::Guard)) => self.update_guard(),
             // A manual aim (#649) lowers its wind-up; the camera goes back to the focus.
             Some(Gesture::Aim) => {
-                self.presentation.abandon_attack_preparation();
+                self.scene.presentation.abandon_attack_preparation();
                 self.sync_cursor();
             }
             Some(Gesture::Wheel) | None => {}
@@ -831,6 +906,7 @@ impl App {
     fn throw_aimed(&mut self, ability: u32) {
         self.update_movement();
         let slot = self
+            .control
             .abilities
             .iter()
             .position(|&held| held == ability)
@@ -844,7 +920,7 @@ impl App {
     /// Ends whatever gesture owns the mouse without firing: focus loss, a menu or window,
     /// a retired key.
     fn interrupt_gesture(&mut self) {
-        let ended = self.mouse.interrupt();
+        let ended = self.control.mouse.interrupt();
         self.gesture_ended(ended);
     }
 
@@ -852,7 +928,7 @@ impl App {
     /// drops a held draw (#607).
     fn dismiss(&mut self) {
         self.drop_power_draw();
-        match self.mouse.right_click() {
+        match self.control.mouse.right_click() {
             RightClick::Cancel(gesture) => self.gesture_ended(Some(gesture)),
             RightClick::CancelCast => self.control(ControlAction::CancelCast),
         }
@@ -861,38 +937,45 @@ impl App {
     /// A wheel key went down (#653): with wheels on, opens the fixed or context wheel from free
     /// look or focus; never over a window, a hold or an aim. The camera holds still meanwhile.
     fn open_wheel(&mut self, kind: WheelKind) {
-        if !self.wheels.enabled || !self.connected() {
+        if !self.control.wheels.enabled || !self.connected() {
             return;
         }
-        let latest = self.presentation.latest();
-        if self.ui.windows_open(latest) {
+        let latest = self.scene.presentation.latest();
+        if self.panels.ui.windows_open(latest) {
             return;
         }
         let wheel = match kind {
             WheelKind::Fixed => {
-                let choices: Vec<&str> = self.wheels.sectors.iter().map(String::as_str).collect();
+                let choices: Vec<&str> = self
+                    .control
+                    .wheels
+                    .sectors
+                    .iter()
+                    .map(String::as_str)
+                    .collect();
                 Wheel::fixed(&choices)
             }
             WheelKind::Context => match latest {
-                Some(latest) => Wheel::context(latest, self.presentation.content()),
+                Some(latest) => Wheel::context(latest, self.scene.presentation.content()),
                 None => return,
             },
         };
-        if self.mouse.open_wheel(wheel) {
+        if self.control.mouse.open_wheel(wheel) {
             self.drop_power_draw();
-            self.wheels.pressed_at = Some(Instant::now());
+            self.control.wheels.pressed_at = Some(Instant::now());
         }
     }
 
     /// The wheel keys that went up: a flick picks, a quick tap keeps the wheel open for a left
     /// click, anything else ends it without an action.
     fn follow_wheel_releases(&mut self) {
-        for retired in self.controls.drain_wheel_releases() {
+        for retired in self.control.controls.drain_wheel_releases() {
             let held_ms = self
+                .control
                 .wheels
                 .pressed_at
                 .map_or(f64::INFINITY, |at| at.elapsed().as_secs_f64() * 1000.0);
-            if let WheelRelease::Pick(action) = self.mouse.release_wheel(held_ms, retired) {
+            if let WheelRelease::Pick(action) = self.control.mouse.release_wheel(held_ms, retired) {
                 self.run_wheel_action(action);
             }
         }
@@ -905,7 +988,7 @@ impl App {
             WheelAction::Swing => self.control(ControlAction::Swing),
             WheelAction::Roll => self.control(ControlAction::Roll),
             WheelAction::TargetNext => self.control(ControlAction::TargetNext),
-            WheelAction::ClearTarget => self.input.send_modify(|input| {
+            WheelAction::ClearTarget => self.session.input.send_modify(|input| {
                 input.target = None;
                 input.selections = input.selections.wrapping_add(1);
             }),
@@ -929,7 +1012,7 @@ impl App {
     /// Escape with nothing to close, or the menu toggle: the game menu (#636).
     fn open_game_menu(&mut self) {
         self.retire_held_input();
-        self.ui.game_menu_open = true;
+        self.panels.ui.game_menu_open = true;
     }
 
     /// The Warden's directed Heroic Strike key went down (#154): a living Warden starts aiming
@@ -937,16 +1020,17 @@ impl App {
     fn begin_strike(&mut self) {
         let can_strike = !self.dead()
             && self
+                .control
                 .abilities
                 .contains(&mmorpg_core::ability::ids::HEROIC_STRIKE.get());
         if !can_strike || !self.connected() {
             return;
         }
-        if let Begin::Started { preempted } = self.mouse.begin_hold(Hold::Strike) {
+        if let Begin::Started { preempted } = self.control.mouse.begin_hold(Hold::Strike) {
             // The most recent press owns the mouse (5.2.37): a held guard lowers.
             self.gesture_ended(preempted.map(Gesture::Hold));
-            self.power_draw.cancel();
-            self.presentation.hold_attack_preparation(
+            self.control.power_draw.cancel();
+            self.scene.presentation.hold_attack_preparation(
                 mmorpg_core::ability::ids::HEROIC_STRIKE.get(),
                 Instant::now(),
             );
@@ -956,22 +1040,22 @@ impl App {
     /// The strike and guard keys that went up: a deliberate release of the owning hold strikes
     /// or lowers; a retirement or a stale key ends it without firing.
     fn follow_hold_releases(&mut self) {
-        for (hold, retired) in self.controls.drain_hold_releases() {
-            if self.mouse.gesture() != Some(Gesture::Hold(hold)) {
+        for (hold, retired) in self.control.controls.drain_hold_releases() {
+            if self.control.mouse.gesture() != Some(Gesture::Hold(hold)) {
                 continue;
             }
             if retired {
                 self.interrupt_gesture();
                 continue;
             }
-            match self.mouse.release_hold(hold) {
+            match self.control.mouse.release_hold(hold) {
                 Some(HoldRelease::Strike(aim)) => {
-                    let facing = self.camera.facing();
-                    self.presentation.prepare_attack(
+                    let facing = self.control.camera.facing();
+                    self.scene.presentation.prepare_attack(
                         mmorpg_core::ability::ids::HEROIC_STRIKE.get(),
                         Instant::now(),
                     );
-                    self.presentation.aim_attack_preparation(aim);
+                    self.scene.presentation.aim_attack_preparation(aim);
                     self.send_interaction(mmorpg_core::ZoneCommand::DirectedStrike {
                         ability: mmorpg_core::ability::ids::HEROIC_STRIKE.get(),
                         facing,
@@ -987,7 +1071,7 @@ impl App {
     fn slot_ability(&self, slot: u8) -> Option<u32> {
         usize::from(slot)
             .checked_sub(1)
-            .and_then(|index| self.abilities.get(index))
+            .and_then(|index| self.control.abilities.get(index))
             .copied()
     }
 
@@ -997,21 +1081,27 @@ impl App {
         let Some(ability) = self.slot_ability(slot) else {
             return;
         };
-        let latest = self.presentation.latest();
-        let interface_open = self.ui.windows_open(latest);
+        let latest = self.scene.presentation.latest();
+        let interface_open = self.panels.ui.windows_open(latest);
         // The bomb takes a temporary shoulder-camera aim (#649); a press while another gesture
         // owns the mouse does nothing.
         if latest.is_some_and(|latest| manual_aim::can_aim(latest, slot, ability, interface_open)) {
-            if self.mouse.begin_aim(slot, ability) {
+            if self.control.mouse.begin_aim(slot, ability) {
                 self.drop_power_draw();
-                self.presentation
+                self.scene
+                    .presentation
                     .hold_attack_preparation(ability, Instant::now());
                 self.sync_cursor();
             }
             return;
         }
-        if self.power_draw.press(slot, ability, latest, interface_open) {
-            self.presentation
+        if self
+            .control
+            .power_draw
+            .press(slot, ability, latest, interface_open)
+        {
+            self.scene
+                .presentation
                 .hold_attack_preparation(ability, Instant::now());
         } else {
             self.control(ControlAction::AbilitySlot(slot));
@@ -1021,18 +1111,19 @@ impl App {
     /// Tab and R are intents derived from the latest projection; the zone
     /// decides what happens.
     fn combat_key(&self, code: KeyCode) {
-        let latest = self.presentation.latest();
+        let latest = self.scene.presentation.latest();
         match code {
             KeyCode::Tab => {
-                if let Some(target) = self.presentation.next_tab_target() {
-                    self.input.send_modify(|input| {
+                if let Some(target) = self.scene.presentation.next_tab_target() {
+                    self.session.input.send_modify(|input| {
                         input.target = Some(target);
                         input.selections = input.selections.wrapping_add(1);
                     });
                 }
             }
             KeyCode::KeyR if latest.is_some_and(|latest| latest.viewer.dead) => {
-                self.input
+                self.session
+                    .input
                     .send_modify(|input| input.releases = input.releases.wrapping_add(1));
             }
             _ => {}
@@ -1051,7 +1142,12 @@ impl App {
             ControlAction::Descend => {}
             ControlAction::TargetNext => self.combat_key(KeyCode::Tab),
             ControlAction::ToggleWeapon => {
-                if let Some(drawn) = self.presentation.latest().map(|s| s.viewer.weapon_drawn) {
+                if let Some(drawn) = self
+                    .scene
+                    .presentation
+                    .latest()
+                    .map(|s| s.viewer.weapon_drawn)
+                {
                     self.retire_held_input();
                     self.send_interaction(mmorpg_core::ZoneCommand::SetWeaponDrawn(!drawn));
                 }
@@ -1062,30 +1158,32 @@ impl App {
             // a held power shot's deliberate release (#607).
             ControlAction::AbilitySlot(slot) => {
                 if let Some(ability) = self.slot_ability(slot) {
-                    self.power_draw.cancel();
-                    self.input.send_modify(|input| {
+                    self.control.power_draw.cancel();
+                    self.session.input.send_modify(|input| {
                         input.ability = ability;
                         input.ability_uses = input.ability_uses.wrapping_add(1);
                     });
                     // A reversible local wind-up until the zone answers (Atlas 6.6.10); a held
                     // draw's clip carries on unbroken.
-                    self.presentation.prepare_attack(ability, Instant::now());
+                    self.scene
+                        .presentation
+                        .prepare_attack(ability, Instant::now());
                 }
             }
             ControlAction::CancelCast => {
-                self.input.send_modify(|input| {
+                self.session.input.send_modify(|input| {
                     input.cancels = input.cancels.wrapping_add(1);
                 });
             }
-            ControlAction::TogglePanel(panel) => self.ui.toggle(panel),
-            ControlAction::OpenChat => self.ui.open_chat(),
+            ControlAction::TogglePanel(panel) => self.panels.ui.toggle(panel),
+            ControlAction::OpenChat => self.panels.ui.open_chat(),
             ControlAction::DirectedStrike => self.begin_strike(),
             ControlAction::Guard => {
                 // The raised shield takes the mouse (5.2.37) and supersedes an unanswered
                 // wind-up or a held draw; an aim or wheel keeps the mouse and nothing rises.
-                if let Begin::Started { .. } = self.mouse.begin_hold(Hold::Guard) {
-                    self.power_draw.cancel();
-                    self.presentation.abandon_attack_preparation();
+                if let Begin::Started { .. } = self.control.mouse.begin_hold(Hold::Guard) {
+                    self.control.power_draw.cancel();
+                    self.scene.presentation.abandon_attack_preparation();
                 }
                 self.update_guard();
             }
@@ -1103,7 +1201,7 @@ impl App {
     /// defend where the viewer stands. The zone checks it.
     fn minion_order(&self, command: MinionCommand) -> Option<mmorpg_core::MinionOrder> {
         use mmorpg_core::MinionOrder;
-        let latest = self.presentation.latest()?;
+        let latest = self.scene.presentation.latest()?;
         Some(match command {
             MinionCommand::Attack => MinionOrder::Attack(latest.viewer.target?),
             MinionCommand::Defend => {
@@ -1122,24 +1220,25 @@ impl App {
     /// loss or a viewer that cannot guard lowers it. The zone decides whether
     /// it protects.
     fn update_guard(&mut self) {
-        let can_guard = self.presentation.latest().is_some_and(|latest| {
+        let can_guard = self.scene.presentation.latest().is_some_and(|latest| {
             !latest.viewer.dead
                 && latest
                     .viewer
                     .class
                     .is_some_and(|choice| choice.class == mmorpg_core::PlayerClass::Warden)
         });
-        if !can_guard && self.mouse.gesture() == Some(Gesture::Hold(Hold::Guard)) {
-            self.mouse.interrupt();
+        if !can_guard && self.control.mouse.gesture() == Some(Gesture::Hold(Hold::Guard)) {
+            self.control.mouse.interrupt();
         }
         // The key's mouse aim (the shared mouse-owner rule, #636) wins over a pad guard held at
         // the same time.
         let lane = self
+            .control
             .mouse
             .guard_lane()
-            .or(self.pad_guard.filter(|_| can_guard));
-        if self.input.borrow().guard != lane {
-            self.input.send_modify(|input| input.guard = lane);
+            .or(self.control.pad_guard.filter(|_| can_guard));
+        if self.session.input.borrow().guard != lane {
+            self.session.input.send_modify(|input| input.guard = lane);
         }
     }
 
@@ -1148,10 +1247,10 @@ impl App {
     /// focused; a disconnect retires everything they held.
     fn poll_pads(&mut self, now: Instant) {
         let seconds = now
-            .saturating_duration_since(self.last_pad_sample)
+            .saturating_duration_since(self.control.last_pad_sample)
             .as_secs_f32();
-        self.last_pad_sample = now;
-        let Some(gilrs) = self.gilrs.as_mut() else {
+        self.control.last_pad_sample = now;
+        let Some(gilrs) = self.control.gilrs.as_mut() else {
             return;
         };
         let mut disconnected = false;
@@ -1159,34 +1258,34 @@ impl App {
             disconnected |= event.event == gilrs::EventType::Disconnected;
         }
         if disconnected {
-            self.pad.retire("gamepadDisconnected");
+            self.control.pad.retire("gamepadDisconnected");
         }
         let pads: Vec<PadState> = gilrs.gamepads().map(|(_, pad)| read_pad(&pad)).collect();
-        let snapshot = self.presentation.latest();
-        self.pad.set_input_context(
-            self.ui.settings.open
-                || self.choosing
-                || self.npc_context.npc.is_some()
-                || self.ui.windows_open(snapshot),
-            self.ui.settings.open,
-            !self.focused || self.ui.chat_focused(),
+        let snapshot = self.scene.presentation.latest();
+        self.control.pad.set_input_context(
+            self.panels.ui.settings.open
+                || self.panels.choosing
+                || self.panels.npc_context.npc.is_some()
+                || self.panels.ui.windows_open(snapshot),
+            self.panels.ui.settings.open,
+            !self.control.focused || self.panels.ui.chat_focused(),
         );
-        for action in self.pad.sample(&pads) {
+        for action in self.control.pad.sample(&pads) {
             self.pad_action(action);
         }
-        self.pad_guard = self.pad.guarding().then(|| guard_lane(&pads));
+        self.control.pad_guard = self.control.pad.guarding().then(|| guard_lane(&pads));
         let [dx, mut dy] = camera_orbit(&pads, seconds);
         // While the pad guards, the right stick's vertical aims the shield.
-        if self.pad_guard.is_some() {
+        if self.control.pad_guard.is_some() {
             dy = 0.0;
         }
-        if !self.ui.settings.open
-            && self.focused
-            && !self.ui.chat_focused()
-            && self.camera_control.mode() == CameraMode::FreeLook
+        if !self.panels.ui.settings.open
+            && self.control.focused
+            && !self.panels.ui.chat_focused()
+            && self.control.camera_control.mode() == CameraMode::FreeLook
             && (dx != 0.0 || dy != 0.0)
         {
-            self.camera.orbit(dx, dy);
+            self.control.camera.orbit(dx, dy);
         }
         self.update_movement();
     }
@@ -1195,7 +1294,7 @@ impl App {
     fn pad_action(&mut self, action: PadAction) {
         // Focus moves, presses and Escape (which also drops the focus) are
         // keys for the next interface pass.
-        self.pad_ui.extend(interface_key(action));
+        self.panels.pad_ui.extend(interface_key(action));
         match action {
             PadAction::Jump => self.jump(),
             PadAction::Roll => self.roll(),
@@ -1210,11 +1309,13 @@ impl App {
                 self.world_action(WorldAction::Interact);
             }
             PadAction::ClosePanel => {
-                if self.npc_context.npc.is_some() {
-                    self.npc_context.close();
-                    self.world_controls.set_interaction(false);
+                if self.panels.npc_context.npc.is_some() {
+                    self.panels.npc_context.close();
+                    self.control.world_controls.set_interaction(false);
                 } else {
-                    self.ui.close_window(self.presentation.latest());
+                    self.panels
+                        .ui
+                        .close_window(self.scene.presentation.latest());
                 }
             }
             PadAction::FocusPrevious | PadAction::FocusNext | PadAction::Activate => {}
@@ -1223,13 +1324,13 @@ impl App {
 
     /// A held draw whose ability became unusable, or that an opened window interrupts, drops.
     fn follow_power_draw(&mut self) {
-        if self.power_draw.drawing().is_none() {
+        if self.control.power_draw.drawing().is_none() {
             return;
         }
-        if let Some(latest) = self.presentation.latest() {
-            let interface_open = self.ui.windows_open(Some(latest));
-            if self.power_draw.observe(latest, interface_open) {
-                self.presentation.abandon_attack_preparation();
+        if let Some(latest) = self.scene.presentation.latest() {
+            let interface_open = self.panels.ui.windows_open(Some(latest));
+            if self.control.power_draw.observe(latest, interface_open) {
+                self.scene.presentation.abandon_attack_preparation();
             }
         }
     }
@@ -1239,29 +1340,37 @@ impl App {
     /// A retirement (focus loss, a context or profile change) is sent as retired, so a held
     /// charge never acts on it.
     fn send_slot_releases(&mut self) {
-        let releases = self.controls.drain_releases();
-        let pad_releases = self.pad.drain_releases();
+        let releases = self.control.controls.drain_releases();
+        let pad_releases = self.control.pad.drain_releases();
         for release in releases.into_iter().chain(pad_releases) {
             // A held aim throws on its deliberate release (#649); a retirement ends it unthrown.
-            let aimed = self.mouse.gesture() == Some(Gesture::Aim);
-            match self.mouse.release_aim(release.slot, release.retired) {
+            let aimed = self.control.mouse.gesture() == Some(Gesture::Aim);
+            match self
+                .control
+                .mouse
+                .release_aim(release.slot, release.retired)
+            {
                 Some(ability) => self.throw_aimed(ability),
-                None if aimed && self.mouse.gesture().is_none() => {
+                None if aimed && self.control.mouse.gesture().is_none() => {
                     self.gesture_ended(Some(Gesture::Aim));
                 }
                 None => {}
             }
             // A held power shot fires on its deliberate release, ahead of the release itself.
-            match self.power_draw.release(release.slot, release.retired) {
+            match self
+                .control
+                .power_draw
+                .release(release.slot, release.retired)
+            {
                 Some(DrawRelease::Fire(_)) => {
                     self.control(ControlAction::AbilitySlot(release.slot));
                 }
-                Some(DrawRelease::Drop) => self.presentation.abandon_attack_preparation(),
+                Some(DrawRelease::Drop) => self.scene.presentation.abandon_attack_preparation(),
                 None => {}
             }
             let ability = self.slot_ability(release.slot);
             if let Some(ability) = ability {
-                self.input.send_modify(|input| {
+                self.session.input.send_modify(|input| {
                     input.ability_release = (ability, release.retired);
                     input.ability_releases = input.ability_releases.wrapping_add(1);
                 });
@@ -1270,7 +1379,7 @@ impl App {
     }
 
     fn send_interaction(&mut self, command: mmorpg_core::ZoneCommand) {
-        self.input.send_modify(|input| {
+        self.session.input.send_modify(|input| {
             input.interaction = Some(command);
             input.interactions = input.interactions.wrapping_add(1);
         });
@@ -1279,15 +1388,15 @@ impl App {
     /// Held keys, armed clicks and held semantic actions let go, e.g. when
     /// the chat field takes the keyboard.
     fn retire_held_input(&mut self) {
-        self.controls.focus_lost();
-        self.world_controls.reset();
-        self.orbit_buttons.clear();
-        self.mouse.interrupt();
-        self.controls.drain_hold_releases();
-        self.pad_guard = None;
-        self.pad.retire("inputContextChanged");
-        self.power_draw.cancel();
-        self.presentation.abandon_attack_preparation();
+        self.control.controls.focus_lost();
+        self.control.world_controls.reset();
+        self.control.orbit_buttons.clear();
+        self.control.mouse.interrupt();
+        self.control.controls.drain_hold_releases();
+        self.control.pad_guard = None;
+        self.control.pad.retire("inputContextChanged");
+        self.control.power_draw.cancel();
+        self.scene.presentation.abandon_attack_preparation();
         self.update_guard();
         self.update_movement();
     }
@@ -1299,136 +1408,155 @@ impl App {
                 if matches!(command, mmorpg_core::ZoneCommand::SetWeaponDrawn(_)) {
                     self.retire_held_input();
                 }
-                self.input.send_modify(|input| {
+                self.session.input.send_modify(|input| {
                     input.interaction = Some(command);
                     input.interactions = input.interactions.wrapping_add(1);
                 });
             }
-            UiIntent::Party(request) => self.party.send(request),
+            UiIntent::Party(request) => self.session.party.send(request),
             // A click has no release to wait for: it fires at once, power shots too (#607).
             UiIntent::AbilitySlot(slot) => self.control(ControlAction::AbilitySlot(slot)),
             UiIntent::ReleaseSpirit => self.combat_key(KeyCode::KeyR),
-            UiIntent::Quit => self.quit = true,
+            UiIntent::Quit => self.display.quit = true,
             UiIntent::Select(target) => {
-                self.input.send_modify(|input| {
+                self.session.input.send_modify(|input| {
                     input.target = target;
                     input.selections = input.selections.wrapping_add(1);
                 });
+            }
+            UiIntent::TrainingGeometry(shown) => {
+                self.scene.presentation.set_training_geometry(shown);
             }
             UiIntent::Talk => {
                 self.world_action(WorldAction::Interact);
             }
             UiIntent::CloseContext => {
-                self.npc_context.close();
-                self.world_controls.set_interaction(false);
+                self.panels.npc_context.close();
+                self.control.world_controls.set_interaction(false);
             }
-            UiIntent::ChooseCharacter(id, class, sex, headwear, host_local, invitation) => {
-                if self.stage.as_ref().is_some_and(|stage| !stage.entered)
-                    && self.preparing.is_none()
+            UiIntent::ChooseCharacter(id, class, sex, headwear, look, host_local, invitation) => {
+                if self
+                    .scene
+                    .stage
+                    .as_ref()
+                    .is_some_and(|stage| !stage.entered)
+                    && self.scene.preparing.is_none()
                 {
                     // The zone's world builds while the session connects and claims.
-                    let zone = self.zone_id;
-                    let updates = self.updates.clone();
-                    let headwear = headwear.id();
-                    self.preparing = Some((
+                    let zone = self.scene.zone_id;
+                    let updates = self.session.updates.clone();
+                    let headwear = headwear.style();
+                    self.scene.preparing = Some((
                         zone,
                         std::thread::spawn(move || prepare_zone(zone, updates, headwear)),
                     ));
                 }
                 self.retire_held_input();
-                self.ui.settings.bindings.select_character(Some(&id));
+                self.panels.ui.settings.bindings.select_character(Some(&id));
                 self.sync_bindings();
-                self.choosing = false;
-                self.presentation.set_preview(None);
-                self.presentation.set_default_appearance(class);
+                self.panels.choosing = false;
+                self.scene.presentation.set_preview(None);
+                self.scene.presentation.set_default_appearance(class);
                 // The roster's headwear is a known style, so this cannot fail.
-                let _ = self.presentation.set_headwear(Some(headwear.id()));
-                self.abilities = class_kit(class);
-                self.input.send_modify(|input| {
+                let _ = self.scene.presentation.set_headwear(headwear.style());
+                self.control.abilities = class_kit(class);
+                self.session.input.send_modify(|input| {
                     input.class_choice = Some((class.code(), sex.code()));
                 });
-                self.characters.send_replace(Some(CharacterSelection {
-                    invitation,
-                    host_local,
-                    name: self.ui.character_name.clone(),
-                    local_id: id,
-                    class: mmorpg_core::ClassChoice { class, sex },
-                    global_id: None,
-                }));
+                self.session
+                    .characters
+                    .send_replace(Some(CharacterSelection {
+                        invitation,
+                        host_local,
+                        name: self.panels.ui.character_name.clone(),
+                        local_id: id,
+                        class: mmorpg_core::ClassChoice { class, sex },
+                        global_id: None,
+                        look: Some(*look),
+                    }));
             }
         }
     }
 
     fn binding_modifiers(&self) -> input_bindings_core::Modifiers {
         input_bindings_core::Modifiers {
-            ctrl: self.modifiers.control_key(),
-            alt: self.modifiers.alt_key(),
-            shift: self.modifiers.shift_key(),
-            meta: self.modifiers.super_key(),
+            ctrl: self.control.modifiers.control_key(),
+            alt: self.control.modifiers.alt_key(),
+            shift: self.control.modifiers.shift_key(),
+            meta: self.control.modifiers.super_key(),
             alt_graph: false,
         }
     }
 
     fn sync_bindings(&mut self) {
-        let revision = self.ui.settings.bindings.revision();
-        if revision == self.bindings_revision {
+        let revision = self.panels.ui.settings.bindings.revision();
+        if revision == self.control.bindings_revision {
             return;
         }
-        let profile = self.ui.settings.bindings.profile().cloned();
+        let profile = self.panels.ui.settings.bindings.profile().cloned();
         self.retire_held_input();
         if let Some(profile) = profile
             && let Err(error) = self
+                .control
                 .controls
                 .set_profile(Some(profile.clone()))
-                .and_then(|()| self.world_controls.set_profile(profile.clone()))
-                .and_then(|()| self.pad.set_profile(profile))
+                .and_then(|()| self.control.world_controls.set_profile(profile.clone()))
+                .and_then(|()| self.control.pad.set_profile(profile))
         {
-            self.ui.settings.bindings.problem(error);
+            self.panels.ui.settings.bindings.problem(error);
             return;
         }
-        self.bindings_revision = revision;
+        self.control.bindings_revision = revision;
     }
 
     /// Composes the entered zone's frame from its camera without drawing it and uploads up to
     /// [`UPLOAD_SHARE`] of it (#726); true once all of it is resident.
     fn preload_zone(&mut self, now: Instant) -> bool {
         // First-view collision framing runs once, here, for the zone's first drawn frame.
-        let _ = self
-            .presentation
-            .camera_view(&mut self.camera, &self.world, now);
+        let _ =
+            self.scene
+                .presentation
+                .camera_view(&mut self.control.camera, &self.scene.world, now);
         let view = self
+            .control
             .camera
-            .view_above_ground(self.presentation.camera_target(now), |x, z| {
-                self.world.surface_y(x, z)
+            .view_above_ground(self.scene.presentation.camera_target(now), |x, z| {
+                self.scene.world.surface_y(x, z)
             });
-        let frame = self.presentation.frame(&self.world, now, view);
-        self.renderer
+        let frame = self.scene.presentation.frame(&self.scene.world, now, view);
+        self.display
+            .renderer
             .as_mut()
             .is_none_or(|renderer| renderer.preload(&frame, Instant::now() + UPLOAD_SHARE))
     }
 
     /// Runs one egui pass over the latest projection and applies its intents.
     fn interface(&mut self, now: Instant, view: CameraView) {
-        let (Some(egui), Some(window)) = (self.egui.as_mut(), self.window.as_ref()) else {
+        let (Some(egui), Some(window)) = (self.panels.egui.as_mut(), self.display.window.as_ref())
+        else {
             return;
         };
-        let network = self.updates.borrow().clone();
+        let network = self.session.updates.borrow().clone();
         let connection = match &network {
             NetworkUpdate::Joining(message)
             | NetworkUpdate::Failed(message)
             | NetworkUpdate::Ended(message) => Some(message.as_str()),
-            _ if self.stage.is_some() && self.choosing => None,
-            _ if self.stage.is_some() => Some("Entering the world…"),
+            _ if self.scene.stage.is_some() && self.panels.choosing => None,
+            _ if self.scene.stage.is_some() => Some("Entering the world…"),
             NetworkUpdate::Waiting => Some("Connecting to the world…"),
             NetworkUpdate::Reconnecting => Some("Reconnecting to the world…"),
             NetworkUpdate::Travelling(_) => Some("Travelling…"),
-            _ if self.presentation.is_stalled(now) => Some("Connection stalled…"),
+            _ if self.scene.presentation.is_stalled(now) => Some("Connection stalled…"),
             _ => None,
         };
         let forward = [view.target[0] - view.eye[0], view.target[2] - view.eye[2]];
-        let presentation = &self.presentation;
+        let presentation = &self.scene.presentation;
         let names = |entity| presentation.unit_name(entity);
-        let viewport = self.renderer.as_ref().map_or([0, 0], |r| r.viewport());
+        let viewport = self
+            .display
+            .renderer
+            .as_ref()
+            .map_or([0, 0], |r| r.viewport());
         let points_per_pixel = 1.0 / egui.context.pixels_per_point().max(0.1);
         let project = |point| {
             project_to_viewport(view, viewport, point)
@@ -1436,21 +1564,22 @@ impl App {
         };
         let frame = UiFrame {
             snapshot: presentation.latest(),
+            combat_overlay: presentation.combat_overlay(),
             content: presentation.content(),
-            hud: self.hud.as_ref(),
+            hud: self.scene.hud.as_ref(),
             names: &names,
             forward,
             connection,
-            choosing: self.choosing,
+            choosing: self.panels.choosing,
             labels: presentation.labels(),
             project: &project,
             eye: view.eye,
         };
         // A manual aim's expected landing (#649): a non-authoritative aid on the ground ahead.
-        let landing = (self.mouse.gesture() == Some(Gesture::Aim))
+        let landing = (self.control.mouse.gesture() == Some(Gesture::Aim))
             .then(|| presentation.latest())
             .flatten()
-            .and_then(|latest| manual_aim::landing(latest, self.camera.facing()))
+            .and_then(|latest| manual_aim::landing(latest, self.control.camera.facing()))
             .and_then(|point| project(presentation.rendered(point)));
         // An open radial wheel (#653): each sector's label, north first and clockwise, and the
         // sector the mouse points at.
@@ -1458,21 +1587,64 @@ impl App {
             .latest()
             .and_then(|latest| latest.viewer.class)
             .map(|choice| choice.class);
-        let wheel = self.mouse.wheel().map(|wheel| {
+        let wheel = self.control.mouse.wheel().map(|wheel| {
             let labels: Vec<Option<String>> = wheel
                 .sectors()
                 .iter()
                 .map(|sector| sector.map(|action| action.label(class)))
                 .collect();
-            (labels, self.mouse.wheel_sector())
+            (labels, self.control.mouse.wheel_sector())
         });
         let mut raw = egui.state.take_egui_input(window);
-        raw.events.append(&mut self.pad_ui);
+        raw.events.append(&mut self.panels.pad_ui);
         let mut intents = Vec::new();
-        let settings_was_open = self.ui.settings.open;
+        let settings_was_open = self.panels.ui.settings.open;
         let output = egui.context.run_pass(raw, |ctx| {
-            intents = self.ui.show(ctx, &frame, &mut self.npc_context, now);
-            if self.grabbed {
+            if let NetworkUpdate::AccountRoster {
+                roster,
+                class,
+                suggested,
+                choose,
+            } = &network
+            {
+                egui::Window::new("Account characters")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .show(ctx, |ui| {
+                        ui.label(
+                            "Choose a saved character, or create one with the local slot’s class and body.",
+                        );
+                        for entry in roster {
+                            let label = format!(
+                                "{} · {:?} {} · level {}",
+                                entry.character_id.as_str(),
+                                entry.class.sex,
+                                entry.class.class.name(),
+                                entry.level.unwrap_or(1)
+                            );
+                            let button = egui::Button::selectable(
+                                suggested.as_ref() == Some(&entry.character_id),
+                                label,
+                            );
+                            if ui.add(button).clicked() {
+                                let _ = choose.try_send(mmorpg_client::session::AccountChoice::Play(entry.clone()));
+                            }
+                        }
+                        if ui
+                            .add_enabled(roster.len() < mmorpg_characters::MAX_ACCOUNT_CHARACTERS, egui::Button::new(format!("Create {:?} {}", class.sex, class.class.name())))
+                            .clicked()
+                        {
+                            let _ = choose.try_send(mmorpg_client::session::AccountChoice::Create);
+                        }
+                        if ui.button("Cancel").clicked() {
+                            let _ = choose.try_send(mmorpg_client::session::AccountChoice::Cancel);
+                        }
+                    });
+                return;
+            }
+            intents = self.panels.ui.show(ctx, &frame, &mut self.panels.npc_context, now);
+            if self.control.grabbed {
                 let painter = ctx.layer_painter(egui::LayerId::new(
                     egui::Order::Foreground,
                     egui::Id::unique("camera-reticle"),
@@ -1499,16 +1671,17 @@ impl App {
         for intent in intents {
             self.ui_intent(intent);
         }
-        for note in self.party.notes() {
-            self.ui
+        for note in self.session.party.notes() {
+            self.panels
+                .ui
                 .logs
                 .note(mmorpg_client_model::chat::LineKind::System, note);
         }
         self.sync_bindings();
-        if settings_was_open != self.ui.settings.open {
+        if settings_was_open != self.panels.ui.settings.open {
             self.retire_held_input();
         }
-        let preferences = &self.ui.settings.preferences;
+        let preferences = &self.panels.ui.settings.preferences;
         if let (
             Ok(settings_core::SettingValue::Integer(fov)),
             Ok(settings_core::SettingValue::Number(sensitivity)),
@@ -1516,7 +1689,7 @@ impl App {
             preferences.value(mmorpg_client::settings::FIELD_OF_VIEW),
             preferences.value(mmorpg_client::settings::LOOK_SENSITIVITY),
         ) {
-            self.camera.set_preferences(
+            self.control.camera.set_preferences(
                 *fov as f32,
                 *sensitivity as f32,
                 matches!(
@@ -1525,14 +1698,33 @@ impl App {
                 ),
             );
         }
-        self.presentation.set_reduced_motion(matches!(preferences.value(mmorpg_client::settings::REDUCE_MOTION), Ok(settings_core::SettingValue::Choice(value)) if value == "reduce"));
-        self.mouse.set_hold_camera(
+        self.scene.presentation.set_reduced_motion(matches!(preferences.value(mmorpg_client::settings::REDUCE_MOTION), Ok(settings_core::SettingValue::Choice(value)) if value == "reduce"));
+        // The graphics preset (#1383): `auto` is the adapter's suggestion. It tunes only what
+        // is drawn: shadows, scenery levels of detail, ambient creatures and particles, and
+        // the render scale.
+        let suggested = self.display.renderer.as_ref().map_or(
+            mmorpg_presentation::quality::GraphicsQuality::default(),
+            WindowRenderer::suggested_quality,
+        );
+        let graphics = preferences.graphics(suggested);
+        let ambient =
+            graphics.preset.world_detail != mmorpg_presentation::quality::GraphicsQuality::Low;
+        self.scene.presentation.set_ambient(ambient);
+        self.scene.world.set_lod_bias(graphics.preset.lod_bias);
+        if let Some(stage) = &mut self.scene.stage {
+            stage.presentation.set_ambient(ambient);
+            stage.world.set_lod_bias(graphics.preset.lod_bias);
+        }
+        if let Some(renderer) = &mut self.display.renderer {
+            renderer.set_quality(&graphics);
+        }
+        self.control.mouse.set_hold_camera(
             match preferences.value(mmorpg_client::settings::HOLD_CAMERA) {
                 Ok(settings_core::SettingValue::Choice(value)) => HoldCamera::from_setting(value),
                 _ => HoldCamera::default(),
             },
         );
-        self.mouse.set_aim_style(
+        self.control.mouse.set_aim_style(
             match preferences.value(mmorpg_client::settings::AIM_STYLE) {
                 Ok(settings_core::SettingValue::Choice(value)) => AimStyle::from_setting(value),
                 _ => AimStyle::default(),
@@ -1544,100 +1736,108 @@ impl App {
                 Ok(settings_core::SettingValue::Bool(true))
             )
         };
-        self.wheels.enabled = on(mmorpg_client::settings::WHEELS);
+        self.control.wheels.enabled = on(mmorpg_client::settings::WHEELS);
         let counting = on(mmorpg_client::settings::WHEEL_USAGE);
-        self.wheels.sectors = mmorpg_client::settings::WHEEL_SECTORS
+        self.control.wheels.sectors = mmorpg_client::settings::WHEEL_SECTORS
             .iter()
             .map(|id| match preferences.value(id) {
                 Ok(settings_core::SettingValue::Choice(value)) => value.clone(),
                 _ => String::new(),
             })
             .collect();
-        self.wheels.set_counting(counting);
-        if !self.wheels.enabled && self.mouse.gesture() == Some(Gesture::Wheel) {
-            self.mouse.interrupt();
+        self.control.wheels.set_counting(counting);
+        if !self.control.wheels.enabled && self.control.mouse.gesture() == Some(Gesture::Wheel) {
+            self.control.mouse.interrupt();
         }
-        if let Some(audio) = &mut self.audio {
+        if let Some(audio) = &mut self.scene.audio {
             audio.follow(preferences);
         }
-        let focused = self.ui.chat_focused();
-        if focused && !self.chat_focused {
+        let focused = self.panels.ui.chat_focused();
+        if focused && !self.panels.chat_focused {
             self.retire_held_input();
         }
-        self.chat_focused = focused;
+        self.panels.chat_focused = focused;
         self.sync_cursor();
     }
 
     /// The HUD and the `casting` control layer follow the latest projection.
     fn follow_projection(&mut self, now: Instant) {
-        if let Some(latest) = self.presentation.latest() {
+        if let Some(latest) = self.scene.presentation.latest() {
             // Death or a stun ends a held gesture without firing (#636).
-            let ended = self.mouse.observe(latest);
+            let ended = self.control.mouse.observe(latest);
             self.gesture_ended(ended);
         }
         self.update_guard();
-        let (casting, drawn) = self.presentation.latest().map_or((false, false), |latest| {
-            (latest.viewer.cast.is_some(), latest.viewer.weapon_drawn)
-        });
-        if self.controls.weapon_drawn() != drawn {
+        let (casting, drawn) = self
+            .scene
+            .presentation
+            .latest()
+            .map_or((false, false), |latest| {
+                (latest.viewer.cast.is_some(), latest.viewer.weapon_drawn)
+            });
+        if self.control.controls.weapon_drawn() != drawn {
             self.retire_held_input();
         }
-        self.controls.set_weapon_drawn(drawn);
-        self.pad.set_weapon_drawn(drawn);
-        self.controls.set_casting(casting);
-        self.pad.set_casting(casting);
-        let latest = self.presentation.latest();
-        self.hud = latest.map(CombatHud::from_projection);
+        self.control.controls.set_weapon_drawn(drawn);
+        self.control.pad.set_weapon_drawn(drawn);
+        self.control.controls.set_casting(casting);
+        self.control.pad.set_casting(casting);
+        let latest = self.scene.presentation.latest();
+        self.scene.hud = latest.map(CombatHud::from_projection);
         if let Some(choice) = latest.and_then(|latest| latest.viewer.class) {
             // The zone keeps the class; the bar follows the projected kit.
-            self.choosing = false;
-            self.abilities = class_kit(choice.class);
+            self.panels.choosing = false;
+            self.control.abilities = class_kit(choice.class);
         }
         if let Some(snapshot) = latest {
-            self.ui.observe(snapshot, self.presentation.content(), now);
-            self.npc_context.observe(snapshot);
-            if self.npc_context.npc.is_some()
-                && self.npc_context.npc.map(EntityRef::Npc) != snapshot.viewer.target
+            self.panels
+                .ui
+                .observe(snapshot, self.scene.presentation.content(), now);
+            self.panels.npc_context.observe(snapshot);
+            if self.panels.npc_context.npc.is_some()
+                && self.panels.npc_context.npc.map(EntityRef::Npc) != snapshot.viewer.target
             {
-                self.npc_context.close();
-                self.world_controls.set_interaction(false);
+                self.panels.npc_context.close();
+                self.control.world_controls.set_interaction(false);
             }
         }
     }
 
     /// Shows the connection state or the player's health and target.
     fn show_title(&mut self, now: Instant) {
-        let title = if self.presentation.is_stalled(now) {
+        let title = if self.scene.presentation.is_stalled(now) {
             "MMORPG — connection stalled".to_owned()
         } else {
-            if self.npc_context.npc.is_some() {
+            if self.panels.npc_context.npc.is_some() {
                 format!(
                     "MMORPG — {}",
-                    self.npc_context.text(self.presentation.content())
+                    self.panels
+                        .npc_context
+                        .text(self.scene.presentation.content())
                 )
             } else {
-                match self.presentation.status() {
+                match self.scene.presentation.status() {
                     Some(status) => format!("MMORPG — {status}"),
                     None => "MMORPG".to_owned(),
                 }
             }
         };
-        if title != self.title
-            && let Some(window) = &self.window
+        if title != self.display.title
+            && let Some(window) = &self.display.window
         {
             window.set_title(&title);
-            self.title = title;
+            self.display.title = title;
         }
     }
 }
 
 impl ApplicationHandler for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        self.wheels.save();
+        self.control.wheels.save();
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
+        if self.display.window.is_some() {
             return;
         }
         event_loop.listen_device_events(DeviceEvents::WhenFocused);
@@ -1653,13 +1853,14 @@ impl ApplicationHandler for App {
             }
         };
         match self
+            .session
             .runtime
-            .block_on(WindowRenderer::new(Arc::clone(&window), &self.world))
+            .block_on(WindowRenderer::new(Arc::clone(&window), &self.scene.world))
         {
             Ok(renderer) => {
-                self.renderer = Some(renderer);
-                self.egui = Some(EguiWindow::new(&window));
-                self.window = Some(window);
+                self.display.renderer = Some(renderer);
+                self.panels.egui = Some(EguiWindow::new(&window));
+                self.display.window = Some(window);
                 self.sync_cursor();
             }
             Err(error) => self.fail(event_loop, error),
@@ -1673,11 +1874,11 @@ impl ApplicationHandler for App {
         event: WindowEvent,
     ) {
         let binding_modifiers = self.binding_modifiers();
-        if self.ui.settings.open
+        if self.panels.ui.settings.open
             && let WindowEvent::KeyboardInput { event, .. } = &event
             && event.state == ElementState::Pressed
             && let PhysicalKey::Code(code) = event.physical_key
-            && self.ui.settings.bindings.capture_key_with_modifiers(
+            && self.panels.ui.settings.bindings.capture_key_with_modifiers(
                 code,
                 event.repeat,
                 binding_modifiers.clone(),
@@ -1686,7 +1887,7 @@ impl ApplicationHandler for App {
             return;
         }
         if matches!(event, WindowEvent::Focused(false)) {
-            self.ui.settings.bindings.cancel_capture();
+            self.panels.ui.settings.bindings.cancel_capture();
         }
         // The interface sees pointer and window events; the keyboard only while
         // the chat field owns it, so focused buttons never steal movement keys.
@@ -1694,9 +1895,10 @@ impl ApplicationHandler for App {
             event,
             WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_)
         );
-        let chat_owns_keyboard =
-            self.chat_focused || self.ui.chat_focused() || self.ui.settings.open;
-        let ui_consumed = match (self.egui.as_mut(), self.window.as_ref()) {
+        let chat_owns_keyboard = self.panels.chat_focused
+            || self.panels.ui.chat_focused()
+            || self.panels.ui.settings.open;
+        let ui_consumed = match (self.panels.egui.as_mut(), self.display.window.as_ref()) {
             (Some(egui), Some(window)) if !keyboard || chat_owns_keyboard => {
                 egui.state.on_window_event(window, &event).consumed
             }
@@ -1707,43 +1909,43 @@ impl ApplicationHandler for App {
                 && let PhysicalKey::Code(code) = event.physical_key
                 && event.state == ElementState::Released
             {
-                self.controls.key_up(code);
+                self.control.controls.key_up(code);
             }
             return;
         }
         match event {
-            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            WindowEvent::ModifiersChanged(modifiers) => self.control.modifiers = modifiers.state(),
             WindowEvent::CloseRequested => {
                 self.stop();
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => {
-                if let Some(renderer) = &mut self.renderer {
+                if let Some(renderer) = &mut self.display.renderer {
                     renderer.resize(size.width, size.height);
                 }
                 // A minimised window reports a zero size on some platforms.
-                if let Some(audio) = &mut self.audio {
+                if let Some(audio) = &mut self.scene.audio {
                     audio.set_minimised(size.width == 0 || size.height == 0);
                 }
             }
             // Sound suspends while the window is hidden or loses focus (#447).
             WindowEvent::Occluded(occluded) => {
-                if let Some(audio) = &mut self.audio {
+                if let Some(audio) = &mut self.scene.audio {
                     audio.set_minimised(occluded);
                 }
             }
             WindowEvent::Focused(focused) if focused => {
-                self.focused = true;
-                if let Some(audio) = &mut self.audio {
+                self.control.focused = true;
+                if let Some(audio) = &mut self.scene.audio {
                     audio.set_focused(true);
                 }
                 self.sync_cursor();
             }
             WindowEvent::Focused(_) => {
-                self.focused = false;
-                self.camera_control.release_cursor();
+                self.control.focused = false;
+                self.control.camera_control.release_cursor();
                 self.sync_cursor();
-                if let Some(audio) = &mut self.audio {
+                if let Some(audio) = &mut self.scene.audio {
                     audio.set_focused(false);
                 }
                 self.retire_held_input();
@@ -1764,28 +1966,31 @@ impl ApplicationHandler for App {
                 let pressed = state == ElementState::Pressed;
                 if pressed
                     && button == MouseButton::Left
-                    && !self.grabbed
-                    && self.camera_control.mode() == CameraMode::FreeLook
-                    && self.mouse.gesture().is_none()
-                    && self.focused
+                    && !self.control.grabbed
+                    && self.control.camera_control.mode() == CameraMode::FreeLook
+                    && self.control.mouse.gesture().is_none()
+                    && self.control.focused
                     && self.connected()
-                    && !self.ui.settings.open
-                    && !self.chat_focused
-                    && self.npc_context.npc.is_none()
-                    && !self.ui.windows_open(self.presentation.latest())
+                    && !self.panels.ui.settings.open
+                    && !self.panels.chat_focused
+                    && self.panels.npc_context.npc.is_none()
+                    && !self
+                        .panels
+                        .ui
+                        .windows_open(self.scene.presentation.latest())
                 {
                     // A click on a unit or door under the free cursor selects it on release, as
                     // in the browser; any other click recaptures mouse-look then (#636).
-                    self.recapture_click = self.cursor.is_some();
-                    if !self.recapture_click {
-                        self.camera_control.request_look();
+                    self.control.recapture_click = self.control.cursor.is_some();
+                    if !self.control.recapture_click {
+                        self.control.camera_control.request_look();
                         self.sync_cursor();
-                        if self.grabbed {
+                        if self.control.grabbed {
                             return; // Recapture is not an unintended first selection.
                         }
                     }
                 } else if pressed {
-                    self.recapture_click = false;
+                    self.control.recapture_click = false;
                 }
                 let index = match button {
                     MouseButton::Left => 0,
@@ -1795,10 +2000,12 @@ impl ApplicationHandler for App {
                     MouseButton::Forward => 4,
                     MouseButton::Other(index) => index,
                 };
-                let selecting = self.world_controls.selecting();
-                let edge =
-                    self.world_controls
-                        .pointer_button(index, pressed, binding_modifiers.clone());
+                let selecting = self.control.world_controls.selecting();
+                let edge = self.control.world_controls.pointer_button(
+                    index,
+                    pressed,
+                    binding_modifiers.clone(),
+                );
                 // Right click cancels a held gesture without firing, otherwise the cast (#636).
                 if edge.dismissed {
                     self.dismiss();
@@ -1806,13 +2013,13 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if pressed {
-                    if !selecting && self.world_controls.selecting() {
+                    if !selecting && self.control.world_controls.selecting() {
                         // A click drops a held draw (#607) and is nothing else; a held strike
                         // or guard ignores the left button (#636); an armed aim throws (#649).
                         let click = if self.drop_power_draw() {
                             LeftClick::Nothing
                         } else {
-                            self.mouse.left_click()
+                            self.control.mouse.left_click()
                         };
                         if let LeftClick::Throw(ability) = click {
                             self.throw_aimed(ability);
@@ -1826,55 +2033,58 @@ impl ApplicationHandler for App {
                             return;
                         }
                         let selects = click == LeftClick::Select;
-                        self.pointer_origin = selects
+                        self.control.pointer_origin = selects
                             .then(|| {
-                                self.cursor.or_else(|| {
-                                    self.grabbed.then(|| PhysicalPosition::new(0.0, 0.0))
+                                self.control.cursor.or_else(|| {
+                                    self.control
+                                        .grabbed
+                                        .then(|| PhysicalPosition::new(0.0, 0.0))
                                 })
                             })
                             .flatten();
                     }
-                    if button == MouseButton::Left && self.mouse.gesture().is_none() {
-                        self.orbit_buttons.insert(button);
+                    if button == MouseButton::Left && self.control.mouse.gesture().is_none() {
+                        self.control.orbit_buttons.insert(button);
                     }
                 } else {
                     if edge.selected
-                        && self.pointer_origin.take().is_some()
-                        && self.mouse.gesture().is_none()
+                        && self.control.pointer_origin.take().is_some()
+                        && self.control.mouse.gesture().is_none()
                     {
                         let picked = self.select_pointer(event_loop);
-                        if !picked && std::mem::take(&mut self.recapture_click) {
-                            self.camera_control.request_look();
+                        if !picked && std::mem::take(&mut self.control.recapture_click) {
+                            self.control.camera_control.request_look();
                             self.sync_cursor();
                         }
                     }
                     if button == MouseButton::Left {
-                        self.recapture_click = false;
+                        self.control.recapture_click = false;
                     }
-                    self.orbit_buttons.remove(&button);
+                    self.control.orbit_buttons.remove(&button);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                if let Some(previous) = self.cursor.replace(position)
-                    && !self.orbit_buttons.is_empty()
-                    && !self.grabbed
-                    && self.camera_control.mode() == CameraMode::FreeLook
+                if let Some(previous) = self.control.cursor.replace(position)
+                    && !self.control.orbit_buttons.is_empty()
+                    && !self.control.grabbed
+                    && self.control.camera_control.mode() == CameraMode::FreeLook
                 {
-                    if self.pointer_origin.is_some_and(|start| {
+                    if self.control.pointer_origin.is_some_and(|start| {
                         (position.x - start.x).hypot(position.y - start.y) > 5.0
                     }) {
-                        self.pointer_origin = None;
+                        self.control.pointer_origin = None;
                     }
-                    if self.pointer_origin.is_none() {
-                        self.camera
+                    if self.control.pointer_origin.is_none() {
+                        self.control
+                            .camera
                             .orbit(position.x - previous.x, position.y - previous.y);
                         self.update_movement();
                     }
                 }
             }
             WindowEvent::CursorLeft { .. } => {
-                if !self.grabbed {
-                    self.cursor = None;
+                if !self.control.grabbed {
+                    self.control.cursor = None;
                     self.retire_pointer();
                 }
             }
@@ -1883,20 +2093,20 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::LineDelta(_, lines) => f64::from(lines),
                     MouseScrollDelta::PixelDelta(position) => position.y / PIXELS_PER_WHEEL_LINE,
                 };
-                self.camera.zoom(lines as f32);
+                self.control.camera.zoom(lines as f32);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     // The game menu blocks game keys; Escape (world.cancel) closes it (#636).
-                    if self.ui.game_menu_open
+                    if self.panels.ui.game_menu_open
                         && event.state == ElementState::Pressed
                         && code != KeyCode::Escape
                     {
                         return;
                     }
-                    let context_was_open = self.npc_context.npc.is_some();
+                    let context_was_open = self.panels.npc_context.npc.is_some();
                     let mut cancel_handled = false;
-                    for action in self.world_controls.key_with_modifiers(
+                    for action in self.control.world_controls.key_with_modifiers(
                         code,
                         event.state == ElementState::Pressed,
                         event.repeat,
@@ -1909,11 +2119,11 @@ impl ApplicationHandler for App {
                                 && handled;
                     }
                     // The E that opened a selected NPC's context reaches no other control.
-                    let context_opened = !context_was_open && self.npc_context.npc.is_some();
+                    let context_opened = !context_was_open && self.panels.npc_context.npc.is_some();
                     self.show_title(Instant::now());
                     if context_was_open || context_opened || cancel_handled {
                         if event.state == ElementState::Released {
-                            self.controls.key_up(code);
+                            self.control.controls.key_up(code);
                             self.update_movement();
                         }
                         return;
@@ -1925,11 +2135,11 @@ impl ApplicationHandler for App {
                         && event.state == ElementState::Pressed
                         && !event.repeat
                     {
-                        self.presentation.toggle_body_overlay();
+                        self.scene.presentation.toggle_body_overlay();
                         return;
                     }
                     if event.state == ElementState::Pressed {
-                        let actions = self.controls.key_down_with_modifiers(
+                        let actions = self.control.controls.key_down_with_modifiers(
                             code,
                             event.repeat,
                             binding_modifiers.clone(),
@@ -1941,7 +2151,7 @@ impl ApplicationHandler for App {
                             }
                         }
                     } else {
-                        self.controls.key_up(code);
+                        self.control.controls.key_up(code);
                     }
                     self.update_guard();
                     self.sync_cursor();
@@ -1950,31 +2160,36 @@ impl ApplicationHandler for App {
             }
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
-                let update = self.updates.borrow_and_update().clone();
+                let update = self.session.updates.borrow_and_update().clone();
                 match update {
-                    NetworkUpdate::Waiting | NetworkUpdate::Joining(_) => {}
+                    NetworkUpdate::Waiting
+                    | NetworkUpdate::Joining(_)
+                    | NetworkUpdate::AccountRoster { .. } => {}
                     NetworkUpdate::Reconnecting => {
+                        self.scene.presentation.set_predicted_body(None);
                         self.retire_pointer();
-                        self.npc_context.close();
-                        self.world_controls.set_interaction(false);
-                        if let Some(window) = &self.window {
+                        self.panels.npc_context.close();
+                        self.control.world_controls.set_interaction(false);
+                        if let Some(window) = &self.display.window {
                             window.set_title("MMORPG — reconnecting to world");
                         }
-                        self.title.clear();
+                        self.display.title.clear();
                     }
                     NetworkUpdate::Travelling(zone) => {
+                        self.scene.presentation.set_predicted_body(None);
                         self.retire_pointer();
-                        self.npc_context.close();
-                        self.world_controls.set_interaction(false);
-                        if let Some(window) = &self.window {
+                        self.panels.npc_context.close();
+                        self.control.world_controls.set_interaction(false);
+                        if let Some(window) = &self.display.window {
                             window
                                 .set_title(&format!("MMORPG — travelling to zone {}", zone.get()));
                         }
-                        self.title.clear();
+                        self.display.title.clear();
                     }
                     NetworkUpdate::Snapshot { .. }
-                        if self.stage.is_some()
+                        if self.scene.stage.is_some()
                             && self
+                                .scene
                                 .preparing
                                 .as_ref()
                                 .is_some_and(|(_, build)| !build.is_finished()) =>
@@ -1986,16 +2201,23 @@ impl ApplicationHandler for App {
                         connection_epoch,
                         snapshot,
                         refusal,
+                        own_body,
+                        presented_combat,
                     } => {
                         // The first projection after Enter World enters the zone behind the
                         // stage; a later one from another zone (#145) travels.
-                        let entering = self.stage.as_ref().is_some_and(|stage| !stage.entered)
-                            || self.zone.is_some_and(|zone| zone != snapshot.zone_id);
-                        self.zone = Some(snapshot.zone_id);
+                        let entering = self
+                            .scene
+                            .stage
+                            .as_ref()
+                            .is_some_and(|stage| !stage.entered)
+                            || self.scene.zone.is_some_and(|zone| zone != snapshot.zone_id);
+                        self.scene.zone = Some(snapshot.zone_id);
                         if entering {
                             // The zone's scenery, content and player ID.
                             let zone = snapshot.zone_id;
                             let prepared = self
+                                .scene
                                 .preparing
                                 .take()
                                 .filter(|(prepared, _)| *prepared == zone)
@@ -2007,12 +2229,12 @@ impl ApplicationHandler for App {
                             });
                             let content = mmorpg_core::content_for_zone(zone);
                             // The stage keeps showing until the zone's first frame is resident.
-                            if let Some(stage) = &mut self.stage {
+                            if let Some(stage) = &mut self.scene.stage {
                                 stage.entered = true;
                             }
-                            self.world = world;
-                            self.ui.set_scenery(&scenery);
-                            if let Err(error) = self.presentation.enter_zone(
+                            self.scene.world = world;
+                            self.panels.ui.set_scenery(&scenery);
+                            if let Err(error) = self.scene.presentation.enter_zone(
                                 snapshot.viewer_id,
                                 scenery,
                                 content,
@@ -2021,34 +2243,42 @@ impl ApplicationHandler for App {
                                 self.fail(event_loop, error);
                                 return;
                             }
-                            self.connection_epoch = None;
+                            self.session.connection_epoch = None;
                         }
-                        if self.connection_epoch != Some(connection_epoch) {
-                            self.power_draw.cancel();
-                            self.presentation.reset(now);
-                            self.ui.reset();
-                            self.npc_context = NpcContext::default();
-                            self.world_controls.set_interaction(false);
+                        if self.session.connection_epoch != Some(connection_epoch) {
+                            self.control.power_draw.cancel();
+                            self.scene.presentation.reset(now);
+                            self.panels.ui.reset();
+                            self.panels.npc_context = NpcContext::default();
+                            self.control.world_controls.set_interaction(false);
                             self.retire_pointer();
-                            self.connection_epoch = Some(connection_epoch);
-                            if let Some(audio) = &mut self.audio {
+                            self.session.connection_epoch = Some(connection_epoch);
+                            if let Some(audio) = &mut self.scene.audio {
                                 audio.reset();
                             }
                         }
-                        if let Err(error) = self.presentation.push((*snapshot).clone(), now) {
+                        if let Err(error) = self.scene.presentation.push_after_prediction(
+                            (*snapshot).clone(),
+                            now,
+                            presented_combat,
+                        ) {
                             self.fail(event_loop, error);
                             return;
                         }
-                        let sounds = self.presentation.take_audio();
-                        if let Some(audio) = &mut self.audio {
+                        self.scene.presentation.set_predicted_body(
+                            own_body.and_then(|body| body.borrow().map(|pose| pose.sample(now))),
+                        );
+                        let sounds = self.scene.presentation.take_audio();
+                        if let Some(audio) = &mut self.scene.audio {
                             audio.apply(sounds, now);
                         }
                         self.follow_projection(now);
                         if let Some(refusal) = refusal {
                             let receipt = (connection_epoch, refusal);
-                            if self.last_refusal != Some(receipt) {
-                                self.last_refusal = Some(receipt);
-                                self.npc_context.feedback = format!("refused: {:?}", refusal.code);
+                            if self.session.last_refusal != Some(receipt) {
+                                self.session.last_refusal = Some(receipt);
+                                self.panels.npc_context.feedback =
+                                    format!("refused: {:?}", refusal.code);
                             }
                         }
                         // Dying lets go of held movement; living again resumes it.
@@ -2056,11 +2286,11 @@ impl ApplicationHandler for App {
                         self.show_title(now);
                     }
                     NetworkUpdate::Failed(error) => {
-                        if let Some(smoke) = &mut self.smoke {
+                        if let Some(smoke) = &mut self.scene.smoke {
                             smoke.failed("native_entry_failed", &error);
                         }
-                        if self.stage.is_some() {
-                            self.choosing = true;
+                        if self.scene.stage.is_some() {
+                            self.panels.choosing = true;
                         }
                         self.retire_held_input();
                     }
@@ -2071,23 +2301,22 @@ impl ApplicationHandler for App {
                         return;
                     }
                 }
-                if self.stage.as_ref().is_none_or(|stage| stage.entered)
-                    && let Some(result) = self.detail.take()
+                if self.scene.stage.as_ref().is_none_or(|stage| stage.entered)
+                    && let Some(result) = self.scene.detail.take()
                 {
                     let result = result.and_then(|(bundle, receipt)| {
-                        self.presentation.install_shared_detail(&bundle)?;
+                        self.scene.presentation.install_shared_detail(&bundle)?;
                         eprintln!(
                             "World detail ready: verified={} received={} cache_hits={}",
                             receipt.files_verified, receipt.bytes_received, receipt.cache_hits
                         );
-                        if self
-                            .characters
+                        if self.session.characters
                             .borrow()
                             .as_ref()
                             .is_some_and(|selected| selected.invitation.is_some())
-                            && let Some(smoke) = &mut self.smoke
+                            && let Some(smoke) = &mut self.scene.smoke
                         {
-                            println!("{}", serde_json::json!({"event":"native_detail_ready", "tick":self.presentation.latest().map_or(0, |snapshot| snapshot.tick), "bytes_received":receipt.bytes_received,
+                            println!("{}", serde_json::json!({"event":"native_detail_ready", "tick":self.scene.presentation.latest().map_or(0, |snapshot| snapshot.tick), "bytes_received":receipt.bytes_received,
                                 "cache_hits":receipt.cache_hits,"files_verified":receipt.files_verified,"manifest":receipt.manifest_identity,
                                 "snapshots_while_loading":receipt.snapshots_while_loading,"moved_while_loading":receipt.moved_while_loading}));
                             smoke.capture(receipt);
@@ -2097,7 +2326,7 @@ impl ApplicationHandler for App {
                     let message = match result {
                         Ok(()) => "World detail ready.".to_owned(),
                         Err(error) => {
-                            if let Some(smoke) = &mut self.smoke {
+                            if let Some(smoke) = &mut self.scene.smoke {
                                 smoke.failed("native_detail_failed", &error);
                             }
                             eprintln!(
@@ -2108,7 +2337,8 @@ impl ApplicationHandler for App {
                             )
                         }
                     };
-                    self.ui
+                    self.panels
+                        .ui
                         .logs
                         .note(mmorpg_client_model::chat::LineKind::System, message);
                 }
@@ -2116,89 +2346,135 @@ impl ApplicationHandler for App {
                 self.send_slot_releases();
                 self.follow_hold_releases();
                 self.follow_wheel_releases();
-                self.wheels.count(&mut self.mouse, now);
+                self.control.wheels.count(&mut self.control.mouse, now);
                 self.follow_power_draw();
                 // On the stage, the viewer turns on the turntable facing the camera, also while
                 // Enter World waits for the zone.
-                let staged = self.choosing || self.stage.is_some();
+                let staged = self.panels.choosing || self.scene.stage.is_some();
                 // Until the zone's first frame is resident the stage shows instead of the zone.
                 let shown = self
+                    .scene
                     .stage
                     .as_mut()
-                    .map_or(&mut self.presentation, |stage| &mut stage.presentation);
+                    .map_or(&mut self.scene.presentation, |stage| {
+                        &mut stage.presentation
+                    });
+                let mut framing = mmorpg_client_model::creator::Framing::FullBody;
                 let preview = staged.then(|| {
-                    let preview = self.ui.preview();
-                    let _ = shown.set_headwear(Some(preview.headwear.id()));
+                    let preview = self.panels.ui.preview();
+                    let _ = shown.set_headwear(preview.headwear.style());
+                    // The look being edited, before Enter World sends it (#1374).
+                    shown.set_preview_look(Some(preview.look.view()));
+                    framing = preview.framing;
                     let yaw = stage::FACING_CAMERA + preview.degrees.to_radians();
                     (preview.choice, yaw.rem_euclid(std::f32::consts::TAU))
                 });
                 shown.set_preview(preview);
-                let view = if self.stage.is_some() {
+                // The stage camera eases toward the open group's framing in about a third of a second.
+                let close_up = match framing {
+                    mmorpg_client_model::creator::Framing::FullBody => 0.0,
+                    mmorpg_client_model::creator::Framing::Face => 1.0,
+                };
+                let dt_seconds = self.scene.close_up_at.map_or(1.0, |at| {
+                    now.saturating_duration_since(at).as_secs_f32().min(0.1)
+                });
+                self.scene.close_up_at = Some(now);
+                self.scene.close_up +=
+                    (close_up - self.scene.close_up) * (1.0 - (-12.0 * dt_seconds).exp());
+                let view = if self.scene.stage.is_some() {
                     // The stage has its own close camera; the orbit camera waits for the zone.
-                    stage::camera(self.camera.view([0.0; 3]).field_of_view_degrees)
+                    stage::framed_camera(
+                        self.control.camera.view([0.0; 3]).field_of_view_degrees,
+                        self.scene.close_up,
+                    )
                 } else {
                     // First-view collision framing runs once; focus then gently adjusts it.
-                    let _ = self
-                        .presentation
-                        .camera_view(&mut self.camera, &self.world, now);
+                    let _ = self.scene.presentation.camera_view(
+                        &mut self.control.camera,
+                        &self.scene.world,
+                        now,
+                    );
                     self.track_focus(now);
-                    self.camera
-                        .view_above_ground(self.presentation.camera_target(now), |x, z| {
-                            self.world.surface_y(x, z)
+                    self.control
+                        .camera
+                        .view_above_ground(self.scene.presentation.camera_target(now), |x, z| {
+                            self.scene.world.surface_y(x, z)
                         })
                 };
-                if let Some(audio) = &mut self.audio {
+                if let Some(audio) = &mut self.scene.audio {
                     audio.listen(view);
                     audio.pump();
                 }
-                let loot_window = self.ui.loot_window_open(self.presentation.latest());
-                self.presentation
-                    .set_interaction(loot_window, self.npc_context.npc);
+                let loot_window = self
+                    .panels
+                    .ui
+                    .loot_window_open(self.scene.presentation.latest());
+                self.scene
+                    .presentation
+                    .set_interaction(loot_window, self.panels.npc_context.npc);
                 // Once entered, the zone's first frame uploads a share per stage frame (#726);
                 // the stage leaves after the frame on which all of it became resident.
-                let resident = self.stage.as_ref().is_some_and(|stage| stage.entered)
+                let resident = self.scene.stage.as_ref().is_some_and(|stage| stage.entered)
                     && self.preload_zone(now);
-                let zone_drawn = self.stage.is_none() && self.connected();
+                let zone_drawn = self.scene.stage.is_none() && self.connected();
                 let capture_view = self
+                    .scene
                     .stage
                     .is_none()
                     .then(|| {
-                        self.smoke
+                        self.scene
+                            .smoke
                             .as_ref()
-                            .and_then(|smoke| smoke.capture_view(&self.presentation, now))
+                            .and_then(|smoke| smoke.capture_view(&self.scene.presentation, now))
                     })
                     .flatten();
                 let view = capture_view.unwrap_or(view);
-                let frame = match &mut self.stage {
+                let combat = match &*self.session.updates.borrow() {
+                    NetworkUpdate::Snapshot {
+                        own_body: Some(body),
+                        ..
+                    } => body
+                        .borrow()
+                        .map_or_else(Default::default, |body| body.combat),
+                    _ => Default::default(),
+                };
+                self.scene.presentation.set_combat_overlay(combat, now);
+                let frame = match &mut self.scene.stage {
                     Some(stage) => stage.presentation.frame(&stage.world, now, view),
-                    None => self.presentation.frame(&self.world, now, view),
+                    None => self.scene.presentation.frame(&self.scene.world, now, view),
                 };
                 self.interface(now, view);
                 // The egui action bar replaces the flat combat HUD rectangles.
                 let overlay = self
+                    .panels
                     .egui
                     .as_mut()
                     .map(|egui| &mut egui.paint as &mut dyn mmorpg_client::graphics::Overlay);
-                if let Some(renderer) = &mut self.renderer {
-                    let capture_path = capture_view
-                        .and_then(|_| self.smoke.as_ref().and_then(smoke::Smoke::capture_path));
+                if let Some(renderer) = &mut self.display.renderer {
+                    let capture_path = capture_view.and_then(|_| {
+                        self.scene
+                            .smoke
+                            .as_ref()
+                            .and_then(smoke::Smoke::capture_path)
+                    });
                     let rendered = renderer.render(
                         &frame,
                         &[],
                         view,
-                        self.stage
+                        self.scene
+                            .stage
                             .as_ref()
-                            .map_or(&self.presentation, |stage| &stage.presentation)
+                            .map_or(&self.scene.presentation, |stage| &stage.presentation)
                             .picked_draws(),
                         overlay,
                         capture_path,
                     );
                     match rendered {
                         Ok(Some(colors)) => {
-                            if let Some(smoke) = &mut self.smoke {
+                            if let Some(smoke) = &mut self.scene.smoke {
                                 smoke.rendered(
                                     &frame,
-                                    self.presentation.content().revision(),
+                                    self.scene.presentation.content().revision(),
                                     colors,
                                 );
                             }
@@ -2210,26 +2486,30 @@ impl ApplicationHandler for App {
                         }
                     }
                 }
-                if self.choosing
-                    && self.stage.is_some()
-                    && let Some(smoke) = &mut self.smoke
+                if self.panels.choosing
+                    && self.scene.stage.is_some()
+                    && let Some(smoke) = &mut self.scene.smoke
                 {
                     smoke.frontend();
                 }
                 if zone_drawn {
-                    self.detail.presented();
-                    if let Some(smoke) = &mut self.smoke {
-                        smoke.observe(&self.presentation);
+                    self.scene.detail.presented();
+                    if let Some(smoke) = &mut self.scene.smoke {
+                        smoke.observe(&self.scene.presentation);
                     }
                 }
                 if resident {
-                    if let Some(smoke) = &mut self.smoke {
+                    if let Some(smoke) = &mut self.scene.smoke {
                         smoke.resident();
                     }
-                    self.stage = None;
+                    self.scene.stage = None;
                 }
-                self.rendered = self.rendered.saturating_add(1);
-                if self.frames.is_some_and(|limit| self.rendered >= limit) {
+                self.display.rendered = self.display.rendered.saturating_add(1);
+                if self
+                    .display
+                    .frames
+                    .is_some_and(|limit| self.display.rendered >= limit)
+                {
                     event_loop.exit();
                 }
             }
@@ -2246,49 +2526,49 @@ impl ApplicationHandler for App {
         let DeviceEvent::MouseMotion { delta: (dx, dy) } = event else {
             return;
         };
-        if self.mouse.gesture().is_some() {
+        if self.control.mouse.gesture().is_some() {
             // The gesture owns the motion (#636), captured or not; a locked camera holds still.
-            let turn = self.mouse.motion(dx, dy);
-            if self.mouse.gesture() == Some(Gesture::Hold(Hold::Strike))
-                && let Some(aim) = self.mouse.strike_aim()
+            let turn = self.control.mouse.motion(dx, dy);
+            if self.control.mouse.gesture() == Some(Gesture::Hold(Hold::Strike))
+                && let Some(aim) = self.control.mouse.strike_aim()
             {
-                self.presentation.aim_attack_preparation(aim);
+                self.scene.presentation.aim_attack_preparation(aim);
             }
             self.update_guard();
-            if turn && self.grabbed {
-                self.camera.orbit(dx, dy);
+            if turn && self.control.grabbed {
+                self.control.camera.orbit(dx, dy);
                 self.update_movement();
             }
             return;
         }
-        if self.grabbed && self.pointer_owner() == PointerOwner::Camera {
+        if self.control.grabbed && self.pointer_owner() == PointerOwner::Camera {
             // A captured left press stays a selection click only within a few pixels of travel.
-            if let Some(travel) = self.pointer_origin.as_mut() {
+            if let Some(travel) = self.control.pointer_origin.as_mut() {
                 travel.x += dx;
                 travel.y += dy;
                 if travel.x.hypot(travel.y) > 5.0 {
-                    self.pointer_origin = None;
+                    self.control.pointer_origin = None;
                 }
             }
-            self.camera.orbit(dx, dy);
+            self.control.camera.orbit(dx, dy);
             self.update_movement();
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.quit {
+        if self.display.quit {
             self.stop();
             event_loop.exit();
             return;
         }
         let now = Instant::now();
-        if now >= self.next_frame {
-            if let Some(window) = &self.window {
+        if now >= self.display.next_frame {
+            if let Some(window) = &self.display.window {
                 window.request_redraw();
             }
-            self.next_frame = now + Duration::from_secs_f64(1.0 / 60.0);
+            self.display.next_frame = now + Duration::from_secs_f64(1.0 / 60.0);
         }
-        event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.display.next_frame));
     }
 }
 

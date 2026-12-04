@@ -48,9 +48,17 @@ pub const SHOVE_UNITS: i32 = 120;
 /// plus this margin (units) of touching it: the contact offsets both bodies keep, with room.
 const SHOVE_CONTACT_UNITS: i64 = 4;
 
+/// Evidence held by the physical move itself while a Broken Patrol attempt is in flight.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PatrolImpact {
+    Approach { from: [i32; 2] },
+    Knockback { by: crate::PlayerId, from: [i32; 2] },
+}
+
 /// One forced move in progress.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForcedMove {
+    pub patrol: Option<PatrolImpact>,
     /// Horizontal velocity, subunits per tick ([`crate::physics::SUBUNITS_PER_UNIT`]).
     pub velocity: [i32; 2],
     pub remaining: u16,
@@ -133,6 +141,7 @@ impl ZoneSimulation {
             unit,
             ForcedState {
                 moving: Some(ForcedMove {
+                    patrol: None,
                     velocity,
                     remaining: KNOCKBACK_TICKS,
                     charge: None,
@@ -230,6 +239,7 @@ impl ZoneSimulation {
             unit,
             ForcedState {
                 moving: Some(ForcedMove {
+                    patrol: None,
                     velocity,
                     remaining: ticks,
                     charge: None,
@@ -269,6 +279,7 @@ impl ZoneSimulation {
             unit,
             ForcedState {
                 moving: Some(ForcedMove {
+                    patrol: None,
                     velocity,
                     remaining: LEAP_MAX_TICKS,
                     charge: None,
@@ -282,6 +293,18 @@ impl ZoneSimulation {
 
     /// `unit` charges at `target`, knocking it back `knockback` units when it arrives.
     pub(crate) fn charge(&mut self, unit: EntityRef, target: EntityRef, knockback: i32) -> bool {
+        let patrol = match unit {
+            EntityRef::Player(player)
+                if target == EntityRef::Creature(crate::apprenticeship::ROAD_RAIDER)
+                    && self.open_drill(player, crate::apprenticeship::BROKEN_PATROL)
+                        == Some(crate::apprenticeship::Drill::BreakPatrol) =>
+            {
+                self.unit_position(unit)
+                    .ok()
+                    .map(|[x, _, z]| PatrolImpact::Approach { from: [x, z] })
+            }
+            _ => None,
+        };
         if !self.movable(unit) {
             return false;
         }
@@ -289,6 +312,7 @@ impl ZoneSimulation {
             unit,
             ForcedState {
                 moving: Some(ForcedMove {
+                    patrol,
                     velocity: [0, 0],
                     remaining: CHARGE_MAX_TICKS,
                     charge: Some((target, knockback)),
@@ -446,7 +470,18 @@ impl ZoneSimulation {
                 continue;
             }
             if let Some((target, knockback)) = moving.charge {
-                if !self.unit_alive_now(target) {
+                if moving.patrol.is_some()
+                    && let EntityRef::Player(by) = unit
+                    && !self
+                        .technique_access(by, crate::ability::ids::CHARGE)
+                        .permits(target)
+                {
+                    self.end_forced_move(unit);
+                    continue;
+                }
+                if !self.unit_alive_now(target)
+                    || matches!(unit, EntityRef::Player(player) if !self.technique_access(player, crate::ability::ids::CHARGE).permits(target))
+                {
                     self.end_forced_move(unit);
                     continue;
                 }
@@ -460,7 +495,27 @@ impl ZoneSimulation {
                         EntityRef::Player(player) => Some(player),
                         _ => None,
                     };
-                    if self.knock_back(target, delta, knockback, by)
+                    let knocked = self.knock_back(target, delta, knockback, by);
+                    if knocked
+                        && let (Some(PatrolImpact::Approach { from }), Some(by)) =
+                            (moving.patrol, by)
+                        && crate::reach::xz_distance(from, [here[0], here[2]]) >= 550
+                        && crate::reach::within_xz(
+                            [there[0], there[2]],
+                            crate::apprenticeship::GUARD_AT,
+                            220,
+                        )
+                        && let Some(push) = self
+                            .forced
+                            .get_mut(&target)
+                            .and_then(|state| state.moving.as_mut())
+                    {
+                        push.patrol = Some(PatrolImpact::Knockback {
+                            by,
+                            from: [there[0], there[2]],
+                        });
+                    }
+                    if knocked
                         && !units[index + 1..].contains(&target)
                         && let Some(moving) = self
                             .forced
@@ -553,7 +608,7 @@ impl ZoneSimulation {
             + u32::from(player.damage_bonus());
         let (x, z) = crate::trig::direction(player.facing);
         let at = self.player_position(player_id)?;
-        self.detonate(
+        self.resolve_detonation(
             crate::casting::Detonation {
                 attacker: player_id,
                 source: None,
@@ -565,6 +620,7 @@ impl ZoneSimulation {
                 fallback: [i64::from(x), i64::from(z)],
             },
             now,
+            Some(ability.id),
         )?;
         self.notify_units(
             [Some(unit), None],
@@ -580,6 +636,24 @@ impl ZoneSimulation {
     /// After the physics step: a forced move the world stopped (a wall) ends early; a leap
     /// stopped short keeps falling, and a leap back on the ground lands with its impact.
     pub(crate) fn settle_forced_moves(&mut self, now: u64) -> Result<(), ZoneError> {
+        let raider = EntityRef::Creature(crate::apprenticeship::ROAD_RAIDER);
+        if let Some(PatrolImpact::Knockback { by, from }) = self
+            .forced
+            .get(&raider)
+            .and_then(|s| s.moving)
+            .and_then(|m| m.patrol)
+            && self.unit_alive_now(raider)
+        {
+            let [x, _, z] = self.unit_position(raider)?;
+            if crate::reach::xz_distance([x, z], from) >= 180
+                && !crate::reach::within_xz([x, z], crate::apprenticeship::GUARD_AT, 300)
+            {
+                self.try_drill(by, crate::apprenticeship::Drill::BreakPatrol);
+                if let Some(push) = self.forced.get_mut(&raider).and_then(|s| s.moving.as_mut()) {
+                    push.patrol = None;
+                }
+            }
+        }
         let leaps: Vec<_> = self
             .forced
             .iter()
@@ -648,6 +722,14 @@ impl ZoneSimulation {
     /// Retirement removes the unit's own move and cancels charges aimed at it.
     pub(crate) fn forget_forced_unit(&mut self, departed: EntityRef) {
         self.forced.remove(&departed);
+        if let Some(push) = self
+            .forced
+            .get_mut(&EntityRef::Creature(crate::apprenticeship::ROAD_RAIDER))
+            .and_then(|state| state.moving.as_mut())
+            && matches!(push.patrol, Some(PatrolImpact::Knockback { by, .. }) if departed == EntityRef::Player(by))
+        {
+            push.patrol = None;
+        }
         let chargers: Vec<_> = self
             .forced
             .iter()
@@ -690,7 +772,24 @@ impl ZoneSimulation {
                         Some(crate::AbilityEffect::Leap { .. })
                     )
                 });
-            if state.is_settled()
+            let bad_patrol = state.moving.is_some_and(|moving| match moving.patrol {
+                None => false,
+                Some(PatrolImpact::Approach { .. }) => {
+                    !matches!(unit, EntityRef::Player(_))
+                        || moving.leap.is_some()
+                        || !moving.charge.is_some_and(|(target, _)| {
+                            target == EntityRef::Creature(crate::apprenticeship::ROAD_RAIDER)
+                        })
+                }
+                Some(PatrolImpact::Knockback { by, .. }) => {
+                    unit != EntityRef::Creature(crate::apprenticeship::ROAD_RAIDER)
+                        || moving.charge.is_some()
+                        || moving.leap.is_some()
+                        || !self.players.contains_key(&by)
+                }
+            });
+            if bad_patrol
+                || state.is_settled()
                 || bad_leap
                 || state.immune > FORCED_IMMUNITY_TICKS
                 || !self.unit_alive_now(unit)

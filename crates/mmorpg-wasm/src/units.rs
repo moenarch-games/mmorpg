@@ -20,6 +20,7 @@ use std::{
 use mmorpg_client_model::{
     impact::{ImpactKind, impact_cues},
     interpolation::{Pose, SnapshotHistory},
+    prediction::OwnBodyPose,
 };
 use mmorpg_core::{
     ClassChoice, CreatureId, EntityKind, EntityRef, EntitySnapshot, NpcId, ZoneSnapshot,
@@ -180,6 +181,10 @@ impl Units {
         self.presenter.set_body_overlay(shown);
     }
 
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.presenter.set_training_geometry(shown);
+    }
+
     /// What the page's windows are open toward this frame (#619): the loot window, and the NPC
     /// a dialogue, quest or vendor window faces.
     pub fn set_interaction(&mut self, loot_window: bool, npc: Option<u32>) {
@@ -228,8 +233,22 @@ impl Units {
     /// Observes one received projection, decoded once by the session's projection store
     /// (#1009) and shared with it. A projection newer than the history's newest joins it and
     /// queues its confirmed impacts.
+    pub fn set_combat_marks(&mut self, drawn: bool) {
+        self.presenter.set_combat_marks(drawn);
+    }
+
     pub fn push(&mut self, snapshot: Rc<ZoneSnapshot>, seconds: f64) {
-        self.presenter.push(&snapshot, seconds);
+        self.push_after_prediction(snapshot, seconds, Default::default());
+    }
+
+    pub fn push_after_prediction(
+        &mut self,
+        snapshot: Rc<ZoneSnapshot>,
+        seconds: f64,
+        events: mmorpg_client_model::solo_combat::PresentedCombatEvents,
+    ) {
+        self.presenter
+            .push_after_prediction(&snapshot, seconds, events);
         let presenter = &self.presenter;
         self.audio_ops.extend(
             self.audio
@@ -253,17 +272,31 @@ impl Units {
             self.history.reset();
         }
         if self.history.push(Rc::clone(&snapshot)) {
-            self.impacts.extend(impact_cues(&snapshot).map(|cue| {
-                let kind = match cue.kind {
-                    ImpactKind::Hit => 0,
-                    ImpactKind::Block => 1,
-                };
-                [kind, kind_code(cue.target.kind()), cue.target.id()]
-            }));
+            self.impacts.extend(
+                impact_cues(&snapshot)
+                    .filter(|cue| !presenter.has_material_contact(cue.source, cue.target))
+                    .map(|cue| {
+                        let kind = match cue.kind {
+                            ImpactKind::Hit => 0,
+                            ImpactKind::Block => 1,
+                        };
+                        [kind, kind_code(cue.target.kind()), cue.target.id()]
+                    }),
+            );
             let excess = self.impacts.len().saturating_sub(MAX_PENDING_IMPACTS);
             self.impacts.drain(..excess);
         }
         self.latest = Some(snapshot);
+    }
+
+    pub fn predict_combat(
+        &mut self,
+        overlay: mmorpg_client_model::solo_combat::CombatOverlay,
+        seconds: f64,
+    ) {
+        if let Some(snapshot) = &self.latest {
+            self.presenter.predict_combat(snapshot, overlay, seconds);
+        }
     }
 
     pub fn reset(&mut self) {
@@ -347,6 +380,35 @@ impl Units {
         Ok(())
     }
 
+    /// Where each unit stands in one interpolated frame (see [`Self::frame`]), laid out like it
+    /// but without draws, imported models, platforms or effects ([`UnitPresenter::stand`]): the
+    /// page's frame while the WebGPU world draws the units (#1450).
+    ///
+    /// # Errors
+    ///
+    /// Before the first projection, or for a malformed own body.
+    pub fn stand(
+        &mut self,
+        elapsed_ticks: f64,
+        own_body: &[f64],
+        seconds: f64,
+        reduced_motion: bool,
+    ) -> Result<(), String> {
+        self.interpolate(elapsed_ticks, own_body)?;
+        let snapshot = self.latest.as_ref().ok_or("no projection yet")?;
+        let frame = self.presenter.stand(&FrameInput {
+            snapshot,
+            units: &self.sampled,
+            viewer: Viewer::default(),
+            seconds,
+            dt: 0.,
+            reduced_motion,
+            bar_yaw: 0.,
+        });
+        self.write(&frame);
+        Ok(())
+    }
+
     /// One frame of exactly the page's units (a scrubbed recording), laid out like
     /// [`Self::frame`]. `units` holds `[kind (0 player, 1 creature, 2 npc, 3 minion), id, x, y,
     /// z, facing]` per unit in units and yaw steps.
@@ -382,7 +444,7 @@ impl Units {
     pub fn interpolate(&mut self, elapsed_ticks: f64, own_body: &[f64]) -> Result<(), String> {
         let own = match own_body.len() {
             0 => None,
-            7 => Some(own_body),
+            7 => OwnBodyPose::from_components(own_body),
             _ => return Err("the own body must be seven numbers".into()),
         };
         let sample = self
@@ -395,9 +457,8 @@ impl Units {
             let mut record = record.clone();
             let (position, facing) = match own {
                 Some(own) if record.kind == EntityKind::Player && record.id == self.player_id => {
-                    record.velocity = [own[4], own[5], own[6]]
-                        .map(|value| value.round().clamp(-128., 127.) as i8);
-                    ([own[0], own[1], own[2]], own[3])
+                    record.velocity = own.velocity;
+                    (own.pose.position, own.pose.facing)
                 }
                 _ => (pose.position, pose.facing),
             };

@@ -11,7 +11,7 @@ use mmorpg_scenery::{Scenery, TerrainGrid};
 
 use crate::{
     Cull,
-    brook::{village_drawn, water_course},
+    brook::{village_drawn, water_course, wet_edge},
     geometry::matrix,
     geometry::metres,
     geometry::{Affine, compose, ry, scale, translate},
@@ -152,9 +152,27 @@ fn dress_course(
 ) {
     let course = Course::new(points);
     let end = course.length() - if is_village { SINK_CLEAR } else { 0.5 };
+    let shore = |centre, [dx, dz]: [f64; 2], side: f64| {
+        if is_village {
+            wet_edge(g, centre, [-dz * side, dx * side], half_width, level)
+        } else {
+            half_width
+        }
+    };
     let mut at = 1.2;
     while at < end {
         let ([x, z], direction) = course.at(at);
+        let scatter = if is_village {
+            let side = if (at / BED_EVERY).floor() % 2. == 0. {
+                -1.
+            } else {
+                1.
+            };
+            shore([x, z], direction, side) * (0.50 + 0.35 * noise(x, z, 3.2, 53800.)) * side
+        } else {
+            0.
+        };
+        let (x, z) = (x - direction[1] * scatter, z + direction[0] * scatter);
         if clear(x, z) {
             let y = surface(g, x, z) + 0.01;
             place(
@@ -173,17 +191,22 @@ fn dress_course(
         let ([x, z], direction) = course.at(at);
         let normal = [-direction[1], direction[0]];
         for side in [-1., 1.] {
-            let reach = half_width + 0.2;
+            let reach = shore([x, z], direction, side) + 0.2;
             let (bx, bz) = (x + normal[0] * side * reach, z + normal[1] * side * reach);
-            if clear(bx, bz) && noise(bx, bz, 1.7, 53802.) > BANK_GAPS {
+            let bank_noise = noise(bx, bz, 1.7, 53802.);
+            if clear(bx, bz) && bank_noise > if is_village { 0.44 } else { BANK_GAPS } {
                 let y = surface(g, bx, bz);
-                place(
+                place_scaled(
                     out,
                     pick(BANK, noise(bx, bz, 2.3, 53803.)),
-                    bx,
-                    y,
-                    bz,
+                    [bx, y - if is_village { 0.08 } else { 0. }, bz],
                     along(direction),
+                    if is_village {
+                        0.82 + bank_noise * 0.42
+                    } else {
+                        1.
+                    },
+                    Cull::Mid,
                 );
             }
         }
@@ -200,10 +223,8 @@ fn dress_course(
             // The inside of a bend, where the slower water drops its gravel.
             let side = turn.signum();
             let normal = [-direction[1], direction[0]];
-            let (bx, bz) = (
-                x + normal[0] * side * half_width * 0.55,
-                z + normal[1] * side * half_width * 0.55,
-            );
+            let reach = shore([x, z], direction, side) * if is_village { 0.7 } else { 0.55 };
+            let (bx, bz) = (x + normal[0] * side * reach, z + normal[1] * side * reach);
             if clear(bx, bz) {
                 let y = surface(g, bx, bz) + 0.02;
                 place(
@@ -223,10 +244,11 @@ fn dress_course(
         let ([x, z], direction) = course.at(at);
         if noise(x, z, 3.7, 53805.) > BOULDER_CHANCE {
             let normal = [-direction[1], direction[0]];
-            let across = (noise(x, z, 4.1, 53806.) - 0.5) * 1.3 * half_width;
+            let across = (noise(x, z, 4.1, 53806.) - 0.5) * 1.3;
+            let across = across * shore([x, z], direction, across.signum());
             let (bx, bz) = (x + normal[0] * across, z + normal[1] * across);
             if clear(bx, bz) {
-                // The largest boulder would fill the narrow village brook.
+                // Small clusters leave a readable channel in the narrower village reaches.
                 let pieces = if is_village {
                     [BOULDER[1], BOULDER[2], BOULDER[2]]
                 } else {
@@ -249,8 +271,10 @@ fn dress_course(
     if is_village {
         let ([x, z], direction) = course.at(course.nearest(FORD));
         let normal = [-direction[1], direction[0]];
+        let left = shore([x, z], direction, -1.) + 0.15;
+        let right = shore([x, z], direction, 1.) + 0.15;
         for i in 0..FORD_STONES {
-            let across = (i as f64 / (FORD_STONES - 1) as f64 - 0.5) * 2. * (half_width + 0.15);
+            let across = (left + right) * i as f64 / (FORD_STONES - 1) as f64 - left;
             let (sx, sz) = (x + normal[0] * across, z + normal[1] * across);
             let y = (level + STEP_ABOVE_WATER - STEP_TOP).max(surface(g, sx, sz));
             let yaw = noise(sx, sz, 6.1, 53809.) * std::f64::consts::TAU;

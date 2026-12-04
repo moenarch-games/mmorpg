@@ -481,7 +481,7 @@ impl crate::ZoneSimulation {
 
     /// No combat into, out of or between submerged units (#274, Atlas 5.1.43).
     pub(crate) fn combat_blocked(&self, source: EntityRef, target: EntityRef) -> bool {
-        self.submerged(source) || self.submerged(target)
+        self.training_blocks(source, target) || self.submerged(source) || self.submerged(target)
     }
 
     /// The nearest submerged living player within [`TRAIL_NOTICE_UNITS`] of `here` (3D),

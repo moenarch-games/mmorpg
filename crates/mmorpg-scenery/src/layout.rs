@@ -42,8 +42,15 @@ fn house(collider: &mmorpg_core::StaticCollider) -> Prop {
 }
 
 pub fn compose(source: &str, definition: &ZoneDefinition) -> Result<Scenery, String> {
+    compose_base(base_scenery(), source, definition)
+}
+
+pub(crate) fn compose_base(
+    mut scenery: Scenery,
+    source: &str,
+    definition: &ZoneDefinition,
+) -> Result<Scenery, String> {
     let layout = core_layout::parse(source).map_err(|error| error.to_string())?;
-    let mut scenery = base_scenery();
     // Worn tracks join the main roads across the open gathering/spawn lawn. They are paint
     // on the existing walkable floor, not navigation or an extra movement authority.
     scenery.roads.extend([

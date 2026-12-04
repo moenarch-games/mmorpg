@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { cosmeticPhysique, loadPendingPhysique, neutralPhysique, physiqueLook, savePendingPhysique } from "../src/physique";
 import * as THREE from "three";
 import { physiqueShape, physiqueSupport, playerStatureScale } from "../src/world/units/quaternius-units";
-import { committedPhysique, customizePhysique, physiqueModel } from "../src/world/wasm-runtime";
+import { committedPhysique, customizePhysique, physiqueModel } from "../src/world/character-picker";
 import { createLocalWorld } from "../src/world/local-world";
 import { MemoryStorage, testCharacters } from "./support/local-characters";
 import { localZoneModule } from "./support/local-zone-module";

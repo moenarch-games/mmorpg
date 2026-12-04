@@ -123,6 +123,8 @@ mod tests {
     #[test]
     fn a_full_hud_fits_the_rect_budget_and_the_window() {
         let slot = SlotState {
+            exercise: Default::default(),
+            lesson: Default::default(),
             ability: 9,
             learned: true,
             unlock_level: 1,

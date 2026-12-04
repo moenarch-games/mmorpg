@@ -23,6 +23,8 @@ use render_engine::{
     glam::{Mat4, Vec2, Vec3, Vec4},
     material::{AlphaMode, FlowSpace, StandardMaterial, WaterMaterial},
     mesh::MeshData,
+    quality::{QualityProfile, ResolvedQuality},
+    render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
     renderer::{Renderer, Viewport},
     scene::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
@@ -30,12 +32,16 @@ use render_engine::{
     },
     world::{Instance, InstanceId, MaterialId, MeshId, ShadowCasting, SkinId, TextureId, World},
 };
+// The frame's per-draw lookups (meshes, materials, retained nature) are keyed by this process's own
+// values, never by anything a peer sends, so they take a fast hash instead of SipHash (#1461).
+use rustc_hash::FxHashMap;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     mem,
     sync::{Arc, Weak},
 };
 use three_d_core::Mesh;
+use three_d_projective::picking::CullMode;
 
 /// Greyhaven's sun path (`mmorpg_presentation::lighting`) on render-engine.
 pub const DAY_CYCLE: DayCycle = DayCycle {
@@ -111,7 +117,7 @@ struct CachedBatch {
     retained: Vec<InstanceId>,
     /// Whether this frame draws the batch.
     drawn: bool,
-    meshes: Vec<String>,
+    meshes: Vec<crate::world::ResourceKey>,
     materials: Vec<MaterialKey>,
 }
 
@@ -306,29 +312,40 @@ struct GroundLayerGpu {
 }
 
 /// The `greyhaven-terrain` layers uploaded once; a layer the bundle lacks is absent.
+#[derive(Default)]
 struct GroundGpu(BTreeMap<Layer, GroundLayerGpu>);
 
 impl GroundGpu {
-    fn upload(world: &mut World) -> Self {
-        Self(
-            crate::ground::library()
-                .iter()
-                .map(|(&layer, textures)| {
-                    (
-                        layer,
-                        GroundLayerGpu {
-                            base_color: world.add_texture(&textures.base_color),
-                            normal: textures.normal.as_ref().map(|t| world.add_texture(t)),
-                            occlusion_roughness_metal: textures
-                                .occlusion_roughness_metal
-                                .as_ref()
-                                .map(|t| world.add_texture(t)),
-                            mean: textures.mean,
-                        },
-                    )
-                })
-                .collect(),
-        )
+    fn ready(&mut self, world: &mut World, draw: &SceneDraw, budget: &mut usize) -> bool {
+        let Some(ground) = draw.material.ground.as_ref().map(|g| g.ground) else {
+            return true;
+        };
+        if ground.far && ground.layer != Layer::Rock || self.0.contains_key(&ground.layer) {
+            return true;
+        }
+        if *budget == 0 {
+            return false;
+        }
+        let Some(textures) = crate::ground::layer(ground.layer) else {
+            return crate::bundled::holds_all();
+        };
+        self.0.insert(
+            ground.layer,
+            GroundLayerGpu {
+                base_color: world.add_texture(&textures.base_color),
+                normal: textures
+                    .normal
+                    .as_ref()
+                    .map(|texture| world.add_texture(texture)),
+                occlusion_roughness_metal: textures
+                    .occlusion_roughness_metal
+                    .as_ref()
+                    .map(|texture| world.add_texture(texture)),
+                mean: textures.mean,
+            },
+        );
+        *budget -= 1;
+        true
     }
 
     /// A ground draw's material: its layer's textures divided by their mean colour, so the
@@ -420,7 +437,13 @@ fn standard_material(m: &DrawMaterial) -> StandardMaterial {
 #[must_use]
 pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
     let to_sun = DAY_CYCLE.to_sun(lighting.hour);
-    let light = SceneLight::new(to_sun.y, lighting.interior, true, RAW_SUNLIGHT);
+    let light = SceneLight::new(
+        to_sun.y,
+        lighting.interior,
+        true,
+        RAW_SUNLIGHT,
+        lighting.outpost,
+    );
     let fog = &lighting.fog;
     Scene {
         camera: Camera {
@@ -435,17 +458,17 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
         clear_color: Vec3::ZERO,
         sun: Some(Sun {
             direction: -to_sun,
-            color: Vec3::ONE,
-            illuminance: RAW_SUNLIGHT * light.transmission,
+            color: Vec3::from(light.sun_color),
+            illuminance: light.sun_lux * light.transmission,
             shadows: light.sun_shadows.then_some(SUN_SHADOWS),
         }),
         moon: Some(Moon {
             direction: -DAY_CYCLE.to_moon(lighting.hour),
-            color: Vec3::from(lighting::MOON_COLOR),
-            illuminance: lighting::MOON_LUX * light.transmission,
+            color: Vec3::from(light.moon_color),
+            illuminance: light.moon_lux * light.transmission,
         }),
         // The sky's environment light is the ambient light.
-        sky: Some(Sky {
+        sky: lighting.sky.then_some(Sky {
             environment_intensity: Some(light.environment_intensity),
             ..Sky::default()
         }),
@@ -465,11 +488,11 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
         shadow_maps: ShadowMapSizes::default(),
         // The sunlit ground's bounce by day, beside the sky's environment light.
         ambient: Ambient {
-            color: Vec3::from(lighting::BOUNCE_COLOR),
+            color: Vec3::from(light.bounce_color),
             brightness: light.bounce_nits,
         },
         environment: None,
-        fog: Some(Fog {
+        fog: lighting.sky.then_some(Fog {
             color: linear3(fog.color).extend(1.),
             falloff: {
                 let (extinction, inscattering) = lighting::fog_coefficients(fog.visibility);
@@ -497,6 +520,7 @@ struct NaturePart {
     fades: Vec<MaterialId>,
     /// A layered surface's overlay (`crate::nature::Part::overlay`).
     overlay: bool,
+    training_mesh: Option<Box<(Mesh, CullMode)>>,
 }
 
 /// The `greyhaven-nature` library, uploaded once: its textures, then per entry, per level, its
@@ -507,6 +531,9 @@ struct NatureGpu {
     textures: Vec<TextureId>,
     levels: Vec<Vec<Vec<NaturePart>>>,
     complete: bool,
+    decoder: crate::nature::Decoder,
+    streamed: FxHashMap<(usize, usize), Vec<NaturePart>>,
+    waiting: FxHashMap<(usize, usize), usize>,
 }
 
 /// A drawn tree or rock level's identity among the frame's nature draws (#728): its entry,
@@ -559,36 +586,12 @@ impl NatureGpu {
                     uploaded.push(Vec::new());
                 }
                 let uploaded = &mut uploaded[level];
+                let training = crate::nature::is_training_part(entry, level);
                 for part in &parts[uploaded.len()..] {
                     if past(deadline) {
                         return false;
                     }
-                    let texture = |slot: Option<usize>| slot.map(|i| textures[i]);
-                    let material = StandardMaterial {
-                        base_color_texture: texture(part.textures.base_color),
-                        normal_map_texture: part
-                            .textures
-                            .normal
-                            .filter(|_| !part.mesh.tangents.is_empty())
-                            .map(|i| textures[i]),
-                        metallic_roughness_texture: texture(part.textures.metallic_roughness),
-                        ..part.material
-                    };
-                    uploaded.push(NaturePart {
-                        mesh: world.add_mesh(&part.mesh),
-                        fade_in: world.add_mesh(&part.fade_in),
-                        fade_out: world.add_mesh(&part.fade_out),
-                        fades: (0..crate::nature::FADE_STEPS)
-                            .map(|step| {
-                                world.add_material(&crate::nature::fade_material(
-                                    &material,
-                                    crate::nature::fade_threshold(step),
-                                ))
-                            })
-                            .collect(),
-                        material: world.add_material(&material),
-                        overlay: part.overlay,
-                    });
+                    uploaded.push(Self::part(world, textures, part, training));
                 }
             }
         }
@@ -596,13 +599,130 @@ impl NatureGpu {
         true
     }
 
-    /// The instances of one drawn tree or rock level: settled, or its dissolve copy.
-    fn instances(&self, draw: &crate::world::NatureDraw, out: &mut Vec<Instance>) {
-        let Some(parts) = self
-            .levels
+    fn part(
+        world: &mut World,
+        textures: &[TextureId],
+        part: &crate::nature::Part,
+        training: bool,
+    ) -> NaturePart {
+        let texture = |slot: Option<usize>| slot.map(|i| textures[i]);
+        let material = StandardMaterial {
+            base_color_texture: texture(part.textures.base_color),
+            normal_map_texture: part
+                .textures
+                .normal
+                .filter(|_| !part.mesh.tangents.is_empty())
+                .map(|i| textures[i]),
+            metallic_roughness_texture: texture(part.textures.metallic_roughness),
+            ..part.material
+        };
+        NaturePart {
+            mesh: world.add_mesh(&part.mesh),
+            fade_in: world.add_mesh(&part.fade_in),
+            fade_out: world.add_mesh(&part.fade_out),
+            fades: (0..crate::nature::FADE_STEPS)
+                .map(|step| {
+                    world.add_material(&crate::nature::fade_material(
+                        &material,
+                        crate::nature::fade_threshold(step),
+                    ))
+                })
+                .collect(),
+            material: world.add_material(&material),
+            overlay: part.overlay,
+            training_mesh: training.then(|| {
+                let vertices = part
+                    .mesh
+                    .positions
+                    .iter()
+                    .map(|p| three_d_core::Vec3::new(p.x, p.y, p.z))
+                    .collect();
+                let mesh = Mesh::new(vertices, part.mesh.indices.clone())
+                    .expect("the authored training mesh has valid triangles");
+                let cull = if part.material.double_sided {
+                    CullMode::None
+                } else {
+                    CullMode::Back
+                };
+                Box::new((mesh, cull))
+            }),
+        }
+    }
+
+    /// The closest missing entry levels in view. First draw an object's own coarsest level,
+    /// then refine it when its desired level arrives. Only a handful of new requests and one
+    /// decode are allowed per frame, even when the camera travels across the whole zone.
+    fn stream(&mut self, world: &mut World, frame: &WorldFrame, entering: bool) -> bool {
+        let arrivals = crate::bundled::arrivals();
+        let mut candidates = crate::nature::NearestLevels::default();
+        let mut near_ready = true;
+        for draw in &frame.nature {
+            let dx = draw.model[12] - frame.eye[0];
+            let dz = draw.model[14] - frame.eye[2];
+            let distance = dx * dx + dz * dz;
+            let local = frame.art_area.is_none_or(|[min, max]| {
+                draw.model[12] >= min[0]
+                    && draw.model[12] <= max[0]
+                    && draw.model[14] >= min[1]
+                    && draw.model[14] <= max[1]
+            });
+            let nearest = distance <= (mmorpg_presentation::GROUP_ENTRY_METRES as f32).powi(2);
+            if entering && (!local || !crate::world::entry_art_in_view([dx, dz], frame.forward))
+                || !entering && !nearest && !local
+            {
+                continue;
+            }
+            let Some(coarse) = crate::nature::level_count(draw.entry).checked_sub(1) else {
+                continue;
+            };
+            let level = if !entering && self.streamed.contains_key(&(draw.entry, coarse)) {
+                draw.level
+            } else {
+                coarse
+            };
+            let key = (draw.entry, level);
+            if self.streamed.contains_key(&key) {
+                continue;
+            }
+            if nearest && level == coarse {
+                near_ready = false;
+            }
+            if self.waiting.get(&key) != Some(&arrivals) {
+                candidates.consider(key, distance);
+            }
+        }
+        for key in candidates.keys() {
+            if let Some(parts) = self.decoder.level(key.0, key.1) {
+                for texture in &self.decoder.textures()[self.textures.len()..] {
+                    self.textures.push(world.add_texture(texture));
+                }
+                let training = crate::nature::is_training_part(key.0, key.1);
+                self.streamed.insert(
+                    key,
+                    parts
+                        .iter()
+                        .map(|part| Self::part(world, &self.textures, part, training))
+                        .collect(),
+                );
+                self.waiting.remove(&key);
+                break;
+            }
+            self.waiting.insert(key, arrivals);
+        }
+        near_ready
+    }
+
+    fn parts(&self, draw: &crate::world::NatureDraw) -> Option<&[NaturePart]> {
+        self.levels
             .get(draw.entry)
             .and_then(|levels| levels.get(draw.level))
-        else {
+            .or_else(|| self.streamed.get(&(draw.entry, draw.level)))
+            .map(Vec::as_slice)
+    }
+
+    /// The instances of one drawn tree or rock level: settled, or its dissolve copy.
+    fn instances(&self, draw: &crate::world::NatureDraw, out: &mut Vec<Instance>) {
+        let Some(parts) = self.parts(draw) else {
             return;
         };
         let world_from_local = Mat4::from_cols_array(&draw.model);
@@ -640,21 +760,29 @@ pub(super) struct FrameRenderer {
     effects: Effects,
     nature: NatureGpu,
     /// The ground layer textures (#525), uploaded with the first ground material.
-    ground: Option<GroundGpu>,
+    ground: GroundGpu,
     /// Imported animals' base-colour textures (#1001) by `DrawTexture::id`, uploaded once.
-    textures: HashMap<u32, TextureId>,
+    textures: FxHashMap<u32, TextureId>,
     viewport: Viewport,
-    meshes: HashMap<String, CachedMesh>,
-    materials: HashMap<MaterialKey, CachedMaterial>,
+    /// The graphics preset's shadow profile resolved for this device (render-engine #202,
+    /// #1383); `High` keeps the scene as built.
+    quality: ResolvedQuality,
+    /// Whether campfire smoke and mist are simulated (the preset's ambient particles).
+    ambient_particles: bool,
+    /// The dynamic render scale's controller and GPU timer while the player asks for it.
+    auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
+    meshes: FxHashMap<crate::world::ResourceKey, CachedMesh>,
+    materials: FxHashMap<MaterialKey, CachedMaterial>,
     /// Joint palettes by figure.
-    skins: HashMap<Arc<str>, CachedSkin>,
+    skins: FxHashMap<crate::world::DrawKey, CachedSkin>,
     /// A palette converted for upload; the allocation is kept across frames.
     palette: Vec<Mat4>,
-    batches: HashMap<usize, CachedBatch>,
+    batches: FxHashMap<usize, CachedBatch>,
     /// The drawn trees and rocks, retained in the world while drawn (#728).
-    nature_drawn: HashMap<NatureKey, RetainedNature>,
+    nature_drawn: FxHashMap<NatureKey, RetainedNature>,
     /// Scratch space for one nature draw's instances; the allocation is kept across frames.
     nature_scratch: Vec<Instance>,
+    training_drawn: Vec<(mmorpg_core::CreatureId, crate::world::NatureDraw)>,
     /// This frame's listed (not retained) instances; the allocation is kept across frames.
     instances: Vec<Instance>,
     hud_pipeline: wgpu::RenderPipeline,
@@ -731,21 +859,26 @@ impl FrameRenderer {
             multiview_mask: None,
             cache: None,
         });
+        let quality = QualityProfile::High.resolve(&renderer.capabilities());
         Self {
             renderer,
             world,
             effects: Effects::default(),
             nature: NatureGpu::default(),
-            ground: None,
-            textures: HashMap::new(),
+            ground: GroundGpu::default(),
+            textures: FxHashMap::default(),
             viewport,
-            meshes: HashMap::new(),
-            materials: HashMap::new(),
-            skins: HashMap::new(),
+            quality,
+            ambient_particles: true,
+            auto_scale: None,
+            meshes: FxHashMap::default(),
+            materials: FxHashMap::default(),
+            skins: FxHashMap::default(),
             palette: Vec::new(),
-            batches: HashMap::new(),
-            nature_drawn: HashMap::new(),
+            batches: FxHashMap::default(),
+            nature_drawn: FxHashMap::default(),
             nature_scratch: Vec::new(),
+            training_drawn: Vec::new(),
             instances: Vec::new(),
             hud_pipeline,
             hud_buffer: device.create_buffer(&wgpu::BufferDescriptor {
@@ -856,6 +989,7 @@ impl FrameRenderer {
         let _ = self.effects.sync(
             &mut self.world,
             &frame.particle_sites,
+            self.ambient_particles,
             &[],
             frame.particle_seconds,
             frame.particles_animated,
@@ -872,6 +1006,51 @@ impl FrameRenderer {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn resize(&mut self, [width, height]: [u32; 2]) {
         self.viewport.resize(&self.renderer, width, height);
+        if let Some((control, _)) = &mut self.auto_scale {
+            control.reset();
+        }
+    }
+
+    /// The graphics preset's renderer side (#1383): its shadow profile, whether ambient
+    /// particles run, and the render scale. Cheap to call every frame with the same values.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn set_quality(
+        &mut self,
+        shadows: mmorpg_presentation::quality::GraphicsQuality,
+        ambient_particles: bool,
+        scale: super::RenderScale,
+    ) {
+        let profile = QualityProfile::from_name(shadows.name()).unwrap_or_default();
+        if profile != self.quality.profile {
+            self.quality = profile.resolve(&self.renderer.capabilities());
+            for degradation in &self.quality.degradations {
+                eprintln!("graphics quality {}: {degradation}", profile.name());
+            }
+        }
+        self.ambient_particles = ambient_particles;
+        match scale {
+            super::RenderScale::Fixed(scale) => {
+                self.auto_scale = None;
+                if (self.viewport.render_scale() - scale).abs() > f32::EPSILON {
+                    self.viewport.set_render_scale(&self.renderer, scale);
+                }
+            }
+            super::RenderScale::Auto => {
+                if self.auto_scale.is_none() {
+                    // Without timestamp queries the controller is never fed and holds 100 %.
+                    let control = RenderScaleController::new(RenderScaleConfig::default());
+                    self.viewport
+                        .set_render_scale(&self.renderer, control.scale());
+                    self.auto_scale = Some((control, GpuFrameTimer::new(&self.renderer)));
+                }
+            }
+        }
+    }
+
+    /// The resolved shadow profile and the scene's current render scale.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(super) fn quality(&self) -> (&ResolvedQuality, f32) {
+        (&self.quality, self.viewport.render_scale())
     }
 
     /// The mesh handle for `draw`: uploaded once per resource and rewritten in place when the
@@ -934,7 +1113,7 @@ impl FrameRenderer {
             palette.clear();
             palette.extend(skin.palette.iter().map(Mat4::from_cols_array));
         };
-        let cached = match skins.get_mut(&*skin.figure) {
+        let cached = match skins.get_mut(&skin.figure) {
             Some(cached) => {
                 cached.used = true;
                 if std::ptr::addr_eq(cached.palette.as_ptr(), Arc::as_ptr(&skin.palette)) {
@@ -949,7 +1128,7 @@ impl FrameRenderer {
                 convert();
                 let id = world.add_skin(palette);
                 skins.insert(
-                    Arc::clone(&skin.figure),
+                    skin.figure.clone(),
                     CachedSkin {
                         id,
                         palette: Arc::downgrade(&skin.palette),
@@ -984,9 +1163,7 @@ impl FrameRenderer {
                 };
             }
             let standard = match &material.ground {
-                Some(draw) => ground
-                    .get_or_insert_with(|| GroundGpu::upload(world))
-                    .material(material, draw.ground),
+                Some(draw) => ground.material(material, draw.ground),
                 None => match &material.texture {
                     Some(texture) => {
                         let id = *textures
@@ -1020,7 +1197,10 @@ impl FrameRenderer {
             world_from_local: Mat4::from_cols_array(&draw.model.elements),
             skin: draw.skin.as_ref().map(|skin| self.skin(skin)),
             shadow: ShadowCasting {
-                sun_cascades: shadow::sun_cascades(&draw.id),
+                sun_cascades: draw
+                    .id
+                    .named()
+                    .map_or(MAX_CASCADES as u8, shadow::sun_cascades),
                 proxies,
                 ..ShadowCasting::ALL
             },
@@ -1061,12 +1241,30 @@ impl FrameRenderer {
             world,
             nature_drawn,
             nature_scratch,
+            training_drawn,
             ..
         } = self;
+        training_drawn.clear();
         if !frame.nature.is_empty() {
-            nature.upload(world, None);
+            if crate::bundled::holds_all() {
+                nature.upload(world, None);
+            } else {
+                nature.stream(world, frame, false);
+            }
         }
         for draw in &frame.nature {
+            let mut shown = *draw;
+            if !nature.complete && !nature.streamed.contains_key(&(shown.entry, shown.level)) {
+                shown.level = crate::nature::level_count(shown.entry).saturating_sub(1);
+                if shown.fade < 0. || !nature.streamed.contains_key(&(shown.entry, shown.level)) {
+                    continue;
+                }
+                shown.fade = 1.;
+            }
+            if let Some(target) = shown.training_target {
+                training_drawn.push((target, shown));
+            }
+            let draw = &shown;
             let retained = nature_drawn.entry(nature_key(draw)).or_default();
             if retained.used == retained.groups.len() {
                 nature_scratch.clear();
@@ -1092,6 +1290,27 @@ impl FrameRenderer {
         });
     }
 
+    /// The authored training-target meshes from the last submitted frame.
+    pub(super) fn training_meshes(&self) -> impl Iterator<Item = crate::picking::TrainingMesh<'_>> {
+        self.training_drawn.iter().flat_map(|(id, draw)| {
+            self.nature
+                .parts(draw)
+                .into_iter()
+                .flatten()
+                .filter_map(|part| {
+                    let (mesh, cull) = part.training_mesh.as_deref()?;
+                    Some(crate::picking::TrainingMesh {
+                        target: mmorpg_core::EntityRef::Creature(*id),
+                        mesh,
+                        model: three_d_animation::Mat4 {
+                            elements: draw.model,
+                        },
+                        cull: *cull,
+                    })
+                })
+        })
+    }
+
     /// Uploads what `frame` draws into the world without drawing it, stopping at `deadline`
     /// (#726): the nature library, the static batches, then the frame's own draws. Returns true
     /// once its resources are resident. Animation geometry and palettes refresh on the draw
@@ -1100,9 +1319,21 @@ impl FrameRenderer {
     /// live, the per-frame draws until a drawn frame no longer uses them.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn preload(&mut self, frame: &WorldFrame, deadline: web_time::Instant) -> bool {
-        if !frame.nature.is_empty() && !self.nature.upload(&mut self.world, Some(deadline)) {
+        if !frame.nature.is_empty()
+            && !(if crate::bundled::holds_all() {
+                self.nature.upload(&mut self.world, Some(deadline))
+            } else {
+                self.nature.stream(&mut self.world, frame, true)
+            })
+        {
             return false;
         }
+        let mut ground_budget = if crate::bundled::holds_all() {
+            usize::MAX
+        } else {
+            1
+        };
+        let mut ground_ready = true;
         for batch in &frame.batches {
             if self.batches.contains_key(&batch_key(batch)) {
                 continue;
@@ -1110,10 +1341,21 @@ impl FrameRenderer {
             if past(Some(deadline)) {
                 return false;
             }
+            if !batch
+                .iter()
+                .all(|draw| self.ground.ready(&mut self.world, draw, &mut ground_budget))
+            {
+                ground_ready = false;
+                continue;
+            }
             self.resolve_batch(batch);
         }
         let mut uploaded = false;
         for draw in frame.draws.iter().filter(|draw| drawn(draw)) {
+            if !self.ground.ready(&mut self.world, draw, &mut ground_budget) {
+                ground_ready = false;
+                continue;
+            }
             // Keep these handles through the loading-stage draw's eviction, without
             // repeatedly rewriting poses that will change again before world entry.
             let mesh = self
@@ -1131,7 +1373,7 @@ impl FrameRenderer {
                     true
                 });
             let skin = draw.skin.as_ref().is_none_or(|skin| {
-                self.skins.get_mut(&*skin.figure).is_some_and(|cached| {
+                self.skins.get_mut(&skin.figure).is_some_and(|cached| {
                     cached.used = true;
                     true
                 })
@@ -1146,7 +1388,7 @@ impl FrameRenderer {
             self.instance(draw);
             uploaded = true;
         }
-        true
+        ground_ready
     }
 
     /// Resolves `batch` into cached instances the first time it is seen; returns its key.
@@ -1159,11 +1401,11 @@ impl FrameRenderer {
             for draw in batch.iter().filter(|draw| drawn(draw)) {
                 debug_assert!(draw.skin.is_none(), "a batch never changes, so never poses");
                 instances.push(self.instance(draw));
-                meshes.insert(draw.resource_key.as_str());
+                meshes.insert(draw.resource_key.clone());
                 materials.insert(material_key(&draw.material));
             }
             for mesh in &meshes {
-                self.meshes.get_mut(*mesh).expect("resolved above").batches += 1;
+                self.meshes.get_mut(mesh).expect("resolved above").batches += 1;
             }
             for material in &materials {
                 self.materials
@@ -1178,7 +1420,7 @@ impl FrameRenderer {
                     instances,
                     retained: Vec::new(),
                     drawn: false,
-                    meshes: meshes.into_iter().map(str::to_owned).collect(),
+                    meshes: meshes.into_iter().collect(),
                     materials: materials.into_iter().collect(),
                 },
             );
@@ -1265,10 +1507,24 @@ impl FrameRenderer {
         #[cfg(test)]
         let resolving = web_time::Instant::now();
         self.instances.clear();
+        let mut budget = if crate::bundled::holds_all() {
+            usize::MAX
+        } else {
+            1
+        };
         for batch in &frame.batches {
-            self.push_batch(batch);
+            if self.batches.contains_key(&batch_key(batch))
+                || batch
+                    .iter()
+                    .all(|draw| self.ground.ready(&mut self.world, draw, &mut budget))
+            {
+                self.push_batch(batch);
+            }
         }
         for draw in frame.draws.iter().filter(|draw| drawn(draw)) {
+            if !self.ground.ready(&mut self.world, draw, &mut budget) {
+                continue;
+            }
             let instance = self.instance(draw);
             self.instances.push(instance);
         }
@@ -1281,6 +1537,7 @@ impl FrameRenderer {
         let particle_steps = self.effects.sync(
             &mut self.world,
             &frame.particle_sites,
+            self.ambient_particles,
             &frame.impacts,
             frame.particle_seconds,
             frame.particles_animated,
@@ -1317,6 +1574,8 @@ impl FrameRenderer {
         if frame.particles_animated {
             scene.time = frame.particle_seconds as f32;
         }
+        // The graphics preset's shadow profile only limits the scene's own options (#1383).
+        self.quality.apply(&mut scene);
         #[cfg(target_arch = "wasm32")]
         marks.push(web_time::Instant::now());
         #[cfg(test)]
@@ -1340,8 +1599,14 @@ impl FrameRenderer {
         if !hud_instances.is_empty() {
             queue.write_buffer(&self.hud_buffer, 0, bytemuck::cast_slice(&hud_instances));
         }
+        // The dynamic render scale times the frame on the GPU; the test profile's own timer
+        // takes the timestamps there instead.
         #[cfg(not(test))]
-        let timestamps = None;
+        let timestamps = self
+            .auto_scale
+            .as_mut()
+            .and_then(|(_, timer)| timer.as_mut())
+            .and_then(|timer| timer.begin(&self.viewport));
         #[cfg(test)]
         let timestamps = self
             .gpu_timer
@@ -1356,6 +1621,9 @@ impl FrameRenderer {
             target,
             timestamps,
         );
+        if let Some((_, Some(timer))) = &mut self.auto_scale {
+            timer.end(&mut encoder);
+        }
         #[cfg(target_arch = "wasm32")]
         marks.push(web_time::Instant::now());
         #[cfg(test)]
@@ -1394,6 +1662,13 @@ impl FrameRenderer {
             pass.draw(0..6, 0..u32::try_from(hud_instances.len())?);
         }
         queue.submit([encoder.finish()]);
+        if let Some((control, Some(timer))) = &mut self.auto_scale {
+            timer.submitted();
+            if let Some(gpu_ms) = timer.poll(device) {
+                self.viewport
+                    .set_render_scale(&self.renderer, control.update(gpu_ms));
+            }
+        }
         #[cfg(target_arch = "wasm32")]
         {
             marks.push(web_time::Instant::now());

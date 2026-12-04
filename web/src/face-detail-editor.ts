@@ -1,5 +1,5 @@
 import type { FaceDetail } from "./character-customization";
-import type { FaceEditorOptions } from "./world/wasm-runtime";
+import type { FaceEditorOptions } from "./world/character-picker";
 
 /** What the face detail editor reports (#1372): a live preview while a slider moves, a kept change when it settles. */
 export type FaceDetailEvents = {
@@ -22,17 +22,23 @@ const srgb = (c: number) => Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055
  * The Appearance section's face detail (#1372): the body's authored presets, its skin tone, iris and age, each face
  * control as a slider in its group, and the complexion marks, all from the shared editor metadata the body's published
  * descriptor offers (`units::face::editor_options`). A capability the body lacks is not shown, so no control is inert.
+ * Each part goes to its creator group (#1374, the shared `creator::layout`): the presets and face, jaw and chin controls to
+ * the Face group, the iris, brow and eye controls to Eyes & brows, the nose and mouth controls to Nose & mouth, and the
+ * skin tone, age and complexion marks to Skin & complexion.
  */
 export class FaceDetailEditor {
-  readonly #root: HTMLElement;
+  readonly #slots: Readonly<Record<string, HTMLElement>>;
+  readonly #groupOf: (controlGroup: string) => string;
   readonly #events: FaceDetailEvents;
   #options: FaceEditorOptions | null | undefined;
   #detail: FaceDetail = {};
   #sliders = new Map<string, HTMLInputElement>();
   #buttons: { kind: "iris" | "age"; id: string; button: HTMLButtonElement }[] = [];
 
-  constructor(root: HTMLElement, events: FaceDetailEvents) {
-    this.#root = root;
+  /** `slots` holds each creator group's container by group id; `groupOf` names the group of a descriptor control group. */
+  constructor(slots: Readonly<Record<string, HTMLElement>>, groupOf: (controlGroup: string) => string, events: FaceDetailEvents) {
+    this.#slots = slots;
+    this.#groupOf = groupOf;
     this.#events = events;
   }
 
@@ -86,10 +92,11 @@ export class FaceDetailEditor {
       const status = document.createElement("p");
       status.className = "face-status";
       status.textContent = "This body offers no face detail; the authored face is shown.";
-      this.#root.replaceChildren(status);
+      this.#fill({ face: [status] });
       return;
     }
-    const parts: HTMLElement[] = [];
+    const parts: Record<string, HTMLElement[]> = {};
+    const add = (group: string, ...elements: HTMLElement[]) => { (parts[group] ??= []).push(...elements); };
     if (options.presets.length > 0) {
       const presets = row("face-presets");
       for (const preset of options.presets) {
@@ -99,14 +106,14 @@ export class FaceDetailEditor {
         }));
       }
       presets.append(button("Reset", "hair-option", () => this.#events.commit({}, "Authored face", {})));
-      parts.push(presets);
+      add("face", presets);
     }
     if (options.skinTone) {
       const stops = options.skinTone.stops.map(({ factor }) => `rgb(${SKIN.map((c, i) => srgb(c * (factor[i] ?? 1))).join(", ")})`);
       const tone = this.#slider("tone", "Skin tone", 0, 1, 0.01);
       tone.input.style.setProperty("--tone-track", `linear-gradient(to right, ${stops.join(", ")})`);
       tone.input.classList.add("face-tone");
-      parts.push(tone.label);
+      add("skin", tone.label);
     }
     for (const [kind, list, label] of [["iris", options.irises, "Eyes"], ["age", options.ages, "Age"]] as const) {
       if (list.length === 0) { continue; }
@@ -120,27 +127,36 @@ export class FaceDetailEditor {
         this.#buttons.push({ kind, id: option.id, button: choice });
         choices.append(choice);
       }
-      parts.push(heading(label), choices);
+      add(kind === "iris" ? "eyes" : "skin", heading(label), choices);
     }
     for (const [group, title] of GROUPS) {
       const controls = options.controls.filter((control) => (control.group ?? "face") === group);
       if (controls.length === 0) { continue; }
       const details = document.createElement("details");
       details.className = "face-group";
+      details.open = true;
       const summary = document.createElement("summary");
       summary.textContent = title;
       details.append(summary, ...controls.map((control) => this.#slider(`control:${control.id}`, control.label, 0, 1, 0.01).label));
-      parts.push(details);
+      add(this.#groupOf(group), details);
     }
     if (options.marks.length > 0) {
       const details = document.createElement("details");
       details.className = "face-group";
+      details.open = true;
       const summary = document.createElement("summary");
       summary.textContent = "Complexion";
       details.append(summary, ...options.marks.map((mark) => this.#slider(`mark:${mark.id}`, mark.label, 0, 1, 0.05).label));
-      parts.push(details);
+      add("skin", details);
     }
-    this.#root.replaceChildren(...parts);
+    this.#fill(parts);
+  }
+
+  /** Gives every slot its parts, emptying the others. */
+  #fill(parts: Readonly<Record<string, HTMLElement[]>>): void {
+    for (const [group, slot] of Object.entries(this.#slots)) {
+      slot.replaceChildren(...(parts[group] ?? []));
+    }
   }
 
   /** A labelled range input for slider `key`: previews while dragged, commits once let go. */

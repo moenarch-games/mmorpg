@@ -82,7 +82,7 @@ pub struct LayoutRun {
     pub layout_bytes: usize,
     /// The most allocations the adapter's own steps made in one measured frame.
     pub warm_frame_allocations: usize,
-    /// Strings sent during the measured frames (breathing torsos' new keys among them).
+    /// Strings sent during the measured frames.
     pub strings_sent: usize,
 }
 
@@ -130,6 +130,7 @@ pub fn crowd(characters: usize, frames: usize) -> LayoutRun {
             r#"[["Idle_Loop", 2], ["Walk_Loop", 1], ["Jog_Fwd_Loop", 1]]"#,
         )
         .expect("the Ranger clips");
+    units.model_ready("Wolf", "[]").expect("the wolf clips");
     let mut run = LayoutRun::default();
     let mut input = Vec::new();
     let mut held = BTreeSet::new();

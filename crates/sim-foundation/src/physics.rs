@@ -215,6 +215,13 @@ pub struct RigidBody {
     mesh: Option<std::sync::Arc<crate::StaticMesh>>,
 }
 
+/// An exact body position rounded to whole units, as [`RigidBody::position`] gives it: for a
+/// position read from a canonical record instead of a live body (#1449).
+#[must_use]
+pub fn round_units(position: [f32; 3]) -> Vec3i {
+    round(position)
+}
+
 fn round(value: [f32; 3]) -> Vec3i {
     // Positions stay within the content range, far inside `i32`.
     #[allow(clippy::cast_possible_truncation)]
@@ -980,6 +987,16 @@ impl World {
     /// Lays the authored ground as a heightfield identified as `id` (#159).
     pub fn set_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
         dispatch!(self, &mut self.worlds, world => world.set_terrain(id, terrain));
+    }
+
+    /// One short-lived query window of authored terrain. Its preparation never evicts
+    /// the shared zone heightfield from the backend's retained terrain cache.
+    pub fn set_query_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
+        match &mut self.worlds {
+            Worlds::Engine(world) => world.set_query_terrain(id, terrain),
+            #[cfg(feature = "physics-ab")]
+            Worlds::Rapier(world) => world.set_terrain(id, terrain),
+        }
     }
 
     /// The height (units) of the authored ground straight below or above `(x, z)`, if any.

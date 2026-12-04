@@ -962,7 +962,7 @@
     {"id":"prop-42040-fence-1","asset":"settlement.props.fence","position":[-49725,-1451,78000],"yaw":0,"scale":[750,1000,1000],"collider":42040},
     {"id":"prop-7100-lantern-post","asset":"settlement.props.lantern-post","position":[-1800,0,1000],"yaw":16384,"scale":[1000,1000,1000],"fallbackCollider":7100},
     {"id":"prop-7101-lantern-post","asset":"settlement.props.lantern-post","position":[1800,0,1000],"yaw":16384,"scale":[1000,1000,1000],"fallbackCollider":7101},
-    {"id":"prop-7102-lantern-post","asset":"settlement.props.lantern-post","position":[-1800,-19,3000],"yaw":16384,"scale":[1000,1000,1000],"fallbackCollider":7102},
+    {"id":"prop-7102-lantern-post","asset":"settlement.props.lantern-post","position":[-1800,0,1630],"yaw":16384,"scale":[1000,1000,1000],"fallbackCollider":7102},
     {"id":"prop-7103-lantern-post","asset":"settlement.props.lantern-post","position":[1800,0,3000],"yaw":16384,"scale":[1000,1000,1000],"fallbackCollider":7103}
   ]
 }

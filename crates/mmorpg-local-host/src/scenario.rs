@@ -496,6 +496,7 @@ impl Scenario {
             use mmorpg_core::greyhaven_vale::quests::{SCOUT_THE_LAKE, THE_SUNKEN_SHRINE};
             // The chain through *Scout the Lake* turned in; the shrine quest accepted.
             record.quests = mmorpg_core::QuestLog {
+                taught: Default::default(),
                 entries: vec![mmorpg_core::QuestEntry {
                     quest: THE_SUNKEN_SHRINE,
                     progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
@@ -509,6 +510,7 @@ impl Scenario {
         if matches!(self, Self::RedbrandDepths | Self::RedbrandThorn) {
             use mmorpg_core::greyhaven_vale::quests::GARRICK_REDBRAND_QUEST;
             record.quests = mmorpg_core::QuestLog {
+                taught: Default::default(),
                 entries: Vec::new(),
                 completed: (1..=GARRICK_REDBRAND_QUEST.get())
                     .map(mmorpg_core::QuestId::new)
@@ -522,6 +524,7 @@ impl Scenario {
             };
             // The Garrick chain through *Return to Greyhaven* turned in; quest 11 accepted.
             record.quests = mmorpg_core::QuestLog {
+                taught: Default::default(),
                 entries: vec![mmorpg_core::QuestEntry {
                     quest: DEEPER_INTO_THE_HOLLOW,
                     progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
@@ -536,6 +539,7 @@ impl Scenario {
             use mmorpg_core::greyhaven_vale::quests::{THE_WOLFRUN_CART, WORD_FROM_THE_DOWNS};
             // *The Wolfrun Cart* turned in; the errand to Barrowdown accepted.
             record.quests = mmorpg_core::QuestLog {
+                taught: Default::default(),
                 entries: vec![mmorpg_core::QuestEntry {
                     quest: WORD_FROM_THE_DOWNS,
                     progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
@@ -544,6 +548,8 @@ impl Scenario {
                 outcomes: Default::default(),
             };
         }
+        record.quests.taught =
+            mmorpg_core::apprenticeship::previously_taught(self.class().class, self.level());
         if self.class().class == PlayerClass::Warden && self.level() >= 6 {
             // Full rage, so every Warden ability can be tried at once (#582).
             record.resource = PlayerClass::Warden.resource().max(self.level());

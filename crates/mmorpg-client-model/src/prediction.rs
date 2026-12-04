@@ -1,5 +1,5 @@
-//! Predicted own movement, reconciled against `acknowledged_sequence` (#680, Atlas 5.9.i680):
-//! the second arena netcode option, chosen per client.
+//! Predicted own movement for hosted play, reconciled against `acknowledged_sequence`
+//! (#1508, Atlas 5.9.i680-4).
 //!
 //! The client moves its own body at once with [`mmorpg_core::MovementPredictor`] (the zone's
 //! own movement rules and physics) and keeps every command it sent until the zone
@@ -18,6 +18,40 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use mmorpg_core::{MovementPredictor, ZoneCommand, ZoneContent, ZoneError, ZoneId, ZoneSnapshot};
+
+use crate::interpolation::Pose;
+use crate::solo_combat::{CombatOverlay, PresentedCombatEvents, SoloCombat, SoloCombatWork};
+
+/// The local viewer's presented movement, in the same units as a projected entity.
+#[derive(Clone, Copy, Debug)]
+pub struct OwnBodyPose {
+    pub pose: Pose,
+    pub velocity: [i8; 3],
+}
+
+impl OwnBodyPose {
+    #[must_use]
+    pub fn new(pose: Pose, velocity: [f64; 3]) -> Self {
+        #[allow(clippy::cast_possible_truncation)]
+        let velocity = velocity.map(|axis| axis.round() as i8);
+        Self { pose, velocity }
+    }
+
+    /// The browser's optional own-body override uses seven scalar components.
+    #[must_use]
+    pub fn from_components(body: &[f64]) -> Option<Self> {
+        let &[x, y, z, facing, vx, vy, vz] = body else {
+            return None;
+        };
+        Some(Self::new(
+            Pose {
+                position: [x, y, z],
+                facing,
+            },
+            [vx, vy, vz],
+        ))
+    }
+}
 
 /// The most ticks one reconciliation replays; a longer gap restarts from the zone's answer.
 pub const MAX_REPLAY_TICKS: u64 = 120;
@@ -43,6 +77,7 @@ pub struct PredictedMovement {
     offset: i64,
     /// Local ticks run.
     local: u64,
+    combat: Option<SoloCombat>,
 }
 
 const fn is_movement(command: ZoneCommand) -> bool {
@@ -65,11 +100,12 @@ impl PredictedMovement {
             acknowledged: 0,
             offset: 0,
             local: 0,
+            combat: None,
         })
     }
 
-    /// The client sent `command` under `sequence`: movement moves the prediction from the
-    /// next tick on.
+    /// The client submitted `command` under `sequence`: movement moves the prediction from the
+    /// next tick on. A queued held intent can be replaced under the same sequence before delivery.
     ///
     /// # Errors
     /// Fails for malformed movement.
@@ -78,11 +114,21 @@ impl PredictedMovement {
         if let Some(movement) = movement {
             self.predictor.apply(movement)?;
         }
+        if self
+            .sent
+            .back()
+            .is_some_and(|sent| sent.sequence == sequence)
+        {
+            self.sent.pop_back();
+        }
         self.sent.push_back(Sent {
             sequence,
             after: self.local,
             movement,
         });
+        if let Some(combat) = &mut self.combat {
+            combat.sent(sequence, command, self.local, &self.predictor);
+        }
         Ok(())
     }
 
@@ -92,7 +138,11 @@ impl PredictedMovement {
     /// Fails when the private zone does.
     pub fn step(&mut self) -> Result<(), ZoneError> {
         self.local += 1;
-        self.predictor.step()
+        self.predictor.step()?;
+        if let Some(combat) = &mut self.combat {
+            combat.step(self.local, &self.predictor);
+        }
+        Ok(())
     }
 
     /// A projection at zone tick `tick` acknowledged commands up to `acknowledged`; call it
@@ -120,7 +170,7 @@ impl PredictedMovement {
     }
 
     /// Restarts the prediction from the zone's own body at zone tick `tick` (centre in
-    /// units, velocity in whole units per tick, facing) and replays the movement sent since.
+    /// units, velocity in whole units per tick, facing) and returns the number of replayed ticks.
     ///
     /// # Errors
     /// Fails when the private zone does.
@@ -130,7 +180,7 @@ impl PredictedMovement {
         centre: [i32; 3],
         velocity: [i32; 3],
         facing: u16,
-    ) -> Result<(), ZoneError> {
+    ) -> Result<u64, ZoneError> {
         self.predictor.reset(tick, centre, velocity, facing)?;
         self.predictor.stop();
         for command in self.held.into_iter().flatten() {
@@ -161,7 +211,7 @@ impl PredictedMovement {
         for (_, command) in pending {
             self.predictor.apply(command)?;
         }
-        Ok(())
+        Ok(ticks)
     }
 
     /// [`Self::acknowledge`] and [`Self::reconcile`] with `snapshot`, the newest projection,
@@ -182,6 +232,41 @@ impl PredictedMovement {
             own.velocity.map(i32::from),
             own.facing,
         )
+        .map(|_| ())
+    }
+
+    /// Enables solo combat for a content-verified ordinary hosted session.
+    pub fn enable_solo_combat(&mut self, content: &ZoneContent) {
+        if content.player_combat_policy() == mmorpg_core::PlayerCombatPolicy::Safe
+            && content.hit_rewind().is_none()
+        {
+            self.combat = Some(SoloCombat::default());
+        }
+    }
+
+    /// Feeds each delivered projection to combat at most once.
+    pub fn observe_combat(&mut self, snapshot: &ZoneSnapshot) -> PresentedCombatEvents {
+        self.combat
+            .as_mut()
+            .map_or_else(PresentedCombatEvents::default, |combat| {
+                combat.observe(snapshot, self.local)
+            })
+    }
+
+    /// Current visual-only overrides from one tentative strike.
+    #[must_use]
+    pub fn combat_overlay(&self) -> CombatOverlay {
+        self.combat
+            .as_ref()
+            .map_or_else(CombatOverlay::default, |combat| combat.overlay(self.local))
+    }
+
+    /// Work from the same observation and contact path both clients drive.
+    #[must_use]
+    pub fn solo_combat_work(&self) -> SoloCombatWork {
+        self.combat
+            .as_ref()
+            .map_or_else(SoloCombatWork::default, |combat| combat.work)
     }
 
     /// The predicted centre in exact units, and the facing.

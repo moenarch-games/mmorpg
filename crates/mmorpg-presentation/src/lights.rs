@@ -53,6 +53,26 @@ pub const LAMP: PointLight = PointLight {
     flicker: None,
 };
 
+/// Amber light pools by the Outpost's inhabited lanes. A shorter falloff leaves
+/// dark gaps between posts and gives the forest approach its own silhouette.
+const OUTPOST_LAMP: PointLight = PointLight {
+    color: 0xffbd69,
+    lumens: 1120.,
+    range: 10.,
+    ..LAMP
+};
+
+fn lamp(position: [f64; 3], scenery: &Scenery) -> PointLight {
+    let [x, _, z] = position;
+    let design = if scenery.greyhaven() && (-34. ..=32.).contains(&x) && (-10. ..=52.).contains(&z)
+    {
+        OUTPOST_LAMP
+    } else {
+        LAMP
+    };
+    PointLight { position, ..design }
+}
+
 /// The settlement lantern post's lamp above its base, metres.
 const LANTERN_LAMP: [f64; 3] = [0., 2.75, 0.];
 
@@ -76,14 +96,11 @@ pub fn point_lights(scene: &StaticScene, scenery: &Scenery) -> Vec<PointLight> {
     });
     let lamps = props::lamp_lights(scenery, scene.terrain.grid())
         .into_iter()
-        .map(|position| PointLight { position, ..LAMP });
+        .map(|position| lamp(position, scenery));
     let lanterns = settlement_props::frames(scenery)
         .into_iter()
         .filter(|(entry, _)| *entry == "settlement.props.lantern-post")
-        .map(|(_, frame)| PointLight {
-            position: point(frame, LANTERN_LAMP),
-            ..LAMP
-        });
+        .map(|(_, frame)| lamp(point(frame, LANTERN_LAMP), scenery));
     // The forge's hearth and the spit's fire (#891): ember glow, a warm flickering light.
     let embers = settlement_props::frames(scenery)
         .into_iter()

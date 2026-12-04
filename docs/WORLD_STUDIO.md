@@ -33,6 +33,54 @@ photographs the zone into `artifacts/studio/world/tiles`.
 
 Set `WORLD_STUDIO_AGENT` to run a different executable with the same arguments.
 
+## Review a Delving Track site
+
+Open **Site review** in World Studio. This bounded offline pilot uses Delving Heights' adopted
+terrain refinement (Atlas 5.1.i1395), the live geography fixture, its named area, Delving Track's
+sampled profile, gameplay sites, and the layer and hand-placement protections. Fetch the
+settlement bundle with `scripts/fetch-bundles.sh` before reviewing a layout. The authoring
+command uses `uv` with the geography fixture's NumPy and Pillow dependencies.
+
+1. Choose a **trail rest** or **trail lookout**, a walking-distance target, maximum approach
+   grade and allowable pad relief. Bake a candidate. Its seed defaults to the adopted terrain's
+   erosion-layer seed. An optional centimetre X,Z pin keeps a site fixed across edits.
+2. Compare the parent and candidate maps. The 4 m terrain lattice supplies level changes along
+   straight, 16–64 m approaches from the existing track. A whole corridor and 16 m square pad
+   must fit inside the named area. Unclaimed pad samples and the approach's road/bank exemption
+   preserve existing placements, water and banks, gameplay sites and other protected land.
+   Candidates are ranked by travel-target error, accumulated rise/fall and relief. A lookout
+   also values elevation. The seed picks among the five best feasible approaches. Expand the
+   rejected alternatives for reasons and example coordinates. Infeasible requirements produce
+   a conflict for the author to revise.
+3. Reject, edit and bake again, reroll the current layer, or **Approve and lock** the exact
+   candidate. **Local layout** requires a current locked site. It reserves the accepted path
+   and pad on existing ground, then places a bench alongside the approach with a fingerpost
+   (rest) or lantern (lookout) opposite. Set the bench side or let the seed choose.
+   Both transforms use world centimetres and quarter turns. The exact scene comes from the
+   fetched settlement kit, and the triangles come from the zone's generated solid parts for
+   that asset with the same placement transform. The plan view draws those placed triangles.
+4. Refresh inputs to compare current geography and kit identities. Editing a locked layer
+   produces a separate draft. Replacing the lock requires an explicit decision, after which
+   dependent candidates are marked stale and remain inspectable. Rejections leave existing
+   locks intact. Old revisions, diffs, previews and decisions survive a restart under
+   `artifacts/studio/sites`. A stale browser version cannot approve a newer candidate.
+
+After building World Studio and its frontend, the focused editor check runs the real sequence
+in Chromium with a disposable review directory:
+
+```sh
+uv run --with playwright scripts/smoke-site-review.py
+```
+
+It bakes both stages twice, compares source and parent hashes, checks the placed mesh vertices
+and triangles, rejects a site draft, and retains a stale locked layout after changing its site.
+
+The local lock authorizes only the next **offline authoring** stage. The pilot has no placement
+import or game runtime consumer. The gradewise route assessment is an authoring estimate.
+The zone's existing `tests/world/delving_heights.rs` exercises the established Delving Track
+crossing and hillside; it does not walk a proposed spur. Historical settlement phases remain
+downstream (Atlas 5.1.i1398-2). Terrain candidate review and adoption retain their existing owners.
+
 ## Finding clear ground
 
 To place an animal, prop or spawn, ask `mmorpg-scenery`'s `clear-spot` example for the nearest
@@ -53,6 +101,10 @@ ground height and its distance from water within 900 units. It exits with status
 spot is clear.
 
 ## Boundaries
+
+Generated terrain candidates are reviewed in [Production Studio](TERRAIN_REVIEW.md), using
+the existing candidate maps and game-owned checks. World Studio handles capture, paint import,
+agent reconciliation and the local site/layout pilot over adopted terrain.
 
 The studio is development tooling: no game crate links it and it links none
 (`mmorpg-game-server/tests/dependency_boundary.rs` checks the resolved graph). It does run game

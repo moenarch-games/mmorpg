@@ -144,6 +144,7 @@ pub(crate) struct PlayerState {
     pub(crate) swing_timer: u16,
     /// Ticks the player stays in combat after dealing or taking an attack.
     pub(crate) combat_timer: u16,
+    pub(crate) environmental_damage_until: u64,
     /// The owner's explicit draw/sheathe choice; not the threat timer (#802).
     pub(crate) weapon_drawn: bool,
     /// Ticks spent out of combat, driving regeneration.
@@ -157,6 +158,7 @@ pub(crate) struct PlayerState {
     /// Events of the current tick.
     pub(crate) events: Vec<ZoneEvent>,
     /// The one-time class choice; `None` keeps the class-agnostic baseline.
+    pub(crate) training: Option<Box<crate::training::Session>>,
     pub(crate) class: Option<crate::ClassChoice>,
     /// The class resource and its regeneration timers (zero without a class).
     pub(crate) resource: crate::class::ResourceClock,
@@ -260,12 +262,14 @@ impl PlayerState {
             swing_timer: 0,
             melee: crate::MeleeState::default(),
             combat_timer: 0,
+            environmental_damage_until: 0,
             weapon_drawn: false,
             calm_ticks: 0,
             intents: Vec::new(),
             intents_dropped: false,
             last_observed: 0,
             events: Vec::new(),
+            training: None,
             class: None,
             resource: crate::class::ResourceClock::default(),
             global_cooldown: 0,
@@ -401,6 +405,9 @@ pub struct ZoneSimulation {
         crate::revisioned::Revisioned<BTreeMap<crate::DoorId, crate::door::DoorState>>,
     /// Flying and stuck projectiles by ID (#286).
     pub(crate) projectiles: BTreeMap<u32, crate::Projectile>,
+    /// Only a client-owned range sets this. Runtime setup, never canonical.
+    pub(crate) practice_only: bool,
+    pub(crate) resolving_ability: Option<(EntityRef, crate::AbilityId)>,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
@@ -430,6 +437,8 @@ pub struct ZoneSimulation {
     pub(crate) minions: crate::revisioned::Revisioned<BTreeMap<crate::MinionId, crate::Minion>>,
     /// The threatened-player set shared by recipient projections (#1006); derived, never canonical.
     pub(crate) threat_cache: crate::threat_cache::ThreatCache,
+    /// Recipient claim queries share these derived combat edges (#1513).
+    pub(crate) encounter_index: crate::encounter::EncounterIndex,
     /// The zone-wide projection views of the current tick (#1056); derived, never canonical.
     pub(crate) zone_view_cache: crate::zone_views::ZoneViewCache,
     pub(crate) next_minion: u32,
@@ -473,6 +482,11 @@ pub struct ZoneSimulation {
     pub(crate) rewind_history: crate::rewind::RewindHistory,
     /// When each ore vein is full again and which corpses were skinned (#917); canonical.
     pub(crate) gathering: crate::revisioned::Revisioned<crate::GatheringState>,
+}
+
+/// [`ZoneSimulation::rng_seed`] of a zone with `content` and `world_seed`.
+pub(crate) fn rng_seed(content: &ZoneContent, world_seed: u64) -> u64 {
+    content.rng_seed() ^ world_seed
 }
 
 impl ZoneSimulation {
@@ -530,42 +544,17 @@ impl ZoneSimulation {
         content: Arc<ZoneContent>,
         world_seed: u64,
     ) -> Result<Self, ZoneError> {
+        Self::without_creatures_in(zone_id, content, world_seed, false)
+    }
+
+    pub(crate) fn without_creatures_in(
+        zone_id: ZoneId,
+        content: Arc<ZoneContent>,
+        world_seed: u64,
+        practice_only: bool,
+    ) -> Result<Self, ZoneError> {
         let definition = content.definition();
-        let gravity = definition.gravity();
-        let mut world = World::new(Vec3i::new(gravity[0], gravity[1], gravity[2]));
-        let spawn = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
-        for collider in definition.colliders() {
-            if let Some(mesh) = definition
-                .static_meshes()
-                .iter()
-                .find(|mesh| mesh.id == collider.id)
-            {
-                world
-                    .add_body(RigidBody::static_mesh(mesh).map_err(physics_error)?)
-                    .map_err(physics_error)?;
-                continue;
-            }
-            // The flat ground the spawn grid stands on is a floor half-space at y = 0 (#271).
-            if is_ground(collider, spawn) {
-                let id = crate::physics::BodyId(u64::from(collider.id));
-                world
-                    .add_body(RigidBody::floor(id, 0))
-                    .map_err(physics_error)?;
-                // Authored hills rise from the flat ground under the same identity (#159).
-                if let Some(terrain) = definition.terrain() {
-                    world.set_terrain(id, terrain.clone());
-                }
-                continue;
-            }
-            let id = crate::physics::BodyId(u64::from(collider.id));
-            let (position, half) = (vector(collider.position), vector(collider.half_extents));
-            // A rock (#49) collides as its authored convex proxy inside its box.
-            let body = match content.rock(collider.id) {
-                Some(shape) => RigidBody::rock(id, position, half, shape),
-                None => RigidBody::fixed(id, position, half),
-            };
-            world.add_body(body).map_err(physics_error)?;
-        }
+        let mut world = authored_collision(&content)?;
         for body in world_limit_bodies() {
             world.add_body(body).map_err(physics_error)?;
         }
@@ -608,7 +597,7 @@ impl ZoneSimulation {
         // Each further raid site keeps its own state (#1019).
         let site_raids = vec![crate::RaidState::default(); content.raids().len().saturating_sub(1)];
         let mut interest = InterestIndex::default();
-        for npc in content.npcs() {
+        for npc in content.npcs().iter().filter(|_| !practice_only) {
             let entity = EntityRef::Npc(npc.id);
             world
                 .add_body(RigidBody::fixed(
@@ -626,7 +615,9 @@ impl ZoneSimulation {
         }
         // The debris, prop and boulder response worlds hold the static world from the start, so
         // the first break does not build them (#666); later static changes sync incrementally.
-        world.prepare_response_lanes().map_err(physics_error)?;
+        if !practice_only {
+            world.prepare_response_lanes().map_err(physics_error)?;
+        }
         Ok(Self {
             zone_id,
             tick: 0,
@@ -645,6 +636,8 @@ impl ZoneSimulation {
             creature_scratch: crate::creature_store::CreatureScratch::default(),
             doors: crate::revisioned::Revisioned::default(),
             projectiles: BTreeMap::new(),
+            practice_only,
+            resolving_ability: None,
             next_projectile: 1,
             forced: BTreeMap::new(),
             debris: BTreeMap::new(),
@@ -658,6 +651,7 @@ impl ZoneSimulation {
             resolving_late: 0,
             minions: crate::revisioned::Revisioned::default(),
             threat_cache: crate::threat_cache::ThreatCache::default(),
+            encounter_index: Default::default(),
             zone_view_cache: crate::zone_views::ZoneViewCache::default(),
             next_minion: 1,
             raid: crate::RaidState::default(),
@@ -697,7 +691,7 @@ impl ZoneSimulation {
     /// The seed every runtime draw derives from (#1111): the content's declared seed mixed
     /// with the world seed. Never projected.
     pub(crate) fn rng_seed(&self) -> u64 {
-        self.content.rng_seed() ^ self.world_seed
+        rng_seed(&self.content, self.world_seed)
     }
 
     #[must_use]
@@ -787,6 +781,7 @@ impl ZoneSimulation {
         if self.players.contains_key(&player_id) && self.release_load(player_id).is_err() {
             self.loads.remove(&player_id);
         }
+        self.end_training(player_id);
         if self.players.remove(&player_id).is_none() {
             return false;
         }
@@ -817,6 +812,7 @@ impl ZoneSimulation {
                 crate::creature::forget_departed(&mut creature.threat, &mut creature.cast, entity);
                 crate::creature::release_departed_loot(
                     &mut creature.tapped_by,
+                    &mut creature.claimed_at,
                     &mut creature.loot_party,
                     &mut creature.loot,
                     player_id,
@@ -907,6 +903,7 @@ impl ZoneSimulation {
         // Validate completely before mutating: a malformed command changes nothing.
         let alive = player.is_alive();
         let intent = match command {
+            ZoneCommand::Training(control) => Some(PlayerIntent::Training(control)),
             ZoneCommand::Move {
                 forward,
                 strafe,
@@ -1141,13 +1138,7 @@ impl ZoneSimulation {
         self.discover_waystones();
         self.discover_areas()?;
         self.open_caches()?;
-        self.advance_casts(now)?;
-        // Timed swings clash, parry and sweep before projectiles fly (#679).
-        self.advance_swings(now)?;
-        self.clash_projectiles();
-        self.advance_projectiles(now)?;
-        self.advance_auras(now)?;
-        self.resolve_combat(now)?;
+        self.advance_player_combat(now)?;
         self.advance_traps(now)?;
         self.advance_sitting();
         self.update_timers(now)?;
@@ -1195,12 +1186,24 @@ impl ZoneSimulation {
         Ok(())
     }
 
+    /// Combat tick shared by the authoritative simulation and the practice range.
+    pub(crate) fn advance_player_combat(&mut self, now: u64) -> Result<(), ZoneError> {
+        self.advance_casts(now)?;
+        // Timed swings clash, parry and sweep before projectiles fly (#679).
+        self.advance_swings(now)?;
+        self.clash_projectiles();
+        self.advance_projectiles(now)?;
+        self.advance_auras(now)?;
+        self.resolve_combat(now)?;
+        Ok(())
+    }
+
     /// Step 3: horizontal controller velocity from intent, vertical velocity
     /// from physics or a grounded jump. Stunned players stand still, roots
     /// and snares scale the controller velocity, and a non-zero movement
     /// intent or a jump interrupts a cast or channel (the action graph's
     /// `MovementCancelsCast`).
-    fn drive_players(&mut self) -> Result<(), ZoneError> {
+    pub(crate) fn drive_players(&mut self) -> Result<(), ZoneError> {
         for player_id in self.moves_cancelling_casts() {
             self.interrupt_cast(EntityRef::Player(player_id), None, None);
         }
@@ -1457,7 +1460,7 @@ impl ZoneSimulation {
 
     /// Step 5: re-reads every body's position and moves index memberships
     /// only when a cell changes. Corpses, NPCs and standing props (#288) do not move.
-    fn update_interest(&mut self) -> Result<(), ZoneError> {
+    pub(crate) fn update_interest(&mut self) -> Result<(), ZoneError> {
         let content = &self.content;
         let creatures = &self.creatures;
         // An awake creature's body holds its decision bit (#1086); the asleep ones are
@@ -1758,6 +1761,50 @@ pub(crate) fn physics_error(error: crate::physics::PhysicsError) -> ZoneError {
     ZoneError::new(error.to_string())
 }
 
+fn authored_collision(content: &ZoneContent) -> Result<World, ZoneError> {
+    let definition = content.definition();
+    let mut world = World::new(vector(definition.gravity()));
+    let spawn = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
+    for collider in definition.colliders() {
+        let meshes = definition.static_meshes();
+        let body = if meshes
+            .binary_search_by_key(&collider.id, |mesh| mesh.id)
+            .is_err()
+            && is_ground(collider, spawn)
+        {
+            let id = crate::physics::BodyId(u64::from(collider.id));
+            world
+                .add_body(RigidBody::floor(id, 0))
+                .map_err(physics_error)?;
+            if let Some(terrain) = definition.terrain() {
+                world.set_terrain(id, terrain.clone());
+            }
+            continue;
+        } else {
+            authored_collider(content, collider)?
+        };
+        world.add_body(body).map_err(physics_error)?;
+    }
+    Ok(world)
+}
+
+/// A fixed authored body in the same shape used by the zone.
+pub fn authored_collider(
+    content: &ZoneContent,
+    collider: &crate::StaticCollider,
+) -> Result<RigidBody, ZoneError> {
+    let meshes = content.definition().static_meshes();
+    if let Ok(index) = meshes.binary_search_by_key(&collider.id, |mesh| mesh.id) {
+        return RigidBody::static_mesh(&meshes[index]).map_err(physics_error);
+    }
+    let id = crate::physics::BodyId(u64::from(collider.id));
+    let (position, half) = (vector(collider.position), vector(collider.half_extents));
+    Ok(match content.rock(collider.id) {
+        Some(shape) => RigidBody::rock(id, position, half, shape),
+        None => RigidBody::fixed(id, position, half),
+    })
+}
+
 /// Whether `collider` is the flat ground the spawn grid stands on (feet at `spawn`): its top at
 /// y = 0 under the spawn. It becomes the floor half-space, and the terrain shares its ID.
 fn is_ground(collider: &crate::StaticCollider, spawn: [i32; 3]) -> bool {
@@ -1766,16 +1813,22 @@ fn is_ground(collider: &crate::StaticCollider, spawn: [i32; 3]) -> bool {
     y + hy == 0 && (x - spawn[0]).abs() <= hx && (z - spawn[2]).abs() <= hz
 }
 
-impl ZoneSimulation {
-    /// The ground's body (#57): the floor half-space and the terrain rising from it.
-    pub(crate) fn ground_body(&self) -> Option<crate::physics::BodyId> {
-        let definition = self.content.definition();
-        let spawn = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
-        definition
-            .colliders()
+impl ZoneDefinition {
+    /// The floor under the spawn grid, which also identifies the authored heightfield.
+    #[must_use]
+    pub fn authored_floor(&self) -> Option<crate::physics::BodyId> {
+        let spawn = self.spawn_grid().feet(0).unwrap_or([0; 3]);
+        self.colliders()
             .iter()
             .find(|collider| is_ground(collider, spawn))
             .map(|collider| crate::physics::BodyId(u64::from(collider.id)))
+    }
+}
+
+impl ZoneSimulation {
+    /// The ground's body (#57): the floor half-space and the terrain rising from it.
+    pub(crate) fn ground_body(&self) -> Option<crate::physics::BodyId> {
+        self.content.definition().authored_floor()
     }
 }
 

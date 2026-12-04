@@ -312,7 +312,7 @@ impl Swing {
     /// The slice of the arc active tick `tick` sweeps. Slices are contiguous and together are
     /// the whole arc; the blade travels toward the aimed side, a centre strike right to left.
     #[allow(clippy::cast_possible_truncation)]
-    fn slice(&self, tick: u16) -> Sweep {
+    pub(crate) fn slice(&self, tick: u16) -> Sweep {
         let whole = self.whole();
         let total = 2 * u32::from(STRIKE_ARC_HALF_WIDTH);
         let active = u32::from(self.active.max(1));
@@ -427,7 +427,11 @@ impl ZoneSimulation {
                     if clashed.contains(&first) {
                         break;
                     }
-                    if clashed.contains(&second) || !self.players_are_hostile(first, second) {
+                    if clashed.contains(&second)
+                        || self.practising(first)
+                        || self.practising(second)
+                        || !self.players_are_hostile(first, second)
+                    {
                         continue;
                     }
                     if self.swing_reaches(first, second)? && self.swing_reaches(second, first)? {
@@ -440,7 +444,9 @@ impl ZoneSimulation {
         }
         if timed.clashes.parries {
             for &(player_id, _) in &active {
-                self.parry_projectiles(player_id, timed)?;
+                if !self.practising(player_id) {
+                    self.parry_projectiles(player_id, timed)?;
+                }
             }
         }
         for (player_id, tick) in active {
@@ -608,6 +614,9 @@ impl ZoneSimulation {
             .projectiles
             .values()
             .filter_map(|projectile| {
+                if matches!(projectile.owner, EntityRef::Player(id) if self.practising(id)) {
+                    return None;
+                }
                 let (radius, rules) = timed.interception(projectile)?;
                 let mut path = *projectile;
                 path.velocity = self.projectile_velocity(projectile);

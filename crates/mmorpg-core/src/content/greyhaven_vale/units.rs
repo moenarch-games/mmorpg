@@ -15,6 +15,9 @@ use crate::{CreatureId, CreatureTemplateId, NpcId, SeatId};
 pub mod templates {
     use crate::CreatureTemplateId;
 
+    pub const YARD_PARTNER: CreatureTemplateId = CreatureTemplateId::new(40);
+    pub const HORN_SCOUT: CreatureTemplateId = CreatureTemplateId::new(41);
+    pub const PATROL_RAIDER: CreatureTemplateId = CreatureTemplateId::new(42);
     pub const TIMBER_WOLF: CreatureTemplateId = CreatureTemplateId::new(1);
     pub const YOUNG_BOAR: CreatureTemplateId = CreatureTemplateId::new(2);
     pub const GRAIN_RAT: CreatureTemplateId = CreatureTemplateId::new(3);
@@ -77,6 +80,9 @@ pub mod templates {
     pub const IRONBACK: CreatureTemplateId = CreatureTemplateId::new(35);
     /// The Redbrand Deserter (#1388), the wandering rare: a former enforcer roaming abandoned
     /// camps on the Westwood Track.
+    pub const SMALL_DUMMY: CreatureTemplateId = CreatureTemplateId::new(37);
+    pub const TALL_DUMMY: CreatureTemplateId = CreatureTemplateId::new(38);
+    pub const ARMORED_DUMMY: CreatureTemplateId = CreatureTemplateId::new(39);
     pub const REDBRAND_DESERTER: CreatureTemplateId = CreatureTemplateId::new(36);
 }
 
@@ -171,12 +177,15 @@ type TemplateRow = (
 );
 
 #[rustfmt::skip]
-const TEMPLATES: [TemplateRow; 35] = {
+const TEMPLATES: [TemplateRow; 41] = {
     use CreatureBehaviour::{Aggressive, Neutral, Prop};
     use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Ram, Redbrand, Spider, Stag, Toad, Vermin, Wolf};
     use crate::PropKind;
     use templates::*;
     [
+        (YARD_PARTNER, "Courtyard Sparring Partner", Marauder, Neutral, [1,1], false, 150, 0, [1,1], 0, crate::ticks_from_ms(5_000), RESPAWN_TICKS, HUMANOID),
+        (HORN_SCOUT, "Redbrand Horn Scout", Redbrand, Neutral, [2,2], false, 130, 0, [2,3], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
+        (PATROL_RAIDER, "Roadside Raider", Redbrand, Neutral, [3,3], false, 100, 0, [3,4], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
         (TIMBER_WOLF, "Timber Wolf", Wolf, Aggressive, [1, 2], false, 42, 14, [2, 4], 1, crate::ticks_from_ms(2_000), RESPAWN_TICKS, WOLF),
         (YOUNG_BOAR, "Young Boar", Boar, Neutral, [1, 2], false, 48, 14, [2, 4], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, BOAR),
         (GRAIN_RAT, "Grain Rat", Vermin, Neutral, [1, 1], false, 30, 0, [1, 3], 0, crate::ticks_from_ms(1_600), RESPAWN_TICKS, RAT),
@@ -190,6 +199,11 @@ const TEMPLATES: [TemplateRow; 35] = {
         (BARREL, "Barrel", CreatureFamily::Prop, Prop(PropKind::Barrel), [1, 1], false, 15, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BARREL_BOX),
         (EXPLOSIVE_BARREL, "Blasting Powder Barrel", CreatureFamily::Prop, Prop(PropKind::ExplosiveBarrel), [1, 1], false, 10, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BARREL_BOX),
         (FENCE, "Fence", CreatureFamily::Prop, Prop(PropKind::Fence), [1, 1], false, 18, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, FENCE_BOX),
+        // Fit the 32 cm torso half width of the settlement scarecrow at each scale.
+        // The outstretched sleeves and crossbar do not take damage.
+        (SMALL_DUMMY, "Small Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [21, 68, 20]),
+        (TALL_DUMMY, "Tall Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [39, 126, 38]),
+        (ARMORED_DUMMY, "Armored Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [29, 95, 29]),
         // A large creature (#297): slow heavy swings, shoves and stomps.
         (HILL_OGRE, "Hill Ogre", Ogre, Aggressive, [5, 5], false, 300, 0, [9, 15], 1, crate::ticks_from_ms(2_800), RESPAWN_TICKS, OGRE),
         // A movable prop (#58): knockbacks slide it; it breaks like a crate.
@@ -422,7 +436,9 @@ const GUARD: &str = "Greyhaven Guard";
 type NpcRow = (u32, &'static str, NpcRole, u8, [i32; 2], u16);
 
 #[rustfmt::skip]
-const NPCS: [NpcRow; 24] = [
+const NPCS: [NpcRow; 26] = [
+    (72, "Sergeant Ada Greywatch", NpcRole::QuestGiver, 6, [-290, 940], 0),
+    (73, "Wounded Road Guard", NpcRole::Guard, 3, crate::apprenticeship::GUARD_AT, 16384),
     (1, "Marshal Elden Greywatch", NpcRole::QuestGiver, 10, [-2_200, 900], 0),
     (2, "Tanner Hilda Brook", NpcRole::QuestGiver, 5, [-2_400, 3_150], 32_768),
     // Inside the inn, behind its bar, facing the room (#158).
@@ -569,6 +585,15 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
                     levels: None,
                 }),
         )
+        .chain(crate::training::DUMMIES.iter().map(|dummy| CreatureSpawn {
+            id: dummy.id,
+            template: dummy.template,
+            position: dummy.position,
+            facing: crate::trig::YAW_QUARTER_TURN,
+            wander_radius: 0,
+            levels: None,
+        }))
+        .chain(crate::apprenticeship::spawns())
         .chain(super::raid::raider_spawns())
         // Bandit Highlands garrison (#502).
         .chain(super::highland_bandits::spawns())
@@ -707,6 +732,7 @@ pub fn greyhaven_shielded() -> Vec<CreatureTemplateId> {
     let mut shields = shielded();
     shields.push(templates::RIVER_CRAYFISH);
     shields.push(templates::MILLBROOK_BADGER);
+    shields.push(templates::ARMORED_DUMMY);
     shields
 }
 

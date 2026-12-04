@@ -268,6 +268,7 @@ impl KitEffects {
         s: &ZoneSnapshot,
         now: f64,
         anchors: &BTreeMap<EntityRef, Anchor>,
+        material_contacts: &[Option<EntityRef>],
         rendered: impl Fn([i32; 3]) -> [f32; 3],
     ) {
         if !self.drawn {
@@ -396,7 +397,11 @@ impl KitEffects {
                     target,
                     amount,
                     ..
-                } if amount > 0 && !landed.contains(&target) => {
+                } if amount > 0
+                    && !landed.contains(&target)
+                    && (source != EntityRef::Player(s.viewer_id)
+                        || !material_contacts.contains(&Some(target))) =>
+                {
                     let (Some(from), Some(to)) = (anchors.get(&source), anchors.get(&target))
                     else {
                         continue;

@@ -23,8 +23,9 @@ as separate boxes:
 The Vale lies in a basin under the Crown mountains. The land rises north to the mountains and
 falls away west and south. Two rivers drain it:
 
-- **Greywater:** the village brook leaves the Vale south through the farmland and the King's Road
-  Downs.
+- **Greywater:** Stillwater feeds the [rocky river through Greyhaven Outpost](GREYHAVEN_BROOK.md#the-greywater-through-greyhaven-outpost-1301).
+  It passes beneath the south palisade, sinks into limestone, and rises below the rim to run
+  through the farmland and the King's Road Downs.
 - **Fenwater:** the Marsh Lake drains east past a ford at Fenwater Crossing.
 
 Mountain streams feed both basins:
@@ -47,6 +48,19 @@ Mountain streams feed both basins:
 | Crown Foothills | Pine and boulder slopes in the north-west | wolf packs (2), a hill ogre |
 
 Difficulty rises away from the Vale, on the existing creature templates.
+
+### Wooded hills and farm clearings (#1300)
+
+Hollowpine and Westmere now rise in rounded shoulders toward the Crown foothills. The
+Southmeadow and Southwood hills shelter the western hamlet and its fields. Across the Greywater,
+the Millbrook backhill and the wooded eastern shoulder frame the open floor of the valley, with
+another rise behind the Downs. Existing roads follow the gaps between the hills. The Outpost
+keep and palisade can be seen from both the top of the Millbrook Climb and Wolfrun's ledge. The
+basin rim, Greyfang cave and Delving Run ravine retain their distinct rock faces and approaches.
+The hills ease away from the Eastwater Fen wolf meadow and its northern approach, keeping the
+Ranger's firing line and the Druid's approach open.
+
+[Review the 4 m terrain comparison and the approaches in game](reviews/greyhaven-vale-terrain/README.md).
 
 ## Roads
 
@@ -82,6 +96,7 @@ Everything round the heart comes from committed data:
 
 - **`content/greyhaven/design.json`** holds the design, in metres:
   - height controls and roughness;
+  - rounded hills with local influence and clearings that hold the existing farm, hamlet and quest-site levels;
   - the lakes and rivers;
   - the roads;
   - the forests (outline, species, spacing and cover);
@@ -90,7 +105,9 @@ Everything round the heart comes from committed data:
   rivers into the macro terrain, **`content/greyhaven/terrain.json`** (16 m samples). It blends
   the controls over the atlas base terrain and adds three kinds of relief: rolling hills,
   walking-scale knolls and crags that grow with height. It also cuts each river's valley so the
-  river never runs uphill. `--check` reports when the committed terrain is stale.
+  river never runs uphill. The authored hills are added over that macro ground, fading out at
+  their edges and toward existing waterways, roads and occupied clearings. `--check` reports when
+  the committed terrain is stale.
 - **The zone** (`greyhaven_vale::design`, `zone_ground`) builds its 4 m ground from these layers:
   - the macro terrain;
   - the river channels, cut at the 4 m grid and filled with water reaches;
@@ -111,6 +128,14 @@ Everything round the heart comes from committed data:
 
   The heart's own woods and groves are rounded into clumps. Beyond the wall the mountains are
   wooded low down, with crags, rock and snow above.
+
+After changing `landforms` or their woods, regenerate `terrain.json` and `areas.json` with
+`authoring/region_design.py` and `authoring/areas.py`, then regenerate the
+[nature dressing](WORLD_LAYOUT_EDITOR.md#nature-dressing) from the composed ground. The region's
+existing forest entries keep their order and the new woods follow them so established trunk
+identities survive. Delving Heights keeps its recorded source ground and adopted offsets. Run
+`uv run content/greyhaven/authoring/terrain_candidate.py --check-adopted delving-heights` to verify
+the refinement still fits after an authored terrain change.
 
 East of the Downs Copse, the **Eastdown** meadow (#872) is open pasture rising to the zone's
 south-eastern crest. Its design gives the slope a knoll, a damp dell and a shoulder (three
@@ -279,9 +304,10 @@ fields cover the turf, nor in water, river beds, terrain holes or the footprint 
 stands on the ground. Each clump takes the ground's tone, leaning greener, with paler dry patches
 over about 18 m. It lays out 8 m cells on a jittered lattice about 0.3 m apart; a cell's clumps
 come in a random order, so any prefix is an even thinning. The browser draws the field by the
-**World detail** graphics setting (`graphics.world_detail`): **low** draws no grass (nor the ambient
+**World detail** graphics setting (`graphics.world_detail`, by default the graphics quality preset's,
+#1383): **low** draws no grass (nor the ambient
 creatures, nor the light of lamps and fires); **medium**
-(the default) draws 60 % of the clumps within 6 m of the eye, thinning out to 30 m; **high** draws
+draws 60 % of the clumps within 6 m of the eye, thinning out to 30 m; **high** draws
 them all within 10 m, thinning out to 44 m. Each clump thins out on its own (#845): once its
 distance's share falls below its rank in its cell's random order it dissolves in a screen-door dither
 at its full height (#871), so no line shows where the field thins and nothing grows from or sinks

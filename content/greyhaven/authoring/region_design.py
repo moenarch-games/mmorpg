@@ -166,6 +166,35 @@ def blur(H, passes=1):
     return H
 
 
+def shape_landforms(H, X, Z, design, step):
+    """Lay authored hills around the existing routes, water and occupied clearings."""
+    shape = design["landforms"]
+    rise = np.zeros_like(H)
+    for hill in shape["hills"]:
+        cx, cz = hill["at"]
+        rx, rz = hill["radii"]
+        angle = math.radians(hill["rotation"])
+        dx, dz = X - cx, Z - cz
+        u = (dx * math.cos(angle) + dz * math.sin(angle)) / rx
+        v = (dz * math.cos(angle) - dx * math.sin(angle)) / rz
+        shoulder = np.maximum(1 - u**2 - v**2, 0)
+        rise += hill["rise"] * shoulder**2
+
+    # Leave two macro cells on each side so the interpolated ground under a runtime
+    # road or water profile sees its original samples. Let the slopes rise beyond that.
+    weight = np.ones_like(H)
+    for route in design["roads"] + design["rivers"]:
+        distance, _ = polyline_distance(X, Z, route["points"])
+        protected = 2 * step + route.get("width", 0) / 2
+        weight = np.minimum(weight, smoothstep(protected, protected + 48, distance))
+    for clearing in shape["clearings"]:
+        (west, north), (east, south) = clearing["bounds"]
+        dx = np.maximum(np.maximum(west - X, X - east), 0)
+        dz = np.maximum(np.maximum(north - Z, Z - south), 0)
+        weight = np.minimum(weight, smoothstep(0, clearing.get("fade", 48), np.hypot(dx, dz)))
+    return H + rise * weight
+
+
 def build():
     design, region = load("design.json"), load("region.json")
     X, Z = grid(design)
@@ -185,6 +214,7 @@ def build():
     H = blur(H, 2)
     H = carve_rivers(H, X, Z, design, step)
     H = basin_lakes(H, X, Z, design)
+    H = shape_landforms(H, X, Z, design, step)
     return design, region, X, Z, H
 
 

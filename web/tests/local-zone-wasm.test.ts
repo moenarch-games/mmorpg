@@ -64,6 +64,52 @@ function run(source: LocalZoneSource, ticks: number): void {
 }
 
 describe("WASM local zone host", () => {
+  test("Pages practice overlays the local host without submitting or saving a hit", async () => {
+    const zone = new wasm.LocalZone();
+    const source = new LocalZoneSource(() => zone, testCharacters());
+    const character = { id: "local-1", classId: "arcanist", sex: "female" } as const;
+    const player = await source.join(character);
+    const raw = () => decodeSnapshot(zone.projection(player));
+    const expected = raw().viewer;
+    const walk = (x: number, z: number) => {
+      for (let tries = 0; tries < 75; tries += 1) {
+        const [px,,pz] = self(source).position;
+        const facing = Math.round(Math.atan2(x - px, z - pz) * 65_536 / (2 * Math.PI)) & 65_535;
+        const stopped = Math.abs(x - px) <= 38 && Math.abs(z - pz) <= 38;
+        source.sendCommand({ kind: "move", facing, forward: stopped ? 0 : 1, strafe: 0 });
+        run(source, 5);
+        if (stopped) return;
+      }
+      throw new Error(`The host did not reach ${x}, ${z}`);
+    };
+    walk(-370, 1250);
+    walk(-370, 245);
+    const admitted = source.latestProjection()!;
+    const target = { kind: "creature", id: 905 } as const;
+    expect(admitted.viewer.training).not.toBeNull();
+    expect(source.sendCommand({ kind: "training", control: "refill-resource" })).toBeNull();
+    expect(source.sendCommand({
+      kind: "use-ability", ability: 9, target, facing: yawToward(entitiesOf(admitted), target.id),
+    })).toBeNull();
+    run(source, 145);
+    const privateView = source.latestProjection()!;
+    expect(privateView.viewer.training?.hits).toBe(1);
+    expect(privateView.acknowledgedSequence).toBe(admitted.acknowledgedSequence);
+    expect(raw().viewer.training?.hits).toBe(0);
+    expect(raw().viewer.resource).toEqual(expected.resource);
+    expect(raw().viewer.health).toBe(expected.health);
+    expect(raw().viewer.experience).toBe(expected.experience);
+    expect(raw().cooldowns).toEqual([]);
+    source.leave();
+
+    const playerOnReturn = await source.join(character);
+    const returned = decodeSnapshot(zone.projection(playerOnReturn));
+    expect(returned.viewer.resource).toEqual(expected.resource);
+    expect(returned.viewer.training?.hits ?? 0).toBe(0);
+    expect(source.latestProjection()?.viewer.training?.hits ?? 0).toBe(0);
+    source.leave();
+  }, 20_000);
+
   test("the authored Redbrand mouth is traversable and replays deterministically in WASM", () => {
     const traverse = () => {
       const zone = wasm.LocalZone.forScenario("greyfang-mouth", 0n);
@@ -373,7 +419,7 @@ describe("WASM local zone host", () => {
     expect(projection.viewer).toEqual({
       copper: 0, health: 50, maxHealth: 50, experience: 0, experienceToNextLevel: 100, level: 1, dead: false, inCombat: false, weaponDrawn: false, target: null,
       classChoice: { classId: "arcanist", sex: "female" }, resource: { kind: "mana", value: 110, max: 110 }, cast: null, globalCooldown: 0, globalCooldownTotal: 0, damage: { min: 3, max: 6 },
-      guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [],
+      guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], training: null, claimedEncounter: null, trainerAccess: [0, 0],
     });
     expect(() => zone.submit(player, 1, Uint8Array.of(1, 1, 0, 0, 0, 0))).toThrow();
     expect(zone.submit(player, 1, encodeCommand({ kind: "jump" }))).toBe(true);
@@ -617,7 +663,8 @@ describe("WASM local zone combat intents", () => {
     expect([...catalog.creatureTemplates.values()].map((template) => template.name)).toEqual([
       "Timber Wolf", "Young Boar", "Grain Rat", "Field Marauder", "Mirefin Lurker", "Redbrand Bandit", "Garrick Redbrand",
       "Redbrand Crossbowman", "Crate", "Barrel", "Blasting Powder Barrel", "Fence", "Hill Ogre", "Heavy Crate", "Redbrand Brute", "Loose Boulder",
-      "Brown Bear", "Cave Spider", "Marsh Lurker", "Old Scarback", "Forest Lynx", "Marsh Adder", "Cave Bat", "River Crayfish", "Southwood Stag", "Redbrand Courier", "Shrine Warden", "Grave Robber", "Redbrand Packbearer", "Millbrook Badger", "Highland Ram", "Bog Toad", "Old Tarnjaw", "Ironback", "Redbrand Deserter", "Captain Ulric Thorn",
+      "Brown Bear", "Cave Spider", "Marsh Lurker", "Old Scarback", "Forest Lynx", "Marsh Adder", "Cave Bat", "River Crayfish", "Southwood Stag", "Redbrand Courier", "Shrine Warden", "Grave Robber", "Redbrand Packbearer", "Millbrook Badger", "Highland Ram", "Bog Toad", "Old Tarnjaw", "Ironback", "Redbrand Deserter",
+      "Small Practice Dummy", "Tall Practice Dummy", "Armored Practice Dummy", "Courtyard Sparring Partner", "Redbrand Horn Scout", "Roadside Raider", "Captain Ulric Thorn",
     ]);
     expect(catalog.creatureTemplates.get(11)?.prop).toBe("explosive_barrel");
     expect(catalog.creatureTemplates.get(13)?.family).toBe("ogre");
@@ -661,14 +708,14 @@ describe("WASM local zone combat intents", () => {
   });
 
   test("a directed Heroic Strike reaches the zone, which validates it like the slot's ability", async () => {
-    for (const [classId, code] of [["warden", "not-enough-resource"], ["ranger", "not-learned"]] as const) {
+    for (const classId of ["warden", "ranger"] as const) {
       const { source } = createLocalWorld(wasm, testCharacters());
       await source.join({ id: "local-1", classId, sex: "male" });
       run(source, 1);
-      // A fresh Warden has no Rage yet; the zone, not the client, refuses the swing.
+      // Neither a new recruit awaiting the first lesson nor a Ranger knows Heroic Strike.
       source.sendCommand({ kind: "directed-strike", ability: 1, facing: 0, aim: { side: "left", height: "high" } });
       run(source, 1);
-      expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code, target: null }]);
+      expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "not-learned", target: null }]);
     }
   });
 

@@ -1,5 +1,8 @@
 import { encodeCommand, encodeObservedCommand, isTimingSensitive, type WorldCommand } from "../command-wire";
+import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, TICK_HZ, decodeRedirectNotice, isRedirectNotice, type ProjectionView } from "../replication";
+import { accountCharacter } from "./account-character";
+import type { AccountSignIn } from "../session/account-signin";
 import { browserClock, type SessionClock, type SessionConnection, type SessionConnector, type SessionEnd } from "../session/connection";
 import { decodeWelcome, type SnapshotFrame, type Welcome } from "../session/frames";
 import { parseSessionRoute, reconnectUrl, type SessionRoute } from "../session/route";
@@ -7,6 +10,7 @@ import { SequencedOutbox, type Delivery } from "../session/sequenced-outbox";
 import { SnapshotReassembler } from "../session/snapshot-reassembler";
 import { loadWasm, wasm } from "../wasm";
 import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { OwnBodyPrediction, type PredictionHandle } from "./own-body-prediction";
 import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 
 /** A join (welcome and first projection) must finish within this bound, like the native client's connect. */
@@ -32,7 +36,7 @@ export const MAX_RECEIVED_PROJECTIONS = TICK_HZ;
 /** An ephemeral activity reuses session/reconnect delivery while supplying its game envelope. */
 export type ActivityProtocol = {
   /** `sheets` is the session's decoder, for the sheet revisions a command echoes (#544). */
-  encodeCommand(command: WorldCommand, sheets: ProjectionDecoder): Uint8Array;
+  wrapCommand(command: Uint8Array, sheets: ProjectionDecoder): Uint8Array;
   initialCommand(character: JoinCharacter): Uint8Array;
   /** `sheets` is the session's decoder, which keeps the sheets the host sent earlier. */
   decodeProjection(payload: Uint8Array, sheets: ProjectionDecoder): { snapshot: ProjectionView; finished: boolean };
@@ -44,7 +48,11 @@ export type OnlineZoneOptions = {
   contentRevision: bigint;
   connector: SessionConnector;
   resolveCharacterId?: (localId: string) => Promise<string>;
+  account?: Pick<AccountSignIn, "token" | "forget"> | null;
   activityProtocol?: ActivityProtocol;
+  /** Builds the own-body prediction over the validated projection's zone content. */
+  createPrediction?: (zoneId: number) => PredictionHandle;
+  soloCombat?: boolean;
   clock?: SessionClock;
   /**
    * The page presents zone `zoneId` and returns that zone's content revision (#145): on join, the
@@ -135,12 +143,17 @@ export class OnlineZoneSource implements WorldSource {
   readonly #connector: SessionConnector;
   readonly #clock: SessionClock;
   readonly #activityProtocol: ActivityProtocol | null;
+  readonly #soloCombat: boolean;
+  readonly #createPrediction: OnlineZoneOptions["createPrediction"];
+  readonly #predictionClock = new FixedTickClock();
+  #prediction: OwnBodyPrediction | null = null;
   #phase: Phase = { kind: "idle" };
   #link: Link | null = null;
   /** The welcome of the current session: its player, epoch and one-time resume token. */
   #welcome: Welcome | null = null;
   #durable = false;
   #finished = false;
+  readonly #account: OnlineZoneOptions["account"];
   #resolveCharacterId: (localId: string) => Promise<string>;
   #outbox = new SequencedOutbox();
   /** The zone's sheets as last received (#544); every command echoes their revisions. */
@@ -164,12 +177,15 @@ export class OnlineZoneSource implements WorldSource {
   constructor(options: OnlineZoneOptions) {
     this.#route = options.route;
     this.#joinRoute = options.route;
+    this.#account = options.account;
     this.#contentRevision = options.contentRevision;
     this.#enterZone = options.enterZone ?? null;
     this.#connector = options.connector;
     this.#resolveCharacterId = options.resolveCharacterId ?? ((id) => Promise.resolve(id));
     this.#clock = options.clock ?? browserClock;
     this.#activityProtocol = options.activityProtocol ?? null;
+    this.#createPrediction = options.createPrediction;
+    this.#soloCombat = options.soloCombat === true;
   }
 
   join(character: JoinCharacter = DEFAULT_JOIN_CHARACTER): Promise<number> {
@@ -236,16 +252,21 @@ export class OnlineZoneSource implements WorldSource {
     if (phase.kind !== "connected") {
       throw new Error("Join the world before sending commands.");
     }
-    const payload = this.#encodeCommand(command);
+    const bytes = this.#zoneCommand(command);
+    if (!this.#activityProtocol && command.kind !== "move" && this.#sheets.practiceCommand(bytes)) return null;
+    const payload = this.#wrapCommand(bytes);
     if (command.kind === "move") {
       this.#facing = command.facing;
     }
     const sequence = this.#outbox.submit(payload, deliveryOf(command));
+    if (sequence !== null) {
+      this.#prediction?.sent(sequence, bytes);
+    }
     this.#flush();
     return sequence;
   }
 
-  advance(): readonly ProjectionView[] {
+  advance(deltaSeconds = 0): readonly ProjectionView[] {
     if (this.#phase.kind === "connected" && !this.#finished) {
       if (this.#clock.now() - this.#latestAt > SNAPSHOT_TIMEOUT_MS) {
         this.#resume("No projection arrived from the zone host for five seconds.");
@@ -254,7 +275,17 @@ export class OnlineZoneSource implements WorldSource {
       }
     }
     this.#reportFailure();
-    return this.#received.splice(0);
+    const received = this.#received.splice(0);
+    const prediction = this.#prediction;
+    if (prediction) {
+      prediction.receive(received);
+      const due = this.#predictionClock.advance(deltaSeconds);
+      for (let tick = 0; tick < due; tick += 1) {
+        prediction.step();
+        prediction.record();
+      }
+    }
+    return received;
   }
 
   /** Sends a party request over reliable control; resolves to its refusal message, if any. */
@@ -275,13 +306,20 @@ export class OnlineZoneSource implements WorldSource {
     } catch { /* Parties are simply unavailable without a service. */ }
   }
 
+  combatOverlay(): Float64Array | undefined {
+    return this.#prediction?.combatOverlay();
+  }
+
   latestProjection(): ProjectionView | null {
     return this.#latest;
   }
 
   shown(): ShownUnits {
     // Like the native client: the shared interpolation closes the gap while projections stall.
-    return interpolated(((this.#clock.now() - this.#latestAt) * TICK_HZ) / 1_000);
+    return interpolated(
+      ((this.#clock.now() - this.#latestAt) * TICK_HZ) / 1_000,
+      this.#prediction?.ownBody(this.#predictionClock.fraction) ?? null,
+    );
   }
 
   linkState(): LinkState {
@@ -458,6 +496,7 @@ export class OnlineZoneSource implements WorldSource {
       throw new Error(`This page cannot follow the character into zone ${notice.destination}.`);
     }
     this.#followed = notice.transferId;
+    this.#resetPrediction();
     this.#closeLink();
     this.#welcome = null;
     this.#route = route;
@@ -496,6 +535,7 @@ export class OnlineZoneSource implements WorldSource {
     if (this.#resetHistory) {
       // A new connection epoch: never compared with the lost connection's ticks.
       this.#resetHistory = false;
+      this.#received = [];
     } else if (this.#latest && snapshot.tick <= this.#latest.tick) {
       return;
     }
@@ -525,6 +565,11 @@ export class OnlineZoneSource implements WorldSource {
       // The character went live at the destination.
       phase.cancelTimeout();
       this.#phase = { kind: "connected" };
+    }
+    if (this.#finished || snapshot.viewer.dead) {
+      this.#resetPrediction();
+    } else if (this.#phase.kind === "connected" && !this.#prediction && this.#createPrediction) {
+      this.#prediction = new OwnBodyPrediction(this.#createPrediction(snapshot.zoneId), this.#soloCombat);
     }
     if (this.#finished) {
       // Retain the final projection for result presentation, with no more input or reconnects.
@@ -573,6 +618,8 @@ export class OnlineZoneSource implements WorldSource {
       return;
     }
     this.#resumeAvailable = false;
+    this.#sheets.resetPractice();
+    this.#resetPrediction();
     // Close first so the host observes the end and moves the player into its reconnect grace.
     this.#closeLink();
     const graceMs = (Number(previous.reconnectGraceTicks) * 1_000) / previous.tickHz;
@@ -648,6 +695,7 @@ export class OnlineZoneSource implements WorldSource {
 
   /** Forgets the session: closes the link and clears presentation and sequencing. */
   #teardown(release = false): void {
+    this.#resetPrediction();
     this.#closeLink(release);
     this.#welcome = null;
     this.#outbox = new SequencedOutbox();
@@ -664,15 +712,34 @@ export class OnlineZoneSource implements WorldSource {
     this.#finished = false;
   }
 
+  #resetPrediction(): void {
+    this.#prediction?.free();
+    this.#prediction = null;
+    this.#predictionClock.reset();
+  }
+
   async #claimCharacter(link: Link): Promise<void> {
-    if (this.#activityProtocol || !link.connection.control) { return; }
-    const capability = await link.connection.control(new Uint8Array([1, 0]));
-    if (!capability.accepted) { return; }
-    if (!sameBytes(capability.payload, new Uint8Array([1, 1]))) {
-      throw new Error("The zone host has an unsupported character service.");
+    if (this.#activityProtocol) return;
+    if (!link.connection.control) {
+      if (this.#account) throw new Error("The configured world has no account admission service.");
+      return;
     }
-    if (link !== this.#link) { return; }
-    this.#characterId = await this.#resolveCharacterId(this.#character.id);
+    const capability = await link.connection.control(new Uint8Array([1, 0]));
+    if (link !== this.#link) return;
+    if (this.#account || sameBytes(capability.payload, new Uint8Array([1, 5]))) {
+      await this.#authenticate(link, capability);
+      if (link !== this.#link) return;
+      const { classId, sex } = classChoiceCodes(this.#character);
+      this.#characterId = await accountCharacter(link.connection.control.bind(link.connection),
+        this.#character, 1 + classId * 2 + sex);
+    } else {
+      if (!capability.accepted) return;
+      if (!sameBytes(capability.payload, new Uint8Array([1, 1]))) {
+        throw new Error("The zone host has an unsupported character service.");
+      }
+      this.#characterId = await this.#resolveCharacterId(this.#character.id);
+    }
+    if (link !== this.#link) return;
     const claimed = await link.connection.control(this.#claimRequest(this.#characterId));
     if (!claimed.accepted || !sameBytes(claimed.payload, new Uint8Array([1, 1]))) {
       throw new Error("The zone host refused this character. It may already be in play.");
@@ -680,6 +747,20 @@ export class OnlineZoneSource implements WorldSource {
     if (link !== this.#link) { return; }
     this.#durable = true;
     this.#classAcknowledged = true;
+  }
+
+  async #authenticate(link: Link, capability: { accepted: boolean; payload: Uint8Array }): Promise<Uint8Array> {
+    if (!this.#account || !link.connection.control || !capability.accepted ||
+        !sameBytes(capability.payload, new Uint8Array([1, 5]))) {
+      throw new Error("Account sign-in requires a configured account world.");
+    }
+    const token = this.#account.token(this.#route);
+    const response = await link.connection.control(wasm.accountAuthentication(token));
+    if (!response.accepted) {
+      this.#account.forget();
+      throw new Error("The world refused account sign-in. Enter again to sign in.");
+    }
+    return response.payload;
   }
 
   #claimRequest(characterId: string): Uint8Array {
@@ -701,7 +782,9 @@ export class OnlineZoneSource implements WorldSource {
       throw new Error("The destination zone host has no character service.");
     }
     const capability = await control(new Uint8Array([1, 0]));
-    if (!capability.accepted || !sameBytes(capability.payload, new Uint8Array([1, 1]))) {
+    if (this.#account) {
+      await this.#authenticate(link, capability);
+    } else if (!capability.accepted || !sameBytes(capability.payload, new Uint8Array([1, 1]))) {
       throw new Error("The destination zone host has no supported character service.");
     }
     const request = this.#claimRequest(this.#characterId);
@@ -715,17 +798,21 @@ export class OnlineZoneSource implements WorldSource {
   }
 
   #encodeCommand(command: WorldCommand): Uint8Array {
-    if (this.#activityProtocol) {
-      return this.#activityProtocol.encodeCommand(command, this.#sheets);
-    }
+    return this.#wrapCommand(this.#zoneCommand(command));
+  }
+
+  #zoneCommand(command: WorldCommand): Uint8Array {
     // Combo inputs report the newest projection they were made against, so the zone can make up
     // for their travel time within its bounded grace (#415); it still judges them on arrival.
     const observed = this.#latest?.tick;
-    const payload = observed !== undefined && isTimingSensitive(command)
+    return !this.#activityProtocol && observed !== undefined && isTimingSensitive(command)
       ? encodeObservedCommand(command, observed)
       : encodeCommand(command);
+  }
+
+  #wrapCommand(payload: Uint8Array): Uint8Array {
     // Every command echoes the sheet revisions held, so the zone stops resending them (#544).
-    return this.#sheets.acknowledge(payload);
+    return this.#activityProtocol?.wrapCommand(payload, this.#sheets) ?? this.#sheets.acknowledge(payload);
   }
 
   #classChoice(): Uint8Array {

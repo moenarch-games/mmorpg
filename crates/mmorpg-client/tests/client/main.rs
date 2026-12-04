@@ -9,3 +9,4 @@ mod architecture_input_bindings;
 mod connected_world;
 mod native_ability_art;
 mod native_ability_controls;
+mod solo_combat;

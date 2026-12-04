@@ -1,4 +1,4 @@
-//! Shared unit presentation (#184 part 2): procedural players, creatures and NPCs,
+//! Shared unit presentation (#184 part 2): procedural units and imported figures,
 //! locomotion and action poses, spell visuals, health bars and target rings, and the
 //! clip choice for imported models. Both clients feed it sampled (interpolated)
 //! units and their latest projection; each client then skins its imported models
@@ -8,11 +8,13 @@
 //! physics position plus `Scenery::height_at` at its XZ, never fed back.
 pub mod animation;
 pub mod appearance;
-pub mod archer;
 pub mod breakables;
 pub mod cart;
 pub mod chores;
+mod combat_marks;
+pub use combat_marks::Work as CombatMarkWork;
 pub mod contact;
+pub mod creator;
 pub mod creatures;
 pub mod effects;
 pub mod face;
@@ -29,6 +31,7 @@ pub mod strike_aim;
 pub mod sway;
 pub mod swim;
 pub mod sword;
+mod training_guides;
 pub mod traps;
 pub mod traversal;
 
@@ -38,10 +41,11 @@ use std::{
     sync::Arc,
 };
 
+use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
 use mmorpg_core::{
-    AbilityId, ClassChoice, CreatureFamily, CreatureTemplate, CreatureTemplateId, EntityKind,
-    EntityRef, EntitySnapshot, PLAYER_HALF_EXTENTS_UNITS, ProjectileKind, PropKind, StrikeAim,
-    StrikeHeight, StrikeSide, UNITS_PER_METRE, ZoneContent, ZoneEvent, ZoneSnapshot,
+    AbilityId, ClassChoice, CreatureTemplate, CreatureTemplateId, EntityKind, EntityRef,
+    EntitySnapshot, PLAYER_HALF_EXTENTS_UNITS, ProjectileKind, PropKind, StrikeAim, StrikeHeight,
+    StrikeSide, UNITS_PER_METRE, ZoneContent, ZoneEvent, ZoneSnapshot,
 };
 use mmorpg_scenery::Scenery;
 
@@ -52,7 +56,7 @@ use crate::{
 };
 use imported::{Kind, Loadout, Outfit, Playback, Reaction, Region, Resident};
 use kit::{Frame, IQ, Primitive, Resources, offset, qa, qm};
-use player::{Hat, Look};
+use player::Hat;
 
 const HEALTH_BAR_WIDTH: f32 = 1.0;
 const HEALTH_BAR_BACKGROUND: [f32; 3] = [0.12, 0.12, 0.14];
@@ -222,7 +226,7 @@ pub struct ImportedUnit {
     /// A player's class starter outfit (asset-tooling #379); residents and animals have none.
     pub outfit: Option<Outfit>,
     /// The living viewer wears their headwear on the posed head (see [`UnitPresenter::headwear`]).
-    pub headwear: Option<Look>,
+    pub headwear: Option<Option<Hat>>,
     /// A player's resolved look (#1371): its body, hair, face and cosmetic morphs, the same for
     /// every client and viewer; residents, animals and a shifted Druid have none.
     pub look: Option<appearance::PlayerLook>,
@@ -260,6 +264,32 @@ pub struct UnitView {
     pub label: [f32; 3],
     /// The unit's procedural body draws within [`UnitFrame::draws`] (empty for imported models).
     pub body: Range<usize>,
+}
+
+/// Where one unit stands and faces in a frame ([`UnitPresenter::stance`]).
+struct Stance {
+    half: [f32; 3],
+    /// Feet in metres.
+    feet: V,
+    /// The unit is the viewer.
+    viewer: bool,
+    /// Its swing, while one is timed.
+    sweep: Option<sword::Swing>,
+    /// Facing in radians.
+    yaw: f64,
+    /// Height of its health bar in metres.
+    bar_y: f32,
+}
+
+/// `unit-<kind>-<id>`, the prefix of a unit's node IDs.
+fn unit_id(entity: EntityRef, id: u32) -> String {
+    let name = match entity.kind() {
+        EntityKind::Player => "player",
+        EntityKind::Creature => "creature",
+        EntityKind::Npc => "npc",
+        EntityKind::Minion => "minion",
+    };
+    format!("unit-{name}-{id}")
 }
 
 #[derive(Debug, Default)]
@@ -302,6 +332,9 @@ pub struct UnitPresenter {
     /// The projection tick each bursting flask or bomb (#290) was first seen bursting.
     bursts: BTreeMap<u16, u64>,
     effects: effects::Effects,
+    training_guides: training_guides::Guides,
+    combat_marks: combat_marks::Marks,
+    draws_combat_marks: bool,
     /// The pooled strike and spell effects (#894).
     kit_effects: kit_effects::KitEffects,
     durations: BTreeMap<(Kind, String), f32>,
@@ -314,6 +347,8 @@ pub struct UnitPresenter {
     rungs: Vec<crate::climbing::Rungs>,
     rung_lifts: BTreeMap<EntityRef, f64>,
     ready: BTreeSet<Kind>,
+    /// The units whose own look the client cannot draw yet though their kind is loaded.
+    awaited: BTreeSet<EntityRef>,
     /// The client draws the residents' appearance presets on the Ranger (#418).
     residents: bool,
     /// The viewer's equipment as last projected: its armour replaces outfit pieces.
@@ -324,6 +359,9 @@ pub struct UnitPresenter {
     blend: imported::Blend,
     /// The local player's unanswered attack preparation.
     preparation: Option<LocalPreparation>,
+    provisional_swing: Option<u32>,
+    provisional_impact: Option<u32>,
+    provisional_health: Option<(EntityRef, f32)>,
     /// The development body overlay (#39): each unit's authoritative body drawn over its model.
     bodies: bool,
     /// Each unit under a stun the client saw the zone apply, until when (#582).
@@ -389,6 +427,9 @@ impl UnitPresenter {
             deaths: BTreeMap::new(),
             bursts: BTreeMap::new(),
             effects: effects::Effects::default(),
+            training_guides: training_guides::Guides::default(),
+            combat_marks: combat_marks::Marks::default(),
+            draws_combat_marks: true,
             kit_effects: kit_effects::KitEffects::default(),
             durations: BTreeMap::new(),
             motions: BTreeMap::new(),
@@ -396,10 +437,14 @@ impl UnitPresenter {
             rungs,
             rung_lifts: BTreeMap::new(),
             ready: BTreeSet::new(),
+            awaited: BTreeSet::new(),
             residents: false,
             equipment: None,
             blend: imported::Blend::default(),
             preparation: None,
+            provisional_swing: None,
+            provisional_impact: None,
+            provisional_health: None,
             bodies: false,
             stuns: BTreeMap::new(),
             hastes: BTreeMap::new(),
@@ -455,6 +500,10 @@ impl UnitPresenter {
     /// presented model, so a gross mismatch between the two is visible. Presentation only.
     pub fn set_body_overlay(&mut self, shown: bool) {
         self.bodies = shown;
+    }
+
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.training_guides.set_shown(shown);
     }
 
     /// Whether the body overlay is shown.
@@ -517,18 +566,60 @@ impl UnitPresenter {
     }
 
     /// The client has loaded the residents' appearance presets (#418): once the Ranger is ready
-    /// too, the named residents are imported Rangers instead of procedural models.
+    /// too, the named residents can be drawn in their own outfits.
     pub fn residents_ready(&mut self) {
         self.residents = true;
     }
 
-    /// An imported model is loaded: its clip lengths in seconds. Until then its units keep
-    /// their procedural models.
+    /// An imported model is loaded: its clip lengths in seconds. Its units can now appear.
     pub fn model_ready(&mut self, kind: Kind, clips: impl IntoIterator<Item = (String, f32)>) {
         for (clip, seconds) in clips {
             self.durations.insert((kind, clip), seconds);
         }
         self.ready.insert(kind);
+    }
+
+    /// The units whose own look (a resident's outfit, a player's garments) the client cannot
+    /// draw yet though their kind is loaded (#1470); it takes each off again once it can.
+    pub fn set_awaited(&mut self, units: BTreeSet<EntityRef>) {
+        self.awaited = units;
+    }
+
+    /// The model and appearance preset a unit needs, independent of what has loaded.
+    fn art(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<(Kind, Option<Resident>)> {
+        let resident = match entity {
+            EntityRef::Npc(id) => self
+                .content
+                .npc(id)
+                .and_then(|npc| Resident::of_name(&npc.name)),
+            EntityRef::Creature(_) => self
+                .content
+                .creature_template(CreatureTemplateId::new(record.appearance))
+                .and_then(|template| Resident::of_creature(&template.name)),
+            EntityRef::Player(_) | EntityRef::Minion(_) => None,
+        };
+        match resident {
+            Some(preset) => Some((Kind::Ranger, Some(preset))),
+            None => Kind::of(entity, record, &self.content).map(|kind| (kind, None)),
+        }
+    }
+
+    fn drawable(&self, entity: EntityRef, (kind, resident): (Kind, Option<Resident>)) -> bool {
+        self.ready.contains(&kind)
+            && (resident.is_none() || self.residents)
+            && !self.awaited.contains(&entity)
+    }
+
+    /// The imported kinds `snapshot`'s units are drawn with and that are not loaded yet
+    /// (#1470): what a client that loads its art piece by piece fetches next.
+    #[must_use]
+    pub fn unloaded_kinds(&self, snapshot: &ZoneSnapshot) -> BTreeSet<Kind> {
+        snapshot
+            .entities
+            .iter()
+            .filter_map(|record| self.art(record.entity(), record).map(|(kind, _)| kind))
+            .filter(|kind| !self.ready.contains(kind))
+            .collect()
     }
 
     /// An imported model's `humanoid-clips` traversal data (#500): its climb loops' speeds and
@@ -551,6 +642,8 @@ impl UnitPresenter {
         self.calm.clear();
         self.bursts.clear();
         self.effects.clear();
+        self.training_guides.clear();
+        self.combat_marks = combat_marks::Marks::default();
         self.kit_effects.clear();
         self.doors.clear();
         self.copper = None;
@@ -564,14 +657,47 @@ impl UnitPresenter {
         self.foot_locks.clear();
         self.equipment = None;
         self.preparation = None;
+        self.provisional_swing = None;
+        self.provisional_impact = None;
+        self.provisional_health = None;
         self.resources = Resources::default();
         self.structures =
             crate::structures::Structures::on_scenery(self.content.pieces(), &self.scenery);
         self.summoned = crate::summoned::Summoned::default();
     }
 
+    /// The WebGPU page's layout-only presenter leaves contact geometry to the renderer.
+    pub fn set_combat_marks(&mut self, drawn: bool) {
+        if self.draws_combat_marks && !drawn {
+            self.combat_marks = combat_marks::Marks::default();
+        }
+        self.draws_combat_marks = drawn;
+    }
+
+    #[must_use]
+    pub const fn combat_mark_work(&self) -> CombatMarkWork {
+        self.combat_marks.work
+    }
+
+    /// This projection already has surface-specific contact feedback for the viewer's blow.
+    #[must_use]
+    pub fn has_material_contact(&self, source: EntityRef, target: EntityRef) -> bool {
+        source == EntityRef::Player(self.player_id)
+            && self.combat_marks.confirmed.contains(&Some(target))
+    }
+
     /// Observes a newly received projection; spell visuals start from its events.
     pub fn push(&mut self, snapshot: &ZoneSnapshot, seconds: f64) {
+        self.push_after_prediction(snapshot, seconds, PresentedCombatEvents::default());
+    }
+
+    /// Observes confirmed outcomes, skipping only animations this presenter already played.
+    pub fn push_after_prediction(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+        seconds: f64,
+        presented: PresentedCombatEvents,
+    ) {
         let anchors = snapshot
             .entities
             .iter()
@@ -589,22 +715,110 @@ impl UnitPresenter {
                 )
             })
             .collect();
-        self.effects.push(snapshot, seconds, &anchors);
-        let scenery = &self.scenery;
-        self.kit_effects
-            .push(snapshot, seconds, &anchors, |position| {
-                rendered_on(scenery, position)
-            });
         // The sheet comes only on change ticks; it holds until the next one.
         if let Some(equipment) = snapshot.equipment {
             self.equipment = Some(equipment);
         }
+        if self.draws_combat_marks {
+            self.combat_marks.observe(
+                snapshot,
+                &self.content,
+                &self.scenery,
+                self.equipment,
+                seconds,
+            );
+        }
+        let contacts = &self.combat_marks.confirmed;
+        self.effects.push(snapshot, seconds, &anchors, contacts);
+        let scenery = &self.scenery;
+        self.kit_effects
+            .push(snapshot, seconds, &anchors, contacts, |position| {
+                rendered_on(scenery, position)
+            });
         // Accepted strikes start their clips (Atlas 6.6.45): the event, never a clip, is the
         // attack. Every received projection is read, so a frame spanning several ticks keeps them.
-        let viewer = EntityRef::Player(snapshot.viewer_id);
         self.social(snapshot, seconds);
         self.alert(snapshot, seconds);
         self.horns.retain(|_, horn| horn.held(seconds));
+        let skip = |candidate: Option<(usize, u32)>, sequence| {
+            candidate
+                .filter(|&(_, predicted)| sequence == Some(predicted))
+                .map(|(index, _)| index)
+        };
+        let start = skip(presented.start, self.provisional_swing);
+        let impact = skip(presented.impact, self.provisional_impact);
+        self.animate_events(
+            snapshot,
+            snapshot
+                .events
+                .iter()
+                .enumerate()
+                .filter_map(|(index, event)| {
+                    (Some(index) != start && Some(index) != impact).then_some(*event)
+                }),
+            seconds,
+        );
+    }
+
+    /// Presents just the reversible local animation and minor contact reaction.
+    pub fn predict_combat(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+        overlay: CombatOverlay,
+        seconds: f64,
+    ) {
+        use mmorpg_core::{PredictedStrike, StrikeVariant, WeaponFamily};
+        let source = EntityRef::Player(snapshot.viewer_id);
+        self.provisional_health = overlay.target_health;
+        if let Some(swing) = overlay.swing
+            && self.provisional_swing != Some(swing.sequence)
+            && self.class_of(snapshot, source).is_some()
+        {
+            self.provisional_swing = Some(swing.sequence);
+            let event = match swing.attack {
+                PredictedStrike::Basic { aim } => ZoneEvent::StrikeBegan {
+                    source,
+                    family: WeaponFamily::Sword,
+                    variant: StrikeVariant::First,
+                    contact: swing.contact_ticks,
+                    aim,
+                },
+                PredictedStrike::Directed { aim } if swing.active_ticks > 0 => {
+                    ZoneEvent::SwingBegan {
+                        source,
+                        ability: mmorpg_core::ability::ids::HEROIC_STRIKE,
+                        facing: swing.facing,
+                        aim,
+                        startup: u8::try_from(swing.contact_ticks).unwrap_or_default(),
+                        active: u8::try_from(swing.active_ticks).unwrap_or_default(),
+                    }
+                }
+                PredictedStrike::Directed { aim } => ZoneEvent::StrikeSwept {
+                    source,
+                    target: None,
+                    ability: mmorpg_core::ability::ids::HEROIC_STRIKE,
+                    aim,
+                },
+            };
+            self.animate_events(snapshot, std::iter::once(event), seconds);
+        }
+        if let Some(impact) = overlay.impact
+            && self.provisional_impact != Some(impact.sequence)
+            && self.class_of(snapshot, impact.target).is_some()
+        {
+            self.provisional_impact = Some(impact.sequence);
+            self.react(snapshot, impact.target, Reaction::Chest, seconds);
+            self.impact(snapshot, source, [source, impact.target], seconds);
+        }
+    }
+
+    fn animate_events(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+        events: impl Iterator<Item = ZoneEvent>,
+        seconds: f64,
+    ) {
+        let viewer = EntityRef::Player(snapshot.viewer_id);
         // The units that resolved a knockback this projection (#538): their hits throw the
         // target back, a large creature's stomp or smash shoves it round.
         let knockers: BTreeMap<EntityRef, Reaction> = snapshot
@@ -620,14 +834,14 @@ impl UnitPresenter {
         // A swing covering several units reports one attack each; it is still one swing, so a
         // twin-dagger holder alternates hands per swing (#603).
         let mut swingers = BTreeSet::new();
-        for event in &snapshot.events {
-            if let ZoneEvent::AttackPerformed { source, .. } = *event
+        for event in events {
+            if let ZoneEvent::AttackPerformed { source, .. } = event
                 && !swingers.insert(source)
             {
                 continue;
             }
             // Reactions and casts (#538) follow the zone's resolved blows and casts.
-            match *event {
+            match event {
                 ZoneEvent::DamageTaken {
                     source,
                     target,
@@ -835,7 +1049,7 @@ impl UnitPresenter {
             // instead, lets it go; its accepted strike commits it below.
             // A held bow draw (#607) has sent nothing yet, so no refusal can answer it.
             if self.preparation.is_some()
-                && match *event {
+                && match event {
                     ZoneEvent::Error { .. } => self
                         .preparation
                         .is_some_and(|preparation| preparation.answer_by.is_some()),
@@ -849,7 +1063,7 @@ impl UnitPresenter {
             // directed strike slashes toward its aim; an ordinary swing toward where its target
             // stands from the swinger (#582), derived here from the projection.
             // A supportive ability on another player touches the ally (#609).
-            let (source, ability, aim, resolved, ally) = match *event {
+            let (source, ability, aim, resolved, ally) = match event {
                 // A player's basic strike showed when it began (#885); its contact adds none.
                 ZoneEvent::AttackPerformed {
                     source: EntityRef::Player(_),
@@ -1875,34 +2089,12 @@ impl UnitPresenter {
         let snapshot = input.snapshot;
         let reduced = input.reduced_motion;
         let seconds = input.seconds;
-        let present: BTreeSet<_> = input.units.iter().map(|u| u.record.entity()).collect();
-        self.animators.retain(|e, _| present.contains(e));
-        self.playbacks.retain(|e, _| present.contains(e));
-        self.aims
-            .retain(|e, aim| present.contains(e) && !aim.done(seconds));
-        self.timed_swings
-            .retain(|e, swing| present.contains(e) && seconds <= swing.until());
-        // A unit back from an interest gap swings again from rest.
-        self.sways.retain(|e, _| present.contains(e));
-        self.aligns.retain(|e, _| present.contains(e));
-        self.foot_locks.retain(|e, _| present.contains(e));
-        self.recoils
-            .retain(|e, impact| present.contains(e) && impact.live(seconds));
-        self.rung_lifts.retain(|e, _| present.contains(e));
-        self.deaths.retain(|e, _| present.contains(e));
-        self.stuns
-            .retain(|e, &mut until| present.contains(e) && input.seconds < until);
-        self.hastes
-            .retain(|e, &mut until| present.contains(e) && input.seconds < until);
+        self.forget_absent(input);
         let eye = input
             .units
             .iter()
             .find(|unit| unit.record.entity() == EntityRef::Player(self.player_id))
             .map(|unit| unit.centre);
-        // An unanswered wind-up lets go after its bound; a dead viewer prepares nothing.
-        self.preparation = self.preparation.filter(|preparation| {
-            !snapshot.viewer.dead && preparation.answer_by.is_none_or(|by| seconds < by)
-        });
         let action = if reduced {
             None
         } else {
@@ -1916,31 +2108,14 @@ impl UnitPresenter {
             if crate::livestock::is_livestock(&self.content, entity) {
                 continue;
             }
-            let half = self.half(entity, &unit.record);
-            let feet = [
-                f64::from(unit.centre[0]),
-                f64::from(unit.centre[1] - half[1]),
-                f64::from(unit.centre[2]),
-            ];
-            let viewer = entity == EntityRef::Player(self.player_id);
-            let yaw = f64::from(
-                input
-                    .viewer
-                    .preview_yaw
-                    .filter(|_| viewer)
-                    .unwrap_or(unit.yaw),
-            );
-            // The zone fixes a swing's facing when it begins; turning afterwards never
-            // rotates its blade or trail. Movement still uses the sampled body position.
-            let sweep = self
-                .timed_swings
-                .get(&entity)
-                .copied()
-                .filter(|_| !unit.record.flags.dead);
-            let yaw = sweep
-                .filter(|swing| swing.pose(seconds).is_some())
-                .map_or(yaw, |swing| swing.yaw());
-            let bar_y = unit.centre[1] + half[1] + 0.3;
+            let Stance {
+                half,
+                feet,
+                viewer,
+                sweep,
+                yaw,
+                bar_y,
+            } = self.stance(input, unit);
             // A confirmed blow's recoil (#900) pushes the drawn body back a moment.
             let recoil = self
                 .recoils
@@ -1970,17 +2145,13 @@ impl UnitPresenter {
                 input.dt,
                 reduced,
             );
-            let name = match entity.kind() {
-                EntityKind::Player => "player",
-                EntityKind::Creature => "creature",
-                EntityKind::Npc => "npc",
-                EntityKind::Minion => "minion",
-            };
-            let id = format!("unit-{name}-{}", unit.record.id);
+            let id = unit_id(entity, unit.record.id);
             let dead = unit.record.flags.dead;
             let start = out.draws.len();
-            if let Some(kind) = self.imported_kind(entity, &unit.record) {
-                let resident = self.resident(entity, &unit.record);
+            let art = self.art(entity, &unit.record);
+            let drawable = art.filter(|&model| self.drawable(entity, model));
+            let awaited = art.is_some() && drawable.is_none();
+            if let Some((kind, resident)) = drawable {
                 // Only the viewer's guard is projected; the shield rises once the zone's guard
                 // protects (#156, #384), not while slash or landing recovery holds it back.
                 // The raised shield shows the guard's lane (#582).
@@ -2279,14 +2450,7 @@ impl UnitPresenter {
                         }
                         _ => None,
                     },
-                    headwear: (viewer && !dead && !shifted).then(|| {
-                        Look::new(
-                            input.viewer.choice.map_or(0, |c| c.class.code()),
-                            input.viewer.choice.is_none_or(|c| c.sex.code() == 0),
-                            input.viewer.headwear,
-                            false,
-                        )
-                    }),
+                    headwear: (viewer && !dead && !shifted).then_some(input.viewer.headwear),
                     swing: sway::Swing::default(),
                     bow: None,
                     aim: self.aims.get(&entity).map_or(0., |aim| aim.at(seconds)),
@@ -2322,6 +2486,8 @@ impl UnitPresenter {
                     actions: self.playbacks[&entity].actions_begun(),
                 });
                 out.imported.push(imported);
+            } else if awaited {
+                // Its art is on its way (#1470): nothing stands in for it.
             } else {
                 let life = self.life(entity, dead, input.dt, reduced);
                 // The viewer plays its own projected cast; every other actor its observed attempts.
@@ -2332,19 +2498,20 @@ impl UnitPresenter {
                 } else {
                     self.effects.action_for(entity, seconds)
                 };
-                let body = self.procedural(entity, unit, &id, root, half, loc, action, life, input);
+                let body = self.procedural(entity, unit, &id, root, half, loc, action, life);
                 out.draws.extend(body);
             }
             let body = start..out.draws.len();
             if !dead
                 && !reduced
+                && !awaited
                 && let Some(trail) = sweep.and_then(|swing| swing.trail(&id, feet, seconds))
             {
                 out.draws.push(trail);
             }
             // The viewer on the selection turntable is previewed, not in play: no bar.
             let previewed = viewer && input.viewer.preview_yaw.is_some();
-            if !dead && entity.kind() != EntityKind::Npc && !previewed {
+            if !dead && entity.kind() != EntityKind::Npc && !previewed && !awaited {
                 self.health_bar(&mut out.draws, &id, unit, half, input.bar_yaw, viewer);
             }
             if entity.kind() != EntityKind::Player && snapshot.viewer.target == Some(entity) {
@@ -2397,6 +2564,8 @@ impl UnitPresenter {
                 .extend(self.kit_effects.frame(seconds, &anchors, reduced));
         }
         self.projectiles(&mut out.draws, &mut out.effects, snapshot, seconds);
+        self.training_guides
+            .append(snapshot, &self.content, &mut out.draws);
         self.platforms(&mut out, snapshot);
         let viewer = input
             .units
@@ -2459,15 +2628,136 @@ impl UnitPresenter {
                 travelled,
             ));
         }
+        self.combat_marks.draw(
+            &mut self.resources,
+            |target| {
+                let anchor = anchors.get(&target)?;
+                let recoil = self
+                    .recoils
+                    .get(&target)
+                    .filter(|_| !reduced)
+                    .map_or([0.; 3], |hit| hit.recoil(seconds));
+                Some(Frame {
+                    p: [
+                        anchor.feet[0] + recoil[0],
+                        anchor.centre + recoil[1],
+                        anchor.feet[2] + recoil[2],
+                    ],
+                    q: qa(1, anchor.yaw),
+                })
+            },
+            eye,
+            seconds,
+            reduced,
+            &mut out.draws,
+        );
         self.resources.retire_unused();
-        // The viewer's camera kick (#900) settles after its blow.
-        self.kick = self.kick.filter(|impact| impact.live(seconds));
-        if let Some(impact) = self.kick.filter(|_| !reduced) {
-            #[allow(clippy::cast_possible_truncation)]
-            let kick = impact.kick(seconds).map(|axis| axis as f32);
-            out.kick = kick;
-        }
+        out.kick = self.settle_kick(seconds, reduced);
         out
+    }
+
+    /// Where each unit stands this frame, placed as [`Self::frame`] places it, and the viewer's
+    /// camera kick, without drawing anything: no draws, imported models, platforms or effects.
+    /// For a client whose units another presentation draws (the browser page while the native
+    /// presentation draws its world on WebGPU, #1450), which still needs where units stand for
+    /// its camera and interface. The pushed projections' sounds and impacts are unaffected.
+    pub fn stand(&mut self, input: &FrameInput<'_>) -> UnitFrame {
+        self.forget_absent(input);
+        let mut out = UnitFrame::default();
+        for unit in input.units {
+            let entity = unit.record.entity();
+            if crate::livestock::is_livestock(&self.content, entity) {
+                continue;
+            }
+            let Stance {
+                feet, yaw, bar_y, ..
+            } = self.stance(input, unit);
+            out.units.push(UnitView {
+                entity,
+                id: unit_id(entity, unit.record.id),
+                feet,
+                centre_y: unit.centre[1],
+                yaw,
+                label: [unit.centre[0], bar_y + 0.15, unit.centre[2]],
+                body: 0..0,
+            });
+        }
+        out.kick = self.settle_kick(input.seconds, input.reduced_motion);
+        out
+    }
+
+    /// Forgets the per-unit state of units `input` no longer shows, and what has run out.
+    fn forget_absent(&mut self, input: &FrameInput<'_>) {
+        let seconds = input.seconds;
+        let present: BTreeSet<_> = input.units.iter().map(|u| u.record.entity()).collect();
+        self.animators.retain(|e, _| present.contains(e));
+        self.playbacks.retain(|e, _| present.contains(e));
+        self.aims
+            .retain(|e, aim| present.contains(e) && !aim.done(seconds));
+        self.timed_swings
+            .retain(|e, swing| present.contains(e) && seconds <= swing.until());
+        // A unit back from an interest gap swings again from rest.
+        self.sways.retain(|e, _| present.contains(e));
+        self.aligns.retain(|e, _| present.contains(e));
+        self.foot_locks.retain(|e, _| present.contains(e));
+        self.recoils
+            .retain(|e, impact| present.contains(e) && impact.live(seconds));
+        self.rung_lifts.retain(|e, _| present.contains(e));
+        self.deaths.retain(|e, _| present.contains(e));
+        self.stuns
+            .retain(|e, &mut until| present.contains(e) && input.seconds < until);
+        self.hastes
+            .retain(|e, &mut until| present.contains(e) && input.seconds < until);
+        // An unanswered wind-up lets go after its bound; a dead viewer prepares nothing.
+        self.preparation = self.preparation.filter(|preparation| {
+            !input.snapshot.viewer.dead && preparation.answer_by.is_none_or(|by| seconds < by)
+        });
+    }
+
+    /// Where `unit` stands and faces this frame.
+    fn stance(&self, input: &FrameInput<'_>, unit: &SampledUnit) -> Stance {
+        let entity = unit.record.entity();
+        let half = self.half(entity, &unit.record);
+        let feet = [
+            f64::from(unit.centre[0]),
+            f64::from(unit.centre[1] - half[1]),
+            f64::from(unit.centre[2]),
+        ];
+        let viewer = entity == EntityRef::Player(self.player_id);
+        let yaw = f64::from(
+            input
+                .viewer
+                .preview_yaw
+                .filter(|_| viewer)
+                .unwrap_or(unit.yaw),
+        );
+        // The zone fixes a swing's facing when it begins; turning afterwards never
+        // rotates its blade or trail. Movement still uses the sampled body position.
+        let sweep = self
+            .timed_swings
+            .get(&entity)
+            .copied()
+            .filter(|_| !unit.record.flags.dead);
+        let yaw = sweep
+            .filter(|swing| swing.pose(input.seconds).is_some())
+            .map_or(yaw, |swing| swing.yaw());
+        Stance {
+            half,
+            feet,
+            viewer,
+            sweep,
+            yaw,
+            bar_y: unit.centre[1] + half[1] + 0.3,
+        }
+    }
+
+    /// The viewer's camera kick (#900), which settles after its blow; zero under reduced motion.
+    fn settle_kick(&mut self, seconds: f64, reduced: bool) -> [f32; 3] {
+        self.kick = self.kick.filter(|impact| impact.live(seconds));
+        #[allow(clippy::cast_possible_truncation)]
+        self.kick.filter(|_| !reduced).map_or([0.; 3], |impact| {
+            impact.kick(seconds).map(|axis| axis as f32)
+        })
     }
 
     /// The body overlay's shapes for one unit around its body `centre` (metres): the upright
@@ -2809,28 +3099,16 @@ impl UnitPresenter {
     }
 
     fn imported_kind(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<Kind> {
-        let kind = match self.resident(entity, record) {
-            Some(_) => Some(Kind::Ranger),
-            None => Kind::of(entity, record, &self.content),
-        };
-        kind.filter(|kind| self.ready.contains(kind))
+        self.art(entity, record)
+            .filter(|&model| self.drawable(entity, model))
+            .map(|(kind, _)| kind)
     }
 
-    /// The appearance preset a named NPC (#418) or a humanoid enemy (#39) wears, once the client
-    /// draws resident looks.
     fn resident(&self, entity: EntityRef, record: &EntitySnapshot) -> Option<Resident> {
-        if !self.residents {
-            return None;
-        }
-        match entity {
-            EntityRef::Npc(id) => Resident::of_name(&self.content.npc(id)?.name),
-            EntityRef::Creature(_) => Resident::of_creature(
-                &self
-                    .content
-                    .creature_template(CreatureTemplateId::new(record.appearance))?
-                    .name,
-            ),
-            EntityRef::Player(_) | EntityRef::Minion(_) => None,
+        if self.residents {
+            self.art(entity, record)?.1
+        } else {
+            None
         }
     }
 
@@ -2844,48 +3122,8 @@ impl UnitPresenter {
         loc: animation::Locomotion,
         action: Option<animation::Action>,
         life: animation::Life,
-        input: &FrameInput<'_>,
     ) -> Vec<Draw> {
         let dead = life.dead();
-        if let EntityRef::Player(id_num) = entity {
-            let other = id_num != self.player_id;
-            // Other players are drawn in the viewer's chosen look until per-player looks exist.
-            let choice = input.viewer.choice;
-            let look = Look::new(
-                choice.map_or(0, |c| c.class.code()),
-                choice.is_none_or(|c| c.sex.code() == 0),
-                input.viewer.headwear,
-                other,
-            );
-            let base = animation::pose(
-                if dead {
-                    animation::Locomotion::default()
-                } else {
-                    loc
-                },
-                look.stance,
-            );
-            let posed = animation::action(base, action);
-            let bow_turn = posed.twist - base.twist;
-            // A dead player falls onto its back about its body centre.
-            let root = if dead {
-                let t = life.fall();
-                let s = t * t * (3. - 2. * t);
-                let half_y = f64::from(half[1]);
-                kit::root(
-                    root.p,
-                    2. * root.q[1].atan2(root.q[3]),
-                    half_y,
-                    Some((
-                        kit::tilt(-std::f64::consts::FRAC_PI_2 * s, 0., 0.),
-                        half_y + (0.18 - half_y) * s,
-                    )),
-                )
-            } else {
-                root
-            };
-            return player::nodes(&mut self.resources, id, root, look, posed, bow_turn);
-        }
         let template = (entity.kind() == EntityKind::Creature)
             .then(|| {
                 self.content
@@ -2893,6 +3131,9 @@ impl UnitPresenter {
             })
             .flatten();
         if let Some((kind, t)) = template.and_then(|t| Some((t.prop()?, t))) {
+            if kind == PropKind::TrainingDummy {
+                return breakables::training_target(&mut self.resources, id, root, t);
+            }
             return breakables::standing(
                 &mut self.resources,
                 id,
@@ -2903,10 +3144,7 @@ impl UnitPresenter {
         }
         // A summoned skeleton (#295): a deliberately plain bone-white placeholder humanoid until
         // the owner's undead art exists; no final minion art is invented here.
-        // A Druid's companion (#296) is drawn as a wolf with a leaf-green accent.
-        let companion = entity.kind() == EntityKind::Minion
-            && mmorpg_core::is_companion(mmorpg_core::minion_ability(unit.record.appearance));
-        if entity.kind() == EntityKind::Minion && !companion {
+        if entity.kind() == EntityKind::Minion {
             return creatures::skeleton(
                 &mut self.resources,
                 id,
@@ -2917,60 +3155,18 @@ impl UnitPresenter {
                 life,
             );
         }
-        let family = if companion {
-            Some(CreatureFamily::Wolf)
-        } else {
-            template.map(|t| t.family)
-        };
-        let role = match entity {
-            EntityRef::Npc(id) => self.content.npc(id).map(|n| n.role),
-            _ => None,
-        };
-        let accent = if companion {
-            0x7fc46a
-        } else {
-            family.map_or(0x4f9d5d, |f| creatures::accent(&unit.record, f))
-        };
+        let family = template.map(|t| t.family);
+        let accent = family.map_or(0x4f9d5d, |f| creatures::accent(&unit.record, f));
         let half = half.map(f64::from);
-        if let Some(
-            f @ (CreatureFamily::Wolf
-            | CreatureFamily::Boar
-            | CreatureFamily::Vermin
-            | CreatureFamily::Bear
-            | CreatureFamily::Spider
-            | CreatureFamily::Lurker
-            | CreatureFamily::Lynx
-            | CreatureFamily::Adder
-            | CreatureFamily::Bat
-            | CreatureFamily::Crayfish
-            | CreatureFamily::Stag
-            | CreatureFamily::Badger
-            | CreatureFamily::Ram
-            | CreatureFamily::Toad),
-        ) = family
+        if family.is_some()
+            || matches!(entity, EntityRef::Npc(id) if self.content.npc(id).is_some())
         {
-            return creatures::animal(
-                &mut self.resources,
-                id,
-                root,
-                half,
-                f,
-                accent,
-                loc,
-                action,
-                life,
-            );
-        }
-        if family.is_some() || role.is_some() {
             return creatures::humanoid(
                 &mut self.resources,
                 id,
                 root,
                 half,
                 family,
-                role,
-                template.is_some_and(|t| t.elite),
-                template.is_some_and(|t| self.content.is_shielded(t.id)),
                 accent,
                 loc,
                 // NPCs keep their idle; only creatures act.
@@ -3025,7 +3221,14 @@ impl UnitPresenter {
             [bar_width + 0.04, 0.12 * scale, 0.04],
             HEALTH_BAR_BACKGROUND,
         )];
-        let width = bar_width * f32::from(unit.record.health_percent.min(100)) / 100.0;
+        let hp = self
+            .provisional_health
+            .filter(|(target, _)| *target == unit.record.entity() && !unit.record.flags.dead)
+            .map_or_else(
+                || f32::from(unit.record.health_percent.min(100)),
+                |(_, hp)| hp,
+            );
+        let width = bar_width * hp / 100.0;
         if width > 0.0 {
             // Local +X is screen-left. Shift the fill toward that edge, and
             // toward the eye (-local Z) so the background cannot obscure it.
@@ -3109,6 +3312,106 @@ fn bed_of(npc: mmorpg_core::NpcId) -> Option<[f64; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_presented_solo_swing_and_flinch_do_not_play_twice_on_confirmation() {
+        use mmorpg_client_model::solo_combat::{ProvisionalImpact, ProvisionalSwing};
+        use mmorpg_core::{
+            CreatureId, PlayerClass, PredictedStrike, Sex, StrikeVariant, WeaponFamily, ZoneId,
+            ZoneSimulation,
+        };
+
+        let id = ZoneId::new(1);
+        let content = mmorpg_core::content_for_zone(id);
+        let mut zone = ZoneSimulation::with_content(id, Arc::clone(&content)).unwrap();
+        zone.create_character(
+            1,
+            ClassChoice {
+                class: PlayerClass::Warden,
+                sex: Sex::Male,
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+        let mut snapshot = zone.snapshot_for_player(1).unwrap();
+        let player = EntityRef::Player(1);
+        let wolf = EntityRef::Creature(CreatureId::new(108));
+        if snapshot
+            .entities
+            .iter()
+            .all(|entity| entity.entity() != wolf)
+        {
+            let mut projected = snapshot.entities[0].clone();
+            projected.kind = EntityKind::Creature;
+            projected.id = wolf.id();
+            projected.appearance = mmorpg_core::greyhaven_vale::units::templates::TIMBER_WOLF.get();
+            snapshot.entities.push(projected);
+        }
+        let mut presenter =
+            UnitPresenter::new(1, content, Arc::new(mmorpg_scenery::scenery_for_zone(id)));
+        presenter.model_ready(Kind::Ranger, [(Kind::Ranger.clips().attack.to_owned(), 1.)]);
+        let wolf_clips = Kind::Wolf.clips();
+        let reacts = wolf_clips.reactions.map_or(Vec::new(), |reacts| {
+            reacts
+                .light
+                .into_iter()
+                .chain([reacts.heavy])
+                .collect::<Vec<_>>()
+        });
+        presenter.model_ready(
+            Kind::Wolf,
+            reacts
+                .into_iter()
+                .chain(Kind::Wolf.reaction(Reaction::Chest))
+                .map(|clip| (clip.to_owned(), 0.3)),
+        );
+        let overlay = CombatOverlay {
+            swing: Some(ProvisionalSwing {
+                sequence: 7,
+                attack: PredictedStrike::Basic { aim: Some(0) },
+                facing: 0,
+                contact_ticks: 12,
+                active_ticks: 0,
+            }),
+            impact: Some(ProvisionalImpact {
+                sequence: 7,
+                target: wolf,
+                damage: 6,
+            }),
+            ..CombatOverlay::default()
+        };
+        presenter.predict_combat(&snapshot, overlay, 0.0);
+        let played = [player, wolf].map(|unit| presenter.playbacks[&unit].actions_begun());
+        assert!(played.into_iter().all(|actions| actions > 0));
+        presenter.predict_combat(&snapshot, overlay, 0.1);
+        snapshot.events = vec![
+            ZoneEvent::StrikeBegan {
+                source: player,
+                family: WeaponFamily::Sword,
+                variant: StrikeVariant::First,
+                contact: 12,
+                aim: Some(0),
+            },
+            ZoneEvent::DamageDealt {
+                source: player,
+                target: wolf,
+                amount: 4,
+                critical: true,
+            },
+        ];
+        presenter.push_after_prediction(
+            &snapshot,
+            0.15,
+            PresentedCombatEvents {
+                start: Some((0, 7)),
+                impact: Some((1, 7)),
+            },
+        );
+        assert_eq!(
+            [player, wolf].map(|unit| presenter.playbacks[&unit].actions_begun()),
+            played
+        );
+    }
 
     #[test]
     fn projected_run_velocity_reads_as_the_run_speed() {

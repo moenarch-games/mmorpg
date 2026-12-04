@@ -33,9 +33,11 @@ pub mod lighting;
 pub mod lights;
 pub mod livestock;
 pub mod lod;
+pub mod minimap;
 pub mod nature;
 pub mod outpost_kit;
 mod props;
+pub mod quality;
 mod quarry;
 pub mod river;
 pub mod settlement_props;
@@ -275,15 +277,6 @@ pub struct StaticScene {
     pub terrain: tiles::Tiles,
 }
 
-/// [`StaticScene::new`]'s batched parts.
-struct Batched {
-    groups: Vec<Group>,
-    water: Vec<Draw>,
-    animated: Vec<Animated>,
-    brook_groups: Vec<Group>,
-    work: batching::BatchWork,
-}
-
 /// [`StaticScene::skeleton`]'s serialized form; `W` borrows the weights to serialize them.
 #[derive(serde::Deserialize, serde::Serialize)]
 struct Skeleton<W = ground::Weights> {
@@ -303,31 +296,182 @@ struct GroupSkeleton {
     max: [f64; 2],
 }
 
+/// Builds the static scene in independently schedulable pieces. Native callers drain the same
+/// builder synchronously; the browser yields between steps while preparing a projection.
+#[derive(Default)]
+pub struct SceneBuild {
+    step: usize,
+    batcher: batching::Batcher,
+    props: props::PropBuild,
+    groups: Vec<Group>,
+    brook: Vec<Group>,
+    water: Vec<Draw>,
+    animated: Vec<Animated>,
+    terrain: Option<tiles::Tiles>,
+    seed: Option<(String, ground::Weights)>,
+    prefix: Option<String>,
+    far: usize,
+    work: batching::BatchWork,
+}
+
+impl SceneBuild {
+    /// Reuse the canonical identity and terrain weights already derived in the browser's
+    /// scenery worker for this content. Geometry is still built through the same draw owners.
+    pub fn seed(&mut self, bytes: &[u8], scenery: &Scenery) {
+        let Ok(scene) = postcard::from_bytes::<Skeleton>(bytes) else {
+            return;
+        };
+        let revision = format!("scenery:{}:", scenery.content_revision);
+        let grid = scenery.terrain_grid(TERRAIN_STEP_UNITS);
+        if scene.prefix.starts_with(&revision) && scene.weights.fits(grid.columns * grid.rows) {
+            self.seed = Some((scene.prefix, scene.weights));
+        }
+    }
+
+    /// The named work the next slice performs, for the browser entry report.
+    pub fn phase(&self) -> &'static str {
+        [
+            "water",
+            "props",
+            "ground cover",
+            "brook",
+            "quarry",
+            "batching",
+            "cliffs",
+            "terrain layers",
+            "far tiles",
+            "small chunks",
+            "large chunks",
+            "scene assembly",
+        ]
+        .get(self.step)
+        .copied()
+        .unwrap_or("scene assembly")
+    }
+
+    fn batch_step(&mut self, scenery: &Scenery, grid: &TerrainGrid) {
+        match self.step {
+            0 => self.water = terrain::build(&mut self.batcher, scenery, grid),
+            1 => {
+                if !props::build(
+                    &mut self.props,
+                    &mut self.batcher,
+                    scenery,
+                    grid,
+                    &mut self.animated,
+                ) {
+                    return;
+                }
+            }
+            2 => props::ground_cover(&mut self.batcher, scenery, grid),
+            3 => {
+                self.brook = brook::build(
+                    &mut self.batcher,
+                    scenery,
+                    grid,
+                    &mut self.water,
+                    &mut self.animated,
+                )
+            }
+            4 => {
+                lights::cave_torches(&mut self.batcher, scenery);
+                quarry::build(&mut self.batcher, scenery);
+            }
+            _ => (self.groups, self.work) = std::mem::take(&mut self.batcher).finish_counted(),
+        }
+        self.step += 1;
+    }
+
+    /// Advances one piece, returning the finished scene once. Use one builder per scenery.
+    pub fn advance(&mut self, scenery: &Scenery) -> Option<StaticScene> {
+        let grid = scenery.terrain_grid(TERRAIN_STEP_UNITS);
+        match self.step {
+            0..6 => {
+                self.batch_step(scenery, &grid);
+                return None;
+            }
+            6 => {
+                self.groups.extend(cliffs::groups(scenery));
+                self.groups.append(&mut self.brook);
+                self.groups.extend(outpost_kit::fallbacks(scenery));
+                self.groups.extend(outpost_kit::west_lane_windows(scenery));
+            }
+            7 => {
+                let weights = if let Some((prefix, weights)) = self.seed.take() {
+                    self.prefix = Some(prefix);
+                    weights
+                } else {
+                    ground::weights(scenery, &grid)
+                };
+                self.terrain = Some(tiles::Tiles::with_weights(scenery, &grid, weights))
+            }
+            8 => {
+                let terrain = self
+                    .terrain
+                    .as_mut()
+                    .expect("tiles prepared in preceding step");
+                let end = (self.far + 24).min(terrain.tiles.len());
+                for index in self.far..end {
+                    terrain.tiles[index].far = terrain.far_level(index);
+                }
+                self.far = end;
+                if end < terrain.tiles.len() {
+                    return None;
+                }
+            }
+            9 | 10 => {
+                let terrain = self.terrain.as_mut().expect("far tiles prepared");
+                terrain
+                    .chunks
+                    .push(terrain.merge_far(tiles::CHUNK_SIDES[self.step - 9]));
+            }
+            _ => {
+                return Some(StaticScene::assembled(
+                    scenery,
+                    std::mem::take(&mut self.groups),
+                    std::mem::take(&mut self.water),
+                    std::mem::take(&mut self.animated),
+                    self.terrain.take().expect("finished terrain"),
+                    self.prefix.take(),
+                ));
+            }
+        }
+        self.step += 1;
+        None
+    }
+}
+
 impl StaticScene {
     #[must_use]
     pub fn new(scenery: &Scenery) -> Self {
-        let grid = scenery.terrain_grid(TERRAIN_STEP_UNITS);
-        let Batched {
-            mut groups,
-            mut water,
-            mut animated,
-            brook_groups,
-            ..
-        } = Self::batched(scenery, &grid);
-        groups.extend(cliffs::groups(scenery));
-        groups.extend(brook_groups);
-        groups.extend(outpost_kit::fallbacks(scenery));
-        let mut terrain = tiles::Tiles::new(scenery, &grid);
-        let hash = identity(
-            groups
-                .iter()
-                .flat_map(|group| &group.draws)
-                .chain(&water)
-                .chain(animated.iter().flat_map(|part| &part.draws))
-                .chain(terrain.tiles.iter().flat_map(|tile| &tile.far)),
-            &terrain,
-        );
-        let prefix = format!("scenery:{}:{hash:016x}", scenery.content_revision);
+        let mut builder = SceneBuild::default();
+        loop {
+            if let Some(scene) = builder.advance(scenery) {
+                return scene;
+            }
+        }
+    }
+
+    fn assembled(
+        scenery: &Scenery,
+        mut groups: Vec<Group>,
+        mut water: Vec<Draw>,
+        mut animated: Vec<Animated>,
+        mut terrain: tiles::Tiles,
+        prefix: Option<String>,
+    ) -> Self {
+        let prefix = prefix.unwrap_or_else(|| {
+            let hash = identity(
+                groups
+                    .iter()
+                    .flat_map(|group| &group.draws)
+                    .chain(&water)
+                    .chain(animated.iter().flat_map(|part| &part.draws))
+                    .chain(terrain.tiles.iter().flat_map(|tile| &tile.far)),
+                &terrain,
+            );
+            format!("scenery:{}:{hash:016x}", scenery.content_revision)
+        });
         for draw in groups
             .iter_mut()
             .flat_map(|group| &mut group.draws)
@@ -347,31 +491,17 @@ impl StaticScene {
         }
     }
 
-    /// The terrain's water, the props, ground cover, brook, cave torches and quarry, batched.
-    fn batched(scenery: &Scenery, grid: &TerrainGrid) -> Batched {
-        let mut batcher = batching::Batcher::default();
-        let mut water = terrain::build(&mut batcher, scenery, grid);
-        let mut animated = props::build(&mut batcher, scenery, grid);
-        props::ground_cover(&mut batcher, scenery, grid);
-        let brook_groups = brook::build(&mut batcher, scenery, grid, &mut water, &mut animated);
-        lights::cave_torches(&mut batcher, scenery);
-        quarry::build(&mut batcher, scenery);
-        let (groups, work) = batcher.finish_counted();
-        Batched {
-            groups,
-            water,
-            animated,
-            brook_groups,
-            work,
-        }
-    }
-
     /// What batching `scenery`'s static scene does (#855): the work counters of
     /// `.performance/contract.json`'s `static-scene-batching`, from the same batching as
     /// [`Self::new`].
     #[must_use]
     pub fn batch_work(scenery: &Scenery) -> batching::BatchWork {
-        Self::batched(scenery, &scenery.terrain_grid(TERRAIN_STEP_UNITS)).work
+        let grid = scenery.terrain_grid(TERRAIN_STEP_UNITS);
+        let mut build = SceneBuild::default();
+        while build.step < 6 {
+            build.batch_step(scenery, &grid);
+        }
+        build.work
     }
 
     /// The scene without its geometry (#855), serialized: the prefix, every group's cull class,
@@ -421,7 +551,7 @@ impl StaticScene {
         if !skeleton.weights.fits(grid.columns * grid.rows) {
             return None;
         }
-        let mut terrain = tiles::Tiles::with_weights(scenery, &grid, skeleton.weights, false);
+        let mut terrain = tiles::Tiles::with_weights(scenery, &grid, skeleton.weights);
         terrain.set_prefix(&skeleton.prefix);
         Some(Self {
             prefix: skeleton.prefix,

@@ -133,6 +133,11 @@ pub struct GuardView {
 /// The viewer's own exact unit state.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ViewerState {
+    /// Trainer technique masks in apprenticeship::TECHNIQUES order: locked, exercise-only.
+    pub trainer_access: [u8; 2],
+    pub training: Option<crate::training::TrainingView>,
+    /// The connected isolated claim of the selected target, provided by the hosted adapter.
+    pub claimed_encounter: Option<crate::ClaimedEncounterId>,
     pub copper: u32,
     pub experience: u32,
     pub experience_to_next_level: u32,
@@ -206,6 +211,8 @@ pub struct ProjectionWork {
     /// Looks listed for the appearance sheet (#1371): one per projected player with a class,
     /// read from the entity records already built, never the zone population.
     pub looks_listed: usize,
+    /// Trainer technique availability checks for this viewer only.
+    pub techniques_checked: usize,
 }
 
 /// A projected player's public cosmetic appearance (#1371). Only the look travels: never
@@ -298,6 +305,20 @@ impl ZoneSimulation {
         self.project_for_publish(player_id, &SheetStamps::default())
     }
 
+    /// The feedback a player received this tick, unfiltered: its events and the chat lines it
+    /// heard. A publisher that does not project every tick (a durable host publishes only the
+    /// ticks that end a commit batch, #1449) keeps them for the next projection, which filters
+    /// events by what it shows. `None` for an unknown player.
+    #[must_use]
+    pub fn player_feedback(
+        &self,
+        player_id: PlayerId,
+    ) -> Option<(&[ZoneEvent], &[crate::ChatLine])> {
+        self.players
+            .get(&player_id)
+            .map(|player| (player.events.as_slice(), player.chat.as_slice()))
+    }
+
     /// The projection a publisher sends (#1056): [`Self::project_for_player`], except that a
     /// sheet whose current stamp equals the one in `held` is left out (an empty bag, quest,
     /// world or waystone field) because the publisher still holds its encoding. The returned
@@ -359,6 +380,7 @@ impl ZoneSimulation {
             entity_records_built: entities.len(),
             sheets_built: 0,
             looks_listed: 0,
+            techniques_checked: 0,
         };
         let mut looks: Vec<PlayerLook> = entities
             .iter()
@@ -393,7 +415,9 @@ impl ZoneSimulation {
                 viewer.quests.revision(),
                 viewer.inventory.revision(),
                 viewer.depths.revision(),
-                u64::from(night),
+                u64::from(night)
+                    | (u64::from(viewer.level) << 1)
+                    | (u64::from(viewer.class.map_or(0, |choice| choice.appearance())) << 9),
             ]),
             // The raid signal is per viewer and rare; a world sheet carrying it is always built.
             world: raid.is_none().then_some([views_stamp, 0, 0, 0]),
@@ -440,6 +464,14 @@ impl ZoneSimulation {
                 zone_id: self.zone_id,
                 tick: self.tick,
                 viewer: ViewerState {
+                    claimed_encounter: None,
+                    trainer_access: self.trainer_view(player_id, &mut work.techniques_checked),
+                    training: self
+                        .training_eligible(
+                            player_id,
+                            crate::threat_cache::in_combat(viewer, player_id, &threatened),
+                        )
+                        .then(crate::training::TrainingView::default),
                     copper: viewer.copper,
                     experience: viewer.experience,
                     experience_to_next_level: crate::experience_to_next_level(viewer.level)
@@ -509,6 +541,8 @@ impl ZoneSimulation {
                         &viewer.inventory,
                         *viewer.depths,
                         night,
+                        viewer.class.map(|choice| choice.class),
+                        viewer.level,
                     )
                 }),
                 loot: match viewer.target {
@@ -596,7 +630,7 @@ impl ZoneSimulation {
     }
 
     /// A living player's or creature's cast and auras.
-    fn target_detail(&self, target: EntityRef) -> TargetDetail {
+    pub(crate) fn target_detail(&self, target: EntityRef) -> TargetDetail {
         let (cast, auras) = match target {
             EntityRef::Player(player_id) => match self.players.get(&player_id) {
                 Some(player) if player.is_alive() => (player.cast, player.auras.as_slice()),
@@ -855,7 +889,7 @@ impl ZoneSimulation {
     }
 }
 
-fn cast_view(cast: crate::CastState) -> Option<CastView> {
+pub(crate) fn cast_view(cast: crate::CastState) -> Option<CastView> {
     let ability = crate::ability_by_id(cast.ability)?;
     Some(CastView {
         ability: cast.ability,

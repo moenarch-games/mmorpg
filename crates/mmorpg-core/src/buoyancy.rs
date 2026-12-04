@@ -22,7 +22,7 @@ pub const WATER_DENSITY: f32 = 1_000.0;
 pub const fn density(kind: PropKind) -> f32 {
     match kind {
         PropKind::Crate => 500.0,
-        PropKind::Fence => 550.0,
+        PropKind::Fence | PropKind::TrainingDummy => 550.0,
         PropKind::Barrel => 650.0,
         PropKind::HeavyCrate => 700.0,
         PropKind::ExplosiveBarrel => 850.0,

@@ -60,15 +60,21 @@ fn every_class_and_sex_is_drawn_as_the_ranger_humanoid() {
         .flat_map(|class| [(class, scene(class, 0)), (class, scene(class, 1))])
     {
         assert!(
-            draws.iter().any(|draw| draw.id.contains("-item-0-")),
+            draws
+                .iter()
+                .any(|draw| draw.id.to_string().contains("-item-0-")),
             "class {class}'s first item"
         );
         assert!(
-            draws.iter().any(|draw| draw.id.contains("-item-1-")),
+            draws
+                .iter()
+                .any(|draw| draw.id.to_string().contains("-item-1-")),
             "class {class}'s second item"
         );
         assert!(
-            draws.iter().any(|draw| draw.id.contains("-plate-")),
+            draws
+                .iter()
+                .any(|draw| draw.id.to_string().contains("-plate-")),
             "class {class}'s plates"
         );
     }

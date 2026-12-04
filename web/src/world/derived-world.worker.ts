@@ -19,10 +19,16 @@ const scope = self as unknown as {
 type Cached = { grids: Uint8Array | null; content: Int32Array | null };
 let supplyCached: (cached: Cached) => void = () => {};
 const cached = new Promise<Cached>((resolve) => { supplyCached = resolve; });
+let supplyNature: (bytes: Uint8Array) => void = () => {};
+const nature = new Promise<Uint8Array>((resolve) => { supplyNature = resolve; });
 
 scope.onmessage = ({ data }) => {
   if (data.kind === "cached") {
     supplyCached({ grids: data.grids, content: data.content });
+    return;
+  }
+  if (data.kind === "nature") {
+    supplyNature(data.bytes);
     return;
   }
   void derive(data.module).catch((error: unknown) => {
@@ -42,6 +48,7 @@ async function derive(module: WebAssembly.Module): Promise<void> {
     const content = generated.LocalZone.hostedContentSeed();
     scope.postMessage({ kind: "content", seed: content }, [content.buffer]);
   }
+  generated.seedNatureDressing(await nature);
   // The rest of the content, then the presentation scenery without its grids.
   generated.reliefAt(0, 0);
   if (grids) { generated.seedTerrainGrids(grids); }

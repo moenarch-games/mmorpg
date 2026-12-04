@@ -7,14 +7,27 @@ use game_server::{
     BrowserRoutePrefix, MatchId, ReconnectToken, SnapshotFrame, SnapshotReassembler, WELCOME_BYTES,
     Welcome,
 };
+use mmorpg_client_model::{
+    interpolation::Pose,
+    prediction::{OwnBodyPose, PredictedMovement},
+};
 use mmorpg_core::{
     CharacterId, ClassChoice, EntityKind, EntityRef, TICK_HZ, TransferId, ZoneCommand, ZoneId,
     ZoneSnapshot,
 };
 use mmorpg_protocol::{RedirectNotice, SnapshotDecoder};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::{collections::BTreeSet, error::Error, fmt, path::Path, time::Duration};
-use tokio::sync::Mutex;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+use std::{
+    collections::BTreeSet,
+    error::Error,
+    fmt,
+    path::Path,
+    time::{Duration, Instant},
+};
+use tokio::sync::{Mutex, watch};
 use url::Url;
 use wtransport::{
     ClientConfig, Connection, Endpoint, VarInt,
@@ -28,6 +41,7 @@ use wtransport::{
 /// redirect notice or an earlier session named, and after a lost session resolves anew.
 #[derive(Clone)]
 pub struct RouteDirectory {
+    url: Url,
     client: mmorpg_game_server::routing::RouteClient,
 }
 
@@ -37,6 +51,7 @@ impl RouteDirectory {
     pub fn new(url: &str, certificate: Option<&Path>) -> Result<Self, ClientError> {
         let pem = certificate.map(std::fs::read).transpose()?;
         Ok(Self {
+            url: Url::parse(url)?,
             client: mmorpg_game_server::routing::RouteClient::new(url, pem.as_deref())?,
         })
     }
@@ -50,16 +65,23 @@ impl RouteDirectory {
         character: Option<&CharacterId>,
         patience: Duration,
     ) -> Result<mmorpg_game_server::routing::RouteAnswer, ClientError> {
+        let authenticated = crate::account_signin::trusted(&self.url)
+            || std::env::var_os(crate::account_characters::TOKEN_FILE_VARIABLE).is_some();
+        let token = if authenticated {
+            Some(crate::account_signin::token(&self.url, true).await?)
+        } else {
+            None
+        };
         let deadline = tokio::time::Instant::now() + patience;
         loop {
-            let token = match std::env::var_os(crate::account_characters::TOKEN_FILE_VARIABLE) {
-                Some(_) => Some(crate::account_characters::id_token()?),
-                None => None,
-            };
             match self.client.resolve(token.as_deref(), character).await {
                 Ok(answer) => return Ok(answer),
                 Err(failure) if failure.retryable() && tokio::time::Instant::now() < deadline => {
                     tokio::time::sleep(RECONNECT_SETTLE).await;
+                }
+                Err(mmorpg_game_server::routing::RouteFailure::Refused(_)) if authenticated => {
+                    crate::account_signin::forget().await;
+                    return Err("The directory refused the account route. Check the character and sign in again.".into());
                 }
                 Err(failure) => return Err(format!("No route to the world: {failure}").into()),
             }
@@ -178,9 +200,11 @@ enum CharacterService {
 pub struct ClientSession {
     // The endpoint and its verified TLS configuration outlive every connection.
     endpoint: Option<Endpoint<Client>>,
+    certificate: Option<std::path::PathBuf>,
     connection: Option<Connection>,
     reassembler: Mutex<SnapshotReassembler>,
     route: Option<SessionRoute>,
+    initial_origin: Option<url::Origin>,
     rtc: Option<Mutex<Option<game_server::webrtc_transport::WebRtcClient>>>,
     owner: Option<mmorpg_game_server::local_world::RunningWorld>,
     welcome: Welcome,
@@ -192,21 +216,131 @@ pub struct ClientSession {
     observed: AtomicU64,
     /// The newest copy of every sheet (#544); every command echoes the revisions it holds.
     sheets: std::sync::Mutex<SnapshotDecoder>,
+    practice: std::sync::Mutex<mmorpg_client_model::training::Practice>,
     resume_available: bool,
     zone_id: ZoneId,
     content_revision: u64,
     durable_character: bool,
     /// What the host's character service is, once asked (`None` before).
     character_service: Option<CharacterService>,
+    created_account_character: bool,
     /// The claimed character, which a redirect notice moves to another zone (#145).
     character: Option<(CharacterId, ClassChoice)>,
     /// The transfer this session followed last; its notice is never followed twice.
     followed: Option<TransferId>,
     /// The route service this session resolves its character through (#1356).
     directory: Option<RouteDirectory>,
+    prediction: Option<MovementPrediction>,
+}
+
+use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
+
+/// Two successive locally simulated poses for presentation between prediction ticks.
+#[derive(Clone, Copy, Debug)]
+pub struct PredictedBody {
+    pub combat: CombatOverlay,
+    previous: [f64; 3],
+    current: Pose,
+    at: Instant,
+}
+
+impl PredictedBody {
+    #[must_use]
+    pub fn sample(self, now: Instant) -> OwnBodyPose {
+        let fraction =
+            (now.saturating_duration_since(self.at).as_secs_f64() * f64::from(TICK_HZ)).min(1.0);
+        let speed = std::array::from_fn::<_, 3, _>(|axis| {
+            self.current.position[axis] - self.previous[axis]
+        });
+        let position = std::array::from_fn(|axis| self.previous[axis] + speed[axis] * fraction);
+        OwnBodyPose::new(
+            Pose {
+                position,
+                ..self.current
+            },
+            speed,
+        )
+    }
+}
+
+struct MovementPrediction {
+    model: PredictedMovement,
+    body: watch::Sender<Option<PredictedBody>>,
+}
+
+#[derive(Default)]
+pub(crate) struct ReconciledPrediction {
+    pub body: Option<watch::Receiver<Option<PredictedBody>>>,
+    pub presented: PresentedCombatEvents,
 }
 
 impl ClientSession {
+    pub(crate) fn reset_prediction(&mut self) {
+        self.prediction = None;
+    }
+
+    /// Only content verified by this connection may provide collision for the own-body view.
+    pub(crate) fn reconcile_prediction(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+    ) -> Result<ReconciledPrediction, mmorpg_core::ZoneError> {
+        if snapshot.viewer.dead {
+            self.reset_prediction();
+            return Ok(ReconciledPrediction::default());
+        }
+        if self.prediction.is_none() {
+            let content = mmorpg_core::content_for_zone(snapshot.zone_id);
+            if content.revision() != snapshot.content_revision {
+                return Ok(ReconciledPrediction::default());
+            }
+            let mut model = PredictedMovement::new(snapshot.zone_id, Arc::clone(&content))?;
+            if std::env::var_os("MMORPG_BASELINE_COMBAT").is_none() {
+                model.enable_solo_combat(&content);
+            }
+            self.prediction = Some(MovementPrediction {
+                model,
+                body: watch::channel(None).0,
+            });
+        }
+        let Some(prediction) = &mut self.prediction else {
+            return Ok(ReconciledPrediction::default());
+        };
+        prediction.model.reconcile_snapshot(snapshot)?;
+        let presented = prediction.model.observe_combat(snapshot);
+        prediction.body.send_modify(|body| {
+            if let Some(body) = body {
+                body.combat = prediction.model.combat_overlay();
+            }
+        });
+        Ok(ReconciledPrediction {
+            body: Some(prediction.body.subscribe()),
+            presented,
+        })
+    }
+
+    pub(crate) fn step_prediction(&mut self) -> Result<(), mmorpg_core::ZoneError> {
+        if let Some(prediction) = &mut self.prediction {
+            prediction.model.step()?;
+            if let Some((position, facing)) = prediction.model.position() {
+                let position = position.map(f64::from);
+                let previous = prediction
+                    .body
+                    .borrow()
+                    .map_or(position, |body| body.current.position);
+                prediction.body.send_replace(Some(PredictedBody {
+                    combat: prediction.model.combat_overlay(),
+                    previous,
+                    current: Pose {
+                        position,
+                        facing: f64::from(facing),
+                    },
+                    at: Instant::now(),
+                }));
+            }
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn is_peer_session(&self) -> bool {
         self.rtc.is_some()
@@ -263,8 +397,10 @@ impl ClientSession {
         let zone_id = ZoneId::new(1);
         Ok(Self {
             endpoint: None,
+            certificate: None,
             connection: None,
             route: None,
+            initial_origin: None,
             rtc: Some(Mutex::new(Some(transport))),
             owner: None,
             reassembler: Mutex::new(SnapshotReassembler::new()),
@@ -273,14 +409,17 @@ impl ClientSession {
             facing: 0,
             observed: AtomicU64::new(0),
             sheets: std::sync::Mutex::new(SnapshotDecoder::new()),
+            practice: std::sync::Mutex::default(),
             resume_available: true,
             zone_id,
             content_revision: mmorpg_core::content_for_zone(zone_id).revision(),
             durable_character: false,
             character_service: None,
+            created_account_character: false,
             character: None,
             followed: None,
             directory: None,
+            prediction: None,
         })
     }
 
@@ -291,6 +430,7 @@ impl ClientSession {
         content_revision: u64,
     ) -> Result<Self, ClientError> {
         let route = SessionRoute::parse(url)?;
+        crate::account_signin::prepare(&route.url).await?;
         tokio::time::timeout(CONNECT_TIMEOUT, async {
             let builder = ClientConfig::builder().with_bind_default();
             let config = match certificate {
@@ -308,8 +448,10 @@ impl ClientSession {
             let welcome = read_welcome(&connection).await?;
             Ok(Self {
                 endpoint: Some(endpoint),
+                certificate: certificate.map(Path::to_owned),
                 connection: Some(connection),
                 reassembler: Mutex::new(SnapshotReassembler::new()),
+                initial_origin: Some(route.url.origin()),
                 route: Some(route),
                 rtc: None,
                 owner: None,
@@ -318,14 +460,17 @@ impl ClientSession {
                 facing: 0,
                 observed: AtomicU64::new(0),
                 sheets: std::sync::Mutex::new(SnapshotDecoder::new()),
+                practice: std::sync::Mutex::default(),
                 resume_available: true,
                 zone_id,
                 content_revision,
                 durable_character: false,
                 character_service: None,
+                created_account_character: false,
                 character: None,
                 followed: None,
                 directory: None,
+                prediction: None,
             })
         })
         .await
@@ -418,6 +563,14 @@ impl ClientSession {
             }
             (true, _) => return Err("unsupported character service".into()),
         };
+        if self
+            .route
+            .as_ref()
+            .is_some_and(|route| crate::account_signin::trusted(&route.url))
+            && !matches!(service, CharacterService::Account { .. })
+        {
+            return Err("The configured account world did not offer account admission.".into());
+        }
         self.character_service = Some(service);
         Ok(service != CharacterService::Anonymous)
     }
@@ -431,19 +584,42 @@ impl ClientSession {
         ))
     }
 
-    /// Signs this session in with the current ID token ([`crate::account_characters::id_token`])
+    /// Signs this session in with the current ID token
     /// and returns the account's roster. Every session (another zone, another device)
     /// signs in anew; the world refuses expired, revoked or foreign tokens.
     pub async fn authenticate_account(
         &mut self,
     ) -> Result<Vec<mmorpg_protocol::account::RosterEntry>, ClientError> {
-        let token = crate::account_characters::id_token()?;
-        let request = mmorpg_protocol::account::encode_authenticate(&token)
+        let token = self.account_token().await?;
+        self.authenticate_with(&token).await
+    }
+
+    pub(crate) async fn account_token(&self) -> Result<String, ClientError> {
+        let url = &self
+            .route
+            .as_ref()
+            .ok_or("Account credentials require a direct TLS connection.")?
+            .url;
+        crate::account_signin::token(
+            url,
+            self.initial_origin.as_ref() == Some(&url.origin()) || self.directory.is_some(),
+        )
+        .await
+    }
+
+    pub(crate) async fn authenticate_with(
+        &mut self,
+        token: &str,
+    ) -> Result<Vec<mmorpg_protocol::account::RosterEntry>, ClientError> {
+        let request = mmorpg_protocol::account::encode_authenticate(token)
             .map_err(|error| error.to_string())?;
         let response = self.character_control(&request).await?;
         if !response.accepted {
-            let reason = String::from_utf8_lossy(&response.payload);
-            return Err(format!("The world refused the account sign-in: {reason}").into());
+            crate::account_signin::forget().await;
+            return Err(
+                "The world refused account sign-in. Sign in again or contact the world operator."
+                    .into(),
+            );
         }
         let roster = mmorpg_protocol::account::decode_roster(&response.payload)
             .map_err(|error| error.to_string())?;
@@ -468,6 +644,43 @@ impl ClientSession {
             crate::account_characters::remember(&directory, local_id, &id)?;
             return Ok(id);
         }
+        let id = self.create_account_character(class).await?;
+        crate::account_characters::remember(&directory, local_id, &id)?;
+        Ok(id)
+    }
+
+    /// The roster-only session closes before the human chooses. Re-resolve the chosen
+    /// character and admit a fresh session before creating or claiming a character.
+    pub async fn reopen_account(
+        &mut self,
+        character: Option<&CharacterId>,
+    ) -> Result<(), ClientError> {
+        let session = if let Some(directory) = self.directory.clone() {
+            Self::connect_routed(directory, character, self.certificate.as_deref()).await?
+        } else {
+            let route = self
+                .route
+                .as_ref()
+                .ok_or("Account play requires a direct TLS connection.")?;
+            Self::connect(
+                route.url.as_str(),
+                self.certificate.as_deref(),
+                self.zone_id,
+                self.content_revision,
+            )
+            .await?
+        };
+        *self = session;
+        if !self.account_service().await? {
+            return Err("The destination did not offer account admission.".into());
+        }
+        Ok(())
+    }
+
+    pub async fn create_account_character(
+        &mut self,
+        class: ClassChoice,
+    ) -> Result<CharacterId, ClientError> {
         let request =
             mmorpg_protocol::account::encode_create(class).map_err(|error| error.to_string())?;
         let response = self.character_control(&request).await?;
@@ -475,9 +688,8 @@ impl ClientSession {
             let reason = String::from_utf8_lossy(&response.payload);
             return Err(format!("The world could not create the character: {reason}").into());
         }
-        let id = mmorpg_protocol::account::decode_created(&response.payload)
-            .map_err(|error| error.to_string())?;
-        crate::account_characters::remember(&directory, local_id, &id)?;
+        let id = mmorpg_protocol::account::decode_created(&response.payload)?;
+        self.created_account_character = true;
         Ok(id)
     }
 
@@ -681,6 +893,10 @@ impl ClientSession {
             *self.sheets_mut() = SnapshotDecoder::new();
             self.zone_id = zone;
             self.content_revision = mmorpg_core::content_for_zone(zone).revision();
+            let from_account = matches!(
+                self.character_service,
+                Some(CharacterService::Account { .. })
+            );
             self.route = Some(route);
             self.character_service = None;
             if !self.character_service_enabled().await? {
@@ -689,6 +905,8 @@ impl ClientSession {
             // A new session in the destination zone signs in again (#1354).
             if self.account_service().await? {
                 self.authenticate_account().await?;
+            } else if from_account {
+                return Err("The destination did not offer account admission.".into());
             }
             while !self.try_claim(id, class).await? {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -696,6 +914,14 @@ impl ClientSession {
             self.resume_available = true;
             Ok(())
         }
+    }
+
+    #[must_use]
+    pub(crate) fn accepts_slot_look(&self) -> bool {
+        !matches!(
+            self.character_service,
+            Some(CharacterService::Account { .. })
+        ) || self.created_account_character
     }
 
     #[must_use]
@@ -743,6 +969,10 @@ impl ClientSession {
 
     /// Interrupt transport while retaining the in-memory resume identity.
     pub async fn disconnect(&self) {
+        self.practice
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reset();
         if let Some(rtc) = &self.rtc {
             if let Some(rtc) = rtc.lock().await.as_ref() {
                 let _ = rtc.disconnect().await;
@@ -965,6 +1195,15 @@ impl ClientSession {
 
     /// Sends any zone command under the next sequence; the zone validates it.
     pub async fn send_command(&mut self, command: ZoneCommand) -> Result<(), SessionError> {
+        if self
+            .practice
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .consume(command)
+            .map_err(|error| SessionError::InvalidData(Box::new(error)))?
+        {
+            return Ok(());
+        }
         let sequence = self
             .sequence
             .checked_add(1)
@@ -1001,6 +1240,12 @@ impl ClientSession {
                 .map_err(SessionError::Send)?;
         }
         self.sequence = sequence;
+        if let Some(prediction) = &mut self.prediction {
+            prediction
+                .model
+                .sent(sequence, command)
+                .map_err(|error| SessionError::InvalidData(error.into()))?;
+        }
         Ok(())
     }
 
@@ -1043,7 +1288,7 @@ impl ClientSession {
                                 SessionError::Redirected(Box::new(notice))
                             }));
                     }
-                    let snapshot = self
+                    let mut snapshot = self
                         .decode_snapshot(frame)
                         .map_err(SessionError::InvalidData)?;
                     if self.durable_character && snapshot.viewer.class.is_none() {
@@ -1051,6 +1296,11 @@ impl ClientSession {
                     }
                     self.observed
                         .fetch_max(snapshot.tick.saturating_add(1), Ordering::Relaxed);
+                    self.practice
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .receive(&mut snapshot)
+                        .map_err(|error| SessionError::InvalidData(Box::new(error)))?;
                     return Ok(snapshot);
                 }
             }

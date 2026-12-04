@@ -46,7 +46,7 @@ import urllib.request
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = ROOT / "artifacts" / "browser-online"
+ARTIFACTS = Path(os.environ.get("MMORPG_ONLINE_SMOKE_ARTIFACTS", ROOT / "artifacts" / "browser-online"))
 # The renderer preference the pages open with (#1382); unset is the page's default on SwiftShader.
 RENDERER = os.environ.get("MMORPG_SMOKE_RENDERER")
 # Chromium's WebGL 2 and WebGPU on the host's Vulkan driver, as `scripts/smoke-graphics-backends.py` launches it.
@@ -54,8 +54,8 @@ GPU_ARGS = ["--enable-gpu", "--use-angle=vulkan", "--ignore-gpu-blocklist", "--e
 # Entering the world: the WebGPU world first fetches its bundle files, builds its zone and uploads it.
 ENTRY_TIMEOUT_MS = 90_000 if RENDERER else 15_000
 ZONE_ID = 1
-GRACE_TICKS = 30
-TICK_HZ = 30
+TICK_HZ = 60
+GRACE_TICKS = TICK_HZ
 READY_TIMEOUT_S = 60
 # Units per metre; the run must carry the character well past its neighbours on the spawn grid.
 MIN_RUN_UNITS = 300
@@ -117,6 +117,10 @@ class OnlineAcceptance(unittest.TestCase):
             raise
 
     @classmethod
+    def host_environment(cls):
+        return {}
+
+    @classmethod
     def start(cls, dist: Path):
         executable = build_zone_host()
         temporary = tempfile.TemporaryDirectory(prefix="mmorpg-online-smoke-")
@@ -134,6 +138,7 @@ class OnlineAcceptance(unittest.TestCase):
             "MMORPG_ROUTE_PREFIX": "/game",
             "MMORPG_RECONNECT_GRACE_TICKS": str(GRACE_TICKS),
             "MMORPG_DRAIN_GRACE_MS": "200",
+            **cls.host_environment(),
         })
         cls.host_log = ARTIFACTS / "zone-host.log"
         log = cls.host_log.open("w")
@@ -182,8 +187,11 @@ class OnlineAcceptance(unittest.TestCase):
             except Exception as error:  # Keep cleaning up; the first failure is already reported.
                 print(f"cleanup failed: {error}")
 
+    def player_context(self, animated):
+        return self.browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="no-preference" if animated else "reduce")
+
     def open_player(self, name: str, *, animated=False, class_label=None):
-        context = self.browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="no-preference" if animated else "reduce")
+        context = self.player_context(animated)
         context.add_init_script("""(() => {
           const Original = window.WebTransport;
           window.__acceptanceNodes = identity => window.__valeDebug.unitNodes(identity).map(({id,transform,modelMatrix}) => ({id,transform,modelMatrix}));
@@ -217,8 +225,10 @@ class OnlineAcceptance(unittest.TestCase):
         page.screenshot(path=str(ARTIFACTS / f"{name}-selection.png"))
         if class_label:
             page.get_by_role("button", name="Create character", exact=True).click()
-            page.get_by_label("Name").fill(name)
             page.get_by_role("radio", name=re.compile(f"^{class_label}")).check()
+            page.get_by_role("button", name="Continue", exact=True).click()
+            page.get_by_role("button", name="Continue", exact=True).click()
+            page.get_by_label("Name").fill(name)
             page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
         enter.click()
         expect(page.locator("#character-select")).to_be_hidden(timeout=ENTRY_TIMEOUT_MS)
@@ -356,6 +366,150 @@ class OnlineAcceptance(unittest.TestCase):
                 for page in pages:
                     page.keyboard.up("KeyW")
         return route
+
+    def test_outpost_practice_keeps_the_hud_and_combat_private(self):
+        def transport_commands(page):
+            # The WebTransport command frame has an eight-byte header. The zone's
+            # acknowledgement envelope adds a revision for each set bit of its held mask.
+            frames = page.evaluate("window.__practiceWire")
+            commands = []
+            for frame in frames:
+                if frame[1] != 1:
+                    continue
+                tag = 9
+                if frame[tag] == 31:
+                    held = (frame[10] << 8) | frame[11]
+                    tag = 12 + held.bit_count() * 4
+                if frame[tag] == 27:
+                    tag += 9  # observed tick followed by the command's own tag
+                commands.append(frame[tag])
+            return commands
+
+        actor = self.open_player("Outpost trainee", class_label="Arcanist")
+        witness = self.open_player("Outpost witness", class_label="Arcanist")
+        for page in [actor, witness]:
+            page.evaluate("""() => {
+                const write = WritableStreamDefaultWriter.prototype.write;
+                window.__practiceWire = [];
+                WritableStreamDefaultWriter.prototype.write = function(chunk) {
+                    if (chunk instanceof Uint8Array) window.__practiceWire.push(Array.from(chunk));
+                    return write.call(this, chunk);
+                };
+                window.__practiceCommand = (command) => window.__valeDebug.worldSource().sendCommand(command);
+                window.__practiceView = () => {
+                    const debug = window.__valeDebug;
+                    const view = debug.complete(debug.worldSource().latestProjection());
+                    return {...view, tick:Number(view.tick)};
+                };
+                window.__practiceWalk = async ([x,z]) => {
+                    let view = window.__practiceView();
+                    const deadline = view.tick + 480;
+                    const next = () => new Promise(resolve => requestAnimationFrame(resolve));
+                    for (;;) {
+                        view = window.__practiceView();
+                        const [px,,pz] = view.entities[0].position;
+                        const facing = Math.round(Math.atan2(x-px,z-pz) * 65536/(2*Math.PI)) & 65535;
+                        const arrived = Math.abs(x-px) <= 38 && Math.abs(z-pz) <= 38;
+                        const sequence = window.__practiceCommand({kind:'move', facing, forward:arrived ? 0 : 1, strafe:0});
+                        const due = view.tick + 5;
+                        do {
+                            await next();
+                            view = window.__practiceView();
+                            if (view.tick >= deadline) throw Error(`Walk to ${x},${z} stalled at ${view.entities[0].position}`);
+                        } while (arrived ? view.acknowledgedSequence < sequence || view.entities[0].velocity.some(v => v !== 0) : view.tick < due);
+                        if (arrived) return;
+                    }
+                };
+            }""")
+        hud = actor.get_by_role("complementary", name="Training")
+        expect(hud).to_be_hidden()
+        routes = [
+            (witness, [[-420, 1250], [-420, 540], [-310, 540]]),
+            (actor, [[-460, 1250], [-460, 330], [-365, 245]]),
+        ]
+        for page, points in routes:
+            for point in points:
+                page.evaluate("point => window.__practiceWalk(point)", point)
+        expect(hud).to_be_visible(timeout=ENTRY_TIMEOUT_MS)
+        expect(witness.get_by_role("complementary", name="Training")).to_be_visible()
+        before = actor.evaluate("window.__practiceView()")
+        actor.evaluate("window.__practiceWire.length = 0")
+        found = actor.evaluate("""() => [
+            window.__practiceCommand({kind:'select-target',target:{kind:'creature',id:905}}),
+            window.__practiceCommand({kind:'swing',facing:16384,aim:0}),
+        ]""")
+        self.assertEqual(found, [None, None])
+        expect(hud.locator(".training-log")).to_contain_text("Miss")
+        for index, target in enumerate([905, 906, 907]):
+            local = actor.evaluate("""id => {
+                const view = window.__practiceView();
+                const target = {kind:'creature',id};
+                const [x,,z] = view.entities[0].position;
+                const [tx,,tz] = view.entities.find(e => e.entityId === id && e.kind === 'creature').position;
+                const facing = Math.round(Math.atan2(tx-x,tz-z) * 65536/(2*Math.PI)) & 65535;
+                return [
+                    window.__practiceCommand({kind:'training',control:'reset-cooldowns'}),
+                    window.__practiceCommand({kind:'training',control:'refill-resource'}),
+                    window.__practiceCommand({kind:'select-target',target}),
+                    window.__practiceCommand({kind:'use-ability',ability:9,target,facing}),
+                ];
+            }""", target)
+            self.assertEqual(local, [None] * 4)
+            try:
+                self.wait_for(actor, "index => window.__practiceView().viewer.training.log.some(hit => hit.dummy === index && hit.damage > 0)", index)
+            except Exception:
+                self.evidence["lastTrainingReport"] = actor.evaluate("window.__practiceView().viewer.training")
+                raise
+        after = actor.evaluate("window.__practiceView()")
+        report = after["viewer"]["training"]
+        self.assertEqual(report["hits"], 3)
+        self.assertEqual(report["total"], sum(hit["damage"] for hit in report["log"]))
+        traffic = transport_commands(actor)
+        self.assertTrue(traffic, "The transport tap captured normal movement heartbeats")
+        self.assertEqual(set(traffic), {1}, "Only movement commands reached transport during practice")
+        self.assertEqual(witness.evaluate("window.__practiceView()")["viewer"]["training"]["total"], 0)
+        expect(witness.get_by_role("complementary", name="Training").locator(".training-log")).to_be_empty()
+        self.assertIsNone(witness.evaluate("""() => {
+            const view = window.__practiceView();
+            const [x,,z] = view.entities[0].position;
+            const [tx,,tz] = view.entities.find(e => e.entityId === 905 && e.kind === 'creature').position;
+            const facing = Math.round(Math.atan2(tx-x,tz-z) * 65536/(2*Math.PI)) & 65535;
+            return window.__practiceCommand({kind:'use-ability',ability:9,target:{kind:'creature',id:905},facing});
+        }"""))
+        self.wait_for(witness, "() => window.__practiceView().viewer.training.hits === 1")
+        self.assertEqual(actor.evaluate("window.__practiceView().viewer.training.total"), report["total"])
+        hud.get_by_text("Show hitboxes and hurtboxes").click()
+        self.wait_for(actor, "() => window.__valeDebug.trainingGeometryDrawn()")
+        actor.screenshot(path=str(ARTIFACTS / f"outpost-training-{RENDERER or 'webgl2'}-hud.png"))
+        hud.get_by_role("button", name=re.compile("^Training")).click()
+        expect(hud.get_by_role("button", name=re.compile("^Training.*DPS"))).to_have_attribute("aria-expanded", "false")
+        hud.get_by_role("button", name=re.compile("^Training")).click()
+        hud.get_by_role("button", name="Reset cooldowns").click()
+        hud.get_by_role("button", name="Refill Mana").click()
+        self.wait_for(actor, """() => {
+            const v = window.__practiceView().viewer;
+            return v.globalCooldown === 0 && v.resource.value === v.resource.max;
+        }""")
+        hud.get_by_role("button", name="Clear statistics").click()
+        expect(hud.locator(".training-log")).to_be_empty()
+        traffic = transport_commands(actor)
+        self.assertEqual(set(traffic), {1}, "Reset actions stayed out of transport")
+        cleared_at = actor.evaluate("Number(window.__practiceView().viewer.training.started)")
+        self.evidence.update({"training": report, "hostSequenceBefore": before["acknowledgedSequence"],
+                              "hostSequenceAfterPractice": after["acknowledgedSequence"],
+                              "transportCommandTags": sorted(set(traffic)), "movementWrites": len(traffic),
+                              "privateTransportWrites": 0})
+        actor.evaluate("() => window.__practiceWalk([0,330])")
+        expect(hud).to_be_hidden()
+        ordinary = actor.evaluate("window.__practiceView()")
+        for key in ["health", "experience", "copper", "swordMastery", "swordPractice", "spearMastery", "spearPractice", "resource", "globalCooldown"]:
+            self.assertEqual(ordinary["viewer"][key], before["viewer"][key], key)
+        self.assertEqual(ordinary["cooldowns"], before["cooldowns"])
+        actor.evaluate("() => window.__practiceWalk([-365,245])")
+        expect(hud).to_be_visible()
+        expect(hud.locator(".training-log")).to_be_empty()
+        self.assertGreater(actor.evaluate("Number(window.__practiceView().viewer.training.started)"), cleared_at)
+        self.evidence["ordinaryStateUnchanged"] = True
 
     def test_settings_blocks_local_input_while_the_online_zone_keeps_advancing(self):
         actor = self.open_player("settings-actor")
@@ -583,6 +737,64 @@ class OnlineAcceptance(unittest.TestCase):
         for page in (opener, watcher):
             self.wait_for(page, f"{door} === false")
         self.evidence["doorOpenerAt"] = self.projection(opener)["entities"][0]["position"]
+
+    def test_own_movement_is_predicted_before_the_host_acknowledges(self):
+        page = self.open_player("prediction")
+        page.evaluate("""() => {
+          window.__uplinkDelayMs = 600;
+          const source = window.__valeDebug.worldSource();
+          const initial = source.latestProjection();
+          const self = initial.units.find("player", initial.viewerId);
+          const start = [initial.units.x(self), initial.units.z(self)];
+          const send = source.sendCommand.bind(source);
+          let sequence = null;
+          source.sendCommand = command => {
+            const sent = send(command);
+            if (command.kind === "move" && command.forward !== 0) { sequence ??= sent; }
+            return sent;
+          };
+          function frame() {
+            const projection = source.latestProjection();
+            const body = source.shown().ownBody;
+            const displacement = body ? Math.hypot(body[0] - start[0], body[2] - start[1]) : 0;
+            if (sequence !== null && displacement > 1) {
+              window.__predictionEvidence = {sequence, acknowledged: projection.acknowledgedSequence, displacement};
+              source.sendCommand = send;
+            } else {
+              requestAnimationFrame(frame);
+            }
+          }
+          requestAnimationFrame(frame);
+        }""")
+        page.keyboard.down("KeyW")
+        try:
+            self.wait_for(page, "Boolean(window.__predictionEvidence)", timeout_ms=3000)
+        finally:
+            page.evaluate("window.__uplinkDelayMs = 0")
+            page.keyboard.up("KeyW")
+        evidence = page.evaluate("window.__predictionEvidence")
+        self.assertLess(evidence["acknowledged"], evidence["sequence"])
+        self.wait_for(page, """seq => {
+          const source = window.__valeDebug.worldSource();
+          const projection = source.latestProjection();
+          const body = source.shown().ownBody;
+          const self = projection.units.find("player", projection.viewerId);
+          return body && projection.acknowledgedSequence > seq &&
+            Math.hypot(body[0] - projection.units.x(self), body[2] - projection.units.z(self)) <= 1;
+        }""", evidence["sequence"])
+        self.evidence["movementBeforeAcknowledgement"] = evidence
+        before_resume = self.projection(page)
+        page.evaluate("window.__actualTransports.at(-1).close({closeCode:0, reason:'test prediction after resume'})")
+        self.wait_for(page, """() => {
+          const source = window.__valeDebug.worldSource();
+          return window.__transportKinds.length === 2 && source.linkState() === 'connected' &&
+            source.shown().ownBody !== null;
+        }""")
+        resumed = self.projection(page)
+        self.assertEqual(page.evaluate("window.__transportKinds"), [False, True])
+        self.assertEqual(resumed["viewerId"], before_resume["viewerId"])
+        self.assertGreater(resumed["tick"], before_resume["tick"])
+        self.evidence["predictionResume"] = {"viewerId": resumed["viewerId"], "tick": resumed["tick"]}
 
     def test_two_pages_share_one_zone_host(self):
         runner = self.open_player("runner")

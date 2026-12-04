@@ -6,6 +6,50 @@ use mmorpg_core::{ErrorCode, NpcId, ZoneId, greyhaven_vale};
 mod host;
 
 #[tokio::test]
+async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequences() {
+    let id = ZoneId::new(1);
+    let content = greyhaven_vale::content();
+    let host = host::LocalHost::start(
+        mmorpg_game_server::ZoneGameServerAdapter::with_content(id, Arc::clone(&content)).unwrap(),
+        id,
+    );
+    let mut session =
+        ClientSession::connect(&host.url, Some(&host.certificate), id, content.revision())
+            .await
+            .unwrap();
+    let first = session.receive_snapshot().await.unwrap();
+    let first_position = first.entities[0].position.map(f64::from);
+    let (updates, receiver) = watch::channel(NetworkUpdate::Waiting);
+    publish(&updates, &mut session, first.clone()).unwrap();
+    let NetworkUpdate::Snapshot {
+        own_body: Some(body),
+        ..
+    } = receiver.borrow().clone()
+    else {
+        panic!("hosted gameplay publishes a predicted own body")
+    };
+    session.send_move(1, 0, 0).await.unwrap();
+    session.step_prediction().unwrap();
+    let predicted = body.borrow().unwrap().sample(Instant::now()).pose.position;
+    assert!(predicted[2] > first_position[2] + 1.0);
+    assert_eq!(first.acknowledged_sequence, 0);
+
+    session.send_move(0, 0, 0).await.unwrap();
+    let stopped = loop {
+        let next = session.receive_snapshot().await.unwrap();
+        if next.acknowledged_sequence >= 2 {
+            break next;
+        }
+    };
+    let stopped_position = stopped.entities[0].position.map(f64::from);
+    publish(&updates, &mut session, stopped).unwrap();
+    session.step_prediction().unwrap();
+    session.step_prediction().unwrap();
+    let pose = body.borrow().unwrap().sample(Instant::now()).pose;
+    assert!((pose.position[2] - stopped_position[2]).abs() <= 1.0);
+}
+
+#[tokio::test]
 async fn actual_transport_refusal_survives_two_publications_before_gui_consumption() {
     let id = ZoneId::new(1);
     let content = greyhaven_vale::content();
@@ -54,8 +98,8 @@ async fn actual_transport_refusal_survives_two_publications_before_gui_consumpti
         }
     };
     let (updates, mut gui) = watch::channel(NetworkUpdate::Waiting);
-    publish(&updates, &session, refusal.clone());
-    publish(&updates, &session, quiet.clone());
+    publish(&updates, &mut session, refusal.clone()).unwrap();
+    publish(&updates, &mut session, quiet.clone()).unwrap();
     let latest = gui.borrow_and_update().clone();
     let NetworkUpdate::Snapshot {
         snapshot,
@@ -84,7 +128,7 @@ async fn actual_transport_refusal_survives_two_publications_before_gui_consumpti
         Some(expected),
         "already decoded refusal was discarded before GUI could observe it"
     );
-    publish(&updates, &session, quiet.clone());
+    publish(&updates, &mut session, quiet.clone()).unwrap();
     let NetworkUpdate::Snapshot {
         refusal: repeated, ..
     } = gui.borrow_and_update().clone()
@@ -102,7 +146,7 @@ async fn actual_transport_refusal_survives_two_publications_before_gui_consumpti
         code: ErrorCode::InvalidVendor,
         target: None,
     });
-    publish(&updates, &session, newer.clone());
+    publish(&updates, &mut session, newer.clone()).unwrap();
     let NetworkUpdate::Snapshot {
         refusal: replaced, ..
     } = gui.borrow_and_update().clone()
@@ -123,7 +167,7 @@ async fn actual_transport_refusal_survives_two_publications_before_gui_consumpti
     let mut resumed = session.reconnect().await.unwrap();
     assert!(session.connection_epoch() > old_epoch);
     resumed.events.clear();
-    publish(&updates, &session, resumed);
+    publish(&updates, &mut session, resumed).unwrap();
     let NetworkUpdate::Snapshot {
         refusal: resumed_receipt,
         ..

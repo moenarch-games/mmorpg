@@ -26,6 +26,14 @@ use three_d_core::Vec3;
 use winit::window::Window;
 const FAR_PLANE_METRES: f32 = 1400.;
 
+/// How large the 3D scene is drawn, as a share of the output per axis (#1383).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RenderScale {
+    Fixed(f32),
+    /// Dynamic: render-engine's controller between 50 % and 100 % from the GPU's frame time.
+    Auto,
+}
+
 /// Screen-space interface painted into the finished, resolved frame after the
 /// world, before it is presented. It owns its own GPU resources.
 pub trait Overlay {
@@ -48,6 +56,20 @@ pub struct SceneRenderer {
     format: wgpu::TextureFormat,
     width: u32,
     height: u32,
+    /// The adapter's GPU class, which the `auto` graphics preset is suggested by (#1383); the
+    /// browser page suggests from its own WebGL context.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    gpu: mmorpg_presentation::quality::GpuClass,
+}
+/// The adapter's GPU class: wgpu's device type, or its name where the type says nothing.
+fn gpu_class(info: &wgpu::AdapterInfo) -> mmorpg_presentation::quality::GpuClass {
+    use mmorpg_presentation::quality::{GpuClass, classify};
+    match info.device_type {
+        wgpu::DeviceType::DiscreteGpu => GpuClass::Discrete,
+        wgpu::DeviceType::IntegratedGpu => GpuClass::Integrated,
+        wgpu::DeviceType::Cpu => GpuClass::Software,
+        wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => classify(&info.name),
+    }
 }
 impl SceneRenderer {
     async fn new(
@@ -84,7 +106,17 @@ impl SceneRenderer {
             format,
             width,
             height,
+            gpu: gpu_class(&adapter.get_info()),
         })
+    }
+    /// The renderer's side of the effective graphics settings (#1383).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn set_quality(&mut self, graphics: &crate::settings::Graphics) {
+        self.frame.set_quality(
+            graphics.preset.shadows,
+            graphics.preset.ambient_particles,
+            graphics.render_scale,
+        );
     }
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn resize(&mut self, width: u32, height: u32) {
@@ -218,6 +250,21 @@ impl WindowRenderer {
         [self.config.width, self.config.height]
     }
 
+    /// The graphics preset `auto` stands for on this adapter (#1383).
+    #[must_use]
+    pub fn suggested_quality(&self) -> mmorpg_presentation::quality::GraphicsQuality {
+        mmorpg_presentation::quality::suggest(
+            self.renderer.gpu,
+            mmorpg_presentation::quality::Host::Native,
+        )
+    }
+
+    /// Applies the effective graphics settings' shadow profile, ambient particles and render
+    /// scale (#1383); cheap with unchanged settings.
+    pub fn set_quality(&mut self, graphics: &crate::settings::Graphics) {
+        self.renderer.set_quality(graphics);
+    }
+
     /// Pick only the actual last successfully presented frame and viewport; a click
     /// within `margin` physical pixels of a creature, NPC or door may still select it.
     pub fn pick(
@@ -239,7 +286,7 @@ impl WindowRenderer {
             Err(PickError::InvalidViewport | PickError::InvalidViewportPoint) => return Ok(None),
             Err(e) => return Err(e.into()),
         };
-        self.picking.select_frame(
+        self.picking.select_with_training(
             ray,
             Some(crate::picking::PickScreen {
                 view_projection,
@@ -247,6 +294,7 @@ impl WindowRenderer {
                 pixel,
                 margin,
             }),
+            self.renderer.frame.training_meshes(),
         )
     }
     /// Uploads what `frame` will draw without presenting it, until `deadline`; true once all of
@@ -537,7 +585,7 @@ async fn offscreen_pixels(
         let [x, y, z] = b.size;
         let [tx, ty, tz] = b.position;
         frame.draws.push(SceneDraw {
-            id: format!("compatibility-box-{i}"),
+            id: format!("compatibility-box-{i}").into(),
             resource_key: "compatibility-cube".into(),
             mesh: Arc::clone(&cube),
             model: three_d_animation::Mat4 {
@@ -628,11 +676,14 @@ mod tests {
                     .await
                     .unwrap();
             let frame = WorldFrame {
+                eye: [0.; 3],
+                forward: [0.; 2],
+                art_area: None,
                 batches: Vec::new(),
                 draws: (0..3)
                     .map(|id| crate::world::SceneDraw {
-                        id: format!("loading-{id}"),
-                        resource_key: format!("loading-{id}"),
+                        id: format!("loading-{id}").into(),
+                        resource_key: format!("loading-{id}").into(),
                         mesh: Arc::new(three_d_core::Mesh::unit_cube()),
                         model: three_d_animation::Mat4::IDENTITY,
                         material: crate::world::DrawMaterial {
@@ -805,10 +856,29 @@ mod tests {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
-            let target = target.create_view(&Default::default());
+            let target_texture = target;
+            let target = target_texture.create_view(&Default::default());
+            // `MMORPG_PROFILE_QUALITY=<low|medium|high>` draws at that graphics preset (#1383),
+            // its render scale included; without it the renderer draws as `high` does.
+            let quality = std::env::var("MMORPG_PROFILE_QUALITY").ok().map(|name| {
+                mmorpg_presentation::quality::GraphicsQuality::from_name(&name)
+                    .expect("MMORPG_PROFILE_QUALITY is low, medium or high")
+            });
+            if let Some(quality) = quality {
+                let preset = *quality.preset();
+                renderer.set_quality(&crate::settings::Graphics {
+                    quality,
+                    preset,
+                    render_scale: crate::settings::RenderScale::Fixed(preset.render_scale as f32),
+                });
+                world.set_lod_bias(preset.lod_bias);
+                let ambient = preset.world_detail != mmorpg_presentation::quality::GraphicsQuality::Low;
+                presentation.set_ambient(ambient);
+                crowded.set_ambient(ambient);
+            }
             let timed = renderer
                 .device
                 .features()
@@ -818,15 +888,19 @@ mod tests {
             }
             let particles_enabled = std::env::var_os("MMORPG_PROFILE_NO_PARTICLES").is_none();
             let info = adapter.get_info();
+            let (resolved, render_scale) = renderer.frame.quality();
             println!(
-                "adapter={} backend={:?} driver={} driver_info={} size={}x{} gpu_timestamps={timed} lights={:?} particles_enabled={particles_enabled}",
+                "adapter={} backend={:?} driver={} driver_info={} size={}x{} gpu_timestamps={timed} lights={:?} particles_enabled={particles_enabled} quality={} shadows={} render_scale={render_scale} degradations={:?}",
                 info.name,
                 info.backend,
                 info.driver,
                 info.driver_info,
                 size[0],
                 size[1],
-                renderer.frame.light_assignment()
+                renderer.frame.light_assignment(),
+                quality.map_or("default", |quality| quality.name()),
+                resolved.profile.name(),
+                resolved.degradations,
             );
             // Statistics leave out the first frames of each view (uploads, pipeline
             // creation); the first frame and the raw lists keep them.
@@ -959,7 +1033,15 @@ mod tests {
                             16 * u64::try_from(samples).expect("benchmark frame count fits u64"),
                         );
                     let frame = presentation.frame(&world, now, view);
-                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    // The timed renderer draws the shot, so the graphics preset applies to it.
+                    renderer.render(&target, &frame, &[], view, None).unwrap();
+                    let pixels = texture_pixels(
+                        &renderer,
+                        &target_texture,
+                        size,
+                        Duration::from_secs(120),
+                    )
+                    .unwrap();
                     image::save_buffer(
                         directory.join(format!("frame-{name}.png")),
                         &pixels,
@@ -1309,9 +1391,7 @@ mod tests {
                 if let Some(hour) = hour {
                     // The shot's hour sets the fog colour too, as in the browser capture
                     // (render-engine#102); the content's lights stay.
-                    let at = crate::world::Lighting::at(hour);
-                    frame.lighting.hour = at.hour;
-                    frame.lighting.fog = at.fog;
+                    frame.lighting.set_hour(hour);
                 }
                 let pixels = readback(&frame, &[], view, size, None).await.unwrap();
                 image::save_buffer(
@@ -2920,6 +3000,79 @@ mod tests {
         });
     }
 
+    /// Replays the combat-mark acceptance recordings through the native world renderer.
+    #[test]
+    #[ignore = "requires a GPU and MMORPG_COMBAT_MARK_RECORDINGS"]
+    fn combat_mark_shots() {
+        let directory = std::path::PathBuf::from(
+            std::env::var_os("MMORPG_COMBAT_MARK_RECORDINGS").expect("combat mark recordings"),
+        );
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            for case in std::fs::read_dir(directory).unwrap() {
+                let case = case.unwrap().path();
+                let mut files: Vec<_> = std::fs::read_dir(&case)
+                    .unwrap()
+                    .map(|file| file.unwrap().path())
+                    .filter(|file| file.extension().is_some_and(|ext| ext == "bin"))
+                    .collect();
+                files.sort();
+                let camera: std::collections::BTreeMap<String, [f32; 3]> =
+                    serde_json::from_slice(&std::fs::read(case.join("camera.json")).unwrap())
+                        .unwrap();
+                let view = CameraView {
+                    eye: camera["eye"],
+                    target: camera["target"],
+                    field_of_view_degrees: 45.0,
+                };
+                let base = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), base).unwrap();
+                let mut at = base;
+                for (index, file) in files.into_iter().enumerate() {
+                    let projection =
+                        mmorpg_protocol::decode_complete_snapshot(&std::fs::read(file).unwrap())
+                            .unwrap();
+                    at = base + Duration::from_secs_f64(index as f64 / 60.);
+                    presentation.push(projection, at).unwrap();
+                    let _ = presentation.frame(&world, at, view);
+                }
+                let size = [960, 720];
+                let impact = presentation.frame(&world, at, view);
+                assert_eq!(
+                    impact
+                        .draws
+                        .iter()
+                        .any(|draw| draw.id.starts_with("fx-combat-mark-")),
+                    !case.ends_with("miss"),
+                    "{case:?}"
+                );
+                let expired = presentation.frame(&world, at + Duration::from_secs(4), view);
+                assert!(
+                    !expired
+                        .draws
+                        .iter()
+                        .any(|draw| draw.id.starts_with("fx-combat-mark-")),
+                    "{case:?}"
+                );
+                for (phase, frame) in [("contact", impact), ("expired", expired)] {
+                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    image::save_buffer(
+                        case.join(format!("native-{phase}.png")),
+                        &pixels,
+                        size[0],
+                        size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                }
+            }
+        });
+    }
+
     /// Reviewable ground evidence (#525): the woods, vale, lake and hub debug viewpoints and a
     /// walking-height view of the Outpost road at noon, and the climbing kit (#621), as PNGs in
     /// `MMORPG_GROUND_SHOTS`.
@@ -3029,7 +3182,14 @@ mod tests {
         use mmorpg_client_model::hud::CombatHud;
         use mmorpg_core::{EntityRef, NpcId, ZoneCommand};
         let high_dpi = std::env::var("MMORPG_NATIVE_ABILITY_ART_DPI").as_deref() == Ok("2");
-        let size = if high_dpi { [2560, 1440] } else { [1280, 720] };
+        let training_evidence = std::env::var_os("MMORPG_NATIVE_TRAINING_SNAPSHOT");
+        let size = if training_evidence.is_some() {
+            [1600, 1080]
+        } else if high_dpi {
+            [2560, 1440]
+        } else {
+            [1280, 720]
+        };
         let scale = if high_dpi { 2.0 } else { 1.0 };
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
@@ -3062,9 +3222,59 @@ mod tests {
                     break projection;
                 }
             };
+            let projection = if let Some(path) = &training_evidence {
+                let snapshot =
+                    mmorpg_protocol::decode_complete_snapshot(&std::fs::read(path).unwrap())
+                        .unwrap();
+                assert!(
+                    snapshot
+                        .viewer
+                        .training
+                        .as_ref()
+                        .is_some_and(|view| view.hits == 3)
+                );
+                snapshot
+            } else {
+                projection
+            };
             // The Characters screen on the selection stage, with two roster characters.
             let selection_evidence =
                 std::env::var("MMORPG_NATIVE_SELECTION_EVIDENCE").as_deref() == Ok("1");
+            // The appearance editor (#1374): `<group>:<female|male|new>` opens that group on Mira
+            // (female), Aelric (male) or the creation draft, in a fixed random look.
+            let creator_evidence = std::env::var("MMORPG_NATIVE_CREATOR_EVIDENCE")
+                .ok()
+                .and_then(|value| {
+                    let (group, who) = value.split_once(':')?;
+                    let group = mmorpg_client_model::creator::CreatorGroup::ALL
+                        .into_iter()
+                        .find(|candidate| candidate.id() == group)?;
+                    let sex = if who == "male" {
+                        mmorpg_core::Sex::Male
+                    } else {
+                        mmorpg_core::Sex::Female
+                    };
+                    let look = mmorpg_presentation::units::creator::random_look(
+                        match sex {
+                            mmorpg_core::Sex::Male => {
+                                mmorpg_presentation::units::imported::Figure::Male
+                            }
+                            mmorpg_core::Sex::Female => {
+                                mmorpg_presentation::units::imported::Figure::Female
+                            }
+                        },
+                        crate::presentation::body_descriptor(sex),
+                        if who == "male" { 11 } else { 4 },
+                    );
+                    // The man shows hair and a beard, whatever the seed drew.
+                    let mut look = look;
+                    if sex == mmorpg_core::Sex::Male {
+                        look.hair = mmorpg_core::HairStyle::Swept;
+                        look.facial_hair = mmorpg_core::FacialHair::ShortBeard;
+                    }
+                    Some((group, who.to_owned(), sex, look))
+                });
+            let selection_evidence = selection_evidence || creator_evidence.is_some();
             let now = Instant::now();
             let (scenery, world, mut presentation) = if selection_evidence {
                 let scenery = crate::stage::scenery(&content);
@@ -3087,17 +3297,46 @@ mod tests {
             };
             let mut camera = OrbitCamera::default();
             let view = if selection_evidence {
-                crate::stage::camera(camera.view([0.0; 3]).field_of_view_degrees)
+                crate::stage::framed_camera(
+                    camera.view([0.0; 3]).field_of_view_degrees,
+                    match creator_evidence.as_ref().map(|(group, ..)| group.framing()) {
+                        Some(mmorpg_client_model::creator::Framing::Face) => 1.0,
+                        _ => 0.0,
+                    },
+                )
             } else {
                 presentation.camera_view(&mut camera, &world, now)
             };
             let frame = if selection_evidence {
                 // The previewed Warden turned to face the camera, as the window does.
-                let choice = mmorpg_core::ClassChoice {
-                    class: mmorpg_core::PlayerClass::Warden,
-                    sex: mmorpg_core::Sex::Male,
+                let choice = match &creator_evidence {
+                    Some((_, _, mmorpg_core::Sex::Female, look)) => {
+                        presentation.set_preview_look(Some(look.view()));
+                        mmorpg_core::ClassChoice {
+                            class: mmorpg_core::PlayerClass::Ranger,
+                            sex: mmorpg_core::Sex::Female,
+                        }
+                    }
+                    Some((_, _, mmorpg_core::Sex::Male, look)) => {
+                        presentation.set_preview_look(Some(look.view()));
+                        mmorpg_core::ClassChoice {
+                            class: mmorpg_core::PlayerClass::Warden,
+                            sex: mmorpg_core::Sex::Male,
+                        }
+                    }
+                    None => mmorpg_core::ClassChoice {
+                        class: mmorpg_core::PlayerClass::Warden,
+                        sex: mmorpg_core::Sex::Male,
+                    },
                 };
                 presentation.set_default_appearance(choice.class);
+                // Every group but Body shows the head bare: the face close-ups do, and the Hair
+                // evidence picks No hat so the hair shows.
+                if creator_evidence.as_ref().is_some_and(|(group, ..)| {
+                    *group != mmorpg_client_model::creator::CreatorGroup::Body
+                }) {
+                    presentation.set_headwear(None).unwrap();
+                }
                 presentation.set_preview(Some((choice, crate::stage::FACING_CAMERA)));
                 presentation.frame(&world, now, view)
             } else {
@@ -3126,6 +3365,7 @@ mod tests {
                         mmorpg_core::PlayerClass::Warden,
                         mmorpg_core::Sex::Male,
                         Headwear::IroncrestHelm,
+                        mmorpg_core::Appearance::DEFAULT,
                     )
                     .unwrap();
                 roster
@@ -3134,43 +3374,50 @@ mod tests {
                         mmorpg_core::PlayerClass::Ranger,
                         mmorpg_core::Sex::Female,
                         Headwear::RangerCap,
+                        mmorpg_core::Appearance::DEFAULT,
                     )
                     .unwrap();
                 ui.set_roster(Ok(roster));
+                if let Some((group, who, _, look)) = &creator_evidence {
+                    ui.show_creator_evidence(who, *group, *look);
+                }
             }
             let names = |entity| presentation.unit_name(entity);
             // Cosmetic combat events float over the units they concern.
             let mut struck = projection.clone();
-            struck.events.extend([
-                mmorpg_core::ZoneEvent::DamageDealt {
-                    source: EntityRef::Player(1),
-                    target: EntityRef::Npc(NpcId::new(3)),
-                    amount: 27,
-                    critical: true,
-                },
-                mmorpg_core::ZoneEvent::Healed {
-                    source: EntityRef::Player(1),
-                    target: EntityRef::Player(1),
-                    ability: mmorpg_core::AbilityId::new(1),
-                    amount: 12,
-                },
-            ]);
+            if training_evidence.is_none() {
+                struck.events.extend([
+                    mmorpg_core::ZoneEvent::DamageDealt {
+                        source: EntityRef::Player(1),
+                        target: EntityRef::Npc(NpcId::new(3)),
+                        amount: 27,
+                        critical: true,
+                    },
+                    mmorpg_core::ZoneEvent::Healed {
+                        source: EntityRef::Player(1),
+                        target: EntityRef::Player(1),
+                        ability: mmorpg_core::AbilityId::new(1),
+                        amount: 12,
+                    },
+                ]);
+            }
             ui.observe(&struck, &content, now);
             let world_map_evidence =
                 std::env::var("MMORPG_NATIVE_WORLD_MAP_EVIDENCE").as_deref() == Ok("1");
             if world_map_evidence {
                 ui.toggle(crate::controls::Panel::WorldMap);
-            } else {
+            } else if training_evidence.is_none() {
                 ui.bags_open = true;
                 ui.character_open = true;
             }
             let mut npc = NpcContext::default();
             npc.observe(&projection);
-            if !world_map_evidence {
+            if !world_map_evidence && training_evidence.is_none() {
                 npc.open(NpcId::new(3));
             }
             let hud = CombatHud::from_projection(&projection);
             let ui_frame = UiFrame {
+                combat_overlay: Default::default(),
                 snapshot: (!selection_evidence).then_some(&projection),
                 content: &content,
                 hud: Some(&hud),
@@ -3231,12 +3478,16 @@ mod tests {
                 .await
                 .unwrap();
             save_frame(
-                if warden_art && high_dpi {
+                if training_evidence.is_some() {
+                    "training.ppm"
+                } else if warden_art && high_dpi {
                     "warden-2x.ppm"
                 } else if warden_art {
                     "warden.ppm"
                 } else if world_map_evidence {
                     "world-map.ppm"
+                } else if let Some((group, who, ..)) = &creator_evidence {
+                    &*Box::leak(format!("creator-{}-{who}.ppm", group.id()).into_boxed_str())
                 } else if splash_ms.is_some() {
                     "splash.ppm"
                 } else if selection_evidence {

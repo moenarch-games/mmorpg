@@ -15,5 +15,5 @@ mod native_session_camera;
 mod native_world_frame_parity;
 mod native_world_reference;
 mod presentation;
-mod unit_models;
+mod streamed_art;
 mod world;

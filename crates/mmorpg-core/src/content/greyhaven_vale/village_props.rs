@@ -103,27 +103,27 @@ const SIGN: i32 = 210;
 /// (`clear-spot`, `--indoors` inside the inns), each colliding as its descriptor's proxies.
 #[rustfmt::skip]
 pub const SETTLEMENT_PROPS: [Prop; 61] = [
-    // The Outpost's market: goods on the stalls' counters (1 m up); below the square, a lower
-    // market on the brook's bank by the third stall, with cloth, pots and a butcher's rack.
+    // The Outpost's market: goods on the stalls' counters, with cloth, pots and a butcher's
+    // rack at the third stall on the dry verge below the keep.
     on("apple-crate", [2_700, 2_960], 2, 100),
     on("bread-basket", [2_850, 2_960], 2, 100),
     on("cheese-board", [2_420, 2_960], 2, 100),
-    on("fish-crate", [-1_200, 2_920], 2, 88),
-    prop("cloth-bolts", [-1_890, 2_800], 1),
-    prop("pottery", [-1_660, 2_900], 0),
-    prop("hanging-meats", [-2_100, 2_550], 1),
+    on("fish-crate", [-1_250, 930], 2, 100),
+    prop("cloth-bolts", [-1_480, 1_020], 1),
+    prop("pottery", [-1_050, 1_080], 0),
+    prop("hanging-meats", [-950, 870], 1),
     // The smithy's open forge behind it, its sign over the yard; the tannery's frames on the
     // brook west of the tanner's house.
     prop("forge", [2_700, -250], 0),
     on("shop-sign-smith", [2_550, 800], 0, SIGN),
-    prop("hide-frame", [-2_900, 2_900], 1),
-    prop("hide-frame", [-3_000, 2_700], 1),
+    prop("hide-frame", [-3_070, 3_050], 1),
+    prop("hide-frame", [-3_110, 2_810], 1),
     // The tailor's and the baker's signs over the square, and the tailor's loom by her door.
     on("shop-sign-tailor", [-900, 3_500], 2, SIGN - 30),
     on("shop-sign-baker", [1_000, 3_500], 2, SIGN - 10),
-    prop("loom", [-1_300, 3_400], 2),
+    prop("loom", [-545, 3_850], 2),
     // Banners by the south gate.
-    prop("banner-village", [-450, 5_400], 0),
+    prop("banner-village", [-285, 5_500], 0),
     prop("pennant-village", [450, 5_400], 0),
     // The Greyhaven inn: its sign over the square; casks, shelves, a dresser, a settle by the
     // hearth, a rug in the doorway, candles on the tables and the bar, a candelabrum in the

@@ -59,6 +59,7 @@ export default defineConfig({
       input: { game: "index.html", rangerLoader: "ranger-loader.html" },
       output: {
         manualChunks(id) {
+          if (id.endsWith("/three-lighting/backend.js")) return "backend";
           if (id.endsWith("/three/build/three.core.js")) return "three-core";
           if (id.includes("/node_modules/three/")) return "three";
           if (id.includes("/node_modules/@moritzbrantner/three-d-renderer/")) return "renderer";

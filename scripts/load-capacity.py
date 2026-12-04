@@ -29,7 +29,9 @@ or a `--max-players` bound, and aborts a run when the machine's available memory
 
 Each `--runs` entry is MIX:PLAYERS[@key=value,...] with keys zones (concurrent Greyhaven zones on
 one host), delay (one-way ms), loss (share per direction), churn (reconnects per bot-minute),
-seconds, warmup and hz (bot command rate). `--recovery N` adds a run that kills the host under
+seconds, warmup, hz (bot command rate), window (the host's MMORPG_MAX_UNCOMMITTED_MS; 0 = serial
+commits) and contention=1 (a direct-I/O writer on the database volumes' filesystem for the
+run). `--recovery N` adds a run that kills the host under
 N players, retires it and measures recovery. Needs Docker with compose, a Rust toolchain and
 openssl; no GPU or bundles.
 """
@@ -628,16 +630,21 @@ class Runner:
         return zones
 
     def hosts_for(self, spec, label):
+        # `window=MS` sets the host's commit window (#1449); `window=0` commits every tick
+        # before the next, as hosts did before pipelined commits.
+        extra = dict(self.arguments.host_env)
+        if "window" in spec:
+            extra["MMORPG_MAX_UNCOMMITTED_MS"] = str(spec["window"])
         if spec["mix"] != "seam":
             host = Host(self.binaries, self.storage, self.directory, f"{label}-host",
-                        self.zones(spec["zones"]), self.certificate, self.key, "bootstrap")
+                        self.zones(spec["zones"]), self.certificate, self.key, "bootstrap", extra)
             return [host], [(zone, host) for zone in host.zones]
         if self.seam_hosts is None:
             links = {901: free_port(), 902: free_port()}
             west = Host(self.binaries, self.storage, self.directory, "seam-west", [901],
-                        self.certificate, self.key, "bootstrap")
+                        self.certificate, self.key, "bootstrap", extra)
             east = Host(self.binaries, self.storage, self.directory, "seam-east", [902],
-                        self.certificate, self.key, "bootstrap")
+                        self.certificate, self.key, "bootstrap", extra)
             for host, peer, zone, other in ((west, east, 901, 902), (east, west, 902, 901)):
                 host.environment.update(
                     MMORPG_TRANSFER_LINK=f"127.0.0.1:{links[zone]}",
@@ -670,6 +677,26 @@ class Runner:
             raise
 
     def measure(self, spec, index, recovery, label, hosts, targets, result, seconds, warmup):
+        writer = self.contend(label) if spec.get("contention") else None
+        try:
+            return self.measured(spec, index, recovery, label, hosts, targets, result, seconds, warmup)
+        finally:
+            if writer is not None:
+                os.killpg(writer.pid, signal.SIGKILL)
+                writer.wait()
+                for leftover in self.directory.glob(f"{label}.contention*"):
+                    leftover.unlink()
+
+    def contend(self, label):
+        """`contention=1`: a direct-I/O writer on the filesystem holding the database volumes
+        for the whole run (#1449), so every replicated commit's fsync waits behind it."""
+        target = self.directory / f"{label}.contention"
+        return subprocess.Popen(
+            ["sh", "-c", f"while :; do dd if=/dev/zero of='{target}' bs=1M count=2048 oflag=direct "
+                         f"conv=fsync status=none; rm -f '{target}'; done"],
+            start_new_session=True)
+
+    def measured(self, spec, index, recovery, label, hosts, targets, result, seconds, warmup):
         if self.storage.durable:
             # The machine is shared: what one sync costs right now bounds every commit.
             result["fsyncBefore"] = self.storage.fsync_probe()
@@ -755,6 +782,11 @@ class Runner:
         committed = {zone["zone"]: zone["storage"]["journal"]["committedTick"] for zone in status.get("zones", [])}
         killed = time.monotonic()
         host.stop(graceful=False)
+        # The durable truth after the kill: the last tick each zone's journal committed
+        # (#1449). The sampled status above may trail it by the commits that landed since.
+        durable = {zone: int(self.storage.psql(
+            f"SELECT last_tick FROM mmorpg_persistence.streams WHERE zone_id={int(zone)}") or 0)
+            for zone in host.zones}
         retired = time.monotonic()
         for zone in host.zones:
             answer = host.step("retire", MMORPG_ZONE_IDS=str(zone), MMORPG_CONFIRM_SOURCE_STOPPED="1",
@@ -767,7 +799,7 @@ class Runner:
         recovered = {zone["zone"]: zone["storage"]["recoveredTick"] for zone in after.get("zones", [])}
         return {"killedAtWindowS": round(killed - window[0], 1), "retireS": round(retire_s, 3),
                 "recoverToReadyS": round(ready_s, 3), "outageS": round(time.monotonic() - killed, 3),
-                "lastSampledCommittedTick": committed, "recoveredTick": recovered,
+                "lastSampledCommittedTick": committed, "lastCommittedTick": durable, "recoveredTick": recovered,
                 "epochsBefore": epochs}
 
 
@@ -775,7 +807,8 @@ def build(arguments):
     environment = dict(os.environ)
     if not arguments.no_build:
         subprocess.run(["cargo", "build", "--release", "--locked", "-p", "mmorpg-game-server", "--features",
-                        "postgres", "--bin", "mmorpg-zone-host", "-p", "mmorpg-scenarios"],
+                        "postgres", "--bin", "mmorpg-zone-host", "-p", "mmorpg-scenarios", "--bin",
+                        "mmorpg-scenario"],
                        cwd=ROOT, check=True, env=environment, timeout=3600)
     metadata = json.loads(run(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
     return Path(metadata["target_directory"]) / "release"
@@ -808,6 +841,10 @@ def main():
                              "(e.g. 8G): hosts and bots share that cap")
     parser.add_argument("--max-players", type=int,
                         help="refuse any run above this many players (required without a memory cap)")
+    parser.add_argument("--host-env", action="append", default=[], metavar="KEY=VALUE",
+                        type=lambda text: tuple(text.split("=", 1)),
+                        help="extra environment for the zone hosts only, such as a heap profiler's "
+                             "LD_PRELOAD and MALLOC_CONF (#1476)")
     arguments = parser.parse_args()
     if arguments.summarize:
         summarize(arguments.summarize)

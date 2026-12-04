@@ -321,3 +321,100 @@ changed. The `creature-tick` operation in `.performance/contract.json` holds the
 
 Visits before #1086 are five systems times every creature; allocations come from a counting
 allocator around `advance_tick` (`crates/mmorpg-core/tests/support/creature_tick.rs`).
+
+
+## Outpost practice (#1516)
+
+The host supplies the player’s eligible yard pose. Native and browser clients
+run the same core combat steps for a disposable range with three dummy bodies.
+Only the trainee sees the effects and journal. The work contract measures the
+eight-tick catch-up cap, five-second damage window and eight recent attacks.
+
+The hosted browser acceptance exercises the existing HUD, three targets,
+a miss, resets, independent practice and exit. It saves the HUD capture and
+transport evidence under `artifacts/browser-online/`.
+
+```sh
+MMORPG_SMOKE_RENDERER=webgl2 uv run --with playwright scripts/smoke-browser-online.py OnlineAcceptance.test_outpost_practice_keeps_the_hud_and_combat_private
+MMORPG_SMOKE_RENDERER=webgpu uv run --with playwright scripts/smoke-browser-online.py OnlineAcceptance.test_outpost_practice_keeps_the_hud_and_combat_private
+```
+
+The native transport test can save its client projection for the existing
+offscreen HUD review. Use a disposable destination outside the workspace.
+
+```sh
+export MMORPG_NATIVE_TRAINING_SNAPSHOT="$(mktemp)"
+cargo test -p mmorpg-client --test client --locked outpost_practice_keeps_the_native_session
+MMORPG_SMOKE_FRAME_DIR=artifacts/training-native cargo test -p mmorpg-client --lib --locked the_egui_interface_paints_over_the_native_world -- --ignored
+```
+
+## Hosted solo sword feedback
+
+Combat prediction uses the client's existing movement state, one projected wolf, and at most
+one pending strike. It queries the same standing trace or timed arc slice the zone uses.
+The server rolls and resolves the actual outcome. The client's current health estimate stays above
+zero for a living creature, and the next ordered projection settles the estimate. The prediction
+makes no extra calls to the host and performs no server work on behalf of it.
+
+The deterministic `prediction_work` example emits the observations and contact queries under
+`own-movement-prediction`. To compare real input-to-contact timing, build the browser production
+bundle, then run each of these for `MMORPG_COMBAT_RTT_MS` set to 0, 50, 100 and 150. Repeat with
+`MMORPG_BASELINE_COMBAT=1` for authority-only feedback. Both paths use the same local UDP delay
+relay and an isolated Warden record near Greyhaven's ordinary Timber Wolf. Set `MMORPG_COMBAT_CASE` to `moving`, `miss`,
+`denied`, `stale` or `dodge` for the other outcomes. `MMORPG_COMBAT_DUPLICATE=1` repeats real snapshot datagrams inside
+the Chromium probe before it reconnects. Set `MMORPG_COMBAT_PROFILE=1` to include the existing browser frame profiler
+in the trace.
+
+```sh
+cargo test --locked -p mmorpg-client --test client solo_combat::ordinary_solo -- --ignored --nocapture
+MMORPG_SMOKE_RENDERER=webgl2 uv run --with playwright scripts/smoke-combat-prediction.py
+```
+
+The native trace prints the first local and confirmed impacts in milliseconds. The Chromium trace
+in `artifacts/solo-combat/` includes the local estimate, projection events, final HP and Rage,
+and the resumed identity. Compare like scenarios at the same added RTT and renderer. These measure
+one local feedback path with a little extra client work. The server still runs the same combat and
+publication steps.
+
+## Directional combat marks (#1515)
+
+The shared unit presenter keeps the weapon trail, the brief material burst, and the
+fading surface mark distinct. Local practice and fixed-world contacts stay in the
+viewer’s presentation. Ordinary melee uses the existing confirmed damage or block
+alongside the strike report. Immediate reversible solo combat feedback still uses
+the existing prediction and correction path.
+
+Basic strikes reuse the sampled weapon trace and the private range's strike scale
+and facing while winding up. Directed sweeps use the reported side and height
+band to place the corresponding family trace. Practice marks fit the blade samples
+against the authored dummy's broad body plus narrower approximations of its straw,
+arms and plate. Other units attach to the presented body root and yaw, including
+interpolated movement. A mark moves with the root through locomotion. Skinned limb
+deformation, exact mesh projection across seams, spells, landings without a blade
+trace, and arbitrary dynamic scenery materials are outside the surface fit.
+
+A local whiff can hit fixed authored geometry without damage. The nearby query
+uses the zone's collision meshes, exact rock hulls and a window of the real
+heightfield. The material table covers terrain and selected wood and stone prop
+families, plus the metal anvil on Greyhaven's smith bench. An uncovered surface
+receives no mark. The world queries retain one blade-sized window and reuse it
+for repeat strikes. The mark pool holds 32 marks for up to 3.2 seconds, fades
+with age and culls at 26 metres. An absent target, large discontinuity, yard
+stats reset or presenter reset clears the corresponding marks. Reduced motion
+keeps the mark and suppresses its moving fragments.
+
+Run the shared numeric checks and export the same real combat projections for
+renderer review. Use a fresh recording directory for each run.
+
+```sh
+export MMORPG_COMBAT_MARK_RECORDINGS="$(mktemp -d)"
+cargo test -p mmorpg-presentation --lib --locked combat_marks -- --nocapture
+cargo test -p mmorpg-client --lib --locked combat_mark_shots -- --ignored
+(cd web && bun run build)
+uv run --with playwright scripts/review-shots.py --gpu --renderer webgl2 --combat-recordings "$MMORPG_COMBAT_MARK_RECORDINGS" --out artifacts/combat-marks/webgl2
+uv run --with playwright scripts/review-shots.py --gpu --renderer webgpu --combat-recordings "$MMORPG_COMBAT_MARK_RECORDINGS" --out artifacts/combat-marks/webgpu
+```
+
+The `combat-mark-frame` operation in `.performance/contract.json` measures
+blade samples, fixed-world queries and body setup, active marks, and draws
+through the regular presentation work example.

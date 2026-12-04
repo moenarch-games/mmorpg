@@ -14,15 +14,18 @@ use mmorpg_game_server::{
     world_upgrade::{CheckpointIdentity, convert_boundary},
 };
 
-/// Every earlier layout's fixture (`mmorpg_protocol::PREVIOUS_LAYOUTS`), newest first.
-const FIXTURES: [&str; 4] = [
+/// Stopped-world fixtures for previous content and layout boundaries, newest first.
+const FIXTURES: [&str; 7] = [
+    "greyhaven-038785",
+    "greyhaven-c76b3f",
+    "greyhaven-fe4dd1",
     "greyhaven-11bed9",
     "greyhaven-9f142a",
     "greyhaven-e205cd",
     "greyhaven-365e56",
 ];
 /// The oldest, which the content-carry and diagnosis cases read.
-const FIXTURE: &str = FIXTURES[3];
+const FIXTURE: &str = "greyhaven-365e56";
 const CREATURE: CreatureId = CreatureId::new(220);
 const WORLD_SEED: u64 = 0x1357_0000_0000_5eed;
 
@@ -85,6 +88,30 @@ fn baseline(image: &RecoveryImage) -> Vec<u8> {
 }
 
 #[test]
+fn the_previous_release_wardens_record_keeps_eligible_techniques_without_completing_lessons() {
+    use mmorpg_characters::{decode_entry, encode_entry};
+    use mmorpg_core::{CharacterId, QuestId, ability::ids};
+    let rows = std::fs::read_to_string(fixture("greyhaven-c76b3f").join("database.sql")).unwrap();
+    let row: serde_json::Value = rows
+        .lines()
+        .find_map(|line| line.strip_prefix("mmorpg_characters.entries\t"))
+        .map(|json| serde_json::from_str(json).unwrap())
+        .unwrap();
+    let id = CharacterId::new(row["character_id"].as_str().unwrap()).unwrap();
+    let entry = decode_entry(&id, &hex(row["entry"].as_str().unwrap())).unwrap();
+    let quests = &entry.record.as_ref().unwrap().quests;
+    assert_eq!(
+        quests.taught,
+        [ids::HEROIC_STRIKE, ids::SHIELD_BASH, ids::CHARGE].into()
+    );
+    assert_eq!(quests.completed, [QuestId::new(1), QuestId::new(3)].into());
+    assert_eq!(
+        decode_entry(&id, &encode_entry(&entry).unwrap()).unwrap(),
+        entry
+    );
+}
+
+#[test]
 fn an_earlier_releases_stopped_world_upgrades_to_this_release() {
     for name in FIXTURES {
         upgrades(name);
@@ -95,14 +122,27 @@ fn an_earlier_releases_stopped_world_upgrades_to_this_release() {
 fn upgrades(name: &str) {
     let (reference, image) = saved_world_of(name);
     let identity = identity(&reference);
-    // A real cross-protocol upgrade: this release cannot serve the saved checkpoint as it is.
-    assert_ne!(identity.protocol_id, mmorpg_protocol::PROTOCOL_ID);
+    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
     assert!(mmorpg_protocol::reads_canonical_layout(
         identity.protocol_id
     ));
-    assert!(mmorpg_protocol::decode_canonical_snapshot(&baseline(&image)).is_err());
-
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    if identity.protocol_id == mmorpg_protocol::PROTOCOL_ID {
+        assert_ne!(identity.content_revision, content.revision());
+        let (_, previous) = saved_world_of(name);
+        let refused = MatchRuntime::restore_from_recovery(
+            ZoneGameServerAdapter::with_content(mmorpg_core::GREYHAVEN_ZONE, Arc::clone(&content))
+                .unwrap(),
+            previous,
+        )
+        .err()
+        .expect("old Greyhaven content must use the stopped-world upgrade");
+        assert!(
+            refused.to_string().contains("content identity"),
+            "{refused}"
+        );
+    } else {
+        assert!(mmorpg_protocol::decode_canonical_snapshot(&baseline(&image)).is_err());
+    }
     let next_player = image.sessions.next_player_id;
     let (converted, carried) = convert_boundary(image, identity, &content).unwrap();
     assert_eq!(converted.current_tick, identity.tick);

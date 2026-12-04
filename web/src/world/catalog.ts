@@ -9,7 +9,7 @@
 export type CreatureFamily = "wolf" | "boar" | "vermin" | "marauder" | "mirefin" | "redbrand" | "prop" | "ogre" | "bear" | "spider" | "lurker" | "lynx" | "adder" | "bat" | "crayfish" | "stag" | "badger" | "ram" | "toad";
 export type CreatureBehaviour = "aggressive" | "neutral" | "prop";
 /** A breakable prop (#288). */
-export type PropKind = "crate" | "barrel" | "explosive_barrel" | "fence" | "heavy_crate" | "boulder";
+export type PropKind = "crate" | "barrel" | "explosive_barrel" | "fence" | "heavy_crate" | "boulder" | "training_dummy";
 export type NpcRole = "quest_giver" | "vendor" | "spirit_healer" | "guard" | "resident";
 
 export type CreatureTemplate = {
@@ -118,7 +118,7 @@ export type QuestObjectiveRecord =
         | "sight"
         | "ambush"
         | "crossing"
-        | "outflank";
+        | "drill" | "outflank";
       target: number;
       count: number;
     }
@@ -199,7 +199,7 @@ const OBJECTIVE_KINDS = [
   "sight",
   "ambush",
   "crossing",
-  "outflank",
+  "drill", "outflank",
   "lead",
 ] as const;
 const CLASS_NAMES: readonly ClassName[] = ["warden", "ranger", "arcanist", "necromancer", "rogue", "cleric", "druid"];
@@ -207,7 +207,7 @@ const RESOURCES = ["rage", "focus", "mana", "faith"] as const;
 const USERS: readonly (ClassName | "creature")[] = [...CLASS_NAMES, "creature"];
 const FAMILIES: readonly CreatureFamily[] = ["wolf", "boar", "vermin", "marauder", "mirefin", "redbrand", "prop", "ogre", "bear", "spider", "lurker", "lynx", "adder", "bat", "crayfish", "stag", "badger", "ram", "toad"];
 const BEHAVIOURS: readonly CreatureBehaviour[] = ["aggressive", "neutral", "prop"];
-const PROPS: readonly PropKind[] = ["crate", "barrel", "explosive_barrel", "fence", "heavy_crate", "boulder"];
+const PROPS: readonly PropKind[] = ["crate", "barrel", "explosive_barrel", "fence", "heavy_crate", "boulder", "training_dummy"];
 const ROLES: readonly NpcRole[] = ["quest_giver", "vendor", "spirit_healer", "guard", "resident"];
 
 type Json = Record<string, unknown>;
@@ -523,7 +523,7 @@ export function decodeCatalog(json: string): ContentCatalog {
       }
       // Farm defence (#1019): a defence starts at a known NPC; an aid chore is 1 mend or 2 tend.
       // The flock (#1019): a stray is herded, a watch starts at a known NPC.
-      if ((kind === "defend" || kind === "decide" || kind === "herd" || kind === "watch" || kind === "recruit") && !npcsById.has(target)) {
+      if ((kind === "drill" || kind === "defend" || kind === "decide" || kind === "herd" || kind === "watch" || kind === "recruit") && !npcsById.has(target)) {
         fail(`${label} names an unknown NPC`);
       }
       if (kind === "aid" && target !== 1 && target !== 2) {

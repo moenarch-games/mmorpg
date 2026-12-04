@@ -10,6 +10,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
+import { ReviewKtx2Loader, transcoderPath, type TextureReport } from "./textures";
+
 import {
   advance, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, gameSequence, LAYERS,
   presentationScale, sampleAt, toReviewFrame, unplace, union,
@@ -89,45 +91,6 @@ class Pane {
     const source = this.clip ? entry?.clips.get(this.clip) : undefined;
     return source && entry ? entry.mixer.existingAction(source)?.time ?? null : null;
   }
-}
-
-/**
- * A GLB without its KTX2 (`KHR_texture_basisu`) textures, which skinned candidates ship (asset-tooling#896): the Basis
- * transcoder evaluates code, which the inbox's content security policy refuses, so the review draws such a model's
- * geometry with its materials' factors. Any other GLB is returned as it is.
- */
-export function withoutKtx2(bytes: ArrayBuffer): ArrayBuffer {
-  const view = new DataView(bytes);
-  if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67) { return bytes; }
-  const length = view.getUint32(12, true);
-  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, length))) as Record<string, unknown> & {
-    extensionsUsed?: string[]; extensionsRequired?: string[]; materials?: Record<string, unknown>[];
-  };
-  if (!json.extensionsUsed?.includes("KHR_texture_basisu")) { return bytes; }
-  delete json.textures;
-  delete json.images;
-  delete json.samplers;
-  for (const material of json.materials ?? []) {
-    for (const map of ["normalTexture", "occlusionTexture", "emissiveTexture"]) { delete material[map]; }
-    const pbr = material.pbrMetallicRoughness as Record<string, unknown> | undefined;
-    if (pbr) { delete pbr.baseColorTexture; delete pbr.metallicRoughnessTexture; }
-  }
-  json.extensionsUsed = json.extensionsUsed.filter((name) => name !== "KHR_texture_basisu");
-  if (json.extensionsRequired) { json.extensionsRequired = json.extensionsRequired.filter((name) => name !== "KHR_texture_basisu"); }
-  const text = new TextEncoder().encode(JSON.stringify(json));
-  const padded = (text.byteLength + 3) & ~3;
-  const rest = new Uint8Array(bytes, 20 + length);
-  const out = new Uint8Array(20 + padded + rest.byteLength);
-  const header = new DataView(out.buffer);
-  header.setUint32(0, 0x46546c67, true);
-  header.setUint32(4, 2, true);
-  header.setUint32(8, out.byteLength, true);
-  header.setUint32(12, padded, true);
-  header.setUint32(16, 0x4e4f534a, true);
-  out.fill(0x20, 20, 20 + padded);
-  out.set(text, 20);
-  out.set(rest, 20 + padded);
-  return out.buffer;
 }
 
 function toRest(level: Level) {
@@ -220,12 +183,15 @@ export type SceneSnapshot = {
   scale: number;
   /** World boxes in the review frame (metres): the drawn candidate level and each game layer. */
   bounds: Record<string, Box | null>;
+  /** KTX2 textures decoded and not decoded (drawn untextured) across both panes. */
+  textures: TextureReport;
 };
 
 export class ReviewScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.05, 2000);
   readonly controls: OrbitControls;
+  readonly ktx2: ReviewKtx2Loader;
   readonly panes = [new Pane(), new Pane()];
   view: View;
   exported: GeometryExport | null = null;
@@ -244,6 +210,7 @@ export class ReviewScene {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setScissorTest(true);
+    this.ktx2 = new ReviewKtx2Loader().setTranscoderPath(transcoderPath()).detectSupport(this.renderer) as ReviewKtx2Loader;
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = false;
     this.controls.addEventListener("change", () => {
@@ -278,6 +245,7 @@ export class ReviewScene {
   dispose() {
     cancelAnimationFrame(this.frame);
     this.controls.dispose();
+    this.ktx2.dispose();
     for (const pane of this.panes) { for (const level of pane.levels) { disposeTree(level.root); } disposeTree(pane.game); }
     this.renderer.dispose();
   }
@@ -292,11 +260,11 @@ export class ReviewScene {
     const frame = candidateFrame(input.candidate);
     pane.model.scale.setScalar(frame.metresPerUnit);
     pane.model.rotation.set(frame.zUp ? -Math.PI / 2 : 0, 0, 0);
-    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(this.ktx2);
     const libraries: THREE.AnimationClip[] = [];
-    for (const bytes of input.clips ?? []) { libraries.push(...(await loader.parseAsync(withoutKtx2(bytes), "")).animations); }
+    for (const bytes of input.clips ?? []) { libraries.push(...(await loader.parseAsync(bytes, "")).animations); }
     for (const { level, bytes } of input.levels) {
-      const gltf = await loader.parseAsync(withoutKtx2(bytes), "");
+      const gltf = await loader.parseAsync(bytes, "");
       const root = gltf.scene;
       root.name = `lod${level}`;
       const mixer = new THREE.AnimationMixer(root);
@@ -755,6 +723,7 @@ export class ReviewScene {
       sample: this.sample?.id ?? null,
       scale: r4(this.scale),
       bounds: this.bounds(),
+      textures: { ...this.ktx2.report, reasons: [...this.ktx2.report.reasons] },
     };
   }
 

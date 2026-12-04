@@ -40,7 +40,7 @@ jobs:
       asset_cache_key: ${{ steps.assets.outputs.key }}
       asset_cache_paths: ${{ steps.assets.outputs.paths }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -272,7 +272,7 @@ jobs:
       SETTINGS_ONLY: ${{ needs.scope.outputs.settings_only }}
       PARTITION: ${{ matrix.partition }}/${{ strategy.job-total }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -286,7 +286,7 @@ jobs:
           save-if: false
       - name: Restore the asset bundles
         if: needs.scope.outputs.asset_cache_key != ''
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ needs.scope.outputs.asset_cache_paths }}
           key: ${{ needs.scope.outputs.asset_cache_key }}
@@ -295,7 +295,7 @@ jobs:
       # web/ builds the `@moritzbrantner/maps` git dependency with Cargo (2.5 minutes), so main
       # saves the installed tree per lockfile and the install below is then a no-op (#1417).
       - name: Restore web dependencies
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: web/node_modules
           key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
@@ -365,7 +365,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-clippy
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -377,7 +377,7 @@ jobs:
           save-if: false
       - name: Restore the asset bundles
         if: needs.scope.outputs.asset_cache_key != ''
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ needs.scope.outputs.asset_cache_paths }}
           key: ${{ needs.scope.outputs.asset_cache_key }}
@@ -409,7 +409,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-work-contract
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -421,13 +421,13 @@ jobs:
           save-if: false
       - name: Restore the asset bundles
         if: needs.scope.outputs.asset_cache_key != ''
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ needs.scope.outputs.asset_cache_paths }}
           key: ${{ needs.scope.outputs.asset_cache_key }}
           restore-keys: mmorpg-assets-
       - name: Restore web dependencies
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: web/node_modules
           key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
@@ -465,7 +465,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-runtime-budgets
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -476,7 +476,7 @@ jobs:
           prefix-key: runtime-budgets
       - name: Restore main's runtime baseline
         if: github.event_name != 'push'
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/runtime-baseline/native.json
           key: runtime-baseline-${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
@@ -492,7 +492,7 @@ jobs:
           fi
       - name: Record the runtime baseline
         if: github.event_name == 'push'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/runtime-baseline/native.json
           key: runtime-baseline-${{ github.sha }}
@@ -507,7 +507,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -527,12 +527,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Restore the asset bundles
         id: restore
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ needs.scope.outputs.asset_cache_paths }}
           key: ${{ needs.scope.outputs.asset_cache_key }}
@@ -546,7 +546,7 @@ jobs:
       # Pages jobs: installing builds the `@moritzbrantner/maps` git dependency with Cargo.
       - name: Look up the installed web dependencies
         id: web
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: web/node_modules
           key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
@@ -565,7 +565,7 @@ jobs:
           cd web && bun install --frozen-lockfile
       - name: Save the installed web dependencies
         if: steps.web.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: web/node_modules
           key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
@@ -589,7 +589,7 @@ jobs:
       group: ${{ github.workflow }}-seed-cargo-cache-${{ matrix.cache }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install Rust toolchain from rust-toolchain.toml
@@ -602,14 +602,14 @@ jobs:
           lookup-only: true
       - name: Restore the asset bundles
         if: steps.cargo.outputs.cache-hit != 'true' && needs.scope.outputs.asset_cache_key != ''
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ needs.scope.outputs.asset_cache_paths }}
           key: ${{ needs.scope.outputs.asset_cache_key }}
           restore-keys: mmorpg-assets-
       - name: Restore web dependencies
         if: steps.cargo.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: web/node_modules
           key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
@@ -657,7 +657,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       # The `@moritzbrantner/maps` git dependency builds its WASM package when it is installed.

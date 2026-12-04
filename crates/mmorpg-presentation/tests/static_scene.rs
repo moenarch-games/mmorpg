@@ -33,8 +33,8 @@ fn transform(model: &[f32; 16], p: V) -> V {
     ]
 }
 
-/// Scene-wide draws: terrain, ground layers (#525), lake beds and the worn handholds (#512) that
-/// run over the terrain as well as the rock props.
+/// Scene-wide draws: terrain, ground layers (#525), lake beds, worn handholds (#512) and
+/// authored dressing that stays in the scene when the fixture replaces its props.
 fn scene_wide(draw: &Draw) -> bool {
     draw.id.starts_with("static-all-")
         || draw.id.starts_with("static-ground-")
@@ -48,7 +48,10 @@ fn scene_wide(draw: &Draw) -> bool {
         || draw.id.starts_with("settlement-fallback-")
         // The bare curb under a well windlass (#891) is the dressing's, whichever props are shown.
         || draw.id.contains(":settlement-curb:")
-        || matches!(draw.id.as_str(), "brook-wet-banks" | "brook-bank-shingle")
+        || matches!(
+            draw.id.as_str(),
+            "brook-wet-banks" | "brook-bank-shingle" | "outpost-west-lane-window-light"
+        )
 }
 
 /// Prop draws (everything but [`scene_wide`] ones) in world space.
@@ -593,8 +596,8 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
     let parts = mmorpg_presentation::settlement_props::parts(&scenery);
     assert_eq!(
         parts.len(),
-        1246,
-        "market square, brook additions, the Delving Run footbridge (#828), the sixteen cottages' and six farmhouses' furniture (#843, #847, #886), the villages' clutter and stand-ins (#851), the second batch (#891), the smith's bench (#917), the Wolfrun cart scene (#984), Millbrook's quest timber pile, the farmland stories' millrace debris, grain, timber and loaves, the Downs beacon's firewood, Fenford's crated brake wheel, spring trough and jugs and the hurdles at its lane's foot, Westmere's cut-net crate and Dunn's creel (#1019) and the procedural props and fences they replace (#683)"
+        1249,
+        "market square, brook additions, the Delving Run footbridge (#828), the sixteen cottages' and six farmhouses' furniture (#843, #847, #886), the villages' clutter and stand-ins (#851), the second batch (#891), the smith's bench (#917), the Wolfrun cart scene (#984), Millbrook's quest timber pile, the farmland stories' millrace debris, grain, timber and loaves, the Downs beacon's firewood, Fenford's crated brake wheel, spring trough and jugs and the hurdles at its lane's foot, Westmere's cut-net crate and Dunn's creel (#1019) and the procedural props and fences they replace (#683), and the Outpost training yard's three scarecrows (#1466)"
     );
     for family in [
         ["stall", "cart", "crate"],
@@ -636,6 +639,7 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
                 || placed.id.starts_with("settlement-")
                 || placed.id.starts_with("wolfrun-cart-")
                 || placed.id.starts_with("quest-")
+                || placed.id.starts_with("training-dummy-")
                 || placed.fallback_collider.is_some()
                 || placed.collider.is_some()
         })

@@ -27,6 +27,7 @@ mod records;
 mod redirect;
 mod rewards;
 mod sheet;
+mod training;
 mod transfer;
 mod upgrade;
 mod wire;

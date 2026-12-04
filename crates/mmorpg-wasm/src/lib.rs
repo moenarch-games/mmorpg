@@ -27,6 +27,7 @@
 pub use mmorpg_local_host::{
     action_lab, host, lab_diagnostics, lab_experiment, lab_promotion, scenario,
 };
+pub mod account;
 pub mod arena_presentation;
 pub mod camera;
 pub mod catalog;
@@ -48,57 +49,25 @@ pub mod units;
 pub mod wire;
 pub mod world_map;
 
-use mmorpg_characters::{CharacterStore, EntryBackend, EntryChange, LeaseHolder, StoreError};
-use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex};
+pub use mmorpg_character_wasm::{
+    CharacterEntries, appearance_from_save, committed_appearance, committed_area, committed_level,
+    committed_physique, creator_model, customize_appearance, customize_physique, face_detail_of,
+    face_editor_options, face_look, migrate_saved_look, physique_model, random_appearance,
+};
+use mmorpg_character_wasm::{appearance, character_id, physique, store};
+use mmorpg_characters::LeaseHolder;
+use mmorpg_core::{ClassChoice, PlayerClass, Sex};
 use tsify::Tsify as _;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 use crate::host::{LOCAL_ZONE_ID, LocalZoneHost, SubmitOutcome};
 use crate::scenario::Scenario;
 
-#[wasm_bindgen]
-extern "C" {
-    /// The page's character entry storage:
-    /// `{ read(key: string): Uint8Array | undefined; write(key: string, entry: Uint8Array): void }`.
-    /// Calls are synchronous, so updates within the page never interleave;
-    /// the page keeps other pages away from a character it plays.
-    pub type CharacterEntries;
-
-    #[wasm_bindgen(method, catch)]
-    fn read(this: &CharacterEntries, key: &str) -> Result<Option<Vec<u8>>, JsValue>;
-
-    #[wasm_bindgen(method, catch)]
-    fn write(this: &CharacterEntries, key: &str, entry: &[u8]) -> Result<(), JsValue>;
-}
-
-struct PageEntries<'a>(&'a CharacterEntries);
-
-impl EntryBackend for PageEntries<'_> {
-    fn read(&self, id: &CharacterId) -> Result<Option<Vec<u8>>, StoreError> {
-        self.0.read(id.as_str()).map_err(storage_error)
-    }
-
-    fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError> {
-        let current = EntryBackend::read(self, id)?;
-        let next = change(current.as_deref())?;
-        self.0.write(id.as_str(), &next).map_err(storage_error)
-    }
-}
-
-fn storage_error(error: JsValue) -> StoreError {
-    StoreError::Backend(
-        error
-            .as_string()
-            .unwrap_or_else(|| "the page's character storage failed".to_owned()),
-    )
-}
-
-fn store(entries: &CharacterEntries) -> CharacterStore<PageEntries<'_>> {
-    CharacterStore::new(PageEntries(entries))
-}
-
-fn character_id(value: &str) -> Result<CharacterId, JsError> {
-    CharacterId::new(value).map_err(|error| JsError::new(&error.to_string()))
+/// Installs the site's nature dressing before deriving the static scene.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = seedNatureDressing)]
+pub fn seed_nature_dressing(bytes: &[u8]) -> Result<(), JsError> {
+    mmorpg_presentation::world_dressing::seed_nature(bytes).map_err(|error| JsError::new(&error))
 }
 
 /// The authoritative simulation rate (`mmorpg_core::TICK_HZ`) the local host
@@ -156,31 +125,6 @@ pub fn sword_arm_pose(
     }))
 }
 
-/// The committed level of a stored character, or `undefined` if it was
-/// never stored. Reads only the committed record, like a global profile query.
-#[wasm_bindgen(js_name = committedLevel)]
-pub fn committed_level(entries: &CharacterEntries, character: &str) -> Result<Option<u8>, JsError> {
-    let id = character_id(character)?;
-    store(entries)
-        .committed(&id)
-        .map(|committed| committed.map(|committed| committed.record.level))
-        .map_err(|error| JsError::new(&error.to_string()))
-}
-
-/// The area of a stored character's committed location, or `undefined` if it was never stored
-/// or stands outside every area (#240: the page loads that region's art first).
-#[wasm_bindgen(js_name = committedArea)]
-pub fn committed_area(entries: &CharacterEntries, character: &str) -> Result<Option<u32>, JsError> {
-    let id = character_id(character)?;
-    let committed = store(entries)
-        .committed(&id)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Ok(committed.and_then(|committed| {
-        let [x, _, z] = committed.record.location.position;
-        mmorpg_core::greyhaven_vale::area_at(x, z).map(|area| area.id().get())
-    }))
-}
-
 /// Where and when the selected character's next local entry is expected to start (#855), so the
 /// selection screen can prepare that view before Enter World: `[x, feetY, z, centreY]` in core
 /// units, the facing in radians and the zone tick of its first projection. A character stored in
@@ -216,7 +160,7 @@ pub fn entry_preview(
         ),
     };
     let tick = checkpoint
-        .and_then(|bytes| mmorpg_protocol::decode_canonical_snapshot(&bytes).ok())
+        .and_then(|bytes| mmorpg_protocol::decode_upgradable_canonical_snapshot(&bytes).ok())
         .map_or(0, |snapshot| snapshot.tick);
     #[expect(
         clippy::cast_precision_loss,
@@ -233,318 +177,44 @@ pub fn entry_preview(
     ])
 }
 
-/// The physique layout (#634, #1370) for the picker, as JSON: the fixed-point scale and neutral
-/// value and the eleven values in canonical order (`key`, `cosmetic`). Only the cosmetic morphs
-/// are player choices; the retired ones are held neutral. All of it is `mmorpg-core`'s; the page
-/// holds only labels.
-#[wasm_bindgen(js_name = physiqueModel)]
-#[must_use]
-pub fn physique_model() -> String {
-    use mmorpg_core::PhysiqueParam;
-    serde_json::json!({
-        "scale": mmorpg_core::PHYSIQUE_SCALE,
-        "neutral": mmorpg_core::PHYSIQUE_NEUTRAL,
-        "params": PhysiqueParam::ALL.iter().map(|param| serde_json::json!({
-            "key": param.key(),
-            "cosmetic": param.is_cosmetic(),
-        })).collect::<Vec<_>>(),
-    })
-    .to_string()
-}
-
-fn physique(values: &[u16]) -> Result<mmorpg_core::Physique, JsError> {
-    let values: [u16; mmorpg_core::PHYSIQUE_PARAMS] = values
-        .try_into()
-        .map_err(|_| JsError::new("a physique has exactly eleven values"))?;
-    mmorpg_core::Physique::from_fixed(values).map_err(|error| JsError::new(&error.to_string()))
-}
-
-/// The committed physique of a stored character, or `undefined` if it was never stored. Retired
-/// legacy values read neutral (#1370), as the character enters with them.
-#[wasm_bindgen(js_name = committedPhysique)]
-pub fn committed_physique(
+/// A read-only preview of the selected local character's entry. Resume a throwaway copy of
+/// the world and admit the saved record there, so the renderer receives the same scoped view
+/// (equipment, look and nearby units included) without taking a lease or writing storage.
+#[wasm_bindgen(js_name = entryProjection)]
+pub fn entry_projection(
     entries: &CharacterEntries,
     character: &str,
-) -> Result<Option<Vec<u16>>, JsError> {
-    let id = character_id(character)?;
-    store(entries)
-        .committed(&id)
-        .map(|committed| {
-            committed.map(|committed| {
-                committed
-                    .record
-                    .appearance
-                    .physique
-                    .cosmetic()
-                    .fixed()
-                    .to_vec()
-            })
-        })
-        .map_err(|error| JsError::new(&error.to_string()))
-}
-
-/// Saves the picker's physique `values` to a stored character outside any zone, under its lease
-/// at `zoneEpoch` (above any earlier page's); the page must hold the character for this tab.
-/// Returns `false`, changing nothing, for a character never stored: its first entry creates it
-/// with the values (`LocalZone.enter`'s `physique`).
-#[wasm_bindgen(js_name = customizePhysique)]
-pub fn customize_physique(
-    entries: &CharacterEntries,
-    character: &str,
-    values: &[u16],
-    #[wasm_bindgen(js_name = zoneEpoch)] zone_epoch: u64,
-) -> Result<bool, JsError> {
-    let id = character_id(character)?;
-    let physique = physique(values)?;
-    let holder = LeaseHolder {
-        zone_id: LOCAL_ZONE_ID,
-        zone_epoch,
-    };
-    host::customize_stored_physique(&mut store(entries), &id, physique, holder).map_err(js_error)
-}
-
-fn appearance(bytes: &[u8]) -> Result<mmorpg_core::Appearance, JsError> {
-    mmorpg_protocol::decode_appearance_bytes(bytes)
-        .map_err(|error| JsError::new(&error.to_string()))
-}
-
-/// A character's look (#1371) from the page's appearance save: hairstyle and hair colour ids
-/// (`parted`, `brown`), the face as a JSON object of feature id to option id, and the eleven
-/// fixed-point physique values, then the facial hair id (`full-beard`) and its own colour id
-/// (`grey`, or `hair` to follow the hair; #1373) and the face detail JSON (#1372, [`face_detail`];
-/// absent: the default skin and face). Returned as the durable appearance bytes every
-/// other call takes. An id the catalogue does not know, or a missing one (an older or foreign
-/// save), reads as that part's default, so a save always migrates; the physique must be valid.
-///
-/// # Errors
-///
-/// For a malformed physique or face object.
-#[wasm_bindgen(js_name = appearanceFromSave)]
-pub fn appearance_from_save(
-    hair: &str,
-    #[wasm_bindgen(js_name = hairColor)] hair_colour: &str,
-    face: &str,
-    physique: &[u16],
-    #[wasm_bindgen(js_name = facialHair)] facial_hair: Option<String>,
-    #[wasm_bindgen(js_name = facialHairColor)] facial_hair_colour: Option<String>,
-    detail: Option<String>,
+    class: u8,
+    sex: u8,
+    checkpoint: Option<Vec<u8>>,
+    look: Option<Vec<u8>>,
+    physique_values: Option<Vec<u16>>,
 ) -> Result<Vec<u8>, JsError> {
-    use mmorpg_core::{Appearance, Face, FaceFeature, FacialHair, HairColour, HairStyle};
-    let chosen: std::collections::BTreeMap<String, String> =
-        serde_json::from_str(face).map_err(|error| JsError::new(&error.to_string()))?;
-    let mut codes = Face::DEFAULT.codes();
-    for (feature, code) in FaceFeature::ALL.into_iter().zip(&mut codes) {
-        if let Some(option) = chosen.get(feature.key()) {
-            *code = feature.option_code(option).unwrap_or(0);
-        }
-    }
-    let look = Appearance {
-        physique: self::physique(physique)?,
-        hair: HairStyle::from_key(hair).unwrap_or_default(),
-        hair_colour: HairColour::from_key(hair_colour).unwrap_or_default(),
-        face: Face::from_codes(codes).map_err(|error| JsError::new(&error.to_string()))?,
-        facial_hair: facial_hair
-            .as_deref()
-            .and_then(FacialHair::from_key)
-            .unwrap_or_default(),
-        facial_hair_colour: facial_hair_colour.as_deref().and_then(HairColour::from_key),
-        ..Appearance::DEFAULT
-    };
-    let look = match detail.as_deref() {
-        Some(detail) => face_detail(look, detail)?,
-        None => look,
-    };
-    Ok(mmorpg_protocol::encode_appearance_bytes(&look.cosmetic()))
-}
-
-/// `look` with the page's face detail save (#1372): a JSON object of `skinTone` (`[0, 1]`),
-/// `iris` and `age` keys, `controls` (control key to `[0, 1]`) and `marks` (mark key to
-/// strength in `[0, 1]`). A missing or unknown key reads as its default, so a save always
-/// migrates.
-fn face_detail(
-    mut look: mmorpg_core::Appearance,
-    detail: &str,
-) -> Result<mmorpg_core::Appearance, JsError> {
-    use mmorpg_core::{Age, FaceControl, Iris, Mark};
-    let saved: serde_json::Value =
-        serde_json::from_str(detail).map_err(|error| JsError::new(&error.to_string()))?;
-    #[allow(clippy::cast_possible_truncation)]
-    let unit = |value: &serde_json::Value| {
-        value
-            .as_f64()
-            .filter(|value| value.is_finite())
-            .map(|value| value.clamp(0., 1.) as f32)
-    };
-    if let Some(tone) = unit(&saved["skinTone"]) {
-        // In 0..=255 by the clamp.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let tone = (tone * 255.).round() as u8;
-        look.skin_tone = tone;
-    }
-    let detail = &mut look.detail;
-    if let Some(iris) = saved["iris"].as_str().and_then(Iris::from_key) {
-        detail.iris = iris;
-    }
-    if let Some(age) = saved["age"].as_str().and_then(Age::from_key) {
-        detail.age = age;
-    }
-    for control in FaceControl::ALL {
-        if let Some(value) = unit(&saved["controls"][control.key()]) {
-            detail.controls[control as usize] = mmorpg_core::value_byte(value);
-        }
-    }
-    for mark in Mark::ALL {
-        if let Some(value) = unit(&saved["marks"][mark.key()]) {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let strength = (value * 255.).round() as u8;
-            detail.marks[mark as usize] = strength;
-        }
-    }
-    Ok(look)
-}
-
-/// The face editor's capability metadata of a body (#1372) from its `humanoid-appearance`
-/// descriptor JSON: the shared `mmorpg_presentation::units::face::editor_options`.
-///
-/// # Errors
-///
-/// For descriptor text that is not JSON.
-#[wasm_bindgen(js_name = faceEditorOptions)]
-pub fn face_editor_options(descriptor: &str) -> Result<String, JsError> {
-    let descriptor: serde_json::Value =
-        serde_json::from_str(descriptor).map_err(|error| JsError::new(&error.to_string()))?;
-    Ok(mmorpg_presentation::units::face::editor_options(&descriptor).to_string())
-}
-
-/// What a player body draws for a face detail (#1372), from its `humanoid-appearance`
-/// `descriptor` JSON and the `detail` JSON the page saves ([`face_detail`]), resolved by the shared
-/// `mmorpg_presentation::units::face` as the native client does: `morphs` (control and age
-/// target weights), `ageSkin` (the painted head skin age), `overlays` (`[{material, weight}]` of
-/// the complexion entry), `overlayMaterial` and `neutral`, `tone` (`{factor, materials}`, or null)
-/// and `iris` (`{material, option}`, or null for the eye's own).
-///
-/// # Errors
-///
-/// For text that is not JSON.
-#[wasm_bindgen(js_name = faceLook)]
-pub fn face_look(descriptor: &str, detail: &str) -> Result<String, JsError> {
-    use mmorpg_presentation::units::face;
-    let descriptor: serde_json::Value =
-        serde_json::from_str(descriptor).map_err(|error| JsError::new(&error.to_string()))?;
-    let look = face_detail(mmorpg_core::Appearance::DEFAULT, detail)?;
-    let detail = &look.detail;
-    let overlays: Vec<serde_json::Value> = face::overlays(&descriptor, detail)
-        .into_iter()
-        .map(|(material, weight)| serde_json::json!({"material": material, "weight": weight}))
-        .collect();
-    let target = face::overlay_target(&descriptor);
-    let tone = face::skin_tone(&descriptor, f32::from(look.skin_tone) / 255.)
-        .map(|(factor, materials)| serde_json::json!({"factor": factor, "materials": materials}));
-    let iris = face::iris(&descriptor, detail.iris)
-        .map(|(material, option)| serde_json::json!({"material": material, "option": option}));
-    Ok(serde_json::json!({
-        "morphs": face::morph_weights(&descriptor, detail),
-        "ageSkin": face::age_skin(&descriptor, detail.age),
-        "overlays": overlays,
-        "overlayMaterial": target.map(|(material, _)| material),
-        "neutral": target.map(|(_, neutral)| neutral),
-        "tone": tone,
-        "iris": iris,
-    })
-    .to_string())
-}
-
-/// The editable look of appearance bytes (#1372), as the page's save holds it: the face detail
-/// JSON `appearanceFromSave` reads back (`skinTone`, `iris`, `age`, `controls`, `marks`).
-///
-/// # Errors
-///
-/// For bytes that are not an appearance.
-#[wasm_bindgen(js_name = faceDetailOf)]
-pub fn face_detail_of(look: &[u8]) -> Result<String, JsError> {
-    use mmorpg_core::{FaceControl, Mark};
-    let look = appearance(look)?;
-    let detail = &look.detail;
-    let controls: serde_json::Map<String, serde_json::Value> = FaceControl::ALL
-        .into_iter()
-        .filter(|control| detail.control(*control) != mmorpg_core::FaceDetail::NEUTRAL)
-        .map(|control| {
-            (
-                control.key().to_owned(),
-                detail.control_value(control).into(),
-            )
-        })
-        .collect();
-    let marks: serde_json::Map<String, serde_json::Value> = Mark::ALL
-        .into_iter()
-        .filter(|mark| detail.marks[*mark as usize] != 0)
-        .map(|mark| (mark.key().to_owned(), detail.mark(mark).into()))
-        .collect();
-    Ok(serde_json::json!({
-        "skinTone": f32::from(look.skin_tone) / 255.,
-        "iris": detail.iris.key(),
-        "age": detail.age.key(),
-        "controls": controls,
-        "marks": marks,
-    })
-    .to_string())
-}
-
-/// The committed look of a stored character as appearance bytes, or `undefined` if it was never
-/// stored (#1371).
-#[wasm_bindgen(js_name = committedAppearance)]
-pub fn committed_appearance(
-    entries: &CharacterEntries,
-    character: &str,
-) -> Result<Option<Vec<u8>>, JsError> {
     let id = character_id(character)?;
-    store(entries)
+    let saved = store(entries)
         .committed(&id)
-        .map(|committed| {
-            committed.map(|committed| {
-                mmorpg_protocol::encode_appearance_bytes(&committed.record.appearance.cosmetic())
-            })
-        })
-        .map_err(|error| JsError::new(&error.to_string()))
-}
-
-/// Saves the editor's look `look` (appearance bytes) to a stored character outside any zone,
-/// under its lease at `zoneEpoch`, like [`customize_physique`] (#1371). Returns `false`, changing
-/// nothing, for a character never stored: its first entry creates it with the look.
-#[wasm_bindgen(js_name = customizeAppearance)]
-pub fn customize_appearance(
-    entries: &CharacterEntries,
-    character: &str,
-    look: &[u8],
-    #[wasm_bindgen(js_name = zoneEpoch)] zone_epoch: u64,
-) -> Result<bool, JsError> {
-    let id = character_id(character)?;
-    let look = appearance(look)?;
-    let holder = LeaseHolder {
-        zone_id: LOCAL_ZONE_ID,
-        zone_epoch,
+        .map_err(|error| JsError::new(&error.to_string()))?;
+    let choice = PlayerClass::from_code(class)
+        .zip(Sex::from_code(sex))
+        .map(|(class, sex)| ClassChoice { class, sex })
+        .ok_or_else(|| JsError::new("invalid preview class"))?;
+    let look = match look {
+        Some(bytes) => appearance(&bytes)?,
+        None => mmorpg_core::Appearance::DEFAULT.with_physique(
+            physique_values
+                .as_deref()
+                .map(physique)
+                .transpose()?
+                .unwrap_or(mmorpg_core::Physique::NEUTRAL),
+        ),
     };
-    host::customize_stored_appearance(&mut store(entries), &id, look, holder).map_err(js_error)
-}
-
-/// The one-time migration of the page's old appearance save (#1371) into a stored character
-/// saved before the durable look: its hair, hair colour and face replace the record's defaults
-/// and the record keeps its own physique. A record holding a chosen look is left as it is.
-/// Returns whether the record changed.
-#[wasm_bindgen(js_name = migrateSavedLook)]
-pub fn migrate_saved_look(
-    entries: &CharacterEntries,
-    character: &str,
-    look: &[u8],
-    #[wasm_bindgen(js_name = zoneEpoch)] zone_epoch: u64,
-) -> Result<bool, JsError> {
-    let id = character_id(character)?;
-    let look = appearance(look)?;
-    let holder = LeaseHolder {
-        zone_id: LOCAL_ZONE_ID,
-        zone_epoch,
-    };
-    host::migrate_stored_look(&mut store(entries), &id, look, holder).map_err(js_error)
+    host::LocalZoneHost::entry_preview(
+        checkpoint.as_deref(),
+        saved.map(|saved| saved.record),
+        choice,
+        look,
+    )
+    .map_err(js_error)
 }
 
 /// The `combat-sounds` bundle's SoundManifest JSON with mmorpg's cues and distance curve
@@ -1531,6 +1201,19 @@ impl ProjectionStore {
         Ok(wire::IngestedProjection::from(ingested).into_ts()?)
     }
 
+    /// Consumes a private practice input before it gets a host command sequence.
+    #[wasm_bindgen(js_name = practiceCommand)]
+    pub fn practice_command(&mut self, payload: &[u8]) -> Result<bool, JsError> {
+        self.0
+            .practice_command(payload)
+            .map_err(|error| JsError::new(&error))
+    }
+
+    #[wasm_bindgen(js_name = resetPractice)]
+    pub fn reset_practice(&mut self) {
+        self.0.reset_practice();
+    }
+
     /// Encoded command bytes wrapped with the sheet revisions held.
     #[must_use]
     pub fn acknowledge(&self, command: &[u8]) -> Vec<u8> {
@@ -1667,10 +1350,20 @@ impl UnitPresenter {
         self.0.set_body_overlay(shown);
     }
 
+    #[wasm_bindgen(js_name = setTrainingGeometry)]
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.0.set_training_geometry(shown);
+    }
+
     /// What the page's windows are open toward this frame (#619). Presentation only.
     #[wasm_bindgen(js_name = setInteraction)]
     pub fn set_interaction(&mut self, loot_window: bool, npc: Option<u32>) {
         self.0.set_interaction(loot_window, npc);
+    }
+
+    #[wasm_bindgen(js_name = setCombatMarks)]
+    pub fn set_combat_marks(&mut self, drawn: bool) {
+        self.0.set_combat_marks(drawn);
     }
 
     /// Observes the session's projection `id` from `store` (#1009), decoded once when it was
@@ -1681,6 +1374,33 @@ impl UnitPresenter {
             .get(id)
             .map(|snapshot| self.0.push(snapshot, seconds))
             .is_some()
+    }
+
+    /// Presents a real projection and skips any animation already shown locally for it.
+    #[wasm_bindgen(js_name = pushAfterPrediction)]
+    pub fn push_after_prediction(
+        &mut self,
+        store: &ProjectionStore,
+        id: u32,
+        seconds: f64,
+        events: &[f64],
+    ) {
+        if let Some(snapshot) = store.0.get(id) {
+            self.0.push_after_prediction(
+                snapshot,
+                seconds,
+                mmorpg_client_model::solo_combat::PresentedCombatEvents::from_components(events),
+            );
+        }
+    }
+
+    /// The provisional display for one local strike.
+    #[wasm_bindgen(js_name = predictCombat)]
+    pub fn predict_combat(&mut self, values: &[f64], seconds: f64) {
+        self.0.predict_combat(
+            mmorpg_client_model::solo_combat::CombatOverlay::from_components(values),
+            seconds,
+        );
     }
 
     pub fn reset(&mut self) {
@@ -1792,6 +1512,22 @@ impl UnitPresenter {
                 headwear,
                 preview_yaw,
             )
+            .map_err(|error| JsError::new(&error))
+    }
+
+    /// Where each unit stands in one frame, sampled like [`Self::frame`] and laid out like it
+    /// without draws, imported models, platforms or effects (#1450): the page's frame while the
+    /// WebGPU world draws the units.
+    #[wasm_bindgen(js_name = standFrame)]
+    pub fn stand_frame(
+        &mut self,
+        #[wasm_bindgen(js_name = elapsedTicks)] elapsed_ticks: f64,
+        #[wasm_bindgen(js_name = ownBody)] own_body: &[f64],
+        seconds: f64,
+        #[wasm_bindgen(js_name = reducedMotion)] reduced_motion: bool,
+    ) -> Result<(), JsError> {
+        self.0
+            .stand(elapsed_ticks, own_body, seconds, reduced_motion)
             .map_err(|error| JsError::new(&error))
     }
 
@@ -2252,6 +1988,24 @@ pub fn kit_models(kit: &str) -> Result<Vec<f32>, JsError> {
         .collect())
 }
 
+/// Training creature identities for the Outpost's placed scarecrows. Other
+/// settlement placements have identity zero. The order matches `kitModels`.
+///
+/// # Errors
+///
+/// If the settlement kit is missing from the shared placement inventory.
+#[wasm_bindgen(js_name = settlementTrainingTargets)]
+pub fn settlement_training_targets() -> Result<Vec<u32>, JsError> {
+    Ok(kit_parts("settlement")?
+        .1
+        .iter()
+        .map(|part| {
+            mmorpg_presentation::settlement_props::training_target(part.entry, &part.model)
+                .map_or(0, mmorpg_core::CreatureId::get)
+        })
+        .collect())
+}
+
 /// Each placement's building wear in [0, 1], in [`kit_models`] order: the browser blends the
 /// Outpost kit's from its wear masks (#420); 0 for every other kit's.
 ///
@@ -2448,37 +2202,48 @@ fn arena_build(
     .map_err(|error| JsError::new(&error.to_string()))
 }
 
-/// Predicted own movement for the arena netcode trial (#680): `mmorpg-client-model`'s
-/// reconciliation over the zone's own movement rules, for the practice arena's content or a
-/// hosted match's fortress.
+/// Predicted own movement: `mmorpg-client-model`'s reconciliation over the zone's movement rules.
 #[wasm_bindgen]
-pub struct ArenaMovementPrediction {
+pub struct MovementPrediction {
     inner: mmorpg_client_model::prediction::PredictedMovement,
 }
 
 #[wasm_bindgen]
-impl ArenaMovementPrediction {
+impl MovementPrediction {
     #[wasm_bindgen(constructor)]
-    pub fn new() -> Result<ArenaMovementPrediction, JsError> {
-        Self::over(arena_presentation::trial_content(false))
+    pub fn new() -> Result<MovementPrediction, JsError> {
+        Self::over(
+            host::ARENA_ZONE_ID,
+            arena_presentation::trial_content(false),
+        )
     }
 
     /// A prediction over the fortress a hosted match runs: the same bodies, lifts and movement
     /// rules whether or not the match rewinds hits.
     #[wasm_bindgen(js_name = forHostedArena)]
-    pub fn for_hosted_arena() -> Result<ArenaMovementPrediction, JsError> {
-        Self::over(arena_presentation::fortress())
+    pub fn for_hosted_arena() -> Result<MovementPrediction, JsError> {
+        Self::over(host::ARENA_ZONE_ID, arena_presentation::fortress())
+    }
+
+    /// A prediction over the same zone content the ordinary host runs.
+    #[wasm_bindgen(js_name = forZone)]
+    pub fn for_zone(zone_id: u32, baseline: Option<bool>) -> Result<MovementPrediction, JsError> {
+        let zone_id = mmorpg_core::ZoneId::new(zone_id);
+        let content = mmorpg_core::content_for_zone(zone_id);
+        let mut model = Self::over(zone_id, content.clone())?;
+        if baseline != Some(true) {
+            model.inner.enable_solo_combat(&content);
+        }
+        Ok(model)
     }
 
     fn over(
+        zone_id: mmorpg_core::ZoneId,
         content: std::sync::Arc<mmorpg_core::ZoneContent>,
-    ) -> Result<ArenaMovementPrediction, JsError> {
+    ) -> Result<MovementPrediction, JsError> {
         Ok(Self {
-            inner: mmorpg_client_model::prediction::PredictedMovement::new(
-                host::ARENA_ZONE_ID,
-                content,
-            )
-            .map_err(|error| JsError::new(&error.to_string()))?,
+            inner: mmorpg_client_model::prediction::PredictedMovement::new(zone_id, content)
+                .map_err(|error| JsError::new(&error.to_string()))?,
         })
     }
 
@@ -2519,7 +2284,22 @@ impl ArenaMovementPrediction {
     ) -> Result<(), JsError> {
         self.inner
             .reconcile(tick, [x, y, z], [vx, vy, vz], facing)
+            .map(|_| ())
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Observes an already-decoded projection and returns the ordinals of matched visual events.
+    #[wasm_bindgen(js_name = observeCombat)]
+    pub fn observe_combat(&mut self, store: &ProjectionStore, id: u32) -> Vec<f64> {
+        store.0.get(id).map_or_else(Vec::new, |snapshot| {
+            self.inner.observe_combat(&snapshot).components()
+        })
+    }
+
+    /// The current short-lived combat visuals, in presentation-only components.
+    #[wasm_bindgen(js_name = combatOverlay)]
+    pub fn combat_overlay(&self) -> Vec<f64> {
+        self.inner.combat_overlay().components()
     }
 
     /// The predicted centre in units and facing: `[x, y, z, facing]`.

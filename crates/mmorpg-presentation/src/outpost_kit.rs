@@ -69,6 +69,63 @@ pub fn cottage_roofs(scenery: &Scenery) -> Vec<(usize, u32)> {
         .collect()
 }
 
+/// Warm window interiors along the market lane and the westward approach (#1299).
+/// Each inset uses the glazed opening of the existing wall-window kit module,
+/// so the timber mullions still divide the light. The low emission reads after dusk.
+pub(crate) fn west_lane_windows(scenery: &Scenery) -> Option<crate::Group> {
+    use crate::{
+        Draw, Group,
+        batching::{Cull, bounds, material},
+        geometry::{Geometry, ID, point},
+    };
+    use std::sync::Arc;
+
+    // Keep some panes dark. These are the market-facing windows of three occupied houses.
+    const LIT: [&str; 5] = [
+        "outpost-104-wall-window-1",
+        "outpost-104-wall-window-2",
+        "outpost-105-wall-window-1",
+        "outpost-60000-wall-window-1",
+        "outpost-60000-wall-window-2",
+    ];
+    const WINDOW_LIGHT: &str = "outpost-west-lane-window-light";
+    // The exported pane in the wall-window module is 0.9 × 1.1 m and recessed
+    // to z=-0.16. Bias this surface 2 mm out from the pane to avoid z-fighting.
+    let pane = [
+        [-0.45, 1.15, -0.158],
+        [0.45, 1.15, -0.158],
+        [0.45, 2.25, -0.158],
+        [-0.45, 2.25, -0.158],
+    ];
+    let mut geometry = Geometry::default();
+    for window in world_dressing::placed(scenery).iter().filter(|window| {
+        window.asset == "outpost.kit.wall-window" && LIT.contains(&window.id.as_str())
+    }) {
+        geometry.face(&pane.map(|p| point(window.frame(), p)));
+    }
+    if geometry.p.is_empty() {
+        return None;
+    }
+    let (min, max) = bounds(geometry.p.iter().copied());
+    let mut glass = material(0x2d3539, false);
+    // Use byte channels so Pages' hex export preserves the same emissive colour.
+    glass.emissive = crate::colour::rgb(0x593817);
+    Some(Group {
+        draws: vec![Draw {
+            id: WINDOW_LIGHT.to_owned(),
+            resource_key: format!("scenery:{WINDOW_LIGHT}"),
+            geometry: Arc::new(geometry),
+            model: matrix(ID),
+            material: glass,
+        }],
+        cull: Cull::Far,
+        instanced: false,
+        fallback: None,
+        min,
+        max,
+    })
+}
+
 /// Exact coloured collision surfaces remain visible if the authored fort bundle fails to load.
 pub(crate) fn fallbacks(scenery: &Scenery) -> Vec<crate::Group> {
     use crate::{

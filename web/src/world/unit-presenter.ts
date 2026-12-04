@@ -6,11 +6,11 @@ import type { ShownUnits } from "./world-source";
 import type { SoundOps } from "./world-sound";
 import type { Color } from "./scenery";
 import { freeHandle } from "./zone-lifecycle";
-import type { FaceDetailSave } from "./wasm-runtime";
+import type { FaceDetailSave } from "./character-picker";
 
 /**
- * The shared unit presentation (#184): `mmorpg-presentation` draws procedural players,
- * creatures and NPCs, their locomotion and action poses, spell visuals, health bars and
+ * The shared unit presentation (#184): `mmorpg-presentation` draws units with procedural art,
+ * their locomotion and action poses, spell visuals, health bars and
  * target rings, and picks each imported model's clip, exactly as the native client does.
  * This adapter feeds it the received projections and says how far each frame lags the newest (the
  * presenter interpolates them itself, #1058), turns its draws into renderer nodes and keeps the
@@ -22,12 +22,16 @@ export type UnitPresenterHandle = {
   residentsReady(): void;
   setBlend(lowerSeconds: number, upperSeconds: number, lowerWeight: number, upperWeight: number): void;
   setBodyOverlay(shown: boolean): void;
+  setTrainingGeometry(shown: boolean): void;
   setInteraction(lootWindow: boolean, npc: number | undefined): void;
   setKitPlatforms(platforms: Uint32Array): void;
   setEffectKits(drawn: boolean): void;
   setChannelOrigins(origins: Float64Array): void;
   /** Observes the session's projection `id` from its store (#1009); false once the store no longer retains it. */
+  setCombatMarks(drawn: boolean): void;
   push(store: IngestedProjection["store"], id: number, seconds: number): boolean;
+  pushAfterPrediction?(store: IngestedProjection["store"], id: number, seconds: number, events: Float64Array): void;
+  predictCombat?(values: Float64Array, seconds: number): void;
   reset(): void;
   prepare(ability: number, seconds: number): void;
   aimPreparation(aim: StrikeAim): void;
@@ -45,6 +49,11 @@ export type UnitPresenterHandle = {
    */
   frame(elapsedTicks: number, ownBody: Float64Array, seconds: number, dt: number, reducedMotion: boolean, barYaw: number,
     choice: number, headwear: string, previewYaw: number): void;
+  /**
+   * Lays out where each unit stands in a frame sampled like {@link frame}, without draws, imported models, platforms or
+   * effects (#1450): the page's frame while the WebGPU world draws the units.
+   */
+  standFrame(elapsedTicks: number, ownBody: Float64Array, seconds: number, reducedMotion: boolean): void;
   /** Lays out a frame of exactly `units` (`[kind, id, x, y, z, facing]` each), a scrubbed recording's. */
   frameAt(units: Float64Array, seconds: number, dt: number, reducedMotion: boolean, barYaw: number,
     choice: number, headwear: string, previewYaw: number): void;
@@ -292,6 +301,7 @@ export function appearanceCode(look: Pick<ViewerLook, "classId" | "sex">): numbe
 
 export class SharedUnits {
   readonly #handle: UnitPresenterHandle;
+  #combatMarks = true;
   /** The strings the presenter interned, by index (#1057), and what each names once derived. */
   #strings: string[] = [];
   #nodeNames: (string | undefined)[] = [];
@@ -371,6 +381,10 @@ export class SharedUnits {
     this.#handle.setBodyOverlay(shown);
   }
 
+  setTrainingGeometry(shown: boolean): void {
+    this.#handle.setTrainingGeometry(shown);
+  }
+
   /** What the page's windows are open toward this frame (#619): the viewer's loot kneel and the NPC it talks to. */
   setInteraction(lootWindow: boolean, npc: number | null): void {
     this.#handle.setInteraction(lootWindow, npc ?? undefined);
@@ -397,7 +411,20 @@ export class SharedUnits {
   }
 
   /** Observes a projection a session ingested (#1009), decoded once in its store. */
-  push(projection: IngestedProjection, seconds: number): boolean {
+  setCombatMarks(drawn: boolean): void {
+    if (this.#combatMarks !== drawn) {
+      this.#handle.setCombatMarks(drawn);
+      this.#combatMarks = drawn;
+    }
+  }
+
+  predictCombat(values: Float64Array, seconds: number): void { this.#handle.predictCombat?.(values, seconds); }
+
+  push(projection: IngestedProjection, seconds: number, events?: Float64Array): boolean {
+    if (events && this.#handle.pushAfterPrediction) {
+      this.#handle.pushAfterPrediction(projection.store, projection.id, seconds, events);
+      return true;
+    }
     return this.#handle.push(projection.store, projection.id, seconds);
   }
 
@@ -472,12 +499,18 @@ export class SharedUnits {
    * scrubbed frame's exact units), lays the frame out in WASM memory and this reads it in place, keeping its renderer
    * nodes and units by draw id and updating them without parsing, matrix copies or new node objects. Each interpolated
    * unit's `state` is its record in `projection`, the newest the page holds.
+   *
+   * `standOnly` lays out only where the sampled units stand and the camera kick (#1450): no nodes, imported models,
+   * platforms or effects, for a page whose units the WebGPU world draws. A scrubbed frame is always laid out whole.
    */
   frame(shown: ShownUnits, projection: ProjectionView, options: { seconds: number; dt: number; reducedMotion: boolean; barYaw: number;
-    look: ViewerLook; previewYaw?: number }): UnitFrameNodes {
+    look: ViewerLook; previewYaw?: number; standOnly?: boolean }): UnitFrameNodes {
     const { seconds, dt, reducedMotion, barYaw, look } = options;
     const previewYaw = options.previewYaw ?? Number.NaN;
-    if (shown.kind === "exact") {
+    if (options.standOnly && shown.kind !== "exact") {
+      this.#index(projection.units);
+      this.#handle.standFrame(shown.elapsedTicks, shown.ownBody ?? NO_BODY, seconds, reducedMotion);
+    } else if (shown.kind === "exact") {
       const units = shown.units;
       if (this.#input.length < units.count * 6) { this.#input = new Float64Array(units.count * 12); }
       const input = this.#input;

@@ -1,5 +1,45 @@
 # Greyhaven's Waterworn Gorge
 
+## The Greywater through Greyhaven Outpost (#1301)
+
+The Greywater flows into Stillwater from the northwest. The lake's rim outlet follows the
+west side of Redbrand Hollow to the cascade. Below the fall, the river enters the Outpost
+through the mill's wheel bay. It bends past the market footbridge and the washer's bank,
+exits beneath the southern palisade and disappears into the limestone sink. The regional
+Greywater rises below the south rim and continues past the hamlets.
+
+The river runs over pale gravel shallows and scours deeper pools inside the west palisade
+and downstream of the culvert. The mill, bridge and culvert constrict the river. Mill Bank
+Walk leads from the stone mill passage along the north bank to the first pool. Broken
+clusters of stones and reeds leave the banks open, while foam marks the cascade, mill and
+riffle. The upper watercourse joins Stillwater's calm surface at its existing shoreline.
+The Millbrook sluice retains a narrow run beneath its stone stop and a dry bank for its
+lever. The lower market stalls and goods sit on dry ground below the keep, off the
+Marshal's route. The tanner's racks, tailor's loom and riverfront lamp stand above
+the new waterline.
+
+`content/greyhaven/landscape.json` gives the lower course a half-width and centre depth
+at each control point, in centimetres. Core interpolates them along the channel and carves
+the 4 m collision terrain. That terrain determines the water's actual depth and banks within
+the existing downstream current volume. Both clients use the same rendered terrain and water
+material. Their local maps trace the same water ribbons and cascade. The Outpost gates,
+market bridge, lake ford, mill and regional trade routes retain their established alignments.
+
+![The Greywater bends past the western mill inside Greyhaven Outpost](images/greywater-outpost.jpg)
+
+![Stillwater's outlet at the lake's woodland shore](images/greywater-stillwater-outlet.jpg)
+
+The native views use the game's default daylight. The Outpost view looks from
+`[-7.5, 13, 44]` m toward `[-19.5, 2.1, 24]` m. The lake view looks from
+`[-64, 13.8, -28]` m toward `[-73, 11.4, -40]` m.
+
+In Chromium WebGL2, movement commands took a player from the regular Outpost spawn across
+the market footbridge and back, onto the pool bank via Mill Bank Walk, and outside the
+palisade through the mill's stone passage. The player reached the west bank without jumping
+or teleporting.
+
+Shared conventions revision `d3f519264c4de4f086d19a1c704de47fba37c5a4`.
+
 ## Review version
 
 The playable brook, bridge and western slopes now combine short clustered turf,
@@ -1206,3 +1246,54 @@ aliases decline from 158 to 124; the increase is authored surface detail rather 
 repeated-buffer growth (the measured quality pass has 3,722 nodes). This records adopted content cost, not a timing claim.
 The frozen accepted/selected Outpost grass placements remain unchanged; their context hash
 and the rendered scenery fingerprints reflect the saved scene and corrected route guide.
+
+## Outpost atmosphere (#1299)
+
+The [owner's woodland-frontier brief](https://github.com/moenarch-games/mmorpg/issues/1298)
+starts here with the market lane, western brook mill and Wolfrun Climb. The settlement
+reads as a small inhabited place under the keep. Follow its lamps toward the mill and
+leave the last warm pools for deeper greens, cooler shade and layers of conifers.
+The existing roads, crossing, guard posts and approaches define the route.
+
+| What to tune | Where it lives |
+| --- | --- |
+| Boundary | [Shared lighting](../crates/mmorpg-presentation/src/lighting.rs) centers the grade at X = −22 m, Z = 18 m. It applies fully within 70 m and blends back into the Vale by 135 m. The projected player's position anchors the blend. Native and WebGPU use the same scene frame. WebGL binds the same light and fog values from WASM. |
+| Day | The full grade scales high direct sun to 65% and cools it with linear RGB (0.83, 0.94, 1). Sky fill rises from 0.65 to 0.9 and a cooler ground fill keeps shadow detail. |
+| Night | Full-strength moonlight is 2.8 lux with blue-green tint, 0.32 cd/m² of ambient fill and a 0.3 EV lift in exposure. The existing zone day clock keeps its sun path and twilight. |
+| Distance | Aerial visibility blends from 6,000 m to 1,250 m, with a muted teal-gray mist by day and a deeper blue-green at night. This is the 5% contrast distance. The immediate road and melee range retain their contrast. |
+| Habitation | [Shared lights](../crates/mmorpg-presentation/src/lights.rs) tune the existing Outpost lamps to 1,120 lm, with pools that fade within 10 m. [Outpost kit dressing](../crates/mmorpg-presentation/src/outpost_kit.rs) gives five selected panes a low amber emission under the existing mullions. The surrounding windows and lanes provide darker breaks. |
+| Woodland and banks | The existing Wolfrun conifers and undergrowth, basin scrub, brook reeds and bank stones supply changes in scale and clustered cover. Reuse Greyhaven Nature, the approved ground cover, the authored watermill, palisade and keep, and the Outpost building and settlement-prop kits. |
+
+Sun and moon radiance use 17 grades across the outer fade. Render-engine can
+reuse its filtered sky lighting between those steps while the fog, fill and
+exposure continue to blend smoothly. Changing the hour turns the lights and
+lets the atmosphere filter them, with the regional radiance held at its grade.
+
+For the in-game reference, enter Greyhaven with the default Warden and keep the normal
+shoulder camera. Start at X = −15.5 m, Z = 12.5 m. The market lane reaches (−15.6, 21.4)
+and turns west along the brook to (−28, 21.4). Cross at (−34, 21.5), follow the bank through
+(−34.1, 24.4) and (−41.9, 24.4), then take the switchback through (−42, −16.7),
+(−53.8, −16.6) and (−53.9, 17.2) to the woodland road near (−70, 17.1).
+The reference captures use the existing debug presentation clock at noon and midnight
+and the browser review scripts' frame settling and player-camera capture. The walk
+sends ordinary movement commands to the local zone host.
+
+The matched views stop at X = −15.59 m, Z = 20.90 m, facing +Z with the default
+third-person zoom. Chromium rendered the production WebGL build at high quality
+with a 1440 × 900 viewport on an RTX 3060 Ti (ANGLE EGL). In a local world opened
+with `?debug&quality=high`, `window.__valeDebug.setPresentationTime(0)` gives
+noon and `setPresentationTime(600)` gives midnight. This overrides the displayed
+hour while the zone continues to run its ordinary clock, so the two views show
+the light change independently of the NPCs' scheduled night behaviour.
+
+| Market lane at noon | Market lane at midnight |
+| --- | --- |
+| ![The cool daylight market lane as seen from the Warden's shoulder](reviews/outpost-atmosphere/settlement-day.jpg) | ![The same lane after dark, with amber windows and a lit lantern](reviews/outpost-atmosphere/settlement-night.jpg) |
+
+Both walks reached (−69.53, 17.09) m with the player on the woodland road.
+The mill and woods captures and the movement log are available locally under
+`artifacts/outpost-atmosphere/webgl2/`. For a repeat capture at the mill,
+stop before the crossing and turn the follow camera west (heading 4.65 rad).
+At the woodland stop turn west into the trees (4.75 rad). The route run covers
+traversal and visual readability in the local client. The shared convention
+source revision was `d3f519264c4de4f086d19a1c704de47fba37c5a4`.

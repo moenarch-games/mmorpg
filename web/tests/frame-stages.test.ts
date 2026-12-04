@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { FrameStages, RootRegistry, WORLD_FRAME_STAGES, emptyFrameWork, fixedRootEntry, rootEntry } from "../src/world/frame-stages";
-import { Owner, projection, warmActionBar, warmWorldFrames, world } from "./support/work/world-frame";
+import { Owner, largestSceneLightReply, projection, warmActionBar, warmWorldFrames, world } from "./support/work/world-frame";
 
 // The `world-frame` budget (#1060, `.performance/contract.json`): a warm world frame with nothing changed runs each
 // stage once, redraws no panel and rebuilds no root list. `support/work/world-frame.ts` wires the same pieces
@@ -37,6 +37,7 @@ for (const frames of [16, 64, 256]) {
     expect(first.panelRenders).toBe(9 + 3);
     expect(submitted).toBe(2);
     expect({ largestFrameStageCalls, panelRenders, rootRebuilds }).toEqual({ largestFrameStageCalls: 8, panelRenders: 0, rootRebuilds: 0 });
+    expect(largestSceneLightReply(frames)).toBeLessThanOrEqual(108);
   });
 }
 

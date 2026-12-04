@@ -48,6 +48,9 @@ impl ZoneSimulation {
         now: u64,
         strike_lane: Option<crate::StrikeHeight>,
     ) -> Result<(), ZoneError> {
+        if self.training_blocks(EntityRef::Player(attacker), target) {
+            return Ok(());
+        }
         let amount = if let EntityRef::Player(victim) = target {
             if !self.players_are_hostile(attacker, victim)
                 || self.block_player_melee(

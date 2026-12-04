@@ -177,6 +177,218 @@ fn garment_dress(characters: usize, looks: usize) -> DressWork {
     }
 }
 
+fn training_guides() -> Vec<String> {
+    use mmorpg_core::{EntityRef, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale, training};
+    use mmorpg_presentation::units::{FrameInput, UnitPresenter, Viewer};
+    use std::{collections::BTreeSet, sync::Arc};
+
+    let content = greyhaven_vale::content();
+    let scenery = Arc::new(greyhaven_vale_scenery());
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+    zone.add_player(1).unwrap();
+    let mut canonical = zone.snapshot().unwrap();
+    canonical.players[0].position = [-465., 90., 200.];
+    let mut zone = ZoneSimulation::from_snapshot(canonical, content.clone()).unwrap();
+    let standing = zone.snapshot_for_player(1).unwrap();
+    let mut range = training::Range::new(&standing, content.clone()).unwrap();
+    range
+        .submit(ZoneCommand::SelectTarget(Some(EntityRef::Creature(
+            training::DUMMIES[1].id,
+        ))))
+        .unwrap();
+    range
+        .submit(ZoneCommand::Swing {
+            facing: 49_152,
+            aim: Some(0),
+        })
+        .unwrap();
+    zone.advance_tick().unwrap();
+    let mut winding = zone.snapshot_for_player(1).unwrap();
+    range.present(&mut winding, true).unwrap();
+    assert!(
+        !mmorpg_client_model::training::geometry(&winding, &content)
+            .strikes
+            .is_empty()
+    );
+
+    [2, 16, 128]
+        .into_iter()
+        .map(|frames| {
+            let mut presenter = UnitPresenter::new(1, content.clone(), scenery.clone());
+            presenter.set_training_geometry(true);
+            let mut meshes = BTreeSet::new();
+            let mut most_draws = 0;
+            for index in 0..frames {
+                let snapshot = if index < frames / 2 {
+                    &standing
+                } else {
+                    &winding
+                };
+                let drawing = presenter.frame(&FrameInput {
+                    snapshot,
+                    units: &[],
+                    viewer: Viewer::default(),
+                    seconds: 0.,
+                    dt: 0.,
+                    reduced_motion: false,
+                    bar_yaw: 0.,
+                });
+                let mut draws = 0;
+                for draw in drawing.draws {
+                    if draw.id == "fx-training-guides" {
+                        draws += 1;
+                        meshes.insert(draw.resource_key);
+                    }
+                }
+                most_draws = most_draws.max(draws);
+            }
+            assert_ne!(most_draws, 0);
+            assert_eq!(meshes.len(), 2);
+            sample(
+                &[("frames", frames)],
+                &[
+                    ("largest_frame_draws", most_draws),
+                    ("geometry_builds", meshes.len()),
+                ],
+            )
+        })
+        .collect()
+}
+
+fn combat_marks() -> Vec<String> {
+    use mmorpg_core::{EntityRef, StrikeVariant, WeaponFamily, ZoneEvent, ZoneId, ZoneSimulation};
+    use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
+    use std::sync::Arc;
+
+    let content = mmorpg_core::greyhaven_vale::content();
+    let scenery = Arc::new(greyhaven_vale_scenery());
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
+    zone.add_player(1).unwrap();
+    let actor = EntityRef::Player(1);
+    let dummy = &mmorpg_core::training::DUMMIES[1];
+    let victim = EntityRef::Creature(dummy.id);
+    let mut view = zone.snapshot_for_player(1).unwrap();
+    let mut source = view.entities.remove(0);
+    source.position = [-475, 90, 200];
+    source.facing = 49_152;
+    let target = mmorpg_core::EntitySnapshot {
+        kind: mmorpg_core::EntityKind::Creature,
+        id: dummy.id.get(),
+        appearance: dummy.template.get(),
+        position: [-600, 126, 200],
+        velocity: [0; 3],
+        facing: 16_384,
+        level: 1,
+        health_percent: 100,
+        flags: Default::default(),
+    };
+    view.entities = vec![source, target];
+    [1, 32, 128]
+        .into_iter()
+        .map(|hits| {
+            view.entities[0].facing = 49_152;
+            let mut presenter = UnitPresenter::new(1, content.clone(), scenery.clone());
+            let mut samples = 0;
+            for tick in 0..hits {
+                view.tick = 2 * tick + 1;
+                view.events = vec![ZoneEvent::StrikeBegan {
+                    source: actor,
+                    family: WeaponFamily::Sword,
+                    variant: StrikeVariant::First,
+                    contact: 1,
+                    aim: Some(0),
+                }];
+                presenter.push(&view, 0.);
+                view.tick += 1;
+                view.events = vec![
+                    ZoneEvent::AttackPerformed {
+                        source: actor,
+                        target: Some(victim),
+                    },
+                    ZoneEvent::DamageDealt {
+                        source: actor,
+                        target: victim,
+                        amount: 10,
+                        critical: false,
+                    },
+                ];
+                presenter.push(&view, 0.);
+                samples = samples.max(presenter.combat_mark_work().box_samples);
+            }
+            let units: Vec<_> = view
+                .entities
+                .iter()
+                .map(|unit| SampledUnit {
+                    record: unit.clone(),
+                    centre: presenter.rendered(unit.position),
+                    yaw: f32::from(unit.facing) / 65536. * std::f32::consts::TAU,
+                })
+                .collect();
+            let _ = presenter.frame(&FrameInput {
+                snapshot: &view,
+                units: &units,
+                viewer: Viewer::default(),
+                seconds: 0.1,
+                dt: 0.1,
+                reduced_motion: false,
+                bar_yaw: 0.,
+            });
+            let marked = presenter.combat_mark_work();
+            // One environmental miss runs the authored ray path with no unit confirmation.
+            view.tick += 1;
+            view.events = vec![ZoneEvent::StrikeBegan {
+                source: actor,
+                family: WeaponFamily::Sword,
+                variant: StrikeVariant::First,
+                contact: 1,
+                aim: Some(0),
+            }];
+            view.entities[0].facing = 16_384;
+            presenter.push(&view, 0.15);
+            view.tick += 1;
+            view.events = vec![ZoneEvent::AttackPerformed {
+                source: actor,
+                target: None,
+            }];
+            presenter.push(&view, 0.16);
+            let cold = presenter.combat_mark_work();
+            view.tick += 1;
+            view.events = vec![ZoneEvent::StrikeBegan {
+                source: actor,
+                family: WeaponFamily::Sword,
+                variant: StrikeVariant::First,
+                contact: 1,
+                aim: Some(0),
+            }];
+            presenter.push(&view, 0.18);
+            view.tick += 1;
+            view.events = vec![ZoneEvent::AttackPerformed {
+                source: actor,
+                target: None,
+            }];
+            presenter.push(&view, 0.19);
+            let warm = presenter.combat_mark_work();
+            assert_eq!(warm.static_bodies_built, 0);
+            assert_eq!(warm.terrain_samples_built, 0);
+            let hit_count = usize::try_from(hits).unwrap();
+            assert_eq!(marked.marks_visited, hit_count.min(32));
+            sample(
+                &[("hits", hit_count)],
+                &[
+                    ("box_samples", samples),
+                    ("surface_queries", cold.surface_queries),
+                    ("static_candidates_indexed", cold.static_candidates_indexed),
+                    ("static_bodies_built", cold.static_bodies_built),
+                    ("terrain_samples_built", cold.terrain_samples_built),
+                    ("warm_static_bodies_built", warm.static_bodies_built),
+                    ("marks_visited", marked.marks_visited),
+                    ("draws", marked.draws),
+                ],
+            )
+        })
+        .collect()
+}
+
 fn main() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
@@ -258,6 +470,8 @@ fn main() {
         ("unit-frame", unit_frames),
         ("garment-dress", dress),
         ("static-scene-batching", batching),
+        ("draw-training-guides", training_guides()),
+        ("combat-mark-frame", combat_marks()),
     ]
     .into_iter()
     .map(|(id, samples)| format!("{{\"id\":\"{id}\",\"samples\":[{}]}}", samples.join(",")))

@@ -32,25 +32,33 @@ const EAST: u16 = 16_384;
 const SOUTH: u16 = 32_768;
 
 /// A real WebTransport zone host on an OS-assigned port with disposable TLS.
-struct LocalHost {
+pub(super) struct LocalHost {
     temporary: tempfile::TempDir,
-    certificate: PathBuf,
-    url: String,
+    pub(super) certificate: PathBuf,
+    pub(super) url: String,
     shutdown: tokio::sync::mpsc::Sender<()>,
     task: tokio::task::JoinHandle<Result<(), Box<dyn std::error::Error + Send + Sync>>>,
 }
 
-enum HostMode {
+pub(super) enum HostMode {
     Anonymous(MatchHost<ZoneGameServerAdapter>),
     Persistent(PathBuf),
 }
 
 impl LocalHost {
-    fn start(host: MatchHost<ZoneGameServerAdapter>, zone_id: ZoneId) -> Self {
+    pub(super) fn start(host: MatchHost<ZoneGameServerAdapter>, zone_id: ZoneId) -> Self {
         Self::start_mode(HostMode::Anonymous(host), zone_id)
     }
 
-    fn start_mode(mode: HostMode, zone_id: ZoneId) -> Self {
+    pub(super) fn start_mode(mode: HostMode, zone_id: ZoneId) -> Self {
+        Self::start_mode_with_grace(mode, zone_id, mmorpg_core::golden::t30(20))
+    }
+
+    pub(super) fn start_mode_with_grace(
+        mode: HostMode,
+        zone_id: ZoneId,
+        reconnect_grace_ticks: u64,
+    ) -> Self {
         let temporary = tempfile::tempdir().unwrap();
         let certificate = temporary.path().join("cert.pem");
         let key = temporary.path().join("key.pem");
@@ -99,7 +107,7 @@ impl LocalHost {
                             directory,
                             recovery_directory: None,
                             zone_ids: vec![zone_id],
-                            reconnect_grace_ticks: mmorpg_core::golden::t30(20),
+                            reconnect_grace_ticks,
                         },
                         config,
                         game_server::MatchHostStatusConfig { port: 0 },
@@ -126,13 +134,184 @@ impl LocalHost {
         self.temporary.path()
     }
 
-    async fn stop(self) {
+    pub(super) async fn stop(self) {
         self.shutdown.send(()).await.unwrap();
         tokio::time::timeout(Duration::from_secs(3), self.task)
             .await
             .unwrap()
             .unwrap()
             .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separate() {
+    use mmorpg_core::{
+        EntityRef, ZoneCommand,
+        ability::ids,
+        training::{Control, DUMMIES, Outcome},
+    };
+    let zone_id = ZoneId::new(1);
+    let content = greyhaven_vale::content();
+    let revision = content.revision();
+    let mut host = MatchHost::new(1).unwrap();
+    host.insert(
+        zone_match_id(zone_id).unwrap(),
+        MatchRuntime::new(
+            ZoneGameServerAdapter::with_content(zone_id, content).unwrap(),
+            60,
+        ),
+    )
+    .map_err(|failure| failure.into_parts().0)
+    .unwrap();
+    let local = LocalHost::start(host, zone_id);
+    let result = tokio::time::timeout(Duration::from_secs(60), async {
+        let connect = || ClientSession::connect(&local.url, Some(&local.certificate), zone_id, revision);
+        let mut actor = connect().await?;
+        let mut watcher = connect().await?;
+        actor.send_choose_class(2, 0).await?;
+        watcher.send_choose_class(2, 0).await?;
+        assert!(actor.receive_snapshot().await?.viewer.training.is_none());
+        for point in [[-400, 1250], [-400, 540]] {
+            walk_to_practice_point(&mut watcher, point).await?;
+        }
+        // Keep the witness near the dummies, outside the attacker's movement route.
+        walk_to_practice_point(&mut watcher, [-300, 540]).await?;
+        for point in [[-430, 1250], [-430, 330]] {
+            walk_to_practice_point(&mut actor, point).await?;
+        }
+        let admitted = actor.receive_snapshot().await?;
+        assert!(admitted.viewer.training.is_some(), "{:?}", admitted.entities[0].position);
+        let ack = admitted.acknowledged_sequence;
+        let mut shown = admitted.clone();
+        let firebolt = ids::FIREBOLT.get();
+        let first = EntityRef::Creature(DUMMIES[0].id);
+        actor.send_select_target(Some(first)).await?;
+        actor.send_command(ZoneCommand::Swing { facing: EAST, aim: Some(0) }).await?;
+        while !shown.viewer.training.as_ref().unwrap().log.iter().any(|hit| hit.outcome == Outcome::Miss) {
+            shown = actor.receive_snapshot().await?;
+            assert!(shown.tick < admitted.tick + 180);
+        }
+        for (index, dummy) in DUMMIES.iter().enumerate() {
+            let target = EntityRef::Creature(dummy.id);
+            let facing = heading_to(shown.entities[0].position, dummy.position);
+            actor.send_command(ZoneCommand::Training(Control::ResetCooldowns)).await?;
+            actor.send_command(ZoneCommand::Training(Control::RefillResource)).await?;
+            actor.send_select_target(Some(target)).await?;
+            actor.send_command(ZoneCommand::UseAbility { ability: firebolt, target: Some(target), facing: Some(facing) }).await?;
+            let deadline = shown.tick + 250;
+            loop {
+                shown = actor.receive_snapshot().await?;
+                assert_eq!(shown.acknowledged_sequence, ack, "private input consumed no wire sequence");
+                let report = shown.viewer.training.as_ref().unwrap();
+                if report.log.iter().any(|hit| hit.dummy as usize == index && hit.damage > 0) {
+                    break;
+                }
+                assert!(shown.tick < deadline, "dummy {}: {report:?}, feedback: {:?}", dummy.id.get(), shown.events);
+            }
+        }
+        let report = shown.viewer.training.as_ref().unwrap();
+        assert_eq!(report.hits, 3);
+        assert_eq!(report.total, report.log.iter().map(|hit| u64::from(hit.damage)).sum::<u64>());
+        assert_eq!(shown.viewer.health, admitted.viewer.health);
+        assert_eq!(shown.viewer.experience, admitted.viewer.experience);
+        assert_eq!(shown.viewer.copper, admitted.viewer.copper);
+        assert_eq!(shown.viewer.mastery, admitted.viewer.mastery);
+        let observed = loop {
+            let snapshot = watcher.receive_snapshot().await?;
+            assert!(snapshot.viewer.training.as_ref().is_none_or(|report| report.total == 0));
+            assert!(!snapshot.events.iter().any(|event| matches!(event,
+                mmorpg_core::ZoneEvent::DamageObserved { target, .. } if mmorpg_core::training::dummy_target(*target)
+            )));
+            if snapshot.tick >= shown.tick {
+                break snapshot;
+            }
+        };
+        assert!(observed.viewer.training.is_some(), "witness remains eligible");
+        let target = EntityRef::Creature(DUMMIES[0].id);
+        watcher.send_command(ZoneCommand::UseAbility {
+            ability: firebolt,
+            target: Some(target),
+            facing: Some(heading_to(observed.entities[0].position, DUMMIES[0].position)),
+        }).await?;
+        loop {
+            let mine = watcher.receive_snapshot().await?;
+            assert!(mine.tick < observed.tick + 250);
+            if mine.viewer.training.as_ref().is_some_and(|journal| journal.hits == 1) {
+                assert_eq!(mine.acknowledged_sequence, observed.acknowledged_sequence);
+                break;
+            }
+        }
+        let other = loop {
+            let snapshot = actor.receive_snapshot().await?;
+            if snapshot.tick >= observed.tick + 180 {
+                break snapshot;
+            }
+        };
+        assert_eq!(other.viewer.training.unwrap().total, report.total);
+        if let Some(path) = std::env::var_os("MMORPG_NATIVE_TRAINING_SNAPSHOT") {
+            std::fs::write(path, mmorpg_protocol::encode_complete_snapshot(&shown)?)?;
+        }
+        actor.send_command(ZoneCommand::Training(Control::ResetCooldowns)).await?;
+        actor.send_command(ZoneCommand::Training(Control::RefillResource)).await?;
+        actor.send_command(ZoneCommand::Training(Control::ClearStats)).await?;
+        let reset = loop {
+            let snapshot = actor.receive_snapshot().await?;
+            let journal = snapshot.viewer.training.as_ref().unwrap();
+            if snapshot.cooldowns.is_empty() && journal.total == 0 {
+                break snapshot;
+            }
+        };
+        assert_eq!(reset.viewer.resource.unwrap().value, reset.viewer.resource.unwrap().max);
+        assert_eq!(reset.acknowledged_sequence, ack);
+        walk_to_practice_point(&mut actor, [0, 330]).await?;
+        let ordinary = actor.receive_snapshot().await?;
+        assert!(ordinary.viewer.training.is_none());
+        assert_eq!(ordinary.viewer.resource, admitted.viewer.resource);
+        assert_eq!(ordinary.cooldowns, admitted.cooldowns);
+        assert_eq!(ordinary.viewer.experience, admitted.viewer.experience);
+        assert_eq!(ordinary.viewer.health, admitted.viewer.health);
+        actor.disconnect().await;
+        watcher.disconnect().await;
+        Ok::<(), ClientError>(())
+    }).await;
+    local.stop().await;
+    result.unwrap().unwrap();
+}
+
+fn heading_to([x, _, z]: [i32; 3], [goal_x, goal_z]: [i32; 2]) -> u16 {
+    (f64::from(goal_x - x).atan2(f64::from(goal_z - z)) * 65_536.0 / std::f64::consts::TAU).round()
+        as i32 as u16
+}
+
+async fn walk_to_practice_point(
+    session: &mut ClientSession,
+    [x, z]: [i32; 2],
+) -> Result<(), ClientError> {
+    let mut snapshot = session.receive_snapshot().await?;
+    let deadline = snapshot.tick + 360;
+    loop {
+        let at = snapshot.entities[0].position;
+        let facing = heading_to(at, [x, z]);
+        if (at[0] - x).abs() <= 38 && (at[2] - z).abs() <= 38 {
+            session.send_move(0, 0, facing).await?;
+            let ack = snapshot.acknowledged_sequence;
+            while snapshot.acknowledged_sequence <= ack || snapshot.entities[0].velocity != [0; 3] {
+                snapshot = session.receive_snapshot().await?;
+                assert!(snapshot.tick < deadline);
+            }
+            return Ok(());
+        }
+        session.send_move(1, 0, facing).await?;
+        let next = snapshot.tick + 5;
+        while snapshot.tick < next {
+            snapshot = session.receive_snapshot().await?;
+        }
+        assert!(
+            snapshot.tick < deadline,
+            "host movement reached {:?} toward [{x}, {z}]",
+            snapshot.entities[0].position
+        );
     }
 }
 
@@ -736,10 +915,11 @@ async fn a_budget_packed_crowded_projection_reaches_a_client() {
             let snapshot = session.receive_snapshot().await?;
             // This session sends no command, so it acknowledges no sheet and every projection
             // carries them all (#544): the bag sheet (revision, bag, equipment and stat totals),
-            // the quest sheet (completed count and IDs, entry count, entries, marker count,
-            // markers), no corpse sheet and an empty ability sheet.
+            // the quest sheet (class and level, completed count and IDs, entry count, entries,
+            // marker count, markers), no corpse sheet and an empty ability sheet.
             let sheet_bytes = snapshot.quests.as_ref().map_or(0, |quests| {
-                136 + 2
+                136 + 1
+                    + 2
                     + 4 * quests.completed.len()
                     + 1
                     + 7 * quests.entries.len()
@@ -1100,7 +1280,7 @@ fn is_at_rest(player: &EntitySnapshot) -> bool {
     player.position[1] == PLAYER_HALF_EXTENTS_UNITS[1] && player.velocity[1] == 0
 }
 
-async fn next_snapshot(
+pub(super) async fn next_snapshot(
     receiver: &mut watch::Receiver<NetworkUpdate>,
 ) -> Result<(u32, Arc<ZoneSnapshot>), ClientError> {
     loop {
@@ -1113,6 +1293,9 @@ async fn next_snapshot(
             } => return Ok((*connection_epoch, Arc::clone(snapshot))),
             NetworkUpdate::Failed(error) | NetworkUpdate::Ended(error) => {
                 return Err(error.clone().into());
+            }
+            NetworkUpdate::AccountRoster { .. } => {
+                return Err("Unexpected account selection in a development session".into());
             }
             NetworkUpdate::Waiting
             | NetworkUpdate::Joining(_)
@@ -1275,6 +1458,7 @@ async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out(
         local_id: "local-1".into(),
         class: ClassChoice::from_appearance(3).unwrap(),
         global_id: Some(CharacterId::new("worker-ranger")?),
+        look: None,
     }));
     let (updates, mut received) = watch::channel(NetworkUpdate::Waiting);
     let (stop, stopped) = tokio::sync::oneshot::channel();
@@ -1309,6 +1493,113 @@ async fn durable_character_selection_worker_claims_before_gameplay_and_logs_out(
     stop.send(()).unwrap();
     task.await??;
     drop(input_sender);
+    local.stop().await;
+    Ok(())
+}
+
+/// The look chosen in the native creator (#1374) is sent on entry as the session's own edit,
+/// stored in the durable record, projected back and still there after the character reconnects
+/// with no look of its own to send.
+#[tokio::test]
+async fn the_created_look_reaches_the_record_and_survives_a_reconnect() -> Result<(), ClientError> {
+    use mmorpg_client::session::{CharacterSelection, run_session_with_characters};
+    use mmorpg_core::{
+        Appearance, CharacterId, ClassChoice, FacialHair, HairColour, HairStyle, PhysiqueParam,
+    };
+    let directory = tempfile::tempdir()?;
+    let zone = ZoneId::new(1);
+    let local = LocalHost::start_mode(HostMode::Persistent(directory.path().to_owned()), zone);
+    let mut look = Appearance::DEFAULT;
+    look.hair = HairStyle::RoundedAfro;
+    look.hair_colour = HairColour::Grey;
+    look.facial_hair = FacialHair::Goatee;
+    look.skin_tone = 200;
+    look.physique = look
+        .physique
+        .with(PhysiqueParam::GluteFullness, 7_000)
+        .unwrap();
+    let class = ClassChoice::from_appearance(1).unwrap();
+    // One entry with `sent` as the selection's look; returns the viewer's projected look.
+    let enter = |sent: Option<Appearance>| {
+        let url = local.url.clone();
+        let certificate = local.certificate.clone();
+        async move {
+            let session = ClientSession::connect(
+                &url,
+                Some(&certificate),
+                zone,
+                greyhaven_vale::content().revision(),
+            )
+            .await?;
+            let (input_sender, input) = watch::channel(PlayerInput {
+                class_choice: Some((class.class.code(), class.sex.code())),
+                ..PlayerInput::default()
+            });
+            let (_selection, characters) = watch::channel(Some(CharacterSelection {
+                invitation: None,
+                host_local: false,
+                name: None,
+                local_id: "local-1".into(),
+                class,
+                global_id: Some(CharacterId::new("creator-look")?),
+                look: sent,
+            }));
+            let (updates, mut received) = watch::channel(NetworkUpdate::Waiting);
+            let (stop, stopped) = tokio::sync::oneshot::channel();
+            let task = tokio::spawn(async move {
+                run_session_with_characters(
+                    session,
+                    input,
+                    characters,
+                    mmorpg_client::session::party_link().1,
+                    &updates,
+                    stopped,
+                )
+                .await
+            });
+            let wanted = look.view();
+            let projected = tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    received.changed().await.unwrap();
+                    match &*received.borrow_and_update() {
+                        NetworkUpdate::Snapshot { snapshot, .. } => {
+                            if let Some(own) = snapshot
+                                .looks
+                                .iter()
+                                .find(|entry| entry.player == snapshot.viewer_id)
+                                && own.look.hair == wanted.hair
+                            {
+                                break own.look;
+                            }
+                        }
+                        NetworkUpdate::Failed(error) | NetworkUpdate::Ended(error) => {
+                            panic!("{error}")
+                        }
+                        _ => {}
+                    }
+                }
+            })
+            .await?;
+            stop.send(()).unwrap();
+            task.await??;
+            drop(input_sender);
+            Ok::<_, ClientError>(projected)
+        }
+    };
+    let first = enter(Some(look)).await?;
+    let wanted = look.view();
+    assert_eq!(
+        mmorpg_core::AppearanceView {
+            detail: wanted.detail,
+            ..first
+        },
+        wanted
+    );
+    let again = enter(None).await?;
+    assert_eq!(
+        again, first,
+        "the record kept the look across the reconnect"
+    );
     local.stop().await;
     Ok(())
 }

@@ -36,6 +36,55 @@
   ],
   "operations": [
     {
+      "id": "combat-mark-frame",
+      "description": "Place contacts on authored blade samples, and render the bounded local mark and fragment pool after repeated melee hits.",
+      "dimensions": { "hits": { "description": "confirmed weapon contacts before the frame" } },
+      "scalePoints": [{ "hits": 1 }, { "hits": 32 }, { "hits": 128 }],
+      "metrics": [
+        { "name": "box_samples", "unit": "samples", "signal": "operation-count", "budget": { "max": 3584 } },
+        { "name": "surface_queries", "unit": "queries", "signal": "operation-count", "budget": { "max": 192 } },
+        { "name": "static_candidates_indexed", "unit": "records", "signal": "operation-count", "budget": { "max": 16384 } },
+        { "name": "static_bodies_built", "unit": "bodies", "signal": "operation-count", "budget": { "max": 128 } },
+        { "name": "terrain_samples_built", "unit": "samples", "signal": "operation-count", "budget": { "max": 256 } },
+        { "name": "warm_static_bodies_built", "unit": "bodies", "signal": "operation-count", "budget": { "max": 0 } },
+        { "name": "marks_visited", "unit": "marks", "signal": "operation-count", "budget": { "max": 32 } },
+        { "name": "draws", "unit": "draws", "signal": "operation-count", "budget": { "max": 160 } }
+      ]
+    },
+    {
+      "id": "draw-training-guides",
+      "description": "Draw the visible training guides before and during a basic strike, reusing unchanged projection geometry across frames.",
+      "dimensions": { "frames": { "description": "rendered frames split between the standing and winding projections" } },
+      "scalePoints": [{ "frames": 2 }, { "frames": 16 }, { "frames": 128 }],
+      "metrics": [
+        { "name": "largest_frame_draws", "unit": "draws", "signal": "operation-count", "budget": { "max": 1 } },
+        { "name": "geometry_builds", "unit": "meshes", "signal": "operation-count", "budget": { "max": 2 } }
+      ]
+    },
+    {
+      "id": "project-claimed-encounters",
+      "description": "Resolve isolated PvE claims for multiple recipients against one unchanged zone view. Index each engaged creature once and inspect only the connected edges per query.",
+      "dimensions": { "viewers": { "description": "distinct player projections with a selected tapped target" } },
+      "scalePoints": [{ "viewers": 1 }, { "viewers": 8 }, { "viewers": 32 }],
+      "metrics": [
+        { "name": "index_builds", "unit": "builds", "signal": "operation-count", "budget": { "max": 1 } },
+        { "name": "indexed_creatures", "unit": "creatures", "signal": "operation-count", "budget": { "max": 32 }, "growth": [{ "dimension": "viewers", "bound": "linear" }] },
+        { "name": "indexed_sources", "unit": "sources", "signal": "operation-count", "budget": { "max": 64 }, "growth": [{ "dimension": "viewers", "bound": "linear" }] },
+        { "name": "largest_component_edges_read", "unit": "edges", "signal": "operation-count", "budget": { "max": 1 }, "growth": [{ "dimension": "viewers", "bound": "constant" }] }
+      ]
+    },
+    {
+      "id": "project-training-journal",
+      "description": "Advance one private client range after a projection gap and read the trainee’s five-second damage window and eight latest attacks.",
+      "dimensions": { "ticks": { "description": "ticks of journal history and ticks between projected poses" } },
+      "scalePoints": [{ "ticks": 30 }, { "ticks": 300 }, { "ticks": 1800 }],
+      "metrics": [
+        { "name": "damage_buckets_read", "unit": "ticks", "signal": "operation-count", "budget": { "max": 300 } },
+        { "name": "attack_rows_copied", "unit": "records", "signal": "operation-count", "budget": { "max": 8 } },
+        { "name": "combat_ticks_advanced", "unit": "ticks", "signal": "operation-count", "budget": { "max": 8 } }
+      ]
+    },
+    {
       "id": "project-one-viewer",
       "description": "Project one viewer's visible snapshot: candidate work follows its local neighbourhood, not the zone population.",
       "dimensions": {
@@ -89,6 +138,14 @@
           "signal": "operation-count",
           "notes": "Bag, quest, world and waystone sheets built in a warm publication to an unchanged viewer (#1056).",
           "budget": { "max": 0 }
+        },
+        {
+          "name": "techniques_checked",
+          "unit": "checks",
+          "signal": "operation-count",
+          "notes": "Only the viewing character's six trainer-taught techniques are queried.",
+          "budget": { "max": 6 },
+          "growth": [{ "dimension": "population", "bound": "constant" }]
         },
         {
           "name": "looks_listed",
@@ -913,6 +970,53 @@
       ]
     },
     {
+      "id": "durable-commit-tick",
+      "description": "A durable zone's storage worker reading one committed tick's character records (#1449): it decodes the tick's canonical snapshot and reads every stored record straight from it, never restoring the zone, and writes only the records that differ from their last committed one.",
+      "dimensions": {
+        "players": { "description": "durable characters in the zone" },
+        "moving": { "description": "of them, characters whose record changed since the last commit" }
+      },
+      "scalePoints": [
+        { "players": 4, "moving": 1 },
+        { "players": 16, "moving": 1 },
+        { "players": 64, "moving": 1 },
+        { "players": 16, "moving": 4 },
+        { "players": 16, "moving": 16 }
+      ],
+      "metrics": [
+        {
+          "name": "zone_restores",
+          "unit": "restores",
+          "signal": "operation-count",
+          "notes": "Whole-zone rebuilds (ZoneSimulation::from_snapshot) per committed tick: none (durable_commit::CommitWork); crates/mmorpg-game-server/examples/durable_commit_work.rs.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "moving", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "records_captured",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Durable records read from the tick's snapshot or character checkpoint: one per stored session.",
+          "growth": [
+            { "dimension": "players", "bound": "linear" },
+            { "dimension": "moving", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "records_written",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Character records that differ from their last committed one (durable_commit::needs_write) and commit with the tick.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "moving", "bound": "linear" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "zone-operations-tick",
       "description": "Operator visibility on one committed tick of a durable zone (#1358): the storage worker records the commit into the zone's operator metrics, and the zone asks the release queue for operator releases. Neither grows with the characters the zone holds; status is computed only when an operator asks.",
       "dimensions": {
@@ -1026,7 +1130,8 @@
           "name": "geometry_uploads",
           "unit": "geometries",
           "signal": "operation-count",
-          "notes": "New unit geometries over 64 frames after a warm-up frame; breathing animal torsos still add one per family and frame (advisory).",
+          "budget": { "max": 0 },
+          "notes": "New unit geometries over 64 frames after a warm-up frame. Imported wolves reuse their model.",
           "growth": [{ "dimension": "characters", "bound": "constant" }]
         },
         {
@@ -1047,8 +1152,8 @@
           "name": "warm_frame_allocations",
           "unit": "allocations",
           "signal": "operation-count",
-          "notes": "Counting allocator around the adapter's sampling and layout of one warm frame (the shared presenter's own frame excluded); only the breathing torsos' new keys intern a string.",
-          "budget": { "max": 8 },
+          "notes": "Counting allocator around the adapter's sampling and layout of one warm frame (the shared presenter's own frame excluded); the imported wolves share their clip and resource keys.",
+          "budget": { "max": 0 },
           "growth": [{ "dimension": "characters", "bound": "constant" }]
         }
       ]
@@ -1180,7 +1285,8 @@
           "name": "warm_frame_allocations",
           "unit": "allocations",
           "signal": "operation-count",
-          "notes": "Counting allocator around one warm Presentation::frame: still a few strings per skinned draw (its id and resource key, #1090), not per joint. 6,021 to 11,753 before #1421.",
+          "notes": "Counting allocator around one warm Presentation::frame. Skinned draws reuse numeric mesh, part and palette keys (#1090). The accepted workload uses 1,698 to 3,861 allocations across the four scale points.",
+          "budget": { "max": 5000 },
           "growth": [{ "dimension": "players", "bound": "linear" }]
         },
         {
@@ -1219,6 +1325,54 @@
           "signal": "operation-count",
           "notes": "Triangles the figures' levelled meshes draw in the first frame, each at the level of its distance.",
           "growth": [{ "dimension": "figures", "bound": "linear" }]
+        }
+      ]
+    },
+    {
+      "id": "own-movement-prediction",
+      "description": "Hosted client movement (#1508): reconcile the own Greyhaven body and run one fresh tick with the shared movement and physics rules.",
+      "dimensions": { "pending_ticks": { "description": "ticks of local movement with the intent still awaiting acknowledgement" } },
+      "scalePoints": [{ "pending_ticks": 3 }, { "pending_ticks": 6 }, { "pending_ticks": 9 }, { "pending_ticks": 180 }],
+      "metrics": [
+        {
+          "name": "physics_ticks",
+          "unit": "ticks",
+          "signal": "operation-count",
+          "notes": "One fresh local tick plus the actual reconciliation replay, bounded by mmorpg-client-model's MAX_REPLAY_TICKS.",
+          "budget": { "max": 121 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "linear" }]
+        },
+        {
+          "name": "combat_entities_checked",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Solo PvE prediction (#1514) examines the current projection no more than once for the viewer and one eligible wolf.",
+          "budget": { "max": 64 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
+        },
+        {
+          "name": "combat_events_checked",
+          "unit": "events",
+          "signal": "operation-count",
+          "notes": "Reconciliation examines the newly delivered authority events once, never during the movement replay.",
+          "budget": { "max": 16 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
+        },
+        {
+          "name": "combat_contacts_tested",
+          "unit": "queries",
+          "signal": "operation-count",
+          "notes": "A standing strike tests one projected wolf once. An aimed slash tests at most one wolf per authored active slice and stops on contact.",
+          "budget": { "max": 9 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
+        },
+        {
+          "name": "combat_overlay_values",
+          "unit": "values",
+          "signal": "size",
+          "notes": "Numeric components copied across a Wasm boundary for the one active provisional overlay. The inactive overlay is empty.",
+          "budget": { "max": 12 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
         }
       ]
     },
@@ -1314,6 +1468,14 @@
           "signal": "operation-count",
           "notes": "Action-bar projection decodes (#1091) over warm hud frames showing one projection: the class HUD hands the module each projection once (ActionBarCache).",
           "budget": { "max": 1 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
+        {
+          "name": "largest_scene_light_reply",
+          "unit": "bytes",
+          "signal": "operation-count",
+          "notes": "The sceneLight crossing returns one fixed-size Float32Array per lighting bind, including regional fog and light colours (#1299).",
+          "budget": { "max": 108 },
           "growth": [{ "dimension": "frames", "bound": "constant" }]
         }
       ]
@@ -1715,7 +1877,7 @@
     },
     {
       "id": "entry-prebuild",
-      "description": "Browser entry prebuild (#855, owner decision 2026-11-23): while the selection screen shows, the world view builds its static scene one part per idle slice from when the worker's scene reaches the page (its ground part once the terrain's far levels do, its grass part once the grass does), then composes and prepares the selected character's entry view; Enter World joins into it. Measured by web/tests/entry-prebuild.test.ts (bun test) over EntryPrebuild; the page reports the same counters in `__valeDebug.loadingReport().prebuild`.",
+      "description": "Browser entry prebuild (#855, owner decision 2026-11-23): while the selection screen shows, the view lifecycle builds its static scene one part per idle slice from when the worker's scene reaches the page (its ground part once the terrain's far levels do, its grass part once the grass does), then composes and prepares the selected character's entry view; Enter World joins into it. Measured by web/tests/entry-prebuild.test.ts (bun test) over EntryPrebuild; the page reports the same counters in `__valeDebug.loadingReport().prebuild`.",
       "dimensions": { "entries": { "description": "entries selected in turn on the selection screen before entering: 1 is the first prebuild alone, each further one a character or slot switch" } },
       "scalePoints": [{ "entries": 1 }, { "entries": 2 }, { "entries": 3 }],
       "metrics": [
@@ -1782,7 +1944,7 @@
     },
     {
       "id": "scenery-decode",
-      "description": "Browser startup decode of the scenery export (#1085): the page reads the SceneryExport handle's parts once (or takes them from its derivation worker, #855), parses only the small metadata JSON and keeps the terrain grids' typed arrays as the decoded grids, so it creates no JS object or string per terrain sample. Measured over decodeScenery with the fixture export's near grid resized by web/tests/support/work/scenery-decode.ts: asserted by web/tests/scenery.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "description": "Browser startup decode of the scenery export (#1085): the page reads the SceneryExport handle's parts once (or takes them from its derivation worker, #855), parses the metadata JSON (including the shared minimap vectors) and keeps the terrain grids' typed arrays as the decoded grids, so it creates no JS object or string per terrain sample. Measured over decodeScenery with the fixture export's near grid resized by web/tests/support/work/scenery-decode.ts: asserted by web/tests/scenery.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "terrain_samples": { "description": "samples of the near terrain grid (a square grid)" } },
       "scalePoints": [{ "terrain_samples": 81 }, { "terrain_samples": 4096 }, { "terrain_samples": 65536 }],
       "metrics": [
@@ -1804,7 +1966,7 @@
           "name": "decoded_objects",
           "unit": "objects",
           "signal": "operation-count",
-          "notes": "JS objects and strings the decoded scenery holds: props, structures, roads, water, areas and the grids' shapes.",
+          "notes": "JS objects and strings the decoded scenery holds: props, structures, roads, water, areas, the minimap vectors and the grids' shapes.",
           "growth": [{ "dimension": "terrain_samples", "bound": "constant" }]
         },
         {
@@ -1850,11 +2012,40 @@
       ]
     },
     {
+      "id": "webgpu-pose-frame",
+      "description": "Skeleton walks through the page camera's actual unit and animal draws (#1483). crowd_frame_work samples the Outpost crowd at rest, turns away, then returns and compares the first visible frame's picked geometry and palettes.",
+      "dimensions": { "players": { "description": "players on the Outpost plaza" } },
+      "scalePoints": [{ "players": 8 }, { "players": 16 }, { "players": 32 }, { "players": 64 }],
+      "metrics": [
+        { "name": "offscreen_skeleton_walks", "unit": "walks", "signal": "operation-count", "budget": { "max": 0 }, "growth": [{ "dimension": "players", "bound": "constant" }] },
+        { "name": "far_held_skeleton_walks", "unit": "walks", "signal": "operation-count", "budget": { "max": 0 }, "growth": [{ "dimension": "players", "bound": "constant" }] },
+        { "name": "resting_skeleton_walks", "unit": "walks", "signal": "operation-count", "budget": { "max": 0 }, "growth": [{ "dimension": "players", "bound": "constant" }] }
+      ]
+    },
+    {
+      "id": "webgpu-static-levels",
+      "description": "Closest distinct missing static art levels admitted per frame (#1480), over repeated placements in reverse distance order. Measured by crowd_frame_work through the renderer's NearestLevels.",
+      "dimensions": { "placements": { "description": "placements considered" } },
+      "scalePoints": [{ "placements": 16 }, { "placements": 128 }, { "placements": 1024 }],
+      "metrics": [
+        { "name": "candidate_levels", "unit": "levels", "signal": "operation-count", "budget": { "max": 4 }, "growth": [{ "dimension": "placements", "bound": "constant" }] },
+        { "name": "queue_allocations", "unit": "allocations", "signal": "operation-count", "budget": { "max": 0 }, "growth": [{ "dimension": "placements", "bound": "constant" }] }
+      ]
+    },
+    {
       "id": "gpu-world-frame",
-      "description": "Browser world frame on WebGPU (#1382): the page hands the mmorpg-webgpu module its camera once a frame and each projection once, encoded once by mmorpg-wasm's ProjectionStore, however many frames show it; an unchanged interaction crosses nothing. The module's own frame is the native client's (native-crowd-frame, unit-frame). Measured over GpuWorld with a stand-in renderer by web/tests/support/work/gpu-world-frame.ts: asserted by web/tests/gpu-world.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "description": "Browser world frame on WebGPU (#1382): the page hands the mmorpg-webgpu module its camera once a frame and each projection once, encoded once by mmorpg-wasm's ProjectionStore, however many frames show it; an unchanged interaction crosses nothing. The page's shared unit presenter lays out only where the units stand, for the camera and the interface, and nothing to draw (#1450). The module's own frame is the native client's (native-crowd-frame, unit-frame). Measured over GpuWorld with a stand-in renderer by web/tests/support/work/gpu-world-frame.ts: asserted by web/tests/gpu-world.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "frames": { "description": "world frames that show each projection" } },
       "scalePoints": [{ "frames": 1 }, { "frames": 4 }, { "frames": 16 }],
       "metrics": [
+        {
+          "name": "unchanged_preview_updates",
+          "unit": "updates",
+          "signal": "operation-count",
+          "notes": "Look and camera submissions while several picker frames show the same character at the same angle. The native stage animates between submissions.",
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
         {
           "name": "largest_frame_module_calls",
           "unit": "calls",
@@ -1869,6 +2060,21 @@
           "signal": "operation-count",
           "notes": "Complete projections encoded for the module while one projection was shown.",
           "budget": { "max": 1 },
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
+        {
+          "name": "largest_frame_own_body_scalars",
+          "unit": "values",
+          "signal": "operation-count",
+          "notes": "The predicted viewer pose and velocity cross with the camera, with no separate call.",
+          "growth": [{ "dimension": "frames", "bound": "constant" }]
+        },
+        {
+          "name": "largest_frame_unit_draws",
+          "unit": "draws",
+          "signal": "operation-count",
+          "notes": "Procedural draws, imported models, platforms and effects the page's shared unit presenter laid out in one world frame (#1450): the module draws the units, so none.",
+          "budget": { "max": 0 },
           "growth": [{ "dimension": "frames", "bound": "constant" }]
         }
       ]

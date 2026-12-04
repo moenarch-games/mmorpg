@@ -7,19 +7,23 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The Pages client serves the largest presentation-only source as a shared URL.
+fetched-nature-dressing = []
+
 # Client-only, renderer-neutral and WASM-compatible: the native client lowers
 # its draws to wgpu meshes and `mmorpg-wasm` exports them to the browser.
 # Hosts never depend on it (mmorpg-game-server/tests/dependency_boundary.rs).
 [dependencies]
 strum.workspace = true
 mmorpg-core.workspace = true
+mmorpg-client-model.workspace = true
 mmorpg-scenery.workspace = true
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 postcard = { version = "=1.1.3", default-features = false, features = ["alloc"] }
-# The procedural Ranger fallback normalizes the checked-in asset-tooling archer OBJ.
-tobj = { version = "=4.0.5", default-features = false, features = ["use_f64"] }
-# The approved LOD figure (#1436) is integrated only by its bytes' SHA-256.
+# The approved LOD figure (#1436) is integrated only by its bytes' SHA-256; the gameplay
+# geometry export (#1434) hashes its bytes with it too.
 sha2 = "=0.11.1"
 
 # The gameplay geometry export (#1434) reads the shared camera rules and the protocol id; an

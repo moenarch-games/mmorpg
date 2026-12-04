@@ -213,6 +213,16 @@ export class Wardrobe {
     return ready;
   }
 
+  /**
+   * Whether the look has nothing left to load (#1459): it is {@link ready}, or it never will be because a scene it
+   * wears failed or its class is not in the library. The first ask starts it like `ready`.
+   */
+  settled(figure: Sex, classId: string, drops: readonly number[], hat: string | undefined): boolean {
+    if (this.ready(figure, classId, drops, hat)) { return true; }
+    const scenes = this.scenesFor(figure, classId, drops, hat);
+    return scenes.length === 0 || [...scenes, ...this.#families.map((family) => `${family.entry}/${family.variant}`)].some((id) => this.#failed.has(id));
+  }
+
   readonly #done = new Set<string>();
 
   async #load(id: string, figure: Sex): Promise<void> {

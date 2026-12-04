@@ -29,6 +29,13 @@ pub struct PickScreen {
     pub margin: f64,
 }
 
+pub(crate) struct TrainingMesh<'a> {
+    pub target: EntityRef,
+    pub mesh: &'a three_d_core::Mesh,
+    pub model: Mat4,
+    pub cull: CullMode,
+}
+
 #[derive(Default)]
 pub struct WorldPicking {
     /// The frame's shared batches, filtered when picking.
@@ -40,7 +47,7 @@ pub struct WorldPicking {
 /// Unit bodies are handled with their identities. Health bars, target markers and spell
 /// effects never become selectable bodies or occluders.
 fn pickable(draw: &SceneDraw) -> bool {
-    !draw.id.starts_with("unit-") && !draw.id.starts_with("fx-") && draw.material.opacity > 0.
+    !draw.id.is_unit_or_effect() && draw.material.opacity > 0.
 }
 
 impl WorldPicking {
@@ -76,6 +83,15 @@ impl WorldPicking {
         ray: PickRay,
         screen: Option<PickScreen>,
     ) -> Result<Option<Picked>, ClientError> {
+        self.select_with_training(ray, screen, std::iter::empty())
+    }
+
+    pub(crate) fn select_with_training<'a>(
+        &self,
+        ray: PickRay,
+        screen: Option<PickScreen>,
+        training: impl Iterator<Item = TrainingMesh<'a>>,
+    ) -> Result<Option<Picked>, ClientError> {
         let mut nearest = f64::INFINITY;
         let mut selected = None;
         for draw in self.world_draws() {
@@ -92,6 +108,15 @@ impl WorldPicking {
             {
                 nearest = hit.distance;
                 selected = Some(Picked::Unit(*entity));
+            }
+        }
+        for part in training {
+            if self.bodies.iter().any(|(entity, _)| *entity == part.target)
+                && let Some(hit) = ray.intersect_mesh(part.mesh, part.model, part.cull)?
+                && hit.distance < nearest
+            {
+                nearest = hit.distance;
+                selected = Some(Picked::Unit(part.target));
             }
         }
         if selected.is_some() {

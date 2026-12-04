@@ -184,6 +184,7 @@ fn main() -> Result<(), ClientError> {
             sex: options.sex,
         },
         global_id: options.character_id.clone(),
+        look: None,
     });
     // Without a chosen character the window opens on the selection stage: nothing of the
     // zone is built or connected until Enter World, when the session task connects.
@@ -384,7 +385,7 @@ fn main() -> Result<(), ClientError> {
                         })
                         .await
                     } else {
-                        match &session_directory {
+                        let mut connected = match &session_directory {
                             // Where the directory publishes the chosen character now (#1356).
                             Some(directory) => {
                                 ClientSession::connect_routed(
@@ -403,7 +404,16 @@ fn main() -> Result<(), ClientError> {
                                 )
                                 .await
                             }
+                        }?;
+                        if selected.global_id.is_none() && connected.account_service().await? {
+                            mmorpg_client::session::pick_account_character(
+                                &mut connected,
+                                &selected,
+                                &update_sender,
+                            )
+                            .await?;
                         }
+                        Ok(connected)
                     }
                 };
                 let result = tokio::select! {

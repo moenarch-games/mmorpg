@@ -14,7 +14,10 @@ crate-type = ["cdylib", "rlib"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The page fetches the bundle files from the site and hands them over (`fetched-bundles`).
 mmorpg-client = { path = "../mmorpg-client", features = ["fetched-bundles"] }
+mmorpg-character-wasm.workspace = true
+mmorpg-client-model.workspace = true
 mmorpg-core.workspace = true
+mmorpg-presentation = { workspace = true, features = ["fetched-nature-dressing"] }
 mmorpg-protocol.workspace = true
 # The browser build uses the CLI matching the version resolved by Cargo.lock, as mmorpg-wasm's.
 wasm-bindgen = "0.2"

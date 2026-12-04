@@ -473,9 +473,10 @@ export class BatchedRoots {
   readonly #batches: StaticBatches;
   readonly #sources: readonly THREE.Object3D[];
   readonly #meshes: Mirrored[][];
+  readonly #pickingInstances = new Map<THREE.Object3D, Map<number, number>>();
 
   /** `wear`, when given, is each source root's wear in [0, 1], its instances' colour alpha ([`StaticBatches.add`]). */
-  constructor(name: string, sources: readonly THREE.Object3D[], wear: readonly number[] | null = null) {
+  constructor(name: string, sources: readonly THREE.Object3D[], wear: readonly number[] | null = null, pickingIds: readonly (number | undefined)[] = []) {
     this.#batches = new StaticBatches(name);
     this.#sources = sources;
     this.#meshes = sources.map((source, index) => {
@@ -496,6 +497,19 @@ export class BatchedRoots {
       return meshes;
     });
     this.#batches.build();
+    pickingIds.forEach((id, index) => {
+      if (id === undefined) { return; }
+      for (const { draw, proxy } of this.#meshes[index] ?? []) {
+        const mesh = draw?.mesh ?? proxy;
+        if (!mesh) { continue; }
+        let instances = this.#pickingInstances.get(mesh);
+        if (!instances) {
+          instances = new Map();
+          this.#pickingInstances.set(mesh, instances);
+        }
+        instances.set(draw?.instance ?? -1, id);
+      }
+    });
     for (const meshes of this.#meshes) {
       for (const { proxy } of meshes) { if (proxy) { this.#batches.root.add(proxy); } }
     }
@@ -505,6 +519,13 @@ export class BatchedRoots {
   /** The drawn root: the batches and the copies. */
   get root(): THREE.Group {
     return this.#batches.root;
+  }
+
+  /** The source placement's optional pick identity, even when its mesh is batched. */
+  pickedId(hit: THREE.Intersection): number | undefined {
+    const index = hit.object instanceof THREE.BatchedMesh && "batchId" in hit
+      && typeof hit.batchId === "number" ? hit.batchId : -1;
+    return this.#pickingInstances.get(hit.object)?.get(index);
   }
 
   /** Releases the batches (#1005); the sources' geometries and materials, and the copies sharing them, stay. */

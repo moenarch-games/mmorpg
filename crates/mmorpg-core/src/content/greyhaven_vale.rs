@@ -26,6 +26,7 @@ use crate::{Area, AreaId, Terrain, ZoneAreas};
 pub mod adder;
 pub mod badger;
 pub mod barrowdown;
+pub mod base_seed;
 pub mod basin;
 pub mod basin_rim;
 pub mod bat;
@@ -833,11 +834,7 @@ fn authored_ground(column: i32, row: i32) -> i32 {
         let base = cave::approach_ground(x, z, base);
         let base = base + landscape::brook_relief(x, z);
         let base = brook::upper_ground(x, z, base);
-        base - if base < 100 {
-            brook::bed_depth(x, z)
-        } else {
-            0
-        } + paint::height_delta(column, row)
+        brook::village_ground(x, z, base) + paint::height_delta(column, row)
     }
 }
 
@@ -2580,7 +2577,8 @@ fn content_with_spawns(
                     .collect(),
             )?
             .with_depths_threshold(cave::depths_threshold())
-            .with_gather_nodes(ore::veins())?,
+            .with_gather_nodes(ore::veins())?
+            .with_training_yard(crate::training::OUTPOST_YARD)?,
     ))
 }
 

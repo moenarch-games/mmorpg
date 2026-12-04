@@ -1,10 +1,16 @@
 //! The browser page's WebGPU world (#1382): `mmorpg_client::graphics::page` exported to `web/`.
-//! The page loads this module only when it selected the WebGPU backend, fetches the bundle files
-//! the presentation reads ([`bundle_paths`], [`provide_bundle_file`]) and then starts a
-//! [`WorldRenderer`] on its canvas. It owns no rules: the page's zone source stays the only
+//! The page loads this module only when it selected the WebGPU backend, starts a
+//! [`WorldRenderer`] on its canvas and hands over the bundle files the presentation reads
+//! ([`provide_bundle_file`]): shared essentials before a world is entered
+//! ([`essential_bundle_paths`]), spatial static art and figures when the presentation asks for them
+//! ([`wanted_bundle_files`], #1470). It owns no rules: the page's zone source stays the only
 //! authority it draws from, and every projection arrives as the bytes that source decoded.
 #![cfg(target_arch = "wasm32")]
 
+pub use mmorpg_character_wasm::{
+    appearance_from_save, committed_area, committed_level, committed_physique, creator_model,
+    customize_appearance, customize_physique, face_editor_options, random_appearance,
+};
 use mmorpg_client::{
     bundled,
     camera::CameraView,
@@ -18,11 +24,65 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsError::new(&error.to_string()).into()
 }
 
+/// Installs the site's nature dressing and reuses the worker's immutable Greyhaven base parts.
+/// A missing or invalid seed leaves the normal content construction available.
+#[wasm_bindgen(js_name = seedWorldData)]
+pub fn seed_world_data(nature: &[u8], base: Option<Vec<i32>>) -> Result<(), JsValue> {
+    mmorpg_presentation::world_dressing::seed_nature(nature).map_err(js_error)?;
+    if let Some(base) = base {
+        mmorpg_core::greyhaven_vale::base_seed::install(&base);
+    }
+    Ok(())
+}
+
+/// Creator capabilities from the shared fitted body's metadata.
+#[wasm_bindgen(js_name = creatorCapabilities)]
+pub fn creator_capabilities(female: bool) -> String {
+    page::creator_capabilities(if female {
+        mmorpg_core::Sex::Female
+    } else {
+        mmorpg_core::Sex::Male
+    })
+}
+
+/// The compiled module a unit-texture worker can instantiate without fetching it again.
+#[wasm_bindgen(js_name = compiledModule)]
+#[must_use]
+pub fn compiled_module() -> JsValue {
+    wasm_bindgen::module()
+}
+
+/// Transcode a fetched unit texture for the glTF importer off the page thread.
+#[wasm_bindgen(js_name = unitTextureRgba)]
+#[must_use]
+pub fn unit_texture_rgba(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    mmorpg_client::ground::encoded_mips(bytes, Some(1))
+        .ok_or_else(|| js_error("invalid unit texture"))
+}
+
+/// Transcode one ground image on the texture worker, including every authored mip level.
+#[wasm_bindgen(js_name = terrainTextureMips)]
+pub fn terrain_texture_mips(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    mmorpg_client::ground::encoded_mips(bytes, None)
+        .ok_or_else(|| js_error("invalid terrain texture"))
+}
+
 /// Every bundle file the presentation reads, as its path under the site's root.
 #[wasm_bindgen(js_name = bundlePaths)]
 #[must_use]
 pub fn bundle_paths() -> Vec<String> {
     bundled::site_paths()
+        .iter()
+        .map(|path| (*path).to_owned())
+        .collect()
+}
+
+/// Those of [`bundle_paths`] the page hands over before it starts a world (#1470): the static
+/// world's art. The others it fetches only when asked ([`wanted_bundle_files`]).
+#[wasm_bindgen(js_name = essentialBundlePaths)]
+#[must_use]
+pub fn essential_bundle_paths() -> Vec<String> {
+    bundled::essential()
         .iter()
         .map(|path| (*path).to_owned())
         .collect()
@@ -34,11 +94,47 @@ pub fn provide_bundle_file(path: &str, bytes: Vec<u8>) {
     bundled::provide(path, bytes);
 }
 
-/// How many of [`bundle_paths`] are not handed over yet; a world may be entered at zero.
+/// How many of [`essential_bundle_paths`] are not handed over yet; a world may be entered at
+/// zero.
 #[wasm_bindgen(js_name = missingBundleFiles)]
 #[must_use]
 pub fn missing_bundle_files() -> usize {
-    bundled::missing().len()
+    bundled::missing(bundled::essential()).len()
+}
+
+/// Whether [`wanted_bundle_files`] has paths to report: cheap enough to ask many times a
+/// second.
+#[wasm_bindgen(js_name = bundleFilesWanted)]
+#[must_use]
+pub fn bundle_files_wanted() -> bool {
+    bundled::any_wanted()
+}
+
+/// The unit art files the presentation asked for since the last call, in the order asked
+/// (#1470): a figure, an outfit, a garment or a beast a projection shows and the page has not
+/// handed over. The page fetches and hands over each, or says it could not
+/// ([`bundle_file_unavailable`]); meanwhile its unit is not drawn.
+#[wasm_bindgen(js_name = wantedBundleFiles)]
+#[must_use]
+pub fn wanted_bundle_files() -> Vec<String> {
+    bundled::wanted().into_iter().map(str::to_owned).collect()
+}
+
+/// The page could not fetch `path`, or dropped its request with the zone it was for: the
+/// presentation asks again when art next needs it.
+#[wasm_bindgen(js_name = bundleFileUnavailable)]
+pub fn bundle_file_unavailable(path: &str) {
+    bundled::unavailable(path);
+}
+
+/// The bundle files read so far, as site paths: what the entries and frames so far needed.
+#[wasm_bindgen(js_name = readBundleFiles)]
+#[must_use]
+pub fn read_bundle_files() -> Vec<String> {
+    bundled::read_paths()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Whether this build presents the world of content `revision`: Greyhaven Vale's, as this build
@@ -102,17 +198,113 @@ impl WorldRenderer {
         })
     }
 
+    /// Sets the actual fitted figure and camera shown before Enter World.
+    #[allow(clippy::too_many_arguments)]
+    pub fn preview(
+        &self,
+        class: u8,
+        sex: u8,
+        appearance: &[u8],
+        headwear: Option<String>,
+        yaw: f32,
+        fov: f32,
+        eye_x: f32,
+        eye_y: f32,
+        eye_z: f32,
+        target_x: f32,
+        target_y: f32,
+        target_z: f32,
+    ) -> Result<(), JsValue> {
+        let choice = mmorpg_core::ClassChoice {
+            class: mmorpg_core::PlayerClass::from_code(class)
+                .ok_or_else(|| js_error("unknown class"))?,
+            sex: mmorpg_core::Sex::from_code(sex).ok_or_else(|| js_error("unknown sex"))?,
+        };
+        let look = if appearance.is_empty() {
+            None
+        } else {
+            Some(
+                mmorpg_protocol::decode_appearance_bytes(appearance)
+                    .map_err(js_error)?
+                    .view(),
+            )
+        };
+        let view = CameraView {
+            field_of_view_degrees: fov,
+            eye: [eye_x, eye_y, eye_z],
+            target: [target_x, target_y, target_z],
+        };
+        self.running
+            .with(|world, _| world.preview(choice, look, headwear.as_deref(), yaw, view))
+            .map_err(js_error)
+    }
+
+    #[wasm_bindgen(js_name = hidePreview)]
+    pub fn hide_preview(&self) {
+        self.running.with(|world, _| world.hide_preview());
+    }
+
+    /// The stage is drawing only after its fitted figure was rendered.
+    #[wasm_bindgen(js_name = previewState)]
+    pub fn preview_state(&self) -> WorldState {
+        self.running.with(|world, _| {
+            let status = world.status();
+            if status.failed.is_some() || status.lost.is_some() {
+                state(status, false)
+            } else if world.preview_ready() {
+                WorldState::Drawing
+            } else {
+                WorldState::Uploading
+            }
+        })
+    }
+
     /// Presents a projection the page's zone source decoded, as `mmorpg_protocol` encodes one.
     /// The first of a zone builds that zone's scene, which takes seconds; resolves to
     /// whether it did. Throws for content this build does not carry, leaving the world as it was.
-    pub fn push(&mut self, projection: &[u8]) -> Result<bool, JsValue> {
+    pub fn push(&mut self, projection: &[u8], events: Option<Vec<f64>>) -> Result<bool, JsValue> {
         let snapshot = mmorpg_protocol::decode_complete_snapshot(projection).map_err(js_error)?;
         let built = self
             .running
-            .with(|world, _| world.push(snapshot))
+            .with(|world, _| {
+                world.push(
+                    snapshot,
+                    mmorpg_client_model::solo_combat::PresentedCombatEvents::from_components(
+                        events.as_deref().unwrap_or_default(),
+                    ),
+                )
+            })
             .map_err(js_error)?;
         self.entered = true;
         Ok(built)
+    }
+
+    #[wasm_bindgen(js_name = seedGrids)]
+    pub fn seed_grids(&self, bytes: Vec<u8>) {
+        self.running.with(|world, _| world.seed_grids(bytes));
+    }
+
+    #[wasm_bindgen(js_name=seedScene)]
+    pub fn seed_scene(&self, bytes: Vec<u8>) {
+        self.running.with(|world, _| world.seed_scene(bytes));
+    }
+
+    /// Prepares the selected character's scoped preview, asking for its worn art immediately.
+    pub fn warm(&self, projection: &[u8]) -> Result<(), JsValue> {
+        let snapshot = mmorpg_protocol::decode_complete_snapshot(projection).map_err(js_error)?;
+        self.running
+            .with(|world, _| world.warm(snapshot))
+            .map_err(js_error)
+    }
+
+    /// Runs one piece of the warm-up, which may block for a second or two. Resolves to whether
+    /// another call has more to do. Throws when the zone cannot be prepared here; entering it
+    /// then does the work, as without a warm-up.
+    #[wasm_bindgen(js_name = warmStep)]
+    pub fn warm_step(&self) -> Result<bool, JsValue> {
+        self.running
+            .with(|world, _| world.warm_step())
+            .map_err(js_error)
     }
 
     /// The zone source restored its connection: later projections do not blend with old ones.
@@ -126,8 +318,13 @@ impl WorldRenderer {
         self.running.with(|world, _| world.leave());
     }
 
-    /// The camera the next animation frame draws from (metres, degrees), and what the last one
-    /// did.
+    /// Cosmetic feedback from the page's current local prediction.
+    #[wasm_bindgen(js_name = predictCombat)]
+    pub fn predict_combat(&mut self, values: &[f64]) {
+        self.running.with(|world, _| world.predict_combat(values));
+    }
+
+    /// The next animation frame's camera (metres, degrees) and optional predicted viewer pose.
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &self,
@@ -138,13 +335,17 @@ impl WorldRenderer {
         target_y: f32,
         target_z: f32,
         field_of_view_degrees: f32,
+        own_body: &[f64],
     ) -> WorldState {
         self.running.with(|world, _| {
-            world.set_view(CameraView {
-                field_of_view_degrees,
-                eye: [eye_x, eye_y, eye_z],
-                target: [target_x, target_y, target_z],
-            });
+            world.set_view(
+                CameraView {
+                    field_of_view_degrees,
+                    eye: [eye_x, eye_y, eye_z],
+                    target: [target_x, target_y, target_z],
+                },
+                own_body,
+            );
             state(world.status(), self.entered)
         })
     }
@@ -155,6 +356,12 @@ impl WorldRenderer {
             .with(|world, _| world.set_reduced_motion(reduced));
     }
 
+    #[wasm_bindgen(js_name = setTrainingGeometry)]
+    pub fn set_training_geometry(&self, shown: bool) {
+        self.running
+            .with(|world, _| world.set_training_geometry(shown));
+    }
+
     /// The viewer's headwear style as the page's look names it (`wayfarer-hood`, `class`);
     /// `undefined` wears none. Throws for a style the presentation does not know, keeping
     /// what the viewer wore.
@@ -163,6 +370,37 @@ impl WorldRenderer {
         self.running
             .with(|world, _| world.set_headwear(headwear))
             .map_err(js_error)
+    }
+
+    /// The page's graphics settings (#1383): the preset and world detail (`low`, `medium` or
+    /// `high`) and the render scale (a share of the canvas, or 0 for dynamic). Throws for a
+    /// preset name it does not know, keeping the settings it had.
+    #[wasm_bindgen(js_name = setGraphicsQuality)]
+    pub fn set_graphics_quality(
+        &self,
+        preset: &str,
+        world_detail: &str,
+        render_scale: f32,
+    ) -> Result<(), JsValue> {
+        use mmorpg_client::graphics::{
+            RenderScale,
+            page::{GraphicsQuality, PageQuality},
+        };
+        let named = |name: &str| {
+            GraphicsQuality::from_name(name)
+                .ok_or_else(|| JsValue::from_str(&format!("unknown graphics preset {name}")))
+        };
+        let quality = PageQuality {
+            preset: named(preset)?,
+            world_detail: named(world_detail)?,
+            render_scale: if render_scale > 0. {
+                RenderScale::Fixed(render_scale)
+            } else {
+                RenderScale::Auto
+            },
+        };
+        self.running.with(|world, _| world.set_quality(quality));
+        Ok(())
     }
 
     /// The open loot window and the NPC the viewer talks to, which their units turn to.
@@ -177,7 +415,10 @@ impl WorldRenderer {
     pub fn pick(&self, x: f64, y: f64, pixel_ratio: f64) -> Result<Option<String>, JsValue> {
         let picked = self
             .running
-            .with(|world, _| world.pick([x, y], pixel_ratio))
+            .with(|world, device| match device {
+                Some((_, state)) => world.pick(state, [x, y], pixel_ratio),
+                None => Ok(None),
+            })
             .map_err(js_error)?;
         Ok(picked.map(|picked| match picked {
             Picked::Unit(EntityRef::Player(id)) => format!("player:{id}"),
@@ -206,17 +447,36 @@ impl WorldRenderer {
                 "generation": status.generation,
                 "frames": status.frames,
                 "draws": status.draws,
+                "combatMarkDraws": status.combat_mark_draws,
                 "shadowDraws": status.shadow_draws,
                 "triangles": status.triangles,
                 "shadowTriangles": status.shadow_triangles,
                 "buildMs": status.build_ms,
                 "renderMs": status.render_ms,
+                "entry": {
+                    "sceneryMs": status.entry.scenery_ms,
+                    "sceneMs": status.entry.scene_ms,
+                    "presentationMs": status.entry.presentation_ms,
+                    "uploadBuildMs": status.entry.upload_build_ms,
+                    "uploadMs": status.entry.upload_ms,
+                    "uploadFrames": status.entry.upload_frames,
+                    "warm": { "state": status.warm.state, "ms": status.warm.ms, "longestMs": status.warm.longest_ms, "longestPiece": status.warm.longest_piece, "viewerDecodeMs": status.warm.viewer_decode_ms, "pieces": status.warm.pieces },
+                },
                 "frameErrors": status.frame_errors,
                 "lastFrameError": status.last_frame_error,
                 "gpuErrors": gpu_errors,
                 "lastGpuError": last_gpu_error,
                 "lost": status.lost,
                 "failed": status.failed,
+                // Unit art still to come (#1470): kinds not decoded and units not drawn yet.
+                "pendingArt": world.pending_art(),
+                "trainingGeometry": world.training_geometry_drawn(),
+                // The graphics settings in effect (#1383).
+                "quality": world.quality().preset.name(),
+                "worldDetail": world.quality().world_detail.name(),
+                "shadows": status.shadows,
+                "degradations": status.degradations,
+                "renderScale": status.render_scale,
             })
             .to_string()
         })

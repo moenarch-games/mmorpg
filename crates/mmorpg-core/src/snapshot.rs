@@ -28,6 +28,7 @@ use crate::{
 /// A queued discrete intent, consumed by the next tick in sequence order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlayerIntent {
+    Training(crate::training::Control),
     SelectTarget(Option<EntityRef>),
     Loot(crate::LootClaim),
     /// A weapon swing (#517) toward `facing`, resolved by the next tick or once the swing
@@ -192,6 +193,7 @@ pub struct ThreatEntry {
 /// Unit and combat state of a player.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CanonicalPlayerCombat {
+    pub training: Option<Box<crate::training::Session>>,
     pub level: u8,
     /// Current-level XP; zero at the starter cap.
     pub experience: u32,
@@ -204,6 +206,7 @@ pub struct CanonicalPlayerCombat {
     pub swing_aim: Option<i16>,
     pub swing_timer: u16,
     pub combat_timer: u16,
+    pub environmental_damage_until: u64,
     /// Explicit weapon mode, independent of the combat threat/regen timer (#802).
     pub weapon_drawn: bool,
     pub calm_ticks: u16,
@@ -276,6 +279,7 @@ impl Default for CanonicalPlayerCombat {
     /// A freshly admitted player: level 1, full health, no target.
     fn default() -> Self {
         Self {
+            training: None,
             level: PLAYER_START_LEVEL,
             experience: 0,
             health: player_max_health(PLAYER_START_LEVEL),
@@ -284,6 +288,7 @@ impl Default for CanonicalPlayerCombat {
             swing_aim: None,
             swing_timer: 0,
             combat_timer: 0,
+            environmental_damage_until: 0,
             weapon_drawn: false,
             calm_ticks: 0,
             intents: Vec::new(),
@@ -376,6 +381,9 @@ pub struct CanonicalCreatureSnapshot {
     /// Ticks it still guards its flank after one was struck (#949).
     pub wary_ticks: u16,
     pub tapped_by: Option<PlayerId>,
+    /// Tick of the claim. Older layouts retain reward ownership with no attempt stamp.
+    pub claimed_at: Option<u64>,
+    pub environmental_damage_until: u64,
     pub loot: Option<crate::LootRewards>,
     /// The tapper's party members who share the corpse (#404), ascending.
     pub loot_party: Vec<PlayerId>,
@@ -478,7 +486,11 @@ impl CanonicalZoneSnapshot {
         else {
             return false;
         };
-        self.players.remove(index);
+        let departing = self.players.remove(index);
+        if departing.combat.training.is_some() {
+            self.projectiles
+                .retain(|shot| shot.owner != EntityRef::Player(player_id));
+        }
         self.parties.retain(|(player, _)| *player != player_id);
         if let Some(rewards) = &mut self.rewards {
             rewards.remove_player(player_id);
@@ -525,6 +537,7 @@ impl CanonicalZoneSnapshot {
             );
             crate::creature::release_departed_loot(
                 &mut creature.tapped_by,
+                &mut creature.claimed_at,
                 &mut creature.loot_party,
                 &mut creature.loot,
                 player_id,
@@ -608,6 +621,7 @@ impl ZoneSimulation {
                     inventory_revision: state.inventory_revision,
                     equipment: *state.equipment,
                     combat: CanonicalPlayerCombat {
+                        training: state.training.clone(),
                         level: state.level,
                         experience: state.experience,
                         health: state.health,
@@ -616,6 +630,12 @@ impl ZoneSimulation {
                         swing_aim: state.swing_aim,
                         swing_timer: state.swing_timer,
                         combat_timer: state.combat_timer,
+                        environmental_damage_until: if state.environmental_damage_until > self.tick
+                        {
+                            state.environmental_damage_until
+                        } else {
+                            0
+                        },
                         weapon_drawn: state.weapon_drawn,
                         calm_ticks: state.calm_ticks,
                         intents: state.intents.clone(),
@@ -704,6 +724,12 @@ impl ZoneSimulation {
                     combat_timer: creature.combat_timer,
                     wary_ticks: creature.wary_ticks,
                     tapped_by: creature.tapped_by,
+                    claimed_at: creature.claimed_at,
+                    environmental_damage_until: if creature.environmental_damage_until > self.tick {
+                        creature.environmental_damage_until
+                    } else {
+                        0
+                    },
                     loot_party: creature.loot_party.clone(),
                     loot: creature.loot,
                     abilities: CanonicalCreatureAbilities {
@@ -949,6 +975,14 @@ impl ZoneSimulation {
         zone.validate_references()?;
         zone.rebuild_interest()?;
         zone.track_swimming()?;
+        let trainees: Vec<_> = zone
+            .players
+            .iter()
+            .filter_map(|(&id, p)| p.training.is_some().then_some(id))
+            .collect();
+        for player in trainees {
+            zone.end_training(player);
+        }
         Ok(zone)
     }
 
@@ -979,6 +1013,7 @@ impl ZoneSimulation {
         // A snapshot taken before #1370 may hold up to the retired physique's +2 %: restore caps
         // it at the fixed maximum below.
         let max_health = crate::equipment::max_health(combat.level, &player.equipment);
+        let health = restored_health(combat.level, &player.equipment, combat.health);
         if !crate::progression::valid_progression(combat.level, combat.experience)
             || combat.health > crate::physique::legacy_health_ceiling(max_health)
         {
@@ -1034,6 +1069,22 @@ impl ZoneSimulation {
             ));
         }
         validate_player_abilities(&combat.abilities, combat.level, combat.health > 0)?;
+        if let Some(session) = &combat.training {
+            let reserve = CanonicalPlayerAbilities {
+                class: combat.abilities.class,
+                resource: session.resource.value,
+                resource_ticks: session.resource.ticks,
+                mana_delay: session.resource.delay,
+                global_cooldown: session.global_cooldown,
+                global_cooldown_total: session.global_cooldown_total,
+                cooldowns: session.cooldowns.clone(),
+                ..Default::default()
+            };
+            validate_player_abilities(&reserve, combat.level, true)?;
+            if !session.journal.valid_at(self.tick) {
+                return Err(ZoneError::new("invalid training journal"));
+            }
+        }
         if combat
             .combo
             .is_some_and(|combo| !combo.is_valid() || combat.health == 0)
@@ -1129,18 +1180,20 @@ impl ZoneSimulation {
                 equipment: player.equipment.into(),
                 level: combat.level,
                 experience: combat.experience,
-                health: combat.health.min(max_health),
+                health,
                 target: combat.target,
                 swing_queued: combat.swing_queued,
                 swing_aim: combat.swing_aim,
                 swing_timer: combat.swing_timer,
                 combat_timer: combat.combat_timer,
+                environmental_damage_until: combat.environmental_damage_until,
                 weapon_drawn: combat.weapon_drawn,
                 calm_ticks: combat.calm_ticks,
                 intents: combat.intents,
                 intents_dropped: combat.intents_dropped,
                 last_observed: combat.last_observed,
                 events: combat.events,
+                training: combat.training,
                 class: combat.abilities.class,
                 resource: ResourceClock {
                     value: combat.abilities.resource,
@@ -1173,6 +1226,12 @@ impl ZoneSimulation {
     fn restore_creature(&mut self, record: CanonicalCreatureSnapshot) -> Result<(), ZoneError> {
         if record.generation == 0 {
             return Err(ZoneError::new("creature life identity must be nonzero"));
+        }
+        if record
+            .claimed_at
+            .is_some_and(|tick| tick > self.tick || record.tapped_by.is_none())
+        {
+            return Err(ZoneError::new("invalid PvE claim time"));
         }
         let content = Arc::clone(&self.content);
         let expected = content
@@ -1376,6 +1435,8 @@ impl ZoneSimulation {
                 combat_timer: record.combat_timer,
                 wary_ticks: record.wary_ticks,
                 tapped_by: record.tapped_by,
+                claimed_at: record.claimed_at,
+                environmental_damage_until: record.environmental_damage_until,
                 loot: record.loot,
                 loot_party: record.loot_party,
                 ability_timer: record.abilities.ability_timer,
@@ -1544,6 +1605,13 @@ impl ZoneSimulation {
         }
         Ok(())
     }
+}
+
+/// A restored player's health: a snapshot taken before #1370 may hold up to the retired
+/// physique's +2 %, which restore caps at the fixed maximum. Capturing a record straight from a
+/// snapshot (#1449) caps it the same way.
+pub(crate) fn restored_health(level: u8, equipment: &crate::Equipment, health: u32) -> u32 {
+    health.min(crate::equipment::max_health(level, equipment))
 }
 
 /// Auras on a recovered unit: bounded, from catalog abilities that apply an

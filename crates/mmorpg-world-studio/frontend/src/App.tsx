@@ -1,6 +1,7 @@
 import { MapView } from "@moritzbrantner/maps";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { SiteReview } from "./SiteReview";
 import { lngLatToWorld, metresPerPixel, selectionAround, worldToLngLat, type Selection } from "./world";
 
 type Job = { id: number; label: string; status: "queued" | "running" | "finished" | "failed"; log: string[] };
@@ -32,6 +33,10 @@ async function post(path: string, body?: BodyInit, contentType?: string): Promis
 }
 
 export function App() {
+  return new URLSearchParams(location.search).get("workflow") === "sites" ? <SiteReview /> : <PaintStudio />;
+}
+
+function PaintStudio() {
   const [state, setState] = useState<State | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [view, setView] = useState({ longitude: START[0], latitude: START[1], zoom: 3 });
@@ -113,6 +118,7 @@ export function App() {
       <aside className="notebook">
         <header>
           <h1>Greyhaven World Studio</h1>
+          <a href="?workflow=sites">Site review</a>
           {state?.tilesReady && (
             <button className="quiet" disabled={busy} onClick={() => void act(() => post("/api/tiles"))}>Re-render map</button>
           )}

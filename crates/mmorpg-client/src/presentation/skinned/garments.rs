@@ -9,7 +9,7 @@
 //! draw from its texture array. Without the body or the kit, players keep the Ranger figure.
 
 use super::{
-    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb,
+    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb, decode_glb_image,
     linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
 };
 use mmorpg_core::{ItemId, PlayerClass};
@@ -54,25 +54,40 @@ pub(in crate::presentation) struct ApprovedFigure {
 /// bytes are not the approved ones or the man's body is missing: that look keeps the library
 /// merge, the accepted content before the integration.
 pub(in crate::presentation) fn approved() -> Option<&'static ApprovedFigure> {
+    approved_state().flatten()
+}
+
+/// [`approved`], or None while a page has yet to hand over its bytes or the man's body (#1470):
+/// they are asked for, and the approved look waits for them instead of merging the library's.
+fn approved_state() -> Option<Option<&'static ApprovedFigure>> {
     static APPROVED: OnceLock<Option<ApprovedFigure>> = OnceLock::new();
-    APPROVED
-        .get_or_init(|| {
-            if approved_bundle::LOD0.is_empty() || body_bundle::BODY.is_empty() {
-                return None;
-            }
-            let bytes = approved_bundle::files()
-                .iter()
-                .find(|(name, _)| *name == approved_bundle::LOD0)
-                .map(|(_, bytes)| *bytes)?;
-            let approved = garments::approved::Approved::load(bytes)
-                .map_err(|error| eprintln!("The approved dressed Ranger is refused: {error}"))
-                .ok()?;
-            let body = approved_body(bytes, &approved)
-                .map_err(|error| eprintln!("The approved dressed Ranger's body: {error}"))
-                .ok()?;
-            Some(ApprovedFigure { approved, body })
-        })
-        .as_ref()
+    if APPROVED.get().is_none()
+        && !approved_bundle::LOD0.is_empty()
+        && !body_bundle::BODY.is_empty()
+    {
+        // Both are asked for at once.
+        let figure = approved_bundle::files().ready(approved_bundle::LOD0);
+        if !(body(Figure::Male).is_some() && figure) {
+            return None;
+        }
+    }
+    Some(
+        APPROVED
+            .get_or_init(|| {
+                if approved_bundle::LOD0.is_empty() || body_bundle::BODY.is_empty() {
+                    return None;
+                }
+                let bytes = approved_bundle::files().get(approved_bundle::LOD0)?;
+                let approved = garments::approved::Approved::load(bytes)
+                    .map_err(|error| eprintln!("The approved dressed Ranger is refused: {error}"))
+                    .ok()?;
+                let body = approved_body(bytes, &approved)
+                    .map_err(|error| eprintln!("The approved dressed Ranger's body: {error}"))
+                    .ok()?;
+                Some(ApprovedFigure { approved, body })
+            })
+            .as_ref(),
+    )
 }
 
 /// The man's body from the approved figure's verified bytes `lod0`: its visible body parts only
@@ -265,6 +280,13 @@ pub(in crate::presentation) fn body_hair(figure: Figure, entry: &str) -> Option<
 /// female figure's (#1371), both by joint name on the one humanoid rig.
 fn body(figure: Figure) -> Option<&'static Model> {
     static BODIES: [OnceLock<Option<Model>>; 2] = [const { OnceLock::new() }; 2];
+    // A page fetches a body once a player needs it (#1470): until then there is none to wear.
+    if BODIES[figure_index(figure)].get().is_none()
+        && !bundle(figure).body.is_empty()
+        && !body_files(figure).ready(bundle(figure).body)
+    {
+        return None;
+    }
     BODIES[figure_index(figure)]
         .get_or_init(|| {
             let bundle = bundle(figure);
@@ -316,7 +338,7 @@ fn material_image(
     type Images = HashMap<(Figure, String), Option<&'static gltf::image::Data>>;
     static DOCUMENTS: OnceLock<Mutex<Documents>> = OnceLock::new();
     static IMAGES: OnceLock<Mutex<Images>> = OnceLock::new();
-    if path.is_empty() {
+    if path.is_empty() || !body_files(figure).ready(path) {
         return None;
     }
     *IMAGES
@@ -338,9 +360,7 @@ fn material_image(
                 }))?;
             let material = document.materials().find(|m| m.name() == Some(name))?;
             let texture = material.pbr_metallic_roughness().base_color_texture()?;
-            let image =
-                gltf::image::Data::from_source(texture.texture().source().source(), None, buffers)
-                    .ok()?;
+            let image = decode_glb_image(texture.texture().source(), buffers).ok()?;
             Some(&*Box::leak(Box::new(image)))
         })
 }
@@ -352,6 +372,12 @@ fn material_image(
 fn head_skin(
     look: &PlayerLook,
 ) -> Option<(&'static str, &'static str, &'static gltf::image::Data)> {
+    let (material, painted) = head_material(look)?;
+    let image = material_image(look.figure, bundle(look.figure).head_skin, painted)?;
+    Some((material, painted, image))
+}
+
+fn head_material(look: &PlayerLook) -> Option<(&'static str, &'static str)> {
     let descriptor = descriptor(look.figure);
     let skins = &descriptor["headSkins"];
     let shade = if look.stubble() {
@@ -367,8 +393,7 @@ fn head_skin(
         .as_str()?;
     let age = face::age_skin(descriptor, look.detail.age);
     let painted = face::head_skin(descriptor, skin, age, shade)?;
-    let image = material_image(look.figure, bundle(look.figure).head_skin, painted)?;
-    Some((skins["material"].as_str()?, painted, image))
+    Some((skins["material"].as_str()?, painted))
 }
 
 /// `body` shaped and coloured for `look` (#1371, #1373, #1372): the face options, face controls,
@@ -448,7 +473,10 @@ fn kit_glb(key: &str, variant: &str) -> Option<Vec<u8>> {
         .iter()
         .find(|(entry, _)| *entry == id)
         .map(|(_, path)| *path)?;
-    Some(bundle_glb(path, clothing_bundle::files()))
+    // None too while its files are not at hand (#1470), the try around it having missed art.
+    clothing_bundle::files()
+        .ready(path)
+        .then(|| bundle_glb(path, clothing_bundle::files()))
 }
 
 /// A decoded garment scene and its skin: joint names and inverse bind matrices in order.
@@ -461,7 +489,7 @@ struct Garment {
 /// Decodes the garment scene `key/variant` into the shared merge's source primitives.
 fn decode(key: &str, variant: &str) -> Option<Garment> {
     let bytes = kit_glb(key, variant)?;
-    let (document, buffers, _) = gltf::import_slice(&bytes).ok()?;
+    let (document, buffers, _) = super::import_glb(&bytes).ok()?;
     let mut garment = Garment {
         scene: SourceScene::default(),
         joints: Vec::new(),
@@ -539,12 +567,22 @@ fn decode(key: &str, variant: &str) -> Option<Garment> {
 /// The decoded garment scene `key/variant`, once per process.
 fn garment(key: &str, variant: &str) -> Option<&'static Garment> {
     static SCENES: OnceLock<Mutex<HashMap<String, Option<&'static Garment>>>> = OnceLock::new();
-    *SCENES
-        .get_or_init(Mutex::default)
+    let scenes = SCENES.get_or_init(Mutex::default);
+    let id = format!("{key}/{variant}");
+    if let Some(scene) = scenes
         .lock()
         .expect("the garment scenes are not poisoned")
-        .entry(format!("{key}/{variant}"))
-        .or_insert_with(|| decode(key, variant).map(|garment| &*Box::leak(Box::new(garment))))
+        .get(&id)
+    {
+        return *scene;
+    }
+    // Kept only when its files were at hand (#1470): a garment still to come is tried again.
+    let decoded = crate::bundled::whole(|| decode(key, variant))?;
+    *scenes
+        .lock()
+        .expect("the garment scenes are not poisoned")
+        .entry(id)
+        .or_insert_with(|| decoded.map(|garment| &*Box::leak(Box::new(garment))))
 }
 
 /// A family's texture layers as draw textures, in array order; None where a layer is missing.
@@ -553,17 +591,28 @@ type Layers = &'static [Option<DrawTexture>];
 /// Family `family`'s texture layers, once per process.
 fn layers(library: &Library, family: &str) -> Layers {
     static FAMILIES: OnceLock<Mutex<HashMap<String, Layers>>> = OnceLock::new();
-    FAMILIES
-        .get_or_init(Mutex::default)
+    let families = FAMILIES.get_or_init(Mutex::default);
+    if let Some(layers) = families
+        .lock()
+        .expect("the garment textures are not poisoned")
+        .get(family)
+    {
+        return layers;
+    }
+    let Some(found) = library.family(family) else {
+        return &[];
+    };
+    // Kept only when its files were at hand (#1470): none are layers of nothing meanwhile, and
+    // the merge that asked has missed art.
+    let Some(bytes) = crate::bundled::whole(|| kit_glb(&found.entry, &found.variant)) else {
+        return &[];
+    };
+    families
         .lock()
         .expect("the garment textures are not poisoned")
         .entry(family.to_owned())
         .or_insert_with(|| {
-            let Some(found) = library.family(family) else {
-                return &[];
-            };
-            let decoded = kit_glb(&found.entry, &found.variant)
-                .and_then(|bytes| gltf::import_slice(&bytes).ok());
+            let decoded = bytes.and_then(|bytes| super::import_glb(&bytes).ok());
             let textures: Vec<Option<DrawTexture>> = found
                 .textures
                 .iter()
@@ -645,13 +694,126 @@ pub(in crate::presentation) fn dressed(
         hat.map(|hat| hat.map(Hat::name)),
         look,
     );
-    let mut asked = ASKED
-        .get_or_init(Mutex::default)
+    let asked = ASKED.get_or_init(Mutex::default);
+    if let Some(dressed) = asked
         .lock()
-        .expect("the dressed looks are not poisoned");
+        .expect("the dressed looks are not poisoned")
+        .get(&ask)
+    {
+        return *dressed;
+    }
+    // Kept only when every file it needed was at hand (#1470): a look still to come is tried
+    // again, not remembered as one the library cannot dress.
+    let dressed = crate::bundled::whole(|| dress(class, drops, hat, &look))?;
     *asked
+        .lock()
+        .expect("the dressed looks are not poisoned")
         .entry(ask)
-        .or_insert_with(|| dress(class, drops, hat, &look))
+        .or_insert(dressed)
+}
+
+/// Whether the garment scene `key/variant` can be decoded now; an entry the kit lacks can
+/// (decoding finds none).
+fn garment_ready(key: &str, variant: &str) -> bool {
+    let id = if variant == "default" {
+        key.to_owned()
+    } else {
+        format!("{key}/{variant}")
+    };
+    clothing_bundle::ENTRIES
+        .iter()
+        .find(|(entry, _)| *entry == id)
+        .is_none_or(|(_, path)| clothing_bundle::files().ready(path))
+}
+
+/// A reusable component of the viewer's outfit, decoded into the ordinary model cache in
+/// its own animation frame while static art is still transferring.
+#[cfg(target_arch = "wasm32")]
+pub(crate) enum ViewerPiece {
+    Body(Figure),
+    Garment(String, String),
+    Layers(String),
+}
+
+#[cfg(target_arch = "wasm32")]
+impl ViewerPiece {
+    pub(crate) fn prepare(&self) -> bool {
+        crate::bundled::attempt(|| match self {
+            Self::Body(figure) => {
+                if super::figure_ready(*figure) {
+                    let _ = body(*figure);
+                }
+            }
+            Self::Garment(entry, variant) => {
+                let _ = garment(entry, variant);
+            }
+            Self::Layers(family) => {
+                if let Some(library) = library() {
+                    let _ = layers(library, family);
+                }
+            }
+        })
+        .1
+    }
+}
+
+/// Ask for a viewer's fitted wardrobe without decoding a model. The same resolved zones
+/// name the texture families the eventual merge will draw.
+#[cfg(target_arch = "wasm32")]
+pub(in crate::presentation) fn request(
+    outfit: &super::Outfit,
+    hat: Option<Hat>,
+    look: &PlayerLook,
+    pieces: &mut std::collections::VecDeque<ViewerPiece>,
+) {
+    let Some(library) = library() else { return };
+    let figure = bundle(look.figure);
+    let files = (figure.files)();
+    let _ = files.ready(figure.body);
+    pieces.push_back(ViewerPiece::Body(look.figure));
+    let descriptor = descriptor(look.figure);
+    if head_material(look).is_some() {
+        let _ = files.ready(figure.head_skin);
+    }
+    if face::iris(descriptor, look.detail.iris).is_some()
+        || !face::overlays(descriptor, &look.detail).is_empty()
+    {
+        let _ = files.ready(figure.complexion);
+    }
+    let Some(worn) =
+        garments::items::player_wardrobe(Some(outfit.class), outfit.drops(), Some(hat))
+    else {
+        return;
+    };
+    let Ok(resolved) =
+        garments::resolve(library, look.figure, &worn, &look.build_weights(descriptor))
+    else {
+        return;
+    };
+    let mut families = std::collections::BTreeSet::new();
+    for garment in &resolved.garments {
+        pieces.push_back(ViewerPiece::Garment(
+            garment.entry.clone(),
+            garment.variant.clone(),
+        ));
+        let _ = garment_ready(&garment.entry, &garment.variant);
+        for zone in &garment.zones {
+            if families.insert(&zone.family)
+                && let Some(family) = library.family(&zone.family)
+            {
+                pieces.push_back(ViewerPiece::Layers(zone.family.clone()));
+                let _ = garment_ready(&family.entry, &family.variant);
+            }
+        }
+    }
+    if !resolved.forces_off.iter().any(|part| part == "hair")
+        && !matches!(hat, Some(Hat::Hood | Hat::Cap | Hat::Helm))
+    {
+        super::residents::request_hair(look);
+    }
+    if let Some(beard) = look.beard_entry() {
+        super::residents::request_kit_piece(beard, "default");
+    }
 }
 
 /// Resolves and merges (or finds in the cache) the look [`dressed`] asks for.
@@ -668,16 +830,35 @@ fn dress(
     let resolved = garments::resolve(library, look.figure, &worn, &build).ok()?;
     // The approved dressed Ranger (#1436) in exactly its look: its welded body and garments with
     // their levels; the library's body and scenes otherwise.
-    let approved = approved().filter(|figure| figure.approved.dresses(&resolved));
-    let body = match approved {
-        Some(figure) => &figure.body,
-        None => body(look.figure)?,
-    };
+    let approved = if garments::approved::record().dresses(&resolved) {
+        // On a page the approved look waits for its figure's bytes (#1470).
+        approved_state()?
+    } else {
+        None
+    }
+    .filter(|figure| figure.approved.dresses(&resolved));
+    // The library's body is asked for with the garments (#1470); the approved figure brings its own.
+    let library_body = approved.is_none().then(|| body(look.figure));
     // The body's face, morphs and eyebrow colour are the look's too: one merged model per
     // garments and look.
     let garments_key =
         approved.map_or_else(|| resolved.key(), |figure| figure.approved.key(&resolved));
     let key = garments::AppearanceKey(garments_key.0.rotate_left(17) ^ fxhash(&look.key()));
+    // Every garment is asked for at once (#1470), so a look still to come is one round of
+    // fetches, and nothing is merged before they are all at hand.
+    let mut at_hand = true;
+    if approved.is_none() {
+        for worn in &resolved.garments {
+            at_hand &= garment_ready(&worn.entry, &worn.variant);
+        }
+    }
+    let body = match approved {
+        Some(figure) => &figure.body,
+        None => library_body.flatten()?,
+    };
+    if !at_hand {
+        return None;
+    }
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
     let dressed = cache
         .get_or_merge(key, || {
@@ -704,7 +885,23 @@ fn dress(
                 Grouping::FamilyLayer,
             )
             .map_err(|error| eprintln!("The garment library could not dress a player: {error}"))?;
-            let mut model = shaped(body, look);
+            // The families' texture layers, asked for before anything is built on them: a
+            // merge that missed one is not kept.
+            let families: std::collections::BTreeSet<&str> = merged
+                .parts
+                .iter()
+                .filter_map(|part| part.family.as_deref())
+                .collect();
+            if crate::bundled::whole(|| {
+                for family in families {
+                    let _ = layers(library, family);
+                }
+            })
+            .is_none()
+            {
+                return Err(());
+            }
+            let mut model = crate::bundled::whole(|| shaped(body, look)).ok_or(())?;
             model.primitives.retain(|primitive| {
                 primitive
                     .node

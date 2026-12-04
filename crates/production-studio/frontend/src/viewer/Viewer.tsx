@@ -13,6 +13,7 @@ import {
   type View, type ViewRequest,
 } from "./review";
 import { ReviewScene, type SceneSnapshot } from "./scene";
+import { textureNote } from "./textures";
 
 declare global {
   interface Window { __productionReview?: { snapshot: () => SceneSnapshot; findings: () => Finding[]; ready: boolean } }
@@ -279,6 +280,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
     <section className="review3d" aria-labelledby="viewer-heading">
       <h3 id="viewer-heading">3D review</h3>
       {candidate.review?.instructions?.map((line) => <p key={line} className="instructions">{line}</p>)}
+      {snapshot && textureNote(snapshot.textures) && <p className="problem texture-note" role="status">{textureNote(snapshot.textures)}</p>}
       <div className="stage">
         <canvas ref={canvas} aria-label={`3D comparison: ${panes[0]?.label ?? "reference"} on the left, ${panes[1]?.label ?? "candidate"} on the right`} data-testid="review-canvas" />
         <span className="pane-label left">{panes[0]?.label} · LOD{panes[0]?.lod}</span>

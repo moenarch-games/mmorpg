@@ -669,12 +669,27 @@ impl World {
     /// row-major as the content stores them, with the flat cells removed like the Rapier
     /// backend removes them.
     pub fn set_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
+        let prepared = prepared_heightfield(&terrain);
+        self.install_terrain(id, terrain, prepared);
+    }
+
+    pub fn set_query_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
+        let prepared = PreparedHeightfield::new(&heightfield(&terrain))
+            .expect("validated query bounds are a valid heightfield");
+        self.install_terrain(id, terrain, prepared);
+    }
+
+    fn install_terrain(
+        &mut self,
+        id: BodyId,
+        terrain: crate::Terrain,
+        prepared: PreparedHeightfield,
+    ) {
         self.response = None;
         if let Some(ground) = self.ground.take() {
             self.engine.remove_body(ground.body);
             self.games.remove(&ground.body.to_bits());
         }
-        let prepared = prepared_heightfield(&terrain);
         let body = self
             .engine
             .add_prepared_heightfield(&prepared, Material::default(), None)

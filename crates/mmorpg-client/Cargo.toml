@@ -23,7 +23,6 @@ mmorpg-client-model.workspace = true
 wgpu = "=30.0.1"
 egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
 bytemuck = { version = "=1.25.2", features = ["derive"] }
-tobj = { version = "=4.0.5", default-features = false, features = ["use_f64"] }
 # Lighting and rendering (#529): sun/moon, sky, cascaded shadows, sky ambient light, fog and
 # point lights, measured against Bevy in its own repository.
 render-engine = { git = "https://github.com/moritzbrantner/render-engine.git", branch = "main" }
@@ -33,10 +32,18 @@ three-d-animation = { git = "https://github.com/moritzbrantner/3d-lab.git", bran
 three-d-projective = { git = "https://github.com/moritzbrantner/3d-lab.git", branch = "main" }
 # `Instant` that also works in a browser (#1291); std's own on native targets.
 web-time = "=1.1.0"
+# The frame renderer's per-draw map lookups (#1461): SipHash was half a millisecond of every frame in a browser.
+rustc-hash = "=2.1.3"
 
 # The desktop application: window, input, audio, network, settings, identity and the host it can
 # run. The browser spike (#1291) builds only the presentation and rendering modules (`lib.rs`).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Browser-based desktop sign-in for account worlds (ADR 0017).
+openidconnect = { version = "=4.1.0", default-features = false, features = ["reqwest", "timing-resistant-secret-traits"] }
+# The HTTP transport supported by openidconnect 4, using the platform's trusted roots.
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots"] }
+open = "=5.4.5"
+axum = { version = "=0.8.8", default-features = false, features = ["http1", "tokio", "query"] }
 getrandom = "=0.4.3"
 ring = "=0.17.14"
 tempfile = "=3.27.0"
@@ -49,6 +56,7 @@ game-audio = { git = "https://github.com/moritzbrantner/game-audio.git", branch 
 meshopt = "=0.7.0"
 game-server = { workspace = true, features = ["webrtc-transport"] }
 mmorpg-game-server = { path = "../mmorpg-game-server" }
+mmorpg-characters.workspace = true
 tokio.workspace = true
 url = "=2.5.8"
 wtransport = { version = "=0.7.2", default-features = false, features = ["ring"] }

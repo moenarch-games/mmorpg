@@ -98,13 +98,6 @@ fn effects(frame: &UnitFrame) -> Vec<&str> {
 
 #[test]
 fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
-    // The same frames without any event are the rest pose to compare against.
-    let mut idle = scene();
-    idle.presenter.push(&idle.snapshot, 0.);
-    frame(&mut idle, 0.);
-    idle.snapshot.tick += 1;
-    idle.presenter.push(&idle.snapshot, 1.);
-    let rest = body(&frame(&mut idle, 1.1), idle.wolf);
     let mut scene = scene();
     scene.presenter.push(&scene.snapshot, 0.);
     frame(&mut scene, 0.);
@@ -141,11 +134,6 @@ fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
     scene.snapshot.viewer.guard.protecting = true;
     scene.presenter.push(&scene.snapshot, 1.);
     let acting = frame(&mut scene, 1.1);
-    assert_ne!(
-        body(&acting, scene.wolf),
-        rest,
-        "the attacker swings its own model"
-    );
     let fx = effects(&acting);
     for suffix in ["-flash", "-plate", "-sweep-0", "-shield"] {
         assert!(
@@ -160,24 +148,24 @@ fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
 }
 
 #[test]
-fn a_witnessed_death_falls_while_a_corpse_seen_dead_lies_settled() {
+fn an_imported_unit_waits_for_its_kind_and_residents_wait_for_their_preset() {
     let mut scene = scene();
     scene.presenter.push(&scene.snapshot, 0.);
-    frame(&mut scene, 0.);
-    scene.snapshot.tick += 1;
-    scene.snapshot.entities.last_mut().unwrap().flags.dead = true;
-    scene.presenter.push(&scene.snapshot, 1.);
-    let falling = body(&frame(&mut scene, 1.), scene.wolf);
-    let fallen = body(&frame(&mut scene, 1.05), scene.wolf);
-    assert_ne!(falling, fallen, "the body is still falling");
-    for step in 0..20 {
-        frame(&mut scene, 1.1 + f64::from(step) * 0.05);
-    }
-    let settled = body(&frame(&mut scene, 3.), scene.wolf);
-    let mut fresh = self::scene();
-    fresh.snapshot.entities.last_mut().unwrap().flags.dead = true;
-    fresh.presenter.push(&fresh.snapshot, 0.);
-    assert_eq!(body(&frame(&mut fresh, 0.), fresh.wolf), settled);
+    let hidden = frame(&mut scene, 0.);
+    assert!(hidden.imported.is_empty());
+    assert!(body(&hidden, EntityRef::Player(1)).is_empty());
+    scene.presenter.model_ready(Kind::Ranger, []);
+    let player = frame(&mut scene, 0.1);
+    assert!(
+        player
+            .imported
+            .iter()
+            .any(|unit| unit.entity == EntityRef::Player(1))
+    );
+    assert!(body(&player, scene.wolf).is_empty());
+    scene.presenter.residents_ready();
+    let ready = frame(&mut scene, 0.2);
+    assert!(ready.imported.iter().any(|unit| unit.entity == scene.wolf));
 }
 
 #[test]
@@ -1184,6 +1172,8 @@ fn a_resident_getting_up_plays_the_wake_and_a_directing_line_points() {
     frame(&mut scene, 3.05);
     // Accepting a quest whose line names a place: the NPC points.
     let sheet = |entries| mmorpg_core::QuestSheet {
+        class: Default::default(),
+        level: Default::default(),
         completed: std::collections::BTreeSet::new(),
         entries,
         markers: Vec::new(),
@@ -1540,4 +1530,59 @@ fn bundle_roots_and_freezes_hold_their_loop_and_play_their_end_when_the_zone_lif
     );
     let thawed = frame(&mut scene, 3.1);
     assert_eq!(holds(&scene, &thawed), []);
+}
+
+#[test]
+fn standing_places_every_unit_as_the_frame_does_and_draws_nothing() {
+    // The browser page on WebGPU (#1450) asks only where units stand; the frame and the stance
+    // must agree on it, or its camera, markers and minimap would drift from the drawn figures.
+    let mut drawn = scene();
+    let mut standing = scene();
+    for seconds in [0., 0.5, 1.25] {
+        let frame = frame(&mut drawn, seconds);
+        let units: Vec<_> = standing
+            .snapshot
+            .entities
+            .iter()
+            .map(|record| SampledUnit {
+                record: record.clone(),
+                centre: standing.presenter.rendered(record.position),
+                yaw: 0.,
+            })
+            .collect();
+        let stood = standing.presenter.stand(&FrameInput {
+            snapshot: &standing.snapshot,
+            units: &units,
+            viewer: Viewer::default(),
+            seconds,
+            dt: 0.,
+            reduced_motion: false,
+            bar_yaw: 0.,
+        });
+        assert!(stood.draws.is_empty() && stood.imported.is_empty() && stood.effects.is_empty());
+        assert!(stood.platforms.is_empty());
+        assert_eq!(stood.units.len(), frame.units.len());
+        for (stood, drawn) in stood.units.iter().zip(&frame.units) {
+            assert_eq!(
+                (
+                    stood.entity,
+                    &stood.id,
+                    stood.feet,
+                    stood.centre_y,
+                    stood.yaw,
+                    stood.label
+                ),
+                (
+                    drawn.entity,
+                    &drawn.id,
+                    drawn.feet,
+                    drawn.centre_y,
+                    drawn.yaw,
+                    drawn.label
+                )
+            );
+            assert!(stood.body.is_empty());
+        }
+        assert_eq!(stood.kick, frame.kick);
+    }
 }

@@ -2,7 +2,10 @@
 //! into joint palettes on the CPU. Each figure draws its model's shared bind-pose meshes with its
 //! palette, which the renderer skins on the GPU (#595); picking poses a clicked body itself.
 //! Presentation only; the authoritative body box still comes from content.
-use crate::world::{DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture, SceneDraw};
+use crate::world::{
+    DrawKey, DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture, ResourceKey,
+    SceneDraw, keys::Part,
+};
 use mmorpg_presentation::units::{
     appearance::PlayerLook,
     chores::Chore,
@@ -381,8 +384,8 @@ impl Clips {
         family
             .decoded
             .get_or_init(|| {
-                let (document, buffers, _) = gltf::import_slice(packed_glb(family.file))
-                    .expect("a clip family is valid glTF");
+                let (document, buffers, _) =
+                    import_glb(&packed_glb(family.file)).expect("a clip family is valid glTF");
                 let mut clips = read_clips(&document, &buffers, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *self
@@ -651,7 +654,7 @@ fn chain_table() -> &'static [sway::Chain] {
 /// per-vertex palette influences. Every figure of the model shares it (#595).
 #[derive(Clone)]
 struct Bind {
-    key: String,
+    key: ResourceKey,
     mesh: Arc<Mesh>,
     influences: Arc<Influences>,
     /// The primitive's coarser levels (#1436), each uploaded as the vertices its indices use, in
@@ -661,12 +664,7 @@ struct Bind {
 }
 
 /// A primitive baked in a fixed pose: its resource key and mesh.
-type Baked = (String, Arc<Mesh>);
-
-/// A resource key unique to `mesh`'s allocation, which the renderer's `Weak` keeps from reuse.
-fn mesh_key(kind: &str, mesh: &Arc<Mesh>) -> String {
-    format!("{kind}:{:p}", Arc::as_ptr(mesh))
-}
+type Baked = (ResourceKey, Arc<Mesh>);
 
 impl Model {
     pub fn parse(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
@@ -686,7 +684,7 @@ impl Model {
         library: Option<&ClipLibrary>,
         textured: bool,
     ) -> Result<Self, gltf::Error> {
-        let (document, buffers, images) = gltf::import_slice(bytes)?;
+        let (document, buffers, images) = import_glb(bytes)?;
         // Each image uploads once however many materials sample it.
         let mut uploads = BTreeMap::new();
         let count = document.nodes().len();
@@ -854,7 +852,7 @@ impl Model {
                         nodes.entry(name.clone()).or_insert(index);
                     }
                 }
-                let (base, buffers, _) = gltf::import_slice(&library.base)?;
+                let (base, buffers, _) = import_glb(&library.base)?;
                 let loaded = read_clips(&base, &buffers, |node| {
                     let name = node.name().expect("shared animation targets a named joint");
                     *nodes
@@ -1113,7 +1111,7 @@ impl Model {
     /// the primitives of the `hidden` glTF nodes.
     pub fn draws_posed(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         posed: &Posed,
         tint: Option<[f32; 3]>,
@@ -1126,7 +1124,7 @@ impl Model {
     /// levels draws its `level`th (its coarsest past its last), any other its only one.
     pub fn draws_posed_at(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         posed: &Posed,
         tint: Option<[f32; 3]>,
@@ -1352,7 +1350,7 @@ impl Model {
             .ok()?;
             let mesh = Arc::new(mesh);
             return Some(Bind {
-                key: mesh_key("imported", &mesh),
+                key: ResourceKey::baked(),
                 mesh,
                 influences: Arc::new(Influences {
                     joints: p.influences.iter().map(|i| i.map(|(j, _)| j)).collect(),
@@ -1406,7 +1404,7 @@ impl Model {
         .ok()?;
         let mesh = Arc::new(mesh);
         Some(Bind {
-            key: mesh_key("imported", &mesh),
+            key: ResourceKey::baked(),
             mesh,
             influences: Arc::new(Influences {
                 joints: used
@@ -1432,7 +1430,7 @@ impl Model {
                 let bind = bind.as_ref()?;
                 Some(
                     DrawSkin {
-                        figure: Arc::from(""),
+                        figure: "".into(),
                         influences: Arc::clone(&bind.influences),
                         palette: Arc::clone(&palette),
                     }
@@ -1449,7 +1447,7 @@ impl Model {
                 .into_iter()
                 .map(|mesh| {
                     let mesh = Arc::new(mesh?);
-                    Some((mesh_key("imported-rest", &mesh), mesh))
+                    Some((ResourceKey::baked(), mesh))
                 })
                 .collect()
         })
@@ -1689,6 +1687,31 @@ impl Model {
         }
     }
 
+    /// A model of nothing: what stands for an entry whose files are not at hand (#1470) while
+    /// a look is tried, so the try runs to its end; it is never kept or drawn
+    /// (`crate::bundled::attempt`).
+    fn empty() -> Self {
+        Self {
+            rest: Vec::new(),
+            parents: Vec::new(),
+            order: Vec::new(),
+            primitives: Vec::new(),
+            slots: Vec::new(),
+            chains: OnceLock::new(),
+            binds: OnceLock::new(),
+            rests: OnceLock::new(),
+            clips: Arc::default(),
+            names: Vec::new(),
+            joints: Vec::new(),
+            floor: 0.,
+            height: 1.,
+            centre: [0.; 2],
+            head: None,
+            figure: false,
+            lift: 1.,
+        }
+    }
+
     /// The model of glTF node `node` alone: one armour plate of a multi-plate entry.
     fn piece(&self, node: &str) -> Self {
         Self {
@@ -1744,7 +1767,7 @@ impl Model {
     #[allow(clippy::too_many_arguments)]
     pub fn draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         root: Frame,
         height: f64,
         pose: &[Layer],
@@ -1761,7 +1784,7 @@ impl Model {
     /// in the character's model frame.
     fn draws_swung_placed(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         tint: Option<[f32; 3]>,
         swing: sway::Swing,
@@ -1778,7 +1801,7 @@ impl Model {
     /// or with an empty pose the rest geometry, baked once.
     pub fn draws_placed(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         pose: &[Layer],
         tint: Option<[f32; 3]>,
@@ -1799,7 +1822,7 @@ impl Model {
     /// `moved.1` from its rest in its parent's frame: a bow's drawn nock (#556).
     fn draws_moved(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         moved: Option<(usize, [f32; 3])>,
         tint: Option<[f32; 3]>,
@@ -1833,7 +1856,7 @@ impl Model {
     /// bind pose, without the primitives of the `hidden` glTF nodes.
     fn skinned_draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         palette: Arc<[M4]>,
         tint: Option<[f32; 3]>,
@@ -1845,15 +1868,13 @@ impl Model {
     /// [`Self::skinned_draws`] at level of detail `level` (#1436).
     fn skinned_draws_at(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         palette: Arc<[M4]>,
         tint: Option<[f32; 3]>,
         hidden: &[String],
         level: usize,
     ) -> Vec<SceneDraw> {
-        // The figure's key, shared by its draws (#1421).
-        let figure: Arc<str> = Arc::from(id);
         self.binds()
             .iter()
             .zip(&self.primitives)
@@ -1867,13 +1888,13 @@ impl Model {
                     .and_then(|level| bind.levels.get(level).or(bind.levels.last()))
                     .unwrap_or(bind);
                 Some(SceneDraw {
-                    id: format!("{id}-mesh-{index}"),
+                    id: id.part(Part::Mesh(index)),
                     resource_key: bind.key.clone(),
                     mesh: Arc::clone(&bind.mesh),
                     model: placement,
                     material: Self::material(p, tint),
                     skin: Some(DrawSkin {
-                        figure: Arc::clone(&figure),
+                        figure: id.clone(),
                         influences: Arc::clone(&bind.influences),
                         palette: Arc::clone(&palette),
                     }),
@@ -1885,7 +1906,7 @@ impl Model {
     /// Draws of the rest geometry under `placement`: static meshes, baked once.
     fn rest_draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         placement: three_d_animation::Mat4,
         tint: Option<[f32; 3]>,
     ) -> Vec<SceneDraw> {
@@ -1896,7 +1917,7 @@ impl Model {
             .filter_map(|(index, (rest, p))| {
                 let (key, mesh) = rest.as_ref()?;
                 Some(SceneDraw {
-                    id: format!("{id}-mesh-{index}"),
+                    id: id.part(Part::Mesh(index)),
                     resource_key: key.clone(),
                     mesh: Arc::clone(mesh),
                     model: placement,
@@ -1940,41 +1961,68 @@ mod monuments_bundle {
     include!(concat!(env!("OUT_DIR"), "/monuments_bundle.rs"));
 }
 
-type BuildingDraws = Vec<(&'static str, Vec<SceneDraw>)>;
-
-fn building_draws(
-    entries: &'static [(&'static str, &'static str)],
-    files: &[(&str, &[u8])],
-) -> BuildingDraws {
-    entries
+/// Imported walk-in parts have independent slots. A page asks only for visible parts and
+/// decodes at most its frame's allowance. A withheld part never fills its slot.
+pub(super) fn building_part(
+    bundle: &str,
+    key: &str,
+    remaining: &mut usize,
+) -> &'static [SceneDraw] {
+    type Slots = OnceLock<Vec<OnceLock<Vec<SceneDraw>>>>;
+    static INN: Slots = OnceLock::new();
+    static HOUSE: Slots = OnceLock::new();
+    static MONUMENTS: Slots = OnceLock::new();
+    static OUTPOST: Slots = OnceLock::new();
+    static FORT: Slots = OnceLock::new();
+    let (slots, entries, files) = match bundle {
+        "fort" => (&FORT, fort_bundle::ENTRIES, fort_bundle::files()),
+        "outpost" => (&OUTPOST, outpost_bundle::ENTRIES, outpost_bundle::files()),
+        "monuments.kit" => (
+            &MONUMENTS,
+            monuments_bundle::ENTRIES,
+            monuments_bundle::files(),
+        ),
+        "greyhaven.inn" => (&INN, inn_bundle::ENTRIES, inn_bundle::files()),
+        "greyhaven.marshal-house" => (
+            &HOUSE,
+            marshal_house_bundle::ENTRIES,
+            marshal_house_bundle::files(),
+        ),
+        _ => return &[],
+    };
+    let Some((index, &(key, path))) = entries
         .iter()
-        .map(|&(key, path)| {
-            let model = Model::parse(&bundle_glb(path, files), "")
-                .expect("a walk-in building entry is valid glTF");
-            let draws = model.draws_placed(key, three_d_animation::Mat4::IDENTITY, &[], None);
-            (key, draws)
-        })
-        .collect()
-}
-
-/// A walk-in building's entries (by its bundle, `mmorpg_presentation::buildings::Spec::bundle`)
-/// as `(key, draws in the entry frame)`, imported once. Static meshes never re-skin: callers
-/// only replace each draw's model matrix, so the GPU upload happens once.
-pub(super) fn building_draws_of(bundle: &str) -> &'static [(&'static str, Vec<SceneDraw>)] {
-    static INN: OnceLock<BuildingDraws> = OnceLock::new();
-    static MARSHAL_HOUSE: OnceLock<BuildingDraws> = OnceLock::new();
-    static MONUMENTS: OnceLock<BuildingDraws> = OnceLock::new();
-    match bundle {
-        "monuments.kit" => MONUMENTS
-            .get_or_init(|| building_draws(monuments_bundle::ENTRIES, monuments_bundle::files())),
-        "greyhaven.inn" => {
-            INN.get_or_init(|| building_draws(inn_bundle::ENTRIES, inn_bundle::files()))
-        }
-        "greyhaven.marshal-house" => MARSHAL_HOUSE.get_or_init(|| {
-            building_draws(marshal_house_bundle::ENTRIES, marshal_house_bundle::files())
-        }),
-        _ => &[],
+        .enumerate()
+        .find(|(_, (name, _))| *name == key)
+    else {
+        return &[];
+    };
+    let slot = &slots.get_or_init(|| entries.iter().map(|_| OnceLock::new()).collect())[index];
+    // A picking mesh follows its rendered kit. Occluders must never pull in a distant
+    // building's files just to prepare for a possible click.
+    let ready = if matches!(bundle, "fort" | "outpost") {
+        files.available(path)
+    } else {
+        files.ready(path)
+    };
+    if !ready {
+        return &[];
     }
+    if let Some(draws) = slot.get() {
+        return draws;
+    }
+    if *remaining == 0 {
+        return &[];
+    }
+    *remaining -= 1;
+    let Some(draws) = crate::bundled::whole(|| {
+        let model = Model::parse(&bundle_glb(path, files), "")
+            .expect("a walk-in building entry is valid glTF");
+        model.draws_placed(&key.into(), three_d_animation::Mat4::IDENTITY, &[], None)
+    }) else {
+        return &[];
+    };
+    slot.get_or_init(|| draws)
 }
 
 use crate::nature::{fort_bundle, outpost_bundle};
@@ -1982,32 +2030,16 @@ use crate::nature::{fort_bundle, outpost_bundle};
 /// The Outpost kit's draws (in the module frame) of `entry` (`<key>` or `<key>/<variant>`),
 /// every entry imported once, with their textures baked into vertex colours: what picking
 /// tests clicks against. The frame draws the modules textured through `crate::nature`.
-pub(super) fn outpost_draws(entry: &str) -> &'static [SceneDraw] {
-    if entry.starts_with("greyhaven.fort.") {
-        static FORT: OnceLock<BuildingDraws> = OnceLock::new();
-        return FORT
-            .get_or_init(|| building_draws(fort_bundle::ENTRIES, fort_bundle::files()))
-            .iter()
-            .find(|(key, _)| *key == entry)
-            .map_or(&[], |(_, draws)| draws.as_slice());
-    }
-    static DRAWS: OnceLock<Vec<(&'static str, Vec<SceneDraw>)>> = OnceLock::new();
-    DRAWS
-        .get_or_init(|| {
-            outpost_bundle::ENTRIES
-                .iter()
-                .map(|&(entry, path)| {
-                    let model = Model::parse(&bundle_glb(path, outpost_bundle::files()), "")
-                        .expect("an Outpost kit entry is valid glTF");
-                    let draws =
-                        model.draws_placed(entry, three_d_animation::Mat4::IDENTITY, &[], None);
-                    (entry, draws)
-                })
-                .collect()
-        })
-        .iter()
-        .find(|(key, _)| *key == entry)
-        .map_or(&[], |(_, draws)| draws.as_slice())
+pub(super) fn outpost_draws(entry: &str, remaining: &mut usize) -> &'static [SceneDraw] {
+    building_part(
+        if entry.starts_with("greyhaven.fort.") {
+            "fort"
+        } else {
+            "outpost"
+        },
+        entry,
+        remaining,
+    )
 }
 
 /// Embedded dog and rodent. The cat is a separately installed or received asset (#733).
@@ -2055,35 +2087,46 @@ fn wild_rest_clip(key: &str) -> Option<&'static str> {
 /// A skinned ambient model and its clip lengths by clip name.
 pub(super) type AmbientModel = (Model, BTreeMap<String, f32>);
 
-/// The skinned ambient animal of entry `key` with its clip lengths, each imported once.
+/// The skinned ambient animal of entry `key` with its clip lengths, imported once on its first
+/// use; None for an unknown entry, and while its files are not at hand (#1470), when the animal
+/// is not drawn.
 pub(super) fn ambient_model(key: &str) -> Option<&'static AmbientModel> {
-    static MODELS: OnceLock<Vec<(&'static str, AmbientModel)>> = OnceLock::new();
-    MODELS
-        .get_or_init(|| {
-            let ambient = ambient_bundle::ENTRIES
-                .iter()
-                .map(|entry| (entry, ambient_bundle::files()));
-            let farm = farm_bundle::ENTRIES
-                .iter()
-                .map(|entry| (entry, farm_bundle::files()));
-            let wild = wild_bundle::ENTRIES
-                .iter()
-                .map(|entry| (entry, wild_bundle::files()));
-            ambient
-                .chain(farm)
-                .chain(wild)
-                .map(|(&(key, path), files)| {
-                    let rest = wild_rest_clip(key).unwrap_or("Idle");
-                    let model = Model::parse_textured(&bundle_glb(path, files), rest)
-                        .expect("an ambient animal is valid glTF");
-                    let clips = model.clip_durations().collect();
-                    (key, (model, clips))
-                })
-                .collect()
-        })
+    static MODELS: OnceLock<Mutex<HashMap<&'static str, &'static AmbientModel>>> = OnceLock::new();
+    let models = MODELS.get_or_init(Mutex::default);
+    if let Some(model) = models
+        .lock()
+        .expect("the animal cache is not poisoned")
+        .get(key)
+    {
+        return Some(model);
+    }
+    let ambient = ambient_bundle::ENTRIES
         .iter()
-        .find(|(entry, _)| *entry == key)
-        .map(|(_, model)| model)
+        .map(|entry| (entry, ambient_bundle::files()));
+    let farm = farm_bundle::ENTRIES
+        .iter()
+        .map(|entry| (entry, farm_bundle::files()));
+    let wild = wild_bundle::ENTRIES
+        .iter()
+        .map(|entry| (entry, wild_bundle::files()));
+    let (&(key, path), files) = ambient
+        .chain(farm)
+        .chain(wild)
+        .find(|((entry, _), _)| *entry == key)?;
+    if !files.ready(path) {
+        return None;
+    }
+    let rest = wild_rest_clip(key).unwrap_or("Idle");
+    let model = Model::parse_textured(&bundle_glb(path, files), rest)
+        .expect("an ambient animal is valid glTF");
+    let clips = model.clip_durations().collect();
+    Some(
+        models
+            .lock()
+            .expect("the animal cache is not poisoned")
+            .entry(key)
+            .or_insert_with(|| Box::leak(Box::new((model, clips)))),
+    )
 }
 
 /// Uses the same converter, glTF importer, clip sampler and draw path as embedded animals.
@@ -2103,7 +2146,7 @@ pub(super) fn shared_cat(
         .first()
         .ok_or("Missing cat entry")?
         .path;
-    let model = Model::parse_textured(&bundle_glb(entry, &files), "Idle")
+    let model = Model::parse_textured(&bundle_glb(entry, files.as_slice()), "Idle")
         .map_err(|e| format!("World detail import failed: {e}"))?;
     let clips = model.clip_durations().collect();
     Ok((model, clips))
@@ -2125,20 +2168,56 @@ fn resolve(base: &str, uri: &str) -> String {
     parts.join("/")
 }
 
-/// A KTX2 image's base level as an RGBA8 PNG.
-fn ktx2_png(bytes: &[u8]) -> Vec<u8> {
-    let (width, height, levels) =
-        crate::ground::transcode_ktx2(bytes, Some(1)).expect("a bundle KTX2 image transcodes");
-    use image::ImageEncoder as _;
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new_with_quality(
-        &mut png,
-        image::codecs::png::CompressionType::Fast,
-        image::codecs::png::FilterType::NoFilter,
-    )
-    .write_image(&levels[0], width, height, image::ExtendedColorType::Rgba8)
-    .expect("an RGBA8 image encodes as PNG");
-    png
+type ImportedGltf = (
+    gltf::Document,
+    Vec<gltf::buffer::Data>,
+    Vec<gltf::image::Data>,
+);
+
+/// Imports regular glTF images through gltf and passes Basis textures to the
+/// same material readers as decoded RGBA8. WebGPU can decode the base level
+/// on its texture worker and supply it in the ground adapter's RGBA format.
+fn decode_glb_image(
+    image: gltf::Image<'_>,
+    buffers: &[gltf::buffer::Data],
+) -> gltf::Result<gltf::image::Data> {
+    let source = image.source();
+    let gltf::image::Source::View {
+        view,
+        mime_type: "image/ktx2",
+    } = source
+    else {
+        return gltf::image::Data::from_source(source, None, buffers);
+    };
+
+    let start = view.offset();
+    let bytes = &buffers[view.buffer().index()].0[start..start + view.length()];
+    let (width, height, levels) = if crate::ground::is_ktx2(bytes) {
+        crate::ground::transcode_ktx2(bytes, Some(1))
+    } else {
+        crate::ground::decoded_mips(bytes)
+    }
+    .ok_or(gltf::Error::UnsupportedImageEncoding)?;
+    Ok(gltf::image::Data {
+        pixels: levels
+            .into_iter()
+            .next()
+            .ok_or(gltf::Error::UnsupportedImageEncoding)?,
+        format: gltf::image::Format::R8G8B8A8,
+        width,
+        height,
+    })
+}
+
+pub(super) fn import_glb(bytes: &[u8]) -> gltf::Result<ImportedGltf> {
+    let gltf = gltf::Gltf::from_slice(bytes)?;
+    let document = gltf.document;
+    let buffers = gltf::import_buffers(&document, None, gltf.blob)?;
+    let images = document
+        .images()
+        .map(|image| decode_glb_image(image, &buffers))
+        .collect::<gltf::Result<_>>()?;
+    Ok((document, buffers, images))
 }
 
 /// Gives every accessor without a buffer view or sparse storage (all zeros, such as the Redbrand
@@ -2197,12 +2276,10 @@ fn zero_accessors(json: &mut serde_json::Value, append: &mut impl FnMut(&[u8]) -
 /// One GLB of an asset-tooling `gltf-resources-v1` entry or published download (#866): every
 /// external buffer and image becomes a view of a single binary chunk, so the ordinary GLB import
 /// reads it.
-pub(super) fn bundle_glb(entry: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+pub(super) fn bundle_glb<'a>(entry: &str, files: impl crate::bundled::Lookup<'a>) -> Vec<u8> {
     let file = |path: &str| {
         files
-            .iter()
-            .find(|(name, _)| *name == path)
-            .map(|(_, bytes)| *bytes)
+            .file(path)
             .unwrap_or_else(|| panic!("the bundle embeds {path}"))
     };
     let json: serde_json::Value =
@@ -2294,23 +2371,24 @@ fn glb<'a>(
         };
         external.push(index);
         let bytes = read_image(&uri);
-        // The `gltf` crate decodes PNG and JPEG only: a KTX2 (Basis Universal) image, such as the
-        // Outpost kit's (asset-tooling#511), is transcoded here and re-encoded as a PNG.
-        let png = crate::ground::is_ktx2(bytes).then(|| ktx2_png(bytes));
-        let bytes = png.as_deref().unwrap_or(bytes);
         let offset = append(bytes);
         views.push(
             serde_json::json!({"buffer": 0, "byteOffset": offset, "byteLength": bytes.len()}),
         );
         if let Some(image) = image.as_object_mut() {
             image.remove("uri");
-            if png.is_some() {
-                image.insert("mimeType".into(), "image/png".into());
+            if uri.ends_with(".ktx2") {
+                let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    "image/png"
+                } else {
+                    "image/ktx2"
+                };
+                image.insert("mimeType".into(), mime.into());
             }
         }
     }
     zero_accessors(&mut json, &mut append);
-    // KHR_texture_basisu's source becomes the texture's core source, now a PNG.
+    // Read the Basis image through the texture's core source.
     crate::ground::basisu_as_core(&mut json);
     let first = json["bufferViews"].as_array().map_or(0, Vec::len);
     for (view, index) in external.into_iter().enumerate() {
@@ -2373,7 +2451,6 @@ pub(super) struct Equipment {
 /// moves its item between: [`THROWABLE_BELT_SOCKET`] until the draw, [`THROWABLE_SOCKET`] from
 /// the draw to the release.
 pub(super) struct Throwables {
-    models: [Model; 3],
     hand: (&'static str, three_d_animation::Mat4),
     belt: Option<(&'static str, three_d_animation::Mat4)>,
 }
@@ -2590,10 +2667,6 @@ impl Equipment {
             .iter()
             .any(|sheath| matches!(sheath, Some((1, _))))
             .then(|| Throwables {
-                models: Throwable::ALL.map(|throwable| {
-                    Model::parse(&ranger_model(throwable_file(throwable)), "")
-                        .expect("a bundle item is valid glTF")
-                }),
                 hand: socket(descriptor, THROWABLE_SOCKET),
                 belt: socket_of(descriptor, THROWABLE_BELT_SOCKET),
             });
@@ -2644,7 +2717,7 @@ impl Equipment {
     /// placed by `placement`.
     pub fn throwable_draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         character: &Model,
         placement: three_d_animation::Mat4,
         posed: &Posed,
@@ -2671,7 +2744,17 @@ impl Equipment {
             .iter()
             .position(|&t| t == item)
             .expect("every throwable is listed");
-        throwables.models[index].draws_placed(&format!("{id}-{}", item.name()), held, &[], tint)
+        static MODELS: [OnceLock<Model>; Throwable::ALL.len()] =
+            [const { OnceLock::new() }; Throwable::ALL.len()];
+        let path = throwable_file(item);
+        if MODELS[index].get().is_none() && !ranger_bundle::files().ready(path) {
+            return Vec::new();
+        }
+        MODELS[index]
+            .get_or_init(|| {
+                Model::parse(&ranger_model(path), "").expect("a throwable is valid glTF")
+            })
+            .draws_placed(&id.part(item.into()), held, &[], tint)
     }
 
     /// The socket items of a loadout (asset-tooling #375, #379), as the shared presentation
@@ -2806,10 +2889,13 @@ impl Equipment {
     }
 
     /// The starter hair (#376: [`STARTER_HAIR`], Brown) on [`HAIR_SOCKET`]; native has no hair
-    /// picker.
-    pub fn hair() -> &'static Self {
+    /// picker. None while its piece's files are not at hand (#1470).
+    pub fn hair() -> Option<&'static Self> {
         static HAIR: OnceLock<Equipment> = OnceLock::new();
-        HAIR.get_or_init(|| {
+        if let Some(hair) = HAIR.get() {
+            return Some(hair);
+        }
+        let built = crate::bundled::whole(|| {
             let key = STARTER_HAIR.entry();
             let mut hair = residents::kit_hair(key).map_or_else(
                 || {
@@ -2819,10 +2905,10 @@ impl Equipment {
                         .iter()
                         .find(|(entry, _)| *entry == id)
                         .map(|&(_, path)| path)
-                        .filter(|&path| {
-                            ranger_bundle::files().iter().any(|(file, _)| *file == path)
-                        });
-                    legacy.map_or_else(|| Self::of(&[]), |path| Self::of(&[(path, HAIR_SOCKET)]))
+                        .filter(|&path| ranger_bundle::files().contains(path));
+                    legacy
+                        .filter(|path| ranger_bundle::files().ready(path))
+                        .map_or_else(|| Self::of(&[]), |path| Self::of(&[(path, HAIR_SOCKET)]))
                 },
                 Self::on_head_hair,
             );
@@ -2845,7 +2931,8 @@ impl Equipment {
                 model.tint(&materials, tint);
             }
             hair
-        })
+        })?;
+        Some(HAIR.get_or_init(|| built))
     }
 
     /// A player's chosen hair (#1371, #1373) on its body's [`HAIR_SOCKET`], in its colour, from
@@ -2858,12 +2945,19 @@ impl Equipment {
         static HAIRS: OnceLock<Mutex<Hairs>> = OnceLock::new();
         let (entry, fit) = look.hair_piece()?;
         let figure = look.figure;
-        *HAIRS
-            .get_or_init(Mutex::default)
+        let key = (figure, entry, look.tint());
+        let hairs = HAIRS.get_or_init(Mutex::default);
+        if let Some(hair) = hairs
             .lock()
             .expect("the hair cache is not poisoned")
-            .entry((figure, entry, look.tint()))
-            .or_insert_with(|| {
+            .get(&key)
+        {
+            return *hair;
+        }
+        // Kept only when every file it needed was at hand (#1470): a piece still to come is
+        // tried again, not remembered as missing.
+        let hair = crate::bundled::whole(|| {
+            (|| {
                 let (mut model, sockets, materials) = match fit.kit {
                     HairKit::HairKit => (
                         residents::kit_hair(entry)?,
@@ -2874,6 +2968,9 @@ impl Equipment {
                     ),
                     HairKit::Body => {
                         let path = garments::body_hair(figure, entry)?;
+                        if !garments::body_files(figure).ready(path) {
+                            return None;
+                        }
                         let model =
                             Model::parse(&bundle_glb(path, garments::body_files(figure)), "")
                                 .ok()?;
@@ -2907,8 +3004,14 @@ impl Equipment {
                     model.tint(&materials, colour);
                 }
                 let (joint, matrix) = socket_of(&sockets, HAIR_SOCKET)?;
-                Some(&*Box::leak(Box::new(Self::single(model, joint, matrix))))
-            })
+                Some(Self::single(model, joint, matrix))
+            })()
+        })?;
+        *hairs
+            .lock()
+            .expect("the hair cache is not poisoned")
+            .entry(key)
+            .or_insert_with(|| hair.map(|hair| &*Box::leak(Box::new(hair))))
     }
 
     /// A player's beard (#1373): the hair kit piece of its facial hair on the body's
@@ -2920,12 +3023,18 @@ impl Equipment {
         static BEARDS: OnceLock<Mutex<Beards>> = OnceLock::new();
         let entry = look.beard_entry()?;
         let figure = look.figure;
-        *BEARDS
-            .get_or_init(Mutex::default)
+        let key = (entry, look.facial_tint(), look.detail.age);
+        let beards = BEARDS.get_or_init(Mutex::default);
+        if let Some(beard) = beards
             .lock()
             .expect("the beard cache is not poisoned")
-            .entry((entry, look.facial_tint(), look.detail.age))
-            .or_insert_with(|| {
+            .get(&key)
+        {
+            return *beard;
+        }
+        // Kept only when its files were at hand (#1470), as the hair is.
+        let beard = crate::bundled::whole(|| {
+            (|| {
                 let mut model = residents::kit_beard(entry)?;
                 // The beard follows the face's age (#1372: `ages.followers`).
                 model.morph(
@@ -2944,8 +3053,14 @@ impl Equipment {
                 }
                 let at = option["socket"].as_str().unwrap_or(HEADWEAR_SOCKET);
                 let (joint, matrix) = socket_of(garments::sockets(figure)?, at)?;
-                Some(&*Box::leak(Box::new(Self::single(model, joint, matrix))))
-            })
+                Some(Self::single(model, joint, matrix))
+            })()
+        })?;
+        *beards
+            .lock()
+            .expect("the beard cache is not poisoned")
+            .entry(key)
+            .or_insert_with(|| beard.map(|beard| &*Box::leak(Box::new(beard))))
     }
 
     /// `model` alone on `joint` at `matrix`.
@@ -3124,7 +3239,7 @@ impl Plates {
     /// Draws of the plates whose socket `keep` accepts, on a character posed at `placement`.
     pub fn draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         character: &Model,
         placement: three_d_animation::Mat4,
         posed: &Posed,
@@ -3141,7 +3256,7 @@ impl Plates {
             };
             let mut held = three_d_animation::Mat4::IDENTITY;
             held.elements = mul(&mul(&placement.elements, &at.elements), &matrix.elements);
-            draws.extend(model.draws_placed(&format!("{id}-plate-{index}"), held, &[], tint));
+            draws.extend(model.draws_placed(&id.part(Part::Plate(index)), held, &[], tint));
         }
         draws
     }
@@ -3168,8 +3283,9 @@ pub(super) struct ClassOutfit {
     pub base_hood: bool,
 }
 
-/// The starter outfit of `outfit`'s class, imported once per process on first use.
-pub(super) fn class_outfit(outfit: Outfit) -> &'static ClassOutfit {
+/// The starter outfit of `outfit`'s class, imported once per process on first use; None while
+/// its outfit variant's files are not at hand (#1470).
+pub(super) fn class_outfit(outfit: Outfit) -> Option<&'static ClassOutfit> {
     static OUTFITS: OnceLock<Vec<OnceLock<ClassOutfit>>> = OnceLock::new();
     let slots = OUTFITS.get_or_init(|| {
         ranger_bundle::OUTFITS
@@ -3181,7 +3297,15 @@ pub(super) fn class_outfit(outfit: Outfit) -> &'static ClassOutfit {
         .iter()
         .position(|(preset, _, _)| *preset == outfit.preset())
         .expect("every class preset is embedded");
-    slots[index].get_or_init(|| {
+    if let Some(worn) = slots[index].get() {
+        return Some(worn);
+    }
+    if !(ranger_bundle::files().ready(ranger_bundle::OUTFITS[index].1)
+        & ranger_bundle::files().ready(ranger_bundle::OUTFITS[index].2))
+    {
+        return None;
+    }
+    Some(slots[index].get_or_init(|| {
         let (preset_id, path, armor) = ranger_bundle::OUTFITS[index];
         let preset = appearance()["presets"]
             .as_array()
@@ -3233,25 +3357,38 @@ pub(super) fn class_outfit(outfit: Outfit) -> &'static ClassOutfit {
             hood,
             hair: preset["hair"].is_string(),
         }
-    })
+    }))
+}
+
+/// [`class_outfit`] in a build that holds its files, as a test's does.
+#[cfg(test)]
+fn held_outfit(outfit: Outfit) -> &'static ClassOutfit {
+    class_outfit(outfit).expect("the build holds its files")
 }
 
 /// The plates equipped drops wear (`imported::DROP_ARMOR_OUTFIT`), imported once.
-pub(super) fn drop_plates() -> &'static Plates {
+pub(super) fn drop_plates() -> Option<&'static Plates> {
     static PLATES: OnceLock<Plates> = OnceLock::new();
-    PLATES.get_or_init(|| {
-        Plates::of(
-            ranger_bundle::DROP_ARMOR,
-            &outfit_entry(DROP_ARMOR_OUTFIT)["armor"]["pieces"],
-        )
-    })
+    if let Some(plates) = PLATES.get() {
+        return Some(plates);
+    }
+    ranger_bundle::files()
+        .ready(ranger_bundle::DROP_ARMOR)
+        .then(|| {
+            PLATES.get_or_init(|| {
+                Plates::of(
+                    ranger_bundle::DROP_ARMOR,
+                    &outfit_entry(DROP_ARMOR_OUTFIT)["armor"]["pieces"],
+                )
+            })
+        })
 }
 
 impl Equipment {
     /// Draws of the items held by a character posed at `placement` in `posed`.
     pub fn draws(
         &self,
-        id: &str,
+        id: &DrawKey,
         character: &Model,
         placement: three_d_animation::Mat4,
         posed: &Posed,
@@ -3275,7 +3412,7 @@ impl Equipment {
     #[allow(clippy::too_many_arguments)]
     pub fn draws_swung(
         &self,
-        id: &str,
+        id: &DrawKey,
         character: &Model,
         placement: three_d_animation::Mat4,
         posed: &Posed,
@@ -3301,7 +3438,7 @@ impl Equipment {
             let placed = |socket: &M4| {
                 let mut held = three_d_animation::Mat4::IDENTITY;
                 held.elements = mul(&placement.elements, socket);
-                model.draws_placed(&format!("{id}-item-{index}"), held, &[], tint)
+                model.draws_placed(&id.part(Part::Item(index)), held, &[], tint)
             };
             if let Some(crossbow) = self.crossbow.as_ref().filter(|c| c.index == index) {
                 // Through the reload's hand-off it rides the left hand where it was (#607).
@@ -3385,7 +3522,7 @@ impl Equipment {
                 let mut held = three_d_animation::Mat4::IDENTITY;
                 held.elements = mul(&placement.elements, &socket);
                 let moved = bow.nock.map(|nock| (nock, BOW_DRAW_AXIS.map(|a| a * draw)));
-                draws.extend(model.draws_moved(&format!("{id}-item-{index}"), held, moved, tint));
+                draws.extend(model.draws_moved(&id.part(Part::Item(index)), held, moved, tint));
                 continue;
             }
             if let Some(turn) = turn.filter(|_| self.hanging.get(index) == Some(&true)) {
@@ -3398,7 +3535,7 @@ impl Equipment {
             held.elements = mul(&placement.elements, &socket);
             // A chain's hair or beard swings on its own skin; anything else rests as baked.
             draws.extend(model.draws_swung_placed(
-                &format!("{id}-item-{index}"),
+                &id.part(Part::Item(index)),
                 held,
                 tint,
                 swing,
@@ -3411,9 +3548,7 @@ impl Equipment {
 
 fn ranger_file(path: &str) -> &'static [u8] {
     ranger_bundle::files()
-        .iter()
-        .find(|(name, _)| *name == path)
-        .map(|(_, bytes)| *bytes)
+        .get(path)
         .expect("the Ranger file is embedded")
 }
 
@@ -3447,7 +3582,120 @@ fn source(kind: Kind) -> std::borrow::Cow<'static, [u8]> {
     bundle_glb(path, wild_bundle::files()).into()
 }
 
-/// The parsed model of `kind`, imported once per process on first use.
+/// The animation library and descriptors used by a figure's body and outfits.
+pub(super) fn figure_ready(figure: Figure) -> bool {
+    #[cfg(mmorpg_provided_bundles)]
+    thread_local! { static READY: std::cell::Cell<[bool; 2]> = const { std::cell::Cell::new([false; 2]) }; }
+    #[cfg(mmorpg_provided_bundles)]
+    if READY.get()[figure as usize] {
+        return true;
+    }
+    let ready = match figure {
+        Figure::Male => ranger_bundle::files().base_ready(),
+        Figure::Female => ranger_female_bundle::files().base_ready(),
+    };
+    #[cfg(mmorpg_provided_bundles)]
+    if ready {
+        let mut known = READY.get();
+        known[figure as usize] = true;
+        READY.set(known);
+    }
+    ready
+}
+
+/// Request the worn attachments before decoding or caching their loadout.
+pub(super) fn attachments_ready(
+    loadout: Option<Loadout>,
+    hat: Option<Hat>,
+    chore: Option<Chore>,
+) -> bool {
+    // Most frames revisit the same small set of worn combinations. A page keeps every
+    // handed-over file, so a ready combination never needs another bundle search.
+    #[cfg(mmorpg_provided_bundles)]
+    thread_local! {
+        static READY: std::cell::RefCell<std::collections::HashSet<(Option<u8>, Option<u8>, Option<&'static str>)>> =
+            std::cell::RefCell::default();
+    }
+    #[cfg(mmorpg_provided_bundles)]
+    let key = (
+        loadout.map(|loadout| loadout as u8),
+        hat.map(|hat| hat as u8),
+        chore.map(|chore| chore.item),
+    );
+    #[cfg(mmorpg_provided_bundles)]
+    if READY.with_borrow(|known| known.contains(&key)) {
+        return true;
+    }
+    let files = ranger_bundle::files();
+    let mut ready = true;
+    for at in loadout
+        .into_iter()
+        .flat_map(Loadout::attachments)
+        .chain(hat.into_iter().flat_map(Hat::attachments))
+    {
+        ready &= files.ready(equipment_path(at.item));
+    }
+    if let Some(chore) = chore
+        && let Some((_, path)) = ranger_bundle::ENTRIES
+            .iter()
+            .find(|(key, _)| key.strip_suffix("/default") == Some(chore.item))
+    {
+        ready &= files.ready(path);
+    }
+    #[cfg(mmorpg_provided_bundles)]
+    if ready {
+        READY.with_borrow_mut(|known| known.insert(key));
+    }
+    ready
+}
+
+/// The published durations drive the presenter's humanoid playback before a particular body is decoded.
+pub(super) fn ranger_durations() -> Option<impl Iterator<Item = (String, f32)>> {
+    (!ranger_bundle::CLIP_FAMILIES.is_empty()).then(|| {
+        ranger_bundle::CLIP_FAMILIES
+            .iter()
+            .flat_map(|(_, _, clips)| {
+                clips
+                    .iter()
+                    .map(|(name, duration)| ((*name).to_owned(), *duration))
+            })
+    })
+}
+
+pub(super) fn ranger_model_ready() -> bool {
+    #[cfg(mmorpg_provided_bundles)]
+    thread_local! { static READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    #[cfg(mmorpg_provided_bundles)]
+    if READY.get() {
+        return true;
+    }
+    let ready = figure_ready(Figure::Male) & ranger_bundle::files().ready(ranger_bundle::CHARACTER);
+    #[cfg(mmorpg_provided_bundles)]
+    READY.set(ready);
+    ready
+}
+
+/// Whether [`asset`] can decode `kind` now (#1470): the figures' base for the Ranger, the
+/// beast's own entry otherwise. Its units stay hidden while the files load.
+pub(super) fn asset_ready(kind: Kind) -> bool {
+    match kind.wild_key() {
+        None if ranger_durations().is_some() => {
+            let files = ranger_bundle::files();
+            files.ready(ranger_bundle::MOTIONS)
+                & files.ready(ranger_bundle::SOCKETS)
+                & files.ready(ranger_bundle::APPEARANCE)
+                & ranger_female_bundle::files().ready(ranger_female_bundle::APPEARANCE)
+        }
+        None => ranger_model_ready(),
+        Some(key) => wild_bundle::ENTRIES
+            .iter()
+            .find(|(entry, _)| *entry == key)
+            .is_some_and(|(_, path)| wild_bundle::files().ready(path)),
+    }
+}
+
+/// The parsed model of `kind`, imported once per process on first use, which is after
+/// [`asset_ready`] said it can be.
 pub(super) fn asset(kind: Kind) -> &'static Asset {
     static ASSETS: OnceLock<Vec<OnceLock<Asset>>> = OnceLock::new();
     let slots = ASSETS.get_or_init(|| Kind::VARIANTS.iter().map(|_| OnceLock::new()).collect());
@@ -3510,7 +3758,7 @@ mod rolling_ranger_tests {
         use mmorpg_presentation::units::imported::ARMOR_SOCKETS;
         for &class in mmorpg_core::PlayerClass::VARIANTS {
             let outfit = Outfit::new(class, None);
-            let worn = class_outfit(outfit);
+            let worn = held_outfit(outfit);
             assert!(!worn.plates.items.is_empty(), "{class:?} wears its armour");
             assert!(worn.model.clips.contains_key(Kind::Ranger.clips().idle));
             assert!(
@@ -3525,7 +3773,7 @@ mod rolling_ranger_tests {
         let hooded: Vec<_> = mmorpg_core::PlayerClass::VARIANTS
             .iter()
             .copied()
-            .filter(|&class| !class_outfit(Outfit::new(class, None)).hood.is_empty())
+            .filter(|&class| !held_outfit(Outfit::new(class, None)).hood.is_empty())
             .collect();
         assert_eq!(
             hooded,
@@ -3535,7 +3783,7 @@ mod rolling_ranger_tests {
                 mmorpg_core::PlayerClass::Rogue,
             ]
         );
-        let drops = drop_plates();
+        let drops = drop_plates().expect("the build holds its files");
         for (_, sockets) in ARMOR_SOCKETS {
             for socket in sockets {
                 assert!(
@@ -3603,7 +3851,7 @@ mod rolling_ranger_tests {
 
     #[test]
     fn the_spring_rests_on_the_clip_keyed_pose_weighted_by_blend_and_else_on_bind() {
-        let outfit = class_outfit(Outfit::new(mmorpg_core::PlayerClass::Cleric, None));
+        let outfit = held_outfit(Outfit::new(mmorpg_core::PlayerClass::Cleric, None));
         let model = &outfit.model;
         let skirt = model
             .node("skirt_f_01")
@@ -3668,7 +3916,7 @@ mod rolling_ranger_tests {
     #[test]
     fn traversal_clips_turn_the_cloth_chains_by_their_secondary_pose() {
         // The Cleric's robe has the skirt and cape chains (asset-tooling #391).
-        let outfit = class_outfit(Outfit::new(mmorpg_core::PlayerClass::Cleric, None));
+        let outfit = held_outfit(Outfit::new(mmorpg_core::PlayerClass::Cleric, None));
         let model = &outfit.model;
         let Some(skirt) = model.node("skirt_f_01") else {
             panic!("the class outfit has no skirt chain");
@@ -3708,7 +3956,7 @@ mod rolling_ranger_tests {
         };
         let origin = |shot: Option<BowShot>| {
             let draws = equipment.draws_swung(
-                "archer",
+                &"archer".into(),
                 character,
                 three_d_animation::Mat4::IDENTITY,
                 &character.frame_pose(&pose, sway::Swing::default()),
@@ -3772,7 +4020,7 @@ mod rolling_ranger_tests {
         let pose = [Layer::single("Idle_Loop", 0.)];
         let right = |carry: Carry| {
             let draws = equipment.draws_swung(
-                "rogue",
+                &"rogue".into(),
                 character,
                 three_d_animation::Mat4::IDENTITY,
                 &character.frame_pose(&pose, sway::Swing::default()),
@@ -3811,7 +4059,7 @@ mod rolling_ranger_tests {
         // The bundle's flask hangs on the belt, then rides in the hand (#611).
         let flask = |carry: Carry| {
             let draws = equipment.throwable_draws(
-                "rogue",
+                &"rogue".into(),
                 character,
                 three_d_animation::Mat4::IDENTITY,
                 &character.frame_pose(&pose, sway::Swing::default()),
@@ -3841,7 +4089,7 @@ mod rolling_ranger_tests {
         assert!(
             equipment
                 .throwable_draws(
-                    "rogue",
+                    &"rogue".into(),
                     character,
                     three_d_animation::Mat4::IDENTITY,
                     &character.frame_pose(&pose, sway::Swing::default()),
@@ -3950,8 +4198,13 @@ mod rolling_ranger_tests {
     #[test]
     fn every_placed_kit_entry_loads_from_the_live_bundles() {
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
+        let mut budget = usize::MAX;
         for part in mmorpg_presentation::outpost_kit::parts(&scenery) {
-            assert!(!outpost_draws(part.entry).is_empty(), "{}", part.entry);
+            assert!(
+                !outpost_draws(part.entry, &mut budget).is_empty(),
+                "{}",
+                part.entry
+            );
             // The frame draws it textured (#753).
             assert!(
                 crate::nature::kit_entry(part.entry).is_some(),
@@ -3969,7 +4222,7 @@ mod rolling_ranger_tests {
         let idle = Kind::Ranger.clips().idle;
         let draws = |unit: usize, time: f32| {
             model.draws(
-                &format!("observed-{unit}"),
+                &format!("observed-{unit}").into(),
                 Frame {
                     p: [0.0; 3],
                     q: [0.0, 0.0, 0.0, 1.0],
@@ -3994,7 +4247,8 @@ mod rolling_ranger_tests {
             assert_eq!(a.palette.len(), model.slots.len());
         }
         // Items at rest are static meshes, baked once.
-        let rest = || model.draws_placed("rest", three_d_animation::Mat4::IDENTITY, &[], None);
+        let rest =
+            || model.draws_placed(&"rest".into(), three_d_animation::Mat4::IDENTITY, &[], None);
         let (once, again) = (rest(), rest());
         assert!(once.iter().all(|draw| draw.skin.is_none()));
         assert!(
@@ -4241,7 +4495,7 @@ mod fit {
     /// frame stands decimetres off. Through rest, idle and walk none clears it by over 3 cm.
     #[test]
     fn the_wardens_plates_sit_on_the_body() {
-        let worn = class_outfit(Outfit::new(mmorpg_core::PlayerClass::Warden, None));
+        let worn = held_outfit(Outfit::new(mmorpg_core::PlayerClass::Warden, None));
         let clips = Kind::Ranger.clips();
         for pose in [
             vec![],

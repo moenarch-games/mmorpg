@@ -7,6 +7,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod account_characters;
 #[cfg(not(target_arch = "wasm32"))]
+mod account_signin;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod audio;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod autopilot;
@@ -43,11 +45,9 @@ pub mod session;
 pub mod settings;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod shared_assets;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod stage;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ui;
-pub mod unit_models;
 pub mod world;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod world_controls;

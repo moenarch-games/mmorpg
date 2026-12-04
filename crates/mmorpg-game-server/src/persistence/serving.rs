@@ -13,6 +13,7 @@ use super::{
         PersistenceWorker, Startup,
     },
     postgres::JournalLimits,
+    turns::PlayerTurns,
     zone_lifecycle::ZoneLifecycle,
 };
 use crate::handoff::HandoffStore;
@@ -27,7 +28,7 @@ use game_server::{
 };
 use mmorpg_characters::{CharacterLease, StoreError};
 use mmorpg_control_plane::postgres::{PostgresHandoffs, PostgresInstances, PostgresParties};
-use mmorpg_core::{CharacterId, CharacterRecord, ZoneId, long_ticks_from_ms};
+use mmorpg_core::{CharacterId, ZoneId, long_ticks_from_ms};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -61,6 +62,37 @@ where
         Err(env::VarError::NotPresent) => Ok(default),
         Err(cause) => Err(cause.into()),
     }
+}
+/// How durable commits pace the simulation (#1449, game-server ADR 0016/0017):
+/// `MMORPG_MAX_UNCOMMITTED_MS` bounds how far a zone runs ahead of its last durable commit
+/// (default one second, at most [`crate::outbox::MAX_UNCOMMITTED`]; 0 commits every tick
+/// before the next), and `MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES` limits a committed
+/// checkpoint's canonical snapshot (default 8 MiB).
+fn commit_pacing() -> Result<(Duration, usize)> {
+    let window = number(
+        "MMORPG_MAX_UNCOMMITTED_MS",
+        u64::try_from(game_server::DEFAULT_MAX_UNCOMMITTED.as_millis())?,
+    )?;
+    let window = Duration::from_millis(window);
+    if window > crate::outbox::MAX_UNCOMMITTED {
+        return Err(format!(
+            "MMORPG_MAX_UNCOMMITTED_MS must be at most {}",
+            crate::outbox::MAX_UNCOMMITTED.as_millis()
+        )
+        .into());
+    }
+    let snapshot_bytes = number(
+        "MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES",
+        game_server::DEFAULT_MAX_CHECKPOINT_SNAPSHOT_BYTES,
+    )?;
+    if snapshot_bytes == 0 || snapshot_bytes > game_server::MAX_CANONICAL_SNAPSHOT_PAYLOAD_BYTES {
+        return Err(format!(
+            "MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES must be between 1 and {}",
+            game_server::MAX_CANONICAL_SNAPSHOT_PAYLOAD_BYTES
+        )
+        .into());
+    }
+    Ok((window, snapshot_bytes))
 }
 fn millis(name: &str, default: u64) -> Result<Duration> {
     let value = number(name, default)?;
@@ -323,7 +355,12 @@ type Handoffs = HandoffHost<DurableCharacters>;
 struct Characters {
     host: LiveMatchHost<ZoneGameServerAdapter>,
     stores: Arc<Stores>,
-    serial: Arc<BTreeMap<MatchId, Mutex<()>>>,
+    /// One claim or logout at a time per player and zone, durability wait included
+    /// (#1449). Different players' requests run at once: the runtime lock orders their
+    /// inputs, the zone's storage worker its leases (claims queued together share one
+    /// commit), and the handoff characters' lock arrivals. Many joins and logouts thus
+    /// wait for the same group commit.
+    turns: Arc<BTreeMap<MatchId, PlayerTurns>>,
     runtime: tokio::runtime::Handle,
     timeout: Duration,
     /// Cross-zone handoff (#1139), with the characters it shares with claims.
@@ -335,16 +372,13 @@ impl Characters {
         id: &MatchId,
         player: u32,
     ) -> std::result::Result<Option<crate::character_admission::StoredCharacter>, String> {
-        Ok(self
-            .host
+        self.host
             .inspect(id, |runtime| {
-                runtime.simulation().capture_stored_characters()
+                runtime.simulation().capture_stored_character(player)
             })
             .await
             .map_err(message)?
-            .map_err(message)?
-            .into_iter()
-            .find(|stored| stored.player == player))
+            .map_err(message)
     }
     async fn wait(
         &self,
@@ -459,8 +493,8 @@ impl Characters {
                 }
                 record
             } else {
-                let content = mmorpg_core::content_for_zone(zone);
-                CharacterRecord::fresh(zone, content, class, character.clone()).map_err(message)?
+                crate::fresh_characters::fresh_record(zone, class, character.clone())
+                    .map_err(message)?
             };
             for key in claimed.receipts {
                 let input = ZoneGameServerAdapter::reward_receipt_input(key).map_err(message)?;
@@ -519,12 +553,11 @@ impl MatchControlService for Characters {
             if let Some((handoffs, _)) = &self.handoffs {
                 handoffs.track_session(id, context);
             }
-            let _serial = self
-                .serial
+            let _turn = self
+                .turns
                 .get(id)
                 .ok_or("unknown zone")?
-                .lock()
-                .map_err(message)?;
+                .take(context.player_id)?;
             match payload {
                 [1, 1, claim @ ..] => self.claim(id, context, claim),
                 [1, 2] => self.runtime.block_on(self.log_out(id, context)),
@@ -858,6 +891,7 @@ async fn serve_durable(
     let limits = journal_limits()?;
     let database_timeout = millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?;
     let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", 25000)?;
+    let (uncommitted_window, checkpoint_snapshot_bytes) = commit_pacing()?;
     // Account rosters live beside the characters (#1354). The guard drops their blocking
     // PostgreSQL client off the runtime on every return.
     let accounts = OffRuntime::new(match accounts {
@@ -1033,7 +1067,9 @@ async fn serve_durable(
         stores.clone(),
         commit_timeout,
         usize::try_from(limits.max_batch_bytes)?,
-    )?;
+    )?
+    .with_max_uncommitted(uncommitted_window)
+    .with_max_checkpoint_snapshot_bytes(checkpoint_snapshot_bytes)?;
     let mut host = LiveMatchHost::with_persistence(matches, persistence)?;
     let lifecycle = match suspension {
         Some((policy, proposed_grace)) => {
@@ -1067,12 +1103,12 @@ async fn serve_durable(
         }
     };
     tokio::pin!(upkeep);
-    let serial = Arc::new(
+    let turns = Arc::new(
         stores
             .0
             .keys()
             .cloned()
-            .map(|id| (id, Mutex::new(())))
+            .map(|id| (id, PlayerTurns::default()))
             .collect(),
     );
 
@@ -1182,7 +1218,7 @@ async fn serve_durable(
     let controls = Characters {
         host: host.clone(),
         stores: Arc::clone(&stores),
-        serial,
+        turns,
         runtime: tokio::runtime::Handle::current(),
         timeout: commit_timeout,
         handoffs,

@@ -289,7 +289,9 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertEqual(self.errors, [], "Browser application raised an uncaught error")
 
     def open(self, query=""):
-        self.page.goto(self.url + query)
+        # The `medium` graphics preset on any renderer (#1383): SwiftShader would otherwise be suggested `low`, which
+        # draws no grass or ambient creatures.
+        self.page.goto(self.url + query + ("&" if "?" in query else "?") + "quality=medium")
         self.page.wait_for_function("window.__calls.draws > 0", timeout=self.remaining_ms(30_000))
         expect(self.page.locator("#character-stage-loader")).to_be_hidden(timeout=self.remaining_ms(STAGE_LOAD_MS))
         expect(self.page.get_by_role("slider", name="Character rotation")).to_be_visible()
@@ -553,6 +555,95 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertGreater(len(frames), 10)
         self.assertNotEqual(frames[0]["viewer"], frames[-1]["viewer"], "W still moves the character while profiling")
         self.assertTrue(all(frame["phases"]["render"] > 0 for frame in frames))
+
+    def test_training_keeps_q_local_and_the_placed_dummy_clickable(self):
+        self.open("?debug")
+        page = self.page
+        page.get_by_role("button", name="Create character", exact=True).click()
+        page.get_by_role("radio", name=re.compile("^Druid")).check()
+        for _ in range(2):
+            page.get_by_role("button", name="Continue", exact=True).click()
+        page.get_by_label("Name").fill("Training Druid")
+        page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
+        self.enter_world()
+        page.evaluate("""async () => {
+            const debug = window.__valeDebug, source = debug.worldSource();
+            const advance = source.advance.bind(source), pending = [];
+            source.advance = () => pending.splice(0);
+            const latest = () => debug.complete(source.latestProjection());
+            const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+            const step = () => { for (let i=0; i<2; i++) pending.push(...advance(1/30)); };
+            window.__trainingStep = step;
+            window.__trainingView = latest;
+            for (const [tx,tz] of [[-460,1250],[-460,330],[-365,245]]) {
+                for (let i=0; ; i++) {
+                    if (i===250) throw Error("The Druid failed to reach the training yard");
+                    const [x,,z] = latest().entities[0].position;
+                    const arrived = Math.hypot(tx-x,tz-z) < 33;
+                    const facing = Math.round(Math.atan2(tx-x,tz-z) * 65536/(2*Math.PI)) & 65535;
+                    source.sendCommand({kind:"move",facing,forward:arrived ? 0 : 1,strafe:0});
+                    step();
+                    await frame();
+                    if (arrived) break;
+                }
+            }
+            source.sendCommand({kind:"set-weapon-drawn",drawn:true});
+            source.sendCommand({kind:"select-target",target:{kind:"npc",id:6}});
+            step();
+        }""")
+        self.frames(4)
+        hud = page.get_by_role("complementary", name="Training")
+        expect(hud).to_be_visible()
+        expect(page.locator("[data-part=target-name]")).to_contain_text("Greyhaven Guard")
+        hud.get_by_role("checkbox", name="Show hitboxes and hurtboxes").check()
+        page.wait_for_function("window.__valeDebug.trainingGeometryDrawn()")
+        expect(page.locator(".training-geometry")).to_have_count(0)
+        page.locator("#world").focus()
+        page.keyboard.press("q")
+        for _ in range(24):
+            page.evaluate("window.__trainingStep()")
+            self.frames(2)
+            expect(hud).to_be_visible()
+
+        page.evaluate("window.__valeDebug.flyToPose([-3.10,1.9,2.0],[-6.0,2.11,2.0])")
+        self.frames(8)
+        canvas = page.locator("#world").bounding_box()
+        centre_x, centre_y = canvas["x"] + canvas["width"] / 2, canvas["y"] + canvas["height"] / 2
+        page.mouse.click(centre_x, centre_y)
+        self.frames(4)
+        page.evaluate("window.__trainingStep()")
+        self.frames(4)
+        self.assertEqual(self.click_world_target(), {"kind": "creature", "id": 906})
+
+        # The screenshot camera only changes the view. Aim Wrath with the real orbit control.
+        turn = page.evaluate("""() => {
+            window.__valeDebug.follow();
+            const {entities, viewer} = window.__trainingView();
+            const [x,,z] = entities[0].position;
+            const [tx,,tz] = entities.find(entity => entity.kind === "creature" && entity.entityId === viewer.target.id).position;
+            return Math.atan2(tx-x, tz-z) - window.__valeDebug.controls().heading;
+        }""")
+        dx = round(-math.remainder(turn, math.tau) / 0.006)  # Orbit radians per pixel.
+        if page.evaluate("document.pointerLockElement === document.querySelector('#world')"):
+            self.locked_look(dx)
+        else:
+            page.mouse.move(centre_x, centre_y)
+            page.mouse.down(button="right")
+            page.mouse.move(centre_x + dx, centre_y, steps=4)
+            page.mouse.up(button="right")
+        self.frames(3)
+        page.keyboard.press("1")
+        for _ in range(80):
+            page.evaluate("window.__trainingStep()")
+            self.frames(1)
+            if page.evaluate("window.__trainingView().viewer.training?.log.some(hit => hit.ability === 38 && hit.damage > 0)"):
+                break
+        else:
+            self.fail("Druid Wrath did not record private damage on the clicked dummy")
+        expect(hud).to_be_visible()
+        expect(hud.locator(".training-log")).to_contain_text("Wrath → Tall Practice Dummy")
+        expect(page.locator("#combat-feedback")).to_contain_text("You hit Tall Practice Dummy")
+        page.screenshot(path=str(ARTIFACTS / "druid-training-damage.png"))
 
     def test_world_click_specific_creature_drag_empty_ground_and_alternatives(self):
         self.click_world_setup()
@@ -862,7 +953,8 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertNotRegex(self.page.locator("body").text_content(), re.compile(r"saved (facing|position)", re.IGNORECASE),
                             "No text may claim world state is saved; the demo cannot persist it")
         self.open_appearance()
-        self.page.locator('[data-hat-style="ironcrest-helm"]').click()
+        self.page.get_by_role("tab", name="Hair & facial hair").click()
+        self.page.get_by_role("button", name="Iron helm").click()
         self.enter_world()
         expect(self.page.locator("#area-name")).to_have_text("Greyhaven Outpost")
         expect(self.page.locator("#objective")).to_contain_text("No active quests")
@@ -2002,6 +2094,42 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
         expect(self.page.locator("#character-roster").get_by_role("button", name=re.compile("Dorian Voss"))).to_be_visible()
         self.page.screenshot(path=str(ARTIFACTS / "character-creation-roster.png"))
+
+    def test_reloaded_characters_draw_every_saved_hairstyle(self):
+        """#1459: after a reload the stage shows Aelric first and the world's art starts loading. Saved Rangers selected
+        then, with every hairstyle on both bodies, must still load first and draw their saved look (or the body's
+        fallback hair) instead of queueing behind that art for minutes. The roster holds seven, so a reload per seven,
+        each opening on a woman whose figure has not loaded yet. The starvation shows under GL ANGLE
+        (MMORPG_SMOKE_BROWSER_ANGLE=gl or the chrome channel), whose texture uploads stall the page's thread; there a
+        reload can take minutes, so give it MMORPG_SMOKE_BROWSER_TEST_MINUTES=20."""
+        self.open("?debug")
+        styles = self.page.evaluate("() => [...document.querySelectorAll('[data-hair-style]')].map(b => [b.dataset.hairStyle, b.textContent.trim()])")
+        self.assertGreaterEqual(len(styles), 16)
+        looks = [(sex, style, label) for style, label in styles for sex in ("female", "male")]
+        for first in range(0, len(looks), 7):
+            # Women first, so each reload's first selection is a figure the page has not loaded.
+            chunk = sorted(looks[first:first + 7], key=lambda look: look[0] != "female")
+            characters = [{"id": f"local-{i + 1}", "classId": "ranger", "sex": sex,
+                           "name": ("Wren " if sex == "female" else "Bram ") + chr(65 + (first + i) // 26) + chr(97 + (first + i) % 26)}
+                          for i, (sex, _, _) in enumerate(chunk)]
+            self.page.evaluate("""([key, characters, styles]) => {
+              localStorage.setItem(key, JSON.stringify({ schemaVersion: 1, characters }));
+              characters.forEach(({ id }, i) => localStorage.setItem(`mmorpg.preview-character.v1.${id}`, JSON.stringify({ schemaVersion: 4,
+                characterId: id, appearance: { hat: "none", hair: styles[i], hairColor: "brown", face: {}, facialHair: "clean-shaven",
+                facialHairColor: "hair", detail: {} } })));
+            }""", [ROSTER_KEY, characters, [style for _, style, _ in chunk]])
+            self.open("?debug")
+            self.assertEqual(self.page.locator("#character-name").text_content(), "Aelric Stormward")
+            for character, (sex, style, label) in zip(characters, chunk):
+                self.page.locator("#character-roster").get_by_role("button", name=re.compile(rf"\b{character['name']}\b")).click()
+                expect(self.page.locator("#character-name")).to_have_text(character["name"])
+                expect(self.page.locator("#appearance-summary")).to_contain_text(label)
+                # The figure, worn items, body, garments and hair piece all load before the selection's world art.
+                self.page.wait_for_function("() => { const s = window.__valeDebug.selectionStage(); return s.model === 'ready' && !s.lookLoading; }",
+                                            timeout=self.remaining_ms(90_000))
+                self.frames()
+                if character is characters[0]:
+                    self.page.screenshot(path=str(ARTIFACTS / f"reloaded-hairstyle-{style}-{sex}.png"))
 
     def assert_selection_layout(self):
         selectors = [".selection-brand", "#preview-surface", ".turntable-controls", "#roster-panel", ".selection-actions"]

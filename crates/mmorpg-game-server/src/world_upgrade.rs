@@ -35,14 +35,15 @@ pub fn convert_boundary(
     let [ReplayRecord::Baseline { baseline }] = image.replay.records() else {
         return Err("its checkpoint is not a boundary baseline".to_owned());
     };
-    let payload = &baseline.snapshot.payload;
-    if payload.starts_with(b"MMOC") {
+    // An envelope that binds no character holds only the durable outbox of facts already
+    // committed (#1449); the world converts from its canonical snapshot.
+    let Some(payload) = ZoneGameServerAdapter::unbound_canonical(&baseline.snapshot.payload) else {
         return Err(
             "its checkpoint still binds characters; let every player leave before stopping \
              the world to upgrade"
                 .to_owned(),
         );
-    }
+    };
     let header = mmorpg_protocol::canonical_header(payload).map_err(|cause| cause.to_string())?;
     if header.protocol_id != identity.protocol_id
         || header.content_revision != identity.content_revision

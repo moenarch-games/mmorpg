@@ -102,7 +102,7 @@ impl ApplicationHandler for WindowDriver {
         self.app.window_event(active, id, event);
     }
     fn about_to_wait(&mut self, active: &ActiveEventLoop) {
-        if let Some(window) = &self.app.window {
+        if let Some(window) = &self.app.display.window {
             let id = window.id();
             for event in self.pending.drain(..) {
                 self.app.window_event(active, id, event);
@@ -213,64 +213,76 @@ impl NativeApplication {
         scenery.content_revision = content.revision();
         let (characters, _selected_character) = watch::channel(None);
         let app = App {
-            characters,
-            party: mmorpg_client::session::party_link().0,
-            detail: Default::default(),
-            smoke: None,
-            runtime,
-            window: None,
-            renderer: None,
-            world: WorldScene::new(&scenery),
-            presentation: {
-                let mut presentation =
-                    Presentation::new(player_id, scenery, Arc::clone(&content), Instant::now())
-                        .unwrap();
-                presentation.set_default_appearance(PlayerClass::Warden);
-                presentation
+            display: DisplayState {
+                window: None,
+                renderer: None,
+                title: String::new(),
+                quit: false,
+                error: None,
+                frames: None,
+                rendered: 0,
+                next_frame: Instant::now(),
             },
-            stage: None,
-            preparing: None,
-            zone_id: mmorpg_core::ZoneId::new(1),
-            title: String::new(),
-            connection_epoch: None,
-            zone: None,
-            last_refusal: None,
-            input,
-            updates,
-            camera: OrbitCamera::default(),
-            camera_control: CameraControl::default(),
-            grabbed: false,
-            last_look_frame: Instant::now(),
-            orbit_buttons: HashSet::new(),
-            cursor: None,
-            mouse: MouseOwners::default(),
-            wheels: Wheels::default(),
-            quit: false,
-            recapture_click: false,
-            pad_guard: None,
-            error: None,
-            frames: None,
-            rendered: 0,
-            next_frame: Instant::now(),
-            abilities: class_kit(PlayerClass::Warden),
-            controls: NativeControls::new(),
-            power_draw: PowerDraw::default(),
-            hud: None,
-            world_controls: WorldControls::new(),
-            npc_context: NpcContext::default(),
-            pointer_origin: None,
-            ui: GameUi::new(&mmorpg_scenery::greyhaven_vale_scenery()),
-            gilrs: None,
-            pad: mmorpg_client::gamepad::PadControls::new(),
-            pad_ui: Vec::new(),
-            focused: true,
-            last_pad_sample: Instant::now(),
-            bindings_revision: 0,
-            modifiers: winit::keyboard::ModifiersState::empty(),
-            audio: None,
-            egui: None,
-            choosing: false,
-            chat_focused: false,
+            scene: SceneState {
+                world: WorldScene::new(&scenery),
+                presentation: {
+                    let mut presentation =
+                        Presentation::new(player_id, scenery, Arc::clone(&content), Instant::now())
+                            .unwrap();
+                    presentation.set_default_appearance(PlayerClass::Warden);
+                    presentation
+                },
+                stage: None,
+                preparing: None,
+                zone_id: mmorpg_core::ZoneId::new(1),
+                zone: None,
+                hud: None,
+                close_up: 0.0,
+                close_up_at: None,
+                audio: None,
+                detail: Default::default(),
+                smoke: None,
+            },
+            session: SessionState {
+                runtime,
+                connection_epoch: None,
+                last_refusal: None,
+                input,
+                characters,
+                updates,
+                party: mmorpg_client::session::party_link().0,
+            },
+            control: PlayerControls {
+                camera: OrbitCamera::default(),
+                camera_control: CameraControl::default(),
+                grabbed: false,
+                last_look_frame: Instant::now(),
+                orbit_buttons: HashSet::new(),
+                cursor: None,
+                mouse: MouseOwners::default(),
+                wheels: Wheels::default(),
+                recapture_click: false,
+                pad_guard: None,
+                abilities: class_kit(PlayerClass::Warden),
+                controls: NativeControls::new(),
+                power_draw: PowerDraw::default(),
+                world_controls: WorldControls::new(),
+                pointer_origin: None,
+                gilrs: None,
+                pad: mmorpg_client::gamepad::PadControls::new(),
+                focused: true,
+                last_pad_sample: Instant::now(),
+                bindings_revision: 0,
+                modifiers: winit::keyboard::ModifiersState::empty(),
+            },
+            panels: InterfaceState {
+                npc_context: NpcContext::default(),
+                ui: GameUi::new(&mmorpg_scenery::greyhaven_vale_scenery()),
+                egui: None,
+                choosing: false,
+                chat_focused: false,
+                pad_ui: Vec::new(),
+            },
         };
         let event_loop = EventLoop::builder()
             .with_x11()
@@ -293,10 +305,11 @@ impl NativeApplication {
             worker,
         };
         application.until("connected window and projected class", |app| {
-            app.driver.app.rendered > 2
+            app.driver.app.display.rendered > 2
                 && app
                     .driver
                     .app
+                    .scene
                     .presentation
                     .latest()
                     .is_some_and(|snapshot| snapshot.viewer.class.is_some())
@@ -305,11 +318,14 @@ impl NativeApplication {
         // default compatible-surface request as WindowRenderer::new.
         let instance = wgpu::Instance::default();
         let surface = instance
-            .create_surface(Arc::clone(application.driver.app.window.as_ref().unwrap()))
+            .create_surface(Arc::clone(
+                application.driver.app.display.window.as_ref().unwrap(),
+            ))
             .unwrap();
         let adapter = application
             .driver
             .app
+            .session
             .runtime
             .block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 compatible_surface: Some(&surface),
@@ -327,6 +343,7 @@ impl NativeApplication {
         application
             .driver
             .app
+            .display
             .window
             .as_ref()
             .unwrap()
@@ -334,7 +351,7 @@ impl NativeApplication {
         application.pump(Duration::from_millis(200));
         eprintln!(
             "native acceptance connected real window/host: frames={}, title={:?}",
-            application.driver.app.rendered, application.driver.app.title
+            application.driver.app.display.rendered, application.driver.app.display.title
         );
         application
     }
@@ -348,9 +365,9 @@ impl NativeApplication {
                 "native window closed during acceptance"
             );
             assert!(
-                self.driver.app.error.is_none(),
+                self.driver.app.display.error.is_none(),
                 "native app error: {:?}",
-                self.driver.app.error
+                self.driver.app.display.error
             );
         }
     }
@@ -362,43 +379,45 @@ impl NativeApplication {
         if !predicate(self) {
             let canonical = self.snapshot();
             let canonical_player = canonical.players.first().map(|player| player.position);
-            let projected_player = self
-                .driver
-                .app
-                .presentation
-                .latest()
-                .and_then(|projection| {
-                    projection
-                        .entities
-                        .iter()
-                        .find(|entity| {
-                            entity.kind == mmorpg_core::EntityKind::Player
-                                && entity.id == projection.viewer_id
-                        })
-                        .map(|entity| (projection.tick, entity.position))
-                });
+            let projected_player =
+                self.driver
+                    .app
+                    .scene
+                    .presentation
+                    .latest()
+                    .and_then(|projection| {
+                        projection
+                            .entities
+                            .iter()
+                            .find(|entity| {
+                                entity.kind == mmorpg_core::EntityKind::Player
+                                    && entity.id == projection.viewer_id
+                            })
+                            .map(|entity| (projection.tick, entity.position))
+                    });
             let commands = self.zone.0.lock().unwrap().commands.clone();
             let tail = &commands[commands.len().saturating_sub(12)..];
             panic!(
                 "{message}; title={:?}; canonical_player_at_tick{}={canonical_player:?}; projected_player={projected_player:?}; last_commands={tail:?}",
-                self.driver.app.title, canonical.tick
+                self.driver.app.display.title, canonical.tick
             );
         }
         eprintln!(
             "native acceptance reached: {message}; frames={}; title={:?}",
-            self.driver.app.rendered, self.driver.app.title
+            self.driver.app.display.rendered, self.driver.app.display.title
         );
     }
     /// A new renderer is a new GPU device: egui's buffers and textures must not outlive it.
     fn replace_renderer(&mut self) {
         let app = &mut self.driver.app;
-        let window = Arc::clone(app.window.as_ref().unwrap());
+        let window = Arc::clone(app.display.window.as_ref().unwrap());
         // Retire the configured surface before creating another for this window.
-        drop(app.renderer.take());
-        app.egui = Some(EguiWindow::new(&window));
-        app.renderer = Some(
-            app.runtime
-                .block_on(WindowRenderer::new(window, &app.world))
+        drop(app.display.renderer.take());
+        app.panels.egui = Some(EguiWindow::new(&window));
+        app.display.renderer = Some(
+            app.session
+                .runtime
+                .block_on(WindowRenderer::new(window, &app.scene.world))
                 .unwrap(),
         );
     }
@@ -422,7 +441,7 @@ impl NativeApplication {
         self.pump(Duration::from_millis(80));
     }
     fn os_move_pointer(&mut self, point: PhysicalPosition<f64>) {
-        let window = u64::from(self.driver.app.window.as_ref().unwrap().id());
+        let window = u64::from(self.driver.app.display.window.as_ref().unwrap().id());
         self.os_input(&[
             "move".into(),
             window.to_string(),
@@ -435,7 +454,7 @@ impl NativeApplication {
             self.driver.os_pointer_presses,
             self.driver.os_pointer_releases,
         );
-        let window = u64::from(self.driver.app.window.as_ref().unwrap().id());
+        let window = u64::from(self.driver.app.display.window.as_ref().unwrap().id());
         self.os_input(&["focus".into(), window.to_string()]);
         self.os_move_pointer(point);
         self.os_input(&["press".into()]);
@@ -457,7 +476,7 @@ impl NativeApplication {
     fn pointer(&mut self, point: PhysicalPosition<f64>, end: Option<WindowEvent>) {
         // These click/occlusion probes deliberately exercise the uncaptured UI cursor;
         // free-look's native grab otherwise selects from the centre crosshair.
-        self.driver.app.camera_control.release_cursor();
+        self.driver.app.control.camera_control.release_cursor();
         self.driver.app.sync_cursor();
         if std::env::var("MMORPG_NATIVE_POINTER_OS").as_deref() == Ok("1") {
             self.os_pointer(point, end);
@@ -491,7 +510,7 @@ impl NativeApplication {
     fn key(&mut self, keysym: &str) {
         let before = self.driver.os_keys;
         // Bare X servers have no window manager to hand this window the keyboard.
-        let window = u64::from(self.driver.app.window.as_ref().unwrap().id());
+        let window = u64::from(self.driver.app.display.window.as_ref().unwrap().id());
         self.os_input(&["focus".into(), window.to_string()]);
         self.os_input(&["key".into(), keysym.into()]);
         self.pump(Duration::from_millis(200));
@@ -563,8 +582,8 @@ impl NativeApplication {
             ZoneSimulation::from_snapshot(snapshot, Arc::clone(&self.content)).unwrap();
         zone.commands.clear();
         drop(zone);
-        self.driver.app.camera = OrbitCamera::default();
-        self.driver.app.presentation.reset(Instant::now());
+        self.driver.app.control.camera = OrbitCamera::default();
+        self.driver.app.scene.presentation.reset(Instant::now());
         self.until(
             &format!(
                 "canonical fixture reaches actual application projection at requested feet {feet:?}"
@@ -572,6 +591,7 @@ impl NativeApplication {
             |app| {
                 app.driver
                     .app
+                    .scene
                     .presentation
                     .latest()
                     .is_some_and(|projection| {
@@ -594,7 +614,7 @@ impl NativeApplication {
         // Startup framing is exercised before setup(). This authored selection
         // fixture then applies an explicit user camera, after reset has framed
         // the first valid snapshot, preserving its original +Z composition.
-        self.driver.app.camera = OrbitCamera::default();
+        self.driver.app.control.camera = OrbitCamera::default();
         self.pump(Duration::from_millis(150));
     }
     fn point(&mut self, entity: EntityRef) -> PhysicalPosition<f64> {
@@ -604,23 +624,25 @@ impl NativeApplication {
         let app = &mut self.driver.app;
         let now = Instant::now();
         let pose = app
+            .scene
             .presentation
             .units(now)
             .get(&entity)
             .unwrap_or_else(|| {
                 panic!(
                     "fixture entity {entity:?} absent; projection={:?}; canonical={:?}",
-                    app.presentation.latest(),
+                    app.scene.presentation.latest(),
                     canonical
                 )
             })
             .pose
             .position;
         // Independent projection of the displayed torso, not production picking.
-        let view = app
-            .presentation
-            .camera_view(&mut app.camera, &app.world, now);
-        let size = app.window.as_ref().unwrap().inner_size();
+        let view =
+            app.scene
+                .presentation
+                .camera_view(&mut app.control.camera, &app.scene.world, now);
+        let size = app.display.window.as_ref().unwrap().inner_size();
         let camera = PerspectiveCamera::new(
             Vec3::new(view.eye[0], view.eye[1], view.eye[2]),
             Vec3::new(view.target[0], view.target[1], view.target[2]),
@@ -649,15 +671,16 @@ impl NativeApplication {
     }
     fn select(&mut self, entity: EntityRef) {
         let point = self.point(entity);
-        let rendered = self.driver.app.rendered;
+        let rendered = self.driver.app.display.rendered;
         self.pointer(point, None);
         self.until("exact clicked identity must be confirmed by zone", |app| {
             app.driver
                 .app
+                .scene
                 .presentation
                 .latest()
                 .is_some_and(|snapshot| snapshot.viewer.target == Some(entity))
-                && app.driver.app.rendered > rendered
+                && app.driver.app.display.rendered > rendered
         });
         let name = match entity {
             EntityRef::Npc(id) => &self.content.npc(id).unwrap().name,
@@ -671,7 +694,7 @@ impl NativeApplication {
             EntityRef::Player(_) | EntityRef::Minion(_) => unreachable!(),
         };
         assert!(
-            self.driver.app.title.contains(name),
+            self.driver.app.display.title.contains(name),
             "native visible target identity must name {name}"
         );
     }
@@ -730,11 +753,15 @@ impl NativeApplication {
             &[],
         );
         if approach != [0, -1] {
-            let rendered = self.driver.app.rendered;
+            let rendered = self.driver.app.display.rendered;
             let yaw = (-approach[0] as f32).atan2(-approach[1] as f32);
-            self.driver.app.camera.orbit(f64::from(-yaw / 0.006), 0.0);
+            self.driver
+                .app
+                .control
+                .camera
+                .orbit(f64::from(-yaw / 0.006), 0.0);
             self.until("approach camera renders toward the actual NPC", |app| {
-                app.driver.app.rendered > rendered
+                app.driver.app.display.rendered > rendered
             });
         }
         self.select(EntityRef::Npc(NpcId::new(npc)));
@@ -754,15 +781,15 @@ fn native_pointer_application_contract() {
     // Real redraw/session initialization must adopt the same unobstructed view
     // as the gallery, rather than leaving native yaw zero inside the keep.
     assert_ne!(
-        app.driver.app.camera.facing(),
+        app.driver.app.control.camera.facing(),
         0,
         "actual App did not frame the first session view"
     );
-    app.driver.app.camera.orbit(100.0, 0.0);
-    let user_heading = app.driver.app.camera.facing();
+    app.driver.app.control.camera.orbit(100.0, 0.0);
+    let user_heading = app.driver.app.control.camera.facing();
     app.pump(Duration::from_millis(100));
     assert_eq!(
-        app.driver.app.camera.facing(),
+        app.driver.app.control.camera.facing(),
         user_heading,
         "App reset user orbit on later frames"
     );
@@ -773,19 +800,20 @@ fn native_pointer_application_contract() {
     app.pump(Duration::from_millis(800)); // focus framing eases; project the next click once it settles
     app.select(front);
     app.until("projected enemy owns camera focus", |app| {
-        app.driver.app.camera_control.mode() == CameraMode::Focus(front)
+        app.driver.app.control.camera_control.mode() == CameraMode::Focus(front)
     });
     app.key("Tab");
     app.until("physical Tab switches focused opponent", |app| {
-        app.driver.app.camera_control.mode() == CameraMode::Focus(second)
+        app.driver.app.control.camera_control.mode() == CameraMode::Focus(second)
     });
     // Escape is the game menu since #636; a focused click on empty world clears the focus.
     app.pointer(PhysicalPosition::new(5.0, 5.0), None);
     app.until("a click on empty world clears selection and focus", |app| {
-        app.driver.app.camera_control.mode() == CameraMode::FreeLook
+        app.driver.app.control.camera_control.mode() == CameraMode::FreeLook
             && app
                 .driver
                 .app
+                .scene
                 .presentation
                 .latest()
                 .unwrap()
@@ -796,7 +824,7 @@ fn native_pointer_application_contract() {
     app.select(front);
     app.pump(Duration::from_millis(800)); // let focus framing settle before testing mouse ownership
     let point = app.point(front);
-    let camera = app.driver.app.camera;
+    let camera = app.driver.app.control.camera;
     app.no_selection_command(|app| {
         app.pointer(
             point,
@@ -807,10 +835,10 @@ fn native_pointer_application_contract() {
         )
     });
     assert!(
-        (app.driver.app.camera.yaw() - camera.yaw()).abs() < 0.1,
+        (app.driver.app.control.camera.yaw() - camera.yaw()).abs() < 0.1,
         "a focused enemy keeps mouse drag from stealing camera steering"
     );
-    app.driver.app.camera = camera;
+    app.driver.app.control.camera = camera;
     for end in [
         WindowEvent::Focused(false),
         WindowEvent::CursorLeft {
@@ -824,6 +852,7 @@ fn native_pointer_application_contract() {
     assert!(
         app.driver
             .app
+            .scene
             .presentation
             .latest()
             .unwrap()
@@ -832,11 +861,18 @@ fn native_pointer_application_contract() {
             .is_none_or(|target| target == front),
         "empty space must not invent a unit or nearest substitute"
     );
-    app.driver.app.window.as_ref().unwrap().focus_window();
+    app.driver
+        .app
+        .display
+        .window
+        .as_ref()
+        .unwrap()
+        .focus_window();
     app.key("Tab");
     assert!(
         app.driver
             .app
+            .scene
             .presentation
             .latest()
             .unwrap()
@@ -852,7 +888,17 @@ fn native_pointer_application_contract() {
     app.pointer(behind, None);
     app.until(
         "front rendered body must win overlapping silhouettes",
-        |app| app.driver.app.presentation.latest().unwrap().viewer.target == Some(front),
+        |app| {
+            app.driver
+                .app
+                .scene
+                .presentation
+                .latest()
+                .unwrap()
+                .viewer
+                .target
+                == Some(front)
+        },
     );
 
     // Draw the occluder through the actual renderer; the same hidden body
@@ -860,7 +906,7 @@ fn native_pointer_application_contract() {
     for kind in 0..3 {
         let roof = kind == 1;
         app.setup([0, 1_500], &[(220, [0, 2_100])]);
-        let original = app.driver.app.world.clone();
+        let original = app.driver.app.scene.world.clone();
         let point = app.point(front);
         use mmorpg_client::world::{DrawMaterial, SceneDraw};
         let (mesh, size, at) = if kind == 2 {
@@ -892,9 +938,9 @@ fn native_pointer_application_contract() {
                 },
             )
         };
-        app.driver.app.world.additional_draws.push(SceneDraw {
-            id: format!("acceptance-occluder-{kind}"),
-            resource_key: format!("acceptance-occluder-{kind}"),
+        app.driver.app.scene.world.additional_draws.push(SceneDraw {
+            id: format!("acceptance-occluder-{kind}").into(),
+            resource_key: format!("acceptance-occluder-{kind}").into(),
             mesh: Arc::new(mesh),
             model: three_d_animation::Mat4 {
                 elements: [
@@ -917,14 +963,14 @@ fn native_pointer_application_contract() {
         app.replace_renderer();
         app.pump(Duration::from_millis(100));
         app.no_selection_command(|app| app.pointer(point, None));
-        app.driver.app.world = original;
+        app.driver.app.scene.world = original;
         app.replace_renderer();
     }
 
     // Actual Greyhaven content identities and role availability, never nearest.
     app.role(1, 250);
     assert!(
-        app.driver.app.title.contains("The Wolfrun Cart"),
+        app.driver.app.display.title.contains("The Wolfrun Cart"),
         "Marshal must expose his supported quest context"
     );
     app.key("1");
@@ -958,7 +1004,7 @@ fn native_pointer_application_contract() {
         },
     );
     app.role(2, 250);
-    let title = app.driver.app.title.to_lowercase();
+    let title = app.driver.app.display.title.to_lowercase();
     assert!(
         title.contains("tanner")
             && (title.contains("pelts") || title.contains("available") || title.contains("locked")),
@@ -982,7 +1028,7 @@ fn native_pointer_application_contract() {
     app.until(
         "Tanner restored self sheets reach actual application context",
         |app| {
-            let context = &app.driver.app.npc_context;
+            let context = &app.driver.app.panels.npc_context;
             context
                 .inventory
                 .as_ref()
@@ -997,17 +1043,18 @@ fn native_pointer_application_contract() {
     );
     eprintln!(
         "TANNER_BOUNDARY title={:?} expected={:?} canonicalQuests={:?} receivedQuests={:?} contextQuests={:?} inventoryRevision={:?}",
-        app.driver.app.title,
+        app.driver.app.display.title,
         [9, 6].map(
             |id| mmorpg_core::item_template(mmorpg_core::ItemId::new(id))
                 .unwrap()
                 .name
         ),
         app.snapshot().players[0].quests,
-        app.driver.app.presentation.latest().unwrap().quests,
-        app.driver.app.npc_context.quests,
+        app.driver.app.scene.presentation.latest().unwrap().quests,
+        app.driver.app.panels.npc_context.quests,
         app.driver
             .app
+            .scene
             .presentation
             .latest()
             .unwrap()
@@ -1015,7 +1062,7 @@ fn native_pointer_application_contract() {
     );
     for item in [9, 6] {
         assert!(
-            app.driver.app.title.contains(
+            app.driver.app.display.title.contains(
                 mmorpg_core::item_template(mmorpg_core::ItemId::new(item))
                     .unwrap()
                     .name
@@ -1041,7 +1088,7 @@ fn native_pointer_application_contract() {
         },
     );
     app.role(6, 250);
-    let title = app.driver.app.title.to_lowercase();
+    let title = app.driver.app.display.title.to_lowercase();
     assert!(
         title.contains("guard")
             && (title.contains("unsupported") || title.contains("no interaction")),
@@ -1052,7 +1099,7 @@ fn native_pointer_application_contract() {
     assert_eq!(app.role_action_count(), count);
     app.role(3, 250);
     assert!(
-        app.driver.app.title.to_lowercase().contains("buy"),
+        app.driver.app.display.title.to_lowercase().contains("buy"),
         "Bram must expose real vendor actions"
     );
     let before = app.snapshot().players[0].clone();
@@ -1088,20 +1135,26 @@ fn native_pointer_application_contract() {
         app.key("1");
         eprintln!(
             "RANGE_BOUNDARY npc={npc} title={:?} feedback={:?} canonicalTarget={:?} latestAck={:?} events={:?}",
-            app.driver.app.title,
-            app.driver.app.npc_context.feedback,
+            app.driver.app.display.title,
+            app.driver.app.panels.npc_context.feedback,
             app.snapshot().players[0].combat.target,
             app.driver
                 .app
+                .scene
                 .presentation
                 .latest()
                 .map(|p| p.acknowledged_sequence),
-            app.driver.app.presentation.latest().map(|p| &p.events)
+            app.driver
+                .app
+                .scene
+                .presentation
+                .latest()
+                .map(|p| &p.events)
         );
         app.until(
             "range refusal reaches visible selected NPC context",
             |app| {
-                let title = app.driver.app.title.to_lowercase();
+                let title = app.driver.app.display.title.to_lowercase();
                 title.contains("range") || title.contains("reach") || title.contains("far")
             },
         );
@@ -1120,7 +1173,7 @@ fn native_pointer_application_contract() {
                 before.quests
             )
         );
-        let title = app.driver.app.title.to_lowercase();
+        let title = app.driver.app.display.title.to_lowercase();
         assert!(
             title.contains("range") || title.contains("reach") || title.contains("far"),
             "native UI must explain range refusal for the selected identity"
@@ -1167,7 +1220,7 @@ fn native_pointer_application_contract() {
     // Force the real receive loop through its stall/resume path. A duplicate
     // projection is never synthesized into an advancing application snapshot.
     let identity = app.snapshot().players[0].player_id;
-    let epoch = app.driver.app.connection_epoch.unwrap();
+    let epoch = app.driver.app.session.connection_epoch.unwrap();
     let previous = app
         .zone
         .0
@@ -1179,7 +1232,7 @@ fn native_pointer_application_contract() {
     app.zone.0.lock().unwrap().frozen = Some(previous);
     app.until("real stale transport must enter reconnect", |app| {
         matches!(
-            *app.driver.app.updates.borrow(),
+            *app.driver.app.session.updates.borrow(),
             NetworkUpdate::Reconnecting
         )
     });
@@ -1194,6 +1247,7 @@ fn native_pointer_application_contract() {
         |app| {
             app.driver
                 .app
+                .session
                 .connection_epoch
                 .is_some_and(|next| next > epoch)
         },
@@ -1227,7 +1281,7 @@ fn native_pointer_application_contract() {
         "resume must not settle any prior or outage role action twice"
     );
     assert!(
-        app.driver.app.rendered > 100,
+        app.driver.app.display.rendered > 100,
         "journey must render in the real GPU application"
     );
 }

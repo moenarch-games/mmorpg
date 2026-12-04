@@ -17,7 +17,8 @@ pub(super) struct ParkedCharacter {
     pub grants: Vec<mmorpg_core::RewardKey>,
 }
 
-pub(crate) struct StoredCharacter {
+/// One session's durable character at a tick boundary, as a character checkpoint stores it.
+pub struct StoredCharacter {
     pub player: game_server::PlayerId,
     pub parked: bool,
     pub record: CharacterRecord,
@@ -138,31 +139,32 @@ impl ZoneGameServerAdapter {
                 "character or session is already bound",
             ));
         }
-        // Admission is infrequent. Stage it through core's existing exact restore
-        // path so malformed/incompatible records cannot erase the current player.
-        let mut candidate = ZoneSimulation::from_snapshot(
-            self.zone.snapshot().map_err(map_zone_error)?,
-            self.zone.content().clone(),
-        )
-        .map_err(map_zone_error)?;
-        let receipts = candidate
+        // Admitted in place (#1476): restoring a whole zone for every join allocated about
+        // 240 MB under the runtime lock. A malformed or incompatible record must still not
+        // erase the current player, so a refused admission puts back the zone it started
+        // from through core's exact restore path, as staging on a restored zone did.
+        let receipts = self
+            .zone
             .reward_history()
             .and_then(|history| history.players.get(&player))
             .cloned()
             .unwrap_or_default();
-        if !candidate.remove_player(player) {
+        let before = self.zone.snapshot().map_err(map_zone_error)?;
+        if !self.zone.remove_player(player) {
             return Err(SimulationError::new("unknown admission session"));
         }
-        candidate
-            .admit_character(player, &record)
-            .map_err(map_zone_error)?;
-        for key in receipts {
-            candidate
-                .load_reward_receipt(player, key)
+        let admitted = self.zone.admit_character(player, &record).and_then(|()| {
+            receipts
+                .into_iter()
+                .try_for_each(|key| self.zone.load_reward_receipt(player, key))
+        });
+        if let Err(error) = admitted {
+            let mut restored = ZoneSimulation::from_snapshot(before, self.zone.content().clone())
                 .map_err(map_zone_error)?;
+            restored.adopt_transfers(&mut self.zone);
+            self.zone = restored;
+            return Err(map_zone_error(error));
         }
-        candidate.adopt_transfers(&mut self.zone);
-        self.zone = candidate;
         self.characters.insert(player, record.character_id);
         self.claim_deadlines.remove(&player);
         Ok(())
@@ -177,11 +179,16 @@ impl ZoneGameServerAdapter {
         &self,
         canonical: Vec<u8>,
     ) -> Result<Vec<u8>, SimulationError> {
-        if self.characters.is_empty() {
+        if self.characters.is_empty() && self.outbox.is_empty() {
             return Ok(canonical);
         }
-        // Version 2 (#1153) follows each parked record with its park-time grants.
-        let mut bytes = b"MMOC\x02".to_vec();
+        // Version 2 (#1153) follows each parked record with its park-time grants; version 3
+        // (#1449) appends the durable outbox, and is written only while it holds anything.
+        let mut bytes = if self.outbox.is_empty() {
+            b"MMOC\x02".to_vec()
+        } else {
+            b"MMOC\x03".to_vec()
+        };
         bytes.extend_from_slice(&(canonical.len() as u32).to_be_bytes());
         bytes.extend_from_slice(&canonical);
         bytes.extend_from_slice(&(self.characters.len() as u32).to_be_bytes());
@@ -209,6 +216,9 @@ impl ZoneGameServerAdapter {
                 }
             }
         }
+        if !self.outbox.is_empty() {
+            self.outbox.encode(&mut bytes)?;
+        }
         Ok(bytes)
     }
 
@@ -224,33 +234,50 @@ impl ZoneGameServerAdapter {
         self.characters
             .iter()
             .map(|(player, id)| {
-                let (parked, record) = match self.parked_characters.get(player) {
-                    Some(parked) => (true, parked.record.clone()),
-                    None => {
-                        if !active.insert(id) {
-                            return Err(SimulationError::new(
-                                "character is bound to multiple live sessions",
-                            ));
-                        }
-                        let record = self
-                            .zone
-                            .capture_character(*player, id.clone())
-                            .map_err(map_zone_error)?;
-                        (false, record)
-                    }
-                };
-                Ok(StoredCharacter {
-                    player: *player,
-                    parked,
-                    record,
-                    grants: self
-                        .parked_characters
-                        .get(player)
-                        .map(|parked| parked.grants.clone())
-                        .unwrap_or_default(),
-                })
+                if !self.parked_characters.contains_key(player) && !active.insert(id) {
+                    return Err(SimulationError::new(
+                        "character is bound to multiple live sessions",
+                    ));
+                }
+                self.stored_character(*player, id)
             })
             .collect()
+    }
+
+    /// One session's entry of [`Self::capture_stored_characters`], if it has a
+    /// character, without capturing every other player's (#1449): character control
+    /// asks this for each claim and logout while holding the runtime lock.
+    pub(crate) fn capture_stored_character(
+        &self,
+        player: game_server::PlayerId,
+    ) -> Result<Option<StoredCharacter>, SimulationError> {
+        self.characters
+            .get(&player)
+            .map(|id| self.stored_character(player, id))
+            .transpose()
+    }
+
+    fn stored_character(
+        &self,
+        player: game_server::PlayerId,
+        id: &mmorpg_core::CharacterId,
+    ) -> Result<StoredCharacter, SimulationError> {
+        let parked = self.parked_characters.get(&player);
+        let record = match parked {
+            Some(parked) => parked.record.clone(),
+            None => self
+                .zone
+                .capture_character(player, id.clone())
+                .map_err(map_zone_error)?,
+        };
+        Ok(StoredCharacter {
+            player,
+            parked: parked.is_some(),
+            record,
+            grants: parked
+                .map(|parked| parked.grants.clone())
+                .unwrap_or_default(),
+        })
     }
 
     /// Private tick-boundary records for off-tick persistence, never a player
@@ -270,17 +297,68 @@ impl ZoneGameServerAdapter {
         payload: &[u8],
         content: std::sync::Arc<mmorpg_core::ZoneContent>,
     ) -> Result<(ZoneSimulation, Vec<StoredCharacter>), SimulationError> {
+        let (snapshot, records) = Self::decode_stored_snapshot(payload, &content)?;
+        let zone = ZoneSimulation::from_snapshot(snapshot, content).map_err(map_zone_error)?;
+        Ok((zone, records))
+    }
+
+    /// [`Self::decode_stored_zone`] without restoring the zone (#1449): the decoded canonical
+    /// snapshot, with each active record read straight from it
+    /// ([`mmorpg_core::CanonicalZoneSnapshot::capture_character`], the same record the
+    /// restored zone captures). Only what capture needs is validated; the whole zone is
+    /// validated where it is restored.
+    pub(crate) fn decode_stored_snapshot(
+        payload: &[u8],
+        content: &mmorpg_core::ZoneContent,
+    ) -> Result<(mmorpg_core::CanonicalZoneSnapshot, Vec<StoredCharacter>), SimulationError> {
+        Self::decode_character_checkpoint(payload, content)
+            .map(|(snapshot, records, _)| (snapshot, records))
+    }
+
+    /// The canonical part of a checkpoint that binds no character (#1449): its own bytes, or
+    /// the canonical snapshot inside an `MMOC` envelope that holds only an outbox of facts
+    /// already committed. `None` while a character is bound.
+    pub(crate) fn unbound_canonical(payload: &[u8]) -> Option<&[u8]> {
+        let Some(rest) = payload.strip_prefix(b"MMOC") else {
+            return Some(payload);
+        };
+        let rest = rest.get(1..)?;
+        let size = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize;
+        let canonical = rest.get(4..4 + size)?;
+        let count = rest.get(4 + size..8 + size)?;
+        (count == [0; 4]).then_some(canonical)
+    }
+
+    /// [`Self::decode_stored_snapshot`] with the checkpoint's durable outbox (#1449).
+    pub(crate) fn decode_character_checkpoint(
+        payload: &[u8],
+        content: &mmorpg_core::ZoneContent,
+    ) -> Result<
+        (
+            mmorpg_core::CanonicalZoneSnapshot,
+            Vec<StoredCharacter>,
+            crate::outbox::DurableOutbox,
+        ),
+        SimulationError,
+    > {
+        let decode = |bytes: &[u8]| {
+            let snapshot = decode_canonical_snapshot(bytes).map_err(map_protocol_error)?;
+            if snapshot.content_revision != content.revision() {
+                return Err(SimulationError::new(
+                    "snapshot content identity does not match the supplied zone content",
+                ));
+            }
+            Ok(snapshot)
+        };
         if !payload.starts_with(b"MMOC") {
-            let snapshot = decode_canonical_snapshot(payload).map_err(map_protocol_error)?;
-            return Ok((
-                ZoneSimulation::from_snapshot(snapshot, content).map_err(map_zone_error)?,
-                Vec::new(),
-            ));
+            return Ok((decode(payload)?, Vec::new(), Default::default()));
         }
-        // Version 1 checkpoints predate park-time grants (#1153); they read as none.
+        // Version 1 checkpoints predate park-time grants (#1153); they read as none. Versions
+        // before 3 carry no outbox (#1449).
         let (version, mut bytes) = match payload.get(..5) {
             Some(b"MMOC\x01") => (1, &payload[5..]),
             Some(b"MMOC\x02") => (2, &payload[5..]),
+            Some(b"MMOC\x03") => (3, &payload[5..]),
             _ => return Err(SimulationError::new("unsupported character checkpoint")),
         };
         fn take<'a>(bytes: &mut &'a [u8], length: usize) -> Result<&'a [u8], SimulationError> {
@@ -296,10 +374,7 @@ impl ZoneGameServerAdapter {
             )?))
         }
         let size = number(&mut bytes)? as usize;
-        let snapshot =
-            decode_canonical_snapshot(take(&mut bytes, size)?).map_err(map_protocol_error)?;
-        // Reconstruct once off tick using core's canonical restore/capture contract.
-        let zone = ZoneSimulation::from_snapshot(snapshot, content).map_err(map_zone_error)?;
+        let snapshot = decode(take(&mut bytes, size)?)?;
         let count = number(&mut bytes)? as usize;
         if count > mmorpg_core::MAX_PLAYERS_PER_ZONE {
             return Err(SimulationError::new("too many stored characters"));
@@ -327,7 +402,9 @@ impl ZoneGameServerAdapter {
                 let id = std::str::from_utf8(value)
                     .map_err(|_| SimulationError::new("invalid character checkpoint identity"))?;
                 let id = CharacterId::new(id.to_owned()).map_err(map_zone_error)?;
-                zone.capture_character(player, id).map_err(map_zone_error)?
+                snapshot
+                    .capture_character(content, player, id)
+                    .map_err(map_zone_error)?
             };
             if parked == 0 && !active_characters.insert(record.character_id.clone()) {
                 return Err(SimulationError::new(
@@ -354,10 +431,19 @@ impl ZoneGameServerAdapter {
                 grants,
             });
         }
+        let outbox = if version >= 3 {
+            let outbox = crate::outbox::DurableOutbox::decode(&mut bytes)?;
+            if outbox.is_empty() {
+                return Err(SimulationError::new("empty character checkpoint outbox"));
+            }
+            outbox
+        } else {
+            Default::default()
+        };
         if !bytes.is_empty() {
             return Err(SimulationError::new("trailing character checkpoint bytes"));
         }
-        Ok((zone, records))
+        Ok((snapshot, records, outbox))
     }
 
     pub(super) fn restore_character_checkpoint(
@@ -365,7 +451,10 @@ impl ZoneGameServerAdapter {
         checkpoint: &game_server::SimulationSnapshot,
     ) -> Result<(), SimulationError> {
         let content = self.zone.content().clone();
-        let (zone, records) = Self::decode_stored_zone(&checkpoint.payload, content.clone())?;
+        let (snapshot, records, outbox) =
+            Self::decode_character_checkpoint(&checkpoint.payload, &content)?;
+        let zone =
+            ZoneSimulation::from_snapshot(snapshot, content.clone()).map_err(map_zone_error)?;
         if zone.current_tick() != checkpoint.tick || zone.zone_id() != self.zone.zone_id() {
             return Err(SimulationError::new(
                 "checkpoint tick or zone differs from its recovery context",
@@ -411,6 +500,7 @@ impl ZoneGameServerAdapter {
         }
         self.characters = characters;
         self.parked_characters = parked_characters;
+        self.outbox = outbox;
         Ok(())
     }
 }
@@ -447,6 +537,35 @@ mod tests {
             replay,
         )
         .unwrap();
+        assert_eq!(verified.final_snapshot, snapshot);
+    }
+
+    #[test]
+    fn a_refused_record_leaves_the_zone_as_it_was() {
+        // #1476: admission works on the live zone; a record core refuses must not erase the
+        // waiting player or change anything else, and the session can still be admitted.
+        let adapter = || {
+            ZoneGameServerAdapter::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap()
+        };
+        let mut runtime = MatchRuntime::new_with_replay_capture(adapter(), 20);
+        let lease = runtime.admit(ReconnectToken([7; 16])).unwrap();
+        runtime.advance_tick().unwrap();
+        let before = runtime.simulation().zone().snapshot().unwrap();
+        let mut refused = record();
+        refused.experience = u32::MAX;
+        let input = ZoneGameServerAdapter::character_admission_input(&refused).unwrap();
+        let error = runtime
+            .submit_host_input(lease.player_id, &input)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("out of range"), "{error}");
+        assert_eq!(runtime.simulation().zone().snapshot().unwrap(), before);
+        assert!(runtime.simulation().characters.is_empty());
+        let input = ZoneGameServerAdapter::character_admission_input(&record()).unwrap();
+        runtime.submit_host_input(lease.player_id, &input).unwrap();
+        let snapshot = runtime.advance_tick().unwrap();
+        assert_eq!(runtime.simulation().zone().player_count(), 1);
+        let verified = verify_replay(adapter(), runtime.replay_log().unwrap()).unwrap();
         assert_eq!(verified.final_snapshot, snapshot);
     }
 
@@ -659,6 +778,56 @@ mod tests {
         assert!(adapter.apply_host_input(2, &input).is_err());
         assert_eq!(adapter.snapshot().unwrap(), before);
     }
+    #[test]
+    fn an_ended_session_stays_in_the_outbox_for_batched_commits_and_replay() {
+        let content = greyhaven_vale::content;
+        let mut runtime = MatchRuntime::new_with_replay_capture(
+            ZoneGameServerAdapter::with_content(ZoneId::new(1), content()).unwrap(),
+            20,
+        );
+        let lease = runtime.admit(ReconnectToken([3; 16])).unwrap();
+        let record = record();
+        let input = ZoneGameServerAdapter::character_admission_input(&record).unwrap();
+        runtime.submit_host_input(lease.player_id, &input).unwrap();
+        runtime.submit_host_input(lease.player_id, &[1, 2]).unwrap();
+        let parked = runtime.advance_tick().unwrap();
+        // The session ends after the parked tick; no later snapshot binds it.
+        assert!(runtime.disconnect(lease.player_id, lease.connection_epoch));
+        while runtime.simulation().character_id(lease.player_id).is_some() {
+            runtime.advance_tick().unwrap();
+        }
+        let mut snapshot = runtime.advance_tick().unwrap();
+        assert!(snapshot.payload.starts_with(b"MMOC\x03"));
+        let (_, stored, outbox) =
+            ZoneGameServerAdapter::decode_character_checkpoint(&snapshot.payload, &content())
+                .unwrap();
+        assert!(stored.is_empty());
+        let [departure] = outbox.departures_after(parked.tick).collect::<Vec<_>>()[..] else {
+            panic!("one departure after the parked tick");
+        };
+        assert_eq!(
+            (departure.player, &departure.record, departure.transfer),
+            (lease.player_id, &record, false)
+        );
+        assert!(outbox.departures_after(snapshot.tick).next().is_none());
+        // Canonical adapter state: restore and replay rebuild it exactly.
+        let mut restored = ZoneGameServerAdapter::with_content(ZoneId::new(1), content()).unwrap();
+        restored.restore_checkpoint(&snapshot).unwrap();
+        assert_eq!(restored.snapshot().unwrap(), snapshot);
+        let verified = verify_replay(
+            ZoneGameServerAdapter::with_content(ZoneId::new(1), content()).unwrap(),
+            runtime.replay_log().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verified.final_snapshot, snapshot);
+        // It expires after the outbox's ticks; the checkpoint is plain canonical again.
+        let departed = departure.tick;
+        while runtime.simulation().current_tick() < departed + crate::outbox::OUTBOX_TICKS {
+            snapshot = runtime.advance_tick().unwrap();
+        }
+        assert!(!snapshot.payload.starts_with(b"MMOC"));
+    }
+
     #[test]
     fn logout_parks_the_exact_record_for_off_tick_commit_and_replay() {
         let mut runtime = MatchRuntime::new_with_replay_capture(

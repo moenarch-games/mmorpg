@@ -58,6 +58,46 @@ pub(crate) fn trace_scale(
     }
 }
 
+/// The authored trace of a basic strike, reusable for one projected body.
+pub(crate) struct BasicTrace {
+    trace: sim_combat::trace::StrikeTrace,
+    scale: sim_combat::trace::TraceScale,
+}
+
+impl BasicTrace {
+    pub(crate) fn new(
+        family: crate::WeaponFamily,
+        variant: crate::StrikeVariant,
+        main_hand: Option<crate::ItemId>,
+        profile: crate::StrikeProfile,
+    ) -> Self {
+        let look = crate::WeaponLook::of_item(main_hand);
+        let (_, trace) = crate::strike_geometry(family, variant, look);
+        Self {
+            trace,
+            scale: trace_scale(family, variant, main_hand, profile),
+        }
+    }
+
+    pub(crate) fn covers(
+        &self,
+        feet: Vec3i,
+        facing: u16,
+        aim: Option<i16>,
+        centre: Vec3i,
+        half: Vec3i,
+    ) -> bool {
+        let pitch = aim.unwrap_or_else(|| {
+            sim_combat::trace::aim_pitch(
+                &self.trace,
+                centre.y - half.y - feet.y,
+                centre.y + half.y - feet.y,
+            )
+        });
+        sim_combat::trace::trace_covers(feet, facing, &self.trace, pitch, self.scale, centre, half)
+    }
+}
+
 impl ZoneSimulation {
     /// Step 1: every player's queued intents in `(player id, sequence)` order.
     pub(crate) fn consume_intents(&mut self) -> Result<(), ZoneError> {
@@ -76,6 +116,25 @@ impl ZoneSimulation {
             let mut waiting = Vec::new();
             let mut trigger_seen = false;
             for queued in intents {
+                if !self.practice_only {
+                    let explicit = match queued.intent {
+                        PlayerIntent::UseAbility { target, .. }
+                        | PlayerIntent::SelectTarget(target) => target,
+                        _ => None,
+                    };
+                    if matches!(queued.intent, PlayerIntent::Training(_))
+                        || explicit.is_some_and(|target| self.is_training_dummy(target))
+                    {
+                        self.notify(
+                            player_id,
+                            ZoneEvent::Error {
+                                code: ErrorCode::NotAttackable,
+                                target: explicit,
+                            },
+                        );
+                        continue;
+                    }
+                }
                 // Both arms round a load (#1077): nothing that needs a hand starts, authored or
                 // not.
                 if crate::carry::needs_hands(&queued.intent)
@@ -182,6 +241,7 @@ impl ZoneSimulation {
         };
         let alive = player.is_alive();
         let refusal = match intent {
+            PlayerIntent::Training(control) => self.training_control(player_id, control, now),
             PlayerIntent::Swing { .. } if !alive => Some((ErrorCode::YouAreDead, None)),
             // The swing turns the player; combat resolution swings once the timer allows.
             PlayerIntent::Swing { facing, aim } => {
@@ -455,6 +515,7 @@ impl ZoneSimulation {
     }
 
     pub(crate) fn notify(&mut self, player_id: PlayerId, event: ZoneEvent) {
+        self.training_event(player_id, event);
         if let Some(player) = self.players.get_mut(&player_id) {
             push_event(&mut player.events, event);
         }
@@ -694,22 +755,13 @@ impl ZoneSimulation {
     ) -> Result<Vec<EntityRef>, ZoneError> {
         // The slash of the weapon drawn (#1378): its look's own, else its family's.
         let main_hand = self.main_hand(player_id);
-        let look = crate::WeaponLook::of_item(main_hand);
-        let (_, trace) = crate::strike_geometry(family, variant, look);
-        let scale = trace_scale(family, variant, main_hand, profile);
+        let trace = BasicTrace::new(family, variant, main_hand, profile);
         let [x, y, z] = self.player_feet(player_id)?;
         let feet = Vec3i::new(x, y, z);
         let mut covered = Vec::new();
         for (entity, centre, half) in self.trace_candidates(player_id, feet, profile)? {
             // The camera's aim (#1319) holds for every body; without one, each is aimed at.
-            let pitch = aim.unwrap_or_else(|| {
-                sim_combat::trace::aim_pitch(
-                    &trace,
-                    centre.y - half.y - feet.y,
-                    centre.y + half.y - feet.y,
-                )
-            });
-            if !sim_combat::trace::trace_covers(feet, facing, &trace, pitch, scale, centre, half) {
+            if !trace.covers(feet, facing, aim, centre, half) {
                 continue;
             }
             if matches!(entity, EntityRef::Player(_))
@@ -897,7 +949,14 @@ impl ZoneSimulation {
                         );
                     }
                 });
-                self.player_melee_hits(player_id, target, u32::from(amount), critical, now)
+                let before = (target
+                    == EntityRef::Creature(crate::apprenticeship::SPARRING_PARTNER))
+                .then(|| self.struck_health(target));
+                self.player_melee_hits(player_id, target, u32::from(amount), critical, now)?;
+                if before.is_some_and(|before| self.struck_health(target) < before) {
+                    self.try_drill(player_id, crate::apprenticeship::Drill::BuildRage);
+                }
+                Ok(())
             }
         }
     }
@@ -978,6 +1037,25 @@ impl ZoneSimulation {
             );
             return self.engage(creature_id, source, true);
         }
+        if self.is_training_dummy(target) {
+            // Damage still goes through the attack's hit, guard and absorption rules. A
+            // dummy reports the result without losing health, entering combat or paying out.
+            if self.practising(player_id) && self.in_training_yard(player_id) {
+                let dealt = self.absorb(target, source, amount);
+                self.gain_faith(player_id, dealt);
+                self.notify(
+                    player_id,
+                    ZoneEvent::DamageDealt {
+                        source,
+                        target,
+                        amount: u16::try_from(dealt).unwrap_or(u16::MAX),
+                        critical,
+                    },
+                );
+                self.observe_damage(source, target, dealt, critical);
+            }
+            return Ok(());
+        }
         // A resting boss locks its attempt's profile before the first damage resolves (#276).
         if creature.ai != CreatureAi::Engaged && self.is_boss(creature_id)? {
             self.engage(creature_id, source, true)?;
@@ -996,7 +1074,10 @@ impl ZoneSimulation {
         creature.health -= dealt;
         if !prop {
             creature.add_threat(source, dealt);
-            creature.tapped_by.get_or_insert(player_id);
+            if creature.tapped_by.is_none() {
+                creature.tapped_by = Some(player_id);
+                creature.claimed_at = Some(now);
+            }
         }
         // Damage is meaningful contribution to a boss attempt (#276, 5.1.74).
         if dealt > 0
@@ -1008,6 +1089,13 @@ impl ZoneSimulation {
         // Damage gives the thrower away: the creature sees through their smoke (#949).
         if !prop && !self.smoke.is_empty() && source == EntityRef::Player(player_id) {
             self.release_from_smoke(player_id, creature_id);
+        }
+        if creature_id == crate::apprenticeship::SPARRING_PARTNER
+            && dealt > 0
+            && self.resolving_ability == Some((source, crate::ability::ids::HEROIC_STRIKE))
+            && source == EntityRef::Player(player_id)
+        {
+            self.try_drill(player_id, crate::apprenticeship::Drill::HeroicStrike);
         }
         self.gain_faith(player_id, dealt);
         self.notify(
@@ -1071,6 +1159,8 @@ impl ZoneSimulation {
         player.health -= dealt;
         player.sitting = crate::Sitting::No;
         player.combat_timer = COMBAT_LINGER_TICKS;
+        player.environmental_damage_until =
+            self.tick.saturating_add(u64::from(COMBAT_LINGER_TICKS));
         player.calm_ticks = 0;
         if player.health == 0 {
             self.player_dies(player_id, None)?;
@@ -1102,6 +1192,7 @@ impl ZoneSimulation {
         {
             return Ok(());
         }
+        self.end_training(player_id);
         let left = self.absorb(target, source, amount);
         let Some(player) = self.players.get_mut(&player_id) else {
             return Ok(());
@@ -1119,7 +1210,10 @@ impl ZoneSimulation {
         if left == 0 && amount > 0 {
             return Ok(());
         }
-        let dealt = left.min(player.health);
+        // The courtyard veteran pulls the blow that would fell a recruit.
+        let floor =
+            u32::from(source == EntityRef::Creature(crate::apprenticeship::SPARRING_PARTNER));
+        let dealt = left.min(player.health.saturating_sub(floor));
         player.health -= dealt;
         player.sitting = crate::Sitting::No;
         let dead = player.health == 0;
@@ -1143,6 +1237,9 @@ impl ZoneSimulation {
                 },
             );
             self.gain_faith(attacker, dealt);
+        }
+        if dealt > 0 && !dead && crate::apprenticeship::Drill::TakeBlow.target(source) {
+            self.try_drill(player_id, crate::apprenticeship::Drill::TakeBlow);
         }
         // A creature's own hit feeds the Divine Reckoning pools it concerns (#936).
         if let EntityRef::Creature(creature_id) = source {
@@ -1552,7 +1649,8 @@ impl ZoneSimulation {
         let (spawn, _) = Self::creature_content(&self.content, creature_id)?;
         let template = spawn.template;
         // The depths boss pays through its committed outcome; his adds pay nothing (#404).
-        let pays_rewards = !self.pays_no_kill_rewards(creature_id);
+        let pays_rewards = !crate::apprenticeship::reserved(&self.content, creature_id)
+            && !self.pays_no_kill_rewards(creature_id);
         // The rolls belong to this life alone (#861): no other death or fight moves them.
         let generation = self
             .creatures
@@ -1898,7 +1996,8 @@ impl ZoneSimulation {
             };
             // A prop (#288) stands again only once no unit stands on its spot; night raiders
             // (#530) only when an incident commits them.
-            let waits_for_incident = content.is_raider(creature_id)
+            let waits_for_incident = crate::apprenticeship::reserved(&content, creature_id)
+                || content.is_raider(creature_id)
                 || content.is_depths_creature(creature_id)
                 || content.is_hunt_beast(creature_id)
                 || content.is_cart_bandit(creature_id)

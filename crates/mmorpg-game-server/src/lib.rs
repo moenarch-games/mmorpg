@@ -9,12 +9,16 @@ pub use departures::{HandoffChannel, Redirect, arrival_input, freeze_input};
 pub mod dedicated_world;
 mod dev_characters;
 mod dev_host;
+pub mod durable_commit;
+mod feedback;
+mod fresh_characters;
 pub mod guest_access;
 pub mod hosted_access;
 pub mod invitation;
 pub mod lifecycle;
 pub mod local_world;
 pub mod operations;
+pub mod outbox;
 #[cfg(feature = "postgres")]
 pub mod persistence;
 pub mod routing;
@@ -129,6 +133,12 @@ pub struct ZoneGameServerAdapter {
     claim_deadlines: claim_waits::ClaimWaits,
     /// Sessions an operator asked to end at the next tick (#1358); live host state only.
     releases: Option<Arc<operations::ReleaseQueue>>,
+    /// Recent grants and departures a batched durable commit must still see (#1449);
+    /// canonical: part of the character checkpoint and rebuilt by replay.
+    outbox: outbox::DurableOutbox,
+    /// Events and chat of ticks no projection carried (#1449); transport state only, like
+    /// the sheet encodings.
+    feedback: std::sync::Mutex<feedback::Feedback>,
 }
 
 impl ZoneGameServerAdapter {
@@ -194,7 +204,14 @@ impl ZoneGameServerAdapter {
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+    fn feedback_mut(&mut self) -> &mut feedback::Feedback {
+        self.feedback
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     fn remove_bound_player(&mut self, player_id: game_server::PlayerId) -> bool {
+        self.note_departure(player_id);
+        self.feedback_mut().remove(player_id);
         self.claim_deadlines.remove(&player_id);
         if let Some(releases) = &self.releases {
             releases.settled(player_id);
@@ -228,6 +245,8 @@ impl ZoneGameServerAdapter {
             threshold_held: Default::default(),
             claim_deadlines: Default::default(),
             releases: None,
+            outbox: Default::default(),
+            feedback: Default::default(),
         }
     }
 
@@ -265,6 +284,8 @@ impl ZoneGameServerAdapter {
             threshold_held: Default::default(),
             claim_deadlines: Default::default(),
             releases: None,
+            outbox: Default::default(),
+            feedback: Default::default(),
         })
     }
 
@@ -468,7 +489,13 @@ impl GameSimulation for ZoneGameServerAdapter {
 
     fn advance_tick(&mut self) -> Result<(), SimulationError> {
         self.ensure_authority()?;
+        // The ending tick's feedback, for players it was not projected for (#1449).
+        self.feedback
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keep_unprojected(&self.zone);
         self.zone.advance_tick().map_err(map_zone_error)?;
+        self.note_tick_grants();
         self.exchange_departures();
         self.publish_parties();
         self.publish_instances();
@@ -481,6 +508,7 @@ impl GameSimulation for ZoneGameServerAdapter {
     ) -> Result<(), SimulationError> {
         self.ensure_authority()?;
         self.sheet_encodings_mut().clear();
+        self.feedback_mut().clear();
         self.restore_character_checkpoint(checkpoint)?;
         self.reset_claim_deadlines();
         Ok(())
@@ -513,6 +541,24 @@ impl GameSimulation for ZoneGameServerAdapter {
         &self,
         player_id: game_server::PlayerId,
     ) -> Result<SimulationSnapshot, SimulationError> {
+        self.project_viewer(player_id, None)
+    }
+
+    fn snapshot_for_with_context(
+        &self,
+        player_id: game_server::PlayerId,
+        context: game_server::PlayerSnapshotContext<'_>,
+    ) -> Result<SimulationSnapshot, SimulationError> {
+        self.project_viewer(player_id, Some(context))
+    }
+}
+
+impl ZoneGameServerAdapter {
+    fn project_viewer(
+        &self,
+        player_id: game_server::PlayerId,
+        context: Option<game_server::PlayerSnapshotContext<'_>>,
+    ) -> Result<SimulationSnapshot, SimulationError> {
         self.ensure_authority()?;
         if let Some(parked) = self.parked_characters.get(&player_id) {
             return Ok(parked.projection.clone());
@@ -527,10 +573,33 @@ impl GameSimulation for ZoneGameServerAdapter {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let cache = caches.entry(player_id).or_default();
         // Sheets whose stamps the cache holds are neither built nor encoded again (#1056).
-        let projection = self
+        let mut projection = self
             .zone
             .project_for_publish(player_id, &cache.held())
             .map_err(map_zone_error)?;
+        if let Some(context) = context
+            && let Some(mmorpg_core::EntityRef::Creature(target)) =
+                projection.snapshot.viewer.target
+            && projection.snapshot.viewer.training.is_none()
+            && projection
+                .snapshot
+                .entities
+                .iter()
+                .any(|entity| entity.entity() == mmorpg_core::EntityRef::Creature(target))
+        {
+            projection.snapshot.viewer.claimed_encounter =
+                self.zone
+                    .observable_claim(player_id, target, |participant| {
+                        context.is_connected(participant)
+                            && !self.parked_characters.contains_key(&participant)
+                            && !self.departing.contains_key(&participant)
+                    });
+        }
+        // Feedback of earlier ticks no projection carried goes first (#1449).
+        self.feedback
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .carry(player_id, &mut projection);
         // Budget-driven packing: entities beyond one datagram are omitted by
         // relevance priority, never truncated by transport.
         let payload = pack_projection_cached(&projection, acknowledged, cache)

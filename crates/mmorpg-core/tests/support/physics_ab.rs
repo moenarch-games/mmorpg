@@ -553,13 +553,13 @@ fn crate_smash_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 pub const BARREL_CHAIN_TICKS: usize = mmorpg_core::golden::t30(300) as usize;
 
 /// The Arcanist, 9 m south of the barrels: beyond every blast, within Firebolt's reach.
-const BARREL_CHAIN_PLAYERS: [(u32, [f32; 2]); 1] = [(1, [-1_060.0, 2_060.0])];
+const BARREL_CHAIN_PLAYERS: [(u32, [f32; 2]); 1] = [(1, [340.0, 2_060.0])];
 
 /// The first chain barrel's spawn ID: above every Greyhaven creature.
 pub const BARREL_CHAIN_FIRST: u32 = 9_000;
 
-/// Greyhaven with sixteen powder barrels in a 4×4 grid, 1.2 m apart, north of the spawn plaza,
-/// and the Arcanist placed south of them.
+/// Greyhaven with sixteen powder barrels in a 4×4 grid, 1.2 m apart, north of the spawn plaza
+/// and east of the lower market. The Arcanist stands due south of the nearest barrel.
 fn barrel_chain_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
     let zone = placed_zone_in(barrel_chain_content()?, &BARREL_CHAIN_PLAYERS)?;
     let mut state = zone.snapshot()?;
@@ -591,7 +591,7 @@ fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Bo
         id: CreatureId::new(BARREL_CHAIN_FIRST + index),
         template: barrel,
         position: [
-            -1_180 + 120 * i32::try_from(index % 4).expect("column"),
+            220 + 120 * i32::try_from(index % 4).expect("column"),
             800 + 120 * i32::try_from(index / 4).expect("row"),
         ],
         facing: 0,
@@ -790,7 +790,7 @@ pub const CRATE_SHOVE_TICKS: usize = mmorpg_core::golden::t30(180) as usize;
 const CRATE_SHOVE_PLAYERS: [(u32, [f32; 2]); 2] =
     [(1, [7_400.0, 3_000.0]), (2, [7_550.0, 3_000.0])];
 
-/// Two level-6 Wardens with full rage by the crates.
+/// Two level-6 Wardens who know Shield Bash, with full rage by the crates.
 fn crate_shove_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
     let zone = placed_zone_at_level(&CRATE_SHOVE_PLAYERS, 6)?;
     let mut state = zone.snapshot()?;
@@ -800,6 +800,10 @@ fn crate_shove_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
             sex: mmorpg_core::Sex::Female,
         });
         player.combat.abilities.resource = 100;
+        player
+            .quests
+            .taught
+            .insert(mmorpg_core::ability::ids::SHIELD_BASH);
     }
     Ok(ZoneSimulation::from_snapshot(
         state,
@@ -850,7 +854,27 @@ const CHARGE_PATH_PLAYERS: [(u32, [f32; 2]); 4] = [
     (4, [-7_100.0, -900.0]),
 ];
 
-/// The charge workload's commands: each Warden chooses its class, targets a wolf and charges.
+/// The charge workload begins with trained Wardens at their starting positions.
+fn charge_path_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
+    let zone = placed_zone_at_level(&CHARGE_PATH_PLAYERS, 6)?;
+    let mut state = zone.snapshot()?;
+    for player in &mut state.players {
+        player.combat.abilities.class = Some(mmorpg_core::ClassChoice {
+            class: mmorpg_core::PlayerClass::Warden,
+            sex: mmorpg_core::Sex::Male,
+        });
+        player
+            .quests
+            .taught
+            .insert(mmorpg_core::ability::ids::CHARGE);
+    }
+    Ok(ZoneSimulation::from_snapshot(
+        state,
+        std::sync::Arc::clone(zone.content()),
+    )?)
+}
+
+/// The charge workload's commands: each Warden targets a wolf and charges.
 fn charge_path_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
     // Wolves 102, 103, 101 and 107 (Greyhaven spawns).
     let wolves = [102, 103, 101, 107];
@@ -858,7 +882,6 @@ fn charge_path_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
         .flat_map(|player: u32| {
             let wolf = wolves[usize::try_from(player - 1).expect("four players")];
             match tick {
-                0 => vec![(player, ZoneCommand::ChooseClass { class: 0, sex: 0 })],
                 1 => vec![(
                     player,
                     ZoneCommand::SelectTarget(Some(EntityRef::Creature(CreatureId::new(wolf)))),
@@ -1268,7 +1291,7 @@ impl Run {
             Workload::OgreBrawl => (ogre_brawl_zone()?, 0),
             Workload::MillHoist => (mill_hoist_zone()?, 0),
             Workload::MillRamps => (placed_zone(&MILL_RAMPS_PLAYERS)?, 0),
-            Workload::ChargePath => (placed_zone_at_level(&CHARGE_PATH_PLAYERS, 6)?, 0),
+            Workload::ChargePath => (charge_path_zone()?, 0),
             Workload::WatchPost => (watch_post_zone()?, 0),
             Workload::CrateShove => (crate_shove_zone()?, 0),
             Workload::CrateSmash => (placed_zone_at_level(&CRATE_SMASH_PLAYERS, 6)?, 0),

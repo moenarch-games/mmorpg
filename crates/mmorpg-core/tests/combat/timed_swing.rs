@@ -114,7 +114,12 @@ fn greyhaven_adopts_the_approved_timing_and_recovers_a_running_swing() {
     let content = mmorpg_core::greyhaven_vale::content();
     assert_eq!(content.timed_combat(), Some(TimedCombat::ARENA));
     assert_eq!(content.player_combat_policy(), PlayerCombatPolicy::Safe);
-    let mut zone = duel(&content, [0, 0], 100);
+    let mut state = duel(&content, [0, 0], 100).snapshot().unwrap();
+    state.players[0]
+        .quests
+        .taught
+        .insert(mmorpg_core::ability::ids::HEROIC_STRIKE);
+    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
     strike(&mut zone, 1, 2, EAST);
     zone.advance_tick().unwrap();
     assert!(zone.swing_of(1).is_some());

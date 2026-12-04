@@ -16,6 +16,11 @@ clap = { version = "=4.6.7", features = ["derive"] }
 getrandom = "=0.4.3"
 # Reviewer ID tokens, verified with the same crate and rules as the zone host's accounts (ADR 0017).
 jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["aws_lc_rs"] }
+# Moenarch sessions, verified with the account service over its private plain-HTTP listener
+# (ADR 0021), with the HTTP/1 client of the hyper axum already links.
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = "=0.11.1"
@@ -25,7 +30,6 @@ toml = { version = "=1.2.0", default-features = false, features = ["parse", "ser
 
 [dev-dependencies]
 base64 = "=0.22.1"
-http-body-util = "=0.1.5"
 ring = "=0.17.14"
 tempfile = "=3.27.0"
 tower = { version = "=0.5.3", features = ["util"] }

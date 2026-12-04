@@ -2,14 +2,10 @@
 //! Units stand on the shared presentation relief: a rendered position is the
 //! physics position plus `Scenery::height_at` at its XZ, never fed back.
 //!
-//! Units are low-poly models (`unit_models`) fitted to their collision box:
-//! humanoid players and NPCs, quadruped or humanoid creatures by template
-//! family, and a box with a nose for unknown templates. Creatures are coloured
-//! by disposition (hostile red-ish, neutral yellow-ish) and shaded by family,
-//! NPCs green-ish; corpses lie flat, and the viewer's target stands on a
-//! marker. Names come from the zone content.
 use strum::VariantArray;
 mod keyframes;
+mod pose_view;
+use pose_view::{HeldUnit, PoseView};
 mod kit_effects;
 mod skinned;
 
@@ -19,6 +15,58 @@ mod skinned;
 #[must_use]
 pub fn skeleton_walks() -> u64 {
     skinned::skeleton_walks()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use skinned::garments::ViewerPiece;
+#[cfg(target_arch = "wasm32")]
+
+/// Ask for the viewer's figure and worn entries while the page is fetching its static world.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn request_viewer_art(
+    snapshot: &ZoneSnapshot,
+    hat: Option<&str>,
+) -> VecDeque<ViewerPiece> {
+    let mut pieces = VecDeque::new();
+    use mmorpg_presentation::units::{
+        appearance::PlayerLook,
+        imported::{Loadout, Outfit},
+    };
+    let Some(choice) = snapshot.viewer.class else {
+        return pieces;
+    };
+    let look = PlayerLook::resolve(
+        choice.sex,
+        snapshot
+            .looks
+            .iter()
+            .find(|row| row.player == snapshot.viewer_id)
+            .map(|row| &row.look),
+    );
+    let hat = hat.and_then(player::Hat::of_name);
+    let loadout = snapshot.entities.first().map(|viewer| {
+        Loadout::of_class(choice.class).holding(
+            viewer.flags.weapon,
+            viewer.flags.named_weapon,
+            viewer.flags.great_weapon,
+        )
+    });
+    let outfit = Outfit::new(choice.class, snapshot.equipment.as_ref());
+    let _ = skinned::asset_ready(Kind::Ranger);
+    let _ = skinned::figure_ready(look.figure);
+    let _ = skinned::attachments_ready(loadout, hat, None);
+    skinned::garments::request(&outfit, hat, &look, &mut pieces);
+    pieces
+}
+
+/// The published `humanoid-appearance` descriptor of the body `sex` chooses: its face features,
+/// controls, presets, complexion and cosmetic morphs, which the appearance editor offers (#1374).
+#[must_use]
+pub fn body_descriptor(sex: mmorpg_core::Sex) -> &'static serde_json::Value {
+    skinned::garments::descriptor(match sex {
+        mmorpg_core::Sex::Male => mmorpg_presentation::units::imported::Figure::Male,
+        mmorpg_core::Sex::Female => mmorpg_presentation::units::imported::Figure::Female,
+    })
 }
 
 /// The ambient cat the host may serve as optional world detail (`shared_assets`).
@@ -31,26 +79,22 @@ const SHARED_CAT: &str = "greyhaven.ambient.cat";
 // std's on native targets; in a browser the page's clock (#1291).
 use web_time::Instant;
 
-use crate::{
-    ClientError,
-    camera::CameraView,
-    unit_models::{Gait, MODEL_BOX_BUDGET, Placement, UnitModel, append_unit},
-};
+use crate::{ClientError, camera::CameraView};
+use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
 use mmorpg_client_model::{
     impact::impact_cues,
     interpolation::{Pose, SnapshotHistory},
+    prediction::OwnBodyPose,
 };
-use mmorpg_core::{
-    CreatureFamily, CreatureTemplateId, EntityKind, EntityRef, EntitySnapshot, NpcRole,
-    PLAYER_HALF_EXTENTS_UNITS, TICK_HZ, UNITS_PER_METRE, ZoneContent, ZoneSnapshot,
-};
+use mmorpg_core::{EntityRef, EntitySnapshot, TICK_HZ, ZoneContent, ZoneSnapshot};
 use mmorpg_presentation::geometry::{metres_f32, metres_of, position_f32};
 use mmorpg_presentation::units::{
     FrameInput, SampledUnit, UnitPresenter, Viewer, imported::Kind, player,
 };
 use mmorpg_scenery::Scenery;
+
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, VecDeque},
     sync::Arc,
     time::Duration,
 };
@@ -60,31 +104,10 @@ use std::{
 const FIGURE_LOD_BIAS: f64 = 1.;
 /// Half the man's stature: where a figure's camera distance is measured to (#1436).
 const FIGURE_MIDDLE_METRES: f64 = 0.9;
-
-/// Longest frame gap the walk cycle advances over.
-const MAX_GAIT_STEP_SECONDS: f32 = 0.25;
 /// The armour socket headwear and helms sit on.
 const HEAD_ARMOR: &str = "head.armor";
-const SELF_COLOR: [f32; 3] = [0.95, 0.75, 0.25];
-const PLAYER_COLOR: [f32; 3] = [0.3, 0.6, 0.95];
-const FRIENDLY_COLOR: [f32; 3] = [0.3, 0.62, 0.36];
-const GUARD_COLOR: [f32; 3] = [0.22, 0.52, 0.3];
-const TAPPED_COLOR: [f32; 3] = [0.5, 0.5, 0.5];
-/// Summoned skeletons (#295): bone white.
-const MINION_COLOR: [f32; 3] = [0.85, 0.82, 0.7];
-/// A Druid's companion (#296): leaf green.
-const COMPANION_COLOR: [f32; 3] = [0.5, 0.77, 0.42];
-const TARGET_MARKER_COLOR: [f32; 3] = [0.95, 0.82, 0.35];
-const HEALTH_BAR_WIDTH: f32 = 1.0;
-const HEALTH_BAR_BACKGROUND: [f32; 3] = [0.12, 0.12, 0.14];
-const HEALTH_BAR_FILL: [f32; 3] = [0.18, 0.9, 0.25];
-
 /// Bound on confirmed impacts awaiting a frame; the oldest are dropped first.
 const MAX_PENDING_IMPACTS: usize = 32;
-
-/// One model (at most [`MODEL_BOX_BUDGET`] boxes) and two health-bar boxes per
-/// projected unit, plus one target marker.
-pub const MAX_SCENE_BOXES: usize = (MODEL_BOX_BUDGET + 2) * mmorpg_core::MAX_VISIBLE_ENTITIES + 1;
 
 /// A box rotated by `yaw` radians about +Y (0 keeps local +Z on world +Z).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,18 +135,21 @@ pub struct UnitPose {
 }
 
 pub struct Presentation {
+    pose_view: Option<PoseView>,
+    pose_frame: u64,
+    offscreen_art:
+        BTreeMap<EntityRef, (mmorpg_presentation::units::ImportedUnit, Option<usize>, u64)>,
+    held_animals: BTreeMap<(Option<u32>, usize), pose_view::HeldAnimal>,
+    held_units: BTreeMap<EntityRef, HeldUnit>,
     player_id: u32,
     shared_cat: Option<skinned::AmbientModel>,
     scenery: Scenery,
     content: Arc<ZoneContent>,
     /// Received projections, sampled 2 ticks behind the newest (`mmorpg-client-model`, #1058).
     history: SnapshotHistory<ZoneSnapshot>,
+    predicted_body: Option<OwnBodyPose>,
+    combat_overlay: CombatOverlay,
     latest_received: Instant,
-    /// Walk-cycle phase and eased swing per visible unit.
-    gaits: BTreeMap<EntityRef, Gait>,
-    /// Time of the previous `scene` call.
-    last_scene: Instant,
-    picked_bodies: Vec<(EntityRef, SceneBox)>,
     picked_draws: Vec<(EntityRef, crate::world::SceneDraw)>,
     /// Shared procedural units, poses, spell visuals and imported-model clip choice (#184).
     units_presenter: UnitPresenter,
@@ -140,16 +166,21 @@ pub struct Presentation {
     headwear: Option<player::Hat>,
     /// Character-selection preview of the viewer: class, sex and turntable yaw.
     preview: Option<(mmorpg_core::ClassChoice, f32)>,
+    /// The look being edited on the selection stage (#1374), drawn on the previewed viewer.
+    preview_look: Option<mmorpg_core::AppearanceView>,
     /// Nameplate anchors above each presented unit's head, from the last draw.
     labels: Vec<crate::ui::world_labels::UnitLabel>,
     reduced_motion: bool,
+    /// Whether the ambient cat, dog and rodent are drawn: the graphics preset's world detail
+    /// (#1383) leaves them out at `low`. The zone's livestock always is.
+    ambient: bool,
     origin: Instant,
     last_draw: Instant,
     camera_framed: bool,
     /// The camera kick of the last presented frame's blow (#900), in metres.
     camera_kick: [f32; 3],
     /// The level of detail each figure drew last frame (#1436), for the switch's hysteresis.
-    figure_levels: HashMap<String, usize>,
+    figure_levels: BTreeMap<EntityRef, (usize, u64)>,
     /// The last frame's figures by level of detail (#1436), for the crowd work evidence.
     pub level_work: [usize; 3],
     /// The walk-in buildings' door swings and interior looks (#158).
@@ -157,11 +188,25 @@ pub struct Presentation {
     last_buildings: Instant,
     last_camera: Instant,
     /// The Outpost kit buildings' modules (#420), placed once, as picking tests them.
-    outpost: crate::world::DrawBatch,
+    outpost: Vec<crate::world::DrawBatch>,
+    outpost_pending: Vec<mmorpg_presentation::outpost_kit::Part>,
     /// The same modules drawn with their textures (#753).
     /// The same modules drawn with their textures (#753), each with the walk-in cottage (#843)
     /// whose roof part it is: hidden while the viewer is inside it.
     outpost_textured: Vec<(crate::world::NatureDraw, Option<u32>)>,
+    /// The imported kinds whose models are not decoded yet (#1470): none in a build that holds
+    /// its files; on a page each is decoded when a projection shows it and its files arrived.
+    unloaded: Vec<Kind>,
+    /// The units not drawn because a file of their own look had not
+    /// arrived (#1470), each with the record its look is tried again from.
+    awaited: BTreeMap<EntityRef, mmorpg_presentation::units::ImportedUnit>,
+    /// How many art files had arrived when the awaited units were last tried.
+    tried_at: usize,
+    /// The units the projection showed (a hash of who they are) and the art files arrived when
+    /// the unloaded kinds were last asked for.
+    kinds_seen: Option<(u64, usize)>,
+    /// The last frame drew nothing for the viewer's own unit: its art was still to come.
+    viewer_awaited: bool,
 }
 
 impl Presentation {
@@ -176,7 +221,6 @@ impl Presentation {
         if content.revision() != scenery.content_revision {
             return Err("scenery and zone content revisions differ".into());
         }
-        mmorpg_presentation::units::archer::validate()?;
         let buildings = mmorpg_presentation::buildings::WalkInSet::all(&scenery);
         let outpost_parts = mmorpg_presentation::outpost_kit::parts(&scenery);
         let roofs: std::collections::BTreeMap<usize, u32> =
@@ -193,47 +237,35 @@ impl Presentation {
                         level: 0,
                         fade: 1.,
                         model: part.model,
+                        training_target: None,
                     },
                     roofs.get(&index).copied(),
                 ))
             })
             .collect();
-        let outpost = outpost_parts
-            .iter()
-            .flat_map(|part| {
-                skinned::outpost_draws(part.entry)
-                    .iter()
-                    .map(|draw| crate::world::SceneDraw {
-                        model: three_d_animation::Mat4 {
-                            elements: part.model,
-                        },
-                        ..draw.clone()
-                    })
-            })
-            .collect();
         let mut units_presenter =
             UnitPresenter::new(player_id, Arc::clone(&content), Arc::new(scenery.clone()));
-        for &kind in Kind::VARIANTS {
-            units_presenter.model_ready(kind, skinned::asset(kind).model.clip_durations());
-        }
-        // The Ranger's traversal clips' speeds and authored root paths (#500).
-        units_presenter.model_motions(Kind::Ranger, skinned::ranger_motions());
-        // The residents and humanoid enemies wear their presets on the Ranger (#418, #39).
-        if skinned::residents_drawable() {
-            units_presenter.residents_ready();
-        }
         // The native build embeds the strike and spell effects (#894) too.
         units_presenter.set_effect_kits(true);
-        Ok(Self {
+        let mut presentation = Self {
+            viewer_awaited: false,
+            unloaded: Kind::VARIANTS.to_vec(),
+            awaited: BTreeMap::new(),
+            pose_view: None,
+            pose_frame: 0,
+            held_units: BTreeMap::new(),
+            held_animals: BTreeMap::new(),
+            offscreen_art: BTreeMap::new(),
+            tried_at: 0,
+            kinds_seen: None,
             shared_cat: None,
             player_id,
             scenery,
             content,
             history: SnapshotHistory::default(),
+            predicted_body: None,
+            combat_overlay: CombatOverlay::default(),
             latest_received: now,
-            gaits: BTreeMap::new(),
-            last_scene: now,
-            picked_bodies: Vec::new(),
             picked_draws: Vec::new(),
             units_presenter,
             audio: mmorpg_presentation::audio::AudioCues::default(),
@@ -243,20 +275,152 @@ impl Presentation {
             lowering: crate::world::Lowering::default(),
             headwear: None,
             preview: None,
+            preview_look: None,
             labels: Vec::new(),
             reduced_motion: false,
+            ambient: true,
             origin: now,
             last_draw: now,
             camera_framed: false,
             camera_kick: [0.0; 3],
-            figure_levels: HashMap::new(),
+            figure_levels: BTreeMap::new(),
             level_work: [0; 3],
             buildings,
             last_buildings: now,
             last_camera: now,
-            outpost,
+            outpost: Vec::new(),
+            outpost_pending: outpost_parts,
             outpost_textured,
-        })
+        };
+        // A build that holds its files has every model from the start; a page's arrive as its
+        // projections show their units (`Self::load_art`).
+        if crate::bundled::holds_all() {
+            for &kind in Kind::VARIANTS {
+                presentation.kind_loaded(kind);
+            }
+        }
+        Ok(presentation)
+    }
+
+    /// The imported model of `kind` is decoded: its units can now appear.
+    fn kind_loaded(&mut self, kind: Kind) {
+        if kind == Kind::Ranger
+            && !crate::bundled::holds_all()
+            && let Some(clips) = skinned::ranger_durations()
+        {
+            self.units_presenter.model_ready(kind, clips);
+        } else {
+            self.units_presenter
+                .model_ready(kind, skinned::asset(kind).model.clip_durations());
+        }
+        if kind == Kind::Ranger {
+            // The Ranger's traversal clips' speeds and authored root paths (#500).
+            self.units_presenter
+                .model_motions(Kind::Ranger, skinned::ranger_motions());
+            // The residents and humanoid enemies wear their presets on the Ranger (#418, #39).
+            if !crate::bundled::holds_all() || skinned::residents_drawable() {
+                self.units_presenter.residents_ready();
+            }
+        }
+        self.unloaded.retain(|unloaded| *unloaded != kind);
+    }
+
+    /// Takes up the art that arrived since the last frame (#1470). A page hands its unit art
+    /// over piece by piece: a kind `snapshot` shows is asked for and decoded once it is at hand,
+    /// one a frame, since decoding one blocks for a moment; and each unit left undrawn
+    /// because its own look was incomplete is tried again when files arrived. Nothing to do in
+    /// a build that holds its files.
+    fn load_art(&mut self, snapshot: &ZoneSnapshot) {
+        let arrived = crate::bundled::arrivals();
+        if !self.unloaded.is_empty() {
+            // Which kinds the projection shows changes only with who is in it, and whether one
+            // can be decoded only with what arrived: a frame that saw neither change asks nothing.
+            let mut shown = rustc_hash::FxHasher::default();
+            for record in &snapshot.entities {
+                std::hash::Hash::hash(
+                    &(
+                        record.kind,
+                        record.id,
+                        record.appearance,
+                        record.flags.shapeshifted,
+                    ),
+                    &mut shown,
+                );
+            }
+            let seen = (std::hash::Hasher::finish(&shown), arrived);
+            if self.kinds_seen != Some(seen) {
+                self.kinds_seen = Some(seen);
+                let wanted = self.units_presenter.unloaded_kinds(snapshot);
+                // Every wanted kind is asked for, not only the first that is at hand.
+                let at_hand: Vec<Kind> = self
+                    .unloaded
+                    .iter()
+                    .copied()
+                    .filter(|kind| wanted.contains(kind))
+                    .filter(|&kind| skinned::asset_ready(kind))
+                    .collect();
+                if let Some(&kind) = at_hand.first() {
+                    self.kind_loaded(kind);
+                }
+                // Another kind is at hand too: the next frame decodes it.
+                if at_hand.len() > 1 {
+                    self.kinds_seen = None;
+                }
+            }
+        }
+        if self.awaited.is_empty() {
+            return;
+        }
+        self.awaited.retain(|entity, _| {
+            snapshot
+                .entities
+                .iter()
+                .any(|record| record.entity() == *entity)
+        });
+        if arrived != self.tried_at {
+            // One look a frame, as one kind: the first that is whole decodes its art, which
+            // blocks for a moment, and the others are tried on the next frames.
+            let mut taken = false;
+            self.awaited.retain(|_, imported| {
+                // Retry a hidden unit through its ordinary look preparation, without posing it.
+                if self
+                    .pose_view
+                    .as_ref()
+                    .is_some_and(|view| view.unit_interval(imported).is_none())
+                {
+                    return false;
+                }
+                if taken {
+                    return true;
+                }
+                taken = matches!(
+                    crate::bundled::attempt(|| unit_body(imported, 0, &mut [0; 3])),
+                    (Some(_), true)
+                );
+                !taken
+            });
+            if !taken {
+                self.tried_at = arrived;
+            }
+        }
+        self.units_presenter
+            .set_awaited(self.awaited.keys().copied().collect());
+    }
+
+    /// Whether the last frame drew nothing for the viewer's own unit because its art was still
+    /// to come (#1470): a page holds its entry for that figure.
+    #[must_use]
+    pub const fn viewer_awaits_art(&self) -> bool {
+        self.viewer_awaited
+    }
+
+    /// How many pieces of unit art the last frames still waited for (#1470): the kinds the
+    /// projection shows and that are not decoded, and the units not drawn yet.
+    #[must_use]
+    pub fn pending_art(&self) -> usize {
+        self.latest().map_or(0, |snapshot| {
+            self.units_presenter.unloaded_kinds(snapshot).len()
+        }) + self.awaited.len()
     }
 
     /// Installs optional verified world detail without changing simulation or blocking play.
@@ -299,6 +463,7 @@ impl Presentation {
         let mut next = Self::new(player_id, scenery, content, now)?;
         next.headwear = self.headwear;
         next.reduced_motion = self.reduced_motion;
+        next.ambient = self.ambient;
         *self = next;
         Ok(())
     }
@@ -312,22 +477,34 @@ impl Presentation {
     /// Start a new connection epoch without blending with obsolete samples.
     pub fn reset(&mut self, now: Instant) {
         self.camera_framed = false;
-        self.picked_bodies.clear();
         self.picked_draws.clear();
+        self.held_units.clear();
+        self.held_animals.clear();
+        self.offscreen_art.clear();
         self.labels.clear();
-        self.gaits.clear();
         self.units_presenter.reset();
         self.audio_ops.extend(self.audio.reset());
         self.impacts.clear();
         self.unit_centres.clear();
         self.lowering = crate::world::Lowering::default();
         self.last_draw = now;
-        self.last_scene = now;
         self.history.reset();
+        self.predicted_body = None;
+        self.combat_overlay = CombatOverlay::default();
         self.latest_received = now;
     }
 
     pub fn push(&mut self, snapshot: ZoneSnapshot, now: Instant) -> Result<bool, ClientError> {
+        self.push_after_prediction(snapshot, now, PresentedCombatEvents::default())
+    }
+
+    /// The zone projection and the local visual cues it may have already presented.
+    pub fn push_after_prediction(
+        &mut self,
+        snapshot: ZoneSnapshot,
+        now: Instant,
+        presented: PresentedCombatEvents,
+    ) -> Result<bool, ClientError> {
         if snapshot.content_revision != self.scenery.content_revision {
             return Err("snapshot content revision mismatch".into());
         }
@@ -353,9 +530,10 @@ impl Presentation {
                 return Ok(false);
             }
         }
-        self.units_presenter.push(
+        self.units_presenter.push_after_prediction(
             &snapshot,
             now.saturating_duration_since(self.origin).as_secs_f64(),
+            presented,
         );
         let presenter = &self.units_presenter;
         self.audio_ops.extend(
@@ -363,8 +541,11 @@ impl Presentation {
                 .push(&snapshot, |unit| presenter.rendered(unit.position)),
         );
         // Each accepted (strictly newer) projection admits its impacts exactly once.
-        self.impacts
-            .extend(impact_cues(&snapshot).map(|cue| (cue.kind, cue.source, cue.target)));
+        self.impacts.extend(
+            impact_cues(&snapshot)
+                .filter(|cue| !presenter.has_material_contact(cue.source, cue.target))
+                .map(|cue| (cue.kind, cue.source, cue.target)),
+        );
         while self.impacts.len() > MAX_PENDING_IMPACTS {
             self.impacts.pop_front();
         }
@@ -372,6 +553,11 @@ impl Presentation {
         // The history restarts itself after a stall of more than 30 s.
         self.history.push(snapshot);
         Ok(true)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn combat_mark_draws(&self) -> usize {
+        self.units_presenter.combat_mark_work().draws
     }
 
     /// Takes the sound cues and fades of the projections pushed since the last call.
@@ -383,6 +569,28 @@ impl Presentation {
     #[must_use]
     pub fn latest(&self) -> Option<&ZoneSnapshot> {
         self.history.latest()
+    }
+
+    /// Overrides only the local viewer's presented movement between authoritative projections.
+    pub fn set_predicted_body(&mut self, body: Option<OwnBodyPose>) {
+        self.predicted_body = body;
+    }
+
+    /// Updates visual combat estimates between confirmed projections.
+    pub fn set_combat_overlay(&mut self, overlay: CombatOverlay, now: Instant) {
+        self.combat_overlay = overlay;
+        if let Some(snapshot) = self.history.latest() {
+            self.units_presenter.predict_combat(
+                snapshot,
+                overlay,
+                now.saturating_duration_since(self.origin).as_secs_f64(),
+            );
+        }
+    }
+
+    #[must_use]
+    pub const fn combat_overlay(&self) -> CombatOverlay {
+        self.combat_overlay
     }
 
     /// The units drawn now, sampled 2 ticks behind the newest projection and closing the gap
@@ -404,11 +612,20 @@ impl Presentation {
             .iter()
             .zip(&poses)
             .map(|(record, pose)| {
+                let mut record = record.clone();
+                let pose = if record.entity() == EntityRef::Player(self.player_id)
+                    && let Some(body) = &self.predicted_body
+                {
+                    record.velocity = body.velocity;
+                    &body.pose
+                } else {
+                    pose
+                };
                 (
                     record.entity(),
                     UnitPose {
                         pose: self.placed(pose),
-                        record: record.clone(),
+                        record,
                     },
                 )
             })
@@ -438,77 +655,6 @@ impl Presentation {
             .collect()
     }
 
-    /// Per-frame unit models, living-unit health bars, plus a marker under
-    /// the viewer's target. Static scenery is uploaded once (`world::WorldScene`).
-    #[must_use]
-    pub fn scene(&mut self, now: Instant, view: CameraView) -> Vec<SceneBox> {
-        let target = self.latest().and_then(|latest| latest.viewer.target);
-        let bar_yaw = (view.target[0] - view.eye[0]).atan2(view.target[2] - view.eye[2]);
-        // A stall must not fast-forward the limbs.
-        let dt = now
-            .saturating_duration_since(self.last_scene)
-            .as_secs_f32()
-            .min(MAX_GAIT_STEP_SECONDS);
-        self.last_scene = self.last_scene.max(now);
-        let units = self.units(now);
-        self.gaits.retain(|entity, _| units.contains_key(entity));
-        let mut boxes = Vec::new();
-        self.picked_bodies.clear();
-        for (entity, unit) in units {
-            let (color, half) = self.unit_look(entity, &unit.record);
-            let size = half.map(|value| value * 2.0);
-            let pose = unit.pose;
-            // Rendered positions are body centres; the feet are half a body lower.
-            let feet = pose.position[1] - half[1];
-            if target == Some(entity) {
-                boxes.push(SceneBox {
-                    position: [pose.position[0], feet + 0.02, pose.position[2]],
-                    size: [size[0] + 0.7, 0.04, size[2] + 0.7],
-                    color: TARGET_MARKER_COLOR,
-                    yaw: pose.yaw,
-                });
-            }
-            let corpse = unit.record.flags.dead && entity.kind() == EntityKind::Creature;
-            // Horizontal speed in m/s of the sample this pose interpolates from.
-            let [vx, _, vz] = unit.record.velocity;
-            let speed = (vx as f32).hypot(vz as f32) / UNITS_PER_METRE as f32 * TICK_HZ as f32;
-            let state = self.gaits.entry(entity).or_insert(Gait {
-                phase: (unit.record.id % 64) as f32,
-                swing: 0.0,
-            });
-            *state = state.step(speed, dt);
-            let gait = *state;
-            let start = boxes.len();
-            append_unit(
-                &mut boxes,
-                self.unit_model(entity, &unit.record),
-                color,
-                Placement {
-                    centre: pose.position,
-                    half,
-                    yaw: pose.yaw,
-                },
-                gait,
-                corpse,
-            );
-            self.picked_bodies
-                .extend(boxes[start..].iter().map(|part| (entity, *part)));
-            if !unit.record.flags.dead && entity.kind() != EntityKind::Npc {
-                append_health_bar(
-                    &mut boxes,
-                    [
-                        pose.position[0],
-                        pose.position[1] + half[1] + 0.3,
-                        pose.position[2],
-                    ],
-                    unit.record.health_percent,
-                    bar_yaw,
-                );
-            }
-        }
-        boxes
-    }
-
     /// The same starter class appearance selected by browser character creation: every class
     /// starts in its starter outfit's own headwear (asset-tooling #379). Later explicit
     /// headwear customization, including none, takes precedence.
@@ -531,6 +677,11 @@ impl Presentation {
         self.preview = preview;
     }
 
+    /// The look the previewed viewer shows while a character is chosen or edited (#1374).
+    pub fn set_preview_look(&mut self, look: Option<mmorpg_core::AppearanceView>) {
+        self.preview_look = look;
+    }
+
     /// The viewer's class and sex as presented: the preview, else the zone's choice.
     fn viewer_choice(&self, snapshot: &ZoneSnapshot) -> Option<mmorpg_core::ClassChoice> {
         self.preview
@@ -551,8 +702,17 @@ impl Presentation {
         self.units_presenter.set_body_overlay(shown);
     }
 
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.units_presenter.set_training_geometry(shown);
+    }
+
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.reduced_motion = reduced;
+    }
+
+    /// Draws the ambient creatures or leaves them out (the graphics preset, #1383).
+    pub fn set_ambient(&mut self, ambient: bool) {
+        self.ambient = ambient;
     }
 
     /// What the player's windows are open toward this frame (#619).
@@ -598,11 +758,25 @@ impl Presentation {
     /// The same CPU geometry/material/model payload consumed by rendering and picking.
     #[must_use]
     pub fn unit_draws(&mut self, now: Instant, view: CameraView) -> Vec<crate::world::SceneDraw> {
-        let Some(snapshot) = self.latest().cloned() else {
+        self.draw_units(now, view, false)
+    }
+
+    fn draw_units(
+        &mut self,
+        now: Instant,
+        view: CameraView,
+        viewer_only: bool,
+    ) -> Vec<crate::world::SceneDraw> {
+        let Some(mut snapshot) = self.latest().cloned() else {
             self.picked_draws.clear();
             self.labels.clear();
             return Vec::new();
         };
+        if viewer_only {
+            snapshot
+                .entities
+                .retain(|record| record.entity() == EntityRef::Player(self.player_id));
+        }
         let dt = now
             .saturating_duration_since(self.last_draw)
             .as_secs_f64()
@@ -612,12 +786,16 @@ impl Presentation {
         let units: Vec<_> = self
             .units(now)
             .into_values()
+            .filter(|unit| {
+                !viewer_only || unit.record.entity() == EntityRef::Player(self.player_id)
+            })
             .map(|unit| SampledUnit {
                 record: unit.record,
                 centre: unit.pose.position,
                 yaw: unit.pose.yaw,
             })
             .collect();
+        self.load_art(&snapshot);
         let frame = self.units_presenter.frame(&FrameInput {
             snapshot: &snapshot,
             units: &units,
@@ -625,8 +803,8 @@ impl Presentation {
                 choice: self.viewer_choice(&snapshot),
                 headwear: self.headwear,
                 preview_yaw: self.preview.map(|(_, yaw)| yaw),
-                // The native client has no look editor: it draws the projected look (#1371).
-                look: None,
+                // While choosing, the look being edited (#1374); in the world the projected one.
+                look: self.preview.and(self.preview_look),
             },
             seconds,
             dt,
@@ -664,8 +842,8 @@ impl Presentation {
         // the distances its review approved on this camera's field of view.
         let record = mmorpg_presentation::units::garments::approved::record();
         let fov = f64::from(view.field_of_view_degrees).to_radians();
-        let mut levels = HashMap::with_capacity(frame.imported.len());
         self.level_work = [0; 3];
+        self.pose_frame += 1;
         for imported in &frame.imported {
             let level = {
                 let [x, y, z] = imported.root.p;
@@ -673,9 +851,13 @@ impl Presentation {
                 let distance = (eye[0] - x)
                     .hypot(eye[1] - (y + FIGURE_MIDDLE_METRES))
                     .hypot(eye[2] - z);
-                let previous = self.figure_levels.get(&imported.id).copied();
+                let previous = self
+                    .figure_levels
+                    .get(&imported.entity)
+                    .map(|(level, _)| *level);
                 let level = record.level(distance, fov, FIGURE_LOD_BIAS, previous);
-                levels.insert(imported.id.clone(), level);
+                self.figure_levels
+                    .insert(imported.entity, (level, self.pose_frame));
                 level
             };
             // A basic strike's high or low aim (#1315) rides the layers as their bend.
@@ -694,75 +876,75 @@ impl Presentation {
                 bent = aimed;
                 &bent
             };
-            let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
-            // A named resident or humanoid enemy wears its preset (#418, #39).
-            let (asset, placement, posed, mut body, figure) =
-                match imported.resident.filter(|_| ranger) {
-                    Some(resident) => {
-                        let (asset, placement, posed, body) =
-                            skinned::resident_look(resident, imported.variety).draws(
-                                &imported.id,
-                                imported.root,
-                                imported.height,
-                                &imported.animation.layers,
-                                imported.tint,
-                                imported.swing,
+            // A unit whose own look misses a file a page has yet to hand over (#1470) is not
+            // drawn from the pieces that are there, and nothing stands in for it
+            // (owner decision 2026-12-02), until its look can be drawn whole (`Self::load_art`).
+            let mut immediate = None;
+            let root;
+            let (asset, placement, posed, body) = if let Some(view) = &self.pose_view {
+                // A generous sphere includes the full figure, weapons and swinging gear.
+                let Some(interval) = view.unit_interval(imported) else {
+                    if !crate::bundled::holds_all() && imported.kind == Kind::Ranger {
+                        let arrived = crate::bundled::arrivals();
+                        let prepared = self.offscreen_art.get_mut(&imported.entity).is_some_and(
+                            |(old, tried, seen)| {
+                                *seen = self.pose_frame;
+                                pose_view::same_art(old, imported)
+                                    && tried.is_none_or(|last| last == arrived)
+                            },
+                        );
+                        if !prepared {
+                            let (_, ready) = crate::bundled::attempt(|| prepare_unit_art(imported));
+                            self.offscreen_art.insert(
+                                imported.entity,
+                                (
+                                    imported.clone(),
+                                    (!ready).then_some(arrived),
+                                    self.pose_frame,
+                                ),
                             );
-                        (
-                            asset,
-                            placement,
-                            posed,
-                            body,
-                            mmorpg_presentation::units::imported::Figure::Male,
-                        )
+                        }
                     }
-                    None => dressed(imported, level, &mut self.level_work),
+                    continue;
                 };
-            // A player on the woman's body holds her weapons on her own sockets (#1371).
-            if let Some(weapon) = imported
-                .loadout
-                .map(|loadout| skinned::Equipment::loadout_on(figure, loadout))
-            {
-                body.extend(weapon.draws_swung(
-                    &imported.id,
-                    asset,
-                    placement,
-                    &posed,
-                    imported.tint,
-                    imported.swing,
-                    imported.bow,
-                    imported.animation.carry,
-                ));
-                // A throw's item hangs on the belt until the draw and rides in the right hand
-                // until the release (#603, #611).
-                body.extend(weapon.throwable_draws(
-                    &imported.id,
-                    asset,
-                    placement,
-                    &posed,
-                    imported.animation.carry,
-                    imported.tint,
-                ));
-            }
-            // A resident's chore item rides its socket on its routine (#904); a player's carried
-            // load rides its own body's socket at the man's world size (#1077, #1371).
-            if let Some(chore) = imported.animation.carry.chore.filter(|_| ranger)
-                && let Some(item) = match imported.resident {
-                    Some(resident) => skinned::Equipment::chore(resident.figure(), chore),
-                    None => skinned::Equipment::player_chore(figure, chore),
+                let held = self.held_units.get(&imported.entity);
+                if !held.is_some_and(|h| {
+                    h.seen + 1 == self.pose_frame && h.holds(imported, seconds, interval, level)
+                }) {
+                    let Some(sample) = HeldUnit::sample(imported, seconds, self.pose_frame, level)
+                    else {
+                        self.awaited.insert(imported.entity, imported.clone());
+                        continue;
+                    };
+                    self.held_units.insert(imported.entity, sample);
                 }
-            {
-                body.extend(item.draws_swung(
-                    &format!("{}-chore", imported.id),
-                    asset,
-                    placement,
-                    &posed,
-                    imported.tint,
-                    imported.swing,
-                    None,
-                    imported.animation.carry,
-                ));
-            }
+                let held = self
+                    .held_units
+                    .get_mut(&imported.entity)
+                    .expect("sampled unit");
+                held.seen = self.pose_frame;
+                if held.approved {
+                    self.level_work[held.level.min(2)] += 1;
+                }
+                root = Some(three_d_animation::Mat4 {
+                    elements: mmorpg_presentation::units::kit::model(imported.root, [1.; 3]),
+                });
+                &held.body
+            } else {
+                let mut work = [0; 3];
+                let (Some(body), true) =
+                    crate::bundled::attempt(|| unit_body(imported, level, &mut work))
+                else {
+                    self.awaited.insert(imported.entity, imported.clone());
+                    continue;
+                };
+                for (count, drawn) in self.level_work.iter_mut().zip(work) {
+                    *count += drawn;
+                }
+                root = None;
+                &*immediate.insert(body)
+            };
+            let placement = root.map_or(*placement, |root| root * *placement);
             // Where the caster's spell starts: the next frames' beams leave from there (#612).
             let apply = |m: &[f32; 16], p: [f32; 3]| -> [f32; 3] {
                 std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
@@ -773,7 +955,7 @@ impl Presentation {
                         mmorpg_presentation::units::imported::Hand::Left => "hand_l",
                         mmorpg_presentation::units::imported::Hand::Right => "hand_r",
                     },
-                    &posed,
+                    posed,
                 )
             {
                 #[allow(clippy::cast_possible_truncation)]
@@ -781,7 +963,7 @@ impl Presentation {
                 let world = apply(&placement.elements, apply(&hand.elements, point));
                 channel_origins.push((imported.entity, world.map(f64::from)));
             }
-            let head = asset.head_posed(&posed).map(|(centre, radius)| {
+            let head = asset.head_posed(posed).map(|(centre, radius)| {
                 let m = placement.elements;
                 let p: [f64; 3] = std::array::from_fn(|r| {
                     f64::from(
@@ -808,13 +990,41 @@ impl Presentation {
                     ],
                 });
             }
-            self.picked_draws
-                .extend(body.iter().cloned().map(|draw| (imported.entity, draw)));
-            draws.extend(body);
+            if let Some(root) = root {
+                for mut draw in body.iter().cloned() {
+                    draw.model = root * draw.model;
+                    self.picked_draws.push((imported.entity, draw.clone()));
+                    draws.push(draw);
+                }
+            } else {
+                self.picked_draws
+                    .extend(body.iter().cloned().map(|draw| (imported.entity, draw)));
+                draws.extend(immediate.expect("immediate body").3);
+            }
         }
-        self.figure_levels = levels;
+        self.offscreen_art
+            .retain(|_, (_, _, seen)| *seen == self.pose_frame);
+        self.held_units
+            .retain(|_, held| held.seen == self.pose_frame);
+        self.figure_levels
+            .retain(|_, (_, seen)| *seen == self.pose_frame);
         self.units_presenter.set_channel_origins(channel_origins);
+        let viewer = EntityRef::Player(self.player_id);
+        self.viewer_awaited = !frame.imported.iter().any(|unit| {
+            unit.entity == viewer
+                && self
+                    .pose_view
+                    .as_ref()
+                    .is_some_and(|view| view.unit_interval(unit).is_none())
+        }) && frame.units.iter().any(|unit| unit.entity == viewer)
+            && !self
+                .picked_draws
+                .iter()
+                .any(|(entity, _)| *entity == viewer);
         self.lowering.retain_used(&draws);
+        if viewer_only {
+            return draws;
+        }
         // Lise's strays and flock (#1019) are farm sheep, not figures.
         let livestock = mmorpg_presentation::livestock::poses(
             &self.content,
@@ -823,7 +1033,7 @@ impl Presentation {
             seconds,
             !self.reduced_motion,
         );
-        self.append_animals(&mut draws, livestock);
+        self.append_animals(&mut draws, livestock, seconds);
         for unit in &frame.units {
             if !self.labels.iter().any(|label| label.entity == unit.entity) {
                 self.labels.push(crate::ui::world_labels::UnitLabel {
@@ -843,6 +1053,35 @@ impl Presentation {
         now: Instant,
         view: CameraView,
     ) -> crate::world::WorldFrame {
+        self.frame_for_entry(world, now, view, false)
+    }
+
+    /// Draw the page camera's visible imported figures at their distance cadence.
+    pub fn page_frame(
+        &mut self,
+        world: &crate::world::WorldScene,
+        now: Instant,
+        view: CameraView,
+        viewport: [u32; 2],
+        viewer_only: bool,
+    ) -> crate::world::WorldFrame {
+        self.pose_view = (!viewer_only)
+            .then(|| PoseView::new(view, viewport))
+            .flatten();
+        let frame = self.frame_for_entry(world, now, view, viewer_only);
+        self.pose_view = None;
+        frame
+    }
+
+    /// During entry the scoped static world and selected viewer have priority over other units.
+    /// The complete snapshot stays in history for the first playing frame.
+    pub(crate) fn frame_for_entry(
+        &mut self,
+        world: &crate::world::WorldScene,
+        now: Instant,
+        view: CameraView,
+        viewer_only: bool,
+    ) -> crate::world::WorldFrame {
         let viewer = self
             .players(now)
             .get(&self.player_id)
@@ -858,29 +1097,76 @@ impl Presentation {
             view.field_of_view_degrees,
             viewer,
         );
+        frame.forward = [view.target[0] - view.eye[0], view.target[2] - view.eye[2]];
+        if !crate::bundled::holds_all() {
+            let unit = mmorpg_core::UNITS_PER_METRE as f32;
+            let [x, _, z] = view.target.map(|v| (v * unit).round() as i32);
+            if let Some(area) = self.content.areas().area_at(x, z) {
+                let min = area.min_xz();
+                let max = area.max_xz();
+                let edge = (x - min[0]).min(max[0] - x).min(z - min[1]).min(max[1] - z);
+                // RegionArt keeps the Outpost's hidden rim behind the entry area until the
+                // camera approaches within 18 m of its edge.
+                if viewer_only || area.name() == "Greyhaven Outpost" && edge > 1_800 {
+                    frame.art_area =
+                        Some([min.map(|v| v as f32 / unit), max.map(|v| v as f32 / unit)]);
+                }
+            }
+        }
         // The sun, moon and sky follow the zone's time of day, with reduced motion stepping once
         // per zone hour instead of drifting; flames flicker on the client clock.
         if let Some(tick) = self.latest().map(|snapshot| snapshot.tick) {
-            let interior = frame.lighting.interior;
-            let lights = std::mem::take(&mut frame.lighting.point_lights);
-            frame.lighting = crate::world::Lighting::at(mmorpg_presentation::clock::sky_hour(
-                tick,
-                !self.reduced_motion,
-            ));
-            frame.lighting.point_lights = lights;
-            frame.lighting.interior = interior;
+            frame
+                .lighting
+                .set_hour(mmorpg_presentation::clock::sky_hour(
+                    tick,
+                    !self.reduced_motion,
+                ));
         }
-        frame.draws.extend(self.unit_draws(now, view));
+        frame.draws.extend(self.draw_units(now, view, viewer_only));
         frame.impacts = self.take_impacts();
-        let inside = self.append_buildings(&mut frame.draws, now);
+        let inside = self.append_buildings(&mut frame.draws, now, view, viewer_only);
         frame.nature.extend(
             self.outpost_textured
                 .iter()
                 .filter(|(_, cottage)| !cottage.is_some_and(|house| inside.contains(&house)))
                 .map(|(draw, _)| *draw),
         );
-        frame.occluders.push(Arc::clone(&self.outpost));
-        self.append_ambient(&mut frame.draws, now);
+        let held = crate::bundled::holds_all();
+        let mut remaining = if held { usize::MAX } else { 1 };
+        if !viewer_only {
+            self.outpost_pending.retain(|part| {
+                if !held
+                    && (remaining == 0
+                        || (part.model[12] - view.eye[0]).hypot(part.model[14] - view.eye[2])
+                            > mmorpg_presentation::tiles::NEAR_METRES as f32)
+                {
+                    return true;
+                }
+                let draws = skinned::outpost_draws(part.entry, &mut remaining);
+                if draws.is_empty() {
+                    return true;
+                }
+                self.outpost.push(
+                    draws
+                        .iter()
+                        .map(|draw| crate::world::SceneDraw {
+                            model: three_d_animation::Mat4 {
+                                elements: part.model,
+                            },
+                            ..draw.clone()
+                        })
+                        .collect(),
+                );
+                false
+            });
+        }
+        frame.occluders.extend(self.outpost.iter().cloned());
+        if !viewer_only {
+            self.append_ambient(&mut frame.draws, now);
+        }
+        self.held_animals
+            .retain(|_, held| held.seen == self.pose_frame);
         frame
     }
 
@@ -914,21 +1200,36 @@ impl Presentation {
     }
 
     /// Greyhaven's cosmetic cat, dog and rodent (#419), skinned on their authored loops.
-    fn append_ambient(&self, draws: &mut Vec<crate::world::SceneDraw>, now: Instant) {
+    fn append_ambient(&mut self, draws: &mut Vec<crate::world::SceneDraw>, now: Instant) {
+        if !self.ambient {
+            return;
+        }
         let seconds = now.saturating_duration_since(self.origin).as_secs_f64();
         self.append_animals(
             draws,
             mmorpg_presentation::ambient::poses(&self.scenery, seconds, !self.reduced_motion),
+            seconds,
         );
     }
 
     /// Skinned animals at `poses`: the ambient ones and the zone's livestock (#1019).
     fn append_animals(
-        &self,
+        &mut self,
         draws: &mut Vec<crate::world::SceneDraw>,
         poses: Vec<mmorpg_presentation::ambient::Pose>,
+        seconds: f64,
     ) {
-        for pose in poses {
+        for (index, pose) in poses.into_iter().enumerate() {
+            let interval = if let Some(view) = &self.pose_view {
+                let Some(interval) =
+                    view.interval([pose.model[12], pose.model[13], pose.model[14]], 3.)
+                else {
+                    continue;
+                };
+                Some(interval)
+            } else {
+                None
+            };
             let animal = if pose.key == SHARED_CAT {
                 self.shared_cat.as_ref()
             } else {
@@ -948,16 +1249,46 @@ impl Presentation {
             } else {
                 0.
             };
-            draws.extend(model.draws_placed(
-                pose.key,
-                three_d_animation::Mat4 {
-                    elements: pose.model,
-                },
-                &[mmorpg_presentation::units::imported::Layer::single(
-                    clip, time,
-                )],
-                None,
-            ));
+            let placement = three_d_animation::Mat4 {
+                elements: pose.model,
+            };
+            let layer = mmorpg_presentation::units::imported::Layer::single(clip, time);
+            if let Some(interval) = interval {
+                let key = (pose.npc, if pose.npc.is_some() { 0 } else { index });
+                let sample = || pose_view::HeldAnimal {
+                    seen: self.pose_frame,
+                    sampled: seconds,
+                    layer,
+                    // The renderer keys a palette by figure; two animals of one species
+                    // can hold different samples.
+                    draws: model.draws_placed(
+                        &crate::world::DrawKey::animal(pose.npc, index),
+                        placement,
+                        &[layer],
+                        None,
+                    ),
+                };
+                let held = self.held_animals.entry(key).or_insert_with(sample);
+                if held.seen != self.pose_frame
+                    && (held.seen + 1 != self.pose_frame
+                        || held.layer.clip != clip
+                        || (held.layer != layer && seconds - held.sampled >= interval))
+                {
+                    *held = sample();
+                }
+                held.seen = self.pose_frame;
+                draws.extend(
+                    held.draws
+                        .iter()
+                        .cloned()
+                        .map(|draw| crate::world::SceneDraw {
+                            model: placement,
+                            ..draw
+                        }),
+                );
+            } else {
+                draws.extend(model.draws_placed(&pose.key.into(), placement, &[layer], None));
+            }
         }
     }
 
@@ -969,7 +1300,10 @@ impl Presentation {
         &mut self,
         draws: &mut Vec<crate::world::SceneDraw>,
         now: Instant,
+        camera: CameraView,
+        entering: bool,
     ) -> std::collections::BTreeSet<u32> {
+        let eye = camera.eye.map(f64::from);
         let dt = now
             .saturating_duration_since(self.last_buildings)
             .as_secs_f64();
@@ -999,24 +1333,45 @@ impl Presentation {
             dt,
             reduced_motion,
         );
-        // Parts come building by building, each building's in its bundle entries' order.
-        for building in parts.chunk_by(|a, b| a.0 == b.0) {
-            let Some(&(index, _)) = building.first() else {
+        let held = crate::bundled::holds_all();
+        let mut remaining = if held { usize::MAX } else { 1 };
+        for (index, part) in parts {
+            if !part.visible {
                 continue;
-            };
-            let bundle = self.buildings.buildings()[index].spec().bundle;
-            let entries = skinned::building_draws_of(bundle);
-            for ((_, part), (_, entry)) in building.iter().zip(entries) {
-                if !part.visible {
-                    continue;
-                }
-                draws.extend(entry.iter().map(|draw| crate::world::SceneDraw {
-                    model: three_d_animation::Mat4 {
-                        elements: part.model,
-                    },
-                    ..draw.clone()
-                }));
             }
+            let x = f64::from(part.model[12]);
+            let z = f64::from(part.model[14]);
+            if !held
+                && entering
+                && !crate::world::entry_art_in_view(
+                    [
+                        part.model[12] - camera.eye[0],
+                        part.model[14] - camera.eye[2],
+                    ],
+                    [
+                        camera.target[0] - camera.eye[0],
+                        camera.target[2] - camera.eye[2],
+                    ],
+                )
+            {
+                continue;
+            }
+            if !held
+                && (eye[0] - x).hypot(eye[2] - z) > mmorpg_presentation::tiles::PREFETCH_METRES
+                && viewer.is_none_or(|feet| {
+                    (feet[0] - x).hypot(feet[2] - z) > mmorpg_presentation::tiles::PREFETCH_METRES
+                })
+            {
+                continue;
+            }
+            let bundle = self.buildings.buildings()[index].spec().bundle;
+            let entry = skinned::building_part(bundle, part.key, &mut remaining);
+            draws.extend(entry.iter().map(|draw| crate::world::SceneDraw {
+                model: three_d_animation::Mat4 {
+                    elements: part.model,
+                },
+                ..draw.clone()
+            }));
         }
         inside
     }
@@ -1035,12 +1390,6 @@ impl Presentation {
             door,
             open: !self.door_open(door),
         }
-    }
-
-    /// Body geometry from the last rendered scene, with MMO identity retained.
-    #[must_use]
-    pub fn picked_bodies(&self) -> &[(EntityRef, SceneBox)] {
-        &self.picked_bodies
     }
 
     #[must_use]
@@ -1167,75 +1516,6 @@ impl Presentation {
         ))
     }
 
-    /// The model a unit is drawn with, from the zone content.
-    fn unit_model(&self, entity: EntityRef, record: &EntitySnapshot) -> UnitModel {
-        let template = (entity.kind() == EntityKind::Creature)
-            .then(|| {
-                self.content
-                    .creature_template(CreatureTemplateId::new(record.appearance))
-            })
-            .flatten();
-        let role = match entity {
-            EntityRef::Npc(id) => self.content.npc(id).map(|npc| npc.role),
-            _ => None,
-        };
-        // A Druid's companion (#296) is a wolf.
-        let companion = entity.kind() == EntityKind::Minion
-            && mmorpg_core::is_companion(mmorpg_core::minion_ability(record.appearance));
-        UnitModel::choose(
-            entity.kind(),
-            if companion {
-                Some(mmorpg_core::CreatureFamily::Wolf)
-            } else {
-                template.map(|template| template.family)
-            },
-            template.is_some_and(|template| template.elite),
-            role,
-        )
-    }
-
-    /// Colour and half extents in metres of a unit.
-    fn unit_look(&self, entity: EntityRef, record: &EntitySnapshot) -> ([f32; 3], [f32; 3]) {
-        let character = position_f32(PLAYER_HALF_EXTENTS_UNITS);
-        match entity {
-            EntityRef::Player(id) if id == self.player_id => (SELF_COLOR, character),
-            EntityRef::Player(_) => (PLAYER_COLOR, character),
-            EntityRef::Minion(_) => {
-                let ability = mmorpg_core::minion_ability(record.appearance);
-                let color = if mmorpg_core::is_companion(ability) {
-                    COMPANION_COLOR
-                } else {
-                    MINION_COLOR
-                };
-                (
-                    color,
-                    position_f32(mmorpg_core::minion_half_extents(ability)),
-                )
-            }
-            EntityRef::Npc(id) => {
-                let guard = self
-                    .content
-                    .npc(id)
-                    .is_some_and(|npc| npc.role == NpcRole::Guard);
-                (if guard { GUARD_COLOR } else { FRIENDLY_COLOR }, character)
-            }
-            EntityRef::Creature(_) => {
-                let template = self
-                    .content
-                    .creature_template(CreatureTemplateId::new(record.appearance));
-                let half =
-                    template.map_or(character, |template| position_f32(template.half_extents));
-                let family = template.map_or(CreatureFamily::Wolf, |template| template.family);
-                let color = if record.flags.tapped_by_other {
-                    TAPPED_COLOR
-                } else {
-                    creature_color(family, record.flags.hostile)
-                };
-                (color, half)
-            }
-        }
-    }
-
     /// Metres, lifted by the presentation relief under the unit.
     pub fn rendered(&self, position: [i32; 3]) -> [f32; 3] {
         let relief = self.scenery.height_at(position[0], position[2]);
@@ -1244,60 +1524,128 @@ impl Presentation {
     }
 }
 
-fn append_health_bar(boxes: &mut Vec<SceneBox>, position: [f32; 3], percent: u8, yaw: f32) {
-    boxes.push(SceneBox {
-        position,
-        size: [HEALTH_BAR_WIDTH + 0.04, 0.12, 0.04],
-        color: HEALTH_BAR_BACKGROUND,
-        yaw,
-    });
-    let width = HEALTH_BAR_WIDTH * f32::from(percent.min(100)) / 100.0;
-    if width > 0.0 {
-        // Local +X is screen-left. Shift the fill toward that edge, and
-        // toward the eye (-local Z) so the background cannot obscure it.
-        let left = (HEALTH_BAR_WIDTH - width) / 2.0;
-        let front = -0.035;
-        boxes.push(SceneBox {
-            position: [
-                position[0] + left * yaw.cos() + front * yaw.sin(),
-                position[1],
-                position[2] + front * yaw.cos() - left * yaw.sin(),
-            ],
-            size: [width, 0.08, 0.02],
-            color: HEALTH_BAR_FILL,
-            yaw,
+fn ranger_ready(imported: &mmorpg_presentation::units::ImportedUnit) -> bool {
+    let figure = imported
+        .resident
+        .map(|resident| resident.figure())
+        .or_else(|| imported.look.map(|look| look.figure))
+        .unwrap_or(mmorpg_presentation::units::imported::Figure::Male);
+    skinned::figure_ready(figure)
+        & skinned::attachments_ready(
+            imported.loadout,
+            imported.headwear.flatten(),
+            imported.animation.carry.chore,
+        )
+}
+
+/// Start the same projected wardrobe even when its skeleton is outside the camera.
+fn prepare_unit_art(imported: &mmorpg_presentation::units::ImportedUnit) {
+    if !ranger_ready(imported) {
+        return;
+    }
+    if let Some(resident) = imported.resident {
+        let _ = skinned::resident_look(resident, imported.variety);
+    } else {
+        let look = imported.look.unwrap_or_else(|| {
+            mmorpg_presentation::units::appearance::PlayerLook::resolve(
+                mmorpg_core::Sex::Male,
+                None,
+            )
         });
+        let hat = imported.headwear;
+        let _ = skinned::garments::dressed(
+            imported.outfit.map(|outfit| outfit.class),
+            imported.outfit.map_or([None; 4], |outfit| outfit.items),
+            hat,
+            look,
+        );
+        let _ = skinned::Equipment::player_hair(&look);
+        let _ = skinned::Equipment::player_beard(&look);
     }
 }
 
-/// Hostile creatures red-ish, neutral ones yellow-ish, shaded per family.
-fn creature_color(family: CreatureFamily, hostile: bool) -> [f32; 3] {
-    let shade = match family {
-        CreatureFamily::Wolf => 0.0,
-        CreatureFamily::Boar => 0.04,
-        CreatureFamily::Vermin => 0.08,
-        CreatureFamily::Marauder => 0.12,
-        CreatureFamily::Mirefin => 0.16,
-        CreatureFamily::Redbrand => 0.2,
-        CreatureFamily::Prop => 0.24,
-        CreatureFamily::Ogre => 0.28,
-        CreatureFamily::Bear => 0.06,
-        CreatureFamily::Spider => 0.1,
-        CreatureFamily::Lurker => 0.14,
-        CreatureFamily::Lynx => 0.02,
-        CreatureFamily::Adder => 0.12,
-        CreatureFamily::Bat => 0.08,
-        CreatureFamily::Crayfish => 0.06,
-        CreatureFamily::Stag => 0.06,
-        CreatureFamily::Badger => 0.1,
-        CreatureFamily::Ram => 0.04,
-        CreatureFamily::Toad => 0.12,
-    };
-    if hostile {
-        [0.78 - shade, 0.24 + shade * 0.5, 0.18]
-    } else {
-        [0.8 - shade * 0.5, 0.68 - shade, 0.2]
+/// An imported unit's posed model, its model-to-world placement, its pose for the frame and
+/// its draws with what it holds and carries: a named resident or humanoid enemy in its preset
+/// (#418, #39), anyone else as [`dressed`] has them. None while a resident's look is not at
+/// hand; run inside `crate::bundled::attempt`, which says whether any other piece was missing.
+/// `level` is its level of detail (#1436), which an approved figure draws and counts in `level_work`.
+fn unit_body(
+    imported: &mmorpg_presentation::units::ImportedUnit,
+    level: usize,
+    level_work: &mut [usize; 3],
+) -> Option<pose_view::Body> {
+    let id = crate::world::DrawKey::unit(imported.entity);
+    let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
+    if ranger && !crate::bundled::holds_all() && !ranger_ready(imported) {
+        return None;
     }
+    let (asset, placement, posed, mut body, figure) = match imported.resident.filter(|_| ranger) {
+        Some(resident) => {
+            let (asset, placement, posed, body) =
+                skinned::resident_look(resident, imported.variety)?.draws(
+                    &id,
+                    imported.root,
+                    imported.height,
+                    &imported.animation.layers,
+                    imported.tint,
+                    imported.swing,
+                );
+            (
+                asset,
+                placement,
+                posed,
+                body,
+                mmorpg_presentation::units::imported::Figure::Male,
+            )
+        }
+        None => dressed(imported, level, level_work)?,
+    };
+    // A player on the woman's body holds her weapons on her own sockets (#1371).
+    if let Some(weapon) = imported
+        .loadout
+        .map(|loadout| skinned::Equipment::loadout_on(figure, loadout))
+    {
+        body.extend(weapon.draws_swung(
+            &id,
+            asset,
+            placement,
+            &posed,
+            imported.tint,
+            imported.swing,
+            imported.bow,
+            imported.animation.carry,
+        ));
+        // A throw's item hangs on the belt until the draw and rides in the right hand
+        // until the release (#603, #611).
+        body.extend(weapon.throwable_draws(
+            &id,
+            asset,
+            placement,
+            &posed,
+            imported.animation.carry,
+            imported.tint,
+        ));
+    }
+    // A resident's chore item rides its socket on its routine (#904); a player's carried
+    // load rides its own body's socket at the man's world size (#1077, #1371).
+    if let Some(chore) = imported.animation.carry.chore.filter(|_| ranger)
+        && let Some(item) = match imported.resident {
+            Some(resident) => skinned::Equipment::chore(resident.figure(), chore),
+            None => skinned::Equipment::player_chore(figure, chore),
+        }
+    {
+        body.extend(item.draws_swung(
+            &id.part(crate::world::keys::Part::Chore),
+            asset,
+            placement,
+            &posed,
+            imported.tint,
+            imported.swing,
+            None,
+            imported.animation.carry,
+        ));
+    }
+    Some((asset, placement, posed, body))
 }
 
 /// A Ranger player in their class starter outfit and chosen headwear, or the plain imported
@@ -1309,16 +1657,17 @@ fn dressed(
     imported: &mmorpg_presentation::units::ImportedUnit,
     level: usize,
     level_work: &mut [usize; 3],
-) -> (
+) -> Option<(
     &'static skinned::Model,
     three_d_animation::Mat4,
     skinned::Posed,
     Vec<crate::world::SceneDraw>,
     mmorpg_presentation::units::imported::Figure,
-) {
+)> {
     use mmorpg_presentation::units::appearance::PlayerLook;
+    let id = crate::world::DrawKey::unit(imported.entity);
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
-    let hat = imported.headwear.map(|look| look.hat);
+    let hat = imported.headwear;
     // Every player wears their class outfit and equipped drops from the garment library on the
     // generic body of their body base, in their own look (#1332, #1338 f, #1371); without the
     // body or kit, the Ranger figure in its class outfit.
@@ -1326,12 +1675,14 @@ fn dressed(
         .look
         .unwrap_or_else(|| PlayerLook::resolve(mmorpg_core::Sex::Male, None));
     if ranger
-        && let Some(look) = skinned::garments::dressed(
-            imported.outfit.map(|outfit| outfit.class),
-            imported.outfit.map_or([None; 4], |outfit| outfit.items),
-            hat,
-            player_look,
-        )
+        && let Some(look) = crate::bundled::whole(|| {
+            skinned::garments::dressed(
+                imported.outfit.map(|outfit| outfit.class),
+                imported.outfit.map_or([None; 4], |outfit| outfit.items),
+                hat,
+                player_look,
+            )
+        })?
     {
         let asset = look.model;
         let placement = asset.placement(imported.root, imported.height);
@@ -1342,8 +1693,7 @@ fn dressed(
         } else {
             0
         };
-        let mut body =
-            asset.draws_posed_at(&imported.id, placement, &posed, imported.tint, &[], level);
+        let mut body = asset.draws_posed_at(&id, placement, &posed, imported.tint, &[], level);
         // The player's own hair (#1371), unless a garment (a hood, helm or cowl) or the viewer's
         // headwear hides it; everyone else wears their outfit's headwear.
         if hat.is_none_or(|hat| !skinned::hides_hair(hat))
@@ -1351,7 +1701,7 @@ fn dressed(
             && let Some(hair) = skinned::Equipment::player_hair(&player_look)
         {
             body.extend(hair.draws_swung(
-                &format!("{}-hair", imported.id),
+                &id.part(crate::world::keys::Part::Hair),
                 asset,
                 placement,
                 &posed,
@@ -1364,7 +1714,7 @@ fn dressed(
         // The player's beard (#1373) stays under any hood or helm, which hide only the hair.
         if let Some(beard) = skinned::Equipment::player_beard(&player_look) {
             body.extend(beard.draws_swung(
-                &format!("{}-beard", imported.id),
+                &id.part(crate::world::keys::Part::Beard),
                 asset,
                 placement,
                 &posed,
@@ -1379,23 +1729,25 @@ fn dressed(
             .and_then(|hat| skinned::Equipment::headwear_on(player_look.figure, hat))
         {
             body.extend(items.draws(
-                &format!("{}-head", imported.id),
+                &id.part(crate::world::keys::Part::Head),
                 asset,
                 placement,
                 &posed,
                 imported.tint,
             ));
         }
-        return (asset, placement, posed, body, player_look.figure);
+        return Some((asset, placement, posed, body, player_look.figure));
     }
     // A player wears their class starter outfit (asset-tooling #379).
     let outfit = imported
         .outfit
         .filter(|_| ranger)
-        .map(|outfit| (outfit, skinned::class_outfit(outfit)));
-    let asset = outfit.map_or(&skinned::asset(imported.kind).model, |(_, worn)| {
-        &worn.model
-    });
+        .and_then(|outfit| Some((outfit, skinned::class_outfit(outfit)?)));
+    let asset = match outfit {
+        Some((_, worn)) => &worn.model,
+        None if ranger && !skinned::ranger_model_ready() => return None,
+        None => &skinned::asset(imported.kind).model,
+    };
     let placement = asset.placement(imported.root, imported.height);
     let posed = asset.frame_pose(&imported.animation.layers, imported.swing);
     // The viewer's chosen headwear (#374): an authored item on `head.armor`, the
@@ -1426,22 +1778,26 @@ fn dressed(
         let replaced = outfit.replaced();
         let class_head = head == Some(player::Hat::Class);
         let item = matches!(head, Some(player::Hat::Cap | player::Hat::Helm));
-        plates.extend(worn.plates.draws(
-            &imported.id,
-            asset,
-            placement,
-            &posed,
-            imported.tint,
-            |socket| !replaced.contains(&socket) && (class_head || socket != HEAD_ARMOR),
-        ));
-        plates.extend(skinned::drop_plates().draws(
-            &format!("{}-drop", imported.id),
-            asset,
-            placement,
-            &posed,
-            imported.tint,
-            |socket| replaced.contains(&socket) && !(item && socket == HEAD_ARMOR),
-        ));
+        plates.extend(
+            worn.plates
+                .draws(&id, asset, placement, &posed, imported.tint, |socket| {
+                    !replaced.contains(&socket) && (class_head || socket != HEAD_ARMOR)
+                }),
+        );
+        if replaced
+            .iter()
+            .any(|&socket| !(item && socket == HEAD_ARMOR))
+            && let Some(drops) = skinned::drop_plates()
+        {
+            plates.extend(drops.draws(
+                &id.part(crate::world::keys::Part::Drop),
+                asset,
+                placement,
+                &posed,
+                imported.tint,
+                |socket| replaced.contains(&socket) && !(item && socket == HEAD_ARMOR),
+            ));
+        }
         !(own_hood || base_hood) && (hat.is_some() || worn.hair) && !skinned::hides_hair(head)
     } else {
         let hooded = matches!(hat, None | Some(Some(player::Hat::Hood)));
@@ -1450,11 +1806,14 @@ fn dressed(
         }
         hat.is_some_and(|hat| !skinned::hides_hair(hat))
     };
-    let mut body = asset.draws_posed(&imported.id, placement, &posed, imported.tint, &hidden);
+    let mut body = asset.draws_posed(&id, placement, &posed, imported.tint, &hidden);
     body.extend(plates);
-    if ranger && shows_hair {
-        body.extend(skinned::Equipment::hair().draws_swung(
-            &format!("{}-hair", imported.id),
+    if ranger
+        && shows_hair
+        && let Some(hair) = skinned::Equipment::hair()
+    {
+        body.extend(hair.draws_swung(
+            &id.part(crate::world::keys::Part::Hair),
             asset,
             placement,
             &posed,
@@ -1466,20 +1825,20 @@ fn dressed(
     }
     if let Some(items) = hat.flatten().and_then(skinned::Equipment::headwear) {
         body.extend(items.draws(
-            &format!("{}-head", imported.id),
+            &id.part(crate::world::keys::Part::Head),
             asset,
             placement,
             &posed,
             imported.tint,
         ));
     }
-    (
+    Some((
         asset,
         placement,
         posed,
         body,
         mmorpg_presentation::units::imported::Figure::Male,
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -1489,7 +1848,7 @@ pub(crate) fn observed_imported_draws(count: usize, time: f32) -> Vec<crate::wor
     (0..count)
         .flat_map(|unit| {
             model.draws(
-                &format!("observed-{unit}"),
+                &format!("observed-{unit}").into(),
                 Frame {
                     p: [(unit % 10) as f64 * 2.0, 0.0, (unit / 10) as f64 * 2.0],
                     q: [0.0, 0.0, 0.0, 1.0],

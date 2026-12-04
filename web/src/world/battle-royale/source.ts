@@ -1,10 +1,9 @@
-import { encodeCommand, type WorldCommand } from "../../command-wire";
-import { FixedTickClock } from "../../demo-clock";
+import type { WorldCommand } from "../../command-wire";
 import type { SessionConnector } from "../../session/connection";
 import type { SessionRoute } from "../../session/route";
 import { OnlineZoneSource } from "../online-zone-source";
-import { DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type ShownUnits, type WorldSource } from "../world-source";
-import { OwnBodyPrediction, type PredictionHandle } from "./netcode-trial";
+import type { PredictionHandle } from "../own-body-prediction";
+import { DEFAULT_JOIN_CHARACTER, type JoinCharacter, type WorldSource } from "../world-source";
 import {
   canSendCharacterCommand, decodeMatchProjection, encodeBuild,
   encodeCharacterCommand, type ArenaEquipment, type MatchProjection,
@@ -20,10 +19,7 @@ export type ArenaContentRevisions = { baseline: bigint; hitRewind: bigint };
 export class BattleRoyaleSource implements WorldSource {
   readonly #session: OnlineZoneSource;
   readonly #revisions: ArenaContentRevisions;
-  readonly #createPrediction: (() => PredictionHandle) | null;
-  /** Local ticks for the predicted own body (#680); projections arrive on the session's own clock. */
-  readonly #clock = new FixedTickClock();
-  #prediction: OwnBodyPrediction | null = null;
+  readonly predicted: boolean;
   #match: MatchProjection | null = null;
 
   constructor(options: {
@@ -31,19 +27,20 @@ export class BattleRoyaleSource implements WorldSource {
     connector: SessionConnector;
     contentRevisions: ArenaContentRevisions;
     equipment(character: JoinCharacter): ArenaEquipment;
-    /** Predicts the own body (#680, chosen per client); without it, today's interpolated baseline. */
-    prediction?: () => PredictionHandle;
+    /** Production prediction. Explicit baseline diagnostics omit the factory. */
+    createPrediction?: () => PredictionHandle;
   }) {
     const expectedMatch = BigInt(`0x${options.route.matchId.slice(3)}`);
     const revisions = options.contentRevisions;
     this.#revisions = revisions;
-    this.#createPrediction = options.prediction ?? null;
+    this.predicted = options.createPrediction !== undefined;
     this.#session = new OnlineZoneSource({
       route: options.route,
       contentRevision: revisions.baseline,
       connector: options.connector,
+      ...(options.createPrediction ? { createPrediction: options.createPrediction } : {}),
       activityProtocol: {
-        encodeCommand: encodeCharacterCommand,
+        wrapCommand: encodeCharacterCommand,
         initialCommand: (character) => encodeBuild(character, options.equipment(character)),
         decodeProjection: (payload, sheets) => {
           const match = decodeMatchProjection(payload, [revisions.baseline, revisions.hitRewind], sheets);
@@ -70,21 +67,13 @@ export class BattleRoyaleSource implements WorldSource {
     return match ? match.zone.contentRevision === this.#revisions.hitRewind : null;
   }
 
-  /** Whether this client predicts its own body (#680). */
-  get predicted(): boolean { return this.#createPrediction !== null; }
-
   join(character: JoinCharacter = DEFAULT_JOIN_CHARACTER): Promise<number> {
     this.#match = null;
-    this.#prediction?.free();
-    this.#prediction = this.#createPrediction ? new OwnBodyPrediction(this.#createPrediction()) : null;
-    this.#clock.reset();
     return this.#session.join(character);
   }
 
   leave(): void {
     this.#session.leave();
-    this.#prediction?.free();
-    this.#prediction = null;
   }
 
   sendCommand(command: WorldCommand): number | null {
@@ -94,35 +83,14 @@ export class BattleRoyaleSource implements WorldSource {
       !canSendCharacterCommand(command, match.phase)) {
       return null;
     }
-    const sequence = this.#session.sendCommand(command);
-    if (sequence !== null) { this.#prediction?.sent(sequence, encodeCommand(command)); }
-    return sequence;
+    return this.#session.sendCommand(command);
   }
 
-  advance(deltaSeconds: number) {
-    const received = this.#session.advance();
-    const prediction = this.#prediction;
-    if (prediction) {
-      // Projections first: reconciling replays the movement sent since up to the local tick.
-      prediction.receive(received);
-      const due = this.#clock.advance(deltaSeconds);
-      for (let tick = 0; tick < due; tick += 1) {
-        prediction.step();
-        prediction.record();
-      }
-    }
-    return received;
-  }
+  advance(deltaSeconds: number) { return this.#session.advance(deltaSeconds); }
 
   latestProjection() { return this.#session.latestProjection(); }
 
-  shown(): ShownUnits {
-    const shown = this.#session.shown();
-    const prediction = this.#prediction;
-    // The own body is drawn where the prediction puts it while alive in the match.
-    if (!prediction || shown.kind !== "interpolated" || this.#session.latestProjection()?.viewer.dead !== false) { return shown; }
-    return interpolated(shown.elapsedTicks, prediction.ownBody(this.#clock.fraction));
-  }
+  shown() { return this.#session.shown(); }
 
   linkState() { return this.#session.linkState(); }
 }

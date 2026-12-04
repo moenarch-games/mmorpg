@@ -36,14 +36,15 @@ every client (#1058). The option and delay hold for the match; **Reset practice 
 with the current choice. The owner playtest guide and an automated comparison of all nine cells
 are in [reviews/netcode-trial-680](reviews/netcode-trial-680/README.md).
 
-In a **Hosted match** the same select chooses this client's movement: **1 · Baseline** (or Off)
-interpolates the own body like every other unit; **2** and **3** predict it
-(`ArenaMovementPrediction.forHostedArena()`, the fortress's own movement rules), reconciled
-against the match's `acknowledged_sequence`. Latency is real, so there is no simulated round
-trip. Hit rewind is the **match's** option, the same for everyone in it: the Battle Royale host
-runs it for match ids listed as `<id>:rewind` (`BATTLE_ROYALE_MATCH_IDS=1,2:rewind`), which
-changes the match's content revision. The page accepts either fortress revision and shows both
-options in the arena status line (`· predicted movement · hit rewind`).
+A **Hosted match** predicts your movement and reconciles against the match's
+`acknowledged_sequence` (#1508, Atlas 5.9.i680-4). Normal matches resolve combat on the
+server's present timeline. Latency is real, and the hosted join screen has no netcode selector.
+
+For a hosted baseline diagnostic, append `&arenaDiagnostics=1&netcode=baseline` to the game
+URL. For a hosted rewind diagnostic, configure the match on the host as `<id>:rewind`, for
+example `BATTLE_ROYALE_MATCH_IDS=1,2:rewind`. This gives match 2 a different content revision
+and applies the same cap to everyone in it. The game recognizes both fortress revisions and
+labels active diagnostics in the arena status line.
 
 ## The fortress (#552)
 
@@ -160,27 +161,27 @@ slice; this is the browser entrance using the shared native/browser presentation
 
 ## Invite a friend to a match on your computer (#1418)
 
-For the arena netcode trial (#680) between two home networks, the owner's own computer runs
-the match host and a friend joins from a link; no server is deployed and no router port is
-opened. With the battle-royale checkout beside this one:
+The match host runs on your computer and friends join from a link. The launcher uses WebRTC
+without opening a router port. With the battle-royale checkout beside this one:
 
 ```sh
 BATTLE_ROYALE_ROOT=../battle-royale ./scripts/host-arena.sh
 ```
 
 It builds the mode host and starts it in invite mode (`BATTLE_ROYALE_INVITE=1`) with match 1
-and match 2 with hit rewind (`BATTLE_ROYALE_MATCH_IDS` overrides). Each match registers a
+and match 2 using present-timeline combat (`BATTLE_ROYALE_MATCH_IDS` overrides). Each match registers a
 `moenarch.com` lobby and prints `Match 1: lobby <code> — make its invite link at
 https://moenarch.com/mmorpg-arena.html?…`. That page (multiplayer-setup-service) checks the
 lobby and makes the shareable link, with a QR code and Copy; the owner joins through the same
-link. The link opens this client at `?activity=battle-royale&arenaServer=https://moenarch.com/lobbies/<code>/matches/br-…&netcode=…`:
+link. The link opens this client at `?activity=battle-royale&arenaServer=https://moenarch.com/lobbies/<code>/matches/br-…`:
 a **Match server** of that form is an invited match. The page joins the lobby through the setup
 service (`web/src/session/webrtc.ts`) and connects to the host over game-server's WebRTC session
 transport, the one native Host World guests use: direct when ICE finds a path, through the setup
 service's TURN relay otherwise (ARCHITECTURE's direct-first refinement, Atlas 4.1.i145). The page
 logs the path it got (`Match connection: direct …` or `relayed through TURN`). The setup service
 only carries rendezvous, signaling and short-lived TURN credentials, never gameplay; the link
-holds only the public lobby code, match and netcode option.
+uses the public lobby code and match. Older links may carry a `netcode` parameter, which leaves
+the hosted movement default in effect.
 
 The match keeps its single writer: the WebRTC attachment joins the served match, and its
 WebTransport listener stays on loopback. The arena saves nothing, so every lobby participant

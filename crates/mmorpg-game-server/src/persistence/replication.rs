@@ -100,6 +100,7 @@ impl ReplicaBarrier {
             .query_one("SELECT pg_current_wal_flush_lsn()::text", &[])
             .map_err(sql)?
             .get(0);
+        let mut pause = Duration::from_millis(1);
         loop {
             if cancelled.load(Ordering::Acquire) {
                 return Err(failure(
@@ -131,9 +132,10 @@ impl ReplicaBarrier {
                 }
                 return Ok(());
             }
-            thread::sleep(
-                Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())),
-            );
+            // A standby usually replays within a few milliseconds of the commit: poll
+            // quickly at first, then back off to 10 ms (#1449, commit and ack latency).
+            thread::sleep(pause.min(deadline.saturating_duration_since(Instant::now())));
+            pause = (pause * 2).min(Duration::from_millis(10));
         }
     }
 }

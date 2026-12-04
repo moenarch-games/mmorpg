@@ -30,7 +30,22 @@ pub const WHEEL_SECTORS: [&str; 8] = [
     "controls.wheel_sector_7",
     "controls.wheel_sector_8",
 ];
+/// The graphics preset (#1383): `auto` or `low`, `medium`, `high`.
+pub const GRAPHICS_QUALITY: &str = "graphics.quality";
+/// The 3D scene's share of the window's resolution, or dynamic, or the preset's (#1383).
+pub const RENDER_SCALE: &str = "graphics.render_scale";
 const CATALOG: &str = include_str!("../../../content/settings/catalog.json");
+
+pub use crate::graphics::RenderScale;
+
+/// The effective graphics settings: the chosen preset (or the device's suggestion under
+/// `auto`) and the render scale, the player's own or the preset's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Graphics {
+    pub quality: mmorpg_presentation::quality::GraphicsQuality,
+    pub preset: mmorpg_presentation::quality::QualityPreset,
+    pub render_scale: RenderScale,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -316,6 +331,31 @@ impl Preferences {
             .ok_or_else(|| format!("Missing preference {raw_id}"))
     }
 
+    /// The effective graphics settings (#1383), with `suggested` standing in for `auto`.
+    #[must_use]
+    pub fn graphics(&self, suggested: mmorpg_presentation::quality::GraphicsQuality) -> Graphics {
+        use mmorpg_presentation::quality::chosen;
+        let choice = |id| match self.value(id) {
+            Ok(SettingValue::Choice(value)) => value.as_str(),
+            _ => "",
+        };
+        let quality = chosen(choice(GRAPHICS_QUALITY), suggested);
+        let preset = *quality.preset();
+        let render_scale = match choice(RENDER_SCALE) {
+            "scale_auto" => RenderScale::Auto,
+            "scale_100" => RenderScale::Fixed(1.),
+            "scale_85" => RenderScale::Fixed(0.85),
+            "scale_75" => RenderScale::Fixed(0.75),
+            "scale_50" => RenderScale::Fixed(0.5),
+            _ => RenderScale::Fixed(preset.render_scale as f32),
+        };
+        Graphics {
+            quality,
+            preset,
+            render_scale,
+        }
+    }
+
     pub fn set(&mut self, raw_id: &str, value: SettingValue) -> Result<(), String> {
         let (id, scope) = self.known(raw_id)?;
         self.scopes
@@ -425,7 +465,8 @@ mod tests {
                 "settings.category.controls",
                 "settings.category.wheels",
                 "settings.category.accessibility",
-                "settings.category.audio"
+                "settings.category.audio",
+                "settings.category.graphics"
             ]
         );
         let controls = preferences
@@ -668,5 +709,32 @@ mod import_tests {
                 .preview_user_import(&source.export(SettingScope::Device).unwrap())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn the_graphics_preset_follows_the_suggestion_until_chosen_and_persists() {
+        use mmorpg_presentation::quality::GraphicsQuality;
+        let mut preferences = Preferences::new().unwrap();
+        let automatic = preferences.graphics(GraphicsQuality::Low);
+        assert_eq!(automatic.quality, GraphicsQuality::Low);
+        assert_eq!(automatic.preset, *GraphicsQuality::Low.preset());
+        assert_eq!(
+            automatic.render_scale,
+            RenderScale::Fixed(GraphicsQuality::Low.preset().render_scale as f32),
+            "the render scale follows the preset until set"
+        );
+        preferences
+            .set(GRAPHICS_QUALITY, SettingValue::Choice("high".into()))
+            .unwrap();
+        preferences
+            .set(RENDER_SCALE, SettingValue::Choice("scale_auto".into()))
+            .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        preferences.save(directory.path()).unwrap();
+        let (restored, problems) = Preferences::load(directory.path()).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        let chosen = restored.graphics(GraphicsQuality::Low);
+        assert_eq!(chosen.quality, GraphicsQuality::High);
+        assert_eq!(chosen.render_scale, RenderScale::Auto);
     }
 }

@@ -22,7 +22,7 @@
     {"asset": "settlement.props.barrel", "position": [410, 0, -1160], "scale": [1000, 1000, 1000], "yaw": 32768, "id": "market-barrel-3", "relativeToHouse": true},
     {"asset": "settlement.props.signpost", "position": [-390, 0, -1120], "scale": [1000, 1000, 1000], "yaw": 0, "id": "market-signpost-1", "relativeToHouse": true},
     {"asset": "settlement.props.crate", "position": [490, 0, -1150], "scale": [1000, 1000, 1000], "yaw": 37319, "id": "market-crate-4", "relativeToHouse": true},
-    {"asset": "settlement.props.stall", "position": [-1200, 0, 2950], "scale": [1000, 1000, 1000], "yaw": 32768, "id": "market-stall-3", "relativeToHouse": false},
-    {"asset": "settlement.props.barrel", "position": [-1450, 0, 2900], "scale": [1000, 1000, 1000], "yaw": 0, "id": "market-barrel-4", "relativeToHouse": false}
+    {"asset": "settlement.props.stall", "position": [-1250, 0, 960], "scale": [1000, 1000, 1000], "yaw": 32768, "id": "market-stall-3", "relativeToHouse": false},
+    {"asset": "settlement.props.barrel", "position": [-1060, 0, 980], "scale": [1000, 1000, 1000], "yaw": 0, "id": "market-barrel-4", "relativeToHouse": false}
   ]
 }

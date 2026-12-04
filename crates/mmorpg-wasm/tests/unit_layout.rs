@@ -7,9 +7,8 @@ mod unit_layout;
 
 use unit_layout::crowd;
 
-/// Allocations the adapter may make in a warm frame: the breathing torsos' new resource keys
-/// (one interned string each, and the table's amortised growth), never one per character.
-const WARM_FRAME_ALLOCATIONS: usize = 8;
+/// Allocations the adapter may make in a warm frame: independent of the number of characters.
+const WARM_FRAME_ALLOCATIONS: usize = 0;
 
 #[test]
 fn layout_work_is_linear_and_warm_frames_allocate_a_constant_amount() {
@@ -24,14 +23,14 @@ fn layout_work_is_linear_and_warm_frames_allocate_a_constant_amount() {
         .into();
     for &(characters, run) in &runs {
         assert_eq!(run.units, base.units + characters, "{run:?}");
-        // One lookup per sampled wolf, none per pair.
+        // One indexed record and one imported request per wolf.
         assert_eq!(
             run.layout_entity_lookups,
-            base.layout_entity_lookups + characters,
+            base.layout_entity_lookups + 2 * characters,
             "{run:?}"
         );
         assert!(
-            run.warm_frame_allocations <= WARM_FRAME_ALLOCATIONS,
+            run.warm_frame_allocations == WARM_FRAME_ALLOCATIONS,
             "{characters}: {run:?}"
         );
     }

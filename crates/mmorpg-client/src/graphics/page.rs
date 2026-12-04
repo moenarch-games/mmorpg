@@ -17,7 +17,8 @@ use crate::{
     world::WorldScene,
 };
 use mmorpg_core::{ZoneId, ZoneSnapshot, content_for_zone};
-use mmorpg_scenery::{Scenery, scenery_for_zone};
+pub use mmorpg_presentation::quality::GraphicsQuality;
+use mmorpg_scenery::{Scenery, SceneryBuild};
 use render_engine_web::{App, DeviceLost, Error, FrameInfo, Gpu, wgpu};
 use std::time::Duration;
 use three_d_projective::picking::{PickError, PickRay};
@@ -25,6 +26,10 @@ use web_time::Instant;
 
 /// Main-thread time one animation frame spends uploading a zone before it is drawn.
 const UPLOAD_SLICE: Duration = Duration::from_millis(12);
+
+/// How long an entered zone, its static world uploaded, is held back for the viewer's own
+/// figure (#1470): half of what the page allows an entry before it gives up on the backend.
+const VIEWER_WAIT: Duration = Duration::from_secs(30);
 
 /// A zone's static scene, which takes seconds to build: kept while the page returns to its
 /// character screen, so entering the same zone again builds only the presentation.
@@ -38,6 +43,191 @@ struct Scene {
 struct Zone {
     viewer: u32,
     presentation: Presentation,
+    /// Since when the zone's static world is uploaded while the viewer's own figure is still to
+    /// come (#1470), and how many asked files the page had given back when the zone was entered.
+    viewer_wait: Option<Instant>,
+    given_back: usize,
+}
+
+impl Zone {
+    /// Whether the entry is still held for the viewer's own figure, the static world being
+    /// uploaded (#1470): a world is not shown without the character who entered it. Not held
+    /// longer than [`VIEWER_WAIT`], nor once the page gave a file back as unavailable: the
+    /// figure then appears in the world when its art arrives, as everyone else's does.
+    fn waits_for_viewer(&mut self, now: Instant) -> bool {
+        if !self.presentation.viewer_awaits_art() {
+            return false;
+        }
+        let since = *self.viewer_wait.get_or_insert(now);
+        now.saturating_duration_since(since) < VIEWER_WAIT
+            && crate::bundled::given_back() == self.given_back
+    }
+}
+
+/// Preparing a zone while the page still shows its character screen (#1455): everything
+/// entering it would otherwise do on the way in, in pieces the page runs between its own frames.
+///
+/// What a zone's first frames cost is decoding: the scene, the kits, the residents' figures and
+/// their textures, each cached for the page's life once decoded, and uploading them. So the
+/// warm-up requests the selected viewer's look, builds the scene and presents its scoped entry
+/// projection to a hidden presentation a unit at a time.
+struct Warm {
+    pieces: std::collections::VecDeque<crate::presentation::ViewerPiece>,
+    zone: ZoneId,
+    step: WarmStep,
+    scenery: Option<Scenery>,
+    scenery_build: SceneryBuild,
+    builder: mmorpg_presentation::SceneBuild,
+    projection: Option<ZoneSnapshot>,
+    /// How many of the projection's units the presentation has been shown.
+    shown: usize,
+    presentation: Option<Presentation>,
+    /// The count of art files at hand ([`crate::bundled::arrivals`]) when a frame last took up
+    /// nothing of the art still to come (#1470): the next frame waits for another to arrive.
+    waited_at: Option<usize>,
+}
+
+/// What the warm-up does next. Everything before the frames is one call of
+/// [`PageWorld::warm_step`] each; the units and the uploads take animation frames, which have
+/// the device.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WarmStep {
+    Scenery,
+    /// The scenery's terrain grid, which it keeps: about a third of the scene's build.
+    Grid,
+    Scene,
+    Presentation,
+    Frames,
+    Done,
+}
+
+/// How far a warm-up is, for the page's report.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WarmStatus {
+    /// 0: none was asked for; 1: running; 2: done; 3: ended by entering a zone first.
+    pub state: u8,
+    /// Main-thread milliseconds it took so far, its longest single piece, and the pieces run.
+    pub ms: f64,
+    pub longest_ms: f64,
+    pub longest_piece: &'static str,
+    /// Longest animation-frame slice decoding one piece of the selected viewer's outfit.
+    pub viewer_decode_ms: f64,
+    pub pieces: u32,
+}
+
+/// Capabilities of the same fitted body that the preview draws. The browser uses its existing
+/// face editor and random-look controls with this descriptor.
+#[must_use]
+pub fn creator_capabilities(sex: mmorpg_core::Sex) -> String {
+    use mmorpg_presentation::units::{
+        creator, hair,
+        imported::{Figure, HEADWEAR_FIGURE, Hat},
+    };
+    let figure = match sex {
+        mmorpg_core::Sex::Male => Figure::Male,
+        mmorpg_core::Sex::Female => Figure::Female,
+    };
+    let descriptor = crate::presentation::body_descriptor(sex);
+    serde_json::json!({
+        "descriptor": descriptor,
+        "hair": hair::editor_options(figure),
+        "headwear": Hat::ALL.into_iter()
+            .filter(|hat| hat.attachments().is_empty() || figure == HEADWEAR_FIGURE)
+            .map(Hat::name).chain(std::iter::once("none")).collect::<Vec<_>>(),
+        "controls": creator::morphs(descriptor).iter().map(|p| p.key()).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+#[derive(PartialEq)]
+struct PreviewLook {
+    class: mmorpg_core::ClassChoice,
+    appearance: Option<mmorpg_core::AppearanceView>,
+    headwear: Option<String>,
+}
+
+/// The stage has its own projection and camera. Its fixed geometry is shared with the
+/// WebGL picker, scaled to the native presentation's ordinary player height.
+struct Preview {
+    presentation: Presentation,
+    camera: CameraView,
+    frame: crate::world::WorldFrame,
+    selected: Option<PreviewLook>,
+    pieces: std::collections::VecDeque<crate::presentation::ViewerPiece>,
+}
+
+impl Preview {
+    fn new(camera: CameraView) -> Result<Self, ClientError> {
+        use mmorpg_presentation::geometry::{at, blob, box_shape, frustum, matrix};
+        #[derive(serde::Deserialize)]
+        struct Piece {
+            id: String,
+            kind: String,
+            position: [f64; 3],
+            size: [f64; 3],
+            color: String,
+        }
+        let presentation = crate::stage::web_presentation(Instant::now())?;
+        let mut lighting = crate::world::Lighting::at(15.);
+        lighting.sky = false;
+        let pieces: Vec<Piece> =
+            serde_json::from_str(include_str!("../../../../content/ui/character-stage.json"))?;
+        let mut lowering = crate::world::Lowering::default();
+        let mut draws = Vec::new();
+        for piece in pieces {
+            let [x, mut y, z] = piece.position;
+            let [w, h, d] = piece.size;
+            let (shape, scale) = match piece.kind.as_str() {
+                "box" => (box_shape(), [w / 2., h / 2., d / 2.]),
+                "sphere" => (blob(2, true, 0., 0.), [w; 3]),
+                "cylinder" => {
+                    y -= h / 2.;
+                    (frustum(48, 1., true, true, 0.), [w, h, w])
+                }
+                other => return Err(format!("unknown stage geometry {other}").into()),
+            };
+            let [sx, sy, sz] = scale;
+            let k = 0.65;
+            draws.push(lowering.draw(&mmorpg_presentation::Draw {
+                resource_key: piece.id.as_str().into(),
+                id: piece.id,
+                geometry: std::sync::Arc::new(shape),
+                model: matrix(at(
+                    -(x + 1.2) * k,
+                    (y - 0.1) * k,
+                    -z * k,
+                    sx * k,
+                    sy * k,
+                    sz * k,
+                )),
+                material: mmorpg_presentation::batching::material(
+                    u32::from_str_radix(piece.color.trim_start_matches('#'), 16)?,
+                    false,
+                ),
+            }));
+        }
+        let frame = crate::world::WorldFrame {
+            eye: camera.eye,
+            forward: [0.; 2],
+            art_area: None,
+            batches: vec![draws.into()],
+            draws: Vec::new(),
+            lighting,
+            particle_sites: Default::default(),
+            particle_seconds: 0.,
+            particles_animated: false,
+            impacts: Vec::new(),
+            nature: Vec::new(),
+            occluders: Vec::new(),
+        };
+        Ok(Self {
+            presentation,
+            camera,
+            frame,
+            selected: None,
+            pieces: Default::default(),
+        })
+    }
 }
 
 /// What lives on one device.
@@ -66,29 +256,145 @@ pub struct PageStatus {
     /// What render-engine's last `prepare` drew.
     pub draws: u32,
     pub shadow_draws: u32,
+    pub combat_mark_draws: usize,
     pub triangles: u64,
     pub shadow_triangles: u64,
     /// The last frame's main-thread milliseconds: building it and rendering it.
     pub build_ms: f64,
     pub render_ms: f64,
+    /// The shadow profile the frame renderer resolved on this device (#1383), what the device
+    /// could not give it, and the scene's render scale.
+    pub shadows: &'static str,
+    pub degradations: Vec<String>,
+    pub render_scale: f32,
+    /// Where entering the zone spent the main thread.
+    pub entry: EntryTimes,
+    /// The warm-up before it.
+    pub warm: WarmStatus,
+}
+
+/// Main-thread milliseconds of entering a zone, by step (#1455).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EntryTimes {
+    /// Composing the zone's scenery from its content.
+    pub scenery_ms: f64,
+    /// Building the static scene from that scenery.
+    pub scene_ms: f64,
+    /// Creating the viewer's presentation.
+    pub presentation_ms: f64,
+    /// Building frames while the static world uploaded, and the uploads themselves, over
+    /// `upload_frames` animation frames.
+    pub upload_build_ms: f64,
+    pub upload_ms: f64,
+    pub upload_frames: u32,
+}
+
+fn ms_since(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1e3
+}
+
+/// The page's effective graphics settings (#1383), as its settings resolved them: the preset,
+/// the world detail (the player's or the preset's) and the render scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageQuality {
+    pub preset: GraphicsQuality,
+    pub world_detail: GraphicsQuality,
+    pub render_scale: super::RenderScale,
+}
+
+impl Default for PageQuality {
+    /// What the page drew before it had graphics settings: the renderer as built.
+    fn default() -> Self {
+        Self {
+            preset: GraphicsQuality::High,
+            world_detail: GraphicsQuality::Medium,
+            render_scale: super::RenderScale::Fixed(1.),
+        }
+    }
 }
 
 /// The page's world: at most one entered zone, drawn from the page's camera.
 #[derive(Default)]
 pub struct PageWorld {
+    stage: Option<Preview>,
+    preview_ready: bool,
     scene: Option<Scene>,
     zone: Option<Zone>,
+    /// Preparing a zone before it is entered; `None` once a zone was entered.
+    warm: Option<Warm>,
+    entering: Option<ZoneSnapshot>,
+    grid_seed: Vec<u8>,
+    scene_seed: Vec<u8>,
     view: Option<CameraView>,
     reduced_motion: bool,
+    training_geometry: bool,
+    /// The page's graphics settings (#1383): its preset, world detail and render scale.
+    quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
     headwear: Option<String>,
-    picking: WorldPicking,
+    /// The last drawn frame, which [`PageWorld::pick`] picks in.
+    drawn: Option<crate::world::WorldFrame>,
     /// The view and viewport of the last drawn frame, which [`PageWorld::pick`] answers for.
     presented: Option<(CameraView, [u32; 2])>,
     status: PageStatus,
 }
 
 impl PageWorld {
+    /// The latest stage frame drew its fitted player.
+    pub const fn preview_ready(&self) -> bool {
+        self.preview_ready
+    }
+
+    /// Updates the isolated creator presentation and prioritizes the selected outfit in the shared cache.
+    pub fn preview(
+        &mut self,
+        choice: mmorpg_core::ClassChoice,
+        look: Option<mmorpg_core::AppearanceView>,
+        headwear: Option<&str>,
+        yaw: f32,
+        view: CameraView,
+    ) -> Result<(), ClientError> {
+        if self.stage.is_none() {
+            self.stage = Some(Preview::new(view)?);
+        }
+        let stage = self.stage.as_mut().expect("stage initialized");
+        stage.camera = view;
+        let next = PreviewLook {
+            class: choice,
+            appearance: look,
+            headwear: headwear.map(String::from),
+        };
+        if stage.selected.as_ref() != Some(&next) {
+            let mut selected = stage
+                .presentation
+                .latest()
+                .expect("stage projection")
+                .clone();
+            selected.viewer.class = Some(choice);
+            selected.looks = look
+                .map(|look| mmorpg_core::PlayerLook {
+                    player: selected.viewer_id,
+                    look,
+                })
+                .into_iter()
+                .collect();
+            stage.pieces = crate::presentation::request_viewer_art(&selected, headwear);
+            stage.selected = Some(next);
+        }
+        stage.presentation.set_reduced_motion(self.reduced_motion);
+        stage.presentation.set_preview(Some((choice, yaw)));
+        stage.presentation.set_preview_look(look);
+        stage.presentation.set_headwear(headwear)?;
+        self.preview_ready = false;
+        Ok(())
+    }
+
+    /// The page left the picker or switched to a world drawn by the other backend.
+    pub fn hide_preview(&mut self) {
+        self.stage = None;
+        self.preview_ready = false;
+    }
+
     /// Whether `snapshot` belongs to a zone whose content this build can present.
     fn content(snapshot: &ZoneSnapshot) -> Result<(), ClientError> {
         let content = content_for_zone(snapshot.zone_id);
@@ -104,34 +410,56 @@ impl PageWorld {
         }
     }
 
-    /// Presents `snapshot`. The first one of a zone or viewer builds that zone's scene, which
-    /// takes seconds; returns whether it did.
+    /// Presents `snapshot`. The first in a new zone schedules its scene in slices and returns true.
     ///
     /// # Errors
     ///
     /// The snapshot is of content this build does not carry, or the presentation refuses it.
-    pub fn push(&mut self, snapshot: ZoneSnapshot) -> Result<bool, ClientError> {
+    pub fn push(
+        &mut self,
+        snapshot: ZoneSnapshot,
+        events: mmorpg_client_model::solo_combat::PresentedCombatEvents,
+    ) -> Result<bool, ClientError> {
+        self.hide_preview();
         let now = Instant::now();
         let built = self
             .scene
             .as_ref()
             .is_none_or(|scene| scene.id != snapshot.zone_id);
         if built {
-            Self::content(&snapshot)?;
-            let scenery = scenery_for_zone(snapshot.zone_id);
-            let world = WorldScene::new(&scenery);
+            if self
+                .warm
+                .as_ref()
+                .is_none_or(|warm| warm.zone != snapshot.zone_id)
+            {
+                self.zone = None;
+                self.warm(snapshot.clone())?;
+            }
             self.zone = None;
-            self.scene = Some(Scene {
-                id: snapshot.zone_id,
-                scenery,
-                world,
-            });
+            self.left_frame();
+            self.entering = Some(snapshot);
+            return Ok(true);
+        }
+        self.entering = None;
+        let prepared = self.warm.take().is_some();
+        if prepared && self.status.warm.state == 1 {
+            self.status.warm.state = 3;
         }
         let entered = self
             .zone
             .as_ref()
             .is_some_and(|zone| zone.viewer == snapshot.viewer_id);
+        if !entered {
+            self.status.entry = EntryTimes::default();
+            if !prepared {
+                // A hosted character's saved location and gear first become known here.
+                // Ask before a frame can queue any other unit.
+                let _ =
+                    crate::presentation::request_viewer_art(&snapshot, self.headwear.as_deref());
+            }
+        }
         if !entered && let Some(scene) = &self.scene {
+            let creating = Instant::now();
             let mut presentation = Presentation::new(
                 snapshot.viewer_id,
                 scene.scenery.clone(),
@@ -139,18 +467,218 @@ impl PageWorld {
                 now,
             )?;
             presentation.set_reduced_motion(self.reduced_motion);
+            presentation.set_training_geometry(self.training_geometry);
+            presentation.set_ambient(self.quality.world_detail != GraphicsQuality::Low);
             // An unknown style keeps the presentation's default, as a look it cannot draw would.
             let _ = presentation.set_headwear(self.headwear.as_deref());
+            self.status.entry.presentation_ms = ms_since(creating);
             self.zone = Some(Zone {
                 viewer: snapshot.viewer_id,
                 presentation,
+                viewer_wait: None,
+                given_back: crate::bundled::given_back(),
             });
             self.left_frame();
         }
         if let Some(zone) = &mut self.zone {
-            zone.presentation.push(snapshot, now)?;
+            zone.presentation
+                .push_after_prediction(snapshot, now, events)?;
         }
-        Ok(built)
+        Ok(false)
+    }
+
+    /// Replaces the selection warm-up with a read-only projection of the selected character.
+    pub fn warm(&mut self, projection: ZoneSnapshot) -> Result<(), ClientError> {
+        Self::content(&projection)?;
+        if self.zone.is_some() {
+            return Ok(());
+        }
+        let pieces = crate::presentation::request_viewer_art(&projection, self.headwear.as_deref());
+        self.status.warm = WarmStatus {
+            state: 1,
+            ..WarmStatus::default()
+        };
+        self.warm = Some(Warm {
+            pieces,
+            zone: projection.zone_id,
+            step: WarmStep::Scenery,
+            scenery: None,
+            scenery_build: SceneryBuild::default(),
+            builder: Default::default(),
+            projection: Some(projection),
+            shown: 0,
+            presentation: None,
+            waited_at: None,
+        });
+        Ok(())
+    }
+
+    /// Runs the warm-up's next piece that needs no device. Returns whether another call has
+    /// more to do: `false` once the rest happens in animation frames, or nothing is left.
+    ///
+    /// # Errors
+    ///
+    /// The zone's content is not one this build presents, or its throwaway zone refuses the
+    /// character; the warm-up ends and entering the zone does the work instead.
+    pub fn warm_step(&mut self) -> Result<bool, ClientError> {
+        let Some(warm) = &mut self.warm else {
+            return Ok(false);
+        };
+        let began = Instant::now();
+        let piece = match warm.step {
+            WarmStep::Scenery => "scenery",
+            WarmStep::Grid => "terrain grids",
+            WarmStep::Scene => warm.builder.phase(),
+            WarmStep::Presentation => "presentation",
+            WarmStep::Frames | WarmStep::Done => "hidden frame",
+        };
+        let outcome = match warm.step {
+            WarmStep::Scenery => {
+                if let Some(scenery) = warm.scenery_build.advance(warm.zone) {
+                    warm.scenery = Some(scenery);
+                    warm.step = WarmStep::Grid;
+                }
+                Ok(true)
+            }
+            WarmStep::Grid => {
+                if let Some(scenery) = &warm.scenery {
+                    let _ = mmorpg_scenery::grid_cache::seed(scenery, &self.grid_seed);
+                    let _ = scenery.terrain_grid(mmorpg_presentation::TERRAIN_STEP_UNITS);
+                }
+                warm.step = WarmStep::Scene;
+                Ok(true)
+            }
+            WarmStep::Scene => {
+                // A scene of this zone built by an earlier visit is the one the entry uses.
+                if self
+                    .scene
+                    .as_ref()
+                    .is_none_or(|scene| scene.id != warm.zone)
+                {
+                    let scenery = warm.scenery.as_ref().expect("scenery prepared");
+                    if !self.scene_seed.is_empty() {
+                        warm.builder
+                            .seed(&std::mem::take(&mut self.scene_seed), scenery);
+                    }
+                    if let Some(built) = warm.builder.advance(scenery) {
+                        let world = WorldScene::from_static(scenery, built);
+                        world.set_lod_bias(self.quality.preset.preset().lod_bias);
+                        self.scene = Some(Scene {
+                            id: warm.zone,
+                            scenery: warm.scenery.take().expect("scenery prepared"),
+                            world,
+                        });
+                        warm.step = WarmStep::Presentation;
+                    }
+                } else {
+                    warm.step = WarmStep::Presentation;
+                }
+                Ok(true)
+            }
+            WarmStep::Presentation => match (&self.scene, &warm.projection) {
+                (Some(scene), Some(projection)) => Presentation::new(
+                    projection.viewer_id,
+                    scene.scenery.clone(),
+                    content_for_zone(scene.id),
+                    began,
+                )
+                .map(|mut presentation| {
+                    let _ = presentation.set_headwear(self.headwear.as_deref());
+                    warm.presentation = Some(presentation);
+                    warm.step = WarmStep::Frames;
+                    false
+                }),
+                _ => Err("the warm-up lost its scene".into()),
+            },
+            WarmStep::Frames | WarmStep::Done => Ok(false),
+        };
+        Self::warmed(&mut self.status.warm, began, piece);
+        if outcome.is_err() {
+            self.warm = None;
+            self.status.warm.state = 3;
+        }
+        outcome
+    }
+
+    /// Counts one piece of the warm-up that began at `began`.
+    fn warmed(status: &mut WarmStatus, began: Instant, piece: &'static str) {
+        let ms = ms_since(began);
+        status.ms += ms;
+        if ms > status.longest_ms {
+            status.longest_ms = ms;
+            status.longest_piece = piece;
+        }
+        status.pieces += 1;
+    }
+
+    /// One animation frame of the warm-up: shows its presentation one more unit of the
+    /// projection, so each frame decodes at most that unit's figure, and uploads a slice of
+    /// what the frame would draw. Nothing is drawn.
+    fn warm_frame(&mut self, state: &mut OnDevice) {
+        if let Some(warm) = &mut self.warm
+            && let Some(piece) = warm.pieces.front()
+        {
+            let began = Instant::now();
+            if piece.prepare() {
+                self.status.warm.viewer_decode_ms = self
+                    .status
+                    .warm
+                    .viewer_decode_ms
+                    .max(began.elapsed().as_secs_f64() * 1000.);
+                warm.pieces.pop_front();
+            }
+            return;
+        }
+        let (Some(warm), Some(scene)) = (&mut self.warm, &self.scene) else {
+            return;
+        };
+        let (Some(presentation), Some(projection)) = (&mut warm.presentation, &warm.projection)
+        else {
+            return;
+        };
+        if warm.step != WarmStep::Frames {
+            return;
+        }
+        let all = projection.entities.len();
+        // Every unit is shown and the last frame took up none of the art still to come
+        // (#1470): nothing changes until the page hands over another file.
+        let arrived = crate::bundled::arrivals();
+        if warm.shown >= all && warm.waited_at == Some(arrived) {
+            return;
+        }
+        let began = Instant::now();
+        let pending = presentation.pending_art();
+        if warm.shown < all {
+            warm.shown += 1;
+            // Each prefix is a later tick of the same view, so the presentation takes it.
+            let mut shown = projection.clone();
+            shown.entities.truncate(warm.shown);
+            shown.tick += warm.shown as u64;
+            if presentation.push(shown, began).is_err() {
+                warm.shown = all;
+            }
+        }
+        let view = presentation.camera_view(
+            &mut crate::camera::OrbitCamera::default(),
+            &scene.world,
+            began,
+        );
+        let frame = presentation.frame_for_entry(&scene.world, began, view, true);
+        let uploaded = state.frame.preload(&frame, Instant::now() + UPLOAD_SLICE);
+        // Done once the units' own art arrived and is uploaded too: until then each is the
+        // missing, as it would be on entering.
+        let waiting = presentation.pending_art();
+        if uploaded && warm.shown >= all {
+            if waiting == 0 {
+                warm.step = WarmStep::Done;
+                warm.presentation = None;
+                warm.projection = None;
+                self.status.warm.state = 2;
+            } else if waiting == pending {
+                warm.waited_at = Some(arrived);
+            }
+        }
+        Self::warmed(&mut self.status.warm, began, "hidden frame");
     }
 
     /// The viewer's headwear style as the page's look names it (`wayfarer-hood`, `class`);
@@ -176,26 +704,84 @@ impl PageWorld {
 
     /// Leaves the zone, keeping its static scene; the canvas clears until one is entered.
     pub fn leave(&mut self) {
+        self.warm = None;
+        self.entering = None;
+        self.status.warm = WarmStatus::default();
         self.zone = None;
         self.left_frame();
     }
 
     fn left_frame(&mut self) {
         self.presented = None;
-        self.picking = WorldPicking::default();
+        self.drawn = None;
         self.status.resident = false;
     }
 
-    /// The camera the next frames are drawn from.
-    pub fn set_view(&mut self, view: CameraView) {
+    /// The other browser module already derived or restored these grids. Their content revision
+    /// is checked when the selected zone's scenery takes them.
+    pub fn seed_grids(&mut self, bytes: Vec<u8>) {
+        self.grid_seed = bytes;
+    }
+
+    pub fn seed_scene(&mut self, bytes: Vec<u8>) {
+        self.scene_seed = bytes;
+    }
+
+    /// Cosmetic feedback from the page's ordinary hosted prediction.
+    pub fn predict_combat(&mut self, values: &[f64]) {
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_combat_overlay(
+                mmorpg_client_model::solo_combat::CombatOverlay::from_components(values),
+                Instant::now(),
+            );
+        }
+    }
+
+    /// The camera and predicted own pose the next frames are drawn with.
+    pub fn set_view(&mut self, view: CameraView, own_body: &[f64]) {
         self.view = Some(view);
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_predicted_body(
+                mmorpg_client_model::prediction::OwnBodyPose::from_components(own_body),
+            );
+        }
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.reduced_motion = reduced;
+        if let Some(stage) = &mut self.stage {
+            stage.presentation.set_reduced_motion(reduced);
+        }
         if let Some(zone) = &mut self.zone {
             zone.presentation.set_reduced_motion(reduced);
         }
+    }
+
+    pub fn set_training_geometry(&mut self, shown: bool) {
+        self.training_geometry = shown;
+        if let Some(zone) = &mut self.zone {
+            zone.presentation.set_training_geometry(shown);
+        }
+    }
+
+    /// The page's graphics settings (#1383): the preset's shadow profile, ambient particles
+    /// and level-of-detail bias, the ambient creatures by world detail, and the render scale.
+    /// Visual only, as on the desktop.
+    pub fn set_quality(&mut self, quality: PageQuality) {
+        self.quality = quality;
+        if let Some(scene) = &self.scene {
+            scene.world.set_lod_bias(quality.preset.preset().lod_bias);
+        }
+        if let Some(zone) = &mut self.zone {
+            zone.presentation
+                .set_ambient(quality.world_detail != GraphicsQuality::Low);
+        }
+    }
+
+    /// The graphics settings the page handed over last.
+    #[must_use]
+    pub const fn quality(&self) -> PageQuality {
+        self.quality
     }
 
     /// The open loot window and the NPC the viewer talks to, which their units turn to.
@@ -211,14 +797,43 @@ impl PageWorld {
         &self.status
     }
 
+    /// How many pieces of unit art the entered zone (or the warm-up) still waits for (#1470):
+    /// kinds not decoded and units not drawn yet. For the page's report, not a frame.
+    #[must_use]
+    pub fn pending_art(&self) -> usize {
+        self.zone
+            .as_ref()
+            .map(|zone| &zone.presentation)
+            .or_else(|| self.warm.as_ref()?.presentation.as_ref())
+            .map_or(0, Presentation::pending_art)
+    }
+
+    /// The last presented frame included the depth-tested training geometry.
+    #[must_use]
+    pub fn training_geometry_drawn(&self) -> bool {
+        self.drawn.as_ref().is_some_and(|frame| {
+            frame
+                .draws
+                .iter()
+                .any(|draw| draw.id.named() == Some("fx-training-guides"))
+        })
+    }
+
     /// The unit or door under `pixel` (physical pixels from the canvas's top left) in the last
     /// drawn frame, within the shared near-miss margin scaled by `pixel_ratio`.
     ///
     /// # Errors
     ///
     /// The last frame's camera cannot be rebuilt.
-    pub fn pick(&self, pixel: [f64; 2], pixel_ratio: f64) -> Result<Option<Picked>, ClientError> {
-        let Some((view, viewport)) = self.presented else {
+    pub fn pick(
+        &self,
+        device: &OnDevice,
+        pixel: [f64; 2],
+        pixel_ratio: f64,
+    ) -> Result<Option<Picked>, ClientError> {
+        let (Some((view, viewport)), Some(frame), Some(zone)) =
+            (self.presented, &self.drawn, &self.zone)
+        else {
             return Ok(None);
         };
         let view_projection = scene_camera(view, viewport)?.view_projection_matrix();
@@ -227,7 +842,11 @@ impl PageWorld {
             Err(PickError::InvalidViewport | PickError::InvalidViewportPoint) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        self.picking.select_frame(
+        // Picking reads the kept frame when a click asks (#1461): a page clicks a few times a
+        // minute, and copying every frame's draws for it cost a quarter millisecond a frame.
+        let mut picking = WorldPicking::default();
+        picking.present(frame, zone.presentation.picked_draws());
+        picking.select_with_training(
             ray,
             Some(PickScreen {
                 view_projection,
@@ -235,6 +854,7 @@ impl PageWorld {
                 pixel,
                 margin: NEAR_MISS_PIXELS * pixel_ratio,
             }),
+            device.frame.training_meshes(),
         )
     }
 
@@ -285,17 +905,96 @@ impl App for PageWorld {
         if info.resized {
             state.frame.resize([info.width.max(1), info.height.max(1)]);
         }
+        let preset = self.quality.preset.preset();
+        state.frame.set_quality(
+            preset.shadows,
+            preset.ambient_particles,
+            self.quality.render_scale,
+        );
+        let (resolved, render_scale) = state.frame.quality();
+        self.status.render_scale = render_scale;
+        if self.status.shadows != resolved.profile.name() {
+            self.status.shadows = resolved.profile.name();
+            self.status.degradations = resolved
+                .degradations
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+        }
+        if let Some(snapshot) = self.entering.take() {
+            let deadline = Instant::now() + UPLOAD_SLICE;
+            while self
+                .scene
+                .as_ref()
+                .is_none_or(|scene| scene.id != snapshot.zone_id)
+            {
+                if let Err(error) = self.warm_step() {
+                    self.status.failed = Some(error.to_string());
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    self.entering = Some(snapshot);
+                    Self::clear(gpu, target);
+                    return;
+                }
+            }
+            if let Err(error) = self.push(snapshot, Default::default()) {
+                self.status.failed = Some(error.to_string());
+                return;
+            }
+        }
         let (Some(scene), Some(zone), Some(view)) = (&self.scene, &mut self.zone, self.view) else {
             state.resident = false;
-            Self::clear(gpu, target);
+            // No zone is entered: the frame's time goes to the warm-up, if one runs.
+            self.warm_frame(state);
+            if let Some(stage) = &mut self.stage {
+                if stage.pieces.front().is_some_and(|piece| piece.prepare()) {
+                    stage.pieces.pop_front();
+                }
+                stage.frame.eye = stage.camera.eye;
+                if stage.pieces.is_empty() {
+                    stage.frame.draws = stage.presentation.unit_draws(Instant::now(), stage.camera);
+                } else {
+                    stage.frame.draws.clear();
+                }
+                match state.frame.render(
+                    &gpu.device,
+                    &gpu.queue,
+                    target,
+                    &stage.frame,
+                    &[],
+                    stage.camera,
+                ) {
+                    Ok(()) => {
+                        self.preview_ready =
+                            stage.pieces.is_empty() && !stage.presentation.viewer_awaits_art()
+                    }
+                    Err(error) => self.status.failed = Some(error.to_string()),
+                }
+            } else {
+                Self::clear(gpu, target);
+            }
             return;
         };
         let begin = Instant::now();
-        let frame = zone.presentation.frame(&scene.world, begin, view);
+        let frame = zone.presentation.page_frame(
+            &scene.world,
+            begin,
+            view,
+            [info.width, info.height],
+            !state.resident,
+        );
         let built = Instant::now();
         if !state.resident {
-            state.resident = state.frame.preload(&frame, built + UPLOAD_SLICE);
+            // Uploaded, and the viewer's own figure with it: its art is asked for by these
+            // frames and uploaded as it arrives.
+            state.resident =
+                state.frame.preload(&frame, built + UPLOAD_SLICE) && !zone.waits_for_viewer(built);
             self.status.resident = state.resident;
+            let entry = &mut self.status.entry;
+            entry.upload_build_ms += (built - begin).as_secs_f64() * 1e3;
+            entry.upload_ms += ms_since(built);
+            entry.upload_frames += 1;
             if !state.resident {
                 Self::clear(gpu, target);
                 return;
@@ -306,18 +1005,20 @@ impl App for PageWorld {
             .render(&gpu.device, &gpu.queue, target, &frame, &[], view)
         {
             Ok(()) => {
-                self.picking
-                    .present(&frame, zone.presentation.picked_draws());
                 self.presented = Some((view, [info.width.max(1), info.height.max(1)]));
                 let work = state.frame.prepare_work();
                 let status = &mut self.status;
                 status.frames += 1;
                 status.draws = work.draws;
+                status.combat_mark_draws = zone.presentation.combat_mark_draws();
                 status.shadow_draws = work.shadow_draws;
                 status.triangles = work.cpu_triangles;
                 status.shadow_triangles = work.cpu_shadow_triangles;
                 status.build_ms = (built - begin).as_secs_f64() * 1e3;
                 status.render_ms = built.elapsed().as_secs_f64() * 1e3;
+                // Kept for a click to pick in; the presentation's picked draws are this frame's
+                // until it builds the next.
+                self.drawn = Some(frame);
             }
             Err(error) => {
                 self.presented = None;

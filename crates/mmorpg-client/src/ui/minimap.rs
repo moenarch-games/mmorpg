@@ -6,6 +6,7 @@
 use egui::{Color32, Pos2, Shape, Stroke, Vec2, epaint::CircleShape};
 use mmorpg_client_model::minimap::{self as rules, DotClass};
 use mmorpg_core::{QuestMarker, QuestSheet, ZoneContent, ZoneSnapshot};
+use mmorpg_presentation::minimap::MinimapLayers;
 use mmorpg_scenery::Scenery;
 
 pub use rules::RADII_METRES;
@@ -23,57 +24,16 @@ const fn dot_color(class: DotClass) -> Color32 {
     }
 }
 
-/// Static map layers in metres, built once from scenery.
-pub struct MinimapLayers {
-    roads: Vec<(Vec<[f32; 2]>, f32)>,
-    water: Vec<([f32; 2], [f32; 2])>,
-    buildings: Vec<[[f32; 2]; 4]>,
+/// The native minimap paints the shared vector layers directly in egui.
+pub struct Minimap {
+    layers: MinimapLayers,
 }
 
-impl MinimapLayers {
+impl Minimap {
     #[must_use]
     pub fn new(scenery: &Scenery) -> Self {
-        let metres = |units: i32| units as f32 / UNITS_PER_METRE;
-        let roads = scenery
-            .roads
-            .iter()
-            .map(|road| {
-                (
-                    road.points
-                        .iter()
-                        .map(|p| [metres(p[0]), metres(p[1])])
-                        .collect(),
-                    metres(road.half_width) * 2.0,
-                )
-            })
-            .collect();
-        let water = scenery
-            .water
-            .iter()
-            .map(|w| {
-                (
-                    [metres(w.centre[0]), metres(w.centre[1])],
-                    [metres(w.radii[0]), metres(w.radii[1])],
-                )
-            })
-            .collect();
-        let buildings = scenery
-            .props
-            .iter()
-            .filter(|prop| prop.kind.on_minimap())
-            .map(|prop| {
-                let [x, _, z] = prop.position.map(metres);
-                let [hx, _, hz] = prop.half_extents.map(metres);
-                let yaw = f32::from(prop.yaw) / 65_536.0 * std::f32::consts::TAU;
-                let (sin, cos) = yaw.sin_cos();
-                [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]
-                    .map(|[lx, lz]| [x + lx * cos + lz * sin, z - lx * sin + lz * cos])
-            })
-            .collect();
         Self {
-            roads,
-            water,
-            buildings,
+            layers: MinimapLayers::new(scenery),
         }
     }
 
@@ -123,34 +83,54 @@ impl MinimapLayers {
             radius,
             Color32::from_rgb(74, 98, 58),
         ));
-        for (centre_m, radii) in &self.water {
+        let water_color = Color32::from_rgb(70, 120, 170);
+        for water in &self.layers.water {
             let steps = 24;
             let points: Vec<Pos2> = (0..steps)
                 .map(|i| {
                     let a = i as f32 / steps as f32 * std::f32::consts::TAU;
                     to_screen([
-                        centre_m[0] + radii[0] * a.cos(),
-                        centre_m[1] + radii[1] * a.sin(),
+                        water.center[0] + water.radii[0] * a.cos(),
+                        water.center[1] + water.radii[1] * a.sin(),
                     ])
                 })
                 .collect();
             if points.iter().any(|p| inside(*p)) {
-                painter.add(Shape::convex_polygon(
-                    points,
-                    Color32::from_rgb(70, 120, 170),
-                    Stroke::NONE,
-                ));
+                painter.add(Shape::convex_polygon(points, water_color, Stroke::NONE));
             }
         }
-        for (points, width) in &self.roads {
-            let line: Vec<Pos2> = points.iter().map(|p| to_screen(*p)).collect();
+        for stream in &self.layers.streams {
+            if !stream.near(origin, range) {
+                continue;
+            }
+            let mut mesh = egui::Mesh::default();
+            for &point in &stream.points {
+                mesh.colored_vertex(to_screen(point), water_color);
+            }
+            for triangle in stream.indices.as_chunks::<3>().0 {
+                if triangle
+                    .iter()
+                    .all(|index| inside(mesh.vertices[*index as usize].pos))
+                {
+                    mesh.indices.extend_from_slice(triangle);
+                }
+            }
+            if !mesh.indices.is_empty() {
+                painter.add(Shape::mesh(mesh));
+            }
+        }
+        for road in &self.layers.roads {
+            let line: Vec<Pos2> = road.points.iter().map(|p| to_screen(*p)).collect();
             painter.add(Shape::line(
                 line,
-                Stroke::new((width * scale).max(1.5), Color32::from_rgb(170, 150, 110)),
+                Stroke::new(
+                    (road.width * scale).max(1.5),
+                    Color32::from_rgb(170, 150, 110),
+                ),
             ));
         }
-        for corners in &self.buildings {
-            let points: Vec<Pos2> = corners.iter().map(|p| to_screen(*p)).collect();
+        for building in &self.layers.buildings {
+            let points: Vec<Pos2> = building.corners.iter().map(|p| to_screen(*p)).collect();
             if points.iter().any(|p| inside(*p)) {
                 painter.add(Shape::convex_polygon(
                     points,

@@ -90,6 +90,18 @@ export function fixtureExport(patch: Record<string, unknown> = {}): Record<strin
     roads: [{ name: "Test Road", halfWidth: 150, points: [[-1_600, 0], [0, 0], [1_600, 400]] }],
     water: [{ centerXz: [600, -1_200], radiiXz: [700, 400], surfaceY: 15 }],
     areas: [{ id: 1, name: "Greyhaven Outpost", minXz: [-1_100, -1_100], maxXz: [7_300, 4_100] }],
+    minimap: {
+      min: [-212, -636], max: [636, 644],
+      roads: [{ width: 3, points: [[-16, 0], [0, 0], [16, 4]] }],
+      water: [{ center: [6, -12], radii: [7, 4] }],
+      streams: [],
+      buildings: [{ kind: "keep", corners: [[-21, -18], [-3, -18], [-3, -6], [-21, -6]] }],
+      trees: [
+        { kind: "tree-oak", center: [-12, -2], radius: 1.632 },
+        { kind: "tree-pine", center: [-7, -2], radius: 1.648 },
+        { kind: "tree-birch", center: [-2, -2], radius: 1.664 },
+      ],
+    },
     ...patch,
   };
 }

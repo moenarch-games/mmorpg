@@ -60,6 +60,15 @@ mirror!(
     }
 );
 mirror!(
+    #[serde(rename_all = "kebab-case")]
+    TrainingControl = core::training::Control {
+        ResetResource,
+        RefillResource,
+        ResetCooldowns,
+        ClearStats
+    }
+);
+mirror!(
     /// A sitting unit, or a resident in bed or getting up (#619).
     #[serde(rename_all = "kebab-case")]
     PostureView = core::PostureView {
@@ -363,7 +372,8 @@ mirror!(
         ExplosiveBarrel,
         Fence,
         HeavyCrate,
-        Boulder
+        Boulder,
+        TrainingDummy
     }
 );
 mirror!(
@@ -653,11 +663,32 @@ pub struct GuardState {
     pub broken: u16,
 }
 
+/// The zone's identity for the selected, currently isolated ordinary fight.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimedEncounterId {
+    pub zone: u32,
+    pub anchor: u32,
+    #[tsify(type = "bigint")]
+    pub generation: u64,
+    #[tsify(type = "bigint")]
+    pub claimed_at: u64,
+}
+
 /// The viewer's own exact state.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct ViewerState {
+    #[serde(default)]
+    pub trainer_access: [u8; 2],
+    #[serde(default)]
+    #[tsify(
+        type = "{ started: bigint; total: bigint; hits: number; crits: number; rolling: number; log: { tick: bigint; ability: number; dummy: number; damage: number; outcome: 'hit' | 'critical' | 'miss' | 'block' }[] } | null"
+    )]
+    pub training: Option<core::training::TrainingView>,
+    #[serde(default)]
+    pub claimed_encounter: Option<ClaimedEncounterId>,
     pub copper: u32,
     pub experience: u32,
     pub experience_to_next_level: u32,
@@ -921,6 +952,10 @@ pub struct QuestMarker {
 /// NPCs.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct QuestSheet {
+    #[serde(default)]
+    pub class: Option<ClassId>,
+    #[serde(default)]
+    pub level: u8,
     pub completed: Vec<u32>,
     pub entries: Vec<QuestEntry>,
     pub markers: Vec<QuestMarker>,
@@ -929,6 +964,8 @@ pub struct QuestSheet {
 impl From<&QuestSheet> for core::QuestSheet {
     fn from(sheet: &QuestSheet) -> Self {
         Self {
+            class: sheet.class.map(Into::into),
+            level: sheet.level,
             completed: sheet
                 .completed
                 .iter()
@@ -2207,6 +2244,14 @@ impl ProjectionPage {
             viewer_id: snapshot.viewer_id,
             frame,
             viewer: ViewerState {
+                trainer_access: viewer.trainer_access,
+                training: viewer.training.clone(),
+                claimed_encounter: viewer.claimed_encounter.map(|claim| ClaimedEncounterId {
+                    zone: claim.zone.get(),
+                    anchor: claim.anchor.get(),
+                    generation: claim.generation,
+                    claimed_at: claim.claimed_at,
+                }),
                 copper: viewer.copper,
                 experience: viewer.experience,
                 experience_to_next_level: viewer.experience_to_next_level,
@@ -2303,6 +2348,8 @@ impl ProjectionPage {
                 .as_ref()
                 .filter(|_| quests)
                 .map(|sheet| QuestSheet {
+                    class: sheet.class.map(Into::into),
+                    level: sheet.level,
                     completed: sheet.completed.iter().map(|quest| quest.get()).collect(),
                     entries: sheet
                         .entries
@@ -2435,6 +2482,16 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             zone_id: core::ZoneId::new(snapshot.zone_id),
             tick: snapshot.tick,
             viewer: core::ViewerState {
+                trainer_access: viewer.trainer_access,
+                training: viewer.training.clone(),
+                claimed_encounter: viewer
+                    .claimed_encounter
+                    .map(|claim| core::ClaimedEncounterId {
+                        zone: core::ZoneId::new(claim.zone),
+                        anchor: core::CreatureId::new(claim.anchor),
+                        generation: claim.generation,
+                        claimed_at: claim.claimed_at,
+                    }),
                 copper: viewer.copper,
                 experience: viewer.experience,
                 experience_to_next_level: viewer.experience_to_next_level,
@@ -2714,6 +2771,9 @@ pub enum WorldCommand {
     SetWeaponDrawn {
         drawn: bool,
     },
+    Training {
+        control: TrainingControl,
+    },
     /// The player's own look (#1371): appearance bytes from `appearanceFromSave`.
     CustomizeAppearance {
         look: Vec<u8>,
@@ -2916,6 +2976,7 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
                 lane: lane.map(Into::into),
             },
             C::SetWeaponDrawn { drawn } => Self::SetWeaponDrawn(drawn),
+            C::Training { control } => Self::Training(control.into()),
             C::CustomizeAppearance { look } => Self::CustomizeAppearance(
                 mmorpg_protocol::decode_appearance_bytes(&look)
                     .map_err(|error| error.to_string())?,

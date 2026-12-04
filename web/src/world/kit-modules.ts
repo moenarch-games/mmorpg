@@ -13,7 +13,7 @@ export const SETTLEMENT_BUNDLE = `${import.meta.env.BASE_URL}scenery/settlement.
 
 /** A placed module; `wear` in [0, 1] ages it when its kit ships wear masks (the Outpost kit). */
 /** `cottage`: the walk-in cottage (#843) whose roof part it is, by its house collider. */
-export type KitPlacement = { key: string; matrix: Float32Array; wear?: number; cottage?: number };
+export type KitPlacement = { key: string; matrix: Float32Array; wear?: number; cottage?: number; trainingTarget?: number };
 
 /**
  * How a kit loads: `ktx2` transcodes its KTX2 textures (the Outpost kit's, asset-tooling docs/outpost-kit.md), and
@@ -110,7 +110,8 @@ export class KitModules {
     this.#detail = new ClipDetail(this.#mixers.length);
     // Static modules: a few draw calls per material instead of one per module and primitive.
     this.#roots = roots;
-    this.#batched = new BatchedRoots(this.#name, roots, this.#worn > 0 ? this.#placements.map((placement) => placement.wear ?? 0) : null);
+    this.#batched = new BatchedRoots(this.#name, roots, this.#worn > 0 ? this.#placements.map((placement) => placement.wear ?? 0) : null,
+      this.#placements.map(({ trainingTarget }) => trainingTarget));
     this.#changed = true;
     this.#rootsRevision += 1;
   }
@@ -185,8 +186,9 @@ export class KitModules {
   }
 
   /** The drawn modules for picking: they occlude what stands behind them, as their hidden fallback did. */
-  pickables(): { door: null; object: THREE.Object3D }[] {
-    return this.#batched ? [{ door: null, object: this.#batched.root }] : [];
+  pickables(): { door: null; object: THREE.Object3D; trainingTarget(hit: THREE.Intersection): number | undefined }[] {
+    const batched = this.#batched;
+    return batched ? [{ door: null, object: batched.root, trainingTarget: (hit) => batched.pickedId(hit) }] : [];
   }
 
   /** The drawn roots, and whether the set changed since the last call. */

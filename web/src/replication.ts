@@ -107,6 +107,14 @@ export class ProjectionDecoder {
     return this.#view(zone instanceof wasm.LocalZone ? this.#store.ingestLocal(zone, player) : this.#store.ingest(zone.projection(player)));
   }
 
+  practiceCommand(command: Uint8Array): boolean {
+    return this.#store.practiceCommand(command);
+  }
+
+  resetPractice(): void {
+    this.#store.resetPractice();
+  }
+
   /** Encoded command bytes wrapped with the sheet revisions held. */
   acknowledge(command: Uint8Array): Uint8Array {
     return this.#store.acknowledge(command);
