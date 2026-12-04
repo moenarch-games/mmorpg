@@ -559,6 +559,7 @@ impl ZoneSimulation {
         if dealt == 0 {
             return;
         }
+        self.tick_work.damage_applications += 1;
         let participants = [source, target]
             .into_iter()
             .filter_map(|entity| match entity {

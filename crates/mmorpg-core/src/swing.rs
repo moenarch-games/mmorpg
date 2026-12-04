@@ -402,6 +402,7 @@ impl ZoneSimulation {
             .filter(|(_, player)| player.swing.is_some())
             .map(|(&id, _)| id)
             .collect();
+        self.tick_work.player_swings_advanced += swinging.len();
         let mut active = Vec::new();
         for player_id in swinging {
             let Some(player) = self.players.get_mut(&player_id) else {

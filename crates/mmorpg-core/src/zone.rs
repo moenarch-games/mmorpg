@@ -378,6 +378,15 @@ pub struct ZoneTickWork {
     /// Threat entries the creature decisions looked up against the standing smoke clouds (#949):
     /// each engaged creature's table once, and none while no cloud stands.
     pub smoke_entries_checked: usize,
+    /// Player timed swings the swing step advanced (#1496): each swinging player once.
+    pub player_swings_advanced: usize,
+    /// Player casts and channels the cast step advanced (#1496): each casting player once.
+    pub player_casts_advanced: usize,
+    /// Projectiles the projectile step advanced (#1496): each flying or stuck one once.
+    pub projectiles_advanced: usize,
+    /// Damage the tick dealt to players and creatures (training dummies included), each
+    /// non-zero application its observers hear of once (#1496).
+    pub damage_applications: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }

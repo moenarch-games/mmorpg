@@ -933,6 +933,18 @@ async fn serve_durable(
         )?),
         None => None,
     };
+    // Opt-in playtest diagnostics (#1496): a worker thread samples the host and writes
+    // bounded incident bundles on a mark or a sustained anomaly.
+    let diagnostics = match crate::diagnostics::incident::DiagnosticsConfig::from_env()? {
+        Some(config) => {
+            eprintln!(
+                "Playtest diagnostics on: incidents go to {} (mark: mmorpg-zone-host --operator DIR mark).",
+                config.directory.display()
+            );
+            Some(crate::diagnostics::incident::Diagnostics::start(config)?)
+        }
+        None => None,
+    };
     let operator_backend = backend.clone();
     let startup_name = match startup {
         StartupKind::Bootstrap => "bootstrap",
@@ -1006,6 +1018,7 @@ async fn serve_durable(
             })
             .await?;
             workers.push(worker);
+            let zone_ops = Arc::clone(&ops);
             operator_zones.push(super::operator::OperatorZone {
                 match_id: id.clone(),
                 zone,
@@ -1049,7 +1062,14 @@ async fn serve_durable(
                     channel,
                 },
             );
-            matches.insert(id, MatchRuntime::restore_from_recovery(adapter, image)?)?;
+            let measurements = diagnostics
+                .as_ref()
+                .map(|diagnostics| diagnostics.instrument(zone, &mut adapter, Some(zone_ops)));
+            let mut runtime = MatchRuntime::restore_from_recovery(adapter, image)?;
+            if let Some(measurements) = measurements {
+                runtime = runtime.with_measurements(measurements);
+            }
+            matches.insert(id, runtime)?;
             permits.push(grant.permit);
         }
         Ok::<(), Box<dyn Error + Send + Sync>>(())
@@ -1073,23 +1093,55 @@ async fn serve_durable(
     let mut host = LiveMatchHost::with_persistence(matches, persistence)?;
     let lifecycle = match suspension {
         Some((policy, proposed_grace)) => {
-            let lifecycle = Arc::new(ZoneLifecycle::new(
-                stores.0.clone(),
-                permits
-                    .iter()
-                    .map(|permit| {
-                        zone_match_id(permit.lease().zone_id).map(|id| (id, Arc::clone(permit)))
-                    })
-                    .collect::<std::result::Result<BTreeMap<_, _>, _>>()?,
-                policy,
-                proposed_grace,
-                commit_timeout,
-            ));
+            let lifecycle = Arc::new(
+                ZoneLifecycle::new(
+                    stores.0.clone(),
+                    permits
+                        .iter()
+                        .map(|permit| {
+                            zone_match_id(permit.lease().zone_id).map(|id| (id, Arc::clone(permit)))
+                        })
+                        .collect::<std::result::Result<BTreeMap<_, _>, _>>()?,
+                    policy,
+                    proposed_grace,
+                    commit_timeout,
+                )
+                .with_diagnostics(diagnostics.clone()),
+            );
             host = host.with_cold_admission(lifecycle.clone(), commit_timeout)?;
             Some(lifecycle)
         }
         None => None,
     };
+    // Replay slices (#1496): at the end of a capture the diagnostics worker asks each zone's
+    // persistence worker for its committed checkpoint and journal suffix, read and verified
+    // as recovery reads them; the tick never waits on it.
+    if let Some(diagnostics) = &diagnostics {
+        let journals = stores.0.clone();
+        let runtime = tokio::runtime::Handle::current();
+        diagnostics.attach_journals(Box::new(move |zone| {
+            let id = zone_match_id(zone).map_err(|cause| cause.to_string())?;
+            let Some(store) = journals.get(&id).cloned() else {
+                return Ok(None);
+            };
+            // A read between a batch's commands and its tick's checkpoint is not yet
+            // recoverable; the next committed row is. The read is read-only: three tries.
+            for attempt in 1..=3 {
+                // The timer is made inside the runtime: this runs on the diagnostics thread.
+                let read = runtime
+                    .block_on(async {
+                        tokio::time::timeout(Duration::from_secs(30), store.replay_journal()).await
+                    })
+                    .map_err(|_| "the zone's journal read timed out".to_string())?;
+                match read {
+                    Ok(journal) => return Ok(Some(journal)),
+                    Err(cause) if attempt == 3 => return Err(cause.to_string()),
+                    Err(_) => std::thread::sleep(Duration::from_secs(1)),
+                }
+            }
+            Ok(None)
+        }));
+    }
     let upkeep_host = host.clone();
     let upkeep = async move {
         let Some(lifecycle) = lifecycle else {
@@ -1262,6 +1314,7 @@ async fn serve_durable(
             transfers: transfer_report,
             backend: operator_backend,
             drain,
+            diagnostics: diagnostics.clone(),
         });
         control.serve(Arc::new(move |request| {
             let context = Arc::clone(&context);
@@ -1340,10 +1393,18 @@ async fn serve_durable(
             if let Some(publisher) = &publisher {
                 publisher.withdraw();
             }
+            // A playtest capture in progress keeps its zones' replay slices (#1496).
+            if let Some(diagnostics) = &diagnostics {
+                diagnostics.begin_stop();
+            }
         }
     }
     if let Some(publisher) = publisher {
         let _ = tokio::task::spawn_blocking(move || publisher.stop()).await;
+    }
+    // A playtest capture still in its post-trigger period is finished and written (#1496).
+    if let Some(diagnostics) = &diagnostics {
+        diagnostics.shutdown().await;
     }
     if let Some(cause) = &failure {
         eprintln!("ops event=host-stopping host={host_name} failure={cause}");

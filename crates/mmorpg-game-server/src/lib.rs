@@ -5,6 +5,7 @@ mod character_admission;
 mod claim_waits;
 mod crash_point;
 mod departures;
+pub mod diagnostics;
 pub use departures::{HandoffChannel, Redirect, arrival_input, freeze_input};
 pub mod dedicated_world;
 mod dev_characters;
@@ -139,6 +140,9 @@ pub struct ZoneGameServerAdapter {
     /// Events and chat of ticks no projection carried (#1449); transport state only, like
     /// the sheet encodings.
     feedback: std::sync::Mutex<feedback::Feedback>,
+    /// The host's opt-in playtest diagnostics (#1496): numeric work counters only, never
+    /// canonical, replayed or projected.
+    diagnostics: Option<Arc<diagnostics::ZoneDiagnostics>>,
 }
 
 impl ZoneGameServerAdapter {
@@ -181,6 +185,11 @@ impl ZoneGameServerAdapter {
     /// removes each requested player as an expired admission, which its journal records.
     pub fn attach_releases(&mut self, releases: Arc<operations::ReleaseQueue>) {
         self.releases = Some(releases);
+    }
+    /// Adds this zone's tick and projection work to `diagnostics` (#1496). Diagnostic
+    /// counters only: they change no outcome, replay or projection.
+    pub fn attach_diagnostics(&mut self, diagnostics: Arc<diagnostics::ZoneDiagnostics>) {
+        self.diagnostics = Some(diagnostics);
     }
     /// Claim-wait entries the per-tick expiry has visited since creation (#1141): one per
     /// expired session, none on a tick where no wait ends. A work counter.
@@ -245,6 +254,7 @@ impl ZoneGameServerAdapter {
             threshold_held: Default::default(),
             claim_deadlines: Default::default(),
             releases: None,
+            diagnostics: None,
             outbox: Default::default(),
             feedback: Default::default(),
         }
@@ -284,6 +294,7 @@ impl ZoneGameServerAdapter {
             threshold_held: Default::default(),
             claim_deadlines: Default::default(),
             releases: None,
+            diagnostics: None,
             outbox: Default::default(),
             feedback: Default::default(),
         })
@@ -495,6 +506,12 @@ impl GameSimulation for ZoneGameServerAdapter {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .keep_unprojected(&self.zone);
         self.zone.advance_tick().map_err(map_zone_error)?;
+        if let Some(diagnostics) = &self.diagnostics {
+            diagnostics.record_tick(
+                diagnostics::TickReading::of(&self.zone),
+                &mut diagnostics::DiagnosticsWork::default(),
+            );
+        }
         self.note_tick_grants();
         self.exchange_departures();
         self.publish_parties();
@@ -605,6 +622,17 @@ impl ZoneGameServerAdapter {
         let payload = pack_projection_cached(&projection, acknowledged, cache)
             .map_err(map_protocol_error)?
             .payload;
+        if let Some(diagnostics) = &self.diagnostics {
+            diagnostics.record_projection(
+                diagnostics::ProjectionReading {
+                    candidates_tested: projection.stats.candidates_tested,
+                    relevant: projection.stats.relevant,
+                    entity_records: projection.work.entity_records_built,
+                    payload_bytes: payload.len(),
+                },
+                &mut diagnostics::DiagnosticsWork::default(),
+            );
+        }
         Ok(SimulationSnapshot::new(projection.snapshot.tick, payload))
     }
 }
