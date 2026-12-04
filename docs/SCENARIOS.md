@@ -161,6 +161,19 @@ Step lines show owners as `zone<id>=<host>@<epoch><<deadline>`. Violations print
 
 `scripts/load-capacity.py` runs it against release hosts on the deployment's storage (`deploy/greyhaven/compose.yaml`: PostgreSQL primary, streaming standby, RustFS), samples the hosts' operator status and `/proc`, compares every committed profile with what its bot was last shown, and can crash and recover a host under load. It refuses to start without a memory cap (`--memory-max 8G` runs it in its own `systemd-run` scope) or a `--max-players` bound: a Greyhaven host takes about a gigabyte at 64 players. `--host-env KEY=VALUE` passes extra environment to the zone hosts only, such as a heap profiler's `LD_PRELOAD` and `MALLOC_CONF` (#1476). Its results and the method are in [docs/reviews/capacity/README.md](reviews/capacity/README.md). Timings there are evidence, never gates; no CI job runs either tool.
 
+## Party PvE coordination experiment (#1512)
+
+`mmorpg-scenario party-pve` compares the zone's own simulation of an ordinary party fight with a
+client-coordinated candidate. It runs in-process over the same hosted composition as `bots`. A
+party of 1, 2 or 5 Wardens fights the Eastwater Fen pack, replaying one recorded script under
+simulated round trips. In the candidate, the leader's client runs the fight locally while the
+zone batches the party's inputs, confirms the party once per window and stays the one writer.
+`--faults` adds tampered, missing, reordered and duplicate batches, colluding clients, a third
+party, coordinator loss and host recovery. Each run reports deterministic work counters, bytes,
+latencies and corrections, with wall clock as evidence, and ends with `game-server`'s replay
+verification (`mmorpg.party-pve/v1`). The candidate exists only in this tool. The result,
+which keeps the baseline, is in [docs/reviews/party-pve/README.md](reviews/party-pve/README.md).
+
 ## Expected outputs
 
 Every `scenarios/<tool>/<name>.toml` has a `<name>.expected` text output. `cargo test --workspace --all-features --locked` requires each checked-in scenario to pass and reproduce its expected output byte for byte. After an intentional change, regenerate the files and review the diff:
