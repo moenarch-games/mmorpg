@@ -22,6 +22,48 @@ Timings here are wall-clock evidence from one shared workstation, never gates (A
 The deterministic contracts stay in `.performance/contract.json` and the scenario tests, and
 `.performance/runtime.json` gains no budget from this report.
 
+## Diagnose the remaining login bottleneck
+
+The [raw post-#1476 runs](runs/w-memory-after.json) hit the 32-session limit both during a join
+wave and under disk contention. At 64 joins/s, four connections were refused before their
+claim, even though successful joins took 308 ms at p95 and the bots recorded zero claim retries.
+At 4 joins/s with disk contention, 16 connections hit the same limit. Successful joins took
+25.1 s at p95 and the bots recorded 153 control retries. The ordinary 4 joins/s run reached
+64/64 with 71 retries and 15.0 s at p95. These percentiles cover successful joins through the
+first projection. The control retries cover the capability probe as well as the claim.
+
+A slot frees when the simulation accepts the replayable admission input. The durable host
+acquires and confirms the fenced lease before that input, loads reward receipts, and submits
+the inputs under the runtime lock. Successful admission still takes a canonical zone snapshot
+for rollback under that lock. The later wait for the admission tick to commit delays the
+client's reply, after the slot has been freed. Older captures measured tick commits during
+sustained play, so they cannot time these stages during login.
+
+On an isolated Linux Docker host with Rust, repeat the same release and workload across disk
+and tmpfs. The disk sweep also repeats both arrival rates under direct-I/O contention.
+
+```sh
+python3 scripts/load-capacity.py --memory-max 8G --max-players 64 --out ../login-disk \
+    --seconds 30 --warmup 75 --runs crowd:64@join-rate=4 --runs crowd:64@join-rate=64 \
+    --runs crowd:64@join-rate=4,contention=1 --runs crowd:64@join-rate=64,contention=1
+python3 scripts/load-capacity.py --memory-max 8G --max-players 64 --out ../login-tmpfs \
+    --storage tmpfs --seconds 30 --warmup 75 \
+    --runs crowd:64@join-rate=4 --runs crowd:64@join-rate=64
+```
+
+In each `summary.json`, compare `load.joined`, `load.joinMs`, `load.claimRetries` and the terminal
+join errors, alongside `joinWindow.samples`. The latter preserves the operator's tick, commit
+lag, last completed tick-commit duration, and connected and occupied transport slots from
+load-generator launch through warmup, with sampled host RSS. The session counts include
+unclaimed sessions and cannot show their occupancy directly. Missing status is recorded as
+`null`, and the samples cannot resolve sub-sample spikes or time individual lease transactions.
+
+If the refusals track storage, time the lease transaction and receipt loading before changing
+the admission flow. If they persist on tmpfs with low commit lag, measure time waiting for the
+runtime lock and time spent capturing the admission snapshot. For a candidate fix, repeat the
+matched runs and compare refusals, p95 join time, tick cadence and peak sampled RSS. Check the
+committed profiles with the harness's existing progression comparisons.
+
 ## After #1476: host memory
 
 A durable host's resident memory climbed to 6–8 GiB at 64 players whenever joins or commits
