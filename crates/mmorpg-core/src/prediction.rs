@@ -182,9 +182,22 @@ impl MovementPredictor {
             .creature_template(crate::content::greyhaven_vale::units::templates::TIMBER_WOLF)?;
         let origin = self.zone.player_position(PLAYER).ok()?;
         let [x, y, z] = wolf.position;
-        let [hx, hy, hz] = template.half_extents;
-        let centre = Vec3i::new(x, y, z);
-        let half = Vec3i::new(hx, hy, hz);
+        let hy = template.half_extents[1];
+        // The wolf's volumes (#1539) where it is projected, turned to its projected facing, in
+        // its stride when it moves: the zone's own rule for a body without a winding attack.
+        let pose = if wolf.velocity[0] != 0 || wolf.velocity[2] != 0 {
+            sim_combat::hurt::HurtPose::Move
+        } else {
+            sim_combat::hurt::HurtPose::Stand
+        };
+        let body = sim_combat::hurt::place(
+            sim_combat::hurt::BodyPlan::Wolf,
+            sim_combat::hurt::PoseBlend::at(pose),
+            Vec3i::new(x, y - hy, z),
+            wolf.facing,
+            2 * hy,
+        );
+        let mut work = sim_combat::hurt::HurtWork::default();
         let feet = Vec3i::new(
             origin.x,
             origin.y - crate::PLAYER_HALF_EXTENTS_UNITS[1],
@@ -205,7 +218,7 @@ impl MovementPredictor {
                     hand,
                     profile,
                 );
-                if !trace.covers(feet, facing, aim, centre, half) {
+                if !trace.covers(feet, facing, aim, &body, &mut work) {
                     return None;
                 }
                 let [low, high] = sim_combat::melee::scaled_damage(weapon, profile.damage_percent);
@@ -227,7 +240,7 @@ impl MovementPredictor {
                     (None, None) => crate::strike::Sweep::full(facing, aim),
                     _ => return None,
                 };
-                if !sweep.covers(feet, centre, half)
+                if !sweep.covers(feet, &body, &mut work)
                     || !self
                         .zone
                         .sight_between([origin.x, origin.y, origin.z], wolf.position)

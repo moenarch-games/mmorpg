@@ -18,7 +18,8 @@ const MILITIA_SPEAR: ItemId = ItemId::new(23);
 const SPEAR_SLOT: u8 = 2;
 const CREATURE: EntityRef = EntityRef::Creature(CreatureId::new(1));
 
-/// A sturdy neutral creature at `position` (the player spawns at the origin).
+/// A sturdy neutral creature at `position` (the player spawns at the origin), broadside to the
+/// player and its head away from the line ahead (#1539): its torso is the near body.
 fn content(position: [i32; 2]) -> Arc<ZoneContent> {
     let template = CreatureTemplate {
         behaviour: CreatureBehaviour::Neutral,
@@ -29,7 +30,10 @@ fn content(position: [i32; 2]) -> Arc<ZoneContent> {
             arena::ground(),
             ZoneAreas::default(),
             vec![template],
-            vec![arena::spawn(1, WOLF, position)],
+            vec![mmorpg_core::CreatureSpawn {
+                facing: 49_152,
+                ..arena::spawn(1, WOLF, position)
+            }],
             Vec::new(),
             GRAVEYARD,
         )
@@ -182,9 +186,10 @@ fn a_class_may_only_equip_the_weapon_families_it_wields() {
 
 #[test]
 fn a_warden_with_a_great_weapon_strikes_later_and_further_than_with_a_mace() {
-    // 1.7 m straight ahead: beyond the mace's 1.32 m, inside the great weapon's 1.86 m (#1249);
+    // 1.6 m straight ahead (its torso 1.4 m, #1539): beyond the mace's reach, inside the great
+    // weapon's (#1249);
     // the maul, drawn 0.4 m shorter than the greatsword, reaches as its own head does (#1378).
-    let ahead = [0, -170];
+    let ahead = [0, -160];
     let brute_breaker = Some(ItemId::new(12));
     let (_, mace) = strike_with(0, ahead, brute_breaker);
     assert_eq!(mace.family, WeaponFamily::Mace);

@@ -445,12 +445,10 @@ struct Volume {
     radius: i32,
 }
 
-/// `kind`'s volumes in `pose` and the frame measured, if it has that pose.
-fn measure(kind: Kind, pose: HurtPose) -> Option<(String, Vec<Volume>)> {
-    let character = &asset(kind).model;
-    let (clip, time) = frame(kind, character, pose)?;
+/// `kind`'s volumes posed by `clip` at `time`.
+fn volumes_at(kind: Kind, character: &Model, clip: &'static str, time: f32) -> Vec<Volume> {
     let points = posed(character, clip, time);
-    let volumes = groups(kind)
+    groups(kind)
         .into_iter()
         .map(|(part, joints)| {
             let mine: Vec<[f32; 3]> = points
@@ -460,7 +458,7 @@ fn measure(kind: Kind, pose: HurtPose) -> Option<(String, Vec<Volume>)> {
                 .collect();
             assert!(
                 mine.len() >= 8,
-                "{kind:?} {pose:?}: {joints:?} carry {} vertices",
+                "{kind:?} {clip}: {joints:?} carry {} vertices",
                 mine.len()
             );
             let (ends, radius) = fit(&mine);
@@ -470,7 +468,38 @@ fn measure(kind: Kind, pose: HurtPose) -> Option<(String, Vec<Volume>)> {
                 radius: radius.round() as i32,
             }
         })
-        .collect();
+        .collect()
+}
+
+/// How far a pose's legs reach fore and aft of the body's centre.
+fn stride(volumes: &[Volume]) -> i32 {
+    let legs = volumes
+        .iter()
+        .filter(|volume| volume.part == BodyPart::Leg)
+        .flat_map(|volume| volume.ends.map(|end| end[2]));
+    legs.clone().max().unwrap_or(0) - legs.min().unwrap_or(0)
+}
+
+/// Frames of a run's cycle searched for its passing stride.
+const STRIDE_SAMPLES: u16 = 24;
+
+/// `kind`'s volumes in `pose` and the frame measured, if it has that pose. A run's stride is its
+/// passing frame, the legs closest together, so a runner is no larger than a body standing.
+fn measure(kind: Kind, pose: HurtPose) -> Option<(String, Vec<Volume>)> {
+    let character = &asset(kind).model;
+    let (clip, time) = frame(kind, character, pose)?;
+    let (time, volumes) = if pose == HurtPose::Move {
+        let duration = character.clips[clip].duration;
+        (0..STRIDE_SAMPLES)
+            .map(|step| {
+                let time = duration * f32::from(step) / f32::from(STRIDE_SAMPLES);
+                (time, volumes_at(kind, character, clip, time))
+            })
+            .min_by_key(|(_, volumes)| stride(volumes))
+            .expect("a sample")
+    } else {
+        (time, volumes_at(kind, character, clip, time))
+    };
     Some((format!("{clip} at {time:.3} s"), volumes))
 }
 

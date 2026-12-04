@@ -1124,7 +1124,11 @@ impl ZoneSimulation {
         radius: i32,
     ) -> Result<Vec<CreatureId>, ZoneError> {
         let mut found = Vec::new();
-        for entity in self.interest.near(centre[0], centre[1], radius) {
+        for entity in self.interest.near(
+            centre[0],
+            centre[1],
+            radius + crate::hurt_volume::HURT_BROAD_UNITS,
+        ) {
             let EntityRef::Creature(creature_id) = entity else {
                 continue;
             };
@@ -1135,8 +1139,8 @@ impl ZoneSimulation {
             {
                 continue;
             }
-            let position = self.unit_position(entity)?;
-            if crate::reach::within_xz(centre, [position[0], position[2]], radius) {
+            // An area catches a body any of whose volumes it reaches (#1539).
+            if self.hurt_within_xz(entity, centre, radius) {
                 found.push(creature_id);
             }
         }
@@ -1154,8 +1158,8 @@ impl ZoneSimulation {
         for (&victim, player) in &self.players {
             if self.players_are_hostile(attacker, victim) && player.is_alive() {
                 let unit = EntityRef::Player(victim);
-                let position = self.unit_position(unit)?;
-                if crate::reach::within_xz(centre, [position[0], position[2]], radius)
+                // Any of its volumes within the area (#1539).
+                if self.hurt_within_xz(unit, centre, radius)
                     && self.line_of_sight(EntityRef::Player(attacker), unit)?
                 {
                     found.push(unit);
@@ -1317,7 +1321,11 @@ impl ZoneSimulation {
         if players {
             let mut near: Vec<_> = self
                 .interest
-                .near(centre[0], centre[2], radius)
+                .near(
+                    centre[0],
+                    centre[2],
+                    radius + crate::hurt_volume::HURT_BROAD_UNITS,
+                )
                 .into_iter()
                 .filter(|unit| match unit {
                     EntityRef::Player(id) => self.players.get(id).is_some_and(|p| p.is_alive()),
@@ -1335,7 +1343,10 @@ impl ZoneSimulation {
         let mut victims = Vec::new();
         for unit in units {
             let at = self.unit_position(unit)?;
-            let distance = xz_distance_squared([centre[0], centre[2]], [at[0], at[2]]);
+            // Measured to the nearest of its volumes (#1539), so a body half in the blast is caught.
+            let Some(distance) = self.hurt_xz_distance_squared(unit, [centre[0], centre[2]]) else {
+                continue;
+            };
             if distance > i64::from(radius).pow(2) {
                 continue;
             }

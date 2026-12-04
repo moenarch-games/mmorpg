@@ -297,13 +297,16 @@ fn journey() -> Journey {
             })
         },
     );
-    // Both stand within the powder's 5 m and the Ranger outside it.
+    // Both bodies reach into the powder's 5 m (a blast catches any of a body's volumes, #1539)
+    // and the Ranger stands outside it.
     let state = j.state();
     #[allow(clippy::cast_precision_loss)]
     let radius = EXPLOSION_RADIUS_UNITS as f32;
+    #[allow(clippy::cast_precision_loss)]
+    let body = mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0] as f32;
     for id in [beside, beyond] {
         let reach = from_powder(record(&state, id).position);
-        assert!(reach < radius, "{} at {reach}", id.get());
+        assert!(reach < radius + body, "{} at {reach}", id.get());
     }
     let reach = from_powder(state.players[0].position);
     assert!(reach > radius, "the Ranger stands clear at {reach}");

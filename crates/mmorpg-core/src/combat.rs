@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::physics::Vec3i;
-use sim_combat::swing;
+use sim_combat::hurt::{HurtWork, PlacedHurt};
 
 use crate::action::authored::Step;
 use crate::ai::creature_reach;
@@ -79,22 +79,53 @@ impl BasicTrace {
         }
     }
 
+    /// The reference sword's first strike (#1539) for a humanoid creature or a skeleton
+    /// `height` units tall: its blow traced like a player's, its reach and thickness scaled to
+    /// its stature.
+    pub(crate) fn humanoid_blow(height: i32) -> Self {
+        let permille = height * 1_000 / (2 * PLAYER_HALF_EXTENTS_UNITS[1]);
+        Self {
+            trace: sim_combat::melee::strike_trace(
+                crate::WeaponFamily::Sword,
+                crate::StrikeVariant::First,
+            ),
+            scale: sim_combat::trace::TraceScale {
+                reach_permille: permille,
+                radius_permille: permille,
+            },
+        }
+    }
+
+    /// The slash placed from `feet` toward `facing`, aimed at the camera's `aim` (#1319) or,
+    /// without one, high or low at `body`.
+    pub(crate) fn placed(
+        &self,
+        feet: Vec3i,
+        facing: u16,
+        aim: Option<i16>,
+        body: &PlacedHurt,
+    ) -> sim_combat::trace::PlacedTrace {
+        let [low, high] = body.span();
+        let pitch = aim.unwrap_or_else(|| {
+            sim_combat::trace::aim_pitch(&self.trace, low - feet.y, high - feet.y)
+        });
+        sim_combat::trace::place(feet, facing, &self.trace, pitch, self.scale)
+    }
+
+    /// Whether the slash passes within its thickness of one of `body`'s volumes (#1539).
     pub(crate) fn covers(
         &self,
         feet: Vec3i,
         facing: u16,
         aim: Option<i16>,
-        centre: Vec3i,
-        half: Vec3i,
+        body: &PlacedHurt,
+        work: &mut HurtWork,
     ) -> bool {
-        let pitch = aim.unwrap_or_else(|| {
-            sim_combat::trace::aim_pitch(
-                &self.trace,
-                centre.y - half.y - feet.y,
-                centre.y + half.y - feet.y,
-            )
-        });
-        sim_combat::trace::trace_covers(feet, facing, &self.trace, pitch, self.scale, centre, half)
+        let slash = self.placed(feet, facing, aim, body);
+        slash
+            .segments
+            .iter()
+            .any(|&ends| body.touches_segment(ends, slash.radius, work))
     }
 }
 
@@ -760,9 +791,10 @@ impl ZoneSimulation {
         let [x, y, z] = self.player_feet(player_id)?;
         let feet = Vec3i::new(x, y, z);
         let mut covered = Vec::new();
-        for (entity, centre, half) in self.trace_candidates(player_id, feet, profile)? {
+        let mut work = HurtWork::default();
+        for (entity, body) in self.trace_candidates(player_id, feet, profile)? {
             // The camera's aim (#1319) holds for every body; without one, each is aimed at.
-            if !trace.covers(feet, facing, aim, centre, half) {
+            if !trace.covers(feet, facing, aim, &body, &mut work) {
                 continue;
             }
             if matches!(entity, EntityRef::Player(_))
@@ -772,18 +804,19 @@ impl ZoneSimulation {
             }
             covered.push(entity);
         }
+        self.count_hurt(work);
         covered.sort_unstable();
         Ok(covered)
     }
 
     /// Every unit the player may attack near enough for a strike of `profile` to trace, with
-    /// its body's centre and half extents, in `EntityRef` order.
+    /// its hurt volumes (#1539), in `EntityRef` order.
     pub(crate) fn trace_candidates(
         &self,
         player_id: PlayerId,
         feet: Vec3i,
         profile: crate::StrikeProfile,
-    ) -> Result<Vec<(EntityRef, Vec3i, Vec3i)>, ZoneError> {
+    ) -> Result<Vec<(EntityRef, PlacedHurt)>, ZoneError> {
         let mut candidates = Vec::new();
         let mut near = self
             .interest
@@ -794,10 +827,9 @@ impl ZoneSimulation {
                 continue;
             }
             let body = self
-                .world
-                .body(body_id(entity))
+                .hurt_of(entity)
                 .ok_or_else(|| ZoneError::new("unit physics body is missing"))?;
-            candidates.push((entity, body.position(), body.half_extents()));
+            candidates.push((entity, body));
         }
         Ok(candidates)
     }
@@ -838,27 +870,30 @@ impl ZoneSimulation {
             origin.z,
         );
         let mut covered = Vec::new();
-        for entity in self.interest.near(origin.x, origin.z, reach) {
+        let mut work = HurtWork::default();
+        let near = self.interest.near(
+            origin.x,
+            origin.z,
+            reach + crate::hurt_volume::HURT_BROAD_UNITS,
+        );
+        for entity in near {
             if !self.attackable_by_player(player_id, entity) {
                 continue;
             }
             let body = self
-                .world
-                .body(body_id(entity))
+                .hurt_of(entity)
                 .ok_or_else(|| ZoneError::new("unit physics body is missing"))?;
-            let (centre, half) = (body.position(), body.half_extents());
-            let covers = if let Some(band) = band {
-                swing::swing_covers(feet, facing, centre, half, reach, half_width, band)
-            } else {
-                swing::facing_covers(
-                    [origin.x, origin.z],
-                    facing,
-                    [centre.x, centre.z],
-                    reach,
-                    half_width,
-                )
-            };
-            if !covers {
+            // A melee swing covers a volume overlapping its band above the feet (#1539); any
+            // other facing attack a volume in its sector at any height.
+            let from = if band.is_some() { feet } else { origin };
+            if !body.in_swing(
+                [from.x, from.y, from.z],
+                facing,
+                reach,
+                half_width,
+                band,
+                &mut work,
+            ) {
                 continue;
             }
             if !over_cover
@@ -869,6 +904,7 @@ impl ZoneSimulation {
             }
             covered.push(entity);
         }
+        self.count_hurt(work);
         covered.sort_unstable();
         Ok(covered)
     }
@@ -1350,6 +1386,14 @@ impl ZoneSimulation {
         if let Some(creature) = self.creatures.get_mut(&creature_id) {
             creature.swing_timer = template.swing_ticks;
         }
+        // A humanoid's blow is its sword's slash (#1539): it must pass by the target's body.
+        if !self.blow_lands(source, target, false) {
+            if let Some(creature) = self.creatures.get_mut(&creature_id) {
+                creature.combat_timer = COMBAT_LINGER_TICKS;
+            }
+            self.creature_whiffs(source, (target, victim));
+            return Ok(());
+        }
         self.creature_blow(
             creature_id,
             template,
@@ -1402,56 +1446,40 @@ impl ZoneSimulation {
             .ok_or_else(|| ZoneError::new("creature physics body is missing"))?
             .position();
         let to = self.unit_position(target)?;
-        let family = Self::creature_content(&self.content, creature_id)?.1.family;
-        let reach = i64::from(creature_reach(family, target) + slack);
+        let template = Self::creature_content(&self.content, creature_id)?.1;
+        let reach = i64::from(creature_reach(template, target) + slack);
         Ok(
             xz_distance_squared([from.x, from.z], [to[0], to[2]]) <= reach * reach
                 && !self.combat_blocked(source, target),
         )
     }
 
-    /// Whether a flier's (#995) bite reaches `target`'s height: its centre within
-    /// [`crate::flight::BITE_HEIGHT_UNITS`] of the target's. Every other creature's does.
-    fn bite_height_reaches(
-        &self,
-        creature_id: CreatureId,
-        template: &crate::CreatureTemplate,
-        target: EntityRef,
-    ) -> Result<bool, ZoneError> {
-        if !template.family.flies() {
-            return Ok(true);
+    /// A creature's blow that missed `target`'s body (#1539): the target, or a minion's
+    /// summoner, hears of the miss.
+    fn creature_whiffs(
+        &mut self,
+        source: EntityRef,
+        (target, victim): (EntityRef, Result<PlayerId, crate::MinionId>),
+    ) {
+        match victim {
+            Ok(player_id) => {
+                self.update_player(player_id, |player| {
+                    player.combat_timer = COMBAT_LINGER_TICKS;
+                });
+                self.notify(player_id, ZoneEvent::Miss { source, target });
+            }
+            Err(_) => {
+                if let Some(summoner) = self.controller(target) {
+                    self.notify(summoner, ZoneEvent::Miss { source, target });
+                }
+            }
         }
-        let from = self
-            .world
-            .body(body_id(EntityRef::Creature(creature_id)))
-            .ok_or_else(|| ZoneError::new("creature physics body is missing"))?
-            .position();
-        let to = self.unit_position(target)?;
-        Ok((from.y - to[1]).abs() <= crate::flight::BITE_HEIGHT_UNITS)
     }
 
-    /// Whether `target` stands in front of the creature (#1313): its centre within
-    /// [`crate::BITE_HALF_ARC`] of the creature's authoritative facing, so a player who circled
-    /// behind a winding creature (#949) is not bitten by its tail end.
-    fn bite_faces(&self, creature_id: CreatureId, target: EntityRef) -> Result<bool, ZoneError> {
-        let Some(creature) = self.creatures.get(&creature_id) else {
-            return Ok(false);
-        };
-        let from = self
-            .world
-            .body(body_id(EntityRef::Creature(creature_id)))
-            .ok_or_else(|| ZoneError::new("creature physics body is missing"))?
-            .position();
-        let to = self.unit_position(target)?;
-        Ok(sim_combat::swing::within_arc(
-            [to[0] - from.x, to[2] - from.z],
-            creature.facing,
-            crate::BITE_HALF_ARC,
-        ))
-    }
-
-    /// A beast's attack reaches its contact tick (#889): it bites the unit it began on if that
-    /// unit still stands within reach and a step, and misses one that got away.
+    /// A beast's attack reaches its contact tick (#889): it bites the unit it began on if its
+    /// striking part at the attack's contact pose meets that unit's body (#1539), and misses one
+    /// that stepped, rolled or ducked out of it. A flier must come down to it (#995), and only
+    /// a body in front of it is in reach of its head (#1313).
     fn creature_bite(
         &mut self,
         creature_id: CreatureId,
@@ -1465,23 +1493,9 @@ impl ZoneSimulation {
         if let Some(creature) = self.creatures.get_mut(&creature_id) {
             creature.combat_timer = COMBAT_LINGER_TICKS;
         }
-        if !self.creature_reaches(creature_id, target, crate::CREATURE_ATTACK_SLACK_UNITS)?
-            || !self.bite_height_reaches(creature_id, template, target)?
-            || !self.bite_faces(creature_id, target)?
-        {
-            match victim {
-                Ok(player_id) => {
-                    self.update_player(player_id, |player| {
-                        player.combat_timer = COMBAT_LINGER_TICKS;
-                    });
-                    self.notify(player_id, ZoneEvent::Miss { source, target });
-                }
-                Err(_) => {
-                    if let Some(summoner) = self.controller(target) {
-                        self.notify(summoner, ZoneEvent::Miss { source, target });
-                    }
-                }
-            }
+        let heavy = pending.attack == crate::CreatureAttack::Heavy;
+        if self.combat_blocked(source, target) || !self.blow_lands(source, target, heavy) {
+            self.creature_whiffs(source, (target, victim));
             return Ok(());
         }
         self.creature_blow(creature_id, template, (target, victim), pending.attack)

@@ -59,6 +59,7 @@ mod guard;
 pub mod hitbox_debug;
 mod home;
 pub mod hunt;
+pub mod hurt_volume;
 mod interest;
 mod inventory;
 mod landmark;
@@ -187,8 +188,8 @@ pub use creature_attack::{
     RAM_RUSH_SPEED_SUBUNITS_PER_TICK, RAM_RUSH_TICKS, RAM_RUSH_UNITS, RAM_SHOVE_UNITS,
     STAG_ALERT_TICKS, STAG_CHARGE_SPEED_SUBUNITS_PER_TICK, STAG_CHARGE_TICKS, STAG_CHARGE_UNITS,
     STAG_RECOVER_TICKS, TOAD_CRAWL_SPEED_SUBUNITS_PER_TICK, TOAD_HOP_SPEED_SUBUNITS_PER_TICK,
-    TOAD_HOP_TICKS, TOAD_HOP_UNITS, TOAD_RECOVER_TICKS, attack_reach, contact_ticks, follow_up,
-    last_contact_ticks, lunge,
+    TOAD_HOP_TICKS, TOAD_HOP_UNITS, TOAD_RECOVER_TICKS, attack_reach, attack_reach_at,
+    contact_ticks, family_height, follow_up, last_contact_ticks, lunge,
 };
 pub use crossing::{
     CrossingRaider, CrossingRun, MAX_CROSSING_RAIDERS, MAX_CROSSING_ROUTE_POINTS, MAX_CROSSINGS,
@@ -248,7 +249,7 @@ pub use guard::{
     GUARD_ARC_HALF_WIDTH, GUARD_ARC_OFFSET, GUARD_BREAK_IMPACT, GUARD_BREAK_TICKS,
     GUARD_SPEED_PERCENT, GuardState, STRIKE_RECOVERY_TICKS, lane_of,
 };
-pub use hitbox_debug::{BiteArea, HitboxDebug, StrikeArea, UnitBody};
+pub use hitbox_debug::{BiteArea, HitboxDebug, HurtCapsule, StrikeArea, UnitBody};
 pub use home::{
     MAX_WAKE_WAYPOINTS, NpcWake, PRIVATE_DOOR_CLOSE_TICKS, PrivateHome, WAKE_IDLE_TICKS,
     WAKE_RISE_TICKS,

@@ -387,6 +387,13 @@ pub struct ZoneTickWork {
     /// Damage the tick dealt to players and creatures (training dummies included), each
     /// non-zero application its observers hear of once (#1496).
     pub damage_applications: usize,
+    /// Bodies whose hurt volumes the tick placed for an attack (#1539).
+    pub hurt_bodies_placed: usize,
+    /// Hurt volumes those attacks tested (#1539): one per volume of each body a hit shape met.
+    pub hurt_volume_tests: usize,
+    /// Distances those tests evaluated (#1539): a slash or flight against one volume counts
+    /// its search.
+    pub hurt_distance_evaluations: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
@@ -407,6 +414,8 @@ pub struct ZoneSimulation {
     pub(crate) interest: InterestIndex,
     pub(crate) interest_work: InterestMaintenanceStats,
     pub(crate) tick_work: ZoneTickWork,
+    /// The hurt-volume tests' work this tick (#1539); never canonical state.
+    pub(crate) hurt_counters: crate::hurt_volume::HurtCounters,
     /// Reused buffers of the creature tick (#1086); never canonical state.
     pub(crate) creature_scratch: crate::creature_store::CreatureScratch,
     /// Door states by ID; absent means closed and never moved (#158).
@@ -642,6 +651,7 @@ impl ZoneSimulation {
             interest,
             interest_work: InterestMaintenanceStats::default(),
             tick_work: ZoneTickWork::default(),
+            hurt_counters: crate::hurt_volume::HurtCounters::default(),
             creature_scratch: crate::creature_store::CreatureScratch::default(),
             doors: crate::revisioned::Revisioned::default(),
             projectiles: BTreeMap::new(),
@@ -730,8 +740,14 @@ impl ZoneSimulation {
     }
 
     #[must_use]
-    pub const fn tick_work(&self) -> ZoneTickWork {
-        self.tick_work
+    pub fn tick_work(&self) -> ZoneTickWork {
+        let [bodies, tests, evaluations] = self.hurt_counters.read();
+        ZoneTickWork {
+            hurt_bodies_placed: usize::try_from(bodies).unwrap_or(usize::MAX),
+            hurt_volume_tests: usize::try_from(tests).unwrap_or(usize::MAX),
+            hurt_distance_evaluations: usize::try_from(evaluations).unwrap_or(usize::MAX),
+            ..self.tick_work
+        }
     }
 
     /// With `on`, every creature system visits every creature each tick, as before #1086:
@@ -1114,6 +1130,7 @@ impl ZoneSimulation {
             .checked_add(1)
             .ok_or_else(|| ZoneError::new("zone tick overflow"))?;
         self.tick_work = ZoneTickWork::default();
+        self.hurt_counters.reset();
         // The previous tick's grants clear; the floors are this tick's starting point (#1128).
         let floors = self.begin_reward_tick();
         let queries = self.interest_query_allocations();

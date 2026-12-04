@@ -378,6 +378,8 @@ fn point_segment_squared(p: P, a: P, b: P) -> i64 {
 
 /// Steps along a segment for its nearest point to another.
 const SEARCH_STEPS: i64 = 1_024;
+/// The steps [`PlacedHurt::flight_entry`] counts along a flight.
+pub const FLIGHT_STEPS: i64 = SEARCH_STEPS;
 
 /// The point `step` of [`SEARCH_STEPS`] along `a`–`b`.
 fn along(a: P, b: P, step: i64) -> P {
@@ -421,6 +423,32 @@ pub struct HurtWork {
 }
 
 impl PlacedHurt {
+    /// One capsule standing for the box `centre ± half` (a prop): along its longest axis, as
+    /// thick as its larger other half extent.
+    #[must_use]
+    pub fn from_box(centre: [i32; 3], half: [i32; 3]) -> Self {
+        let long = (0..3)
+            .max_by_key(|&axis| (half[axis], 3 - axis))
+            .unwrap_or(1);
+        let radius = (0..3)
+            .filter(|&axis| axis != long)
+            .map(|axis| half[axis])
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let reach = (half[long] - radius).max(0);
+        let mut ends = [centre, centre];
+        ends[0][long] -= reach;
+        ends[1][long] += reach;
+        let mut placed = Self {
+            len: 1,
+            span: [centre[1] - half[1], centre[1] + half[1]],
+            ..Self::default()
+        };
+        placed.volumes[0] = Capsule { ends, radius };
+        placed
+    }
+
     /// Its volumes, with their parts.
     pub fn volumes(&self) -> impl Iterator<Item = PlacedVolume> + '_ {
         self.volumes[..usize::from(self.len)]

@@ -169,17 +169,26 @@ pub(crate) fn recovering(
     since < contact + lunge.recover_ticks
 }
 
-/// How close a creature must get to hit `target`: its reach plus the
-/// target's half-width.
-pub(crate) const fn creature_reach(family: crate::CreatureFamily, target: EntityRef) -> i32 {
-    // Players and minions (#295) are attacked; a beast reaches as far as its body (#1307).
-    crate::creature_attack::attack_reach(family)
-        + match target {
-            EntityRef::Minion(_) => crate::MINION_HALF_EXTENTS_UNITS[0],
-            EntityRef::Player(_) | EntityRef::Creature(_) | EntityRef::Npc(_) => {
-                PLAYER_HALF_EXTENTS_UNITS[0]
-            }
+/// The half width a creature's blow begins before: its target's (#1307).
+const fn target_half_width(target: EntityRef) -> i32 {
+    match target {
+        EntityRef::Minion(_) => crate::MINION_HALF_EXTENTS_UNITS[0],
+        EntityRef::Player(_) | EntityRef::Creature(_) | EntityRef::Npc(_) => {
+            PLAYER_HALF_EXTENTS_UNITS[0]
         }
+    }
+}
+
+/// How close (XZ centre distance) a creature of `template` begins a blow at `target`: as far
+/// as its blow reaches at its own height (#1539) plus the target's half-width.
+pub(crate) const fn creature_reach(template: &crate::CreatureTemplate, target: EntityRef) -> i32 {
+    crate::creature_attack::attack_reach_at(template.family, 2 * template.half_extents[1])
+        + target_half_width(target)
+}
+
+/// [`creature_reach`] of `family`'s common template ([`crate::family_height`]).
+pub(crate) const fn family_reach(family: crate::CreatureFamily, target: EntityRef) -> i32 {
+    crate::creature_attack::attack_reach(family) + target_half_width(target)
 }
 
 impl ZoneSimulation {
@@ -475,7 +484,7 @@ impl ZoneSimulation {
         let ai = self.creatures.get(&id).map(|creature| creature.ai);
         let route = match (ai, chase) {
             (Some(CreatureAi::Engaged), Some((target, to))) if !leashed => {
-                self.route_waypoint(centre, half, to, creature_reach(template.family, target))?
+                self.route_waypoint(centre, half, to, creature_reach(template, target))?
             }
             (Some(CreatureAi::Evading { .. }), _) => self.route_waypoint(centre, half, home, 0)?,
             (Some(CreatureAi::Rallying { point, .. }), _) => {
@@ -544,7 +553,7 @@ impl ZoneSimulation {
         let lunge = crate::lunge(template.family);
         let pounce = match (chase, lunge) {
             (Some((target, to)), Some(lunge)) if !leashed && !casting => {
-                let reach = creature_reach(template.family, target);
+                let reach = creature_reach(template, target);
                 lunge_step(creature, template, lunge, offset(here, to), reach)
             }
             _ => None,
@@ -639,11 +648,11 @@ impl ZoneSimulation {
                     let (dx, dz) = offset(here, to);
                     let (reach, speed) = match lunge {
                         Some(lunge) => (
-                            creature_reach(template.family, target) + lunge.leap_units,
+                            creature_reach(template, target) + lunge.leap_units,
                             lunge.approach_speed,
                         ),
                         None => (
-                            creature_reach(template.family, target),
+                            creature_reach(template, target),
                             CREATURE_RUN_SPEED_SUBUNITS_PER_TICK,
                         ),
                     };
@@ -1124,7 +1133,7 @@ mod tests {
     /// offset within one close-in step of the reach lands inside it.
     #[test]
     fn a_chase_always_progresses_and_its_last_step_lands_inside_reach() {
-        let reach = creature_reach(crate::CreatureFamily::Redbrand, EntityRef::Player(1));
+        let reach = family_reach(crate::CreatureFamily::Redbrand, EntityRef::Player(1));
         let reach_squared = i64::from(reach).pow(2);
         assert_ne!(
             chase_velocity(203, -109, reach, CREATURE_RUN_SPEED_SUBUNITS_PER_TICK),

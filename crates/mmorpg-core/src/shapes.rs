@@ -96,32 +96,31 @@ impl ZoneSimulation {
         half_angle: u16,
         wanted: impl Fn(EntityRef) -> bool,
     ) -> Result<Vec<EntityRef>, ZoneError> {
-        let forward = ahead(facing);
-        let min_cos = libm::cosf(f32::from(half_angle).to_radians());
+        // A body any of whose volumes lies in the cone is in it (#1539); one on the caster is in
+        // front of it.
+        let half_width = u16::try_from(u32::from(half_angle) * 65_536 / 360).unwrap_or(u16::MAX);
         let centre = self.unit_position(caster)?;
         let mut found = Vec::new();
-        for unit in self.interest.near(centre[0], centre[2], range) {
+        let mut work = sim_combat::hurt::HurtWork::default();
+        let near = self.interest.near(
+            centre[0],
+            centre[2],
+            range + crate::hurt_volume::HURT_BROAD_UNITS,
+        );
+        for unit in near {
             if !wanted(unit) {
                 continue;
             }
-            let position = self.unit_position(unit)?;
-            if !crate::reach::within_xz([centre[0], centre[2]], [position[0], position[2]], range) {
+            let Some(body) = self.hurt_of(unit) else {
                 continue;
-            }
-            #[allow(clippy::cast_precision_loss)]
-            let delta = [
-                (position[0] - centre[0]) as f32,
-                (position[2] - centre[2]) as f32,
-            ];
-            let distance = libm::hypotf(delta[0], delta[1]);
-            let along = delta[0] * forward[0] + delta[1] * forward[1];
-            // A unit standing on the caster is in front of it.
-            if (distance == 0.0 || along >= min_cos * distance)
+            };
+            if body.in_swing(centre, facing, range, half_width, None, &mut work)
                 && self.line_of_sight(caster, unit)?
             {
                 found.push(unit);
             }
         }
+        self.count_hurt(work);
         Ok(found)
     }
 

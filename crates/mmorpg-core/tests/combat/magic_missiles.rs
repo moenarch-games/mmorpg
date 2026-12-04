@@ -187,11 +187,10 @@ fn a_free_firebolt_flies_straight_hits_what_is_in_line_and_misses_the_rest() {
     arcanist.firebolt(None);
     arcanist.ticks(t30u(60));
     let missile = arcanist.missiles()[0];
-    // Along the facing, dipping slightly toward boar 1's body centre (#884).
+    // Along the facing, tilting slightly toward boar 1's torso (#884, #1539).
     assert!(
         missile.velocity[0] > mmorpg_core::MISSILE_SPEED_UNITS - 1.0
-            && missile.velocity[1] < 0.0
-            && missile.velocity[1] > -1.0,
+            && missile.velocity[1].abs() < 1.0,
         "{:?}",
         missile.velocity
     );

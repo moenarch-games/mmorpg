@@ -149,7 +149,7 @@ fn a_rewound_sweep_strikes_a_body_that_ran_out_of_reach_within_the_cap() {
 fn a_body_out_of_reach_further_back_than_the_cap_is_not_struck() {
     // Running from early in the wind-up, player 2 was last in reach more than the cap ago:
     // however late the strike claims to be, the rewind stops at the cap.
-    let flee = 8;
+    let flee = 6;
     assert_eq!(chase(&arena(true), 200, flee, 20), (false, 9));
     // A match allowing the longest rewind would have struck it.
     let longest = arena_with(Some(HitRewind {
@@ -189,7 +189,7 @@ fn clashes_resolve_in_the_present_never_rewound() {
     strike(&mut zone, 2, 2, WEST, 5);
     let mut clashed = false;
     for tick in 0..swing_ticks(&zone) + 2 {
-        if tick == 8 {
+        if tick == 4 {
             run_east(&mut zone, 2, 3);
         }
         zone.advance_tick().unwrap();
