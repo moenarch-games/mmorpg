@@ -315,3 +315,143 @@ fn account_rosters_are_exclusive_bounded_and_list_committed_levels() {
     roster.set_status(&alice, revoked).unwrap();
     assert_eq!(roster.status(&alice).unwrap(), revoked);
 }
+
+/// The records of `characters`, captured from one zone (building a zone per record is slow).
+fn records(characters: &[CharacterId]) -> Vec<mmorpg_core::CharacterRecord> {
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+    let choice = ClassChoice {
+        class: PlayerClass::Warden,
+        sex: Sex::Male,
+    };
+    (0_u32..)
+        .zip(characters)
+        .map(|(player, character)| {
+            zone.create_character(player, choice).unwrap();
+            zone.capture_character(player, character.clone()).unwrap()
+        })
+        .collect()
+}
+
+/// The character statements one transaction issues to commit `count` characters (and
+/// release the first), with or without announcing them first (#1359): a durable commit's
+/// round trips must not grow with its characters, which a database a few milliseconds away
+/// turns into seconds.
+fn commit_statements(url: &str, count: usize, prefetch: bool) -> u64 {
+    let mut entries = PostgresEntries::connect(url, TIMEOUT).unwrap();
+    let characters: Vec<CharacterId> = (0..count)
+        .map(|index| fresh(&format!("pg-batch-{index}")))
+        .collect();
+    let saved = records(&characters);
+    let leases: Vec<_> = characters
+        .iter()
+        .map(|character| {
+            entries
+                .transaction(|store| store.acquire(character, holder(3, 1)))
+                .unwrap()
+                .lease
+        })
+        .collect();
+    let statements = entries
+        .transaction(|store| {
+            if prefetch {
+                store.prefetch(&characters)?;
+            }
+            for (lease, record) in leases.iter().zip(&saved) {
+                assert_eq!(store.commit_at_revision(lease, 0, record)?, 1);
+            }
+            store.release(&leases[0], None)?;
+            // Caller SQL sees the buffered writes: they are sent before it runs.
+            let stored: i64 = store.backend().with_sql(|transaction| {
+                Ok(transaction
+                    .query_one(
+                        "SELECT count(*) FROM mmorpg_characters.entries WHERE character_id = ANY($1)",
+                        &[&characters.iter().map(ToString::to_string).collect::<Vec<_>>()],
+                    )
+                    .map_err(|error| StoreError::Backend(error.to_string()))?
+                    .get(0))
+            })?;
+            assert_eq!(usize::try_from(stored).unwrap(), count);
+            Ok(store.backend().statements())
+        })
+        .unwrap();
+    let observer = CharacterStore::new(PostgresEntries::connect(url, TIMEOUT).unwrap());
+    for (index, (character, record)) in characters.iter().zip(&saved).enumerate() {
+        let committed = observer.committed(character).unwrap().unwrap();
+        let held = (index > 0).then(|| holder(3, 1));
+        assert_eq!(
+            (committed.revision, &committed.record, committed.leased_by),
+            (1, record, held)
+        );
+    }
+    statements
+}
+
+#[test]
+fn a_prefetched_commit_costs_the_same_statements_for_any_number_of_characters() {
+    let Some(url) = url() else { return };
+    // Lock, read and one write for every announced character.
+    assert_eq!(commit_statements(&url, 1, true), 3);
+    assert_eq!(commit_statements(&url, 16, true), 3);
+    // One by one: a lock, a read and a write each, also for the release.
+    assert_eq!(commit_statements(&url, 16, false), 3 * 17);
+}
+
+#[test]
+fn a_prefetched_commit_rolls_back_and_fences_like_single_writes() {
+    let Some(url) = url() else { return };
+    let mut entries = PostgresEntries::connect(&url, TIMEOUT).unwrap();
+    let characters = [fresh("pg-batch-abort"), fresh("pg-batch-stale")];
+    let saved = records(&characters);
+    let leases: Vec<_> = characters
+        .iter()
+        .map(|character| {
+            entries
+                .transaction(|store| store.acquire(character, holder(4, 1)))
+                .unwrap()
+                .lease
+        })
+        .collect();
+    let observer = CharacterStore::new(PostgresEntries::connect(&url, TIMEOUT).unwrap());
+    // An error after buffered writes rolls them back with the transaction.
+    let aborted: Result<(), StoreError> = entries.transaction(|store| {
+        store.prefetch(&characters)?;
+        store.commit_at_revision(&leases[0], 0, &saved[0])?;
+        Err(StoreError::Backend("abort after a buffered write".into()))
+    });
+    assert!(aborted.is_err());
+    assert_eq!(observer.committed(&characters[0]).unwrap(), None);
+    // A stale revision on a prefetched character fails the whole transaction even if the
+    // caller ignores it, like a failed single write.
+    let error = entries
+        .transaction(|store| {
+            store.prefetch(&characters)?;
+            store.commit_at_revision(&leases[0], 0, &saved[0])?;
+            let stale = store.commit_at_revision(&leases[1], 5, &saved[1]);
+            assert_eq!(
+                stale,
+                Err(StoreError::RevisionConflict {
+                    expected: 5,
+                    actual: 0
+                })
+            );
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(
+        error,
+        StoreError::RevisionConflict {
+            expected: 5,
+            actual: 0
+        }
+    );
+    assert_eq!(observer.committed(&characters[0]).unwrap(), None);
+    // A lease taken over by a later epoch fences a prefetched write.
+    entries
+        .transaction(|store| store.acquire(&characters[1], holder(4, 2)))
+        .unwrap();
+    let fenced = entries.transaction(|store| {
+        store.prefetch(&characters)?;
+        store.commit_at_revision(&leases[1], 0, &saved[1])
+    });
+    assert_eq!(fenced, Err(StoreError::StaleLease));
+}

@@ -1,7 +1,26 @@
 # Greyhaven host capacity: sustained multiplayer load (#1359)
 
-**Verdict after #1449: a durable Greyhaven zone holds 60 Hz at 64 players when its storage
-keeps up.** The storage worker no longer rebuilds the zone each tick, and the zone keeps ticking
+**Verdict after the 2026-12-04 discovery sweeps: one durable Greyhaven zone serves 128 players
+crowded at one site at 60 Hz (command→ack p95 49 ms), and zones scale out: four hosts of 64
+crowded players sharing one replicated database all held 59.2–59.5 Hz.** The next limit of a
+zone is its own serialized work, not storage: between 128 and 160 crowded players the
+simulation tick and per-player projection fill the zone's runtime lock (46 Hz at 160, 31 Hz at
+256). A durable commit now costs a constant ~30 database round trips instead of about six per
+changed character ([discovery cycle](#discovery-cycle-database-round-trips-per-commit)), so a
+database 1–2 ms away keeps ack p95 within 150–240 ms at 64 players (506 ms at 1 ms before),
+and a local one commits a 64-player zone in 4–5 ms (25–52 ms before). Joins hold up to about
+40 per second per zone; faster waves meet the 32-unclaimed-session limit. **Recommended safe
+capacity: 100 players per zone where they may all gather at one place (about 25 % headroom
+below the cliff), 64 per zone until this sweep is repeated on a dedicated machine**, at about
+10 ms of host CPU per player-second, 0.3 MiB per player above a fixed 0.9 GiB per zone and
+0.5 Mbit/s down per player. Those are this workstation's numbers, not a hardware sizing.
+**Two defects that predate this work stop it from being a world's capacity yet**
+([below](#soak-crash-recovery-and-travel-2026-12-04)): a durable zone killed with 64 players
+failed to recover in 4 of 6 attempts (all 3 on main), and continuous seam travel fenced a zone
+in every run on both builds. Both fail closed; no acknowledged progression was lost in any run.
+
+**Earlier verdict, after #1449: a durable Greyhaven zone holds 60 Hz at 64 players when its
+storage keeps up.** The storage worker no longer rebuilds the zone each tick, and the zone keeps ticking
 while one commit is in flight. 64 crowd or dispersed players ran at **60.0 Hz** with
 command→ack p95 **60–66 ms** with the databases on tmpfs, and 64 crowd players ran at **59.8 Hz**
 on disk (ack p95 161 ms, commit p95 82 ms on a busy workstation). A slow disk now raises ack
@@ -21,6 +40,138 @@ from 8 to 64 players, and it stayed bounded and authoritative while doing so.
 Timings here are wall-clock evidence from one shared workstation, never gates (Atlas 7.1.i1256).
 The deterministic contracts stay in `.performance/contract.json` and the scenario tests, and
 `.performance/runtime.json` gains no budget from this report.
+
+## Discovery sweeps (2026-12-04)
+
+`scripts/load-capacity.py` now explores one dimension at a time from a base run
+(`--base crowd:64 --sweep KEY=...`), in order of rising stress. It stops a sweep at the first run
+that misses service quality and bisects towards the cliff (`--refine`). Service quality means
+every bot joined and logged out, every zone committed ≥ 57 Hz and ack p95 stayed ≤ 250 ms.
+An unserved run that was disturbed by outside work or a saturated load generator is repeated
+once before it counts. Each run records its versioned parameters (`scenarioVersion` 2, seed
+1359), a one-line reproduction, hardware/build/content fingerprints, machine contention (the
+per-run `fdatasync` probe, I/O pressure, load average) and the load generator's own timer lag.
+With `--diagnostics` it also records the window's #1496 timings and work counters, from a
+manual capture at the window's end plus any automatic ones. A zone that commits nothing for
+30 s, or a memory scope above 90 %, stops the run.
+
+All runs below used the fixed build (`3537eea8`), 60 s windows after 15 s of warmup, 4 joins/s,
+10 commands/s per bot and an 8 GiB scope. Host-limit dimensions ran with the databases on tmpfs
+(`--storage tmpfs`) because this workstation's disk is shared: the same `fdatasync` probe read
+0.3 ms and 258 ms within one hour, and every stalled run of the discovery cycle started on a
+contended disk. Load average during the sweeps was 5–12 (another agent profiled the browser).
+The load generator never saturated (timer lag p99 ≤ 4.2 ms, at most 1.2 of 4 threads). Rows
+come from `runs/z-sweeps.json`; `--summarize` prints the full curves.
+
+| Dimension | Values (served → unserved) | Cliff and what limits it |
+| --- | --- | --- |
+| Population, one crowded site | 64: 60.0 Hz, ack p95 34 ms · 128: 59.8 Hz, 49 ms → 160: 46 Hz · 192: 39 Hz · 256: 31.5 Hz | Between 128 and 160. The zone's runtime lock is held 413 ms/s at 64 and 708 ms/s at 128 players, then saturates at ~850 ms/s. Most of it is the simulation tick (272 → 412 ms/s) and per-player projection (89 → 210 ms/s); interest candidates per tick grow about quadratically (6.1 k at 64, 18.5 k at 128, 70.7 k at 256), as do physics mover pairs (553 → 2.4 k per tick at 128). Commits stay fast (p95 6–15 ms). |
+| Concurrent zones sharing the replicated database | 2 hosts × 64: 59.4 / 59.7 Hz · 4 hosts × 64: 59.2–59.5 Hz, ack p95 63 ms · 2 zones × 64 on one host: 60 / 60 Hz | None reached. Each zone of 64 used 0.71–0.85 host cores and ~920 MiB (a second zone in one process adds ~640 MiB). The primary used 0.86 cores and 1.5 MB/s of WAL for 2 zones, 1.25 cores and 2.2 MB/s for 4: on fast storage each zone commits about every tick, which makes the shared primary the resource to watch as zones are added. |
+| Login burst (joins/s, one zone of 64) | 4, 16, 40: all joined, join p95 ≤ 0.2 s → 52: 63/64 · 64: 55/64 | Between 40 and 52 joins/s. A claim takes 35 ms (p50) at 16 joins/s but 265 / 626 ms (p50 / p95) at 64, so more than 32 sessions wait to claim at once and the rest are refused ("too many sessions are waiting to claim a character"). |
+| Database latency (one-way ms, 64 crowded) | 1: ack p95 152 ms · 2: 236 ms → 3: 299 ms · 5: 654 ms | Between 2 and 3 ms one way. The tick rate holds (59.3–60 Hz); each commit takes ~30 round trips (70 / 125 / 185 / 292 ms), and joins slow down (p95 0.5 / 1.3 / 7.6 / 20 s): claims still pay per character. Before the fix 1 ms already gave ack p95 506 ms. |
+| Local density (64 and 256 players) | 64 at 12 sites: 59.3 Hz, 41 ms · 3: 60 Hz, 35 ms · 1: 59.8 Hz, 56 ms · dispersed: 60 Hz, 47 ms; 256 dispersed: 25.7 Hz · 256 at 12 sites: 32.9 Hz | None at 64. At 256 this axis did not separate density from population: every bot enters at the same hub, so all three 256-player mixes peaked at ~276 units in one interest radius with ~70 k interest candidates per tick. Spreading players needs spawns or a longer warmup the workload does not have yet. |
+| Reconnect churn (per bot-minute) | 2, 10, 30: 60 Hz, ack p95 34–41 ms | None. All 2,627 resumes succeeded, p50 284 ms (including the bot's 250 ms settle). |
+| Network loss (each way, 25 ms one-way delay) | 1 %: ack p95 92 ms · 5 %: 115 ms · 10 %: 185 ms, 48 projections/s | None. Lost datagrams lower the projection rate; commands are retransmitted and acknowledged. |
+
+**Integrity.** Across the sweeps 2,518 committed profiles were compared with what their bot was
+last shown, 2,212 of them with earned progression (experience, copper, levels from kills): none
+lost or duplicated, and no zone was fenced or degraded.
+
+**Per-player and per-zone cost** (64–128 crowded players at 60 Hz on this machine, an AMD Ryzen
+7 5700X): about 10–12 ms of host CPU per player-second, 0.3 MiB of resident memory per player
+above ~0.9 GiB per zone process, 0.5 Mbit/s down and 13 kbit/s up per player. That puts one
+zone of 128 at about 1.3 cores, 0.95 GiB and 66 Mbit/s, plus ~0.3 cores of the database primary.
+As an advisory sizing, not a measured deployment: a 4-core, 8 GiB server should hold the
+database pair and two such zones with headroom; real latency, a real provider's disks and
+authenticated sessions were not part of any run.
+
+**Separating the host from the load generator.** The generator's own timers fired within 4.2 ms
+(p99) in every run and it used at most 1.2 cores of its 4 threads, so the cliffs above are the
+host's. Machine contention is recorded per run (`contention` in `runs/`); the curves table marks
+contended rows.
+
+## Soak, crash recovery and travel (2026-12-04)
+
+These ran on disk, the production path, except where marked; rows come from
+`runs/z-soak-recovery-travel.json`.
+
+- **10-minute soak, 64 crowded players** (disk; it started on a contended disk, fdatasync
+  168 ms): 59.3 Hz, ack p50 / p95 / p99 28 / 46 / 332 ms, commit p50 / p95 5 / 207 ms. RSS went
+  from 915 to 933 MiB over the ten minutes, 59 checkpoints published, and all 64 profiles (39
+  with progression) were intact. 26 bot snapshot timeouts fell in disk stalls; every bot logged
+  out. **The journal is closer to its limit than before:** on fast storage a zone commits about
+  60 batches a second, so retained batches peaked at 599 of the 900 limit between 10 s
+  checkpoints (headroom 34 %). A checkpoint more than ~5 s late would stop the zone (fail
+  closed, as in the recovered-writer case under #1449).
+- **Crash recovery at 64 players fails on main and on this branch (a defect, not fixed here).**
+  The harness kills the host 30 s into the window, retires its grant and restarts it in
+  `recover` mode. At 16 players main recovered at exactly the last committed tick (2945, ready
+  in 3.5 s), as every earlier recovery in this report did. At 64 players the restarted host
+  refused its journal in 4 of 6 attempts. Main failed 3 of 3: `recovery replay must end with an
+  authoritative checkpoint` on disk and on tmpfs without diagnostics, and `replay digest
+  diverged at checkpoint 3604` on tmpfs. The branch failed 1 of 3 (`must end with an
+  authoritative checkpoint`) and recovered twice at exactly the last committed tick (1068 on
+  disk; 3669 on tmpfs, ready in 2.6 s, all 64 profiles intact). The host fails closed, so nothing
+  acknowledged is lost, but the zone stays down. It reproduces with `--recovery 64` and needs
+  its own diagnosis: the refusal comes from game-server's recovery checks on the replay this
+  host assembles.
+- **Continuous seam travel fences a zone on main and on this branch (a defect, not fixed
+  here).** With 16 bots crossing the Seam Test seam back and forth, a zone stopped in every
+  run (disk and tmpfs, both builds): `invalid handoff: the character is not frozen
+  in this zone's committed tick`, then `persistence_commit_failed … active character has no
+  storage lease` and `simulation error: unknown player` at the same tick, and `zone-storage-stopped`.
+  The zone stopped 14–17 s after it started, during the warmup. Bots on the fenced side lost
+  their sessions (6–9 of 16), and the next run's restart in
+  `recover` mode refused to start. Seam travel last passed before #1449 (542 handoffs without
+  error, [below](#other-measurements)); it had not been rerun since pipelined commits.
+
+## Discovery cycle: database round trips per commit
+
+1. **Detect.** The new `dbdelay=MS` dimension puts a delaying forwarder between the hosts and both
+   databases. With the database 5 ms away (one way) a 16-player zone on the main build took 409 ms
+   per commit (p95 1.2 s), fell to 52.6 Hz and ack p95 reached 1.1 s. Its automatic #1496 capture
+   (`slow-commit`) ranked `CommitElapsed` (881 ms/s) and commit backpressure (578 ms/s) far above
+   the tick (13 ms/s, all CPU), and commits used no CPU: they waited, they did not compute.
+2. **Keep the evidence and reproduce.** Every run kept its diagnostics bundles; the forwarder counts
+   client→server chunks, so `primary/standby up chunks per zone commit` approximates round trips.
+   Matched runs of the main build and the branch alternated (`runs/x-discovery-main.json`,
+   `runs/y-discovery-fix.json`).
+3. **Identify the cause.** The commit wrote each changed character with three statements (its
+   advisory lock, a read, an upsert), each a prepare and an execute through the synchronous client:
+   about six round trips per written character on top of about a dozen per commit. The forwarder
+   counted 46–134 round trips per commit on the main build, growing with the characters a commit
+   wrote, and 29–31 on the branch whatever the population. On a local database each round trip is
+   cheap, but together they were still most of a 64-player commit's 25 ms.
+4. **Fix and compare.** The commit now announces its characters to the store
+   (`CharacterStore::prefetch`, [ADR 0022](../../adr/0022-batched-durable-commits.md)): one locking
+   statement, one read and one `unnest` upsert, sent before any other SQL. Quiet-disk runs only:
+
+| Run | Build | Committed Hz | Zone commits/s | Commit p50 / p95 ms | Round trips per commit | Ack p50 / p95 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| crowd 64, local database | main | 60.0 | 37 | 25 / 31 | – | 46 / 65 |
+| crowd 64, local database | branch | 59.1 | 57 | **5 / 23** | – | **18 / 56** |
+| crowd 64, database 1 ms away | main | 60.3 | 4.2 | 222 / 491 | 104 | 271 / 506 |
+| crowd 64, database 1 ms away (3 runs) | branch | 59.9–60.2 | 13–14 | **66–70 / 67–80** | **29–30** | **109–120 / 141–166** |
+| crowd 16, database 2 ms away | branch | 60.0 | 7.3 | 126 / 163 | 31 | 187 / 248 |
+| crowd 16, database 5 ms away | main | 52.6 | 2.3 | 409 / 1219 | 46 | 422 / 1113 |
+
+   Every profile checked in these runs equalled what its bot was last shown. Runs that started on
+   a contended disk (fdatasync 22–258 ms) stalled on both builds, with commits blocked in
+   PostgreSQL's `WalSync` for seconds and claims timing out behind them. A sampler of
+   `pg_stat_activity` and `pg_locks` on both servers found no recovery conflict on the standby
+   (its replay only ever waited for WAL), and the only lock waits were behind commits that were
+   themselves in `WalSync`. Those runs are kept in the raw data and marked contended.
+5. **Protect.** `crates/mmorpg-characters/tests/postgres.rs` checks against a real server that a
+   prefetched commit of 1 or 16 characters (and a release) issues the same three character
+   statements, against 51 for 16 one by one, and that rollback, revision conflicts and lease
+   fencing behave as before. Like the other PostgreSQL tests it runs where
+   `MMORPG_CHARACTERS_POSTGRES_URL` is set.
+
+**Follow-ups this points to (not done here):** claims still acquire characters one statement
+at a time (joins slow down with database distance, see the latency sweep); statements are
+prepared on every execution (the synchronous client's default), so ~30 round trips could
+roughly halve with prepared statements kept per connection; and on fast storage every zone
+commits about every tick, which multiplies the primary's WAL as zones are added.
 
 ## After #1476: host memory
 
@@ -253,7 +404,7 @@ control-stream deadline (below). ² Claims that did (below). ³ Includes the out
 - **Durations:** the window is 60–90 s per run, 600 s for the soaks, after all bots joined
   (4 joins/s, 0.5/s in the crowd soak) and 30–40 s of warmup. Bots send 10 commands/s.
 - **Raw data:** [`runs/`](runs/) holds each sweep's `summary.json` (schema
-  `mmorpg.capacity-run/v1`, with per-second timelines). `scripts/load-capacity.py --summarize
+  `mmorpg.capacity-run/v1`, with per-second timelines; from 2026-12-04 `v2`, merged per evidence set and without timelines). `scripts/load-capacity.py --summarize
   runs/*.json` prints the table below.
 
 ## Results
@@ -400,12 +551,16 @@ No authority, fencing or durability problem appeared in any run:
 
 ## Not measured
 
-- **256 players.** The development host already held 4.2 GiB at 64 crowd players, and the durable
-  host up to 7.1 GiB on disk, which is not well under the 8 GiB cap, so 256 was not run.
+- **512 players in one zone.** The population sweep stopped at its first unserved value (160) by
+  design; 256 ran at 31.5 Hz and ~1 GiB, so 512 would only have measured a deeper overload.
 - **A dedicated machine.** Every number comes from a workstation shared with other builds. Disk
   contention alone moved commit time by two orders of magnitude, so repeat the sweep on a quiet
-  host before quoting absolute numbers. After #1449 no run had a quiet disk for its whole minute.
-- **After #1449:** two zones, seam travel and a 10-minute soak at 60 Hz were not rerun.
+  host before quoting absolute numbers. The 2026-12-04 sweeps ran the host-limit dimensions on
+  tmpfs for that reason and record each run's contention; the disk runs are marked.
+- **Combinations.** Each dimension was swept alone from crowd 64; no two-dimension grid ran.
+- **CPU call stacks.** `kernel.perf_event_paranoid` is 4 on this workstation, so the #1496 bundles
+  recorded `permission-denied` for stacks; attribution comes from game-server's timings and the
+  zones' work counters instead.
 - **Real networks and other providers.** Latency was simulated by the relay (fixed delay and
   random loss, no jitter or reordering). S3 was exercised through local RustFS, not a cloud
   provider, and there was no multi-machine topology, browser/WebRTC transport or authenticated
@@ -436,6 +591,23 @@ scripts/load-capacity.py --memory-max 8G --out ../load-out-claims --seconds 60 -
 scripts/load-capacity.py --memory-max 8G --out ../load-out-claims-contention --seconds 60 --runs crowd:64@contention=1
 scripts/load-capacity.py --memory-max 8G --out ../load-out-claims-wave --seconds 60 --join-rate 64 --runs crowd:64
 scripts/load-capacity.py --memory-max 8G --out ../load-out-claims-recovery --seconds 60 --runs crowd:16 --recovery 16
+# 2026-12-04 discovery sweeps (each run's own line is in runs/ as "reproduce")
+S="scripts/load-capacity.py --memory-max 8G --seconds 60 --warmup 15 --diagnostics --storage tmpfs"
+$S --out ../sweep-population --base crowd:64 --sweep players=64,128,256,512 --refine 2
+$S --out ../sweep-zones --runs crowd:128@hosts=2 --runs crowd:256@hosts=4 --runs crowd:128@zones=2
+$S --out ../sweep-burst --base crowd:64 --sweep join=4,16,64,256 --refine 2
+$S --out ../sweep-dbdelay --base crowd:64 --sweep dbdelay=1,2,5,10 --refine 1
+$S --out ../sweep-density --base crowd:64 --sweep sites=12,3,1 --runs dispersed:64
+$S --out ../sweep-density256 --runs dispersed:256 --runs crowd:256@sites=12
+$S --out ../sweep-churn --base crowd:64 --sweep churn=2,10,30
+$S --out ../sweep-loss --base crowd:64@delay=25 --sweep loss=0.01,0.05,0.1
+$S --out ../sweep-travel --runs seam:16 --runs seam:64
+scripts/load-capacity.py --memory-max 8G --seconds 60 --warmup 15 --diagnostics --out ../recovery --recovery 64
+scripts/load-capacity.py --memory-max 8G --seconds 600 --warmup 15 --diagnostics --out ../soak --runs crowd:64
+# the discovery cycle's matched pair: a saved main build against the branch, same parameters
+scripts/load-capacity.py --memory-max 8G --binaries ../bin-main --out ../pair-main --seconds 45 --warmup 15 \
+    --diagnostics --runs crowd:64@dbdelay=1 --runs crowd:64
+scripts/load-capacity.py --summarize ../sweep-*/summary.json
 ```
 
 It needs Docker with compose, a Rust toolchain and openssl; no GPU or bundles. Run it on a quiet

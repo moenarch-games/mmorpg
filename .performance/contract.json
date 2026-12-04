@@ -352,6 +352,47 @@
       ]
     },
     {
+      "id": "hurt-test",
+      "description": "Body-part hurt volumes one tick (#1539): every strike, bite, swing, area and projectile that resolves places only the bodies whose centre lies within its reach and a large body's length, by a centre distance before anything is placed, and tests the head, torso and limb capsules of those (at most 12 each). Pairs here are fighters striking in step at an untouched wolf before them, measured through their first contact; sleeping creatures and fights elsewhere in the same interest cells cost nothing. Measured by mmorpg-core's hurt_step_work example and hurt_step test.",
+      "dimensions": {
+        "pairs": { "description": "players each 10 m from the next, striking in step at the wolf standing 1.1 m before them" },
+        "idle": { "description": "wolves asleep far beyond every player's wake radius" }
+      },
+      "scalePoints": [
+        { "pairs": 1, "idle": 16 },
+        { "pairs": 4, "idle": 16 },
+        { "pairs": 16, "idle": 16 },
+        { "pairs": 4, "idle": 64 },
+        { "pairs": 4, "idle": 160 }
+      ],
+      "metrics": [
+        {
+          "name": "hurt_bodies_placed",
+          "unit": "bodies",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::hurt_bodies_placed in the largest measured tick: one per body an attack resolving that tick could reach.",
+          "budget": { "max": 32 },
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }]
+        },
+        {
+          "name": "hurt_volume_tests",
+          "unit": "volumes",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::hurt_volume_tests in the largest measured tick: one per volume of a placed body a hit shape was tested against.",
+          "budget": { "max": 64 },
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }]
+        },
+        {
+          "name": "hurt_distance_evaluations",
+          "unit": "evaluations",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::hurt_distance_evaluations in the largest measured tick: a point-to-axis distance each, a slash or flight segment's nearest-point search counted as 40.",
+          "budget": { "max": 1536 },
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }]
+        }
+      ]
+    },
+    {
       "id": "smoke-step",
       "description": "Smoke Bomb clouds one tick (#949): the smoke step visits each standing cloud once and drops those that ran out; each engaged creature's decision looks its threat table up against the standing clouds once to find the leader it can see, and nothing is looked up while no cloud stands. Sleeping creatures cost nothing. At most 16 clouds stand in a zone. Measured by mmorpg-core's smoke_step_work example and smoke_step test.",
       "dimensions": {

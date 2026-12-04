@@ -225,7 +225,7 @@ fn side_and_height_pick_different_targets_around_the_warden() {
     // A rat ahead-left (−X is the Warden's left when facing −Z) and a
     // bandit ahead-right; both within reach.
     let mut warden = Warden::new(
-        content(Vec::new(), &[(1, RAT, -120, -120), (2, BANDIT, 120, -120)]),
+        content(Vec::new(), &[(1, RAT, -130, -100), (2, BANDIT, 130, -100)]),
         0,
     );
     let rat = Some(CreatureId::new(1));
@@ -239,14 +239,15 @@ fn side_and_height_pick_different_targets_around_the_warden() {
     assert_eq!(warden.swing(SOUTH, StrikeSide::Left, HIGH), None);
     assert_eq!(warden.swing(SOUTH, StrikeSide::Right, HIGH), bandit);
     assert_eq!(warden.swing(SOUTH, StrikeSide::Right, LOW), bandit);
-    // Both lie 45° off the facing, outside the centre arc's 30°.
+    // Both lie 52° off the facing, their bodies (#1539) outside the centre arc's 30°.
     assert_eq!(warden.swing(SOUTH, StrikeSide::Centre, MIDDLE), None);
 }
 
 #[test]
 fn reach_and_static_geometry_bound_the_sweep() {
     // Beyond melee reach.
-    let mut far = Warden::new(content(Vec::new(), &[(1, WOLF, 0, -300)]), 0);
+    // Its head (#1539) still beyond it.
+    let mut far = Warden::new(content(Vec::new(), &[(1, WOLF, 0, -400)]), 0);
     assert_eq!(far.swing(SOUTH, StrikeSide::Centre, LOW), None);
     // A wall between the Warden and a wolf to the west blocks the sweep;
     // without it the same aim strikes.

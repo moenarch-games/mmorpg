@@ -1975,8 +1975,10 @@ mod tests {
             }
         }
         assert!(checked >= 12, "{checked} attacks checked");
-        // A beast's blow reaches as far as its drawn body (#1307): the zone's reach from its centre
-        // is the model's half length, its muzzle, plus the bite (the adder's lunge more).
+        // A beast's blow reaches as far as its drawn body (#1307, #1539): the zone begins it from
+        // its striking part's measured reach at its quick attack's contact pose: past half the
+        // model's front, and at most a stretch of its body past it (the stag's lowered antlers), the
+        // adder's lunge and a bite's slack.
         for &family in CreatureFamily::VARIANTS {
             let Some(key) = Kind::of_family(family).and_then(Kind::wild_key) else {
                 continue;
@@ -1999,13 +2001,10 @@ mod tests {
             } else {
                 front
             };
+            let reach = mmorpg_core::attack_reach(family);
             assert!(
-                (mmorpg_core::attack_reach(family)
-                    - (front + lunge + mmorpg_core::MUZZLE_REACH_UNITS))
-                    .abs()
-                    <= 1,
-                "{family:?} reaches {} from its centre, its model {front} plus the bite",
-                mmorpg_core::attack_reach(family)
+                reach >= front / 2 && reach <= 2 * front + lunge + mmorpg_core::MUZZLE_REACH_UNITS,
+                "{family:?} reaches {reach} from its centre, its model {front}"
             );
         }
         // A model keeps a flurry's next blow on schedule exactly where the zone has one.

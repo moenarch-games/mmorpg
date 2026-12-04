@@ -1,28 +1,43 @@
-//! The zone's own hit geometry, for a debug view (#1311): every unit's collision body, each
-//! basic strike's coverage while it winds up, and each creature attack's reach. It reads the
-//! same state and the same functions the hit tests use ([`crate::melee`]'s strike profile and
-//! `swing_coverage`, the creature reach of [`crate::creature_attack::attack_reach`]), so what a
-//! debug overlay draws is what the zone resolves. Read-only: it changes nothing.
+//! The zone's own hit geometry, for a debug view (#1311): every unit's collision body and hurt
+//! volumes, each basic strike's coverage while it winds up, and each creature attack's reach and
+//! striking part. It reads the same state and the same functions the hit tests use
+//! ([`crate::melee`]'s strike profile and `swing_coverage`, [`crate::hurt_volume`]'s placed
+//! volumes and blow balls), so what a debug overlay draws is what the zone resolves. Read-only:
+//! it changes nothing.
 //!
-//! A basic strike covers a body its weapon's slash passes within its thickness of, aimed at that
-//! body ([`StrikeArea::slash`], `sim-combat`'s `trace`, #1315); the view aims it at the nearest
-//! unit ahead. A jumping strike instead covers a body whose centre lies within
-//! [`StrikeArea::reach`] of the striker's feet (XZ), inside [`StrikeArea::half_width`] either
-//! side of its facing and overlapping [`StrikeArea::band`] (`swing_covers`). Either resolves
-//! toward the striker's facing at its contact tick, so the area follows the facing until then.
-//! A creature's attack lands on the unit it began on if that unit's centre is within
-//! [`BiteArea::reach`] of the creature's centre (XZ) at the contact tick, and, for a flier,
-//! within its bite height, and in front of it ([`crate::BITE_HALF_ARC`] of its facing, #1313).
+//! Every attack lands on a unit's hurt volumes (#1539): its head, torso and limbs as capsules
+//! that turn with its facing and follow its pose, not its collision box, which only moves it.
+//! A basic strike covers a body when its weapon's slash passes within its thickness of one of
+//! those volumes, aimed at that body ([`StrikeArea::slash`], `sim-combat`'s `trace`, #1315); the
+//! view aims it at the nearest unit ahead. A jumping strike instead covers a body with a volume
+//! within [`StrikeArea::reach`] of the striker's feet (XZ), inside [`StrikeArea::half_width`]
+//! either side of its facing and overlapping [`StrikeArea::band`]. Either resolves toward the
+//! striker's facing at its contact tick, so the area follows the facing until then. A creature
+//! begins an attack once its target's centre is within [`BiteArea::reach`] of its own (XZ), and
+//! the attack lands at its contact tick if its striking part's ball ([`BiteArea::blow`], placed
+//! at the attack's contact pose on the creature's body and facing then) meets one of the
+//! target's volumes; a humanoid's sword slash instead.
 
 use crate::entity::body_id;
 use crate::{CreatureId, EntityRef, PlayerId, StrikeVariant, WeaponFamily, ZoneSimulation};
+use sim_combat::hurt::BodyPart;
 
-/// One unit's collision body: an axis-aligned box about its centre, in units.
+/// One hurt volume: a capsule's axis ends and radius, in units.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HurtCapsule {
+    pub part: BodyPart,
+    pub ends: [[i32; 3]; 2],
+    pub radius: i32,
+}
+
+/// One unit's collision body (an axis-aligned box about its centre, in units) and the hurt
+/// volumes attacks land on (#1539).
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnitBody {
     pub entity: EntityRef,
     pub centre: [i32; 3],
     pub half: [i32; 3],
+    pub volumes: Vec<HurtCapsule>,
 }
 
 /// A player's basic strike winding up toward its contact.
@@ -35,11 +50,11 @@ pub struct StrikeArea {
     pub feet: [i32; 3],
     /// The facing it resolves toward if the contact were now.
     pub facing: u16,
-    /// XZ centre distance it reaches.
+    /// XZ distance from the feet to a volume it reaches.
     pub reach: i32,
     /// Yaw units either side of the facing.
     pub half_width: u16,
-    /// Heights above the feet a body must overlap.
+    /// Heights above the feet a volume must overlap.
     pub band: [i32; 2],
     /// Ticks to its contact; a jumping strike lands on touchdown instead.
     pub contact: u16,
@@ -53,17 +68,20 @@ pub struct StrikeArea {
 pub struct BiteArea {
     pub creature: CreatureId,
     pub centre: [i32; 3],
-    /// Its facing; it bites only within [`crate::BITE_HALF_ARC`] of it.
+    /// Its facing.
     pub facing: u16,
-    /// Half the arc it bites in.
+    /// Half the arc of its front.
     pub half_arc: u16,
     /// The unit it attacks.
     pub target: EntityRef,
-    /// XZ centre distance at which it reaches its target at the contact tick: its reach plus the
-    /// step of slack a winding blow allows.
+    /// XZ centre distance from which it begins an attack at its target.
     pub reach: i32,
     /// Ticks to its contact; `None` while no attack winds up.
     pub contact: Option<u16>,
+    /// Where its attack strikes from if its contact were now (#1539): its striking part's ball
+    /// centre and radius, the winding attack's or, between attacks, its quick one's; `None`
+    /// for a humanoid, whose sword strikes.
+    pub blow: Option<([i32; 3], i32)>,
 }
 
 /// Everything a hitbox overlay draws.
@@ -75,28 +93,41 @@ pub struct HitboxDebug {
 }
 
 impl ZoneSimulation {
+    /// A unit's collision body and hurt volumes now.
+    fn debug_body(&self, entity: EntityRef) -> Option<UnitBody> {
+        let body = self.world.body(body_id(entity))?;
+        let (centre, half) = (body.position(), body.half_extents());
+        let volumes = self
+            .hurt_of(entity)
+            .map(|hurt| {
+                hurt.volumes()
+                    .map(|volume| HurtCapsule {
+                        part: volume.part,
+                        ends: volume.capsule.ends,
+                        radius: volume.capsule.radius,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(UnitBody {
+            entity,
+            centre: [centre.x, centre.y, centre.z],
+            half: [half.x, half.y, half.z],
+            volumes,
+        })
+    }
+
     /// The zone's hit geometry now (#1311), for a debug overlay.
     #[must_use]
     pub fn hitbox_debug(&self) -> HitboxDebug {
         let mut debug = HitboxDebug::default();
-        let body = |entity: EntityRef| {
-            self.world.body(body_id(entity)).map(|body| {
-                let (centre, half) = (body.position(), body.half_extents());
-                UnitBody {
-                    entity,
-                    centre: [centre.x, centre.y, centre.z],
-                    half: [half.x, half.y, half.z],
-                }
-            })
-        };
         for (&player_id, player) in &self.players {
             if !player.is_alive() {
                 continue;
             }
-            let Some(unit) = body(EntityRef::Player(player_id)) else {
+            let Some(unit) = self.debug_body(EntityRef::Player(player_id)) else {
                 continue;
             };
-            debug.bodies.push(unit);
             if let Some(pending) = player.melee.pending {
                 let profile =
                     crate::melee::strike_profile_of(player, pending.family, pending.variant);
@@ -123,14 +154,16 @@ impl ZoneSimulation {
                     slash,
                 });
             }
+            debug.bodies.push(unit);
         }
         for (&creature_id, creature) in &self.creatures {
             if !creature.is_alive() {
                 continue;
             }
-            let Some(unit) = body(EntityRef::Creature(creature_id)) else {
+            let Some(unit) = self.debug_body(EntityRef::Creature(creature_id)) else {
                 continue;
             };
+            let centre = unit.centre;
             debug.bodies.push(unit);
             let Ok((_, template)) = Self::creature_content(&self.content, creature_id) else {
                 continue;
@@ -142,20 +175,24 @@ impl ZoneSimulation {
             let Some(target) = target else {
                 continue;
             };
-            let slack = if creature.attack.is_some() {
-                crate::CREATURE_ATTACK_SLACK_UNITS
-            } else {
-                0
-            };
+            let heavy = creature
+                .attack
+                .is_some_and(|pending| pending.attack == crate::CreatureAttack::Heavy);
             debug.bites.push(BiteArea {
                 creature: creature_id,
-                centre: unit.centre,
+                centre,
                 facing: creature.facing,
                 half_arc: crate::BITE_HALF_ARC,
                 target,
-                reach: crate::ai::creature_reach(template.family, target) + slack,
+                reach: crate::ai::creature_reach(template, target),
                 contact: creature.attack.map(|pending| pending.contact),
+                blow: self.creature_blow_ball(creature_id, heavy),
             });
+        }
+        for &minion_id in self.minions.keys() {
+            if let Some(unit) = self.debug_body(EntityRef::Minion(minion_id)) {
+                debug.bodies.push(unit);
+            }
         }
         debug
     }
@@ -192,22 +229,19 @@ impl ZoneSimulation {
             self.trace_candidates(player_id, feet, profile)
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|(_, centre, _)| {
+                .filter_map(|(_, body)| Some((body.aim_point()?, body.span())))
+                .filter(|(centre, _)| {
                     sim_combat::swing::within_arc(
-                        [centre.x - feet.x, centre.z - feet.z],
+                        [centre[0] - feet.x, centre[2] - feet.z],
                         facing,
                         crate::trig::YAW_QUARTER_TURN,
                     )
                 })
-                .min_by_key(|(_, centre, _)| {
-                    crate::trig::xz_length(centre.x - feet.x, centre.z - feet.z)
+                .min_by_key(|(centre, _)| {
+                    crate::trig::xz_length(centre[0] - feet.x, centre[2] - feet.z)
                 })
-                .map_or(0, |(_, centre, half)| {
-                    sim_combat::trace::aim_pitch(
-                        &trace,
-                        centre.y - half.y - feet.y,
-                        centre.y + half.y - feet.y,
-                    )
+                .map_or(0, |(_, [low, high])| {
+                    sim_combat::trace::aim_pitch(&trace, low - feet.y, high - feet.y)
                 })
         });
         let scale = crate::combat::trace_scale(family, variant, item, profile);

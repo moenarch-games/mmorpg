@@ -22,6 +22,8 @@ const HEALTH: u32 = 5_000;
 fn content() -> Arc<ZoneContent> {
     let template = mmorpg_core::CreatureTemplate {
         behaviour: CreatureBehaviour::Neutral,
+        // A human's stature, so its blade reaches a body it stands its ground against (#1539).
+        half_extents: mmorpg_core::PLAYER_HALF_EXTENTS_UNITS,
         ..arena::brawler(HEALTH, [1, 1])
     };
     let spawn = mmorpg_core::CreatureSpawn {
@@ -162,8 +164,9 @@ fn the_shield_blocks_the_front_and_turns_late_toward_a_flank() {
     );
     assert_eq!(front.health, HEALTH);
 
-    // The same swing from the side (east, 90° off its facing) and the rear (north) lands.
-    for (at, bearing) in [([150.0, 150.0], 16_384), ([0.0, 300.0], 0)] {
+    // The same swing from the side (east, 90° off its facing) and the rear (north) lands, close
+    // enough for the blade to meet its body (#1539).
+    for (at, bearing) in [([120.0, 150.0], 16_384), ([0.0, 270.0], 0)] {
         let flank = fight(at);
         let Some(&(first, Outcome::Landed(_))) = flank.outcomes.first() else {
             panic!("the first swing from {at:?} lands: {:?}", flank.outcomes);

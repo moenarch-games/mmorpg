@@ -222,18 +222,19 @@ fn lifted_opponents(lifts: [i32; 2]) -> ZoneSimulation {
 fn a_swing_aims_high_or_low_at_a_body_within_its_reach() {
     use mmorpg_core::{EntityRef, ZoneEvent};
     // The slash aims at the body it meets (#1315), up to 30° up and 75° down about the chest:
-    // a victim standing level, lifted 1.9 m or lowered 2 m is struck, one further is not.
+    // a victim standing level, lifted 1.7 m or lowered 1.8 m is struck, one further is not; its
+    // feet are the lowest volume it has (#1539).
     for (lifts, covered) in [
         ([0, 0], true),
         ([500, 500], true),
         ([0, 120], true),
-        ([0, 190], true),
+        ([0, 170], true),
         ([0, 230], false),
         ([0, 800], false),
         ([120, 0], true),
         ([160, 0], true),
-        ([200, 0], true),
-        ([230, 0], false),
+        ([180, 0], true),
+        ([210, 0], false),
     ] {
         // A sword strike one tick from its contact (#885), whatever its lift: the aim is taken
         // where the blow lands.

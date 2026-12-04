@@ -126,8 +126,9 @@ describe("WASM local zone host", () => {
         const at = () => decodeSnapshot(zone.projection(player)).entities
           .find((entity) => entity.kind === "player" && entity.entityId === player)?.position;
         // The mouth's cave spiders close to their own bite (#1307) and stand in the passage, so the
-        // Warden fights its way in: it swings at a living creature within its slash's 1.6 m (#1315),
-        // else walks north.
+        // Warden fights its way in: it swings at a living spider within its slash's 1.6 m (#1315),
+        // else walks north. The camp's Redbrands close to their swords' reach (#1539) and the Brute's
+        // shield turns a frontal swing, so it walks on past them.
         let sequence = 1;
         const send = (command: Parameters<typeof encodeCommand>[0]) => {
           expect(zone.submit(player, sequence, encodeCommand(command))).toBe(true);
@@ -141,6 +142,7 @@ describe("WASM local zone host", () => {
           if (!me || me.flags.dead) break;
           if (me.position[2] > -14_100) break;
           const foe = view.entities.find((entity) => entity.kind === "creature" && !entity.flags.dead
+            && CAVE_SPIDERS.includes(entity.entityId)
             && Math.hypot(entity.position[0] - me.position[0], entity.position[2] - me.position[2]) < 160);
           if (foe && tick % 15 === 0) {
             walking = false;

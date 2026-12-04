@@ -41,7 +41,11 @@ fn strike(weapon: ItemId, creature: [i32; 2]) -> (u16, bool, u16) {
             arena::ground(),
             ZoneAreas::default(),
             vec![template],
-            vec![arena::spawn(1, WOLF, creature)],
+            // Broadside, its head off the line ahead (#1539).
+            vec![mmorpg_core::CreatureSpawn {
+                facing: 49_152,
+                ..arena::spawn(1, WOLF, creature)
+            }],
             Vec::new(),
             GRAVEYARD,
         )
@@ -103,8 +107,8 @@ fn two_finds_of_one_base_item_play_differently() {
     assert!(fine_strength > base_strength && fine == base);
     assert!(balanced < base && balanced_strength == base_strength);
     // The hunter's long haft stretches the thrust's slash 13% further than the militia spear's
-    // (#1249, #1315): a body 2.75 m ahead is in its reach only.
-    let far = [0, -275];
+    // (#1249, #1315): a body 2.5 m ahead (its torso 2.33 m, #1539) is in its reach only.
+    let far = [0, -250];
     assert!(!strike(SPEAR, far).1 && strike(LONG_SPEAR, far).1);
     // Replay gives the same outcomes.
     assert_eq!(strike(BALANCED_SHORTSWORD, ahead).0, balanced);

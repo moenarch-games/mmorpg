@@ -258,7 +258,7 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   (joint-local proxies follow their joint), game sockets (the bundle's, placed on the candidate's
   joint of that name; an armour socket's frame is where the figure-space armour piece's origin
   goes), game authored proxy, game collision (the movement capsule, a prop's simulated mesh) and
-  combat volumes (hurt box, strike sector, the traced slash while a strike is pending; magenta at
+  combat volumes (the hurt volumes: head, torso and limb capsules, #1539; a schema 1 export's hurt box; strike sector, the traced slash while a strike is pending; magenta at
   contact). A layer with nothing to draw for the revision is disabled and says whether it is
   *absent* (the candidate declares no proxies), *not applicable* (a figure has no authored proxy)
   or *invalid* (a named subject the export lacks, declared sockets on joints the levels lack), with
@@ -285,7 +285,7 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   authored proxy and its unplaced simulated mesh, a lower level's silhouette against LOD0, a
   candidate socket against the game socket of the same name, clip durations against the game's);
   *differs by design* where the game deliberately keeps another shape (the posed mesh against
-  the hurt box, limb proxies against the movement capsule); *unsupported* for what neither side
+  the hurt volumes, limb proxies against the movement capsule); *unsupported* for what neither side
   can compare (a clip the candidate lacks, masked clip layers whose bones the export does not
   name, every entry of the export's `missing`); *info* for distances worth a look (the weapon
   hand against the traced slash at contact).

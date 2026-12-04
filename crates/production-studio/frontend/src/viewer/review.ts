@@ -56,9 +56,13 @@ export type GeometryExport = {
 
 export type GameSocket = { id: string; joint: string; translation: Vec3; rotation: [number, number, number, number] };
 export type GameClip = { name: string; durationSeconds: number; loop: boolean; contact: { joint: string; seconds: number } | null };
-export type Shape =
+/** One body-part hurt volume (#1539): a capsule's axis ends and radius, world units. */
+export type HurtCapsule = { part: string; endsUnits: [Vec3, Vec3]; radiusUnits: number };
+/** A body's one collider. */
+export type BodyShape =
   | { shape: "capsule"; centreUnits: Vec3; halfSegmentUnits: number; radiusUnits: number; axis: string }
   | { shape: "aabb"; centreUnits: Vec3; halfExtentsUnits: Vec3 };
+export type Shape = BodyShape | { shape: "capsules"; bodyPlan: string; volumes: HurtCapsule[] };
 export type Strike = {
   apexFeetUnits: Vec3;
   facingRadians: number;
@@ -77,7 +81,7 @@ export type Sample = {
   simulation: {
     feetUnits: Vec3;
     facingRadians: number;
-    movementCollider: Shape;
+    movementCollider: BodyShape;
     hurtVolume: Shape;
     strike: Strike | null;
   };
@@ -106,7 +110,8 @@ export function parseGeometryExport(text: string): { export: GeometryExport | nu
   let value: GeometryExport;
   try { value = JSON.parse(text); } catch { return { export: null, problem: "the geometry export is not JSON" }; }
   if (value?.format !== EXPORT_FORMAT) { return { export: null, problem: `the geometry export is not ${EXPORT_FORMAT} (format ${JSON.stringify(value?.format ?? null)})` }; }
-  if (value.schemaVersion !== 1) { return { export: null, problem: `geometry export schema ${value.schemaVersion} is not supported (1 is)` }; }
+  // 2 hurts bodies by head, torso and limb capsules (#1539); 1 by a box, still read.
+  if (value.schemaVersion !== 1 && value.schemaVersion !== 2) { return { export: null, problem: `geometry export schema ${value.schemaVersion} is not supported (1 and 2 are)` }; }
   return { export: value, problem: null };
 }
 

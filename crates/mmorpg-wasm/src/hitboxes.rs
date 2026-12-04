@@ -7,7 +7,18 @@ use tsify::Tsify;
 
 const METRES: f32 = mmorpg_core::UNITS_PER_METRE as f32;
 
-/// One unit's collision body, an axis-aligned box.
+/// One hurt volume (#1539): a capsule's axis ends and radius, in metres.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct HitVolume {
+    /// `head`, `torso`, `arm`, `leg`, `tail` or `wing`.
+    pub part: String,
+    pub ends: [[f32; 3]; 2],
+    pub radius: f32,
+}
+
+/// One unit's collision body, an axis-aligned box, and the hurt volumes attacks land on
+/// (#1539).
 #[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct HitBody {
@@ -16,6 +27,7 @@ pub struct HitBody {
     pub id: u32,
     pub centre: [f32; 3],
     pub half: [f32; 3],
+    pub volumes: Vec<HitVolume>,
 }
 
 /// A basic strike's coverage while it winds up: a sector from the feet.
@@ -53,9 +65,15 @@ pub struct HitBite {
     pub half_arc: f32,
     pub target_kind: String,
     pub target_id: u32,
+    /// XZ centre distance from which it begins an attack.
     pub reach: f32,
     /// Ticks to the attack's contact; null while none winds up.
     pub contact_ticks: Option<u16>,
+    /// Where its attack strikes from if its contact were now (#1539): its striking part's
+    /// ball centre, in metres; null for a humanoid, whose sword slash strikes.
+    pub blow_centre: Option<[f32; 3]>,
+    /// That ball's radius, in metres; 0 without one.
+    pub blow_radius: f32,
 }
 
 /// Everything the overlay draws.
@@ -101,6 +119,15 @@ pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
                     id,
                     centre: metres(body.centre),
                     half: metres(body.half),
+                    volumes: body
+                        .volumes
+                        .iter()
+                        .map(|volume| HitVolume {
+                            part: volume.part.name().into(),
+                            ends: volume.ends.map(metres),
+                            radius: volume.radius as f32 / METRES,
+                        })
+                        .collect(),
                 }
             })
             .collect(),
@@ -143,6 +170,8 @@ pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
                     target_id,
                     reach: bite.reach as f32 / METRES,
                     contact_ticks: bite.contact,
+                    blow_centre: bite.blow.map(|(centre, _)| metres(centre)),
+                    blow_radius: bite.blow.map_or(0.0, |(_, radius)| radius as f32 / METRES),
                 }
             })
             .collect(),
