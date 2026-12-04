@@ -446,3 +446,29 @@ fn a_wipe_stands_the_party_up_at_the_entrance_and_leaves_the_fallen_fallen() {
     assert!(healed.health > 1, "survivors go home healed");
     assert!(zone.depths_run().unwrap().cleared.is_empty());
 }
+
+/// Reset Character (#1525) inside a run stands the character up where a released spirit of
+/// the run would: by the entrance, still in the run's slot and on its roster, never out in
+/// the public world, so no entitlement is gained or lost.
+#[test]
+fn a_reset_inside_a_run_returns_to_the_runs_release_point() {
+    let (donor, player) = in_greyhaven(0, STRIP, true);
+    let character = CharacterId::new("aria").unwrap();
+    let mut record = donor.capture_character(player, character.clone()).unwrap();
+    record.location = depths_arrival(SLOT);
+    let mut zone = depths_with(&party(1));
+    zone.admit_character(player, &record).unwrap();
+    zone.advance_tick().unwrap();
+    zone.apply_command(player, 1, ZoneCommand::ResetCharacter)
+        .unwrap();
+    zone.advance_tick().unwrap();
+    let state = zone.snapshot().unwrap();
+    let [x, _, z] = state.players[0].position;
+    assert_eq!(
+        [x as i32, z as i32],
+        redbrand_depths::content().depths_site().unwrap().entrance
+    );
+    assert!(state.players[0].combat.health > 0);
+    assert!(zone.depths_admits(&character));
+    assert_eq!(zone.depths_run().unwrap().run_id, 1);
+}

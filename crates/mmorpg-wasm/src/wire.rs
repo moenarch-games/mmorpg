@@ -2740,6 +2740,9 @@ pub enum WorldCommand {
         aim: Option<i16>,
     },
     ReleaseSpirit,
+    /// Reset Character (#1525): the zone returns the player to its release spot by the ordinary
+    /// respawn, or refuses it in combat.
+    ResetCharacter,
     MoveItem {
         source: u8,
         destination: u8,
@@ -2944,6 +2947,7 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
                 aim: aim.map(mmorpg_core::trace::clamp_aim),
             },
             C::ReleaseSpirit => Self::ReleaseSpirit,
+            C::ResetCharacter => Self::ResetCharacter,
             C::MoveItem {
                 source,
                 destination,

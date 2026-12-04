@@ -16,6 +16,9 @@ use mmorpg_core::{
 
 use crate::host::{LOCAL_ZONE_ID, LocalZoneError, hosted_content};
 
+/// Where PR #1349 found a character hanging for good beside the Wolfrun Climb's landing.
+const WOLFRUN_NOTCH: [i32; 3] = [-4_664, 716, -2_025];
+
 /// A named starting situation; its name is the page's `?scenario=` value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, strum::VariantArray)]
 pub enum Scenario {
@@ -172,6 +175,10 @@ pub enum Scenario {
     /// A level 6 Ranger 12 m east of the same wolf, facing it (#1539): arrows meet its body's
     /// volumes along their flight.
     HurtVolumesRanger,
+    /// A level 3 Warden in the notch beside the Wolfrun Climb's landing that PR #1349 recorded,
+    /// where until #1526 a body hung airborne and no input moved it: the game menu's Reset
+    /// Character (#1525) returns it to the graveyard.
+    WolfrunNotch,
 }
 
 impl Scenario {
@@ -236,6 +243,7 @@ impl Scenario {
             Self::RedbrandDeserter => "redbrand-deserter",
             Self::HurtVolumesWarden => "hurt-volumes-warden",
             Self::HurtVolumesRanger => "hurt-volumes-ranger",
+            Self::WolfrunNotch => "wolfrun-notch",
         }
     }
 
@@ -254,7 +262,8 @@ impl Scenario {
             | Self::BogToad
             | Self::GreyfangMouth
             | Self::Ironback
-            | Self::RedbrandDeserter => ClassChoice {
+            | Self::RedbrandDeserter
+            | Self::WolfrunNotch => ClassChoice {
                 class: PlayerClass::Warden,
                 sex: Sex::Female,
             },
@@ -385,7 +394,7 @@ impl Scenario {
             Self::GreyhavenDowns => 4,
             // The wildlife reviews (#998-#1000): about the creature's own level.
             Self::BadgerSett => 2,
-            Self::BogToad => 3,
+            Self::BogToad | Self::WolfrunNotch => 3,
             Self::HighlandRam => 4,
             Self::MantleLow
             | Self::MantleMid
@@ -485,6 +494,8 @@ impl Scenario {
             // west at it (#1539).
             Self::HurtVolumesWarden => ([-7_950, 450], 49_152),
             Self::HurtVolumesRanger => ([-7_250, 450], 49_152),
+            // Beyond the Wolfrun Climb landing's north edge; [`Scenario::record`] sets its height.
+            Self::WolfrunNotch => ([WOLFRUN_NOTCH[0], WOLFRUN_NOTCH[2]], 0),
         }
     }
 
@@ -591,6 +602,10 @@ impl Scenario {
         ) {
             // A full pool, so every caster ability can be tried at once (#609).
             record.resource = self.class().class.resource().max(self.level());
+        }
+        if self == Self::WolfrunNotch {
+            // In the notch itself, above the ground the terrain gives.
+            record.location.position = WOLFRUN_NOTCH;
         }
         if self == Self::WardenRespawn {
             // One hit from the wolf kills; releasing the spirit rises at the graveyard.

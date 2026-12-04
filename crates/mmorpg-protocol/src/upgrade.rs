@@ -20,6 +20,9 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Layout {
     Current,
+    /// Before Reset Character (#1525): only the commands gained one; canonical bytes read as
+    /// [`Layout::Current`] reads them.
+    PreResetCharacter,
     PreEncounterClaim,
     PreApprenticeship,
     PreTraining,
@@ -34,9 +37,18 @@ pub(crate) enum Layout {
 }
 
 impl Layout {
+    /// The layout whose decoder reads this one's bytes after its header.
+    pub(crate) const fn decodes_as(self) -> Self {
+        match self {
+            Self::PreResetCharacter => Self::Current,
+            other => other,
+        }
+    }
+
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreResetCharacter => 0x0042_35a0,
             Self::PreEncounterClaim => 0x0003_8785,
             Self::PreApprenticeship => 0x00c7_6b3f,
             Self::PreTraining => 0x00fe4dd1,
@@ -60,6 +72,11 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreResetCharacter.protocol_id(),
+        left_by: "#1525 Reset Character command",
+        layout: Layout::PreResetCharacter,
+    },
     PreviousLayout {
         protocol_id: Layout::PreEncounterClaim.protocol_id(),
         left_by: "#1513 ordinary PvE encounter classification",

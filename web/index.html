@@ -362,10 +362,19 @@
         <p id="progression-feedback" aria-live="polite"></p>
       </section>
       <dialog id="game-menu" class="game-menu" aria-labelledby="game-menu-title">
-        <h2 id="game-menu-title">Game menu</h2>
-        <button id="game-menu-resume" type="button">Resume</button>
-        <button id="game-menu-settings" type="button">Settings</button>
-        <button id="return-to-characters" type="button">Characters</button>
+        <div id="game-menu-entries">
+          <h2 id="game-menu-title">Game menu</h2>
+          <button id="game-menu-resume" type="button">Resume</button>
+          <button id="game-menu-settings" type="button">Settings</button>
+          <button id="game-menu-reset" type="button">Reset Character</button>
+          <button id="return-to-characters" type="button">Characters</button>
+        </div>
+        <div id="reset-character" class="reset-character" role="group" aria-labelledby="reset-character-title" hidden>
+          <h2 id="reset-character-title">Reset Character?</h2>
+          <p id="reset-character-body"></p>
+          <button id="reset-character-cancel" type="button">Cancel</button>
+          <button id="reset-character-confirm" class="danger" type="button">Reset Character</button>
+        </div>
       </dialog>
       <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
         <header class="settings-header">

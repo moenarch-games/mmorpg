@@ -69,7 +69,8 @@ pub fn front_end_modes() -> Result<JsValue, JsError> {
     crate::client_model::to_js(&cards)
 }
 
-/// One game-menu entry: `resume`, `settings` or `leave` in the browser.
+/// One game-menu entry: `resume`, `settings`, `reset-character` (Greyhaven) or `leave` in the
+/// browser.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct GameMenuEntry {
     pub action: String,
@@ -85,6 +86,7 @@ pub fn game_menu(mode: Ts<FrontEndMode>) -> Result<JsValue, JsError> {
             action: match entry.action {
                 model::MenuAction::Resume => "resume",
                 model::MenuAction::Settings => "settings",
+                model::MenuAction::ResetCharacter => "reset-character",
                 model::MenuAction::Leave => "leave",
                 model::MenuAction::Quit => "quit",
             }
@@ -93,6 +95,28 @@ pub fn game_menu(mode: Ts<FrontEndMode>) -> Result<JsValue, JsError> {
         })
         .collect();
     crate::client_model::to_js(&entries)
+}
+
+/// A menu action's confirmation dialog.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct Confirmation {
+    pub title: String,
+    pub body: String,
+    pub confirm: String,
+    pub cancel: String,
+}
+
+/// What Reset Character (#1525) explains before the player confirms it.
+#[wasm_bindgen(js_name = resetCharacterConfirmation)]
+pub fn reset_character_confirmation() -> Result<Ts<Confirmation>, JsError> {
+    let prompt = model::RESET_CHARACTER;
+    Ok(Confirmation {
+        title: prompt.title.to_owned(),
+        body: prompt.body.to_owned(),
+        confirm: prompt.confirm.to_owned(),
+        cancel: prompt.cancel.to_owned(),
+    }
+    .into_ts()?)
 }
 
 /// How a class introduces itself on a selection screen.

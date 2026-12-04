@@ -32,7 +32,7 @@ import { onlineChoice, type ZoneServer } from "./world/online-config";
 import { AccountSignIn } from "./session/account-signin";
 import { OnlineZoneSource } from "./world/online-zone-source";
 import { BattleRoyaleEntry, matchStatus } from "./world/battle-royale/entry";
-import { ModeTabs, labelGameMenu } from "./front-end";
+import { ModeTabs, labelGameMenu, resetCharacterPrompt } from "./front-end";
 import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/world";
 import "./world/battle-royale/style.css";
 import { WorldSession, type SessionTarget } from "./world/active-session";
@@ -88,6 +88,9 @@ const stageLoaderText = requireElement<HTMLElement>("#character-stage-loader-tex
 const previewSurface = requireElement<HTMLElement>("#preview-surface");
 const returnButton = requireElement<HTMLButtonElement>("#return-to-characters");
 const gameMenu = requireElement<HTMLDialogElement>("#game-menu");
+const gameMenuEntries = requireElement<HTMLElement>("#game-menu-entries");
+const resetCharacterButton = requireElement<HTMLButtonElement>("#game-menu-reset");
+const resetConfirmation = requireElement<HTMLElement>("#reset-character");
 const worldUi = [...document.querySelectorAll<HTMLElement>("[data-world-ui]")];
 
 // A transparent canvas: the CSS sky shows through behind the world. Everything is lit and drawn through
@@ -1280,13 +1283,41 @@ function openGameMenu(): void {
   labelGameMenu(active.kind === "arena" || active.kind === "practice" ? "battle-royale" : "world", {
     resume: requireElement<HTMLButtonElement>("#game-menu-resume"),
     settings: requireElement<HTMLButtonElement>("#game-menu-settings"),
+    "reset-character": resetCharacterButton,
     leave: returnButton,
   });
+  showGameMenuEntries();
   gameMenu.showModal();
   requireElement<HTMLButtonElement>("#game-menu-resume").focus();
 }
 
+/** The game menu's entries, or Reset Character's confirmation (#1525) in their place. */
+function showGameMenuEntries(): void {
+  gameMenuEntries.hidden = false;
+  resetConfirmation.hidden = true;
+  gameMenu.setAttribute("aria-labelledby", "game-menu-title");
+}
+
+/**
+ * Reset Character (#1525, Atlas 5.2.12.i1525): the menu explains what the reset does and asks before
+ * it sends the one command. It works however locked movement and actions are, since it is the
+ * zone that returns the character to its release spot through the ordinary respawn, or refuses
+ * it in combat with the usual feedback.
+ */
+function confirmResetCharacter(): void {
+  const prompt = resetCharacterPrompt();
+  requireElement<HTMLElement>("#reset-character-title").textContent = prompt.title;
+  requireElement<HTMLElement>("#reset-character-body").textContent = prompt.body;
+  requireElement<HTMLButtonElement>("#reset-character-cancel").textContent = prompt.cancel;
+  requireElement<HTMLButtonElement>("#reset-character-confirm").textContent = prompt.confirm;
+  gameMenuEntries.hidden = true;
+  resetConfirmation.hidden = false;
+  gameMenu.setAttribute("aria-labelledby", "reset-character-title");
+  requireElement<HTMLButtonElement>("#reset-character-cancel").focus();
+}
+
 gameMenu.addEventListener("close", () => {
+  showGameMenuEntries();
   input.retire("gameMenuClosed");
   lastTime = performance.now();
 });
@@ -1295,6 +1326,17 @@ requireElement<HTMLButtonElement>("#game-menu-resume").addEventListener("click",
   gameMenu.close();
   canvas.focus({ preventScroll: true });
   // The browser may refuse a lock right after its Escape; the next world click retries.
+  worldView.interaction.recapture();
+});
+resetCharacterButton.addEventListener("click", confirmResetCharacter);
+requireElement<HTMLButtonElement>("#reset-character-cancel").addEventListener("click", () => {
+  showGameMenuEntries();
+  resetCharacterButton.focus();
+});
+requireElement<HTMLButtonElement>("#reset-character-confirm").addEventListener("click", () => {
+  worldView.queueIntent(() => ({ kind: "reset-character" }));
+  gameMenu.close();
+  canvas.focus({ preventScroll: true });
   worldView.interaction.recapture();
 });
 requireElement<HTMLButtonElement>("#game-menu-settings").addEventListener("click", () => {

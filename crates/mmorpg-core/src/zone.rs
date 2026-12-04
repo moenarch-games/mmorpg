@@ -985,6 +985,7 @@ impl ZoneSimulation {
             ZoneCommand::Swing { facing, aim } => Some(PlayerIntent::Swing { facing, aim }),
             ZoneCommand::Loot(claim) => Some(PlayerIntent::Loot(claim)),
             ZoneCommand::ReleaseSpirit => Some(PlayerIntent::ReleaseSpirit),
+            ZoneCommand::ResetCharacter => Some(PlayerIntent::ResetCharacter),
             ZoneCommand::MoveItem {
                 source,
                 destination,

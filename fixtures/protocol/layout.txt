@@ -34,6 +34,7 @@ command raid_prepare 7B
 command release_ability 7B
 command release_spirit 2B
 command repair 6B
+command reset_character 2B
 command rise 3B
 command roll 2B
 command roll_depths_drop 12B

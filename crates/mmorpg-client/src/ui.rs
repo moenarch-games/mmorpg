@@ -192,6 +192,8 @@ pub struct GameUi {
     pub quest_log_open: bool,
     /// The game menu (#636): Escape opens it when nothing else is open.
     pub game_menu_open: bool,
+    /// The game menu shows Reset Character's confirmation (#1525) in place of its entries.
+    pub(crate) reset_confirming: bool,
     /// The opening splash, while it plays.
     splash: Option<splash::Splash>,
     /// The open world map (M) and its camera.
@@ -246,6 +248,7 @@ impl GameUi {
             character_open: false,
             quest_log_open: false,
             game_menu_open: false,
+            reset_confirming: false,
             splash: None,
             world_map: None,
             chat_text: String::new(),
@@ -467,6 +470,7 @@ impl GameUi {
         self.character_open = false;
         self.quest_log_open = false;
         self.game_menu_open = false;
+        self.reset_confirming = false;
         self.selected_bag = None;
         open
     }
@@ -643,6 +647,10 @@ impl GameUi {
                     ui.label(theme::heading("Game menu", theme.text.heading));
                     hosting_controls(ui, &self.hosting);
                     ui.add_space(theme.space.sm);
+                    if self.reset_confirming {
+                        self.reset_confirmation(ui, intents);
+                        return;
+                    }
                     for entry in front_end::game_menu(Platform::Native, Mode::Greyhaven) {
                         let button = egui::Button::new(entry.label)
                             .min_size(Vec2::new(ui.available_width(), 40.0));
@@ -655,6 +663,7 @@ impl GameUi {
                                 self.game_menu_open = false;
                                 self.settings.open = true;
                             }
+                            MenuAction::ResetCharacter => self.reset_confirming = true,
                             MenuAction::Leave | MenuAction::Quit => {
                                 intents.push(UiIntent::Quit);
                             }
@@ -662,6 +671,33 @@ impl GameUi {
                     }
                 });
             });
+    }
+
+    /// Reset Character's deliberate confirmation (#1525), in the game menu's place: what it
+    /// does, then Cancel and the confirming button. Confirming sends the one command; the
+    /// zone decides, and a refusal comes back as the usual feedback.
+    fn reset_confirmation(&mut self, ui: &mut egui::Ui, intents: &mut Vec<UiIntent>) {
+        let theme = theme::shared();
+        let prompt = front_end::RESET_CHARACTER;
+        ui.label(theme::heading(prompt.title, theme.text.heading));
+        ui.add_space(theme.space.sm);
+        ui.label(prompt.body);
+        ui.add_space(theme.space.md);
+        let size = Vec2::new(ui.available_width(), 40.0);
+        if ui
+            .add(egui::Button::new(prompt.cancel).min_size(size))
+            .clicked()
+        {
+            self.reset_confirming = false;
+        }
+        if ui
+            .add(egui::Button::new(prompt.confirm).min_size(size))
+            .clicked()
+        {
+            self.reset_confirming = false;
+            self.game_menu_open = false;
+            intents.push(UiIntent::Command(ZoneCommand::ResetCharacter));
+        }
     }
 
     /// The Characters screen (`mmorpg_client_model::front_end`), laid out as

@@ -3343,6 +3343,12 @@ mod tests {
             let mut ui = GameUi::new(&scenery);
             let settings_evidence =
                 std::env::var("MMORPG_NATIVE_SETTINGS_EVIDENCE").as_deref() == Ok("1");
+            // The game menu (`menu`) or Reset Character's confirmation in it (`confirm`, #1525).
+            let reset_evidence = std::env::var("MMORPG_NATIVE_RESET_EVIDENCE").ok();
+            if let Some(view) = reset_evidence.as_deref() {
+                ui.game_menu_open = true;
+                ui.reset_confirming = view == "confirm";
+            }
             if settings_evidence {
                 ui.settings.open = true;
                 ui.settings
@@ -3399,13 +3405,13 @@ mod tests {
                 std::env::var("MMORPG_NATIVE_WORLD_MAP_EVIDENCE").as_deref() == Ok("1");
             if world_map_evidence {
                 ui.toggle(crate::controls::Panel::WorldMap);
-            } else if training_evidence.is_none() {
+            } else if training_evidence.is_none() && reset_evidence.is_none() {
                 ui.bags_open = true;
                 ui.character_open = true;
             }
             let mut npc = NpcContext::default();
             npc.observe(&projection);
-            if !world_map_evidence && training_evidence.is_none() {
+            if !world_map_evidence && training_evidence.is_none() && reset_evidence.is_none() {
                 npc.open(NpcId::new(3));
             }
             let hud = CombatHud::from_projection(&projection);
@@ -3485,6 +3491,12 @@ mod tests {
                     "splash.ppm"
                 } else if selection_evidence {
                     "selection.ppm"
+                } else if let Some(view) = reset_evidence.as_deref() {
+                    if view == "confirm" {
+                        "reset-confirm.ppm"
+                    } else {
+                        "reset-menu.ppm"
+                    }
                 } else if settings_evidence {
                     "settings.ppm"
                 } else {

@@ -88,6 +88,7 @@ mod quest;
 pub mod raid;
 mod rare;
 mod reckoning;
+mod reset;
 mod revisioned;
 mod rewards;
 mod rewind;
@@ -481,6 +482,11 @@ pub enum ZoneCommand {
     Swing { facing: u16, aim: Option<i16> },
     /// Returns a dead player to the graveyard with half health.
     ReleaseSpirit,
+    /// Reset Character (#1525, Atlas 5.2.12.i1525): returns the player to the place a released
+    /// spirit stands, through the same respawn: a dead player releases; a living one out of
+    /// combat leaves whatever held it (a crease, a climb, a load, a cast) with at most half
+    /// health. Refused in combat. Earned progress, gear and cooldowns are untouched.
+    ResetCharacter,
     /// Moves a quantity between the player's own bag slots on the next tick.
     MoveItem {
         source: u8,
