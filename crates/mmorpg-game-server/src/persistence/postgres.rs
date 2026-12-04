@@ -1117,6 +1117,10 @@ fn write_characters(
         .map(|write| write.lease.character_id.clone())
         .collect();
     store.prefetch(&ids)?;
+    // Every receipt of the commit goes in one statement after the records (#1548): a
+    // snapshot carries the grants of every in-zone character, and one statement each
+    // made its transaction grow with the grants times the database's round trip.
+    let mut receipts = GrantRows::default();
     let mut previous: Option<&CharacterId> = None;
     for write in writes {
         if previous.is_some_and(|id| id >= &write.lease.character_id)
@@ -1132,23 +1136,55 @@ fn write_characters(
             store.release(&write.lease, None)?;
         }
         for grant in &write.grants {
-            store.backend().with_sql(|transaction| {
-                let key = grant.reward_key();
-                let encoded = key.map(mmorpg_protocol::encode_reward_receipt).transpose().map_err(sql)?;
-                let source = key.and_then(mmorpg_core::RewardKey::creature_life);
-                let creature = source.map(|(id, _)| i64::from(id.get()));
-                let life = source.map(|(_, life)| integer(life)).transpose()?;
-                let world_owned = key.is_some_and(mmorpg_core::RewardKey::world_owned);
-                let inserted = transaction.execute("INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key,source_creature,source_life,world_owned) VALUES ($1,$2,$3,$4::text::uuid,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING", &[
-                    &grant.as_str(), &write.lease.character_id.as_str(), &i64::from(fence.lease.zone_id.get()), &fence.world_id,
-                    &integer(fence.timeline)?, &integer(position)?, &integer(revision)?, &encoded, &creature, &life, &world_owned,
-                ]).map_err(sql)?;
-                if inserted != 1 { return Err(failure("grant already committed; admission/recovery must load its durable deduplication state")); }
-                Ok(())
-            })?;
+            let key = grant.reward_key();
+            let source = key.and_then(mmorpg_core::RewardKey::creature_life);
+            receipts.grant.push(grant.as_str().to_owned());
+            receipts
+                .character
+                .push(write.lease.character_id.as_str().to_owned());
+            receipts.revision.push(integer(revision)?);
+            receipts.key.push(
+                key.map(mmorpg_protocol::encode_reward_receipt)
+                    .transpose()
+                    .map_err(sql)?,
+            );
+            receipts
+                .creature
+                .push(source.map(|(id, _)| i64::from(id.get())));
+            receipts
+                .life
+                .push(source.map(|(_, life)| integer(life)).transpose()?);
+            receipts
+                .world_owned
+                .push(key.is_some_and(mmorpg_core::RewardKey::world_owned));
         }
     }
-    Ok(())
+    if receipts.grant.is_empty() {
+        return Ok(());
+    }
+    store.backend().with_sql(|transaction| {
+        let inserted = transaction.execute("INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key,source_creature,source_life,world_owned) SELECT grant_id,character_id,$3,$4::text::uuid,$5,$6,record_revision,reward_key,source_creature,source_life,world_owned FROM unnest($1::text[],$2::text[],$7::bigint[],$8::bytea[],$9::bigint[],$10::bigint[],$11::boolean[]) AS receipts(grant_id,character_id,record_revision,reward_key,source_creature,source_life,world_owned) ON CONFLICT DO NOTHING", &[
+            &receipts.grant, &receipts.character, &i64::from(fence.lease.zone_id.get()), &fence.world_id,
+            &integer(fence.timeline)?, &integer(position)?, &receipts.revision, &receipts.key, &receipts.creature,
+            &receipts.life, &receipts.world_owned,
+        ]).map_err(sql)?;
+        if inserted != receipts.grant.len() as u64 {
+            return Err(failure("grant already committed; admission/recovery must load its durable deduplication state"));
+        }
+        Ok(())
+    })
+}
+
+/// One commit's grant receipts, column by column, for a single `unnest` insert.
+#[derive(Default)]
+struct GrantRows {
+    grant: Vec<String>,
+    character: Vec<String>,
+    revision: Vec<i64>,
+    key: Vec<Option<Vec<u8>>>,
+    creature: Vec<Option<i64>>,
+    life: Vec<Option<i64>>,
+    world_owned: Vec<bool>,
 }
 
 fn check_fence(
