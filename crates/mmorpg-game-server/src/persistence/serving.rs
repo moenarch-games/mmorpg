@@ -933,6 +933,18 @@ async fn serve_durable(
         )?),
         None => None,
     };
+    // Opt-in playtest diagnostics (#1496): a worker thread samples the host and writes
+    // bounded incident bundles on a mark or a sustained anomaly.
+    let diagnostics = match crate::diagnostics::incident::DiagnosticsConfig::from_env()? {
+        Some(config) => {
+            eprintln!(
+                "Playtest diagnostics on: incidents go to {} (mark: mmorpg-zone-host --operator DIR mark).",
+                config.directory.display()
+            );
+            Some(crate::diagnostics::incident::Diagnostics::start(config)?)
+        }
+        None => None,
+    };
     let operator_backend = backend.clone();
     let startup_name = match startup {
         StartupKind::Bootstrap => "bootstrap",
@@ -1006,6 +1018,7 @@ async fn serve_durable(
             })
             .await?;
             workers.push(worker);
+            let zone_ops = Arc::clone(&ops);
             operator_zones.push(super::operator::OperatorZone {
                 match_id: id.clone(),
                 zone,
@@ -1049,7 +1062,14 @@ async fn serve_durable(
                     channel,
                 },
             );
-            matches.insert(id, MatchRuntime::restore_from_recovery(adapter, image)?)?;
+            let measurements = diagnostics
+                .as_ref()
+                .map(|diagnostics| diagnostics.instrument(zone, &mut adapter, Some(zone_ops)));
+            let mut runtime = MatchRuntime::restore_from_recovery(adapter, image)?;
+            if let Some(measurements) = measurements {
+                runtime = runtime.with_measurements(measurements);
+            }
+            matches.insert(id, runtime)?;
             permits.push(grant.permit);
         }
         Ok::<(), Box<dyn Error + Send + Sync>>(())
@@ -1073,18 +1093,21 @@ async fn serve_durable(
     let mut host = LiveMatchHost::with_persistence(matches, persistence)?;
     let lifecycle = match suspension {
         Some((policy, proposed_grace)) => {
-            let lifecycle = Arc::new(ZoneLifecycle::new(
-                stores.0.clone(),
-                permits
-                    .iter()
-                    .map(|permit| {
-                        zone_match_id(permit.lease().zone_id).map(|id| (id, Arc::clone(permit)))
-                    })
-                    .collect::<std::result::Result<BTreeMap<_, _>, _>>()?,
-                policy,
-                proposed_grace,
-                commit_timeout,
-            ));
+            let lifecycle = Arc::new(
+                ZoneLifecycle::new(
+                    stores.0.clone(),
+                    permits
+                        .iter()
+                        .map(|permit| {
+                            zone_match_id(permit.lease().zone_id).map(|id| (id, Arc::clone(permit)))
+                        })
+                        .collect::<std::result::Result<BTreeMap<_, _>, _>>()?,
+                    policy,
+                    proposed_grace,
+                    commit_timeout,
+                )
+                .with_diagnostics(diagnostics.clone()),
+            );
             host = host.with_cold_admission(lifecycle.clone(), commit_timeout)?;
             Some(lifecycle)
         }
@@ -1262,6 +1285,7 @@ async fn serve_durable(
             transfers: transfer_report,
             backend: operator_backend,
             drain,
+            diagnostics: diagnostics.clone(),
         });
         control.serve(Arc::new(move |request| {
             let context = Arc::clone(&context);

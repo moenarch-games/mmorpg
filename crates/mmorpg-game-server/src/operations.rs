@@ -133,6 +133,12 @@ impl ZoneOps {
         self.epoch
     }
 
+    /// The last tick this zone committed durably.
+    #[must_use]
+    pub fn committed_tick(&self) -> u64 {
+        self.committed_tick.load(Ordering::Relaxed)
+    }
+
     fn now_ms(&self) -> u64 {
         u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
@@ -501,6 +507,12 @@ pub enum OperatorRequest {
     Drain {
         #[serde(flatten)]
         authorization: Authorization,
+    },
+    /// Marks a playtest incident (#1496): with diagnostics on, the host captures its
+    /// recent history and writes a bounded incident bundle. Changes no gameplay state.
+    Mark {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
     },
 }
 

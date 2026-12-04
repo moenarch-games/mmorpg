@@ -33,6 +33,7 @@ publish = false
 
 [workspace.dependencies]
 game-server = { git = "https://github.com/moritzbrantner/game-server.git", branch = "main" }
+runtime-profiler = { git = "https://github.com/moritzbrantner/runtime-profiler.git", branch = "main" }
 rapier3d = "=0.36.1"
 physics-engine = { git = "https://github.com/moritzbrantner/physics-engine", branch = "main" }
 sim-foundation = { path = "crates/sim-foundation" }

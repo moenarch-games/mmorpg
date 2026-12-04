@@ -37,6 +37,8 @@ pub(super) struct ZoneLifecycle {
     clock: Instant,
     grace: Duration,
     timeout: Duration,
+    /// The host's playtest diagnostics (#1496): a resumed zone keeps its measurements.
+    diagnostics: Option<Arc<crate::diagnostics::incident::Diagnostics>>,
 }
 impl ZoneLifecycle {
     pub(super) fn new(
@@ -58,7 +60,16 @@ impl ZoneLifecycle {
             clock: Instant::now(),
             grace: policy.effective_grace(proposed_grace),
             timeout,
+            diagnostics: None,
         }
+    }
+
+    pub(super) fn with_diagnostics(
+        mut self,
+        diagnostics: Option<Arc<crate::diagnostics::incident::Diagnostics>>,
+    ) -> Self {
+        self.diagnostics = diagnostics;
+        self
     }
 
     pub(super) async fn maintain(&self, host: &LiveMatchHost<ZoneGameServerAdapter>) {
@@ -182,7 +193,14 @@ impl ColdMatchResolver<ZoneGameServerAdapter> for ZoneLifecycle {
                 .with_authority(Arc::clone(permit))
                 .map_err(error)?;
                 adapter.require_durable_character_claims();
-                let runtime = MatchRuntime::restore_from_recovery(adapter, image).map_err(error)?;
+                let measurements = self.diagnostics.as_ref().map(|diagnostics| {
+                    diagnostics.instrument(permit.lease().zone_id, &mut adapter, None)
+                });
+                let mut runtime =
+                    MatchRuntime::restore_from_recovery(adapter, image).map_err(error)?;
+                if let Some(measurements) = measurements {
+                    runtime = runtime.with_measurements(measurements);
+                }
                 permit
                     .ensure_current(permit.lease().zone_id)
                     .map_err(error)?;

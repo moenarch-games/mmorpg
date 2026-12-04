@@ -109,7 +109,7 @@ fn build_identity() -> serde_json::Value {
     })
 }
 
-const OPERATOR_USAGE: &str = "mmorpg-zone-host --operator OPERATOR_DIRECTORY status | zone ZONE | character ID | audit [COUNT] | ledger | release CHARACTER ZONE EPOCH --actor NAME --reason TEXT [--operation ID] | drain --actor NAME --reason TEXT [--operation ID]";
+const OPERATOR_USAGE: &str = "mmorpg-zone-host --operator OPERATOR_DIRECTORY status | zone ZONE | character ID | audit [COUNT] | ledger | release CHARACTER ZONE EPOCH --actor NAME --reason TEXT [--operation ID] | drain --actor NAME --reason TEXT [--operation ID] | mark [LABEL]";
 
 /// The operator's commands to the durable host serving `MMORPG_OPERATOR_DIR` (#1358,
 /// ADR 0016), over its loopback operator control; run them on the host's machine.
@@ -175,6 +175,10 @@ fn operator(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
         },
         ("drain", []) => OperatorRequest::Drain {
             authorization: authorization()?,
+        },
+        ("mark", []) => OperatorRequest::Mark { label: None },
+        ("mark", [label]) => OperatorRequest::Mark {
+            label: Some((*label).to_owned()),
         },
         _ => return Err(usage().into()),
     };
@@ -576,6 +580,12 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
     let invites = read_optional_path("MMORPG_WORLD_INVITES")?;
     let durable = env::var_os("MMORPG_PERSISTENCE_MODE").is_some()
         || env::var_os("MMORPG_HANDOFF_DATABASE_URL").is_some();
+    if env::var_os("MMORPG_DIAGNOSTICS_DIR").is_some() && !durable {
+        return Err(ConfigError(
+            "MMORPG_DIAGNOSTICS_DIR needs the durable host (MMORPG_PERSISTENCE_MODE or MMORPG_HANDOFF_DATABASE_URL)".into(),
+        )
+        .into());
+    }
     if invites.is_some() && !durable {
         return Err(ConfigError(
             "MMORPG_WORLD_INVITES needs the durable host (MMORPG_PERSISTENCE_MODE or MMORPG_HANDOFF_DATABASE_URL)".into(),

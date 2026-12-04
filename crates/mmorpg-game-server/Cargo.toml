@@ -39,9 +39,11 @@ hyper = { version = "=1.13.0", default-features = false, features = ["server", "
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"], optional = true }
 http-body-util = { version = "=0.1.5", optional = true }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"], optional = true }
+# Opt-in playtest diagnostics (#1496): bounded live capture and incident bundles.
+runtime-profiler = { workspace = true, optional = true }
 
 [features]
-postgres = ["dep:postgres", "dep:mmorpg-postgres", "mmorpg-characters/postgres", "mmorpg-control-plane/postgres", "dep:object_store", "dep:zstd", "dep:futures-util", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio-rustls"]
+postgres = ["dep:postgres", "dep:mmorpg-postgres", "mmorpg-characters/postgres", "mmorpg-control-plane/postgres", "dep:object_store", "dep:zstd", "dep:futures-util", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio-rustls", "dep:runtime-profiler"]
 
 [dev-dependencies]
 # Test ID tokens (#1354): base64url JWK coordinates.

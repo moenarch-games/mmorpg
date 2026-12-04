@@ -64,6 +64,7 @@ pub(crate) struct OperatorContext {
     pub transfers: Option<Box<dyn Fn() -> serde_json::Value + Send + Sync>>,
     pub backend: BackendConfig,
     pub drain: mpsc::Sender<()>,
+    pub diagnostics: Option<Arc<crate::diagnostics::incident::Diagnostics>>,
 }
 
 fn refused(cause: impl std::fmt::Display) -> String {
@@ -109,6 +110,17 @@ impl OperatorContext {
                     .await
             }
             OperatorRequest::Drain { authorization } => self.drain(authorization).await,
+            OperatorRequest::Mark { label } => {
+                let Some(diagnostics) = &self.diagnostics else {
+                    return Err(
+                        "diagnostics are off: start the host with MMORPG_DIAGNOSTICS_DIR".into(),
+                    );
+                };
+                let label = label
+                    .map(|label| crate::diagnostics::incident::label(&label))
+                    .transpose()?;
+                Ok(diagnostics.mark(label).await)
+            }
         }
     }
 
@@ -174,6 +186,7 @@ impl OperatorContext {
             "degraded": degraded,
             "zones": zones,
             "transfers": self.transfers.as_ref().map(|report| report()),
+            "diagnostics": self.diagnostics.as_ref().map(|diagnostics| diagnostics.status()),
         })
     }
 
