@@ -273,7 +273,7 @@ fn routes(arguments: &[std::ffi::OsString], settings: &HostSettings) -> Result<(
                     .into(),
             )
         })?;
-    let mut directory = PostgresRoutes::connect(&url, Duration::from_secs(5))
+    let mut directory = PostgresRoutes::connect(url, Duration::from_secs(5))
         .map_err(|error| ConfigError(error.to_string()))?;
     let zone = |word: &str| -> Result<ZoneId, ConfigError> {
         word.parse().map(ZoneId::new).map_err(|_| usage())
