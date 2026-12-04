@@ -5,14 +5,18 @@ import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
  * The hitbox debug overlay (#1311), `?hitboxes`: the browser's local zone's own hit geometry
  * (`LocalZone.hitboxDebug`, read from what the hit tests read), drawn as lines over the world.
  *
- * - **Bodies.** Each unit's collision box: players cyan, creatures green.
+ * - **Bodies.** Each unit's hurt volumes (#1539), the head, torso and limb capsules every attack
+ *   lands on, turned to its facing and posed: players cyan, creatures green; and its collision box,
+ *   which only moves it, faint.
  * - **Strikes.** A winding basic strike's slash (#1315): the blade's swept ribbon the zone tests at
  *   its contact (a body within the slash's thickness of it is struck; the outer edge marks the
  *   thickness past the tips), aimed at the nearest unit ahead. A jumping strike's slam instead: a sector from the striker's feet out to
  *   its reach, its arc either side of the facing, from the feet to the top of its height band:
  *   yellow while it winds, red for a moment once it resolves.
- * - **Creature reach.** The front half-circle a creature's attack reaches its target's centre within (#1313):
- *   grey while it only fights, orange while an attack winds, red for a moment at its contact.
+ * - **Creature reach.** The front half-circle within which a creature begins its attack at its target's
+ *   centre (#1313), and the ball of its striking part at its attack's contact pose (#1539), which
+ *   lands if it meets a volume: grey while it only fights, orange while an attack winds, red for a
+ *   moment at its contact.
  *
  * Within [`RANGE_METRES`] of the viewer only. Drawn over everything, so a box inside a model
  * stays visible.
@@ -21,6 +25,7 @@ const RANGE_METRES = 40;
 const FLASH_MS = 350;
 const ARC_SEGMENTS = 24;
 const CIRCLE_SEGMENTS = 40;
+const RING_SEGMENTS = 12;
 const MAX_VERTICES = 60_000;
 
 const COLOURS = {
@@ -31,6 +36,7 @@ const COLOURS = {
   contact: new THREE.Color("#ff3030"),
   reach: new THREE.Color("#8a8a8a"),
   bite: new THREE.Color("#ff9a2a"),
+  collision: new THREE.Color("#3d4a52"),
 };
 
 type Flash = { key: string; until: number; draw: (lines: LineBuffer, colour: THREE.Color) => void };
@@ -97,6 +103,60 @@ function slash(lines: LineBuffer, segments: readonly (readonly number[])[], radi
   });
 }
 
+
+/** A ring of `radius` about `centre` in the plane spanned by unit vectors `u` and `v`. */
+function ring(lines: LineBuffer, centre: readonly number[], u: readonly number[], v: readonly number[], radius: number, colour: THREE.Color): void {
+  const point = (angle: number) => centre.map((value, axis) => value + (Math.cos(angle) * u[axis]! + Math.sin(angle) * v[axis]!) * radius);
+  for (let i = 0; i < RING_SEGMENTS; i += 1) {
+    lines.segment(point((Math.PI * 2 * i) / RING_SEGMENTS), point((Math.PI * 2 * (i + 1)) / RING_SEGMENTS), colour);
+  }
+}
+
+/** Two unit vectors perpendicular to `axis` and each other. */
+function across(axis: readonly number[]): [number[], number[]] {
+  const length = Math.hypot(...axis);
+  if (length < 1e-6) return [[1, 0, 0], [0, 0, 1]];
+  const w = axis.map((value) => value / length);
+  const helper = Math.abs(w[1]!) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const cross = (a: readonly number[], b: readonly number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+  const u = cross(w, helper);
+  const ul = Math.hypot(...u);
+  const un = u.map((value) => value / ul);
+  return [un, cross(w, un)];
+}
+
+/** A ball: three rings about its centre. */
+function ball(lines: LineBuffer, centre: readonly number[], radius: number, colour: THREE.Color): void {
+  ring(lines, centre, [1, 0, 0], [0, 0, 1], radius, colour);
+  ring(lines, centre, [1, 0, 0], [0, 1, 0], radius, colour);
+  ring(lines, centre, [0, 1, 0], [0, 0, 1], radius, colour);
+}
+
+/**
+ * A hurt volume (#1539): a capsule between `a` and `b` of `radius`, drawn as a ring at each end
+ * and its middle with four lines along it; a ball where its ends meet.
+ */
+function capsule(lines: LineBuffer, a: readonly number[], b: readonly number[], radius: number, colour: THREE.Color): void {
+  const axis = b.map((value, index) => value - a[index]!);
+  if (Math.hypot(...axis) < 1e-3) {
+    ball(lines, a, radius, colour);
+    return;
+  }
+  const [u, v] = across(axis);
+  const middle = a.map((value, index) => (value + b[index]!) / 2);
+  for (const centre of [a, middle, b]) ring(lines, centre, u, v, radius, colour);
+  for (const [s, t] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
+    const offset = u.map((value, index) => (value * s + v[index]! * t) * radius);
+    lines.segment(a.map((value, index) => value + offset[index]!), b.map((value, index) => value + offset[index]!), colour);
+  }
+  // The caps' outlines along the axis.
+  const w = axis.map((value) => value / Math.hypot(...axis));
+  for (const [end, sign] of [[a, -1], [b, 1]] as const) {
+    lines.segment(end.map((value, index) => value + u[index]! * radius), end.map((value, index) => value + w[index]! * sign * radius), colour);
+    lines.segment(end.map((value, index) => value - u[index]! * radius), end.map((value, index) => value + w[index]! * sign * radius), colour);
+  }
+}
+
 function circle(lines: LineBuffer, centre: readonly number[], radius: number, colour: THREE.Color): void {
   for (let i = 0; i < CIRCLE_SEGMENTS; i += 1) {
     const a = (Math.PI * 2 * i) / CIRCLE_SEGMENTS;
@@ -142,7 +202,10 @@ export class HitboxOverlay {
     const near = (point: readonly number[]) => Math.hypot(point[0]! - viewer[0]!, point[2]! - viewer[2]!) <= RANGE_METRES;
     for (const body of view.bodies) {
       if (!near(body.centre)) continue;
-      box(lines, body.centre, body.half, body.kind === "player" ? COLOURS.player : body.kind === "creature" ? COLOURS.creature : COLOURS.other);
+      // The movement box only moves the unit: faint. Its head, torso and limbs take the hits (#1539).
+      box(lines, body.centre, body.half, COLOURS.collision);
+      const colour = body.kind === "player" ? COLOURS.player : body.kind === "creature" ? COLOURS.creature : COLOURS.other;
+      for (const volume of body.volumes) capsule(lines, volume.ends[0], volume.ends[1], volume.radius, colour);
     }
     const current = new Map<string, Flash>();
     for (const strike of view.strikes) {
@@ -173,8 +236,11 @@ export class HitboxOverlay {
     }
     for (const bite of view.bites) {
       if (!near(bite.centre)) continue;
-      const draw = (into: LineBuffer, colour: THREE.Color) =>
+      const draw = (into: LineBuffer, colour: THREE.Color) => {
         sector(into, bite.centre, bite.centre[1]!, bite.facing, bite.reach, bite.halfArc, colour);
+        // The striking part's ball at its contact pose (#1539): it lands where it meets a volume.
+        if (bite.blowCentre) ball(into, bite.blowCentre, bite.blowRadius, colour);
+      };
       draw(lines, bite.contactTicks === null ? COLOURS.reach : COLOURS.bite);
       if (bite.contactTicks !== null) {
         current.set(`bite-${bite.creature}`, { key: `bite-${bite.creature}`, until: 0, draw });

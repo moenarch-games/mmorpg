@@ -414,6 +414,19 @@ export class ReviewScene {
 
   private shapeObject(shape: Shape, feet: readonly number[], facing: number, colour: THREE.Color): THREE.Object3D {
     const u = this.units();
+    if (shape.shape === "capsules") {
+      // The head, torso and limb capsules the zone tests every attack against (#1539).
+      const group = new THREE.Group();
+      for (const volume of shape.volumes) {
+        const [a, b] = volume.endsUnits.map((end) => new THREE.Vector3(...toReviewFrame(u, end, feet, facing)));
+        const axis = new THREE.Vector3().subVectors(b, a);
+        const object = capsule(volume.radiusUnits / u, axis.length() / 2, colour);
+        object.position.copy(a).add(b).multiplyScalar(0.5);
+        if (axis.lengthSq() > 1e-12) { object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()); }
+        group.add(object);
+      }
+      return group;
+    }
     const centre = toReviewFrame(u, shape.centreUnits, feet, facing);
     const object = shape.shape === "capsule"
       ? capsule(shape.radiusUnits / u, shape.halfSegmentUnits / u, colour)
@@ -676,7 +689,7 @@ export class ReviewScene {
         const s = sample.simulation;
         const hurt = shapeBox(u, s.hurtVolume, s.feetUnits, s.facingRadians);
         const body = shapeBox(u, s.movementCollider, s.feetUnits, s.facingRadians);
-        findings.push(compareByDesign("combat", label, "posed LOD0 mesh ↔ hurt box", mesh, hurt, "the zone hits a body box, not the mesh (no per-bone volumes)"));
+        findings.push(compareByDesign("combat", label, "posed LOD0 mesh ↔ hurt volumes", mesh, hurt, "the zone hits head, torso and limb capsules measured from the clips, a little inside the mesh"));
         const proxies = union(proxyBoxes(level0));
         if (proxies) { findings.push(compareByDesign("game-collision", label, "candidate proxies ↔ movement capsule", proxies, body, "the zone moves one capsule; limb proxies are the candidate's")); }
         for (const other of pane.levels.slice(1)) {
@@ -806,6 +819,17 @@ function worldBox(object: THREE.Object3D, precise = false): Box {
 }
 
 function shapeBox(u: number, shape: Shape, feet: readonly number[], facing: number): Box {
+  if (shape.shape === "capsules") {
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (const volume of shape.volumes) {
+      const r = volume.radiusUnits / u;
+      for (const end of volume.endsUnits) {
+        const p = toReviewFrame(u, end, feet, facing);
+        for (let i = 0; i < 3; i += 1) { min[i] = Math.min(min[i]!, p[i]! - r); max[i] = Math.max(max[i]!, p[i]! + r); }
+      }
+    }
+    return { min: min as Box["min"], max: max as Box["max"] };
+  }
   const c = toReviewFrame(u, shape.centreUnits, feet, facing);
   const h: [number, number, number] = shape.shape === "capsule"
     ? [shape.radiusUnits / u, (shape.halfSegmentUnits + shape.radiusUnits) / u, shape.radiusUnits / u]

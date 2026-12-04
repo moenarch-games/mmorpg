@@ -30,6 +30,7 @@ use mmorpg_client_model::camera::{
 };
 use mmorpg_core::ability::ids;
 use mmorpg_core::greyhaven_vale::settlement_props;
+use mmorpg_core::hurt::{self, BodyPlan, HurtPose};
 use mmorpg_core::{
     Aura, ClassChoice, EntityRef, EphemeralCharacterBuild, EquipmentSlot, FamilyMelee, GreatWeapon,
     PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex, SpawnGrid, StaticCollider, StaticMesh,
@@ -49,7 +50,7 @@ use sha2::{Digest, Sha256};
 pub const FORMAT: &str = "mmorpg-gameplay-geometry";
 /// Bumped only when a reader must change: a field's meaning, unit or frame (ADR 0006's merge-safe
 /// identities cover the game's own revisions, not this file's schema).
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 /// The review subject's player id on the stage.
 const SUBJECT: u32 = 1;
 /// The player who casts the walk's snare on the subject.
@@ -354,9 +355,17 @@ impl Run {
                     "radiusUnits": r6(f64::from(radius)),
                 },
                 "hurtVolume": {
-                    "shape": "aabb",
-                    "centreUnits": body.centre,
-                    "halfExtentsUnits": body.half,
+                    "shape": "capsules",
+                    "bodyPlan": BodyPlan::Humanoid.name(),
+                    "volumes": body
+                        .volumes
+                        .iter()
+                        .map(|volume| json!({
+                            "part": volume.part.name(),
+                            "endsUnits": volume.ends,
+                            "radiusUnits": volume.radius,
+                        }))
+                        .collect::<Vec<_>>(),
                 },
                 "strike": live_strike.or_else(|| strike.cloned()),
             },
@@ -816,11 +825,6 @@ pub fn export(options: &Options) -> Result<Value, String> {
 
     missing.extend([
         json!({
-            "layer": "simulation",
-            "what": "per-bone or per-limb hit and hurt volumes",
-            "why": "the zone has none: a unit is hit where a strike's slash passes within its radius of the unit's axis-aligned body box (hurtVolume), whatever its pose; the box does not turn with the facing",
-        }),
-        json!({
             "layer": "presentation",
             "what": "posed joint and socket world transforms",
             "why": "the export names each region's clip, time, weight and mask as the shared presenter plays them; joint poses are the bundle's clips evaluated at those times on its skeleton, which this exporter does not skin",
@@ -897,11 +901,15 @@ pub fn export(options: &Options) -> Result<Value, String> {
                         "source": "sim-foundation physics::capsule_dimensions(PLAYER_HALF_EXTENTS_UNITS), the Physics Engine character body",
                     },
                     "hurtVolume": {
-                        "shape": "aabb",
-                        "halfExtentsUnits": PLAYER_HALF_EXTENTS_UNITS,
-                        "source": "sim-movement PLAYER_HALF_EXTENTS_UNITS: the body box strikes and creature reaches test (mmorpg-core hitbox_debug)",
+                        "shape": "capsules",
+                        "bodyPlan": BodyPlan::Humanoid.name(),
+                        "parts": hurt::hurt_volumes(BodyPlan::Humanoid, HurtPose::Stand)
+                            .iter()
+                            .map(|volume| volume.part.name())
+                            .collect::<Vec<_>>(),
+                        "source": "sim-combat hurt::hurt_volumes: the head, torso and two capsules a limb measured from the humanoid rig's clips per pose, placed by mmorpg-core's hurt_volume from the zone's pose and facing; every attack tests them (hitbox_debug, #1539)",
                     },
-                    "perBoneHitboxes": false,
+                    "perBoneHitboxes": true,
                     "strikeRules": strike_rules(family, WeaponLook::of_item(main_hand)),
                     "strikeSemantics": "a basic strike covers a body its slash (segments every 1/120 s around the contact, aimed and turned to the facing) passes within radiusUnits of; reach, halfWidth and band are the sector a jumping strike slams and the clients' reach readout",
                 },
@@ -1123,7 +1131,7 @@ mod tests {
         assert_eq!(export["frame"]["unitsPerMetre"], UNITS_PER_METRE);
         assert_eq!(export["frame"]["tickHz"], TICK_HZ);
 
-        // The movement capsule and the hurt box are the physics body's and the hit tests'.
+        // The movement capsule is the physics body's; the hurt volumes the hit tests' (#1539).
         let subject = &export["subjects"][0];
         let (half_segment, radius) = physics::capsule_dimensions(physics::Vec3i::new(
             PLAYER_HALF_EXTENTS_UNITS[0],
@@ -1133,11 +1141,14 @@ mod tests {
         let collider = &subject["simulation"]["movementCollider"];
         assert_eq!(collider["halfSegmentUnits"], f64::from(half_segment));
         assert_eq!(collider["radiusUnits"], f64::from(radius));
-        assert_eq!(
-            subject["simulation"]["hurtVolume"]["halfExtentsUnits"],
-            json!(PLAYER_HALF_EXTENTS_UNITS)
-        );
-        assert_eq!(subject["simulation"]["perBoneHitboxes"], false);
+        assert_eq!(subject["simulation"]["hurtVolume"]["shape"], "capsules");
+        assert_eq!(subject["simulation"]["perBoneHitboxes"], true);
+        for sample in samples(&export, "idle") {
+            let volumes = sample["simulation"]["hurtVolume"]["volumes"]
+                .as_array()
+                .expect("the sample's volumes");
+            assert_eq!(volumes.len(), 10, "head, torso and two parts a limb");
+        }
 
         // Idle stands, walk is the snared run under the clients' walk threshold, run is the
         // zone's run speed.
