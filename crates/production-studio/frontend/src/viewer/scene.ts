@@ -15,7 +15,7 @@ import { ReviewKtx2Loader, transcoderPath, type TextureReport } from "./textures
 import {
   advance, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, gameSequence, LAYERS,
   presentationScale, sampleAt, toReviewFrame, unplace, union,
-  type Box, type CameraView, type CandidateManifest, type Finding, type GeometryExport, type LayerId, type Measured, type Overlays,
+  type Box, type CameraView, type CandidateManifest, type Finding, type GeometryExport, type LayerCounts, type LayerId, type Measured, type Overlays,
   type Proxy, type Sample, type Shape, type Subject, type TimelineState, type View,
 } from "./review";
 
@@ -29,11 +29,15 @@ type Level = {
   meshes: THREE.Mesh[];
   layers: Record<"wireframe" | "rig" | "sockets" | "candidate-collision" | "game-sockets", THREE.Object3D[]>;
   measured: Measured;
+  /** Candidate sockets drawn: `socket.*` nodes, or else the joints `rig.sockets` declares. */
+  socketNodes: number;
+  socketJoints: number;
   /** Each node's transform as the file stores it: the pose with no clip playing. */
   rest: { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }[];
 };
 
-type PaneInput = { candidate: CandidateManifest; levels: { level: number; bytes: ArrayBuffer }[]; label: string };
+/** `clips`: verified clip-library GLBs whose clips every level plays by joint name, unless it has its own of that name. */
+type PaneInput = { candidate: CandidateManifest; levels: { level: number; bytes: ArrayBuffer }[]; label: string; clips?: ArrayBuffer[] };
 
 class Pane {
   readonly scene = new THREE.Scene();
@@ -260,12 +264,14 @@ export class ReviewScene {
     pane.model.scale.setScalar(frame.metresPerUnit);
     pane.model.rotation.set(frame.zUp ? -Math.PI / 2 : 0, 0, 0);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(this.ktx2);
+    const libraries: THREE.AnimationClip[] = [];
+    for (const bytes of input.clips ?? []) { libraries.push(...(await loader.parseAsync(bytes, "")).animations); }
     for (const { level, bytes } of input.levels) {
       const gltf = await loader.parseAsync(bytes, "");
       const root = gltf.scene;
       root.name = `lod${level}`;
       const mixer = new THREE.AnimationMixer(root);
-      const clips = new Map(gltf.animations.map((clip) => [clip.name, clip]));
+      const clips = new Map([...libraries, ...gltf.animations].map((clip) => [clip.name, clip]));
       const meshes: THREE.Mesh[] = [];
       root.traverse((object) => { if ((object as THREE.Mesh).isMesh) { meshes.push(object as THREE.Mesh); } });
       pane.model.add(root);
@@ -289,6 +295,8 @@ export class ReviewScene {
         meshes,
         layers: { wireframe: [], rig: [], sockets: [], "candidate-collision": [], "game-sockets": [] },
         measured: { level, triangles, vertices, materials: [...materials].sort(), bones: bones.size },
+        socketNodes: 0,
+        socketJoints: 0,
         rest: captureRest(root),
       });
     }
@@ -354,8 +362,23 @@ export class ReviewScene {
         object.add(dot);
         cancelScale(dot, object, pane.model);
         level.layers.sockets.push(dot);
+        level.socketNodes++;
       }
     });
+    // A candidate whose sockets live on its rig (asset-tooling's dressed Ranger, #1536) declares the joints they attach
+    // to (`rig.sockets`) and carries no socket nodes: mark those joints, so its declared sockets are seen where they are.
+    if (level.socketNodes === 0) {
+      for (const name of pane.candidate?.rig?.sockets ?? []) {
+        const joint = byName(level.root, name);
+        if (!joint) { continue; }
+        const dot = marker(COLOUR.sockets, 0.025);
+        dot.name = `candidate-socket-joint:${name}`;
+        joint.add(dot);
+        cancelScale(dot, joint, pane.model);
+        level.layers.sockets.push(dot);
+        level.socketJoints++;
+      }
+    }
     for (const proxy of pane.candidate?.collision?.proxies ?? []) {
       const object = proxyObject(proxy, COLOUR["candidate-collision"]);
       if (!object) { continue; }
@@ -484,11 +507,18 @@ export class ReviewScene {
   }
 
   private syncSample() {
-    if (this.view.timeline.mode !== "game" || !this.subject) { return; }
-    const sequence = gameSequence(this.subject, this.view.timeline.state ?? "");
-    const at = sampleAt(sequence, this.view.timeline.time);
-    if (at && at.sample.id !== this.sample?.id) {
-      this.sample = at.sample;
+    if (!this.subject) { return; }
+    let next: Sample | null;
+    if (this.view.timeline.mode === "game") {
+      next = sampleAt(gameSequence(this.subject, this.view.timeline.state ?? ""), this.view.timeline.time)?.sample ?? null;
+    } else {
+      // A candidate clip: the game's shapes at the first sample whose presenter plays that clip, else at rest (the first
+      // sample), never a stale sample of another state (#1536).
+      const samples = this.subject.samples ?? [];
+      next = samples.find((sample) => this.view.timeline.clip && sample.presentation?.lower.clip === this.view.timeline.clip) ?? samples[0] ?? null;
+    }
+    if (next && next.id !== this.sample?.id) {
+      this.sample = next;
       this.rebuildGame();
     }
   }
@@ -688,6 +718,24 @@ export class ReviewScene {
   }
 
   measured(index: number): Measured[] { return this.panes[index].levels.map((level) => level.measured); }
+
+  /** What each layer of the candidate pane has to draw (its drawn level and the game groups), for the layer states. */
+  layerCounts(): LayerCounts {
+    const pane = this.panes[1];
+    const level = pane.current();
+    const counts: LayerCounts = {
+      mesh: level?.meshes.length ?? 0,
+      wireframe: level?.layers.wireframe.length ?? 0,
+      rig: level?.layers.rig.length ?? 0,
+      sockets: level?.layers.sockets.length ?? 0,
+      "candidate-collision": level?.layers["candidate-collision"].length ?? 0,
+      "game-sockets": level?.layers["game-sockets"].length ?? 0,
+      socketNodes: level?.socketNodes ?? 0,
+      socketJoints: level?.socketJoints ?? 0,
+    };
+    for (const group of pane.game.children) { counts[group.name as LayerId] = group.children.length; }
+    return counts;
+  }
 
   clipNames(): string[] { return [...(this.panes[1].levels[0]?.clips.keys() ?? [])].sort(); }
 

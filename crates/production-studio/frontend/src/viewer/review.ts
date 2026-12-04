@@ -16,6 +16,8 @@ export type CandidateManifest = {
   artifacts: { path: string; role: string; mediaType: string; sha256: string; byteLength: number }[];
   lods: { level: number; path: string; switchDistanceM: number | null; triangles: number; vertices: number; materials: string[] }[];
   rig?: { animations: string[]; joints: number; skins: number; sockets: string[] } | null;
+  /** The inputs it was built from, by role and digest: a clip-less figure names its `clip-library` files (#1436). */
+  sources?: { role: string; sha256: string; mediaType?: string }[];
   frames?: { coordinateSystem: string; unit: string; origins?: string[] } | null;
   collision?: { declaration: string; proxies?: Proxy[]; reason?: string } | null;
   review?: { instructions?: string[]; poses?: { clip: string; timeSeconds: number }[]; views?: { distanceM: number; lod: number }[] } | null;
@@ -109,8 +111,13 @@ export function parseGeometryExport(text: string): { export: GeometryExport | nu
 }
 
 /** The export subject a candidate is reviewed against: a prop by asset key, a figure by its bundle. */
-export function matchSubject(candidate: CandidateManifest, exported: GeometryExport | null): Subject | null {
+/**
+ * The export's subject a candidate is reviewed against: the one the revision's review configuration names (`subject`,
+ * a composite figure such as the dressed Ranger, #1436), else the one drawn as the candidate's asset or bundle.
+ */
+export function matchSubject(candidate: CandidateManifest, exported: GeometryExport | null, named?: string | null): Subject | null {
   if (!exported) { return null; }
+  if (named) { return exported.subjects.find((subject) => subject.id === named) ?? null; }
   return exported.subjects.find((subject) =>
     subject.asset === candidate.logicalAssetId || subject.presentation?.bundle?.bundle === candidate.logicalAssetId) ?? null;
 }
@@ -307,6 +314,127 @@ export function defaultOverlays(): Overlays {
 
 export function toggle(overlays: Overlays, layer: LayerId): Overlays {
   return { ...overlays, [layer]: !overlays[layer] };
+}
+
+/**
+ * Whether a layer has anything to draw for this revision, and why not (#1536): a reviewer sees an absent, inapplicable or
+ * invalid layer named with its reason instead of an empty overlay that is checked.
+ */
+export type LayerStatus = "shown" | "absent" | "not-applicable" | "invalid";
+export type LayerState = { id: LayerId; status: LayerStatus; reason: string };
+
+/** What the candidate pane draws now: objects per layer, and where its sockets come from. */
+export type LayerCounts = Partial<Record<LayerId, number>> & { socketNodes?: number; socketJoints?: number; bundleSockets?: number };
+
+export function layerStates(input: {
+  candidate: CandidateManifest;
+  exported: GeometryExport | null;
+  exportProblem: string | null;
+  subject: Subject | null;
+  namedSubject: string | null;
+  counts: LayerCounts;
+}): LayerState[] {
+  const { candidate, exported, subject, namedSubject, counts } = input;
+  const n = (id: LayerId) => counts[id] ?? 0;
+  const declaredSockets = candidate.rig?.sockets ?? [];
+  // Why the game layers have nothing to draw when no subject is bound.
+  const noSubject: LayerState["status"] = exported && namedSubject ? "invalid" : "absent";
+  const noSubjectReason = !exported
+    ? input.exportProblem ?? "this revision names no game geometry export"
+    : namedSubject
+      ? `review_config.subject ${namedSubject} is not among the export's subjects (${exported.subjects.map((s) => s.id).join(", ")})`
+      : `the export has no subject drawn as ${candidate.logicalAssetId} (it has ${exported.subjects.map((s) => s.id).join(", ")}); name one in review_config.subject`;
+  const state = (id: LayerId, status: LayerStatus, reason: string): LayerState => ({ id, status, reason });
+
+  const out: LayerState[] = [];
+  out.push(n("mesh") > 0 ? state("mesh", "shown", `${n("mesh")} meshes of the drawn level`) : state("mesh", "invalid", "no level of the candidate could be loaded"));
+  out.push(n("wireframe") > 0 ? state("wireframe", "shown", "the drawn level's triangles") : state("wireframe", "invalid", "no level of the candidate could be loaded"));
+  out.push(n("rig") > 0 ? state("rig", "shown", "the skinned meshes' skeleton") : state("rig", "absent", "the candidate has no skinned mesh"));
+
+  if ((counts.socketNodes ?? 0) > 0) {
+    out.push(state("sockets", "shown", `${counts.socketNodes} socket.* nodes of the candidate`));
+  } else if ((counts.socketJoints ?? 0) > 0) {
+    out.push(state("sockets", "shown", `the candidate's ${counts.socketJoints} declared socket joints (rig.sockets): its levels carry no socket.* nodes, so the offsets on them are the game's (Game sockets)`));
+  } else if (declaredSockets.length > 0) {
+    out.push(state("sockets", "invalid", `the candidate declares sockets on ${declaredSockets.join(", ")}, none of which is a node of its levels`));
+  } else {
+    out.push(state("sockets", "absent", "the candidate declares no sockets"));
+  }
+
+  const collision = candidate.collision;
+  if (n("candidate-collision") > 0) {
+    out.push(state("candidate-collision", "shown", `${n("candidate-collision")} declared proxies`));
+  } else if (!collision || collision.declaration === "none" || !(collision.proxies?.length)) {
+    out.push(state("candidate-collision", "absent", `the candidate declares no collision proxies${collision?.reason ? `: ${collision.reason}` : ""}`));
+  } else {
+    out.push(state("candidate-collision", "invalid", `${collision.proxies.length} proxies are declared but none could be drawn (an unsupported shape or a target node the levels lack)`));
+  }
+
+  if (!subject) {
+    for (const id of ["game-sockets", "game-proxy", "game-collision", "combat"] as const) { out.push(state(id, noSubject, noSubjectReason)); }
+    return out;
+  }
+  const bundle = subject.presentation?.bundle?.sockets ?? [];
+  if (subject.kind === "prop") {
+    out.push(state("game-sockets", "not-applicable", "the export names presentation sockets for figures, not props"));
+  } else if (n("game-sockets") > 0) {
+    out.push(state("game-sockets", "shown", `${n("game-sockets")} of the bundle's ${bundle.length} sockets, placed on the candidate's joint of that name`));
+  } else if (bundle.length === 0) {
+    out.push(state("game-sockets", "absent", `the export's subject ${subject.id} has no bundle sockets`));
+  } else {
+    out.push(state("game-sockets", "invalid", `none of the bundle sockets' joints (${[...new Set(bundle.map((s) => s.joint))].join(", ")}) is a node of the candidate's levels`));
+  }
+
+  if (subject.kind === "prop") {
+    out.push(n("game-proxy") > 0 ? state("game-proxy", "shown", "the prop's authored collision parts, asset frame") : state("game-proxy", "absent", "the export has no authored proxy for this prop"));
+    out.push(n("game-collision") > 0 ? state("game-collision", "shown", "the prop's simulated mesh, moved back to its asset frame") : state("game-collision", "absent", "the export has no simulated mesh for this prop"));
+    out.push(state("combat", "not-applicable", "a prop has no hurt box or strike"));
+    return out;
+  }
+  out.push(state("game-proxy", "not-applicable", "the game authors collision proxies for props only; a figure's game shapes are its movement capsule (Game collision) and hurt box (Combat volumes)"));
+  const samples = subject.samples ?? [];
+  if (samples.length === 0) {
+    out.push(state("game-collision", "absent", `the export has no samples of ${subject.id}`));
+    out.push(state("combat", "absent", `the export has no samples of ${subject.id}`));
+    return out;
+  }
+  out.push(state("game-collision", "shown", "the movement capsule at the current game sample (with a candidate clip: the sample that plays it, else at rest)"));
+  const striking = samples.filter((sample) => sample.simulation.strike).map((sample) => sample.tick);
+  const contact = exported?.checks?.contactTick;
+  out.push(state("combat", "shown", striking.length
+    ? `the hurt box at every sample; the strike sector and traced slash only while a strike is pending (ticks ${Math.min(...striking)}–${Math.max(...striking)}), magenta at contact${contact !== undefined ? ` (tick ${contact})` : ""}`
+    : "the hurt box at every sample; no sample has a pending strike"));
+  return out;
+}
+
+/** The subject the revision's review configuration names, if any (`review_config.subject`). */
+export function namedSubject(reviewConfig: Record<string, unknown> | null | undefined): string | null {
+  return typeof reviewConfig?.subject === "string" ? reviewConfig.subject : null;
+}
+
+/**
+ * The clip libraries a revision plays (#1436): those the candidate names among its sources (role `clip-library`, by
+ * digest) and those its review configuration adds by artifact name (`clip_libraries`), once each. A library the revision
+ * did not submit is listed without a reference.
+ */
+export function clipLibraries(
+  candidate: CandidateManifest,
+  artifacts: { name: string; sha256: string }[],
+  reviewConfig: Record<string, unknown> | null | undefined,
+): { source: string; name: string | null; sha256: string | null }[] {
+  const named = reviewConfig?.clip_libraries;
+  const wanted = [
+    ...(candidate.sources ?? []).filter((each) => each.role === "clip-library").map((source) => ({ source: source.sha256, ref: artifacts.find((a) => a.sha256 === source.sha256) })),
+    ...(Array.isArray(named) ? named : []).map((name) => ({ source: String(name), ref: artifacts.find((a) => a.name === String(name)) })),
+  ];
+  const seen = new Set<string>();
+  const out: { source: string; name: string | null; sha256: string | null }[] = [];
+  for (const { source, ref } of wanted) {
+    if (ref && seen.has(ref.sha256)) { continue; }
+    if (ref) { seen.add(ref.sha256); }
+    out.push({ source, name: ref?.name ?? null, sha256: ref?.sha256 ?? null });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------

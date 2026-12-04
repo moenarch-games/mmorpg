@@ -7,16 +7,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type Anchor, type ArtifactRef, type Revision } from "../api";
 import {
-  anchorFor, candidateFrame, defaultOverlays, FRAME_SECONDS, gameFrameSteps, gameSequence, LAYERS, lodDistances, matchSubject,
+  anchorFor, candidateFrame, clipLibraries, defaultOverlays, FRAME_SECONDS, gameFrameSteps, gameSequence, LAYERS, layerStates, lodDistances, matchSubject, namedSubject,
   parseGeometryExport, scrub, sequenceDuration, step, timeline, toggle, validateCounts,
-  type CameraView, type CandidateManifest, type Finding, type FrameStep, type GeometryExport, type Subject, type Validation,
+  type CameraView, type CandidateManifest, type Finding, type FrameStep, type GeometryExport, type LayerState, type Subject, type Validation,
   type View, type ViewRequest,
 } from "./review";
 import { ReviewScene, type SceneSnapshot } from "./scene";
 import { textureNote } from "./textures";
 
 declare global {
-  interface Window { __productionReview?: { snapshot: () => SceneSnapshot; findings: () => Finding[]; ready: boolean } }
+  interface Window { __productionReview?: { snapshot: () => SceneSnapshot; findings: () => Finding[]; layers: () => LayerState[]; ready: boolean } }
 }
 
 /** A revision the 3D review has nothing to draw for: said plainly, not raised as an error. */
@@ -29,9 +29,13 @@ type Loaded = {
   exported: GeometryExport | null;
   exportProblem: string | null;
   subject: Subject | null;
+  /** The subject `review_config.subject` names, bound or not. */
+  namedSubject: string | null;
   integrity: Integrity[];
   levels: { level: number; bytes: ArrayBuffer }[];
   previousLevels: { level: number; bytes: ArrayBuffer }[];
+  /** The verified clip libraries a clip-less candidate names (#1436); both panes play them. */
+  clips: ArrayBuffer[];
 };
 
 async function sha256(bytes: ArrayBuffer): Promise<string> {
@@ -72,12 +76,25 @@ async function loadRevision(token: string, project: string, revision: Revision, 
     const level = await verified(token, project, ref, integrity, declared);
     if (level.ok) { levels.push({ level: lod.level, bytes: level.bytes }); }
   }
-  return { candidate, levels };
+  // A figure without clips of its own (asset-tooling#896's Ranger) names the clip libraries it was built for among its
+  // sources; the revision submits them by the same digest, and every level plays them by joint name (#1436). The
+  // review configuration may add the game's own (`clip_libraries`, artifact names), such as the clip a game sample plays.
+  const clips: ArrayBuffer[] = [];
+  for (const library of clipLibraries(candidate, manifest.artifacts, manifest.review_config)) {
+    const ref = manifest.artifacts.find((artifact) => artifact.sha256 === library.sha256);
+    if (!ref) {
+      integrity.push({ name: `clip library ${library.source.slice(0, 40)}`, expected: library.source, actual: null, ok: false, note: "a clip library the candidate names; the revision did not submit it, so its clips are not played" });
+      continue;
+    }
+    const verifiedLibrary = await verified(token, project, ref, integrity);
+    if (verifiedLibrary.ok) { clips.push(verifiedLibrary.bytes); }
+  }
+  return { candidate, levels, clips };
 }
 
 async function loadAll(token: string, project: string, revision: Revision, previous: Revision | null): Promise<Loaded> {
   const integrity: Integrity[] = [];
-  const { candidate, levels } = await loadRevision(token, project, revision, integrity);
+  const { candidate, levels, clips } = await loadRevision(token, project, revision, integrity);
   let exported: GeometryExport | null = null;
   let exportProblem: string | null = "this revision names no game geometry export";
   const ref = revision.manifest.geometry_export;
@@ -100,8 +117,22 @@ async function loadAll(token: string, project: string, revision: Revision, previ
       previousLevels = earlier.levels;
     } catch { /* an earlier revision the review cannot draw: compare with the source level only */ }
   }
-  return { candidate, previous: previousCandidate, exported, exportProblem, subject: matchSubject(candidate, exported), integrity, levels, previousLevels };
+  return { candidate, previous: previousCandidate, exported, exportProblem, subject: matchSubject(candidate, exported, namedSubject(revision.manifest.review_config)), namedSubject: namedSubject(revision.manifest.review_config), integrity, levels, previousLevels, clips };
 }
+
+/** Each overlay's state for this revision: drawn, or absent, inapplicable or invalid with its reason (#1536). */
+function layersOf(review: ReviewScene, loaded: Loaded): LayerState[] {
+  return layerStates({
+    candidate: loaded.candidate,
+    exported: loaded.exported,
+    exportProblem: loaded.exportProblem,
+    subject: loaded.subject,
+    namedSubject: loaded.namedSubject,
+    counts: review.layerCounts(),
+  });
+}
+
+const LAYER_STATUS: Record<LayerState["status"], string> = { shown: "", absent: "absent", "not-applicable": "not applicable", invalid: "invalid" };
 
 const STATUS_LABEL: Record<Finding["status"], string> = {
   match: "match",
@@ -155,11 +186,11 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
     review.setGame(loaded.exported, loaded.subject);
     const usePrevious = reference === "previous" && loaded.previous && loaded.previousLevels.length > 0;
     const left = usePrevious
-      ? { candidate: loaded.previous!, levels: loaded.previousLevels, label: `Revision ${previous!.number}` }
-      : { candidate: loaded.candidate, levels: loaded.levels.filter((level) => level.level === Math.min(...loaded.levels.map((l) => l.level))), label: "Source (LOD0)" };
+      ? { candidate: loaded.previous!, levels: loaded.previousLevels, label: `Revision ${previous!.number}`, clips: loaded.clips }
+      : { candidate: loaded.candidate, levels: loaded.levels.filter((level) => level.level === Math.min(...loaded.levels.map((l) => l.level))), label: "Source (LOD0)", clips: loaded.clips };
     (async () => {
       try {
-        await review.load(1, { candidate: loaded.candidate, levels: loaded.levels, label: `Candidate r${revision.number}` });
+        await review.load(1, { candidate: loaded.candidate, levels: loaded.levels, label: `Candidate r${revision.number}`, clips: loaded.clips });
         await review.load(0, left);
       } catch (error) {
         if (alive) { setProblem({ message: `The models could not be read: ${(error as Error).message}`, unsupported: false }); }
@@ -181,7 +212,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
       review.update();
       setView(review.view);
       setSnapshot(review.snapshot());
-      window.__productionReview = { snapshot: () => review.snapshot(), findings: () => review.compare(), ready: true };
+      window.__productionReview = { snapshot: () => review.snapshot(), findings: () => review.compare(), layers: () => layersOf(review, loaded), ready: true };
     })();
     const unsubscribe = review.subscribe(() => { setView(review.view); setSnapshot(review.snapshot()); });
     return () => {
@@ -241,6 +272,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
   const attack = gameSequence(loaded.subject, "attack");
   const steps: FrameStep[] = [...candidateFrame(candidate).steps, ...(loaded.exported ? gameFrameSteps(loaded.exported, loaded.subject) : [])];
   const measured = scene.current?.measured(1) ?? [];
+  const layers = scene.current && snapshot ? layersOf(scene.current, loaded) : [];
   const validations: Validation[] = [
     ...loaded.integrity.map((row) => ({ ok: row.ok, what: `bytes of ${row.name}`, detail: `${row.note} (${(row.actual ?? "missing").slice(0, 12)})` })),
     ...validateCounts(candidate, measured),
@@ -353,13 +385,21 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
 
         <fieldset className="overlays">
           <legend>Overlays</legend>
-          {LAYERS.map((layer) => (
-            <label key={layer.id} className="inline">
-              <input type="checkbox" checked={view.overlays[layer.id]} onChange={() => apply({ ...view, overlays: toggle(view.overlays, layer.id) })} data-layer={layer.id} />
-              <span className="swatch" data-colour={layer.colour} ref={(el) => { if (el) { el.style.background = layer.colour; } }} aria-hidden="true" />
-              {layer.label}
-            </label>
-          ))}
+          {LAYERS.map((layer) => {
+            const state = layers.find((each) => each.id === layer.id);
+            const shown = !state || state.status === "shown";
+            return (
+              <div key={layer.id} className={`layer ${state?.status ?? "shown"}`} data-layer-state={state?.status ?? "shown"} data-layer-id={layer.id}>
+                <label className="inline" title={state?.reason}>
+                  <input type="checkbox" checked={shown && view.overlays[layer.id]} disabled={!shown} onChange={() => apply({ ...view, overlays: toggle(view.overlays, layer.id) })} data-layer={layer.id} />
+                  <span className="swatch" data-colour={layer.colour} ref={(el) => { if (el) { el.style.background = layer.colour; } }} aria-hidden="true" />
+                  {layer.label}
+                  {!shown && state && <span className="layer-status"> — {LAYER_STATUS[state.status]}</span>}
+                </label>
+                {state && (!shown || layer.side === "game" || layer.id === "sockets") && <span className="small layer-reason">{state.reason}</span>}
+              </div>
+            );
+          })}
         </fieldset>
       </div>
 
@@ -404,7 +444,13 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
             {steps.map((s) => <li key={s.what} className={s.supported ? undefined : "problem"}><strong>{s.side}</strong>: {s.what}</li>)}
             {snapshot && loaded.subject?.kind === "humanoid" && <li><strong>presentation</strong>: figure scaled ×{snapshot.scale} to the collision height, as the clients draw it</li>}
             {loaded.exportProblem && <li className="problem">{loaded.exportProblem}</li>}
-            {loaded.exported && <li><strong>game</strong>: {loaded.exported.game.revision}{loaded.subject ? `, subject ${loaded.subject.id}` : ", no subject for this asset"}</li>}
+            {loaded.exported && (
+              <li className={loaded.subject ? undefined : "problem"}><strong>game</strong>: {loaded.exported.game.revision}{loaded.subject
+                ? `, subject ${loaded.subject.id}${loaded.namedSubject ? " (named by review_config.subject)" : ` (drawn as ${loaded.candidate.logicalAssetId})`}`
+                : loaded.namedSubject
+                  ? `: review_config.subject ${loaded.namedSubject} is not among the export's subjects (${loaded.exported.subjects.map((s) => s.id).join(", ")}); game layers are not shown`
+                  : `: no subject is drawn as ${loaded.candidate.logicalAssetId} (the export has ${loaded.exported.subjects.map((s) => s.id).join(", ")}) and review_config names none; game layers are not shown`}</li>
+            )}
           </ul>
         </section>
 

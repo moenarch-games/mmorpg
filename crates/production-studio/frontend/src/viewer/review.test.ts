@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   advance, anchorFor, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, defaultOverlays, FRAME_SECONDS,
-  gameSequence, lodDistances, matchSubject, parseGeometryExport, requestFrom, sampleAt, scrub, step, timeline, toggle, toReviewFrame,
+  clipLibraries, gameSequence, layerStates, lodDistances, matchSubject, namedSubject, parseGeometryExport, requestFrom, sampleAt, scrub, step, timeline, toggle, toReviewFrame,
   unplace, validateCounts, type CandidateManifest, type GeometryExport, type Sample, type View,
 } from "./review";
 
@@ -167,6 +167,107 @@ describe("comparison", () => {
     expect(matchSubject({ logicalAssetId: "settlement.props.barrel" } as CandidateManifest, exported)?.kind).toBe("prop");
     expect(matchSubject({ logicalAssetId: "humanoid.ranger.male" } as CandidateManifest, exported)?.kind).toBe("humanoid");
     expect(matchSubject({ logicalAssetId: "fixture.static-crate" } as CandidateManifest, exported)).toBeNull();
+    // A composite figure the export does not name is compared with the subject its review configuration names (#1436).
+    const dressed = { logicalAssetId: "humanoid.ranger.male.dressed" } as CandidateManifest;
+    expect(matchSubject(dressed, exported)).toBeNull();
+    expect(matchSubject(dressed, exported, "humanoid.player.ranger.male.standard")?.kind).toBe("humanoid");
+    expect(matchSubject(dressed, exported, "humanoid.player.nobody")).toBeNull();
     expect(parseGeometryExport('{"format":"other"}').problem).toContain("not mmorpg-gameplay-geometry");
+  });
+});
+
+// The hosted review of the dressed male Ranger (#1536): a composite figure with no clips or socket nodes of its own,
+// clip libraries among its sources and in the review configuration, and the export subject the configuration names.
+describe("composite figure review (#1536)", () => {
+  const ranger = {
+    logicalAssetId: "humanoid.ranger.male.dressed",
+    artifacts: [],
+    lods: [],
+    rig: { animations: [], joints: 65, skins: 12, sockets: ["Head", "hand_l", "hand_r", "spine_03"] },
+    collision: { declaration: "none", reason: "The game owns the Ranger's movement and hit/hurt volumes" },
+    sources: [
+      { role: "body-gltf", sha256: "b0" },
+      { role: "clip-library", sha256: "base" },
+      { role: "clip-library", sha256: "strike" },
+      { role: "clip-library", sha256: "bow" },
+    ],
+  } as unknown as CandidateManifest;
+  const artifacts = [
+    { name: "clips/humanoid.body.male.clips.base.glb", sha256: "base" },
+    { name: "clips/humanoid.body.male.clips.bow.glb", sha256: "bow" },
+    { name: "clips/humanoid.body.male.clips.dagger.glb", sha256: "dagger" },
+    { name: "clips/humanoid.body.male.clips.strike.glb", sha256: "strike" },
+    { name: "lod0.glb", sha256: "lod0" },
+  ];
+  const reviewConfig = { subject: "humanoid.player.ranger.male.standard", clip_libraries: ["clips/humanoid.body.male.clips.dagger.glb", "clips/humanoid.body.male.clips.base.glb"] };
+  const strike = { apexFeetUnits: [0, 0, 0], facingRadians: 0, reachUnits: 150, halfWidthRadians: 1, bandUnits: [0, 180], contactTick: 135, ticksToContact: 0, slash: null };
+  const sample = (id: string, tick: number, striking: boolean) => ({
+    id, state: id.replace(/-\d+$/, ""), tick, seconds: tick / 60,
+    simulation: {
+      feetUnits: [0, 0, 0], facingRadians: 0,
+      movementCollider: { shape: "capsule", centreUnits: [0, 90, 0], halfSegmentUnits: 60, radiusUnits: 30, axis: "+Y" },
+      hurtVolume: { shape: "aabb", centreUnits: [0, 90, 0], halfExtentsUnits: [30, 90, 30] },
+      strike: striking ? strike : null,
+    },
+    presentation: null, camera: null,
+  });
+  const exported = {
+    format: "mmorpg-gameplay-geometry", schemaVersion: 1, checks: { contactTick: 135 },
+    subjects: [
+      {
+        id: "humanoid.player.ranger.male.standard", kind: "humanoid",
+        presentation: { bundle: { bundle: "humanoid.ranger.male", clips: [], sockets: [{ id: "hand_r.weapon", joint: "hand_r", translation: [0, 0, 0], rotation: [0, 0, 0, 1] }] } },
+        samples: [sample("idle-00", 11, false), sample("attack-00", 122, true), sample("attack-13", 135, true), sample("attack-14", 136, false)],
+      },
+      { id: "prop.settlement.props.barrel", kind: "prop", asset: "settlement.props.barrel" },
+    ],
+  } as unknown as GeometryExport;
+  const drawn = { mesh: 12, wireframe: 12, rig: 1, sockets: 4, socketJoints: 4, "candidate-collision": 0, "game-sockets": 1, "game-proxy": 0, "game-collision": 1, combat: 3 };
+
+  test("plays every clip library its sources name and its review configuration adds, once each", () => {
+    expect(clipLibraries(ranger, artifacts, reviewConfig).map((each) => each.name)).toEqual([
+      "clips/humanoid.body.male.clips.base.glb",
+      "clips/humanoid.body.male.clips.strike.glb",
+      "clips/humanoid.body.male.clips.bow.glb",
+      "clips/humanoid.body.male.clips.dagger.glb",
+    ]);
+    // A library the candidate names but the revision did not submit is listed, without bytes to play.
+    const missing = clipLibraries(ranger, artifacts.filter((a) => a.sha256 !== "bow"), {});
+    expect(missing.map((each) => each.sha256)).toEqual(["base", "strike", null]);
+  });
+
+  test("binds the export subject the review configuration names", () => {
+    expect(namedSubject(reviewConfig)).toBe("humanoid.player.ranger.male.standard");
+    expect(namedSubject({})).toBeNull();
+    expect(matchSubject(ranger, exported, namedSubject(reviewConfig))?.id).toBe("humanoid.player.ranger.male.standard");
+  });
+
+  test("every layer is drawn or says why not", () => {
+    const subject = matchSubject(ranger, exported, namedSubject(reviewConfig));
+    const states = Object.fromEntries(layerStates({ candidate: ranger, exported, exportProblem: null, subject, namedSubject: namedSubject(reviewConfig), counts: drawn }).map((s) => [s.id, s]));
+    expect(Object.keys(states).sort()).toEqual(["candidate-collision", "combat", "game-collision", "game-proxy", "game-sockets", "mesh", "rig", "sockets", "wireframe"]);
+    for (const id of ["mesh", "wireframe", "rig", "sockets", "game-sockets", "game-collision", "combat"]) { expect(states[id].status).toBe("shown"); }
+    expect(states.sockets.reason).toContain("declared socket joints");
+    expect(states["candidate-collision"].status).toBe("absent");
+    expect(states["candidate-collision"].reason).toContain("The game owns");
+    expect(states["game-proxy"].status).toBe("not-applicable");
+    // Combat names the strike's active window and contact, from the samples, not invented.
+    expect(states.combat.reason).toContain("ticks 122–135");
+    expect(states.combat.reason).toContain("tick 135");
+  });
+
+  test("an unbound subject marks the game layers absent or invalid, with the reason", () => {
+    const unnamed = layerStates({ candidate: ranger, exported, exportProblem: null, subject: matchSubject(ranger, exported), namedSubject: null, counts: drawn });
+    for (const state of unnamed.filter((s) => ["game-sockets", "game-proxy", "game-collision", "combat"].includes(s.id))) {
+      expect(state.status).toBe("absent");
+      expect(state.reason).toContain("name one in review_config.subject");
+    }
+    const wrong = layerStates({ candidate: ranger, exported, exportProblem: null, subject: matchSubject(ranger, exported, "humanoid.nobody"), namedSubject: "humanoid.nobody", counts: drawn });
+    expect(wrong.find((s) => s.id === "combat")).toMatchObject({ status: "invalid" });
+    const none = layerStates({ candidate: ranger, exported: null, exportProblem: "this revision names no game geometry export", subject: null, namedSubject: null, counts: drawn });
+    expect(none.find((s) => s.id === "game-collision")?.reason).toBe("this revision names no game geometry export");
+    // Declared socket joints the levels lack are invalid, not an empty checked overlay.
+    const noJoints = layerStates({ candidate: ranger, exported, exportProblem: null, subject: null, namedSubject: null, counts: { ...drawn, sockets: 0, socketJoints: 0 } });
+    expect(noJoints.find((s) => s.id === "sockets")?.status).toBe("invalid");
   });
 });
