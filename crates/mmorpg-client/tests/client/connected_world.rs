@@ -134,9 +134,20 @@ impl LocalHost {
         self.temporary.path()
     }
 
+    /// Shuts the host down and waits for it, failing only a shutdown that hangs.
+    ///
+    /// The wait is bounded but not by a few seconds on a loaded runner (#1552). After the
+    /// short drain, the host closes its QUIC endpoint and waits for every connection's
+    /// closing or draining period: three probe timeouts (RFC 9000 §10.2), each
+    /// `smoothed_rtt + 4 * rttvar + max_ack_delay`. Server, clients and simulation share
+    /// this test's one runtime thread, so a stall of that thread just before the clients
+    /// disconnect is measured as round-trip time: a 1 s stall stretches the wait to about
+    /// 3 s, which three CI runs hit. A persistent host then also restores its stopped zone
+    /// once and commits every character's final save. Thirty seconds covers stalls of
+    /// several seconds and still fails a missed shutdown signal or a stuck task.
     pub(super) async fn stop(self) {
         self.shutdown.send(()).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(3), self.task)
+        tokio::time::timeout(Duration::from_secs(30), self.task)
             .await
             .unwrap()
             .unwrap()
