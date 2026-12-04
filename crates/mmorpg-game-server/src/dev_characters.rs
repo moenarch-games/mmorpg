@@ -394,10 +394,14 @@ impl<B: EntryBackend> DevCharacterStorage<B> {
 
     /// Commits the final snapshots and returns every lease still held. Saves
     /// and releases everything it can, and reports the rest.
+    ///
+    /// The host has already restored each stopped checkpoint's whole zone to check it
+    /// (`dev_host::stopped_snapshots`), so only the records are read here (#1552): a
+    /// second restore doubled the final save's share of a host's shutdown.
     pub(crate) fn finish(&mut self, snapshots: Vec<(MatchId, Vec<u8>)>) -> Result<(), String> {
         let mut errors = Vec::new();
         for (id, payload) in snapshots {
-            let characters = match stored_characters(&id, &payload) {
+            let characters = match checkpoint_characters(&id, &payload) {
                 Ok(characters) => characters,
                 Err(error) => {
                     errors.push(format!("{id}: {error}"));
@@ -446,6 +450,18 @@ fn stored_characters(
 ) -> Result<Vec<crate::character_admission::StoredCharacter>, String> {
     let content = mmorpg_core::content_for_zone(crate::match_zone(id)?);
     ZoneGameServerAdapter::stored_characters(payload, content).map_err(message)
+}
+
+/// [`stored_characters`] without restoring the zone, for a checkpoint whose zone was
+/// already restored and checked.
+fn checkpoint_characters(
+    id: &MatchId,
+    payload: &[u8],
+) -> Result<Vec<crate::character_admission::StoredCharacter>, String> {
+    let content = mmorpg_core::content_for_zone(crate::match_zone(id)?);
+    ZoneGameServerAdapter::decode_stored_snapshot(payload, &content)
+        .map(|(_, characters)| characters)
+        .map_err(message)
 }
 
 pub struct DevCharacterService<B: EntryBackend = FileEntries> {

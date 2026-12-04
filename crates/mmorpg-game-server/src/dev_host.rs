@@ -327,6 +327,8 @@ fn log_save_report(report: &crate::dev_characters::SaveReport) {
 }
 
 /// Read only our just-written, stopped recovery bundle through its owner's typed codec.
+/// Each checkpoint's whole zone is restored and checked here once; the final character
+/// commit then reads only its records.
 fn stopped_snapshots(directory: &Path, ids: &[MatchId]) -> HostResult<Vec<(MatchId, Vec<u8>)>> {
     ids.iter()
         .map(|id| {
