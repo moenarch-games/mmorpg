@@ -18,7 +18,9 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::auth::{Access, Identity};
 use crate::limit::FailureLimit;
 use crate::manifest::{MAX_ARTIFACT_BYTES, Manifest, SCHEMA, Sha256};
-use crate::review::{Actor, Claim, Decide, Integrate, NewComment, Refusal, Revise, TaskState};
+use crate::review::{
+    Actor, Claim, Decide, Integrate, NewComment, Refusal, Revise, SetReference, TaskState,
+};
 use crate::session::{SessionError, session_cookie};
 use crate::studio::Studio;
 
@@ -399,6 +401,33 @@ async fn integrate(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A producer points a project reference at uploaded bytes (#1541): 204 changed or unchanged.
+async fn set_reference(
+    State(app): Shared,
+    headers: HeaderMap,
+    Path((project, name)): Path<(String, String)>,
+    Json(request): Json<SetReference>,
+) -> ApiResult<StatusCode> {
+    let actor = actor(&app, &headers, &project).await?;
+    blocking(&app, move |app| {
+        app.studio
+            .set_reference(&actor, &project, &name, request, unix_now())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The project's references, for every member.
+async fn list_references(
+    State(app): Shared,
+    headers: HeaderMap,
+    Path(project): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    actor(&app, &headers, &project).await?;
+    let references = blocking(&app, move |app| app.studio.references(&project)).await?;
+    Ok(Json(json!({ "references": references })))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FeedbackQuery {
@@ -476,6 +505,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/api/projects/{project}/tasks/{task}/integrations",
             post(integrate),
+        )
+        .route("/api/projects/{project}/references", get(list_references))
+        .route(
+            "/api/projects/{project}/references/{name}",
+            put(set_reference),
         )
         .route("/api/projects/{project}/audit", get(audit))
         .route("/api/projects/{project}/feedback", get(feedback))

@@ -18,8 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::manifest::{Manifest, Sha256, check_asset};
 use crate::review::{
-    Actor, AuditEvent, Comment, Decide, Decision, Integrate, NewComment, ProjectLog, Refusal,
-    Revise, Role, Submitted, Task, TaskState, Verdict, require,
+    Actor, AuditEvent, Comment, Decide, Decision, Integrate, NewComment, ProjectLog, Reference,
+    Refusal, Revise, Role, SetReference, Submitted, Task, TaskState, Verdict, check_reference_name,
+    require,
 };
 
 const STATE_FILE: &str = "state.json";
@@ -417,6 +418,41 @@ impl Studio {
             }
             log.integrate(actor, now, task, revision, reference)
         })
+    }
+
+    /// Points the project's reference `name` at stored bytes (#1541), which must be uploaded and
+    /// of the declared length; `Ok(false)` when it already pointed there.
+    pub fn set_reference(
+        &self,
+        actor: &Actor,
+        project: &str,
+        name: &str,
+        request: SetReference,
+        now: u64,
+    ) -> Result<bool, Refusal> {
+        require(actor, Role::Producer, "only producers set references")?;
+        check_reference_name(name)?;
+        let bytes = match self.blob(project, &request.sha256) {
+            Err(Refusal::NotFound) => {
+                self.read(project, |_| ())?;
+                return Err(Refusal::Missing(request.sha256));
+            }
+            other => other?,
+        };
+        if bytes.len() as u64 != request.bytes {
+            return Err(Refusal::Invalid(format!(
+                "{} holds {} bytes, {} declared",
+                request.sha256,
+                bytes.len(),
+                request.bytes
+            )));
+        }
+        self.change(project, |log| log.set_reference(actor, now, name, request))
+    }
+
+    /// The project's references, by name.
+    pub fn references(&self, project: &str) -> Result<Vec<Reference>, Refusal> {
+        self.read(project, |log| log.references.values().cloned().collect())
     }
 
     pub fn task(&self, project: &str, task: u64) -> Result<Task, Refusal> {
