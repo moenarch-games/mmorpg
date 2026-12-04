@@ -194,6 +194,7 @@ fn config(
         authority: Some(Arc::new(permit)),
         handoffs: true,
         ops: None,
+        crash_loss: Default::default(),
     }
 }
 

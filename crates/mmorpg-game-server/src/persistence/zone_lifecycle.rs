@@ -323,6 +323,7 @@ mod tests {
             authority: Some(Arc::clone(&permit)),
             handoffs: false,
             ops: None,
+            crash_loss: Default::default(),
         })
         .await
         .unwrap();

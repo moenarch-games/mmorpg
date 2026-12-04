@@ -1,31 +1,41 @@
-//! Bounded storage worker behind game-server's publication gate. The worker owns
+//! Bounded storage worker behind game-server's commit pipeline. The worker owns
 //! PostgreSQL clients for their entire lifetime, including destruction. It never
 //! holds a simulation/runtime lock or computes gameplay outcomes.
 //!
+//! Hot state in memory, the database for cold state (ADR 0023): every batch the
+//! zone hands over updates the worker's bindings, each in-zone character's latest
+//! record and its unpersisted grants, without a database round trip. The database
+//! receives only claims (the lease, a cold read), logouts and session ends (final
+//! record, grants, release), handoff steps, a snapshot every checkpoint interval
+//! (the checkpoint object, then its reference with every in-zone character's record
+//! and grants in one transaction) and, under [`CrashLoss::Events`], the records of
+//! characters a batch granted rewards to. A crash rolls the zone back to its last
+//! snapshot; recovery reconciles each character with the store before serving.
+//!
 //! Cross-zone transfers (#1139, ADR 0007): the worker is a
 //! [`HandoffStore`](crate::handoff::HandoffStore) through [`HostedHandoffs`].
-//! A freeze is journalled with the zone's tick: the tick whose journal applies
-//! the freeze holds the character's binding ([`crate::transit`]), and the
-//! store's pending handoff commits in that tick's transaction (or the next
-//! one), never on its own. A take-back cancels it the same way, before the
-//! restored player's next record write. The destination's acceptance commits
-//! the transfer's record and lease under the destination's grant; the arriving
-//! character becomes a binding its claim takes and its activating tick writes.
-//! Retirement drops the source's binding without a write.
+//! A freeze is journalled with the zone's tick: the batch whose journal applies
+//! the freeze holds the character's binding ([`crate::transit`]) and writes its
+//! frozen record, and the store's pending handoff commits with the next batch,
+//! never on its own. A take-back cancels it the same way, before the restored
+//! player's next record write. The destination's acceptance commits the
+//! transfer's record and lease under the destination's grant; the arriving
+//! character becomes a binding its claim takes. Retirement drops the source's
+//! binding without a write.
 use super::{
     CharacterWrite, GrantId, HandoffBegin, TickTransfers,
     checkpoints::{CheckpointError, CheckpointLimits, CheckpointObjects, S3Config},
     postgres::{JournalLimits, PostgresJournal, StreamFence},
 };
 use crate::ZoneGameServerAdapter;
-use crate::durable_commit::{self, CommitWork, CommittedTick};
+use crate::durable_commit::{self, CommitWork, CommittedTick, StoredCharacter};
 use crate::transit::{self, Action, Presence, Transit, TransitWork};
 use game_server::{
     MatchId, MatchRuntime, PersistenceError, RecoveryImage, SnapshotCommitBatch,
     SnapshotCommitFuture, SnapshotCommitter,
 };
 use mmorpg_characters::{Acquired, CharacterLease, LeaseHolder, PendingHandoff, StoreError};
-use mmorpg_core::{CharacterId, CharacterTransfer, TransferId, ZoneContent};
+use mmorpg_core::{CharacterId, CharacterRecord, CharacterTransfer, TransferId, ZoneContent};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -52,6 +62,69 @@ const MAX_CLAIM_GROUP: usize = 64;
 pub(crate) struct ClaimedCharacter {
     pub acquired: Acquired,
     pub receipts: Vec<mmorpg_core::RewardKey>,
+}
+
+/// How much progress a crash may lose (`MMORPG_CRASH_LOSS`, ADR 0023).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum CrashLoss {
+    /// A crash rolls the zone and its in-zone characters back to the last snapshot.
+    #[default]
+    Snapshot,
+    /// As `Snapshot`, and a batch that grants a character rewards writes its record and
+    /// grants at once, so rewards that reached the store stand after a crash.
+    Events,
+}
+
+impl CrashLoss {
+    /// Reads a policy name; `wal` (a local write-ahead log) is ADR 0023's third policy,
+    /// not built yet.
+    pub(crate) fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "snapshot" => Ok(Self::Snapshot),
+            "events" => Ok(Self::Events),
+            "wal" => Err("MMORPG_CRASH_LOSS=wal (a local write-ahead log) is not available yet; use snapshot or events (ADR 0023, #1548)".into()),
+            other => Err(format!(
+                "MMORPG_CRASH_LOSS must be snapshot or events, not {other:?}"
+            )),
+        }
+    }
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Snapshot => "snapshot",
+            Self::Events => "events",
+        }
+    }
+}
+
+/// What a recovered zone does before its first tick (ADR 0023): the store's view of each
+/// character the snapshot held decides whether its session continues.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Recovered {
+    /// Sessions whose character moved on in the store after the snapshot (logged out,
+    /// handed off, or written again): they end through the zone's ordinary departure path,
+    /// without a write. See [`ZoneGameServerAdapter::end_sessions_on_recovery`].
+    pub departures: Vec<game_server::PlayerId>,
+    /// World loot the store holds receipts for, loaded on a continuing session so the
+    /// rolled-back zone never pays it again: a character that logged out after the
+    /// snapshot may have taken it.
+    pub world_receipts: Option<(game_server::PlayerId, Vec<mmorpg_core::RewardKey>)>,
+}
+
+impl Recovered {
+    /// Loads the world receipts into a zone restored from the snapshot, as recorded host
+    /// inputs before its first tick.
+    pub(crate) fn load_world_receipts(
+        &self,
+        runtime: &mut MatchRuntime<ZoneGameServerAdapter>,
+    ) -> Result<(), PersistenceError> {
+        if let Some((player, keys)) = &self.world_receipts {
+            for key in keys {
+                let input = ZoneGameServerAdapter::reward_receipt_input(*key).map_err(error)?;
+                runtime.submit_host_input(*player, &input).map_err(error)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(crate) enum Durability {
@@ -100,12 +173,15 @@ pub(crate) struct HostedPersistenceConfig {
     pub handoffs: bool,
     /// Where the worker records operator metrics (#1358).
     pub ops: Option<Arc<crate::operations::ZoneOps>>,
+    /// How much a crash may lose (ADR 0023).
+    pub crash_loss: CrashLoss,
 }
 
 pub(crate) struct HostedPersistence {
     requests: mpsc::Sender<Request>,
     cancelled: Arc<AtomicBool>,
     cancellation: blocking::SyncSender<Cancel>,
+    recovered: Recovered,
 }
 pub(crate) struct PersistenceWorker {
     requests: mpsc::Sender<Request>,
@@ -263,11 +339,6 @@ impl HostedPersistence {
         let (requests, receiver) = mpsc::channel(1);
         let (cancellation, cancellations) = blocking::sync_channel(1);
         let cancelled = Arc::new(AtomicBool::new(false));
-        let service = Arc::new(Self {
-            requests: requests.clone(),
-            cancelled: Arc::clone(&cancelled),
-            cancellation: cancellation.clone(),
-        });
         let worker_cancelled = Arc::clone(&cancelled);
         let (ready, startup) = oneshot::channel();
         let worker_cancellation = cancellation.clone();
@@ -285,13 +356,24 @@ impl HostedPersistence {
             })
             .map_err(error)?;
         let driver = PersistenceWorker {
+            requests: requests.clone(),
+            cancelled: Arc::clone(&cancelled),
+            cancellation: cancellation.clone(),
+            thread: Some(thread),
+        };
+        let (image, recovered) = startup.await.map_err(error)??;
+        let service = Arc::new(Self {
             requests,
             cancelled,
             cancellation,
-            thread: Some(thread),
-        };
-        let image = startup.await.map_err(error)??;
+            recovered,
+        });
         Ok((service, image, driver))
+    }
+    /// What the zone does before its first tick after this worker's recovery (ADR 0023):
+    /// sessions to end and world receipts to load. Empty after a bootstrap.
+    pub(crate) fn recovered(&self) -> &Recovered {
+        &self.recovered
     }
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
@@ -650,9 +732,64 @@ impl Drop for PersistenceWorker {
 
 struct Binding {
     player: game_server::PlayerId,
+    /// The lease and what the store holds for the character: the revision and record
+    /// this zone last wrote, or found at the claim.
     acquired: Acquired,
     seen: bool,
     transit: Transit,
+    /// Hot state (ADR 0023): the character's record as the zone's last batch had it.
+    latest: Option<CharacterRecord>,
+    /// Grants the zone paid the character that no write has carried yet; each write of
+    /// its record carries all of them.
+    unpersisted: BTreeSet<GrantId>,
+}
+
+impl Binding {
+    fn new(player: game_server::PlayerId, acquired: Acquired) -> Self {
+        Self {
+            player,
+            acquired,
+            seen: false,
+            transit: Transit::Resident,
+            latest: None,
+            unpersisted: BTreeSet::new(),
+        }
+    }
+    /// A write of `record` carrying every unpersisted grant (and its creation, for a
+    /// character the store has no record of yet), or `None` when the store already holds
+    /// exactly that.
+    fn write(
+        &self,
+        record: &CharacterRecord,
+        release: bool,
+        work: &mut CommitWork,
+    ) -> Result<Option<CharacterWrite>, PersistenceError> {
+        let mut grants = self.unpersisted.clone();
+        if self.acquired.record.is_none() {
+            let id = &self.acquired.lease.character_id;
+            grants.insert(
+                GrantId::new(format!("character/{}/creation", id.as_str())).map_err(error)?,
+            );
+        }
+        Ok(durable_commit::needs_write(
+            self.acquired.record.as_ref(),
+            record,
+            release,
+            !grants.is_empty(),
+            work,
+        )
+        .then(|| CharacterWrite {
+            lease: self.acquired.lease.clone(),
+            expected_revision: self.acquired.revision,
+            record: record.clone(),
+            grants,
+            release,
+        }))
+    }
+    /// Whether the snapshot's zone holds the character live, as recovery will find it.
+    fn in_zone(&self) -> bool {
+        self.seen && self.transit == Transit::Resident && self.latest.is_some()
+    }
 }
 /// A transfer step that commits with the zone's next tick.
 enum Queued {
@@ -679,9 +816,18 @@ struct State {
     reward_lives: BTreeMap<mmorpg_core::CreatureId, u64>,
     reward_floors: mmorpg_core::IncidentFloors,
     receipt_limit: Option<u32>,
+    /// The zone's last batch, as a recovery image: hot, not yet in the store.
     last_image: RecoveryImage,
     checkpoint_interval: u64,
     last_attempt_tick: u64,
+    /// The tick of the last committed snapshot, at the stream's `position`.
+    snapshot_tick: u64,
+    crash_loss: CrashLoss,
+    /// Sessions recovery ends without a write (ADR 0023), by character, until a batch
+    /// no longer holds them: their records and grants are not this zone's to store.
+    leaving: BTreeMap<CharacterId, game_server::PlayerId>,
+    /// Handed to the host once, at startup.
+    recovered: Recovered,
     bindings: BTreeMap<CharacterId, Binding>,
     /// Characters a completed handoff leased to this zone, until claimed.
     arrivals: BTreeMap<CharacterId, Acquired>,
@@ -979,12 +1125,9 @@ impl State {
         self.ensure_authority()
             .map_err(|cause| StoreError::Backend(cause.to_string()))?;
         self.arrivals.remove(&id);
-        self.bindings.entry(id).or_insert_with(|| Binding {
-            player,
-            acquired: acquired.clone(),
-            seen: false,
-            transit: Transit::Resident,
-        });
+        self.bindings
+            .entry(id)
+            .or_insert_with(|| Binding::new(player, acquired.clone()));
         Ok(ClaimedCharacter { acquired, receipts })
     }
     fn cancel_pending(&mut self, player: game_server::PlayerId) -> Result<(), StoreError> {
@@ -1004,6 +1147,106 @@ impl State {
         self.bindings.remove(&id);
         Ok(())
     }
+    /// Recovery's reconciliation with the store (ADR 0023), in one fenced transaction. A
+    /// character the restored zone holds live continues when the store still leases it to
+    /// this zone (an earlier epoch), with no handoff pending, at exactly the revision and
+    /// record the snapshot wrote: its lease passes to this epoch and its session continues
+    /// into reconnect grace. A checkpoint written before ADR 0023 names no revisions; its
+    /// records must match instead. Any other character moved on after the snapshot (it
+    /// logged out, was handed off, or a later write made the store newer): its session
+    /// ends without a write, and its next login is admitted from the store.
+    fn reconcile(
+        &mut self,
+        live: Vec<StoredCharacter>,
+        expected: &BTreeMap<String, u64>,
+    ) -> Result<(), PersistenceError> {
+        self.ensure_authority()?;
+        let holder = self.holder();
+        let continues =
+            |stored: &StoredCharacter, committed: Option<&mmorpg_characters::Committed>| -> bool {
+                committed.is_some_and(|committed| {
+                    committed.leased_by.is_some_and(|held| {
+                        held.zone_id == holder.zone_id && held.zone_epoch < holder.zone_epoch
+                    }) && committed.record == stored.record
+                        && match expected.get(stored.record.character_id.as_str()) {
+                            Some(revision) => committed.revision == *revision,
+                            None => expected.is_empty(),
+                        }
+                })
+            };
+        let acquired = self
+            .journal
+            .characters(|store| {
+                live.iter()
+                    .map(|stored| {
+                        let id = &stored.record.character_id;
+                        let committed = store.committed(id)?;
+                        if store.pending_handoff(id)?.is_some()
+                            || !continues(stored, committed.as_ref())
+                        {
+                            return Ok(None);
+                        }
+                        match store.acquire(id, holder) {
+                            Ok(acquired) => Ok(Some(acquired)),
+                            Err(error @ (StoreError::Backend(_) | StoreError::Corrupt(_))) => {
+                                Err(error)
+                            }
+                            Err(_) => Ok(None),
+                        }
+                    })
+                    .collect::<Result<Vec<_>, StoreError>>()
+            })
+            .map_err(error)?;
+        let mut continuing = None;
+        for (stored, acquired) in live.into_iter().zip(acquired) {
+            let id = stored.record.character_id.clone();
+            match acquired {
+                Some(acquired) => {
+                    continuing.get_or_insert((id.clone(), stored.player));
+                    let mut binding = Binding::new(stored.player, acquired);
+                    binding.seen = true;
+                    binding.latest = Some(stored.record);
+                    self.bindings.insert(id, binding);
+                }
+                None => {
+                    self.recovered.departures.push(stored.player);
+                    self.leaving.insert(id, stored.player);
+                }
+            }
+        }
+        // World loot a departed or logged-out character took after the snapshot holds a
+        // receipt the restored zone does not know; a continuing session loads them all.
+        if let (Some((id, player)), Some(maximum)) = (continuing, self.receipt_limit) {
+            let world: Vec<_> = self
+                .journal
+                .reward_receipts(&id, &self.reward_lives, self.reward_floors, maximum)
+                .map_err(error)?
+                .into_iter()
+                .filter(|key| key.world_owned())
+                .collect();
+            if !world.is_empty() {
+                self.recovered.world_receipts = Some((player, world));
+            }
+        }
+        if let Some(ops) = &self.ops {
+            eprintln!(
+                "ops event=zone-reconciled zone={} epoch={} continued={} departed={} crash_loss={}",
+                ops.zone(),
+                ops.epoch(),
+                self.bindings.len(),
+                self.recovered.departures.len(),
+                self.crash_loss.name()
+            );
+        }
+        self.ensure_authority()
+    }
+
+    /// One batch from the zone (ADR 0023): its records and grants update the hot bindings,
+    /// and only its cold steps reach the database, in one fenced transaction: the sessions
+    /// that ended (final record, grants, release), the characters it froze for a transfer
+    /// and the handoff steps queued for it, the characters it granted rewards to under
+    /// [`CrashLoss::Events`] and, once per checkpoint interval, the snapshot. A batch
+    /// without any costs no database round trip.
     fn tick(&mut self, batch: SnapshotCommitBatch) -> Result<(), PersistenceError> {
         self.ensure_authority()?;
         if batch.match_id != self.match_id || batch.snapshot.tick != batch.checkpoint.current_tick {
@@ -1025,17 +1268,24 @@ impl State {
         if zone.zone_id != self.fence.lease.zone_id || zone.tick != batch.snapshot.tick {
             return Err(error("canonical commit differs from fenced zone/tick"));
         }
-        // A batch carries every tick since the last commit (game-server ADR 0016, #1449):
-        // the snapshot is its last tick's, and the outbox holds the grants and departures of
-        // all of them.
+        // A batch carries every tick since the last one (game-server ADR 0016, #1449): the
+        // snapshot is its last tick's, and the outbox holds the grants and departures of all
+        // of them.
         let committed = self.last_image.current_tick;
         if batch.snapshot.tick.saturating_sub(committed) > crate::outbox::OUTBOX_TICKS {
             return Err(error(
                 "commit batch spans more ticks than the durable outbox keeps",
             ));
         }
+        // Sessions recovery ends without a write leave within the first batches.
+        let leaving = std::mem::take(&mut self.leaving);
         let mut emitted = BTreeMap::<CharacterId, BTreeSet<GrantId>>::new();
         for grant in outbox.grants_after(committed) {
+            if leaving.contains_key(&grant.character)
+                && !self.bindings.contains_key(&grant.character)
+            {
+                continue;
+            }
             let id = GrantId::for_reward(
                 &self.fence.world_id,
                 self.fence.lease.zone_id,
@@ -1060,21 +1310,29 @@ impl State {
             };
             left.insert(&departure.record.character_id, departure);
         }
-        let mut writes = Vec::new();
         for (id, stored) in &records {
             if !stored.parked
                 && self
                     .bindings
                     .get(id)
                     .is_none_or(|binding| binding.player != stored.player)
+                && leaving.get(id) != Some(&stored.player)
             {
                 return Err(error("active character has no storage lease"));
             }
         }
-        // Transfer steps that commit with this tick (#1139): take-backs first,
-        // then the begun handoffs of the characters this tick has frozen.
-        // Bookkeeping work per tick: one look per journal record, one step
-        // per binding (`zone-transit-tick` in .performance/contract.json).
+        self.leaving = leaving
+            .into_iter()
+            .filter(|(id, player)| {
+                records
+                    .get(id)
+                    .is_some_and(|stored| stored.player == *player)
+            })
+            .collect();
+        // Transfer steps that commit with this batch (#1139): take-backs first, then the
+        // begun handoffs of the characters an earlier batch froze. Bookkeeping work per
+        // batch: one look per journal record, one step per binding (`zone-transit-tick` in
+        // .performance/contract.json).
         let mut work = TransitWork::default();
         let frozen = transit::freezes(batch.journal.records(), &mut work);
         let mut transfers = TickTransfers::default();
@@ -1100,6 +1358,7 @@ impl State {
                 } => begin_requests.push((begin, reply, waited)),
             }
         }
+        let mut writes = Vec::new();
         for (id, binding) in &mut self.bindings {
             let stored = records
                 .get(id)
@@ -1126,75 +1385,49 @@ impl State {
             .map_err(error)?;
             binding.transit = transit;
             if action == Action::Hold {
-                // Between zones. A character this batch froze may have earned grants, or
-                // been created, in the batch's earlier ticks (#1449): they commit with its
-                // record as it froze, before its handoff begins (a begin waits a batch for
-                // it, below). Any other grant is left over and refused below.
+                // Between zones. A character this batch froze leaves with its frozen record
+                // and every grant it earned here, written before its handoff begins (a begin
+                // waits a batch for it, below). Any other grant is left over and refused
+                // below.
                 let frozen = froze
                     .get(id)
                     .filter(|left| left.player == binding.player)
                     .filter(|_| matches!(binding.transit, Transit::Frozen(_)));
-                let created = binding.acquired.record.is_none();
-                if let Some(frozen) = frozen
-                    && (created || emitted.contains_key(id))
-                {
-                    let mut grants = emitted.remove(id).unwrap_or_default();
-                    if created {
-                        grants.insert(
-                            GrantId::new(format!("character/{}/creation", id.as_str()))
-                                .map_err(error)?,
-                        );
-                    }
-                    commit_work.records_written += 1;
-                    writes.push(CharacterWrite {
-                        lease: binding.acquired.lease.clone(),
-                        expected_revision: binding.acquired.revision,
-                        record: frozen.record.clone(),
-                        grants,
-                        release: false,
-                    });
+                if let Some(frozen) = frozen {
+                    binding
+                        .unpersisted
+                        .extend(emitted.remove(id).unwrap_or_default());
+                    binding.latest = Some(frozen.record.clone());
+                    writes.extend(binding.write(&frozen.record, false, &mut commit_work)?);
                 }
                 continue;
             }
             let release = action == Action::Release;
-            let record = stored
+            if let Some(record) = stored
                 .map(|stored| &stored.record)
                 .or(ended.map(|left| &left.record))
-                .or(binding.acquired.record.as_ref());
-            let mut grants = emitted.remove(id).unwrap_or_default();
-            // The waiting payouts paid as it parked (#1153) commit with its parked record.
+            {
+                binding.latest = Some(record.clone());
+            }
+            let mut earned = emitted.remove(id).unwrap_or_default();
+            // The waiting payouts paid as it parked (#1153) leave with its parked record.
             let parked = stored
                 .filter(|stored| stored.parked)
                 .map(|stored| &stored.grants)
                 .or(ended.map(|left| &left.grants));
             for &key in parked.into_iter().flatten() {
-                grants.insert(
+                earned.insert(
                     GrantId::for_reward(&self.fence.world_id, self.fence.lease.zone_id, id, key)
                         .map_err(error)?,
                 );
             }
-            if let Some(record) = record {
-                if binding.acquired.record.is_none() {
-                    grants.insert(
-                        GrantId::new(format!("character/{}/creation", id.as_str()))
-                            .map_err(error)?,
-                    );
-                }
-                if durable_commit::needs_write(
-                    binding.acquired.record.as_ref(),
-                    record,
-                    release,
-                    !grants.is_empty(),
-                    &mut commit_work,
-                ) {
-                    writes.push(CharacterWrite {
-                        lease: binding.acquired.lease.clone(),
-                        expected_revision: binding.acquired.revision,
-                        record: record.clone(),
-                        grants,
-                        release,
-                    });
-                }
+            let rewarded = !earned.is_empty();
+            binding.unpersisted.append(&mut earned);
+            let record = binding.latest.as_ref().or(binding.acquired.record.as_ref());
+            if let Some(record) = record
+                && (release || (rewarded && self.crash_loss == CrashLoss::Events))
+            {
+                writes.extend(binding.write(record, release, &mut commit_work)?);
             }
             binding.seen |= stored.is_some();
         }
@@ -1231,8 +1464,8 @@ impl State {
                 Some(binding) if binding.transit == Transit::Departing(transfer_id) => {
                     let _ = reply.send(Ok(Ok(())));
                 }
-                // The live host froze the player after this tick was captured: the
-                // freeze commits with a later tick, which the begin waits for.
+                // The live host froze the player after this batch was captured: the
+                // freeze commits with a later batch, which the begin waits for.
                 Some(binding)
                     if binding.acquired.lease == begin.lease
                         && binding.transit == Transit::Resident
@@ -1251,16 +1484,23 @@ impl State {
                 }
             }
         }
+        self.last_image = batch.checkpoint;
         let started = std::time::Instant::now();
-        let (position, cancelled) = self
-            .journal
-            .commit_tick_with(self.position, &batch, &writes, &transfers)
-            .map_err(error)?;
-        self.position = position;
+        let due = self
+            .last_image
+            .current_tick
+            .saturating_sub(self.last_attempt_tick)
+            >= self.checkpoint_interval;
+        let cancelled = if due {
+            self.snapshot(writes, &transfers, &mut commit_work, false)
+                .map_err(CheckpointFailure::into_error)?
+        } else {
+            self.commit_writes(writes, &transfers, None)?
+        };
         if let Some(ops) = &self.ops {
             ops.committed(
                 batch.snapshot.tick,
-                position,
+                self.position,
                 self.journal.retained(),
                 started.elapsed(),
                 &mut self.ops_work,
@@ -1279,6 +1519,28 @@ impl State {
         for (index, reply) in cancel_replies.into_iter().enumerate() {
             let _ = reply.send(Ok(Ok(cancelled.get(index).copied().unwrap_or(false))));
         }
+        self.reward_lives = zone.creature_lives().collect();
+        self.reward_floors = zone.incident_floors(&self.content);
+        self.receipt_limit = zone.rewards.as_ref().map(|history| history.max_known_ids);
+        self.ensure_authority()
+    }
+
+    /// Commits `writes` (sorted by character) and `transfers` with an optional snapshot
+    /// reference in one fenced transaction, then brings the bindings up to the store.
+    fn commit_writes(
+        &mut self,
+        writes: Vec<CharacterWrite>,
+        transfers: &TickTransfers,
+        snapshot: Option<&super::checkpoints::VerifiedCheckpoint>,
+    ) -> Result<Vec<bool>, PersistenceError> {
+        let cancelled = self
+            .journal
+            .commit_cold(self.position, &writes, transfers, snapshot)
+            .map_err(error)?;
+        if let Some(verified) = snapshot {
+            self.position = verified.reference().position;
+            self.snapshot_tick = verified.reference().tick;
+        }
         for write in writes {
             if write.release {
                 self.bindings.remove(&write.lease.character_id);
@@ -1288,25 +1550,123 @@ impl State {
                     .checked_add(1)
                     .ok_or_else(|| error("character revision exhausted"))?;
                 binding.acquired.record = Some(write.record);
+                binding.unpersisted.clear();
             }
         }
-        self.reward_lives = zone.creature_lives().collect();
-        self.reward_floors = zone.incident_floors(&self.content);
-        self.receipt_limit = zone.rewards.as_ref().map(|history| history.max_known_ids);
-        self.last_image = batch.checkpoint;
-        if self
-            .last_image
-            .current_tick
-            .saturating_sub(self.last_attempt_tick)
-            >= self.checkpoint_interval
+        Ok(cancelled)
+    }
+
+    /// A snapshot of the zone's last batch (ADR 0023): the immutable checkpoint object is
+    /// uploaded first, then its reference commits with `writes` (the batch's cold steps),
+    /// `transfers` and the write of every in-zone character whose record or grants the
+    /// store lacks, in one fenced transaction. The reference names each in-zone
+    /// character's revision after it, which recovery reconciles against. When the object
+    /// store is unavailable a `required` snapshot (suspension, a stop) fails and commits
+    /// nothing; otherwise the batch's own steps still commit and the snapshot waits for the
+    /// next interval. The operator metrics record either outcome.
+    fn snapshot(
+        &mut self,
+        writes: Vec<CharacterWrite>,
+        transfers: &TickTransfers,
+        work: &mut CommitWork,
+        required: bool,
+    ) -> Result<Vec<bool>, CheckpointFailure> {
+        self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
+        self.last_attempt_tick = self.last_image.current_tick;
+        let written: BTreeMap<CharacterId, bool> = writes
+            .iter()
+            .map(|write| (write.lease.character_id.clone(), write.release))
+            .collect();
+        let mut snapshot_writes = Vec::new();
+        let mut characters = BTreeMap::new();
+        for (id, binding) in &self.bindings {
+            if !binding.in_zone() {
+                continue;
+            }
+            let revision = match written.get(id) {
+                Some(true) => continue,
+                Some(false) => binding.acquired.revision + 1,
+                None => match binding.latest.as_ref() {
+                    Some(record) => match binding
+                        .write(record, false, work)
+                        .map_err(CheckpointFailure::Fatal)?
+                    {
+                        Some(write) => {
+                            snapshot_writes.push(write);
+                            binding.acquired.revision + 1
+                        }
+                        None => binding.acquired.revision,
+                    },
+                    None => binding.acquired.revision,
+                },
+            };
+            characters.insert(id.as_str().to_owned(), revision);
+        }
+        let published = self.publish_snapshot(characters);
+        let verified = match published {
+            Ok(verified) => Some(verified),
+            Err(CheckpointFailure::Unavailable(cause)) => {
+                if let Some(ops) = &self.ops {
+                    ops.checkpoint_unavailable(&cause);
+                }
+                if required {
+                    return Err(CheckpointFailure::Unavailable(cause));
+                }
+                None
+            }
+            Err(CheckpointFailure::Fatal(cause)) => {
+                if let Some(ops) = &self.ops {
+                    ops.fenced(&cause.to_string());
+                }
+                return Err(CheckpointFailure::Fatal(cause));
+            }
+        };
+        let mut all = writes;
+        if verified.is_some() {
+            all.extend(snapshot_writes);
+            all.sort_by(|left, right| left.lease.character_id.cmp(&right.lease.character_id));
+        }
+        let cancelled = self
+            .commit_writes(all, transfers, verified.as_ref())
+            .map_err(CheckpointFailure::Fatal)?;
+        if verified.is_some()
+            && let Some(ops) = &self.ops
         {
-            match self.checkpoint() {
-                Ok(()) => {}
-                Err(CheckpointFailure::Unavailable(_)) => {} // retained durable journal remains bounded by PostgresJournal
-                Err(CheckpointFailure::Fatal(error)) => return Err(error),
-            }
+            ops.checkpointed(self.snapshot_tick, self.journal.retained());
         }
-        self.ensure_authority()
+        self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
+        Ok(cancelled)
+    }
+
+    /// Prepares and uploads the checkpoint object of the last batch at the stream's next
+    /// position, with the in-zone characters' revisions in its reference.
+    fn publish_snapshot(
+        &mut self,
+        characters: BTreeMap<String, u64>,
+    ) -> Result<super::checkpoints::VerifiedCheckpoint, CheckpointFailure> {
+        let position = self
+            .position
+            .checked_add(1)
+            .ok_or_else(|| CheckpointFailure::Fatal(error("journal positions exhausted")))?;
+        let prepared = self
+            .objects
+            .prepare(
+                &self.fence,
+                position,
+                self.content.revision(),
+                mmorpg_protocol::PROTOCOL_ID,
+                &self.last_image,
+            )
+            .map_err(checkpoint_error)?
+            .with_characters(characters);
+        let verified = object_io(
+            &self.runtime,
+            &self.cancelled,
+            self.objects.upload(&prepared),
+        )
+        .map_err(checkpoint_error)?;
+        self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
+        Ok(verified)
     }
     /// Operator reads (#1358): bounded answers, never a mutation.
     fn operator_query(&mut self, query: OperatorQuery) -> Result<serde_json::Value, StoreError> {
@@ -1335,25 +1695,11 @@ impl State {
             OperatorQuery::Ledger => self.journal.ledger(self.receipt_limit),
         }
     }
+    /// The zone's replay through its last batch, as the worker holds it in memory
+    /// (ADR 0023: the database keeps no journal); read-only, no storage I/O.
     fn replay_journal(&mut self) -> Result<game_server::ReplayLog, PersistenceError> {
         self.ensure_authority()?;
-        let reference = self.journal.checkpoint_reference().map_err(error)?;
-        let image = object_io(
-            &self.runtime,
-            &self.cancelled,
-            self.objects.load(
-                &self.fence,
-                &reference,
-                self.content.revision(),
-                mmorpg_protocol::PROTOCOL_ID,
-            ),
-        )
-        .map_err(error)?;
-        let (_, image) = self
-            .journal
-            .recover_suffix(&reference, image)
-            .map_err(error)?;
-        Ok(image.replay)
+        Ok(self.last_image.replay.clone())
     }
 
     fn cold_restore(&mut self) -> Result<RecoveryImage, PersistenceError> {
@@ -1386,10 +1732,31 @@ impl State {
         Ok(image)
     }
 
-    /// Publishes a checkpoint of the last committed image and prunes the journal before
-    /// it; the operator metrics (#1358) record the outcome.
+    /// A snapshot outside a batch (suspension, a lifecycle capture, a graceful stop): the
+    /// last batch's checkpoint with every in-zone character's record and grants. Nothing is
+    /// written when the store already holds exactly that.
     fn checkpoint(&mut self) -> Result<(), CheckpointFailure> {
-        let result = self.publish_checkpoint();
+        self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
+        let current = self.snapshot_tick == self.last_image.current_tick
+            && self.bindings.values().all(|binding| {
+                !binding.in_zone()
+                    || (binding.unpersisted.is_empty() && binding.acquired.record == binding.latest)
+            });
+        if current {
+            return Ok(());
+        }
+        self.snapshot(
+            Vec::new(),
+            &TickTransfers::default(),
+            &mut CommitWork::default(),
+            true,
+        )
+        .map(|_| ())
+    }
+    /// A new zone's first checkpoint, at position 0; the operator metrics (#1358) record
+    /// the outcome.
+    fn bootstrap_checkpoint(&mut self) -> Result<(), CheckpointFailure> {
+        let result = self.publish_bootstrap();
         if let Some(ops) = &self.ops {
             match &result {
                 Ok(()) => ops.checkpointed(self.last_image.current_tick, self.journal.retained()),
@@ -1399,9 +1766,10 @@ impl State {
         }
         result
     }
-    fn publish_checkpoint(&mut self) -> Result<(), CheckpointFailure> {
+    fn publish_bootstrap(&mut self) -> Result<(), CheckpointFailure> {
         self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
         self.last_attempt_tick = self.last_image.current_tick;
+        self.snapshot_tick = self.last_image.current_tick;
         let prepared = self
             .objects
             .prepare(
@@ -1432,6 +1800,14 @@ enum CheckpointFailure {
     Unavailable(String),
     Fatal(PersistenceError),
 }
+impl CheckpointFailure {
+    fn into_error(self) -> PersistenceError {
+        match self {
+            Self::Unavailable(cause) => error(cause),
+            Self::Fatal(cause) => cause,
+        }
+    }
+}
 fn checkpoint_error(cause: CheckpointError) -> CheckpointFailure {
     match cause {
         CheckpointError::Unavailable(message) => CheckpointFailure::Unavailable(message),
@@ -1452,7 +1828,7 @@ fn run(
     cancelled: Arc<AtomicBool>,
     cancellations: blocking::Receiver<Cancel>,
     cancellation: blocking::SyncSender<Cancel>,
-    ready: Reply<RecoveryImage>,
+    ready: Reply<(RecoveryImage, Recovered)>,
 ) {
     let journal = match &config.durability {
         #[cfg(test)]
@@ -1512,7 +1888,13 @@ fn run(
             let _ = ready.send(Err(cause));
         }
         Ok(mut state) => {
-            if ready.send(Ok(state.last_image.clone())).is_ok() {
+            if ready
+                .send(Ok((
+                    state.last_image.clone(),
+                    std::mem::take(&mut state.recovered),
+                )))
+                .is_ok()
+            {
                 // A request read past the end of a group of claims, handled next.
                 let mut carried = None;
                 while !cancelled.load(Ordering::Acquire) {
@@ -1736,9 +2118,9 @@ fn run(
                             let result = state.checkpoint();
                             let failed = matches!(&result, Err(CheckpointFailure::Fatal(_)));
                             let _ = reply.send(result.map_err(|cause| match cause {
-                                CheckpointFailure::Unavailable(_) => {
-                                    error("checkpoint object store unavailable; journal retained")
-                                }
+                                CheckpointFailure::Unavailable(_) => error(
+                                    "checkpoint object store unavailable; the last snapshot stands",
+                                ),
                                 CheckpointFailure::Fatal(cause) => cause,
                             }));
                             failed
@@ -1781,10 +2163,10 @@ fn initialize(
         Startup::Recover => None,
         Startup::Resume(image) => (!journal.initialized().map_err(error)?).then_some(image),
     };
-    let (position, image, bootstrap) = match genesis {
+    let (position, image, reference) = match genesis {
         Some(image) => {
             journal.ensure_uninitialized().map_err(error)?;
-            (0, image, true)
+            (0, image, None)
         }
         None => {
             let reference = journal.checkpoint_reference().map_err(error)?;
@@ -1799,10 +2181,13 @@ fn initialize(
                 ),
             )
             .map_err(error)?;
+            // A world written before ADR 0023 may still hold a journal suffix after its
+            // checkpoint: it is replayed once, and the first snapshot removes it.
             let (position, image) = journal.recover_suffix(&reference, image).map_err(error)?;
-            (position, image, false)
+            (position, image, Some(reference))
         }
     };
+    let bootstrap = reference.is_none();
     if cancelled.load(Ordering::Acquire) {
         return Err(error("persistence startup cancelled"));
     }
@@ -1844,6 +2229,10 @@ fn initialize(
         last_image: image,
         checkpoint_interval: config.checkpoint_interval_ticks,
         last_attempt_tick: tick,
+        snapshot_tick: reference.as_ref().map_or(tick, |reference| reference.tick),
+        crash_loss: config.crash_loss,
+        leaving: BTreeMap::new(),
+        recovered: Recovered::default(),
         bindings: BTreeMap::new(),
         arrivals: BTreeMap::new(),
         queued: Vec::new(),
@@ -1857,31 +2246,24 @@ fn initialize(
             "bootstrap requires a world without durable character bindings",
         ));
     }
-    for stored in records.into_iter().filter(|stored| !stored.parked) {
-        let acquired = state
-            .claim(stored.record.character_id.clone(), stored.player)
-            .map_err(error)?;
-        if acquired.acquired.record.as_ref() != Some(&stored.record) {
-            return Err(error(
-                "recovered character differs from global committed progression",
-            ));
-        }
-        if let Some(binding) = state.bindings.get_mut(&stored.record.character_id) {
-            binding.seen = true;
-        }
+    if let Some(reference) = &reference {
+        let live: Vec<StoredCharacter> = records
+            .into_iter()
+            .filter(|stored| !stored.parked)
+            .collect();
+        state.reconcile(live, &reference.characters)?;
     }
     if bootstrap {
-        state.checkpoint().map_err(|cause| match cause {
+        state.bootstrap_checkpoint().map_err(|cause| match cause {
             CheckpointFailure::Unavailable(_) => {
                 error("cannot bootstrap without a verified durable checkpoint")
             }
             CheckpointFailure::Fatal(cause) => cause,
         })?;
     }
-    // A recovered writer's next checkpoint is due an interval after the last one
-    // published, not after the tick it recovered at: its journal still holds every batch
-    // since. Otherwise a crash late in an interval nearly doubles the retained journal,
-    // which reaches its batch limit when commits land every tick (#1449).
+    // A recovered writer's next snapshot is due an interval after the last one published,
+    // not after the tick it recovered at (a legacy journal suffix replayed above stays
+    // retained until then).
     if !bootstrap && let Ok(reference) = state.journal.checkpoint_reference() {
         state.last_attempt_tick = reference.tick;
     }
@@ -1931,7 +2313,7 @@ mod tests {
     use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation, greyhaven_vale};
 
     #[tokio::test]
-    async fn hosted_worker_commits_characters_and_recovers_from_s3_plus_journal() {
+    async fn hosted_worker_snapshots_characters_and_recovers_from_s3() {
         hosted_worker_round_trip(1, false).await;
     }
 
@@ -2031,6 +2413,7 @@ mod tests {
                 authority: Some(authority),
                 handoffs: false,
                 ops: None,
+                crash_loss: Default::default(),
             }
         };
         let (storage, ready, worker) = HostedPersistence::start(make_config(
@@ -2128,11 +2511,13 @@ mod tests {
             checkpoint: live.checkpoint_replay().unwrap(),
         };
         storage.commit(&batch).await.unwrap();
+        // The graceful stop: a snapshot of the batch with every in-zone character.
+        storage.checkpoint().await.unwrap();
         worker.shutdown().await.unwrap();
         drop(storage);
         // Discard the entire first worker/connection state. A separately fenced
-        // successor reads the object + short journal and reacquires character
-        // leases only after matching their global committed records.
+        // successor reads the snapshot the graceful stop wrote and reacquires character
+        // leases only while the store still holds their snapshot revisions (ADR 0023).
         let setup_url = primary.clone();
         let old = fence.clone();
         let successor = tokio::task::spawn_blocking(move || {

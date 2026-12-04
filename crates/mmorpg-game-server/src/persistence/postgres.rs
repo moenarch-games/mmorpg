@@ -2,9 +2,10 @@
 //! Epoch installation belongs to a separately privileged coordinator, after an
 //! actual grant/confirmed retirement. This module never chooses a zone owner.
 use super::{CharacterWrite, GrantId, TickTransfers, replication::ReplicaBarrier};
+#[cfg(test)]
+use game_server::SnapshotCommitBatch;
 use game_server::{
     ReconnectToken, RecoverableSession, RecoveryImage, ReplayLog, SessionRecoverySnapshot,
-    SnapshotCommitBatch,
 };
 use mmorpg_characters::{
     CharacterStore, PostgresEntries, StoreError, postgres::PostgresTransactionEntries,
@@ -100,6 +101,12 @@ pub(crate) struct CheckpointReference {
     pub byte_length: u64,
     pub content_revision: u64,
     pub protocol_id: u32,
+    /// Every in-zone character's store revision as the snapshot wrote it (ADR 0023): recovery
+    /// continues a character only while the store still holds exactly this revision. Empty
+    /// in a checkpoint written before ADR 0023 (an upgraded world), which recovery compares by
+    /// record instead.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub characters: std::collections::BTreeMap<String, u64>,
 }
 impl CheckpointReference {
     pub(super) fn validate(&self, fence: &StreamFence) -> Result<(), StoreError> {
@@ -138,6 +145,7 @@ struct SessionEntry {
     grace: u64,
 }
 impl SessionEnvelope {
+    #[cfg(test)]
     fn capture(image: &RecoveryImage) -> Self {
         Self {
             version: 1,
@@ -538,13 +546,12 @@ impl PostgresJournal {
             .map(|(position, _)| position)
     }
 
-    /// Commits one tick: its journal row, the transfer steps that go with it
-    /// (#1139) and its character writes, in one transaction fenced by the
-    /// zone's grant. Taken-back handoffs are cancelled first, so a player put
-    /// back live has its record written after the cancellation; then the
-    /// tick's begun handoffs record the frozen transfers under their leases.
-    /// Returns the journal position and, per cancellation, whether its handoff
-    /// was still pending (a retried commit reports none).
+    /// The per-batch journal commit of a world before ADR 0023: one tick's journal row, its
+    /// transfer steps and character writes in one fenced transaction. Live zones no longer
+    /// write it; tests keep it to build the legacy journal suffix an upgraded world recovers
+    /// once. Returns the journal position and, per cancellation, whether its handoff was
+    /// still pending (a retried commit reports none).
+    #[cfg(test)]
     pub(crate) fn commit_tick_with(
         &mut self,
         expected_position: u64,
@@ -626,35 +633,7 @@ impl PostgresJournal {
             for begin in &transfers.begins {
                 store.begin_handoff(&begin.lease, &begin.transfer, begin.to)?;
             }
-            // Every written character locked and read at once, their records sent as one
-            // statement: a commit's round trips stay constant in its characters (#1359).
-            let ids: Vec<CharacterId> = writes.iter().map(|write| write.lease.character_id.clone()).collect();
-            store.prefetch(&ids)?;
-            let mut previous: Option<&CharacterId> = None;
-            for write in writes {
-                if previous.is_some_and(|id| id >= &write.lease.character_id) || write.lease.holder.zone_id != self.fence.lease.zone_id || write.lease.holder.zone_epoch != self.fence.lease.epoch {
-                    return Err(failure("invalid character write order or zone fence"));
-                }
-                previous = Some(&write.lease.character_id);
-                let revision = store.commit_at_revision(&write.lease, write.expected_revision, &write.record)?;
-                if write.release { store.release(&write.lease, None)?; }
-                for grant in &write.grants {
-                    store.backend().with_sql(|transaction| {
-                        let key = grant.reward_key();
-                        let encoded = key.map(mmorpg_protocol::encode_reward_receipt).transpose().map_err(sql)?;
-                        let source = key.and_then(mmorpg_core::RewardKey::creature_life);
-                        let creature = source.map(|(id, _)| i64::from(id.get()));
-                        let life = source.map(|(_, life)| integer(life)).transpose()?;
-                        let world_owned = key.is_some_and(mmorpg_core::RewardKey::world_owned);
-                        let inserted = transaction.execute("INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key,source_creature,source_life,world_owned) VALUES ($1,$2,$3,$4::text::uuid,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING", &[
-                            &grant.as_str(), &write.lease.character_id.as_str(), &i64::from(self.fence.lease.zone_id.get()), &self.fence.world_id,
-                            &integer(self.fence.timeline)?, &integer(position)?, &integer(revision)?, &encoded, &creature, &life, &world_owned,
-                        ]).map_err(sql)?;
-                        if inserted != 1 { return Err(failure("grant already committed; admission/recovery must load its durable deduplication state")); }
-                        Ok(())
-                    })?;
-                }
-            }
+            write_characters(store, &self.fence, position, writes)?;
             store.backend().with_sql(|transaction| {
                 transaction.execute("INSERT INTO mmorpg_persistence.journal (zone_id,timeline,position,tick,writer_epoch,replay,sessions,digest,commit_digest,byte_length) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", &[
                     &i64::from(self.fence.lease.zone_id.get()), &integer(self.fence.timeline)?, &integer(position)?, &integer(batch.snapshot.tick)?, &integer(self.fence.lease.epoch)?,
@@ -670,6 +649,104 @@ impl PostgresJournal {
         self.retained = retained;
         self.confirm_commit()?;
         Ok((position, cancelled))
+    }
+
+    /// Commits a batch's cold steps (ADR 0023) in one transaction fenced by the zone's grant:
+    /// its transfer steps (#1139: take-backs first, so a player put back live is written after
+    /// the cancellation, then the begun handoffs), its character writes with their receipts
+    /// and, with `snapshot`, the snapshot's checkpoint reference. A snapshot moves the
+    /// stream's cursor to its own position and tick and removes the journal rows a world
+    /// written before ADR 0023 retained (no live zone appends them any more). `position` is
+    /// the stream position this writer last committed. Returns, per cancellation, whether its
+    /// handoff was still pending. Nothing to write costs no transaction.
+    pub(crate) fn commit_cold(
+        &mut self,
+        position: u64,
+        writes: &[CharacterWrite],
+        transfers: &TickTransfers,
+        snapshot: Option<&super::checkpoints::VerifiedCheckpoint>,
+    ) -> Result<Vec<bool>, StoreError> {
+        self.check_cancelled()?;
+        if writes.is_empty()
+            && transfers.cancels.is_empty()
+            && transfers.begins.is_empty()
+            && snapshot.is_none()
+        {
+            return Ok(Vec::new());
+        }
+        for begin in &transfers.begins {
+            if begin.lease.holder.zone_id != self.fence.lease.zone_id
+                || begin.lease.holder.zone_epoch != self.fence.lease.epoch
+            {
+                return Err(failure("a begun handoff's lease is not this zone writer's"));
+            }
+        }
+        if writes
+            .iter()
+            .any(|write| write.lease.character_id != write.record.character_id)
+        {
+            return Err(failure("invalid character write identity"));
+        }
+        let snapshot = match snapshot {
+            Some(verified) => {
+                let reference = verified.reference();
+                reference.validate(&self.fence)?;
+                if Some(reference.position) != position.checked_add(1) {
+                    return Err(failure("a snapshot must follow the stream's position"));
+                }
+                Some((reference, serde_json::to_vec(reference).map_err(sql)?))
+            }
+            None => None,
+        };
+        // A receipt is anchored at the snapshot that writes it, or else at the last one.
+        let anchor = snapshot
+            .as_ref()
+            .map_or(position, |(reference, _)| reference.position);
+        let (cancelled, retained) = self.entries.transaction(|store| {
+            let row = store.backend().with_sql(|transaction| {
+                check_fence(transaction, &self.fence, true, self.directory_fencing)
+            })?;
+            if unsigned(row.get("last_position"))? != position {
+                return Err(failure("journal position changed"));
+            }
+            let mut retained = (
+                unsigned(row.get("retained_bytes"))?,
+                unsigned(row.get("retained_batches"))?,
+            );
+            if let Some((reference, _)) = &snapshot {
+                let last_tick = unsigned(row.get("last_tick"))?;
+                if reference.tick < last_tick {
+                    return Err(failure("a snapshot is older than the stream's last tick"));
+                }
+            }
+            let mut cancelled = Vec::with_capacity(transfers.cancels.len());
+            for (id, transfer) in &transfers.cancels {
+                cancelled.push(store.cancel_handoff(id, *transfer)?);
+            }
+            for begin in &transfers.begins {
+                store.begin_handoff(&begin.lease, &begin.transfer, begin.to)?;
+            }
+            write_characters(store, &self.fence, anchor, writes)?;
+            if let Some((reference, encoded)) = &snapshot {
+                store.backend().with_sql(|transaction| {
+                    let zone = i64::from(self.fence.lease.zone_id.get());
+                    let at = integer(reference.position)?;
+                    let tick = integer(reference.tick)?;
+                    transaction.execute("UPDATE mmorpg_persistence.streams SET last_position=$2,last_tick=$3,checkpoint_position=$2,checkpoint_tick=$3,checkpoint_ref=$4,retained_bytes=0,retained_batches=0 WHERE zone_id=$1", &[
+                        &zone, &at, &tick, encoded,
+                    ]).map_err(sql)?;
+                    transaction.execute("DELETE FROM mmorpg_persistence.journal WHERE zone_id=$1 AND timeline=$2 AND position <= $3", &[
+                        &zone, &integer(self.fence.timeline)?, &at,
+                    ]).map_err(sql)?;
+                    Ok(())
+                })?;
+                retained = (0, 0);
+            }
+            Ok((cancelled, retained))
+        })?;
+        self.retained = retained;
+        self.confirm_commit()?;
+        Ok(cancelled)
     }
     /// The retained journal (bytes, batches) as of this writer's last commit or prune.
     pub(crate) fn retained(&self) -> (u64, u64) {
@@ -1024,6 +1101,56 @@ impl PostgresJournal {
     }
 }
 
+/// Writes `writes` (sorted by character, under this zone writer's leases) with their grant
+/// receipts, inside the caller's fenced transaction. Every written character is locked and
+/// read at once and their records sent as one statement, so a commit's round trips stay
+/// constant in its characters (#1359). A receipt commits with the record that holds its
+/// reward (TECH-005, ADR 0023); `position` anchors it to the zone's stream.
+fn write_characters(
+    store: &mut CharacterStore<PostgresTransactionEntries<'_>>,
+    fence: &StreamFence,
+    position: u64,
+    writes: &[CharacterWrite],
+) -> Result<(), StoreError> {
+    let ids: Vec<CharacterId> = writes
+        .iter()
+        .map(|write| write.lease.character_id.clone())
+        .collect();
+    store.prefetch(&ids)?;
+    let mut previous: Option<&CharacterId> = None;
+    for write in writes {
+        if previous.is_some_and(|id| id >= &write.lease.character_id)
+            || write.lease.holder.zone_id != fence.lease.zone_id
+            || write.lease.holder.zone_epoch != fence.lease.epoch
+        {
+            return Err(failure("invalid character write order or zone fence"));
+        }
+        previous = Some(&write.lease.character_id);
+        let revision =
+            store.commit_at_revision(&write.lease, write.expected_revision, &write.record)?;
+        if write.release {
+            store.release(&write.lease, None)?;
+        }
+        for grant in &write.grants {
+            store.backend().with_sql(|transaction| {
+                let key = grant.reward_key();
+                let encoded = key.map(mmorpg_protocol::encode_reward_receipt).transpose().map_err(sql)?;
+                let source = key.and_then(mmorpg_core::RewardKey::creature_life);
+                let creature = source.map(|(id, _)| i64::from(id.get()));
+                let life = source.map(|(_, life)| integer(life)).transpose()?;
+                let world_owned = key.is_some_and(mmorpg_core::RewardKey::world_owned);
+                let inserted = transaction.execute("INSERT INTO mmorpg_persistence.grants (grant_id,character_id,zone_id,world_id,timeline,journal_position,record_revision,reward_key,source_creature,source_life,world_owned) VALUES ($1,$2,$3,$4::text::uuid,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING", &[
+                    &grant.as_str(), &write.lease.character_id.as_str(), &i64::from(fence.lease.zone_id.get()), &fence.world_id,
+                    &integer(fence.timeline)?, &integer(position)?, &integer(revision)?, &encoded, &creature, &life, &world_owned,
+                ]).map_err(sql)?;
+                if inserted != 1 { return Err(failure("grant already committed; admission/recovery must load its durable deduplication state")); }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
+}
+
 fn check_fence(
     transaction: &mut Transaction<'_>,
     fence: &StreamFence,
@@ -1071,6 +1198,7 @@ fn digest_payload(
     }
     digest.finalize().into()
 }
+#[cfg(test)]
 fn digest_commit(
     payload: [u8; 32],
     writes: &[CharacterWrite],
@@ -1266,6 +1394,7 @@ mod tests {
             byte_length: 1,
             content_revision: 0,
             protocol_id: 1,
+            characters: Default::default(),
         };
         journal
             .publish_checkpoint(

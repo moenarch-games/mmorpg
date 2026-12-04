@@ -73,12 +73,14 @@ impl ZoneGameServerAdapter {
                 .map_err(map_zone_error);
         }
         if let Some(bytes) = payload.strip_prefix(&[1, 3]) {
-            if self.characters.contains_key(&player) {
+            let key = mmorpg_protocol::decode_reward_receipt(bytes).map_err(map_protocol_error)?;
+            // World loot receipts are the zone's, not the session's: a zone recovered from a
+            // snapshot loads the ones taken after it on any continuing session (ADR 0023).
+            if self.characters.contains_key(&player) && !key.world_owned() {
                 return Err(SimulationError::new(
                     "reward receipts must precede character activation",
                 ));
             }
-            let key = mmorpg_protocol::decode_reward_receipt(bytes).map_err(map_protocol_error)?;
             return self
                 .zone
                 .load_reward_receipt(player, key)

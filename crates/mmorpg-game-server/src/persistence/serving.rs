@@ -1,6 +1,6 @@
-//! The durable zone host (#1139): zone grants, journals and checkpoints, character
-//! commits fenced by the zone grant in each tick's transaction, and, when configured,
-//! cross-zone handoff with its peer hosts. Two storage setups share it: production's
+//! The durable zone host (#1139): zone grants, hot zone state in memory with cold
+//! character writes and snapshots fenced by the zone grant (ADR 0023), and, when
+//! configured, cross-zone handoff with its peer hosts. Two storage setups share it: production's
 //! (physical standbys, S3 checkpoints, `MMORPG_PERSISTENCE_MODE`) and the trusted-LAN
 //! host's (one PostgreSQL, a checkpoint directory, `MMORPG_HANDOFF_DATABASE_URL`).
 //! Public authentication/routing remains outside this local application boundary.
@@ -9,8 +9,8 @@ use super::{
     checkpoints::{CheckpointLimits, CheckpointObjects, S3Config},
     global_worker::BackendWorker,
     hosted::{
-        CheckpointStore, Durability, HostedHandoffs, HostedPersistence, HostedPersistenceConfig,
-        PersistenceWorker, Startup,
+        CheckpointStore, CrashLoss, Durability, HostedHandoffs, HostedPersistence,
+        HostedPersistenceConfig, PersistenceWorker, Startup,
     },
     postgres::JournalLimits,
     turns::PlayerTurns,
@@ -22,8 +22,8 @@ use crate::instance::{InstanceChannel, InstanceService, InstanceZone};
 use crate::off_runtime::{OffRuntime, spawn_dropping_off_runtime};
 use crate::{HandoffChannel, ZoneGameServerAdapter, zone_match_id};
 use game_server::{
-    ControlContext, ControlServiceError, LiveMatchHost, MatchControlService, MatchHost,
-    MatchHostStatusConfig, MatchHostWebTransportConfig, MatchId, MatchRuntime, PlayerId,
+    ControlContext, ControlServiceError, DurablePublication, LiveMatchHost, MatchControlService,
+    MatchHost, MatchHostStatusConfig, MatchHostWebTransportConfig, MatchId, MatchRuntime, PlayerId,
     SnapshotCommitBatch, SnapshotCommitFuture, SnapshotCommitter, SnapshotPersistence,
 };
 use mmorpg_characters::{CharacterLease, StoreError};
@@ -93,6 +93,15 @@ fn commit_pacing() -> Result<(Duration, usize)> {
         .into());
     }
     Ok((window, snapshot_bytes))
+}
+/// How much a crash may lose (ADR 0023): `MMORPG_CRASH_LOSS=snapshot` (the default) rolls
+/// a crashed zone back to its last snapshot; `events` also writes every reward at once.
+pub(crate) fn crash_loss() -> Result<CrashLoss> {
+    match env::var("MMORPG_CRASH_LOSS") {
+        Ok(value) => Ok(CrashLoss::parse(&value)?),
+        Err(env::VarError::NotPresent) => Ok(CrashLoss::default()),
+        Err(cause) => Err(cause.into()),
+    }
 }
 fn millis(name: &str, default: u64) -> Result<Duration> {
     let value = number(name, default)?;
@@ -892,6 +901,7 @@ async fn serve_durable(
     let database_timeout = millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?;
     let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", 25000)?;
     let (uncommitted_window, checkpoint_snapshot_bytes) = commit_pacing()?;
+    let crash_loss = crash_loss()?;
     // Account rosters live beside the characters (#1354). The guard drops their blocking
     // PostgreSQL client off the runtime on every return.
     let accounts = OffRuntime::new(match accounts {
@@ -1015,6 +1025,7 @@ async fn serve_durable(
                 authority: Some(Arc::clone(&grant.permit)),
                 handoffs: handoff.is_some(),
                 ops: Some(Arc::clone(&ops)),
+                crash_loss,
             })
             .await?;
             workers.push(worker);
@@ -1027,6 +1038,7 @@ async fn serve_durable(
                 releases: Arc::clone(&releases),
                 store: Arc::clone(&store),
             });
+            let recovered = store.recovered().clone();
             stores.insert(id.clone(), store);
             let mut adapter =
                 ZoneGameServerAdapter::with_content(zone, mmorpg_core::content_for_zone(zone))?
@@ -1065,7 +1077,9 @@ async fn serve_durable(
             let measurements = diagnostics
                 .as_ref()
                 .map(|diagnostics| diagnostics.instrument(zone, &mut adapter, Some(zone_ops)));
+            adapter.end_sessions_on_recovery(&recovered.departures);
             let mut runtime = MatchRuntime::restore_from_recovery(adapter, image)?;
+            recovered.load_world_receipts(&mut runtime)?;
             if let Some(measurements) = measurements {
                 runtime = runtime.with_measurements(measurements);
             }
@@ -1089,7 +1103,10 @@ async fn serve_durable(
         usize::try_from(limits.max_batch_bytes)?,
     )?
     .with_max_uncommitted(uncommitted_window)
-    .with_max_checkpoint_snapshot_bytes(checkpoint_snapshot_bytes)?;
+    .with_max_checkpoint_snapshot_bytes(checkpoint_snapshot_bytes)?
+    // Hot zone state (ADR 0023, game-server ADR 0018): ticks and acknowledgements never
+    // wait for storage; batches still reach the workers in order, one in flight.
+    .with_publication(DurablePublication::Immediate);
     let mut host = LiveMatchHost::with_persistence(matches, persistence)?;
     let lifecycle = match suspension {
         Some((policy, proposed_grace)) => {

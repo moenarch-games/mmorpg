@@ -90,6 +90,17 @@ pub(crate) struct PreparedCheckpoint {
 pub(crate) struct VerifiedCheckpoint {
     reference: CheckpointReference,
 }
+impl PreparedCheckpoint {
+    /// The store revisions of the in-zone characters the snapshot writes with this
+    /// checkpoint's reference (ADR 0023); the object itself does not hold them.
+    pub(crate) fn with_characters(
+        mut self,
+        characters: std::collections::BTreeMap<String, u64>,
+    ) -> Self {
+        self.reference.characters = characters;
+        self
+    }
+}
 
 pub(crate) struct PreparedWorldReset {
     checkpoint: PreparedCheckpoint,
@@ -264,6 +275,7 @@ impl CheckpointObjects {
             byte_length: 0,
             content_revision,
             protocol_id,
+            characters: Default::default(),
         };
         let context = serde_json::to_vec(&Context::from_reference(&reference)).map_err(invalid)?;
         if context.len() > MAX_CONTEXT_BYTES {

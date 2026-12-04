@@ -12,6 +12,8 @@ mod hosted;
 mod operator;
 #[cfg(feature = "postgres")]
 pub(crate) mod postgres;
+#[cfg(test)]
+mod recovery_tests;
 mod replication;
 #[cfg(test)]
 mod transfer_tests;
