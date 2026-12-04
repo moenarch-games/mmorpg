@@ -1560,13 +1560,15 @@ impl State {
         };
         if self.wal.is_some() {
             if self.position == position {
-                // After the batch's cold steps, so the frame names the revisions they left.
+                // After the batch's cold steps, so the frame names the revisions they left
+                // (`zone-wal-frame` in .performance/contract.json).
                 let frame = wal::encode_frame(
                     &self.fence,
                     self.position,
                     &batch.journal,
                     &self.last_image,
                     self.wal_characters()?,
+                    &mut wal::WalWork::default(),
                 )?;
                 if let Some(wal) = &mut self.wal {
                     wal.append(frame)?;

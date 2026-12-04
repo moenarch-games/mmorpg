@@ -1058,6 +1058,73 @@
       ]
     },
     {
+      "id": "zone-wal-frame",
+      "description": "A durable zone's storage worker under MMORPG_CRASH_LOSS=wal (#1548, ADR 0023) encoding one batch's write-ahead frame after the batch's cold steps: the batch's journal segment, the sessions and each in-zone character's revision and unwritten grants. It only queues the frame: the WAL's writer thread writes it and syncs at most once per MMORPG_WAL_SYNC_MS, off the tick path, and the frame takes no database round trip.",
+      "dimensions": {
+        "players": { "description": "durable characters (and sessions) in the zone" },
+        "inputs": { "description": "commands the zone accepted during the batch" }
+      },
+      "scalePoints": [
+        { "players": 4, "inputs": 1 },
+        { "players": 16, "inputs": 1 },
+        { "players": 64, "inputs": 1 },
+        { "players": 16, "inputs": 4 },
+        { "players": 16, "inputs": 16 }
+      ],
+      "metrics": [
+        {
+          "name": "frames_encoded",
+          "unit": "frames",
+          "signal": "operation-count",
+          "notes": "Frames encoded and queued per batch: one (wal::WalWork); crates/mmorpg-game-server/examples/wal_frame_work.rs.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "inputs", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "journal_records",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "game-server replay records the frame carries: one per accepted input and one checkpoint per tick of the batch.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "inputs", "bound": "linear" }
+          ]
+        },
+        {
+          "name": "sessions_recorded",
+          "unit": "sessions",
+          "signal": "operation-count",
+          "notes": "Sessions the frame's metadata records: one per admitted player.",
+          "growth": [
+            { "dimension": "players", "bound": "linear" },
+            { "dimension": "inputs", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "characters_recorded",
+          "unit": "characters",
+          "signal": "operation-count",
+          "notes": "In-zone characters whose store revision and unwritten grants the frame records.",
+          "growth": [
+            { "dimension": "players", "bound": "linear" },
+            { "dimension": "inputs", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "frame_bytes",
+          "unit": "bytes",
+          "signal": "operation-count",
+          "notes": "Encoded frame bytes, header and SHA-256 trailer included: per-player metadata plus per-input journal records. Linear in the records above; the decimal widths of character IDs, player IDs and the tick in the frame's JSON metadata add the logarithmic factor.",
+          "growth": [
+            { "dimension": "players", "bound": "linearithmic" },
+            { "dimension": "inputs", "bound": "linearithmic" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "zone-operations-tick",
       "description": "Operator visibility on one committed tick of a durable zone (#1358): the storage worker records the commit into the zone's operator metrics, and the zone asks the release queue for operator releases. Neither grows with the characters the zone holds; status is computed only when an operator asks.",
       "dimensions": {

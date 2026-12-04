@@ -104,6 +104,55 @@ pub(super) fn ends_on_tick(journal: &ReplayLog, tick: u64) -> bool {
     }
 }
 
+/// What encoding one batch's frame costs the storage worker (`zone-wal-frame` in
+/// `.performance/contract.json`, `examples/wal_frame_work.rs`). Counters only.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WalWork {
+    /// Frames encoded: one per batch.
+    pub frames_encoded: u64,
+    /// Journal records the frames carry: one per accepted input and per tick checkpoint.
+    pub journal_records: u64,
+    /// Sessions the frames record: one per admitted player.
+    pub sessions_recorded: u64,
+    /// In-zone characters the frames record (revision and unwritten grants).
+    pub characters_recorded: u64,
+    /// Bytes of the encoded frames, header and checksum included.
+    pub frame_bytes: u64,
+}
+
+/// The frame the storage worker encodes for a batch, for the `zone-wal-frame` work evidence
+/// (`examples/wal_frame_work.rs`): zone `zone`'s writer at epoch 1, with each character of
+/// `revisions` in the zone at that store revision and no unwritten grants.
+pub fn evidence_frame(
+    zone: mmorpg_core::ZoneId,
+    journal: &ReplayLog,
+    image: &RecoveryImage,
+    revisions: &BTreeMap<String, u64>,
+    work: &mut WalWork,
+) -> Result<Vec<u8>, PersistenceError> {
+    let fence = StreamFence {
+        lease: mmorpg_control_plane::ZoneLease {
+            zone_id: zone,
+            host_id: mmorpg_control_plane::HostId::new("wal-evidence").map_err(error)?,
+            epoch: 1,
+            expires_at_tick: u64::MAX,
+        },
+        world_id: "wal-evidence".into(),
+        timeline: 0,
+    };
+    let characters = revisions
+        .iter()
+        .map(|(id, &revision)| {
+            let character = WalCharacter {
+                revision,
+                grants: Vec::new(),
+            };
+            (id.clone(), character)
+        })
+        .collect();
+    encode_frame(&fence, 0, journal, image, characters, work)
+}
+
 /// Encodes one frame of the batch that ended at `image.current_tick`.
 pub(super) fn encode_frame(
     fence: &StreamFence,
@@ -111,7 +160,11 @@ pub(super) fn encode_frame(
     journal: &ReplayLog,
     image: &RecoveryImage,
     characters: BTreeMap<String, WalCharacter>,
+    work: &mut WalWork,
 ) -> Result<Vec<u8>, PersistenceError> {
+    let records = journal.records().len() as u64;
+    let sessions = image.sessions.sessions.len() as u64;
+    let character_count = characters.len() as u64;
     let meta = FrameMeta {
         version: VERSION,
         zone: fence.lease.zone_id.get(),
@@ -137,6 +190,11 @@ pub(super) fn encode_frame(
     frame.extend_from_slice(&journal);
     let checksum = Sha256::digest(&frame);
     frame.extend_from_slice(&checksum);
+    work.frames_encoded += 1;
+    work.journal_records += records;
+    work.sessions_recorded += sessions;
+    work.characters_recorded += character_count;
+    work.frame_bytes += frame.len() as u64;
     Ok(frame)
 }
 

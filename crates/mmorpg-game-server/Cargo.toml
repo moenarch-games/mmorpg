@@ -45,6 +45,11 @@ runtime-profiler = { workspace = true, optional = true }
 [features]
 postgres = ["dep:postgres", "dep:mmorpg-postgres", "mmorpg-characters/postgres", "mmorpg-control-plane/postgres", "dep:object_store", "dep:zstd", "dep:futures-util", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio-rustls", "dep:runtime-profiler"]
 
+# The WAL frame evidence (`zone-wal-frame`, #1548) measures the postgres-gated storage worker.
+[[example]]
+name = "wal_frame_work"
+required-features = ["postgres"]
+
 [dev-dependencies]
 # Test ID tokens (#1354): base64url JWK coordinates.
 base64 = "=0.22.1"
