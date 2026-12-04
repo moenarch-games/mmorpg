@@ -311,7 +311,7 @@ verify_url = "http://127.0.0.1:8790/v1/sessions/verify"      # account service, 
 id = "mmorpg"
 title = "MMORPG"
 reviewers = [{ issuer = "https://moenarch.com/accounts/", subject = "<account id>" }]
-producers = [{ name = "coordinator", token_sha256 = "…" }]
+producers = [{ name = "coordinator", token_sha256 = "…" }, { name = "asset-tooling", token_sha256 = "…" }]
 ```
 
 - **Reviewers** sign in on <https://moenarch.com/accounts/> with a passkey (or the email
@@ -326,6 +326,14 @@ producers = [{ name = "coordinator", token_sha256 = "…" }]
   The operator generates a token (`head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d =`),
   hands it to the producer as a secret file, and puts only `production-studio hash-token`'s
   digest into the configuration.
+- **asset-tooling submits automatically** (moritzbrantner/asset-tooling#906): after a rolling
+  release publishes, its `Publish rolling releases` workflow builds a `production-candidate-v1`
+  for every new or changed entry and submits it as the `asset-tooling` producer (the token is
+  that repository's `PRODUCTION_STUDIO_TOKEN` secret). A new asset becomes a task, a changed one a
+  revision of its task (`based_on`), and unchanged bytes are a no-op. Checks the published bytes
+  do not meet arrive as failed technical checks, which block approval. These candidates carry no
+  geometry export (`game_revision` is `unbound: no game geometry export`), so the game layers
+  show as absent. asset-tooling's `docs/production-studio-submission.md` describes the flow.
 - **Security**: every data route needs a credential; only the inbox's files and `GET /api` (which
   names the sign-in page) answer without one. Cookie-authenticated writes must carry the
   `Origin` of the account service (`https://moenarch.com`), or they answer 403 `cross_origin`.
