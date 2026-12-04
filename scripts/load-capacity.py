@@ -33,9 +33,12 @@ sites (crowd bots' creature sites: local density, 1 = everyone at one site), joi
 logouts per second, a login burst; default --join-rate), delay (one-way ms), loss (share per
 direction), churn (reconnects per bot-minute), dbdelay (one-way ms added to every database
 connection of the hosts: durable commit latency), seconds, warmup, hz (bot command rate), seed,
-window (the host's MMORPG_MAX_UNCOMMITTED_MS; 0 = serial commits) and contention=1 (a direct-I/O
-writer on the database volumes' filesystem for the run). `--recovery N` adds a run that kills
-the host under N players, retires it and measures recovery. Needs Docker with compose, a Rust
+window (the host's MMORPG_MAX_UNCOMMITTED_MS; 0 = serial commits), contention=1 (a direct-I/O
+writer on the database volumes' filesystem for the run) and crashloss=snapshot|events|wal (the
+hosts' MMORPG_CRASH_LOSS, ADR 0023; wal logs to OUT/wal). `--recovery N[@key=value,...]`
+(repeatable) adds a crowd run that kills the host under N players 9 s after its last snapshot,
+from the window's middle, retires it and measures recovery: the loss window from the killed
+tick back to the recovered one, and what the bots saw rolled back. Needs Docker with compose, a Rust
 toolchain and openssl; no GPU or bundles.
 
 Discovery sweeps (#1359): `--base SPEC --sweep KEY=V1,V2,...` runs SPEC once per value of one
@@ -79,6 +82,15 @@ SPEC_DEFAULTS = {"zones": 1, "hosts": 1, "sites": 3, "delay": 0, "loss": 0.0, "c
                  "dbdelay": 0, "hz": 10.0, "seed": 1359}
 FLOAT_KEYS = ("loss", "churn", "seconds", "warmup", "hz", "join")
 INT_KEYS = ("zones", "hosts", "sites", "delay", "dbdelay", "seed", "window", "contention")
+# The hosts' crash-loss policy (`crashloss=`, MMORPG_CRASH_LOSS, ADR 0023); `wal` keeps its
+# log in the output directory, on disk whatever --storage says.
+CRASH_LOSS = ("snapshot", "events", "wal")
+# A recovery run kills its host this many ticks after the zone's last snapshot (9 s of the
+# default 10 s interval), so the policies' loss windows compare near their worst case.
+KILL_AFTER_SNAPSHOT_TICKS = 540
+SNAPSHOT_TICKS = 600  # the hosts' default snapshot interval, 10 s
+# Status samples further apart than this span a host outage (the sampler reads every 0.25 s).
+OUTAGE_GAP_S = 1.0
 # Service quality a run must hold to count as served (advisory evidence, never a gate): every
 # bot joined and logged out, every zone committed ≥ 95 % of 60 Hz, and command→ack p95 within
 # 250 ms (window + a commit on a quiet disk; the design target is 100 ms).
@@ -657,19 +669,32 @@ def summarize_host(name, samples, window, players):
     zones = {}
     for t, status in statuses:
         for zone in status.get("zones", []):
-            zones.setdefault(zone["zone"], []).append((t, zone))
+            zones.setdefault(zone["zone"], []).append((t, dict(zone, serving=status.get("phase") == "serving")))
     result["zones"] = {}
     for zone, series in zones.items():
         storage = [entry["storage"] for _, entry in series]
         journal = [item["journal"] for item in storage]
         commit = [item["lastCommitMs"] for item in journal]
-        span = series[-1][0] - series[0][0] if len(series) > 1 else 0
-        ticks = journal[-1]["committedTick"] - journal[0]["committedTick"] if len(series) > 1 else 0
-        sim_ticks = series[-1][1]["tick"] - series[0][1]["tick"] if len(series) > 1 else 0
+        # A crash-and-recover run restarts the zone, at an earlier tick or (a replayed
+        # write-ahead log) the same one: rates count the sampled steps that went forward
+        # while the host served (not across the outage's gap in the samples, nor while a
+        # restarted host answers its operator but still recovers), and the steps back are
+        # the rollback (#1548).
+        steps = [(b[0] - a[0],
+                  b[1]["storage"]["journal"]["committedTick"] - a[1]["storage"]["journal"]["committedTick"],
+                  b[1]["tick"] - a[1]["tick"], a[1]["serving"] and b[1]["serving"])
+                 for a, b in zip(series, series[1:])]
+        serving = [(dt, committed, simulated) for dt, committed, simulated, served in steps
+                   if served and committed >= 0 and dt <= OUTAGE_GAP_S]
+        span = sum(dt for dt, _, _ in serving)
+        ticks = sum(committed for _, committed, _ in serving)
+        sim_ticks = sum(simulated for _, _, simulated in serving)
+        rolled_back = sum(-simulated for _, _, simulated, _ in steps if simulated < 0)
         hz = ticks / span if span else None
         result["zones"][str(zone)] = {
             "committedTickHz": round(hz, 2) if hz else None,
             "simulatedTickHz": round(sim_ticks / span, 2) if span else None,
+            "rolledBackTicks": rolled_back,
             "tickDeficitPercent": round(100 * (1 - hz / TICK_HZ), 2) if hz else None,
             "commitMsSampled": dist(commit),
             "maxCommitMs": journal[-1]["maxCommitMs"],
@@ -922,6 +947,8 @@ def set_key(spec, key, value):
         spec[key] = float(value)
     elif key in INT_KEYS:
         spec[key] = int(value)
+    elif key == "crashloss" and value in CRASH_LOSS:
+        spec[key] = value
     else:
         raise SystemExit(f"unknown run key {key}")
 
@@ -957,7 +984,7 @@ def reproduction(spec, arguments, recovery):
                "--join-rate", f"{arguments.join_rate:g}", "--storage", arguments.storage, "--host", arguments.host]
     if arguments.diagnostics:
         command.append("--diagnostics")
-    command += ["--recovery", str(spec["players"])] if recovery else ["--runs", spec_text(spec)]
+    command += ["--recovery", spec_text(spec).split(":", 1)[1]] if recovery else ["--runs", spec_text(spec)]
     return " ".join(command)
 
 
@@ -984,6 +1011,10 @@ class Runner:
         extra = dict(self.arguments.host_env)
         if "window" in spec:
             extra["MMORPG_MAX_UNCOMMITTED_MS"] = str(spec["window"])
+        if "crashloss" in spec:
+            extra["MMORPG_CRASH_LOSS"] = spec["crashloss"]
+            if spec["crashloss"] == "wal":
+                extra["MMORPG_WAL_DIR"] = str(self.directory / "wal")
         if self.arguments.diagnostics:
             # Opt-in playtest diagnostics (#1496, docs/DIAGNOSTICS.md): incident bundles per run.
             extra["MMORPG_DIAGNOSTICS_SCENARIO"] = spec["text"]
@@ -1103,7 +1134,11 @@ class Runner:
             if database_before is None and now >= window[0] and self.storage.durable:
                 database_before = (now, self.storage.database_stats())
                 proxy_before = {where: dict(proxy.chunks) for where, proxy in self.proxies.items()}
-            if recovery and killed_at is None and now >= window[0] + seconds / 2:
+            if recovery and killed_at is None and now >= window[0] + seconds / 2 and (
+                    KILL_AFTER_SNAPSHOT_TICKS <= self.since_snapshot(sampler, now) < SNAPSHOT_TICKS
+                    or now >= window[1] - 15):
+                # From the window's middle, KILL_AFTER_SNAPSHOT_TICKS after the zone's last
+                # snapshot: every policy is compared near the worst case of snapshot loss.
                 killed_at = now
                 result["recovery"] = self.recover(hosts[0], spec, window)
             if self.arguments.diagnostics and (now >= next_mark and now < window[1] - 10
@@ -1191,6 +1226,18 @@ class Runner:
               flush=True)
         return result
 
+    @staticmethod
+    def since_snapshot(sampler, now):
+        """Ticks the first host's first zone has simulated since its last snapshot: the last
+        sample's count, advanced at 60 Hz by the sample's age (the sampler can fall a second
+        behind, longer than the kill's window before the next snapshot)."""
+        sample = sampler.samples[-1] if sampler.samples else {"t": now, "hosts": {}}
+        status = next(iter(sample["hosts"].values()), {}).get("status") or {}
+        zone = next(iter(status.get("zones", [])), None)
+        if not zone:
+            return 0
+        return zone["tick"] - zone["storage"]["checkpoint"]["tick"] + (now - sample["t"]) * TICK_HZ
+
     def overloaded(self, hosts, sampler, progress, now, window, killed_at):
         """Why the run must stop now, or None: the machine or the run's memory scope running
         out, or a durable zone that committed nothing for `--stall-seconds` (#1359)."""
@@ -1220,6 +1267,7 @@ class Runner:
         status = host.status() or {}
         epochs = {zone["zone"]: zone["epoch"] for zone in status.get("zones", [])}
         committed = {zone["zone"]: zone["storage"]["journal"]["committedTick"] for zone in status.get("zones", [])}
+        simulated = {zone["zone"]: zone["tick"] for zone in status.get("zones", [])}
         killed = time.monotonic()
         host.stop(graceful=False)
         # The durable truth after the kill: the last tick each zone's journal committed
@@ -1237,7 +1285,12 @@ class Runner:
         ready_s = host.start("recover")
         after = host.status() or {}
         recovered = {zone["zone"]: zone["storage"]["recoveredTick"] for zone in after.get("zones", [])}
-        return {"killedAtWindowS": round(killed - window[0], 1), "retireS": round(retire_s, 3),
+        # The loss window: the tick the zone had simulated when it died (read just before
+        # the kill) back to the tick recovery resumed it at (#1548).
+        lost = {zone: simulated[zone] - tick for zone, tick in recovered.items() if zone in simulated}
+        return {"killTick": simulated, "lossTicks": lost,
+                "lossSeconds": {zone: round(ticks / TICK_HZ, 2) for zone, ticks in lost.items()},
+                "killedAtWindowS": round(killed - window[0], 1), "retireS": round(retire_s, 3),
                 "recoverToReadyS": round(ready_s, 3), "outageS": round(time.monotonic() - killed, 3),
                 "lastSampledCommittedTick": committed, "lastCommittedTick": durable, "recoveredTick": recovered,
                 "epochsBefore": epochs}
@@ -1314,7 +1367,8 @@ def main():
     parser.add_argument("--summarize", nargs="+", metavar="SUMMARY_JSON",
                         help="print the report's markdown results table from earlier runs and exit")
     parser.add_argument("--runs", action="append", default=[], help="MIX:PLAYERS[@key=value,...]")
-    parser.add_argument("--recovery", type=int, help="players of a crash-and-recover run")
+    parser.add_argument("--recovery", action="append", default=[], metavar="PLAYERS[@key=value,...]",
+                        help="a crowd run that kills the host mid-window and recovers it (repeatable)")
     parser.add_argument("--seconds", type=float, default=120.0, help="measured seconds per run")
     parser.add_argument("--warmup", type=float, default=15.0)
     parser.add_argument("--join-rate", type=float, default=4.0,
@@ -1371,7 +1425,8 @@ def main():
         raise SystemExit("refusing to start without a memory cap: pass --memory-max SIZE (or run inside a "
                          "memory-capped scope), or bound the runs with --max-players N")
     every = runs + [spec for sweep in sweeps for spec in sweep["specs"]]
-    largest = max([spec["players"] for spec in every] + [arguments.recovery or 0])
+    recoveries = [parse_run(f"crowd:{text}") for text in arguments.recovery]
+    largest = max(spec["players"] for spec in every + recoveries)
     if arguments.max_players is not None and largest > arguments.max_players:
         raise SystemExit(f"a run asks for {largest} players, above --max-players {arguments.max_players}")
     if any(spec["mix"] == "seam" for sweep in sweeps for spec in sweep["specs"]):
@@ -1440,8 +1495,8 @@ def main():
 
             for spec in runs:
                 attempt(spec, "runs")
-            if arguments.recovery:
-                attempt(parse_run(f"crowd:{arguments.recovery}"), "recovery", recovery=True)
+            for spec in recoveries:
+                attempt(spec, "recovery", recovery=True)
             for sweep in sweeps:
                 summary["sweeps"].append(explore(sweep, attempt, arguments.refine))
                 (arguments.out / "summary.json").write_text(json.dumps(summary, indent=2))
