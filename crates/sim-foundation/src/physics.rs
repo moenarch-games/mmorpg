@@ -1771,6 +1771,75 @@ mod tests {
         }
     }
 
+    /// A 2 m stake on a 40 cm square foot, as a closed, outward-wound mesh: pointed (a palisade
+    /// stake's tip), or cut flat 20 cm across at the same height.
+    fn stake(id: u32, pointed: bool) -> crate::StaticMesh {
+        let mut vertices = vec![[-20, 0, -20], [20, 0, -20], [20, 0, 20], [-20, 0, 20]];
+        let mut triangles = vec![[0, 1, 2], [0, 2, 3]];
+        if pointed {
+            vertices.push([0, 200, 0]);
+            triangles.extend((0..4).map(|i| [i, 4, (i + 1) % 4]));
+        } else {
+            vertices.extend([
+                [-10, 200, -10],
+                [10, 200, -10],
+                [10, 200, 10],
+                [-10, 200, 10],
+            ]);
+            for i in 0..4 {
+                let next = (i + 1) % 4;
+                triangles.extend([[i, i + 4, next + 4], [i, next + 4, next]]);
+            }
+            triangles.extend([[4, 6, 5], [4, 7, 6]]);
+        }
+        crate::StaticMesh {
+            id,
+            position: [0, 0, 0],
+            vertices,
+            triangles,
+        }
+    }
+
+    /// A body placed or restored with its capsule resting on a stake's point is not grounded:
+    /// the contact normal there is straight up, but no face at the point is walkable, so the
+    /// zone's support cast (`World::walkable_support`, physics-engine #604) finds no ground and
+    /// the body slides off (#683). The same body on a flat-topped post stands.
+    #[test]
+    fn a_body_placed_on_a_stake_tip_is_not_grounded() {
+        for pointed in [false, true] {
+            let mut world = World::new(Vec3i::new(0, -S, 0));
+            world.add_body(RigidBody::floor(BodyId(1), 0)).unwrap();
+            world
+                .add_body(RigidBody::static_mesh(&stake(2, pointed)).unwrap())
+                .unwrap();
+            // First standing on the floor beside the stake, then put on its top (a restore).
+            let unit = BodyId(10);
+            world
+                .add_body(RigidBody::dynamic(
+                    unit,
+                    Vec3i::new(300, 90, 0),
+                    Vec3i::ZERO,
+                    BODY,
+                ))
+                .unwrap();
+            world.step().unwrap();
+            assert!(world.grounded(unit), "on the floor");
+            world.set_position(unit, Vec3i::new(0, 291, 0)).unwrap();
+            assert_eq!(world.grounded(unit), !pointed, "pointed: {pointed}");
+            for _ in 0..60 {
+                let fall = world.body(unit).unwrap().velocity().y;
+                world.set_velocity(unit, Vec3i::new(0, fall, 0)).unwrap();
+                world.step().unwrap();
+            }
+            let feet = world.body(unit).unwrap().exact_position()[1] - 90.0;
+            if pointed {
+                assert!(feet < 150.0, "slid off the point: feet at {feet}");
+            } else {
+                assert!((feet - 200.0).abs() < 2.0, "stands on the post: {feet}");
+            }
+        }
+    }
+
     #[test]
     fn a_body_wide_sweep_needs_a_gap_the_body_fits_through() {
         on_each_backend(a_body_wide_sweep_needs_a_gap_the_body_fits_through_on);
