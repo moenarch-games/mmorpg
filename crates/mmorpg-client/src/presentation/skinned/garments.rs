@@ -53,7 +53,8 @@ pub(in crate::presentation) struct ApprovedFigure {
 /// The approved figure, loaded and verified once per process; None when it was not fetched, its
 /// bytes are not the approved ones or the man's body is missing: that look keeps the library
 /// merge, the accepted content before the integration.
-pub(in crate::presentation) fn approved() -> Option<&'static ApprovedFigure> {
+#[cfg(test)]
+fn approved() -> Option<&'static ApprovedFigure> {
     approved_state().flatten()
 }
 
