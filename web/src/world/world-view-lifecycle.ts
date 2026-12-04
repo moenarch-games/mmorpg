@@ -464,6 +464,8 @@ export class WorldViewLifecycle {
   #selectionStage: RendererSceneNode[] = [];
   #previewReadiness: PreviewReadiness = "new";
   #previewRootsStale = false;
+  /** A world prepare put its roots and environment in the renderer since the preview last drew. */
+  #previewStageReplaced = false;
   #derived: DerivedParts = { far: false, grass: false };
   #frameStaticBuilds = 0;
   readonly #prebuild: EntryPrebuild<EntryPreview>;
@@ -554,16 +556,25 @@ export class WorldViewLifecycle {
     }).finally(() => { this.#previewReadiness = "ready"; });
   }
 
-  previewFrame(changed: boolean): "wait" | "submit" | "keep" {
+  /**
+   * What the selection frame does before drawing: wait for its first prepare, keep its submitted roots, submit changed
+   * roots, or `restore` its roots and environment after a world prepare replaced them (`selectionRootsReplaced`).
+   */
+  previewFrame(changed: boolean): "wait" | "submit" | "restore" | "keep" {
     this.#previewRootsStale ||= changed;
     if (this.#previewReadiness === "pending") { return "wait"; }
+    if (this.#previewStageReplaced) {
+      this.#previewStageReplaced = false;
+      this.#previewRootsStale = false;
+      return "restore";
+    }
     if (!this.#previewRootsStale) { return "keep"; }
     this.#previewRootsStale = false;
     return "submit";
   }
 
-  /** After preparing the world, the preview must submit its own roots before drawing again. */
-  selectionRootsReplaced(): void { this.#previewRootsStale = true; }
+  /** After preparing the world, the preview must restore its own roots and environment before drawing again. */
+  selectionRootsReplaced(): void { this.#previewStageReplaced = true; }
 
   prebuildReport(): PrebuildWork & { settled: boolean; prepared: boolean; frameStaticBuilds: number; keptNodes: number; keptBatches: number } {
     return {

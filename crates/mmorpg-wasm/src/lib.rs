@@ -1024,6 +1024,15 @@ pub fn terrain_grid_cache() -> Vec<u8> {
     scenery::terrain_grid_cache()
 }
 
+/// Builds the presented zone's presentation scenery one step per call (#855): Greyhaven's base
+/// scatter, its hosted content, then its layout, so the page yields between them instead of
+/// building it in one task on first use. True once it is built.
+#[wasm_bindgen(js_name = advanceHostedScenery)]
+#[must_use]
+pub fn advance_hosted_scenery() -> bool {
+    scenery::advance_hosted_scenery()
+}
+
 /// Reuses terrain grids from an earlier [`terrain_grid_cache`]: false (nothing seeded) when the
 /// bytes are damaged or from another content revision, so the grids are derived as usual.
 #[wasm_bindgen(js_name = seedTerrainGrids)]

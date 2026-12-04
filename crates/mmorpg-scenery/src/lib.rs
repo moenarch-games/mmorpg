@@ -877,12 +877,13 @@ pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
     }
 }
 
-/// Schedulable equivalent of `scenery_for_zone`. Greyhaven's base scatter, zone definition,
-/// and authored layout are prepared separately so the browser can yield between them.
+/// Schedulable equivalent of `scenery_for_zone`. Greyhaven's base scatter, its hosted
+/// definition and content, and the authored layout are prepared separately so the browser can
+/// yield between them.
 #[derive(Default)]
 pub struct SceneryBuild {
     base: Option<Scenery>,
-    definition: Option<mmorpg_core::ZoneDefinition>,
+    hosted: Option<(mmorpg_core::ZoneDefinition, Arc<mmorpg_core::ZoneContent>)>,
 }
 
 impl SceneryBuild {
@@ -898,17 +899,17 @@ impl SceneryBuild {
             self.base = Some(base_scenery());
             return None;
         }
-        if self.definition.is_none() {
-            self.definition = Some(greyhaven_vale::greyhaven_vale_definition());
+        if self.hosted.is_none() {
+            self.hosted = Some((
+                greyhaven_vale::greyhaven_vale_definition(),
+                greyhaven_vale::content(),
+            ));
             return None;
         }
+        let (definition, content) = self.hosted.take()?;
         Some(
-            layout::compose_base(
-                self.base.take()?,
-                greyhaven_vale::layout::SOURCE,
-                &self.definition.take()?,
-            )
-            .expect("committed scenery layout is valid"),
+            layout::compose_hosted(self.base.take()?, &definition, &content)
+                .expect("committed scenery layout is valid"),
         )
     }
 }
@@ -930,7 +931,7 @@ pub fn placements_for_zone(
 
 pub fn greyhaven_vale_scenery() -> Scenery {
     let definition = greyhaven_vale::greyhaven_vale_definition();
-    layout::compose(greyhaven_vale::layout::SOURCE, &definition)
+    layout::compose_hosted(base_scenery(), &definition, &greyhaven_vale::content())
         .expect("committed scenery layout is valid")
 }
 

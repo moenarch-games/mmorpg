@@ -35,7 +35,7 @@
 //! link `mmorpg-scenery`.
 
 use std::sync::{
-    Arc, OnceLock,
+    Arc, Mutex, OnceLock, PoisonError,
     atomic::{AtomicU32, Ordering},
 };
 use strum::VariantArray;
@@ -45,7 +45,7 @@ use mmorpg_core::{
     content_for_zone, seam_test,
 };
 use mmorpg_presentation::minimap::{MapBounds, MinimapLayers};
-use mmorpg_scenery::{PropKind, Scenery, TerrainGrid, scenery_for_zone};
+use mmorpg_scenery::{PropKind, Scenery, SceneryBuild, TerrainGrid, scenery_for_zone};
 use serde::Serialize;
 
 /// The zone the page presents (#145): Greyhaven Vale (zone 1, the local zone host's) until an
@@ -258,9 +258,39 @@ pub fn hosted_areas() -> &'static ZoneAreas {
 }
 
 /// The presentation scenery of the presented content, built once per zone.
+static SCENERY: PerZone<Scenery> = PerZone::new();
+
+/// The presentation scenery of the presented content, built once per zone (or in steps,
+/// [`advance_hosted_scenery`]).
 pub fn hosted_scenery() -> &'static Scenery {
-    static SCENERY: PerZone<Scenery> = PerZone::new();
     SCENERY.get(scenery_for_zone)
+}
+
+/// The build [`advance_hosted_scenery`] steps, and the zone it builds.
+static STEPPED: Mutex<Option<(ZoneId, SceneryBuild)>> = Mutex::new(None);
+
+/// One step of the presented zone's [`hosted_scenery`] (`SceneryBuild`, #855): Greyhaven's base
+/// scatter, then its hosted content, then its layout, so the page yields between them. True once
+/// the scenery is built; the same scenery `scenery_for_zone` builds in one go.
+pub fn advance_hosted_scenery() -> bool {
+    if SCENERY.peek().is_some() {
+        return true;
+    }
+    let zone = presented_zone();
+    let mut stepped = STEPPED.lock().unwrap_or_else(PoisonError::into_inner);
+    if stepped
+        .as_ref()
+        .is_none_or(|(building, _)| *building != zone)
+    {
+        *stepped = Some((zone, SceneryBuild::default()));
+    }
+    let Some(scenery) = stepped.as_mut().and_then(|(_, build)| build.advance(zone)) else {
+        return false;
+    };
+    *stepped = None;
+    // A scenery built meanwhile is the same one.
+    let _ = SCENERY.seed(scenery);
+    true
 }
 
 pub fn terrain_grid_cache() -> Vec<u8> {
