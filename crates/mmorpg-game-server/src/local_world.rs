@@ -253,15 +253,16 @@ fn spawn_host(directory: &Path, executable: &Path) -> Result<std::process::Child
         .open(directory.join("host.log"))?;
     let mut command = Command::new(executable);
     // Managed hosting must not inherit development endpoints, stores or routing.
+    use crate::settings::hooks;
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("MMORPG_")
             && !matches!(
                 name.to_str(),
                 Some(
-                    "MMORPG_SHARED_ART_DIR"
-                        | "MMORPG_TEST_SETUP_ENDPOINT"
-                        | "MMORPG_WEBRTC_BIND_IP"
-                        | "MMORPG_TEST_OFFLINE_HOST"
+                    hooks::SHARED_ART_DIR
+                        | hooks::TEST_SETUP_ENDPOINT
+                        | hooks::WEBRTC_BIND_IP
+                        | hooks::TEST_OFFLINE_HOST
                 )
             )
         {

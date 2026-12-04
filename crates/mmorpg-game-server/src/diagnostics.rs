@@ -10,11 +10,51 @@
 //! enter canonical state, replay, projections or the wire, so attaching them changes
 //! no outcome. The per-tick and per-projection cost is the `zone-diagnostics-tick`
 //! operation of `.performance/contract.json`.
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "postgres")]
 pub mod incident;
 pub mod replay;
+
+/// Longest scenario or mark label: a short token, never free text.
+const MAX_LABEL_BYTES: usize = 64;
+
+/// The opt-in configuration a durable host reads from its environment
+/// ([`crate::settings::DurableSettings::diagnostics`], `MMORPG_DIAGNOSTICS_*`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DiagnosticsConfig {
+    /// Where incident bundles go (`MMORPG_DIAGNOSTICS_DIR`).
+    pub directory: PathBuf,
+    /// Automatic captures on sustained anomalies (`MMORPG_DIAGNOSTICS_AUTO`, default on).
+    pub automatic: bool,
+    /// Post-trigger CPU stacks through `perf` where permitted (`MMORPG_DIAGNOSTICS_CPU_STACKS`).
+    pub cpu_stacks: bool,
+    /// The workload this playtest runs, for the reproduction (`MMORPG_DIAGNOSTICS_SCENARIO`).
+    pub scenario: Option<String>,
+    /// Bounded deterministic replay slices of each capture (`MMORPG_DIAGNOSTICS_REPLAY`,
+    /// default off): only for a locally authorized playtest whose players agreed to it.
+    pub replay: bool,
+    /// The host's `MMORPG_MAX_UNCOMMITTED_MS` when it sets one (`None` for the default),
+    /// recorded with each bundle's settings.
+    pub uncommitted_window_ms: Option<u64>,
+}
+
+/// A scenario or mark label: a short token of letters, digits and `:@=,._+-`, so it can
+/// carry a workload's name (`crowd:16@contention=1`) but never free text or identity.
+pub fn label(value: &str) -> std::result::Result<String, String> {
+    if value.is_empty()
+        || value.len() > MAX_LABEL_BYTES
+        || !value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ":@=,._+-".contains(c))
+    {
+        return Err(format!(
+            "a label is 1 to {MAX_LABEL_BYTES} letters, digits or :@=,._+-"
+        ));
+    }
+    Ok(value.to_owned())
+}
 
 /// Deterministic work counters of the recording (`zone-diagnostics-tick` in
 /// `.performance/contract.json`): atomic updates per recorded tick and per recorded

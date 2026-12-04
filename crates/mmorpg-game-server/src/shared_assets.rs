@@ -220,7 +220,7 @@ pub fn verify(file: &AssetFile, bytes: &[u8]) -> Result<(), String> {
 
 /// Installed host art is separate from executables. No checkout lookup or remote URL fallback.
 pub fn installed_directory() -> Result<std::path::PathBuf, String> {
-    if let Some(path) = std::env::var_os("MMORPG_SHARED_ART_DIR") {
+    if let Some(path) = std::env::var_os(crate::settings::hooks::SHARED_ART_DIR) {
         return Ok(path.into());
     }
     Ok(std::env::current_exe()

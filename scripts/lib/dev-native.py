@@ -242,6 +242,8 @@ def serve(binaries, smoke, watch, source):
     environment.pop("MMORPG_RECOVERY_DIR", None)
     # Loopback unless MMORPG_BIND_IP names the LAN interface peers reach (#1141).
     bind = environment.get("MMORPG_BIND_IP") or "127.0.0.1"
+    # A 600-tick reconnect grace (10 s at 60 Hz), half the host's 20 s default on purpose:
+    # a restarted dev client's old unit leaves sooner.
     environment.update(host_env(
         cert=TLS / "cert.pem", key=TLS / "key.pem", MMORPG_ROUTE_PREFIX="/game",
         MMORPG_RECONNECT_GRACE_TICKS=600, MMORPG_BIND_IP=bind,

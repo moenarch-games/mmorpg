@@ -376,13 +376,13 @@ Operational limits are configurable, not performance ratchets:
 | --- | ---: |
 | `MMORPG_GRANT_TTL_MS` / `MMORPG_GRANT_RENEW_MS` | 30000 / 10000 |
 | `MMORPG_PERSISTENCE_TIMEOUT_MS` / `MMORPG_CHECKPOINT_TIMEOUT_MS` / `MMORPG_COMMIT_TIMEOUT_MS` | 5000 / 5000 / 25000 |
-| `MMORPG_CHECKPOINT_INTERVAL_TICKS` (ADR 0023: how often a zone snapshots its state and every in-zone character; a crash rolls back to the last snapshot) | 300 |
+| `MMORPG_CHECKPOINT_INTERVAL_TICKS` (ADR 0023: how often a zone snapshots its state and every in-zone character; a crash rolls back to the last snapshot) | 600 (10 s at 60 Hz) |
 | `MMORPG_CRASH_LOSS` (ADR 0023: `snapshot`, `events` to also write every reward at once, or `wal` to also keep a local write-ahead log that recovery replays) | `snapshot` |
 | `MMORPG_WAL_DIR` (`wal` only, required: a directory on the host's own disk) / `MMORPG_WAL_SYNC_MS` (how often the log is synced: what a power loss may lose) | none / 100 |
 | `MMORPG_MAX_UNCOMMITTED_MS` (#1449, ADR 0023: how far a zone's storage worker may fall behind its ticks before the world slows, 0–10000) | 1000 |
 | `MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES` (canonical zone snapshot of one checkpoint, at most 64 MiB) | 8388608 |
 | `MMORPG_JOURNAL_MAX_BATCH_BYTES` (one batch handed to the storage worker) / `MMORPG_JOURNAL_MAX_RETAINED_BYTES` (a journal suffix a world written before ADR 0023 recovers once) | 16777216 / 67108864 |
-| `MMORPG_JOURNAL_MAX_BATCHES` / `MMORPG_JOURNAL_MAX_REPLAY_TICKS` | 900 / 900 |
+| `MMORPG_JOURNAL_MAX_BATCHES` / `MMORPG_JOURNAL_MAX_REPLAY_TICKS` | 900 / 1800 (30 s) |
 | `MMORPG_CHECKPOINT_MAX_COMPRESSED_BYTES` / `MMORPG_CHECKPOINT_MAX_DECODED_BYTES` | 16777216 / 67108864 |
 | `MMORPG_MAX_REWARD_RECEIPTS` / `MMORPG_MAX_TICK_GRANTS` (#1112: 256 receipts and 4 zone payouts per player of the 512-player zone; lower values slow payouts or refuse admission, never stop the zone) | 131072 / 2048 |
 

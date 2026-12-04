@@ -11,7 +11,7 @@
 # Ports default to 4433/udp (WebTransport), 8080/tcp (host status) and
 # 5173/tcp (page); override them with MMORPG_DEV_TRANSPORT_PORT,
 # MMORPG_DEV_STATUS_PORT and MMORPG_DEV_WEB_PORT. A closed tab's character
-# stays for MMORPG_RECONNECT_GRACE_TICKS (default 150, five seconds).
+# stays for MMORPG_RECONNECT_GRACE_TICKS (default 150, 2.5 seconds at 60 Hz).
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"

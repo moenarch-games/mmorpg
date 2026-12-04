@@ -23,6 +23,7 @@ pub mod outbox;
 #[cfg(feature = "postgres")]
 pub mod persistence;
 pub mod routing;
+pub mod settings;
 pub mod shared_assets;
 pub use dev_characters::{
     DevCharacterService, DevCharacterStorage, MAX_CONSECUTIVE_SAVE_FAILURES, SaveFailure,

@@ -124,7 +124,7 @@ impl ManagedWorld {
             if !host.is_serving() || !self.requested.swap(false, Ordering::Relaxed) {
                 continue;
             }
-            if std::env::var_os("MMORPG_TEST_OFFLINE_HOST").is_some() {
+            if std::env::var_os(crate::settings::hooks::TEST_OFFLINE_HOST).is_some() {
                 continue;
             }
             self.clear(Some("Registering the ready world…".into()));

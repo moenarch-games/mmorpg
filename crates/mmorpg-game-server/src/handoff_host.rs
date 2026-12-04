@@ -1038,6 +1038,9 @@ mod postgres_host {
         /// The dedicated world's invitation (`MMORPG_WORLD_INVITES`, #1353): guests
         /// join through its link instead of unauthenticated claims.
         pub invites: Option<crate::hosted_access::ManagedWorld>,
+        /// The storage limits, pacing and checkpoint store both durable hosts read
+        /// (`MMORPG_*`, [`crate::settings::DurableSettings`]).
+        pub durable: crate::settings::DurableSettings,
     }
 
     /// Serves the configured zones durably (journals, checkpoints, character
@@ -1065,6 +1068,7 @@ mod postgres_host {
                 depths_grace: config.depths_grace,
             },
             config.invites,
+            config.durable,
             transport,
             status,
             shutdown,
@@ -1168,6 +1172,7 @@ mod postgres_host {
                                 .join(format!("mmorpg-unmigrated-{}", std::process::id())),
                         ),
                         invites: None,
+                        durable: crate::settings::HostSettings::from_env().unwrap().durable,
                     },
                     game_server::MatchHostWebTransportConfig {
                         bind_ip: None,

@@ -179,7 +179,7 @@ pub fn admission_message(lobby: &str, participant: &str, matched: &str) -> Vec<u
 /// Production is fixed to the same-origin service. The opt-in real-process test may
 /// address only a loopback HTTP service; this is never accepted from invitation text.
 pub fn setup_config() -> Result<game_server::webrtc_transport::SetupConfig, String> {
-    let endpoint = match std::env::var("MMORPG_TEST_SETUP_ENDPOINT") {
+    let endpoint = match std::env::var(crate::settings::hooks::TEST_SETUP_ENDPOINT) {
         Ok(value) => {
             let parsed = Url::parse(&value).map_err(|_| "Invalid loopback test setup endpoint")?;
             if parsed.scheme() != "http"
@@ -197,7 +197,7 @@ pub fn setup_config() -> Result<game_server::webrtc_transport::SetupConfig, Stri
 }
 
 pub fn bind_ip() -> Result<String, String> {
-    if let Ok(value) = std::env::var("MMORPG_WEBRTC_BIND_IP") {
+    if let Ok(value) = std::env::var(crate::settings::hooks::WEBRTC_BIND_IP) {
         let ip: std::net::IpAddr = value
             .parse()
             .map_err(|_| "Invalid WebRTC interface address")?;
@@ -206,7 +206,7 @@ pub fn bind_ip() -> Result<String, String> {
         }
         return Ok(ip.to_string());
     }
-    if std::env::var_os("MMORPG_TEST_SETUP_ENDPOINT").is_some() {
+    if std::env::var_os(crate::settings::hooks::TEST_SETUP_ENDPOINT).is_some() {
         return Ok("127.0.0.1".into());
     }
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
