@@ -210,6 +210,15 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   through the API and hashed in the browser against the studio manifest and against the
   candidate manifest's own artifact list; a level that fails is not drawn and the failure is
   listed under *Technical validation*.
+- **Clips and subject of a composite figure** (#1436, #1536). A figure without clips of its own
+  plays the clip libraries its candidate names among its `sources` (role `clip-library`), which the
+  revision submits as artifacts of the same digest, and those the review configuration adds by
+  artifact name (`review_config.clip_libraries`, such as the clip a game sample plays); each is
+  verified like a level, and one the revision did not submit fails under *Technical validation*.
+  `review_config.subject` names the export subject to compare against when the candidate's asset
+  is a composite the export does not name (the dressed Ranger against
+  `humanoid.player.ranger.male.standard`); *Common frame* says which subject is bound and how, or
+  why none is.
 - **Two panes, one view.** The left pane is the source level (LOD0) of the revision, or the
   previous revision at the same level; the right pane is the candidate. Both are drawn through
   one camera (the game's orbit rig from the export — behind the facing, shoulder offset, resting
@@ -223,11 +232,17 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   game shapes follow the sample. Play, pause, speed, frame steps (one game tick, 1/60 s), scrub
   and *Contact frame* (the strike's `contactTick`) drive both panes; every level plays the same
   clip and time, so switching levels never jumps.
-- **Overlays**, each a colour and independent: mesh, wireframe, rig, candidate sockets,
-  candidate collision proxies (joint-local proxies follow their joint), game sockets (the
-  bundle's, placed on the candidate's joint of that name), game authored proxy, game collision
-  (the movement capsule, a prop's simulated mesh) and combat volumes (hurt box, strike sector,
-  the traced slash; magenta at contact).
+- **Overlays**, each a colour and independent: mesh, wireframe, rig, candidate sockets (its
+  `socket.*` nodes, or else the joints its `rig.sockets` declares), candidate collision proxies
+  (joint-local proxies follow their joint), game sockets (the bundle's, placed on the candidate's
+  joint of that name; an armour socket's frame is where the figure-space armour piece's origin
+  goes), game authored proxy, game collision (the movement capsule, a prop's simulated mesh) and
+  combat volumes (hurt box, strike sector, the traced slash while a strike is pending; magenta at
+  contact). A layer with nothing to draw for the revision is disabled and says whether it is
+  *absent* (the candidate declares no proxies), *not applicable* (a figure has no authored proxy)
+  or *invalid* (a named subject the export lacks, declared sockets on joints the levels lack), with
+  the reason, instead of an empty checked overlay (#1536). With a candidate clip, the game shapes
+  stand at the sample whose presenter plays that clip, else at rest.
 - **Common frame**, listed step by step: metres, right-handed, +Y up, facing +Z. Candidate
   centimetres or +Z up are converted, anything else is reported unsupported; game lengths are
   divided by `unitsPerMetre`; a sample is moved to its feet and turned back by its facing; a
@@ -267,6 +282,11 @@ timeline, anchors and comparisons; `scripts/smoke-production-viewer.py` drives t
 Chromium against a real `serve --dev`: transforms against the export, automatic and forced LOD at
 the three distances, both panes' clock through play, steps, scrub and the contact frame, overlay
 toggles, the mismatched barrel and an anchored comment, with screenshots in `--out`.
+`scripts/check-production-review.py` checks one existing review, local or hosted, read-only with any
+token that may read the project (#1536): the subject is bound, the timeline offers game states and
+clips beyond the bind pose, both panes keep one clock through play, speed, steps, scrub and forced
+levels, and every layer is drawn in both panes and toggles alone or is disabled with its reason;
+screenshots of non-bind poses in `--out`.
 
 ## Hosted on moenarch.com
 
