@@ -455,6 +455,36 @@ describe("WASM local zone host", () => {
     reloaded.leave();
   });
 
+  test("Reset Character returns a local character to its release spot, and a reload keeps it there (#1525)", async () => {
+    const storage = new MemoryStorage();
+    const first = createLocalWorld(wasm, testCharacters(storage)).source;
+    await first.join({ id: "local-1", classId: "warden", sex: "female" });
+    first.sendCommand({ kind: "move", forward: 1, strafe: 0, facing: EAST });
+    run(first, 20);
+    first.sendCommand({ kind: "move", forward: 0, strafe: 0, facing: EAST });
+    run(first, 1);
+    const moved = self(first).position;
+    const before = first.latestProjection()!.viewer;
+    first.sendCommand({ kind: "reset-character" });
+    run(first, 1);
+    const reset = first.latestProjection()!;
+    expect(eventsOf(reset)?.filter((event) => event.kind === "error")).toEqual([]);
+    const spot = self(first).position;
+    expect(spot).not.toEqual(moved);
+    expect(reset.viewer.health).toBeLessThanOrEqual(Math.ceil(before.maxHealth / 2));
+    expect([reset.viewer.level, reset.viewer.experience]).toEqual([before.level, before.experience]);
+    // A second request finds it at the release spot already.
+    first.sendCommand({ kind: "reset-character" });
+    run(first, 1);
+    expect(self(first).position).toEqual(spot);
+    first.persist();
+    first.leave();
+    const reloaded = createLocalWorld(wasm, testCharacters(storage, new MemoryLocks())).source;
+    await reloaded.join({ id: "local-1", classId: "warden", sex: "female" });
+    expect(self(reloaded).position).toEqual(spot);
+    reloaded.leave();
+  });
+
   test("entryPreview names where and when a local character's next entry starts (#855)", async () => {
     const storage = new MemoryStorage();
     const characters = testCharacters(storage);

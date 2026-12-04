@@ -1,4 +1,4 @@
-import { frontEndModes, gameMenu, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
+import { frontEndModes, gameMenu, resetCharacterConfirmation, type Confirmation, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
 
 /**
  * The selection screen's mode tabs (`mmorpg_client_model::front_end`, drawn the same by the native
@@ -67,10 +67,21 @@ export class ModeTabs {
   }
 }
 
-/** Labels the game menu's buttons (#636) for `mode` from the shared front end. */
+/**
+ * Labels the game menu's buttons (#636) for `mode` from the shared front end; a button whose
+ * action the mode's menu lacks (Reset Character outside Greyhaven, #1525) is hidden.
+ */
 export function labelGameMenu(mode: FrontEndMode, buttons: Partial<Record<string, HTMLButtonElement>>): void {
-  for (const entry of gameMenu(mode)) {
-    const button = buttons[entry.action];
-    if (button) { button.textContent = entry.label; }
+  const entries = gameMenu(mode);
+  for (const [action, button] of Object.entries(buttons)) {
+    const entry = entries.find((candidate) => candidate.action === action);
+    if (!button) { continue; }
+    button.hidden = !entry;
+    if (entry) { button.textContent = entry.label; }
   }
+}
+
+/** What Reset Character (#1525) explains before the player confirms it, from the shared front end. */
+export function resetCharacterPrompt(): Confirmation {
+  return resetCharacterConfirmation();
 }

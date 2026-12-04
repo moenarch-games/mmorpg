@@ -85,6 +85,9 @@ pub fn modes(platform: Platform) -> [ModeCard; 2] {
 pub enum MenuAction {
     Resume,
     Settings,
+    /// Reset Character (#1525): after [`RESET_CHARACTER`]'s confirmation, ask the zone to
+    /// return a stuck character to its release spot.
+    ResetCharacter,
     /// Leave the world for the selection screen of the current mode.
     Leave,
     /// Close the application.
@@ -97,8 +100,8 @@ pub struct MenuEntry {
     pub label: &'static str,
 }
 
-/// The game menu (#636) in `mode`: Resume, Settings, then the way out this
-/// platform has. The browser returns to the mode's selection screen; the
+/// The game menu (#636) in `mode`: Resume, Settings, Greyhaven's Reset Character (#1525),
+/// then the way out this platform has. The browser returns to the mode's selection screen; the
 /// native window claims its character for the whole session, so it quits.
 #[must_use]
 pub fn game_menu(platform: Platform, mode: Mode) -> Vec<MenuEntry> {
@@ -112,6 +115,12 @@ pub fn game_menu(platform: Platform, mode: Mode) -> Vec<MenuEntry> {
             label: "Settings",
         },
     ];
+    if mode == Mode::Greyhaven {
+        entries.push(MenuEntry {
+            action: MenuAction::ResetCharacter,
+            label: RESET_CHARACTER.confirm,
+        });
+    }
     entries.push(match platform {
         Platform::Browser => MenuEntry {
             action: MenuAction::Leave,
@@ -127,6 +136,27 @@ pub fn game_menu(platform: Platform, mode: Mode) -> Vec<MenuEntry> {
     });
     entries
 }
+
+/// A menu action's deliberate confirmation: what it does, and the two answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Confirmation {
+    pub title: &'static str,
+    pub body: &'static str,
+    pub confirm: &'static str,
+    pub cancel: &'static str,
+}
+
+/// What Reset Character (#1525, Atlas 5.2.12.i1525) explains before it asks the zone. The zone
+/// decides: in combat it refuses, and a dead character simply releases.
+pub const RESET_CHARACTER: Confirmation = Confirmation {
+    title: "Reset Character?",
+    body: "For a character that is stuck and cannot move. You return to where a released \
+           spirit stands (the graveyard, or a dungeon run's entrance or checkpoint) with at \
+           most half health, setting down anything you carry and stopping any cast. Level, \
+           experience, items, equipment, quests and cooldowns are kept. Not possible in combat.",
+    confirm: "Reset Character",
+    cancel: "Cancel",
+};
 
 /// How a class introduces itself on both selection screens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -216,7 +246,7 @@ mod tests {
         };
         assert_eq!(
             labels(Platform::Browser, Mode::Greyhaven),
-            ["Resume", "Settings", "Characters"]
+            ["Resume", "Settings", "Reset Character", "Characters"]
         );
         assert_eq!(
             labels(Platform::Browser, Mode::BattleRoyale),
@@ -224,7 +254,7 @@ mod tests {
         );
         assert_eq!(
             labels(Platform::Native, Mode::Greyhaven),
-            ["Resume", "Settings", "Quit game"]
+            ["Resume", "Settings", "Reset Character", "Quit game"]
         );
     }
 

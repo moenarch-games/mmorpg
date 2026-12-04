@@ -170,6 +170,8 @@ export function canSendCharacterCommand(command: WorldCommand, phase: MatchPhase
     case "training":
     case "loot":
     case "release-spirit":
+    // Reset Character (#1525) is a Greyhaven recovery; a match has its own way back.
+    case "reset-character":
     case "move-item":
     case "choose-class":
     case "equip-item":

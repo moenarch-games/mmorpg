@@ -93,7 +93,7 @@ pub fn refusal_text(code: ErrorCode, resource: Option<ResourceKind>) -> String {
         ErrorCode::NoMinions => "You have no minions or companion to command.",
         ErrorCode::NotWhileSwimming => "You can't do that while swimming.",
         ErrorCode::HandoffCorridor => "Not here: you are crossing into another region.",
-        ErrorCode::InCombat => "You can't travel while in combat.",
+        ErrorCode::InCombat => "You can't do that while in combat.",
         ErrorCode::WeaponDrawn => "Sheathe your weapon to interact (H).",
         ErrorCode::InvalidWaystone => "The waystone cannot take you there.",
         ErrorCode::PrivateHome => "This is a private home.",

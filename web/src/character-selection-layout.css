@@ -296,5 +296,11 @@
 }
 .game-menu button:hover { background: #30453d; }
 .game-menu button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+/* Reset Character's confirmation (#1525) takes the menu's place until answered. */
+.game-menu [hidden] { display: none; }
+.reset-character { max-width: 22rem; }
+.reset-character p { margin: 0 0 .4rem; line-height: 1.45; font-size: .92rem; color: #cfdcd2; }
+.game-menu button.danger { border-color: #8a5a3a; background: #3a2416; }
+.game-menu button.danger:hover { background: #5a3420; }
 /* A section the pad walks (#1331) marks the control it is on, which a programmatic focus does not always show. */
 .pad-panel .section-panel :is(button, select, input):focus { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
