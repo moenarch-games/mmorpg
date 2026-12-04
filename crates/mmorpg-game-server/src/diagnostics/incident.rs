@@ -72,8 +72,6 @@ pub const SUSTAINED_WINDOWS: usize = 3;
 /// Captures one process writes, per trigger: the disk use stays bounded.
 const MAX_AUTOMATIC: u32 = 3;
 const MAX_MANUAL: u32 = 10;
-/// Longest scenario or mark label: a short token, never free text.
-const MAX_LABEL_BYTES: usize = 64;
 /// The tick period at [`mmorpg_core::TICK_HZ`], in microseconds.
 const TICK_PERIOD_US: u64 = 1_000_000 / mmorpg_core::TICK_HZ as u64;
 
@@ -114,70 +112,9 @@ pub const PROFILER_COUNTERS: [&str; 16] = [
     "projection-bytes",
 ];
 
-/// The opt-in configuration a durable host reads from its environment.
-#[derive(Clone, Debug)]
-pub struct DiagnosticsConfig {
-    pub directory: PathBuf,
-    /// Automatic captures on sustained anomalies (`MMORPG_DIAGNOSTICS_AUTO`, default on).
-    pub automatic: bool,
-    /// Post-trigger CPU stacks through `perf` where permitted (`MMORPG_DIAGNOSTICS_CPU_STACKS`).
-    pub cpu_stacks: bool,
-    /// The workload this playtest runs, for the reproduction (`MMORPG_DIAGNOSTICS_SCENARIO`).
-    pub scenario: Option<String>,
-    /// Bounded deterministic replay slices of each capture (`MMORPG_DIAGNOSTICS_REPLAY`,
-    /// default off): only for a locally authorized playtest whose players agreed to it.
-    pub replay: bool,
-}
-
-impl DiagnosticsConfig {
-    /// `None` unless `MMORPG_DIAGNOSTICS_DIR` is set.
-    pub fn from_env() -> Result<Option<Self>> {
-        let Some(directory) = env::var_os("MMORPG_DIAGNOSTICS_DIR") else {
-            return Ok(None);
-        };
-        let flag = |name: &str| -> Result<bool> {
-            match env::var(name).as_deref() {
-                Err(env::VarError::NotPresent) | Ok("1") => Ok(true),
-                Ok("0") => Ok(false),
-                _ => Err(format!("{name} must be 0 or 1").into()),
-            }
-        };
-        let scenario = match env::var("MMORPG_DIAGNOSTICS_SCENARIO") {
-            Ok(value) => Some(
-                label(&value).map_err(|cause| format!("MMORPG_DIAGNOSTICS_SCENARIO: {cause}"))?,
-            ),
-            Err(env::VarError::NotPresent) => None,
-            Err(cause) => return Err(cause.into()),
-        };
-        Ok(Some(Self {
-            directory: PathBuf::from(directory),
-            automatic: flag("MMORPG_DIAGNOSTICS_AUTO")?,
-            cpu_stacks: flag("MMORPG_DIAGNOSTICS_CPU_STACKS")?,
-            replay: match env::var("MMORPG_DIAGNOSTICS_REPLAY").as_deref() {
-                Err(env::VarError::NotPresent) | Ok("0") => false,
-                Ok("1") => true,
-                _ => return Err("MMORPG_DIAGNOSTICS_REPLAY must be 0 or 1".into()),
-            },
-            scenario,
-        }))
-    }
-}
-
-/// A scenario or mark label: a short token of letters, digits and `:@=,._+-`, so it can
-/// carry a workload's name (`crowd:16@contention=1`) but never free text or identity.
-pub fn label(value: &str) -> std::result::Result<String, String> {
-    if value.is_empty()
-        || value.len() > MAX_LABEL_BYTES
-        || !value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || ":@=,._+-".contains(c))
-    {
-        return Err(format!(
-            "a label is 1 to {MAX_LABEL_BYTES} letters, digits or :@=,._+-"
-        ));
-    }
-    Ok(value.to_owned())
-}
+/// The configuration and the label rule live beside the host settings that read them
+/// (`crate::settings`, #1556), outside this PostgreSQL-only module.
+pub use super::{DiagnosticsConfig, label};
 
 /// What a mark is answered with.
 type MarkReply = tokio::sync::oneshot::Sender<Value>;
@@ -957,7 +894,7 @@ impl Worker {
             "cpuStacks": self.config.cpu_stacks,
             "replaySlices": self.config.replay,
             "rules": ANOMALY_RULES.iter().map(|(id, rule)| json!({ "id": id, "rule": rule })).collect::<Vec<_>>(),
-            "uncommittedWindowMs": env::var("MMORPG_MAX_UNCOMMITTED_MS").ok().and_then(|value| value.parse::<u64>().ok()),
+            "uncommittedWindowMs": self.config.uncommitted_window_ms,
         })
     }
 
@@ -1346,6 +1283,7 @@ mod tests {
             cpu_stacks: false,
             scenario: None,
             replay: true,
+            uncommitted_window_ms: None,
         })
         .unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()

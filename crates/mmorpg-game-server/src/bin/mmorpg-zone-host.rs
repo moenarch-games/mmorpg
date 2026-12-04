@@ -1,34 +1,17 @@
 #![forbid(unsafe_code)]
-use game_server::{
-    BrowserRoutePrefix, DEFAULT_HOST_STATUS_PORT, MatchHostStatusConfig,
-    MatchHostWebTransportConfig,
-};
-use mmorpg_core::{ZoneId, long_ticks_from_ms};
+use game_server::{MatchHostStatusConfig, MatchHostWebTransportConfig};
+use mmorpg_core::ZoneId;
 use mmorpg_game_server::{
     DevelopmentCharacterHostConfig, local_world, party::serve_open_zone_host,
-    serve_development_character_host,
+    serve_development_character_host, settings::HostSettings,
 };
 use std::env;
 use std::error::Error;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::time::Duration;
 use tokio::sync::mpsc;
-
-const DEFAULT_PORT: u16 = 4433;
-const DEFAULT_DRAIN_GRACE_MS: u64 = 500;
-/// A disconnected player keeps its unit this long (20 s) before it leaves the zone.
-const DEFAULT_RECONNECT_GRACE_TICKS: u64 = long_ticks_from_ms(20_000) as u64;
-const DEFAULT_ROUTE_PREFIX: &str = "/game";
-const DEFAULT_ZONE_IDS: &str = "1";
-#[cfg(feature = "postgres")]
-const DEFAULT_TRANSFER_LINK: &str = "127.0.0.1:4500";
-#[cfg(feature = "postgres")]
-const DEFAULT_GRANT_TTL_MS: u64 = 30_000;
-#[cfg(feature = "postgres")]
-const DEFAULT_HANDOFF_TIMEOUT_MS: u64 = 2_000;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ConfigError(String);
@@ -65,14 +48,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         return replay_export(&arguments[1..]);
     }
+    // The host's settings, read once (#1556); the local world below never reads them.
+    let settings = || HostSettings::from_env().map_err(|error| ConfigError(error.to_string()));
     if arguments.first().is_some_and(|first| first == "--account") {
-        return account(&arguments[1..]);
+        return account(&arguments[1..], &settings()?);
     }
     if arguments.first().is_some_and(|first| first == "--routes") {
-        return routes(&arguments[1..]);
+        return routes(&arguments[1..], &settings()?);
     }
     if arguments.len() == 1 && arguments[0] == "--route-service" {
-        return tokio::runtime::Runtime::new()?.block_on(route_service());
+        let settings = settings()?;
+        return tokio::runtime::Runtime::new()?.block_on(route_service(settings));
     }
     if !arguments.is_empty() {
         if arguments.len() != 2 || arguments[0] != "--local-world" {
@@ -99,7 +85,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return result;
     }
-    tokio::runtime::Runtime::new()?.block_on(serve_configured_host())
+    let settings = settings()?;
+    tokio::runtime::Runtime::new()?.block_on(serve_configured_host(settings))
 }
 
 /// What a release is (#1355): the compatibility identities a client must match and the
@@ -238,7 +225,10 @@ const ACCOUNT_USAGE: &str = "mmorpg-zone-host --account status | characters | re
 /// The operator's account commands for an account host (#1354, ADR 0017): `revoke`
 /// refuses every credential the account was issued until now, `block` all of them.
 #[cfg(feature = "postgres")]
-fn account(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+fn account(
+    arguments: &[std::ffi::OsString],
+    settings: &HostSettings,
+) -> Result<(), Box<dyn Error>> {
     let usage = || ConfigError(format!("usage: {ACCOUNT_USAGE}"));
     let [command, issuer, subject] = arguments else {
         return Err(usage().into());
@@ -247,17 +237,17 @@ fn account(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
     let (Some(command), Some(issuer), Some(subject)) = (command, issuer, subject) else {
         return Err(usage().into());
     };
-    let url = read_optional_string("MMORPG_ZONE_DATABASE_URL")?.ok_or_else(|| {
+    let url = settings.zone_database_url.as_deref().ok_or_else(|| {
         ConfigError("MMORPG_ZONE_DATABASE_URL names the character database".into())
     })?;
-    let line = mmorpg_game_server::accounts::account_command(&url, command, issuer, subject)
+    let line = mmorpg_game_server::accounts::account_command(url, command, issuer, subject)
         .map_err(ConfigError)?;
     println!("{line}");
     Ok(())
 }
 
 #[cfg(not(feature = "postgres"))]
-fn account(_: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+fn account(_: &[std::ffi::OsString], _: &HostSettings) -> Result<(), Box<dyn Error>> {
     Err(ConfigError(format!("{ACCOUNT_USAGE} requires the postgres feature")).into())
 }
 
@@ -267,7 +257,7 @@ const ROUTES_USAGE: &str = "mmorpg-zone-host --routes list | route ZONE | place 
 /// `list` shows every placement, `route` how a zone resolves now, and `place` relocates a
 /// zone explicitly, only from the host it names.
 #[cfg(feature = "postgres")]
-fn routes(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+fn routes(arguments: &[std::ffi::OsString], settings: &HostSettings) -> Result<(), Box<dyn Error>> {
     use mmorpg_control_plane::HostId;
     use mmorpg_control_plane::routing::{postgres::PostgresRoutes, resolve};
     let usage = || ConfigError(format!("usage: {ROUTES_USAGE}"));
@@ -275,8 +265,8 @@ fn routes(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
         .iter()
         .map(|argument| argument.to_str().ok_or_else(usage))
         .collect::<Result<_, _>>()?;
-    let url = read_optional_string("MMORPG_COORDINATOR_DATABASE_URL")?
-        .or(read_optional_string("MMORPG_HANDOFF_DATABASE_URL")?)
+    let url = (settings.coordinator_database_url.as_ref())
+        .or(settings.handoff_database_url.as_ref())
         .ok_or_else(|| {
             ConfigError(
                 "MMORPG_COORDINATOR_DATABASE_URL (or MMORPG_HANDOFF_DATABASE_URL) names the directory"
@@ -362,7 +352,7 @@ fn routes(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(not(feature = "postgres"))]
-fn routes(_: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+fn routes(_: &[std::ffi::OsString], _: &HostSettings) -> Result<(), Box<dyn Error>> {
     Err(ConfigError(format!("{ROUTES_USAGE} requires the postgres feature")).into())
 }
 
@@ -372,22 +362,19 @@ fn routes(_: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
 /// otherwise it serves a trusted-LAN fleet, beyond loopback only with
 /// `MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS=1`.
 #[cfg(feature = "postgres")]
-async fn route_service() -> Result<(), Box<dyn Error>> {
+async fn route_service(settings: HostSettings) -> Result<(), Box<dyn Error>> {
     use mmorpg_game_server::routing::service::{
         RouteAuthorization, RouteService, RouteServiceConfig, serve, tls_config,
     };
-    let database_url = read_optional_string("MMORPG_ROUTES_DATABASE_URL")?.ok_or_else(|| {
+    let database_url = settings.routes_database_url.ok_or_else(|| {
         ConfigError("MMORPG_ROUTES_DATABASE_URL names the directory's routing login".into())
     })?;
-    let bind_ip = parse_bind_ip(read_optional_string("MMORPG_BIND_IP")?.as_deref())?;
-    let port = read_number("MMORPG_ROUTES_PORT", 8443_u16)?;
-    let start_zone = ZoneId::new(read_number("MMORPG_START_ZONE", 1_u32)?);
-    let tls = tls_config(
-        &PathBuf::from(read_string("MMORPG_CERT_PEM", "cert.pem")?),
-        &PathBuf::from(read_string("MMORPG_KEY_PEM", "key.pem")?),
-    )
-    .map_err(ConfigError)?;
-    let authorization = match read_oidc()? {
+    let bind_ip = settings.bind_ip;
+    let port = settings.routes_port;
+    let start_zone = settings.start_zone;
+    let tls =
+        tls_config(&settings.certificate_pem, &settings.private_key_pem).map_err(ConfigError)?;
+    let authorization = match settings.oidc {
         Some(settings) => {
             let issuer = settings.issuer.clone();
             let verifier = mmorpg_game_server::accounts::IdTokenVerifier::remote(
@@ -404,10 +391,7 @@ async fn route_service() -> Result<(), Box<dyn Error>> {
             RouteAuthorization::Accounts(std::sync::Arc::new(verifier))
         }
         None => {
-            require_claim_acknowledgement(
-                bind_ip,
-                read_string("MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS", "")? == "1",
-            )?;
+            require_claim_acknowledgement(bind_ip, settings.allow_unauthenticated_claims)?;
             eprintln!(
                 "Route service for a trusted-LAN fleet: any character's route is answered; run it on a private network only."
             );
@@ -416,7 +400,7 @@ async fn route_service() -> Result<(), Box<dyn Error>> {
     };
     let config = RouteServiceConfig {
         database_url,
-        timeout: Duration::from_millis(read_number("MMORPG_PERSISTENCE_TIMEOUT_MS", 5_000_u64)?),
+        timeout: Duration::from_millis(settings.durable.persistence_timeout_ms),
         start_zone,
         authorization,
     };
@@ -438,43 +422,8 @@ async fn route_service() -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(not(feature = "postgres"))]
-async fn route_service() -> Result<(), Box<dyn Error>> {
+async fn route_service(_: HostSettings) -> Result<(), Box<dyn Error>> {
     Err(ConfigError("--route-service requires the postgres feature".into()).into())
-}
-
-/// The deployment's OpenID Connect issuer (#1354, ADR 0017): `MMORPG_OIDC_ISSUER` and
-/// `MMORPG_OIDC_AUDIENCE` together, or neither; `MMORPG_OIDC_JWKS_URI` optionally.
-fn read_oidc() -> Result<Option<mmorpg_game_server::accounts::OidcSettings>, ConfigError> {
-    let issuer = read_optional_string("MMORPG_OIDC_ISSUER")?;
-    let audience = read_optional_string("MMORPG_OIDC_AUDIENCE")?;
-    let jwks_uri = read_optional_string("MMORPG_OIDC_JWKS_URI")?;
-    let settings = match (issuer, audience) {
-        (None, None) if jwks_uri.is_none() => return Ok(None),
-        (Some(issuer), Some(audience)) => mmorpg_game_server::accounts::OidcSettings {
-            issuer,
-            audience,
-            jwks_uri,
-        },
-        _ => {
-            return Err(ConfigError(
-                "account authentication needs both MMORPG_OIDC_ISSUER and MMORPG_OIDC_AUDIENCE"
-                    .into(),
-            ));
-        }
-    };
-    settings.validate().map_err(ConfigError)?;
-    Ok(Some(settings))
-}
-
-/// The browser origins an account host admits (`MMORPG_ALLOWED_ORIGINS`, comma-separated);
-/// native clients send none and are unaffected.
-fn read_allowed_origins() -> Result<Option<game_server::BrowserOriginAllowlist>, ConfigError> {
-    let Some(value) = read_optional_string("MMORPG_ALLOWED_ORIGINS")? else {
-        return Ok(None);
-    };
-    game_server::BrowserOriginAllowlist::new(value.split(',').map(str::trim))
-        .map(Some)
-        .map_err(|error| ConfigError(format!("MMORPG_ALLOWED_ORIGINS: {error}")))
 }
 
 /// Account authentication is the public admission path: it runs only on the PostgreSQL
@@ -574,12 +523,12 @@ fn world_owner(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
+async fn serve_configured_host(settings: HostSettings) -> Result<(), Box<dyn Error>> {
     // The explicit migration step (#1142): applies every PostgreSQL schema with its own
-    // login and exits, before any serving configuration is read.
+    // login and exits.
     #[cfg(feature = "postgres")]
-    if env::var("MMORPG_PERSISTENCE_MODE").as_deref() == Ok("migrate") {
-        mmorpg_game_server::persistence::migrate_postgres_schemas()
+    if settings.persistence_mode.as_deref() == Some("migrate") {
+        mmorpg_game_server::persistence::migrate_postgres_schemas(&settings)
             .await
             .map_err(|cause| ConfigError(cause.to_string()))?;
         return Ok(());
@@ -587,42 +536,27 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
     // The upgrade step (#1357): converts each stopped zone's checkpoint an earlier release
     // wrote to this release and exits; it never serves.
     #[cfg(feature = "postgres")]
-    if env::var("MMORPG_PERSISTENCE_MODE").as_deref() == Ok("upgrade") {
-        let zones = parse_zone_ids(&read_string("MMORPG_ZONE_IDS", DEFAULT_ZONE_IDS)?)?;
-        mmorpg_game_server::persistence::upgrade_postgres_world(zones)
+    if settings.persistence_mode.as_deref() == Some("upgrade") {
+        mmorpg_game_server::persistence::upgrade_postgres_world(&settings)
             .await
             .map_err(|cause| ConfigError(cause.to_string()))?;
         return Ok(());
     }
     // Restores a shared directory this build cannot decode (#1146) and exits.
     #[cfg(feature = "postgres")]
-    if env::var("MMORPG_PERSISTENCE_MODE").as_deref() == Ok("repair-directories") {
-        mmorpg_game_server::persistence::repair_postgres_directories()
+    if settings.persistence_mode.as_deref() == Some("repair-directories") {
+        mmorpg_game_server::persistence::repair_postgres_directories(&settings)
             .await
             .map_err(|cause| ConfigError(cause.to_string()))?;
         return Ok(());
     }
-    let zone_ids = parse_zone_ids(&read_string("MMORPG_ZONE_IDS", DEFAULT_ZONE_IDS)?)?;
-    let port = read_number("MMORPG_PORT", DEFAULT_PORT)?;
-    let status_port = read_number("MMORPG_STATUS_PORT", DEFAULT_HOST_STATUS_PORT)?;
-    let reconnect_grace_ticks = read_number(
-        "MMORPG_RECONNECT_GRACE_TICKS",
-        DEFAULT_RECONNECT_GRACE_TICKS,
-    )?;
-    let drain_grace_ms = read_number("MMORPG_DRAIN_GRACE_MS", DEFAULT_DRAIN_GRACE_MS)?;
-    let certificate_pem = PathBuf::from(read_string("MMORPG_CERT_PEM", "cert.pem")?);
-    let private_key_pem = PathBuf::from(read_string("MMORPG_KEY_PEM", "key.pem")?);
-    let recovery_directory = read_optional_path("MMORPG_RECOVERY_DIR")?;
-    let character_directory = read_optional_path("MMORPG_CHARACTER_DIR")?;
-    let route_prefix =
-        BrowserRoutePrefix::new(read_string("MMORPG_ROUTE_PREFIX", DEFAULT_ROUTE_PREFIX)?)?;
-    let bind_ip = parse_bind_ip(read_optional_string("MMORPG_BIND_IP")?.as_deref())?;
+    let bind_ip = settings.bind_ip;
+    let (port, status_port) = (settings.port, settings.status_port);
     // A dedicated world's invitation (#1353): guests join through its link, and the
     // durable host refuses unauthenticated character claims.
-    let invites = read_optional_path("MMORPG_WORLD_INVITES")?;
-    let durable = env::var_os("MMORPG_PERSISTENCE_MODE").is_some()
-        || env::var_os("MMORPG_HANDOFF_DATABASE_URL").is_some();
-    if env::var_os("MMORPG_DIAGNOSTICS_DIR").is_some() && !durable {
+    let invites = settings.world_invites.clone();
+    let durable = settings.durable_host();
+    if settings.durable.diagnostics.is_some() && !durable {
         return Err(ConfigError(
             "MMORPG_DIAGNOSTICS_DIR needs the durable host (MMORPG_PERSISTENCE_MODE or MMORPG_HANDOFF_DATABASE_URL)".into(),
         )
@@ -636,17 +570,16 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
     }
     // Account authentication (#1354): the public admission path, isolated from the
     // development/LAN claim acknowledgement below.
-    let accounts = read_oidc()?;
-    let allowed_origins = read_allowed_origins()?;
-    let unauthenticated = read_string("MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS", "")? == "1";
+    let accounts = settings.oidc.clone();
+    let unauthenticated = settings.allow_unauthenticated_claims;
     if accounts.is_some() {
         require_account_host(
-            env::var_os("MMORPG_PERSISTENCE_MODE").is_some(),
+            settings.persistence_mode.is_some(),
             invites.is_some(),
             unauthenticated,
-            allowed_origins.is_some(),
+            settings.allowed_origins.is_some(),
         )?;
-    } else if env::var_os("MMORPG_PERSISTENCE_MODE").is_some() && invites.is_none() {
+    } else if settings.persistence_mode.is_some() && invites.is_none() {
         require_claim_acknowledgement(bind_ip, unauthenticated)?;
     }
     eprintln!(
@@ -686,92 +619,62 @@ async fn serve_configured_host() -> Result<(), Box<dyn Error>> {
     };
     let invites = world_owner.as_ref().map(|owner| owner.managed.clone());
     install_shutdown_forwarder(shutdown_sender)?;
-    let served = serve_selected_host(
-        zone_ids,
-        port,
-        status_port,
-        reconnect_grace_ticks,
-        drain_grace_ms,
-        certificate_pem,
-        private_key_pem,
-        recovery_directory,
-        character_directory,
-        route_prefix,
-        bind_ip,
-        invites,
-        accounts,
-        allowed_origins,
-        shutdown_receiver,
-    )
-    .await;
+    let served = serve_selected_host(settings, invites, shutdown_receiver).await;
     // The owner control and its directory lock outlive the final checkpoint.
     world_owner.take();
     served
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn serve_selected_host(
-    zone_ids: Vec<ZoneId>,
-    port: u16,
-    status_port: u16,
-    reconnect_grace_ticks: u64,
-    drain_grace_ms: u64,
-    certificate_pem: PathBuf,
-    private_key_pem: PathBuf,
-    recovery_directory: Option<PathBuf>,
-    character_directory: Option<PathBuf>,
-    route_prefix: BrowserRoutePrefix,
-    bind_ip: IpAddr,
+    settings: HostSettings,
     #[cfg_attr(not(feature = "postgres"), allow(unused_variables))] invites: Option<
         mmorpg_game_server::hosted_access::ManagedWorld,
     >,
-    #[cfg_attr(not(feature = "postgres"), allow(unused_variables))] accounts: Option<
-        mmorpg_game_server::accounts::OidcSettings,
-    >,
-    allowed_origins: Option<game_server::BrowserOriginAllowlist>,
     shutdown_receiver: mpsc::Receiver<()>,
 ) -> Result<(), Box<dyn Error>> {
     let transport_config = MatchHostWebTransportConfig {
-        bind_ip: Some(bind_ip),
-        port,
-        certificate_pem,
-        private_key_pem,
-        route_prefix,
-        allowed_origins,
-        drain_grace: Duration::from_millis(drain_grace_ms),
+        bind_ip: Some(settings.bind_ip),
+        port: settings.port,
+        certificate_pem: settings.certificate_pem.clone(),
+        private_key_pem: settings.private_key_pem.clone(),
+        route_prefix: settings.route_prefix.clone(),
+        allowed_origins: settings.allowed_origins.clone(),
+        drain_grace: Duration::from_millis(settings.drain_grace_ms),
     };
-    let status_config = MatchHostStatusConfig { port: status_port };
+    let status_config = MatchHostStatusConfig {
+        port: settings.status_port,
+    };
+    let zone_ids = settings.zone_ids.clone();
+    let reconnect_grace_ticks = settings.reconnect_grace_ticks;
+    let recovery_directory = settings.recovery_dir.clone();
+    let character_directory = settings.character_dir.clone();
 
     #[cfg(feature = "postgres")]
-    if env::var_os("MMORPG_PERSISTENCE_MODE").is_some() {
+    if settings.persistence_mode.is_some() {
         if character_directory.is_some() || recovery_directory.is_some() {
             return Err(ConfigError("PostgreSQL persistence cannot be combined with file character/recovery directories".into()).into());
         }
+        let accounts = settings.oidc.clone();
         if invites.is_none() && accounts.is_none() {
             eprintln!("PostgreSQL persistence selected; character claims are unauthenticated.");
         }
         // Cross-zone handoff (#1139) when this host has a transfer link.
-        let handoff = match read_optional_string("MMORPG_TRANSFER_LINK")? {
+        let handoff = match settings.durable_transfer_link().map_err(ConfigError)? {
             Some(link_address) => {
                 eprintln!(
                     "Cross-zone handoff enabled: the transfer link is unauthenticated and unencrypted; run it on a private network only."
                 );
                 Some(mmorpg_game_server::persistence::HandoffSettings {
                     link_address,
-                    routes: parse_zone_routes(&read_string("MMORPG_ZONE_ROUTES", "")?)?,
-                    timeout: Duration::from_millis(read_number(
-                        "MMORPG_HANDOFF_TIMEOUT_MS",
-                        DEFAULT_HANDOFF_TIMEOUT_MS,
-                    )?),
-                    depths_grace: Duration::from_millis(read_number(
-                        "MMORPG_DEPTHS_GRACE_MS",
-                        mmorpg_control_plane::instance::DEFAULT_RUN_GRACE_MS,
-                    )?),
+                    routes: settings.zone_routes.clone(),
+                    timeout: Duration::from_millis(settings.handoff_timeout_ms),
+                    depths_grace: Duration::from_millis(settings.depths_grace_ms),
                 })
             }
             None => None,
         };
         mmorpg_game_server::persistence::serve_postgres_character_host(
+            &settings,
             zone_ids,
             reconnect_grace_ticks,
             handoff,
@@ -786,13 +689,13 @@ async fn serve_selected_host(
         return Ok(());
     }
     #[cfg(not(feature = "postgres"))]
-    if env::var_os("MMORPG_PERSISTENCE_MODE").is_some() {
+    if settings.persistence_mode.is_some() {
         return Err(
             ConfigError("MMORPG_PERSISTENCE_MODE requires the postgres feature".into()).into(),
         );
     }
     #[cfg(feature = "postgres")]
-    if let Some(database_url) = read_optional_string("MMORPG_HANDOFF_DATABASE_URL")? {
+    if let Some(database_url) = settings.handoff_database_url.clone() {
         if character_directory.is_some() || recovery_directory.is_some() {
             return Err(ConfigError(
                 "handoff hosts keep characters and zones in PostgreSQL, not file directories"
@@ -803,30 +706,24 @@ async fn serve_selected_host(
         eprintln!(
             "Trusted-LAN handoff host: character claims and the transfer link are unauthenticated and unencrypted; run them on a private network only."
         );
-        let checkpoint_directory = read_optional_path("MMORPG_CHECKPOINT_DIR")?;
+        let checkpoint_directory = settings.handoff_checkpoint_dir().map_err(ConfigError)?;
         let config = mmorpg_game_server::handoff_host::HandoffHostConfig {
             database_url,
-            host_id: mmorpg_control_plane::HostId::new(read_string("MMORPG_HOST_ID", "")?)
-                .map_err(|_| ConfigError("MMORPG_HOST_ID must name this host".into()))?,
+            host_id: mmorpg_control_plane::HostId::new(
+                settings.host_id.clone().unwrap_or_default(),
+            )
+            .map_err(|_| ConfigError("MMORPG_HOST_ID must name this host".into()))?,
             zone_ids,
-            link_address: read_string("MMORPG_TRANSFER_LINK", DEFAULT_TRANSFER_LINK)?,
-            routes: parse_zone_routes(&read_string("MMORPG_ZONE_ROUTES", "")?)?,
+            link_address: settings.handoff_transfer_link(),
+            routes: settings.zone_routes.clone(),
             reconnect_grace_ticks,
-            grant_ttl: Duration::from_millis(read_number(
-                "MMORPG_GRANT_TTL_MS",
-                DEFAULT_GRANT_TTL_MS,
-            )?),
-            timeout: Duration::from_millis(read_number(
-                "MMORPG_HANDOFF_TIMEOUT_MS",
-                DEFAULT_HANDOFF_TIMEOUT_MS,
-            )?),
-            depths_grace: Duration::from_millis(read_number(
-                "MMORPG_DEPTHS_GRACE_MS",
-                mmorpg_control_plane::instance::DEFAULT_RUN_GRACE_MS,
-            )?),
-            confirmed_stopped: read_string("MMORPG_CONFIRM_SOURCE_STOPPED", "")? == "1",
+            grant_ttl: Duration::from_millis(settings.grant_ttl_ms),
+            timeout: Duration::from_millis(settings.handoff_timeout_ms),
+            depths_grace: Duration::from_millis(settings.depths_grace_ms),
+            confirmed_stopped: settings.confirm_source_stopped,
             checkpoint_directory,
             invites,
+            durable: settings.durable.clone(),
         };
         mmorpg_game_server::handoff_host::serve_handoff_character_host(
             config,
@@ -839,7 +736,7 @@ async fn serve_selected_host(
         return Ok(());
     }
     #[cfg(not(feature = "postgres"))]
-    if env::var_os("MMORPG_HANDOFF_DATABASE_URL").is_some() {
+    if settings.handoff_database_url.is_some() {
         return Err(ConfigError(
             "MMORPG_HANDOFF_DATABASE_URL requires the postgres feature".into(),
         )
@@ -885,21 +782,22 @@ async fn serve_local_world(
     owner
         .serve_control(shutdown_sender)
         .map_err(|error| ConfigError(error.to_string()))?;
+    let defaults = HostSettings::defaults();
     mmorpg_game_server::serve_managed_character_host(
         DevelopmentCharacterHostConfig {
             directory: directory.join("characters"),
             recovery_directory: Some(directory.join("recovery")),
             zone_ids: vec![ZoneId::new(1)],
-            reconnect_grace_ticks: DEFAULT_RECONNECT_GRACE_TICKS,
+            reconnect_grace_ticks: defaults.reconnect_grace_ticks,
         },
         MatchHostWebTransportConfig {
             bind_ip: Some(Ipv4Addr::LOCALHOST.into()),
             port: owner.world.port,
             certificate_pem: owner.world.certificate.clone(),
             private_key_pem: owner.private_key.clone(),
-            route_prefix: BrowserRoutePrefix::new(DEFAULT_ROUTE_PREFIX)?,
+            route_prefix: defaults.route_prefix,
             allowed_origins: None,
-            drain_grace: Duration::from_millis(DEFAULT_DRAIN_GRACE_MS),
+            drain_grace: Duration::from_millis(defaults.drain_grace_ms),
         },
         MatchHostStatusConfig {
             port: owner.world.status_port,
@@ -920,70 +818,6 @@ async fn serve_local_world(
     Ok(())
 }
 
-fn parse_zone_ids(value: &str) -> Result<Vec<ZoneId>, ConfigError> {
-    if value.is_empty() {
-        return Err(ConfigError("MMORPG_ZONE_IDS must not be empty".to_owned()));
-    }
-
-    value
-        .split(',')
-        .map(|raw| {
-            raw.parse::<u32>().map(ZoneId::new).map_err(|error| {
-                ConfigError(format!(
-                    "MMORPG_ZONE_IDS contains invalid zone id {raw:?}: {error}"
-                ))
-            })
-        })
-        .collect()
-}
-
-/// `zone=link@session,…`: each peer zone's transfer link (`host:port`) and
-/// the session route its clients connect to.
-#[cfg_attr(not(feature = "postgres"), allow(dead_code))]
-fn parse_zone_routes(
-    value: &str,
-) -> Result<
-    std::collections::BTreeMap<ZoneId, mmorpg_game_server::handoff_host::ZoneRoute>,
-    ConfigError,
-> {
-    value
-        .split(',')
-        .filter(|entry| !entry.is_empty())
-        .map(|entry| {
-            let invalid = || {
-                ConfigError(format!(
-                    "MMORPG_ZONE_ROUTES entry {entry:?} is not zone=host:port@route"
-                ))
-            };
-            let (zone, route) = entry.split_once('=').ok_or_else(invalid)?;
-            let (link, session) = route.split_once('@').ok_or_else(invalid)?;
-            let zone = zone.parse::<u32>().map_err(|_| invalid())?;
-            if link.is_empty() || session.is_empty() {
-                return Err(invalid());
-            }
-            Ok((
-                ZoneId::new(zone),
-                mmorpg_game_server::handoff_host::ZoneRoute {
-                    link: link.to_owned(),
-                    session: session.to_owned(),
-                },
-            ))
-        })
-        .collect()
-}
-
-/// The address the host serves on: loopback unless `MMORPG_BIND_IP` names one (#1141).
-fn parse_bind_ip(value: Option<&str>) -> Result<IpAddr, ConfigError> {
-    match value {
-        None => Ok(Ipv4Addr::LOCALHOST.into()),
-        Some(value) => value.parse().map_err(|error| {
-            ConfigError(format!(
-                "MMORPG_BIND_IP {value:?} is not an IP address: {error}"
-            ))
-        }),
-    }
-}
-
 /// PostgreSQL persistence creates durable characters from unauthenticated claims, so it
 /// serves beyond loopback only with `MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS=1` (#1141).
 fn require_claim_acknowledgement(bind_ip: IpAddr, acknowledged: bool) -> Result<(), ConfigError> {
@@ -993,46 +827,6 @@ fn require_claim_acknowledgement(bind_ip: IpAddr, acknowledged: bool) -> Result<
         Err(ConfigError(format!(
             "PostgreSQL persistence on {bind_ip} would accept unauthenticated character claims from other machines; set MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS=1 to accept that, or bind loopback"
         )))
-    }
-}
-
-fn read_optional_string(name: &str) -> Result<Option<String>, ConfigError> {
-    match env::var(name) {
-        Ok(value) if value.is_empty() => Err(ConfigError(format!("{name} must not be empty"))),
-        Ok(value) => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(ConfigError(format!("{name} is invalid: {error}"))),
-    }
-}
-
-fn read_string(name: &str, default: &str) -> Result<String, ConfigError> {
-    match env::var(name) {
-        Ok(value) => Ok(value),
-        Err(env::VarError::NotPresent) => Ok(default.to_owned()),
-        Err(error) => Err(ConfigError(format!("{name} is invalid: {error}"))),
-    }
-}
-
-fn read_optional_path(name: &str) -> Result<Option<PathBuf>, ConfigError> {
-    match env::var(name) {
-        Ok(value) if value.is_empty() => Err(ConfigError(format!("{name} must not be empty"))),
-        Ok(value) => Ok(Some(PathBuf::from(value))),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(ConfigError(format!("{name} is invalid: {error}"))),
-    }
-}
-
-fn read_number<T>(name: &str, default: T) -> Result<T, ConfigError>
-where
-    T: FromStr,
-    T::Err: fmt::Display,
-{
-    match env::var(name) {
-        Ok(value) => value
-            .parse::<T>()
-            .map_err(|error| ConfigError(format!("{name} is invalid: {error}"))),
-        Err(env::VarError::NotPresent) => Ok(default),
-        Err(error) => Err(ConfigError(format!("{name} is invalid: {error}"))),
     }
 }
 
@@ -1072,38 +866,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_ordered_zone_ids() {
-        assert_eq!(
-            parse_zone_ids("7,11,42").unwrap(),
-            vec![ZoneId::new(7), ZoneId::new(11), ZoneId::new(42)]
-        );
-    }
-
-    #[test]
-    fn rejects_empty_and_invalid_zone_ids() {
-        assert_eq!(
-            parse_zone_ids("").unwrap_err(),
-            ConfigError("MMORPG_ZONE_IDS must not be empty".to_owned())
-        );
-        assert!(parse_zone_ids("7,nope").is_err());
-        assert!(parse_zone_ids("7,").is_err());
-    }
-
-    #[test]
-    fn binds_loopback_unless_an_address_is_configured() {
-        assert_eq!(
-            parse_bind_ip(None).unwrap(),
-            IpAddr::from(Ipv4Addr::LOCALHOST)
-        );
-        assert_eq!(
-            parse_bind_ip(Some("192.168.1.20")).unwrap(),
-            IpAddr::from(Ipv4Addr::new(192, 168, 1, 20))
-        );
-        assert!(parse_bind_ip(Some("::1")).unwrap().is_loopback());
-        assert!(parse_bind_ip(Some("lan")).is_err());
-    }
-
-    #[test]
     fn persistence_beyond_loopback_needs_the_acknowledgement() {
         let loopback = IpAddr::from(Ipv4Addr::LOCALHOST);
         let lan = IpAddr::from(Ipv4Addr::new(192, 168, 1, 20));
@@ -1123,18 +885,5 @@ mod tests {
         assert!(require_account_host(true, true, false, true).is_err());
         assert!(require_account_host(true, false, true, true).is_err());
         assert!(require_account_host(true, false, false, false).is_err());
-    }
-
-    #[test]
-    fn parses_peer_zone_routes() {
-        let routes =
-            parse_zone_routes("902=10.0.0.2:4500@https://10.0.0.2:4433/game/matches/zone-902")
-                .unwrap();
-        let route = &routes[&ZoneId::new(902)];
-        assert_eq!(route.link, "10.0.0.2:4500");
-        assert_eq!(route.session, "https://10.0.0.2:4433/game/matches/zone-902");
-        assert!(parse_zone_routes("").unwrap().is_empty());
-        assert!(parse_zone_routes("902=10.0.0.2:4500").is_err());
-        assert!(parse_zone_routes("x=a@b").is_err());
     }
 }

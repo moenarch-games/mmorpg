@@ -21,6 +21,7 @@ use crate::handoff::HandoffStore;
 use crate::handoff_host::{HandoffHost, HostCharacters, LocalZone, ZoneRoute};
 use crate::instance::{InstanceChannel, InstanceService, InstanceZone};
 use crate::off_runtime::{OffRuntime, spawn_dropping_off_runtime};
+use crate::settings::{DurableSettings, HostSettings};
 use crate::{HandoffChannel, ZoneGameServerAdapter, zone_match_id};
 use game_server::{
     ControlContext, ControlServiceError, DurablePublication, LiveMatchHost, MatchControlService,
@@ -29,13 +30,11 @@ use game_server::{
 };
 use mmorpg_characters::{CharacterLease, StoreError};
 use mmorpg_control_plane::postgres::{PostgresHandoffs, PostgresInstances, PostgresParties};
-use mmorpg_core::{CharacterId, ZoneId, long_ticks_from_ms};
+use mmorpg_core::{CharacterId, ZoneId};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env,
     error::Error,
     path::PathBuf,
-    str::FromStr,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -45,36 +44,23 @@ type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 fn message(cause: impl std::fmt::Display) -> String {
     cause.to_string()
 }
-fn required(name: &str) -> Result<String> {
-    let value = env::var(name).map_err(|_| format!("{name} must be configured"))?;
+/// A setting (`crate::settings`, read once by the host) this mode cannot run without.
+fn required(name: &str, value: &Option<String>) -> Result<String> {
+    let value = value
+        .clone()
+        .ok_or_else(|| format!("{name} must be configured"))?;
     if value.is_empty() {
         return Err(format!("{name} must not be empty").into());
     }
     Ok(value)
-}
-fn number<T: FromStr>(name: &str, default: T) -> Result<T>
-where
-    T::Err: std::fmt::Display,
-{
-    match env::var(name) {
-        Ok(value) => value
-            .parse()
-            .map_err(|cause| format!("{name}: {cause}").into()),
-        Err(env::VarError::NotPresent) => Ok(default),
-        Err(cause) => Err(cause.into()),
-    }
 }
 /// How durable commits pace the simulation (#1449, game-server ADR 0016/0017):
 /// `MMORPG_MAX_UNCOMMITTED_MS` bounds how far a zone runs ahead of its last durable commit
 /// (default one second, at most [`crate::outbox::MAX_UNCOMMITTED`]; 0 commits every tick
 /// before the next), and `MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES` limits a committed
 /// checkpoint's canonical snapshot (default 8 MiB).
-fn commit_pacing() -> Result<(Duration, usize)> {
-    let window = number(
-        "MMORPG_MAX_UNCOMMITTED_MS",
-        u64::try_from(game_server::DEFAULT_MAX_UNCOMMITTED.as_millis())?,
-    )?;
-    let window = Duration::from_millis(window);
+fn commit_pacing(settings: &DurableSettings) -> Result<(Duration, usize)> {
+    let window = Duration::from_millis(settings.max_uncommitted_ms);
     if window > crate::outbox::MAX_UNCOMMITTED {
         return Err(format!(
             "MMORPG_MAX_UNCOMMITTED_MS must be at most {}",
@@ -82,10 +68,7 @@ fn commit_pacing() -> Result<(Duration, usize)> {
         )
         .into());
     }
-    let snapshot_bytes = number(
-        "MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES",
-        game_server::DEFAULT_MAX_CHECKPOINT_SNAPSHOT_BYTES,
-    )?;
+    let snapshot_bytes = settings.checkpoint_max_snapshot_bytes;
     if snapshot_bytes == 0 || snapshot_bytes > game_server::MAX_CANONICAL_SNAPSHOT_PAYLOAD_BYTES {
         return Err(format!(
             "MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES must be between 1 and {}",
@@ -99,17 +82,16 @@ fn commit_pacing() -> Result<(Duration, usize)> {
 /// a crashed zone back to its last snapshot; `events` also writes every reward at once;
 /// `wal` also appends every batch to a local write-ahead log in `MMORPG_WAL_DIR`, synced
 /// every `MMORPG_WAL_SYNC_MS` (default 100), which recovery replays after the snapshot.
-pub(crate) fn crash_loss() -> Result<(CrashLoss, Option<WalSettings>)> {
-    let policy = match env::var("MMORPG_CRASH_LOSS") {
-        Ok(value) => CrashLoss::parse(&value)?,
-        Err(env::VarError::NotPresent) => CrashLoss::default(),
-        Err(cause) => return Err(cause.into()),
+pub(crate) fn crash_loss(settings: &DurableSettings) -> Result<(CrashLoss, Option<WalSettings>)> {
+    let policy = match &settings.crash_loss {
+        Some(value) => CrashLoss::parse(value)?,
+        None => CrashLoss::default(),
     };
-    let dir = env::var_os("MMORPG_WAL_DIR").filter(|dir| !dir.is_empty());
+    let dir = (settings.wal_dir.clone()).filter(|dir| !dir.as_os_str().is_empty());
     let wal = match (policy, dir) {
         (CrashLoss::Wal, Some(dir)) => Some(WalSettings {
-            dir: dir.into(),
-            sync: millis("MMORPG_WAL_SYNC_MS", 100)?,
+            dir,
+            sync: millis("MMORPG_WAL_SYNC_MS", settings.wal_sync_ms)?,
         }),
         (CrashLoss::Wal, None) => {
             return Err(
@@ -122,8 +104,8 @@ pub(crate) fn crash_loss() -> Result<(CrashLoss, Option<WalSettings>)> {
     };
     Ok((policy, wal))
 }
-fn millis(name: &str, default: u64) -> Result<Duration> {
-    let value = number(name, default)?;
+/// A duration setting this host requires positive.
+fn millis(name: &str, value: u64) -> Result<Duration> {
     if value == 0 {
         return Err(format!("{name} must be positive").into());
     }
@@ -134,67 +116,77 @@ fn millis(name: &str, default: u64) -> Result<Duration> {
 /// reach its WebTransport listener at; `MMORPG_HOST_HEARTBEAT_TTL_MS` bounds its liveness.
 fn route_settings(
     route_prefix: &game_server::BrowserRoutePrefix,
+    settings: &DurableSettings,
 ) -> Result<Option<crate::routing::publisher::RouteSettings>> {
-    let Some(origin) = env::var_os("MMORPG_PUBLIC_URL") else {
+    let Some(origin) = settings.public_url.clone() else {
         return Ok(None);
     };
-    let origin = origin
-        .into_string()
-        .map_err(|_| "MMORPG_PUBLIC_URL must be an https://host:port origin")?;
     Ok(Some(crate::routing::publisher::RouteSettings {
         origin,
         route_prefix: route_prefix.clone(),
-        heartbeat_ttl: millis("MMORPG_HOST_HEARTBEAT_TTL_MS", 15_000)?,
+        heartbeat_ttl: millis(
+            "MMORPG_HOST_HEARTBEAT_TTL_MS",
+            settings.host_heartbeat_ttl_ms,
+        )?,
     }))
 }
-fn backend_config() -> Result<BackendConfig> {
+fn backend_config(settings: &HostSettings) -> Result<BackendConfig> {
     Ok(BackendConfig {
-        coordinator_primary_url: required("MMORPG_COORDINATOR_DATABASE_URL")?,
-        standby: Some(BackendStandby {
-            coordinator_url: required("MMORPG_COORDINATOR_STANDBY_URL")?,
-            character_url: required("MMORPG_CHARACTER_STANDBY_URL")?,
-        }),
-        timeout: millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?,
-    })
-}
-fn s3_config() -> Result<S3Config> {
-    Ok(S3Config {
-        endpoint: required("MMORPG_CHECKPOINT_S3_ENDPOINT")?,
-        bucket: required("MMORPG_CHECKPOINT_S3_BUCKET")?,
-        region: env::var("MMORPG_CHECKPOINT_S3_REGION").unwrap_or_else(|_| "us-east-1".into()),
-        allow_http: env::var("MMORPG_CHECKPOINT_ALLOW_HTTP").ok().as_deref() == Some("1"),
-    })
-}
-fn checkpoint_limits() -> Result<CheckpointLimits> {
-    Ok(CheckpointLimits {
-        max_compressed_bytes: number("MMORPG_CHECKPOINT_MAX_COMPRESSED_BYTES", 16 * 1024 * 1024)?,
-        max_decoded_bytes: number("MMORPG_CHECKPOINT_MAX_DECODED_BYTES", 64 * 1024 * 1024)?,
-        timeout: millis("MMORPG_CHECKPOINT_TIMEOUT_MS", 5000)?,
-    })
-}
-fn journal_limits() -> Result<JournalLimits> {
-    Ok(JournalLimits {
-        max_batch_bytes: number("MMORPG_JOURNAL_MAX_BATCH_BYTES", 16 * 1024 * 1024)?,
-        max_retained_bytes: number("MMORPG_JOURNAL_MAX_RETAINED_BYTES", 64 * 1024 * 1024)?,
-        max_retained_batches: number("MMORPG_JOURNAL_MAX_BATCHES", 900)?,
-        max_replay_ticks: number(
-            "MMORPG_JOURNAL_MAX_REPLAY_TICKS",
-            u64::from(long_ticks_from_ms(30_000)),
+        coordinator_primary_url: required(
+            "MMORPG_COORDINATOR_DATABASE_URL",
+            &settings.coordinator_database_url,
         )?,
+        standby: Some(BackendStandby {
+            coordinator_url: required(
+                "MMORPG_COORDINATOR_STANDBY_URL",
+                &settings.coordinator_standby_url,
+            )?,
+            character_url: required(
+                "MMORPG_CHARACTER_STANDBY_URL",
+                &settings.character_standby_url,
+            )?,
+        }),
+        timeout: millis(
+            "MMORPG_PERSISTENCE_TIMEOUT_MS",
+            settings.durable.persistence_timeout_ms,
+        )?,
+    })
+}
+fn s3_config(settings: &DurableSettings) -> Result<S3Config> {
+    Ok(S3Config {
+        endpoint: required(
+            "MMORPG_CHECKPOINT_S3_ENDPOINT",
+            &settings.checkpoint_s3_endpoint,
+        )?,
+        bucket: required(
+            "MMORPG_CHECKPOINT_S3_BUCKET",
+            &settings.checkpoint_s3_bucket,
+        )?,
+        region: settings.checkpoint_s3_region.clone(),
+        allow_http: settings.checkpoint_allow_http,
+    })
+}
+fn checkpoint_limits(settings: &DurableSettings) -> Result<CheckpointLimits> {
+    Ok(CheckpointLimits {
+        max_compressed_bytes: settings.checkpoint_max_compressed_bytes,
+        max_decoded_bytes: settings.checkpoint_max_decoded_bytes,
+        timeout: millis(
+            "MMORPG_CHECKPOINT_TIMEOUT_MS",
+            settings.checkpoint_timeout_ms,
+        )?,
+    })
+}
+fn journal_limits(settings: &DurableSettings) -> Result<JournalLimits> {
+    Ok(JournalLimits {
+        max_batch_bytes: settings.journal_max_batch_bytes,
+        max_retained_bytes: settings.journal_max_retained_bytes,
+        max_retained_batches: settings.journal_max_batches,
+        max_replay_ticks: settings.journal_max_replay_ticks,
     })
 }
 /// Reward bookkeeping bounds; defaults derive from the zone's player capacity (#1112).
-fn reward_limits() -> Result<(u32, u16)> {
-    Ok((
-        number(
-            "MMORPG_MAX_REWARD_RECEIPTS",
-            mmorpg_core::DEFAULT_MAX_KNOWN_RECEIPTS,
-        )?,
-        number(
-            "MMORPG_MAX_TICK_GRANTS",
-            mmorpg_core::DEFAULT_MAX_TICK_GRANTS,
-        )?,
-    ))
+fn reward_limits(settings: &DurableSettings) -> Result<(u32, u16)> {
+    Ok((settings.max_reward_receipts, settings.max_tick_grants))
 }
 fn genesis(
     zone: ZoneId,
@@ -255,6 +247,8 @@ pub(crate) struct DurableHost {
     /// `Some`: players authenticate with this OpenID Connect issuer and claim only
     /// their account's characters (#1354, ADR 0017).
     pub accounts: Option<crate::accounts::OidcSettings>,
+    /// The storage limits and pacing the host was configured with.
+    pub settings: DurableSettings,
 }
 
 /// Where a durable host's checkpoints live.
@@ -617,9 +611,12 @@ fn invitation_scope(zones: &[ZoneId], handoff: Option<&HandoffSettings>) -> Resu
 /// `MMORPG_MIGRATION_DATABASE_URL`: a directory the build cannot decode gets its previous
 /// encoding back; `MMORPG_DIRECTORY_RESET=1` empties one whose previous encoding does not
 /// decode either. A directory written by a newer build is left for that build.
-pub async fn repair_postgres_directories() -> Result<()> {
-    let url = required("MMORPG_MIGRATION_DATABASE_URL")?;
-    let reset = env::var("MMORPG_DIRECTORY_RESET").as_deref() == Ok("1");
+pub async fn repair_postgres_directories(settings: &HostSettings) -> Result<()> {
+    let url = required(
+        "MMORPG_MIGRATION_DATABASE_URL",
+        &settings.migration_database_url,
+    )?;
+    let reset = settings.directory_reset;
     let report = tokio::task::spawn_blocking(move || -> std::result::Result<_, String> {
         let mut client = mmorpg_postgres::connect(&url).map_err(message)?;
         mmorpg_postgres::require_schema(
@@ -641,8 +638,11 @@ pub async fn repair_postgres_directories() -> Result<()> {
 /// every schema a PostgreSQL host reads (zone directory, characters, journal)
 /// through `MMORPG_MIGRATION_DATABASE_URL`, a login allowed to change schemas.
 /// Serving hosts never migrate; they refuse a database at another version.
-pub async fn migrate_postgres_schemas() -> Result<()> {
-    let url = required("MMORPG_MIGRATION_DATABASE_URL")?;
+pub async fn migrate_postgres_schemas(settings: &HostSettings) -> Result<()> {
+    let url = required(
+        "MMORPG_MIGRATION_DATABASE_URL",
+        &settings.migration_database_url,
+    )?;
     tokio::task::spawn_blocking(move || -> std::result::Result<(), String> {
         let mut client = mmorpg_postgres::connect(&url).map_err(message)?;
         super::postgres::migrate(&mut client).map_err(message)
@@ -657,23 +657,30 @@ pub async fn migrate_postgres_schemas() -> Result<()> {
 /// content, through `MMORPG_MIGRATION_DATABASE_URL` and the checkpoint store
 /// (`MMORPG_CHECKPOINT_S3_*`, else `MMORPG_CHECKPOINT_DIR`). Run between `migrate` and the
 /// first start of the new release; it never serves. Repeating it is safe.
-pub async fn upgrade_postgres_world(zones: Vec<ZoneId>) -> Result<()> {
+pub async fn upgrade_postgres_world(settings: &HostSettings) -> Result<()> {
+    let zones = settings.zone_ids.clone();
     let unique: BTreeSet<_> = zones.iter().copied().collect();
     if zones.is_empty() || unique.len() != zones.len() {
         return Err("the upgrade step requires unique configured zones".into());
     }
     let config = BackendConfig {
-        coordinator_primary_url: required("MMORPG_MIGRATION_DATABASE_URL")?,
+        coordinator_primary_url: required(
+            "MMORPG_MIGRATION_DATABASE_URL",
+            &settings.migration_database_url,
+        )?,
         standby: None,
-        timeout: millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?,
+        timeout: millis(
+            "MMORPG_PERSISTENCE_TIMEOUT_MS",
+            settings.durable.persistence_timeout_ms,
+        )?,
     };
-    let limits = checkpoint_limits()?;
+    let limits = checkpoint_limits(&settings.durable)?;
     let store = match (
-        env::var_os("MMORPG_CHECKPOINT_S3_ENDPOINT"),
-        env::var_os("MMORPG_CHECKPOINT_DIR"),
+        &settings.durable.checkpoint_s3_endpoint,
+        settings.upgrade_checkpoint_dir(),
     ) {
-        (Some(_), _) => Checkpoints::S3(s3_config()?),
-        (None, Some(directory)) => Checkpoints::Directory(PathBuf::from(directory)),
+        (Some(_), _) => Checkpoints::S3(s3_config(&settings.durable)?),
+        (None, Some(directory)) => Checkpoints::Directory(directory),
         (None, None) => {
             return Err(
                 "the upgrade step reads checkpoints from MMORPG_CHECKPOINT_S3_* or MMORPG_CHECKPOINT_DIR"
@@ -715,6 +722,7 @@ pub async fn upgrade_postgres_world(zones: Vec<ZoneId>) -> Result<()> {
 /// `accounts`, players authenticate with an OpenID Connect issuer (#1354, ADR 0017).
 #[allow(clippy::too_many_arguments)]
 pub async fn serve_postgres_character_host(
+    settings: &HostSettings,
     zones: Vec<ZoneId>,
     grace: u64,
     handoff: Option<HandoffSettings>,
@@ -724,17 +732,20 @@ pub async fn serve_postgres_character_host(
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
 ) -> Result<()> {
-    let mode = required("MMORPG_PERSISTENCE_MODE")?;
+    let mode = required("MMORPG_PERSISTENCE_MODE", &settings.persistence_mode)?;
     if mode == "migrate" {
-        return migrate_postgres_schemas().await;
+        return migrate_postgres_schemas(settings).await;
     }
     let unique: BTreeSet<_> = zones.iter().copied().collect();
     if zones.is_empty() || unique.len() != zones.len() {
         return Err("persistence host requires unique configured zones".into());
     }
-    let backend = backend_config()?;
+    let backend = backend_config(settings)?;
     if mode == "profile" {
-        let id = CharacterId::new(required("MMORPG_PROFILE_CHARACTER")?)?;
+        let id = CharacterId::new(required(
+            "MMORPG_PROFILE_CHARACTER",
+            &settings.profile_character,
+        )?)?;
         let profile = tokio::task::spawn_blocking(move || -> std::result::Result<_, String> {
             let mut backend = GlobalBackend::connect(backend).map_err(message)?;
             backend.committed_character(&id).map_err(message)
@@ -745,12 +756,11 @@ pub async fn serve_postgres_character_host(
         return Ok(());
     }
     if mode == "retire" {
-        if zones.len() != 1
-            || env::var("MMORPG_CONFIRM_SOURCE_STOPPED").ok().as_deref() != Some("1")
-        {
+        if zones.len() != 1 || !settings.confirm_source_stopped {
             return Err("retire requires one zone and MMORPG_CONFIRM_SOURCE_STOPPED=1 after stopping its old host".into());
         }
-        let epoch = required("MMORPG_EXPECTED_ZONE_EPOCH")?.parse::<u64>()?;
+        let epoch = required("MMORPG_EXPECTED_ZONE_EPOCH", &settings.expected_zone_epoch)?
+            .parse::<u64>()?;
         let zone = zones[0];
         tokio::task::spawn_blocking(move || -> std::result::Result<(), String> {
             GlobalBackend::connect(backend)
@@ -768,10 +778,11 @@ pub async fn serve_postgres_character_host(
                 .into(),
         );
     }
-    let (known, tick_grants) = reward_limits()?;
-    let object_limits = checkpoint_limits()?;
+    let durable = &settings.durable;
+    let (known, tick_grants) = reward_limits(durable)?;
+    let object_limits = checkpoint_limits(durable)?;
     if mode == "reset" {
-        if env::var("MMORPG_CONFIRM_SOURCE_STOPPED").ok().as_deref() != Some("1") {
+        if !settings.confirm_source_stopped {
             return Err(
                 "reset requires MMORPG_CONFIRM_SOURCE_STOPPED=1 and previously retired assignments"
                     .into(),
@@ -782,7 +793,7 @@ pub async fn serve_postgres_character_host(
             baselines.push((*zone, genesis(*zone, grace, known, tick_grants)?));
         }
         let backend = backend.clone();
-        let s3 = s3_config()?;
+        let s3 = s3_config(durable)?;
         tokio::task::spawn_blocking(move || -> std::result::Result<(), String> {
             let mut backend = GlobalBackend::connect(backend).map_err(message)?;
             let objects = CheckpointObjects::s3(s3, object_limits).map_err(message)?;
@@ -809,14 +820,17 @@ pub async fn serve_postgres_character_host(
     let host = DurableHost {
         zones,
         grace,
-        host_id: mmorpg_control_plane::HostId::new(required("MMORPG_HOST_ID")?)?,
+        host_id: mmorpg_control_plane::HostId::new(required("MMORPG_HOST_ID", &settings.host_id)?)?,
         backend,
         own_grant: OwnGrant::Refuse,
-        ttl: millis("MMORPG_GRANT_TTL_MS", 30000)?,
-        renew: millis("MMORPG_GRANT_RENEW_MS", 10000)?,
-        zone_primary: required("MMORPG_ZONE_DATABASE_URL")?,
-        zone_standby: Some(required("MMORPG_ZONE_STANDBY_URL")?),
-        checkpoints: Checkpoints::S3(s3_config()?),
+        ttl: millis("MMORPG_GRANT_TTL_MS", settings.grant_ttl_ms)?,
+        renew: millis("MMORPG_GRANT_RENEW_MS", settings.grant_renew_ms)?,
+        zone_primary: required("MMORPG_ZONE_DATABASE_URL", &settings.zone_database_url)?,
+        zone_standby: Some(required(
+            "MMORPG_ZONE_STANDBY_URL",
+            &settings.zone_standby_url,
+        )?),
+        checkpoints: Checkpoints::S3(s3_config(durable)?),
         startup: if mode == "bootstrap" {
             StartupKind::Bootstrap
         } else {
@@ -825,6 +839,7 @@ pub async fn serve_postgres_character_host(
         handoff,
         invites,
         accounts,
+        settings: durable.clone(),
     };
     serve_durable(host, transport, status, shutdown).await
 }
@@ -844,12 +859,13 @@ pub(crate) async fn serve_trusted_lan_host(
     checkpoints: Option<PathBuf>,
     handoff: HandoffSettings,
     invites: Option<crate::hosted_access::ManagedWorld>,
+    settings: DurableSettings,
     transport: MatchHostWebTransportConfig,
     status: MatchHostStatusConfig,
     shutdown: mpsc::Receiver<()>,
 ) -> Result<()> {
-    let checkpoints = match (env::var_os("MMORPG_CHECKPOINT_S3_ENDPOINT"), checkpoints) {
-        (Some(_), _) => Checkpoints::S3(s3_config()?),
+    let checkpoints = match (&settings.checkpoint_s3_endpoint, checkpoints) {
+        (Some(_), _) => Checkpoints::S3(s3_config(&settings)?),
         (None, Some(directory)) => Checkpoints::Directory(directory),
         (None, None) => {
             return Err(
@@ -877,6 +893,7 @@ pub(crate) async fn serve_trusted_lan_host(
         handoff: Some(handoff),
         invites,
         accounts: None,
+        settings,
     };
     serve_durable(host, transport, status, shutdown).await
 }
@@ -903,6 +920,7 @@ async fn serve_durable(
         handoff,
         invites,
         accounts,
+        settings,
     } = config;
     let unique: BTreeSet<_> = zones.iter().copied().collect();
     if zones.is_empty() || unique.len() != zones.len() {
@@ -914,25 +932,25 @@ async fn serve_durable(
     if accounts.is_some() && invites.is_some() {
         return Err("account authentication and world invitations are separate host modes".into());
     }
-    let (known, tick_grants) = reward_limits()?;
-    let object_limits = checkpoint_limits()?;
-    let limits = journal_limits()?;
-    let database_timeout = millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?;
-    let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", 25000)?;
-    let (uncommitted_window, checkpoint_snapshot_bytes) = commit_pacing()?;
-    let (crash_loss, wal) = crash_loss()?;
+    let (known, tick_grants) = reward_limits(&settings)?;
+    let object_limits = checkpoint_limits(&settings)?;
+    let limits = journal_limits(&settings)?;
+    let database_timeout = millis(
+        "MMORPG_PERSISTENCE_TIMEOUT_MS",
+        settings.persistence_timeout_ms,
+    )?;
+    let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", settings.commit_timeout_ms)?;
+    let (uncommitted_window, checkpoint_snapshot_bytes) = commit_pacing(&settings)?;
+    let (crash_loss, wal) = crash_loss(&settings)?;
     // Account rosters live beside the characters (#1354). The guard drops their blocking
     // PostgreSQL client off the runtime on every return.
     let accounts = OffRuntime::new(match accounts {
-        Some(settings) => Some(Arc::new(
-            crate::accounts::connect(settings, zone_primary.clone(), database_timeout).await?,
+        Some(oidc) => Some(Arc::new(
+            crate::accounts::connect(oidc, zone_primary.clone(), database_timeout).await?,
         )),
         None => None,
     });
-    let interval = number(
-        "MMORPG_CHECKPOINT_INTERVAL_TICKS",
-        u64::from(long_ticks_from_ms(10_000)),
-    )?;
+    let interval = settings.checkpoint_interval_ticks;
     // A handoff host keeps its zones loaded, as its peers may hand characters to them at
     // any time, and so does an invitation host, whose guests attach to the live zone; a
     // host with neither suspends empty zones.
@@ -943,11 +961,7 @@ async fn serve_durable(
             Duration::from_secs(300),
         )
         .ok_or("invalid zone suspension policy")?;
-        let proposed_grace = match env::var("MMORPG_EMPTY_ZONE_GRACE_MS") {
-            Ok(value) => Some(Duration::from_millis(value.parse().map_err(message)?)),
-            Err(env::VarError::NotPresent) => None,
-            Err(cause) => return Err(cause.into()),
-        };
+        let proposed_grace = settings.empty_zone_grace_ms.map(Duration::from_millis);
         Some((policy, proposed_grace))
     } else {
         None
@@ -956,15 +970,15 @@ async fn serve_durable(
     checkpoints.validate(object_limits)?;
     // The operator's control (#1358): its directory is taken before any grant, so a
     // second host on the same directory refuses to start instead of hiding the first.
-    let mut operator_control = match env::var_os("MMORPG_OPERATOR_DIR") {
+    let mut operator_control = match &settings.operator_dir {
         Some(directory) => Some(crate::operations::OperatorControl::acquire(
-            std::path::Path::new(&directory),
+            std::path::Path::new(directory),
         )?),
         None => None,
     };
     // Opt-in playtest diagnostics (#1496): a worker thread samples the host and writes
     // bounded incident bundles on a mark or a sustained anomaly.
-    let diagnostics = match crate::diagnostics::incident::DiagnosticsConfig::from_env()? {
+    let diagnostics = match settings.diagnostics.clone() {
         Some(config) => {
             eprintln!(
                 "Playtest diagnostics on: incidents go to {} (mark: mmorpg-zone-host --operator DIR mark).",
@@ -984,7 +998,7 @@ async fn serve_durable(
     let coordinator_url = backend.coordinator_primary_url.clone();
     // Global routing (#1356, ADR 0018): the configured zones are this host's static
     // placement, claimed before any grant; a zone placed on another host refuses the start.
-    let routing = route_settings(&transport.route_prefix)?;
+    let routing = route_settings(&transport.route_prefix, &settings)?;
     if let Some(settings) = &routing {
         if invites.is_some() {
             return Err("an invitation world is joined through its link, not routed; do not set MMORPG_PUBLIC_URL with MMORPG_WORLD_INVITES".into());

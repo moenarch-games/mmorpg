@@ -13,7 +13,7 @@ pub fn reached(point: &str) {
     #[cfg(debug_assertions)]
     {
         static TARGET: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-        let target = TARGET.get_or_init(|| std::env::var("MMORPG_CRASH_AT").ok());
+        let target = TARGET.get_or_init(|| std::env::var(crate::settings::hooks::CRASH_AT).ok());
         if target.as_deref() == Some(point) {
             eprintln!("crash point {point} reached: aborting");
             std::process::abort();
