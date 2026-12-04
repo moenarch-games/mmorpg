@@ -123,7 +123,9 @@ impl ZoneGameServerAdapter {
     }
 }
 
-fn party_input(state: &PartyState) -> Option<Vec<u8>> {
+/// The trusted host input `[1, 9] · view` that sets one player's party view in its zone (ADR 0008).
+/// The party service submits it; the party PvE experiment (#1512) drives the same input.
+pub fn party_input(state: &PartyState) -> Option<Vec<u8>> {
     let mut payload = vec![1, PARTY_INPUT];
     payload.extend_from_slice(&encode_party_state(state).ok()?);
     Some(payload)
