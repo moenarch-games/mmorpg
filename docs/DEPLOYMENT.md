@@ -96,6 +96,8 @@ deploy/greyhaven/greyhavenctl owner approve 49313ca20e0f
 
 The host answers its operator over loopback (#1358, [ADR 0016](adr/0016-operator-visibility-and-administration.md)): `greyhavenctl ops …` runs `mmorpg-zone-host --operator` in the host container with the per-run capability in `STATE/operator/operator-control.json` (0600; deleted when the host stops, never backed up). Without that file nothing answers, and a wrong capability gets no answer at all. `/healthz`, `/readyz` and `/status` on the status port stay as they are, unauthenticated, loopback only and free of per-zone storage detail.
 
+`ops mark [LABEL]` marks a playtest incident when the host runs with `MMORPG_DIAGNOSTICS_DIR`: it writes a bounded, numeric incident bundle of the host's recent work, with no player data ([playtest diagnostics](DIAGNOSTICS.md), #1496).
+
 `ops status` (also part of `status`) reports, per zone and without any per-player data:
 
 | Field | Meaning |

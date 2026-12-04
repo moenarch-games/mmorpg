@@ -346,6 +346,8 @@ class Host:
             characters.mkdir(exist_ok=True)
             self.environment["MMORPG_CHARACTER_DIR"] = str(characters)
         self.environment.update(extra or {})
+        if "MMORPG_DIAGNOSTICS_SCENARIO" in self.environment:
+            self.environment["MMORPG_DIAGNOSTICS_DIR"] = str(directory / f"{name}-diagnostics")
         self.log_path = directory / f"{name}.log"
         self.mode = mode
         self.process = None
@@ -604,7 +606,7 @@ def verify_progression(host, report):
 def parse_run(text):
     head, _, options = text.partition("@")
     mix, _, players = head.partition(":")
-    spec = {"mix": mix, "players": int(players), "zones": 1, "delay": 0, "loss": 0.0, "churn": 0.0}
+    spec = {"mix": mix, "players": int(players), "zones": 1, "delay": 0, "loss": 0.0, "churn": 0.0, "text": text}
     for item in filter(None, options.split(",")):
         key, value = item.split("=", 1)
         spec[key] = float(value) if key in ("loss", "churn", "seconds", "warmup", "hz") else int(value)
@@ -635,6 +637,9 @@ class Runner:
         extra = dict(self.arguments.host_env)
         if "window" in spec:
             extra["MMORPG_MAX_UNCOMMITTED_MS"] = str(spec["window"])
+        if self.arguments.diagnostics:
+            # Opt-in playtest diagnostics (#1496, docs/DIAGNOSTICS.md): incident bundles per run.
+            extra["MMORPG_DIAGNOSTICS_SCENARIO"] = spec["text"]
         if spec["mix"] != "seam":
             host = Host(self.binaries, self.storage, self.directory, f"{label}-host",
                         self.zones(spec["zones"]), self.certificate, self.key, "bootstrap", extra)
@@ -841,6 +846,9 @@ def main():
                              "(e.g. 8G): hosts and bots share that cap")
     parser.add_argument("--max-players", type=int,
                         help="refuse any run above this many players (required without a memory cap)")
+    parser.add_argument("--diagnostics", action="store_true",
+                        help="run the hosts with playtest diagnostics (#1496): incident bundles in "
+                             "OUT/<host>-diagnostics on a sustained anomaly or an operator mark")
     parser.add_argument("--host-env", action="append", default=[], metavar="KEY=VALUE",
                         type=lambda text: tuple(text.split("=", 1)),
                         help="extra environment for the zone hosts only, such as a heap profiler's "
