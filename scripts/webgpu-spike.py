@@ -21,22 +21,22 @@ from __future__ import annotations
 
 import argparse
 import base64
-import functools
 import http.server
 import json
 import re
 import subprocess
-import threading
+import sys
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import GPU_FLAGS, ROOT, serve_dist
+
 PAGE = ROOT / "web" / "webgpu-spike"
 TARGET = "wasm32-unknown-unknown"
 # Chromium's WebGPU on the host's Vulkan driver, as render-engine's browser scripts launch it.
-GPU_ARGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native",
-            "--ignore-gpu-blocklist", "--enable-gpu", "--use-angle=vulkan", "--enable-webgpu-developer-features"]
+GPU_ARGS = [*GPU_FLAGS(webgpu=True), "--enable-webgpu-developer-features"]
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -74,8 +74,8 @@ def main():
     if not args.no_build:
         build()
     args.out.mkdir(parents=True, exist_ok=True)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(PAGE)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # The spike page sits at the server's root, not under /mmorpg/.
+    server = serve_dist(PAGE, handler=Handler)
     query = f"?frames={args.frames}" + (f"&views={args.views}" if args.views else "")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, args=GPU_ARGS)

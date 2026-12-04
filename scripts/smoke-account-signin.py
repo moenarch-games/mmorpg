@@ -19,6 +19,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 from threading import Thread
 import time
@@ -28,7 +29,9 @@ from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import GREYHAVEN_ZONE, ROOT, SOFTWARE_GL_FLAGS, free_port, host_env
+
 CAPACITY = runpy.run_path(str(ROOT / "scripts/load-capacity.py"))
 HANDOFF = runpy.run_path(str(ROOT / "scripts/smoke-handoff.py"))
 ENV = {key: value for key, value in os.environ.items() if not key.startswith(("MMORPG_", "VITE_"))}
@@ -167,12 +170,12 @@ def main():
         stack.callback(storage.down)
         storage.up()
         CAPACITY["prepare"](storage, binaries)
-        port = CAPACITY["free_port"]
+        port = free_port
         issuer = f"https://127.0.0.1:{port()}"
         page_port, zone_port, status_port = port(), port(socket.SOCK_DGRAM), port()
         page_origin = f"https://game.localhost:{page_port}"
         game_origin = f"https://127.0.0.1:{zone_port}"
-        route = game_origin + "/game/matches/zone-1"
+        route = game_origin + f"/game/matches/zone-{GREYHAVEN_ZONE}"
         client_id = "disposable-game"
         env = dict(ENV, SSL_CERT_FILE=str(directory / "ca.pem"), MMORPG_OIDC_ISSUER=issuer, MMORPG_OIDC_AUDIENCE=client_id)
         subprocess.run(["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts", "oidc-provider@9.16.0"],
@@ -188,10 +191,10 @@ def main():
                 if attempt == 99: raise
                 time.sleep(.1)
         host = process(stack, directory, "host", [str(binaries / "mmorpg-zone-host")],
-                       dict(env, **storage.host_environment(), MMORPG_PERSISTENCE_MODE="bootstrap",
-                            MMORPG_HOST_ID="account-test", MMORPG_ZONE_IDS="1", MMORPG_PORT=str(zone_port),
-                            MMORPG_STATUS_PORT=str(status_port), MMORPG_ALLOWED_ORIGINS=page_origin,
-                            MMORPG_CERT_PEM=str(directory / "leaf.pem"), MMORPG_KEY_PEM=str(directory / "leaf.key")))
+                       dict(env, **storage.host_environment(), **host_env(
+                            cert=directory / "leaf.pem", key=directory / "leaf.key", port=zone_port,
+                            status_port=status_port, MMORPG_PERSISTENCE_MODE="bootstrap",
+                            MMORPG_HOST_ID="account-test", MMORPG_ALLOWED_ORIGINS=page_origin)))
         HANDOFF["wait_ready"](host, status_port, "account host")
         (directory / "bin").mkdir()
         launcher = directory / "bin/xdg-open"
@@ -212,8 +215,7 @@ def main():
         stack.callback(server.shutdown)
         pw = stack.enter_context(sync_playwright())
         browser = pw.chromium.launch(channel="chrome", env=dict(ENV, HOME=str(directory / "browser-home")),
-                                     args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader",
-                                           "--host-resolver-rules=MAP game.localhost 127.0.0.1"])
+                                     args=[*SOFTWARE_GL_FLAGS, "--host-resolver-rules=MAP game.localhost 127.0.0.1"])
         stack.callback(browser.close)
         for case in ("redirect", "nonce", "pkce", "valid"):
             desktop(directory, binaries / "mmorpg-client", browser, route, dict(env, MMORPG_ACCOUNT_ORIGINS=game_origin), case)

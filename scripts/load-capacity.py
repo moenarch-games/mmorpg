@@ -66,8 +66,10 @@ import time
 import urllib.error
 import urllib.request
 
-ROOT = Path(__file__).resolve().parent.parent
-COMPOSE = ROOT / "deploy" / "greyhaven" / "compose.yaml"
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import ROOT, free_port, host_env
+
+COMPOSE =ROOT / "deploy" / "greyhaven" / "compose.yaml"
 TICK_HZ = 60
 SCHEMA = "mmorpg.capacity-run/v2"
 # The scenario parameters' version: bump it when a key's meaning or a default changes, so a
@@ -93,12 +95,6 @@ CONTENDED_IO_PRESSURE = 10.0
 CONTENDED_LOAD_SHARE = 0.75
 CLOCK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
-
-
-def free_port(kind=socket.SOCK_STREAM):
-    with socket.socket(socket.AF_INET, kind) as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        return reservation.getsockname()[1]
 
 
 def percentile(values, p):
@@ -478,12 +474,9 @@ class Host:
         self.environment = {key: value for key, value in os.environ.items() if not key.startswith("MMORPG_")}
         self.durable = storage.durable
         self.environment.update(storage.host_environment())
-        self.environment.update(
-            MMORPG_HOST_ID=name, MMORPG_ZONE_IDS=",".join(str(zone) for zone in zones),
-            MMORPG_PORT=str(self.port), MMORPG_STATUS_PORT=str(self.status_port),
-            MMORPG_BIND_IP="127.0.0.1", MMORPG_DRAIN_GRACE_MS="500",
-            MMORPG_CERT_PEM=str(certificate), MMORPG_KEY_PEM=str(key),
-            MMORPG_OPERATOR_DIR=str(self.operator))
+        self.environment.update(host_env(
+            cert=certificate, key=key, zones=zones, port=self.port, status_port=self.status_port, drain_grace_ms=500,
+            MMORPG_HOST_ID=name, MMORPG_BIND_IP="127.0.0.1", MMORPG_OPERATOR_DIR=self.operator))
         if not self.durable:
             self.environment.pop("MMORPG_OPERATOR_DIR")
             # A development character directory remembers its zones: one per host.

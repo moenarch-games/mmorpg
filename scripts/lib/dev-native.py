@@ -11,13 +11,15 @@ import sys
 import time
 import json
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from harness import DEFAULT_PORT, DEFAULT_STATUS_PORT, GREYHAVEN_ZONE, ROOT, host_env
+
 LAUNCHER = ROOT / "scripts/dev-native.sh"
 TLS = ROOT / "target/dev-tls"
 HOST_LOG = ROOT / "target/dev-native/zone-host.log"
 POLL_SECONDS = 0.25
 LAUNCHER_INPUTS = (
-    "scripts/dev-native.sh", "scripts/lib/dev-native.py", "scripts/lib/dev-tls.sh",
+    "scripts/dev-native.sh", "scripts/lib/dev-native.py", "scripts/lib/dev-tls.sh", "scripts/lib/harness.py",
 )
 NATIVE_ASSET_INPUTS = (
     "web/assets/warden-icons/warden-1-512.png",
@@ -240,12 +242,10 @@ def serve(binaries, smoke, watch, source):
     environment.pop("MMORPG_RECOVERY_DIR", None)
     # Loopback unless MMORPG_BIND_IP names the LAN interface peers reach (#1141).
     bind = environment.get("MMORPG_BIND_IP") or "127.0.0.1"
-    environment.update({
-        "MMORPG_ZONE_IDS": "1", "MMORPG_PORT": "4433", "MMORPG_STATUS_PORT": "8080",
-        "MMORPG_CERT_PEM": str(TLS / "cert.pem"), "MMORPG_KEY_PEM": str(TLS / "key.pem"),
-        "MMORPG_ROUTE_PREFIX": "/game", "MMORPG_RECONNECT_GRACE_TICKS": "600",
-        "MMORPG_DRAIN_GRACE_MS": "500", "MMORPG_BIND_IP": bind,
-    })
+    environment.update(host_env(
+        cert=TLS / "cert.pem", key=TLS / "key.pem", MMORPG_ROUTE_PREFIX="/game",
+        MMORPG_RECONNECT_GRACE_TICKS=600, MMORPG_BIND_IP=bind,
+    ))
     try:
         with HOST_LOG.open("w") as log:
             host = subprocess.Popen([binaries["mmorpg-zone-host"]], cwd=ROOT, env=environment,
@@ -254,15 +254,16 @@ def serve(binaries, smoke, watch, source):
         while True:
             host_failure(host)
             ready = run(["curl", "--fail", "--silent", "--max-time", "1",
-                         f"http://{bind}:8080/readyz"], 2, capture=True)
+                         f"http://{bind}:{DEFAULT_STATUS_PORT}/readyz"], 2, capture=True)
             if ready.returncode == 0:
                 host_failure(host)
                 break
             if time.monotonic() >= deadline:
                 raise LaunchError("Zone host did not become ready within 10 seconds.")
             time.sleep(0.1)
-        arguments = [binaries["mmorpg-client"], "--url", f"https://{bind}:4433/game/matches/zone-1",
-                     "--zone", "1", "--certificate", str(TLS / "cert.pem")]
+        arguments = [binaries["mmorpg-client"], "--url",
+                     f"https://{bind}:{DEFAULT_PORT}/game/matches/zone-{GREYHAVEN_ZONE}",
+                     "--zone", GREYHAVEN_ZONE, "--certificate", str(TLS / "cert.pem")]
         if smoke:
             arguments.append("--smoke")
         client = subprocess.Popen(arguments, cwd=ROOT, start_new_session=True)

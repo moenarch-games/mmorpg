@@ -17,11 +17,14 @@ from pathlib import Path
 import secrets
 import selectors
 import shutil
-import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import ROOT, free_port
 
 
 def target(directory):
@@ -33,7 +36,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", action="store_true", help="exercise native Host/Copy/paste/Join/Approve windows with absent optional art")
     options = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
+    root = ROOT
     setup = root.parent / "multiplayer-setup-service"
     turnserver = os.environ.get("MMORPG_TEST_TURNSERVER") or shutil.which("turnserver")
     if not turnserver:
@@ -46,13 +49,9 @@ def main():
     probe = target(root) / "examples" / "hosted-client-probe"
     api = target(setup) / "multiplayer-setup-service"
     directory = Path(tempfile.mkdtemp(prefix="native-hosting-", dir=temporary_root))
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        port = reservation.getsockname()[1]
+    port = free_port()
     endpoint = f"http://127.0.0.1:{port}"
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        turn_port = reservation.getsockname()[1]
+    turn_port = free_port()
     base = {key: value for key, value in environment.items() if not key.startswith("MMORPG_")}
     base.update(MMORPG_TEST_SETUP_ENDPOINT=endpoint, MMORPG_WEBRTC_BIND_IP="127.0.0.1")
     owner_env = dict(base, MMORPG_CONFIG_DIR=str(directory / "owner"))

@@ -31,17 +31,14 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import GREYHAVEN_ZONE, ROOT, free_port
+
 CTL = ROOT / "deploy" / "greyhaven" / "greyhavenctl"
-
-
-def free_port(kind=socket.SOCK_STREAM):
-    with socket.socket(socket.AF_INET, kind) as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        return reservation.getsockname()[1]
 
 
 def target(directory):
@@ -108,13 +105,13 @@ class Instance:
 
     def grant(self):
         epoch, host, retired = self.psql(
-            "SELECT epoch, host_id, retired FROM mmorpg_coordination.zones WHERE zone_id=1").split()
+            f"SELECT epoch, host_id, retired FROM mmorpg_coordination.zones WHERE zone_id={GREYHAVEN_ZONE}").split()
         return {"epoch": int(epoch), "host": host, "retired": retired == "t"}
 
     def stream(self):
         world, timeline, last_tick, checkpoint_tick = self.psql(
             "SELECT world_id, timeline, last_tick, coalesce(checkpoint_tick, -1) FROM mmorpg_persistence.streams"
-            " WHERE zone_id=1").split()
+            f" WHERE zone_id={GREYHAVEN_ZONE}").split()
         return {"world": world, "timeline": int(timeline), "lastTick": int(last_tick),
                 "checkpointTick": int(checkpoint_tick)}
 

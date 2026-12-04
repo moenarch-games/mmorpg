@@ -2,14 +2,18 @@
 """Check the production Ranger loading example against a running dev/preview server."""
 import argparse
 from pathlib import Path
+import sys
 from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import SOFTWARE_GL_FLAGS
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("url", help="example URL, e.g. http://localhost:5173/mmorpg/ranger-loader.html")
 parser.add_argument("--screenshot", type=Path)
 args = parser.parse_args()
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+    browser = playwright.chromium.launch(args=SOFTWARE_GL_FLAGS)
     page = browser.new_page(viewport={"width": 960, "height": 720})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

@@ -24,7 +24,8 @@ from pathlib import Path
 from playwright.sync_api import Page, expect, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import ROOT, SOFTWARE_GL_FLAGS
 CANDIDATE_LAYERS = ("mesh", "wireframe", "rig", "sockets", "candidate-collision", "game-sockets")
 GAME_LAYERS = ("game-proxy", "game-collision", "combat")
 REVIEWED = ("sockets", "candidate-collision", "game-sockets", "game-proxy", "game-collision", "combat")
@@ -209,7 +210,7 @@ def main() -> int:
         print(f"- {name}", flush=True)
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        browser = playwright.chromium.launch(args=[*SOFTWARE_GL_FLAGS, "--ignore-gpu-blocklist"])
         try:
             page = browser.new_page(viewport={"width": 1500, "height": 1300})
             errors: list[str] = []

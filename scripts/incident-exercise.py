@@ -15,33 +15,28 @@ Needs Docker and a Rust toolchain; no GPU, bundles or setup service.
 """
 import argparse
 import os
-import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import POSTGRES_IMAGE, ROOT, free_port, postgres_port
+
 TEST = "an_operator_diagnoses_an_incident_and_intervenes_through_the_audit"
-
-
-def free_port():
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        return reservation.getsockname()[1]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--container", default=f"mmorpg-incident-{os.getpid()}",
                         help="name of the disposable PostgreSQL container (removed at the end)")
-    parser.add_argument("--image", default="postgres:17")
+    parser.add_argument("--image", default=POSTGRES_IMAGE)
     arguments = parser.parse_args()
     port = free_port()
     password = os.urandom(12).hex()
     subprocess.run(
         ["docker", "run", "-d", "--rm", "--name", arguments.container,
-         "-e", f"POSTGRES_PASSWORD={password}", "-p", f"127.0.0.1:{port}:5432", arguments.image],
+         "-e", f"POSTGRES_PASSWORD={password}", *postgres_port(port), arguments.image],
         check=True, stdout=subprocess.DEVNULL,
     )
     try:

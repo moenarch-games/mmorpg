@@ -30,7 +30,9 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import ROOT, SOFTWARE_GL_FLAGS
+
 _spec = importlib.util.spec_from_file_location("smoke_studio", ROOT / "scripts/smoke-production-studio.py")
 smoke = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(smoke)  # type: ignore[union-attr]
@@ -121,7 +123,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as data, sync_playwright() as playwright:
         studio = smoke.Studio(args.binary, Path(data), args.frontend)
         studio.start()
-        browser = playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        browser = playwright.chromium.launch(args=[*SOFTWARE_GL_FLAGS, "--ignore-gpu-blocklist"])
         try:
             barrel = submit(studio, FIXTURES / "barrel", geometry)
             mismatched = submit(studio, FIXTURES / "barrel-mismatched", geometry)

@@ -25,9 +25,7 @@ Evidence (screenshots, positions, host log) goes to artifacts/browser-online/.
 from __future__ import annotations
 
 import base64
-import functools
 import hashlib
-import http.server
 import json
 import os
 from pathlib import Path
@@ -35,8 +33,8 @@ import re
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
-import threading
 import time
 import unittest
 import urllib.error
@@ -45,37 +43,20 @@ import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import GPU_FLAGS, GREYHAVEN_ZONE, ROOT, SOFTWARE_GL_FLAGS, free_port, host_env, serve_dist
 ARTIFACTS = Path(os.environ.get("MMORPG_ONLINE_SMOKE_ARTIFACTS", ROOT / "artifacts" / "browser-online"))
 # The renderer preference the pages open with (#1382); unset is the page's default on SwiftShader.
 RENDERER = os.environ.get("MMORPG_SMOKE_RENDERER")
 # Chromium's WebGL 2 and WebGPU on the host's Vulkan driver, as `scripts/smoke-graphics-backends.py` launches it.
-GPU_ARGS = ["--enable-gpu", "--use-angle=vulkan", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native"]
+GPU_ARGS = GPU_FLAGS(webgpu=True)
 # Entering the world: the WebGPU world first fetches its bundle files, builds its zone and uploads it.
 ENTRY_TIMEOUT_MS = 90_000 if RENDERER else 15_000
-ZONE_ID = 1
 TICK_HZ = 60
 GRACE_TICKS = TICK_HZ
 READY_TIMEOUT_S = 60
 # Units per metre; the run must carry the character well past its neighbours on the spawn grid.
 MIN_RUN_UNITS = 300
-
-
-class Handler(http.server.SimpleHTTPRequestHandler):
-    def do_GET(self):
-        if self.path.startswith("/mmorpg/"):
-            self.path = self.path[len("/mmorpg"):]
-        super().do_GET()
-
-    def log_message(self, *_args):
-        pass
-
-
-def free_port(kind: int) -> int:
-    """An OS-selected port for a disposable process (TEST-016)."""
-    with socket.socket(socket.AF_INET, kind) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def build_zone_host() -> Path:
@@ -127,17 +108,11 @@ class OnlineAcceptance(unittest.TestCase):
         cls.cleanups.append(temporary.cleanup)
         certificate, key, cls.certificate_hash = development_certificate(Path(temporary.name))
         transport_port, status_port = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_STREAM)
-        cls.route = f"https://127.0.0.1:{transport_port}/game/matches/zone-{ZONE_ID}"
+        cls.route = f"https://127.0.0.1:{transport_port}/game/matches/zone-{GREYHAVEN_ZONE}"
         environment = {key_: value for key_, value in os.environ.items() if key_ not in {"MMORPG_RECOVERY_DIR", "MMORPG_CHARACTER_DIR", "MMORPG_PERSISTENCE_MODE", "MMORPG_BIND_IP"}}
         environment.update({
-            "MMORPG_ZONE_IDS": str(ZONE_ID),
-            "MMORPG_PORT": str(transport_port),
-            "MMORPG_STATUS_PORT": str(status_port),
-            "MMORPG_CERT_PEM": str(certificate),
-            "MMORPG_KEY_PEM": str(key),
-            "MMORPG_ROUTE_PREFIX": "/game",
-            "MMORPG_RECONNECT_GRACE_TICKS": str(GRACE_TICKS),
-            "MMORPG_DRAIN_GRACE_MS": "200",
+            **host_env(cert=certificate, key=key, port=transport_port, status_port=status_port, drain_grace_ms=200,
+                       MMORPG_ROUTE_PREFIX="/game", MMORPG_RECONNECT_GRACE_TICKS=GRACE_TICKS),
             **cls.host_environment(),
         })
         cls.host_log = ARTIFACTS / "zone-host.log"
@@ -157,16 +132,14 @@ class OnlineAcceptance(unittest.TestCase):
                     raise RuntimeError("The zone host did not become ready.") from None
                 time.sleep(0.1)
 
-        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(dist)))
-        thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
-        thread.start()
-        cls.cleanups.append(lambda: (cls.server.shutdown(), cls.server.server_close(), thread.join()))
-        cls.url = f"http://127.0.0.1:{cls.server.server_port}/mmorpg/?" + urllib.parse.urlencode(
+        cls.server = serve_dist(dist)
+        cls.cleanups.append(lambda: (cls.server.shutdown(), cls.server.server_close(), cls.server.thread.join()))
+        cls.url = cls.server.url + "?" + urllib.parse.urlencode(
             {"debug": "", "server": cls.route, "certHash": cls.certificate_hash, **({"renderer": RENDERER} if RENDERER else {})})
 
         cls.playwright = sync_playwright().start()
         cls.cleanups.append(cls.playwright.stop)
-        cls.browser = cls.playwright.chromium.launch(args=GPU_ARGS if RENDERER else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        cls.browser = cls.playwright.chromium.launch(args=GPU_ARGS if RENDERER else SOFTWARE_GL_FLAGS)
         cls.cleanups.append(cls.browser.close)
 
     @classmethod

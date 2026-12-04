@@ -8,16 +8,14 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack
-import functools
-import http.server
 import json
 import os
 from pathlib import Path
 import runpy
 import socket
 import subprocess
+import sys
 import tempfile
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -25,7 +23,8 @@ import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import ROOT, SOFTWARE_GL_FLAGS, free_port, serve_dist
 HELPERS = runpy.run_path(str(ROOT / "scripts" / "smoke-browser-online.py"))
 ARTIFACTS = ROOT / "artifacts" / "browser-battle-royale"
 SOURCE = "window.__valeDebug.worldSource()"
@@ -72,8 +71,8 @@ def run(host_binary: Path):
     with ExitStack() as cleanup:
         directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="mmorpg-arena-smoke-"))
         certificate, key, certificate_hash = HELPERS["development_certificate"](Path(directory))
-        transport_port = HELPERS["free_port"](socket.SOCK_DGRAM)
-        status_port = HELPERS["free_port"](socket.SOCK_STREAM)
+        transport_port = free_port(socket.SOCK_DGRAM)
+        status_port = free_port(socket.SOCK_STREAM)
         environment = dict(os.environ)
         environment.pop("BATTLE_ROYALE_RECOVERY_DIR", None)
         environment.update(BATTLE_ROYALE_MATCH_IDS="1,2", BATTLE_ROYALE_PORT=str(transport_port),
@@ -102,16 +101,13 @@ def run(host_binary: Path):
                 if time.monotonic() > deadline:
                     raise RuntimeError("Battle Royale host did not become ready") from None
                 time.sleep(.1)
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
-            functools.partial(HELPERS["Handler"], directory=str(ROOT / "web" / "dist")))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        cleanup.callback(lambda: (server.shutdown(), server.server_close(), thread.join()))
+        server = serve_dist()
+        cleanup.callback(lambda: (server.shutdown(), server.server_close(), server.thread.join()))
         route = f"https://127.0.0.1:{transport_port}/game/matches/br-0000000000000001"
-        url = f"http://127.0.0.1:{server.server_port}/mmorpg/?" + urllib.parse.urlencode(
+        url = server.url + "?" + urllib.parse.urlencode(
             {"debug": "", "activity": "battle-royale", "arenaServer": route, "certHash": certificate_hash})
         playwright = cleanup.enter_context(sync_playwright())
-        browser = playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        browser = playwright.chromium.launch(args=SOFTWARE_GL_FLAGS)
         cleanup.callback(browser.close)
         pages = []
         errors = []

@@ -31,38 +31,26 @@ for a result (AGENTS.md).
 """
 from __future__ import annotations
 
-import functools
-import http.server
 import json
 import re
-import threading
+import sys
 import time
 import unittest
 from pathlib import Path
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
-DIST = ROOT / "web" / "dist"
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import DIST, GPU_FLAGS, ROOT, serve_dist
+
 ARTIFACTS = ROOT / "artifacts" / "graphics-backends"
 # WebGL 2 through ANGLE on the host's Vulkan driver, as the review and profile scripts launch it.
-WEBGL_ARGS = ["--enable-gpu", "--use-angle=vulkan", "--ignore-gpu-blocklist"]
-# The same with Chromium's WebGPU on that driver, as render-engine's browser scripts launch it:
-# without these a headless Chromium has `navigator.gpu` but gives no adapter.
-WEBGPU_ARGS = [*WEBGL_ARGS, "--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native"]
+WEBGL_ARGS = GPU_FLAGS()
+# The same with Chromium's WebGPU on that driver.
+WEBGPU_ARGS = GPU_FLAGS(webgpu=True)
 # Fetching the WebGPU world's bundle files and building and uploading its zone, in seconds.
 ENTRY_SECONDS = 180
 GRAPHICS = "window.__valeDebug.graphics()"
-
-
-class Handler(http.server.SimpleHTTPRequestHandler):
-    def do_GET(self):
-        if self.path.startswith("/mmorpg/"):
-            self.path = self.path[len("/mmorpg"):]
-        super().do_GET()
-
-    def log_message(self, *_args):
-        pass
 
 
 class GraphicsBackends(unittest.TestCase):
@@ -73,9 +61,8 @@ class GraphicsBackends(unittest.TestCase):
         if not (DIST / "index.html").is_file():
             raise unittest.SkipTest("web/dist is not built: run (cd web && bun run build)")
         ARTIFACTS.mkdir(parents=True, exist_ok=True)
-        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(DIST)))
-        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
-        cls.url = f"http://127.0.0.1:{cls.server.server_port}/mmorpg/"
+        cls.server = serve_dist(DIST)
+        cls.url = cls.server.url
         cls.playwright = sync_playwright().start()
 
     @classmethod

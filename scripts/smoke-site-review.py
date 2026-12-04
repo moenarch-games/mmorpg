@@ -7,8 +7,8 @@ uv run --with playwright scripts/smoke-site-review.py [--binary PATH].
 import argparse
 import hashlib
 import json
-import socket
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -16,7 +16,8 @@ from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import ROOT, free_port
 
 
 def verify_meshes(revision):
@@ -105,9 +106,7 @@ def main():
         repo = Path(temp)
         for directory in ("crates", "content"):
             (repo / directory).symlink_to(ROOT / directory, target_is_directory=True)
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
+        port = free_port()
         url = f"http://127.0.0.1:{port}"
         process = subprocess.Popen([args.binary.resolve(), "--repo", repo, "serve", "--port", str(port)])
         try:

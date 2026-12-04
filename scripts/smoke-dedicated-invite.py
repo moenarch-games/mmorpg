@@ -27,17 +27,14 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
-POSTGRES_IMAGE = "postgres:17"
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import POSTGRES_IMAGE, ROOT, free_port, host_env, postgres_port
+
 SERVING_LOGIN = "mmorpg_dedicated"
-
-
-def free_port(kind=socket.SOCK_STREAM):
-    with socket.socket(socket.AF_INET, kind) as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        return reservation.getsockname()[1]
 
 
 def target(directory):
@@ -50,7 +47,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-build", action="store_true", help="use the binaries already built")
     options = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
+    root = ROOT
     setup = Path(os.environ.get("MMORPG_TEST_SETUP_SERVICE_DIR", root.parent / "multiplayer-setup-service"))
     if not options.no_build:
         subprocess.run(["cargo", "build", "--locked", "-p", "mmorpg-game-server", "--features", "postgres",
@@ -102,7 +99,7 @@ def main():
         db_port = free_port()
         container = f"mmorpg-pg-1353-{os.getpid()}"
         subprocess.run(["docker", "run", "-d", "--rm", "--name", container, "-e", "POSTGRES_PASSWORD=smoke",
-                        "-e", "POSTGRES_DB=mmorpg", "-p", f"127.0.0.1:{db_port}:5432", POSTGRES_IMAGE],
+                        "-e", "POSTGRES_DB=mmorpg", *postgres_port(db_port), POSTGRES_IMAGE],
                        check=True, capture_output=True, timeout=120)
         wait_for(lambda: subprocess.run(["docker", "exec", container, "pg_isready", "-U", "postgres", "-d",
                                          "mmorpg", "-h", "127.0.0.1"], capture_output=True).returncode == 0,
@@ -133,12 +130,11 @@ def main():
                  30, "setup service")
 
         session = dict(clean, MMORPG_TEST_SETUP_ENDPOINT=endpoint, MMORPG_WEBRTC_BIND_IP="127.0.0.1")
-        host_env = dict(session, MMORPG_HANDOFF_DATABASE_URL=database, MMORPG_HOST_ID="dedicated-world",
-                        MMORPG_ZONE_IDS="1", MMORPG_PORT=str(free_port(socket.SOCK_DGRAM)),
-                        MMORPG_STATUS_PORT=str(free_port()), MMORPG_TRANSFER_LINK=f"127.0.0.1:{free_port()}",
-                        MMORPG_CHECKPOINT_DIR=str(directory / "checkpoints"), MMORPG_DRAIN_GRACE_MS="0",
-                        MMORPG_CERT_PEM=str(certificate), MMORPG_KEY_PEM=str(key),
-                        MMORPG_WORLD_INVITES=str(invites))
+        serving = dict(session, **host_env(
+            cert=certificate, key=key, port=free_port(socket.SOCK_DGRAM), status_port=free_port(), drain_grace_ms=0,
+            MMORPG_HANDOFF_DATABASE_URL=database, MMORPG_HOST_ID="dedicated-world",
+            MMORPG_TRANSFER_LINK=f"127.0.0.1:{free_port()}", MMORPG_CHECKPOINT_DIR=directory / "checkpoints",
+            MMORPG_WORLD_INVITES=invites))
 
         def owner(*arguments, check=True):
             result = subprocess.run([str(host_binary), "--world-owner", str(invites), *arguments], env=clean,
@@ -152,7 +148,7 @@ def main():
             return json.loads(result.stdout) if result.returncode == 0 else None
 
         def start_host():
-            host = spawn([str(host_binary)], host_env, "host")
+            host = spawn([str(host_binary)], serving, "host")
             link = wait_for(lambda: (status() or {}).get("invitation"), 90, "a registered world link")
             return host, link
 
