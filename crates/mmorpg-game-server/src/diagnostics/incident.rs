@@ -5,8 +5,8 @@
 //! - the host's [`RuntimeMeasurements`] (game-server's own attribution of simulation,
 //!   projection, encoding, transport, lock, scheduling and durable commit work, elapsed
 //!   apart from thread CPU), from one completed one-second window;
-//! - the zones' [`ZoneDiagnostics`] (players, creature AI, physics, interest and
-//!   projection work and bytes, peak local density);
+//! - the zones' [`ZoneDiagnostics`] (players, creature AI, physics, combat, interest
+//!   and projection work and bytes, peak local density);
 //! - the process through runtime-profiler's [`LiveCapture`] (process and thread CPU,
 //!   RSS), which keeps a bounded rolling history of 16 of those numbers.
 //!
@@ -23,8 +23,15 @@
 //! Only numbers, fixed names, zone ids, epochs, ticks and build identities leave the
 //! host here: no player, character or account identity, chat, commands, payloads,
 //! replay data, paths, credentials or logs.
+//!
+//! With `MMORPG_DIAGNOSTICS_REPLAY=1` (a locally authorized playtest) a capture also writes
+//! each zone's journal slice to the private `replay-private/` beside the bundles
+//! ([`super::replay`]); the summary names it by file, ticks, size and hash only. A capture
+//! in progress when the host stops gracefully is finished before it exits.
 use super::ZoneDiagnostics;
+use super::replay::{EXTERNAL_CONDITIONS, ReplaySlice, write_private};
 use crate::ZoneGameServerAdapter;
+use game_server::ReplayLog;
 use game_server::runtime_measurements::{
     RuntimeCounter, RuntimeMeasurementWindow, RuntimeMeasurements, RuntimeQueue, RuntimeTiming,
 };
@@ -117,6 +124,9 @@ pub struct DiagnosticsConfig {
     pub cpu_stacks: bool,
     /// The workload this playtest runs, for the reproduction (`MMORPG_DIAGNOSTICS_SCENARIO`).
     pub scenario: Option<String>,
+    /// Bounded deterministic replay slices of each capture (`MMORPG_DIAGNOSTICS_REPLAY`,
+    /// default off): only for a locally authorized playtest whose players agreed to it.
+    pub replay: bool,
 }
 
 impl DiagnosticsConfig {
@@ -143,6 +153,11 @@ impl DiagnosticsConfig {
             directory: PathBuf::from(directory),
             automatic: flag("MMORPG_DIAGNOSTICS_AUTO")?,
             cpu_stacks: flag("MMORPG_DIAGNOSTICS_CPU_STACKS")?,
+            replay: match env::var("MMORPG_DIAGNOSTICS_REPLAY").as_deref() {
+                Err(env::VarError::NotPresent) | Ok("0") => false,
+                Ok("1") => true,
+                _ => return Err("MMORPG_DIAGNOSTICS_REPLAY must be 0 or 1".into()),
+            },
             scenario,
         }))
     }
@@ -167,8 +182,21 @@ pub fn label(value: &str) -> std::result::Result<String, String> {
 /// What a mark is answered with.
 type MarkReply = tokio::sync::oneshot::Sender<Value>;
 
+/// A zone's committed checkpoint object and the durable journal after it, as one replay
+/// log, read by its persistence worker as recovery reads it; `None` when the host keeps no
+/// journal for the zone.
+pub type JournalSource =
+    Box<dyn Fn(ZoneId) -> std::result::Result<Option<ReplayLog>, String> + Send + Sync>;
+
+/// Where replay slices go: beside the bundles, never inside one.
+const REPLAY_DIRECTORY: &str = "replay-private";
+/// How long a stopping host waits past the post-trigger period for the bundle.
+const SHUTDOWN_SLACK: Duration = Duration::from_secs(10);
+
 enum Message {
     Mark(Option<String>, MarkReply),
+    /// The host is stopping: finish a capture in progress, then answer.
+    Stop(MarkReply),
 }
 
 /// One zone the host measures: its runtime scope, its gameplay work and the operator
@@ -183,6 +211,7 @@ struct Zone {
 struct Shared {
     zones: Vec<Zone>,
     status: Value,
+    journals: Option<Arc<JournalSource>>,
 }
 
 /// The host's handle: instruments zones and forwards marks to the worker.
@@ -190,6 +219,9 @@ pub struct Diagnostics {
     host: RuntimeMeasurements,
     shared: Arc<Mutex<Shared>>,
     marks: Mutex<mpsc::Sender<Message>>,
+    /// The worker's answer to the host's stop, once [`Diagnostics::begin_stop`] asked.
+    stopped: Mutex<Option<tokio::sync::oneshot::Receiver<Value>>>,
+    stop_sent: std::sync::atomic::AtomicBool,
 }
 
 impl Diagnostics {
@@ -209,6 +241,7 @@ impl Diagnostics {
         .map_err(|cause| format!("diagnostics need Linux procfs: {cause}"))?;
         let shared = Arc::new(Mutex::new(Shared {
             zones: Vec::new(),
+            journals: None,
             status: json!({ "enabled": true, "automatic": config.automatic, "incidents": 0 }),
         }));
         let (sender, receiver) = mpsc::channel();
@@ -228,6 +261,7 @@ impl Diagnostics {
             manual_used: 0,
             last_automatic: None,
             sample_micros: VecDeque::with_capacity(RETAINED_WINDOWS),
+            early_slices: None,
         };
         thread::Builder::new()
             .name("mmorpg-diagnostics".into())
@@ -236,6 +270,8 @@ impl Diagnostics {
             host,
             shared,
             marks: Mutex::new(sender),
+            stopped: Mutex::new(None),
+            stop_sent: std::sync::atomic::AtomicBool::new(false),
         }))
     }
 
@@ -281,6 +317,66 @@ impl Diagnostics {
         answer.await.unwrap_or_else(
             |_| json!({ "accepted": false, "reason": "the diagnostics worker has stopped" }),
         )
+    }
+
+    /// Gives the worker each zone's journal for the replay slices of later captures (with
+    /// `MMORPG_DIAGNOSTICS_REPLAY=1`). The source runs on the worker, never the tick.
+    pub fn attach_journals(&self, source: JournalSource) {
+        self.shared
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .journals = Some(Arc::new(source));
+    }
+
+    /// The host starts stopping, its zones still served: a capture in progress takes its
+    /// replay slices now, before the zones retire, and no new capture starts. Cheap and
+    /// idempotent; [`Diagnostics::shutdown`] waits for the bundle.
+    pub fn begin_stop(&self) {
+        if self
+            .stop_sent
+            .swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            return;
+        }
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let sent = self
+            .marks
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .send(Message::Stop(reply));
+        if sent.is_ok() {
+            *self.stopped.lock().unwrap_or_else(|p| p.into_inner()) = Some(answer);
+        }
+    }
+
+    /// The host has stopped serving: a capture in progress finishes its post-trigger
+    /// period and is written before this returns; new marks are refused meanwhile.
+    pub async fn shutdown(&self) {
+        self.begin_stop();
+        let answer = self
+            .stopped
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(answer) = answer {
+            // The post-trigger period, then perf's bounded report and the bundle.
+            let limit = Duration::from_millis(u64::from(POST_TRIGGER_MS)) + SHUTDOWN_SLACK;
+            match tokio::time::timeout(limit, answer).await {
+                Ok(Ok(answer)) => {
+                    if answer["finished"] == true {
+                        eprintln!("diagnostics: finished the capture in progress before stopping");
+                    }
+                }
+                _ => eprintln!(
+                    "diagnostics: the capture in progress did not finish before the host stopped"
+                ),
+            }
+        }
+        // The source holds the host; the stopped host needs it no more.
+        self.shared
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .journals = None;
     }
 
     /// What the operator's status shows.
@@ -336,6 +432,10 @@ struct Second {
     physics_moving: u64,
     physics_mover_pairs: u64,
     interest_allocations: u64,
+    player_swings: u64,
+    player_casts: u64,
+    projectiles_advanced: u64,
+    damage_applications: u64,
     projections: u64,
     interest_candidates: u64,
     peak_local_density: u64,
@@ -434,6 +534,12 @@ impl Second {
                 "physicsMoving": self.physics_moving,
                 "physicsMoverPairs": self.physics_mover_pairs,
                 "interestAllocations": self.interest_allocations,
+                "combat": {
+                    "playerSwings": self.player_swings,
+                    "playerCasts": self.player_casts,
+                    "projectilesAdvanced": self.projectiles_advanced,
+                    "damageApplications": self.damage_applications,
+                },
                 "projections": self.projections,
                 "interestCandidates": self.interest_candidates,
                 "peakLocalDensity": self.peak_local_density,
@@ -522,6 +628,8 @@ struct Worker {
     manual_used: u32,
     last_automatic: Option<Instant>,
     sample_micros: VecDeque<u64>,
+    /// Replay slices a stopping host took for the capture in progress.
+    early_slices: Option<Value>,
 }
 
 fn unix_ms() -> u64 {
@@ -535,13 +643,40 @@ fn unix_ms() -> u64 {
 impl Worker {
     fn run(&mut self, marks: &mpsc::Receiver<Message>) {
         let mut next = Instant::now() + INTERVAL;
+        let mut stopping: Option<(MarkReply, bool)> = None;
         loop {
             match marks.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(Message::Mark(label, reply)) => {
-                    let _ = reply.send(self.trigger(Trigger::Manual, Vec::new(), label));
+                    let answer = if stopping.is_some() {
+                        json!({ "accepted": false, "reason": "the host is stopping" })
+                    } else {
+                        self.trigger(Trigger::Manual, Vec::new(), label)
+                    };
+                    let _ = reply.send(answer);
+                }
+                Ok(Message::Stop(reply)) => {
+                    // No automatic capture starts while the zones wind down.
+                    self.config.automatic = false;
+                    // A capture in progress takes its slices while the zones still serve.
+                    if let Some(pending) = &self.pending {
+                        let name = format!(
+                            "incident-{:03}-{}",
+                            self.written + 1,
+                            trigger_name(pending.trigger)
+                        );
+                        self.early_slices = Some(self.write_slices(&name));
+                    }
+                    stopping = Some((reply, self.pending.is_some()));
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
+            }
+            if self.pending.is_none()
+                && let Some((reply, finished)) = stopping.take()
+            {
+                self.publish_status();
+                let _ = reply.send(json!({ "finished": finished, "incidents": self.written }));
+                return;
             }
             if Instant::now() >= next {
                 let started = Instant::now();
@@ -602,6 +737,12 @@ impl Worker {
                 delta(totals.physics_mover_pairs, before.physics_mover_pairs);
             second.interest_allocations +=
                 delta(totals.interest_allocations, before.interest_allocations);
+            second.player_swings += delta(totals.player_swings, before.player_swings);
+            second.player_casts += delta(totals.player_casts, before.player_casts);
+            second.projectiles_advanced +=
+                delta(totals.projectiles_advanced, before.projectiles_advanced);
+            second.damage_applications +=
+                delta(totals.damage_applications, before.damage_applications);
             second.projections += delta(totals.projections, before.projections);
             second.interest_candidates +=
                 delta(totals.interest_candidates, before.interest_candidates);
@@ -720,16 +861,26 @@ impl Worker {
             self.written,
             trigger_name(pending.trigger)
         );
-        match self.write(&name, &result, &pending) {
+        let slices = match self.early_slices.take() {
+            Some(slices) => slices,
+            None => self.write_slices(&name),
+        };
+        match self.write(&name, &result, &pending, slices) {
             Ok(directory) => eprintln!("diagnostics: wrote {}", directory.display()),
             Err(cause) => eprintln!("diagnostics: {name} not written: {cause}"),
         }
     }
 
-    fn write(&self, name: &str, result: &LiveCaptureResult, pending: &Pending) -> Result<PathBuf> {
+    fn write(
+        &self,
+        name: &str,
+        result: &LiveCaptureResult,
+        pending: &Pending,
+        slices: Value,
+    ) -> Result<PathBuf> {
         let directory = self.config.directory.join(name);
         fs::create_dir(&directory)?;
-        let reproduction = self.reproduction(pending);
+        let reproduction = self.reproduction(pending, slices);
         let reproduction_digest: [u8; 32] =
             Sha256::digest(serde_json::to_vec(&reproduction)?).into();
         let profile = directory.join("profile");
@@ -784,7 +935,7 @@ impl Worker {
                 "wire bandwidth: projectionBytes counts encoded projections before transport framing",
                 "per-zone attribution of game-server timings: the windows aggregate the host's zones",
             ],
-            "privacy": "Numbers, fixed names, zone ids, epochs, ticks, build identities and validated labels only: no player, character or account identity, chat, commands, payloads, replay data, paths, credentials or logs.",
+            "privacy": "Numbers, fixed names, zone ids, epochs, ticks, build identities, validated labels and replay slice references only: no player, character or account identity, chat, commands, payloads, replay data, paths, credentials or logs.",
         });
         fs::write(
             directory.join("summary.json"),
@@ -804,24 +955,75 @@ impl Worker {
             "quotas": { "automatic": MAX_AUTOMATIC, "manual": MAX_MANUAL },
             "automatic": self.config.automatic,
             "cpuStacks": self.config.cpu_stacks,
+            "replaySlices": self.config.replay,
             "rules": ANOMALY_RULES.iter().map(|(id, rule)| json!({ "id": id, "rule": rule })).collect::<Vec<_>>(),
             "uncommittedWindowMs": env::var("MMORPG_MAX_UNCOMMITTED_MS").ok().and_then(|value| value.parse::<u64>().ok()),
         })
     }
 
-    fn reproduction(&self, pending: &Pending) -> Value {
+    fn reproduction(&self, pending: &Pending, slices: Value) -> Value {
         json!({
             "scenario": self.config.scenario,
             "scenarioCommand": self.config.scenario.as_ref().map(|spec| format!("scripts/load-capacity.py --memory-max 8G --out <dir> --runs {spec}")),
             "deterministic": {
                 "zones": pending.zones,
-                "note": "The zones' durable journals hold the commands from their last checkpoint: recovering a copy of the world (greyhavenctl backup, then an isolated restore) replays that simulation work deterministically. The journal is the game's private replay material; it never enters this bundle.",
+                "note": "The zones' durable journals hold the commands from their last checkpoint: recovering a copy of the world (greyhavenctl backup, then an isolated restore) replays that simulation work deterministically. With MMORPG_DIAGNOSTICS_REPLAY=1 the host also writes each zone's journal slice of the capture to replay-private/ beside this bundle, and mmorpg-zone-host --replay replays it with game-server's verifier. Journals and slices are the game's private replay material; neither enters this bundle, which names a slice only by file, ticks, size and SHA-256.",
+                "slices": slices,
             },
             "externalConditions": {
                 "observed": "process CPU and RSS, durable commit and backpressure times, scheduler lag in the windows",
                 "reproducedByReplay": false,
-                "note": "Deterministic replay reproduces the simulation's work, not disk, network or CPU contention: reproduce those with the scenario's injected conditions (load-capacity.py contention=1, delay, loss) and compare.",
+                "note": EXTERNAL_CONDITIONS,
+                "injected": "load-capacity.py contention=1, delay or loss in the scenario command repeat them",
             },
+        })
+    }
+
+    /// With `MMORPG_DIAGNOSTICS_REPLAY=1`, each zone's journal at the capture's end as a
+    /// private replay slice in `replay-private/`; the summary keeps only its reference.
+    fn write_slices(&self, name: &str) -> Value {
+        if !self.config.replay {
+            return json!({ "enabled": false, "enable": "MMORPG_DIAGNOSTICS_REPLAY=1, for a locally authorized playtest" });
+        }
+        let (zones, source) = {
+            let shared = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+            let zones: Vec<ZoneId> = shared.zones.iter().map(|zone| zone.zone).collect();
+            (zones, shared.journals.clone())
+        };
+        let directory = self.config.directory.join(REPLAY_DIRECTORY);
+        let slices: Vec<Value> = zones
+            .into_iter()
+            .map(|zone| {
+                let slice = || -> Result<Value> {
+                    let source = source.as_ref().ok_or("the host attached no journals")?;
+                    let journal = source(zone)?.ok_or("the zone captures no journal")?;
+                    let slice = ReplaySlice::new(zone, journal);
+                    let bytes = slice.encode()?;
+                    create_private_directory(&directory)?;
+                    let file = format!("{name}-zone-{}.slice", zone.get());
+                    write_private(&directory.join(&file), &bytes)?;
+                    let (from, to) = slice.ticks().unwrap_or_default();
+                    Ok(json!({
+                        "zone": zone.get(),
+                        "file": format!("{REPLAY_DIRECTORY}/{file}"),
+                        "fromTick": from,
+                        "toTick": to,
+                        "records": slice.journal.records().len(),
+                        "bytes": bytes.len(),
+                        "sha256": hex(&Sha256::digest(&bytes)),
+                    }))
+                };
+                slice().unwrap_or_else(
+                    |cause| json!({ "zone": zone.get(), "unavailable": cause.to_string() }),
+                )
+            })
+            .collect();
+        json!({
+            "enabled": true,
+            "slices": slices,
+            "replay": "mmorpg-zone-host --replay <diagnostics dir>/<file>",
+            "export": "mmorpg-zone-host --replay-export <diagnostics dir>/<file> <out> [--include-chat]",
+            "scope": "the zone's last published checkpoint object and every journal row committed after it, read at the end of the post-trigger period (or as the host began to stop): what recovery would replay",
         })
     }
 
@@ -841,7 +1043,7 @@ impl Worker {
             "samples": costs.len(),
             "medianSampleUs": costs.get(costs.len() / 2),
             "maxSampleUs": costs.last(),
-            "perTick": "7 relaxed atomic updates per zone tick and 5 per player projection (zone-diagnostics-tick in .performance/contract.json)",
+            "perTick": "11 relaxed atomic updates per zone tick and 5 per player projection (zone-diagnostics-tick in .performance/contract.json)",
         })
     }
 
@@ -987,6 +1189,8 @@ fn attribute(history: Vec<Second>, triggered_ms: u64) -> Value {
         "peakLocalDensity": { "baseline": round(mean(&baseline, |s| s.peak_local_density)), "incident": round(mean(&incident, |s| s.peak_local_density)) },
         "creatureAiEvaluations": { "baseline": round(mean(&baseline, |s| s.creature_ai_evaluations)), "incident": round(mean(&incident, |s| s.creature_ai_evaluations)) },
         "physicsMoverPairs": { "baseline": round(mean(&baseline, |s| s.physics_mover_pairs)), "incident": round(mean(&incident, |s| s.physics_mover_pairs)) },
+        "damageApplications": { "baseline": round(mean(&baseline, |s| s.damage_applications)), "incident": round(mean(&incident, |s| s.damage_applications)) },
+        "playerSwingsAndCasts": { "baseline": round(mean(&baseline, |s| s.player_swings + s.player_casts)), "incident": round(mean(&incident, |s| s.player_swings + s.player_casts)) },
         "projectionBytes": { "baseline": round(mean(&baseline, |s| s.projection_bytes)), "incident": round(mean(&incident, |s| s.projection_bytes)) },
         "missedDeadlines": { "baseline": round(mean(&baseline, |s| s.missed_deadlines)), "incident": round(mean(&incident, |s| s.missed_deadlines)) },
     });
@@ -1131,5 +1335,44 @@ mod tests {
                 "{word}"
             );
         }
+    }
+
+    #[test]
+    fn a_capture_in_progress_is_finished_when_the_host_stops() {
+        let directory = tempfile::tempdir().unwrap();
+        let diagnostics = Diagnostics::start(DiagnosticsConfig {
+            directory: directory.path().to_path_buf(),
+            automatic: false,
+            cpu_stacks: false,
+            scenario: None,
+            replay: true,
+        })
+        .unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let answer = diagnostics.mark(Some("stopping".into())).await;
+            assert_eq!(answer["accepted"], true, "{answer}");
+            // The host stops at once, well inside the post-trigger period.
+            diagnostics.shutdown().await;
+            let refused = diagnostics.mark(None).await;
+            assert_eq!(refused["accepted"], false);
+        });
+        let summary: Value = serde_json::from_slice(
+            &fs::read(directory.path().join("incident-001-manual/summary.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(summary["trigger"]["label"], "stopping");
+        // No zone, so no slice; the reproduction still says what replay cannot cover.
+        assert_eq!(
+            summary["reproduction"]["deterministic"]["slices"]["enabled"],
+            true
+        );
+        assert_eq!(
+            summary["reproduction"]["externalConditions"]["reproducedByReplay"],
+            false
+        );
     }
 }

@@ -1113,6 +1113,35 @@ async fn serve_durable(
         }
         None => None,
     };
+    // Replay slices (#1496): at the end of a capture the diagnostics worker asks each zone's
+    // persistence worker for its committed checkpoint and journal suffix, read and verified
+    // as recovery reads them; the tick never waits on it.
+    if let Some(diagnostics) = &diagnostics {
+        let journals = stores.0.clone();
+        let runtime = tokio::runtime::Handle::current();
+        diagnostics.attach_journals(Box::new(move |zone| {
+            let id = zone_match_id(zone).map_err(|cause| cause.to_string())?;
+            let Some(store) = journals.get(&id).cloned() else {
+                return Ok(None);
+            };
+            // A read between a batch's commands and its tick's checkpoint is not yet
+            // recoverable; the next committed row is. The read is read-only: three tries.
+            for attempt in 1..=3 {
+                // The timer is made inside the runtime: this runs on the diagnostics thread.
+                let read = runtime
+                    .block_on(async {
+                        tokio::time::timeout(Duration::from_secs(30), store.replay_journal()).await
+                    })
+                    .map_err(|_| "the zone's journal read timed out".to_string())?;
+                match read {
+                    Ok(journal) => return Ok(Some(journal)),
+                    Err(cause) if attempt == 3 => return Err(cause.to_string()),
+                    Err(_) => std::thread::sleep(Duration::from_secs(1)),
+                }
+            }
+            Ok(None)
+        }));
+    }
     let upkeep_host = host.clone();
     let upkeep = async move {
         let Some(lifecycle) = lifecycle else {
@@ -1364,10 +1393,18 @@ async fn serve_durable(
             if let Some(publisher) = &publisher {
                 publisher.withdraw();
             }
+            // A playtest capture in progress keeps its zones' replay slices (#1496).
+            if let Some(diagnostics) = &diagnostics {
+                diagnostics.begin_stop();
+            }
         }
     }
     if let Some(publisher) = publisher {
         let _ = tokio::task::spawn_blocking(move || publisher.stop()).await;
+    }
+    // A playtest capture still in its post-trigger period is finished and written (#1496).
+    if let Some(diagnostics) = &diagnostics {
+        diagnostics.shutdown().await;
     }
     if let Some(cause) = &failure {
         eprintln!("ops event=host-stopping host={host_name} failure={cause}");

@@ -74,7 +74,7 @@ python3 scripts/smoke-handoff.py     # two handoff hosts on PostgreSQL 17 (Docke
 deploy/greyhaven/greyhavenctl help   # one persistent invite-only Greyhaven world on one Linux server: provision, start/stop, retire, backup/restore (docs/DEPLOYMENT.md)
 python3 scripts/smoke-deployment.py  # that runbook in Docker: restart, crash + retire, isolated restore, failure diagnostics, secret scan (#1355)
 python3 scripts/load-capacity.py --memory-max 8G --out ../load-out --runs crowd:16 --runs dispersed:16  # opt-in sustained load on real durable hosts + the deployment's storage (Docker), under a memory cap; docs/reviews/capacity/README.md (#1359)
-MMORPG_DIAGNOSTICS_DIR=DIR mmorpg-zone-host  # opt-in playtest diagnostics on a durable host: `mmorpg-zone-host --operator OPERATOR_DIR mark [LABEL]` and sustained anomalies write bounded incident bundles; `load-capacity.py --diagnostics` sets it (docs/DIAGNOSTICS.md, #1496)
+MMORPG_DIAGNOSTICS_DIR=DIR mmorpg-zone-host  # opt-in playtest diagnostics on a durable host: `mmorpg-zone-host --operator OPERATOR_DIR mark [LABEL]` and sustained anomalies write bounded incident bundles; `MMORPG_DIAGNOSTICS_REPLAY=1` adds private journal slices for `mmorpg-zone-host --replay SLICE` / `--replay-export SLICE OUT`; `load-capacity.py --diagnostics` sets it (docs/DIAGNOSTICS.md, #1496)
 ./scripts/dev-native.sh              # full local native dev environment
 ./scripts/run-native.sh              # build an optimised standalone game into dist/mmorpg-native and launch it (for playing; Host World starts its own host)
 python3 scripts/smoke-browser.py     # real Chromium against the built web/dist (needs Playwright)

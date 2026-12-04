@@ -56,6 +56,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     if arguments.first().is_some_and(|first| first == "--operator") {
         return operator(&arguments[1..]);
     }
+    if arguments.first().is_some_and(|first| first == "--replay") {
+        return replay(&arguments[1..]);
+    }
+    if arguments
+        .first()
+        .is_some_and(|first| first == "--replay-export")
+    {
+        return replay_export(&arguments[1..]);
+    }
     if arguments.first().is_some_and(|first| first == "--account") {
         return account(&arguments[1..]);
     }
@@ -68,7 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if !arguments.is_empty() {
         if arguments.len() != 2 || arguments[0] != "--local-world" {
             return Err(ConfigError(format!(
-                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --route-service | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}\n       {ACCOUNT_USAGE}\n       {ROUTES_USAGE}"
+                "usage: mmorpg-zone-host [--local-world SAVE_DIRECTORY | --route-service | --version]\n       {WORLD_OWNER_USAGE}\n       {OPERATOR_USAGE}\n       {REPLAY_USAGE}\n       {ACCOUNT_USAGE}\n       {ROUTES_USAGE}"
             ))
             .into());
         }
@@ -110,6 +119,39 @@ fn build_identity() -> serde_json::Value {
 }
 
 const OPERATOR_USAGE: &str = "mmorpg-zone-host --operator OPERATOR_DIRECTORY status | zone ZONE | character ID | audit [COUNT] | ledger | release CHARACTER ZONE EPOCH --actor NAME --reason TEXT [--operation ID] | drain --actor NAME --reason TEXT [--operation ID] | mark [LABEL]";
+
+const REPLAY_USAGE: &str =
+    "mmorpg-zone-host --replay SLICE | --replay-export SLICE OUT [--include-chat]";
+
+/// Replays a playtest incident's private journal slice with game-server's verifier
+/// (#1496, `docs/DIAGNOSTICS.md`) and prints the canonical state it ends in.
+fn replay(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+    let [slice] = arguments else {
+        return Err(ConfigError(format!("usage: {REPLAY_USAGE}")).into());
+    };
+    let answer = mmorpg_game_server::diagnostics::replay::replay_file(std::path::Path::new(slice))
+        .map_err(|cause| cause.to_string())?;
+    println!("{}", serde_json::to_string_pretty(&answer)?);
+    Ok(())
+}
+
+/// The explicit export of a private replay slice: verified, chat refused unless
+/// included, written as a new 0600 file, with the manifest of what it holds.
+fn replay_export(arguments: &[std::ffi::OsString]) -> Result<(), Box<dyn Error>> {
+    let (source, out, include_chat) = match arguments {
+        [source, out] => (source, out, false),
+        [source, out, flag] if flag == "--include-chat" => (source, out, true),
+        _ => return Err(ConfigError(format!("usage: {REPLAY_USAGE}")).into()),
+    };
+    let manifest = mmorpg_game_server::diagnostics::replay::export(
+        std::path::Path::new(source),
+        std::path::Path::new(out),
+        include_chat,
+    )
+    .map_err(|cause| cause.to_string())?;
+    println!("{}", serde_json::to_string_pretty(&manifest)?);
+    Ok(())
+}
 
 /// The operator's commands to the durable host serving `MMORPG_OPERATOR_DIR` (#1358,
 /// ADR 0016), over its loopback operator control; run them on the host's machine.

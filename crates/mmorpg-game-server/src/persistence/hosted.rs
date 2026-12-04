@@ -141,6 +141,10 @@ enum Request {
     ColdRestore {
         reply: Reply<RecoveryImage>,
     },
+    /// The committed checkpoint and journal suffix as recovery reads them, without sessions (#1496).
+    ReplayJournal {
+        reply: Reply<game_server::ReplayLog>,
+    },
     CanSuspend {
         reply: Reply<bool>,
     },
@@ -309,6 +313,7 @@ impl HostedPersistence {
             | Request::ReleasedState { .. }
             | Request::PendingCharacter { .. }
             | Request::ColdRestore { .. }
+            | Request::ReplayJournal { .. }
             | Request::CanSuspend { .. }
             | Request::PendingHandoff { .. }
             | Request::Operator { .. } => false,
@@ -432,6 +437,13 @@ impl HostedPersistence {
     ) -> Result<(), PersistenceError> {
         self.request(|reply| Request::Suspend { image, reply })
             .await
+    }
+
+    /// The zone's committed checkpoint object and journal suffix, read and verified as
+    /// recovery reads them, as one replay log for a playtest incident's replay slice (#1496).
+    /// Sessions and reconnect tokens stay behind. Read-only.
+    pub(crate) async fn replay_journal(&self) -> Result<game_server::ReplayLog, PersistenceError> {
+        self.request(|reply| Request::ReplayJournal { reply }).await
     }
 
     /// Read actual object-store and journal evidence, never a fresh-world fallback.
@@ -1323,6 +1335,27 @@ impl State {
             OperatorQuery::Ledger => self.journal.ledger(self.receipt_limit),
         }
     }
+    fn replay_journal(&mut self) -> Result<game_server::ReplayLog, PersistenceError> {
+        self.ensure_authority()?;
+        let reference = self.journal.checkpoint_reference().map_err(error)?;
+        let image = object_io(
+            &self.runtime,
+            &self.cancelled,
+            self.objects.load(
+                &self.fence,
+                &reference,
+                self.content.revision(),
+                mmorpg_protocol::PROTOCOL_ID,
+            ),
+        )
+        .map_err(error)?;
+        let (_, image) = self
+            .journal
+            .recover_suffix(&reference, image)
+            .map_err(error)?;
+        Ok(image.replay)
+    }
+
     fn cold_restore(&mut self) -> Result<RecoveryImage, PersistenceError> {
         self.ensure_authority()?;
         if self.holds_characters() {
@@ -1670,6 +1703,10 @@ fn run(
                         }
                         Request::ColdRestore { reply } => {
                             let _ = reply.send(state.cold_restore());
+                            false
+                        }
+                        Request::ReplayJournal { reply } => {
+                            let _ = reply.send(state.replay_journal());
                             false
                         }
                         Request::Suspend { image, reply } => {
