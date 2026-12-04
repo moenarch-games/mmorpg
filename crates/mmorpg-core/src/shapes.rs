@@ -108,7 +108,7 @@ impl ZoneSimulation {
             range + crate::hurt_volume::HURT_BROAD_UNITS,
         );
         for unit in near {
-            if !wanted(unit) {
+            if !wanted(unit) || !self.hurt_near(unit, [centre[0], centre[2]], range) {
                 continue;
             }
             let Some(body) = self.hurt_of(unit) else {

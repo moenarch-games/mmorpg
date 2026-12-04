@@ -782,7 +782,14 @@ impl ZoneSimulation {
         let mut work = sim_combat::hurt::HurtWork::default();
         let mut first: Option<(i64, EntityRef)> = None;
         for unit in self.interest.near(middle[0], middle[2], reach) {
-            if projectile.passes(unit) || !self.projectile_meets(owner, body_id(unit)) {
+            if projectile.passes(unit)
+                || !self.projectile_meets(owner, body_id(unit))
+                || !self.hurt_near(
+                    unit,
+                    [middle[0], middle[2]],
+                    reach - crate::hurt_volume::HURT_BROAD_UNITS,
+                )
+            {
                 continue;
             }
             let Some(body) = self.hurt_of(unit) else {

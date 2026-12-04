@@ -823,7 +823,9 @@ impl ZoneSimulation {
             .near(feet.x, feet.z, profile.reach_units + TRACE_BROAD_UNITS);
         near.sort_unstable();
         for entity in near {
-            if !self.attackable_by_player(player_id, entity) {
+            if !self.attackable_by_player(player_id, entity)
+                || !self.hurt_near(entity, [feet.x, feet.z], profile.reach_units)
+            {
                 continue;
             }
             let body = self
@@ -877,7 +879,9 @@ impl ZoneSimulation {
             reach + crate::hurt_volume::HURT_BROAD_UNITS,
         );
         for entity in near {
-            if !self.attackable_by_player(player_id, entity) {
+            if !self.attackable_by_player(player_id, entity)
+                || !self.hurt_near(entity, [origin.x, origin.z], reach)
+            {
                 continue;
             }
             let body = self

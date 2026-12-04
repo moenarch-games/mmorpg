@@ -372,7 +372,21 @@ impl ZoneSimulation {
 
     /// Whether an area of `radius` about `centre` (XZ) reaches one of `unit`'s volumes (#1539).
     pub(crate) fn hurt_within_xz(&self, unit: EntityRef, centre: [i32; 2], radius: i32) -> bool {
-        self.hurt_xz_distance_squared(unit, centre)
-            .is_some_and(|distance| distance <= i64::from(radius).pow(2))
+        self.hurt_near(unit, centre, radius)
+            && self
+                .hurt_xz_distance_squared(unit, centre)
+                .is_some_and(|distance| distance <= i64::from(radius).pow(2))
+    }
+}
+
+impl ZoneSimulation {
+    /// Whether `unit`'s centre lies within `reach` plus [`HURT_BROAD_UNITS`] of `centre` (XZ):
+    /// the cheap test before its volumes are placed, as an interest query hands back whole cells.
+    pub(crate) fn hurt_near(&self, unit: EntityRef, centre: [i32; 2], reach: i32) -> bool {
+        self.world.body(body_id(unit)).is_some_and(|body| {
+            let at = body.position();
+            let reach = i64::from(reach.saturating_add(HURT_BROAD_UNITS));
+            crate::reach::xz_distance_squared(centre, [at.x, at.z]) <= reach * reach
+        })
     }
 }

@@ -340,7 +340,10 @@ impl ZoneSimulation {
             origin.z,
             PLAYER_REACH_UNITS + margin + crate::hurt_volume::HURT_BROAD_UNITS,
         ) {
-            if excluded.contains(&Some(entity)) || !self.attackable_by_player(player_id, entity) {
+            if excluded.contains(&Some(entity))
+                || !self.attackable_by_player(player_id, entity)
+                || !self.hurt_near(entity, [origin.x, origin.z], PLAYER_REACH_UNITS + margin)
+            {
                 continue;
             }
             let Some(distance) = self.sweep_distance(player_id, sweep, entity, rewind)? else {

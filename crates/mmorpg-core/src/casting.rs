@@ -1343,6 +1343,9 @@ impl ZoneSimulation {
         let mut victims = Vec::new();
         for unit in units {
             let at = self.unit_position(unit)?;
+            if !self.hurt_near(unit, [centre[0], centre[2]], radius) {
+                continue;
+            }
             // Measured to the nearest of its volumes (#1539), so a body half in the blast is caught.
             let Some(distance) = self.hurt_xz_distance_squared(unit, [centre[0], centre[2]]) else {
                 continue;
