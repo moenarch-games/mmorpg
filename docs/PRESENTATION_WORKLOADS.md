@@ -635,3 +635,30 @@ Three interleaved cold runs per build at a load average of 3–5 (another worker
 Earlier runs at loads of 1.6–8.7 agreed for the appearance phases (0–2 missed intervals against 35–77). Randomize picks a different look each run, so its numbers are not comparable between runs.
 
 **Remaining.** The idle turntable still stutters on the page content catalog (one task of about 0.5 s, built inside a Rust `OnceLock`; since seeded from the world-build worker, see [Compiled definitions from the worker](#compiled-definitions-from-the-worker-behind-the-character-creator-855-2026-12-04)), the heightfield prepare, the prebuild slices, tangent generation on the main thread (since sliced, same section), and the shadow-program link that waits behind each prebuild prepare. Class and sex changes still link their new outfits' programs and decode their textures on first use; predictive fetch and decode of neighbouring options was not attempted, because the measured stutter was relinking rather than waiting on the network.
+
+### The turntable after a prebuild prepare, and the scenery in steps (#855, 2026-12-04)
+
+**Measured causes on `71e7cf42`** (same profiler and machine, WebGL program calls and three's program cache keys traced in a patched copy of the bundle):
+
+- The turntable frame after each prebuild prepare spent 270–320 ms in `getProgramInfoLog`. The prepare's `renderer.prepare` applies the world's environment (three's fog, sun and sky light) to the renderer's shared scene, and the turntable resubmitted its roots with `renderImportedRoots`, which draws a whole frame without applying an environment. Under the world's fog the figure's shadow and lit materials took six new program variants (source identical to the stage's, cache key differing only in fog), linked synchronously behind the prepare's ~70 queued parallel links.
+- The page's presentation scenery (`hostedScenery`, first used by `seedTerrainGrids` or `reliefAt`) was one 180–200 ms task: the base scatter (~160 ms, of which `basin_rim::covers` walked every triangle of the rim rock's segments for each scattered prop, ~53 ms, and the base content's validation ~28 ms) and the layout (~33 ms, of which ~25 ms validated the hosted Vale content again, which the catalog had just built).
+
+**Change.**
+
+- After a prebuild prepare the turntable restores its stage with its own `renderer.prepare` of the frame it draws (its roots, the kept entry view and no environment), which finds its programs linked and draws nothing; the selection frame then draws as before. No extra frame is drawn under the world's environment.
+- The page builds the scenery in the existing `SceneryBuild` steps (`advanceHostedScenery`), one task each, before the terrain grids. The hosted Vale's layout reads its revision from the validated `greyhaven_vale::content()` (`layout::compose_hosted`), and `basin_rim::rock_top` skips a face whose XZ bounds miss the point. The scenery is byte-identical (stable hash unchanged; a test compares the stepped and hosted builds with the plain composition, and the indexed rock top with the mesh walk). Native and the worker take the same path.
+
+Five interleaved cold pairs on this machine at a load average of 3.9–10.6 (another worker compiling), `profile-browser.py --creator --angle gl-egl`, 1280 × 720:
+
+| Creator journey | Main `71e7cf42` | This change |
+| --- | ---: | ---: |
+| Drag: longest task (per run) | 238–340 ms | 179–331 ms (median 316 → 205) |
+| The post-prepare frame's main-thread link wait / programs linked by turntable draws | 270–320 ms / 6 | 0 / 0 |
+| Scenery: longest task | 178–184 ms | ≤ 142 ms (base scatter ~123 ms in a CPU profile, layout ~10 ms) |
+| Idle: longest task (the heightfield prepare) | 185–215 ms | 184–255 ms |
+| Whole journey: rAF p50 / p95, missed refresh intervals | 16.7 / 33.3 ms, 161–176 | 16.7 / 33.3–33.4 ms, 155–205 (one overloaded run 282) |
+| Navigation to Enter World enabled | 3.03–3.25 s | 2.91–3.17 s (overloaded run 5.4 s) |
+
+Over the 1.5 s after the first prebuild prepare (three idle runs each), the longest frame went from 417–500 to 283–350 ms, but the missed refresh intervals stayed at 36–68 (36–49 before): a Chromium trace shows the page's main thread mostly idle then while the GPU process's main thread is saturated for about 350 ms, about 90 ms of it the prepare's 29 program links and most of the rest its texture uploads. The display frames wait on that. Immediate Enter World at a load of 9.5–22 (`--entry immediate`): Enter to world 6.4 / 7.0 → 5.9 / 7.2 s cold and 4.4 / 5.5 → 4.0 / 3.6 s on reload, no slowdown within that noise.
+
+**Remaining.** The GPU process's work after each prebuild prepare (links and uploads issued in one go; spreading them needs a prepare and upload in bounded chunks, in the renderer or the prebuild), the heightfield prepare (one 185–255 ms task of software `hypot`/`fma` in physics-engine's `PreparedHeightfield3::try_new`; splitting it or preparing it off the page needs a physics-engine API), the scenery's base scatter (~120 ms with the base content's validation), the prebuild's static parts (realizing the seeded scene ~100 ms, decoding it ~150 ms, the ground ~140 ms), its first compose round (~150 ms) and its prepare (~190–330 ms), the catalog's content validation (~70–100 ms), and the class and sex outfit loads. Predictive neighbour-option fetch was not attempted: no measured stall waited on the network.

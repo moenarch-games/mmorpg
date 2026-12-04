@@ -42,10 +42,29 @@ fn house(collider: &mmorpg_core::StaticCollider) -> Prop {
 }
 
 pub fn compose(source: &str, definition: &ZoneDefinition) -> Result<Scenery, String> {
-    compose_base(base_scenery(), source, definition)
+    let mut scenery = dress(base_scenery(), source, definition)?;
+    // The scenery belongs to the content revision this exact definition hosts.
+    scenery.content_revision = greyhaven_vale::content_with_definition(definition.clone())
+        .map_err(|error| error.to_string())?
+        .revision();
+    Ok(scenery)
 }
 
-pub(crate) fn compose_base(
+/// [`compose`] of the hosted Greyhaven Vale (`greyhaven_vale::content`) over `scenery`, its base:
+/// that content is validated once per process, so its revision is read there rather than
+/// validated again for the scenery (#855: about 25 ms on the browser's page, beside the catalog).
+pub(crate) fn compose_hosted(
+    scenery: Scenery,
+    definition: &ZoneDefinition,
+    content: &mmorpg_core::ZoneContent,
+) -> Result<Scenery, String> {
+    let mut scenery = dress(scenery, core_layout::SOURCE, definition)?;
+    scenery.content_revision = content.revision();
+    Ok(scenery)
+}
+
+/// The layout's houses and decoration over `scenery`, without its content revision.
+fn dress(
     mut scenery: Scenery,
     source: &str,
     definition: &ZoneDefinition,
@@ -197,10 +216,6 @@ pub(crate) fn compose_base(
             prop.position[1] = ground.height_at(prop.position[0], prop.position[2]);
         }
     }
-    // The scenery belongs to the content revision this exact definition hosts.
-    scenery.content_revision = greyhaven_vale::content_with_definition(definition.clone())
-        .map_err(|error| error.to_string())?
-        .revision();
     Ok(scenery)
 }
 

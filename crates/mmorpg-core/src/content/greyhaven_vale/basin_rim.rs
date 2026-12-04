@@ -102,10 +102,100 @@ pub fn covers(min: [i32; 2], max: [i32; 2]) -> bool {
 pub fn rock_top([x, z]: [i32; 2]) -> Option<i32> {
     SEGMENTS
         .iter()
-        .filter(|(.., bounds)| {
+        .zip(FACES.iter())
+        .filter(|((.., bounds), _)| {
             (x - bounds.position[0]).abs() <= bounds.half_extents[0]
                 && (z - bounds.position[2]).abs() <= bounds.half_extents[2]
         })
-        .filter_map(|(mesh, ..)| super::surface_at(mesh, [x, z]))
+        .filter_map(|(_, faces)| top_of(faces, [x, z]))
         .max()
+}
+
+/// One upward face of a segment in absolute units, with its XZ bounds (see [`FACES`]).
+struct Face {
+    min: [i64; 2],
+    max: [i64; 2],
+    corners: [[i64; 3]; 3],
+    /// Twice the face's signed area on XZ: negative, since the face looks up.
+    area: i64,
+}
+
+/// Per segment, its upward faces as `super::surface_at` finds them in its mesh, so
+/// [`rock_top`] skips a face whose XZ bounds miss the point before testing it exactly (#855:
+/// scenery asks for five points of each prop it scatters near the band, about 50 ms in the
+/// browser). A point inside a face lies inside its bounds, so the result stays the same.
+static FACES: LazyLock<Vec<Vec<Face>>> = LazyLock::new(|| {
+    SEGMENTS
+        .iter()
+        .map(|(mesh, ..)| {
+            let point = |index: u32| {
+                let v = mesh.vertices[index as usize];
+                [
+                    i64::from(mesh.position[0] + v[0]),
+                    i64::from(mesh.position[1] + v[1]),
+                    i64::from(mesh.position[2] + v[2]),
+                ]
+            };
+            mesh.triangles
+                .iter()
+                .filter_map(|&[a, b, c]| {
+                    let [a, b, c] = [point(a), point(b), point(c)];
+                    let area = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+                    (area < 0).then(|| Face {
+                        min: [a[0].min(b[0]).min(c[0]), a[2].min(b[2]).min(c[2])],
+                        max: [a[0].max(b[0]).max(c[0]), a[2].max(b[2]).max(c[2])],
+                        corners: [a, b, c],
+                        area,
+                    })
+                })
+                .collect()
+        })
+        .collect()
+});
+
+/// The highest of `faces` over `(x, z)`: `super::surface_at` over the segment they came from.
+fn top_of(faces: &[Face], [x, z]: [i32; 2]) -> Option<i32> {
+    let (x, z) = (i64::from(x), i64::from(z));
+    faces
+        .iter()
+        .filter(|face| face.min[0] <= x && x <= face.max[0] && face.min[1] <= z && z <= face.max[1])
+        .filter_map(|face| {
+            let [a, b, c] = face.corners;
+            let wa = (b[0] - x) * (c[2] - z) - (b[2] - z) * (c[0] - x);
+            let wb = (c[0] - x) * (a[2] - z) - (c[2] - z) * (a[0] - x);
+            let wc = face.area - wa - wb;
+            if wa > 0 || wb > 0 || wc > 0 {
+                return None;
+            }
+            let y = (wa * a[1] + wb * b[1] + wc * c[1]) / face.area;
+            i32::try_from(y).ok()
+        })
+        .max()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SEGMENTS, rock_top};
+
+    /// The indexed faces give the band's top exactly where the plain mesh walk does (#855).
+    #[test]
+    fn rock_top_matches_the_segments_surface() {
+        for (mesh, _, bounds) in SEGMENTS.iter() {
+            let [cx, _, cz] = bounds.position;
+            let [hx, _, hz] = bounds.half_extents;
+            for x in (cx - hx - 7..=cx + hx + 7).step_by(41) {
+                for z in (cz - hz - 7..=cz + hz + 7).step_by(41) {
+                    let plain = SEGMENTS
+                        .iter()
+                        .filter(|(.., bounds)| {
+                            (x - bounds.position[0]).abs() <= bounds.half_extents[0]
+                                && (z - bounds.position[2]).abs() <= bounds.half_extents[2]
+                        })
+                        .filter_map(|(mesh, ..)| super::super::surface_at(mesh, [x, z]))
+                        .max();
+                    assert_eq!(rock_top([x, z]), plain, "segment {} at ({x}, {z})", mesh.id);
+                }
+            }
+        }
+    }
 }

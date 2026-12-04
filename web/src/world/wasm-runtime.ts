@@ -90,6 +90,8 @@ export async function loadLocalWorld(
   await nextTask();
   generated.catalog();
   await nextTask();
+  // The presentation scenery in steps, a task each (#855): its base scatter, then its layout over the validated content.
+  while (!generated.advanceHostedScenery()) { await nextTask(); }
   const reused = cached !== null && generated.seedTerrainGrids(cached);
   // Without cached grids, build the presentation scenery itself (not its grids) while the worker derives.
   if (!reused) { generated.reliefAt(0, 0); }

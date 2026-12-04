@@ -91,6 +91,26 @@ fn beyond_walls(x: i32, z: i32) -> bool {
     !greyhaven_vale::inside_walls(x, z)
 }
 
+/// The hosted scenery, in one go or stepped (`SceneryBuild`, as the browser's page builds it,
+/// #855), is the layout composed over the hosted definition and validated on its own.
+#[test]
+fn stepped_and_hosted_scenery_match_the_plain_composition() {
+    let plain = mmorpg_scenery::layout::compose(
+        greyhaven_vale::layout::SOURCE,
+        &greyhaven_vale_definition(),
+    )
+    .expect("committed scenery layout is valid");
+    let mut build = mmorpg_scenery::SceneryBuild::default();
+    let zone = mmorpg_core::ZoneId::new(1);
+    let stepped = std::iter::repeat_with(|| build.advance(zone))
+        .take(3)
+        .flatten()
+        .next()
+        .expect("three steps build Greyhaven's scenery");
+    assert_eq!(stepped, plain);
+    assert_eq!(greyhaven_vale_scenery(), plain);
+}
+
 #[test]
 fn scenery_is_deterministic_with_a_stable_hash() {
     let first = greyhaven_vale_scenery();
