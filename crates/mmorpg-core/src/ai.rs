@@ -643,6 +643,13 @@ impl ZoneSimulation {
                     )
                 }
                 Some(_) if pounce.is_some() => pounce.unwrap_or(([0, 0], None)),
+                // A beast winding up its bite (#889) commits to it (#1539): it holds its ground
+                // and turns toward its target at its bounded rate, so stepping or rolling out of
+                // the bite's reach, or round its head, dodges it.
+                Some((_, to)) if creature.attack.is_some() && lunge.is_none() => {
+                    let (dx, dz) = offset(here, to);
+                    ([0, 0], yaw_from_vector(dx, dz))
+                }
                 // A set-piece attacker (#989, #990) closes in at its approach (a lynx's stalk, an
                 // adder's slither) to its leap's range; the rest run to reach.
                 Some((target, to)) => {

@@ -52,9 +52,17 @@ fn zone(content: Arc<ZoneContent>) -> ZoneSimulation {
     zone
 }
 
-/// The wolf's bites over `ticks` ticks: how many landed and how many missed. With `roll`, the
-/// player rolls back as each bite begins.
-fn bites(roll: bool, ticks: u64) -> (u32, u32) {
+/// How the player meets each bite.
+#[derive(Clone, Copy, PartialEq)]
+enum Dodge {
+    Stand,
+    Roll,
+    StepBack,
+}
+
+/// The wolf's bites over `ticks` ticks: how many landed and how many missed, the player meeting
+/// each as it begins with `dodge`.
+fn bites(dodge: Dodge, ticks: u64) -> (u32, u32) {
     let mut zone = zone(content([0, -110], NORTH, true));
     zone.apply_command(1, 1, arena::stand(SOUTH)).unwrap();
     let mut sequence = 1;
@@ -63,9 +71,33 @@ fn bites(roll: bool, ticks: u64) -> (u32, u32) {
         zone.advance_tick().unwrap();
         for event in zone.snapshot_for_player(1).unwrap().events {
             match event {
-                ZoneEvent::CreatureAttackBegan { source: BEAST, .. } if roll => {
+                ZoneEvent::CreatureAttackBegan { source: BEAST, .. } if dodge != Dodge::Stand => {
                     sequence += 1;
-                    zone.apply_command(1, sequence, ZoneCommand::Roll).unwrap();
+                    let command = if dodge == Dodge::Roll {
+                        ZoneCommand::Roll
+                    } else {
+                        // Walking back: the beast commits to its bite and holds its ground.
+                        ZoneCommand::Move {
+                            forward: -1,
+                            strafe: 0,
+                            facing: SOUTH,
+                        }
+                    };
+                    zone.apply_command(1, sequence, command).unwrap();
+                }
+                ZoneEvent::DamageTaken { source: BEAST, .. }
+                | ZoneEvent::Miss { source: BEAST, .. }
+                    if dodge == Dodge::StepBack =>
+                {
+                    // Back where the wolf stands, for its next bite.
+                    sequence += 1;
+                    zone.apply_command(1, sequence, arena::stand(SOUTH))
+                        .unwrap();
+                    if matches!(event, ZoneEvent::DamageTaken { .. }) {
+                        landed += 1;
+                    } else {
+                        missed += 1;
+                    }
                 }
                 ZoneEvent::DamageTaken { source: BEAST, .. } => landed += 1,
                 ZoneEvent::Miss { source: BEAST, .. } => missed += 1,
@@ -77,15 +109,18 @@ fn bites(roll: bool, ticks: u64) -> (u32, u32) {
 }
 
 #[test]
-fn a_wolf_bites_a_body_standing_still_and_misses_one_rolling_out_of_its_bite() {
+fn a_wolf_bites_a_body_standing_still_and_misses_one_rolling_or_stepping_out_of_its_bite() {
     let ticks = mmorpg_core::golden::t30(600) as u64;
-    let (landed, missed) = bites(false, ticks);
+    let (landed, missed) = bites(Dodge::Stand, ticks);
     assert!(
         landed >= 4,
         "standing still: {landed} landed, {missed} missed"
     );
-    let (landed, missed) = bites(true, ticks);
+    let (landed, missed) = bites(Dodge::Roll, ticks);
     assert_eq!(landed, 0, "rolling back out of each bite: {missed} missed");
+    assert!(missed >= 1, "it still bit at the empty air");
+    let (landed, missed) = bites(Dodge::StepBack, ticks);
+    assert_eq!(landed, 0, "stepping back out of each bite: {missed} missed");
     assert!(missed >= 1, "it still bit at the empty air");
 }
 

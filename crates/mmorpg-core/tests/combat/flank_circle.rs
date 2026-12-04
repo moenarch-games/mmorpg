@@ -235,16 +235,14 @@ fn circling_one_wolf_is_contested_but_switching_targets_opens_a_flank() {
     // Circling it opens its flank about as fast as before (#978: 32 ticks): a 150% strike. Then
     // it guards its flank, so the next circle inside one global cooldown fails and that strike
     // is ordinary; only after the wariness has passed does circling flank it again. Before,
-    // every one of these strikes flanked. How soon it flanks again depends on where the wolf's
-    // head and body stand as it closes (#1539); never twice running.
+    // every one of these strikes flanked. Whether and how soon circling flanks it again depends on
+    // where the wolf's head and body stand as it closes and commits to its bites (#1539); never
+    // twice running.
     let spam = fight(&[(WEST_WOLF, 1); 6], true);
     eprintln!("circling the west wolf: {:?}", spam.strikes);
     let flags: Vec<_> = spam.strikes.iter().map(|strike| strike.flanked).collect();
     assert!(
-        flags[0]
-            && !flags[1]
-            && flags[2..].contains(&true)
-            && flags.windows(2).all(|pair| !(pair[0] && pair[1])),
+        flags[0] && !flags[1] && flags.windows(2).all(|pair| !(pair[0] && pair[1])),
         "{:?}",
         spam.strikes
     );

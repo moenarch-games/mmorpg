@@ -165,6 +165,13 @@ pub enum Scenario {
     /// Track (#1388), facing it at the start of his round: meet the wandering rare, or watch him
     /// walk on to his next camp.
     RedbrandDeserter,
+    /// A level 6 Warden 5 m east of Timber Wolf 108 on the Vale's flat west meadow, facing it
+    /// (#1539): its sword must reach the wolf's head, torso or legs, and stepping or rolling out of
+    /// the bite's reach dodges it; `?hitboxes` draws the volumes.
+    HurtVolumesWarden,
+    /// A level 6 Ranger 12 m east of the same wolf, facing it (#1539): arrows meet its body's
+    /// volumes along their flight.
+    HurtVolumesRanger,
 }
 
 impl Scenario {
@@ -227,6 +234,8 @@ impl Scenario {
             Self::RogueRedbrands => "rogue-redbrands",
             Self::Ironback => "ironback",
             Self::RedbrandDeserter => "redbrand-deserter",
+            Self::HurtVolumesWarden => "hurt-volumes-warden",
+            Self::HurtVolumesRanger => "hurt-volumes-ranger",
         }
     }
 
@@ -260,6 +269,7 @@ impl Scenario {
             | Self::RedbrandSmash
             | Self::RedbrandBandage
             | Self::RedbrandCrossbowman
+            | Self::HurtVolumesWarden
             | Self::WardenWarcry
             | Self::Grips => ClassChoice {
                 class: PlayerClass::Warden,
@@ -291,7 +301,8 @@ impl Scenario {
             Self::RangerRange
             | Self::RangerMovingShots
             | Self::RangerRapidFire
-            | Self::RangerPowerDraw => ClassChoice {
+            | Self::RangerPowerDraw
+            | Self::HurtVolumesRanger => ClassChoice {
                 class: PlayerClass::Ranger,
                 sex: Sex::Male,
             },
@@ -341,6 +352,8 @@ impl Scenario {
             | Self::ClericHoly
             | Self::DruidNature
             // The rares (#1388) are level 5 elites.
+            | Self::HurtVolumesWarden
+            | Self::HurtVolumesRanger
             | Self::Ironback
             | Self::RedbrandDeserter => 6,
             // Cleave unlocks at level 6.
@@ -468,6 +481,10 @@ impl Scenario {
             Self::Ironback => ([-68_600, 66_000], 49_152),
             // 14 m south of the Deserter 3301 at his northern camp (-46 700, 56 000); facing north.
             Self::RedbrandDeserter => ([-46_700, 57_400], 32_768),
+            // 5 m and 12 m east of Timber Wolf 108 at (-8 450, 450) on the flat west meadow; facing
+            // west at it (#1539).
+            Self::HurtVolumesWarden => ([-7_950, 450], 49_152),
+            Self::HurtVolumesRanger => ([-7_250, 450], 49_152),
         }
     }
 
