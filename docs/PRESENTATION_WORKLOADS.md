@@ -588,3 +588,35 @@ Chromium on the RTX 3060 Ti profiled the Outpost in live play at 1280 × 720. Ea
 | Animal draws | 0.526 | 0.099 |
 
 Both visits finished with 614 camera draws. A preliminary profile taken while resident meshes were still decoding measured 4.615 and 5.061 ms per module frame respectively. The steady comparison describes the loaded view. The deterministic `webgpu-pose-frame` workload counts skeleton walks on the actual page presentation at four Outpost crowd sizes and compares picking geometry across a camera turn away and back.
+
+## Character creator frame cadence (#855, 2026-12-04)
+
+`scripts/profile-browser.py --creator` drives the default WebGL 2 picker from the moment the figure shows (`vale:character-shown`), while the world prepares behind it: four seconds of idle turntable, a three-second pointer drag, every class, both sexes, rapid and settled hairstyle changes, hair colours, every face select option, next and back through the creator steps, Randomize and Cancel. Each phase reports `requestAnimationFrame` intervals (p50/p95/p99), missed refresh intervals (an interval of n refresh periods misses n − 1), long tasks, the longest animation frames with their scripts, and the time from an appearance input to the first frame that draws the whole selected look (`selectionStage()` ready, outfit shown, look no longer loading). `--creator-cpu` adds one V8 sampling profile per phase for attribution; its phase switches cost about 200 ms each, so pacing comes from runs without it. `--trace` adds a Chromium trace.
+
+**Measured causes on `b0dd31d7`.** Chromium 159 headless with `--angle gl-egl` (`KHR_parallel_shader_compile` exposed), RTX 3060 Ti, 1280 × 720, local production build, cold visits:
+
+- Every hairstyle, hair colour, face option and Cancel cost one 40–50 ms frame: the presenter dropped the old figure and disposed its materials before the new figure first drew, so three deleted the figure's programs and linked identical ones again on the main thread (`getProgramInfoLog` on first use, 290–340 ms per phase in the CPU profiles).
+- Each selection prebuild prepare compiled the turntable figure under the world's 19 point lights. The light count is a shader define, so the next turntable frame linked the figure's stage variant again (7 programs, about 70 ms in one frame, after every prepare).
+- Background world preparation during the idle turntable and drag: the page content catalog (`generated.catalog()`, `greyhaven_vale::layout::compile`, 430–640 ms in one task), the idle heightfield prepare (`prepareHostedPhysics`, 190–380 ms), prebuild slices (static parts, compose and prepare, 140–220 ms each), tangent generation for normal-mapped art (`import.then` into MikkTSpace, about 175 ms), and after each prebuild prepare a 230–270 ms turntable frame whose new shadow program waits behind the prepare's queued compiles.
+- Class and sex changes load new outfits and bodies (new textures and programs), 100–150 ms frames and 170–300 ms median input to visible change.
+
+**Change.** A dropped unit's materials are disposed two updates later (`QuaterniusUnits`), so a changed look's new figure reuses the linked programs. The selection prebuild's prepare leaves out the turntable's figure: the player enters the world as a new unit, whose programs Enter World's own prepare links, and a selection frame would put the figure back to its stage variant anyway. No scheduler, cache or loader was added. A look change does not trigger another prebuild prepare (checked: the prepare count stays at 2 over five hairstyle changes). WebGPU's picker and the native client are unaffected.
+
+Three interleaved cold runs per build at a load average of 3–5 (another worker compiling), medians or per-run values:
+
+| Creator journey | Main `b0dd31d7` | This change |
+| --- | ---: | ---: |
+| rAF interval p50 / p95 / p99, whole journey | 16.7 / 33.4 / 100–117 ms | 16.7 / 16.8–33.3 / 100 ms |
+| Missed refresh intervals, whole journey (≈ 930 frames) | 233–237 | 173–182 |
+| Hair, colour and face phases: missed intervals / longest frame | 32–35 / 50 ms | 0 / 16.8 ms |
+| Next/back phase: missed intervals | 0–1 | 0 |
+| Cancel phase: missed intervals / longest frame | 4–5 / 67 ms | 0 / 16.8 ms |
+| Class and sex phases: missed intervals | 35–37 | 24–27 |
+| Idle turntable and drag: missed intervals / longest task | 153–156 / 482–506 ms | 142–152 / 423–509 ms |
+| Input to visible change, hairstyle / colour / face (p50) | 47 / 43 / 47 ms | 15 / 15 / 14 ms |
+| Input to visible change, class / sex (p50) | 186 / 296 ms | 171 / 252 ms |
+| Navigation to the shown figure | 1.69–1.95 s | 1.69–1.92 s |
+
+Earlier runs at loads of 1.6–8.7 agreed for the appearance phases (0–2 missed intervals against 35–77). Randomize picks a different look each run, so its numbers are not comparable between runs.
+
+**Remaining.** The idle turntable still stutters on the page content catalog (one task of about 0.5 s, built inside a Rust `OnceLock`; seeding its compiled layout from the world-build worker like the other content parts is the next step), the heightfield prepare, the prebuild slices, tangent generation on the main thread, and the shadow-program link that waits behind each prebuild prepare. Class and sex changes still link their new outfits' programs and decode their textures on first use; predictive fetch and decode of neighbouring options was not attempted, because the measured stutter was relinking rather than waiting on the network.
