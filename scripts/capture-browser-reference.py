@@ -19,33 +19,23 @@ Run from the repository root:
 from __future__ import annotations
 
 import argparse
-import functools
-import http.server
 import json
 import re
-import threading
+import sys
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
-GPU_ARGS = ["--enable-gpu", "--use-angle=gl", "--ignore-gpu-blocklist"]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import DIST, GPU_FLAGS, serve_dist
+
+GPU_ARGS = GPU_FLAGS(angle="gl")
 # web/src/world/environment.ts: one zone day, and presentation time 0 is noon.
 DAY_SECONDS = 20 * 60
 # Everything but the world canvas is hidden, so the capture is the rendered frame alone.
 WORLD_ONLY = "* { visibility: hidden !important; } #world { visibility: visible !important; }"
 # Frames per shot before the capture: level-of-detail cross-fades and the sky settle.
 SETTLE_FRAMES = 90
-
-
-class Handler(http.server.SimpleHTTPRequestHandler):
-    def do_GET(self):
-        if self.path.startswith("/mmorpg/"):
-            self.path = self.path[len("/mmorpg"):]
-        super().do_GET()
-
-    def log_message(self, *_args):
-        pass
 
 
 def presentation_seconds(hour: float) -> float:
@@ -70,11 +60,9 @@ def main():
     width, height = manifest["size"]
     shots = [shot for shot in manifest["shots"] if not args.only or shot["name"] in args.only]
 
-    dist_dir = ROOT / "web" / "dist"
-    if not (dist_dir / "index.html").is_file():
+    if not (DIST / "index.html").is_file():
         raise SystemExit("Build the production web bundle first (cd web && bun run build).")
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(dist_dir)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = serve_dist()
     args.out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=args.channel, args=GPU_ARGS)
@@ -83,7 +71,7 @@ def main():
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(f"http://127.0.0.1:{server.server_port}/mmorpg/?debug")
+        page.goto(f"{server.url}?debug")
         enter = page.get_by_role("button", name=re.compile("^Enter World"))
         expect(enter).to_be_enabled(timeout=60_000)
         enter.focus()

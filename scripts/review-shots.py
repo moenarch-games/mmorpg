@@ -22,19 +22,19 @@ Vulkan, full Chromium), much faster where a GPU is available.
 from __future__ import annotations
 
 import argparse
-import functools
 import http.server
 import json
-import threading
+import sys
 import time
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import DIST, GPU_FLAGS, ROOT, SOFTWARE_GL_FLAGS, WEBGPU_FLAGS, DistHandler, serve_dist
+
 # ANGLE over Vulkan reaches the host GPU headless; ANGLE OpenGL falls back to SwiftShader without a display.
-GPU_ARGS = ["--enable-gpu", "--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist"]
-SOFTWARE_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+GPU_ARGS = [*GPU_FLAGS(), "--enable-features=Vulkan"]
 # Frames per shot before the capture: level-of-detail cross-fades and streamed art settle.
 SETTLE_FRAMES = 60
 
@@ -43,16 +43,8 @@ class Server(http.server.ThreadingHTTPServer):
     request_queue_size = 128
 
 
-class Handler(http.server.SimpleHTTPRequestHandler):
+class Handler(DistHandler):
     protocol_version = "HTTP/1.1"
-
-    def do_GET(self):
-        if self.path.startswith("/mmorpg/"):
-            self.path = self.path[len("/mmorpg"):]
-        super().do_GET()
-
-    def log_message(self, *_args):
-        pass
 
 
 def frames(page, count):
@@ -157,20 +149,18 @@ def main():
     width, height = manifest["size"]
     poses = [pose for pose in manifest["poses"] if not args.only or pose["name"] in args.only]
 
-    dist_dir = ROOT / "web" / "dist"
-    if not (dist_dir / "index.html").is_file():
+    if not (DIST / "index.html").is_file():
         raise SystemExit("Build the production web bundle first (cd web && bun run build).")
-    server = Server(("127.0.0.1", 0), functools.partial(Handler, directory=str(dist_dir)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = serve_dist(handler=Handler, server_class=Server)
     args.out.mkdir(parents=True, exist_ok=True)
     report = {"poses": []}
     with sync_playwright() as playwright:
         # Full Chromium in new headless mode: the headless shell does not reach the GPU.
         hardware = args.gpu or args.renderer == "webgpu"
         channel = args.channel or ("chromium" if hardware and args.renderer != "webgpu" else None)
-        flags = list(GPU_ARGS if hardware else SOFTWARE_ARGS)
+        flags = list(GPU_ARGS if hardware else SOFTWARE_GL_FLAGS)
         if args.renderer == "webgpu" or (args.gpu and args.combat_recordings):
-            flags += ["--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native"]
+            flags += WEBGPU_FLAGS
         browser = playwright.chromium.launch(channel=channel, args=flags)
         context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=1)
         page = context.new_page()
@@ -181,7 +171,7 @@ def main():
         query = f"debug&quality={args.quality}&renderer={args.renderer}"
         if args.renderer != "webgpu":
             query = f"scenario=greyhaven-downs&{query}"
-        page.goto(f"http://127.0.0.1:{server.server_port}/mmorpg/?{query}")
+        page.goto(f"{server.url}?{query}")
         if args.renderer == "webgpu":
             # The review scenario forces WebGL 2 for its timeline tooling. Replay
             # over an ordinary local session to exercise the actual WebGPU client.

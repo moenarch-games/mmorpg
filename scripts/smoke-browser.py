@@ -32,8 +32,6 @@ from __future__ import annotations
 
 import base64
 import ctypes
-import functools
-import http.server
 import json
 import math
 import os
@@ -42,14 +40,14 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
-import threading
 import time
 import traceback
 import unittest
 
 from playwright.sync_api import expect, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import GPU_FLAGS, ROOT, SOFTWARE_GL_FLAGS, serve_dist
 ARTIFACTS = ROOT / "artifacts" / "browser"
 # Advisory tripwire (PRINCIPLE-015), not a draw-call bound: the static scene's groups, including
 # kit fallbacks hidden while their kit draws, all drawn through per-material BatchedMeshes (#615).
@@ -105,16 +103,6 @@ PAGE_STATE = """() => {
 }"""
 
 
-class Handler(http.server.SimpleHTTPRequestHandler):
-    def do_GET(self):
-        if self.path.startswith("/mmorpg/"):
-            self.path = self.path[len("/mmorpg"):]
-        super().do_GET()
-
-    def log_message(self, *_args):
-        pass
-
-
 class BrowserAcceptance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -122,17 +110,16 @@ class BrowserAcceptance(unittest.TestCase):
         if not (dist / "index.html").is_file():
             raise RuntimeError("Build the production web bundle before browser acceptance.")
         ARTIFACTS.mkdir(parents=True, exist_ok=True)
-        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(dist)))
-        cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
-        cls.server_thread.start()
-        cls.url = f"http://127.0.0.1:{cls.server.server_port}/mmorpg/"
+        cls.server = serve_dist(dist)
+        cls.server_thread = cls.server.thread
+        cls.url = cls.server.url
         cls.playwright = sync_playwright().start()
         if CHANNEL:
-            cls.browser = cls.playwright.chromium.launch(channel=CHANNEL, args=["--enable-gpu", "--use-angle=gl", "--ignore-gpu-blocklist"])
+            cls.browser = cls.playwright.chromium.launch(channel=CHANNEL, args=GPU_FLAGS(angle="gl"))
         elif ANGLE == "swiftshader":
-            cls.browser = cls.playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            cls.browser = cls.playwright.chromium.launch(args=SOFTWARE_GL_FLAGS)
         else:
-            cls.browser = cls.playwright.chromium.launch(args=[f"--use-angle={ANGLE}", "--enable-gpu", "--ignore-gpu-blocklist"])
+            cls.browser = cls.playwright.chromium.launch(args=GPU_FLAGS(angle=ANGLE))
         cls.evidence = []
 
     @classmethod

@@ -69,8 +69,6 @@ WebGL for 100 to 500 ms every few frames, which headed and new-headless Chrome n
 from __future__ import annotations
 
 import argparse
-import functools
-import http.server
 import json
 import math
 import os
@@ -85,17 +83,20 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_
 
 import runtime_budget
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import DIST, GPU_FLAGS, DistHandler, serve_dist
+
+# The `--angle` backends, with the flags each adds to harness.GPU_FLAGS when WebGPU is off.
 ANGLE_ARGS = {
     # Reaches the host GPU headless, as in review-shots.py, but composites in software: every frame is read back with a
     # synchronous ReadPixels on the page's main thread, so rAF pacing is not a GPU-composited browser's (#1113).
-    "vulkan": ["--use-angle=vulkan", "--enable-features=Vulkan"],
+    "vulkan": ["--enable-features=Vulkan"],
     # Hardware compositing, as desktop Chromium on Linux. Needs a display (headless is fine while one is there);
     # without one it falls back to SwiftShader, which stops the run.
-    "gl": ["--use-angle=gl"],
+    "gl": [],
     # OpenGL ES through EGL: reaches the GPU headless without a display (or while its screen is locked, when `gl` gets no
     # WebGL context), as `gl` does with one (#1113).
-    "gl-egl": ["--use-angle=gl-egl"],
+    "gl-egl": [],
 }
 # Renderer strings of software rasterizers: their frame times say nothing about the game on a GPU.
 SOFTWARE_RENDERERS = re.compile(r"swiftshader|llvmpipe|softpipe|software", re.IGNORECASE)
@@ -104,7 +105,6 @@ TRACE_CATEGORIES = [
     "toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing",
     "v8", "v8.execute", "gpu", "viz", "cc", "benchmark", "loading",
 ]
-WEBGPU_ARGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-vulkan=native"]
 ART_DIRECTORIES = {"authored", "buildings", "characters", "effects", "scenery", "sounds"}
 GRAPHICS = "window.__valeDebug.graphics()"
 
@@ -215,15 +215,7 @@ LONG_TASK_PROBE = r"""(() => {
 })();"""
 
 
-class Handler(http.server.SimpleHTTPRequestHandler):
-    def do_GET(self):
-        if self.path.startswith("/mmorpg/"):
-            self.path = self.path[len("/mmorpg"):]
-        super().do_GET()
-
-    def log_message(self, *_args):
-        pass
-
+class Handler(DistHandler):
     def copyfile(self, source, outputfile):
         super().copyfile(source, outputfile)
         # Count completed HTTP bodies, including service-worker requests that reach the server.
@@ -1150,22 +1142,22 @@ def main():
         parser.error("--entry requires --renderer and measures Greyhaven startup alone")
     global QUALITY_QUERY
     QUALITY_QUERY = f"&quality={args.quality}" if args.quality else ""
-    gpu_args = ["--enable-gpu", *ANGLE_ARGS[args.angle], "--ignore-gpu-blocklist"]
-    if args.renderer:
-        # Both halves of a paired run use the same Chromium configuration. The page selects its renderer.
-        gpu_args = [flag for flag in gpu_args if not flag.startswith("--enable-features=")] + WEBGPU_ARGS
+    # Both halves of a paired `--renderer` run use the same Chromium configuration, WebGPU on.
+    # The page selects its renderer.
+    gpu_args = GPU_FLAGS(webgpu=bool(args.renderer), angle=args.angle)
+    if not args.renderer:
+        gpu_args += ANGLE_ARGS[args.angle]
     # The arena's overview: the whole fortress from above its south side.
     overview = ((0, 70, -150), (0, 0, 0)) if args.activity else "vale"
 
-    dist_dir = ROOT / "web" / "dist"
-    if not (dist_dir / "index.html").is_file():
+    if not (DIST / "index.html").is_file():
         raise SystemExit("Build the production web bundle first (cd web && bun run build).")
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(dist_dir)))
+    server = serve_dist(handler=Handler)
     if args.entry:
+        # Set before the first page load, so no request sees the server without them.
         server.transfer = {"art": 0, "other": 0}
         server.transfer_lock = threading.Lock()
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_port}/mmorpg/"
+    url = server.url
     # Other work on the machine inflates every CPU phase alike; the load is part of the record.
     report = {"source": "scripts/profile-browser.py", "cpus": os.cpu_count(), "loadAverageAtStart": [round(x, 1) for x in os.getloadavg()],
               "scenarios": {}, "sweep": []}

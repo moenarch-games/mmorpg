@@ -25,18 +25,14 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
 
-POSTGRES_IMAGE = "postgres:17"
-
-
-def free_port(kind):
-    with socket.socket(socket.AF_INET, kind) as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        return reservation.getsockname()[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import POSTGRES_IMAGE, ROOT, free_port, host_env, postgres_port
 
 
 def wait_ready(process, status_port, name):
@@ -95,7 +91,7 @@ def start_postgres(tls_directory):
     )
     container = subprocess.check_output([
         "docker", "run", "-d", "--rm", "-e", "POSTGRES_PASSWORD=smoke", "-e", "POSTGRES_DB=mmorpg",
-        "-v", f"{tls_directory}:/tls:ro", "-p", f"127.0.0.1:{port}:5432",
+        "-v", f"{tls_directory}:/tls:ro", *postgres_port(port),
         "--entrypoint", "bash", POSTGRES_IMAGE, "-c", start,
     ], text=True, timeout=300).strip()
     deadline = time.monotonic() + 60
@@ -134,7 +130,7 @@ def main():
     parser.add_argument("--database-url", help="an existing PostgreSQL database to migrate and serve from")
     parser.add_argument("--routed", action="store_true", help="the client follows the route service (#1356)")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
+    root = ROOT
     subprocess.run([str(root / "scripts" / "fetch-bundles.sh")], cwd=root, check=True, timeout=600)
     subprocess.run([
         "cargo", "build", "--locked", "-p", "mmorpg-client", "-p", "mmorpg-game-server",
@@ -184,15 +180,13 @@ def main():
             base = {key: value for key, value in os.environ.items() if not key.startswith("MMORPG_")}
             for name, peer in (("west", "east"), ("east", "west")):
                 environment = dict(base)
-                environment.update(
-                    MMORPG_HANDOFF_DATABASE_URL=url, MMORPG_HOST_ID=f"smoke-{name}",
-                    MMORPG_ZONE_IDS=str(zones[name]), MMORPG_PORT=str(ports[name]),
-                    MMORPG_STATUS_PORT=str(status[name]), MMORPG_DRAIN_GRACE_MS="0",
-                    MMORPG_CERT_PEM=str(certificate), MMORPG_KEY_PEM=str(key),
+                environment.update(host_env(
+                    cert=certificate, key=key, zones=zones[name], port=ports[name], status_port=status[name],
+                    drain_grace_ms=0, MMORPG_HANDOFF_DATABASE_URL=url, MMORPG_HOST_ID=f"smoke-{name}",
                     MMORPG_TRANSFER_LINK=f"127.0.0.1:{links[name]}",
                     MMORPG_CHECKPOINT_DIR=str(directory / f"{name}-checkpoints"),
                     MMORPG_ZONE_ROUTES=f"{zones[peer]}=127.0.0.1:{links[peer]}@{route(peer)}",
-                )
+                ))
                 if args.routed:
                     environment.update(MMORPG_PUBLIC_URL=f"https://127.0.0.1:{ports[name]}")
                 log = (directory / f"{name}.log").open("w+")

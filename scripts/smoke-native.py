@@ -12,16 +12,14 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
 
-
-def free_port(kind):
-    with socket.socket(socket.AF_INET, kind) as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        return reservation.getsockname()[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from harness import ROOT, free_port, host_env
 
 
 def client_step(root, command, step, timeout):
@@ -44,7 +42,7 @@ def main():
     parser.add_argument("--client-timeout", type=float, default=300, metavar="SECONDS",
                         help="limit for each native client run (default 300)")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
+    root = ROOT
     # The client build lists the asset-tooling bundles (a dev build reads them at run time, #1326); fetching is idempotent.
     subprocess.run([str(root / "scripts" / "fetch-bundles.sh")], cwd=root, check=True, timeout=600)
     if args.review_shots:
@@ -74,8 +72,7 @@ def main():
         status_port = free_port(socket.SOCK_STREAM)
         # Do not inherit an existing recovery directory or custom route/zone set.
         environment = {key: value for key, value in os.environ.items() if not key.startswith("MMORPG_")}
-        environment.update(MMORPG_ZONE_IDS="1", MMORPG_PORT=str(port), MMORPG_STATUS_PORT=str(status_port),
-                           MMORPG_CERT_PEM=str(certificate), MMORPG_KEY_PEM=str(key), MMORPG_DRAIN_GRACE_MS="20")
+        environment.update(host_env(cert=certificate, key=key, port=port, status_port=status_port, drain_grace_ms=20))
         with (directory / "server.log").open("w+") as log:
             server = subprocess.Popen([str(binaries / f"mmorpg-zone-host{suffix}")], cwd=root, env=environment, stdout=log, stderr=log)
             try:
