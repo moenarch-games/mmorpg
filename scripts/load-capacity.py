@@ -708,6 +708,12 @@ def summarize_host(name, samples, window, players):
             "headroomPercentMin": min(item["headroomPercent"] for item in journal),
             "checkpointsPublished": storage[-1]["checkpoint"]["published"] - storage[0]["checkpoint"]["published"],
             "checkpointFailures": storage[-1]["checkpoint"]["failures"],
+            # Each snapshot's object upload and fenced transaction (ADR 0023): the last
+            # value changes once per published snapshot.
+            "snapshotTransactionMs": dist(sorted({item["checkpoint"]["transactionMs"] for item in storage
+                                                  if item["checkpoint"].get("transactionMs")})),
+            "snapshotUploadMsMax": storage[-1]["checkpoint"].get("maxUploadMs"),
+            "snapshotTransactionMsMax": storage[-1]["checkpoint"].get("maxTransactionMs"),
             "checkpointAgeSMax": max(item["checkpoint"]["ageS"] for item in storage),
             "live": all(item["live"] for item in storage),
             "fenced": any(item["fenced"] for item in storage),

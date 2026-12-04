@@ -74,6 +74,9 @@ pub struct ZoneOps {
     checkpoints: AtomicU64,
     checkpoint_failures: AtomicU64,
     checkpoint_streak: AtomicU64,
+    /// The last and slowest snapshot (ADR 0023): its object upload and its fenced
+    /// transaction, in microseconds.
+    snapshot_micros: [AtomicU64; 4],
     recovered_tick: AtomicU64,
     fenced: AtomicBool,
     problem: Mutex<Option<String>>,
@@ -117,6 +120,7 @@ impl ZoneOps {
             checkpoints: AtomicU64::new(0),
             checkpoint_failures: AtomicU64::new(0),
             checkpoint_streak: AtomicU64::new(0),
+            snapshot_micros: Default::default(),
             recovered_tick: AtomicU64::new(0),
             fenced: AtomicBool::new(false),
             problem: Mutex::new(None),
@@ -198,6 +202,16 @@ impl ZoneOps {
                 self.zone, self.epoch
             );
             *self.problem.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        }
+    }
+
+    /// How long a published snapshot took: uploading its object, then its fenced
+    /// transaction (the reference with every in-zone character's write).
+    pub fn snapshot_took(&self, upload: Duration, transaction: Duration) {
+        for (index, took) in [upload, transaction].into_iter().enumerate() {
+            let micros = u64::try_from(took.as_micros()).unwrap_or(u64::MAX);
+            self.snapshot_micros[index].store(micros, Ordering::Relaxed);
+            self.snapshot_micros[index + 2].fetch_max(micros, Ordering::Relaxed);
         }
     }
 
@@ -309,6 +323,8 @@ impl ZoneOps {
         let committed = self.committed_tick.load(Ordering::Relaxed);
         let checkpoint = self.checkpoint_tick.load(Ordering::Relaxed);
         let limit = |index: usize| self.limits[index].load(Ordering::Relaxed);
+        let snapshot_ms =
+            |index: usize| self.snapshot_micros[index].load(Ordering::Relaxed) as f64 / 1000.0;
         serde_json::json!({
             "live": self.is_live(),
             "journal": {
@@ -333,6 +349,10 @@ impl ZoneOps {
                 "published": self.checkpoints.load(Ordering::Relaxed),
                 "failures": self.checkpoint_failures.load(Ordering::Relaxed),
                 "failingNow": self.checkpoint_streak.load(Ordering::Relaxed),
+                "uploadMs": snapshot_ms(0),
+                "transactionMs": snapshot_ms(1),
+                "maxUploadMs": snapshot_ms(2),
+                "maxTransactionMs": snapshot_ms(3),
             },
             "recoveredTick": self.recovered_tick.load(Ordering::Relaxed),
             "fenced": self.is_fenced(),

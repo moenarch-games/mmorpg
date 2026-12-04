@@ -1697,7 +1697,9 @@ impl State {
             };
             characters.insert(id.as_str().to_owned(), revision);
         }
+        let started = std::time::Instant::now();
         let published = self.publish_snapshot(characters);
+        let uploaded = started.elapsed();
         let verified = match published {
             Ok(verified) => Some(verified),
             Err(CheckpointFailure::Unavailable(cause)) => {
@@ -1728,6 +1730,7 @@ impl State {
             && let Some(ops) = &self.ops
         {
             ops.checkpointed(self.snapshot_tick, self.journal.retained());
+            ops.snapshot_took(uploaded, started.elapsed().saturating_sub(uploaded));
         }
         self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
         Ok(cancelled)
