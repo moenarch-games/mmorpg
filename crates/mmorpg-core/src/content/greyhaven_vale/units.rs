@@ -4,14 +4,21 @@
 //! `docs/STARTER_ZONE.md`. Spawn points sit on corners of the Wolfrun Woods
 //! trunk grid (always clear of trunks) or in open ground of their subzone,
 //! and every creature's wander area stays more than the interest radius away
-//! from the hub spawn plaza. Tests validate both.
+//! from the hub spawn plaza. Tests validate both. The creature templates' numbers live in
+//! `content/greyhaven/creatures.json` (#1557); [`templates`] names their IDs.
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use serde::Deserialize;
+use strum::VariantArray;
 
 use crate::content::{
-    CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate, Npc, NpcRole,
+    CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate, Npc, NpcRole, PropKind,
 };
 use crate::{CreatureId, CreatureTemplateId, NpcId, SeatId};
 
-/// Creature templates by ID.
+/// Creature templates by ID; each names exactly one template in `creatures.json`.
 pub mod templates {
     use crate::CreatureTemplateId;
 
@@ -84,17 +91,53 @@ pub mod templates {
     pub const TALL_DUMMY: CreatureTemplateId = CreatureTemplateId::new(38);
     pub const ARMORED_DUMMY: CreatureTemplateId = CreatureTemplateId::new(39);
     pub const REDBRAND_DESERTER: CreatureTemplateId = CreatureTemplateId::new(36);
+
+    /// Every named ID above; loading `creatures.json` checks each names one template.
+    pub(super) const NAMED: [CreatureTemplateId; 41] = [
+        YARD_PARTNER,
+        HORN_SCOUT,
+        PATROL_RAIDER,
+        TIMBER_WOLF,
+        YOUNG_BOAR,
+        GRAIN_RAT,
+        FIELD_MARAUDER,
+        MIREFIN_LURKER,
+        REDBRAND_BANDIT,
+        GARRICK_REDBRAND,
+        REDBRAND_CROSSBOWMAN,
+        CRATE,
+        BARREL,
+        EXPLOSIVE_BARREL,
+        FENCE,
+        HILL_OGRE,
+        HEAVY_CRATE,
+        BOULDER,
+        REDBRAND_BRUTE,
+        BROWN_BEAR,
+        CAVE_SPIDER,
+        MARSH_LURKER,
+        OLD_SCARBACK,
+        FOREST_LYNX,
+        MARSH_ADDER,
+        CAVE_BAT,
+        RIVER_CRAYFISH,
+        SOUTHWOOD_STAG,
+        REDBRAND_COURIER,
+        SHRINE_WARDEN,
+        GRAVE_ROBBER,
+        REDBRAND_PACKBEARER,
+        MILLBROOK_BADGER,
+        HIGHLAND_RAM,
+        BOG_TOAD,
+        OLD_TARNJAW,
+        IRONBACK,
+        SMALL_DUMMY,
+        TALL_DUMMY,
+        ARMORED_DUMMY,
+        REDBRAND_DESERTER,
+    ];
 }
 
-/// Default respawn time: 60 s.
-pub const RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(60_000);
-/// Garrick Redbrand returns 2 min after his death (#276, Atlas 5.1.75); his corpse stays until then.
-pub const GARRICK_RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(120_000);
-/// A rare enemy (#1388) returns 10 min after its death: uncommon to meet, never gone for long
-/// (the wait is provisional, Atlas 5.1.i1388).
-pub const RARE_RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(600_000);
-/// A broken prop stands again after 5 min, once its spot is clear (#288).
-pub const PROP_RESPAWN_TICKS: u32 = crate::long_ticks_from_ms(300_000);
 /// Idle creatures wander within 6 m of their spawn point.
 pub const WANDER_RADIUS_UNITS: i32 = 600;
 /// Stillwater Lake's lurkers (spawn IDs) wander only 2 m, so they float over the basin's deep water
@@ -106,160 +149,6 @@ const DEN_WOLF: u32 = 108;
 /// Released spirits return beside the graveyard, south of the gravestones'
 /// western end and clear of houses.
 pub const GRAVEYARD: [i32; 2] = [-2_000, 4_150];
-
-const WOLF: [i32; 3] = [40, 45, 40];
-const BOAR: [i32; 3] = [45, 45, 45];
-/// As tall as the wildlife release's 0.3 m rat (#889), so it is drawn at its own size.
-const RAT: [i32; 3] = [25, 15, 25];
-/// The wildlife release's beasts (#889): a 1.3 m bear, a low, broad spider and a flat lurker.
-const BEAR: [i32; 3] = [50, 65, 50];
-const SPIDER: [i32; 3] = [40, 23, 40];
-/// Old Scarback (#913): a broader, taller bear, still short of a large creature.
-const SCARBACK: [i32; 3] = [60, 78, 60];
-const MARSH_LURKER_BOX: [i32; 3] = [38, 15, 38];
-/// The wildlife release's 0.8 m lynx (#989) on a square footprint between its width and length.
-const LYNX: [i32; 3] = [30, 40, 30];
-/// The wildlife release's marsh adder (#990) in its coil: 0.42 m across, 0.19 m tall.
-const ADDER: [i32; 3] = [22, 10, 22];
-/// The wildlife release's cave bat (#995) hovering: 0.38 m tall, its body a little wider.
-const BAT: [i32; 3] = [30, 19, 30];
-/// The wildlife release's river crayfish (#996), 0.67 m wide, 1.38 m long and 0.32 m tall, on a
-/// square footprint between its width and length.
-const CRAYFISH: [i32; 3] = [50, 16, 50];
-/// The wildlife release's 2 m stag (#997) to its antler tips, on a square footprint between its
-/// width and length.
-const STAG: [i32; 3] = [45, 100, 45];
-/// The wildlife release's badger (#998), 0.36 m wide, 0.99 m long and 0.35 m tall, on a square
-/// footprint between its width and length.
-const BADGER: [i32; 3] = [34, 18, 34];
-/// The wildlife release's highland ram (#999), 0.65 m wide, 1.3 m long and 1 m tall, on a
-/// square footprint between its width and length.
-const RAM: [i32; 3] = [49, 50, 49];
-/// The wildlife release's bog toad (#1000), 0.54 m wide, 0.82 m long and 0.35 m tall, on a
-/// square footprint between its width and length.
-const TOAD: [i32; 3] = [34, 18, 34];
-const HUMANOID: [i32; 3] = [30, 90, 30];
-const LURKER: [i32; 3] = [35, 80, 35];
-/// Ironback (#1388): a boar grown a third again as large, still short of a large creature.
-const IRONBACK_BOX: [i32; 3] = [60, 60, 60];
-/// The Redbrand Deserter (#1388): a big man, between a bandit and Garrick.
-const DESERTER: [i32; 3] = [34, 96, 34];
-/// Old Tarnjaw (#1019): a lurker grown half again as large.
-const TARNJAW: [i32; 3] = [52, 110, 52];
-/// A 1.4 m rolling boulder (#299).
-const BOULDER_BOX: [i32; 3] = [70, 70, 70];
-const GARRICK: [i32; 3] = [40, 100, 40];
-/// A broad-shouldered Redbrand, still smaller than a large creature (#160).
-const BRUTE: [i32; 3] = [38, 96, 38];
-const CRATE_BOX: [i32; 3] = [35, 35, 35];
-const BARREL_BOX: [i32; 3] = [30, 45, 30];
-/// A fence section runs along X at facing 0.
-const FENCE_BOX: [i32; 3] = [110, 50, 8];
-/// 1.4 m across and 2.8 m tall: a large creature (#297).
-const OGRE: [i32; 3] = [70, 140, 70];
-
-/// `(id, name, family, behaviour, levels, elite, health, health/level,
-/// damage, damage/level, swing ticks, respawn ticks, half extents)`, durations authored in ms.
-type TemplateRow = (
-    CreatureTemplateId,
-    &'static str,
-    CreatureFamily,
-    CreatureBehaviour,
-    [u8; 2],
-    bool,
-    u32,
-    u32,
-    [u16; 2],
-    u16,
-    u16,
-    u32,
-    [i32; 3],
-);
-
-#[rustfmt::skip]
-const TEMPLATES: [TemplateRow; 41] = {
-    use CreatureBehaviour::{Aggressive, Neutral, Prop};
-    use CreatureFamily::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Marauder, Mirefin, Ogre, Ram, Redbrand, Spider, Stag, Toad, Vermin, Wolf};
-    use crate::PropKind;
-    use templates::*;
-    [
-        (YARD_PARTNER, "Courtyard Sparring Partner", Marauder, Neutral, [1,1], false, 150, 0, [1,1], 0, crate::ticks_from_ms(5_000), RESPAWN_TICKS, HUMANOID),
-        (HORN_SCOUT, "Redbrand Horn Scout", Redbrand, Neutral, [2,2], false, 130, 0, [2,3], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
-        (PATROL_RAIDER, "Roadside Raider", Redbrand, Neutral, [3,3], false, 100, 0, [3,4], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, HUMANOID),
-        (TIMBER_WOLF, "Timber Wolf", Wolf, Aggressive, [1, 2], false, 42, 14, [2, 4], 1, crate::ticks_from_ms(2_000), RESPAWN_TICKS, WOLF),
-        (YOUNG_BOAR, "Young Boar", Boar, Neutral, [1, 2], false, 48, 14, [2, 4], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, BOAR),
-        (GRAIN_RAT, "Grain Rat", Vermin, Neutral, [1, 1], false, 30, 0, [1, 3], 0, crate::ticks_from_ms(1_600), RESPAWN_TICKS, RAT),
-        (FIELD_MARAUDER, "Field Marauder", Marauder, Aggressive, [2, 3], false, 60, 16, [3, 6], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, HUMANOID),
-        (MIREFIN_LURKER, "Mirefin Lurker", Mirefin, Aggressive, [3, 3], false, 70, 0, [3, 6], 0, crate::ticks_from_ms(2_000), RESPAWN_TICKS, LURKER),
-        (REDBRAND_BANDIT, "Redbrand Bandit", Redbrand, Aggressive, [3, 5], false, 75, 16, [4, 7], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, HUMANOID),
-        (GARRICK_REDBRAND, "Garrick Redbrand", Redbrand, Aggressive, [5, 5], true, 420, 0, [8, 14], 0, crate::ticks_from_ms(2_400), GARRICK_RESPAWN_TICKS, GARRICK),
-        (REDBRAND_CROSSBOWMAN, "Redbrand Crossbowman", Redbrand, Aggressive, [3, 5], false, 70, 14, [3, 6], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, HUMANOID),
-        // Breakable props (#288): a few hits break them; they never swing.
-        (CRATE, "Crate", CreatureFamily::Prop, Prop(PropKind::Crate), [1, 1], false, 12, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, CRATE_BOX),
-        (BARREL, "Barrel", CreatureFamily::Prop, Prop(PropKind::Barrel), [1, 1], false, 15, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BARREL_BOX),
-        (EXPLOSIVE_BARREL, "Blasting Powder Barrel", CreatureFamily::Prop, Prop(PropKind::ExplosiveBarrel), [1, 1], false, 10, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BARREL_BOX),
-        (FENCE, "Fence", CreatureFamily::Prop, Prop(PropKind::Fence), [1, 1], false, 18, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, FENCE_BOX),
-        // Fit the 32 cm torso half width of the settlement scarecrow at each scale.
-        // The outstretched sleeves and crossbar do not take damage.
-        (SMALL_DUMMY, "Small Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [21, 68, 20]),
-        (TALL_DUMMY, "Tall Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [39, 126, 38]),
-        (ARMORED_DUMMY, "Armored Practice Dummy", CreatureFamily::Prop, Prop(PropKind::TrainingDummy), [1, 1], false, 1000, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, [29, 95, 29]),
-        // A large creature (#297): slow heavy swings, shoves and stomps.
-        (HILL_OGRE, "Hill Ogre", Ogre, Aggressive, [5, 5], false, 300, 0, [9, 15], 1, crate::ticks_from_ms(2_800), RESPAWN_TICKS, OGRE),
-        // A movable prop (#58): knockbacks slide it; it breaks like a crate.
-        (HEAVY_CRATE, "Heavy Crate", CreatureFamily::Prop, Prop(PropKind::HeavyCrate), [1, 1], false, 30, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, CRATE_BOX),
-        // The boulder trap (#299): unbreakable, its health only names it a prop.
-        (BOULDER, "Loose Boulder", CreatureFamily::Prop, Prop(PropKind::Boulder), [1, 1], false, 1, 0, [1, 1], 0, crate::ticks_from_ms(2_000), PROP_RESPAWN_TICKS, BOULDER_BOX),
-        // The Greyfang cavern's shield-bearer (#160): twice a level 5 bandit's health, heavier
-        // and slower blows, and an Overhead Smash.
-        (REDBRAND_BRUTE, "Redbrand Brute", Redbrand, Aggressive, [5, 5], false, 215, 0, [7, 12], 0, crate::ticks_from_ms(2_800), RESPAWN_TICKS, BRUTE),
-        // The beasts of #889: the bear tough and slow, the spider fast and fragile, the lurker
-        // a hard biter that waits for a player to come close.
-        (BROWN_BEAR, "Brown Bear", Bear, Aggressive, [3, 4], false, 130, 20, [5, 9], 1, crate::ticks_from_ms(3_000), RESPAWN_TICKS, BEAR),
-        (CAVE_SPIDER, "Cave Spider", Spider, Aggressive, [3, 4], false, 40, 10, [2, 4], 1, crate::ticks_from_ms(1_300), RESPAWN_TICKS, SPIDER),
-        (MARSH_LURKER, "Marsh Lurker", Lurker, Aggressive, [2, 3], false, 60, 14, [3, 6], 1, crate::ticks_from_ms(2_400), RESPAWN_TICKS, MARSH_LURKER_BOX),
-        // The hunter's cache's elite bear (#913): a level 5 elite in the starter woods, a risk for
-        // a hunter not yet that strong, with the bear's slow, wound-up bites and Garrick's respawn.
-        (OLD_SCARBACK, "Old Scarback", Bear, Aggressive, [5, 5], true, 360, 0, [8, 13], 0, crate::ticks_from_ms(3_000), GARRICK_RESPAWN_TICKS, SCARBACK),
-        // The Southwood lynx (#989): Southwood's level, a light body and a hard, slow pounce.
-        (FOREST_LYNX, "Forest Lynx", Lynx, Aggressive, [2, 3], false, 50, 12, [4, 7], 1, crate::ticks_from_ms(2_600), RESPAWN_TICKS, LYNX),
-        // The Eastwater Fen adder (#990): the fen's level, a frail body and a quick, warned strike.
-        (MARSH_ADDER, "Marsh Adder", Adder, Aggressive, [2, 3], false, 34, 10, [4, 7], 1, crate::ticks_from_ms(2_600), RESPAWN_TICKS, ADDER),
-        // The Greyfang cave bat (#995): the cave mouth's level, a frail body and a warned dive.
-        (CAVE_BAT, "Cave Bat", Bat, Aggressive, [3, 4], false, 36, 10, [3, 6], 1, crate::ticks_from_ms(2_600), RESPAWN_TICKS, BAT),
-        // The Fenwater crayfish (#996): the crossing's level, a hard shell and a slow, heavy pinch.
-        (RIVER_CRAYFISH, "River Crayfish", Crayfish, Aggressive, [3, 4], false, 70, 14, [5, 9], 1, crate::ticks_from_ms(3_000), RESPAWN_TICKS, CRAYFISH),
-        // The Southwood stag (#997): Southwood's upper level, a strong body and a slow, warned charge.
-        (SOUTHWOOD_STAG, "Southwood Stag", Stag, Neutral, [3, 4], false, 80, 16, [5, 9], 1, crate::ticks_from_ms(3_000), RESPAWN_TICKS, STAG),
-        // The east gate's courier (#1019): a level 4 bandit's body; he stands only when unmasked.
-        (REDBRAND_COURIER, "Redbrand Courier", Redbrand, Aggressive, [4, 4], false, 75, 16, [4, 7], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, HUMANOID),
-        // The Sunken Shrine's warden (#1019): a level 6 elite of an ogre's frame and heavy, slow blows,
-        // turned aside by its ward until a glyph exposes its weak point; Garrick's respawn.
-        (SHRINE_WARDEN, "Shrine Warden", Ogre, Aggressive, [6, 6], true, 420, 0, [9, 15], 0, crate::ticks_from_ms(2_800), GARRICK_RESPAWN_TICKS, OGRE),
-        // Barrowdown's grave robber (#1019): a level 4 marauder's body; he stands only when faced.
-        (GRAVE_ROBBER, "Grave Robber", Marauder, Aggressive, [4, 4], false, 80, 16, [4, 7], 0, crate::ticks_from_ms(2_200), RESPAWN_TICKS, HUMANOID),
-        // The Downs supply patrol's packbearer (#1019): a level 4 bandit's body under a load, a
-        // little sturdier and slower to swing; he stands only while the patrol marches.
-        (REDBRAND_PACKBEARER, "Redbrand Packbearer", Redbrand, Aggressive, [4, 4], false, 95, 16, [3, 6], 0, crate::ticks_from_ms(2_600), RESPAWN_TICKS, HUMANOID),
-        // The Millbrook badger (#998): a step above the farm's rats and wolves, a stubborn body
-        // and a claw-and-bite flurry every 2.4 s, the bite half again.
-        (MILLBROOK_BADGER, "Millbrook Badger", Badger, Neutral, [2, 2], false, 64, 0, [2, 4], 0, crate::ticks_from_ms(2_400), RESPAWN_TICKS, BADGER),
-        // The Crown Foothills' highland ram (#999): the uplands' level, a stout body and a slow,
-        // warned rush whose butt shoves.
-        (HIGHLAND_RAM, "Highland Ram", Ram, Neutral, [3, 4], false, 90, 16, [5, 8], 1, crate::ticks_from_ms(3_200), RESPAWN_TICKS, RAM),
-        // The Heron Pool's bog toad (#1000): the marsh's level, a soft body, a slam every 2.4 s up
-        // close and its Bog Spit at range.
-        (BOG_TOAD, "Bog Toad", Toad, Aggressive, [3, 3], false, 52, 0, [3, 6], 0, crate::ticks_from_ms(2_400), RESPAWN_TICKS, TOAD),
-        // Westmere Tarn's great lurker (#1019): a level 4 lurker three times the tarn lurkers'
-        // health with a heavier, slower bite; it stands only when Brann's lure raises it.
-        (OLD_TARNJAW, "Old Tarnjaw", Mirefin, Aggressive, [4, 4], false, 210, 0, [5, 9], 0, crate::ticks_from_ms(2_600), RESPAWN_TICKS, TARNJAW),
-        // The rare enemies (#1388): level 5 elites a little tougher than Old Scarback, each
-        // returning only after the rares' long wait. Ironback bites with the boar's wind-ups and
-        // stamps the ground; the Deserter swings a heavy blade and smashes overhead.
-        (IRONBACK, "Ironback", Boar, Aggressive, [5, 5], true, 380, 0, [8, 13], 0, crate::ticks_from_ms(2_600), RARE_RESPAWN_TICKS, IRONBACK_BOX),
-        (REDBRAND_DESERTER, "Redbrand Deserter", Redbrand, Aggressive, [5, 5], true, 400, 0, [8, 14], 0, crate::ticks_from_ms(2_600), RARE_RESPAWN_TICKS, DESERTER),
-    ]
-};
 
 type CavernRow = (u32, CreatureTemplateId, [i32; 2], u16, [u8; 2]);
 
@@ -475,42 +364,117 @@ const NPCS: [NpcRow; 26] = [
     (45, "Courier Wat Ferrow", NpcRole::Resident, 4, [3_650, 2_300], 49_152),
 ];
 
+/// The creature templates (#1557): committed content, parsed once.
+const CREATURES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../content/greyhaven/creatures.json"
+));
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreaturesSource {
+    version: u32,
+    #[serde(rename = "note")]
+    _note: serde::de::IgnoredAny,
+    templates: Vec<TemplateSource>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TemplateSource {
+    id: u32,
+    name: String,
+    #[serde(default, rename = "note")]
+    _note: serde::de::IgnoredAny,
+    /// A [`CreatureFamily::name`].
+    family: String,
+    /// A [`CreatureBehaviour::name`]; a prop also names its [`PropKind::name`] in `prop`.
+    behaviour: String,
+    #[serde(default)]
+    prop: Option<String>,
+    levels: [u8; 2],
+    elite: bool,
+    health: u32,
+    health_per_level: u32,
+    damage: [u16; 2],
+    damage_per_level: u16,
+    swing_ms: u32,
+    respawn_ms: u32,
+    half_extents_cm: [i32; 3],
+}
+
+fn parse_templates(source: &str) -> Result<Vec<CreatureTemplate>, String> {
+    let source: CreaturesSource =
+        serde_json::from_str(source).map_err(|error| error.to_string())?;
+    if source.version != 1 {
+        return Err(format!("unknown creatures version {}", source.version));
+    }
+    let mut ids = BTreeSet::new();
+    let mut parsed = Vec::with_capacity(source.templates.len());
+    for row in source.templates {
+        let id = CreatureTemplateId::new(row.id);
+        if !ids.insert(id) {
+            return Err(format!("creature template {} appears twice", row.id));
+        }
+        let family = CreatureFamily::VARIANTS
+            .iter()
+            .copied()
+            .find(|family| family.name() == row.family)
+            .ok_or_else(|| format!("template {}: unknown family {:?}", row.id, row.family))?;
+        let behaviour = match (row.behaviour.as_str(), row.prop.as_deref()) {
+            ("aggressive", None) => CreatureBehaviour::Aggressive,
+            ("neutral", None) => CreatureBehaviour::Neutral,
+            ("prop", Some(kind)) => CreatureBehaviour::Prop(
+                PropKind::VARIANTS
+                    .iter()
+                    .copied()
+                    .find(|prop| prop.name() == kind)
+                    .ok_or_else(|| format!("template {}: unknown prop {kind:?}", row.id))?,
+            ),
+            (behaviour, prop) => {
+                return Err(format!(
+                    "template {}: behaviour {behaviour:?} with prop {prop:?}",
+                    row.id
+                ));
+            }
+        };
+        let swing_ticks = u16::try_from(crate::long_ticks_from_ms(row.swing_ms))
+            .map_err(|_| format!("template {}: swing too long", row.id))?;
+        parsed.push(CreatureTemplate {
+            id,
+            name: row.name,
+            family,
+            behaviour,
+            min_level: row.levels[0],
+            max_level: row.levels[1],
+            elite: row.elite,
+            health: row.health,
+            health_per_level: row.health_per_level,
+            damage: row.damage,
+            damage_per_level: row.damage_per_level,
+            swing_ticks,
+            respawn_ticks: crate::long_ticks_from_ms(row.respawn_ms),
+            half_extents: row.half_extents_cm,
+        });
+    }
+    let named: BTreeSet<_> = templates::NAMED.into_iter().collect();
+    if named.len() != templates::NAMED.len() {
+        return Err("two named creature templates share an ID".to_owned());
+    }
+    if let Some(missing) = named.difference(&ids).next() {
+        return Err(format!(
+            "named creature template {} is missing",
+            missing.get()
+        ));
+    }
+    Ok(parsed)
+}
+
+static TEMPLATES: LazyLock<Vec<CreatureTemplate>> =
+    LazyLock::new(|| parse_templates(CREATURES).expect("committed Greyhaven creatures are valid"));
+
 pub(crate) fn creature_templates() -> Vec<CreatureTemplate> {
-    TEMPLATES
-        .iter()
-        .map(
-            |&(
-                id,
-                name,
-                family,
-                behaviour,
-                [min_level, max_level],
-                elite,
-                health,
-                health_per_level,
-                damage,
-                damage_per_level,
-                swing_ticks,
-                respawn_ticks,
-                half_extents,
-            )| CreatureTemplate {
-                id,
-                name: name.to_owned(),
-                family,
-                behaviour,
-                min_level,
-                max_level,
-                elite,
-                health,
-                health_per_level,
-                damage,
-                damage_per_level,
-                swing_ticks,
-                respawn_ticks,
-                half_extents,
-            },
-        )
-        .collect()
+    TEMPLATES.clone()
 }
 
 /// A placed creature as a content table row: `(id, template, position, facing, levels, wander
