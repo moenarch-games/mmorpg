@@ -119,7 +119,7 @@ fn strike_clip(
 }
 
 /// The recorded contact of every clip that has one: its striking joint and seconds in.
-fn contacts() -> BTreeMap<String, (String, f32)> {
+pub(super) fn contacts() -> BTreeMap<String, (String, f32)> {
     let clips: serde_json::Value =
         serde_json::from_slice(ranger_file(ranger_bundle::MOTIONS)).expect("clips JSON");
     clips["clips"]

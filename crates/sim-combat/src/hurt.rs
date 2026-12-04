@@ -1,0 +1,740 @@
+//! Body-part hurt volumes (#1539, Atlas 5.2.i1539): every combatant's body as a small set of
+//! capsules for its head, torso and limbs, so an attack has to reach the body it is drawn
+//! hitting, and stepping, rolling or ducking a body part out of its path avoids it.
+//!
+//! - **The shapes.** [`hurt_volumes`] lists, per [`BodyPlan`] and [`HurtPose`], the capsules of
+//!   one body in its own frame: feet at the origin, facing +Z, +X yaw 0's +X, in thousandths of
+//!   the body's height. They are measured from the shipped models and clips by the native client
+//!   like the blade sweeps (#1249): each volume is fitted to the skinned vertices its joints
+//!   carry at the pose's frame. A training dummy's are authored from its procedural model.
+//! - **The pose.** The game picks the pose from authoritative state (a roll, a jump, a strike or
+//!   bite winding up, movement) and how far a wind-up has run, and [`place`] blends the resting
+//!   pose toward it by that share, turns it to the facing and scales it to the body's height.
+//! - **The tests.** A placed body ([`PlacedHurt`]) answers whether a weapon's slash, a creature's
+//!   striking body part, a swing's sector, an area or a projectile's flight reaches any of its
+//!   volumes. Pure integer geometry, so every host and the browser resolve it alike.
+//!
+//! Movement and collision keep their bodies; these volumes only decide who an attack reaches.
+
+use sim_foundation::physics::Vec3i;
+use sim_foundation::trig;
+
+use crate::melee::StrikeVariant;
+
+mod shapes;
+pub use shapes::{blow_point, measured_volumes};
+
+/// What a volume is part of; labels for debugging and review only, every part takes the same
+/// damage.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+pub enum BodyPart {
+    Head,
+    Torso,
+    Arm,
+    Leg,
+    Tail,
+    Wing,
+}
+
+impl BodyPart {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Torso => "torso",
+            Self::Arm => "arm",
+            Self::Leg => "leg",
+            Self::Tail => "tail",
+            Self::Wing => "wing",
+        }
+    }
+}
+
+/// One capsule of a body in its own frame, in thousandths of its height: its axis's two ends
+/// and its radius.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HurtVolume {
+    pub part: BodyPart,
+    pub ends: [[i16; 3]; 2],
+    pub radius: i16,
+}
+
+impl HurtVolume {
+    #[must_use]
+    pub const fn new(part: BodyPart, ends: [[i16; 3]; 2], radius: i16) -> Self {
+        Self { part, ends, radius }
+    }
+}
+
+/// A body plan: the shapes one rig's models share.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
+pub enum BodyPlan {
+    /// Players, humanoid enemies and NPCs, ogres and summoned skeletons: the one humanoid rig.
+    Humanoid,
+    Wolf,
+    Boar,
+    Rat,
+    Bear,
+    Spider,
+    Lurker,
+    Lynx,
+    Adder,
+    Bat,
+    Crayfish,
+    Stag,
+    Badger,
+    Ram,
+    Toad,
+    /// A practice dummy (Atlas 5.2.i1516): a post, a torso-wide body and a head.
+    Dummy,
+}
+
+impl BodyPlan {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Humanoid => "humanoid",
+            Self::Wolf => "wolf",
+            Self::Boar => "boar",
+            Self::Rat => "rat",
+            Self::Bear => "bear",
+            Self::Spider => "spider",
+            Self::Lurker => "lurker",
+            Self::Lynx => "lynx",
+            Self::Adder => "adder",
+            Self::Bat => "bat",
+            Self::Crayfish => "crayfish",
+            Self::Stag => "stag",
+            Self::Badger => "badger",
+            Self::Ram => "ram",
+            Self::Toad => "toad",
+            Self::Dummy => "dummy",
+        }
+    }
+}
+
+/// What a body is doing, read from authoritative state.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum HurtPose {
+    /// Standing, or anything without its own pose.
+    Stand,
+    /// Running or walking: the run's mid-stride.
+    Move,
+    /// A humanoid's dodge roll (#516): tucked low.
+    Roll,
+    /// A humanoid in the air.
+    Air,
+    /// A humanoid's basic strike at its contact frame.
+    Strike(StrikeVariant),
+    /// A creature's attack at its contact frame: its quick one, or its heavy one.
+    Attack { heavy: bool },
+}
+
+impl HurtPose {
+    /// Every pose a generated table lists, in order.
+    pub const ALL: [Self; 11] = [
+        Self::Stand,
+        Self::Move,
+        Self::Roll,
+        Self::Air,
+        Self::Strike(StrikeVariant::First),
+        Self::Strike(StrikeVariant::Second),
+        Self::Strike(StrikeVariant::Finisher),
+        Self::Strike(StrikeVariant::Running),
+        Self::Strike(StrikeVariant::Jumping),
+        Self::Attack { heavy: false },
+        Self::Attack { heavy: true },
+    ];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Stand => "stand",
+            Self::Move => "move",
+            Self::Roll => "roll",
+            Self::Air => "air",
+            Self::Strike(StrikeVariant::First) => "strike-first",
+            Self::Strike(StrikeVariant::Second) => "strike-second",
+            Self::Strike(StrikeVariant::Finisher) => "strike-finisher",
+            Self::Strike(StrikeVariant::Running) => "strike-running",
+            Self::Strike(StrikeVariant::Jumping) => "strike-jumping",
+            Self::Attack { heavy: false } => "attack-quick",
+            Self::Attack { heavy: true } => "attack-heavy",
+        }
+    }
+}
+
+/// The most volumes one body has.
+pub const MAX_VOLUMES: usize = 12;
+
+/// A practice dummy (Atlas 5.2.i1516): its post, its torso-wide body and its head, from its
+/// procedural model's proportions. It never moves, so every pose is this one.
+const DUMMY: [HurtVolume; 3] = [
+    HurtVolume::new(BodyPart::Leg, [[0, 60, 0], [0, 300, 0]], 60),
+    HurtVolume::new(BodyPart::Torso, [[0, 420, 0], [0, 700, 0]], 160),
+    HurtVolume::new(BodyPart::Head, [[0, 880, 0], [0, 880, 0]], 110),
+];
+
+/// The volumes of `plan` in `pose`: the measured shape, else its standing one, which every
+/// plan has.
+#[must_use]
+pub fn hurt_volumes(plan: BodyPlan, pose: HurtPose) -> &'static [HurtVolume] {
+    if plan == BodyPlan::Dummy {
+        return &DUMMY;
+    }
+    measured_volumes(plan, pose)
+        .or_else(|| measured_volumes(plan, HurtPose::Stand))
+        .unwrap_or(&[])
+}
+
+/// Where a creature's attack strikes from at its contact frame, in its own frame like a
+/// volume: the end of the body part reaching furthest ahead (its muzzle, a claw, its antlers)
+/// and that part's radius.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BlowPoint {
+    pub part: BodyPart,
+    pub at: [i16; 3],
+    pub radius: i16,
+}
+
+/// A body's pose: the resting `from` pose blended toward `to` by `permille`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PoseBlend {
+    pub from: HurtPose,
+    pub to: HurtPose,
+    pub permille: u16,
+}
+
+impl PoseBlend {
+    #[must_use]
+    pub const fn at(pose: HurtPose) -> Self {
+        Self {
+            from: pose,
+            to: pose,
+            permille: 1_000,
+        }
+    }
+
+    /// `from` toward `to`, `done` of `whole` of the way.
+    #[must_use]
+    pub const fn toward(from: HurtPose, to: HurtPose, done: u32, whole: u32) -> Self {
+        let permille = if whole == 0 || done >= whole {
+            1_000
+        } else {
+            (done * 1_000 / whole) as u16
+        };
+        Self { from, to, permille }
+    }
+}
+
+/// One placed capsule, in world units.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Capsule {
+    pub ends: [[i32; 3]; 2],
+    pub radius: i32,
+}
+
+/// The part of a placed capsule, kept beside it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlacedVolume {
+    pub part: BodyPart,
+    pub capsule: Capsule,
+}
+
+/// A body's volumes placed in the world: turned to its facing, scaled to its height and
+/// standing on its feet. Fixed capacity, so placing one never allocates.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlacedHurt {
+    volumes: [Capsule; MAX_VOLUMES],
+    parts: [BodyPart; MAX_VOLUMES],
+    len: u8,
+    /// Lowest and highest point of any volume.
+    span: [i32; 2],
+}
+
+impl Default for PlacedHurt {
+    fn default() -> Self {
+        Self {
+            volumes: [Capsule::default(); MAX_VOLUMES],
+            parts: [BodyPart::Torso; MAX_VOLUMES],
+            len: 0,
+            span: [0, 0],
+        }
+    }
+}
+
+/// `value` thousandths of `height`.
+const fn scaled(value: i16, height: i32) -> i64 {
+    value as i64 * height as i64 / 1_000
+}
+
+/// The body `plan` in `pose`, standing on `feet`, facing `facing` and `height` units tall.
+#[must_use]
+pub fn place(plan: BodyPlan, pose: PoseBlend, feet: Vec3i, facing: u16, height: i32) -> PlacedHurt {
+    let from = hurt_volumes(plan, pose.from);
+    let to = hurt_volumes(plan, pose.to);
+    // A pose of another volume count (never generated) holds its resting one.
+    let (to, share) = if to.len() == from.len() {
+        (to, i64::from(pose.permille.min(1_000)))
+    } else {
+        (from, 0)
+    };
+    let (sin_yaw, cos_yaw) = trig::direction(facing);
+    let (sin_yaw, cos_yaw) = (i64::from(sin_yaw), i64::from(cos_yaw));
+    let one = i64::from(trig::TRIG_ONE);
+    let blend = |a: i16, b: i16| {
+        scaled(a, height) + (scaled(b, height) - scaled(a, height)) * share / 1_000
+    };
+    let point = |a: [i16; 3], b: [i16; 3]| {
+        let (x, y, z) = (blend(a[0], b[0]), blend(a[1], b[1]), blend(a[2], b[2]));
+        let world_x = (x * cos_yaw + z * sin_yaw) / one;
+        let world_z = (z * cos_yaw - x * sin_yaw) / one;
+        // A body is a few metres at most, far inside i32.
+        #[allow(clippy::cast_possible_truncation)]
+        [
+            feet.x + world_x as i32,
+            feet.y + y as i32,
+            feet.z + world_z as i32,
+        ]
+    };
+    let mut placed = PlacedHurt::default();
+    let mut span = [i32::MAX, i32::MIN];
+    for (index, (a, b)) in from.iter().zip(to).take(MAX_VOLUMES).enumerate() {
+        #[allow(clippy::cast_possible_truncation)]
+        let radius = blend(a.radius, b.radius).max(1) as i32;
+        let ends = [point(a.ends[0], b.ends[0]), point(a.ends[1], b.ends[1])];
+        for end in ends {
+            span = [span[0].min(end[1] - radius), span[1].max(end[1] + radius)];
+        }
+        placed.volumes[index] = Capsule { ends, radius };
+        placed.parts[index] = a.part;
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            placed.len = index as u8 + 1;
+        }
+    }
+    placed.span = if placed.len == 0 {
+        [feet.y, feet.y]
+    } else {
+        span
+    };
+    placed
+}
+
+/// [`place`]s a creature's [`BlowPoint`]: where its blow strikes from in the world and how far
+/// around it it reaches.
+#[must_use]
+pub fn place_blow(blow: BlowPoint, feet: Vec3i, facing: u16, height: i32) -> ([i32; 3], i32) {
+    let (sin_yaw, cos_yaw) = trig::direction(facing);
+    let (sin_yaw, cos_yaw) = (i64::from(sin_yaw), i64::from(cos_yaw));
+    let one = i64::from(trig::TRIG_ONE);
+    let [x, y, z] = blow.at.map(|axis| scaled(axis, height));
+    let world_x = (x * cos_yaw + z * sin_yaw) / one;
+    let world_z = (z * cos_yaw - x * sin_yaw) / one;
+    #[allow(clippy::cast_possible_truncation)]
+    (
+        [
+            feet.x + world_x as i32,
+            feet.y + y as i32,
+            feet.z + world_z as i32,
+        ],
+        scaled(blow.radius, height).max(1) as i32,
+    )
+}
+
+type P = [i64; 3];
+
+fn sub(a: P, b: P) -> P {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: P, b: P) -> i64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn wide(point: [i32; 3]) -> P {
+    point.map(i64::from)
+}
+
+/// The squared distance from `p` to the segment `a`–`b`.
+fn point_segment_squared(p: P, a: P, b: P) -> i64 {
+    let (d, ap) = (sub(b, a), sub(p, a));
+    let length = dot(d, d);
+    let along = dot(ap, d);
+    if length == 0 || along <= 0 {
+        return dot(ap, ap);
+    }
+    if along >= length {
+        let bp = sub(p, b);
+        return dot(bp, bp);
+    }
+    let away = i128::from(dot(ap, ap)) * i128::from(length) - i128::from(along).pow(2);
+    // At most |ap|², an i64.
+    #[allow(clippy::cast_possible_truncation)]
+    {
+        (away / i128::from(length)).max(0) as i64
+    }
+}
+
+/// Steps along a segment for its nearest point to another.
+const SEARCH_STEPS: i64 = 1_024;
+
+/// The point `step` of [`SEARCH_STEPS`] along `a`–`b`.
+fn along(a: P, b: P, step: i64) -> P {
+    [0, 1, 2].map(|axis| a[axis] + (b[axis] - a[axis]) * step / SEARCH_STEPS)
+}
+
+/// The nearest step along `a`–`b` to the segment `c`–`d` and its squared distance: the distance
+/// along a segment to a convex set is convex, so a ternary search finds its minimum.
+fn nearest_step(a: P, b: P, c: P, d: P) -> (i64, i64) {
+    let at = |step: i64| point_segment_squared(along(a, b, step), c, d);
+    let (mut low, mut high) = (0, SEARCH_STEPS);
+    while high - low > 2 {
+        let (left, right) = (low + (high - low) / 3, high - (high - low) / 3);
+        if at(left) <= at(right) {
+            high = right;
+        } else {
+            low = left;
+        }
+    }
+    (low..=high)
+        .map(|step| (at(step), step))
+        .min()
+        .map_or((0, i64::MAX), |(distance, step)| (step, distance))
+}
+
+/// Squared reach, saturating.
+fn squared(value: i32) -> i64 {
+    i64::from(value).saturating_mul(i64::from(value))
+}
+
+/// How many points along each axis a sector or band test checks: its ends and three between.
+const AXIS_SAMPLES: i64 = 4;
+
+/// The work one placed body's tests did, for the work contract (#1539).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct HurtWork {
+    /// Volume tests run.
+    pub volume_tests: u64,
+    /// Point-to-segment distances evaluated.
+    pub distance_evaluations: u64,
+}
+
+impl PlacedHurt {
+    /// Its volumes, with their parts.
+    pub fn volumes(&self) -> impl Iterator<Item = PlacedVolume> + '_ {
+        self.volumes[..usize::from(self.len)]
+            .iter()
+            .zip(&self.parts)
+            .map(|(&capsule, &part)| PlacedVolume { part, capsule })
+    }
+
+    /// How many volumes it has.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The lowest and highest point any volume reaches.
+    #[must_use]
+    pub const fn span(&self) -> [i32; 2] {
+        self.span
+    }
+
+    /// A point inside its torso (or its first volume): where an aimed shot meets it.
+    #[must_use]
+    pub fn aim_point(&self) -> Option<[i32; 3]> {
+        let index = (0..usize::from(self.len))
+            .find(|&index| self.parts[index] == BodyPart::Torso)
+            .or((self.len > 0).then_some(0))?;
+        let [a, b] = self.volumes[index].ends;
+        Some([0, 1, 2].map(|axis| a[axis] + (b[axis] - a[axis]) / 2))
+    }
+
+    /// Whether the segment `ends` passes within `radius` of any volume (a weapon's slash).
+    #[must_use]
+    pub fn touches_segment(&self, ends: [[i32; 3]; 2], radius: i32, work: &mut HurtWork) -> bool {
+        let [a, b] = ends.map(wide);
+        let middle = along(a, b, SEARCH_STEPS / 2);
+        let half = dot(sub(b, a), sub(b, a)).isqrt() / 2 + 1;
+        self.volumes[..usize::from(self.len)].iter().any(|capsule| {
+            work.volume_tests += 1;
+            let [c, d] = capsule.ends.map(wide);
+            let reach = i64::from(radius) + i64::from(capsule.radius);
+            // Broad: the slash's middle against the axis, widened by half its length.
+            work.distance_evaluations += 1;
+            if point_segment_squared(middle, c, d) > (reach + half).pow(2) {
+                return false;
+            }
+            let (_, distance) = nearest_step(a, b, c, d);
+            work.distance_evaluations += 40;
+            distance <= reach * reach
+        })
+    }
+
+    /// Whether a ball at `centre` of `radius` touches any volume (a creature's striking part).
+    #[must_use]
+    pub fn touches_ball(&self, centre: [i32; 3], radius: i32, work: &mut HurtWork) -> bool {
+        let p = wide(centre);
+        self.volumes[..usize::from(self.len)].iter().any(|capsule| {
+            work.volume_tests += 1;
+            work.distance_evaluations += 1;
+            let [c, d] = capsule.ends.map(wide);
+            point_segment_squared(p, c, d) <= squared(radius.saturating_add(capsule.radius))
+        })
+    }
+
+    /// Whether a swing from `origin` toward `facing` covers any volume: a point of its axis
+    /// within `reach` (XZ), inside `half_width` either side of the facing and, with a `band`,
+    /// the volume's height there overlapping it above `origin`'s height. A point on the origin
+    /// is always inside the arc.
+    #[must_use]
+    pub fn in_swing(
+        &self,
+        origin: [i32; 3],
+        facing: u16,
+        reach: i32,
+        half_width: u16,
+        band: Option<[i32; 2]>,
+        work: &mut HurtWork,
+    ) -> bool {
+        let reach = squared(reach);
+        self.volumes[..usize::from(self.len)].iter().any(|capsule| {
+            work.volume_tests += 1;
+            let [a, b] = capsule.ends.map(wide);
+            (0..=AXIS_SAMPLES).any(|sample| {
+                work.distance_evaluations += 1;
+                let p = [0, 1, 2].map(|axis| a[axis] + (b[axis] - a[axis]) * sample / AXIS_SAMPLES);
+                let [dx, dz] = [p[0] - i64::from(origin[0]), p[2] - i64::from(origin[2])];
+                if dx * dx + dz * dz > reach {
+                    return false;
+                }
+                if let Some([low, high]) = band {
+                    let y = p[1] - i64::from(origin[1]);
+                    let r = i64::from(capsule.radius);
+                    if y + r < i64::from(low) || y - r > i64::from(high) {
+                        return false;
+                    }
+                }
+                // Within reach, so the offset fits i32.
+                #[allow(clippy::cast_possible_truncation)]
+                crate::swing::within_arc([dx as i32, dz as i32], facing, half_width)
+            })
+        })
+    }
+
+    /// The squared XZ distance from `point` to the nearest volume's surface: zero inside one.
+    #[must_use]
+    pub fn xz_distance_squared(&self, point: [i32; 2], work: &mut HurtWork) -> i64 {
+        let p = [i64::from(point[0]), 0, i64::from(point[1])];
+        self.volumes[..usize::from(self.len)]
+            .iter()
+            .map(|capsule| {
+                work.volume_tests += 1;
+                work.distance_evaluations += 1;
+                let [a, b] = capsule
+                    .ends
+                    .map(|[x, _, z]| [i64::from(x), 0, i64::from(z)]);
+                let distance = point_segment_squared(p, a, b).isqrt();
+                (distance - i64::from(capsule.radius)).max(0).pow(2)
+            })
+            .min()
+            .unwrap_or(i64::MAX)
+    }
+
+    /// How far along the flight `from`–`to` (in [`SEARCH_STEPS`]ths) a point within `radius`
+    /// first meets a volume, if it does.
+    #[must_use]
+    pub fn flight_entry(
+        &self,
+        from: [i32; 3],
+        to: [i32; 3],
+        radius: i32,
+        work: &mut HurtWork,
+    ) -> Option<i64> {
+        let [a, b] = [from, to].map(wide);
+        self.volumes[..usize::from(self.len)]
+            .iter()
+            .filter_map(|capsule| {
+                work.volume_tests += 1;
+                let [c, d] = capsule.ends.map(wide);
+                let reach = squared(radius.saturating_add(capsule.radius));
+                let (nearest, distance) = nearest_step(a, b, c, d);
+                work.distance_evaluations += 40;
+                if distance > reach {
+                    return None;
+                }
+                // Before its nearest point the distance only falls: the first step within reach.
+                let (mut low, mut high) = (0, nearest);
+                while low < high {
+                    work.distance_evaluations += 1;
+                    let middle = (low + high) / 2;
+                    if point_segment_squared(along(a, b, middle), c, d) <= reach {
+                        high = middle;
+                    } else {
+                        low = middle + 1;
+                    }
+                }
+                Some(low)
+            })
+            .min()
+    }
+
+    /// Whether any volume overlaps the box `centre ± half` (a trap's blade, a hazard).
+    #[must_use]
+    pub fn overlaps_box(&self, centre: [i32; 3], half: [i32; 3], work: &mut HurtWork) -> bool {
+        self.volumes[..usize::from(self.len)].iter().any(|capsule| {
+            work.volume_tests += 1;
+            let [a, b] = capsule.ends.map(wide);
+            (0..=AXIS_SAMPLES).any(|sample| {
+                work.distance_evaluations += 1;
+                let p = [0, 1, 2].map(|axis| a[axis] + (b[axis] - a[axis]) * sample / AXIS_SAMPLES);
+                (0..3)
+                    .map(|axis| {
+                        let gap = ((p[axis] - i64::from(centre[axis])).abs()
+                            - i64::from(half[axis]))
+                        .max(0);
+                        gap * gap
+                    })
+                    .sum::<i64>()
+                    <= squared(capsule.radius)
+            })
+        })
+    }
+}
+
+/// A placed body's position for [`place`]: the feet below a body centre `centre` whose half
+/// height is `half_height`.
+#[must_use]
+pub const fn feet_below(centre: Vec3i, half_height: i32) -> Vec3i {
+    Vec3i::new(centre.x, centre.y - half_height, centre.z)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dummy(facing: u16) -> PlacedHurt {
+        place(
+            BodyPlan::Dummy,
+            PoseBlend::at(HurtPose::Stand),
+            Vec3i::ZERO,
+            facing,
+            1_000,
+        )
+    }
+
+    #[test]
+    fn a_placed_dummy_stands_on_its_feet_and_is_round() {
+        let body = dummy(0);
+        assert_eq!(body.len(), 3);
+        assert_eq!(body.span(), [0, 990]);
+        assert_eq!(
+            dummy(12_345).span(),
+            body.span(),
+            "round, so turning keeps it"
+        );
+        assert_eq!(body.aim_point(), Some([0, 560, 0]));
+    }
+
+    #[test]
+    fn a_slash_must_pass_near_a_volume() {
+        let body = dummy(0);
+        let mut work = HurtWork::default();
+        // Level at chest height, from beside the body across it.
+        assert!(body.touches_segment([[-500, 600, 0], [500, 600, 0]], 10, &mut work));
+        // Above the head and in the gap past the torso's side.
+        assert!(!body.touches_segment([[-500, 1_100, 0], [500, 1_100, 0]], 10, &mut work));
+        assert!(!body.touches_segment([[300, 600, -500], [300, 600, 500]], 10, &mut work));
+        assert!(
+            body.touches_segment([[300, 600, -500], [300, 600, 500]], 150, &mut work),
+            "a thick one"
+        );
+        assert!(work.volume_tests > 0 && work.distance_evaluations > 0);
+    }
+
+    #[test]
+    fn a_ball_bites_what_it_touches() {
+        let body = dummy(0);
+        let mut work = HurtWork::default();
+        assert!(body.touches_ball([0, 500, 200], 50, &mut work));
+        assert!(!body.touches_ball([0, 500, 250], 50, &mut work));
+        assert!(body.touches_ball([0, 100, 100], 50, &mut work), "the post");
+    }
+
+    #[test]
+    fn a_swing_reaches_a_volume_inside_its_sector_and_band() {
+        let body = dummy(0);
+        let mut work = HurtWork::default();
+        let from = [0, 0, -300];
+        assert!(body.in_swing(from, 0, 300, 4_096, Some([0, 200]), &mut work));
+        assert!(
+            !body.in_swing(from, 0, 299, 4_096, Some([0, 200]), &mut work),
+            "short"
+        );
+        assert!(
+            !body.in_swing(from, 32_768, 300, 4_096, None, &mut work),
+            "facing away"
+        );
+        assert!(
+            !body.in_swing(from, 0, 300, 4_096, Some([1_000, 1_200]), &mut work),
+            "over it"
+        );
+    }
+
+    #[test]
+    fn an_area_measures_to_the_nearest_surface() {
+        let body = dummy(0);
+        let mut work = HurtWork::default();
+        assert_eq!(body.xz_distance_squared([0, 0], &mut work), 0);
+        assert_eq!(body.xz_distance_squared([0, 500], &mut work), 340 * 340);
+    }
+
+    #[test]
+    fn a_flight_enters_at_the_surface() {
+        let body = dummy(0);
+        let mut work = HurtWork::default();
+        let entry = body.flight_entry([0, 600, -1_024], [0, 600, 0], 0, &mut work);
+        // The torso's surface is 160 before its axis: 864 of 1024 steps along.
+        assert_eq!(entry, Some(864));
+        assert_eq!(
+            body.flight_entry([400, 600, -1_024], [400, 600, 0], 0, &mut work),
+            None
+        );
+    }
+
+    #[test]
+    fn a_pose_blends_and_turns() {
+        let half = place(
+            BodyPlan::Dummy,
+            PoseBlend::toward(HurtPose::Stand, HurtPose::Move, 1, 2),
+            Vec3i::new(100, 50, -100),
+            0,
+            2_000,
+        );
+        assert_eq!(half.span(), [50, 50 + 1_980]);
+        assert!(
+            half.volumes()
+                .all(|volume| volume.capsule.ends.iter().all(|end| end[0] == 100))
+        );
+    }
+
+    #[test]
+    fn every_plan_has_a_standing_shape_within_capacity() {
+        use strum::VariantArray;
+        for &plan in BodyPlan::VARIANTS {
+            let stand = hurt_volumes(plan, HurtPose::Stand);
+            assert!(!stand.is_empty(), "{plan:?}");
+            for pose in HurtPose::ALL {
+                let volumes = hurt_volumes(plan, pose);
+                assert!(volumes.len() <= MAX_VOLUMES, "{plan:?} {pose:?}");
+                assert_eq!(volumes.len(), stand.len(), "{plan:?} {pose:?} blends");
+            }
+        }
+    }
+}

@@ -345,6 +345,7 @@ pub use seat::{PostureView, SEAT_REACH_UNITS, Seat, SeatId, Sitting};
 pub use signal::{SIGNAL_REACH_UNITS, SignalCall};
 use sim_combat::class;
 pub use sim_combat::class::{ClassChoice, PlayerClass, RAGE_PER_HIT_DEALT, ResourceKind, Sex};
+pub use sim_combat::hurt;
 pub use sim_combat::melee::{
     BladeSweep, CHAIN_LENGTH, CHAIN_WINDOW_TICKS, FOLLOW_UP_WINDOW_TICKS, FamilyMelee,
     LANDING_STRIKE_RECOVERY_PERCENT, LANDING_STRIKE_TOLERANCE_TICKS, MAX_CONTACT_TICKS,

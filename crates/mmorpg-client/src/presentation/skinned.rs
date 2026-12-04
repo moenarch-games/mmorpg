@@ -33,6 +33,8 @@ use three_d_core::{Color3, Mesh, Tangent4, Vec2, Vec3, VertexAttributes};
 #[cfg(test)]
 mod blade_sweeps;
 pub(super) mod garments;
+#[cfg(test)]
+mod hurt_volumes;
 mod packed;
 mod residents;
 pub(super) use residents::{resident_look, residents_drawable};
