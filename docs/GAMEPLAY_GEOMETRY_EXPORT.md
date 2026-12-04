@@ -85,12 +85,12 @@ candidate against them, and they are not expected to coincide.
 
 | Field | Content |
 | --- | --- |
-| `format`, `schemaVersion` | `mmorpg-gameplay-geometry`, 1. The schema version changes only when a reader must. |
+| `format`, `schemaVersion` | `mmorpg-gameplay-geometry`, 2 (2 since #1539: the hurt volume is the body's capsules, not one box). The schema version changes only when a reader must. |
 | `game` | `revision` (commit), `protocolId`, Greyhaven's `contentRevision`, the review stage's `stageContentRevision`, the exporter's path |
 | `frame` | units, axes, yaw and tick conventions above |
 | `camera` | the shared orbit camera's pivot, shoulder offset, distances and resting pitch; the clients' default 50° field of view (a player setting may change it). Each sample carries the camera's `eyeMetres` and `targetMetres` behind the facing |
-| `subjects[0]` | the humanoid: `id`, `profiles`, class, sex, equipment by slot; `simulation` (movement capsule, hurt box, `perBoneHitboxes: false`, the weapon family's `strikeRules` per variant: contact and interval ticks, reach, half width, band, blade sweep, trace segments, clip names); `presentation` (figure, outfit preset, replaced armour sockets, loadout, its items and dressed sockets, the bundle's release, file hashes, the sockets and clips used); `samples` |
-| `subjects[0].samples[]` | `id` (`<state>-<n>`), `state`, `tick`, `seconds`; `simulation`: centre, exact centre, feet, facing, velocity, speed, weapon drawn, the capsule and hurt box at that tick, and the winding `strike` (apex at the feet, facing, reach, half width, band, ticks to contact, contact tick and the placed slash: segments and radius); `presentation`: root feet and rotation, height the model is scaled to, clips, layers, aim, loadout, bow shot, items carried away from their dressed socket; `camera` |
+| `subjects[0]` | the humanoid: `id`, `profiles`, class, sex, equipment by slot; `simulation` (movement capsule, the hurt volumes' body plan and parts, `perBoneHitboxes: true`, the weapon family's `strikeRules` per variant: contact and interval ticks, reach, half width, band, blade sweep, trace segments, clip names); `presentation` (figure, outfit preset, replaced armour sockets, loadout, its items and dressed sockets, the bundle's release, file hashes, the sockets and clips used); `samples` |
+| `subjects[0].samples[]` | `id` (`<state>-<n>`), `state`, `tick`, `seconds`; `simulation`: centre, exact centre, feet, facing, velocity, speed, weapon drawn, the movement capsule at that tick and the hurt volumes (`hurtVolume`: `shape: capsules`, each volume's `part`, axis `endsUnits` and `radiusUnits`, placed by the zone from its pose and facing, #1539), and the winding `strike` (apex at the feet, facing, reach, half width, band, ticks to contact, contact tick and the placed slash: segments and radius); `presentation`: root feet and rotation, height the model is scaled to, clips, layers, aim, loadout, bow shot, items carried away from their dressed socket; `camera` |
 | `subjects[1]` | the prop: `authoredProxy` parts and provenance, `simulation` triangle mesh with placement and bounds |
 | `missing` | each layer the game does not have or this export does not compute, and why |
 | `checks` | the validations that passed, the press and contact ticks |
@@ -98,13 +98,19 @@ candidate against them, and they are not expected to coincide.
 Identifiers are stable: a subject's `id` derives from its class, sex and gear or its asset key,
 and a sample's from its state and order. Arrays keep the game's order.
 
+## Hurt volumes
+
+Every attack tests a unit's hurt volumes (#1539, Atlas 5.2.i1539): `sim-combat`'s measured head,
+torso and limb capsules of its body plan, posed from the zone's state (standing, the run's stride,
+a jump, a roll, a strike leaning in) and turned to its facing. A basic strike covers a body when its
+slash passes within its thickness of one of them; the strike's sector (reach, half width, band) is
+what a jumping strike slams. Production Studio draws them in its combat layer and compares the
+posed mesh with their bounds.
+
 ## Missing capabilities
 
 The export says so rather than inventing a shape:
 
-- **No per-bone hit or hurt volumes.** A unit is struck where a strike's slash passes within its
-  radius of the unit's axis-aligned body box; the box does not turn with the facing. The strike's
-  sector (reach, half width, band) is what a jumping strike slams.
 - **No posed joint or socket world transforms.** The export names the clips, times, weights and
   masks the presenter plays; joint poses are those clips evaluated on the bundle's skeleton, which
   the viewer does with its own skinning.
@@ -115,7 +121,7 @@ The export says so rather than inventing a shape:
 
 `cargo test -p mmorpg-presentation --example export-gameplay-geometry` exports twice and compares
 the bytes, then checks the samples against the rules they come from: the capsule against
-`capsule_dimensions`, the hurt box against `PLAYER_HALF_EXTENTS_UNITS`, the speeds against the run
+`capsule_dimensions`, the hurt volumes (ten capsules, the head, torso and two parts a limb), the speeds against the run
 speed and the snare, the strike's reach, band and contact against the family row and its slash
 against the trace, the prop against `settlement_props::placed`, and, with the bundle fetched, the
 clips the presenter plays and the strike clip's contact frame against the zone's contact.
