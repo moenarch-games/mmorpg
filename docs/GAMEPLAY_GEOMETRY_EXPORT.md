@@ -92,11 +92,36 @@ candidate against them, and they are not expected to coincide.
 | `subjects[0]` | the humanoid: `id`, `profiles`, class, sex, equipment by slot; `simulation` (movement capsule, hurt box, `perBoneHitboxes: false`, the weapon family's `strikeRules` per variant: contact and interval ticks, reach, half width, band, blade sweep, trace segments, clip names); `presentation` (figure, outfit preset, replaced armour sockets, loadout, its items and dressed sockets, the bundle's release, file hashes, the sockets and clips used); `samples` |
 | `subjects[0].samples[]` | `id` (`<state>-<n>`), `state`, `tick`, `seconds`; `simulation`: centre, exact centre, feet, facing, velocity, speed, weapon drawn, the capsule and hurt box at that tick, and the winding `strike` (apex at the feet, facing, reach, half width, band, ticks to contact, contact tick and the placed slash: segments and radius); `presentation`: root feet and rotation, height the model is scaled to, clips, layers, aim, loadout, bow shot, items carried away from their dressed socket; `camera` |
 | `subjects[1]` | the prop: `authoredProxy` parts and provenance, `simulation` triangle mesh with placement and bounds |
+| `catalogue` | what a figure can wear and hold, for Production Studio's compose and try-on (#1541): `rules`, `figures`, `looks`, `items` and its own `missing` ([below](#catalogue)) |
 | `missing` | each layer the game does not have or this export does not compute, and why |
 | `checks` | the validations that passed, the press and contact ticks |
 
 Identifiers are stable: a subject's `id` derives from its class, sex and gear or its asset key,
 and a sample's from its state and order. Arrays keep the game's order.
+
+## Catalogue
+
+The `catalogue` (#1541) lists, from the game's own tables and the fetched bundles both clients
+dress from (`examples/export-gameplay-geometry/catalogue.rs`):
+
+- `figures`: each body (`Figure::body`, `humanoid.body.male` and `.female`) with every socket of its
+  `humanoid-sockets` (joint, offset in the joint's frame, `accepts`, `attachFrame`), its
+  `heldItemScale` (`appearance::held_item_scale`, the body's `stature.ofMale`) and the rig's shared
+  clip libraries (`<body>.clips.*.glb`) with their digests;
+- `looks`: each class's starter outfit on each body (`garments::items::starter_outfit`, each mesh
+  fitted by the garment library): the body and every garment as an asset ID
+  (`humanoid-clothing.<mesh>.<variant>`, as asset-tooling's part candidates name them), the body
+  regions a garment hides, the accepted release files of each part, and the class loadout's dressed
+  items (`Loadout::attachments`);
+- `items`: every `humanoid-equipment` entry with its roles, frames (the `grip`) and files.
+
+Every file is listed with the URI its glTF names it by, its bundle path, SHA-256 and length, so a
+viewer draws it from verified bytes. The `rules` say how an item fits and rides a socket: it fits
+when one of its roles is among the socket's `accepts`, and it is drawn at the posed joint times the
+socket's offset times the held-item scale (not for headwear or hair) times the inverse of its attach
+frame, as both clients attach socket items. Loadout-specific placements (the crossbow bolt's groove,
+stow sockets while sheathed, the bow's draw) and the outfits' zone looks are listed under the
+catalogue's own `missing`.
 
 ## Missing capabilities
 
