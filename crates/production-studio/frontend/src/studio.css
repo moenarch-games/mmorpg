@@ -176,6 +176,19 @@ a { color: var(--lapis); }
 .overlays .layer-reason { display: block; margin-left: 1.6rem; line-height: 1.25; }
 .overlays .layer:not(.shown) label { opacity: 0.7; }
 .overlays .layer.invalid .layer-status, .overlays .layer.invalid .layer-reason { color: #a3262a; }
+
+/* Compose and try on (#1541): the look's parts beside the figure's sockets, each socket a compact row. */
+.wardrobe { margin-top: 0.8rem; }
+.wardrobe .controls { grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr); }
+.wardrobe .parts { list-style: none; margin: 0.3rem 0; padding: 0; }
+.wardrobe .parts li { margin: 0 0 0.3rem; line-height: 1.25; }
+.wardrobe .parts .layer-reason { display: block; margin-left: 1.6rem; }
+.wardrobe .parts li[data-part-status="failed"] .layer-reason { color: #a3262a; }
+.wardrobe .sockets { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.1rem 0.8rem; align-content: start; }
+.wardrobe .sockets > legend, .wardrobe .sockets > p, .wardrobe .sockets > details { grid-column: 1 / -1; }
+.wardrobe .socket label { margin: 0.1rem 0; }
+.wardrobe .socket .small { display: block; line-height: 1.2; }
+@media (max-width: 760px) { .wardrobe .controls { grid-template-columns: 1fr; } }
 .swatch { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 2px; border: 1px solid rgb(0 0 0 / 0.35); }
 .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 0 1.2rem; }
 .readouts > section:last-child { grid-column: 1 / -1; }

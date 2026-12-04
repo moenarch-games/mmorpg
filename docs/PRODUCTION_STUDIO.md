@@ -143,6 +143,8 @@ fields are refused.
 | `POST /api/projects/{p}/tasks/{t}/integrations` | producer | `{revision, reference}` → 204 |
 | `GET /api/projects/{p}/audit?after=N` | member | `{events: [{seq, at, actor, role, action, task, revision, detail}]}` |
 | `GET /api/projects/{p}/feedback?asset=` | member | `{feedback: [{task, asset, state, revision, decision, comments}]}`: what producers act on (below) |
+| `PUT /api/projects/{p}/references/{name}` | producer | `{sha256, bytes, media_type, note}` → 204: points a project reference at uploaded bytes (#1541); audited as `reference_set` |
+| `GET /api/projects/{p}/references` | member | `{references: [{name, sha256, bytes, media_type, note, by, at}]}` |
 
 Errors answer `{ "error": kind, "message": text }`: 401 `unauthorized`, 403 `forbidden` (wrong
 role), 404 `not_found`, 409 `stale` or `conflict`, 422 `invalid`, `missing_artifact` (a
@@ -219,6 +221,25 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   is a composite the export does not name (the dressed Ranger against
   `humanoid.player.ranger.male.standard`); *Common frame* says which subject is bound and how, or
   why none is.
+- **Compose and try on** (#1541). A figure part (the body or a garment, each its own candidate with
+  its own levels on the shared rig) is shown alone or with the other parts of a look the game's
+  catalogue lists that include it, such as the Ranger's starter outfit: the male body and its 7
+  garments. Each part is shown or hidden on its own, in both panes, at every level and pose; a shown
+  garment hides the body regions it covers, as the clients do. Another part that is a candidate draws
+  its task's latest revision (the source pane its lowest level, the candidate pane the level it shows
+  or its nearest below); any other part draws its accepted release, labelled so (a release is the
+  library scene, untinted: the clients apply an outfit's zone looks when they merge). For every socket
+  of the figure the reviewer may put on any catalogue item with a role the socket accepts (weapons,
+  shields, quivers, bows, headwear, tools, loads); it rides the socket's joint by the game's offset
+  and the item's grip, scaled by the body's held-item scale, so it follows clips, scrubbing and level
+  switches in both panes. *Dress the class loadout* puts on the look's dressed items. Sockets
+  offering nothing, items whose files are not in the studio and parts that cannot be drawn are listed
+  with the reason. The catalogue is the revision's geometry export's `catalogue` when it has one,
+  else the export the project publishes as its `gameplay-geometry` reference
+  (`scripts/publish-studio-catalogue.py`), which is context only and never enters a review identity.
+  A clip library a part names by digest but its revision did not submit (asset-tooling's automatic
+  part candidates) plays from the catalogue's file of the same digest. All of it is viewer state: it
+  never changes the candidate, its review identity or a decision.
 - **Two panes, one view.** The left pane is the source level (LOD0) of the revision, or the
   previous revision at the same level; the right pane is the candidate. Both are drawn through
   one camera (the game's orbit rig from the export — behind the facing, shoulder offset, resting
@@ -286,7 +307,11 @@ toggles, the mismatched barrel and an anchored comment, with screenshots in `--o
 token that may read the project (#1536): the subject is bound, the timeline offers game states and
 clips beyond the bind pose, both panes keep one clock through play, speed, steps, scrub and forced
 levels, and every layer is drawn in both panes and toggles alone or is disabled with its reason;
-screenshots of non-bind poses in `--out`.
+screenshots of non-bind poses in `--out`. `--no-subject` skips those for a review without an export subject (a
+figure part); `--look class.ranger.male` composes the part with the look and checks every part drawn in
+both panes at every level and hidden and shown alone; `--try hand_r.weapon=equipment.sword.arming`
+(repeatable) checks the item rides its socket in both panes at every level and moves with a clip
+(#1541). `bun test` covers the compose and try-on rules (`viewer/compose.test.ts`).
 
 ## Hosted on moenarch.com
 
@@ -334,6 +359,12 @@ producers = [{ name = "coordinator", token_sha256 = "…" }, { name = "asset-too
   do not meet arrive as failed technical checks, which block approval. These candidates carry no
   geometry export (`game_revision` is `unbound: no game geometry export`), so the game layers
   show as absent. asset-tooling's `docs/production-studio-submission.md` describes the flow.
+- **The game's catalogue** for compose and try-on (#1541) is published by a producer: export it
+  from the deployed revision with the fetched bundles and run `scripts/publish-studio-catalogue.py`
+  (`--url https://moenarch.com/production-studio --export …/gameplay-geometry.json --token-file …`).
+  It uploads the files the catalogue names (released parts, items and the bodies' clip libraries,
+  about 85 MB for every look; `--looks` narrows the parts) and points the `gameplay-geometry`
+  reference at the export. Publish again when the game's looks, sockets or items change.
 - **Security**: every data route needs a credential; only the inbox's files and `GET /api` (which
   names the sign-in page) answer without one. Cookie-authenticated writes must carry the
   `Origin` of the account service (`https://moenarch.com`), or they answer 403 `cross_origin`.

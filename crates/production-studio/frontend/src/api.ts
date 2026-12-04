@@ -53,6 +53,8 @@ export type Anchor = {
   layer?: string;
 };
 export type Comment = { id: number; revision: number; author: string; role: Role; body: string; anchor: Anchor; at: number };
+/** A project reference (#1541): a name a producer points at stored bytes, read beside every task and never reviewed. */
+export type Reference = { name: string; sha256: string; bytes: number; media_type?: string; note?: string; by: string; at: number };
 export type Integration = { revision: number; reference: string; by: string; at: number };
 export type Task = {
   id: number;
@@ -160,4 +162,5 @@ export const api = {
   comment: (token: string, p: string, task: number, revision: number, body: string, anchor: Anchor) =>
     json<{ id: number }>(token, "POST", `${project(p)}/tasks/${task}/comments`, { revision, body, anchor }),
   blob: async (token: string, p: string, sha256: string) => (await call(token, "GET", `${project(p)}/blobs/${sha256}`)).blob(),
+  references: (token: string, p: string) => json<{ references: Reference[] }>(token, "GET", `${project(p)}/references`).then((r) => r.references),
 };

@@ -17,6 +17,9 @@
 //! layer the game does not have is listed under `missing` instead. With `--out` it writes
 //! `gameplay-geometry.json` and `gameplay-geometry.json.sha256` (the bytes' SHA-256, the export
 //! hash a review binds); `--check` exports twice and fails unless the bytes are identical.
+#[path = "export-gameplay-geometry/catalogue.rs"]
+mod catalogue;
+
 use std::collections::BTreeSet;
 
 use std::f64::consts::TAU;
@@ -969,6 +972,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
                 },
             },
         ],
+        "catalogue": catalogue::catalogue(&options.bundles),
         "missing": missing,
         "checks": {
             "passed": [

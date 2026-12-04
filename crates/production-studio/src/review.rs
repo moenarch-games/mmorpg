@@ -222,9 +222,56 @@ impl std::fmt::Display for Refusal {
 pub struct ProjectLog {
     pub tasks: BTreeMap<u64, Task>,
     pub audit: Vec<AuditEvent>,
+    /// Named pointers to stored bytes that the project's viewers read beside every task (#1541),
+    /// such as a game's catalogue export: never part of a review identity or decision.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub references: BTreeMap<String, Reference>,
     /// Review identity → (task, revision), rebuilt from the tasks on load.
     #[serde(skip)]
     identities: BTreeMap<Sha256, (u64, u32)>,
+}
+
+/// A project reference (#1541): a name a producer points at stored bytes, which every member reads
+/// beside the tasks. The service never interprets the bytes; a viewer may draw them as context
+/// (a game's item catalogue), but they never enter a review identity, a check or a decision.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Reference {
+    pub name: String,
+    pub sha256: Sha256,
+    pub bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_type: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    pub by: String,
+    pub at: u64,
+}
+
+/// A producer's request to point a reference at stored bytes.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReference {
+    pub sha256: Sha256,
+    pub bytes: u64,
+    #[serde(default)]
+    pub media_type: Option<String>,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// A reference name: 1–100 characters of `a-z 0-9 . _ -`.
+pub fn check_reference_name(name: &str) -> Result<(), Refusal> {
+    if name.is_empty()
+        || name.len() > 100
+        || !name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
+        })
+    {
+        return Err(Refusal::Invalid(
+            "a reference name must be 1–100 of a-z 0-9 . _ -".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// What a submission produced, or found already submitted.
@@ -302,6 +349,52 @@ impl ProjectLog {
             Some(target),
             refusal.to_string(),
         );
+    }
+
+    /// Points reference `name` at stored bytes the caller verified; `false` when it already did.
+    pub(crate) fn set_reference(
+        &mut self,
+        actor: &Actor,
+        at: u64,
+        name: &str,
+        request: SetReference,
+    ) -> Result<bool, Refusal> {
+        require(actor, Role::Producer, "only producers set references")?;
+        check_reference_name(name)?;
+        if request.note.len() > 400 {
+            return Err(Refusal::Invalid("note must be at most 400 bytes".into()));
+        }
+        if request
+            .media_type
+            .as_ref()
+            .is_some_and(|media| media.is_empty() || media.len() > 100)
+        {
+            return Err(Refusal::Invalid("media_type must be 1–100 bytes".into()));
+        }
+        let unchanged = self.references.get(name).is_some_and(|current| {
+            current.sha256 == request.sha256
+                && current.bytes == request.bytes
+                && current.media_type == request.media_type
+                && current.note == request.note
+        });
+        if unchanged {
+            return Ok(false);
+        }
+        let detail = format!("{name} → {}", request.sha256);
+        self.references.insert(
+            name.to_owned(),
+            Reference {
+                name: name.to_owned(),
+                sha256: request.sha256,
+                bytes: request.bytes,
+                media_type: request.media_type,
+                note: request.note,
+                by: actor.id.clone(),
+                at,
+            },
+        );
+        self.record(actor, at, "reference_set", None, detail);
+        Ok(true)
     }
 
     #[must_use]

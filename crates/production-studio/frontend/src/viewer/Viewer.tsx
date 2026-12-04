@@ -5,24 +5,23 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { api, type Anchor, type ArtifactRef, type Revision } from "../api";
+import { type Anchor, type Revision } from "../api";
+import { type CatalogueSource } from "./compose";
+import { loadCatalogue, loadRevision, Unsupported, verified, type Integrity } from "./load";
 import {
-  anchorFor, candidateFrame, clipLibraries, defaultOverlays, FRAME_SECONDS, gameFrameSteps, gameSequence, LAYERS, layerStates, lodDistances, matchSubject, namedSubject,
+  anchorFor, candidateFrame, defaultOverlays, FRAME_SECONDS, gameFrameSteps, gameSequence, LAYERS, layerStates, lodDistances, matchSubject, namedSubject,
   parseGeometryExport, scrub, sequenceDuration, step, timeline, toggle, validateCounts,
   type CameraView, type CandidateManifest, type Finding, type FrameStep, type GeometryExport, type LayerState, type Subject, type Validation,
   type View, type ViewRequest,
 } from "./review";
 import { ReviewScene, type SceneSnapshot } from "./scene";
 import { textureNote } from "./textures";
+import Wardrobe from "./Wardrobe";
 
 declare global {
   interface Window { __productionReview?: { snapshot: () => SceneSnapshot; findings: () => Finding[]; layers: () => LayerState[]; ready: boolean } }
 }
 
-/** A revision the 3D review has nothing to draw for: said plainly, not raised as an error. */
-class Unsupported extends Error {}
-
-type Integrity = { name: string; expected: string; actual: string | null; ok: boolean; note: string };
 type Loaded = {
   candidate: CandidateManifest;
   previous: CandidateManifest | null;
@@ -36,70 +35,18 @@ type Loaded = {
   previousLevels: { level: number; bytes: ArrayBuffer }[];
   /** The verified clip libraries a clip-less candidate names (#1436); both panes play them. */
   clips: ArrayBuffer[];
+  /** The game's catalogue for compose and try-on (#1541), or why there is none. */
+  catalogue: CatalogueSource;
 };
-
-async function sha256(bytes: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Fetches a referenced file and checks its bytes against the manifest's digest. */
-async function verified(token: string, project: string, ref: ArtifactRef, integrity: Integrity[], also?: { sha256: string; byteLength: number }) {
-  const bytes = await (await api.blob(token, project, ref.sha256)).arrayBuffer();
-  const actual = await sha256(bytes);
-  const problems = [];
-  if (actual !== ref.sha256) { problems.push("bytes do not hash to the studio manifest's digest"); }
-  if (bytes.byteLength !== ref.bytes) { problems.push(`${bytes.byteLength} bytes, ${ref.bytes} declared`); }
-  if (also && also.sha256 !== actual) { problems.push("the candidate manifest names other bytes"); }
-  if (also && also.byteLength !== bytes.byteLength) { problems.push("the candidate manifest declares another length"); }
-  integrity.push({ name: ref.name, expected: ref.sha256, actual, ok: problems.length === 0, note: problems.join("; ") || (also ? "matches the studio and candidate manifests" : "matches the studio manifest") });
-  return { bytes, ok: problems.length === 0 };
-}
-
-async function loadRevision(token: string, project: string, revision: Revision, integrity: Integrity[]) {
-  const manifest = revision.manifest;
-  const { bytes, ok } = await verified(token, project, manifest.candidate, integrity);
-  if (!ok) { throw new Error(`candidate manifest ${manifest.candidate.name} failed verification`); }
-  let candidate: CandidateManifest;
-  try { candidate = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error("the candidate manifest is not JSON"); }
-  if (candidate.kind !== "asset-tooling.production-candidate" || !Array.isArray(candidate.lods)) {
-    throw new Unsupported("The candidate manifest is not asset-tooling's production-candidate-v1, so there is nothing to draw in 3D. Compare the artifacts by hash above.");
-  }
-  const levels: { level: number; bytes: ArrayBuffer }[] = [];
-  for (const lod of candidate.lods) {
-    const ref = manifest.artifacts.find((artifact) => artifact.name === lod.path);
-    const declared = candidate.artifacts.find((artifact) => artifact.path === lod.path);
-    if (!ref) {
-      integrity.push({ name: lod.path, expected: declared?.sha256 ?? "—", actual: null, ok: false, note: "the candidate names this level; the revision did not submit it" });
-      continue;
-    }
-    const level = await verified(token, project, ref, integrity, declared);
-    if (level.ok) { levels.push({ level: lod.level, bytes: level.bytes }); }
-  }
-  // A figure without clips of its own (asset-tooling#896's Ranger) names the clip libraries it was built for among its
-  // sources; the revision submits them by the same digest, and every level plays them by joint name (#1436). The
-  // review configuration may add the game's own (`clip_libraries`, artifact names), such as the clip a game sample plays.
-  const clips: ArrayBuffer[] = [];
-  for (const library of clipLibraries(candidate, manifest.artifacts, manifest.review_config)) {
-    const ref = manifest.artifacts.find((artifact) => artifact.sha256 === library.sha256);
-    if (!ref) {
-      integrity.push({ name: `clip library ${library.source.slice(0, 40)}`, expected: library.source, actual: null, ok: false, note: "a clip library the candidate names; the revision did not submit it, so its clips are not played" });
-      continue;
-    }
-    const verifiedLibrary = await verified(token, project, ref, integrity);
-    if (verifiedLibrary.ok) { clips.push(verifiedLibrary.bytes); }
-  }
-  return { candidate, levels, clips };
-}
 
 async function loadAll(token: string, project: string, revision: Revision, previous: Revision | null): Promise<Loaded> {
   const integrity: Integrity[] = [];
-  const { candidate, levels, clips } = await loadRevision(token, project, revision, integrity);
+  const exportIntegrity: Integrity[] = [];
   let exported: GeometryExport | null = null;
   let exportProblem: string | null = "this revision names no game geometry export";
   const ref = revision.manifest.geometry_export;
   if (ref) {
-    const { bytes, ok } = await verified(token, project, ref, integrity);
+    const { bytes, ok } = await verified(token, project, ref, exportIntegrity);
     if (ok) {
       const parsed = parseGeometryExport(new TextDecoder().decode(bytes));
       exported = parsed.export;
@@ -108,16 +55,20 @@ async function loadAll(token: string, project: string, revision: Revision, previ
       exportProblem = "the geometry export failed verification";
     }
   }
+  // The game's catalogue (#1541): compose and try-on, and the shared clips a part names but did not submit.
+  const catalogue = await loadCatalogue(token, project, exported);
+  const { candidate, levels, clips } = await loadRevision(token, project, revision, integrity, catalogue.catalogue);
+  integrity.push(...exportIntegrity);
   let previousCandidate: CandidateManifest | null = null;
   let previousLevels: { level: number; bytes: ArrayBuffer }[] = [];
   if (previous) {
     try {
-      const earlier = await loadRevision(token, project, previous, []);
+      const earlier = await loadRevision(token, project, previous, [], catalogue.catalogue);
       previousCandidate = earlier.candidate;
       previousLevels = earlier.levels;
     } catch { /* an earlier revision the review cannot draw: compare with the source level only */ }
   }
-  return { candidate, previous: previousCandidate, exported, exportProblem, subject: matchSubject(candidate, exported, namedSubject(revision.manifest.review_config)), namedSubject: namedSubject(revision.manifest.review_config), integrity, levels, previousLevels, clips };
+  return { candidate, previous: previousCandidate, exported, exportProblem, subject: matchSubject(candidate, exported, namedSubject(revision.manifest.review_config)), namedSubject: namedSubject(revision.manifest.review_config), integrity, levels, previousLevels, clips, catalogue };
 }
 
 /** Each overlay's state for this revision: drawn, or absent, inapplicable or invalid with its reason (#1536). */
@@ -130,6 +81,12 @@ function layersOf(review: ReviewScene, loaded: Loaded): LayerState[] {
     namedSubject: loaded.namedSubject,
     counts: review.layerCounts(),
   });
+}
+
+/** A pane label's note of the look's other parts it draws (#1541). */
+function composed(pane: SceneSnapshot["panes"][number] | undefined): string {
+  const drawn = pane?.parts.filter((part) => part.drawn).length ?? 0;
+  return drawn ? ` + ${drawn} part${drawn === 1 ? "" : "s"}${pane?.candidateDrawn === false ? " (candidate hidden)" : ""}` : "";
 }
 
 const LAYER_STATUS: Record<LayerState["status"], string> = { shown: "", absent: "absent", "not-applicable": "not applicable", invalid: "invalid" };
@@ -166,6 +123,8 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
   const [light, setLight] = useState({ azimuth: 215, elevation: 50, intensity: 1 });
   const [findings, setFindings] = useState<Finding[]>([]);
   const [snapshot, setSnapshot] = useState<SceneSnapshot | null>(null);
+  // The scene once both panes are loaded, for compose and try-on (#1541).
+  const [ready, setReady] = useState<ReviewScene | null>(null);
   // The bytes under review, not the periodically refreshed task, decide when to load again.
   const key = useMemo(() => JSON.stringify([revision.identity, previous?.identity ?? null]), [revision.identity, previous?.identity]);
 
@@ -213,6 +172,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
       setView(review.view);
       setSnapshot(review.snapshot());
       window.__productionReview = { snapshot: () => review.snapshot(), findings: () => review.compare(), layers: () => layersOf(review, loaded), ready: true };
+      setReady(review);
     })();
     const unsubscribe = review.subscribe(() => { setView(review.view); setSnapshot(review.snapshot()); });
     return () => {
@@ -220,6 +180,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
       unsubscribe();
       review.dispose();
       scene.current = null;
+      setReady(null);
       if (window.__productionReview) { window.__productionReview.ready = false; }
     };
   }, [loaded, reference]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -293,8 +254,8 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
       {snapshot && textureNote(snapshot.textures) && <p className="problem texture-note" role="status">{textureNote(snapshot.textures)}</p>}
       <div className="stage">
         <canvas ref={canvas} aria-label={`3D comparison: ${panes[0]?.label ?? "reference"} on the left, ${panes[1]?.label ?? "candidate"} on the right`} data-testid="review-canvas" />
-        <span className="pane-label left">{panes[0]?.label} · LOD{panes[0]?.lod}</span>
-        <span className="pane-label right">{panes[1]?.label} · LOD{panes[1]?.lod} {view.forcedLod === null ? "(automatic)" : "(forced)"}</span>
+        <span className="pane-label left">{panes[0]?.label} · LOD{panes[0]?.lod}{composed(panes[0])}</span>
+        <span className="pane-label right">{panes[1]?.label} · LOD{panes[1]?.lod} {view.forcedLod === null ? "(automatic)" : "(forced)"}{composed(panes[1])}</span>
         <span className="pane-time">{t.clip ?? (t.mode === "game" ? `game: ${t.state}` : "bind pose")} · {time.toFixed(3)} s · frame {frameNumber}{tick !== null ? ` · tick ${tick}${tick === contactTick ? " (contact)" : ""}` : ""} · {snapshot?.camera.distance.toFixed(1)} m</span>
       </div>
 
@@ -402,6 +363,8 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
           })}
         </fieldset>
       </div>
+
+      <Wardrobe token={token} project={project} asset={candidate.logicalAssetId} source={loaded.catalogue} review={ready} referenceLabel={panes[0]?.label ?? "the reference pane"} />
 
       <p>
         <button type="button" className="primary" onClick={() => onAnchor(anchorFor(view))}>Comment on this view</button>{" "}

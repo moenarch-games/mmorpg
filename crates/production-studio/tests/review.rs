@@ -815,3 +815,78 @@ async fn the_inbox_is_served_beside_the_api() {
         "not_found"
     );
 }
+
+#[tokio::test]
+async fn producers_point_references_that_every_member_reads_and_that_survive_a_restart() {
+    let mut h = Harness::new();
+    let catalogue = b"{\"format\":\"catalogue\"}";
+    let body = json!({ "sha256": Sha256::of(catalogue), "bytes": catalogue.len(), "media_type": "application/json", "note": "mmorpg@abc" });
+    async fn put(h: &Harness, token: &str, body: &Value) -> (StatusCode, Value) {
+        let uri = "/api/projects/mmorpg/references/gameplay-geometry";
+        h.call(Method::PUT, uri, token, Body::from(body.to_string()))
+            .await
+    }
+
+    // Bytes must be uploaded first, of the declared length, and only producers point.
+    let (status, error) = put(&h, MMORPG_PRODUCER, &body).await;
+    assert_eq!(
+        (status, error["error"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("missing_artifact"))
+    );
+    assert!(
+        h.upload("mmorpg", MMORPG_PRODUCER, catalogue)
+            .await
+            .is_success()
+    );
+    let mut short = body.clone();
+    short["bytes"] = json!(3);
+    assert_eq!(
+        put(&h, MMORPG_PRODUCER, &short).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(put(&h, &h.alice(), &body).await.0, StatusCode::FORBIDDEN);
+    let (status, _) = h
+        .call(
+            Method::PUT,
+            "/api/projects/mmorpg/references/Bad%20Name",
+            MMORPG_PRODUCER,
+            Body::from(body.to_string()),
+        )
+        .await;
+    assert_ne!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        put(&h, MMORPG_PRODUCER, &body).await.0,
+        StatusCode::NO_CONTENT
+    );
+    // Pointing again at the same bytes records nothing.
+    assert_eq!(
+        put(&h, MMORPG_PRODUCER, &body).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, audit) = h.get("/api/projects/mmorpg/audit", &h.alice()).await;
+    let set: Vec<_> = audit["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["action"] == "reference_set")
+        .collect();
+    assert_eq!(set.len(), 1);
+    assert!(set[0]["task"].is_null());
+
+    // Every member reads it; another project's members do not.
+    h.restart();
+    let (status, listed) = h.get("/api/projects/mmorpg/references", &h.alice()).await;
+    assert_eq!(status, StatusCode::OK);
+    let reference = &listed["references"][0];
+    assert_eq!(reference["name"], "gameplay-geometry");
+    assert_eq!(reference["sha256"], json!(Sha256::of(catalogue)));
+    assert_eq!(reference["note"], "mmorpg@abc");
+    assert_eq!(reference["by"], "producer:asset-tooling");
+    let (status, _) = h
+        .get(
+            "/api/projects/mmorpg/references",
+            &h.issuer.token("bob", 10),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

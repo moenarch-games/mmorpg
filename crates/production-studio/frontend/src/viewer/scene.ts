@@ -18,6 +18,7 @@ import {
   type Box, type CameraView, type CandidateManifest, type Finding, type GeometryExport, type LayerCounts, type LayerId, type Measured, type Overlays,
   type Proxy, type Sample, type Shape, type Subject, type TimelineState, type View,
 } from "./review";
+import { partLevel } from "./compose";
 
 const COLOUR = Object.fromEntries(LAYERS.map((layer) => [layer.id, new THREE.Color(layer.colour)])) as Record<LayerId, THREE.Color>;
 
@@ -39,6 +40,14 @@ type Level = {
 /** `clips`: verified clip-library GLBs whose clips every level plays by joint name, unless it has its own of that name. */
 type PaneInput = { candidate: CandidateManifest; levels: { level: number; bytes: ArrayBuffer }[]; label: string; clips?: ArrayBuffer[] };
 
+/** Another part of a look drawn beside the candidate on the shared rig (#1541): its levels play the pane's clip. */
+type PartLevel = { level: number; root: THREE.Object3D; mixer: THREE.AnimationMixer; clips: Map<string, THREE.AnimationClip>; meshes: THREE.Mesh[]; rest: Level["rest"] };
+type PartModel = { asset: string; label: string; levels: PartLevel[]; shown: number | null };
+/** A part's levels to draw: a candidate's GLBs, or a released glTF whose URIs point at verified bytes. */
+export type PartInput = { asset: string; label: string; levels: { level: number; source: ArrayBuffer | string }[] };
+/** An item tried on a socket (#1541): the joint it rides, its transform in the joint's frame (column-major) and its model. */
+export type TryOn = { socket: string; item: string; joint: string; matrix: number[]; model: THREE.Object3D };
+
 class Pane {
   readonly scene = new THREE.Scene();
   readonly model = new THREE.Group();
@@ -51,6 +60,9 @@ class Pane {
   clipTime = 0;
   label = "";
   candidate: CandidateManifest | null = null;
+  /** The clips of the verified clip libraries, which the look's other parts play too. */
+  libraries: THREE.AnimationClip[] = [];
+  parts: PartModel[] = [];
 
   constructor() {
     this.scene.background = new THREE.Color(0x1c2621);
@@ -63,6 +75,11 @@ class Pane {
   show(level: number) {
     this.shown = level;
     for (const entry of this.levels) { entry.root.visible = entry.level === level; }
+    // Each other part draws the same level, or its nearest below (a release has only its one).
+    for (const part of this.parts) {
+      part.shown = partLevel(part.levels.map((each) => each.level), level);
+      for (const entry of part.levels) { entry.root.visible = entry.level === part.shown; }
+    }
   }
 
   current(): Level | null {
@@ -73,7 +90,7 @@ class Pane {
   pose(clip: string | null, time: number) {
     this.clip = clip;
     this.clipTime = time;
-    for (const entry of this.levels) {
+    for (const entry of [...this.levels, ...this.parts.flatMap((part) => part.levels)]) {
       entry.mixer.stopAllAction();
       // A clip moves only the nodes it animates; every other node keeps the file's rest pose.
       toRest(entry);
@@ -96,7 +113,7 @@ class Pane {
   }
 }
 
-function toRest(level: Level) {
+function toRest(level: Pick<Level, "rest" | "root">) {
   for (const rest of level.rest) {
     rest.node.position.copy(rest.position);
     rest.node.quaternion.copy(rest.quaternion);
@@ -179,7 +196,14 @@ function cancelScale(object: THREE.Object3D, parent: THREE.Object3D, wrapper: TH
 
 export type SceneSnapshot = {
   camera: { position: number[]; target: number[]; fov: number; distance: number; kind: string };
-  panes: { label: string; lod: number; clip: string | null; time: number | null; actionTime: number | null; visible: Record<string, boolean>; levels: number[] }[];
+  panes: { label: string; lod: number; clip: string | null; time: number | null; actionTime: number | null; visible: Record<string, boolean>; levels: number[] ;
+    /** The look's other parts in this pane (#1541): the level drawn and whether any of its meshes is. */
+    parts: { asset: string; label: string; level: number | null; drawn: boolean }[];
+    /** The candidate's own meshes drawn (its part may be hidden while composed). */
+    candidateDrawn: boolean;
+  }[];
+  /** Items tried on: socket, item, joint and how many shown levels across both panes carry it. */
+  tryOn: { socket: string; item: string; joint: string; shown: number; worldPosition: number[] | null }[];
   timeline: TimelineState;
   overlays: Overlays;
   sample: string | null;
@@ -203,6 +227,11 @@ export class ReviewScene {
   centreY = 0.9;
   sample: Sample | null = null;
   light = { azimuth: 215, elevation: 50, intensity: 1 };
+  /** Compose and try-on state (#1541), the same in both panes: viewer state only. */
+  primaryAsset = "";
+  partsShown: Record<string, boolean> = {};
+  hiddenRegions = new Set<string>();
+  private tryOns = new Map<string, { item: string; joint: string; objects: THREE.Object3D[] }>();
   private frame = 0;
   private last = 0;
   private listeners = new Set<() => void>();
@@ -249,7 +278,10 @@ export class ReviewScene {
     cancelAnimationFrame(this.frame);
     this.controls.dispose();
     this.ktx2.dispose();
-    for (const pane of this.panes) { for (const level of pane.levels) { disposeTree(level.root); } disposeTree(pane.game); }
+    for (const pane of this.panes) {
+      for (const level of [...pane.levels, ...pane.parts.flatMap((part) => part.levels)]) { disposeTree(level.root); }
+      disposeTree(pane.game);
+    }
     this.renderer.dispose();
   }
 
@@ -260,12 +292,14 @@ export class ReviewScene {
     pane.levels = [];
     pane.label = input.label;
     pane.candidate = input.candidate;
+    this.primaryAsset = input.candidate.logicalAssetId;
     const frame = candidateFrame(input.candidate);
     pane.model.scale.setScalar(frame.metresPerUnit);
     pane.model.rotation.set(frame.zUp ? -Math.PI / 2 : 0, 0, 0);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(this.ktx2);
     const libraries: THREE.AnimationClip[] = [];
     for (const bytes of input.clips ?? []) { libraries.push(...(await loader.parseAsync(bytes, "")).animations); }
+    pane.libraries = libraries;
     for (const { level, bytes } of input.levels) {
       const gltf = await loader.parseAsync(bytes, "");
       const root = gltf.scene;
@@ -596,9 +630,14 @@ export class ReviewScene {
     const o = this.view.overlays;
     for (const level of pane.levels) {
       const visible = level.level === pane.shown;
-      for (const mesh of level.meshes) { mesh.visible = o.mesh; }
+      for (const mesh of level.meshes) { mesh.visible = o.mesh && this.partShown(this.primaryAsset) && !this.regionHidden(mesh, level.root); }
       for (const id of ["wireframe", "rig", "sockets", "candidate-collision", "game-sockets"] as const) {
         for (const object of level.layers[id]) { object.visible = visible && o[id]; }
+      }
+    }
+    for (const part of pane.parts) {
+      for (const level of part.levels) {
+        for (const mesh of level.meshes) { mesh.visible = o.mesh && this.partShown(part.asset) && !this.regionHidden(mesh, level.root); }
       }
     }
     for (const child of pane.game.children) { child.visible = o[child.name as LayerId] ?? true; }
@@ -730,6 +769,111 @@ export class ReviewScene {
     return findings;
   }
 
+  // -------------------------------------------------------------------------------------------
+  // Compose and try on (#1541): other parts of a look on the shared rig, items on sockets
+
+  private partShown(asset: string): boolean { return this.partsShown[asset] !== false; }
+
+  /** Whether a shown garment hides the body region `mesh` draws (a node of it or above it named so). */
+  private regionHidden(mesh: THREE.Object3D, root: THREE.Object3D): boolean {
+    if (this.hiddenRegions.size === 0) { return false; }
+    for (let node: THREE.Object3D | null = mesh; node && node !== root.parent; node = node.parent) {
+      if (this.hiddenRegions.has(gltfName(node))) { return true; }
+    }
+    return false;
+  }
+
+  /** Parses a GLB, or a released glTF whose URIs already point at verified bytes, with the review's decoders. */
+  async parseModel(source: ArrayBuffer | string): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(this.ktx2);
+    const gltf = await loader.parseAsync(source, "");
+    return { scene: gltf.scene, animations: gltf.animations };
+  }
+
+  /** Adds another part of the look to a pane, in the candidate's frame and scale, playing the pane's clip. */
+  async addPart(index: number, input: PartInput): Promise<void> {
+    const pane = this.panes[index];
+    const part: PartModel = { asset: input.asset, label: input.label, levels: [], shown: null };
+    for (const { level, source } of input.levels) {
+      const { scene: root, animations } = await this.parseModel(source);
+      root.name = `part:${input.asset}:lod${level}`;
+      const meshes: THREE.Mesh[] = [];
+      root.traverse((object) => { if ((object as THREE.Mesh).isMesh) { meshes.push(object as THREE.Mesh); (object as THREE.Mesh).frustumCulled = false; } });
+      pane.model.add(root);
+      part.levels.push({
+        level,
+        root,
+        mixer: new THREE.AnimationMixer(root),
+        clips: new Map([...pane.libraries, ...animations].map((clip) => [clip.name, clip])),
+        meshes,
+        rest: captureRest(root),
+      });
+    }
+    part.levels.sort((a, b) => a.level - b.level);
+    // The part last parsed wins: one drawn per asset however the loads raced.
+    this.removePart(index, input.asset);
+    pane.parts.push(part);
+    pane.model.updateMatrixWorld(true);
+    pane.show(pane.shown);
+    pane.pose(pane.clip, pane.clipTime);
+    this.applyOverlays(pane);
+    this.notify();
+  }
+
+  removePart(index: number, asset: string) {
+    const pane = this.panes[index];
+    for (const part of pane.parts.filter((each) => each.asset === asset)) {
+      for (const level of part.levels) { pane.model.remove(level.root); disposeTree(level.root); }
+    }
+    pane.parts = pane.parts.filter((each) => each.asset !== asset);
+  }
+
+  /** Which parts are drawn and which body regions the drawn garments hide, in both panes. */
+  setParts(shown: Record<string, boolean>, hidden: Set<string>) {
+    this.partsShown = { ...shown };
+    this.hiddenRegions = hidden;
+    for (const pane of this.panes) { this.applyOverlays(pane); }
+    this.notify();
+  }
+
+  /**
+   * Puts `tryOn`'s item on its socket of every level of the candidate in both panes, or takes the socket's item off
+   * (`null`), so it follows each level's pose; returns how many levels lacked the joint.
+   */
+  setTryOn(socket: string, tryOn: TryOn | null): number {
+    for (const object of this.tryOns.get(socket)?.objects ?? []) { object.parent?.remove(object); disposeTree(object); }
+    this.tryOns.delete(socket);
+    if (!tryOn) { this.notify(); return 0; }
+    const objects: THREE.Object3D[] = [];
+    let lacking = 0;
+    const matrix = new THREE.Matrix4().fromArray(tryOn.matrix);
+    for (const pane of this.panes) {
+      for (const level of pane.levels) {
+        const joint = byName(level.root, tryOn.joint);
+        if (!joint) { lacking++; continue; }
+        const holder = new THREE.Group();
+        holder.name = `try-on:${socket}:${tryOn.item}`;
+        matrix.decompose(holder.position, holder.quaternion, holder.scale);
+        const model = tryOn.model.clone(true);
+        model.traverse((object) => { if ((object as THREE.Mesh).isMesh) { (object as THREE.Mesh).frustumCulled = false; } });
+        holder.add(model);
+        joint.add(holder);
+        objects.push(holder);
+      }
+      pane.scene.updateMatrixWorld(true);
+    }
+    this.tryOns.set(socket, { item: tryOn.item, joint: tryOn.joint, objects });
+    this.notify();
+    return lacking;
+  }
+
+  /** Every joint name of the candidate's levels: what its sockets can attach to. */
+  jointNames(): Set<string> {
+    const names = new Set<string>();
+    for (const level of this.panes[1].levels) { level.root.traverse((object) => names.add(gltfName(object))); }
+    return names;
+  }
+
   measured(index: number): Measured[] { return this.panes[index].levels.map((level) => level.measured); }
 
   /** What each layer of the candidate pane has to draw (its drawn level and the game groups), for the layer states. */
@@ -774,7 +918,12 @@ export class ReviewScene {
           }
         }
         for (const child of pane.game.children) { visible[child.name] = child.visible && child.children.length > 0; }
-        return { label: pane.label, lod: pane.shown, clip: pane.clip, time: pane.clip ? r4(pane.clipTime) : null, actionTime: nullableR4(pane.actionTime()), visible, levels: pane.levels.map((l) => l.level) };
+        const parts = pane.parts.map((part) => {
+          const entry = part.levels.find((each) => each.level === part.shown);
+          return { asset: part.asset, label: part.label, level: part.shown, drawn: !!entry?.root.visible && entry.meshes.some((mesh) => mesh.visible) };
+        });
+        const candidateDrawn = !!level?.root.visible && level.meshes.some((mesh) => mesh.visible);
+        return { label: pane.label, lod: pane.shown, clip: pane.clip, time: pane.clip ? r4(pane.clipTime) : null, actionTime: nullableR4(pane.actionTime()), visible, levels: pane.levels.map((l) => l.level), parts, candidateDrawn };
       }),
       timeline: this.view.timeline,
       overlays: this.view.overlays,
@@ -782,6 +931,11 @@ export class ReviewScene {
       scale: r4(this.scale),
       bounds: this.bounds(),
       textures: { ...this.ktx2.report, reasons: [...this.ktx2.report.reasons] },
+      tryOn: [...this.tryOns].map(([socket, entry]) => {
+        const shown = entry.objects.filter((object) => isShown(object));
+        const at = shown.find((object) => object.parent && this.panes[1].scene === rootOf(object));
+        return { socket, item: entry.item, joint: entry.joint, shown: shown.length, worldPosition: at ? at.getWorldPosition(new THREE.Vector3()).toArray().map(r4) : null };
+      }),
     };
   }
 
@@ -853,4 +1007,16 @@ function byName(root: THREE.Object3D, name: string): THREE.Object3D | undefined 
   let found: THREE.Object3D | undefined;
   root.traverse((object) => { if (!found && gltfName(object) === name) { found = object; } });
   return found;
+}
+
+/** Whether an object and every ancestor are visible. */
+function isShown(object: THREE.Object3D): boolean {
+  for (let node: THREE.Object3D | null = object; node; node = node.parent) { if (!node.visible) { return false; } }
+  return true;
+}
+
+function rootOf(object: THREE.Object3D): THREE.Object3D {
+  let node = object;
+  while (node.parent) { node = node.parent; }
+  return node;
 }
