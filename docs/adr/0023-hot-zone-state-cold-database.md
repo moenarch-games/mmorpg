@@ -1,6 +1,6 @@
 # Hot zone state in memory, the database for cold state
 
-Status: accepted (owner direction 2026-12-04, #1548). Policies `snapshot` and `events` are implemented (step 2 of #1548, over game-server ADR 0018's immediate publication); `wal` and the measurement that picks the default follow (steps 3 and 4). It supersedes, in part, TECH-003, TECH-004 and TECH-005 in [ARCHITECTURE](../ARCHITECTURE.md), Atlas 3.2.1 and 3.3.5, and [ADR 0022](0022-batched-durable-commits.md). Atlas 3.3.i1548 records the decision, 3.3.i1548-2 the open choice of default crash-loss policy.
+Status: accepted (owner direction 2026-12-04, #1548). Policies `snapshot` and `events` are implemented (step 2 of #1548, over game-server ADR 0018's immediate publication), and `wal` (step 3); the measurement that picks the default follows (step 4). It supersedes, in part, TECH-003, TECH-004 and TECH-005 in [ARCHITECTURE](../ARCHITECTURE.md), Atlas 3.2.1 and 3.3.5, and [ADR 0022](0022-batched-durable-commits.md). Atlas 3.3.i1548 records the decision, 3.3.i1548-2 the open choice of default crash-loss policy.
 
 ## Context
 
@@ -50,7 +50,15 @@ A host setting, `MMORPG_CRASH_LOSS`, selects how much a crash may lose, so the o
 2. **`snapshot` — last snapshot only.** A crash rolls the zone and its in-zone characters back to the last snapshot; logouts, handoffs and claims after it stand, because they were written on their own.
 3. **`events` — snapshot plus key events.** As 2, and each grant-bearing tick also queues its characters' records and new grants for an immediate asynchronous write, which never blocks a tick. A crash still rolls the world back to the snapshot, but rewards that reached the store stand.
 
-The default is the option the measurement recommends and the owner confirms (Atlas 3.3.i1548-2). Until then the host defaults to `snapshot`; `MMORPG_CRASH_LOSS=wal` is refused with a message naming the policies it has.
+The default is the option the measurement recommends and the owner confirms (Atlas 3.3.i1548-2). Until then the host defaults to `snapshot`.
+
+#### `wal` as built (step 3)
+
+- **Frames and writer.** A frame holds the batch's journal segment (game-server's replay records since the previous batch, as its pipeline hands them over), the batch's sessions, and, for every in-zone character, the store revision the worker holds and the encoded receipts of its unpersisted grants. The worker appends after the batch's cold steps commit, so a frame never names a write the store does not have. A writer thread owns the file and syncs at most `MMORPG_WAL_SYNC_MS` after the first unsynced frame. The worker only queues: a full queue holds it back, and through game-server's uncommitted window the zone; a queue that stays full past `MMORPG_PERSISTENCE_TIMEOUT_MS`, a write or sync failure, or a segment past 1 GiB fences the writer.
+- **Segments.** A segment is named by timeline, snapshot position and writer epoch, in `MMORPG_WAL_DIR/<world>/zone-<zone>/`. Starting the next one (synced, with its directory) deletes every other segment of the zone, so a crash between a snapshot's commit and the rotation leaves at most an older segment, which the snapshot covers.
+- **Whole ticks.** The live host captures a batch at a tick boundary, but a batch captured as a slow commit lands may also carry inputs accepted after its tick's checkpoint. Replay stops at the last frame that ends on its tick's checkpoint. For the same reason a `wal` snapshot waits for such a batch: the next segment starts right after the snapshot's batch, so the snapshot must hold exactly the inputs that batch carried.
+- **Recovery.** Only the segment that follows the stream's current snapshot, written by an earlier epoch of this zone, is replayed, through its last whole frame (a torn tail is truncated). game-server's recovery interpreter checks the replay. Reconciliation then uses the last frame's revisions, not the snapshot's. The store's records are older than the zone's, so the revision alone decides. A character created after the snapshot and never written continues at revision 0. Each continuing character gets back its unpersisted grants, which the next write carries with its record.
+- **One writer per epoch.** Every `wal` writer snapshots before it serves, after any replay. Its snapshot holds what the log replayed and moves the stream past the segment the previous writer left. A segment of a writer that a later one superseded therefore follows an older snapshot and is refused. So is a segment from the recovering epoch or a later one, two segments for one snapshot, or a frame of another zone, writer or order. A refused, absent or diverging log leaves the snapshot (policy 2), with an `ops event=wal-refused` or `wal-absent` line. A log that fails to replay is set aside as `*.refused` for diagnosis. A writer whose startup snapshot the object store refuses does not start.
 
 ### Recovery
 

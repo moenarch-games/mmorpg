@@ -19,6 +19,8 @@ x-zone-host: &zone-host
     - ${MMORPG_STATE_DIR:?}/invites:/var/lib/mmorpg/invites
     # The operator control's per-run capability (#1358); `greyhavenctl ops` reads it.
     - ${MMORPG_STATE_DIR:?}/operator:/var/lib/mmorpg/operator
+    # MMORPG_CRASH_LOSS=wal's local write-ahead log (ADR 0023); never backed up.
+    - ${MMORPG_STATE_DIR:?}/wal:/var/lib/mmorpg/wal
   restart: "no"
 
 services:
