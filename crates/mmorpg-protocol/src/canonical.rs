@@ -67,6 +67,8 @@ const DECIDE_INTENT: u8 = 37;
 /// Working a mechanism (#1019): its ID (u32).
 const OPERATE_INTENT: u8 = 38;
 const TRAINING_INTENT: u8 = 39;
+/// Reset Character (#1525): code only.
+const RESET_CHARACTER_INTENT: u8 = 40;
 const ALIVE: u8 = 1;
 const CORPSE: u8 = 2;
 const DESPAWNED: u8 = 3;
@@ -547,6 +549,7 @@ impl Codec for CanonicalPlayerSnapshot {
                     continue;
                 }
                 PlayerIntent::ReleaseSpirit => (RELEASE_SPIRIT_INTENT, None),
+                PlayerIntent::ResetCharacter => (RESET_CHARACTER_INTENT, None),
                 PlayerIntent::MoveItem {
                     source,
                     destination,
@@ -1117,6 +1120,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             intents.push(match (code, target) {
                 (SELECT_TARGET_INTENT, target) => PlayerIntent::SelectTarget(target),
                 (RELEASE_SPIRIT_INTENT, None) => PlayerIntent::ReleaseSpirit,
+                (RESET_CHARACTER_INTENT, None) => PlayerIntent::ResetCharacter,
                 (CANCEL_CAST_INTENT, None) => PlayerIntent::CancelCast,
                 _ => return Err(ProtocolError::new("malformed pending intent")),
             });
@@ -1256,6 +1260,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreResetCharacter
             | crate::upgrade::Layout::PreEncounterClaim
             | crate::upgrade::Layout::PreApprenticeship
             | crate::upgrade::Layout::PreTraining => {
@@ -1283,6 +1288,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreResetCharacter
             | crate::upgrade::Layout::PreEncounterClaim
             | crate::upgrade::Layout::PreApprenticeship
             | crate::upgrade::Layout::PreTraining
@@ -1845,6 +1851,8 @@ pub(crate) fn decode_canonical_in(
         CANONICAL_SNAPSHOT_SCOPE,
         layout.protocol_id(),
     )?;
+    // The header names the release that wrote the bytes; the body reads as its shape.
+    let layout = layout.decodes_as();
     let content_revision = u64::from_be_bytes(take(payload, &mut offset)?);
     let rng_state = u64::from_be_bytes(take(payload, &mut offset)?);
     let loot_rng_state = u64::from_be_bytes(take(payload, &mut offset)?);
@@ -4304,6 +4312,29 @@ pub(crate) mod tests {
                 "byte {offset} = {value}: {error}"
             );
         }
+    }
+
+    /// A pending Reset Character (#1525) is a bare intent code, like a spirit release.
+    #[test]
+    fn a_pending_reset_character_round_trips() {
+        let mut snapshot = snapshot();
+        snapshot.players[0].combat.intents = queued([PlayerIntent::ResetCharacter]);
+        let encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
+    }
+
+    /// A world the previous release saved reads as this one's: only the commands moved.
+    #[test]
+    fn the_pre_reset_layout_reads_as_the_current_one() {
+        let snapshot = snapshot();
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let previous = crate::upgrade::Layout::PreResetCharacter.protocol_id();
+        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
     }
 
     #[test]

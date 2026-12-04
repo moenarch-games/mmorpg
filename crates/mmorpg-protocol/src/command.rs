@@ -78,6 +78,8 @@ const OPERATE_TAG: u8 = 45;
 /// ([`crate::character::encode_appearance`]): stable option codes only.
 const CUSTOMIZE_APPEARANCE_TAG: u8 = 46;
 const TRAINING_TAG: u8 = 47;
+/// Reset Character (#1525): version and tag only; the zone picks the release spot.
+const RESET_CHARACTER_TAG: u8 = 48;
 /// Version, tag, ability (u32), retired (0 key up, 1 retired).
 const RELEASE_ABILITY_COMMAND_BYTES: usize = 7;
 /// Version, tag, observed tick (u64), before the inner command's tag.
@@ -220,6 +222,7 @@ pub fn encode_command(command: ZoneCommand) -> Vec<u8> {
             vec![PROTOCOL_BYTE, SWING_TAG, high, low, aim_high, aim_low]
         }
         ZoneCommand::ReleaseSpirit => vec![PROTOCOL_BYTE, RELEASE_SPIRIT_TAG],
+        ZoneCommand::ResetCharacter => vec![PROTOCOL_BYTE, RESET_CHARACTER_TAG],
         ZoneCommand::BuyItem {
             npc,
             offer,
@@ -787,6 +790,7 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
         ROLL_TAG => bare(ZoneCommand::Roll),
         SET_DOWN_TAG => bare(ZoneCommand::SetDown),
         RELEASE_SPIRIT_TAG => bare(ZoneCommand::ReleaseSpirit),
+        RESET_CHARACTER_TAG => bare(ZoneCommand::ResetCharacter),
         _ => Err(ProtocolError::new("unknown command tag")),
     }
 }
@@ -1019,6 +1023,7 @@ pub(crate) mod tests {
                 aim: None,
             },
             ZoneCommand::ReleaseSpirit,
+            ZoneCommand::ResetCharacter,
             ZoneCommand::MoveItem {
                 source: 0,
                 destination: 15,
@@ -1385,6 +1390,7 @@ pub(crate) mod tests {
                 ZoneCommand::Swing { facing, aim } => format!("swing {facing} {aim:?}"),
                 ZoneCommand::SetWeaponDrawn(drawn) => format!("set_weapon_drawn {drawn}"),
                 ZoneCommand::ReleaseSpirit => "release_spirit".to_owned(),
+                ZoneCommand::ResetCharacter => "reset_character".to_owned(),
                 ZoneCommand::MoveItem {
                     source,
                     destination,

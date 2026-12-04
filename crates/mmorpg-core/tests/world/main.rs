@@ -27,6 +27,7 @@ mod physics_backend;
 mod physique;
 mod platforms;
 mod ramps;
+mod reset_character;
 mod roll;
 mod soft_locks;
 mod structure_pathing;

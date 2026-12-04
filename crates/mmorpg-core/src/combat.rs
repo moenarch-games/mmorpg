@@ -302,6 +302,7 @@ impl ZoneSimulation {
                 self.release_spirit(player_id)?;
                 None
             }
+            PlayerIntent::ResetCharacter => self.reset_character(player_id)?,
             PlayerIntent::ChooseClass { class, sex } => self.choose_class(player_id, class, sex),
             // The cast turns the living player to the facing it was aimed along (#884) first.
             PlayerIntent::UseAbility {
@@ -693,6 +694,17 @@ impl ZoneSimulation {
 
     /// A dead player returns to the graveyard with half health, out of combat.
     pub(crate) fn release_spirit(&mut self, player_id: PlayerId) -> Result<(), ZoneError> {
+        self.respawn(player_id)?;
+        self.update_player(player_id, |player| {
+            player.health = percent_of(player.max_health(), RELEASE_HEALTH_PERCENT);
+        });
+        Ok(())
+    }
+
+    /// The respawn of a released spirit and of Reset Character (#1525): the player's body
+    /// stands still at its release spot, out of combat, with no swing, strike or forced move
+    /// carried over. Health is the caller's.
+    pub(crate) fn respawn(&mut self, player_id: PlayerId) -> Result<(), ZoneError> {
         let [x, z] = self.release_spot(player_id)?;
         let body = body_id(EntityRef::Player(player_id));
         let position = Vec3i::new(x, self.stand_y(x, z, PLAYER_HALF_EXTENTS_UNITS), z);
@@ -703,7 +715,6 @@ impl ZoneSimulation {
             .set_velocity(body, Vec3i::ZERO)
             .map_err(physics_error)?;
         self.update_player(player_id, |player| {
-            player.health = percent_of(player.max_health(), RELEASE_HEALTH_PERCENT);
             player.swing_queued = false;
             player.swing_timer = 0;
             player.melee = crate::MeleeState::default();

@@ -15,6 +15,7 @@ PP030300000005 select_target 3 5
 PP030000000000 select_target 0 0
 PP04ffff8000 swing 65535 None
 PP06 release_spirit
+PP30 reset_character
 PP07000f0002 move_item 0 15 2
 PP070f00ffff move_item 15 0 65535
 PP07ff000000 move_item 255 0 0

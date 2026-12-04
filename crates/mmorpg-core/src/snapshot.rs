@@ -38,6 +38,8 @@ pub enum PlayerIntent {
         aim: Option<i16>,
     },
     ReleaseSpirit,
+    /// Reset Character (#1525): see [`crate::ZoneCommand::ResetCharacter`].
+    ResetCharacter,
     MoveItem {
         source: u8,
         destination: u8,
