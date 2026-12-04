@@ -626,6 +626,10 @@ impl PostgresJournal {
             for begin in &transfers.begins {
                 store.begin_handoff(&begin.lease, &begin.transfer, begin.to)?;
             }
+            // Every written character locked and read at once, their records sent as one
+            // statement: a commit's round trips stay constant in its characters (#1359).
+            let ids: Vec<CharacterId> = writes.iter().map(|write| write.lease.character_id.clone()).collect();
+            store.prefetch(&ids)?;
             let mut previous: Option<&CharacterId> = None;
             for write in writes {
                 if previous.is_some_and(|id| id >= &write.lease.character_id) || write.lease.holder.zone_id != self.fence.lease.zone_id || write.lease.holder.zone_epoch != self.fence.lease.epoch {

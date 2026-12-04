@@ -20,10 +20,13 @@
 //! under the same per-character lock as the lease/generation fence. The callback
 //! returns only after commit; an error rolls back its character and journal work.
 //! Failed SQL/entry updates poison the composition even when accidentally caught.
+//! Characters announced with [`CharacterStore::prefetch`] are locked and read in two
+//! statements and written in one, however many there are (#1359).
 //! A commit transport failure is uncertain and must be resolved by the journal's
 //! stable transaction identity before the host acknowledges a durable outcome.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use mmorpg_core::CharacterId;
@@ -89,6 +92,9 @@ impl PostgresEntries {
         let mut store = CharacterStore::new(PostgresTransactionEntries {
             transaction: RefCell::new(transaction),
             failure: RefCell::new(None),
+            prefetched: RefCell::new(BTreeMap::new()),
+            pending: RefCell::new(BTreeMap::new()),
+            statements: Cell::new(0),
         });
         let result = apply(&mut store)?;
         if let Some(error) = store.backend.failure.borrow_mut().take() {
@@ -173,19 +179,44 @@ impl EntryBackend for PostgresEntries {
 
 /// Entry backend scoped to a single caller-composed PostgreSQL transaction.
 /// It cannot outlive or independently commit the enclosing composition.
+///
+/// Characters announced with [`EntryBackend::prefetch`] are locked and read in two statements,
+/// whatever their number, and their updates are buffered and written in one statement before
+/// any other SQL of the transaction runs and before it commits. A durable commit of `n`
+/// characters then costs a constant number of round trips instead of three statements each
+/// (#1359: with the database 5 ms away a 16-player zone spent ~0.7 s per commit).
 pub struct PostgresTransactionEntries<'a> {
     transaction: RefCell<Transaction<'a>>,
     failure: RefCell<Option<StoreError>>,
+    /// Prefetched characters' entries as this transaction sees them (`None`: no row yet).
+    prefetched: RefCell<BTreeMap<String, Option<Vec<u8>>>>,
+    /// Updates of prefetched characters not yet sent.
+    pending: RefCell<BTreeMap<String, Vec<u8>>>,
+    statements: Cell<u64>,
 }
 
 impl<'a> PostgresTransactionEntries<'a> {
     /// Executes caller-owned journal/grant operations on the same transaction.
-    /// Character entry transitions must go through `CharacterStore`.
+    /// Character entry transitions must go through `CharacterStore`. Buffered character
+    /// updates are written first, so caller SQL sees them.
     pub fn with_sql<R>(
         &self,
         apply: impl FnOnce(&mut Transaction<'a>) -> Result<R, StoreError>,
     ) -> Result<R, StoreError> {
-        let result = apply(&mut self.transaction.borrow_mut());
+        let result = self
+            .flush()
+            .and_then(|()| apply(&mut self.transaction.borrow_mut()));
+        self.poison(result)
+    }
+
+    /// SQL statements the character entries issued in this transaction (not caller SQL): the
+    /// round trips a prefetched batch saves are counted here.
+    #[must_use]
+    pub fn statements(&self) -> u64 {
+        self.statements.get()
+    }
+
+    fn poison<R>(&self, result: Result<R, StoreError>) -> Result<R, StoreError> {
         if let Err(error) = &result {
             self.failure
                 .borrow_mut()
@@ -193,14 +224,96 @@ impl<'a> PostgresTransactionEntries<'a> {
         }
         result
     }
+
+    /// Writes the buffered updates of prefetched characters in one statement.
+    fn flush(&self) -> Result<(), StoreError> {
+        let pending = std::mem::take(&mut *self.pending.borrow_mut());
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let (ids, entries): (Vec<String>, Vec<Vec<u8>>) = pending.into_iter().unzip();
+        self.statements.set(self.statements.get() + 1);
+        let result = self
+            .transaction
+            .borrow_mut()
+            .execute(
+                "INSERT INTO mmorpg_characters.entries (character_id, entry)
+                 SELECT * FROM unnest($1::text[], $2::bytea[])
+                 ON CONFLICT (character_id) DO UPDATE SET entry = EXCLUDED.entry",
+                &[&ids, &entries],
+            )
+            .map(drop)
+            .map_err(backend);
+        self.poison(result)
+    }
 }
 
 impl EntryBackend for PostgresTransactionEntries<'_> {
     fn read(&self, id: &CharacterId) -> Result<Option<Vec<u8>>, StoreError> {
+        if let Some(entry) = self.prefetched.borrow().get(id.as_str()) {
+            return Ok(entry.clone());
+        }
+        self.statements.set(self.statements.get() + 1);
         self.with_sql(|transaction| read_entry(transaction, id))
     }
+
     fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError> {
-        self.with_sql(|transaction| update_entry(transaction, id, change))
+        let current = self.prefetched.borrow().get(id.as_str()).cloned();
+        let Some(current) = current else {
+            self.statements.set(self.statements.get() + 3);
+            return self.with_sql(|transaction| update_entry(transaction, id, change));
+        };
+        // Already locked and read in this transaction: derive the next entry now, send it
+        // with the batch. A failed change poisons the transaction as a failed statement would.
+        let next = self.poison(change(current.as_deref()))?;
+        self.prefetched
+            .borrow_mut()
+            .insert(id.to_string(), Some(next.clone()));
+        self.pending.borrow_mut().insert(id.to_string(), next);
+        Ok(())
+    }
+
+    fn prefetch(&mut self, ids: &[CharacterId]) -> Result<(), StoreError> {
+        let mut keys: Vec<String> = ids
+            .iter()
+            .map(ToString::to_string)
+            .filter(|key| !self.prefetched.borrow().contains_key(key))
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        if keys.is_empty() {
+            return Ok(());
+        }
+        self.statements.set(self.statements.get() + 2);
+        let rows = self.with_sql(|transaction| {
+            // The same per-character advisory locks `update_entry` takes, in key order, then
+            // one read under all of them (a later statement: it sees what committed first).
+            transaction
+                .query(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(key, 0))
+                     FROM unnest($1::text[]) WITH ORDINALITY AS locks(key, position)
+                     ORDER BY position",
+                    &[&keys],
+                )
+                .map_err(backend)?;
+            transaction
+                .query(
+                    "SELECT character_id, entry FROM mmorpg_characters.entries
+                     WHERE character_id = ANY($1)",
+                    &[&keys],
+                )
+                .map_err(backend)
+        })?;
+        let mut found: BTreeMap<String, Vec<u8>> = rows
+            .into_iter()
+            .map(|row| (row.get(0), row.get(1)))
+            .collect();
+        let mut prefetched = self.prefetched.borrow_mut();
+        for key in keys {
+            let entry = found.remove(&key);
+            prefetched.insert(key, entry);
+        }
+        Ok(())
     }
 }
 
