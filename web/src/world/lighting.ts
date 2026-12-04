@@ -23,6 +23,7 @@ import {
 import type { RendererMaterialRequest } from "@moritzbrantner/three-d-renderer";
 import { profileRenderPasses } from "./frame-profile";
 import { HeldMatrices } from "./held-matrices";
+import { PacedLinks, type PacedLinkWork } from "./paced-links";
 import { shadowLodReady } from "./shadow-lod";
 import { loadWasm, wasm } from "../wasm";
 
@@ -387,19 +388,54 @@ export class GreyhavenLighting {
    */
   prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): Promise<unknown> {
     this.#resolveQuality(renderer);
+    const parallel = renderer.extensions.has("KHR_parallel_shader_compile");
+    // Inside `pacedPrepare`, the programs it creates are issued a few per frame (#855); they resolve once all linked.
+    const create = <T>(compile: () => T): T => this.#pacing && parallel ? this.#pacedLinks(renderer).hold(compile) : compile();
     const lighting = this.#lighting;
     const dayCycle = this.#dayCycle;
-    if (!lighting || !dayCycle || !this.#frame) { return renderer.compileAsync(scene, camera); }
+    if (!lighting || !dayCycle || !this.#frame) { return create(() => renderer.compileAsync(scene, camera)); }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
     this.#configure(lighting, dayCycle, this.#frame);
-    const linked = lighting.prepare(renderer, scene, camera);
-    if (renderer.extensions.has("KHR_parallel_shader_compile")) { return linked; }
+    const linked = create(() => lighting.prepare(renderer, scene, camera));
+    if (parallel) { return linked; }
     // Without the extension the browser links each program in the order it was created, and the first use of one waits
     // for it. Waiting here would only put that wait in front of the first frame, plus a timer yield per program; once
     // the programs exist the GPU process links them while the page goes on to that frame.
     linked.catch((error: unknown) => console.warn("Preparing the lighting's programs failed.", error));
     return Promise.resolve();
   }
+
+  #pacing = false;
+  #links: PacedLinks | null = null;
+
+  #pacedLinks(renderer: THREE.WebGLRenderer): PacedLinks {
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    if (this.#links?.gl !== gl) {
+      this.#links?.issueAll();
+      this.#links = new PacedLinks(gl);
+    }
+    return this.#links;
+  }
+
+  /**
+   * Runs `prepare`, whose renderer prepares through this lighting, holding the shader compiles and links it creates and
+   * issuing them a few per animation frame (`PacedLinks`, #855): the selection prebuild's prepare, which otherwise
+   * saturates the GPU process for about 350 ms while the turntable draws. Its promise resolves once they all linked.
+   */
+  pacedPrepare<T>(prepare: () => T): T {
+    this.#pacing = true;
+    try {
+      return prepare();
+    } finally {
+      this.#pacing = false;
+    }
+  }
+
+  /** Issues every program a paced prepare still holds, at once: Enter World's first frame draws with them. */
+  issueHeldLinks(): void { this.#links?.issueAll(); }
+
+  /** What link pacing did so far (`?debug`'s prebuild report). */
+  get pacedLinkWork(): PacedLinkWork | null { return this.#links?.work ?? null; }
 }
 
 const skeletonUpdate = THREE.Skeleton.prototype.update;

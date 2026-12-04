@@ -32,6 +32,7 @@ import { markStartup } from "../startup-marks";
 import type { DerivedParts, EntryPreview } from "./entry-prebuild";
 import { FrameStages, PanelGate, RootRegistry, emptyFrameWork, fixedRootEntry, rootEntry, type FrameWork } from "./frame-stages";
 import type { GreyhavenLighting } from "./lighting";
+import type { PacedLinkWork } from "./paced-links";
 import type { GpuWorld, GpuWorldState } from "./gpu-world";
 import { ImpactEffects } from "./impact-effects";
 import { HitboxOverlay } from "./hitbox-overlay";
@@ -712,7 +713,9 @@ export class WorldView {
   }
 
   selectionKept(): ReturnType<WorldViewLifecycle["selectionKept"]> { return this.#lifecycle.selectionKept(); }
-  prebuildReport(): ReturnType<WorldViewLifecycle["prebuildReport"]> { return this.#lifecycle.prebuildReport(); }
+  prebuildReport(): ReturnType<WorldViewLifecycle["prebuildReport"]> & { pacedLinks: PacedLinkWork | null } {
+    return { ...this.#lifecycle.prebuildReport(), pacedLinks: this.#lighting.pacedLinkWork };
+  }
 
   /**
    * The placeholder frame of the view at `entry` (#855): the camera a session's first frame picks behind the character
@@ -801,8 +804,11 @@ export class WorldView {
     // prepare). Enter World presents the player as a new unit, whose programs its own prepare links.
     this.#prepareWithout = this.#models.rootOf(SELECTION_PREVIEW);
     let pending: Promise<void>;
+    markStartup("prebuild-prepare");
     try {
-      pending = this.#lifecycle.prepareDraw(() => this.#renderStage(frame));
+      // Its programs are issued a few per frame (#855): created at once, the GPU process translated and linked them in one
+      // ~350 ms block, and the turntable's frames waited behind it. Enter World issues the rest at once.
+      pending = this.#lighting.pacedPrepare(() => this.#lifecycle.prepareDraw(() => this.#renderStage(frame)));
     } finally {
       this.#prepareWithout = null;
     }
@@ -882,6 +888,8 @@ export class WorldView {
    * not stall for most of a second. Call it after `enter` and draw nothing else until it resolves.
    */
   prepare(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number, signal: AbortSignal): Promise<void> {
+    // A selection prebuild's programs still paced over frames are issued now: this frame draws with them.
+    this.#lighting.issueHeldLinks();
     return this.#lifecycle.prepare(world, input, look, now, signal);
   }
 
