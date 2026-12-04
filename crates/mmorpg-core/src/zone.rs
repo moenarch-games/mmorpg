@@ -220,7 +220,14 @@ impl PlayerState {
             self.inventory = bag;
         }
         if let Some(hands) = hands {
+            // Health follows a changed maximum (#1370): a loan taken back (#1019) lowers it as
+            // taking the item off would, so the state stays restorable.
+            let old_max = self.max_health();
             *self.equipment = hands;
+            if self.health > 0 {
+                self.health =
+                    crate::equipment::follow_max_health(self.health, old_max, self.max_health());
+            }
         }
         self.inventory_revision = revision;
         Ok(())

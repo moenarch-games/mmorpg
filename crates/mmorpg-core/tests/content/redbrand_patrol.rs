@@ -16,8 +16,9 @@ const BANDIT: CreatureId = CreatureId::new(1_701);
 const CROSSBOWMAN: CreatureId = CreatureId::new(1_702);
 /// The player waits on the Greyfang Approach road, west of the patrol's posts.
 const ROAD: [i32; 2] = [9_700, -12_250];
-/// A creature's melee reach against a player: 2 m plus the player's half-width.
-const REACH: i64 = 230;
+/// A Redbrand's melee reach against a player: its sword's (#1539) plus the player's half-width.
+const REACH: i64 = (mmorpg_core::attack_reach(mmorpg_core::CreatureFamily::Redbrand)
+    + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0]) as i64;
 
 fn content() -> Arc<ZoneContent> {
     greyhaven_vale::content()

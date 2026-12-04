@@ -1,0 +1,187 @@
+//! Body-part hurt volumes (#1539, Atlas 5.2.i1539): every attack lands on its target's head,
+//! torso or limbs, which turn with its facing and follow its pose, so a blow has to reach the
+//! body drawn and stepping or rolling out of it dodges.
+use crate::support;
+
+use std::sync::Arc;
+
+use mmorpg_core::hurt::BodyPart;
+use mmorpg_core::{
+    CreatureBehaviour, CreatureId, CreatureSpawn, CreatureTemplate, EntityRef, ZoneCommand,
+    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+};
+use support::arena::{self, WOLF};
+
+const NORTH: u16 = 0;
+const EAST: u16 = 16_384;
+const SOUTH: u16 = 32_768;
+const BEAST: EntityRef = EntityRef::Creature(CreatureId::new(1));
+
+/// A wolf at `at` facing `facing`; aggressive with a weak bite, or a sturdy neutral target.
+fn content(at: [i32; 2], facing: u16, aggressive: bool) -> Arc<ZoneContent> {
+    let template = if aggressive {
+        arena::wolf(50_000, [1, 1])
+    } else {
+        CreatureTemplate {
+            behaviour: CreatureBehaviour::Neutral,
+            ..arena::wolf(50_000, [1, 1])
+        }
+    };
+    let spawn = CreatureSpawn {
+        facing,
+        ..arena::spawn(1, WOLF, at)
+    };
+    Arc::new(
+        ZoneContent::new(
+            arena::ground(),
+            Default::default(),
+            vec![template],
+            vec![spawn],
+            vec![],
+            arena::GRAVEYARD,
+        )
+        .unwrap()
+        .with_creature_abilities(Default::default())
+        .unwrap(),
+    )
+}
+
+fn zone(content: Arc<ZoneContent>) -> ZoneSimulation {
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(5), content).unwrap();
+    zone.add_player(1).unwrap();
+    zone
+}
+
+/// The wolf's bites over `ticks` ticks: how many landed and how many missed. With `roll`, the
+/// player rolls back as each bite begins.
+fn bites(roll: bool, ticks: u64) -> (u32, u32) {
+    let mut zone = zone(content([0, -110], NORTH, true));
+    zone.apply_command(1, 1, arena::stand(SOUTH)).unwrap();
+    let mut sequence = 1;
+    let (mut landed, mut missed) = (0, 0);
+    for _ in 0..ticks {
+        zone.advance_tick().unwrap();
+        for event in zone.snapshot_for_player(1).unwrap().events {
+            match event {
+                ZoneEvent::CreatureAttackBegan { source: BEAST, .. } if roll => {
+                    sequence += 1;
+                    zone.apply_command(1, sequence, ZoneCommand::Roll).unwrap();
+                }
+                ZoneEvent::DamageTaken { source: BEAST, .. } => landed += 1,
+                ZoneEvent::Miss { source: BEAST, .. } => missed += 1,
+                _ => {}
+            }
+        }
+    }
+    (landed, missed)
+}
+
+#[test]
+fn a_wolf_bites_a_body_standing_still_and_misses_one_rolling_out_of_its_bite() {
+    let ticks = mmorpg_core::golden::t30(600) as u64;
+    let (landed, missed) = bites(false, ticks);
+    assert!(
+        landed >= 4,
+        "standing still: {landed} landed, {missed} missed"
+    );
+    let (landed, missed) = bites(true, ticks);
+    assert_eq!(landed, 0, "rolling back out of each bite: {missed} missed");
+    assert!(missed >= 1, "it still bit at the empty air");
+}
+
+/// Whether a Warden at the origin facing south, swinging the sword's first strike, reaches the
+/// wolf at `at` facing `facing`.
+fn struck(at: [i32; 2], facing: u16) -> bool {
+    let mut zone = zone(content(at, facing, false));
+    zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 0 })
+        .unwrap();
+    zone.advance_tick().unwrap();
+    zone.apply_command(
+        1,
+        2,
+        ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        },
+    )
+    .unwrap();
+    for _ in 0..60 {
+        zone.advance_tick().unwrap();
+        for event in zone.snapshot_for_player(1).unwrap().events {
+            if let ZoneEvent::AttackPerformed {
+                source: EntityRef::Player(1),
+                target,
+            } = event
+            {
+                return target == Some(BEAST);
+            }
+        }
+    }
+    panic!("the strike never reached its contact");
+}
+
+#[test]
+fn a_blade_reaches_a_head_turned_toward_it_where_the_same_body_broadside_is_out_of_reach() {
+    // 1.8 m south: the wolf's head, 0.8 m ahead of its centre, is in the sword's reach when it
+    // faces the Warden; broadside its nearest volume is its flank, out of it.
+    let at = [0, -180];
+    assert!(struck(at, NORTH), "head-on");
+    assert!(!struck(at, EAST), "broadside");
+    // Closer, its flank is in reach too.
+    assert!(struck([0, -120], EAST), "broadside, closer");
+}
+
+/// The centre of the first volume of `part` the debug view lists for `unit`.
+fn part_centre(zone: &ZoneSimulation, unit: EntityRef, part: BodyPart) -> [i32; 3] {
+    let debug = zone.hitbox_debug();
+    let body = debug
+        .bodies
+        .iter()
+        .find(|body| body.entity == unit)
+        .expect("the unit's body");
+    let volume = body
+        .volumes
+        .iter()
+        .find(|volume| volume.part == part)
+        .expect("the part");
+    let [a, b] = volume.ends;
+    [0, 1, 2].map(|axis| (a[axis] + b[axis]) / 2)
+}
+
+#[test]
+fn volumes_turn_with_the_facing_and_a_roll_tucks_the_head_low() {
+    // A wolf's head lies ahead of its centre, along its facing.
+    let north = zone(content([0, -500], NORTH, false));
+    let east = zone(content([0, -500], EAST, false));
+    let head = part_centre(&north, BEAST, BodyPart::Head);
+    assert!(head[2] > -440 && head[0].abs() < 10, "{head:?}");
+    let head = part_centre(&east, BEAST, BodyPart::Head);
+    assert!(head[0] > 60 && (head[2] + 500).abs() < 10, "{head:?}");
+    // Every humanoid volume of a standing player lies within its body's height; a roll brings
+    // its head down to the ground (#516).
+    let mut zone = zone(content([0, -2_000], NORTH, false));
+    zone.advance_tick().unwrap();
+    let player = EntityRef::Player(1);
+    let standing = part_centre(&zone, player, BodyPart::Head)[1];
+    assert!(standing > 130, "head at {standing}");
+    zone.apply_command(1, 1, ZoneCommand::Roll).unwrap();
+    for _ in 0..8 {
+        zone.advance_tick().unwrap();
+    }
+    let rolling = part_centre(&zone, player, BodyPart::Head)[1];
+    assert!(
+        rolling < standing - 60,
+        "standing {standing}, rolling {rolling}"
+    );
+    let debug = zone.hitbox_debug();
+    let body = debug
+        .bodies
+        .iter()
+        .find(|body| body.entity == player)
+        .unwrap();
+    assert_eq!(
+        body.volumes.len(),
+        10,
+        "head, torso and two parts of each limb"
+    );
+}

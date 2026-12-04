@@ -294,17 +294,8 @@ impl crate::ZoneSimulation {
             Err(InventoryError::NoCapacity) => Some(crate::ErrorCode::InventoryFull),
             Err(InventoryError::NotEquippable) => Some(crate::ErrorCode::NotEquippable),
             Err(_) => Some(crate::ErrorCode::InvalidInventoryMove),
-            Ok(()) => {
-                let old_max = player.max_health();
-                match player.commit_bag(bag.into(), Some(equipment)) {
-                    Err(code) => Some(code),
-                    Ok(()) => {
-                        player.health =
-                            follow_max_health(player.health, old_max, player.max_health());
-                        None
-                    }
-                }
-            }
+            // Health follows the changed maximum in the commit.
+            Ok(()) => player.commit_bag(bag.into(), Some(equipment)).err(),
         };
         Ok(refusal.map(|code| (code, None)))
     }

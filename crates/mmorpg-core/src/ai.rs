@@ -187,6 +187,7 @@ pub(crate) const fn creature_reach(template: &crate::CreatureTemplate, target: E
 }
 
 /// [`creature_reach`] of `family`'s common template ([`crate::family_height`]).
+#[cfg_attr(not(any(test, feature = "physics-ab")), allow(dead_code))]
 pub(crate) const fn family_reach(family: crate::CreatureFamily, target: EntityRef) -> i32 {
     crate::creature_attack::attack_reach(family) + target_half_width(target)
 }
