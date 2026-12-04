@@ -1,5 +1,5 @@
 //! Account control uses the host's wire codec and the same slot selection as desktop.
-use mmorpg_client_model::account::{Slots, choose};
+use mmorpg_client_model::account::{Slots, choose, entry_label};
 use mmorpg_core::ClassChoice;
 use mmorpg_protocol::account;
 use tsify::{Ts, Tsify};
@@ -43,13 +43,7 @@ pub fn roster_view(
     let entries = roster
         .into_iter()
         .map(|e| AccountEntry {
-            label: format!(
-                "{} · {:?} {} · level {}",
-                e.character_id.as_str(),
-                e.class.sex,
-                e.class.class.name(),
-                e.level.unwrap_or(1)
-            ),
+            label: entry_label(&e.character_id, e.class, e.level),
             class: e.class.class.into(),
             sex: e.class.sex.into(),
             id: e.character_id.as_str().to_owned(),

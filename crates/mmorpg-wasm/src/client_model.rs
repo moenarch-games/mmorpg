@@ -145,7 +145,7 @@ pub struct SlotCooldown {
 }
 
 /// What one action-bar slot shows; the zone answers every use itself.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct SlotState {
@@ -162,11 +162,18 @@ pub struct SlotState {
     /// The viewer is casting or channelling this ability.
     pub casting: bool,
     pub cooldown: Option<SlotCooldown>,
+    /// The badge under the name: `Practice`, `Trainer`, `Lv 4` or empty once learned (#1231).
+    pub badge: String,
+    /// The lesson that teaches a trainer's technique, or `null`.
+    pub lesson_note: Option<String>,
 }
 
-impl From<hud::SlotState> for SlotState {
-    fn from(slot: hud::SlotState) -> Self {
+impl SlotState {
+    fn of(slot: &hud::SlotState, content: &core::ZoneContent) -> Self {
+        let labels = hud::slot_labels(slot, content);
         Self {
+            badge: labels.badge,
+            lesson_note: labels.lesson,
             ability: slot.ability,
             learned: slot.learned,
             unlock_level: slot.unlock_level,
@@ -192,10 +199,11 @@ impl From<hud::SlotState> for SlotState {
 #[wasm_bindgen(js_name = actionBar, unchecked_return_type = "SlotState[]")]
 pub fn action_bar(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
+    let content = hosted_content();
     let slots: Vec<SlotState> = hud::CombatHud::from_projection(&snapshot)
         .slots
-        .into_iter()
-        .map(Into::into)
+        .iter()
+        .map(|slot| SlotState::of(slot, &content))
         .collect();
     to_js(&slots)
 }

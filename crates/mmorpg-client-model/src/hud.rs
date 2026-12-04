@@ -6,8 +6,8 @@
 //! zone answers every `UseAbility` itself.
 use mmorpg_core::{
     ABILITY_CATALOG, Ability, AbilityId, AbilityRange, AbilityUser, AuraKind, AuraView, CastView,
-    Cooldown, EntityRef, PlayerClass, ResourceView, TICK_HZ, ViewerState, ZoneSnapshot,
-    ability_by_id, trig, unit,
+    Cooldown, EntityRef, PlayerClass, ResourceView, TICK_HZ, ViewerState, ZoneContent,
+    ZoneSnapshot, ability_by_id, trig, unit,
 };
 
 /// At most this many abilities sit on the action bar: two rows, the second reached with Shift
@@ -237,6 +237,45 @@ pub fn slot_state(
             [viewer.global_cooldown, viewer.global_cooldown_total],
         ),
     }
+}
+
+/// What a slot says about learning its ability (#1231): the badge under its name, and the
+/// lesson that teaches a trainer's technique.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotLabels {
+    /// `Practice` while the technique is exercise-only, empty once learned, `Trainer` for a
+    /// locked technique with a lesson, else `Lv 4`.
+    pub badge: String,
+    /// `Learn Cleave with Marshal Hode (level 4)`, or `Practice …` while exercise-only.
+    pub lesson: Option<String>,
+}
+
+/// The learning labels of `slot`; the lesson's quest and trainer come from `content`.
+#[must_use]
+pub fn slot_labels(slot: &SlotState, content: &ZoneContent) -> SlotLabels {
+    let lesson = slot
+        .lesson
+        .and_then(|quest| content.quest(quest))
+        .map(|quest| {
+            let trainer = content
+                .npc(quest.giver)
+                .map_or("the trainer", |npc| npc.name.as_str());
+            let verb = if slot.exercise { "Practice" } else { "Learn" };
+            format!(
+                "{verb} {} with {trainer} (level {})",
+                quest.name, slot.unlock_level
+            )
+        });
+    let badge = if slot.exercise {
+        "Practice".to_owned()
+    } else if slot.learned {
+        String::new()
+    } else if lesson.is_some() {
+        "Trainer".to_owned()
+    } else {
+        format!("Lv {}", slot.unlock_level)
+    };
+    SlotLabels { badge, lesson }
 }
 
 /// What the cast bar shows for a cast or channel.
@@ -750,5 +789,50 @@ mod tests {
             "Shield Bash: Slowed by 50% (1s)"
         );
         assert_eq!(label(aura(11, AuraKind::Absorb, t(1_800), 0)).timer, "1m");
+    }
+
+    #[test]
+    fn slot_labels_name_the_lesson_that_teaches_a_technique() {
+        let content = mmorpg_core::greyhaven_vale::content();
+        let (cleave, wardens_oath) = mmorpg_core::apprenticeship::TECHNIQUES[5];
+        let quest = content.quest(wardens_oath).unwrap();
+        let trainer = &content.npc(quest.giver).unwrap().name;
+        let slot = SlotState {
+            ability: cleave.get(),
+            learned: false,
+            unlock_level: 4,
+            lesson: Some(wardens_oath),
+            exercise: false,
+            resource_short: false,
+            out_of_range: false,
+            casting: false,
+            cooldown: None,
+        };
+        let labels = slot_labels(&slot, &content);
+        assert_eq!(labels.badge, "Trainer");
+        assert_eq!(
+            labels.lesson.as_deref(),
+            Some(format!("Learn {} with {trainer} (level 4)", quest.name).as_str())
+        );
+        let practice = slot_labels(
+            &SlotState {
+                exercise: true,
+                ..slot
+            },
+            &content,
+        );
+        assert_eq!(practice.badge, "Practice");
+        assert!(practice.lesson.unwrap().starts_with("Practice "));
+        let plain = SlotState {
+            lesson: None,
+            ..slot
+        };
+        assert_eq!(slot_labels(&plain, &content).badge, "Lv 4");
+        assert_eq!(slot_labels(&plain, &content).lesson, None);
+        let learned = SlotState {
+            learned: true,
+            ..plain
+        };
+        assert_eq!(slot_labels(&learned, &content).badge, "");
     }
 }

@@ -55,6 +55,23 @@ pub struct PartyRow {
     pub elsewhere: bool,
 }
 
+impl PartyRow {
+    /// The row's words: `★ Aria (you)`, `Bren · elsewhere`, `Cato · offline`.
+    #[must_use]
+    pub fn line(&self) -> String {
+        let leader = if self.leader { "★ " } else { "" };
+        let you = if self.you { " (you)" } else { "" };
+        let status = if self.elsewhere {
+            " · elsewhere"
+        } else if self.online {
+            ""
+        } else {
+            " · offline"
+        };
+        format!("{leader}{}{you}{status}", self.name)
+    }
+}
+
 /// What the party frame shows.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PartyFrame {
@@ -96,13 +113,22 @@ pub fn party_frame(state: &PartyState, viewer: PlayerId) -> Option<PartyFrame> {
 /// The roster index and version of the member named `name`, for `/kick`.
 #[must_use]
 pub fn kick_target(roster: &PartyRoster, name: &str) -> Option<(u8, u32)> {
+    member_named(
+        roster.members.iter().map(|member| member.name.as_str()),
+        name,
+    )
+    .map(|index| (index, roster.version))
+}
+
+/// The roster index of the member called `name` among `names`, in roster order, ignoring case
+/// and surrounding space: whom a typed `/kick` means.
+#[must_use]
+pub fn member_named<'a>(names: impl IntoIterator<Item = &'a str>, name: &str) -> Option<u8> {
     let wanted = name.trim().to_lowercase();
-    roster
-        .members
-        .iter()
-        .position(|member| member.name.to_lowercase() == wanted)
+    names
+        .into_iter()
+        .position(|member| member.to_lowercase() == wanted)
         .and_then(|index| u8::try_from(index).ok())
-        .map(|index| (index, roster.version))
 }
 
 /// The character name to announce, shortened to fit the wire limit.
@@ -163,6 +189,14 @@ mod tests {
         assert!(frame.rows[0].you && frame.rows[0].leader);
         assert!(frame.rows[1].elsewhere);
         assert!(!party_frame(&state(), 9).unwrap().leads);
+        let lines: Vec<_> = frame.rows.iter().map(PartyRow::line).collect();
+        assert_eq!(lines, ["★ Aria (you)", "Bren · elsewhere"]);
+        let offline = PartyRow {
+            online: false,
+            elsewhere: false,
+            ..frame.rows[1].clone()
+        };
+        assert_eq!(offline.line(), "Bren · offline");
     }
 
     #[test]
@@ -170,6 +204,7 @@ mod tests {
         let roster = state().roster.unwrap();
         assert_eq!(kick_target(&roster, "bren"), Some((1, 7)));
         assert_eq!(kick_target(&roster, "nobody"), None);
+        assert_eq!(member_named(["Aria", "Bren"], "  ARIA "), Some(0));
         assert_eq!(announced_name("Aria"), Some("Aria".to_owned()));
         let long = "é".repeat(MAX_PARTY_NAME_BYTES);
         assert!(announced_name(&long).unwrap().len() <= MAX_PARTY_NAME_BYTES);

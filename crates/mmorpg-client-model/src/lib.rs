@@ -7,7 +7,8 @@
 //! the floating combat text a projection raises (#1234), what Interact does (#1252) and the
 //! local character-name policy (#1245), and the words for refusals, events, unit names and
 //! the HUD status (#1278), and the minimap, tab targeting, item, aura, cooldown, depths loot,
-//! waystone and quest-brief panel rules (#1280).
+//! waystone and quest-brief panel rules (#1280), and the unit frames' target heading, guard,
+//! experience, action-slot lesson and party row words (#1231).
 //!
 //! Everything here is a plain function or struct over `mmorpg-core` types and
 //! local input, with no I/O and no rendering. The native client calls it
@@ -23,6 +24,7 @@ pub mod chat;
 pub mod combat_text;
 pub mod creator;
 pub mod exploration;
+pub mod frames;
 pub mod front_end;
 pub mod hud;
 pub mod impact;

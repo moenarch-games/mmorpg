@@ -1616,12 +1616,10 @@ impl App {
                             "Choose a saved character, or create one with the local slot’s class and body.",
                         );
                         for entry in roster {
-                            let label = format!(
-                                "{} · {:?} {} · level {}",
-                                entry.character_id.as_str(),
-                                entry.class.sex,
-                                entry.class.class.name(),
-                                entry.level.unwrap_or(1)
+                            let label = mmorpg_client_model::account::entry_label(
+                                &entry.character_id,
+                                entry.class,
+                                entry.level,
                             );
                             let button = egui::Button::selectable(
                                 suggested.as_ref() == Some(&entry.character_id),

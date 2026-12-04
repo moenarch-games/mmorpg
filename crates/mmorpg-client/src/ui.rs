@@ -27,6 +27,7 @@ use egui::{Align2, Color32, RichText, Vec2};
 use minimap::Minimap;
 use mmorpg_client_model::{
     chat::{self, LineKind, Logs},
+    frames::{self, GuardState},
     front_end::{self, MenuAction, Mode, Platform},
     hud::{self, CombatHud, CooldownKind},
     texts,
@@ -844,17 +845,12 @@ impl GameUi {
                             resource_color(resource.kind),
                         );
                     }
-                    if viewer.experience_to_next_level > 0 {
-                        bar(
-                            ui,
-                            fraction(viewer.experience, viewer.experience_to_next_level),
-                            format!(
-                                "XP {} / {}",
-                                viewer.experience, viewer.experience_to_next_level
-                            ),
-                            Color32::from_rgb(140, 80, 200),
-                        );
-                    }
+                    bar(
+                        ui,
+                        frames::experience_fill(viewer),
+                        frames::experience_text(viewer),
+                        Color32::from_rgb(140, 80, 200),
+                    );
                     // Breath (#274): shown only while it is spent; red once drowning.
                     let full = mmorpg_core::water::BREATH_MAX_TICKS;
                     if let Some(text) = texts::breath_text(viewer.breath) {
@@ -901,20 +897,13 @@ impl GameUi {
                         );
                     }
                     // The held shield guard (#156): its lane and whether it protects.
-                    if let Some(lane) = viewer.guard.raised {
-                        let lane = match lane {
-                            mmorpg_core::StrikeHeight::High => "high",
-                            mmorpg_core::StrikeHeight::Middle => "middle",
-                            mmorpg_core::StrikeHeight::Low => "low",
+                    if let Some(guard) = frames::guard_display(viewer.guard) {
+                        let color = match guard.state {
+                            GuardState::Broken => Color32::from_rgb(230, 80, 70),
+                            GuardState::Protecting => Color32::from_rgb(200, 210, 225),
+                            GuardState::Suspended => Color32::from_rgb(140, 145, 155),
                         };
-                        let (state, color) = if viewer.guard.broken > 0 {
-                            ("broken", Color32::from_rgb(230, 80, 70))
-                        } else if viewer.guard.protecting {
-                            ("protecting", Color32::from_rgb(200, 210, 225))
-                        } else {
-                            ("suspended", Color32::from_rgb(140, 145, 155))
-                        };
-                        ui.colored_label(color, format!("Guard {lane} · {state}"));
+                        ui.colored_label(color, guard.label);
                     }
                     // The sword → Shield Bash follow-up (#157), and the cleave's extra
                     // swing (#910).
@@ -940,13 +929,9 @@ impl GameUi {
             .show(ctx, |ui| {
                 panel_frame().show(ui, |ui| {
                     ui.set_width(230.0);
-                    let name = (frame.names)(target);
+                    let title = frames::target_title(&(frame.names)(target), unit);
                     match unit {
                         Some(unit) => {
-                            let mut title = format!("{name} · level {}", unit.level);
-                            if unit.flags.tapped_by_other {
-                                title.push_str(" · tapped");
-                            }
                             let color = if unit.flags.hostile {
                                 Color32::from_rgb(255, 110, 100)
                             } else if unit.kind == EntityKind::Npc {
@@ -955,8 +940,8 @@ impl GameUi {
                                 Color32::from_rgb(255, 230, 120)
                             };
                             ui.label(RichText::new(title).strong().color(color));
-                            if unit.flags.dead {
-                                ui.label("Dead");
+                            if let Some(status) = frames::target_status(Some(unit)) {
+                                ui.label(status);
                             } else {
                                 let estimate = frame
                                     .combat_overlay
@@ -983,7 +968,8 @@ impl GameUi {
                             }
                         }
                         None => {
-                            ui.label(RichText::new(format!("{name} · out of sight")).strong());
+                            ui.label(RichText::new(title).strong());
+                            ui.label(frames::target_status(None).unwrap_or_default());
                         }
                     }
                     if let Some(cast) = snapshot.target_detail.cast {
@@ -1056,16 +1042,11 @@ impl GameUi {
                                         );
                                         let name = definition.map_or("?", |ability| ability.name);
                                         let locked = !slot.learned;
-                                        let lesson =
-                                            slot.lesson.and_then(|id| frame.content.quest(id));
-                                        let label = if slot.exercise {
-                                            format!("{key}\n{name}\nPractice")
-                                        } else if locked && lesson.is_some() {
-                                            format!("{key}\n{name}\nTrainer")
-                                        } else if locked {
-                                            format!("{key}\n{name}\nLv {}", slot.unlock_level)
-                                        } else {
+                                        let labels = hud::slot_labels(slot, frame.content);
+                                        let label = if labels.badge.is_empty() {
                                             format!("{key}\n{name}")
+                                        } else {
+                                            format!("{key}\n{name}\n{}", labels.badge)
                                         };
                                         let text = RichText::new(label).size(12.0);
                                         let image =
@@ -1117,25 +1098,18 @@ impl GameUi {
                                         if response.clicked() {
                                             intents.push(UiIntent::AbilitySlot(index as u8 + 1));
                                         }
-                                        response.on_hover_text(if let Some(quest) = lesson {
-                                            let trainer = frame
-                                                .content
-                                                .npc(quest.giver)
-                                                .map_or("the trainer", |npc| npc.name.as_str());
-                                            let verb =
-                                                if slot.exercise { "Practice" } else { "Learn" };
-                                            format!(
-                                                "{verb} {} with {trainer} (level {})",
-                                                quest.name, slot.unlock_level
-                                            )
-                                        } else if locked {
-                                            format!(
-                                                "{name} · unlocks at level {}",
-                                                slot.unlock_level
-                                            )
-                                        } else {
-                                            name.to_owned()
-                                        });
+                                        response.on_hover_text(
+                                            if let Some(lesson) = labels.lesson {
+                                                lesson
+                                            } else if locked {
+                                                format!(
+                                                    "{name} · unlocks at level {}",
+                                                    slot.unlock_level
+                                                )
+                                            } else {
+                                                name.to_owned()
+                                            },
+                                        );
                                     }
                                 });
                             }

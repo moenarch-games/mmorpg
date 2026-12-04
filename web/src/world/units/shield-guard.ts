@@ -1,6 +1,6 @@
 import type { WorldCommand } from "../../command-wire";
 import { GUARD_LANE_RULE } from "../../input/game-controls";
-import type { GuardState, StrikeHeight, ProjectionView } from "../../replication";
+import type { StrikeHeight, ProjectionView } from "../../replication";
 
 /**
  * The Warden's held shield guard input (#156, Atlas 5.2.29/5.2.31/5.2.37): holding the separately
@@ -49,17 +49,6 @@ export function canGuard(snapshot: ProjectionView): boolean {
 
 export function guardCommand(lane: StrikeHeight | null): WorldCommand {
   return { kind: "guard", lane };
-}
-
-/** How the HUD and the world show the authoritative guard. */
-export type GuardDisplay = { lane: StrikeHeight; state: "protecting" | "suspended" | "broken" } | null;
-
-export function guardDisplay(guard: GuardState): GuardDisplay {
-  if (guard.raised === null) {
-    return null;
-  }
-  const state = guard.broken > 0 ? "broken" : guard.protecting ? "protecting" : "suspended";
-  return { lane: guard.raised, state };
 }
 
 /**
