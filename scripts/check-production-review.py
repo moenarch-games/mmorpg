@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 ROOT = Path(__file__).resolve().parent.parent
 CANDIDATE_LAYERS = ("mesh", "wireframe", "rig", "sockets", "candidate-collision", "game-sockets")
@@ -217,6 +218,11 @@ def main() -> int:
             expect(page.get_by_role("heading", name="Production Studio")).to_be_visible()
             link = f"#/{args.project}/tasks/{args.task}" + (f"/r/{args.revision}" if args.revision else "")
             page.goto(f"{url}/{link}")
+            try:
+                page.locator(".review3d").first.wait_for(timeout=30_000)
+            except PlaywrightTimeout:
+                # The inbox may still be settling the sign-in when the link arrives: open it again.
+                page.reload()
             s = ready(page)
             if args.subject:
                 # A composite figure bound to the export's subject (#1536).
