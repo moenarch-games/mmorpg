@@ -130,6 +130,10 @@ ROAD_CLEAR = 3.4
 # … on the rim side of the step (ground above this, m) or off the step altogether: a road never
 # climbs the face but by a lane.
 ROAD_RIM = 5.0
+# Stepped ground more than this (m) below a lane within `ROAD_CLEAR` of it is the face under that
+# ledge, landing or cutting, not the rim (#1526): the band covers it, so no notch opens between
+# the lane's edge and the rock rising beyond it for a body to wedge in.
+UNDER_LANE = 0.1
 # Ground level with a climb's lane end within this (m) and this close to it (m) stays open.
 ACCESS_LEVEL = 0.6
 ACCESS_REACH = 10.0
@@ -248,12 +252,35 @@ class Lanes:
         pieces = self.road_buckets.get((math.floor(x / 8), math.floor(z / 8)), ())
         return any(polyline_distance([a, b], x, z) < ROAD_CLEAR for a, b in pieces)
 
+    def road_ground(self, lattice, x, z, lo):
+        """Whether `(x, z)` is road ground the band keeps clear: near a road and off the step, or
+        on its rim side (ground above `ROAD_RIM`) but not on the face under a lane beside it."""
+        if not self.near_road(x, z):
+            return False
+        if not lattice.stepped(x, z):
+            return True
+        if lo < ROAD_RIM:
+            return False
+        lane = self.highest(x, z, ROAD_CLEAR)
+        return lane is None or lo >= lane - UNDER_LANE
+
     def near_unit(self, x, z, margin=0.0):
         """Whether `(x, z)` lies where a creature or NPC stands: the band keeps clear there."""
         cx, cz = math.floor(x / 4), math.floor(z / 4)
         return any(math.hypot(x - ux, z - uz) < UNIT_CLEAR + margin
                    for dx in (-1, 0, 1) for dz in (-1, 0, 1)
                    for ux, uz in self.buckets.get((cx + dx, cz + dz), ()))
+
+    def highest(self, x, z, margin=0.0):
+        """The highest lane's height at `(x, z)` within `margin` of its bounds, or None."""
+        best = None
+        for x0, z0, x1, z1, h0, h1, along in self.lanes:
+            if x0 - margin <= x <= x1 + margin and z0 - margin <= z <= z1 + margin:
+                v, a, b = (x, x0, x1) if along == 'x' else (z, z0, z1)
+                t = min(1.0, max(0.0, (v - a) / max(b - a, 1e-9)))
+                h = h0 + (h1 - h0) * t
+                best = h if best is None else max(best, h)
+        return best
 
     def height(self, x, z, margin=0.0):
         """The first lane's height at `(x, z)` (lanes override in order), or None."""
@@ -610,7 +637,7 @@ def build_rings(context):
             lane = lanes.height(x, z, margin=-0.03)
             if lane is None and (in_channel(x, z) or lanes.near_unit(x, z)
                                  or lanes.access(x, z, lo, hi)
-                                 or lanes.near_road(x, z) and (lo >= ROAD_RIM or not lattice.stepped(x, z))):
+                                 or lanes.road_ground(lattice, x, z, lo)):
                 lane = lo
             ring.keep.append(lane)
             ring.deep.append(lanes.near_unit(x, z))
@@ -1067,7 +1094,7 @@ def check(meshes, rings, lattice, lanes, cell=0.25):
         lane = lanes.height(x, z, margin=-0.1)
         if lane is not None or in_channel(x, z) or lanes.near_unit(x, z, -0.1) \
                 or lanes.access(x, z, lo, hi) \
-                or lanes.near_road(x, z) and (lo >= ROAD_RIM or not lattice.stepped(x, z)):
+                or lanes.road_ground(lattice, x, z, lo):
             if y > lo - 0.02:
                 covered.append((y - lo, x, z))
         elif y < hi and not in_fall(x, z):
