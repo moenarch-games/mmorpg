@@ -1,6 +1,6 @@
 # Batched durable commits in the MMORPG host
 
-Status: implemented for #1449 (2026-12-02), over game-server's pipelined group commit (its ADR 0016) and separate checkpoint snapshot limit (its ADR 0017).
+Status: implemented for #1449 (2026-12-02), over game-server's pipelined group commit (its ADR 0016) and separate checkpoint snapshot limit (its ADR 0017). To be superseded in part by [ADR 0023](0023-hot-zone-state-cold-database.md) (proposed for #1548: hot state in memory, the database for cold state).
 
 ## Context
 
