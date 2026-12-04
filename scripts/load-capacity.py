@@ -28,14 +28,26 @@ It refuses to start without a memory cap (`--memory-max SIZE` re-runs it inside 
 or a `--max-players` bound, and aborts a run when the machine's available memory falls low.
 
 Each `--runs` entry is MIX:PLAYERS[@key=value,...] with keys zones (concurrent Greyhaven zones on
-one host), delay (one-way ms), loss (share per direction), churn (reconnects per bot-minute),
-seconds, warmup, hz (bot command rate), window (the host's MMORPG_MAX_UNCOMMITTED_MS; 0 = serial
-commits) and contention=1 (a direct-I/O writer on the database volumes' filesystem for the
-run). `--recovery N` adds a run that kills the host under
-N players, retires it and measures recovery. Needs Docker with compose, a Rust toolchain and
-openssl; no GPU or bundles.
+one host), hosts (that many hosts, each with its own zones, sharing the replicated database),
+sites (crowd bots' creature sites: local density, 1 = everyone at one site), join (joins and
+logouts per second, a login burst; default --join-rate), delay (one-way ms), loss (share per
+direction), churn (reconnects per bot-minute), dbdelay (one-way ms added to every database
+connection of the hosts: durable commit latency), seconds, warmup, hz (bot command rate), seed,
+window (the host's MMORPG_MAX_UNCOMMITTED_MS; 0 = serial commits) and contention=1 (a direct-I/O
+writer on the database volumes' filesystem for the run). `--recovery N` adds a run that kills
+the host under N players, retires it and measures recovery. Needs Docker with compose, a Rust
+toolchain and openssl; no GPU or bundles.
+
+Discovery sweeps (#1359): `--base SPEC --sweep KEY=V1,V2,...` runs SPEC once per value of one
+dimension, in the given order of increasing stress, and stops that sweep at the first run that
+misses service quality (`QUALITY`), so an overload is diagnosed rather than pushed further;
+`--refine K` then bisects up to K times between the last good and the first bad value. Each
+`--sweep` varies one dimension from the same base; `--repeat N` repeats every run (matched runs,
+same seed). Every run records its complete versioned parameters, a one-line reproduction and the
+hardware, build and content fingerprints; `--summarize` prints capacity curves.
 """
 import argparse
+import asyncio
 import concurrent.futures
 import hashlib
 import json
@@ -57,6 +69,28 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent.parent
 COMPOSE = ROOT / "deploy" / "greyhaven" / "compose.yaml"
 TICK_HZ = 60
+SCHEMA = "mmorpg.capacity-run/v2"
+# The scenario parameters' version: bump it when a key's meaning or a default changes, so a
+# recorded run never silently compares with one that drove a different workload.
+SCENARIO_VERSION = 2
+SPEC_DEFAULTS = {"zones": 1, "hosts": 1, "sites": 3, "delay": 0, "loss": 0.0, "churn": 0.0,
+                 "dbdelay": 0, "hz": 10.0, "seed": 1359}
+FLOAT_KEYS = ("loss", "churn", "seconds", "warmup", "hz", "join")
+INT_KEYS = ("zones", "hosts", "sites", "delay", "dbdelay", "seed", "window", "contention")
+# Service quality a run must hold to count as served (advisory evidence, never a gate): every
+# bot joined and logged out, every zone committed ≥ 95 % of 60 Hz, and command→ack p95 within
+# 250 ms (window + a commit on a quiet disk; the design target is 100 ms).
+QUALITY = {"committedHzMin": 57.0, "ackP95MsMax": 250.0}
+# The load generator counts as saturated when its own timers fire this late (p99) or it uses
+# this share of its worker threads: its numbers then measure itself, not the host.
+GENERATOR_LAG_P99_MS = 20.0
+GENERATOR_CPU_SHARE = 0.85
+MARK_PERIOD_S = 120  # diagnostics keep 128 sampled seconds: mark at least this often
+# Outside work counts as contention above these (the machine is shared): a database sync
+# slower than 5 ms (quiet: ~0.3 ms), I/O pressure above 10 % or a load above 3/4 of the cores.
+CONTENDED_SYNC_MS = 5.0
+CONTENDED_IO_PRESSURE = 10.0
+CONTENDED_LOAD_SHARE = 0.75
 CLOCK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
 
@@ -117,9 +151,37 @@ def identity(binaries):
         dirty = bool(run(["git", "status", "--porcelain"], cwd=ROOT))
     except (OSError, subprocess.CalledProcessError):
         commit, dirty = "unknown", True
+    binaries_sha = {name: hashlib.sha256((binaries / name).read_bytes()).hexdigest()
+                    for name in ("mmorpg-zone-host", "mmorpg-scenario")}
     return {"commit": commit, "dirty": dirty, "rustc": run(["rustc", "-V"]),
             "cargoLockSha256": hashlib.sha256(lock).hexdigest(), "host": host,
-            "profile": "release", "features": ["mmorpg-game-server/postgres"]}
+            "binariesSha256": binaries_sha, "profile": "release",
+            "features": ["mmorpg-game-server/postgres"]}
+
+
+def fingerprint(value):
+    """A short stable hash of a JSON value: matched runs share hardware, build and content."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def fingerprints(hardware_info, identity_info):
+    host = identity_info["host"]
+    return {"hardware": fingerprint(hardware_info),
+            "build": fingerprint({key: identity_info[key] for key in
+                                  ("commit", "dirty", "rustc", "cargoLockSha256", "binariesSha256",
+                                   "profile", "features")}),
+            "content": host.get("greyhavenContentRevision"), "protocol": host.get("protocolId")}
+
+
+def scope_memory():
+    """(current, max) bytes of this process's own memory-capped cgroup, or None."""
+    try:
+        relative = Path("/proc/self/cgroup").read_text().strip().split("::", 1)[1]
+        base = Path("/sys/fs/cgroup") / relative.lstrip("/")
+        limit = (base / "memory.max").read_text().strip()
+        return None if limit == "max" else (int((base / "memory.current").read_text()), int(limit))
+    except (OSError, IndexError, ValueError):
+        return None
 
 
 def load_average():
@@ -240,6 +302,14 @@ class Storage:
         user = "postgres" if login == "postgres" else f"greyhaven_{login}"
         return f"postgres://{user}:{password}@127.0.0.1:{self.ports[where]}/mmorpg"
 
+    def delayed_environment(self, proxies):
+        """The hosts' database URLs through `proxies` ({"primary": DelayProxy, ...})."""
+        environment = self.host_environment()
+        for where, proxy in proxies.items():
+            for key, value in environment.items():
+                environment[key] = value.replace(f"127.0.0.1:{self.ports[where]}/", f"127.0.0.1:{proxy.port}/")
+        return environment
+
     def logins(self):
         for login, role in (("coordinator", "mmorpg_zone_coordinator"), ("journal", "mmorpg_zone_journal"),
                             ("profiles", "mmorpg_character_profiles")):
@@ -286,6 +356,81 @@ class Storage:
 
     def down(self):
         self.compose("down", "-v", "--remove-orphans", check=False, timeout=300)
+
+
+class DelayProxy(threading.Thread):
+    """A loopback TCP forwarder that delays every chunk by a fixed one-way time, in order:
+    a database that far away (`dbdelay=MS`, the durable-commit-latency dimension)."""
+
+    def __init__(self, target_port, delay_ms):
+        super().__init__(daemon=True)
+        self.target = target_port
+        self.delay = delay_ms / 1000
+        self.port = free_port()
+        self.ready = threading.Event()
+        self.loop = None
+        self.server = None
+        # Client→server chunks: each waits a round trip before its answer, so their rate
+        # over the commit rate approximates round trips per commit.
+        self.chunks = {"up": 0, "down": 0}
+
+    def run(self):
+        self.loop = asyncio.new_event_loop()
+        self.loop.run_until_complete(self.serve())
+
+    async def serve(self):
+        self.server = await asyncio.start_server(self.client, "127.0.0.1", self.port)
+        self.ready.set()
+        try:
+            await self.server.serve_forever()
+        except asyncio.CancelledError:
+            pass
+
+    async def client(self, reader, writer):
+        try:
+            upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", self.target)
+        except OSError:
+            writer.close()
+            return
+        await asyncio.gather(self.pipe(reader, upstream_writer, "up"), self.pipe(upstream_reader, writer, "down"),
+                             return_exceptions=True)
+
+    async def pipe(self, reader, writer, direction):
+        loop = asyncio.get_running_loop()
+        queue = asyncio.Queue()
+
+        async def deliver():
+            while True:
+                due, data = await queue.get()
+                if data is None:
+                    break
+                wait = due - loop.time()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                writer.write(data)
+                await writer.drain()
+
+        delivery = asyncio.create_task(deliver())
+        try:
+            while data := await reader.read(65536):
+                self.chunks[direction] += 1
+                queue.put_nowait((loop.time() + self.delay, data))
+        finally:
+            queue.put_nowait((0.0, None))
+            try:
+                await delivery
+            finally:
+                writer.close()
+
+    def start_serving(self):
+        self.start()
+        if not self.ready.wait(10):
+            raise RuntimeError("the database delay proxy did not start")
+        return self
+
+    def stop(self):
+        if self.loop and self.server:
+            self.loop.call_soon_threadsafe(self.server.close)
 
 
 class NoStorage:
@@ -399,6 +544,25 @@ class Host:
             return None
         return value.get("answer", value) if isinstance(value, dict) else None
 
+    def mark(self, label):
+        """A manual diagnostics capture (#1496); the bundle's name, or None if refused. A
+        capture in progress or the cooldown after one (an automatic capture under overload)
+        is waited out, for up to 20 s."""
+        deadline = time.monotonic() + 20
+        while True:
+            result = subprocess.run([str(self.binary), "--operator", str(self.operator), "mark", label],
+                                    capture_output=True, text=True, timeout=10)
+            try:
+                value = json.loads(result.stdout)
+            except json.JSONDecodeError:
+                return None
+            answer = value.get("answer", value) if isinstance(value, dict) else {}
+            if answer.get("accepted"):
+                return answer.get("incident")
+            if answer.get("reason") not in ("cooling down", "a capture is in progress") or time.monotonic() > deadline:
+                return None
+            time.sleep(1)
+
     def stop(self, graceful=True):
         if self.process is None or self.process.poll() is not None:
             return None
@@ -463,7 +627,7 @@ class Sampler(threading.Thread):
             if now - last_containers > 5:
                 last_containers = now
                 try:
-                    entry = {"t": now, "stats": self.storage.container_stats()}
+                    entry = {"t": now, "stats": self.storage.container_stats(), "loadAverage": load_average()}
                     database = self.storage.database_stats()
                     if database:
                         entry["replayLagMs"] = database["replayLagMs"]
@@ -566,6 +730,146 @@ def summarize_containers(containers, window):
     return summary
 
 
+def window_load_average(containers, window):
+    """The machine's 1-minute load average sampled through the window (contention record)."""
+    return dist([entry["loadAverage"][0] for entry in containers
+                 if "loadAverage" in entry and window[0] <= entry["t"] <= window[1]])
+
+
+def diagnostics_window(directory, incidents, window_unix):
+    """Per-second means over the measurement window from the run's captures' summary.json
+    (waiting for `incidents`, its own marks, to be written): game-server's timings (ms of elapsed and CPU per second, max ms) and the
+    zones' work counters (#1496), for correlating a run's latency with the work behind it."""
+    by_second = {}
+    for incident in incidents:
+        deadline = time.monotonic() + 20  # written after the post-trigger period
+        while not (directory / incident / "summary.json").exists() and time.monotonic() < deadline:
+            time.sleep(0.5)
+    # Every bundle's history counts, automatic captures' too: together they cover the window.
+    for path in sorted(directory.glob("incident-*/summary.json")):
+        try:
+            summary = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        for second in summary.get("windows", []):
+            if window_unix[0] * 1000 <= second.get("unixMs", 0) <= window_unix[1] * 1000:
+                by_second[second["unixMs"]] = second
+    seconds = [by_second[key] for key in sorted(by_second)]
+    incident = ",".join(incidents)
+    if not seconds:
+        return {"incident": incident, "seconds": 0}
+    count = len(seconds)
+    timings = {}
+    for second in seconds:
+        for name, timing in second.get("timings", {}).items():
+            entry = timings.setdefault(name, {"count": 0, "totalUs": 0, "cpuUs": 0, "maxUs": 0})
+            entry["count"] += timing["count"]
+            entry["totalUs"] += timing["totalUs"]
+            entry["cpuUs"] += timing.get("cpuUs") or 0
+            entry["maxUs"] = max(entry["maxUs"], timing["maxUs"])
+    zone = {}
+    for second in seconds:
+        for key, value in second.get("zone", {}).items():
+            if isinstance(value, dict):
+                for inner, number in value.items():
+                    zone[f"{key}.{inner}"] = zone.get(f"{key}.{inner}", 0) + number
+            elif key != "peakLocalDensity":
+                zone[key] = zone.get(key, 0) + value
+    events = {}
+    for second in seconds:
+        for key, value in second.get("events", {}).items():
+            events[key] = events.get(key, 0) + value
+    return {
+        "incident": incident,
+        "seconds": count,
+        "timingsPerSecond": {name: {"calls": round(t["count"] / count, 1),
+                                    "elapsedMs": round(t["totalUs"] / count / 1000, 2),
+                                    "cpuMs": round(t["cpuUs"] / count / 1000, 2),
+                                    "maxMs": round(t["maxUs"] / 1000, 2)}
+                             for name, t in sorted(timings.items())},
+        "zonePerSecond": {key: round(value / count, 1) for key, value in sorted(zone.items())},
+        "peakLocalDensity": max(second.get("zone", {}).get("peakLocalDensity", 0) for second in seconds),
+        "players": max(second.get("zone", {}).get("players", 0) for second in seconds),
+        "events": events,
+        "uncommittedTicksMax": max(second.get("queues", {}).get("uncommittedTicksMax", 0) for second in seconds),
+        "anomalousSeconds": sum(1 for second in seconds if second.get("anomalies")),
+    }
+
+
+def automatic_incidents(directory):
+    """The automatic captures a run's host wrote: their rules and attribution verdict."""
+    found = []
+    for path in sorted(directory.glob("incident-*/summary.json")):
+        try:
+            summary = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        trigger = summary.get("trigger", {})
+        if trigger.get("kind") == "manual":
+            continue
+        attribution = summary.get("attribution", {})
+        found.append({"incident": summary.get("incident"), "reasons": trigger.get("reasons"),
+                      "unixMs": trigger.get("unixMs"), "verdict": attribution.get("verdict"),
+                      "timings": (attribution.get("timings") or [])[:5],
+                      "workload": attribution.get("workload")})
+    return found
+
+
+def quality(result):
+    """Whether a run held service quality (`QUALITY`), with each reason it did not."""
+    load, spec = result["load"], result["spec"]
+    reasons = []
+    if load["joined"] < spec["players"]:
+        reasons.append(f"joined {load['joined']}/{spec['players']}")
+    if load.get("loggedOut", 0) < load["joined"]:
+        reasons.append(f"logged out {load.get('loggedOut', 0)}/{load['joined']}")
+    hz = [zone["committedTickHz"] for host in result["hosts"].values()
+          for zone in host.get("zones", {}).values() if zone.get("committedTickHz") is not None]
+    if not result["hosts"] or any(not host.get("zones") for host in result["hosts"].values()):
+        hz = hz or [load["snapshots"]["servedTickHz"]]
+    if hz and min(hz) < QUALITY["committedHzMin"]:
+        reasons.append(f"committed {min(hz):.1f} Hz")
+    p95 = load["commandAckMs"].get("p95")
+    if p95 is None or p95 > QUALITY["ackP95MsMax"]:
+        reasons.append(f"ack p95 {p95} ms")
+    if load.get("lostSessions"):
+        reasons.append(f"{load['lostSessions']} sessions lost")
+    lost = sum(len(check.get("lost", [])) + len(check.get("duplicated", []))
+               for check in result.get("progression", {}).values() if isinstance(check, dict))
+    if lost:
+        reasons.append(f"{lost} profiles lost or duplicated")
+    return {"served": not reasons, "reasons": reasons, "thresholds": QUALITY}
+
+
+def contention(result):
+    """Whether outside work disturbed the run: a slow database sync before it (the per-run
+    probe), I/O pressure or a machine load that leaves the run less than its cores. A run that
+    misses service quality under contention says little about the host (#1359: every stalled
+    run of the discovery cycle started with a 22–258 ms fdatasync instead of ~0.3 ms)."""
+    probe = (result.get("fsyncBefore") or {}).get("oneWrite8kB", {}).get("fdatasync", {})
+    sync_ms = probe["usecsPerOp"] / 1000 if "usecsPerOp" in probe else None
+    pressure = max(value for value in (result.get("ioPressureBefore"), result.get("ioPressureAfter"), 0.0)
+                   if value is not None)
+    load = (result.get("loadAverageWindow") or {}).get("mean") or (result.get("loadAverageBefore") or [0])[0]
+    reasons = []
+    if sync_ms is not None and sync_ms > CONTENDED_SYNC_MS:
+        reasons.append(f"fdatasync {sync_ms:.1f} ms")
+    if pressure > CONTENDED_IO_PRESSURE:
+        reasons.append(f"I/O pressure {pressure:.1f} %")
+    if load > CONTENDED_LOAD_SHARE * (os.cpu_count() or 1):
+        reasons.append(f"load average {load:.1f}")
+    return {"contended": bool(reasons), "reasons": reasons, "fdatasyncMs": sync_ms}
+
+
+def generator_state(result, threads):
+    lag = (result["load"].get("generator") or {}).get("schedulerLagMs", {})
+    cpu = (result.get("loadGenerator") or {}).get("cpuCores")
+    saturated = bool((lag.get("p99") or 0) > GENERATOR_LAG_P99_MS or
+                     (cpu is not None and cpu >= GENERATOR_CPU_SHARE * threads))
+    return {"saturated": saturated, "schedulerLagMs": lag, "cpuCores": cpu, "threads": threads,
+            "thresholds": {"lagP99Ms": GENERATOR_LAG_P99_MS, "cpuShareOfThreads": GENERATOR_CPU_SHARE}}
+
+
 def verify_progression(host, report):
     """Compares each logged-out bot's last shown progression with its committed profile."""
     if not host.durable:
@@ -606,13 +910,62 @@ def verify_progression(host, report):
 def parse_run(text):
     head, _, options = text.partition("@")
     mix, _, players = head.partition(":")
-    spec = {"mix": mix, "players": int(players), "zones": 1, "delay": 0, "loss": 0.0, "churn": 0.0, "text": text}
+    spec = {"mix": mix, "players": int(players), "zones": 1, "delay": 0, "loss": 0.0, "churn": 0.0}
     for item in filter(None, options.split(",")):
         key, value = item.split("=", 1)
-        spec[key] = float(value) if key in ("loss", "churn", "seconds", "warmup", "hz") else int(value)
+        set_key(spec, key, value)
     if mix not in ("crowd", "dispersed", "seam"):
         raise SystemExit(f"unknown mix {mix}")
+    if mix == "seam" and (spec.get("hosts", 1) != 1 or spec.get("dbdelay")):
+        raise SystemExit("seam runs use the two Seam Test hosts: no hosts= or dbdelay=")
+    spec["text"] = spec_text(spec)
     return spec
+
+
+def set_key(spec, key, value):
+    if key == "players":
+        spec[key] = int(value)
+    elif key in FLOAT_KEYS:
+        spec[key] = float(value)
+    elif key in INT_KEYS:
+        spec[key] = int(value)
+    else:
+        raise SystemExit(f"unknown run key {key}")
+
+
+def spec_text(spec):
+    """The canonical MIX:PLAYERS@key=value,... of a spec (sorted keys, defaults left out)."""
+    options = [f"{key}={value:g}" if isinstance(value, float) else f"{key}={value}"
+               for key, value in sorted(spec.items())
+               if key not in ("mix", "players", "text") and value != SPEC_DEFAULTS.get(key, None)
+               and not (key in ("delay", "loss", "churn") and not value)]
+    return f"{spec['mix']}:{spec['players']}" + (f"@{','.join(options)}" if options else "")
+
+
+def parameters(spec, arguments):
+    """Every parameter the run's workload depends on, defaults resolved (versioned)."""
+    resolved = dict(SPEC_DEFAULTS, **{key: value for key, value in spec.items() if key != "text"})
+    resolved.setdefault("join", arguments.join_rate)
+    resolved.setdefault("seconds", arguments.seconds)
+    resolved.setdefault("warmup", arguments.warmup)
+    resolved.setdefault("window", 1000)
+    resolved.setdefault("contention", 0)
+    resolved["storage"] = arguments.storage
+    resolved["host"] = arguments.host
+    resolved["loadThreads"] = arguments.load_threads
+    resolved["diagnostics"] = arguments.diagnostics
+    return {"scenarioVersion": SCENARIO_VERSION, **dict(sorted(resolved.items()))}
+
+
+def reproduction(spec, arguments, recovery):
+    command = ["scripts/load-capacity.py", "--memory-max", arguments.memory_max or "8G", "--out", "OUT",
+               "--seconds", f"{spec.get('seconds', arguments.seconds):g}",
+               "--warmup", f"{spec.get('warmup', arguments.warmup):g}",
+               "--join-rate", f"{arguments.join_rate:g}", "--storage", arguments.storage, "--host", arguments.host]
+    if arguments.diagnostics:
+        command.append("--diagnostics")
+    command += ["--recovery", str(spec["players"])] if recovery else ["--runs", spec_text(spec)]
+    return " ".join(command)
 
 
 class Runner:
@@ -625,6 +978,7 @@ class Runner:
         self.key = key
         self.next_zone = 100
         self.seam_hosts = None
+        self.proxies = {}
 
     def zones(self, count):
         zones = list(range(self.next_zone, self.next_zone + count))
@@ -640,10 +994,19 @@ class Runner:
         if self.arguments.diagnostics:
             # Opt-in playtest diagnostics (#1496, docs/DIAGNOSTICS.md): incident bundles per run.
             extra["MMORPG_DIAGNOSTICS_SCENARIO"] = spec["text"]
+        if spec.get("dbdelay"):
+            # Every database connection of the hosts goes through a delaying forwarder: a
+            # primary and standby `dbdelay` ms away, one way.
+            self.proxies = {where: DelayProxy(self.storage.ports[where], spec["dbdelay"]).start_serving()
+                            for where in ("primary", "standby")}
+            extra = dict(self.storage.delayed_environment(self.proxies), **extra)
         if spec["mix"] != "seam":
-            host = Host(self.binaries, self.storage, self.directory, f"{label}-host",
-                        self.zones(spec["zones"]), self.certificate, self.key, "bootstrap", extra)
-            return [host], [(zone, host) for zone in host.zones]
+            count = spec.get("hosts", 1)
+            hosts = [Host(self.binaries, self.storage, self.directory,
+                          f"{label}-host" if count == 1 else f"{label}-host{number}",
+                          self.zones(spec["zones"]), self.certificate, self.key, "bootstrap", extra)
+                     for number in range(count)]
+            return hosts, [(zone, host) for host in hosts for zone in host.zones]
         if self.seam_hosts is None:
             links = {901: free_port(), 902: free_port()}
             west = Host(self.binaries, self.storage, self.directory, "seam-west", [901],
@@ -668,6 +1031,8 @@ class Runner:
         print(f"[{time.strftime('%H:%M:%S')}] {label}: {spec} load={load_average()} "
               f"available={available_memory_mib()} MiB", flush=True)
         result = {"label": label, "spec": spec, "seconds": seconds, "warmup": warmup,
+                  "parameters": parameters(spec, self.arguments),
+                  "reproduce": reproduction(spec, self.arguments, recovery),
                   "loadAverageBefore": load_average(), "ioPressureBefore": io_pressure(), "availableMiBBefore": available_memory_mib(),
                   "topology": {"hosts": [{"name": host.name, "zones": host.zones} for host in hosts],
                                "storage": ("PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), "
@@ -686,6 +1051,9 @@ class Runner:
         try:
             return self.measured(spec, index, recovery, label, hosts, targets, result, seconds, warmup)
         finally:
+            for proxy in self.proxies.values():
+                proxy.stop()
+            self.proxies = {}
             if writer is not None:
                 os.killpg(writer.pid, signal.SIGKILL)
                 writer.wait()
@@ -710,12 +1078,14 @@ class Runner:
         sampler = Sampler(hosts, self.storage)
         sampler.start()
         out = self.directory / f"{label}.load.json"
-        join_rate = self.arguments.join_rate
+        join_rate = spec.get("join", self.arguments.join_rate)
         command = [str(self.binaries / "mmorpg-scenario"), "load", "--cert", str(self.certificate),
                    "--players", str(spec["players"]), "--mix", spec["mix"], "--seconds", str(seconds),
                    "--warmup", str(warmup), "--join-rate", str(join_rate),
                    "--command-hz", str(spec.get("hz", 10)), "--delay-ms", str(spec["delay"]),
                    "--loss", str(spec["loss"]), "--churn-per-minute", str(spec["churn"]),
+                   "--sites", str(spec.get("sites", SPEC_DEFAULTS["sites"])),
+                   "--seed", str(spec.get("seed", SPEC_DEFAULTS["seed"])),
                    "--prefix", f"{label}-{os.getpid()}", "--threads", str(self.arguments.load_threads),
                    "--out", str(out)]
         for zone, host in targets:
@@ -723,26 +1093,51 @@ class Runner:
         started = time.monotonic()
         window = (started + spec["players"] / join_rate + warmup,
                   started + spec["players"] / join_rate + warmup + seconds)
+        # The same window on the wall clock, for the diagnostics' per-second windows.
+        offset = time.time() - time.monotonic()
+        window_unix = (window[0] + offset, window[1] + offset)
         database_before = None
         load_log = (self.directory / f"{label}.load.log").open("w")
         process = subprocess.Popen(command, stdout=load_log, stderr=load_log)
         sampler.load_pid = process.pid
         killed_at = None
+        marks = {host.name: [] for host in hosts}
+        next_mark = window[0] + MARK_PERIOD_S
+        window_marked = False
+        progress = {}  # host -> (committed ticks, when they last advanced)
         while process.poll() is None:
             now = time.monotonic()
             if database_before is None and now >= window[0] and self.storage.durable:
                 database_before = (now, self.storage.database_stats())
+                proxy_before = {where: dict(proxy.chunks) for where, proxy in self.proxies.items()}
             if recovery and killed_at is None and now >= window[0] + seconds / 2:
                 killed_at = now
                 result["recovery"] = self.recover(hosts[0], spec, window)
-            if available_memory_mib() < self.arguments.min_available_mib:
-                # The machine is shared: never let a run push other work into the OOM killer.
+            if self.arguments.diagnostics and (now >= next_mark and now < window[1] - 10
+                                               or now >= window[1] and not window_marked):
+                # A manual capture at the window's end (diagnostics keep the last 128 s; long
+                # windows are also marked as they go) holds the window's per-second counters.
+                window_marked = now >= window[1]
+                next_mark = now + MARK_PERIOD_S
+                for host in hosts:
+                    marks[host.name].append(host.mark("capacity-window"))
+            overload = self.overloaded(hosts, sampler, progress, now, window, killed_at)
+            if overload:
+                # Stop and diagnose rather than push the machine further: the run's partial
+                # samples and any diagnostics bundles stay in the output directory.
+                if self.arguments.diagnostics:
+                    for host in hosts:
+                        marks[host.name].append(host.mark("capacity-overload"))
+                    time.sleep(8)
                 process.kill()
                 sampler.done.set()
-                raise RuntimeError(f"{label}: aborted, available memory fell below "
-                                   f"{self.arguments.min_available_mib} MiB")
+                raise RuntimeError(f"{label}: overload, stopped: {overload}")
             time.sleep(0.2)
         database_after = (time.monotonic(), self.storage.database_stats()) if self.storage.durable else None
+        proxy_after = {where: dict(proxy.chunks) for where, proxy in self.proxies.items()}
+        if self.arguments.diagnostics and not window_marked:
+            for host in hosts:
+                marks[host.name].append(host.mark("capacity-window"))
         sampler.done.set()
         sampler.join()
         load_log.close()
@@ -762,6 +1157,14 @@ class Runner:
             result["database"]["walKiBPerSecond"] = round(
                 (database_after[1]["walBytes"] - database_before[1]["walBytes"]) / 1024 / span, 1)
             result["database"]["replayLagMsAtEnd"] = database_after[1]["replayLagMs"]
+            if self.proxies:
+                chunks = {where: {direction: (proxy_after[where][direction] - proxy_before[where][direction]) / span
+                                  for direction in ("up", "down")} for where, proxy in self.proxies.items()}
+                commits = result["database"]["commitsPerSecond"] or None
+                result["database"]["proxy"] = {
+                    "oneWayDelayMs": spec["dbdelay"],
+                    "upChunksPerSecond": {where: round(rate["up"], 1) for where, rate in chunks.items()},
+                    "primaryUpChunksPerCommit": round(chunks["primary"]["up"] / commits, 1) if commits else None}
         result["progression"] = {}
         by_zone = {zone: host for zone, host in targets}
         for host in hosts:
@@ -773,12 +1176,51 @@ class Runner:
                 result["stopS"][host.name] = round(host.stop() or 0, 3)
         result["loadAverageAfter"] = load_average()
         result["ioPressureAfter"] = io_pressure()
+        result["loadAverageWindow"] = window_load_average(sampler.containers, window)
+        if self.arguments.diagnostics:
+            result["diagnostics"] = {}
+            for host in hosts:
+                directory = self.directory / f"{host.name}-diagnostics"
+                result["diagnostics"][host.name] = {
+                    "window": diagnostics_window(directory, [name for name in marks[host.name] if name],
+                                                 window_unix),
+                    "automatic": automatic_incidents(directory),
+                    "bundles": str(directory)}
+        result["quality"] = quality(result)
+        result["generator"] = generator_state(result, self.arguments.load_threads)
+        result["contention"] = contention(result)
         (self.directory / f"{label}.result.json").write_text(json.dumps(result, indent=2))
         print(f"    joined={report['joined']}/{spec['players']} ack p95={report['commandAckMs'].get('p95')} ms "
               f"snapshots={report['snapshots']['perPlayerHz']} Hz errors={sum(report['errors'].values())} "
-              f"hosts={json.dumps({name: {z: v['committedTickHz'] for z, v in h['zones'].items()} for name, h in result['hosts'].items()})}",
+              f"hosts={json.dumps({name: {z: v['committedTickHz'] for z, v in h['zones'].items()} for name, h in result['hosts'].items()})} "
+              f"served={result['quality']['served']} {result['quality']['reasons']} "
+              f"generator-saturated={result['generator']['saturated']}",
               flush=True)
         return result
+
+    def overloaded(self, hosts, sampler, progress, now, window, killed_at):
+        """Why the run must stop now, or None: the machine or the run's memory scope running
+        out, or a durable zone that committed nothing for `--stall-seconds` (#1359)."""
+        if available_memory_mib() < self.arguments.min_available_mib:
+            # The machine is shared: never let a run push other work into the OOM killer.
+            return f"available memory fell below {self.arguments.min_available_mib} MiB"
+        scope = scope_memory()
+        if scope and scope[0] > 0.9 * scope[1]:
+            return f"the run's scope holds {scope[0] >> 20} of its {scope[1] >> 20} MiB"
+        if now < window[0] or not sampler.samples or (killed_at is not None and now - killed_at < 60):
+            return None
+        latest = sampler.samples[-1]["hosts"]
+        for host in hosts:
+            status = (latest.get(host.name) or {}).get("status")
+            if not status or not status.get("zones"):
+                continue
+            committed = sum(zone["storage"]["journal"]["committedTick"] for zone in status["zones"])
+            before = progress.get(host.name)
+            if before is None or committed > before[0]:
+                progress[host.name] = (committed, now)
+            elif now - before[1] > self.arguments.stall_seconds:
+                return f"{host.name} committed no tick for {now - before[1]:.0f} s"
+        return None
 
     def recover(self, host, spec, window):
         """Kills the host abruptly mid-window, retires its grants and recovers it."""
@@ -809,6 +1251,9 @@ class Runner:
 
 
 def build(arguments):
+    if arguments.binaries:
+        # A saved build (paired before/after runs): its own fingerprints say which it was.
+        return arguments.binaries.resolve()
     environment = dict(os.environ)
     if not arguments.no_build:
         subprocess.run(["cargo", "build", "--release", "--locked", "-p", "mmorpg-game-server", "--features",
@@ -817,6 +1262,54 @@ def build(arguments):
                        cwd=ROOT, check=True, env=environment, timeout=3600)
     metadata = json.loads(run(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
     return Path(metadata["target_directory"]) / "release"
+
+
+def sweep_plan(base, text):
+    """`--sweep KEY=V1,V2,...` over `--base`: one spec per value, the rest of the base fixed."""
+    key, _, values = text.partition("=")
+    specs = []
+    for value in filter(None, values.split(",")):
+        spec = {name: item for name, item in parse_run(base).items() if name != "text"}
+        set_key(spec, key, value)
+        spec["text"] = spec_text(spec)
+        specs.append(spec)
+    if not specs:
+        raise SystemExit(f"--sweep {text}: no values")
+    return {"key": key, "base": base, "specs": specs}
+
+
+def explore(sweep, attempt, refine):
+    """Runs a sweep in its order of increasing stress and stops at the first run that misses
+    service quality; then bisects up to `refine` times between the last served and the first
+    unserved value. The record names the cliff's bracket and every value tried."""
+    key = sweep["key"]
+    group = f"sweep {key} from {sweep['base']}"
+    tried, served, unserved = [], None, None
+    for spec in sweep["specs"]:
+        ok = attempt(spec, group, retry=True)
+        tried.append({"value": spec.get(key), "served": ok})
+        if ok:
+            served = spec
+            continue
+        unserved = spec
+        break
+    for _ in range(refine if served and unserved else 0):
+        low, high = served.get(key), unserved.get(key)
+        middle = (low + high) / 2 if isinstance(low, float) or isinstance(high, float) else (low + high) // 2
+        if middle in (low, high):
+            break
+        spec = dict(served, **{key: middle})
+        spec["text"] = spec_text(spec)
+        ok = attempt(spec, group, retry=True)
+        tried.append({"value": middle, "served": ok, "refined": True})
+        if ok:
+            served = spec
+        else:
+            unserved = spec
+    return {"key": key, "base": sweep["base"], "tried": tried,
+            "lastServed": served.get(key) if served else None,
+            "firstUnserved": unserved.get(key) if unserved else None,
+            "skipped": [spec.get(key) for spec in sweep["specs"][len([t for t in tried if not t.get("refined")]):]]}
 
 
 def main():
@@ -853,13 +1346,27 @@ def main():
                         type=lambda text: tuple(text.split("=", 1)),
                         help="extra environment for the zone hosts only, such as a heap profiler's "
                              "LD_PRELOAD and MALLOC_CONF (#1476)")
+    parser.add_argument("--binaries", type=Path, metavar="DIR",
+                        help="run mmorpg-zone-host and mmorpg-scenario from DIR instead of building")
+    parser.add_argument("--base", metavar="SPEC", help="the run every --sweep varies one key of")
+    parser.add_argument("--sweep", action="append", default=[], metavar="KEY=V1,V2,...",
+                        help="one dimension's values in increasing stress; stops at the first unserved run")
+    parser.add_argument("--refine", type=int, default=0,
+                        help="bisections between a sweep's last served and first unserved value")
+    parser.add_argument("--repeat", type=int, default=1, help="matched repetitions of every run")
+    parser.add_argument("--stall-seconds", type=float, default=30.0,
+                        help="stop a run whose durable zone commits nothing this long (overload)")
     arguments = parser.parse_args()
     if arguments.summarize:
         summarize(arguments.summarize)
         return
     if arguments.out is None:
         parser.error("--out is required")
-    runs = [parse_run(text) for text in (arguments.runs or ["crowd:16", "crowd:64"])]
+    if arguments.sweep and not arguments.base:
+        parser.error("--sweep needs --base MIX:PLAYERS[@...]")
+    defaults = [] if arguments.sweep or arguments.recovery else ["crowd:16", "crowd:64"]
+    runs = [parse_run(text) for text in (arguments.runs or defaults)]
+    sweeps = [sweep_plan(arguments.base, text) for text in arguments.sweep]
     cap = memory_cap()
     if arguments.memory_max and cap is None and not os.environ.get("MMORPG_LOAD_SCOPED"):
         # Hosts grow by GiB under load (docs/reviews/capacity/README.md): run the whole
@@ -870,18 +1377,25 @@ def main():
     if cap is None and arguments.max_players is None:
         raise SystemExit("refusing to start without a memory cap: pass --memory-max SIZE (or run inside a "
                          "memory-capped scope), or bound the runs with --max-players N")
-    largest = max([spec["players"] for spec in runs] + [arguments.recovery or 0])
+    every = runs + [spec for sweep in sweeps for spec in sweep["specs"]]
+    largest = max([spec["players"] for spec in every] + [arguments.recovery or 0])
     if arguments.max_players is not None and largest > arguments.max_players:
         raise SystemExit(f"a run asks for {largest} players, above --max-players {arguments.max_players}")
+    if any(spec["mix"] == "seam" for sweep in sweeps for spec in sweep["specs"]):
+        raise SystemExit("seam runs cannot be swept: their two hosts persist between runs")
+    # Plain runs execute first, each --repeat times: the seam hosts stop after the last one.
     seam = [index for index, spec in enumerate(runs) if spec["mix"] == "seam"]
-    arguments.last_seam = seam[-1] if seam else None
+    arguments.last_seam = seam[-1] * arguments.repeat + arguments.repeat - 1 if seam else None
     arguments.out.mkdir(parents=True, exist_ok=True)
     binaries = build(arguments)
-    summary = {"schema": "mmorpg.capacity-run/v1", "startedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    summary = {"schema": SCHEMA, "scenarioVersion": SCENARIO_VERSION,
+               "startedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                "hardware": hardware(), "identity": identity(binaries),
                "command": sys.argv, "memoryCapBytes": cap, "maxPlayers": arguments.max_players,
-               "runs": []}
-    print(json.dumps({"hardware": summary["hardware"], "identity": summary["identity"]}, indent=2), flush=True)
+               "quality": QUALITY, "runs": [], "sweeps": []}
+    summary["fingerprints"] = fingerprints(summary["hardware"], summary["identity"])
+    print(json.dumps({"hardware": summary["hardware"], "identity": summary["identity"],
+                      "fingerprints": summary["fingerprints"]}, indent=2), flush=True)
     with tempfile.TemporaryDirectory(prefix="mmorpg-load-") as temporary:
         directory = Path(temporary)
         certificate, key = directory / "cert.pem", directory / "key.pem"
@@ -903,17 +1417,40 @@ def main():
                 print(json.dumps(summary["storage"]), flush=True)
                 prepare(storage, binaries)
             runner = Runner(arguments, binaries, storage, arguments.out, certificate, key)
-            plan = [(spec, False) for spec in runs]
+            counter = iter(range(1 << 30))
+
+            def attempt(spec, group, recovery=False, retry=False):
+                results = []
+                for repeat in range(arguments.repeat):
+                    index = next(counter)
+                    try:
+                        result = runner.execute(spec, index, recovery=recovery)
+                    except (RuntimeError, TimeoutError, subprocess.SubprocessError) as error:
+                        print(f"    run failed: {error}", flush=True)
+                        result = {"label": f"r{index:02d}-{spec['mix']}-{spec['players']}", "spec": spec,
+                                  "failed": str(error), "parameters": parameters(spec, arguments),
+                                  "reproduce": reproduction(spec, arguments, recovery),
+                                  "quality": {"served": False, "reasons": [str(error)[:200]]}}
+                    result.update(group=group, repeat=repeat, fingerprints=summary["fingerprints"])
+                    summary["runs"].append(result)
+                    (arguments.out / "summary.json").write_text(json.dumps(summary, indent=2))
+                    results.append(result)
+                served = all(result["quality"]["served"] for result in results)
+                disturbed = any(result.get("contention", {}).get("contended") or
+                                result.get("generator", {}).get("saturated") for result in results)
+                if not served and disturbed and retry:
+                    # Outside work or the generator, not the host, may have missed quality:
+                    # one more matched attempt before a sweep calls it a cliff.
+                    print("    unserved under contention or a saturated generator: retrying once", flush=True)
+                    return attempt(spec, group, recovery, retry=False)
+                return served
+
+            for spec in runs:
+                attempt(spec, "runs")
             if arguments.recovery:
-                plan.append(({"mix": "crowd", "players": arguments.recovery, "zones": 1, "delay": 0,
-                              "loss": 0.0, "churn": 0.0}, True))
-            for index, (spec, recovery) in enumerate(plan):
-                try:
-                    result = runner.execute(spec, index, recovery=recovery)
-                except (RuntimeError, TimeoutError, subprocess.SubprocessError) as error:
-                    print(f"    run failed: {error}", flush=True)
-                    result = {"label": f"r{index:02d}", "spec": spec, "failed": str(error)}
-                summary["runs"].append(result)
+                attempt(parse_run(f"crowd:{arguments.recovery}"), "recovery", recovery=True)
+            for sweep in sweeps:
+                summary["sweeps"].append(explore(sweep, attempt, arguments.refine))
                 (arguments.out / "summary.json").write_text(json.dumps(summary, indent=2))
             if durable:
                 summary["storage"]["fsyncAfter"] = storage.fsync_probe()
@@ -927,10 +1464,62 @@ def main():
     print(f"wrote {arguments.out / 'summary.json'}")
 
 
+def curves(paths):
+    """Capacity curves from v2 `summary.json` files: one markdown row per run, by group."""
+    def number(value, digits=1):
+        return "–" if value is None else f"{value:.{digits}f}"
+
+    print("| Run | Joined | Committed Hz | Ack p50 / p95 / p99 ms | Join p95 s | Host CPU cores "
+          "| CPU ms/s per player | Host RSS MiB | MiB per player | Down kbit/s per player | Commit p95 ms "
+          "| DB commits/s | WAL KiB/s | Generator lag p99 ms | Served | Load avg |")
+    print("| --- |" + " --- |" * 15)
+    for path in paths:
+        summary = json.loads(Path(path).read_text())
+        for run in summary["runs"]:
+            spec = run["spec"]
+            name = spec.get("text") or spec_text(spec)
+            if run.get("recovery") or run.get("group") == "recovery":
+                name += " (killed and recovered)"
+            if "failed" in run:
+                print(f"| {name} | failed: {run['failed'][:90]} |" + " |" * 14)
+                continue
+            load = run["load"]
+            ack = load["commandAckMs"]
+            hosts = list(run["hosts"].values())
+            players = max(load["joined"], 1)
+            cpu = sum(host.get("cpuCores", 0) for host in hosts)
+            rss = sum(host.get("rssMiB", {}).get("max", 0) for host in hosts)
+            zones = [zone for host in hosts for zone in host.get("zones", {}).values()]
+            hz = min((zone["committedTickHz"] for zone in zones if zone.get("committedTickHz")), default=None)
+            commit = max((zone["commitMsSampled"].get("p95") or 0 for zone in zones), default=None)
+            database = run.get("database", {})
+            generator = run.get("generator", {})
+            lag = (generator.get("schedulerLagMs") or {}).get("p99")
+            saturated = " (saturated)" if generator.get("saturated") else ""
+            quality_state = run.get("quality", {})
+            served = "yes" if quality_state.get("served") else "no: " + "; ".join(quality_state.get("reasons", []))
+            disturbed = (run.get("contention") or contention(run)).get("reasons")
+            if disturbed:
+                served += f" (contended: {', '.join(disturbed)})"
+            load_average_window = (run.get("loadAverageWindow") or {}).get("mean") or run["loadAverageBefore"][0]
+            join = (load.get("joinMs") or {}).get("p95")
+            print(f"| {name} | {load['joined']}/{spec['players']} | {number(hz)} "
+                  f"| {number(ack.get('p50'), 0)} / {number(ack.get('p95'), 0)} / {number(ack.get('p99'), 0)} "
+                  f"| {number(join / 1000 if join else None)} | {number(cpu, 2)} | {number(cpu * 1000 / players)} "
+                  f"| {number(rss, 0)} | {number(rss / players, 1)} | {number(load['udp']['perPlayerDownKbps'], 0)} "
+                  f"| {number(commit, 0)} | {number(database.get('commitsPerSecond'), 0)} "
+                  f"| {number(database.get('walKiBPerSecond'), 0)} | {number(lag)}{saturated} | {served} "
+                  f"| {number(load_average_window)} |")
+
+
 def summarize(paths):
     """Markdown rows of the report's results table from `summary.json` files."""
     def number(value, digits=1):
         return "–" if value is None else f"{value:.{digits}f}"
+
+    if all(json.loads(Path(path).read_text()).get("schema") == SCHEMA for path in paths):
+        curves(paths)
+        return
 
     print("| Run | Host | Joined | Served tick Hz | Projections /player/s | Command→ack p50 / p95 / p99 ms "
           "| Host CPU cores | Host RSS max MiB | Down kbit/s /player | Commit ms p50 / p95 | fdatasync ms | Errors | Load avg |")

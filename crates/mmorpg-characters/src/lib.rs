@@ -201,6 +201,14 @@ pub trait EntryBackend {
     /// current bytes. Concurrent updates of one character serialize; a
     /// failing `change` or write leaves the stored entry unchanged.
     fn update(&mut self, id: &CharacterId, change: &mut EntryChange<'_>) -> Result<(), StoreError>;
+
+    /// Announces that `ids` are about to be updated together, so a backend can serialize and
+    /// read them all at once instead of one by one (a durable commit's characters, #1359).
+    /// Updates keep their meaning either way; the default does nothing.
+    fn prefetch(&mut self, ids: &[CharacterId]) -> Result<(), StoreError> {
+        let _ = ids;
+        Ok(())
+    }
 }
 
 pub struct CharacterStore<B> {
@@ -214,6 +222,13 @@ impl<B: EntryBackend> CharacterStore<B> {
 
     pub fn backend(&self) -> &B {
         &self.backend
+    }
+
+    /// Announces the characters the next writes update together
+    /// ([`EntryBackend::prefetch`]): in a PostgreSQL transaction, one lock and one read for
+    /// all of them, and their writes sent as one statement.
+    pub fn prefetch(&mut self, ids: &[CharacterId]) -> Result<(), StoreError> {
+        self.backend.prefetch(ids)
     }
 
     /// Grants `holder` the exclusive lease of `id`; see the crate docs for

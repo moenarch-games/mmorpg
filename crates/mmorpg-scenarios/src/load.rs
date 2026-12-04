@@ -37,14 +37,16 @@ use wtransport::{ClientConfig, Connection, Endpoint, VarInt};
 
 use relay::{Impairment, Rng};
 
-pub const SCHEMA: &str = "mmorpg.load-run/v1";
-const USAGE: &str = "usage: mmorpg-scenario load --zone ZONE=https://HOST:PORT/game/matches/zone-ZONE [--zone ...] --cert CERT.pem --players N [--mix crowd|dispersed|seam] [--seconds S] [--warmup S] [--join-rate PER_S] [--command-hz HZ] [--delay-ms MS] [--loss SHARE] [--churn-per-minute N] [--prefix ID] [--seed N] [--threads N] [--out FILE]";
+pub const SCHEMA: &str = "mmorpg.load-run/v2";
+const USAGE: &str = "usage: mmorpg-scenario load --zone ZONE=https://HOST:PORT/game/matches/zone-ZONE [--zone ...] --cert CERT.pem --players N [--mix crowd|dispersed|seam] [--seconds S] [--warmup S] [--join-rate PER_S] [--command-hz HZ] [--delay-ms MS] [--loss SHARE] [--churn-per-minute N] [--sites N] [--prefix ID] [--seed N] [--threads N] [--out FILE]";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// No projection for this long ends a session (as in the native client).
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(5);
 const CLAIM_TIMEOUT: Duration = Duration::from_secs(60);
 const RECONNECT_SETTLE: Duration = Duration::from_millis(250);
+/// The generator's timer-lateness probe period (load-generator saturation, #1359).
+const SCHEDULER_PROBE: Duration = Duration::from_millis(10);
 const FOLLOW_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a bot keeps resuming a session whose host went silent (crash and recovery).
 const RECOVERY_RESUME_TIMEOUT: Duration = Duration::from_secs(45);
@@ -54,7 +56,8 @@ const SWING_REACH: i64 = 220;
 const SWING_INTERVAL: Duration = Duration::from_millis(800);
 const WAYPOINT_REACH: i64 = 300;
 const STUCK_AFTER: Duration = Duration::from_secs(12);
-/// Crowded bots share the creature sites nearest their gathering point.
+/// Crowded bots share the creature sites nearest their gathering point; `--sites` changes how
+/// many, the local-density dimension of the capacity sweeps (1 = everyone at one site).
 const CROWD_SITES: usize = 3;
 /// Greyhaven Vale's hub spawn, where a new character enters.
 const VALE_HUB: [i32; 2] = [-1_550, 1_250];
@@ -98,6 +101,7 @@ struct Config {
     delay_ms: u64,
     loss: f64,
     churn_per_minute: f64,
+    sites: usize,
     prefix: String,
     seed: u64,
     threads: usize,
@@ -117,6 +121,7 @@ fn parse(arguments: &[String]) -> Result<Config, String> {
         delay_ms: 0,
         loss: 0.0,
         churn_per_minute: 0.0,
+        sites: CROWD_SITES,
         prefix: format!(
             "load-{}",
             std::time::SystemTime::now()
@@ -166,6 +171,7 @@ fn parse(arguments: &[String]) -> Result<Config, String> {
             "--delay-ms" => config.delay_ms = value()?.parse().map_err(|_| "--delay-ms")?,
             "--loss" => config.loss = number(value()?)?,
             "--churn-per-minute" => config.churn_per_minute = number(value()?)?,
+            "--sites" => config.sites = value()?.parse().map_err(|_| "--sites")?,
             "--prefix" => config.prefix = value()?,
             "--seed" => config.seed = value()?.parse().map_err(|_| "--seed")?,
             "--threads" => config.threads = value()?.parse().map_err(|_| "--threads")?,
@@ -714,7 +720,7 @@ impl Bot {
         ));
     }
 
-    fn pick_waypoint(&mut self, mix: Mix) -> Option<[i32; 2]> {
+    fn pick_waypoint(&mut self, mix: Mix, sites: usize) -> Option<[i32; 2]> {
         let content = content_for_zone(self.zone);
         let spawns = content.creature_spawns();
         if spawns.is_empty() {
@@ -730,7 +736,7 @@ impl Bot {
                 };
                 let mut nearest: Vec<_> = (0..spawns.len()).collect();
                 nearest.sort_by_key(|&index| distance(plaza, spawns[index].position));
-                let choice = usize::try_from(self.rng.next_u64() % CROWD_SITES as u64).ok()?;
+                let choice = usize::try_from(self.rng.next_u64() % sites.max(1) as u64).ok()?;
                 nearest[choice.min(nearest.len() - 1)]
             }
             _ => usize::try_from(self.rng.next_u64() % spawns.len() as u64).ok()?,
@@ -778,7 +784,7 @@ impl Bot {
     }
 
     /// One command of the bot's behaviour.
-    fn act(&mut self, mix: Mix) -> BotResult<()> {
+    fn act(&mut self, mix: Mix, sites: usize) -> BotResult<()> {
         let now = Instant::now();
         if self.dead {
             if self
@@ -861,7 +867,7 @@ impl Bot {
             .is_some_and(|point| distance(self.feet, point) <= WAYPOINT_REACH);
         let stuck = now - self.waypoint_since > STUCK_AFTER;
         if self.waypoint.is_none() || reached || stuck {
-            self.waypoint = self.pick_waypoint(mix);
+            self.waypoint = self.pick_waypoint(mix, sites);
             self.waypoint_since = now;
             self.waypoint_best = i64::MAX;
         }
@@ -1101,7 +1107,7 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
         };
         match event {
             None => {
-                if let Err(error) = bot.act(config.mix) {
+                if let Err(error) = bot.act(config.mix, config.sites) {
                     bot.stats.error(&format!("act: {error}"), &shared.timeline);
                 }
             }
@@ -1318,12 +1324,32 @@ async fn run(config: Config) -> Result<Value, String> {
             after[4] - before[4],
         ]
     });
+    // How late this generator's own timers fire over the window: a saturated load generator
+    // delays its bots' commands and receipts, which would otherwise read as host latency.
+    let probe = tokio::spawn(async move {
+        tokio::time::sleep_until(window.start.into()).await;
+        let mut lags = Vec::new();
+        while Instant::now() < window.end {
+            let due = Instant::now() + SCHEDULER_PROBE;
+            tokio::time::sleep_until(due.into()).await;
+            #[allow(clippy::cast_possible_truncation)]
+            lags.push(due.elapsed().as_secs_f64() as f32 * 1_000.0);
+        }
+        lags
+    });
     let mut bots = Vec::new();
     for task in tasks {
         bots.push(task.await.map_err(|error| error.to_string())?);
     }
     let bandwidth = bandwidth.await.map_err(|error| error.to_string())?;
-    Ok(summarize(&config, &shared, &mut bots, bandwidth))
+    let mut lags = probe.await.map_err(|error| error.to_string())?;
+    let mut report = summarize(&config, &shared, &mut bots, bandwidth);
+    report["generator"] = json!({
+        "threads": config.threads,
+        "schedulerProbeMs": SCHEDULER_PROBE.as_millis(),
+        "schedulerLagMs": distribution(&mut lags),
+    });
+    Ok(report)
 }
 
 fn summarize(
@@ -1406,6 +1432,7 @@ fn summarize(
             "delayMs": config.delay_ms,
             "loss": config.loss,
             "churnPerMinute": config.churn_per_minute,
+            "sites": config.sites,
             "prefix": config.prefix,
             "seed": config.seed,
             "threads": config.threads,
