@@ -226,6 +226,9 @@ function appendAll<T>(into: T[], from: readonly T[]): void {
   for (let index = 0; index < from.length; index += 1) { into.push(from[index]!); }
 }
 
+/** The selection turntable's unit id among the presented models. */
+const SELECTION_PREVIEW = "selection-preview";
+
 function sameRoots(roots: readonly THREE.Object3D[], submitted: ReadonlySet<THREE.Object3D>): boolean {
   if (roots.length !== submitted.size) { return false; }
   for (const root of roots) {
@@ -258,6 +261,8 @@ export class WorldView {
   #graphics: GraphicsPreferences | null = null;
   /** The roots last submitted to the renderer. */
   #submittedRoots = new Set<THREE.Object3D>();
+  /** A root the running selection prebuild prepare leaves out: the turntable's figure (`#prepareEntry`). */
+  #prepareWithout: THREE.Object3D | null = null;
   /** Authored hit/block bursts (#52) on zone-confirmed events; one permanent imported root. */
   readonly #impacts = new ImpactEffects();
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
@@ -791,7 +796,16 @@ export class WorldView {
       instanceBatches: frame.sceneFrame.instanceBatches.map((batch) => ({ ...batch, visible: false })),
     });
     appendAll(frame.nodes, this.#lifecycle.selectionStage);
-    const pending = this.#lifecycle.prepareDraw(() => this.#renderStage(frame));
+    // Not the turntable's figure (#855): compiled under the world's lights its shared materials took the world's program
+    // variants, three deleted the stage's, and the next turntable frame linked those again on the main thread (40–360 ms a
+    // prepare). Enter World presents the player as a new unit, whose programs its own prepare links.
+    this.#prepareWithout = this.#models.rootOf(SELECTION_PREVIEW);
+    let pending: Promise<void>;
+    try {
+      pending = this.#lifecycle.prepareDraw(() => this.#renderStage(frame));
+    } finally {
+      this.#prepareWithout = null;
+    }
     // The prepare put the world's roots in the renderer's scene; the turntable submits its own again before it draws.
     this.#lifecycle.selectionRootsReplaced();
     await pending;
@@ -946,7 +960,7 @@ export class WorldView {
     // Reduced motion holds the idle pose.
     const time = this.#animate ? seconds % length : 0;
     this.#models.update([{
-      id: "selection-preview", kind: "Ranger", entity: { kind: "player", id: 0 }, feet, yaw, pitch: 0, heightMetres: height,
+      id: SELECTION_PREVIEW, kind: "Ranger", entity: { kind: "player", id: 0 }, feet, yaw, pitch: 0, heightMetres: height,
       clip, time, lower: [clip, time], layers: [{ clip, time, weight: 1, mask: "all" }], tint: null,
       loadout: look.classId ? CLASS_LOADOUTS[look.classId] : null, resident: null, figure: null, variety: null,
       outfit: look.classId ? { preset: `class.${look.classId}`, replaced: [], drops: [] } : null, headwear: true, swing: null, chains: null,
@@ -1564,10 +1578,12 @@ export class WorldView {
     const rendererFrame = { camera, nodes, instanceBatches: this.#plan?.groundOnly ? [] : sceneFrame.instanceBatches, environment: withoutBackground };
     if (this.#lifecycle.preparation) {
       // `prepare` (#547): the first world frame's programs and textures, without drawing it.
-      this.#lifecycle.preparation.pending.push(this.#renderer.prepare(rendererFrame, { roots: roots.slice() }));
+      const without = this.#prepareWithout;
+      const prepared = without ? roots.filter((root) => root !== without) : roots.slice();
+      this.#lifecycle.preparation.pending.push(this.#renderer.prepare(rendererFrame, { roots: prepared }));
       // The prepare submitted these roots: the first drawn frame need not submit them again, which draws a whole extra
       // frame (#855). A selection frame drawn since detaches them, which the next world frame notices.
-      this.#submittedRoots = new Set(roots);
+      this.#submittedRoots = new Set(prepared);
       this.#rootsStale = false;
       frame.stopped = true;
       return;
