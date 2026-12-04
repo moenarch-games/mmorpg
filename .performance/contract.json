@@ -737,6 +737,44 @@
       ]
     },
     {
+      "id": "cradle-reads",
+      "description": "Ask every ungrounded, unrising player whether it rests cradled in a crease of faces too steep to stand on (#1526, sim_movement::cradle), in the zone's movement pass and its landing update: a standing or rising body is never asked, a falling one casts its capsule down once and meets nothing, a cradled one casts down and along the face it met (a third cast only for a crease steeper than a stand). Measured by sim-movement's cradle_work example and cradle_work test.",
+      "dimensions": {
+        "units": { "description": "bodies of each kind: standing on the floor, falling through open air and resting in a steep V of two 60° ramps" },
+        "ticks": { "description": "measured ticks after the V's bodies settle" }
+      },
+      "scalePoints": [
+        { "units": 4, "ticks": 8 },
+        { "units": 16, "ticks": 8 },
+        { "units": 64, "ticks": 8 },
+        { "units": 64, "ticks": 32 }
+      ],
+      "metrics": [
+        {
+          "name": "tick_casts",
+          "unit": "casts",
+          "signal": "operation-count",
+          "notes": "Casts in the tick that cast most: one per falling body and two per cradled one; standing bodies cast none.",
+          "budget": { "max": 192 },
+          "growth": [
+            { "dimension": "units", "bound": "linear" },
+            { "dimension": "ticks", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "tick_reads",
+          "unit": "reads",
+          "signal": "operation-count",
+          "notes": "Cradle reads in the tick that read most: the falling and cradled bodies, never the standing ones.",
+          "budget": { "max": 128 },
+          "growth": [
+            { "dimension": "units", "bound": "linear" },
+            { "dimension": "ticks", "bound": "constant" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "mover-pairs",
       "description": "Turn every walking mover's move around the moving capsules it touches (slide-around, #1149): the engine arm takes each walker's neighbours from a horizontal cell index of the moving bodies, kept on placement and each move batch, instead of scanning every moving body, so a tick's pair work follows walkers and local density, and an asleep or still body costs nothing until a walker comes near. Before the index a tick examined walkers × all moving bodies (512 walkers: 262,144; 128 walkers beside 1,024 sleepers: 147,456). Measured by sim-foundation's mover_pairs_work example and mover_pairs test.",
       "dimensions": {

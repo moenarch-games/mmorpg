@@ -1276,6 +1276,14 @@ impl ZoneSimulation {
                 .then(|| crate::water::swim_depth(self.content.waters(), feet_of(centre)))
                 .flatten();
             let grounded = is_grounded(&self.world, body)?;
+            // A body cradled in a crease of faces too steep to stand on (#1526) stands on them
+            // together: it jumps and grabs as from the ground, and its fall ends.
+            let cradled = alive
+                && !grounded
+                && swim_depth.is_none()
+                && !state.traversal.holds()
+                && is_cradled(&self.world, body);
+            let supported = grounded || cradled;
             // An authored surface hazard under a standing player's feet (#294).
             let surface = (alive && grounded)
                 .then(|| crate::surface::under_feet(self.content.surfaces(), feet_of(centre)))
@@ -1329,7 +1337,7 @@ impl ZoneSimulation {
                         },
                         jump: held && state.jump_pending,
                         facing: state.facing,
-                        grounded,
+                        grounded: supported,
                         stunned,
                     },
                 )
@@ -1377,11 +1385,13 @@ impl ZoneSimulation {
                 let rise = if stunned { 0 } else { state.rise.get() };
                 crate::water::swim_vertical_velocity(depth, rise)
             } else if let Some(jump) = walk::jump_velocity(
-                grounded,
+                supported,
                 alive && !stunned && state.jump_pending,
                 JUMP_VELOCITY_SUBUNITS_PER_TICK,
             ) {
                 jump
+            } else if cradled {
+                0
             } else if state.traversal.holds() {
                 // Letting go of a face or landing a mantle keeps no upward climb.
                 body.velocity().y.min(0)
@@ -1784,6 +1794,12 @@ fn movement_yaw(state: &PlayerState) -> Option<u16> {
 /// any body other than the player itself supports a jump.
 pub(crate) fn is_grounded(world: &World, body: &RigidBody) -> Result<bool, ZoneError> {
     Ok(world.grounded(body.id()))
+}
+
+/// Whether `body`, not rising, rests cradled between faces too steep to stand on (#1526,
+/// `sim_movement::cradle`): held as if it stood. Ask it of a body [`is_grounded`] denies.
+pub(crate) fn is_cradled(world: &World, body: &RigidBody) -> bool {
+    body.velocity().y <= 0 && sim_movement::cradle::cradled(world, body.id())
 }
 
 pub(crate) fn saturate_i8(value: i32) -> i8 {

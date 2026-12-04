@@ -4,8 +4,9 @@
 //! - Horizontal: the forward and strafe signs pick one of eight directions around the yaw,
 //!   moved at the forward speed, or the backward speed whenever the intent has a backward
 //!   component. No intent stands still.
-//! - Vertical: a jump sets the jump speed only while [`World::grounded`]; otherwise the body
-//!   keeps the vertical velocity the last step realized. Gravity is the world's own (given to
+//! - Vertical: a jump sets the jump speed only while [`World::grounded`] or cradled between steep
+//!   faces ([`crate::cradle`], #1526); otherwise the body keeps the vertical velocity the last step
+//!   realized, and a cradled body has none. Gravity is the world's own (given to
 //!   [`World::new`]) and applies when the world steps.
 //!
 //! Every value is integer: speeds in subunits per tick ([`sim_foundation::subunits_per_tick`]),
@@ -126,9 +127,12 @@ pub fn step(
         .body(body)
         .map(RigidBody::velocity)
         .unwrap_or_default();
-    let jump = jump_velocity(world.grounded(body), intent.jump, speeds.jump);
+    let grounded = world.grounded(body);
+    let cradled = !grounded && current.y <= 0 && crate::cradle::cradled(world, body);
+    let jump = jump_velocity(grounded || cradled, intent.jump, speeds.jump);
     let [x, z] = walk_velocity(intent, speeds).unwrap_or_default();
-    world.set_velocity(body, Vec3i::new(x, jump.unwrap_or(current.y), z))?;
+    let fall = if cradled { 0 } else { current.y };
+    world.set_velocity(body, Vec3i::new(x, jump.unwrap_or(fall), z))?;
     Ok(jump.is_some())
 }
 

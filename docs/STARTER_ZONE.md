@@ -125,7 +125,7 @@ Creatures **navigate around blockers** (#307): a creature chasing a target or ru
 ### Movement
 
 - Command `Move { forward: -1..=1, strafe: -1..=1, facing: u16 }`. The server rotates local intent by `facing` through the integer trig table. Run speed is 21 units/tick (6.3 m/s); a backward component uses 13 units/tick. Facing is intent and has no collision effect.
-- Command `Jump`: takes effect only when grounded. A thin overlap query just below the feet decides that; touching any other body (geometry or another unit) counts, side contact with a wall does not. Vertical velocity is set to a constant, and physics integrates gravity. The next tick consumes the intent either way, so an airborne jump is ignored rather than buffered.
+- Command `Jump`: takes effect only when grounded. A thin overlap query just below the feet decides that; touching any other body (geometry or another unit) counts, side contact with a wall does not. Vertical velocity is set to a constant, and physics integrates gravity. The next tick consumes the intent either way, so an airborne jump is ignored rather than buffered. A body wedged in a crease of faces too steep to stand on (each blocking its slide down the other) counts as standing (#1526, `sim_movement::cradle`): it jumps, its fall ends and it is not airborne, so no crease leaves a character hanging. A crease it can slide down still slides.
 - Moving interrupts casts. Dead units cannot move.
 
 ### Units and combat

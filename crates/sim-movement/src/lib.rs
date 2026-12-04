@@ -1,12 +1,13 @@
 //! How a character's body moves: run and jump speeds, the grounded walk and jump step
-//! ([`walk`]), the dodge roll, climbing and surface hazards. Built on `sim-foundation`; it knows
-//! nothing of combat, zones or authored content.
+//! ([`walk`]), the dodge roll, climbing, cradled support in steep creases ([`cradle`]) and surface
+//! hazards. Built on `sim-foundation`; it knows nothing of combat, zones or authored content.
 #![forbid(unsafe_code)]
 // No platform-libm float functions in authoritative code (clippy.toml, #1109).
 #![cfg_attr(not(test), warn(clippy::disallowed_methods))]
 
 pub mod approach;
 pub mod climb;
+pub mod cradle;
 pub mod roll;
 pub mod surface;
 pub mod walk;

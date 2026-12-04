@@ -28,6 +28,7 @@ mod physique;
 mod platforms;
 mod ramps;
 mod roll;
+mod soft_locks;
 mod structure_pathing;
 mod structures;
 mod summoned_terrain;
