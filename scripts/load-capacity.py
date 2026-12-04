@@ -29,8 +29,9 @@ or a `--max-players` bound, and aborts a run when the machine's available memory
 
 Each `--runs` entry is MIX:PLAYERS[@key=value,...] with keys zones (concurrent Greyhaven zones on
 one host), delay (one-way ms), loss (share per direction), churn (reconnects per bot-minute),
-seconds, warmup, hz (bot command rate), window (the host's MMORPG_MAX_UNCOMMITTED_MS; 0 = serial
-commits) and contention=1 (a direct-I/O writer on the database volumes' filesystem for the
+seconds, warmup, hz (bot command rate), join-rate (bot joins and logouts per second),
+window (the host's MMORPG_MAX_UNCOMMITTED_MS; 0 = serial commits) and
+contention=1 (a direct-I/O writer on the database volumes' filesystem for the
 run). `--recovery N` adds a run that kills the host under
 N players, retires it and measures recovery. Needs Docker with compose, a Rust toolchain and
 openssl; no GPU or bundles.
@@ -39,6 +40,7 @@ import argparse
 import concurrent.futures
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -439,10 +441,11 @@ def proc_sample(pid):
 class Sampler(threading.Thread):
     """Samples hosts' operator status and /proc, the load generator and the database."""
 
-    def __init__(self, hosts, storage, period=0.25):
+    def __init__(self, hosts, storage, steady_start, period=0.25):
         super().__init__(daemon=True)
         self.hosts = hosts
         self.storage = storage
+        self.steady_start = steady_start
         self.period = period
         self.load_pid = None
         self.samples = []
@@ -458,7 +461,8 @@ class Sampler(threading.Thread):
                 sample["hosts"][host.name] = {"proc": proc_sample(host.process.pid) if host.process else None,
                                               "status": host.status()}
             self.samples.append(sample)
-            if now - last_containers > 5:
+            # The container commands can take seconds. Only the steady window uses their data.
+            if now >= self.steady_start and now - last_containers > 5:
                 last_containers = now
                 try:
                     entry = {"t": now, "stats": self.storage.container_stats()}
@@ -546,6 +550,29 @@ def summarize_load_process(samples, window):
             "rssMiBMax": round(max(proc["rssMiB"] for _, proc in procs), 1)}
 
 
+def capture_join_window(samples, started, join_span, steady_start):
+    """Keep the original sampling cadence and offsets before the steady window."""
+    observations = []
+    for sample in samples:
+        if not started <= sample["t"] < steady_start:
+            continue
+        hosts = {}
+        for name, entry in sample["hosts"].items():
+            status = entry["status"]
+            zones = None
+            if status is not None:
+                zones = []
+                for zone in status["zones"]:
+                    journal = zone["storage"]["journal"]
+                    zones.append({"zone": zone["zone"], "tick": zone["tick"], "players": zone["players"],
+                                  "committedTick": journal["committedTick"], "lagTicks": journal["lagTicks"],
+                                  "lastCommitMs": journal["lastCommitMs"]})
+            proc = entry["proc"]
+            hosts[name] = {"rssMiB": proc["rssMiB"] if proc else None, "zones": zones}
+        observations.append({"elapsedS": round(sample["t"] - started, 3), "hosts": hosts})
+    return {"scheduledJoinSeconds": join_span, "samples": observations}
+
+
 def summarize_containers(containers, window):
     inside = [entry["stats"] for entry in containers if window[0] <= entry["t"] <= window[1]]
     result = {}
@@ -601,13 +628,26 @@ def verify_progression(host, report):
 
 # --- one run -------------------------------------------------------------------------------
 
+def positive_join_rate(text):
+    try:
+        rate = float(text)
+    except ValueError:
+        rate = 0.0
+    if not math.isfinite(rate) or rate <= 0.0:
+        raise argparse.ArgumentTypeError("join rate must be a finite positive number")
+    return rate
+
+
 def parse_run(text):
     head, _, options = text.partition("@")
     mix, _, players = head.partition(":")
     spec = {"mix": mix, "players": int(players), "zones": 1, "delay": 0, "loss": 0.0, "churn": 0.0}
     for item in filter(None, options.split(",")):
         key, value = item.split("=", 1)
-        spec[key] = float(value) if key in ("loss", "churn", "seconds", "warmup", "hz") else int(value)
+        if key == "join-rate":
+            spec[key] = positive_join_rate(value)
+        else:
+            spec[key] = float(value) if key in ("loss", "churn", "seconds", "warmup", "hz") else int(value)
     if mix not in ("crowd", "dispersed", "seam"):
         raise SystemExit(f"unknown mix {mix}")
     return spec
@@ -702,10 +742,8 @@ class Runner:
             result["fsyncBefore"] = self.storage.fsync_probe()
         result["startupS"] = {host.name: round(host.start(), 3) for host in hosts
                               if host.process is None or host.process.poll() is not None}
-        sampler = Sampler(hosts, self.storage)
-        sampler.start()
         out = self.directory / f"{label}.load.json"
-        join_rate = self.arguments.join_rate
+        join_rate = spec.get("join-rate", self.arguments.join_rate)
         command = [str(self.binaries / "mmorpg-scenario"), "load", "--cert", str(self.certificate),
                    "--players", str(spec["players"]), "--mix", spec["mix"], "--seconds", str(seconds),
                    "--warmup", str(warmup), "--join-rate", str(join_rate),
@@ -716,12 +754,15 @@ class Runner:
         for zone, host in targets:
             command += ["--zone", f"{zone}={host.url(zone)}"]
         started = time.monotonic()
-        window = (started + spec["players"] / join_rate + warmup,
-                  started + spec["players"] / join_rate + warmup + seconds)
+        join_span = spec["players"] / join_rate
+        steady_start = started + join_span + warmup
+        window = (steady_start, steady_start + seconds)
         database_before = None
         load_log = (self.directory / f"{label}.load.log").open("w")
         process = subprocess.Popen(command, stdout=load_log, stderr=load_log)
+        sampler = Sampler(hosts, self.storage, steady_start)
         sampler.load_pid = process.pid
+        sampler.start()
         killed_at = None
         while process.poll() is None:
             now = time.monotonic()
@@ -746,6 +787,7 @@ class Runner:
         report = json.loads(out.read_text())
         result["load"] = {key: value for key, value in report.items() if key not in ("progression", "timeline")}
         result["timeline"] = report["timeline"]
+        result["joinWindow"] = capture_join_window(sampler.samples, started, join_span, steady_start)
         result["hosts"] = {host.name: summarize_host(host.name, sampler.samples, window, spec["players"] // len(hosts))
                            for host in hosts}
         result["loadGenerator"] = summarize_load_process(sampler.samples, window)
@@ -826,7 +868,7 @@ def main():
     parser.add_argument("--recovery", type=int, help="players of a crash-and-recover run")
     parser.add_argument("--seconds", type=float, default=120.0, help="measured seconds per run")
     parser.add_argument("--warmup", type=float, default=15.0)
-    parser.add_argument("--join-rate", type=float, default=4.0,
+    parser.add_argument("--join-rate", type=positive_join_rate, default=4.0,
                         help="bot joins (and, at the end, logouts) per second")
     parser.add_argument("--load-threads", type=int, default=4, help="load generator worker threads")
     parser.add_argument("--no-build", action="store_true")
@@ -851,7 +893,10 @@ def main():
         return
     if arguments.out is None:
         parser.error("--out is required")
-    runs = [parse_run(text) for text in (arguments.runs or ["crowd:16", "crowd:64"])]
+    try:
+        runs = [parse_run(text) for text in (arguments.runs or ["crowd:16", "crowd:64"])]
+    except (ValueError, argparse.ArgumentTypeError) as error:
+        parser.error(str(error))
     cap = memory_cap()
     if arguments.memory_max and cap is None and not os.environ.get("MMORPG_LOAD_SCOPED"):
         # Hosts grow by GiB under load (docs/reviews/capacity/README.md): run the whole
@@ -947,6 +992,11 @@ def summarize(paths):
             commit = " / ".join(f"{number(c['p50'], 0)} / {number(c['p95'], 0)}" for c in commits) or "–"
             extras = [f"{key}={spec[key]}" for key in ("zones", "delay", "loss", "churn", "hz")
                       if spec.get(key) and not (key == "zones" and spec[key] == 1)]
+            join_rate = load.get("config", {}).get("joinRate")
+            if join_rate is not None:
+                extras.append(f"{join_rate:g} joins/s")
+            if spec.get("contention"):
+                extras.append("disk contention")
             if "recovery" in run:
                 extras.append("host killed and recovered mid-window")
             extras.append(f"{run['seconds']:.0f} s")
