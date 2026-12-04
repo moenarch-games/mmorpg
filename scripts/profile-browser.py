@@ -44,6 +44,9 @@ Sources, all opt-in and read-only:
 - `--renderer webgl2|webgpu` (#1469): profile the same routes with either renderer, with the CPU time
   inside animation callbacks measured on both. WebGPU reports sampled render-engine CPU time and draws.
 - `--entry immediate|warmed` measures startup alone, on the first visit and a reload in the same context.
+- `--creator` (#855) measures the character creator journey alone while the world prepares behind it: frame pacing,
+  missed refresh intervals, long tasks and input to visible change per phase (`--creator-cpu` adds a V8 profile per
+  phase, `--trace` a Chromium trace).
 
 Runtime budgets (#1256): `--budgets .performance/runtime.json --baseline .performance/browser-baseline.json`
 checks the `browser` section's scenarios. A ceiling crossed exits non-zero after the report; a metric worse
@@ -69,6 +72,7 @@ import argparse
 import functools
 import http.server
 import json
+import math
 import os
 import re
 import statistics
@@ -720,6 +724,203 @@ def entry_visits(browser, url, args, server):
     return visits
 
 
+CREATOR_PROBE = r"""(() => {
+  // The creator journey (#855): every presented frame's rAF timestamp, long tasks and long animation frames with their
+  // scripts, stamped with the journey phase that was running.
+  const probe = window.__creator = { phase: "load", raf: [], tasks: [], loaf: [] };
+  const tick = (t) => { probe.raf.push([probe.phase, t]); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) probe.tasks.push([probe.phase, e.startTime, e.duration]);
+    }).observe({ type: "longtask", buffered: true });
+  } catch {}
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        probe.loaf.push({ phase: probe.phase, start: e.startTime, duration: e.duration, blocking: e.blockingDuration,
+          render: e.renderStart ? e.startTime + e.duration - e.renderStart : 0, style: e.styleAndLayoutStart ? e.startTime + e.duration - e.styleAndLayoutStart : 0,
+          scripts: [...(e.scripts ?? [])].sort((a, b) => b.duration - a.duration).slice(0, 4).map((s) => ({ invoker: s.invoker, duration: Math.round(s.duration),
+            source: `${s.sourceFunctionName || "?"} ${(s.sourceURL || "").split("/").pop()}:${s.sourceCharPosition}` })) });
+      }
+    }).observe({ type: "long-animation-frame", buffered: true });
+  } catch {}
+  const stage = () => window.__valeDebug?.selectionStage?.() ?? {};
+  // Resolves at the first frame after `since` that draws the selected look in full: input to visible change.
+  probe.settle = (since, timeout = 20000) => new Promise((resolve) => {
+    const check = () => {
+      const s = stage();
+      if (s.model === "ready" && s.outfit && !s.lookLoading) { resolve(Math.round(performance.now() - since)); return; }
+      if (performance.now() - since > timeout) { resolve(null); return; }
+      requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  });
+  probe.act = (selector, value) => {
+    const since = performance.now();
+    const element = document.querySelector(selector);
+    if (!element) return null;
+    if (value !== undefined) { element.value = value; element.dispatchEvent(new Event("change", { bubbles: true })); }
+    else element.click();
+    return since;
+  };
+})();"""
+
+# The creator journey's phases, in order. Each is reported apart: frame pacing, missed refresh intervals, long tasks.
+CREATOR_PHASES = ["idle", "drag", "classes", "sex", "hair-rapid", "hair-each", "face", "next-back", "randomize", "cancel"]
+
+
+def frame_pacing(stamps, refresh_ms):
+    intervals = [b - a for a, b in zip(stamps, stamps[1:])]
+    missed = sum(max(0, round(i / refresh_ms) - 1) for i in intervals)
+    return {"frames": len(stamps), "intervalMs": dist(intervals),
+            "missedRefreshIntervals": missed, "intervalsOver25Ms": sum(1 for i in intervals if i > 25),
+            "intervalsOver50Ms": sum(1 for i in intervals if i > 50)}
+
+
+def creator_journey(browser, url, args):
+    """Character selection and creation while the world prepares behind it (#855, 2026-12-04 follow-up).
+
+    From the moment the figure shows (`vale:character-shown`), without waiting for Enter World: idle turntable, a
+    pointer drag, every class, both sexes, rapid and settled hairstyle changes, face selects, next/back through the
+    creator steps, Randomize, and Cancel. Each phase reports rAF intervals (p50/p95/p99), missed refresh intervals
+    (an interval of n refresh periods misses n − 1), long tasks, the longest animation frames with their scripts, and
+    for appearance changes the time from the input to the first frame drawing the whole selected look."""
+    context = browser.new_context(viewport={"width": args.size[0], "height": args.size[1]}, device_scale_factor=1)
+    context.add_init_script(CREATOR_PROBE)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(f"{error} {(getattr(error, 'stack', '') or '')[:400]}"))
+    target = url + "?debug" + (f"&renderer={args.renderer}" if args.renderer else "") + QUALITY_QUERY
+    tracing = bool(args.trace)
+    if tracing:
+        args.trace.mkdir(parents=True, exist_ok=True)
+        browser.start_tracing(page=page, path=str(args.trace / "creator-trace.json"), categories=TRACE_CATEGORIES)
+    page.goto(target, wait_until="domcontentloaded")
+    page.wait_for_function("performance.getEntriesByName('vale:character-shown', 'mark').length === 1", timeout=180_000)
+    shown_ms = page.evaluate("performance.getEntriesByName('vale:character-shown', 'mark')[0].startTime")
+    settles = {}
+    # With --creator-cpu, one V8 sampling profile per phase, so a phase's stutter is attributed to its own work.
+    profiles, current = {}, [None]
+    cdp = context.new_cdp_session(page) if args.creator_cpu else None
+    if cdp:
+        cdp.send("Profiler.enable")
+        cdp.send("Profiler.setSamplingInterval", {"interval": 200})
+
+    def phase(name):
+        if cdp:
+            if current[0] is not None:
+                profiles[current[0]] = profile_summary(cdp.send("Profiler.stop")["profile"], rows=12)
+            if name in CREATOR_PHASES:
+                cdp.send("Profiler.start")
+            current[0] = name
+        page.evaluate("name => { window.__creator.phase = name; }", name)
+
+    def settle(name, selector, value=None):
+        result = page.evaluate("""async ([selector, value]) => {
+          const since = window.__creator.act(selector, value ?? undefined);
+          return since === null ? null : await window.__creator.settle(since);
+        }""", [selector, value])
+        settles.setdefault(name, []).append(result)
+
+    def offered(container):
+        """The options this body offers in `container`: shown and enabled (a style it lacks is hidden)."""
+        buttons = page.locator(f"{container} button")
+        return [f"{container} button:nth-child({i + 1})" for i in range(buttons.count())
+                if buttons.nth(i).is_visible() and buttons.nth(i).is_enabled()]
+
+    def rapid(selectors, gap_ms=120):
+        since = None
+        for selector in selectors:
+            since = page.evaluate("s => window.__creator.act(s)", selector)
+            page.wait_for_timeout(gap_ms)
+        return page.evaluate("since => window.__creator.settle(since)", since) if since is not None else None
+
+    def journey():
+        phase("idle")
+        page.wait_for_timeout(4000)
+        phase("drag")
+        box = page.locator("#preview-surface").bounding_box()
+        cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        for step in range(90):
+            page.mouse.move(cx + 120 * math.sin(step / 14), cy)
+            page.wait_for_timeout(33)
+        page.mouse.up()
+        phase("classes")
+        page.locator("#create-character").click()
+        for klass in ["ranger", "arcanist", "necromancer", "rogue", "cleric", "druid", "warden"]:
+            settle("class", f'input[name="characterClass"][value="{klass}"]')
+        page.locator("#creation-next").click()
+        phase("sex")
+        settle("sex", 'input[name="characterSex"][value="female"]')
+        settle("sex", 'input[name="characterSex"][value="male"]')
+        phase("hair-rapid")
+        page.locator('[data-creator-tab="hair"]').click()
+        hair = offered("#hair-options")
+        settles["hairRapidLastToVisible"] = [rapid(hair + hair[:1])]
+        phase("hair-each")
+        for selector in hair:
+            settle("hair", selector)
+        for selector in offered("#hair-colors")[:6]:
+            settle("hairColor", selector)
+        phase("face")
+        page.locator('[data-creator-tab="face"]').click()
+        for select in page.locator("select[data-face-feature]").all():
+            feature = select.get_attribute("data-face-feature")
+            for option in select.locator("option").all():
+                settle("face", f'select[data-face-feature="{feature}"]', option.get_attribute("value"))
+        page.locator('[data-creator-tab="body"]').click()
+        phase("next-back")
+        for _ in range(3):
+            page.locator("#creation-next").click()
+            page.wait_for_timeout(250)
+            page.locator("#creation-back").click()
+            page.wait_for_timeout(250)
+        page.locator("#creation-back").click()
+        page.wait_for_timeout(250)
+        page.locator("#creation-next").click()
+        phase("randomize")
+        for _ in range(4):
+            settle("randomize", "#creator-random")
+        phase("cancel")
+        page.locator("#cancel-character-creation").click()
+        if page.locator("#creation-discard-confirm").is_visible():
+            page.locator("#creation-discard-confirm").click()
+        settle("cancel", "#preview-surface")
+        page.wait_for_timeout(1500)
+        phase("done")
+
+    journey()
+    if cdp:
+        cdp.detach()
+    data = page.evaluate("""() => ({ raf: window.__creator.raf, tasks: window.__creator.tasks, loaf: window.__creator.loaf,
+      marks: window.__valeDebug.loadingReport().marks, enterEnabled: !document.querySelector('#enter-world')?.disabled })""")
+    if tracing:
+        browser.stop_tracing()
+    context.close()
+    # The display's refresh period: the most common short interval (60 Hz → 16.7 ms).
+    short = sorted(b - a for (_, a), (_, b) in zip(data["raf"], data["raf"][1:]) if b - a < 40)
+    refresh = short[len(short) // 2] if short else 1000 / 60
+    phases = {}
+    for name in CREATOR_PHASES:
+        stamps = [t for p, t in data["raf"] if p == name]
+        tasks = [d for p, _, d in data["tasks"] if p == name]
+        loaf = sorted((e for e in data["loaf"] if e["phase"] == name), key=lambda e: -e["duration"])
+        phases[name] = {**frame_pacing(stamps, refresh),
+                        "longTasks": {"count": len(tasks), "maxMs": round(max(tasks, default=0)), "totalMs": round(sum(tasks))},
+                        "longestAnimationFrames": [{k: (round(v) if isinstance(v, float) else v) for k, v in e.items() if k != "phase"} for e in loaf[:3]]}
+    every = [t for p, t in data["raf"] if p in CREATOR_PHASES]
+    return {
+        "refreshMs": round(refresh, 2), "characterShownMs": round(shown_ms), "enterEnabledAtEnd": data["enterEnabled"],
+        "overall": frame_pacing(every, refresh), "phases": phases,
+        "inputToVisibleMs": {k: {"values": v, **dist([x for x in v if x is not None])} for k, v in settles.items()},
+        "marks": data["marks"], "cpuProfiles": profiles, "pageErrors": errors,
+        "trace": analyze_trace(args.trace / "creator-trace.json") if tracing else None,
+    }
+
+
 COMBAT_SCENARIO = "arcanist-pack"
 
 
@@ -760,6 +961,11 @@ def cpu_profile(session, action):
     action()
     profile = cdp.send("Profiler.stop")["profile"]
     cdp.detach()
+    return profile_summary(profile)
+
+
+def profile_summary(profile, rows=25):
+    """Self and inclusive time per function of a V8 CPU profile, in milliseconds and as percentages of the sampled time."""
     nodes = {node["id"]: node for node in profile["nodes"]}
     parent = {child: node["id"] for node in profile["nodes"] for child in node.get("children", [])}
 
@@ -782,7 +988,7 @@ def cpu_profile(session, action):
             current = parent.get(current)
 
     def top(table):
-        return [{"function": k, "percent": round(100 * v / total, 1)} for k, v in sorted(table.items(), key=lambda kv: -kv[1])[:25]]
+        return [{"function": k, "ms": round(v), "percent": round(100 * v / total, 1)} for k, v in sorted(table.items(), key=lambda kv: -kv[1])[:rows]]
     return {"sampledMs": round(total), "self": top(own), "inclusive": top(inclusive)}
 
 
@@ -917,7 +1123,13 @@ def main():
                         help="draw this graphics preset (#1383) instead of the one the page suggests for the GPU")
     parser.add_argument("--combat", action="store_true",
                         help=f"also profile combat: the {COMBAT_SCENARIO} review scenario, pulling the wolf pack and casting")
+    parser.add_argument("--creator", action="store_true",
+                        help="measure only the character creator journey while the world prepares (#855): frame pacing, "
+                             "long tasks and input to visible change per phase; --trace adds a Chromium trace")
+    parser.add_argument("--creator-cpu", action="store_true", help="with --creator, also take one V8 sampling profile per phase (its phase switches cost ~200 ms each)")
     args = parser.parse_args()
+    if args.creator and (args.entry or args.activity or args.combat or args.fill_test or args.budgets):
+        parser.error("--creator measures the creator journey alone")
     if args.budgets and args.activity:
         parser.error("--budgets covers the Greyhaven scenarios; leave out --activity")
     if args.budgets and args.size != (1440, 900):
@@ -963,7 +1175,10 @@ def main():
             raise SystemExit(f"Chromium renders in software ({renderer}), not on the GPU: "
                              f"try another --angle than {args.angle}, or --headed on a display.")
         report["activity"] = args.activity or "greyhaven"
-        if args.entry:
+        if args.creator:
+            report["creator"] = {"renderer": args.renderer or "default", "viewport": list(args.size),
+                                 **creator_journey(browser, url, args)}
+        elif args.entry:
             report["entry"] = {"renderer": args.renderer, "policy": args.entry, "viewport": list(args.size),
                                "visits": entry_visits(browser, url, args, server)}
         else:
