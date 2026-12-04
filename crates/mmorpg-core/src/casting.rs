@@ -1575,6 +1575,7 @@ impl ZoneSimulation {
             let Some(mut cast) = player.cast else {
                 continue;
             };
+            self.tick_work.player_casts_advanced += 1;
             let ability = ability_by_id(cast.ability)
                 .ok_or_else(|| ZoneError::new("cast names an unknown ability"))?;
             cast.elapsed += 1;

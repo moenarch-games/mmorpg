@@ -1,4 +1,5 @@
-//! Opt-in playtest diagnostics (#1496): the zone's own gameplay work, beside the
+//! Opt-in playtest diagnostics (#1496): the zone's own gameplay work (creature AI,
+//! physics, combat, interest and projections), beside the
 //! generic server runtime measurements `game-server` attributes (ticks, projections,
 //! commits, transport), for the incident capture of a durable host.
 //!
@@ -13,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "postgres")]
 pub mod incident;
+pub mod replay;
 
 /// Deterministic work counters of the recording (`zone-diagnostics-tick` in
 /// `.performance/contract.json`): atomic updates per recorded tick and per recorded
@@ -33,6 +35,10 @@ pub struct ZoneDiagnostics {
     physics_moving: AtomicU64,
     physics_mover_pairs: AtomicU64,
     interest_allocations: AtomicU64,
+    player_swings: AtomicU64,
+    player_casts: AtomicU64,
+    projectiles: AtomicU64,
+    damage_applications: AtomicU64,
     projections: AtomicU64,
     interest_candidates: AtomicU64,
     /// The most units one projection found inside its interest radius since the last
@@ -51,6 +57,10 @@ pub struct TickReading {
     pub physics_moving: usize,
     pub physics_mover_pairs: usize,
     pub interest_allocations: usize,
+    pub player_swings: usize,
+    pub player_casts: usize,
+    pub projectiles: usize,
+    pub damage_applications: usize,
 }
 
 impl TickReading {
@@ -65,6 +75,10 @@ impl TickReading {
             physics_moving: physics.moving,
             physics_mover_pairs: physics.mover_pairs,
             interest_allocations: work.interest_query_allocations,
+            player_swings: work.player_swings_advanced,
+            player_casts: work.player_casts_advanced,
+            projectiles: work.projectiles_advanced,
+            damage_applications: work.damage_applications,
         }
     }
 }
@@ -88,6 +102,10 @@ pub struct ZoneWorkTotals {
     pub physics_moving: u64,
     pub physics_mover_pairs: u64,
     pub interest_allocations: u64,
+    pub player_swings: u64,
+    pub player_casts: u64,
+    pub projectiles_advanced: u64,
+    pub damage_applications: u64,
     pub projections: u64,
     pub interest_candidates: u64,
     pub peak_relevant: u64,
@@ -115,7 +133,15 @@ impl ZoneDiagnostics {
             .fetch_add(count(reading.physics_mover_pairs), Ordering::Relaxed);
         self.interest_allocations
             .fetch_add(count(reading.interest_allocations), Ordering::Relaxed);
-        work.tick_updates += 7;
+        self.player_swings
+            .fetch_add(count(reading.player_swings), Ordering::Relaxed);
+        self.player_casts
+            .fetch_add(count(reading.player_casts), Ordering::Relaxed);
+        self.projectiles
+            .fetch_add(count(reading.projectiles), Ordering::Relaxed);
+        self.damage_applications
+            .fetch_add(count(reading.damage_applications), Ordering::Relaxed);
+        work.tick_updates += 11;
     }
 
     /// Adds one player projection: a fixed number of relaxed updates.
@@ -143,6 +169,10 @@ impl ZoneDiagnostics {
             physics_moving: load(&self.physics_moving),
             physics_mover_pairs: load(&self.physics_mover_pairs),
             interest_allocations: load(&self.interest_allocations),
+            player_swings: load(&self.player_swings),
+            player_casts: load(&self.player_casts),
+            projectiles_advanced: load(&self.projectiles),
+            damage_applications: load(&self.damage_applications),
             projections: load(&self.projections),
             interest_candidates: load(&self.interest_candidates),
             peak_relevant: self.peak_relevant.swap(0, Ordering::Relaxed),
@@ -165,6 +195,7 @@ mod tests {
                 TickReading {
                     players,
                     creature_ai_evaluations: players * 3,
+                    damage_applications: players / 2,
                     ..TickReading::default()
                 },
                 &mut work,
@@ -183,13 +214,14 @@ mod tests {
         assert_eq!(
             work,
             DiagnosticsWork {
-                tick_updates: 14,
+                tick_updates: 22,
                 projection_updates: 15
             }
         );
         let first = zone.read();
         assert_eq!((first.ticks, first.players), (2, 400));
         assert_eq!(first.creature_ai_evaluations, 1212);
+        assert_eq!(first.damage_applications, 202);
         assert_eq!((first.projections, first.peak_relevant), (3, 40));
         assert_eq!(first.projection_bytes, 2700);
         assert_eq!(zone.read().peak_relevant, 0);

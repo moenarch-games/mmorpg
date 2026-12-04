@@ -1057,7 +1057,7 @@
     },
     {
       "id": "zone-diagnostics-tick",
-      "description": "Opt-in playtest diagnostics on one tick of a durable zone (#1496): the adapter adds the tick's own work counters, and each player projection its counters, to the zone's ZoneDiagnostics. A fixed number of relaxed atomic updates whatever the zone holds; the sampling and incident capture run on their own thread, never the tick. Without MMORPG_DIAGNOSTICS_DIR the adapter does neither.",
+      "description": "Opt-in playtest diagnostics on one tick of a durable zone (#1496): the adapter adds the tick's own work counters (creature AI, physics, combat, interest), and each player projection its counters, to the zone's ZoneDiagnostics. A fixed number of relaxed atomic updates whatever the zone holds; the sampling and incident capture run on their own thread, never the tick. Without MMORPG_DIAGNOSTICS_DIR the adapter does neither.",
       "dimensions": {
         "players": { "description": "players in the zone, each projected once per tick" },
         "creatures": { "description": "living creatures the zone's tick evaluates" }
@@ -1075,7 +1075,7 @@
           "unit": "atomic updates",
           "signal": "operation-count",
           "notes": "diagnostics::DiagnosticsWork::tick_updates from ZoneDiagnostics::record_tick; crates/mmorpg-game-server/examples/zone_diagnostics_work.rs.",
-          "budget": { "max": 8 },
+          "budget": { "max": 11 },
           "growth": [
             { "dimension": "players", "bound": "constant" },
             { "dimension": "creatures", "bound": "constant" }

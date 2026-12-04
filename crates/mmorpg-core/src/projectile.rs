@@ -527,6 +527,7 @@ impl ZoneSimulation {
     /// Every projectile flies, sticks or vanishes, in ID order.
     pub(crate) fn advance_projectiles(&mut self, now: u64) -> Result<(), ZoneError> {
         let ids: Vec<_> = self.projectiles.keys().copied().collect();
+        self.tick_work.projectiles_advanced += ids.len();
         for id in ids {
             let Some(mut projectile) = self.projectiles.get(&id).copied() else {
                 continue;

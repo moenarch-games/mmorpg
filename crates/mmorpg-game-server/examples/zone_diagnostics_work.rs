@@ -24,6 +24,9 @@ fn zone_diagnostics_tick(players: u32, creatures: u32) -> String {
                 creature_ai_evaluations: creatures_count,
                 creatures_visited: creatures_count,
                 physics_moving: players_count + creatures_count,
+                player_swings: players_count,
+                projectiles: players_count,
+                damage_applications: players_count + creatures_count,
                 ..TickReading::default()
             },
             &mut work,
