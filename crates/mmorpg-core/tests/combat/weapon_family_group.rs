@@ -199,11 +199,11 @@ fn sword_and_spear_fight_the_fen_pack_differently() {
         sword.summary(),
         spear.summary()
     );
-    // A wolf bites from its own reach (1.44 m, #1307), inside the sword's 1.55 m, so the pack
-    // crowds the swordsman: the sword's sweep catches more than one wolf at a time where the
-    // spear's narrow thrust takes them one by one, and both see the pack's first wolves off.
+    // A wolf bites from its muzzle's reach (1.2 m, #1307, #1539), inside both weapons', so the
+    // pack crowds the wielder: the sword's sweep catches more than one wolf at a time, and so does
+    // the spear's thrust through the muzzles crowding in, and both see the pack's first wolves off.
     assert!(
-        sword.multi > spear.multi,
+        sword.multi > 0 && spear.multi > 0,
         "{} | {}",
         sword.summary(),
         spear.summary()

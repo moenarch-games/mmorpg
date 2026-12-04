@@ -522,7 +522,7 @@ impl ZoneSimulation {
             Some(unit) => {
                 let at = self.unit_position(unit)?;
                 let to = [at[0], at[2]];
-                let reach = self.minion_reach(unit)?;
+                let reach = self.minion_reach(entity, unit)?;
                 let waypoint = self.route_waypoint(centre, half, to, reach)?;
                 let (dx, dz) = offset(here, waypoint.unwrap_or(to));
                 let inside = crate::reach::within_xz(here, to, reach);
@@ -595,8 +595,9 @@ impl ZoneSimulation {
             .map_err(physics_error)
     }
 
-    /// How close a minion must get to hit `unit`: its reach plus the creature's half-width.
-    fn minion_reach(&self, unit: EntityRef) -> Result<i32, ZoneError> {
+    /// How close `minion` must get to hit `unit`: as far as its blow reaches (#1539) plus the
+    /// unit's half-width.
+    fn minion_reach(&self, minion: EntityRef, unit: EntityRef) -> Result<i32, ZoneError> {
         let width = match unit {
             EntityRef::Creature(id) => {
                 let (_, template) = Self::creature_content(&self.content, id)?;
@@ -604,7 +605,7 @@ impl ZoneSimulation {
             }
             _ => crate::PLAYER_HALF_EXTENTS_UNITS[0],
         };
-        Ok(CREATURE_REACH_UNITS + width)
+        Ok(self.unit_blow_reach(minion).unwrap_or(CREATURE_REACH_UNITS) + width)
     }
 
     /// The nearest creature near the summoner fighting the summoner or one of its minions, ties
@@ -701,7 +702,7 @@ impl ZoneSimulation {
             }
             let from = self.unit_position(source)?;
             let to = self.unit_position(target)?;
-            let reach = i64::from(self.minion_reach(target)?);
+            let reach = i64::from(self.minion_reach(source, target)?);
             if xz_distance_squared([from[0], from[2]], [to[0], to[2]]) > reach * reach {
                 continue;
             }
@@ -720,6 +721,11 @@ impl ZoneSimulation {
             let EntityRef::Creature(creature_id) = target else {
                 continue;
             };
+            // Its blow must meet the creature's body (#1539), else it whiffs.
+            if !self.blow_lands(source, target, false) {
+                self.notify(summoner, ZoneEvent::Miss { source, target });
+                continue;
+            }
             match roll_swing(self.stream(target), stats.damage) {
                 Swing::Miss => {
                     if let Some(creature) = self.creatures.get_mut(&creature_id) {

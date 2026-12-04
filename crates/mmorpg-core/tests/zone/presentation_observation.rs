@@ -316,14 +316,16 @@ fn partially_visible_interaction_does_not_disclose_hidden_actor_identity() {
 }
 #[test]
 fn saturated_cosmetic_observations_do_not_displace_damage_feedback() {
+    // Human height for their blades' reach (#1539), but slim enough to crowd the player.
     let mut template = arena::brawler(100, [1, 1]);
-    template.half_extents = [1, 1, 1];
+    template.half_extents = [1, 90, 1];
     let spawns = (1..=32)
-        .map(|id| {
-            arena::spawn(
+        .map(|id| mmorpg_core::CreatureSpawn {
+            facing: 16_384,
+            ..arena::spawn(
                 id,
                 arena::WOLF,
-                [-80 - (id as i32 % 8) * 10, -40 + (id as i32 / 8) * 10],
+                [-80 - (id as i32 % 8) * 5, -20 + (id as i32 / 8) * 10],
             )
         })
         .collect();

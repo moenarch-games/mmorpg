@@ -72,48 +72,62 @@
 
 use crate::{CreatureFamily, EntityRef};
 
-/// How far past its reach (units) a target may have stepped by the contact tick and still be
-/// bitten: half a metre, so only a real step away dodges.
-pub const CREATURE_ATTACK_SLACK_UNITS: i32 = 50;
-/// Half the arc a creature's melee blow lands in, either side of its facing (#1313): a quarter
-/// turn, its front half. A target behind it at the contact tick is missed.
+/// How far past the reach it began from (units) a target of a beast's bite may still stand at
+/// the contact tick and be bitten, for a target standing still: the blow's slack past the body
+/// it measured from (#1539). A real step away dodges.
+pub const CREATURE_ATTACK_SLACK_UNITS: i32 = crate::hurt_volume::BLOW_SLACK_UNITS;
+/// Half the arc in front of a creature (#1313): a quarter turn, its front half, which its head
+/// and claws reach (#1539).
 pub const BITE_HALF_ARC: u16 = crate::trig::YAW_QUARTER_TURN;
 /// One attack in this many is the heavy one.
 pub const HEAVY_ATTACK_ODDS: u32 = 3;
 
-/// How far past a beast's muzzle its bite or claw carries (units, #1307): a quarter metre.
-pub const MUZZLE_REACH_UNITS: i32 = 25;
+/// How far past a beast's striking part its bite or claw carries (units, #1307, #1539): the
+/// blow's slack.
+pub const MUZZLE_REACH_UNITS: i32 = crate::hurt_volume::BLOW_SLACK_UNITS;
 
-/// How far (units) from its centre a `family` creature's blow reaches, before the target's own
-/// half-width (#1307). A beast reaches as far as its body and its attack carry: half its
-/// wildlife model's length (the descriptor's `size.depth`, its muzzle ahead of its footprint
-/// centre) plus [`MUZZLE_REACH_UNITS`], the marsh adder half a metre more for its lunging strike.
-/// A rat bites from 1 m centre to centre with a player, a bear from 1.5 m. Humanoids and ogres
-/// keep their weapon's [`crate::unit::CREATURE_REACH_UNITS`] (2 m).
+/// The body height (units) of `family`'s common template: the size its reach is measured at.
 #[must_use]
-pub const fn attack_reach(family: CreatureFamily) -> i32 {
-    let front = match family {
-        CreatureFamily::Vermin => 45,
-        CreatureFamily::Wolf => 89,
-        CreatureFamily::Boar => 75,
-        CreatureFamily::Bear => 98,
-        CreatureFamily::Spider => 69,
-        CreatureFamily::Lurker => 76,
-        CreatureFamily::Lynx => 43,
-        CreatureFamily::Adder => 21 + 50,
-        CreatureFamily::Bat => 15,
-        CreatureFamily::Crayfish => 69,
-        CreatureFamily::Stag => 85,
-        CreatureFamily::Badger => 49,
-        CreatureFamily::Ram => 65,
-        CreatureFamily::Toad => 41,
+pub const fn family_height(family: CreatureFamily) -> i32 {
+    match family {
+        CreatureFamily::Vermin => 30,
+        CreatureFamily::Wolf | CreatureFamily::Boar => 90,
+        CreatureFamily::Bear => 130,
+        CreatureFamily::Spider => 46,
+        CreatureFamily::Lurker => 30,
+        CreatureFamily::Lynx => 80,
+        CreatureFamily::Adder => 20,
+        CreatureFamily::Bat => 38,
+        CreatureFamily::Crayfish => 32,
+        CreatureFamily::Stag => 200,
+        CreatureFamily::Badger | CreatureFamily::Toad => 36,
+        CreatureFamily::Ram => 100,
+        CreatureFamily::Ogre => 280,
         CreatureFamily::Marauder
         | CreatureFamily::Mirefin
         | CreatureFamily::Redbrand
-        | CreatureFamily::Prop
-        | CreatureFamily::Ogre => return crate::unit::CREATURE_REACH_UNITS,
-    };
-    front + MUZZLE_REACH_UNITS
+        | CreatureFamily::Prop => 180,
+    }
+}
+
+/// How far (units) from its centre a `family` creature begins its blow, before the target's own
+/// half-width (#1307, #1539): as far as its striking part reaches at its quick attack's contact
+/// pose (its muzzle, claw or antlers, measured from its model and clips), or for a humanoid its
+/// reference sword's tip, at its common template's height ([`family_height`]). A wolf begins
+/// about 1.2 m centre to centre from a player and a humanoid 1.5 m.
+#[must_use]
+pub const fn attack_reach(family: CreatureFamily) -> i32 {
+    attack_reach_at(family, family_height(family))
+}
+
+/// [`attack_reach`] of a `family` body `height` units tall: a larger one (an elite) reaches
+/// further.
+#[must_use]
+pub const fn attack_reach_at(family: CreatureFamily, height: i32) -> i32 {
+    match crate::hurt_volume::family_plan(family) {
+        Some(plan) => crate::hurt_volume::blow_reach(plan, height),
+        None => crate::unit::CREATURE_REACH_UNITS,
+    }
 }
 
 /// The lynx's pounce (#989), from the wildlife descriptor's `greyhaven.wild.lynx` clips: its

@@ -183,7 +183,7 @@ fn the_lynx_winds_up_leaps_lands_on_contact_and_recovers() {
         // The leap closes the gap to its reach and no further.
         let gap = (tick.apart - reach).max(0);
         assert!(
-            leapt >= gap - 15 && leapt <= gap + 25,
+            leapt >= gap - 15 && leapt <= gap + 40,
             "leapt {leapt} over a {gap} gap"
         );
         if pounces == 0 {

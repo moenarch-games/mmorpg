@@ -20,6 +20,7 @@ mod equipment;
 mod escort_step;
 mod flock_step;
 mod handoff;
+mod hurt_step;
 mod interest;
 mod inventory;
 mod inventory_authority;

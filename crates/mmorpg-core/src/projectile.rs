@@ -37,7 +37,7 @@
 
 use crate::ability::Shot;
 use crate::entity::{EntityRef, body_id, entity_of};
-use crate::physics::BodyId;
+use crate::physics::{BodyId, RayHit};
 use crate::{AbilityId, ZoneError, ZoneEvent, ZoneSimulation};
 
 /// A Piercing Shot strikes at most this many enemies (#291) …
@@ -50,6 +50,8 @@ pub const RICOCHET_BOUNCES: u8 = 2;
 /// whose centre lies within [`crate::unit::AIM_CONE_HALF_WIDTH`] (15°) of the facing (#884).
 /// Client aids such as the throw's landing marker use it.
 pub const AIM_ASSIST_COS: f32 = 0.966;
+/// How far from its line a shot meets a body's volume (#1539), units: an arrow's fletching.
+const PROJECTILE_RADIUS_UNITS: i32 = 6;
 /// A bounced shot restarts this far off the surface along its normal, units.
 const BOUNCE_CLEARANCE_UNITS: f32 = 1.0;
 
@@ -369,6 +371,16 @@ impl ZoneSimulation {
             .map(crate::physics::RigidBody::exact_position)
     }
 
+    /// Where a shot aimed at a unit meets it (#1539): the middle of its torso's volume, which
+    /// its body centre need not lie in (a humanoid's is at its hips), else its body centre.
+    pub(crate) fn unit_aim(&self, unit: EntityRef) -> Option<[f32; 3]> {
+        #[allow(clippy::cast_precision_loss)]
+        self.hurt_of(unit)
+            .and_then(|body| body.aim_point())
+            .map(|point| point.map(|axis| axis as f32))
+            .or_else(|| self.unit_centre(unit))
+    }
+
     pub(crate) fn launch_point(&self, owner: EntityRef) -> Result<[f32; 3], ZoneError> {
         let centre = self
             .unit_centre(owner)
@@ -397,7 +409,7 @@ impl ZoneSimulation {
     ) -> Result<(), ZoneError> {
         let from = self.launch_point(owner)?;
         let to = self
-            .unit_centre(target)
+            .unit_aim(target)
             .ok_or_else(|| ZoneError::new("target physics body is missing"))?;
         let delta = sub(to, from);
         let distance = libm::hypotf(libm::hypotf(delta[0], delta[1]), delta[2]);
@@ -457,7 +469,7 @@ impl ZoneSimulation {
         #[allow(clippy::cast_precision_loss)]
         let throw_range = THROW_RANGE_UNITS as f32;
         let delta = aim
-            .and_then(|unit| self.unit_centre(unit))
+            .and_then(|unit| self.unit_aim(unit))
             .map(|centre| sub(centre, from))
             .filter(|delta| !kind.is_thrown() || xz_length(*delta) <= throw_range);
         let velocity = match delta {
@@ -511,7 +523,7 @@ impl ZoneSimulation {
     /// Clashes and body collisions must use the same present-time trajectory.
     pub(crate) fn projectile_velocity(&self, projectile: &Projectile) -> [f32; 3] {
         if let Flight::Tracking { target, remaining } = projectile.flight
-            && let Some(centre) = self.unit_centre(target).filter(|_| self.unit_alive(target))
+            && let Some(centre) = self.unit_aim(target).filter(|_| self.unit_alive(target))
         {
             let delta = sub(centre, projectile.position);
             if projectile.kind.is_magic() {
@@ -604,10 +616,7 @@ impl ZoneSimulation {
                 self.projectiles.remove(&id);
                 continue;
             }
-            let hit = self.world.cast_ray(projectile.position, segment, |body| {
-                self.projectile_meets(projectile.owner, body)
-                    && entity_of(body).is_none_or(|unit| !projectile.passes(unit))
-            });
+            let hit = self.projectile_hit(&projectile, segment);
             let Some(hit) = hit else {
                 projectile.position = add(projectile.position, segment);
                 if projectile.flight == Flight::Free {
@@ -754,6 +763,57 @@ impl ZoneSimulation {
     /// Whether a body stops a shot by `owner`: everything but its shooter, the shooter's own side
     /// (safe players' shots pass players; creatures' shots pass creatures; players' shots pass
     /// minions, #295) and corpses.
+    /// What `projectile` meets first flying `segment` this tick: the world's static geometry by a
+    /// physics ray, and units by their hurt volumes (#1539), so a shot past a limb or over a
+    /// ducked head flies on. A unit it meets stands for the ray's hit at its volume's surface,
+    /// facing back along the flight.
+    fn projectile_hit(&self, projectile: &Projectile, segment: [f32; 3]) -> Option<RayHit> {
+        let owner = projectile.owner;
+        let solid = self.world.cast_ray(projectile.position, segment, |body| {
+            entity_of(body).is_none() && self.projectile_meets(owner, body)
+        });
+        let limit = solid.map_or(1.0, |hit| hit.fraction);
+        let from = crate::physics::to_units(projectile.position);
+        let to = crate::physics::to_units(add(projectile.position, scale(segment, limit)));
+        let middle = [0, 1, 2].map(|axis| from[axis] + (to[axis] - from[axis]) / 2);
+        let half = (i64::from(to[0] - from[0]).pow(2) + i64::from(to[2] - from[2]).pow(2)).isqrt();
+        let reach = i32::try_from(half / 2 + 1).unwrap_or(i32::MAX / 2)
+            + crate::hurt_volume::HURT_BROAD_UNITS;
+        let mut work = sim_combat::hurt::HurtWork::default();
+        let mut first: Option<(i64, EntityRef)> = None;
+        for unit in self.interest.near(middle[0], middle[2], reach) {
+            if projectile.passes(unit)
+                || !self.projectile_meets(owner, body_id(unit))
+                || !self.hurt_near(
+                    unit,
+                    [middle[0], middle[2]],
+                    reach - crate::hurt_volume::HURT_BROAD_UNITS,
+                )
+            {
+                continue;
+            }
+            let Some(body) = self.hurt_of(unit) else {
+                continue;
+            };
+            if let Some(step) = body.flight_entry(from, to, PROJECTILE_RADIUS_UNITS, &mut work)
+                && first.is_none_or(|best| (step, unit) < best)
+            {
+                first = Some((step, unit));
+            }
+        }
+        self.count_hurt(work);
+        let Some((step, unit)) = first else {
+            return solid;
+        };
+        let length = dot(segment, segment).sqrt().max(f32::EPSILON);
+        #[allow(clippy::cast_precision_loss)]
+        Some(RayHit {
+            body: body_id(unit),
+            fraction: limit * step as f32 / sim_combat::hurt::FLIGHT_STEPS as f32,
+            normal: scale(segment, -1.0 / length),
+        })
+    }
+
     pub(crate) fn projectile_meets(&self, owner: EntityRef, body: BodyId) -> bool {
         if body == body_id(owner) {
             return false;

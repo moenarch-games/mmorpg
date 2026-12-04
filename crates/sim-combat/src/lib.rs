@@ -6,6 +6,7 @@
 #![cfg_attr(not(test), warn(clippy::disallowed_methods))]
 
 pub mod class;
+pub mod hurt;
 pub mod melee;
 pub mod swing;
 pub mod trace;

@@ -1849,21 +1849,44 @@ mod tests {
             let facing = aim(&host, target).0;
             send(&mut host, stand(facing));
         }
-        // Circle the next bandit inside its reach until the Rogue stands on its flank.
+        // Circle the next bandit inside its reach (its sword's, 1.35 m centre to centre, #1539)
+        // until the Rogue stands on its flank.
+        // The bandits crowd in that close (#1539): the Rogue first backs off a step so they string
+        // out after it, and a way round one blocked by another turns back.
+        for _ in 0..40 {
+            let facing = aim(&host, target).0;
+            send(
+                &mut host,
+                ZoneCommand::Move {
+                    forward: -1,
+                    strafe: 0,
+                    facing,
+                },
+            );
+            host.tick().unwrap();
+        }
         let mut circled = 0;
+        let (mut strafe, mut was) = (1, [0.0, 0.0]);
         while !on_flank(&host, target) {
             assert!(circled < 180, "circling never reached the flank");
             let (facing, distance) = aim(&host, target);
+            if circled % 15 == 0 {
+                let at = host.zone().snapshot().unwrap().players[0].position;
+                if circled > 0 && (at[0] - was[0]).hypot(at[2] - was[1]) < 15.0 {
+                    strafe = -strafe;
+                }
+                was = [at[0], at[2]];
+            }
             let forward = match distance.isqrt() {
-                ..=100 => -1,
-                101..=130 => 0,
+                ..=90 => -1,
+                91..=115 => 0,
                 _ => 1,
             };
             send(
                 &mut host,
                 ZoneCommand::Move {
                     forward,
-                    strafe: 1,
+                    strafe,
                     facing,
                 },
             );

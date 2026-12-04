@@ -335,11 +335,15 @@ impl ZoneSimulation {
         let margin =
             i32::from(rewind) * 2 * crate::RUN_SPEED_UNITS_PER_SECOND / i32::from(crate::TICK_HZ);
         let mut covered = Vec::new();
-        for entity in self
-            .interest
-            .near(origin.x, origin.z, PLAYER_REACH_UNITS + margin)
-        {
-            if excluded.contains(&Some(entity)) || !self.attackable_by_player(player_id, entity) {
+        for entity in self.interest.near(
+            origin.x,
+            origin.z,
+            PLAYER_REACH_UNITS + margin + crate::hurt_volume::HURT_BROAD_UNITS,
+        ) {
+            if excluded.contains(&Some(entity))
+                || !self.attackable_by_player(player_id, entity)
+                || !self.hurt_near(entity, [origin.x, origin.z], PLAYER_REACH_UNITS + margin)
+            {
                 continue;
             }
             let Some(distance) = self.sweep_distance(player_id, sweep, entity, rewind)? else {
@@ -373,13 +377,17 @@ impl ZoneSimulation {
             .body(crate::entity::body_id(entity))
             .ok_or_else(|| ZoneError::new("creature physics body is missing"))?;
         let rewound = self.rewound_centre(entity, rewind);
-        let (centre, half) = (
-            rewound.map_or_else(|| body.position(), |[x, y, z]| Vec3i::new(x, y, z)),
-            body.half_extents(),
-        );
-        // The shared swing geometry: reach, arc (a body centred on the striker is always in
-        // it) and the height band above the striker's feet.
-        if !sweep.covers(feet, centre, half) {
+        let centre = rewound.map_or_else(|| body.position(), |[x, y, z]| Vec3i::new(x, y, z));
+        // Its volumes where it stood (#1539), in its pose now.
+        let hurt = self
+            .hurt_at(entity, centre)
+            .ok_or_else(|| ZoneError::new("creature physics body is missing"))?;
+        // The shared swing geometry: reach, arc (a volume on the striker is always in it) and
+        // the height band above the striker's feet.
+        let mut work = sim_combat::hurt::HurtWork::default();
+        let covered = sweep.covers(feet, &hurt, &mut work);
+        self.count_hurt(work);
+        if !covered {
             return Ok(None);
         }
         let distance = xz_distance_squared([origin.x, origin.z], [centre.x, centre.z]);
@@ -409,15 +417,21 @@ pub(crate) struct Sweep {
 }
 
 impl Sweep {
-    pub(crate) fn covers(self, feet: Vec3i, centre: Vec3i, half: Vec3i) -> bool {
-        sim_combat::swing::swing_covers(
-            feet,
+    /// Whether the sweep from a striker standing on `feet` covers one of `body`'s volumes
+    /// (#1539): within reach, inside the arc and overlapping the height band.
+    pub(crate) fn covers(
+        self,
+        feet: Vec3i,
+        body: &sim_combat::hurt::PlacedHurt,
+        work: &mut sim_combat::hurt::HurtWork,
+    ) -> bool {
+        body.in_swing(
+            [feet.x, feet.y, feet.z],
             self.centre,
-            centre,
-            half,
             PLAYER_REACH_UNITS,
             self.half_width,
-            self.height.band(),
+            Some(self.height.band()),
+            work,
         )
     }
 

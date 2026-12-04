@@ -153,8 +153,8 @@ impl ZoneSimulation {
                     .creatures
                     .get(&id)
                     .map_or(0, |creature| creature.swing_timer);
-                let family = Self::creature_content(&self.content, id)?.1.family;
-                let reach = crate::ai::creature_reach(family, target);
+                let template = Self::creature_content(&self.content, id)?.1;
+                let reach = crate::ai::creature_reach(template, target);
                 let standoff = if recovering(timer, swing_ticks) {
                     reach + RECOVERY_STANDOFF_UNITS
                 } else {
