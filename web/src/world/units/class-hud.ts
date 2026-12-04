@@ -1,11 +1,10 @@
-import { findEntity, TICK_HZ, type ResourceKind, type StrikeAim, type StrikeHeight, type StrikeSide, type ProjectionView } from "../../replication";
+import { findEntity, type ResourceKind, type StrikeAim, type StrikeHeight, type StrikeSide, type ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import { artworkOf, glyphOf } from "./ability-presentation";
 import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState } from "./ability-state";
 import { panelViews, type AuraRow, type AuraRows } from "./panel-views";
 import { castBarView } from "./cast-bar";
 import { HEROIC_STRIKE_ABILITY } from "./directed-strike";
-import { guardDisplay } from "./shield-guard";
 import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, viewerInterrupted } from "./combat-text";
 import { hudTexts } from "./hud-texts";
 
@@ -278,16 +277,14 @@ export class ClassHud {
 
   /** Shows the lane the zone holds and whether it protects, is suspended (airborne, stunned) or broken. */
   #updateGuard(snapshot: ProjectionView): void {
-    const shown = guardDisplay(snapshot.viewer.guard);
+    // The shared unit-frame guard rule (#1231), the native client's.
+    const shown = hudTexts(snapshot).guard;
     this.#guard.root.hidden = shown === null;
     setData(this.#guard.root, "state", shown?.state ?? null);
     for (const cell of this.#guard.cells) {
       setData(cell, "on", cell.dataset.lane === shown?.lane ? "true" : null);
     }
-    const words = shown === null ? "" : shown.state === "broken"
-      ? `Guard broken ${(snapshot.viewer.guard.broken / TICK_HZ).toFixed(1)} s`
-      : shown.state === "protecting" ? `Guarding ${shown.lane}` : `Guard ${shown.lane} (not set)`;
-    setText(this.#guard.label, words);
+    setText(this.#guard.label, shown?.label ?? "");
   }
 
   #updateBar(snapshot: ProjectionView, catalog: ContentCatalog): void {
@@ -433,11 +430,9 @@ export class ClassHud {
     setStyle(button, "--sweep", `${degrees.toFixed(1)}deg`);
     const seconds = state.cooldown?.seconds ?? null;
     setText(slot.timer, seconds === null ? "" : String(seconds));
-    const quest = state.lesson && this.#catalog?.quests.get(state.lesson);
-    const trainer = quest && this.#catalog?.npcs.get(quest.giver);
-    const note = quest && trainer ? `${state.exercise ? "Practice" : "Learn"} ${quest.name} with ${trainer.name} (level ${state.unlockLevel})` : null;
-    setData(button, "lesson", note);
-    setText(slot.unlock, state.exercise ? "Practice" : state.learned ? "" : note ? "Trainer" : `Lv ${state.unlockLevel}`);
+    // The lesson and badge are the shared slot labels (#1231).
+    setData(button, "lesson", state.lessonNote);
+    setText(slot.unlock, state.badge);
   }
 
   #tooltipFor(index: number): void {
@@ -540,17 +535,16 @@ export class ClassHud {
     if (target === null) {
       return;
     }
-    const name = hudTexts(snapshot).targetName ?? "";
-    const shown = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
-    const seen = record >= 0;
-    const dead = seen && units.has(record, "dead");
-    setText(frame.name, seen ? `${shown} · Lv ${units.level(record)}` : shown);
-    const percent = seen && !dead ? units.healthPercent(record) : 0;
-    setStyle(frame.health, "--fill", `${seen && !dead ? provisionalHealth ?? percent : percent}%`);
+    // The heading and the out-of-sight / dead state are the shared unit-frame rules (#1231).
+    const texts = hudTexts(snapshot);
+    setText(frame.name, texts.targetTitle ?? "");
+    const shown = texts.targetStatus === null && record >= 0;
+    const percent = shown ? units.healthPercent(record) : 0;
+    setStyle(frame.health, "--fill", `${shown ? provisionalHealth ?? percent : percent}%`);
     frame.health.parentElement?.setAttribute("aria-valuenow", String(percent));
     const estimate = provisionalHealth === undefined ? `${percent}%`
       : `≈${Math.round(provisionalHealth)}%${provisionalDamage === undefined ? "" : ` (−${provisionalDamage} estimated)`}`;
-    setText(frame.healthText, seen ? (dead ? "Dead" : estimate) : "Out of sight");
+    setText(frame.healthText, texts.targetStatus ?? estimate);
     this.#renderAuras(frame.buffs, frame.debuffs, panelViews(snapshot).targetAuras);
     const cast = snapshot.targetDetail.cast;
     frame.cast.hidden = cast === null;

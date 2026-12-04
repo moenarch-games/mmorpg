@@ -20,6 +20,8 @@ pub struct PartyRowView {
     pub you: bool,
     pub online: bool,
     pub elsewhere: bool,
+    /// The row's words, `mmorpg-client-model`'s `PartyRow::line` (#1231).
+    pub line: String,
 }
 
 /// A pending invite.
@@ -54,6 +56,7 @@ pub fn party_view(state: &core::PartyState, viewer: core::PlayerId) -> PartyView
                 .rows
                 .into_iter()
                 .map(|row| PartyRowView {
+                    line: row.line(),
                     name: row.name,
                     index: row.index,
                     leader: row.leader,
@@ -173,4 +176,12 @@ pub fn parse_party_chat(raw: &str) -> Result<JsValue, JsError> {
 #[must_use]
 pub fn announced_party_name(name: &str) -> Option<String> {
     model::announced_name(name)
+}
+
+/// The roster index of the member called `name` among the party frame's `names`, for a typed
+/// `/kick`; `undefined` when nobody in the party has that name.
+#[wasm_bindgen(js_name = partyMemberNamed)]
+#[must_use]
+pub fn party_member_named(names: Vec<String>, name: &str) -> Option<u8> {
+    model::member_named(names.iter().map(String::as_str), name)
 }

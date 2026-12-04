@@ -133,18 +133,7 @@ impl GameUi {
                     ui.label(RichText::new("Party").strong());
                     for row in &frame.rows {
                         ui.horizontal(|ui| {
-                            let mut text = row.name.clone();
-                            if row.leader {
-                                text.insert_str(0, "★ ");
-                            }
-                            if row.you {
-                                text.push_str(" (you)");
-                            }
-                            if row.elsewhere {
-                                text.push_str(" · elsewhere");
-                            } else if !row.online {
-                                text.push_str(" · offline");
-                            }
+                            let text = row.line();
                             let color = if row.online {
                                 Color32::from_gray(225)
                             } else {

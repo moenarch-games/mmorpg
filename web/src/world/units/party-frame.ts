@@ -1,5 +1,6 @@
 import type { PartyChatInput, PartyRequestInput } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { ProjectionView } from "../../replication";
+import { wasm } from "../../wasm";
 
 export type PartyElements = {
   frame: HTMLElement;
@@ -88,8 +89,8 @@ export class PartyFrame {
       const item = document.createElement("li");
       item.className = row.online ? "party-member" : "party-member offline";
       const name = document.createElement("span");
-      const status = row.elsewhere ? " · elsewhere" : row.online ? "" : " · offline";
-      name.textContent = `${row.leader ? "★ " : ""}${row.name}${row.you ? " (you)" : ""}${status}`;
+      // The shared row words (#1231), the native frame's.
+      name.textContent = row.line;
       item.append(name);
       if (party?.leads && !row.you) {
         const kick = document.createElement("button");
@@ -111,8 +112,9 @@ export class PartyFrame {
       case "leave":
         return { kind: "leave" };
       case "kick": {
-        const wanted = parsed.name.toLowerCase();
-        const row = this.#rows.find((candidate) => candidate.name.toLowerCase() === wanted);
+        // Whom a typed `/kick` means is the shared roster rule (#1231).
+        const found = wasm.partyMemberNamed(this.#rows.map((candidate) => candidate.name), parsed.name);
+        const row = found === undefined ? undefined : this.#rows[found];
         return row ? { kind: "kick", member: row.index, version: this.#version } : `${parsed.name} is not in your party.`;
       }
       case "error":

@@ -4,7 +4,8 @@ import { encodeCommand } from "../src/command-wire";
 import { actionBindingLabels } from "../src/input/binding-labels";
 import { decodeSnapshot, type ZoneEvent } from "../src/replication";
 import { combatTexts } from "../src/world/units/combat-text";
-import { ShieldGuardHold, canGuard, guardDisplay, padGuardLane } from "../src/world/units/shield-guard";
+import { hudTexts } from "../src/world/units/hud-texts";
+import { ShieldGuardHold, canGuard, padGuardLane } from "../src/world/units/shield-guard";
 import { encodeSnapshot, PROTOCOL_BYTE } from "./support/wire";
 import { playerEntity, testSnapshot } from "./support/snapshots";
 
@@ -59,10 +60,8 @@ describe("shield guard presentation", () => {
     expect(decoded.viewer.guard).toEqual({ raised: "middle", protecting: false, broken: 45 });
     expect(decoded.events).toEqual(guarded.events);
     expect(canGuard(decoded)).toBe(true);
-    expect(guardDisplay(decoded.viewer.guard)).toEqual({ lane: "middle", state: "broken" });
-    expect(guardDisplay({ raised: "low", protecting: true, broken: 0 })).toEqual({ lane: "low", state: "protecting" });
-    expect(guardDisplay({ raised: "low", protecting: false, broken: 0 })).toEqual({ lane: "low", state: "suspended" });
-    expect(guardDisplay({ raised: null, protecting: false, broken: 0 })).toBeNull();
+    // The HUD reads the shared guard rule (#1231); its cases are `mmorpg-client-model`'s tests.
+    expect(hudTexts(decoded).guard).toEqual({ lane: "middle", state: "broken", label: "Guard broken 0.8 s" });
     expect(combatTexts(decoded)).toEqual([{ kind: "block", text: "Block middle" }, { kind: "guard-break", text: "Guard broken!" }]);
   });
 

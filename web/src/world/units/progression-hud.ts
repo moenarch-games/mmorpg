@@ -1,6 +1,7 @@
 import type { ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 import { FEEDBACK_MS, type HudLine } from "./combat-hud";
+import { hudTexts } from "./hud-texts";
 
 type ProgressBar = { max: number; value: number };
 
@@ -39,9 +40,8 @@ export class ProgressionHud {
       const capped = viewer.experienceToNextLevel === 0;
       this.#bar.max = capped ? 1 : viewer.experienceToNextLevel;
       this.#bar.value = capped ? 1 : viewer.experience;
-      this.#status.textContent = capped
-        ? `Level ${viewer.level} · Maximum level`
-        : `Level ${viewer.level} · ${viewer.experience} / ${viewer.experienceToNextLevel} XP`;
+      // The shared experience line (#1231), the native player frame's.
+      this.#status.textContent = hudTexts(snapshot).experience;
       if (this.#level !== null && viewer.level > this.#level) {
         this.#latest = { text: `You reached level ${viewer.level}!`, until: now + FEEDBACK_MS };
       }
