@@ -23,9 +23,11 @@ fn a_seeded_page_builds_no_base_part() {
         run,
         SeededEntry {
             seeded: true,
-            base_part_builds: 0
+            base_part_builds: 0,
+            definition_builds: 0
         }
     );
-    // Unseeded, the same process built all three to make the seed.
+    // Unseeded, the same process built all three parts and both definitions to make the seed.
     assert_eq!(mmorpg_core::greyhaven_vale::base_builds(), 3);
+    assert_eq!(mmorpg_core::greyhaven_vale::definition_builds(), 2);
 }

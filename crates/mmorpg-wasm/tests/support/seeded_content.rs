@@ -1,9 +1,10 @@
 //! The `seeded-content-entry` workload (#855, `.performance/contract.json`): the browser's page
-//! seeds the zone content's costly base parts (terrain heights, colliders, solid dressing) from
-//! its world-build worker or from the release-keyed derived cache, then builds what it needs
-//! before entry: the hosted content and catalog, the presentation scenery and a joined local zone.
-//! None of that may rebuild a seeded part. Each part is built at most once per process, so the
-//! seeded page runs in a fresh process of this same binary. Counters only; nothing is timed.
+//! seeds the zone content's costly base parts (terrain heights, colliders, solid dressing) and
+//! its compiled base and Vale definitions from its world-build worker or from the release-keyed
+//! derived cache, then builds what it needs before entry: the hosted content and catalog, the
+//! presentation scenery and a joined local zone. None of that may rebuild a seeded part or
+//! definition. Each is built at most once per process, so the seeded page runs in a fresh process
+//! of this same binary. Counters only; nothing is timed.
 
 use std::path::Path;
 use std::process::Command;
@@ -21,6 +22,8 @@ pub struct SeededEntry {
     pub seeded: bool,
     /// Base parts the page built itself although seeded.
     pub base_part_builds: usize,
+    /// Compiled definitions (base, Vale) the page built itself although seeded.
+    pub definition_builds: usize,
 }
 
 /// Plays the seeded page in this (fresh) process from the seed at `path`, and prints the result
@@ -40,7 +43,11 @@ pub fn child(path: &Path) {
     host.join().expect("a player joins");
     host.tick().expect("the zone ticks");
     let builds = mmorpg_core::greyhaven_vale::base_builds();
-    println!("seeded-content-entry {} {builds}", u8::from(seeded));
+    let definitions = mmorpg_core::greyhaven_vale::definition_builds();
+    println!(
+        "seeded-content-entry {} {builds} {definitions}",
+        u8::from(seeded)
+    );
 }
 
 /// Builds the seed in this process, then plays the seeded page in a fresh one: this binary run
@@ -73,5 +80,6 @@ pub fn measure(args: &[&str]) -> SeededEntry {
     SeededEntry {
         seeded: fields.next() == Some(1),
         base_part_builds: fields.next().expect("the build count"),
+        definition_builds: fields.next().expect("the definition build count"),
     }
 }

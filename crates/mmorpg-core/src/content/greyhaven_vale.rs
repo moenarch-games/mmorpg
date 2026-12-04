@@ -1052,17 +1052,28 @@ static TERRAIN: Seeded<Terrain> = Seeded::new(terrain);
 /// (`.performance/contract.json`, Atlas 7.1.i1055).
 static BASE_BUILDS: AtomicUsize = AtomicUsize::new(0);
 
+/// How many compiled definitions ([`base_definition`], [`greyhaven_vale_definition`]) this
+/// process built rather than took from a [`seed_base`]: the same budget's second counter.
+static DEFINITION_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
 /// A value built on first use, unless a copy was seeded first ([`seed_base`]).
 struct Seeded<T> {
     cell: OnceLock<T>,
     build: fn() -> T,
+    builds: &'static AtomicUsize,
 }
 
 impl<T> Seeded<T> {
+    /// A base part, counted in [`base_builds`].
     const fn new(build: fn() -> T) -> Self {
+        Self::counted(build, &BASE_BUILDS)
+    }
+
+    const fn counted(build: fn() -> T, builds: &'static AtomicUsize) -> Self {
         Self {
             cell: OnceLock::new(),
             build,
+            builds,
         }
     }
 }
@@ -1072,7 +1083,7 @@ impl<T> std::ops::Deref for Seeded<T> {
 
     fn deref(&self) -> &T {
         self.cell.get_or_init(|| {
-            BASE_BUILDS.fetch_add(1, Ordering::Relaxed);
+            self.builds.fetch_add(1, Ordering::Relaxed);
             (self.build)()
         })
     }
@@ -1083,6 +1094,13 @@ impl<T> std::ops::Deref for Seeded<T> {
 #[must_use]
 pub fn base_builds() -> usize {
     BASE_BUILDS.load(Ordering::Relaxed)
+}
+
+/// How many of the two compiled definitions ([`base_definition`], [`greyhaven_vale_definition`])
+/// this process built itself: 0 after a valid [`seed_base`], whatever then reads the content.
+#[must_use]
+pub fn definition_builds() -> usize {
+    DEFINITION_BUILDS.load(Ordering::Relaxed)
 }
 
 /// The three costly parts of the base definition: the zone terrain's heights ([`terrain`]), the
@@ -1097,15 +1115,22 @@ pub fn base_parts() -> (
     (&TERRAIN.heights, &COLLIDERS, dressing::pieces())
 }
 
-/// Seeds [`base_parts`] with a copy another instance of this same build made (the browser's
-/// world-build worker, or a release-keyed cache of its output, #855), so this one need not build
-/// them; the base definition is then assembled and validated from them as from built parts.
-/// Returns false, changing nothing, once any part was built or seeded, or when the parts do not
-/// form a valid definition or a piece's collider is not among the colliders.
+/// A compiled definition's parts as a seed carries them: its colliders but its meshes' bounds,
+/// then its meshes. Its gravity, spawn grid and terrain are Greyhaven's own.
+pub type DefinitionParts = (Vec<StaticCollider>, Vec<crate::StaticMesh>);
+
+/// Seeds [`base_parts`] and the two compiled definitions ([`base_definition`],
+/// [`greyhaven_vale_definition`]) with a copy another instance of this same build made (the
+/// browser's world-build worker, or a release-keyed cache of its output, #855), so this one need
+/// not build them. Each definition is assembled and validated from its parts as the build
+/// assembles it (colliders, meshes, then the seeded terrain); the content is then validated from
+/// them as usual. Returns false, changing nothing, once any part was built or seeded, or when the
+/// parts do not form valid definitions or a piece's collider is not among the colliders.
 pub fn seed_base(
     heights: Vec<i32>,
     colliders: Vec<StaticCollider>,
     pieces: Vec<dressing::Piece>,
+    [base, vale]: [DefinitionParts; 2],
 ) -> bool {
     let terrain = Terrain {
         origin: terrain::ZONE_ORIGIN,
@@ -1117,15 +1142,28 @@ pub fn seed_base(
     if TERRAIN.cell.get().is_some()
         || COLLIDERS.cell.get().is_some()
         || dressing::PIECES.cell.get().is_some()
+        || BASE_DEFINITION.cell.get().is_some()
+        || VALE_DEFINITION.cell.get().is_some()
         || terrain.validate().is_err()
         || !dressing::pieces_fit(&pieces, &colliders)
         || ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders.clone()).is_err()
     {
         return false;
     }
+    let assemble = |(colliders, meshes): DefinitionParts| {
+        ZoneDefinition::with_spawn_grid(GRAVITY, SPAWN_GRID, colliders)
+            .and_then(|definition| definition.with_static_meshes(meshes))
+            .and_then(|definition| definition.with_terrain(terrain.clone()))
+            .ok()
+    };
+    let (Some(base), Some(vale)) = (assemble(base), assemble(vale)) else {
+        return false;
+    };
     TERRAIN.cell.set(terrain).is_ok()
         && COLLIDERS.cell.set(colliders).is_ok()
         && dressing::PIECES.cell.set(pieces).is_ok()
+        && BASE_DEFINITION.cell.set(base).is_ok()
+        && VALE_DEFINITION.cell.set(vale).is_ok()
 }
 
 /// The zone's terrain over the authored grid alone ([`terrain::ORIGIN`], [`terrain::COLUMNS`],
@@ -2280,12 +2318,19 @@ fn boundary_walls() -> Vec<crate::StaticMesh> {
 /// exact definition; the spawn grid is validated clear of every collider.
 #[must_use]
 pub fn base_definition() -> ZoneDefinition {
-    BASE_DEFINITION.clone()
+    ZoneDefinition::clone(&BASE_DEFINITION)
 }
 
-static BASE_DEFINITION: LazyLock<ZoneDefinition> = LazyLock::new(build_base_definition);
-static VALE_DEFINITION: LazyLock<ZoneDefinition> =
-    LazyLock::new(|| layout::compile(layout::SOURCE).expect("committed Outpost layout is valid"));
+/// [`base_definition`] and [`greyhaven_vale_definition`], each built once unless seeded
+/// ([`seed_base`], #855).
+static BASE_DEFINITION: Seeded<ZoneDefinition> =
+    Seeded::counted(build_base_definition, &DEFINITION_BUILDS);
+static VALE_DEFINITION: Seeded<ZoneDefinition> =
+    Seeded::counted(build_vale_definition, &DEFINITION_BUILDS);
+
+fn build_vale_definition() -> ZoneDefinition {
+    layout::compile(layout::SOURCE).expect("committed Outpost layout is valid")
+}
 
 /// The settlement props and walk-in buildings' furniture and walls the zone places as their art's
 /// generated collision (#683): the inn's and Elden's house's descriptor boxes, the villages'
@@ -2421,7 +2466,7 @@ pub fn placements(colliders: &[StaticCollider]) -> Vec<StaticCollider> {
 }
 
 pub fn greyhaven_vale_definition() -> ZoneDefinition {
-    VALE_DEFINITION.clone()
+    ZoneDefinition::clone(&VALE_DEFINITION)
 }
 
 static CONTENT: LazyLock<Arc<ZoneContent>> = LazyLock::new(|| {
