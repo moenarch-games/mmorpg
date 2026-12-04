@@ -62,8 +62,9 @@ mod tests {
         // hand-written collision's: fences, the shrine, the brook crossing and the ramps (#683),
         // Stillwater's woodland basin, shore talus and lurkers (#1343), the rare enemies (#1388) and Delving Heights' adopted
         // erosion (#1395), the Vale's wooded hills and farm clearings (#1300), and the widened
-        // Greywater through the Outpost (#1301).
-        assert_eq!(before.stable_hash(), 0x1115_f987_ecbe_511c);
+        // Greywater through the Outpost (#1301) and the rim band covering the faces under the climbs' lanes
+        // (#1526).
+        assert_eq!(before.stable_hash(), 0x173b_808b_a95a_6d46);
         let original: Vec<_> = before
             .props
             .iter()

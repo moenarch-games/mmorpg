@@ -27,7 +27,7 @@
 use crate::physics::RigidBody;
 
 use crate::entity::body_id;
-use crate::zone::{PlayerState, is_grounded};
+use crate::zone::{PlayerState, is_cradled, is_grounded};
 use crate::{EntityRef, PlayerClass, PlayerId, ZoneError, ZoneSimulation, action};
 
 /// Recovery after an ordinary landing: the action graph's `Landing`
@@ -232,12 +232,15 @@ impl ZoneSimulation {
     pub(crate) fn update_landings(&mut self) -> Result<(), ZoneError> {
         let ids: Vec<_> = self.players.keys().copied().collect();
         for player_id in ids {
-            // A climber or mantler (#490) holds on: supported, not airborne.
+            // A climber or mantler (#490) holds on, and a body cradled in a crease of faces too
+            // steep to stand on rests on them (#1526): supported, not airborne.
             let holds = self
                 .players
                 .get(&player_id)
                 .is_some_and(|player| player.traversal.holds());
-            let grounded = holds || is_grounded(&self.world, self.player_body(player_id)?)?;
+            let body = self.player_body(player_id)?;
+            let grounded =
+                holds || is_grounded(&self.world, body)? || is_cradled(&self.world, body);
             self.update_player(player_id, |player| {
                 let state = &mut player.landing;
                 // A new airborne phase forgets the last one's attack.
