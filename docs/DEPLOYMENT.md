@@ -87,7 +87,7 @@ deploy/greyhaven/greyhavenctl owner approve 49313ca20e0f
 | `status` | everything above; exit status 0 even when degraded, read the lines |
 | `logs [-f]` | the host's log (no credentials; checked by the acceptance script) |
 | `stop` | graceful drain (`SIGTERM`, up to `MMORPG_STOP_TIMEOUT_S`): final checkpoint, storage workers joined, zone grant retired. Exit code 0 means clean |
-| `start` / `restart` | recover from checkpoint + journal and serve |
+| `start` / `restart` | recover from the last snapshot ([ADR 0023](adr/0023-hot-zone-state-cold-database.md)) and serve |
 | `owner …` | the [world-owner commands](NATIVE_CLIENT.md#dedicated-world-invitations) inside the host container |
 | `ops …` | the [operator commands](#operations-and-incidents): status, inspection, audited release and drain |
 | `profile CHARACTER` | committed level, experience, copper and revision from the standby |
@@ -107,8 +107,8 @@ The host answers its operator over loopback (#1358, [ADR 0016](adr/0016-operator
 | `degraded` | one line per problem, each naming `zone Z epoch E`: failing checkpoints, under 25 % journal headroom, stopped storage, lapsed grant, no recent commit |
 | `zones[].epoch`, `permit` | the zone's grant epoch, whether this host's permit is current and how long until it needs its next renewal |
 | `zones[].players` | active players, occupied sessions (including parked ones) and capacity |
-| `storage.journal` | committed tick and position, `lagTicks` (simulated but not yet durable), last and highest commit time (the publication gate's wait), retained batches/bytes/replay ticks against their limits, `headroomPercent` |
-| `storage.checkpoint` | last checkpoint tick and age, published count, failures and the current failure streak |
+| `storage.journal` | the last tick its storage worker took and the snapshot position, `lagTicks` (simulated but not yet handed to the worker), last and highest time the worker took for a batch (its cold writes, never a tick's wait), retained legacy journal batches/bytes (none once a world written before ADR 0023 took its first snapshot), `headroomPercent` |
+| `storage.checkpoint` | last snapshot tick and age (a crash rolls back to it), published count, failures and the current failure streak |
 | `storage.recoveredTick`, `startup`, `phase` | where startup recovered the zone, `bootstrap`/`recover`/`resume`, `starting`/`serving`/`draining` |
 | `transfers` | departure attempts and failures, arrivals and refused arrivals, accepted transfers awaiting retirement, arrivals awaiting their claim, the last failure (naming the zones) |
 
@@ -129,8 +129,8 @@ Every mutation names an actor (the Unix user running `greyhavenctl`, or `--actor
 
 | Symptom in `ops status` / log | Cause | Action |
 | --- | --- | --- |
-| `degraded: zone Z epoch E: N checkpoint attempts failed`, `checkpoint-unavailable zone=Z epoch=E` | checkpoint store (RustFS) down or refusing writes: **storage backpressure**, the journal grows toward its limit | `status` (objects container), `docker compose logs objects`; once it is back the next checkpoint prunes the journal (`checkpoint-recovered`). At 0 % headroom the zone stops (`zone-storage-stopped … retained journal/replay limit reached`): [crash recovery](#crash-recovery) |
-| `live: false`, growing `lagTicks` or `lastCommitAgeMs`, high `maxCommitMs` | PostgreSQL primary or standby slow or down. A zone keeps ticking while one commit is in flight, so `lagTicks` up to the commit window (`MMORPG_MAX_UNCOMMITTED_MS`, 60 ticks per second) is a slow disk raising acknowledgement latency; at the window the world itself slows (#1449) | `status` (standby `streaming`?); commits time out after `MMORPG_COMMIT_TIMEOUT_MS` and fence the zone |
+| `degraded: zone Z epoch E: N checkpoint attempts failed`, `checkpoint-unavailable zone=Z epoch=E` | checkpoint store (RustFS) down or refusing writes: the zone keeps serving and writing logouts and handoffs, but its last snapshot ages, and with it what a crash would roll back | `status` (objects container), `docker compose logs objects`; once it is back the next snapshot succeeds (`checkpoint-recovered`) |
+| `live: false`, growing `lagTicks` or `lastCommitAgeMs`, high `maxCommitMs` | PostgreSQL primary or standby slow or down. Ticks and acknowledgements never wait for storage (ADR 0023), so `lagTicks` up to the storage window (`MMORPG_MAX_UNCOMMITTED_MS`, 60 ticks per second) is the storage worker falling behind, delaying logouts and snapshots; at the window the world itself slows | `status` (standby `streaming`?); commits time out after `MMORPG_COMMIT_TIMEOUT_MS` and fence the zone |
 | `permit.current: false`, `remainingMs` near 0 | grant renewal failing (PostgreSQL) | the host stops itself before another writer may start; [crash recovery](#crash-recovery) |
 | `transfers.departureFailures` rising, `lastFailure: zone Z: departure toward zone D failed` | a **stuck transfer**: zone D has no host, or its host is unreachable | `ops zone D` shows its grant (none, retired, or not renewed); start or restore D's host. The player stays live at the source meanwhile |
 | a guest's claim is refused, `ops character ID` shows it bound here | a **stuck character**: a crashed client's session still parked in reconnect grace | `ops release ID ZONE EPOCH --reason "…"`; the guest then joins again |
@@ -144,9 +144,11 @@ A host killed abruptly (OOM, power loss, `docker kill`) leaves its zone grant un
 
 1. Make sure the old process is gone: `greyhavenctl status` shows the host `exited`, and no `mmorpg-zone-host` runs on the server (`ps -C mmorpg-zone-host`). After a reboot it is gone.
 2. `greyhavenctl retire --confirm-stopped` retires exactly the grant it reads (the expected epoch), with `MMORPG_CONFIRM_SOURCE_STOPPED=1`. It refuses while the host container runs.
-3. `greyhavenctl start` recovers the world at the next epoch from its last checkpoint and journal. Every acknowledged write was confirmed on the standby before the client saw it; in-flight, unacknowledged work is lost.
+3. `greyhavenctl start` recovers the world at the next epoch from its last snapshot ([ADR 0023](adr/0023-hot-zone-state-cold-database.md)). Progress since that snapshot is lost (at most `MMORPG_CHECKPOINT_INTERVAL_TICKS`, 10 s by default); logouts and handoffs written since stand. Each character in the snapshot continues only while the store still holds exactly what the snapshot wrote for it; one that logged out, was handed off or (under `MMORPG_CRASH_LOSS=events`) was written a reward since has its session ended on restart and logs in again with what the store holds. No reward is paid twice: a receipt commits with the record holding its reward.
 
 A failed start (broken storage, bad config) retires the grants it took, so it needs no `retire`.
+
+What a crash may lose is the config's `MMORPG_CRASH_LOSS` ([ADR 0023](adr/0023-hot-zone-state-cold-database.md), passed to the host): `snapshot` (the default) rolls the world back to its last snapshot; `events` does too, but writes every reward to the database when it is paid, so rewards stand. The database otherwise sees only logins, logouts, handoffs and the snapshots. A local write-ahead log (`wal`) is not available yet; the host refuses it.
 
 ## Backup and retention
 

@@ -971,7 +971,7 @@
     },
     {
       "id": "durable-commit-tick",
-      "description": "A durable zone's storage worker reading one committed tick's character records (#1449): it decodes the tick's canonical snapshot and reads every stored record straight from it, never restoring the zone, and writes only the records that differ from their last committed one.",
+      "description": "A durable zone's storage worker reading one batch's character records (#1449, ADR 0023): it decodes the batch's canonical snapshot and reads every stored record straight from it into its hot bindings, never restoring the zone; a snapshot, logout or handoff then writes only the records that differ from their last written one.",
       "dimensions": {
         "players": { "description": "durable characters in the zone" },
         "moving": { "description": "of them, characters whose record changed since the last commit" }

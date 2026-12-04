@@ -1,6 +1,6 @@
 # Hot zone state in memory, the database for cold state
 
-Status: proposed for #1548 (owner direction 2026-12-04); implementation pending in the steps proposed on the issue. When implemented it supersedes, in part, TECH-003, TECH-004 and TECH-005 in [ARCHITECTURE](../ARCHITECTURE.md), Atlas 3.2.1 and 3.3.5, and [ADR 0022](0022-batched-durable-commits.md); it needs one game-server change (immediate publication for durable matches, see [game-server boundary](#game-server-boundary)). Atlas 3.3.i1548 records the decision, 3.3.i1548-2 the open choice of default crash-loss policy.
+Status: accepted (owner direction 2026-12-04, #1548). Policies `snapshot` and `events` are implemented (step 2 of #1548, over game-server ADR 0018's immediate publication); `wal` and the measurement that picks the default follow (steps 3 and 4). It supersedes, in part, TECH-003, TECH-004 and TECH-005 in [ARCHITECTURE](../ARCHITECTURE.md), Atlas 3.2.1 and 3.3.5, and [ADR 0022](0022-batched-durable-commits.md). Atlas 3.3.i1548 records the decision, 3.3.i1548-2 the open choice of default crash-loss policy.
 
 ## Context
 
@@ -30,7 +30,7 @@ Today a durable zone commits its accepted-input journal, every changed character
 | Snapshot | every `MMORPG_CHECKPOINT_INTERVAL_TICKS` (default 10 s), on suspension and graceful stop | immutable checkpoint uploaded first; then its reference + every in-zone character's latest record and unpersisted grants |
 | Key economic event | policy 3 only, after the tick that granted it | the character's current record + the new grants, coalesced per character |
 
-Nothing else is written. The per-batch PostgreSQL journal row and the per-batch write of every changed character leave the hot path; the `zone_journal` table is no longer appended. A world upgraded from the old release still recovers its retained journal suffix once (the old release's journal is folded as ADR 0015 already requires for a release change), and its first snapshot prunes it.
+Nothing else is written. The per-batch PostgreSQL journal row and the per-batch write of every changed character leave the hot path; the `mmorpg_persistence.journal` table is no longer appended. A batch's cold steps commit in one transaction, the snapshot's with them when one is due; a batch without any costs no round trip. When the object store refuses a due snapshot the batch's own steps still commit and the next snapshot is tried an interval later. A world saved by an earlier release recovers its retained journal suffix once, as before (ADR 0015's upgrade step still refuses a suffix another release wrote), and its first snapshot removes it. A snapshot advances the stream's position by one, so its immutable object never collides with an earlier one.
 
 ### Grants
 
@@ -50,14 +50,15 @@ A host setting, `MMORPG_CRASH_LOSS`, selects how much a crash may lose, so the o
 2. **`snapshot` — last snapshot only.** A crash rolls the zone and its in-zone characters back to the last snapshot; logouts, handoffs and claims after it stand, because they were written on their own.
 3. **`events` — snapshot plus key events.** As 2, and each grant-bearing tick also queues its characters' records and new grants for an immediate asynchronous write, which never blocks a tick. A crash still rolls the world back to the snapshot, but rewards that reached the store stand.
 
-The default is the option the measurement recommends and the owner confirms (Atlas 3.3.i1548-2).
+The default is the option the measurement recommends and the owner confirms (Atlas 3.3.i1548-2). Until then the host defaults to `snapshot`; `MMORPG_CRASH_LOSS=wal` is refused with a message naming the policies it has.
 
 ### Recovery
 
 Every policy restores the last committed snapshot through the existing restore path; `wal` then replays its segment. Then the zone is reconciled with the store, character by character, before it serves:
 
-- **Continues** when the store still holds this zone's lease and exactly the revision this zone last wrote for it (the snapshot's, or a later write the WAL records). The zone's copy is then at least as new as the store's. A session continues into reconnect grace as today.
-- **Departs without a write** otherwise. The character moved on after the snapshot: it logged out, was handed off, or (policy 3) an event write made the store newer. The zone ends that session through its ordinary departure path, as a recorded host input, so replay stays deterministic. The player's next login is admitted from the store's record and receipts.
+- **Continues** when the store still holds this zone's lease (an earlier epoch), no handoff is pending, and the store holds exactly the revision and record the snapshot wrote for it (or a later write the WAL records). The snapshot's checkpoint reference names every in-zone character's revision after the snapshot's writes (`characters`); a checkpoint written before this ADR names none, and its records must equal the store's instead. The zone's copy is then exactly the store's; its lease passes to the new epoch in the same transaction, and a session continues into reconnect grace as today.
+- **Departs without a write** otherwise. The character moved on after the snapshot: it logged out, was handed off, or (policy 3) an event write made the store newer. The zone ends that session at its first tick through its ordinary departure path: the adapter reports it as an expired admission, which the runtime removes and journals, so replay stays deterministic. Until a batch no longer holds it, the storage worker ignores its record and grants. The player's next login is admitted from the store's record and receipts.
+- **World loot** taken after the snapshot (a character that logged out took it) has a receipt the rolled-back zone does not know, and another character could take it again. Recovery reads the zone's world-owned receipts for its current creature lives and loads them on a continuing session before the first tick (a world-owned receipt is the zone's, so the adapter accepts it for an active character).
 
 ### Invariants kept
 
@@ -71,7 +72,7 @@ Every policy restores the last committed snapshot through the existing restore p
 
 game-server ADR 0016 publishes a durable match's tick only after the batch carrying it commits. A new opt-in for durable matches, **immediate publication**, publishes and acknowledges each tick as a non-durable host does. Batches are still handed to the committer in tick order, one in flight, bounded by the uncommitted window, which now bounds memory rather than visibility; a failed commit still fences the writer. The default stays gated, so other consumers are unaffected. This is the one game-server change (its own ADR and PR).
 
-Claims stop waiting for the durable commit of their admission (ADR 0022's per-player claim turns): a claim waits only for its lease, the cold read.
+Claims stop waiting for the durable commit of their admission (ADR 0022's per-player claim turns): a claim waits for its lease, the cold read, and for the storage worker to see the next batch with the character live, which costs no database round trip unless that batch has cold steps of its own. A logout waits for its release write.
 
 ### Measurement
 
