@@ -139,7 +139,7 @@ point whose contact normal is vertical. physics-engine's character move judges s
 touched mesh feature, not only the contact normal: some face at the touched point must face up
 within the slope limit (physics-engine #603), so a stake's point is no ground and the body slides
 off. The zone's own support cast (`physics/engine.rs`, `support_hit`, behind `grounded` for
-placed or restored bodies) applies the same test through `World::walkable_support`. Nobody
+placed or restored bodies) applies the same test through `World::walkable_support`, so a body placed or restored on a stake's point is not grounded either (`sim-foundation`'s `a_body_placed_on_a_stake_tip_is_not_grounded`). Nobody
 climbs or mantles onto a palisade either (`climbing::nobody_walks_along_the_outpost_palisade`).
 
 **No world structure is hand-written** any more (#683): every one collides as the generator
