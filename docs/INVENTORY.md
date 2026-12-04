@@ -145,6 +145,9 @@ into content identity without changing the AI/combat seed (Greyhaven revision 8)
 Vendor catalog revision 2 adds the Wolf Pelt quest item (item catalog revision
 3, stacks to 10), which sells for 1 copper and is not stocked; quests drop it
 and consume it at their turn-in ([STARTER_ZONE.md](STARTER_ZONE.md#quests)).
+Every sale value and every vendor NPC's stock are authored in
+[`content/greyhaven/economy.json`](../content/greyhaven/economy.json) (#1558) and loaded by
+`greyhaven_vale::economy`; `VendorStock::new` validates each stock.
 
 `BuyItem { npc, offer, quantity }` and `SellItem { npc, bag_slot, quantity }` are
 sequenced intents resolved in tick step 1 like `MoveItem`:

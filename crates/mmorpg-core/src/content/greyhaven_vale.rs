@@ -42,6 +42,7 @@ pub mod design;
 pub mod discoveries;
 pub mod downs;
 pub mod dressing;
+pub mod economy;
 pub mod farmland;
 pub mod fen_pack;
 pub mod fenford;
@@ -2528,7 +2529,7 @@ fn content_with_spawns(
             .with_patrols(redbrand_patrol::members())?
             .with_perches(perches())?
             .with_signal_calls(signal_post::signal_calls())?
-            .with_vendors(units::vendors())?
+            .with_vendors(economy::vendors())?
             .with_doors(vec![
                 inn::door(ids::INN_DOOR),
                 marshal_house::door(ids::MARSHAL_HOUSE_DOOR),

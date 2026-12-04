@@ -1,13 +1,14 @@
-//! Vendor rules (#67): an immutable stock of copper-priced offers, the
-//! copper a vendor pays for each catalog item, and the atomic purchase and
-//! sale settlement. Content binds which NPCs sell which stock; the zone owns
-//! eligibility, revisions and the commit point.
+//! Vendor rules (#67): an immutable stock of copper-priced offers and the
+//! atomic purchase and sale settlement at content's sale values ([`sell_price`]).
+//! Content authors the stocks and sale values and binds which NPCs sell which stock
+//! (`content/greyhaven/economy.json`, #1558); the zone owns eligibility, revisions and the
+//! commit point.
 
 use std::{error::Error, fmt};
 
 use crate::{
     EntityRef, ErrorCode, Inventory, InventoryError, ItemId, NpcId, NpcRole, PlayerId, ZoneError,
-    ZoneSimulation, item_template,
+    ZoneSimulation, item_template, sell_price,
 };
 
 /// Inclusive horizontal (XZ) distance from a vendor's feet to the player (5 m).
@@ -97,118 +98,6 @@ impl fmt::Display for VendorStockError {
 }
 
 impl Error for VendorStockError {}
-
-/// Copper any vendor pays for one unit of a catalog item; zero for unknown items. Every catalog
-/// item is sellable except the quest supplies, lent trial arms, the rubbing, the locket, the bait,
-/// the snare, the barrow's torc, the signal tinder, the order pouch, the rope block, the
-/// smuggler's token, the crayfish lure and Westmere's weight, lure, sketch and hook (#1019, items
-/// 36 to 55): a vendor refuses those, so
-/// accepting, selling and abandoning a quest never mints copper.
-#[must_use]
-pub const fn sell_price(item: ItemId) -> u32 {
-    match item.get() {
-        1 => 1,
-        2 => 2,
-        3 | 4 | 23 => 6,
-        24..=26 => 8,
-        27 => 14,
-        5 => 5,
-        6 | 7 => 4,
-        8 | 9 => 3,
-        10 | 11 => 1,
-        12..=14 => 9,
-        15..=18 => 18,
-        19..=22 | 31 => 1,
-        // Gathered materials and the smith's boar-spear (#917).
-        28 | 29 => 2,
-        30 => 10,
-        // The smith's great weapons (#1073).
-        32..=35 => 15,
-        // The rare enemies' named pieces (#1388).
-        56 | 57 => 12,
-        _ => 0,
-    }
-}
-
-/// Bram Tolliver's stock: the starter armour and weapons that humanoids
-/// also drop, at about four times their sale value, and a cheap Worn
-/// Dagger that a new character's sold starter bag can just afford.
-#[must_use]
-pub fn starter_vendor_stock() -> VendorStock {
-    let offer = |item, price| VendorOffer {
-        item: ItemId::new(item),
-        price,
-        materials: &[],
-    };
-    VendorStock::new(&[
-        offer(2, 5),
-        offer(9, 12),
-        offer(8, 12),
-        offer(7, 15),
-        offer(6, 15),
-        offer(5, 20),
-        offer(3, 25),
-        offer(4, 25),
-        offer(23, 25),
-    ])
-    .expect("the starter vendor stock is valid")
-}
-
-/// Trader Maren's stock at Fenford (#826): the padded armour, the buckler and the shortsword at
-/// Bram's prices, and the level 6 mace, jerkin and cowl at five times their sale value, for
-/// players working the region's eastern chains.
-#[must_use]
-pub fn fenford_trader_stock() -> VendorStock {
-    let offer = |item, price| VendorOffer {
-        item: ItemId::new(item),
-        price,
-        materials: &[],
-    };
-    VendorStock::new(&[
-        offer(9, 12),
-        offer(8, 12),
-        offer(7, 15),
-        offer(5, 20),
-        offer(3, 25),
-        offer(23, 25),
-        offer(12, 45),
-        offer(13, 45),
-        offer(14, 45),
-    ])
-    .expect("the Fenford trader's stock is valid")
-}
-
-/// What the smith's boar-spear takes per spear (#917): two veins' ore and two boars' hides and
-/// tusks.
-pub const BOAR_SPEAR_MATERIALS: [(ItemId, u16); 3] = [
-    (crate::IRON_ORE, 4),
-    (crate::BOAR_HIDE, 2),
-    (crate::BOAR_TUSK, 2),
-];
-
-/// The Outpost smith's stock (#917): the Hollowpine boar-spear, made from gathered materials
-/// for a small fee, and the four great weapons (#1073) for copper, at four times their sale
-/// value.
-#[must_use]
-pub fn smith_stock() -> VendorStock {
-    let great = |look: crate::GreatWeapon| VendorOffer {
-        item: look.item(),
-        price: 60,
-        materials: &[],
-    };
-    VendorStock::new(&[
-        VendorOffer {
-            item: crate::HOLLOWPINE_BOAR_SPEAR,
-            price: 20,
-            materials: &BOAR_SPEAR_MATERIALS,
-        },
-        great(crate::GreatWeapon::Maul),
-        great(crate::GreatWeapon::GreatHammer),
-        great(crate::GreatWeapon::GreatAxe),
-        great(crate::GreatWeapon::Greatsword),
-    ])
-    .expect("the smith's stock is valid")
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VendorTradeError {
@@ -369,32 +258,5 @@ impl ZoneSimulation {
             },
         };
         Ok(code.map(|code| (code, target)))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ITEM_CATALOG;
-
-    #[test]
-    fn every_catalog_item_but_the_quest_supplies_is_sellable_and_every_offer_costs_more() {
-        for item in ITEM_CATALOG {
-            // The quest supplies, lent trial arms, the rubbing, the locket, the bait, the snare,
-            // the barrow's torc, the signal tinder, the order pouch, the rope block, the
-            // smuggler's token, the crayfish lure and Westmere's four (#1019) are worth nothing
-            // to a vendor.
-            let supply = (36..=55).contains(&item.id.get());
-            assert_eq!(sell_price(item.id) == 0, supply, "{}", item.name);
-        }
-        assert_eq!(sell_price(ItemId::new(0)), 0);
-        assert_eq!(sell_price(ItemId::new(99)), 0);
-        for offer in starter_vendor_stock()
-            .offers()
-            .iter()
-            .chain(fenford_trader_stock().offers())
-        {
-            assert!(offer.price > sell_price(offer.item));
-        }
     }
 }
