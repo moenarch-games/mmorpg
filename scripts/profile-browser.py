@@ -912,9 +912,17 @@ def creator_journey(browser, url, args):
                         "longTasks": {"count": len(tasks), "maxMs": round(max(tasks, default=0)), "totalMs": round(sum(tasks))},
                         "longestAnimationFrames": [{k: (round(v) if isinstance(v, float) else v) for k, v in e.items() if k != "phase"} for e in loaf[:3]]}
     every = [t for p, t in data["raf"] if p in CREATOR_PHASES]
+    # The 1.5 s from the first selection prebuild prepare's start (`vale:prebuild-prepare`), whatever phase runs then:
+    # its programs compile and link behind the turntable (#855).
+    started = data["marks"].get("prebuild-prepare")
+    after_prepare = None
+    if started is not None:
+        window = [t for _, t in data["raf"] if started <= t <= started + 1500]
+        after_prepare = {"startMs": started, **frame_pacing(window, refresh),
+                         "phases": sorted({p for p, t in data["raf"] if started <= t <= started + 1500})}
     return {
         "refreshMs": round(refresh, 2), "characterShownMs": round(shown_ms), "enterEnabledAtEnd": data["enterEnabled"],
-        "overall": frame_pacing(every, refresh), "phases": phases,
+        "overall": frame_pacing(every, refresh), "phases": phases, "afterFirstPrepare": after_prepare,
         "inputToVisibleMs": {k: {"values": v, **dist([x for x in v if x is not None])} for k, v in settles.items()},
         "marks": data["marks"], "cpuProfiles": profiles, "pageErrors": errors,
         "trace": analyze_trace(args.trace / "creator-trace.json") if tracing else None,

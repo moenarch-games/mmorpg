@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-draws`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `paced-program-links`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-draws`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -19,6 +19,7 @@ await import("../tests/support/wasm");
 const { shadowLodReady } = await import("../src/world/shadow-lod");
 const { largestClipsSampledPerFrame } = await import("../tests/support/work/ambient-clips");
 const { prebuildThenEnter } = await import("../tests/support/work/entry-prebuild");
+const { pacedProgramLinks } = await import("../tests/support/work/paced-links");
 const { ingestedRuleReads } = await import("../tests/support/work/projection-rules");
 const { pageFrameObjects } = await import("../tests/support/work/page-frame");
 const { walkInFrames } = await import("../tests/support/work/walk-in-frame");
@@ -122,7 +123,14 @@ const MEASUREMENTS: Record<string, Measure> = {
     const { staticParts, prepares, frameStaticBuilds } = await prebuildThenEnter(at(point, "entries"));
     return { frame_static_builds: frameStaticBuilds, static_parts: staticParts, prepares };
   },
-  "hud-texts": (point) => ({ largest_projection_text_reads: hudTextReadsPerProjection(at(point, "frames")) }),
+  "paced-program-links": (point) => {
+    const { callsDuringPrepare, largestFrameIssued, framesOverBudget, pacedFrames, completeBeforeLink } = pacedProgramLinks(at(point, "programs"));
+    return {
+      prepare_compiles_and_links: callsDuringPrepare, largest_frame_programs: largestFrameIssued,
+      frames_over_budget: framesOverBudget, paced_frames: pacedFrames, complete_before_link: completeBeforeLink,
+    };
+  },
+  "hud-texts": (point) =>({ largest_projection_text_reads: hudTextReadsPerProjection(at(point, "frames")) }),
   "panel-views": (point) => ({ largest_projection_panel_reads: panelViewReadsPerProjection(at(point, "frames")) }),
   "gpu-world-frame": (point) => {
     const { previewUpdates, largestFrameModuleCalls, largestProjectionEncodes, largestFrameUnitDraws, largestFrameOwnBodyScalars } = gpuWorldFrames(at(point, "frames"));

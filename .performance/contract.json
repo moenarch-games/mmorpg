@@ -2016,6 +2016,50 @@
       ]
     },
     {
+      "id": "paced-program-links",
+      "description": "Browser selection prebuild prepare (#855): the shader compiles and program links its prepare creates are held on the WebGL context (PacedLinks, with KHR_parallel_shader_compile) and issued after each animation frame within a budget of shader source plus a fixed cost per link (about 10 ms of the GPU process's main thread on the measured machine), at least one program a frame. A use of a held program issues it and those before it first, a deleted one is never issued, and Enter World issues the rest at once. Before, all of them reached the GPU process in one block. Measured with a recording WebGL stand-in by web/tests/support/work/paced-links.ts: asserted by web/tests/paced-links.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": { "programs": { "description": "programs one prepare creates, a lit program then two shadow-depth ones in turn (about 70 in Greyhaven's first prebuild prepare)" } },
+      "scalePoints": [{ "programs": 8 }, { "programs": 32 }, { "programs": 128 }],
+      "metrics": [
+        {
+          "name": "prepare_compiles_and_links",
+          "unit": "calls",
+          "signal": "operation-count",
+          "notes": "Shader compiles and program links that reach the context while the prepare runs; all of them before.",
+          "budget": { "max": 0 }
+        },
+        {
+          "name": "largest_frame_programs",
+          "unit": "programs",
+          "signal": "operation-count",
+          "notes": "The most programs one frame issues: a lit program fills the budget alone, two shadow-depth programs share it.",
+          "budget": { "max": 2 },
+          "growth": [{ "dimension": "programs", "bound": "constant" }]
+        },
+        {
+          "name": "frames_over_budget",
+          "unit": "frames",
+          "signal": "operation-count",
+          "notes": "Frames that issue more than the budget beyond their first program.",
+          "budget": { "max": 0 }
+        },
+        {
+          "name": "paced_frames",
+          "unit": "frames",
+          "signal": "operation-count",
+          "notes": "Frames until every held program is issued.",
+          "growth": [{ "dimension": "programs", "bound": "linear" }]
+        },
+        {
+          "name": "complete_before_link",
+          "unit": "queries",
+          "signal": "operation-count",
+          "notes": "Held programs that report COMPLETION_STATUS_KHR before their link was issued.",
+          "budget": { "max": 0 }
+        }
+      ]
+    },
+    {
       "id": "seeded-content-entry",
       "description": "Browser world build (#855): a page whose zone content is seeded, from its world-build worker or the release-keyed derived cache, rebuilds none of the content's costly base parts (terrain heights, colliders, solid dressing) nor its compiled base and Vale definitions (procedural collision meshes, Outpost layout) while it builds the content, catalog, presentation scenery and local zone it enters.",
       "dimensions": { "seeds": { "description": "content seeds a fresh page applies" } },
