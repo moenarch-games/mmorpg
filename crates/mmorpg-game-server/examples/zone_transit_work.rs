@@ -4,7 +4,8 @@
 //!
 //! One committed tick's transit bookkeeping in a durable zone's storage worker
 //! (`persistence::hosted`, as its `tick` runs it): [`transit::freezes`] reads the tick's
-//! journal, one command per live character plus one freeze per `frozen` character, and
+//! journal, one command per live character plus one freeze per `frozen` character,
+//! [`transit::carry`] keeps the freezes the batch's snapshot does not show yet (#1546), and
 //! [`transit::step`] decides every binding. Work is linear in bindings and journal records;
 //! frozen characters add only their freeze records.
 use game_server::{CommandLane, ReplayRecord};
@@ -36,6 +37,10 @@ fn zone_transit_tick(bindings: u32, frozen: u32) -> Result<String, Box<dyn std::
     }
     let mut work = TransitWork::default();
     let freezes = transit::freezes(&journal, &mut work);
+    // The batch's snapshot may still hold every frozen player live (#1546): the worst case
+    // reads every binding's player once to carry the freezes into the next batch.
+    let carried = transit::carry(freezes.clone(), 1..=bindings, &mut work);
+    assert_eq!(carried.len(), freezes.len(), "every freeze is carried");
     let mut held = 0;
     for player_id in 1..=bindings {
         let presence = if freezes.contains_key(&player_id) {
@@ -54,8 +59,8 @@ fn zone_transit_tick(bindings: u32, frozen: u32) -> Result<String, Box<dyn std::
     }
     assert_eq!(held, frozen, "every frozen character is held");
     Ok(format!(
-        "{{\"dimensions\":{{\"bindings\":{bindings},\"frozen\":{frozen}}},\"metrics\":{{\"bindings_visited\":{},\"replay_records_scanned\":{}}}}}",
-        work.bindings_visited, work.replay_records_scanned
+        "{{\"dimensions\":{{\"bindings\":{bindings},\"frozen\":{frozen}}},\"metrics\":{{\"bindings_visited\":{},\"replay_records_scanned\":{},\"live_players_indexed\":{}}}}}",
+        work.bindings_visited, work.replay_records_scanned, work.live_players_indexed
     ))
 }
 
