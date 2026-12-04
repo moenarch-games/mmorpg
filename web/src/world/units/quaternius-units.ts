@@ -2268,6 +2268,13 @@ export class QuaterniusUnits {
   readonly #settled = new Map<QuaterniusKind, Promise<boolean>>();
   readonly #hiddenBars = new Set<string>();
   readonly #instances = new Map<string, Instance>();
+  /**
+   * Materials of dropped units, disposed two updates later (#855): a changed look's new figure draws with the same
+   * shaders, and while the old materials still hold them three reuses their linked programs instead of deleting and
+   * linking them again on the main thread (40–50 ms a hair, face or colour change in the creator).
+   */
+  #retired: { materials: THREE.Material[]; update: number }[] = [];
+  #updates = 0;
   readonly #loaded: LoadedModel[] = [];
   #rootsChanged = false;
   #rootsRevision = 0;
@@ -2496,6 +2503,8 @@ export class QuaterniusUnits {
   update(units: readonly ImportedRequest[], viewer: { headwear: Headwear; hair: Hair; face: FaceChoice; physique?: PhysiqueLook | null; sex?: "male" | "female"; detail?: FaceDetailSave | null }):
     { entity: EntityRef; point: [number, number, number] }[] {
     this.#hiddenBars.clear();
+    this.#updates += 1;
+    this.#disposeRetired(this.#updates - 2);
     const seen = new Set<string>();
     const origins: { entity: EntityRef; point: [number, number, number] }[] = [];
     for (const unit of units) {
@@ -2667,7 +2676,7 @@ export class QuaterniusUnits {
 
   #drop(id: string, instance: Instance): void {
     instance.posable.dispose();
-    for (const { material } of instance.materials) { material.dispose(); }
+    this.#retired.push({ materials: instance.materials.map(({ material }) => material), update: this.#updates });
     releaseUnit(instance.posable.model, instance.merged);
     this.#instances.delete(id);
     this.#rootsChanged = true;
@@ -2729,6 +2738,9 @@ export class QuaterniusUnits {
   /** Moves whenever the drawn roots may change (the world frame's root registry, #1060). */
   get rootsRevision(): number { return this.#rootsRevision; }
 
+  /** The drawn root of unit `id`, or null while it is not drawn. */
+  rootOf(id: string): THREE.Object3D | null { return this.#instances.get(id)?.root ?? null; }
+
   /** Appends the drawn roots without consuming `roots()`'s change flag. */
   collectRoots(into: THREE.Object3D[]): void {
     for (const instance of this.#instances.values()) { into.push(instance.root); }
@@ -2741,6 +2753,14 @@ export class QuaterniusUnits {
 
   clear(): void {
     for (const [id, instance] of this.#instances) { this.#drop(id, instance); }
+    this.#disposeRetired(Infinity);
+  }
+
+  /** Disposes the retired materials of units dropped at or before update `last`. */
+  #disposeRetired(last: number): void {
+    while (this.#retired.length > 0 && this.#retired[0]!.update <= last) {
+      for (const material of this.#retired.shift()!.materials) { material.dispose(); }
+    }
   }
 
   /**
