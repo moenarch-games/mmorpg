@@ -12,9 +12,12 @@
 use super::hosted::{CrashLoss, HostedPersistence, PersistenceWorker, Startup};
 use super::postgres::StreamFence;
 use super::transfer_tests::Database;
-use super::upgrade_tests::{Coordinator, attack, config, tick};
+use super::upgrade_tests::{Coordinator, attack, config};
+use super::wal::WalSettings;
 use crate::ZoneGameServerAdapter;
-use game_server::{MatchRuntime, ReconnectToken};
+use game_server::{
+    MatchRuntime, ReconnectToken, ReplayLog, ReplayRecord, SnapshotCommitBatch, SnapshotCommitter,
+};
 use mmorpg_characters::{Committed, PostgresEntries};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterRecord, ClassChoice, CreatureId, CreatureLife,
@@ -37,6 +40,9 @@ struct World {
     coordinator: Coordinator,
     crash_loss: CrashLoss,
     checkpoints: std::path::PathBuf,
+    /// The host machine's local write-ahead log under `wal`; a test may move the zone to
+    /// another machine's by changing it.
+    wal: std::path::PathBuf,
     creature: CreatureId,
     at: [i32; 3],
     handle: tokio::runtime::Runtime,
@@ -101,6 +107,8 @@ impl World {
             fence.lease.zone_id.get()
         ));
         let _ = std::fs::remove_dir_all(&checkpoints);
+        let wal = checkpoints.with_extension("wal");
+        let _ = std::fs::remove_dir_all(&wal);
         let handle = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -111,6 +119,7 @@ impl World {
                 &database.url,
                 fence.clone(),
                 &checkpoints,
+                &wal,
                 crash_loss,
                 Startup::Bootstrap(genesis),
             )))
@@ -128,6 +137,7 @@ impl World {
             coordinator,
             crash_loss,
             checkpoints,
+            wal,
             creature: id,
             at: [at[0] as i32, at[1] as i32, at[2] as i32],
             handle,
@@ -139,6 +149,7 @@ impl World {
         url: &str,
         fence: StreamFence,
         checkpoints: &std::path::Path,
+        wal: &std::path::Path,
         crash_loss: CrashLoss,
         startup: Startup,
     ) -> super::hosted::HostedPersistenceConfig {
@@ -146,11 +157,27 @@ impl World {
         // Only the snapshots a test takes.
         config.checkpoint_interval_ticks = 1_000_000;
         config.crash_loss = crash_loss;
+        config.wal = (crash_loss == CrashLoss::Wal).then(|| WalSettings {
+            dir: wal.to_owned(),
+            sync: Duration::from_millis(10),
+        });
         config
     }
 
+    /// One tick committed as the live host's pipeline commits it: the batch's journal holds
+    /// the records after the baseline its runtime was rebased onto at the last commit.
     fn tick(&mut self) {
-        self.handle.block_on(tick(&mut self.live, &self.service));
+        let snapshot = self.live.advance_tick().unwrap();
+        let journal = after_baseline(self.live.replay_log().unwrap());
+        let checkpoint = self.live.checkpoint_replay().unwrap();
+        self.handle
+            .block_on(self.service.commit(&SnapshotCommitBatch {
+                match_id: crate::zone_match_id(ZONE).unwrap(),
+                snapshot,
+                journal,
+                checkpoint,
+            }))
+            .unwrap();
     }
 
     fn ticks(&mut self, count: usize) {
@@ -284,7 +311,18 @@ impl World {
     /// worker recovers the zone; the sessions the reconciliation ends leave at its first
     /// tick, after the world receipts are loaded.
     fn crash_and_recover(&mut self) -> super::hosted::Recovered {
+        self.crash();
+        self.recover()
+    }
+
+    /// The host dies. Under `wal` its log holds every batch the worker took: a killed process
+    /// leaves what it wrote in the page cache.
+    fn crash(&mut self) {
         drop(self.worker.take());
+    }
+
+    /// The next epoch's worker recovers the zone; see [`Self::crash_and_recover`].
+    fn recover(&mut self) -> super::hosted::Recovered {
         self.coordinator.retire(&self.fence);
         let fence = self
             .coordinator
@@ -295,6 +333,7 @@ impl World {
                 &self.database.url,
                 fence.clone(),
                 &self.checkpoints,
+                &self.wal,
                 self.crash_loss,
                 Startup::Recover,
             )))
@@ -356,7 +395,188 @@ impl World {
 impl Drop for World {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.checkpoints);
+        let _ = std::fs::remove_dir_all(self.checkpoints.with_extension("wal"));
+        let _ = std::fs::remove_dir_all(&self.wal);
     }
+}
+
+/// `log` without its leading baseline, as game-server's pipeline hands a batch the records
+/// after the baseline its runtime was rebased onto. The replay codec frames each record with
+/// its kind, tick and body length after a magic and version.
+fn after_baseline(log: &ReplayLog) -> ReplayLog {
+    assert!(matches!(
+        log.records().first(),
+        Some(ReplayRecord::Baseline { .. })
+    ));
+    let bytes = log.encode().unwrap();
+    let header = 4 + 1;
+    let length = u32::from_be_bytes(bytes[header + 9..header + 13].try_into().unwrap()) as usize;
+    let mut suffix = bytes[..header].to_vec();
+    suffix.extend_from_slice(&bytes[header + 13 + length..]);
+    let suffix = ReplayLog::decode(&suffix).unwrap();
+    assert_eq!(suffix.records(), &log.records()[1..]);
+    suffix
+}
+
+/// The zone's WAL segments on the machine whose log is `wal`, by file name, with their sizes.
+fn segments(wal: &std::path::Path) -> Vec<(String, u64)> {
+    let mut found = Vec::new();
+    let mut pending = vec![wal.to_owned()];
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                pending.push(entry.path());
+            } else {
+                found.push((
+                    entry.file_name().into_string().unwrap(),
+                    entry.metadata().unwrap().len(),
+                ));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The one segment of the zone's log, which every snapshot starts anew.
+fn segment(wal: &std::path::Path) -> std::path::PathBuf {
+    let mut pending = vec![wal.to_owned()];
+    let mut found = Vec::new();
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "wal") {
+                found.push(path);
+            }
+        }
+    }
+    assert_eq!(found.len(), 1, "{found:?}");
+    found.remove(0)
+}
+
+/// `wal`: a crash loses nothing the log took. Recovery replays the log after the snapshot to
+/// the crash's last tick, torn tail aside: the kill and the character created after the
+/// snapshot (never written) both continue. The recovering writer snapshots before it serves,
+/// which writes the kill's grant exactly once and starts a new segment; the logout carries no
+/// second one.
+#[test]
+fn a_wal_crash_recovers_the_last_logged_tick_and_pays_once() {
+    let Some(mut world) = World::new(CrashLoss::Wal, "wal") else {
+        return;
+    };
+    let (mut warden, _, _) = world.join("wal-warden", 16);
+    world.ticks(3);
+    world.snapshot();
+    // A snapshot starts a new, empty segment and deletes the old one (on the writer thread).
+    let mut after_snapshot = segments(&world.wal);
+    for _ in 0..500 {
+        if after_snapshot.len() == 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        after_snapshot = segments(&world.wal);
+    }
+    assert_eq!(after_snapshot.len(), 1);
+    assert_eq!(after_snapshot[0].1, 0, "{after_snapshot:?}");
+    let snapshotted = world.entry("wal-warden").unwrap();
+    let (late, stored, _) = world.join("wal-late", 17);
+    assert!(stored.is_none());
+    world.kill(&mut warden);
+    world.ticks(2);
+    let crashed_at = world.live.current_tick();
+    let killed = world.record(&warden, "wal-warden");
+    let late_record = world.record(&late, "wal-late");
+    assert!(
+        (killed.level, killed.experience)
+            > (snapshotted.record.level, snapshotted.record.experience)
+    );
+    // Only the log holds the kill and the late character.
+    assert_eq!(world.kill_grants("wal-warden"), 0);
+    assert!(world.entry("wal-late").is_none());
+
+    world.crash();
+    let path = segment(&world.wal);
+    assert!(std::fs::metadata(&path).unwrap().len() > 0);
+    // A torn last frame, as a machine crash mid-write leaves it.
+    let mut torn = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    std::io::Write::write_all(&mut torn, b"MWAL\0\0\x10\0partial").unwrap();
+    drop(torn);
+    let recovered = world.recover();
+    assert!(recovered.departures.is_empty(), "both characters continue");
+    assert_eq!(world.live.current_tick(), crashed_at);
+    assert_eq!(world.record(&warden, "wal-warden"), killed);
+    assert_eq!(world.record(&late, "wal-late"), late_record);
+    assert!(world.creature_dead(), "the kill was replayed");
+    // The startup snapshot wrote what the log replayed, the kill's grant once, and replaced
+    // the old segment with an empty one.
+    assert_eq!(world.entry("wal-warden").unwrap().record, killed);
+    assert_eq!(world.entry("wal-late").unwrap().record, late_record);
+    assert_eq!(world.kill_grants("wal-warden"), 1);
+    let fresh = segments(&world.wal);
+    assert_eq!(fresh.len(), 1);
+    assert_eq!(fresh[0].1, 0);
+    assert_ne!(segment(&world.wal), path);
+
+    world.reconnect(&mut warden);
+    world.ticks(2);
+    let left = world.record(&warden, "wal-warden");
+    world
+        .live
+        .submit_host_input(warden.player, &[1, 2])
+        .unwrap();
+    world.ticks(2);
+    let entry = world.entry("wal-warden").unwrap();
+    assert_eq!((entry.record, entry.leased_by), (left, None));
+    assert_eq!(world.kill_grants("wal-warden"), 1);
+}
+
+/// One writer per epoch: once a later writer has served from another machine (no log there,
+/// so from the snapshot, which it then replaced with its own), the first writer's log follows
+/// a snapshot that is no longer current. Recovery back on the first machine refuses and
+/// deletes it, and the kill only that log held is never replayed.
+#[test]
+fn a_wal_left_by_a_superseded_writer_is_refused() {
+    let Some(mut world) = World::new(CrashLoss::Wal, "wal-retired") else {
+        return;
+    };
+    let (mut warden, _, _) = world.join("retired-warden", 18);
+    world.ticks(2);
+    world.snapshot();
+    let snapshotted = world.record(&warden, "retired-warden");
+    world.kill(&mut warden);
+    let first_machine = world.wal.clone();
+
+    // The zone moves to a machine without the log: it recovers from the snapshot.
+    world.crash();
+    let stale = segment(&first_machine);
+    world.wal = first_machine.with_extension("other");
+    let recovered = world.recover();
+    assert!(recovered.departures.is_empty());
+    assert!(!world.creature_dead(), "no log on this machine");
+    assert_eq!(world.record(&warden, "retired-warden"), snapshotted);
+    world.reconnect(&mut warden);
+    world.ticks(3);
+    let served = world.live.current_tick();
+
+    // Back on the first machine, whose log the second writer superseded.
+    world.crash();
+    let _ = std::fs::remove_dir_all(&world.wal);
+    world.wal = first_machine;
+    assert!(stale.exists());
+    world.recover();
+    assert!(!world.creature_dead(), "the superseded log was refused");
+    assert!(world.live.current_tick() < served);
+    assert!(!stale.exists(), "the refused segment is gone");
+    assert_eq!(world.kill_grants("retired-warden"), 0);
 }
 
 /// `snapshot`: ticks write nothing; a snapshot writes every in-zone character; a crash rolls

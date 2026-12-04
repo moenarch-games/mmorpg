@@ -21,6 +21,7 @@ mod turns;
 mod upgrade;
 #[cfg(test)]
 mod upgrade_tests;
+mod wal;
 mod zone_lifecycle;
 
 use mmorpg_characters::CharacterLease;
