@@ -545,15 +545,23 @@ class Host:
         return value.get("answer", value) if isinstance(value, dict) else None
 
     def mark(self, label):
-        """A manual diagnostics capture (#1496); the bundle's name, or None if refused."""
-        result = subprocess.run([str(self.binary), "--operator", str(self.operator), "mark", label],
-                                capture_output=True, text=True, timeout=10)
-        try:
-            value = json.loads(result.stdout)
-        except json.JSONDecodeError:
-            return None
-        answer = value.get("answer", value) if isinstance(value, dict) else {}
-        return answer.get("incident") if answer.get("accepted") else None
+        """A manual diagnostics capture (#1496); the bundle's name, or None if refused. A
+        capture in progress or the cooldown after one (an automatic capture under overload)
+        is waited out, for up to 20 s."""
+        deadline = time.monotonic() + 20
+        while True:
+            result = subprocess.run([str(self.binary), "--operator", str(self.operator), "mark", label],
+                                    capture_output=True, text=True, timeout=10)
+            try:
+                value = json.loads(result.stdout)
+            except json.JSONDecodeError:
+                return None
+            answer = value.get("answer", value) if isinstance(value, dict) else {}
+            if answer.get("accepted"):
+                return answer.get("incident")
+            if answer.get("reason") not in ("cooling down", "a capture is in progress") or time.monotonic() > deadline:
+                return None
+            time.sleep(1)
 
     def stop(self, graceful=True):
         if self.process is None or self.process.poll() is not None:
@@ -729,15 +737,16 @@ def window_load_average(containers, window):
 
 
 def diagnostics_window(directory, incidents, window_unix):
-    """Per-second means over the measurement window from the run's manual captures'
-    summary.json: game-server's timings (ms of elapsed and CPU per second, max ms) and the
+    """Per-second means over the measurement window from the run's captures' summary.json
+    (waiting for `incidents`, its own marks, to be written): game-server's timings (ms of elapsed and CPU per second, max ms) and the
     zones' work counters (#1496), for correlating a run's latency with the work behind it."""
     by_second = {}
     for incident in incidents:
-        path = directory / incident / "summary.json"
         deadline = time.monotonic() + 20  # written after the post-trigger period
-        while not path.exists() and time.monotonic() < deadline:
+        while not (directory / incident / "summary.json").exists() and time.monotonic() < deadline:
             time.sleep(0.5)
+    # Every bundle's history counts, automatic captures' too: together they cover the window.
+    for path in sorted(directory.glob("incident-*/summary.json")):
         try:
             summary = json.loads(path.read_text())
         except (OSError, json.JSONDecodeError):
