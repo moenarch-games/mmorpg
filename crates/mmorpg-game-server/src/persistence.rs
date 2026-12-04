@@ -21,6 +21,8 @@ mod turns;
 mod upgrade;
 #[cfg(test)]
 mod upgrade_tests;
+mod wal;
+pub use wal::{WalWork, evidence_frame};
 mod zone_lifecycle;
 
 use mmorpg_characters::CharacterLease;

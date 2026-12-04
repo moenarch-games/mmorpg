@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json` (#138, #645, #855, #1009, #1057, #1058, #1086, #1120, #1141, #1146, #1148, #1149, #1152, #1019, #1077, #949, #1139, #1358, #1421, #1449, #1496).
+"""Emits `coding-tooling/work-evidence/v1` for `.performance/contract.json` (#138, #645, #855, #1009, #1057, #1058, #1086, #1120, #1141, #1146, #1148, #1149, #1152, #1019, #1077, #949, #1139, #1358, #1421, #1449, #1496, #1548).
 
 Runs the deterministic zone (`mmorpg-protocol`, `mmorpg-core`, `sim-foundation`) and client presentation
 (`mmorpg-presentation`, `mmorpg-wasm`) work examples and the browser operations' Bun entry
@@ -34,6 +34,7 @@ EXAMPLES = [
     ("mmorpg-game-server", "arrival_expiry_work"),
     ("mmorpg-game-server", "zone_transit_work"),
     ("mmorpg-game-server", "durable_commit_work"),
+    ("mmorpg-game-server", "wal_frame_work", "postgres"),
     ("mmorpg-game-server", "zone_operations_work"),
     ("mmorpg-game-server", "zone_diagnostics_work"),
     ("mmorpg-control-plane", "directory_poll_work"),
@@ -46,6 +47,10 @@ EXAMPLES = [
     ("mmorpg-wasm", "seeded_content"),
 ]
 
+
+def feature_flags(features: list) -> list:
+    """An example's `required-features` (`wal_frame_work` measures the postgres-gated storage worker)."""
+    return ["--features", ",".join(features)] if features else []
 
 def merge(operations: list, incoming: list) -> None:
     """Adds `incoming` operations; one already present (`unit-frame`, from `presentation_work` and
@@ -85,8 +90,8 @@ def prebuild() -> int:
     scripts/ci-work-contract.sh builds first and the collector only measures."""
     # One build per example, exactly as `cargo run` selects it, so the collector's runs reuse the
     # same feature resolution instead of rebuilding.
-    for package, example in EXAMPLES:
-        subprocess.run(["cargo", "build", "-q", "--locked", "--release", "-p", package, "--example", example],
+    for package, example, *features in EXAMPLES:
+        subprocess.run(["cargo", "build", "-q", "--locked", "--release", "-p", package, "--example", example, *feature_flags(features)],
                        cwd=ROOT, check=True)
     subprocess.run(["bun", "scripts/build-wasm.ts"], cwd=ROOT / "web", check=True)
     return 0
@@ -98,9 +103,9 @@ def main() -> int:
     contract_bytes = (ROOT / ".performance" / "contract.json").read_bytes()
     contract = json.loads(contract_bytes)
     operations = []
-    for package, example in EXAMPLES:
+    for package, example, *features in EXAMPLES:
         run = subprocess.run(
-            ["cargo", "run", "-q", "--locked", "--release", "-p", package, "--example", example],
+            ["cargo", "run", "-q", "--locked", "--release", "-p", package, "--example", example, *feature_flags(features)],
             cwd=ROOT, check=True, capture_output=True, text=True, timeout=1800,
         )
         merge(operations, json.loads(run.stdout)["operations"])

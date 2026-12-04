@@ -14,6 +14,7 @@ use super::{
     },
     postgres::JournalLimits,
     turns::PlayerTurns,
+    wal::WalSettings,
     zone_lifecycle::ZoneLifecycle,
 };
 use crate::handoff::HandoffStore;
@@ -95,13 +96,31 @@ fn commit_pacing() -> Result<(Duration, usize)> {
     Ok((window, snapshot_bytes))
 }
 /// How much a crash may lose (ADR 0023): `MMORPG_CRASH_LOSS=snapshot` (the default) rolls
-/// a crashed zone back to its last snapshot; `events` also writes every reward at once.
-pub(crate) fn crash_loss() -> Result<CrashLoss> {
-    match env::var("MMORPG_CRASH_LOSS") {
-        Ok(value) => Ok(CrashLoss::parse(&value)?),
-        Err(env::VarError::NotPresent) => Ok(CrashLoss::default()),
-        Err(cause) => Err(cause.into()),
-    }
+/// a crashed zone back to its last snapshot; `events` also writes every reward at once;
+/// `wal` also appends every batch to a local write-ahead log in `MMORPG_WAL_DIR`, synced
+/// every `MMORPG_WAL_SYNC_MS` (default 100), which recovery replays after the snapshot.
+pub(crate) fn crash_loss() -> Result<(CrashLoss, Option<WalSettings>)> {
+    let policy = match env::var("MMORPG_CRASH_LOSS") {
+        Ok(value) => CrashLoss::parse(&value)?,
+        Err(env::VarError::NotPresent) => CrashLoss::default(),
+        Err(cause) => return Err(cause.into()),
+    };
+    let dir = env::var_os("MMORPG_WAL_DIR").filter(|dir| !dir.is_empty());
+    let wal = match (policy, dir) {
+        (CrashLoss::Wal, Some(dir)) => Some(WalSettings {
+            dir: dir.into(),
+            sync: millis("MMORPG_WAL_SYNC_MS", 100)?,
+        }),
+        (CrashLoss::Wal, None) => {
+            return Err(
+                "MMORPG_CRASH_LOSS=wal needs MMORPG_WAL_DIR, a directory on the host's own disk"
+                    .into(),
+            );
+        }
+        // Only `wal` keeps a log; the others leave a configured directory alone.
+        _ => None,
+    };
+    Ok((policy, wal))
 }
 fn millis(name: &str, default: u64) -> Result<Duration> {
     let value = number(name, default)?;
@@ -901,7 +920,7 @@ async fn serve_durable(
     let database_timeout = millis("MMORPG_PERSISTENCE_TIMEOUT_MS", 5000)?;
     let commit_timeout = millis("MMORPG_COMMIT_TIMEOUT_MS", 25000)?;
     let (uncommitted_window, checkpoint_snapshot_bytes) = commit_pacing()?;
-    let crash_loss = crash_loss()?;
+    let (crash_loss, wal) = crash_loss()?;
     // Account rosters live beside the characters (#1354). The guard drops their blocking
     // PostgreSQL client off the runtime on every return.
     let accounts = OffRuntime::new(match accounts {
@@ -1026,6 +1045,7 @@ async fn serve_durable(
                 handoffs: handoff.is_some(),
                 ops: Some(Arc::clone(&ops)),
                 crash_loss,
+                wal: wal.clone(),
             })
             .await?;
             workers.push(worker);

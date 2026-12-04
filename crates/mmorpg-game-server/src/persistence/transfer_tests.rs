@@ -195,6 +195,7 @@ fn config(
         handoffs: true,
         ops: None,
         crash_loss: Default::default(),
+        wal: None,
     }
 }
 

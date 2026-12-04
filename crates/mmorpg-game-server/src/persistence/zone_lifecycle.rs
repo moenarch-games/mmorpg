@@ -324,6 +324,7 @@ mod tests {
             handoffs: false,
             ops: None,
             crash_loss: Default::default(),
+            wal: None,
         })
         .await
         .unwrap();

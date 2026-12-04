@@ -81,14 +81,14 @@ allowed=" MMORPG_INSTANCE MMORPG_STATE_DIR MMORPG_IMAGE MMORPG_HOST_ID MMORPG_IN
   MMORPG_GRANT_TTL_MS MMORPG_GRANT_RENEW_MS MMORPG_CHECKPOINT_INTERVAL_TICKS
   MMORPG_PERSISTENCE_TIMEOUT_MS MMORPG_CHECKPOINT_TIMEOUT_MS MMORPG_COMMIT_TIMEOUT_MS
   MMORPG_MAX_UNCOMMITTED_MS MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES MMORPG_CRASH_LOSS
-  MMORPG_TEST_SETUP_ENDPOINT "
+  MMORPG_WAL_SYNC_MS MMORPG_TEST_SETUP_ENDPOINT "
 allowed=" $(printf '%s ' $allowed)"
 # Host settings copied into the host's environment when set.
 passthrough="MMORPG_WEBRTC_BIND_IP MMORPG_DRAIN_GRACE_MS MMORPG_RECONNECT_GRACE_TICKS
   MMORPG_GRANT_TTL_MS MMORPG_GRANT_RENEW_MS MMORPG_CHECKPOINT_INTERVAL_TICKS
   MMORPG_PERSISTENCE_TIMEOUT_MS MMORPG_CHECKPOINT_TIMEOUT_MS MMORPG_COMMIT_TIMEOUT_MS
   MMORPG_MAX_UNCOMMITTED_MS MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES MMORPG_CRASH_LOSS
-  MMORPG_TEST_SETUP_ENDPOINT"
+  MMORPG_WAL_SYNC_MS MMORPG_TEST_SETUP_ENDPOINT"
 
 load_config() {
   [ -n "$config" ] || die "name the config with --config FILE or MMORPG_DEPLOY_CONFIG (template: deploy/greyhaven/greyhaven.env.example)"
@@ -155,7 +155,8 @@ compose() {
 ensure_env_files() {
   local file
   install -d -m 0700 "$MMORPG_STATE_DIR" "$MMORPG_STATE_DIR/secrets" "$MMORPG_STATE_DIR/run" \
-    "$MMORPG_STATE_DIR/invites" "$MMORPG_STATE_DIR/tls" "$MMORPG_STATE_DIR/operator"
+    "$MMORPG_STATE_DIR/invites" "$MMORPG_STATE_DIR/tls" "$MMORPG_STATE_DIR/operator" \
+    "$MMORPG_STATE_DIR/wal"
   for file in secrets/host.env secrets/migrate.env secrets/objects.env secrets/objects-tool.env \
     run/host.env run/operator.env; do
     [ -e "$MMORPG_STATE_DIR/$file" ] || install -m 0600 /dev/null "$MMORPG_STATE_DIR/$file"
@@ -268,6 +269,10 @@ render_run_env() {
     for name in $passthrough; do
       [ -n "${!name:-}" ] && echo "$name=${!name}"
     done
+    # The local write-ahead log of MMORPG_CRASH_LOSS=wal (ADR 0023): this server's own disk.
+    if [ "${MMORPG_CRASH_LOSS:-}" = wal ]; then
+      echo "MMORPG_WAL_DIR=/var/lib/mmorpg/wal"
+    fi
   } > "$MMORPG_STATE_DIR/run/operator.env"
   sed -i "s/^MMORPG_BIND_IP=.*/MMORPG_BIND_IP=127.0.0.1/" "$MMORPG_STATE_DIR/run/operator.env"
   cp "$MMORPG_STATE_DIR/run/operator.env" "$MMORPG_STATE_DIR/run/host.env"
@@ -637,6 +642,8 @@ restore() {
   if [ -f "$source/invites/guest-access.json" ]; then
     install -m 0600 "$source/invites/guest-access.json" "$MMORPG_STATE_DIR/invites/guest-access.json"
   fi
+  # A write-ahead log here continues another copy of this world, never the restored one.
+  find "$MMORPG_STATE_DIR/wal" -mindepth 1 -delete 2> /dev/null || true
   local row
   row=$(assignment)
   say "Restored. Zone $zone grant (epoch host retired valid): ${row:-none}"
@@ -700,6 +707,7 @@ case $command in
     [ "${1:-}" = --yes-delete-world ] || die "destroy deletes this instance's database and checkpoints; pass --yes-delete-world"
     load_config
     compose --profile ops down --volumes
+    find "$MMORPG_STATE_DIR/wal" -mindepth 1 -delete 2> /dev/null || true
     ;;
   backup) load_config; backup ;;
   restore) load_config; restore "$@" ;;

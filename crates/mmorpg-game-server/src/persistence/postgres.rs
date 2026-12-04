@@ -128,9 +128,10 @@ impl CheckpointReference {
     }
 }
 
+/// A recovery image's sessions as a journal row (and a `wal` frame, ADR 0023) stores them.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SessionEnvelope {
+pub(super) struct SessionEnvelope {
     version: u8,
     reconnect_grace_ticks: u64,
     next_player_id: u32,
@@ -145,8 +146,7 @@ struct SessionEntry {
     grace: u64,
 }
 impl SessionEnvelope {
-    #[cfg(test)]
-    fn capture(image: &RecoveryImage) -> Self {
+    pub(super) fn capture(image: &RecoveryImage) -> Self {
         Self {
             version: 1,
             reconnect_grace_ticks: image.reconnect_grace_ticks,
@@ -164,7 +164,7 @@ impl SessionEnvelope {
                 .collect(),
         }
     }
-    fn restore(self) -> Result<(u64, SessionRecoverySnapshot), StoreError> {
+    pub(super) fn restore(self) -> Result<(u64, SessionRecoverySnapshot), StoreError> {
         if self.version != 1 || self.sessions.len() > u16::MAX as usize {
             return Err(corrupt("unsupported journal session metadata"));
         }
