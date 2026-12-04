@@ -370,7 +370,7 @@ fn brann_s_lure_raises_old_tarnjaw_whose_kill_completes_something_in_the_deep() 
     world.send(1, ZoneCommand::SetWeaponDrawn(false));
     world.turn_in(1, quests::SOMETHING_IN_THE_DEEP);
     // It never rises again on its own.
-    for _ in 0..u64::from(greyhaven_vale::units::GARRICK_RESPAWN_TICKS) + 100 {
+    for _ in 0..u64::from(mmorpg_core::long_ticks_from_ms(120_000)) + 100 {
         world.zone.advance_tick().unwrap();
     }
     assert_ne!(world.creature().life, CreatureLife::Alive);
