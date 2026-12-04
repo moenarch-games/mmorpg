@@ -176,8 +176,8 @@ pub enum Scenario {
     /// volumes along their flight.
     HurtVolumesRanger,
     /// A level 3 Warden in the notch beside the Wolfrun Climb's landing that PR #1349 recorded,
-    /// where a body hung airborne and no input moved it (#1526): the game menu's Reset Character
-    /// (#1525) returns it to the graveyard.
+    /// where until #1526 a body hung airborne and no input moved it: the game menu's Reset
+    /// Character (#1525) returns it to the graveyard.
     WolfrunNotch,
 }
 

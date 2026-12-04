@@ -3,7 +3,7 @@
 //!
 //! PR #1349 recorded a character left hanging "Airborne" beside the Wolfrun Climb's landing,
 //! where no input moved it and a reload kept it there; a cage of walls too tall to jump stands
-//! in for any such spot that a later collision fix may close (#1526).
+//! in for any such spot now that #1526 closed that one.
 use std::sync::Arc;
 
 use crate::support::arena;
@@ -103,7 +103,7 @@ fn the_wolfrun_notch_record_resets_to_the_graveyard_with_its_progress() {
     let record = earned_record(&content, WOLFRUN_NOTCH);
     let mut driver = admitted(&content, &record);
     driver.run(30);
-    // Before #1526's fix this spot held the body airborne for good; either way the reset frees it.
+    // Until #1526 this spot held the body airborne for good; either way the reset frees it.
     eprintln!(
         "wolfrun notch before the reset: airborne {}, walked {:.1}",
         driver.player().combat.landing.airborne,
