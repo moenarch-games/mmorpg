@@ -134,6 +134,10 @@ pub struct ZoneGameServerAdapter {
     claim_deadlines: claim_waits::ClaimWaits,
     /// Sessions an operator asked to end at the next tick (#1358); live host state only.
     releases: Option<Arc<operations::ReleaseQueue>>,
+    /// Restored sessions whose character moved on in the store after the snapshot the
+    /// zone recovered from (ADR 0023): they end at the next tick, without a write. Live
+    /// host state only; the journal records each removal.
+    recovery_departures: std::collections::BTreeSet<game_server::PlayerId>,
     /// Recent grants and departures a batched durable commit must still see (#1449);
     /// canonical: part of the character checkpoint and rebuilt by replay.
     outbox: outbox::DurableOutbox,
@@ -186,6 +190,12 @@ impl ZoneGameServerAdapter {
     pub fn attach_releases(&mut self, releases: Arc<operations::ReleaseQueue>) {
         self.releases = Some(releases);
     }
+    /// Ends `players`' sessions at the zone's first tick after a recovery (ADR 0023): the
+    /// runtime removes each as an expired admission, which its journal records, so the
+    /// departure replays like any other. Their characters' stores already moved on.
+    pub fn end_sessions_on_recovery(&mut self, players: &[game_server::PlayerId]) {
+        self.recovery_departures.extend(players.iter().copied());
+    }
     /// Adds this zone's tick and projection work to `diagnostics` (#1496). Diagnostic
     /// counters only: they change no outcome, replay or projection.
     pub fn attach_diagnostics(&mut self, diagnostics: Arc<diagnostics::ZoneDiagnostics>) {
@@ -222,6 +232,7 @@ impl ZoneGameServerAdapter {
         self.note_departure(player_id);
         self.feedback_mut().remove(player_id);
         self.claim_deadlines.remove(&player_id);
+        self.recovery_departures.remove(&player_id);
         if let Some(releases) = &self.releases {
             releases.settled(player_id);
         }
@@ -254,6 +265,7 @@ impl ZoneGameServerAdapter {
             threshold_held: Default::default(),
             claim_deadlines: Default::default(),
             releases: None,
+            recovery_departures: Default::default(),
             diagnostics: None,
             outbox: Default::default(),
             feedback: Default::default(),
@@ -294,6 +306,7 @@ impl ZoneGameServerAdapter {
             threshold_held: Default::default(),
             claim_deadlines: Default::default(),
             releases: None,
+            recovery_departures: Default::default(),
             diagnostics: None,
             outbox: Default::default(),
             feedback: Default::default(),
@@ -535,6 +548,7 @@ impl GameSimulation for ZoneGameServerAdapter {
     /// the runtime removes them and closes their connections. Visits only those.
     fn expired_admissions(&self) -> Vec<game_server::PlayerId> {
         let mut expired = self.claim_deadlines.expired(self.zone.current_tick());
+        expired.extend(self.recovery_departures.iter().copied());
         // Sessions an operator released (#1358); one atomic load when there are none.
         if let Some(releases) = &self.releases {
             expired.extend(releases.due());
