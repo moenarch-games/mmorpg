@@ -47,8 +47,8 @@ export type DerivedWorldMessage =
 /**
  * The worker's five answers, in order, each null once the worker failed or never ran. The worker starts once
  * `supplyCached` gave it the derived-data cache's terrain grids and content seed (each null on a miss). `content` is the
- * zone content's costly base parts (`LocalZone.hostedContentSeed`) as the worker built them, or null when it reused the
- * cached seed. `far` is the terrain's far levels, `grass` the grass's seed (`grassSeed`).
+ * zone content's costly base parts and compiled definitions (`LocalZone.hostedContentSeed`) as the worker built them,
+ * or null when it reused the cached seed. `far` is the terrain's far levels, `grass` the grass's seed (`grassSeed`).
  */
 export type DerivedWorld = {
   supplyCached(grids: Uint8Array | null, content: Int32Array | null): void;

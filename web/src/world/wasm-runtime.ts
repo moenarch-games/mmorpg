@@ -72,8 +72,8 @@ export async function loadLocalWorld(
     throw error;
   }
   markStartup("world-build");
-  // The zone content (built once, the catalog's source): its costly base parts are seeded, from the cache or from the
-  // worker, before the rest is built; then yield to the page once
+  // The zone content (built once, the catalog's source): its costly base parts and compiled definitions are seeded,
+  // from the cache or from the worker, before the rest is validated in a task of its own; then yield to the page once
   // before the scenery's turn.
   let sharedSeed = cachedSeed;
   if (!(cachedSeed && generated.LocalZone.seedHostedContent(cachedSeed))) {
@@ -87,6 +87,7 @@ export async function loadLocalWorld(
     }
   }
   seedRenderer(nature, sharedSeed);
+  await nextTask();
   generated.catalog();
   await nextTask();
   const reused = cached !== null && generated.seedTerrainGrids(cached);

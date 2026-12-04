@@ -31,11 +31,14 @@ impl StaticMesh {
             }
         }
         for triangle in &self.triangles {
-            let points: Vec<_> = triangle
-                .iter()
-                .map(|i| self.vertices.get(*i as usize))
-                .collect::<Option<_>>()
-                .ok_or_else(|| ZoneError::new("static mesh triangle index outside vertices"))?;
+            let [Some(first), Some(second), Some(third)] =
+                triangle.map(|i| self.vertices.get(i as usize))
+            else {
+                return Err(ZoneError::new(
+                    "static mesh triangle index outside vertices",
+                ));
+            };
+            let points = [first, second, third];
             let a: [i64; 3] =
                 std::array::from_fn(|i| i64::from(points[1][i]) - i64::from(points[0][i]));
             let b: [i64; 3] =

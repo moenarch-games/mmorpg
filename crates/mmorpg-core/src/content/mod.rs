@@ -214,11 +214,15 @@ fn validate_spawn_grid(grid: SpawnGrid, colliders: &[StaticCollider]) -> Result<
             "spawn grid needs columns and non-overlapping slots",
         ));
     }
+    // The slots in order up to the first that fails on its own (overflow or range), whose error
+    // stands only if no earlier slot overlaps a collider, as when every slot was checked in turn.
+    let mut centers = Vec::with_capacity(MAX_PLAYERS_PER_ZONE);
+    let mut failure = None;
     for slot in 0..MAX_PLAYERS_PER_ZONE {
-        let feet = u16::try_from(slot)
-            .ok()
-            .and_then(|slot| grid.feet(slot))
-            .ok_or_else(|| ZoneError::new("spawn grid overflows"))?;
+        let Some(feet) = u16::try_from(slot).ok().and_then(|slot| grid.feet(slot)) else {
+            failure = Some("spawn grid overflows");
+            break;
+        };
         let center = [feet[0], body[1], feet[2]];
         let inside = (0..3).all(|axis| {
             let (Some(min), Some(max)) = (
@@ -230,19 +234,43 @@ fn validate_spawn_grid(grid: SpawnGrid, colliders: &[StaticCollider]) -> Result<
             within_content_range(min) && within_content_range(max)
         });
         if !inside {
-            return Err(ZoneError::new(
-                "spawn slot lies outside the content coordinate range",
-            ));
+            failure = Some("spawn slot lies outside the content coordinate range");
+            break;
         }
-        let blocked = colliders.iter().any(|collider| {
+        centers.push(center.map(i64::from));
+    }
+    // Only a collider overlapping the slots' common bounds can overlap a slot (#855: the grid's
+    // 512 slots no longer test each of a zone's ~15k colliders).
+    let body = body.map(i64::from);
+    let (mut low, mut high) = ([i64::MAX; 3], [i64::MIN; 3]);
+    for center in &centers {
+        for axis in 0..3 {
+            low[axis] = low[axis].min(center[axis] - body[axis]);
+            high[axis] = high[axis].max(center[axis] + body[axis]);
+        }
+    }
+    let near: Vec<_> = colliders
+        .iter()
+        .filter(|collider| {
             (0..3).all(|axis| {
-                let distance = (i64::from(center[axis]) - i64::from(collider.position[axis])).abs();
-                distance < i64::from(body[axis]) + i64::from(collider.half_extents[axis])
+                let (position, half) = (
+                    i64::from(collider.position[axis]),
+                    i64::from(collider.half_extents[axis]),
+                );
+                low[axis] < position + half && position - half < high[axis]
+            })
+        })
+        .collect();
+    for center in &centers {
+        let blocked = near.iter().any(|collider| {
+            (0..3).all(|axis| {
+                let distance = (center[axis] - i64::from(collider.position[axis])).abs();
+                distance < body[axis] + i64::from(collider.half_extents[axis])
             })
         });
         if blocked {
             return Err(ZoneError::new("spawn slot overlaps a static collider"));
         }
     }
-    Ok(())
+    failure.map_or(Ok(()), |message| Err(ZoneError::new(message)))
 }

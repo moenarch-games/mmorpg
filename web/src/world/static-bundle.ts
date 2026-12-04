@@ -142,6 +142,9 @@ export function shareMaterials(gltfs: readonly GLTF[]): void {
   }
 }
 
+/** Main-thread time a slice of tangent generation may take before the page gets a turn; one geometry is never split. */
+const TANGENT_SLICE_MS = 8;
+
 /**
  * Generates the tangents a glTF leaves to its consumer: a normal-mapped primitive without `TANGENT` gets them computed
  * in MikkTSpace, as glTF prescribes and as the native client does (`crate::nature`), since `LitMaterial` applies a
@@ -164,10 +167,16 @@ export async function generateMissingTangents(gltfs: readonly GLTF[]): Promise<v
   const MikkTSpace = await import("three/examples/jsm/libs/mikktspace.module.js");
   await MikkTSpace.ready;
   const generated = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  let slice = performance.now();
   for (const mesh of meshes) {
     const source = mesh.geometry as THREE.BufferGeometry;
     let geometry = generated.get(source);
     if (!geometry) {
+      // Bounded slices between geometries (#855): the character creator's turntable keeps drawing while a kit loads.
+      if (performance.now() - slice > TANGENT_SLICE_MS) {
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        slice = performance.now();
+      }
       // MikkTSpace works on a non-indexed copy; merging equal vertices indexes the result again.
       geometry = mergeVertices(computeMikkTSpaceTangents(source.clone(), MikkTSpace));
       generated.set(source, geometry);
