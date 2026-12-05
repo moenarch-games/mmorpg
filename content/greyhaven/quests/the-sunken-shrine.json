@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "note": "The Sunken Shrine (#274, #1019): the relic on the drowned altar, its inscription, the seal and the guardian below.",
+  "quests": {
+    "The Sunken Shrine": {
+      "id": 10,
+      "note": "A side quest beside *Mirefin Menace* (#274): dive for the relic in the Sunken Shrine.",
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Scout the Lake",
+      "text": "Old stones lie at the bottom of Stillwater Lake, and a flooded cave runs east from them. Dive down, bring back the relic from its altar, and mind your breath.",
+      "objectives": [
+        {"retrieve": {"item": "Sunken Relic", "area": "Sunken Shrine"}}
+      ],
+      "rewards": {"experience": 300, "copper": 25}
+    },
+    "The Drowned Inscription": {
+      "id": 47,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "The Sunken Shrine",
+      "text": "The relic bears marks I cannot read, and the same marks run round the shrine's arch under the lake. Dive to its lakeward face, take a rubbing of the inscription and bring it to me.",
+      "objectives": [
+        {"transcribe": {"spot": "the drowned inscription", "item": "Inscription Rubbing"}}
+      ],
+      "rewards": {"experience": 250, "copper": 20}
+    },
+    "The Shrine's Seal": {
+      "id": 48,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "The Drowned Inscription",
+      "text": "The rubbing names a seal past the altar and two glyphs that sink it: one by the plaza's south wall, one in the cave's air room. Work both within a minute of each other and the passage opens.",
+      "objectives": [{"unseal": {"piece": "the shrine's seal"}}],
+      "rewards": {"experience": 350, "copper": 30}
+    },
+    "The Guardian Below": {
+      "id": 49,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "The Shrine's Seal",
+      "text": "Something guards the vault behind that seal, and blades slide off it. The rubbing speaks of a third glyph by its far wall that bares the warden's heart. Work it, strike while it is open, and bring friends.",
+      "objectives": [{"kill": {"creature": "Shrine Warden", "count": 1}}],
+      "rewards": {"experience": 700, "copper": 60, "choices": ["Brute-Breaker Mace", "Greyfang Scout Jerkin", "Hollow-Delver's Cowl"]}
+    }
+  },
+  "evidence": {
+    "the drowned inscription": {"id": 9, "at": [-7620, 200, -5400], "reach": 250}
+  }
+}

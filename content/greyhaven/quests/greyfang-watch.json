@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "note": "Greyfang Watch (#820): once Garrick is gone, the Marshal sends players to Watchman Garth, whose chain retakes the Delving Workings from the Redbrands.",
+  "quests": {
+    "The Greyfang Watch": {
+      "id": 25,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Watchman Garth",
+      "prerequisite": "Garrick Redbrand",
+      "text": "With Garrick gone the Redbrands still ride the Greyfang Road. Watchman Garth holds the tower below the mountains; go up through the Highland Pass and report to him.",
+      "objectives": [{"talk": {"npc": "Watchman Garth"}}],
+      "rewards": {"experience": 200, "copper": 15}
+    },
+    "Orders on the Road": {
+      "id": 26,
+      "giver": "Watchman Garth",
+      "ender": "Watchman Garth",
+      "prerequisite": "The Greyfang Watch",
+      "text": "Their crossbowmen carry written orders. Take three from them on the Greyfang Road, and we will know where they are bound.",
+      "objectives": [
+        {"collect": {"item": "Redbrand Orders", "count": 3, "from": "Redbrand Crossbowman"}}
+      ],
+      "rewards": {"experience": 500, "copper": 40}
+    },
+    "The Delving Workings": {
+      "id": 27,
+      "giver": "Watchman Garth",
+      "ender": "Watchman Garth",
+      "prerequisite": "Orders on the Road",
+      "text": "The orders name the Delving Workings east of the lookout: the Redbrands have taken the miners' camp. Go there by the Delving Track and break them: defeat six bandits.",
+      "objectives": [
+        {"explore": {"area": "Delving Workings"}},
+        {"kill": {"creature": "Redbrand Bandit", "count": 6}}
+      ],
+      "rewards": {"experience": 650, "copper": 60, "choices": ["Brute-Breaker Mace", "Greyfang Scout Jerkin", "Hollow-Delver's Cowl"]}
+    },
+    "Ogres of the Heights": {
+      "id": 28,
+      "giver": "Watchman Garth",
+      "ender": "Watchman Garth",
+      "prerequisite": "The Delving Workings",
+      "text": "Hill ogres roam the Delving Heights and the miners will not go back while they do. Fell two of them.",
+      "objectives": [{"kill": {"creature": "Hill Ogre", "count": 2}}],
+      "rewards": {"experience": 800, "copper": 80}
+    }
+  }
+}

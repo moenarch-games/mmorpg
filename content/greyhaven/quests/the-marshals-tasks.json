@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "note": "The Marshal's tactical and social quests in the Core Vale (#1019, slice 2): a wounded watchman's rescue, the smith's loaned trial arms, the Hollow's boulder trap and watch post, a distrustful resident's interview, the courier who turns on whoever shows him his pass, and the ledger's other half.",
+  "quests": {
+    "A Guard's Last Watch": {
+      "id": 35,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Cut Sacks, Red Rags",
+      "text": "Tam Hollis kept watch on the Wolfrun Climb and never came down. If he lives, bind his wounds with this bandage and bring him back inside the palisade. Stay by him: he cannot walk fast, and he will not walk alone.",
+      "objectives": [
+        {"use_item": {"item": "Clean Bandage", "npc": "Guardsman Tam Hollis"}},
+        {"escort": {"npc": "Guardsman Tam Hollis", "area": "Greyhaven Outpost"}}
+      ],
+      "supplies": [{"item": "Clean Bandage"}],
+      "rewards": {"experience": 300, "copper": 20, "choices": ["Padded Tunic", "Worn Boots"]}
+    },
+    "The Smith's Trial": {
+      "id": 37,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Mirefin Menace",
+      "text": "Wulfric forged trial arms for the watch and wants them proven on Redbrands, not straw. Take the one that suits your hand, fell two bandits with it, tell him how it held, then bring it back to me. It is a loan.",
+      "objectives": [
+        {"defeat_with_loan": {"creature": "Redbrand Bandit", "count": 2}},
+        {"talk": {"npc": "Smith Wulfric Hale"}}
+      ],
+      "supplies": [
+        {"item": "Wulfric's Trial Blade", "classes": ["warden", "ranger", "rogue"]},
+        {"item": "Wulfric's Trial Staff", "classes": ["arcanist", "necromancer", "druid"]},
+        {"item": "Wulfric's Trial Mace", "classes": ["cleric"]}
+      ],
+      "rewards": {"experience": 400, "copper": 30, "choices": ["Fine Militia Shortsword", "Long-hafted Militia Spear"]}
+    },
+    "Stone on the Road": {
+      "id": 38,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Into Redbrand Hollow",
+      "text": "There is a loose boulder on the slope above the Hollow. Draw Redbrands into its path and send it down on them. I want them broken by the hill, not by your blade: let the stone do the work twice.",
+      "objectives": [{"crush": {"creature": "Redbrand Bandit", "count": 2}}],
+      "rewards": {"experience": 350, "copper": 25}
+    },
+    "Breaking the Watch Post": {
+      "id": 39,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Into Redbrand Hollow",
+      "text": "The Redbrands' watch post by the Hollow Road sees everything we send. Bring down both walls that hold up its deck, with fire, powder or arrows, and tell me when the deck is in the dirt.",
+      "objectives": [
+        {"demolish": {"piece": "the watch post's west wall"}},
+        {"demolish": {"piece": "the watch post's east wall"}}
+      ],
+      "rewards": {"experience": 350, "copper": 25, "choices": ["Pine Buckler", "Padded Trousers"]}
+    },
+    "A Quiet Introduction": {
+      "id": 40,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "The Bait Trail",
+      "text": "Davin Moss saw who met that courier, but he will not speak to anyone who deals in the arcane. If that is you, bring a party mate he trusts, or Hilda's good word. Hear him out, then come back to me.",
+      "objectives": [{"interview": {"npc": "Davin Moss"}}],
+      "rewards": {"experience": 200, "copper": 15}
+    },
+    "The Man at the Gate": {
+      "id": 41,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "A Quiet Introduction",
+      "text": "Davin's courier waits outside the east gate as if he owns the road. Question him, then show him this toll pass he dropped in the Wolfrun Woods. If he is a Redbrand, he will not come quietly.",
+      "objectives": [
+        {"talk": {"npc": "Courier Wat Ferrow"}},
+        {"use_item": {"item": "Forged Toll Pass", "npc": "Courier Wat Ferrow"}},
+        {"kill": {"creature": "Redbrand Courier", "count": 1}}
+      ],
+      "supplies": [{"item": "Forged Toll Pass"}],
+      "rewards": {"experience": 450, "copper": 35, "choices": ["Padded Tunic", "Militia Spear"]}
+    },
+    "The Ledger's Other Half": {
+      "id": 50,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "The Man at the Gate",
+      "requires": ["Ogres of the Heights", "The Tanner's Ledger"],
+      "text": "Hilda's ledger lost a load, the courier carried a forged pass, and Davin saw who met him. Hear Davin out, read the toll book at Greyfang Watch, then face Watchman Garth. Expose him to me or keep him as our ear.",
+      "objectives": [
+        {"talk": {"npc": "Davin Moss"}},
+        {"inspect": {"spot": "the Greyfang toll book"}},
+        {"decide": {"npc": "Watchman Garth"}}
+      ],
+      "decision": [
+        {"label": "Expose Garth to the Marshal", "departs": "Watchman Garth"},
+        "Keep Garth as an informant"
+      ],
+      "rewards": {"experience": 600, "copper": 50}
+    }
+  },
+  "evidence": {
+    "the Greyfang toll book": {"id": 10, "at": [13500, 8299, -88200], "reach": 200}
+  },
+  "attitudes": {
+    "Davin Moss": {"distrusts": ["arcanist", "necromancer"], "sponsor": true, "recommendation": "The Tanner's Ledger"}
+  },
+  "confrontations": {
+    "Courier Wat Ferrow": {"shown": "Forged Toll Pass", "foe": 2930}
+  }
+}
