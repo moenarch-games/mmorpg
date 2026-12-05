@@ -1,4 +1,4 @@
-scenario starter-journey zone=1 bots=1 ticks=1400 grace=120
+scenario starter-journey zone=1 bots=1 ticks=1500 grace=120
 t=0 recruit join -> joined player=1 epoch=1
 t=1 expect recruit identity ok player=1 epoch=1
 t=1 recruit p1 e1 ack0 (-1550,90,1250) sees[]
@@ -145,4 +145,7 @@ t=1340 expect recruit marker npc:72 ok npc=72 marker=none
 t=1340 recruit p1 e1 ack37 (-1855,90,862) sees[] hp27/50 target=creature:3400 in_combat rage3/100
 t=1350 recruit p1 e1 ack37 (-1855,90,862) sees[] hp27/50 target=creature:3400 in_combat rage3/100
 t=1400 recruit p1 e1 ack37 (-1855,90,862) sees[] hp27/50 target=creature:3400 in_combat rage3/100
-PASS starter-journey ticks=1400 steps=38 expectations=33 failures=0
+t=1450 expect recruit unit bot:recruit out_of_combat within t=1340..=1480 ok L1 hp54% (-1855,90,862) []
+t=1450 recruit p1 e1 ack37 (-1855,90,862) sees[] hp27/50 target=creature:3400 rage3/100
+t=1500 recruit p1 e1 ack37 (-1855,90,862) sees[] hp27/50 target=creature:3400 rage3/100
+PASS starter-journey ticks=1500 steps=38 expectations=34 failures=0

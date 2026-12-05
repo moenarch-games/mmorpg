@@ -241,6 +241,8 @@ pub enum UnitState {
     /// Not in the projection.
     Absent,
     InCombat,
+    /// In the projection, alive and no longer in combat.
+    OutOfCombat,
     Evading,
     TargetsViewer,
     TappedByOther,
@@ -253,6 +255,7 @@ impl UnitState {
             Self::Dead => "dead",
             Self::Absent => "absent",
             Self::InCombat => "in_combat",
+            Self::OutOfCombat => "out_of_combat",
             Self::Evading => "evading",
             Self::TargetsViewer => "targets_viewer",
             Self::TappedByOther => "tapped_by_other",
@@ -270,6 +273,7 @@ impl UnitState {
             Self::Dead => flags.dead,
             Self::Absent => false,
             Self::InCombat => flags.in_combat,
+            Self::OutOfCombat => !flags.dead && !flags.in_combat,
             Self::Evading => flags.evading,
             Self::TargetsViewer => flags.targets_viewer,
             Self::TappedByOther => flags.tapped_by_other,
