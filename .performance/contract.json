@@ -393,6 +393,38 @@
       ]
     },
     {
+      "id": "sparring-release",
+      "description": "The courtyard sparring partner's release step one tick (#1584): it looks the partner up once and, only while the partner lives, checks each entry of its threat table for a recruit out of Soldier's Discipline's courtyard lesson; an unengaged partner's table is empty, and the zone's other players cost nothing. Measured by mmorpg-core's sparring_release_work example and sparring_release test.",
+      "dimensions": {
+        "recruits": { "description": "warriors in the courtyard lesson sparring with the partner, each on its threat table" },
+        "idle": { "description": "players standing in the Outpost, outside the lesson" }
+      },
+      "scalePoints": [
+        { "recruits": 1, "idle": 16 },
+        { "recruits": 2, "idle": 16 },
+        { "recruits": 4, "idle": 16 },
+        { "recruits": 2, "idle": 64 },
+        { "recruits": 2, "idle": 160 }
+      ],
+      "metrics": [
+        {
+          "name": "sparring_lookups",
+          "unit": "lookups",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::sparring_lookups: one partner lookup every tick.",
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "recruits", "bound": "constant" }, { "dimension": "idle", "bound": "constant" }]
+        },
+        {
+          "name": "sparring_threat_scanned",
+          "unit": "entries",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::sparring_threat_scanned in the largest measured tick: one per entry of the living partner's threat table.",
+          "growth": [{ "dimension": "recruits", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }]
+        }
+      ]
+    },
+    {
       "id": "smoke-step",
       "description": "Smoke Bomb clouds one tick (#949): the smoke step visits each standing cloud once and drops those that ran out; each engaged creature's decision looks its threat table up against the standing clouds once to find the leader it can see, and nothing is looked up while no cloud stands. Sleeping creatures cost nothing. At most 16 clouds stand in a zone. Measured by mmorpg-core's smoke_step_work example and smoke_step test.",
       "dimensions": {

@@ -10,12 +10,13 @@
 # *A Soldier's Discipline* and starts its lesson; the sparring partner targeted, Heroic
 # Strike refused before the lesson and credited once rage allows, Reset Character refused
 # in combat; the turn-in at Marshal Elden Greywatch with its experience and copper, a
-# duplicate turn-in refused without a second grant. *Silence the Horn* stays closed: it
+# duplicate turn-in refused without a second grant; the partner stands down and the recruit
+# is out of combat once the fight lingers out (#1584). *Silence the Horn* stays closed: it
 # teaches Shield Bash, a level 2 technique (`open_to` in core apprenticeship.rs), an intentional gate.
 # Death and release are `vale-wolf-hunt`'s; the remaining coverage map is docs/SCENARIOS.md.
 name = "starter-journey"
 zone = 1
-ticks = 1400
+ticks = 1500
 digest_interval = 50
 
 [[bots]]
@@ -499,3 +500,13 @@ bot = "recruit"
 tick = 1340
 npc = 72
 marker = "none"
+
+# The lesson is over and the recruit has left the yard: the partner stands down instead of
+# following to the Marshal, and combat lingers out (5 s after the last blow) (#1584).
+[[expect]]
+kind = "unit"
+bot = "recruit"
+by_tick = 1480
+from_tick = 1340
+entity = "bot:recruit"
+state = "out_of_combat"

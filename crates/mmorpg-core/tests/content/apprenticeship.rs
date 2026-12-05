@@ -230,7 +230,13 @@ fn courtyard_rage_and_strike_are_earned_before_the_marshal_teaches_the_technique
     assert_ok(&me.cast(ids::HEROIC_STRIKE, SPARRING_PARTNER));
     assert_eq!(me.progress(SOLDIERS_DISCIPLINE.get()), [1, 1, 0]);
     assert!(!me.record().quests.taught.contains(&ids::HEROIC_STRIKE));
+    // The lesson is over: the partner stands down instead of following the recruit to the
+    // Marshal (#1584), combat lingers out, and Reset Character is no longer refused.
     let ender = NpcId::new(1);
+    me.beside(ender);
+    me.ticks(400);
+    me.assert_spar_over();
+    assert_ok(&me.send(ZoneCommand::ResetCharacter));
     me.beside(ender);
     assert_ok(&me.send(ZoneCommand::CompleteQuest {
         npc: ender,
@@ -256,6 +262,56 @@ impl Recruit {
         let facing = arena::aim_at(&self.zone, 1, target).unwrap().0;
         assert_ok(&self.send(ZoneCommand::Swing { facing, aim: None }));
     }
+
+    /// The sparring partner has let the recruit go, is back at its post, and the recruit is
+    /// out of combat.
+    #[track_caller]
+    fn assert_spar_over(&self) {
+        use mmorpg_core::apprenticeship::SPARRING_PARTNER;
+        let partner = self.creature(SPARRING_PARTNER);
+        assert!(partner.threat.is_empty(), "{:?}", partner.threat);
+        let post = self
+            .zone
+            .content()
+            .creature_spawn(SPARRING_PARTNER)
+            .unwrap()
+            .position;
+        assert!(
+            (partner.position[0] - post[0] as f32).hypot(partner.position[2] - post[1] as f32)
+                < 200.0,
+            "partner at {:?}, post {post:?}",
+            partner.position
+        );
+        assert!(!self.zone.snapshot_for_player(1).unwrap().viewer.in_combat);
+    }
+}
+
+#[test]
+fn leaving_the_courtyard_mid_spar_ends_it() {
+    use mmorpg_core::apprenticeship::SPARRING_PARTNER;
+    let mut me = Recruit::new(1, &[]);
+    me.accept(SOLDIERS_DISCIPLINE.get());
+    me.start(YARD_MASTER);
+    me.stand([-530, 1040]);
+    me.swing(SPARRING_PARTNER);
+    me.ticks(75);
+    assert!(
+        me.creature(SPARRING_PARTNER)
+            .threat
+            .iter()
+            .any(|entry| entry.entity == EntityRef::Player(1))
+    );
+    assert!(refused(
+        &me.send(ZoneCommand::ResetCharacter),
+        ErrorCode::InCombat
+    ));
+    // 25 m from its post: inside a hostile creature's 40 m leash, outside the exercise ground.
+    me.stand([-530, 3420]);
+    me.ticks(400);
+    me.assert_spar_over();
+    assert_ok(&me.send(ZoneCommand::ResetCharacter));
+    // The lesson itself is not lost: the recruit may come back and pick it up.
+    assert_eq!(me.progress(SOLDIERS_DISCIPLINE.get())[1], 0);
 }
 
 #[test]

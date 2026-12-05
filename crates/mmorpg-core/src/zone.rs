@@ -401,6 +401,11 @@ pub struct ZoneTickWork {
     /// Distances those tests evaluated (#1539): a slash or flight against one volume counts
     /// its search.
     pub hurt_distance_evaluations: usize,
+    /// Courtyard sparring partner lookups of the release step (#1584): one every tick.
+    pub sparring_lookups: usize,
+    /// Threat entries of the living sparring partner the release step checked for a recruit out
+    /// of the lesson (#1584): its table once a tick, empty while it fights nobody.
+    pub sparring_threat_scanned: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
@@ -1101,7 +1106,8 @@ impl ZoneSimulation {
     ///    the tick has room (#1112);
     /// 1. every player's pending intents, in `(player id, sequence)` order,
     ///    including class choices and ability use (instant abilities resolve
-    ///    here, casts and channels start here);
+    ///    here, casts and channels start here); then the courtyard sparring partner drops
+    ///    recruits whose lesson is done or who left its exercise ground (#1584);
     /// 2. creature AI decisions in creature-ID order (aggro, assist, chase,
     ///    wander, leash, evade and creature ability casts), which set
     ///    creature velocities; roots and stuns stop them, snares slow them; then minion
@@ -1149,6 +1155,8 @@ impl ZoneSimulation {
         // Zone payouts that did not fit an earlier tick come first (#1112).
         self.pay_deferred_rewards()?;
         self.consume_intents()?;
+        // The courtyard partner lets go of recruits whose lesson is over or elsewhere (#1584).
+        self.release_sparring();
         self.decide_creatures()?;
         self.decide_minions()?;
         self.drive_players()?;
