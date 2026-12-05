@@ -1172,7 +1172,15 @@ mod postgres_host {
                                 .join(format!("mmorpg-unmigrated-{}", std::process::id())),
                         ),
                         invites: None,
-                        durable: crate::settings::HostSettings::from_env().unwrap().durable,
+                        durable: crate::settings::DurableSettings {
+                            // The default crash-loss policy, `selective` (#1581), logs to
+                            // the host's own disk.
+                            wal_dir: Some(
+                                std::env::temp_dir()
+                                    .join(format!("mmorpg-unmigrated-wal-{}", std::process::id())),
+                            ),
+                            ..crate::settings::HostSettings::from_env().unwrap().durable
+                        },
                     },
                     game_server::MatchHostWebTransportConfig {
                         bind_ip: None,

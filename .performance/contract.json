@@ -1272,6 +1272,73 @@
       ]
     },
     {
+      "id": "zone-replay-recording",
+      "description": "A durable zone's storage worker under MMORPG_DIAGNOSTICS_REPLAY=1 (#1583, ADR 0023; off by default) recording one committed batch for diagnostics replay slices, after the batch's cold steps and whatever the crash-loss policy: it measures the batch's journal segment and appends it to the in-memory record of the zone's accepted inputs since a recent baseline (to both generations while two are live), and when the record's history passes half its bound (diagnostics::replay::RECORDER_BYTES) it copies the batch's checkpoint as the next baseline, which replaces the record once it holds half the bound of history itself; a checkpoint larger than half the bound is measured and refused. Nothing is stored, the tick never waits on it, and a failure only restarts the record. Samples are the heaviest batch, one that also starts a generation.",
+      "dimensions": {
+        "players": { "description": "durable characters admitted to the zone" },
+        "inputs": { "description": "commands the zone accepted during the batch" }
+      },
+      "scalePoints": [
+        { "players": 4, "inputs": 1 },
+        { "players": 16, "inputs": 1 },
+        { "players": 64, "inputs": 1 },
+        { "players": 16, "inputs": 4 },
+        { "players": 16, "inputs": 16 }
+      ],
+      "metrics": [
+        {
+          "name": "batches_recorded",
+          "unit": "batches",
+          "signal": "operation-count",
+          "notes": "Batches recorded: one per committed batch (diagnostics::replay::RecorderWork); crates/mmorpg-game-server/examples/replay_recorder_work.rs.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "inputs", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "records_appended",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "game-server replay records appended: one per accepted input and one checkpoint per tick of the batch, once per live generation (at most two).",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "inputs", "bound": "linear" }
+          ]
+        },
+        {
+          "name": "journal_bytes",
+          "unit": "bytes",
+          "signal": "operation-count",
+          "notes": "Encoded bytes of the batch's journal segment, measured once to bound the record: per-input records plus the tick's checkpoint record, a full canonical snapshot while the zone's is small and a digest once it is large.",
+          "growth": [
+            { "dimension": "players", "bound": "linear" },
+            { "dimension": "inputs", "bound": "linear" }
+          ]
+        },
+        {
+          "name": "baselines_taken",
+          "unit": "baselines",
+          "signal": "operation-count",
+          "notes": "Batch checkpoints copied as a generation's baseline: at most one per batch, when recording starts or the record's history passes half its bound, and never one larger than half the bound.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "inputs", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "baseline_bytes",
+          "unit": "bytes",
+          "signal": "operation-count",
+          "notes": "Encoded bytes of that baseline: the zone's canonical snapshot with its sessions, linear in the characters it holds; measured once in a batch that starts a generation or, while a checkpoint too large for half the bound keeps the record stopped, in every whole batch (refused, not copied); zero otherwise.",
+          "growth": [
+            { "dimension": "players", "bound": "linear" },
+            { "dimension": "inputs", "bound": "constant" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "zone-operations-tick",
       "description": "Operator visibility on one committed tick of a durable zone (#1358): the storage worker records the commit into the zone's operator metrics, and the zone asks the release queue for operator releases. Neither grows with the characters the zone holds; status is computed only when an operator asks.",
       "dimensions": {

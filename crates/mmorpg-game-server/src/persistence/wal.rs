@@ -33,7 +33,7 @@
 //! recovery interpreter replays input frames; this module only frames them.
 use super::postgres::{SessionEnvelope, StreamFence};
 use crate::operations::ZoneOps;
-use game_server::{PersistenceError, RecoveryImage, ReplayLog, ReplayRecord};
+use game_server::{PersistenceError, RecoveryImage, ReplayLog};
 use mmorpg_core::CharacterRecord;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -145,14 +145,7 @@ impl Frame {
     }
 }
 
-/// Whether `journal` ends with the checkpoint of `tick`.
-pub(super) fn ends_on_tick(journal: &ReplayLog, tick: u64) -> bool {
-    match journal.records().last() {
-        Some(ReplayRecord::Checkpoint { snapshot }) => snapshot.tick == tick,
-        Some(ReplayRecord::DigestCheckpoint { tick: at, .. }) => *at == tick,
-        _ => false,
-    }
-}
+pub(super) use crate::diagnostics::replay::ends_on_tick;
 
 /// What encoding one batch's frame costs the storage worker (`zone-wal-frame` in
 /// `.performance/contract.json`, `examples/wal_frame_work.rs`). Counters only.

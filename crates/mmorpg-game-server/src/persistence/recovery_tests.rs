@@ -72,16 +72,28 @@ impl World {
     }
 
     fn with_transient(crash_loss: CrashLoss, name: &str, transient: u64) -> Option<Self> {
-        Self::build(crash_loss, name, transient, false)
+        Self::build(crash_loss, name, transient, false, false)
     }
 
     /// As [`Self::new`], with waystone departures: a warden that joins beside the creature
     /// stands within reach of Greyhaven's waystone and can freeze for a handoff.
     fn with_handoffs(crash_loss: CrashLoss, name: &str) -> Option<Self> {
-        Self::build(crash_loss, name, 1, true)
+        Self::build(crash_loss, name, 1, true, false)
     }
 
-    fn build(crash_loss: CrashLoss, name: &str, transient: u64, handoffs: bool) -> Option<Self> {
+    /// As [`Self::new`], recording the accepted inputs for diagnostics replay slices
+    /// (`MMORPG_DIAGNOSTICS_REPLAY=1`, #1583).
+    fn recording(crash_loss: CrashLoss, name: &str) -> Option<Self> {
+        Self::build(crash_loss, name, 1, false, true)
+    }
+
+    fn build(
+        crash_loss: CrashLoss,
+        name: &str,
+        transient: u64,
+        handoffs: bool,
+        replay_recording: bool,
+    ) -> Option<Self> {
         let database = Database::create()?;
         let mut coordinator = Coordinator(mmorpg_postgres::connect(&database.url).unwrap());
         let fence = coordinator.grant(ZONE, "recovery", 0);
@@ -148,6 +160,7 @@ impl World {
             Startup::Bootstrap(genesis),
         );
         config.handoffs = handoffs.is_some();
+        config.replay_recording = replay_recording;
         let (service, ready, worker) = handle.block_on(HostedPersistence::start(config)).unwrap();
         let live =
             MatchRuntime::restore_from_recovery(Self::live_adapter(handoffs.as_ref()), ready)
@@ -665,6 +678,65 @@ fn a_wal_left_by_a_superseded_writer_is_refused() {
 /// `snapshot`: ticks write nothing; a snapshot writes every in-zone character; a crash rolls
 /// the zone back to it, the character continues, and its kill can be earned again exactly
 /// once. A retired writer's snapshot is refused and writes nothing.
+/// #1583: with diagnostics replay on, the worker records the zone's accepted inputs whatever
+/// the crash-loss policy, across a snapshot, and its replay ends in the live zone's state.
+/// Without it the worker holds the last batch's baseline alone.
+#[test]
+fn diagnostics_replay_records_the_accepted_inputs_under_every_policy() {
+    for crash_loss in [
+        CrashLoss::Selective,
+        CrashLoss::Snapshot,
+        CrashLoss::Events,
+        CrashLoss::Wal,
+    ] {
+        let name = format!("replay-{crash_loss:?}").to_lowercase();
+        let Some(mut world) = World::recording(crash_loss, &name) else {
+            return;
+        };
+        let (mut warden, _, _) = world.join("replay-warden", 21);
+        world.ticks(3);
+        world.snapshot();
+        world.kill(&mut warden);
+        let journal = world
+            .handle
+            .block_on(world.service.replay_journal())
+            .unwrap()
+            .journal;
+        let slice = crate::diagnostics::replay::ReplaySlice::new(ZONE, journal);
+        let contents = slice.contents();
+        assert_eq!(
+            contents.admissions + contents.players_at_baseline,
+            1,
+            "{crash_loss:?}: {contents:?}"
+        );
+        assert!(contents.commands > 0, "{crash_loss:?}: {contents:?}");
+        let answer = slice.replay().unwrap();
+        assert_eq!(
+            answer["sameCanonicalState"], true,
+            "{crash_loss:?}: {answer:#}"
+        );
+        assert_eq!(
+            answer["finalTick"],
+            world.live.snapshot().unwrap().tick,
+            "{crash_loss:?}"
+        );
+    }
+    let Some(mut world) = World::new(CrashLoss::Selective, "replay-off") else {
+        return;
+    };
+    let (mut warden, _, _) = world.join("replay-off-warden", 22);
+    world.kill(&mut warden);
+    let held = world
+        .handle
+        .block_on(world.service.replay_journal())
+        .unwrap();
+    assert_eq!(held.journal.records().len(), 1, "a baseline alone");
+    assert!(
+        held.gap
+            .is_some_and(|gap| gap.contains("MMORPG_DIAGNOSTICS_REPLAY"))
+    );
+}
+
 #[test]
 fn a_crash_rolls_back_to_the_last_snapshot_and_the_character_continues() {
     let Some(mut world) = World::new(CrashLoss::Snapshot, "snapshot") else {

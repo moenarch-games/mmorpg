@@ -347,7 +347,7 @@ binaries, *bots* the scenarios here, *hosted* `mmorpg-game-server`'s process-lev
 | Death and release | bots `vale-wolf-hunt`; core `world/reset_character.rs` | — |
 | Party shared objective | hosted `party_journey`; core `zone/parties.rs`; in-process `party_encounter_tests.rs` | bots have no party actions; party objectives across a zone seam |
 | Durable reconnect and crash recovery | hosted `party_journey`, `persistence_host`, `handoff_hosts` (crash points); in-process `persistence/recovery_tests.rs` (crash-loss policies) | — |
-| Incident capture and replay | hosted `party_journey` (mark, bundle, `--replay`, `--replay-export`) | **replay slices hold only their checkpoint** since ADR 0023 (finding 2 below) |
+| Incident capture and replay | hosted `party_journey` (mark, bundle, `--replay` to the same canonical state, `--replay-export` with the fight's commands); recorder in `diagnostics::replay` unit tests | incidents older than the record's bound ([diagnostics](DIAGNOSTICS.md#replay-slices)) |
 | Client presentation, input, timing | native and browser smokes, `profile-browser.py`, review shots (GPU, opt-in) | not reproducible from a server slice |
 
 ### From a playtest incident to a regression
@@ -365,10 +365,9 @@ binaries, *bots* the scenarios here, *hosted* `mmorpg-game-server`'s process-lev
    it) or a test in the owning crate's themed binary, with the symptom as its assertion.
 4. A symptom that does not replay (a client's picture, input or timing) goes to the native or
    browser evidence instead; contention goes to the recorded scenario's injected conditions.
-5. **Unsupported now:** a slice holds the checkpoint and no commands (finding 2), so step 3
-   reproduces the state at the last snapshot, not the incident's command window. Until the
-   slice reads what the crash-loss policy keeps, reproduce from the summary's committed tick,
-   the checkpoint and the reported symptom.
+5. A slice reaches back only as far as the host's bounded replay record (about 8 MiB of
+   journal at least): mark promptly. Without `MMORPG_DIAGNOSTICS_REPLAY=1` the summary says
+   the capture carries no replayable inputs; reproduce from its committed tick and the symptom.
 
 ### Findings (2026-12-05)
 
@@ -380,11 +379,11 @@ binaries, *bots* the scenarios here, *hosted* `mmorpg-game-server`'s process-lev
    shows it (`in_combat` from tick 992 to the end). Not fixed here: whether the partner should
    stand down, calm or leash shorter after the lesson is a design choice, and a stand-down from
    the drill's credit would run inside the damage path.
-2. **Regression, open: replay slices lost their journal.** Since ADR 0023 (#1548 step 2) a
-   durable host appends no rows to `mmorpg_persistence.journal`, so #1496's slice is the last
-   checkpoint alone (`records: 1`, `sameCanonicalState: false`) and holds none of the trigger's
-   commands. `party_journey` reports it and checks the replay only for a slice with a journal.
-   Reported on #1548, which owns the persistence change.
+2. **Regression, fixed in #1583: replay slices lost their journal.** Since ADR 0023 (#1548
+   step 2) a durable host appends no rows to `mmorpg_persistence.journal`, so #1496's slice was
+   the last checkpoint alone (`records: 1`, `sameCanonicalState: false`). The storage worker
+   now records the accepted inputs in memory under `MMORPG_DIAGNOSTICS_REPLAY=1`, whatever the
+   crash-loss policy, and `party_journey` requires the slice to replay to the same state.
 3. **Unverified: an admitted record below the ground stays there.** A test seed placed two
    characters 10 m under Millbrook's terrace; the host admitted them and they stayed under the
    terrain. No real path is known to write such a record; Reset Character frees one.

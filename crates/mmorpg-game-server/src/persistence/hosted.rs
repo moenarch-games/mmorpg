@@ -29,6 +29,7 @@ use super::{
     wal::{self, WalCharacter, WalSettings, WalWriter},
 };
 use crate::ZoneGameServerAdapter;
+use crate::diagnostics::replay::{HeldReplay, RECORDER_BYTES, RecorderWork, ReplayRecorder};
 use crate::durable_commit::{self, CommitWork, CommittedTick, StoredCharacter};
 use crate::transit::{self, Action, Presence, Transit, TransitWork};
 use game_server::{
@@ -201,6 +202,9 @@ pub(crate) struct HostedPersistenceConfig {
     pub crash_loss: CrashLoss,
     /// The local write-ahead log, which [`CrashLoss::Selective`] and [`CrashLoss::Wal`] require.
     pub wal: Option<WalSettings>,
+    /// `MMORPG_DIAGNOSTICS_REPLAY=1` (#1583): the worker keeps a bounded in-memory record of
+    /// the zone's accepted inputs for replay slices, whatever the crash-loss policy.
+    pub replay_recording: bool,
 }
 
 pub(crate) struct HostedPersistence {
@@ -245,7 +249,7 @@ enum Request {
     },
     /// The committed checkpoint and journal suffix as recovery reads them, without sessions (#1496).
     ReplayJournal {
-        reply: Reply<game_server::ReplayLog>,
+        reply: Reply<HeldReplay>,
     },
     CanSuspend {
         reply: Reply<bool>,
@@ -552,10 +556,10 @@ impl HostedPersistence {
             .await
     }
 
-    /// The zone's committed checkpoint object and journal suffix, read and verified as
-    /// recovery reads them, as one replay log for a playtest incident's replay slice (#1496).
-    /// Sessions and reconnect tokens stay behind. Read-only.
-    pub(crate) async fn replay_journal(&self) -> Result<game_server::ReplayLog, PersistenceError> {
+    /// The zone's replay as the worker holds it in memory, for a playtest incident's replay
+    /// slice (#1496): its diagnostics record of accepted inputs (#1583), or the last batch's
+    /// baseline alone. Sessions and reconnect tokens stay behind. Read-only.
+    pub(crate) async fn replay_journal(&self) -> Result<HeldReplay, PersistenceError> {
         self.request(|reply| Request::ReplayJournal { reply }).await
     }
 
@@ -887,6 +891,8 @@ struct State {
     crash_loss: CrashLoss,
     /// The open segment of the local write-ahead log under [`CrashLoss::logs`].
     wal: Option<WalWriter>,
+    /// Diagnostics replay only (#1583): the accepted inputs since a recent baseline.
+    replay: Option<ReplayRecorder>,
     /// `selective`: ticks between logs of transient state, and the tick the next is due.
     transient_ticks: u64,
     next_transient: u64,
@@ -1843,6 +1849,15 @@ impl State {
                 self.log_outcomes(&mut wal::SelectiveWork::default())?;
             }
         }
+        if let Some(recorder) = &mut self.replay {
+            // Diagnostics only (#1583): in memory, never stored, never a failure of the zone
+            // (`zone-replay-recording` in .performance/contract.json).
+            recorder.record(
+                &batch.journal,
+                &self.last_image,
+                &mut RecorderWork::default(),
+            );
+        }
         if let Some(ops) = &self.ops {
             ops.committed(
                 batch.snapshot.tick,
@@ -2047,11 +2062,23 @@ impl State {
             OperatorQuery::Ledger => self.journal.ledger(self.receipt_limit),
         }
     }
-    /// The zone's replay through its last batch, as the worker holds it in memory
-    /// (ADR 0023: the database keeps no journal); read-only, no storage I/O.
-    fn replay_journal(&mut self) -> Result<game_server::ReplayLog, PersistenceError> {
+    /// The zone's replay through its last whole tick, as the worker holds it in memory
+    /// (ADR 0023: the database keeps no journal): the diagnostics record of accepted inputs
+    /// under `MMORPG_DIAGNOSTICS_REPLAY=1` (#1583), otherwise the last batch's baseline alone,
+    /// which carries no replayable inputs, with why. Read-only, no storage I/O.
+    fn replay_journal(&mut self) -> Result<HeldReplay, PersistenceError> {
         self.ensure_authority()?;
-        Ok(self.last_image.replay.clone())
+        let recorder = self.replay.as_ref();
+        Ok(HeldReplay {
+            journal: recorder
+                .and_then(ReplayRecorder::journal)
+                .unwrap_or(&self.last_image.replay)
+                .clone(),
+            gap: recorder.map_or_else(
+                || Some("the host records inputs only with MMORPG_DIAGNOSTICS_REPLAY=1".into()),
+                ReplayRecorder::gap,
+            ),
+        })
     }
 
     fn cold_restore(&mut self) -> Result<RecoveryImage, PersistenceError> {
@@ -2767,6 +2794,9 @@ fn initialize(
         snapshot_tick: reference.as_ref().map_or(tick, |reference| reference.tick),
         crash_loss: config.crash_loss,
         wal: None,
+        replay: config
+            .replay_recording
+            .then(|| ReplayRecorder::new(RECORDER_BYTES)),
         transient_ticks: config
             .wal
             .as_ref()
@@ -3019,6 +3049,7 @@ mod tests {
                 ops: None,
                 crash_loss: CrashLoss::Snapshot,
                 wal: None,
+                replay_recording: false,
             }
         };
         let (storage, ready, worker) = HostedPersistence::start(make_config(

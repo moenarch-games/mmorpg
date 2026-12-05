@@ -170,6 +170,9 @@ impl Host {
             .env("MMORPG_CERT_PEM", &self.cert)
             .env("MMORPG_KEY_PEM", &self.key)
             .env("MMORPG_CHECKPOINT_DIR", self.path("checkpoints"))
+            // The default crash-loss policy, `selective` (#1581), logs to the host's own disk.
+            .env_remove("MMORPG_CRASH_LOSS")
+            .env("MMORPG_WAL_DIR", self.path("wal"))
             .env("MMORPG_TRANSFER_LINK", format!("127.0.0.1:{}", self.link))
             .env("MMORPG_OPERATOR_DIR", self.path("operator"))
             .env("MMORPG_DIAGNOSTICS_DIR", self.path("diagnostics"))
@@ -664,21 +667,25 @@ async fn a_party_shares_a_kill_marks_it_replays_it_and_keeps_it_through_a_host_c
     let replayed = host.tool(&["--replay".as_ref(), slice.as_os_str()]);
     let answer: serde_json::Value = serde_json::from_str(&replayed).unwrap();
     assert_eq!(answer["zone"], GREYHAVEN_ZONE.get(), "{answer:#}");
-    // A slice is the zone's last checkpoint and the journal rows after it. Since ADR 0023
-    // (#1548) a durable host appends no journal rows, so the slice holds the checkpoint
-    // alone and the trigger's commands do not replay (reported on #1496). Until the slice
-    // reads what the crash-loss policy keeps, only a slice with a journal is checked.
-    if answer["records"].as_u64() > Some(1) {
-        assert_eq!(answer["sameCanonicalState"], true, "{answer:#}");
-    } else {
-        eprintln!("unsupported: the replay slice holds only its checkpoint: {answer}");
-    }
+    // A slice is a recent baseline and every input the zone accepted after it, which the
+    // storage worker records under MMORPG_DIAGNOSTICS_REPLAY=1 whatever the crash-loss policy
+    // (#1583): the party's fight replays to the live zone's canonical state.
+    let slices = &summary_json["reproduction"]["deterministic"]["slices"];
+    assert_eq!(slices["slices"][0]["replayableInputs"], true, "{slices:#}");
+    assert!(answer["records"].as_u64() > Some(1), "{answer:#}");
+    assert_eq!(answer["sameCanonicalState"], true, "{answer:#}");
     let export = host.path("exported.slice");
     let manifest = host.tool(&[
         "--replay-export".as_ref(),
         slice.as_os_str(),
         export.as_os_str(),
     ]);
+    let manifest_json: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    let contents = &manifest_json["contents"];
+    assert!(
+        contents["commands"].as_u64() > Some(0),
+        "the slice holds the fight's commands: {contents:#}"
+    );
     if let Ok(keep) = std::env::var("MMORPG_JOURNEY_ARTIFACTS") {
         let keep = PathBuf::from(keep);
         std::fs::create_dir_all(&keep).unwrap();
