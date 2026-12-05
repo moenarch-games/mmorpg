@@ -108,7 +108,8 @@ def repair_edges(doc: dict, out: np.ndarray, heights: np.ndarray, spec: dict, we
     margin = bank_cfg["edgeFreeboardM"] * 100
     low = 0
     for water in doc["hydrology"]["waters"]:
-        if water["name"] in skip or ("channel" not in water and water["name"] not in spec.get("lakes", {})):
+        if water["name"] in skip or water["name"] in spec.get("noBankRaise", []) \
+                or ("channel" not in water and water["name"] not in spec.get("lakes", {})):
             continue
         px, pz = edge_points(water, [25.0, 100.0])
         fx, fz = (px - origin[0]) / step, (pz - origin[1]) / step
@@ -242,7 +243,8 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             bank = surface + np.clip(past * bank_cfg["rise"], 5, bank_cfg["freeboardM"] * 100)
             outside = (d > bed_half) & (d <= reach_cm)
             need = np.full(d.shape, -np.inf)
-            need[outside] = bank[outside]
+            if name not in spec.get("noBankRaise", []):
+                need[outside] = bank[outside]
             sub_lower = lower[box]
             lower[box] = np.minimum(sub_lower, target)
             sub_raise = raise_to[box]

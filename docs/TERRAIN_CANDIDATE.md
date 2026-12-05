@@ -90,10 +90,16 @@ extend the bake:
   - A lake named in `lakes` gets a shore shelf, a slope and a deep basin. The stage only deepens
     a lake.
   - What it keeps: samples under a `keep` rule (crossings, fords, roads, pads, the shrine, the
-    cave), the footprints of structures and collision geometry with a `footprintMarginM` margin
-    (their own boxes, not the coarser `structure`/`mesh` locks, whose 4 m margin covers the whole
-    brook) and the window's edge. The change ramps out over `rampSamples`. Under a water's own
-    footprint nothing stands on the ground, so the bed deepens there, under a bridge's deck too.
+    cave), every sample of the cells under a `keepBoxes` box (the player spawn grid, which content
+    validation requires at y 0) and the window's edge. Structures and collision geometry are
+    kept by the samples of the 4 m cells their footprints touch, since the ground under a
+    footprint depends on all of them (not the coarser `structure`/`mesh` locks, whose boxes grown
+    by 4 m cover the whole brook). The ground under them is never raised, and never lowered where
+    they stand in the water. The bed may deepen on the waterside samples of a structure beside
+    the water, under a footprint over `largeFootprintM2` (a rock mass's box is not its base) and
+    under the `spans` (the Outpost bridge, the culvert's top, the sink rock).
+    `checks.channel.structuresGroundChanged` lists every structure whose ground still moves by
+    5 cm or more. The change ramps out over `rampSamples`.
   - Water volumes that are neither a channel nor a named lake (the marsh pools, the shrine's
     cave) stay as they are.
 
