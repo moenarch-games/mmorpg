@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Young Boar",
+      "copper": [0, 3],
+      "outcomes": [
+        {"weight": 1, "item": "Torn Fur"},
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Ironback",
+      "note": "The rares (#1388) always give up their named piece and an elite's purse.",
+      "copper": [20, 30],
+      "outcomes": [
+        {"weight": 1, "item": "Ironback Hide Jerkin"}
+      ]
+    }
+  ]
+}

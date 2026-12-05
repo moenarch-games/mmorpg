@@ -115,7 +115,7 @@ npc = 3
 bag_slot = 0
 quantity = 3
 
-# Three copper do not cover the five-copper Worn Dagger.
+# Three copper do not cover the four-copper Worn Dagger.
 [[steps]]
 tick = 520
 bot = "alice"

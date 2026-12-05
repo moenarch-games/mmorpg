@@ -15,7 +15,7 @@ use std::sync::Arc;
 use mmorpg_core::greyhaven_vale::{self, downs, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureId, CreatureLife, EntityRef, ErrorCode, ItemId, NpcId,
-    QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, sell_price,
+    QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
@@ -276,8 +276,14 @@ fn the_beacon_and_the_lookout_stand_above_the_road_the_patrol_walks() {
             .unwrap();
         assert!(matches!(record.life, CreatureLife::Despawned { .. }));
     }
-    assert_eq!(sell_price(quests::SIGNAL_TINDER), 0);
-    assert_eq!(sell_price(quests::ORDER_POUCH), 0);
+    assert_eq!(
+        mmorpg_core::item_value(quests::SIGNAL_TINDER).map(|value| value.category),
+        Some(mmorpg_core::ItemCategory::Quest)
+    );
+    assert_eq!(
+        mmorpg_core::item_value(quests::ORDER_POUCH).map(|value| value.category),
+        Some(mmorpg_core::ItemCategory::Quest)
+    );
     // The catalogue holds IDs 1-70 first; later slices add theirs after them.
     let ids: Vec<u32> = content
         .quests()

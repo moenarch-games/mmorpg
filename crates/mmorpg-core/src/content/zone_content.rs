@@ -4242,13 +4242,19 @@ impl ZoneContent {
         let mut hash = Fnv1a::new();
         hash.bytes(b"mmorpg.zone-content/v5");
         hash.u64(fingerprint);
+        // Item values and each vendor's buy-back rates price every sale (#1558).
         for item in crate::ITEM_CATALOG {
             hash.u32(item.id.get());
-            hash.u32(crate::sell_price(item.id));
+            let value = crate::item_value(item.id);
+            hash.u32(value.map_or(0, |value| value.copper));
+            hash.bytes(value.map_or("", |value| value.category.name()).as_bytes());
         }
         hash.len(self.vendors.len());
         for (npc, stock) in &self.vendors {
             hash.u32(npc.get());
+            for category in crate::ItemCategory::ALL {
+                hash.u16(stock.buys().percent(category));
+            }
             hash.len(stock.offers().len());
             for offer in stock.offers() {
                 hash.u32(offer.item.get());

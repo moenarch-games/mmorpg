@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Shrine Warden",
+      "note": "The Shrine Warden (#1019): an elite's purse and, often, a buckler from its hoard.",
+      "copper": [20, 30],
+      "outcomes": [
+        {"weight": 1, "item": "Pine Buckler"},
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Hill Ogre",
+      "copper": [8, 16],
+      "outcomes": [
+        {"weight": 1, "item": "Pine Buckler"},
+        {"weight": 1, "item": "Padded Trousers"},
+        {"weight": 1, "item": "Torn Fur", "quantity": [1, 2]},
+        {"weight": 3}
+      ]
+    }
+  ]
+}

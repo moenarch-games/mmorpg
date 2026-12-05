@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Redbrand Horn Scout",
+      "copper": [0, 0],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Roadside Raider",
+      "copper": [0, 0],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Redbrand Deserter",
+      "copper": [25, 35],
+      "outcomes": [
+        {"weight": 1, "item": "Deserter's Faded Cowl"}
+      ]
+    },
+    {
+      "creature": "Redbrand Courier",
+      "note": "The east gate's courier (#1019) carries coin, not gear.",
+      "copper": [4, 9],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Redbrand Packbearer",
+      "note": "The Downs supply patrol's packbearer (#1019) carries coin; the pouch is the quest's.",
+      "copper": [3, 8],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Redbrand Bandit",
+      "copper": [4, 9],
+      "outcomes": [
+        {"weight": 1, "item": "Worn Dagger"},
+        {"weight": 1, "item": "Militia Shortsword"},
+        {"weight": 1, "item": "Padded Tunic"},
+        {"weight": 3}
+      ]
+    },
+    {
+      "creature": "Redbrand Crossbowman",
+      "copper": [4, 9],
+      "outcomes": [
+        {"weight": 1, "item": "Worn Dagger"},
+        {"weight": 1, "item": "Padded Tunic"},
+        {"weight": 1, "item": "Worn Boots"},
+        {"weight": 3}
+      ]
+    },
+    {
+      "creature": "Redbrand Brute",
+      "copper": [8, 14],
+      "outcomes": [
+        {"weight": 1, "item": "Pine Buckler"},
+        {"weight": 1, "item": "Militia Shortsword"},
+        {"weight": 1, "item": "Padded Tunic"},
+        {"weight": 3}
+      ]
+    },
+    {
+      "creature": "Garrick Redbrand",
+      "note": "Garrick Redbrand alone carries his named cleaver.",
+      "copper": [25, 35],
+      "outcomes": [
+        {"weight": 1, "item": "Apprentice Wand"},
+        {"weight": 1, "item": "Pine Buckler"},
+        {"weight": 1, "item": "Cloth Hood"},
+        {"weight": 2, "item": "Garrick's Cleaver"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "npc": "Smith Wulfric Hale",
+  "note": "The Outpost smith (#917) makes the Hollowpine boar-spear from two veins' ore and two boars' hides and tusks for a small fee, and forges the four great weapons (#1073) at their value. He pays well for ore and arms, little for hides, and has no use for provisions or curios.",
+  "markup": 100,
+  "offers": [
+    {
+      "item": "Hollowpine Boar-Spear",
+      "price": 20,
+      "materials": {"Iron Ore": 4, "Boar Hide": 2, "Boar Tusk": 2}
+    },
+    {"item": "Ironbound Maul"},
+    {"item": "Smith's Great Hammer"},
+    {"item": "Woodsman's Great Axe"},
+    {"item": "Outpost Greatsword"}
+  ],
+  "buys": {"ore": 50, "weapon": 40, "armour": 30, "pelt": 10}
+}

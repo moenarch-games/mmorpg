@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Cave Bat",
+      "note": "A bat carries only a little coin too.",
+      "copper": [1, 4],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    }
+  ]
+}

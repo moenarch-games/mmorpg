@@ -1109,7 +1109,8 @@ fn native_pointer_application_contract() {
         |app| {
             let after = &app.snapshot().players[0];
             after.inventory_revision == before.inventory_revision + 1
-                && after.copper == before.copper - 5
+                && after.copper
+                    == before.copper - mmorpg_core::starter_vendor_stock().offer(0).unwrap().price
                 && after.inventory.count(mmorpg_core::ItemId::new(2))
                     == before.inventory.count(mmorpg_core::ItemId::new(2)) + 1
         },
@@ -1123,7 +1124,8 @@ fn native_pointer_application_contract() {
         |app| {
             let after = &app.snapshot().players[0];
             after.inventory_revision == before.inventory_revision + 1
-                && after.copper == before.copper + mmorpg_core::sell_price(sold)
+                && after.copper.checked_sub(before.copper)
+                    == mmorpg_core::starter_vendor_stock().sale_price(sold)
                 && after.inventory.count(sold) + 1 == before.inventory.count(sold)
         },
     );

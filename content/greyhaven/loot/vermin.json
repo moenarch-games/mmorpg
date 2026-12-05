@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Grain Rat",
+      "copper": [0, 1],
+      "outcomes": [
+        {"weight": 1, "item": "Torn Fur"},
+        {"weight": 3}
+      ]
+    }
+  ]
+}

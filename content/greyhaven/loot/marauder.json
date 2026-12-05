@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Courtyard Sparring Partner",
+      "copper": [0, 0],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Grave Robber",
+      "note": "Barrowdown's grave robber (#1019) carries a little coin; the torc is the quest's.",
+      "copper": [2, 6],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Field Marauder",
+      "note": "The spear rolls its long-hafted find, the shortsword its fine and balanced ones (#918).",
+      "copper": [2, 6],
+      "outcomes": [
+        {"weight": 1, "item": "Worn Dagger"},
+        {"weight": 1, "item": "Militia Spear"},
+        {"weight": 1, "item": "Worn Boots"},
+        {"weight": 6}
+      ]
+    }
+  ]
+}

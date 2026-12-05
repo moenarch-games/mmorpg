@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Bog Toad",
+      "note": "A toad carries no pelt, only a little coin.",
+      "copper": [1, 4],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    }
+  ]
+}

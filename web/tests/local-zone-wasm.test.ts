@@ -10,6 +10,7 @@ import { tooltipText } from "../src/world/units/ability-state";
 import { hudTexts } from "../src/world/units/hud-texts";
 import { BagState } from "../src/world/units/bag-state";
 import { LootState } from "../src/world/units/loot-state";
+import { vendorSales } from "../src/world/units/vendor-state";
 import { dialogNpc, dialogView, QuestState, trackerRows } from "../src/world/units/quest-state";
 import { createLocalWorld } from "../src/world/local-world";
 import { LocalZoneSource, type LocalZoneHandle } from "../src/world/local-zone-source";
@@ -369,8 +370,10 @@ describe("WASM local zone host", () => {
   test("the real vendor sells and buys back at the inn's counter", async () => {
     const { source, catalog } = createLocalWorld(wasm, testCharacters());
     await source.join();
-    expect(catalog.vendors.get(3)?.offers[0]).toEqual({ item: 2, price: 5, materials: [], text: "Worn Dagger · 5 copper (+2 Strength, +2 Agility)" });
-    expect(catalog.items.get(1)?.sellPrice).toBe(1);
+    expect(catalog.vendors.get(3)?.offers[0]).toEqual({ item: 2, price: 4, materials: [], text: "Worn Dagger · 4 copper (+2 Strength, +2 Agility)" });
+    // Each vendor prices a sale itself (#1558): Bram pays a copper a fur and the smith refuses grain.
+    expect(vendorSales(3, [{ itemId: 1, quantity: 3 }])[0]?.value).toBe(3);
+    expect(vendorSales(43, [{ itemId: 20, quantity: 1 }])[0]).toMatchObject({ value: null, text: "Stolen Grain Sack × 1 · not bought here" });
     // Out of reach on the spawn plaza.
     source.sendCommand({ kind: "sell-item", npc: 3, bagSlot: 0, quantity: 3 });
     run(source, 1);

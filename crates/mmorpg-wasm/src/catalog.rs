@@ -252,8 +252,6 @@ pub struct ItemExport {
     /// The camel-case equipment slot name, or `null` for plain bag items.
     pub slot: Option<&'static str>,
     pub stats: StatsExport,
-    /// Copper a vendor pays for one unit.
-    pub sell_price: u32,
     /// A find's quality, tactical trait and source (#918), `null` for a standard item.
     pub find: Option<String>,
     /// Its attributes and find joined, empty for a plain bag item.
@@ -288,7 +286,6 @@ pub fn catalog(content: &ZoneContent) -> CatalogExport {
                     agility: item.stats.agility,
                     intellect: item.stats.intellect,
                 },
-                sell_price: mmorpg_core::sell_price(item.id),
                 find: mmorpg_core::find_text(item.id),
                 detail: items::item_detail(item.id),
             })
@@ -450,9 +447,8 @@ mod tests {
                 22 | 31 => 5,
                 _ => 1,
             };
-            let sell_price = mmorpg_core::sell_price(mmorpg_core::ItemId::new(id));
             let item = mmorpg_core::ItemId::new(id);
-            json!({"id": id, "name": name, "maxStack": max_stack, "slot": slot, "stats": stats, "sellPrice": sell_price, "find": mmorpg_core::find_text(item), "detail": items::item_detail(item)})
+            json!({"id": id, "name": name, "maxStack": max_stack, "slot": slot, "stats": stats, "find": mmorpg_core::find_text(item), "detail": items::item_detail(item)})
         };
         assert_eq!(
             value["equipmentSlots"],

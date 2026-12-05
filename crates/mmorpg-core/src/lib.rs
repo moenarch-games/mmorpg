@@ -156,7 +156,7 @@ pub use construction::{
     STAND_TICKS as CONSTRUCTION_STAND_TICKS,
 };
 pub use content::greyhaven_vale::economy::{
-    fenford_trader_stock, loot_table, sell_price, smith_stock, starter_vendor_stock,
+    fenford_trader_stock, item_value, loot_table, smith_stock, starter_vendor_stock,
 };
 pub use content::greyhaven_vale::{self, greyhaven_vale_definition};
 pub use content::redbrand_depths;
@@ -404,8 +404,8 @@ pub use trap::{
     TrapView, TriggerVolume,
 };
 pub use vendor::{
-    VENDOR_REACH_UNITS, VendorOffer, VendorStock, VendorStockError, VendorTradeError,
-    settle_purchase, settle_sale,
+    BuyRates, ItemCategory, ItemValue, MAX_BUY_RATE_PERCENT, VENDOR_REACH_UNITS, VendorOffer,
+    VendorStock, VendorStockError, VendorTradeError, settle_purchase, settle_sale,
 };
 pub use water::{AirPocket, Breath, WaterChannel, WaterMode, WaterVolume};
 pub use waystone::{

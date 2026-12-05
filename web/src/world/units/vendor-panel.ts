@@ -75,7 +75,7 @@ export class VendorPanel {
   readonly #sales: ActionList;
   #catalog: ContentCatalog | null = null;
   #vendor: NearbyVendor | null = null;
-  #saleCache: { slots: BagState["slots"]; sales: readonly VendorSale[] } | null = null;
+  #saleCache: { npc: number; slots: BagState["slots"]; sales: readonly VendorSale[] } | null = null;
 
   constructor(elements: VendorElements, bag: BagState, send: (command: WorldCommand, onSent: (sequence: number | null) => void) => void, onOpen: () => void) {
     this.#elements = elements;
@@ -184,19 +184,19 @@ export class VendorPanel {
         enabled: canTrade && offer.price <= this.#state.copper,
       };
     }));
-    const sales = vendor ? this.#salesOf(this.#bag) : [];
-    this.#sales.render(sales.map((sale) => ({ key: sale.slot, text: sale.text, action: "Sell", label: sale.label, enabled: canTrade })));
+    const sales = vendor ? this.#salesOf(vendor.npc, this.#bag) : [];
+    this.#sales.render(sales.map((sale) => ({ key: sale.slot, text: sale.text, action: "Sell", label: sale.label, enabled: canTrade && sale.value !== null })));
   }
 
-  /** The bag's sales (`mmorpg-client-model`'s `items::sale`, #1280), read once per bag sheet. */
-  #salesOf(bag: BagState): readonly VendorSale[] {
-    if (this.#saleCache?.slots !== bag.slots) {
+  /** The bag's sales to `npc` at its own prices (`mmorpg-client-model`'s `items::sale`, #1280, #1558), read once per bag sheet and vendor. */
+  #salesOf(npc: number, bag: BagState): readonly VendorSale[] {
+    if (this.#saleCache?.slots !== bag.slots || this.#saleCache.npc !== npc) {
       for (const stack of bag.slots ?? []) {
         if (stack && !this.#catalog?.items.has(stack.itemId)) {
           throw new Error("Projected item is missing from the content catalog.");
         }
       }
-      this.#saleCache = { slots: bag.slots, sales: vendorSales(bag.slots) };
+      this.#saleCache = { npc, slots: bag.slots, sales: vendorSales(npc, bag.slots) };
     }
     return this.#saleCache.sales;
   }

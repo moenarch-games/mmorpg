@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "npc": "Trader Maren",
+  "note": "Fenford's trader (#826) carries the padded armour, the buckler, the shortsword and spear and the level 6 mace, jerkin and cowl for players working the region's eastern chains, a quarter over value this far out. A middling buyer of anything a traveller brings, a little better for curios.",
+  "markup": 125,
+  "offers": [
+    {"item": "Worn Boots"},
+    {"item": "Padded Trousers"},
+    {"item": "Padded Tunic"},
+    {"item": "Pine Buckler"},
+    {"item": "Militia Shortsword"},
+    {"item": "Militia Spear"},
+    {"item": "Brute-Breaker Mace"},
+    {"item": "Greyfang Scout Jerkin"},
+    {"item": "Hollow-Delver's Cowl"}
+  ],
+  "buys": {"trophy": 30, "default": 25}
+}

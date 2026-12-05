@@ -26,7 +26,7 @@ Pelt quest item):
 
 Zero and unknown IDs fail closed. IDs are never reassigned. Names, limits,
 slots and stats are content, not client preferences. Equippable items stack to
-one; prices and sale values are vendor content ([Vendors](#vendors-67)).
+one; prices are per-vendor content ([Vendors](#vendors-67)).
 
 Insertion fills matching stacks in ascending slot order, then empty slots in
 ascending order. The entire requested quantity must fit. Moves to an empty
@@ -123,31 +123,76 @@ pane below shows them.
 
 ## Vendors (#67)
 
-Vendor catalog revision 1 gives every catalog item a sale value in copper per
-unit and binds one stock to Innkeeper Bram Tolliver (NPC 3, the hub's vendor):
+Each vendor has its own stock and its own prices (#1558, owner decision Atlas 5.3.i1558). The
+economy is data, compiled into every build (no file I/O at run time):
 
-| Offer | Item | Price | Sale value |
-| ---: | --- | ---: | ---: |
-| 0 | Worn Dagger | 5 | 2 |
-| 1 | Worn Boots | 12 | 3 |
-| 2 | Padded Trousers | 12 | 3 |
-| 3 | Padded Tunic | 15 | 4 |
-| 4 | Cloth Hood | 15 | 4 |
-| 5 | Pine Buckler | 20 | 5 |
-| 6 | Militia Shortsword | 25 | 6 |
-| 7 | Apprentice Wand | 25 | 6 |
+- [`content/greyhaven/items/values.json`](../content/greyhaven/items/values.json): each catalog
+  item's **value** in copper and its **category** (weapon, armour, pelt, ore, provisions, trophy,
+  quest). Equipment takes its category from its slot unless the file names one; quest items have
+  no value.
+- [`content/greyhaven/vendors/`](../content/greyhaven/vendors/), one file per vendor NPC, named
+  by the NPC's name: a **markup** over value (percent) for each offer without its own `price`,
+  the offers in wire order (a recipe adds `materials`, #917) and **buys**, a buy-back rate per
+  category (percent of value) plus `default`.
 
-Torn Fur sells for 1 copper and is not stocked. A stock holds one to eight
-offers of distinct catalog items with nonzero prices; the offer index is its
-wire identity. `ZoneContent::with_vendors` binds stocks to NPCs with the
-`Vendor` role and enters the vendor revision, every sale value and every offer
-into content identity without changing the AI/combat seed (Greyhaven revision 8).
-Vendor catalog revision 2 adds the Wolf Pelt quest item (item catalog revision
-3, stacks to 10), which sells for 1 copper and is not stocked; quests drop it
-and consume it at their turn-in ([STARTER_ZONE.md](STARTER_ZONE.md#quests)).
-Every sale value and every vendor NPC's stock are authored in
-[`content/greyhaven/economy.json`](../content/greyhaven/economy.json) (#1558) and loaded by
-`greyhaven_vale::economy`; `VendorStock::new` validates each stock.
+A vendor pays `floor(value × rate / 100)` per unit, at least 1 copper where it buys the
+category; a category at rate 0 or absent (with no `default`) is refused with `NotSellable`, as
+are quest items at every vendor. Stock is unlimited. `greyhaven_vale::economy` resolves the
+names and checks what spans files: every catalog item valued once, each vendor NPC named
+exactly once, Bram, Maren and the smith bound, and no vendor buying an item back for as much
+as any vendor sells it. `VendorStock::new` and `BuyRates::new` (`vendor.rs`) validate each
+stock and its rates (at most 100%, never quest items). `ZoneContent::with_vendors` binds stocks
+to NPCs with the `Vendor` role and enters every item value, every vendor's rates and every
+offer into content identity without changing the AI/combat seed.
+
+| Vendor | Markup | Buys back (percent of value) |
+| --- | ---: | --- |
+| Innkeeper Bram Tolliver (NPC 3) | 100% | provisions 50, pelt 25, weapon 15, armour 15, anything else 20 |
+| Trader Maren (NPC 42, Fenford) | 125% | trophy 30, anything else 25 |
+| Smith Wulfric Hale (NPC 43) | 100% | ore 50, weapon 40, armour 30, pelt 10; refuses provisions and trophies |
+
+What each vendor charges, before and after #1558 (Bram's dagger keeps a price under its value
+of 8 so a new character's sold starter bag still affords it):
+
+| Vendor | Item | Old | New |
+| --- | --- | ---: | ---: |
+| Bram | Worn Dagger | 5 | 4 |
+| Bram | Worn Boots, Padded Trousers | 12 | 12 |
+| Bram | Padded Tunic, Cloth Hood | 15 | 15 |
+| Bram | Pine Buckler | 20 | 20 |
+| Bram | Militia Shortsword, Apprentice Wand, Militia Spear | 25 | 25 |
+| Maren | Worn Boots, Padded Trousers | 12 | 15 |
+| Maren | Padded Tunic | 15 | 19 |
+| Maren | Pine Buckler | 20 | 25 |
+| Maren | Militia Shortsword, Militia Spear | 25 | 32 |
+| Maren | Brute-Breaker Mace, Greyfang Scout Jerkin, Hollow-Delver's Cowl | 45 | 45 |
+| Smith | Hollowpine Boar-Spear (+ 4 ore, 2 hides, 2 tusks) | 20 | 20 |
+| Smith | the four great weapons | 60 | 60 |
+
+What each vendor pays per unit (old: every vendor paid the same; — refuses):
+
+| Item (category, value) | Old | Bram | Maren | Smith |
+| --- | ---: | ---: | ---: | ---: |
+| Torn Fur, Wolf Pelt, Lurker Scale (pelt, 4) | 1 | 1 | 1 | 1 |
+| Boar Hide (pelt, 8) | 2 | 2 | 2 | 1 |
+| Iron Ore (ore, 8) | 2 | 1 | 2 | 4 |
+| Stolen Grain Sack, Supply Sack (provisions, 4) | 1 | 2 | 1 | — |
+| Boar Tusk, Sunken Relic, Redbrand Orders (trophy, 4) | 1 | 1 | 1 | — |
+| Worn Dagger (weapon, 8) | 2 | 1 | 2 | 3 |
+| Militia Shortsword, Apprentice Wand, Militia Spear (weapon, 25) | 6 | 3 | 6 | 10 |
+| Fine/Balanced Militia Shortsword, Long-hafted Militia Spear (weapon, 32) | 8 | 4 | 8 | 12 |
+| Brute-Breaker Mace (weapon, 36) | 9 | 5 | 9 | 14 |
+| Hollowpine Boar-Spear (weapon, 40) | 10 | 6 | 10 | 16 |
+| Garrick's Cleaver (weapon, 56) | 14 | 8 | 14 | 22 |
+| the four great weapons (weapon, 60) | 15 | 9 | 15 | 24 |
+| Thornreaver Blade (weapon, 72) | 18 | 10 | 18 | 28 |
+| Worn Boots, Padded Trousers (armour, 12) | 3 | 1 | 3 | 3 |
+| Cloth Hood, Padded Tunic (armour, 15) | 4 | 2 | 3 | 4 |
+| Pine Buckler (armour, 20) | 5 | 3 | 5 | 6 |
+| Greyfang Scout Jerkin, Hollow-Delver's Cowl (armour, 36) | 9 | 5 | 9 | 10 |
+| Ironback Hide Jerkin, Deserter's Faded Cowl (armour, 48) | 12 | 7 | 12 | 14 |
+| Captain's Scarred Brigandine, Redbrand Command Signet, Marshal's Commendation Greaves (armour, 72) | 18 | 10 | 18 | 21 |
+| Quest supplies and lent trial arms (quest) | 0 | — | — | — |
 
 `BuyItem { npc, offer, quantity }` and `SellItem { npc, bag_slot, quantity }` are
 sequenced intents resolved in tick step 1 like `MoveItem`:
@@ -158,7 +203,8 @@ sequenced intents resolved in tick step 1 like `MoveItem`:
 - a purchase costs `price × quantity` (computed without overflow): too little
   copper is `NotEnoughMoney`, a bag that cannot take the whole quantity is
   `InventoryFull`, quantity zero is `InvalidInventoryMove`;
-- a sale removes `quantity` units from one bag slot and pays their sale value:
+- a sale removes `quantity` units from one bag slot and pays this vendor's price for them;
+  an item this vendor does not buy is `NotSellable`;
   an invalid or empty slot, zero or excess quantity is `InvalidInventoryMove`,
   a balance that would overflow `u32` is `MoneyOverflow`;
 - each refusal targets the vendor NPC and leaves bag, copper and revision
@@ -173,7 +219,9 @@ Pending trades are canonical intents and continue exactly after recovery; the
 
 Open **Vendor** or press V. The window names the nearest projected vendor NPC
 and lists its offers (name, price, stats) with **Buy**, and every occupied bag
-slot with its total sale value and **Sell** (the whole stack). Buttons are
+slot with what this vendor pays for the whole stack (or "not bought here", with **Sell**
+disabled) and **Sell** (the whole stack; `vendorSales(npc, slots)`, read once per bag sheet and
+vendor; the native window shows the same `items::sale` rows). Buttons are
 enabled only within 5 m of the vendor (measured in XZ from projected positions,
 as the zone does), with enough copper for an offer, while alive and with a
 current bag sheet, and one trade waits for its answer before the next. Copper
@@ -222,7 +270,7 @@ answer, Equip and Unequip are disabled, so a double click cannot send a second
 change that would only be refused.
 
 The catalog JSON carries an ordered `items` array of `{id, name, maxStack, slot,
-stats, sellPrice}` from core (`slot` is `null` or the camel-case slot name). The browser decodes it
+stats, find, detail}` from core (`slot` is `null` or the camel-case slot name). The browser decodes it
 strictly and uses its names, without reproducing grant or bag-mutation rules.
 Focused state tests and real Chromium cover commands, refusal, fresh-session
 reset, keyboard close and narrow/short viewport layouts.

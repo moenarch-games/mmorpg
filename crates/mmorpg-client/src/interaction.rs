@@ -137,7 +137,8 @@ impl NpcContext {
                 Some(ZoneCommand::SellItem {
                     npc,
                     bag_slot: u8::try_from(self.row).ok()?,
-                    quantity: sale(stack.item(), stack.quantity()).quantity,
+                    quantity: sale(content.vendor_stock(npc)?, stack.item(), stack.quantity())
+                        .quantity,
                 })
             }
             NpcRole::Vendor => {
@@ -196,7 +197,11 @@ impl NpcContext {
                                 "empty".into()
                             }
                         },
-                        |s| sale(s.item(), s.quantity()).text,
+                        |s| {
+                            stock.map_or_else(String::new, |stock| {
+                                sale(stock, s.item(), s.quantity()).text
+                            })
+                        },
                     );
                 format!(
                     "{}c · {}: {} · {}: {} · Up/Down row {}",

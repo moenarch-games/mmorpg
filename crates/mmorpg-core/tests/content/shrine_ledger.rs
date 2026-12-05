@@ -245,7 +245,10 @@ fn a_diver_takes_a_rubbing_of_the_drowned_inscription_and_the_marshal_reads_it()
     let events = world.send(1, ZoneCommand::Inspect { spot: INSCRIPTION });
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
     assert_eq!(world.carries(1, RUBBING), 1);
-    assert_eq!(mmorpg_core::sell_price(RUBBING), 0);
+    assert_eq!(
+        mmorpg_core::item_value(RUBBING).map(|value| value.category),
+        Some(mmorpg_core::ItemCategory::Quest)
+    );
 
     // A saved and reloaded character keeps the rubbing, and the Marshal takes it.
     world.reload(1);
