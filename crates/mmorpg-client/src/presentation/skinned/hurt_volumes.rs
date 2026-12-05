@@ -12,9 +12,14 @@
 //! A creature's blow strikes from the end of the volume that reaches furthest ahead at its
 //! attack's contact frame: the muzzle of a biter, a crayfish's claw, a stag's antlers.
 use super::*;
-use mmorpg_core::hurt::{BodyPart, BodyPlan, HurtPose};
-use mmorpg_core::{CreatureAttack, CreatureFamily, WeaponFamily};
+use mmorpg_core::hurt::{BodyPart, BodyPlan, HurtPose, HurtTrack};
+use mmorpg_core::{
+    CreatureAttack, CreatureFamily, EntityRef, Equipment, GreatWeapon, ItemId, PlayerClass,
+    SpawnGrid, StaticCollider, StrikeVariant, WeaponFamily, ZoneAreas, ZoneCommand, ZoneContent,
+    ZoneDefinition, ZoneId, ZoneSimulation,
+};
 use mmorpg_presentation::units::imported::melee_clips;
+use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
 use strum::VariantArray;
 
 const TABLE: &str = concat!(
@@ -288,17 +293,14 @@ fn frame(kind: Kind, character: &Model, pose: HurtPose) -> Option<(&'static str,
             let run = Some(clips.run).filter(present).unwrap_or(clips.walk);
             Some((run, duration(run) * 0.25))
         }
-        HurtPose::Roll => {
-            let roll = clips.roll.filter(present)?;
-            Some((roll, duration(roll) * 0.5))
-        }
         HurtPose::Air => {
             let air = clips.jump.map(|jump| jump.airborne).filter(present)?;
             Some((air, duration(air) * 0.5))
         }
-        HurtPose::Strike(variant) => {
+        HurtPose::JumpStrike(family) => {
+            // The family's jumping strike at its touchdown, held through the flight (#900).
             (kind == Kind::Ranger).then_some(())?;
-            let clip = melee_clips(WeaponFamily::Sword, variant)
+            let clip = melee_clips(family, StrikeVariant::Jumping)
                 .into_iter()
                 .find(present)?;
             let (_, contact) = super::blade_sweeps::contacts()
@@ -332,12 +334,74 @@ fn frame(kind: Kind, character: &Model, pose: HurtPose) -> Option<(&'static str,
     }
 }
 
+/// The zone's player body height in metres, which every humanoid's volumes are thousandths of.
+const PLAYER_HEIGHT_METRES: f64 = 2. * mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1] as f64 / 100.;
+
+/// From a model's space into the body frame (#1604) of the humanoid figure the presenter draws
+/// at `root`, `height` metres tall, for a zone body standing on `feet` (metres) and facing
+/// `yaw`: feet at the origin, that facing turned to +Z, thousandths of the zone body's height.
+/// The figure's own scale and the clip's root motion stay in, so the volumes are where the
+/// body is drawn.
+fn figure_frame(
+    character: &Model,
+    root: Frame,
+    height: f64,
+    feet: [f64; 3],
+    yaw: u16,
+) -> impl Fn([f32; 3]) -> [f32; 3] + use<> {
+    let m = character.placement(root, height).elements;
+    let angle = f64::from(yaw) / 65_536. * std::f64::consts::TAU;
+    let (s, c) = (angle.sin() as f32, angle.cos() as f32);
+    let scale = (1_000. / PLAYER_HEIGHT_METRES) as f32;
+    let feet = feet.map(|axis| axis as f32);
+    move |p: [f32; 3]| {
+        let w: [f32; 3] =
+            std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
+        let d = [w[0] - feet[0], w[1] - feet[1], w[2] - feet[2]];
+        [
+            (d[0] * c - d[2] * s) * scale,
+            d[1] * scale,
+            (d[0] * s + d[2] * c) * scale,
+        ]
+    }
+}
+
 /// The model's vertices posed by `clip` at `time`, in the body's frame and thousandths of its
-/// height, each with the joint carrying most of it.
-fn posed(character: &Model, clip: &'static str, time: f32) -> Vec<([f32; 3], String)> {
-    let globals = character.globals(&[Layer::single(clip, time)]);
-    let palette = character.palette(&globals);
+/// height, each with the joint carrying most of it. A humanoid is the figure drawn standing on
+/// the origin facing +Z at the zone's height; a beast its model fitted to its own height.
+fn posed(kind: Kind, character: &Model, clip: &'static str, time: f32) -> Vec<([f32; 3], String)> {
+    let layers = [Layer::single(clip, time)];
+    if kind == Kind::Ranger {
+        let rest = Frame {
+            p: [0.; 3],
+            q: [0., 0., 0., 1.],
+        };
+        return posed_by(
+            character,
+            &layers,
+            figure_frame(character, rest, PLAYER_HEIGHT_METRES, [0.; 3], 0),
+        );
+    }
     let scale = 1_000. / character.height;
+    let (centre, floor) = (character.centre, character.floor);
+    posed_by(character, &layers, |at| {
+        [
+            (at[0] - centre[0]) * scale,
+            (at[1] - floor) * scale,
+            (at[2] - centre[1]) * scale,
+        ]
+    })
+}
+
+/// The model's vertices posed by `layers` and carried by `to_body` from its space into the
+/// body's frame, each with the joint carrying most of it.
+fn posed_by(
+    character: &Model,
+    layers: &[Layer],
+    to_body: impl Fn([f32; 3]) -> [f32; 3],
+) -> Vec<([f32; 3], String)> {
+    let globals = character.globals(layers);
+    let palette = character.palette(&globals);
     let mut points = Vec::new();
     for primitive in &character.primitives {
         for (position, influences) in primitive.positions.iter().zip(&primitive.influences) {
@@ -367,15 +431,7 @@ fn posed(character: &Model, clip: &'static str, time: f32) -> Vec<([f32; 3], Str
             let Some(name) = character.names[node].clone() else {
                 continue;
             };
-            let at = at.map(|axis| axis / total);
-            points.push((
-                [
-                    (at[0] - character.centre[0]) * scale,
-                    (at[1] - character.floor) * scale,
-                    (at[2] - character.centre[1]) * scale,
-                ],
-                name,
-            ));
+            points.push((to_body(at.map(|axis| axis / total)), name));
         }
     }
     points
@@ -447,7 +503,11 @@ struct Volume {
 
 /// `kind`'s volumes posed by `clip` at `time`.
 fn volumes_at(kind: Kind, character: &Model, clip: &'static str, time: f32) -> Vec<Volume> {
-    let points = posed(character, clip, time);
+    fitted(kind, &posed(kind, character, clip, time), clip)
+}
+
+/// `kind`'s volumes fitted to its posed `points`; `label` names the pose in a failure.
+fn fitted(kind: Kind, points: &[([f32; 3], String)], label: &str) -> Vec<Volume> {
     groups(kind)
         .into_iter()
         .map(|(part, joints)| {
@@ -458,7 +518,7 @@ fn volumes_at(kind: Kind, character: &Model, clip: &'static str, time: f32) -> V
                 .collect();
             assert!(
                 mine.len() >= 8,
-                "{kind:?} {clip}: {joints:?} carry {} vertices",
+                "{kind:?} {label}: {joints:?} carry {} vertices",
                 mine.len()
             );
             let (ends, radius) = fit(&mine);
@@ -524,9 +584,8 @@ fn pose_source(pose: HurtPose) -> String {
     match pose {
         HurtPose::Stand => "Stand".into(),
         HurtPose::Move => "Move".into(),
-        HurtPose::Roll => "Roll".into(),
         HurtPose::Air => "Air".into(),
-        HurtPose::Strike(variant) => format!("Strike({variant:?})"),
+        HurtPose::JumpStrike(family) => format!("JumpStrike(WeaponFamily::{family:?})"),
         HurtPose::Attack { heavy } => format!("Attack {{ heavy: {heavy} }}"),
     }
 }
@@ -566,7 +625,7 @@ fn table() -> String {
 
 use super::BodyPart::{{self, Arm, Head, Leg, Tail, Torso, Wing}};
 use super::{{BlowPoint, BodyPlan, HurtPose, HurtVolume}};
-use crate::melee::StrikeVariant;
+use crate::melee::WeaponFamily;
 
 const fn v(part: BodyPart, a: [i16; 3], b: [i16; 3], radius: i16) -> HurtVolume {{
     HurtVolume::new(part, [a, b], radius)
@@ -577,8 +636,7 @@ const fn v(part: BodyPart, a: [i16; 3], b: [i16; 3], radius: i16) -> HurtVolume 
 #[rustfmt::skip]
 pub const fn measured_volumes(plan: BodyPlan, pose: HurtPose) -> Option<&'static [HurtVolume]> {{
     use BodyPlan::{{Adder, Badger, Bat, Bear, Boar, Crayfish, Humanoid, Lurker, Lynx, Ram, Rat, Spider, Stag, Toad, Wolf}};
-    use HurtPose::{{Air, Attack, Move, Roll, Stand, Strike}};
-    use StrikeVariant::{{Finisher, First, Jumping, Running, Second}};
+    use HurtPose::{{Air, Attack, JumpStrike, Move, Stand}};
     Some(match (plan, pose) {{
 {arms}        _ => return None,
     }})
@@ -597,11 +655,382 @@ pub const fn blow_point(plan: BodyPlan, heavy: bool) -> Option<BlowPoint> {{
     )
 }
 
+// ---- The tracks (#1604): the body the shared presenter draws at each tick of an action ----
+
+const TRACKS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../sim-combat/src/hurt/tracks.rs"
+);
+
+/// Ticks between two keys of a track.
+const TRACK_STEP_TICKS: u16 = 3;
+
+/// The driven player.
+const SUBJECT: u32 = 1;
+
+/// A flat stage: one ground box, no creatures.
+fn stage() -> Arc<ZoneContent> {
+    let definition = ZoneDefinition::with_spawn_grid(
+        mmorpg_core::STANDARD_GRAVITY,
+        SpawnGrid {
+            origin: [0, 0],
+            columns: 4,
+            spacing: 100,
+        },
+        vec![StaticCollider {
+            id: 1,
+            position: [0, -50, 0],
+            half_extents: [10_000, 50, 10_000],
+        }],
+    )
+    .expect("the stage");
+    Arc::new(
+        ZoneContent::new(
+            definition,
+            ZoneAreas::default(),
+            vec![],
+            vec![],
+            vec![],
+            [0, -3_000],
+        )
+        .and_then(|content| content.with_creature_abilities(vec![]))
+        .expect("the stage"),
+    )
+}
+
+/// The weapon a body strikes `family` strikes with: the first item of that family, the maul
+/// for the great weapons (whose clips the family's strikes play), none bare-handed or for a
+/// Ranger's bow.
+fn item_of(family: WeaponFamily) -> Option<ItemId> {
+    match family {
+        WeaponFamily::Unarmed | WeaponFamily::Bow => None,
+        WeaponFamily::TwoHanded => Some(GreatWeapon::Maul.item()),
+        _ => (1..=1_000).map(ItemId::new).find(|&item| {
+            mmorpg_core::item_template(item).and_then(|template| template.weapon) == Some(family)
+        }),
+    }
+}
+
+/// One humanoid on the stage, driven through the zone and drawn by the shared presenter at 60
+/// frames a second, as a client draws it.
+struct Driver {
+    zone: ZoneSimulation,
+    presenter: UnitPresenter,
+    sequence: u32,
+}
+
+impl Driver {
+    /// A Warden (a classless body bare-handed, a Ranger for the bow: every class has a weapon
+    /// family) holding a `family` weapon, at the stage's origin facing +Z with its weapon drawn.
+    fn new(family: WeaponFamily) -> Self {
+        let content = stage();
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content))
+            .expect("the stage starts");
+        zone.add_player(SUBJECT).expect("the subject joins");
+        let mut sequence = 0;
+        if family != WeaponFamily::Unarmed {
+            // A bow strikes as the Ranger's own family, with no melee weapon in hand.
+            let class = if family == WeaponFamily::Bow {
+                PlayerClass::Ranger
+            } else {
+                PlayerClass::Warden
+            };
+            sequence += 1;
+            zone.apply_command(
+                SUBJECT,
+                sequence,
+                ZoneCommand::ChooseClass {
+                    class: class.code(),
+                    sex: 1,
+                },
+            )
+            .expect("a class");
+        }
+        zone.advance_tick().expect("a tick");
+        let mut state = zone.snapshot().expect("a snapshot");
+        let player = &mut state.players[0];
+        let mut slots = *player.equipment.slots();
+        slots[0] = item_of(family);
+        if family == WeaponFamily::TwoHanded {
+            slots[1] = None;
+        }
+        player.equipment = Equipment::from_slots(slots).expect("the weapon fits");
+        player.position =
+            mmorpg_core::physics::from_units([0, mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], 0]);
+        player.velocity = [0.; 3];
+        player.facing = 0;
+        let zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).expect("restored");
+        let scenery = Arc::new(mmorpg_scenery::Scenery::flat(content.revision()));
+        let mut presenter = UnitPresenter::new(SUBJECT, content, scenery);
+        presenter.model_ready(Kind::Ranger, asset(Kind::Ranger).model.clip_durations());
+        presenter.model_motions(Kind::Ranger, ranger_motions());
+        let mut driver = Self {
+            zone,
+            presenter,
+            sequence,
+        };
+        if family != WeaponFamily::Unarmed {
+            driver.command(ZoneCommand::SetWeaponDrawn(true));
+        }
+        for _ in 0..90 {
+            driver.tick();
+        }
+        driver
+    }
+
+    fn command(&mut self, command: ZoneCommand) {
+        self.sequence += 1;
+        self.zone
+            .apply_command(SUBJECT, self.sequence, command)
+            .expect("the zone takes the command");
+    }
+
+    /// One tick: the zone's track for the subject then and the body drawn, fitted.
+    fn tick(&mut self) -> (Option<(HurtTrack, u32)>, Vec<Volume>, Vec<&'static str>) {
+        self.zone.advance_tick().expect("a tick");
+        let projection = self
+            .zone
+            .snapshot_for_player(SUBJECT)
+            .expect("a projection");
+        let seconds = projection.tick as f64 / f64::from(mmorpg_core::TICK_HZ);
+        self.presenter.push(&projection, seconds);
+        let units: Vec<_> = projection
+            .entities
+            .iter()
+            .map(|record| SampledUnit {
+                record: record.clone(),
+                centre: self.presenter.rendered(record.position),
+                yaw: (f64::from(record.facing) / 65_536. * std::f64::consts::TAU) as f32,
+            })
+            .collect();
+        let frame = self.presenter.frame(&FrameInput {
+            snapshot: &projection,
+            units: &units,
+            viewer: Viewer::default(),
+            seconds,
+            dt: 1. / f64::from(mmorpg_core::TICK_HZ),
+            reduced_motion: false,
+            bar_yaw: 0.,
+        });
+        let unit = frame
+            .imported
+            .iter()
+            .find(|unit| unit.entity == EntityRef::Player(SUBJECT))
+            .expect("the presenter draws the subject");
+        let body = self
+            .zone
+            .hitbox_debug()
+            .bodies
+            .into_iter()
+            .find(|body| body.entity == EntityRef::Player(SUBJECT))
+            .expect("a body");
+        let feet = [
+            body.centre[0],
+            body.centre[1] - body.half[1],
+            body.centre[2],
+        ]
+        .map(|axis| f64::from(axis) / 100.);
+        let track = self.zone.hurt_track(EntityRef::Player(SUBJECT));
+        let yaw = track.map_or(0, |(_, _, yaw)| yaw);
+        let character = &asset(Kind::Ranger).model;
+        let to_body = figure_frame(character, unit.root, unit.height, feet, yaw);
+        let points = posed_by(character, &unit.animation.layers, to_body);
+        let clips = unit
+            .animation
+            .layers
+            .iter()
+            .filter(|layer| layer.weight > 0.01)
+            .map(|layer| layer.clip)
+            .collect();
+        (
+            track.map(|(track, tick, _)| (track, tick)),
+            fitted(Kind::Ranger, &points, "the drawn body"),
+            clips,
+        )
+    }
+}
+
+/// `track`'s keys: the drawn body every [`TRACK_STEP_TICKS`] ticks from the action's first,
+/// while the zone follows the track and the presenter still shows the action's clip; with
+/// the clip it plays.
+fn measure_track(track: HurtTrack) -> (&'static str, Vec<Vec<Volume>>) {
+    let character = &asset(Kind::Ranger).model;
+    let has = |clip: &str| character.clips.contains_key(clip);
+    let (family, clip) = match track {
+        HurtTrack::Roll => (
+            WeaponFamily::Sword,
+            Kind::Ranger.clips().roll.expect("a roll"),
+        ),
+        HurtTrack::Strike(family, variant) => (
+            family,
+            Kind::Ranger
+                .melee_strike(family, variant, has)
+                .expect("a strike clip")
+                .0,
+        ),
+    };
+    let mut driver = Driver::new(family);
+    let swing = ZoneCommand::Swing {
+        facing: 0,
+        aim: None,
+    };
+    // The strikes before it in the chain, each pressed once the one before has begun.
+    let before = match track {
+        HurtTrack::Strike(_, StrikeVariant::Second) => 1,
+        HurtTrack::Strike(_, StrikeVariant::Finisher) => 2,
+        _ => 0,
+    };
+    match track {
+        HurtTrack::Roll => driver.command(ZoneCommand::Roll),
+        HurtTrack::Strike(_, StrikeVariant::Running) => {
+            driver.command(ZoneCommand::Move {
+                forward: 1,
+                strafe: 0,
+                facing: 0,
+            });
+            for _ in 0..40 {
+                driver.tick();
+            }
+            driver.command(swing);
+        }
+        HurtTrack::Strike(..) => driver.command(swing),
+    }
+    let mut pressed = 0;
+    let mut samples: BTreeMap<u32, Vec<Volume>> = BTreeMap::new();
+    let mut started = false;
+    for _ in 0..600 {
+        let (now, volumes, clips) = driver.tick();
+        if matches!(track, HurtTrack::Strike(_, StrikeVariant::Running)) && samples.len() == 1 {
+            driver.command(ZoneCommand::Move {
+                forward: 0,
+                strafe: 0,
+                facing: 0,
+            });
+        }
+        let current = now.filter(|&(at, _)| at == track);
+        if pressed < before
+            && let Some((HurtTrack::Strike(_, variant), _)) = now
+            && variant.is_chain()
+            && usize::from(variant.next_chain()) == pressed + 1
+        {
+            driver.command(swing);
+            pressed += 1;
+        }
+        match current {
+            Some((_, tick)) if !started || clips.contains(&clip) => {
+                started = true;
+                samples.entry(tick).or_insert(volumes);
+            }
+            _ if started => break,
+            _ => {}
+        }
+    }
+    let last = *samples
+        .keys()
+        .last()
+        .unwrap_or_else(|| panic!("{track:?} never ran"));
+    let keys = (0..=last / u32::from(TRACK_STEP_TICKS))
+        .map(|key| {
+            let tick = key * u32::from(TRACK_STEP_TICKS);
+            let (_, volumes) = samples
+                .iter()
+                .min_by_key(|(at, _)| at.abs_diff(tick))
+                .expect("a sample");
+            volumes.clone()
+        })
+        .collect();
+    (clip, keys)
+}
+
+/// Every track the zone follows.
+fn tracks() -> Vec<HurtTrack> {
+    let mut tracks = vec![HurtTrack::Roll];
+    for family in WeaponFamily::ALL {
+        for variant in [
+            StrikeVariant::First,
+            StrikeVariant::Second,
+            StrikeVariant::Finisher,
+            StrikeVariant::Running,
+        ] {
+            tracks.push(HurtTrack::Strike(family, variant));
+        }
+    }
+    tracks
+}
+
+fn track_source(track: HurtTrack) -> String {
+    match track {
+        HurtTrack::Roll => "Roll".into(),
+        HurtTrack::Strike(family, variant) => format!("Strike({family:?}, {variant:?})"),
+    }
+}
+
+/// The generated tracks.
+fn track_table() -> String {
+    let mut arms = String::new();
+    for track in tracks() {
+        let (clip, keys) = measure_track(track);
+        arms += &format!(
+            "        // {clip}, {} keys\n        {} => {{ const K: &[&[HurtVolume]] = &[\n",
+            keys.len(),
+            track_source(track)
+        );
+        for key in keys {
+            let list = key
+                .iter()
+                .map(|volume| {
+                    let [[ax, ay, az], [bx, by, bz]] = volume.ends;
+                    format!(
+                        "v({:?},[{ax},{ay},{az}],[{bx},{by},{bz}],{})",
+                        volume.part, volume.radius
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            arms += &format!("            &[{list}],\n");
+        }
+        arms += "        ]; K }\n";
+    }
+    format!(
+        "//! The hurt tracks (#1604): a humanoid's volumes every [`TRACK_STEP_TICKS`] ticks of its dodge
+//! roll and of each basic strike from its press, measured from the body the shared presenter
+//! draws at that tick of the zone's action (`hurt_track`). Generated:
+//! `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client hurt_volumes` measures them again; do
+//! not edit by hand.
+
+use super::BodyPart::{{self, Arm, Head, Leg, Torso}};
+use super::{{HurtTrack, HurtVolume}};
+use crate::melee::{{StrikeVariant, WeaponFamily}};
+
+/// Ticks between two keys of a track.
+pub const TRACK_STEP_TICKS: u16 = {TRACK_STEP_TICKS};
+
+const fn v(part: BodyPart, a: [i16; 3], b: [i16; 3], radius: i16) -> HurtVolume {{
+    HurtVolume::new(part, [a, b], radius)
+}}
+
+/// The keys of `track`, from its first tick.
+#[must_use]
+#[rustfmt::skip]
+pub const fn track_keys(track: HurtTrack) -> &'static [&'static [HurtVolume]] {{
+    use HurtTrack::{{Roll, Strike}};
+    use StrikeVariant::{{Finisher, First, Running, Second}};
+    use WeaponFamily::{{Bow, Dagger, Mace, Spear, Staff, Sword, TwoHanded, Unarmed}};
+    match track {{
+{arms}        Strike(_, StrikeVariant::Jumping) => &[],
+    }}
+}}
+"
+    )
+}
+
 #[test]
 fn hurt_volumes_follow_the_models() {
     let generated = table();
+    let tracks = track_table();
     if std::env::var_os("MMORPG_UPDATE_FIXTURES").is_some() {
         std::fs::write(TABLE, generated).expect("the generated table is writable");
+        std::fs::write(TRACKS, tracks).expect("the generated tracks are writable");
         return;
     }
     let committed = std::fs::read_to_string(TABLE).expect("the generated table");
@@ -609,6 +1038,54 @@ fn hurt_volumes_follow_the_models() {
         committed, generated,
         "the models or clips moved: MMORPG_UPDATE_FIXTURES=1 re-measures {TABLE}"
     );
+    let committed = std::fs::read_to_string(TRACKS).expect("the generated tracks");
+    assert_eq!(
+        committed, tracks,
+        "the models, clips or presenter moved: MMORPG_UPDATE_FIXTURES=1 re-measures {TRACKS}"
+    );
+}
+
+/// Prints how far each hit reaction the clients play (#538) carries the humanoid's volumes from
+/// its standing ones at its furthest frame, for review (`--ignored`, #1604): the zone has no
+/// state for a reaction, so its volumes stand through it.
+#[test]
+#[ignore = "a review print"]
+fn print_reaction_drift() {
+    let character = &asset(Kind::Ranger).model;
+    let stand = measure(Kind::Ranger, HurtPose::Stand).expect("a stance").1;
+    let reactions = Kind::Ranger.clips().reactions.expect("reactions");
+    let mut clips = vec![
+        reactions.chest,
+        reactions.head,
+        reactions.knockback,
+        reactions.heavy,
+    ];
+    clips.extend(reactions.light);
+    for clip in clips {
+        let Some(length) = character.clips.get(clip).map(|clip| clip.duration) else {
+            continue;
+        };
+        let (mut worst, mut at, mut part) = (0, 0., BodyPart::Torso);
+        for step in 0..=30 {
+            let time = length * step as f32 / 30.;
+            for (posed, still) in volumes_at(Kind::Ranger, character, clip, time)
+                .iter()
+                .zip(&stand)
+            {
+                for (a, b) in posed.ends.iter().zip(&still.ends) {
+                    let d = ((a[0] - b[0]).pow(2) + (a[1] - b[1]).pow(2) + (a[2] - b[2]).pow(2))
+                        .isqrt();
+                    if d > worst {
+                        (worst, at, part) = (d, time, posed.part);
+                    }
+                }
+            }
+        }
+        println!(
+            "{clip} ({length:.2} s): at most {} cm, the {part:?} at {at:.2} s",
+            worst * 18 / 100
+        );
+    }
 }
 
 /// Prints every plan's poses and its root joint's travel, for review (`--ignored`).

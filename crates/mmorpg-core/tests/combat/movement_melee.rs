@@ -17,7 +17,8 @@ use support::arena::{self, GRAVEYARD, WOLF};
 const SOUTH: u16 = 32_768;
 const TARGET: EntityRef = EntityRef::Creature(CreatureId::new(1));
 
-/// A creature 1.2 m south of the Warden's spawn at the origin, within a sword's reach.
+/// A creature 1.15 m south of the Warden's spawn at the origin, within a sword's reach (#1604: the
+/// standing body measured at the drawn figure's scale put 1.2 m past a backing strike's blade).
 fn content(behaviour: CreatureBehaviour, damage: [u16; 2]) -> Arc<ZoneContent> {
     let template = CreatureTemplate {
         behaviour,
@@ -29,7 +30,7 @@ fn content(behaviour: CreatureBehaviour, damage: [u16; 2]) -> Arc<ZoneContent> {
             arena::ground(),
             ZoneAreas::default(),
             vec![template],
-            vec![arena::spawn(1, WOLF, [0, -120])],
+            vec![arena::spawn(1, WOLF, [0, -115])],
             Vec::new(),
             GRAVEYARD,
         )

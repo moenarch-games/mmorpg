@@ -10,6 +10,12 @@
 //! - **The pose.** The game picks the pose from authoritative state (a roll, a jump, a strike or
 //!   bite winding up, movement) and how far a wind-up has run, and [`place`] blends the resting
 //!   pose toward it by that share, turns it to the facing and scales it to the body's height.
+//! - **The tracks (#1604).** A humanoid's basic strikes and dodge roll move the whole body
+//!   through their clip, so a single pose cannot follow them: each has a [`HurtTrack`], its
+//!   volumes every [`TRACK_STEP_TICKS`] ticks from the action's first tick, measured from the
+//!   body the shared presenter draws at that tick of the zone's action (the strike fitted to the
+//!   zone's contact, its recovery, a roll's tumble). [`PoseBlend::along`] blends the two keys
+//!   either side of a tick, so the volumes follow the drawn body tick by tick.
 //! - **The tests.** A placed body ([`PlacedHurt`]) answers whether a weapon's slash, a creature's
 //!   striking body part, a swing's sector, an area or a projectile's flight reaches any of its
 //!   volumes. Pure integer geometry, so every host and the browser resolve it alike.
@@ -19,10 +25,12 @@
 use sim_foundation::physics::Vec3i;
 use sim_foundation::trig;
 
-use crate::melee::StrikeVariant;
+use crate::melee::{StrikeVariant, WeaponFamily};
 
 mod shapes;
+mod tracks;
 pub use shapes::{blow_point, measured_volumes};
+pub use tracks::{TRACK_STEP_TICKS, track_keys};
 
 /// What a volume is part of; labels for debugging and review only, every part takes the same
 /// damage.
@@ -120,28 +128,29 @@ pub enum HurtPose {
     Stand,
     /// Running or walking: the run's mid-stride.
     Move,
-    /// A humanoid's dodge roll (#516): tucked low.
-    Roll,
     /// A humanoid in the air.
     Air,
-    /// A humanoid's basic strike at its contact frame.
-    Strike(StrikeVariant),
+    /// A humanoid's jumping strike with a `family` weapon at its touchdown frame, which the
+    /// clients hold while the body is still in the air (#900).
+    JumpStrike(WeaponFamily),
     /// A creature's attack at its contact frame: its quick one, or its heavy one.
     Attack { heavy: bool },
 }
 
 impl HurtPose {
     /// Every pose a generated table lists, in order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Stand,
         Self::Move,
-        Self::Roll,
         Self::Air,
-        Self::Strike(StrikeVariant::First),
-        Self::Strike(StrikeVariant::Second),
-        Self::Strike(StrikeVariant::Finisher),
-        Self::Strike(StrikeVariant::Running),
-        Self::Strike(StrikeVariant::Jumping),
+        Self::JumpStrike(WeaponFamily::Unarmed),
+        Self::JumpStrike(WeaponFamily::Sword),
+        Self::JumpStrike(WeaponFamily::Mace),
+        Self::JumpStrike(WeaponFamily::Dagger),
+        Self::JumpStrike(WeaponFamily::Staff),
+        Self::JumpStrike(WeaponFamily::Spear),
+        Self::JumpStrike(WeaponFamily::Bow),
+        Self::JumpStrike(WeaponFamily::TwoHanded),
         Self::Attack { heavy: false },
         Self::Attack { heavy: true },
     ];
@@ -151,17 +160,22 @@ impl HurtPose {
         match self {
             Self::Stand => "stand",
             Self::Move => "move",
-            Self::Roll => "roll",
             Self::Air => "air",
-            Self::Strike(StrikeVariant::First) => "strike-first",
-            Self::Strike(StrikeVariant::Second) => "strike-second",
-            Self::Strike(StrikeVariant::Finisher) => "strike-finisher",
-            Self::Strike(StrikeVariant::Running) => "strike-running",
-            Self::Strike(StrikeVariant::Jumping) => "strike-jumping",
+            Self::JumpStrike(_) => "jump-strike",
             Self::Attack { heavy: false } => "attack-quick",
             Self::Attack { heavy: true } => "attack-heavy",
         }
     }
+}
+
+/// An action whose volumes a measured track follows tick by tick (#1604).
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum HurtTrack {
+    /// A humanoid's basic standing or running strike with a `family` weapon, from its press
+    /// through its wind-up, contact and recovery.
+    Strike(WeaponFamily, StrikeVariant),
+    /// A humanoid's dodge roll (#516), from its first tick, in the frame of the roll's travel.
+    Roll,
 }
 
 /// The most volumes one body has.
@@ -197,33 +211,58 @@ pub struct BlowPoint {
     pub radius: i16,
 }
 
-/// A body's pose: the resting `from` pose blended toward `to` by `permille`.
+/// A body's pose: the volumes `from` blended toward `to` by `permille`, two lists of a plan's
+/// volumes in the same order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PoseBlend {
-    pub from: HurtPose,
-    pub to: HurtPose,
+    pub from: &'static [HurtVolume],
+    pub to: &'static [HurtVolume],
     pub permille: u16,
 }
 
 impl PoseBlend {
+    /// `plan` in `pose`.
     #[must_use]
-    pub const fn at(pose: HurtPose) -> Self {
+    pub fn at(plan: BodyPlan, pose: HurtPose) -> Self {
+        Self::of(hurt_volumes(plan, pose))
+    }
+
+    /// Exactly `volumes`.
+    #[must_use]
+    pub const fn of(volumes: &'static [HurtVolume]) -> Self {
         Self {
-            from: pose,
-            to: pose,
+            from: volumes,
+            to: volumes,
             permille: 1_000,
         }
     }
 
     /// `from` toward `to`, `done` of `whole` of the way.
     #[must_use]
-    pub const fn toward(from: HurtPose, to: HurtPose, done: u32, whole: u32) -> Self {
+    pub const fn toward(
+        from: &'static [HurtVolume],
+        to: &'static [HurtVolume],
+        done: u32,
+        whole: u32,
+    ) -> Self {
         let permille = if whole == 0 || done >= whole {
             1_000
         } else {
             (done * 1_000 / whole) as u16
         };
         Self { from, to, permille }
+    }
+
+    /// `tick` ticks into `track`: its two keys either side, blended. `None` once the track has
+    /// run out, when the body is back in its resting pose.
+    #[must_use]
+    pub fn along(track: HurtTrack, tick: u32) -> Option<Self> {
+        let keys = track_keys(track);
+        let step = u32::from(TRACK_STEP_TICKS);
+        let key = usize::try_from(tick / step).ok()?;
+        let from = *keys.get(key)?;
+        let to = keys.get(key + 1).copied().unwrap_or(from);
+        Some(Self::toward(from, to, tick % step, step))
     }
 }
 
@@ -268,11 +307,10 @@ const fn scaled(value: i16, height: i32) -> i64 {
     value as i64 * height as i64 / 1_000
 }
 
-/// The body `plan` in `pose`, standing on `feet`, facing `facing` and `height` units tall.
+/// The body in `pose`, standing on `feet`, facing `facing` and `height` units tall.
 #[must_use]
-pub fn place(plan: BodyPlan, pose: PoseBlend, feet: Vec3i, facing: u16, height: i32) -> PlacedHurt {
-    let from = hurt_volumes(plan, pose.from);
-    let to = hurt_volumes(plan, pose.to);
+pub fn place(pose: PoseBlend, feet: Vec3i, facing: u16, height: i32) -> PlacedHurt {
+    let (from, to) = (pose.from, pose.to);
     // A pose of another volume count (never generated) holds its resting one.
     let (to, share) = if to.len() == from.len() {
         (to, i64::from(pose.permille.min(1_000)))
@@ -649,8 +687,7 @@ mod tests {
 
     fn dummy(facing: u16) -> PlacedHurt {
         place(
-            BodyPlan::Dummy,
-            PoseBlend::at(HurtPose::Stand),
+            PoseBlend::at(BodyPlan::Dummy, HurtPose::Stand),
             Vec3i::ZERO,
             facing,
             1_000,
@@ -739,8 +776,12 @@ mod tests {
     #[test]
     fn a_pose_blends_and_turns() {
         let half = place(
-            BodyPlan::Dummy,
-            PoseBlend::toward(HurtPose::Stand, HurtPose::Move, 1, 2),
+            PoseBlend::toward(
+                hurt_volumes(BodyPlan::Dummy, HurtPose::Stand),
+                hurt_volumes(BodyPlan::Dummy, HurtPose::Move),
+                1,
+                2,
+            ),
             Vec3i::new(100, 50, -100),
             0,
             2_000,
@@ -763,6 +804,32 @@ mod tests {
                 assert!(volumes.len() <= MAX_VOLUMES, "{plan:?} {pose:?}");
                 assert_eq!(volumes.len(), stand.len(), "{plan:?} {pose:?} blends");
             }
+        }
+    }
+
+    #[test]
+    fn every_track_follows_a_humanoid_and_runs_out() {
+        let stand = hurt_volumes(BodyPlan::Humanoid, HurtPose::Stand).len();
+        let mut tracks = vec![HurtTrack::Roll];
+        for family in WeaponFamily::ALL {
+            for variant in [
+                StrikeVariant::First,
+                StrikeVariant::Second,
+                StrikeVariant::Finisher,
+                StrikeVariant::Running,
+            ] {
+                tracks.push(HurtTrack::Strike(family, variant));
+            }
+        }
+        for track in tracks {
+            let keys = track_keys(track);
+            assert!(keys.len() >= 2, "{track:?}");
+            assert!(keys.iter().all(|key| key.len() == stand), "{track:?}");
+            let ticks = u32::from(TRACK_STEP_TICKS) * keys.len() as u32;
+            let half = PoseBlend::along(track, u32::from(TRACK_STEP_TICKS) / 2 + 1).unwrap();
+            assert_eq!((half.from, half.to), (keys[0], keys[1]), "{track:?}");
+            assert!(PoseBlend::along(track, ticks - 1).is_some(), "{track:?}");
+            assert!(PoseBlend::along(track, ticks).is_none(), "{track:?}");
         }
     }
 }

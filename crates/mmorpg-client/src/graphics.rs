@@ -1783,6 +1783,51 @@ mod tests {
             }
         }
 
+        /// A capsule's outline as `camera` sees it (#1604): a ring about each end, its radius
+        /// projected across the view, and the two sides joining them.
+        fn capsule(
+            &mut self,
+            camera: CameraView,
+            ends: [[f32; 3]; 2],
+            radius: f32,
+            colour: [u8; 3],
+        ) {
+            let forward = std::array::from_fn::<f32, 3, _>(|i| camera.target[i] - camera.eye[i]);
+            let right = [-forward[2], 0., forward[0]];
+            let length = right[0].hypot(right[2]).max(1e-6);
+            let project = |p: [f32; 3]| project_to_viewport(camera, self.size, p);
+            let ring = |p: [f32; 3], at: [f32; 2]| {
+                project(std::array::from_fn(|i| p[i] + right[i] / length * radius))
+                    .map_or(0., |edge| (edge[0] - at[0]).hypot(edge[1] - at[1]))
+            };
+            let (Some(a), Some(b)) = (project(ends[0]), project(ends[1])) else {
+                return;
+            };
+            let (ra, rb) = (ring(ends[0], a), ring(ends[1], b));
+            for (centre, r) in [(a, ra), (b, rb)] {
+                let point = |n: u32| {
+                    let angle = n as f32 / 24. * std::f32::consts::TAU;
+                    [centre[0] + r * angle.cos(), centre[1] + r * angle.sin()]
+                };
+                for n in 0..24 {
+                    self.line(point(n), point(n + 1), colour, 0);
+                }
+            }
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = d[0].hypot(d[1]);
+            if len > 0.5 {
+                let n = [-d[1] / len, d[0] / len];
+                for side in [1., -1.] {
+                    self.line(
+                        [a[0] + side * n[0] * ra, a[1] + side * n[1] * ra],
+                        [b[0] + side * n[0] * rb, b[1] + side * n[1] * rb],
+                        colour,
+                        0,
+                    );
+                }
+            }
+        }
+
         fn line(&mut self, a: [f32; 2], b: [f32; 2], colour: [u8; 3], width: i32) {
             let steps = ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()) as i32).max(1);
             for s in 0..=steps {
@@ -1832,8 +1877,13 @@ mod tests {
     /// second player standing in reach (free-for-all combat) so its hit reaction, the hitstop
     /// and the hit effects show. Over each view: the winding strike's zone slash (yellow where
     /// its blade has passed and dim ahead of it, #1603; its contact segment red; orange whole at
-    /// the contact) and, top left, the tick since the clip began, a red plate on each
-    /// contact tick and a green one on each tick the zone dealt damage. Each clip is an H.264
+    /// the contact), every nearby body's hurt volumes (#1604: the striker cyan, the others
+    /// magenta, at the body's drawn place, which the client interpolates 2 ticks behind, #1058),
+    /// a beast's blow ball white while it winds up, and, top left, the tick since the clip began,
+    /// a red plate on each contact tick and a green one on each tick the zone dealt damage.
+    /// Further cases (#1604) jump and jump-strike, roll in place and on the run, raise the
+    /// Warden's guard lanes against a striking target, kill a 1-health target, and fight a
+    /// Greyhaven wolf; the cameras follow a jumper or roller. Each clip is an H.264
     /// MP4 `<case>.mp4` in `MMORPG_COMBAT_VIDEOS`, with its first contact frame `<case>.png`;
     /// `MMORPG_COMBAT_ONLY` keeps the cases whose name contains it. Needs `ffmpeg`.
     #[test]
@@ -1855,8 +1905,15 @@ mod tests {
             Chain,
             Running,
             Shot,
+            // #1604: the hurt volumes through a jump and a jumping strike, rolls, the guard
+            // lanes against a striking target, a killing chain and a wolf's fight.
+            Jump,
+            Roll,
+            Guard,
+            Death,
+            Beast,
         }
-        use Act::{Chain, Running, Shot};
+        use Act::{Beast, Chain, Death, Guard, Jump, Roll, Running, Shot};
         let shortsword = Some(ItemId::new(3));
         let cases: Vec<(PlayerClass, Option<ItemId>, &str, Act)> = vec![
             (PlayerClass::Warden, None, "sword", Chain),
@@ -1932,6 +1989,15 @@ mod tests {
                 "greatsword",
                 Running,
             ),
+            (PlayerClass::Warden, None, "sword", Jump),
+            (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Jump),
+            (PlayerClass::Warden, None, "sword", Roll),
+            (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Roll),
+            (PlayerClass::Warden, None, "sword", Guard),
+            (PlayerClass::Warden, None, "sword", Death),
+            (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Death),
+            (PlayerClass::Warden, None, "sword", Beast),
+            (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Beast),
         ];
         let content = Arc::new(
             ZoneContent::clone(&greyhaven_vale::content())
@@ -1949,6 +2015,11 @@ mod tests {
                     Chain => "chain",
                     Running => "running",
                     Shot => "shot",
+                    Jump => "jump",
+                    Roll => "roll",
+                    Guard => "guard",
+                    Death => "death",
+                    Beast => "wolf",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
                 if !name.contains(&only) {
@@ -1958,7 +2029,46 @@ mod tests {
                     ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
                 // The striker stands at the open green west of the inn, facing +Z (yaw 0), the
                 // target in reach ahead facing it; a runner starts further back, a shooter 6 m.
-                let feet = [-1_550, 0, 1_250];
+                // A wolf's fight (#1604) stands 1.3 m before a Greyhaven wolf's spawn, on its
+                // ground, and the aggressive wolf engages; there is no second player.
+                let feet = if act == Beast {
+                    // The aggressive wolf spawned nearest the green, where its body stands.
+                    let wolves: Vec<_> = content
+                        .creature_templates()
+                        .iter()
+                        .filter(|template| {
+                            template.family == mmorpg_core::CreatureFamily::Wolf
+                                && template.prop().is_none()
+                                && matches!(
+                                    template.behaviour,
+                                    mmorpg_core::CreatureBehaviour::Aggressive
+                                )
+                        })
+                        .map(|template| template.id)
+                        .collect();
+                    let spawn = content
+                        .creature_spawns()
+                        .iter()
+                        .filter(|spawn| wolves.contains(&spawn.template))
+                        .min_by_key(|spawn| {
+                            (i64::from(spawn.position[0]) + 1_550).pow(2)
+                                + (i64::from(spawn.position[1]) - 1_250).pow(2)
+                        })
+                        .unwrap();
+                    let body = zone
+                        .hitbox_debug()
+                        .bodies
+                        .into_iter()
+                        .find(|body| body.entity == EntityRef::Creature(spawn.id))
+                        .unwrap();
+                    [
+                        body.centre[0],
+                        body.centre[1] - body.half[1],
+                        body.centre[2] - 130,
+                    ]
+                } else {
+                    [-1_550, 0, 1_250]
+                };
                 let gap = match act {
                     Chain => std::env::var("MMORPG_COMBAT_GAP")
                         .ok()
@@ -1966,6 +2076,8 @@ mod tests {
                         .unwrap_or(130),
                     Running => 650,
                     Shot => 600,
+                    Jump | Roll | Death | Beast => 130,
+                    Guard => 120,
                 };
                 let record = |id: &str, class, at: [i32; 3], facing: u16, item: Option<ItemId>| {
                     let mut record = CharacterRecord::fresh(
@@ -1999,17 +2111,20 @@ mod tests {
                 let striker = record(&format!("striker-{name}"), class, feet, 0, item);
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
-                zone.admit_character(
-                    2,
-                    &record(
+                if act != Beast {
+                    let mut target = record(
                         &format!("target-{name}"),
                         PlayerClass::Cleric,
                         target_at,
                         32_768,
                         None,
-                    ),
-                )
-                .unwrap();
+                    );
+                    if act == Death {
+                        target.health = 1;
+                    }
+                    zone.admit_character(2, &target).unwrap();
+                }
+                let mut target_sequence = 1;
                 let start = Instant::now();
                 let mut presentation =
                     Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
@@ -2040,15 +2155,10 @@ mod tests {
                             .strikes
                             .iter()
                             .any(|strike| strike.player == 1);
-                    let hit = snapshot.events.iter().any(|event| {
-                        matches!(
-                            event,
-                            ZoneEvent::DamageDealt {
-                                source: EntityRef::Player(1),
-                                ..
-                            }
-                        )
-                    });
+                    let hit = snapshot
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, ZoneEvent::DamageDealt { .. }));
                     assert!(presentation.push(snapshot, at(*tick)).unwrap());
                     (contact, hit)
                 };
@@ -2083,17 +2193,19 @@ mod tests {
                     target: Some(EntityRef::Player(2)),
                     facing: Some(0),
                 };
+                let chain_frames = 3 * u32::from(
+                    mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::TwoHanded).chain[2]
+                        .interval_ticks,
+                ) + 30;
                 let (frames, chain_presses): (u32, &[u32]) = match act {
-                    Chain => (
-                        3 * u32::from(
-                            mmorpg_core::FamilyMelee::of(mmorpg_core::WeaponFamily::TwoHanded)
-                                .chain[2]
-                                .interval_ticks,
-                        ) + 30,
-                        &[0, 1, 2],
-                    ),
+                    Chain => (chain_frames, &[0, 1, 2]),
+                    Death | Beast => (chain_frames + 60, &[0, 1, 2]),
                     Running | Shot => (110, &[]),
+                    Jump => (150, &[]),
+                    Roll => (130, &[]),
+                    Guard => (200, &[]),
                 };
+                let guard = |lane| ZoneCommand::Guard { lane };
                 let cameras = |feet: [f32; 3]| {
                     let view = |eye: [f32; 3], target: [f32; 3]| CameraView {
                         field_of_view_degrees: 50.,
@@ -2124,7 +2236,7 @@ mod tests {
                 let mut since_press = 0u32;
                 // The cameras frame the striker, a runner where it strikes, 2 m before its target.
                 let lift = presentation.rendered(feet)[1] - feet[1] as f32 / 100.;
-                let camera_at = {
+                let mut camera_at = {
                     let z = if act == Running {
                         target_at[2] - 200
                     } else {
@@ -2138,14 +2250,39 @@ mod tests {
                 };
                 for frame_index in 0..frames {
                     let mut commands = Vec::new();
+                    let mut target_commands = Vec::new();
                     match act {
-                        Chain => {
-                            // Each press once the previous strike has resolved.
-                            let winding = zone
-                                .hitbox_debug()
-                                .strikes
+                        Chain | Death | Beast => {
+                            // Each press once the previous strike has resolved; at the wolf
+                            // wherever it stands.
+                            let debug = zone.hitbox_debug();
+                            let winding = debug.strikes.iter().any(|strike| strike.player == 1);
+                            let me = debug
+                                .bodies
                                 .iter()
-                                .any(|strike| strike.player == 1);
+                                .find(|body| body.entity == EntityRef::Player(1));
+                            let wolf = debug
+                                .bodies
+                                .iter()
+                                .filter(|body| matches!(body.entity, EntityRef::Creature(_)))
+                                .min_by_key(|body| {
+                                    me.map_or(0, |me| {
+                                        (i64::from(body.centre[0] - me.centre[0])).pow(2)
+                                            + (i64::from(body.centre[2] - me.centre[2])).pow(2)
+                                    })
+                                });
+                            let swing = match (act, me, wolf) {
+                                (Beast, Some(me), Some(wolf)) => {
+                                    let dx = (wolf.centre[0] - me.centre[0]) as f32;
+                                    let dz = (wolf.centre[2] - me.centre[2]) as f32;
+                                    let turn = dx.atan2(dz) / std::f32::consts::TAU;
+                                    ZoneCommand::Swing {
+                                        facing: (turn.rem_euclid(1.) * 65_536.) as u32 as u16,
+                                        aim: None,
+                                    }
+                                }
+                                _ => swing,
+                            };
                             if pressed < chain_presses.len() && !winding && since_press > 8 {
                                 commands.push(swing);
                                 pressed += 1;
@@ -2168,6 +2305,40 @@ mod tests {
                                 commands.push(shot);
                             }
                         }
+                        Jump => match frame_index {
+                            0 => commands.push(stop),
+                            4 | 70 => commands.push(ZoneCommand::Jump),
+                            74 => commands.push(swing),
+                            _ => {}
+                        },
+                        Roll => match frame_index {
+                            0 | 76 => commands.push(stop),
+                            4 | 72 => commands.push(ZoneCommand::Roll),
+                            70 => commands.push(run),
+                            _ => {}
+                        },
+                        Guard => {
+                            use mmorpg_core::StrikeHeight::{High, Low, Middle};
+                            match frame_index {
+                                0 => commands.push(stop),
+                                2 => commands.push(guard(Some(High))),
+                                62 => commands.push(guard(Some(Middle))),
+                                122 => commands.push(guard(Some(Low))),
+                                182 => commands.push(guard(None)),
+                                _ => {}
+                            }
+                            // The target strikes into each lane.
+                            if matches!(frame_index, 10 | 70 | 130) {
+                                target_commands.push(ZoneCommand::Swing {
+                                    facing: 32_768,
+                                    aim: Some(0),
+                                });
+                            }
+                        }
+                    }
+                    for command in target_commands {
+                        zone.apply_command(2, target_sequence, command).unwrap();
+                        target_sequence += 1;
                     }
                     since_press += 1;
                     if let Some(area) = zone
@@ -2192,6 +2363,27 @@ mod tests {
                         .iter()
                         .find(|strike| strike.player == 1)
                         .map(|area| (area.slash.clone(), area.swept));
+                    // The zone's hurt volumes this tick (#1604) of every body near the cameras,
+                    // and a creature's blow ball while it winds up.
+                    let debug = zone.hitbox_debug();
+                    // A jump or roll carries the striker away: the cameras follow its body.
+                    if matches!(act, Jump | Roll)
+                        && let Some(body) = debug
+                            .bodies
+                            .iter()
+                            .find(|body| body.entity == EntityRef::Player(1))
+                    {
+                        camera_at = [
+                            body.centre[0] as f32 / 100.,
+                            (body.centre[1] - body.half[1]) as f32 / 100. + lift,
+                            body.centre[2] as f32 / 100.,
+                        ];
+                    }
+                    let near = |centre: [i32; 3]| {
+                        let dx = centre[0] as f32 / 100. - camera_at[0];
+                        let dz = centre[2] as f32 / 100. - camera_at[2];
+                        dx.hypot(dz) < 5.
+                    };
                     let mut composite =
                         vec![0u8; (composite_size[0] * composite_size[1] * 4) as usize];
                     let shown = if contact_left > 0 {
@@ -2199,6 +2391,7 @@ mod tests {
                     } else {
                         winding_now.clone()
                     };
+                    let drawn = presentation.units(at(tick));
                     for (index, camera) in cameras(camera_at).into_iter().enumerate() {
                         let frame = presentation.frame(&world, at(tick), camera);
                         let mut pixels = recorder.shoot(&frame, camera);
@@ -2231,6 +2424,59 @@ mod tests {
                                     (false, false, false) => [110, 95, 34],
                                 };
                                 canvas.line(a, b, colour, i32::from(red));
+                            }
+                        }
+                        let metres = |p: [i32; 3]| {
+                            [
+                                p[0] as f32 / 100.,
+                                p[1] as f32 / 100. + lift,
+                                p[2] as f32 / 100.,
+                            ]
+                        };
+                        for body in debug.bodies.iter().filter(|body| near(body.centre)) {
+                            let colour = if body.entity == EntityRef::Player(1) {
+                                [0, 230, 255]
+                            } else {
+                                [255, 70, 220]
+                            };
+                            // The client draws a body where the projection 2 ticks back had it
+                            // (#1058); its volumes ride there, so the view compares the pose.
+                            let at = drawn.get(&body.entity).map(|unit| unit.pose.position);
+                            let place = |p: [i32; 3]| match at {
+                                Some(at) => std::array::from_fn(|axis| {
+                                    at[axis] + (p[axis] - body.centre[axis]) as f32 / 100.
+                                }),
+                                None => metres(p),
+                            };
+                            for volume in &body.volumes {
+                                canvas.capsule(
+                                    camera,
+                                    volume.ends.map(place),
+                                    volume.radius as f32 / 100.,
+                                    colour,
+                                );
+                            }
+                        }
+                        for bite in &debug.bites {
+                            if let Some((centre, radius)) = bite.blow {
+                                let biter = EntityRef::Creature(bite.creature);
+                                let shift = drawn
+                                    .get(&biter)
+                                    .zip(debug.bodies.iter().find(|body| body.entity == biter))
+                                    .map_or([0.; 3], |(unit, body)| {
+                                        let zone = metres(body.centre);
+                                        std::array::from_fn(|axis| {
+                                            unit.pose.position[axis] - zone[axis]
+                                        })
+                                    });
+                                let at = metres(centre);
+                                let at = std::array::from_fn(|axis| at[axis] + shift[axis]);
+                                canvas.capsule(
+                                    camera,
+                                    [at, at],
+                                    radius as f32 / 100.,
+                                    [255, 255, 255],
+                                );
                             }
                         }
                         canvas.number(tick, [12, 12], 4, [255, 255, 255]);
