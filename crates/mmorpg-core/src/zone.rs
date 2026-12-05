@@ -401,6 +401,11 @@ pub struct ZoneTickWork {
     /// Distances those tests evaluated (#1539): a slash or flight against one volume counts
     /// its search.
     pub hurt_distance_evaluations: usize,
+    /// Courtyard sparring partner lookups of the release step (#1584): one every tick.
+    pub sparring_lookups: usize,
+    /// Threat entries of the living sparring partner the release step checked for a recruit out
+    /// of the lesson (#1584): its table once a tick, empty while it fights nobody.
+    pub sparring_threat_scanned: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }

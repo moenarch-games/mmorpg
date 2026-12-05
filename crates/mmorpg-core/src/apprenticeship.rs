@@ -276,12 +276,15 @@ impl ZoneSimulation {
     /// it stands down and walks back to its post the ordinary way, and the recruit's combat
     /// lingers out as after any fight. Real hostile creatures keep their leash and threat rules.
     pub(crate) fn release_sparring(&mut self) {
+        // One lookup a tick, and its threat table only while the partner lives (`sparring-release`).
+        self.tick_work.sparring_lookups += 1;
         let Some(partner) = self.creatures.get(&SPARRING_PARTNER) else {
             return;
         };
         if !partner.is_alive() {
             return;
         }
+        self.tick_work.sparring_threat_scanned += partner.threat.len();
         let ended: Vec<EntityRef> = partner
             .threat
             .iter()
