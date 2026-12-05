@@ -71,7 +71,12 @@ export type Strike = {
   bandUnits: [number, number];
   contactTick: number;
   ticksToContact: number;
-  slash: { radiusUnits: number; segmentsUnits: [Vec3, Vec3][] } | null;
+  /**
+   * The weapon's traced slash (#1315), null for a jumping strike's slam. Since #1603 it also says when each
+   * segment is: `segmentsPerSecond` apart, `contactSegment` at the contact, and `sweptSegments` the blade has
+   * passed by this sample; an older export without them is drawn whole.
+   */
+  slash: { radiusUnits: number; segmentsUnits: [Vec3, Vec3][]; segmentsPerSecond?: number; contactSegment?: number; sweptSegments?: number } | null;
 };
 export type Sample = {
   id: string;
@@ -407,7 +412,7 @@ export function layerStates(input: {
   const striking = samples.filter((sample) => sample.simulation.strike).map((sample) => sample.tick);
   const contact = exported?.checks?.contactTick;
   out.push(state("combat", "shown", striking.length
-    ? `the hurt box at every sample; the strike sector and traced slash only while a strike is pending (ticks ${Math.min(...striking)}–${Math.max(...striking)}), magenta at contact${contact !== undefined ? ` (tick ${contact})` : ""}`
+    ? `the hurt volumes at every sample; while a strike is pending (ticks ${Math.min(...striking)}–${Math.max(...striking)}) its traced slash, the frames its blade has passed solid and the rest of the cut as thin lines, all of it magenta at contact${contact !== undefined ? ` (tick ${contact})` : ""} with the follow-through fainter; a jumping strike's slam sector instead`
     : "the hurt box at every sample; no sample has a pending strike"));
   return out;
 }

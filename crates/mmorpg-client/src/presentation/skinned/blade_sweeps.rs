@@ -29,8 +29,13 @@ const FIST: f32 = 0.08;
 /// The measured window around the contact, in seconds.
 const BEFORE: f32 = 0.1;
 const AFTER: f32 = 0.05;
-/// The trace's active frames, in 1/120 s steps either side of the contact (#1315).
-const TRACE_STEPS: [i32; 2] = [8, 4];
+/// The trace's active frames, in 1/120 s steps either side of the contact (#1315): the frames
+/// `sim-combat` times its slash by (#1603).
+#[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
+const TRACE_STEPS: [i32; 2] = [
+    mmorpg_core::trace::CONTACT_FRAME as i32,
+    mmorpg_core::trace::FOLLOW_THROUGH_FRAMES as i32,
+];
 /// The traces' generated table.
 const TRACES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

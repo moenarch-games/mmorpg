@@ -150,6 +150,22 @@ function outlined(geometry: THREE.BufferGeometry, colour: THREE.Color, fill = 0.
   return group;
 }
 
+/**
+ * The part of a cut still ahead of the blade: thin lines along its grip and tip paths and across each frame, no
+ * volume, so it reads as where the weapon will go rather than as a hitbox already there.
+ */
+function ribbon(frames: { grip: THREE.Vector3; tip: THREE.Vector3 }[], colour: THREE.Color): THREE.Object3D {
+  const points: THREE.Vector3[] = [];
+  frames.forEach((frame, index) => {
+    points.push(frame.grip, frame.tip);
+    const previous = frames[index - 1];
+    if (previous) { points.push(previous.grip, frame.grip, previous.tip, frame.tip); }
+  });
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), line(colour, true));
+  lines.renderOrder = 3;
+  return lines;
+}
+
 function capsule(radius: number, halfSegment: number, colour: THREE.Color): THREE.Object3D {
   return outlined(new THREE.CapsuleGeometry(radius, halfSegment * 2, 6, 16), colour);
 }
@@ -509,24 +525,43 @@ export class ReviewScene {
     const u = this.units();
     const group = new THREE.Group();
     group.name = "strike";
-    // The sector a jumping strike slams: reach, half width about the facing, band of heights.
-    const apex = toReviewFrame(u, strike.apexFeetUnits, feet, facing);
-    const sector = new THREE.CylinderGeometry(strike.reachUnits / u, strike.reachUnits / u, (strike.bandUnits[1] - strike.bandUnits[0]) / u, 24, 1, false,
-      strike.facingRadians - facing - strike.halfWidthRadians, strike.halfWidthRadians * 2);
-    const wedge = outlined(sector, COLOUR.combat, 0.06);
-    wedge.position.set(apex[0], apex[1] + (strike.bandUnits[0] + strike.bandUnits[1]) / 2 / u, apex[2]);
-    group.add(wedge);
-    // The slash the hit test sweeps: capsules of its radius along the traced segments.
+    const segments = strike.slash?.segmentsUnits ?? [];
+    if (segments.length === 0) {
+      // The sector a jumping strike slams: reach, half width about the facing, band of heights. A basic strike's
+      // sector only broad-phases its slash, so it is not drawn as what it hits (#1603).
+      const apex = toReviewFrame(u, strike.apexFeetUnits, feet, facing);
+      const sector = new THREE.CylinderGeometry(strike.reachUnits / u, strike.reachUnits / u, (strike.bandUnits[1] - strike.bandUnits[0]) / u, 24, 1, false,
+        strike.facingRadians - facing - strike.halfWidthRadians, strike.halfWidthRadians * 2);
+      const wedge = outlined(sector, COLOUR.combat, 0.06);
+      wedge.position.set(apex[0], apex[1] + (strike.bandUnits[0] + strike.bandUnits[1]) / 2 / u, apex[2]);
+      group.add(wedge);
+      return group;
+    }
+    // The slash the hit test sweeps: capsules of its radius along the traced segments. While it winds up, the frames the
+    // blade has passed are solid and the rest of the cut thin lines, so it follows the drawn weapon (#1603); at the contact the
+    // whole cut it tests is magenta, the follow-through past the contact frame fainter.
     const contact = strike.ticksToContact === 0;
-    for (const [a, b] of strike.slash?.segmentsUnits ?? []) {
-      const p = new THREE.Vector3(...toReviewFrame(u, a, feet, facing));
-      const q = new THREE.Vector3(...toReviewFrame(u, b, feet, facing));
-      const radius = strike.slash!.radiusUnits / u;
-      const length = p.distanceTo(q);
-      const piece = capsule(radius, length / 2, contact ? new THREE.Color(0xff4fd8) : COLOUR.combat);
+    const slash = strike.slash!;
+    const swept = slash.sweptSegments ?? segments.length;
+    const contactSegment = slash.contactSegment ?? segments.length - 1;
+    const magenta = new THREE.Color(0xff4fd8);
+    const frames = segments.map(([a, b]) => ({
+      grip: new THREE.Vector3(...toReviewFrame(u, a, feet, facing)),
+      tip: new THREE.Vector3(...toReviewFrame(u, b, feet, facing)),
+    }));
+    frames.forEach(({ grip: p, tip: q }, index) => {
+      if (!contact && index >= swept) { return; }
+      const geometry = new THREE.CapsuleGeometry(slash.radiusUnits / u, p.distanceTo(q), 6, 16);
+      const piece = contact ? outlined(geometry, magenta, index > contactSegment ? 0.05 : 0.14) : outlined(geometry, COLOUR.combat);
+      piece.name = contact ? "slash-contact" : "slash-swept";
       piece.position.copy(p).add(q).multiplyScalar(0.5);
       piece.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize());
       group.add(piece);
+    });
+    if (!contact && swept < frames.length) {
+      const ahead = ribbon(frames.slice(Math.max(swept - 1, 0)), COLOUR.combat);
+      ahead.name = "slash-ahead";
+      group.add(ahead);
     }
     return group;
   }

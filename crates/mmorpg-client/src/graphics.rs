@@ -1830,8 +1830,9 @@ mod tests {
     /// real zone and shared presenter at the game's speed (one frame per 60 Hz tick) from three
     /// cameras side by side (side, front three-quarter, the game's over-the-shoulder view), at a
     /// second player standing in reach (free-for-all combat) so its hit reaction, the hitstop
-    /// and the hit effects show. Over each view: the winding strike's zone slash (yellow, its
-    /// contact segment red) and, top left, the tick since the clip began, a red plate on each
+    /// and the hit effects show. Over each view: the winding strike's zone slash (yellow where
+    /// its blade has passed and dim ahead of it, #1603; its contact segment red; orange whole at
+    /// the contact) and, top left, the tick since the clip began, a red plate on each
     /// contact tick and a green one on each tick the zone dealt damage. Each clip is an H.264
     /// MP4 `<case>.mp4` in `MMORPG_COMBAT_VIDEOS`, with its first contact frame `<case>.png`;
     /// `MMORPG_COMBAT_ONLY` keeps the cases whose name contains it. Needs `ffmpeg`.
@@ -2114,8 +2115,9 @@ mod tests {
                 std::fs::create_dir_all(&frames_dir).unwrap();
                 let composite_size = [view_size[0] * 3, view_size[1]];
                 let mut still = None;
-                let mut slash: Option<mmorpg_core::trace::PlacedTrace> = None;
-                let mut resolved: Option<mmorpg_core::trace::PlacedTrace> = None;
+                // A slash and the frames of it the blade has passed (#1603); the contact tests all.
+                let mut slash: Option<(mmorpg_core::trace::PlacedTrace, usize)> = None;
+                let mut resolved: Option<(mmorpg_core::trace::PlacedTrace, usize)> = None;
                 let mut contact_left = 0u32;
                 let mut hit_left = 0u32;
                 let mut pressed = 0usize;
@@ -2174,7 +2176,7 @@ mod tests {
                         .iter()
                         .find(|strike| strike.player == 1)
                     {
-                        slash = Some(area.slash.clone());
+                        slash = Some((area.slash.clone(), area.slash.segments.len()));
                     }
                     let (contact, hit) = step(&mut zone, &mut presentation, &mut tick, &commands);
                     if contact {
@@ -2189,7 +2191,7 @@ mod tests {
                         .strikes
                         .iter()
                         .find(|strike| strike.player == 1)
-                        .map(|area| area.slash.clone());
+                        .map(|area| (area.slash.clone(), area.swept));
                     let mut composite =
                         vec![0u8; (composite_size[0] * composite_size[1] * 4) as usize];
                     let shown = if contact_left > 0 {
@@ -2204,7 +2206,7 @@ mod tests {
                             pixels: &mut pixels,
                             size: view_size,
                         };
-                        if let Some(trace) = &shown {
+                        if let Some((trace, swept)) = &shown {
                             let metres = |p: [i32; 3]| {
                                 [
                                     p[0] as f32 / 100.,
@@ -2213,7 +2215,7 @@ mod tests {
                                 ]
                             };
                             for (n, [grip, far]) in trace.segments.iter().enumerate() {
-                                let red = n == 8;
+                                let red = n == mmorpg_core::trace::CONTACT_FRAME;
                                 let (Some(a), Some(b)) = (
                                     project_to_viewport(camera, view_size, metres(*grip)),
                                     project_to_viewport(camera, view_size, metres(*far)),
@@ -2221,10 +2223,12 @@ mod tests {
                                     continue;
                                 };
                                 let resolved = contact_left > 0;
-                                let colour = match (red, resolved) {
-                                    (true, _) => [255, 40, 40],
-                                    (false, true) => [255, 140, 0],
-                                    (false, false) => [255, 220, 0],
+                                let colour = match (red, resolved, n < *swept) {
+                                    (true, _, _) => [255, 40, 40],
+                                    (false, true, _) => [255, 140, 0],
+                                    (false, false, true) => [255, 220, 0],
+                                    // Still ahead of the blade (#1603).
+                                    (false, false, false) => [110, 95, 34],
                                 };
                                 canvas.line(a, b, colour, i32::from(red));
                             }
