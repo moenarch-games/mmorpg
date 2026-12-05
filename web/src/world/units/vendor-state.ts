@@ -12,6 +12,17 @@ export function vendorSales(npc: number, slots: readonly (InventorySlot | null)[
   return slots ? wasm.vendorSales(npc, slots.map((stack) => stack && { itemId: stack.itemId, quantity: stack.quantity })) : [];
 }
 
+/** A limited offer's line (`null` when unlimited) and whether one more may be bought (#1589). */
+export type OfferLimitRow = { text: string | null; available: boolean };
+
+/**
+ * Each offer of vendor `npc` as `mmorpg-client-model`'s `items::offer_limit_text` words its limit at `tick` from the
+ * viewer's limit views (#1589), in offer order. The views travel on the records sheet; refill is read off the tick.
+ */
+export function offerLimits(npc: number, tick: bigint, views: ProjectionView["viewer"]["vendorLimits"]): OfferLimitRow[] {
+  return wasm.vendorOfferLimits(npc, tick, views ?? []);
+}
+
 /** The nearest projected vendor NPC and whether it looks within the zone's vendor reach (a hint; the zone decides). */
 export type NearbyVendor = { npc: number; name: string; inReach: boolean; offers: readonly VendorOffer[] };
 

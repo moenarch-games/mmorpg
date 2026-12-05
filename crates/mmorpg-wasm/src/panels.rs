@@ -406,6 +406,44 @@ pub fn vendor_sales(
     to_js(&sales)
 }
 
+/// A vendor offer's limit (#1589) as the panel shows it: its line, `null` for an unlimited
+/// offer, and whether the viewer may buy one more.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[tsify(missing_as_null)]
+pub struct OfferLimitRow {
+    pub text: Option<String>,
+    pub available: bool,
+}
+
+/// Each offer of vendor `npc`, in offer order, as `mmorpg_client_model::items` words its limit
+/// at `tick` from the viewer's `views` (#1589); empty when `npc` trades nothing.
+#[wasm_bindgen(js_name = vendorOfferLimits, unchecked_return_type = "OfferLimitRow[]")]
+pub fn vendor_offer_limits(
+    npc: u32,
+    tick: u64,
+    #[wasm_bindgen(unchecked_param_type = "VendorLimitState[]")] views: JsValue,
+) -> Result<JsValue, JsError> {
+    let views: Vec<crate::wire::VendorLimitState> = serde_wasm_bindgen::from_value(views)?;
+    let views: Vec<core::VendorLimitView> = views.into_iter().map(Into::into).collect();
+    let content = hosted_content();
+    let npc = core::NpcId::new(npc);
+    let rows: Vec<OfferLimitRow> = content
+        .vendor_stock(npc)
+        .map(|stock| {
+            stock
+                .offers()
+                .iter()
+                .zip(0..)
+                .map(|(offer, index)| OfferLimitRow {
+                    text: items::offer_limit_text(offer, &views, npc, index, tick),
+                    available: items::offer_available(offer, &views, npc, index, tick),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    to_js(&rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

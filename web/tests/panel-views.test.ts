@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { panelViews } from "../src/world/units/panel-views";
 import { nextTabTarget } from "../src/world/units/targeting";
-import { vendorSales } from "../src/world/units/vendor-state";
+import { offerLimits, vendorSales } from "../src/world/units/vendor-state";
 import { panelViewReadsPerProjection } from "./support/work/panel-views";
 import { HEALTHY_VIEWER, playerEntity, testSnapshot } from "./support/snapshots";
 
@@ -16,6 +16,20 @@ for (const frames of [1, 4, 16]) {
 test("a sale is the whole stack at the vendor's own price, worded by the shared item rules (#1280, #1558)", () => {
   const [sale] = vendorSales(3, [null, { itemId: 1, quantity: 3 }]);
   expect(sale).toEqual({ slot: 1, quantity: 3, value: 3, text: "Torn Fur × 3 · 3 copper", label: "Sell Torn Fur × 3 for 3 copper" });
+});
+
+test("limited offers name what is left and when they refill, worded by the shared item rules (#1589)", () => {
+  // Trader Maren (NPC 42) sells her level 6 pieces one per character an hour; her first six offers are unlimited.
+  const hour = 216_000n;
+  const full = offerLimits(42, 0n, []);
+  expect(full.slice(0, 6).every((row) => row.text === null && row.available)).toBe(true);
+  expect(full[6]).toEqual({ text: "Limit 1 per hour", available: true });
+  const tick = hour - 12n * 3600n;
+  const bought = offerLimits(42, tick, [{ npc: 42, offer: 6, sold: 1, refillsAt: hour }]);
+  expect(bought[6]).toEqual({ text: "Limit reached · more in 12 min", available: false });
+  expect(bought[7]).toEqual({ text: "Limit 1 per hour", available: true });
+  // The smith racks two of each great weapon every half hour for everyone.
+  expect(offerLimits(43, tick, [{ npc: 43, offer: 1, sold: 2, refillsAt: hour }])[1]).toEqual({ text: "Sold out · restocks in 12 min", available: false });
 });
 
 test("depths loot rows count down rounding up and name the viewer's answer (#1280)", () => {

@@ -2,7 +2,7 @@ import type { WorldCommand } from "../../command-wire";
 import type { ProjectionView } from "../../replication";
 import type { ContentCatalog } from "../catalog";
 import type { BagState } from "./bag-state";
-import { nearestVendor, vendorSales, VendorState, type NearbyVendor } from "./vendor-state";
+import { nearestVendor, offerLimits, vendorSales, VendorState, type NearbyVendor, type OfferLimitRow } from "./vendor-state";
 import type { VendorSale } from "./panel-views";
 
 export type VendorElements = {
@@ -76,6 +76,9 @@ export class VendorPanel {
   #catalog: ContentCatalog | null = null;
   #vendor: NearbyVendor | null = null;
   #saleCache: { npc: number; slots: BagState["slots"]; sales: readonly VendorSale[] } | null = null;
+  /** The open vendor's offer limits (#1589), read again only when its views or the minute change. */
+  #limitCache: { key: string; rows: readonly OfferLimitRow[] } | null = null;
+  #limits: readonly OfferLimitRow[] = [];
 
   constructor(elements: VendorElements, bag: BagState, send: (command: WorldCommand, onSent: (sequence: number | null) => void) => void, onOpen: () => void) {
     this.#elements = elements;
@@ -145,6 +148,7 @@ export class VendorPanel {
   update(snapshot: ProjectionView): void {
     this.#state.update(snapshot, this.#bag);
     this.#vendor = this.#catalog ? nearestVendor(snapshot, this.#catalog) : null;
+    this.#limits = this.#limitsOf(snapshot);
     this.#render();
   }
 
@@ -171,6 +175,8 @@ export class VendorPanel {
     setText(this.#elements.feedback, this.#state.feedback);
     const canTrade = this.#state.canTrade(vendor, this.#bag);
     this.#offers.render((vendor?.offers ?? []).map((offer, index) => {
+      // A limited offer (#1589) names what is left and when it refills, and waits once spent.
+      const limit = this.#limits[index];
       const item = catalog?.items.get(offer.item);
       if (!item) {
         throw new Error("Vendor offer item is missing from the content catalog.");
@@ -178,14 +184,32 @@ export class VendorPanel {
       // The row (with a smith's recipe's materials, #917) is `mmorpg-client-model`'s `items::offer_text` (#1280).
       return {
         key: index,
-        text: offer.text,
+        text: limit?.text ? `${offer.text} — ${limit.text}` : offer.text,
         action: "Buy",
         label: `Buy ${item.name} for ${offer.price} copper`,
-        enabled: canTrade && offer.price <= this.#state.copper,
+        enabled: canTrade && offer.price <= this.#state.copper && (limit?.available ?? true),
       };
     }));
     const sales = vendor ? this.#salesOf(vendor.npc, this.#bag) : [];
     this.#sales.render(sales.map((sale) => ({ key: sale.slot, text: sale.text, action: "Sell", label: sale.label, enabled: canTrade && sale.value !== null })));
+  }
+
+  /**
+   * The open vendor's offer limits (#1589): one WASM read when the vendor, its limit views or the minute of the zone
+   * clock change, none while the window is closed or the vendor sells without limit.
+   */
+  #limitsOf(snapshot: ProjectionView): readonly OfferLimitRow[] {
+    const vendor = this.#vendor;
+    if (!vendor || !this.open) {
+      return [];
+    }
+    const views = snapshot.viewer.vendorLimits ?? [];
+    const minute = snapshot.tick / 3600n;
+    const key = `${vendor.npc}|${minute}|${views.map((view) => `${view.npc},${view.offer},${view.sold},${view.refillsAt}`).join(";")}`;
+    if (this.#limitCache?.key !== key) {
+      this.#limitCache = { key, rows: offerLimits(vendor.npc, snapshot.tick, views) };
+    }
+    return this.#limitCache.rows;
   }
 
   /** The bag's sales to `npc` at its own prices (`mmorpg-client-model`'s `items::sale`, #1280, #1558), read once per bag sheet and vendor. */
