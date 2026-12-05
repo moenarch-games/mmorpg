@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(range_label(ability(FIREBOLT).range), "30 m range");
         assert_eq!(range_label(ability(STRIKE).range), "Melee range");
         assert_eq!(range_label(ability(FROST_NOVA).range), "Self");
-        for ability in ABILITY_CATALOG {
+        for ability in ABILITY_CATALOG.iter() {
             let label = range_label(ability.range);
             match ability.range.reach() {
                 Some(_) if ability.range == AbilityRange::Melee => assert_eq!(label, "Melee range"),

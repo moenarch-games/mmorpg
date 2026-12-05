@@ -32,8 +32,9 @@ pub const FENFORD_TRADER: NpcId = NpcId::new(42);
 /// Smith Wulfric Hale at the Outpost smithy, who makes the boar-spear (#917).
 pub const SMITH: NpcId = NpcId::new(43);
 
-use super::files::{Entries, content_files};
+use super::files::content_files;
 use super::items::item_named;
+use crate::content::entries::Entries;
 
 const VENDORS: [(&str, &str); 3] =
     content_files!("vendors": "bram-tolliver", "trader-maren", "wulfric-hale");

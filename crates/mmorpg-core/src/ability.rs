@@ -1,5 +1,6 @@
 //! The immutable ability catalog: every class and creature ability with a
-//! global `u8` ID. Zone content binds the catalog to its identity (see
+//! stable ID, authored as data (`content/abilities/<class>.json` and Greyhaven's creature
+//! specials, parsed once by `catalog`). Zone content binds the catalog to its identity (see
 //! [`crate::ZoneContent::with_creature_abilities`]), so a recovered zone
 //! always runs the abilities it was checkpointed with. Rules that use the
 //! catalog live in `casting`; aura bookkeeping in `aura`.
@@ -540,7 +541,7 @@ pub enum Shot {
 
 mod catalog;
 mod identity;
-pub use catalog::{ABILITY_CATALOG, ids};
+pub use catalog::{ABILITY_CATALOG, AbilityCatalog, ids};
 pub(crate) use identity::catalog_bytes;
 
 /// The catalog row of `id`, if any.
@@ -551,7 +552,7 @@ pub fn ability_by_id(id: AbilityId) -> Option<&'static Ability> {
 
 /// How long the Smoke Bomb's cloud stands (#949), in ticks.
 #[must_use]
-pub const fn smoke_bomb_ticks() -> u16 {
+pub fn smoke_bomb_ticks() -> u16 {
     match ABILITY_CATALOG[ids::SMOKE_BOMB.get() as usize - 1].effect {
         AbilityEffect::Smoke { duration, .. } => duration,
         _ => 0,

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "note": "The Druid (#304) on mana like the Arcanist: a nature missile, a single-target root, a heal over time on a selected friendly player or the caster, and a bark shield, then the pet companion (#296) and wolf form (#957).",
+  "abilities": {
+    "wrath": {
+      "id": 38,
+      "name": "Wrath",
+      "learn_level": 1,
+      "cost": 25,
+      "cast_ms": 2000,
+      "range": { "hostile": 3000 },
+      "projectile": "nature",
+      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 }
+    },
+    "entangling-roots": {
+      "id": 39,
+      "name": "Entangling Roots",
+      "learn_level": 2,
+      "cost": 30,
+      "cooldown_ms": 20000,
+      "range": { "hostile": 3000 },
+      "effect": { "kind": "root", "root_ms": 6000, "unbreakable_ms": 1000 }
+    },
+    "rejuvenation": {
+      "id": 40,
+      "name": "Rejuvenation",
+      "learn_level": 4,
+      "cost": 35,
+      "range": { "friendly": 3000 },
+      "effect": { "kind": "heal-over-time", "percent": 25, "duration_ms": 15000, "period_ms": 3000 }
+    },
+    "barkskin": {
+      "id": 41,
+      "name": "Barkskin",
+      "learn_level": 6,
+      "cost": 40,
+      "cooldown_ms": 30000,
+      "range": "self",
+      "effect": { "kind": "absorb", "base": 20, "per_level": 8, "duration_ms": 20000 }
+    },
+    "call-companion": {
+      "id": 46,
+      "name": "Call Companion",
+      "note": "The Druid's pet companion (#296): one wolf that follows, fights and obeys the same group orders as minions (Atlas 5.2.84). It is not timed; it stays until killed.",
+      "learn_level": 3,
+      "cost": 30,
+      "cast_ms": 2000,
+      "cooldown_ms": 10000,
+      "range": "self",
+      "effect": { "kind": "companion", "health": 80, "health_per_level": 20, "damage": [5, 8], "damage_per_level": 2, "swing_ms": 1800 }
+    },
+    "wolf-form": {
+      "id": 58,
+      "name": "Wolf Form",
+      "note": "The Druid's wolf form (#957, Atlas 5.2.i957): shift to close a gap 40% faster and land one savage bite, then shift back for Wrath and Roots; no other spell works in the shape. Tuning is provisional.",
+      "learn_level": 4,
+      "cost": 0,
+      "cooldown_ms": 1500,
+      "range": "self",
+      "effect": { "kind": "shapeshift", "speed": 40, "duration_ms": 600000 }
+    },
+    "savage-bite": {
+      "id": 59,
+      "name": "Savage Bite",
+      "note": "The bite only Wolf Form allows (#957).",
+      "learn_level": 4,
+      "cost": 20,
+      "cooldown_ms": 6000,
+      "range": "melee",
+      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 12 }
+    }
+  }
+}

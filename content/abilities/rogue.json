@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "note": "The Rogue (#302): a dagger strike, a poisoned blade, a stunning gouge and a burst of speed, on focus like the Ranger, then thrown weapons (#290) and the smoke bomb (#949).",
+  "abilities": {
+    "sinister-strike": {
+      "id": 30,
+      "name": "Sinister Strike",
+      "learn_level": 1,
+      "cost": 25,
+      "range": "melee",
+      "effect": { "kind": "weapon-strike", "multiplier": [3, 2], "bonus": 6 }
+    },
+    "poisoned-blade": {
+      "id": 31,
+      "name": "Poisoned Blade",
+      "learn_level": 2,
+      "cost": 20,
+      "range": "melee",
+      "effect": { "kind": "damage-over-time", "base": 30, "per_level": 4, "duration_ms": 15000, "period_ms": 3000 }
+    },
+    "gouge": {
+      "id": 32,
+      "name": "Gouge",
+      "learn_level": 4,
+      "cost": 15,
+      "cooldown_ms": 12000,
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 0 }
+    },
+    "adrenaline-rush": {
+      "id": 33,
+      "name": "Adrenaline Rush",
+      "learn_level": 6,
+      "cost": 20,
+      "cooldown_ms": 30000,
+      "range": "self",
+      "effect": { "kind": "haste", "percent": 40, "duration_ms": 10000 }
+    },
+    "throwing-knife": {
+      "id": 42,
+      "name": "Throwing Knife",
+      "note": "The Rogue's thrown weapons (#290): a knife thrown at the unit it aims at (#884), and two aimed specials lobbed along the facing: a venom flask that shatters on impact and a bomb that bounces, rolls and bursts on its fuse.",
+      "learn_level": 3,
+      "cost": 20,
+      "cooldown_ms": 3000,
+      "range": { "hostile": 2500 },
+      "projectile": "knife",
+      "effect": { "kind": "weapon-strike", "multiplier": [1, 1], "bonus": 6 }
+    },
+    "venom-flask": {
+      "id": 43,
+      "name": "Venom Flask",
+      "learn_level": 5,
+      "cost": 30,
+      "cooldown_ms": 12000,
+      "range": { "hostile": 3000 },
+      "projectile": "flask",
+      "effect": { "kind": "splash", "base": 24, "per_level": 4, "radius": 300, "duration_ms": 9000, "period_ms": 3000 }
+    },
+    "blasting-bomb": {
+      "id": 44,
+      "name": "Blasting Bomb",
+      "learn_level": 6,
+      "cost": 35,
+      "cooldown_ms": 15000,
+      "range": { "hostile": 3000 },
+      "projectile": "bomb",
+      "effect": { "kind": "blast", "damage": [14, 20], "per_level": 2, "radius": 400, "knockback": 350 }
+    },
+    "smoke-bomb": {
+      "id": 61,
+      "name": "Smoke Bomb",
+      "note": "The Rogue's Smoke Bomb (#949, Atlas 5.2.i949-5): lobbed like the venom flask, it shatters into a 3 m cloud that stands 4 s; creatures inside it lose the Rogue (`smoke.rs`).",
+      "learn_level": 7,
+      "cost": 20,
+      "cooldown_ms": 20000,
+      "range": { "hostile": 3000 },
+      "projectile": "smoke",
+      "effect": { "kind": "smoke", "radius": 300, "duration_ms": 4000 }
+    }
+  }
+}

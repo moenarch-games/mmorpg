@@ -191,6 +191,9 @@
         "id": "progression-abilities",
         "paths": [
           "crates/mmorpg-core/src/ability.rs",
+          "crates/mmorpg-core/src/ability/**",
+          "content/abilities/**",
+          "content/greyhaven/abilities/**",
           "crates/mmorpg-core/src/casting.rs",
           "crates/mmorpg-core/src/aura.rs",
           "crates/mmorpg-core/src/progression.rs",

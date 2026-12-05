@@ -4,7 +4,7 @@ use super::*;
 /// A canonical byte encoding of the whole catalog for content identity.
 pub(crate) fn catalog_bytes() -> Vec<u8> {
     let mut bytes = Vec::new();
-    for ability in &ABILITY_CATALOG {
+    for ability in ABILITY_CATALOG.iter() {
         bytes.extend_from_slice(&ability.id.get().to_be_bytes());
         bytes.extend_from_slice(&u32::try_from(ability.name.len()).unwrap_or(0).to_be_bytes());
         bytes.extend_from_slice(ability.name.as_bytes());

@@ -15,8 +15,9 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use strum::VariantArray;
 
-use super::files::{Entries, content_files};
+use super::files::content_files;
 use super::quests;
+use crate::content::entries::Entries;
 use crate::inventory::STARTER_GRANT;
 use crate::{
     BOAR_HIDE, BOAR_TUSK, EquipmentSlot, GreatWeapon, HOLLOWPINE_BOAR_SPEAR, IRON_ORE,
