@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "note": "Greyhaven's creature specials. Which creature uses which is the zone's content (`greyhaven_vale/units.rs`, `redbrand_depths.rs`); one special may serve several families, like Stomp for the hill ogre and Ironback.",
+  "abilities": {
+    "muck-bolt": {
+      "id": 13,
+      "name": "Muck Bolt",
+      "cast_ms": 1500,
+      "cooldown_ms": 8000,
+      "range": { "hostile": 2000 },
+      "effect": { "kind": "bolt", "damage": [5, 8], "per_level": 0 }
+    },
+    "crude-bandage": {
+      "id": 14,
+      "name": "Crude Bandage",
+      "cast_ms": 3000,
+      "cooldown_ms": 20000,
+      "range": "self",
+      "effect": { "kind": "bandage", "percent": 20, "below_percent": 50 }
+    },
+    "crossbow-bolt": {
+      "id": 15,
+      "name": "Crossbow Bolt",
+      "cast_ms": 1000,
+      "cooldown_ms": 8000,
+      "range": { "hostile": 2000 },
+      "projectile": "bolt",
+      "effect": { "kind": "bolt", "damage": [5, 8], "per_level": 0 }
+    },
+    "stomp": {
+      "id": 18,
+      "name": "Stomp",
+      "note": "A one-second wind-up gives players time to step out (#297).",
+      "cast_ms": 1000,
+      "cooldown_ms": 12000,
+      "range": "self",
+      "effect": { "kind": "stomp", "damage": [8, 12], "per_level": 2, "radius": 350, "knockback": 300 }
+    },
+    "redbrand-whirl": {
+      "id": 24,
+      "name": "Redbrand Whirl",
+      "note": "Garrick Redbrand's one telegraphed special (#276, Atlas 5.2.14): a 1.5 s wind-up, then a spinning sweep around him; stepping out of its ring avoids it.",
+      "cast_ms": 1500,
+      "cooldown_ms": 15000,
+      "range": "self",
+      "effect": { "kind": "stomp", "damage": [16, 22], "per_level": 0, "radius": 400, "knockback": 200 }
+    },
+    "overhead-smash": {
+      "id": 25,
+      "name": "Overhead Smash",
+      "note": "The Redbrand Brute's overhead smash (#160): a 2 s wind-up with its facing locked, then a heavy blow in a 3.5 m arc ahead of it that knocks its victims back 2 m. Stepping aside, behind it or out of reach avoids it.",
+      "cast_ms": 2000,
+      "cooldown_ms": 15000,
+      "range": "melee",
+      "effect": { "kind": "smash", "damage": [16, 22], "per_level": 0, "range": 350, "half_angle": 50, "knockback": 200 }
+    },
+    "reavers-sweep": {
+      "id": 47,
+      "name": "Reaver's Sweep",
+      "note": "Captain Ulric Thorn's telegraphed sweep (#404 part 3): a 2 s wind-up, then a heavy blow around him; stepping out of its 4.5 m ring avoids it.",
+      "cast_ms": 2000,
+      "cooldown_ms": 10000,
+      "range": "self",
+      "effect": { "kind": "stomp", "damage": [16, 22], "per_level": 0, "radius": 450, "knockback": 200 }
+    },
+    "last-command": {
+      "id": 48,
+      "name": "Last Command",
+      "note": "His last-phase order to a larger party's face (#404 part 3): a slower, wider ring that catches anyone inside 7 m.",
+      "cast_ms": 2500,
+      "cooldown_ms": 12000,
+      "range": "self",
+      "effect": { "kind": "stomp", "damage": [12, 18], "per_level": 0, "radius": 700, "knockback": 100 }
+    },
+    "signal-horn": {
+      "id": 57,
+      "name": "Signal Horn",
+      "note": "A Redbrand signaler's horn call (#952): a 2.5 s call for help the signaler stands still for. A Shield Bash, a Gouge or any other stun breaks it, and the call waits its whole 30 s cooldown; completed, one authored partner joins the fight.",
+      "cast_ms": 2500,
+      "cooldown_ms": 30000,
+      "range": "self",
+      "effect": { "kind": "signal-call" }
+    },
+    "bog-spit": {
+      "id": 60,
+      "name": "Bog Spit",
+      "note": "The bog toad's spit (#1000, Atlas 5.2.i1000): its cast is `greyhaven.wild.bog-toad`'s `Attack_A` up to the clip's spit (0.542 s), and a green glob carries the bolt, so it flies where everyone sees it and a wall or a raised shield stops it.",
+      "cast_ms": 542,
+      "cooldown_ms": 5000,
+      "range": { "hostile": 1200 },
+      "projectile": "nature",
+      "effect": { "kind": "bolt", "damage": [4, 7], "per_level": 0 }
+    }
+  }
+}

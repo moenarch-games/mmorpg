@@ -1,51 +1,60 @@
-//! The ability catalogue (#1231): every class and creature ability as data, ordered by ID, and
-//! the stable IDs code names. The types it is made of are [`super`]'s; its byte encoding for
-//! content identity is `identity.rs`'s.
+//! The ability catalogue (#1231, #1596): every class and creature ability, authored as data and
+//! parsed once.
+//!
+//! - `content/abilities/<class>.json`: one playable class's kit, keyed by each ability's stable
+//!   string ID. The kits belong to the zone simulation rather than to one world: Greyhaven and
+//!   Battle Royale's arenas both play them (Atlas 5.5.16, 5.5.17).
+//! - `content/greyhaven/abilities/creatures.json`: the specials Greyhaven's creatures use.
+//!
+//! An ability's numbers and lists are data: its numeric ID (the wire, records and the content
+//! revision name it by that), name, learn level, cost, cast or channel time, cooldown, range,
+//! projectile and its effect's numbers. What an effect kind does stays code ([`AbilityEffect`]).
+//! The files are compiled in (no file I/O at run time, so WASM and replays see the same content);
+//! a test checks the class list matches the directory. Loading checks the IDs run 1..=N, the
+//! string IDs are unique, and every [`ids`] handle code names is the ability its string ID says.
+//! The types it is made of are [`super`]'s; its byte encoding for content identity is
+//! `identity.rs`'s.
+
+use std::ops::Deref;
+use std::sync::LazyLock;
+
+use serde::Deserialize;
+use strum::VariantArray;
+
 use super::*;
+use crate::content::entries::Entries;
 
-const fn ability(
-    id: u32,
-    name: &'static str,
-    user: AbilityUser,
-    level: u8,
-    cost: u16,
-    cast: CastTime,
-    cooldown: u16,
-    range: AbilityRange,
-    effect: AbilityEffect,
-) -> Ability {
-    Ability {
-        id: AbilityId(id),
-        name,
-        user,
-        level,
-        cost,
-        cast,
-        cooldown,
-        range,
-        effect,
-        projectile: None,
-    }
+/// `[(class name, contents)]` of `content/abilities/<class>.json`, compiled in.
+macro_rules! class_files {
+    ($($stem:literal),+ $(,)?) => {
+        [$((
+            $stem,
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../content/abilities/",
+                $stem,
+                ".json"
+            )),
+        )),+]
+    };
 }
 
-/// `ability` carried by a `kind` projectile.
-const fn shot(ability: Ability, kind: crate::ProjectileKind) -> Ability {
-    Ability {
-        projectile: Some(kind),
-        ..ability
-    }
-}
+/// One file per playable class; the stem is [`PlayerClass::name`].
+const CLASSES: [(&str, &str); 7] = class_files!(
+    "warden",
+    "ranger",
+    "arcanist",
+    "necromancer",
+    "rogue",
+    "cleric",
+    "druid",
+);
 
-const WARDEN: AbilityUser = AbilityUser::Class(PlayerClass::Warden);
-const RANGER: AbilityUser = AbilityUser::Class(PlayerClass::Ranger);
-const ARCANIST: AbilityUser = AbilityUser::Class(PlayerClass::Arcanist);
-const NECROMANCER: AbilityUser = AbilityUser::Class(PlayerClass::Necromancer);
-const ROGUE: AbilityUser = AbilityUser::Class(PlayerClass::Rogue);
-const CLERIC: AbilityUser = AbilityUser::Class(PlayerClass::Cleric);
-const DRUID: AbilityUser = AbilityUser::Class(PlayerClass::Druid);
-/// Heals and shields reach a friendly player as far as ranged spells reach a hostile one.
-const FRIENDLY: AbilityRange = AbilityRange::Friendly(3_000);
-const RANGED: AbilityRange = AbilityRange::Units(3_000);
+/// Greyhaven's creature specials.
+const CREATURES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../content/greyhaven/abilities/creatures.json"
+));
 
 pub mod ids {
     use super::AbilityId;
@@ -124,1020 +133,851 @@ pub mod ids {
     pub const SMOKE_BOMB: AbilityId = AbilityId::new(61);
 }
 
-/// Every ability, ordered by ID; row `i` has ID `i + 1`.
-pub const ABILITY_CATALOG: [Ability; 61] = [
-    ability(
-        1,
-        "Heroic Strike",
-        WARDEN,
-        1,
-        15,
-        CastTime::Instant,
-        0,
-        AbilityRange::Melee,
-        AbilityEffect::WeaponStrike {
-            numerator: 3,
-            denominator: 2,
-            bonus: 6,
-        },
-    ),
-    ability(
-        2,
-        "Shield Bash",
-        WARDEN,
-        2,
-        10,
-        CastTime::Instant,
-        ticks_from_ms(12_000),
-        AbilityRange::Melee,
-        AbilityEffect::Bash {
-            stun_ticks: ticks_from_ms(2_000),
-            lockout_ticks: ticks_from_ms(4_000),
-            knockback: 300,
-        },
-    ),
-    ability(
-        3,
-        "Rallying Cry",
-        WARDEN,
-        4,
-        20,
-        CastTime::Instant,
-        ticks_from_ms(30_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::HealOverTime {
-            percent: 30,
-            duration: ticks_from_ms(10_000),
-            period: ticks_from_ms(1_000),
-        },
-    ),
-    ability(
-        4,
-        "Cleave",
-        WARDEN,
-        6,
-        20,
-        CastTime::Instant,
-        ticks_from_ms(6_000),
-        AbilityRange::Melee,
-        AbilityEffect::Cleave {
-            extra: 2,
-            radius: 300,
-        },
-    ),
-    shot(
-        ability(
-            5,
-            "Aimed Shot",
-            RANGER,
-            1,
-            30,
-            CastTime::Instant,
-            ticks_from_ms(6_000),
-            RANGED,
-            AbilityEffect::WeaponStrike {
-                numerator: 2,
-                denominator: 1,
-                bonus: 8,
-            },
-        ),
-        crate::ProjectileKind::Arrow,
-    ),
-    shot(
-        ability(
-            6,
-            "Serpent Sting",
-            RANGER,
-            2,
-            20,
-            CastTime::Instant,
-            0,
-            RANGED,
-            AbilityEffect::DamageOverTime {
-                base: 30,
-                per_level: 4,
-                duration: ticks_from_ms(15_000),
-                period: ticks_from_ms(3_000),
-            },
-        ),
-        crate::ProjectileKind::Arrow,
-    ),
-    shot(
-        ability(
-            7,
-            "Concussive Shot",
-            RANGER,
-            4,
-            15,
-            CastTime::Instant,
-            ticks_from_ms(12_000),
-            RANGED,
-            AbilityEffect::Snare {
-                percent: 50,
-                duration: ticks_from_ms(4_000),
-            },
-        ),
-        crate::ProjectileKind::Arrow,
-    ),
-    ability(
-        8,
-        "Rapid Fire",
-        RANGER,
-        6,
-        20,
-        CastTime::Instant,
-        ticks_from_ms(30_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Haste {
-            percent: 50,
-            duration: ticks_from_ms(10_000),
-        },
-    ),
-    // A magic missile (#289): it flies straight at the unit it aims at (#884), or along the facing.
-    shot(
-        ability(
-            9,
-            "Firebolt",
-            ARCANIST,
-            1,
-            25,
-            CastTime::Cast(ticks_from_ms(2_000)),
-            0,
-            RANGED,
-            AbilityEffect::Bolt {
-                damage: [10, 14],
-                per_level: 3,
-            },
-        ),
-        crate::ProjectileKind::Missile,
-    ),
-    ability(
-        10,
-        "Frost Nova",
-        ARCANIST,
-        2,
-        30,
-        CastTime::Instant,
-        ticks_from_ms(20_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Nova {
-            damage: [4, 6],
-            per_level: 1,
-            radius: 800,
-            root_ticks: ticks_from_ms(6_000),
-            unbreakable_ticks: ticks_from_ms(1_000),
-        },
-    ),
-    ability(
-        11,
-        "Arcane Barrier",
-        ARCANIST,
-        4,
-        40,
-        CastTime::Instant,
-        ticks_from_ms(30_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Absorb {
-            base: 20,
-            per_level: 8,
-            duration: ticks_from_ms(20_000),
-        },
-    ),
-    ability(
-        12,
-        "Blizzard",
-        ARCANIST,
-        6,
-        80,
-        CastTime::Channel(ticks_from_ms(6_000)),
-        0,
-        RANGED,
-        AbilityEffect::Blizzard {
-            damage: [4, 6],
-            per_level: 1,
-            radius: 600,
-            period: ticks_from_ms(1_000),
-        },
-    ),
-    ability(
-        13,
-        "Muck Bolt",
-        AbilityUser::Creature,
-        1,
-        0,
-        CastTime::Cast(ticks_from_ms(1_500)),
-        ticks_from_ms(8_000),
-        AbilityRange::Units(2_000),
-        AbilityEffect::Bolt {
-            damage: [5, 8],
-            per_level: 0,
-        },
-    ),
-    ability(
-        14,
-        "Crude Bandage",
-        AbilityUser::Creature,
-        1,
-        0,
-        CastTime::Cast(ticks_from_ms(3_000)),
-        ticks_from_ms(20_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Bandage {
-            percent: 20,
-            below_percent: 50,
-        },
-    ),
-    shot(
-        ability(
-            15,
-            "Crossbow Bolt",
-            AbilityUser::Creature,
-            1,
-            0,
-            CastTime::Cast(ticks_from_ms(1_000)),
-            ticks_from_ms(8_000),
-            AbilityRange::Units(2_000),
-            AbilityEffect::Bolt {
-                damage: [5, 8],
-                per_level: 0,
-            },
-        ),
-        crate::ProjectileKind::Bolt,
-    ),
-    ability(
-        16,
-        "Fire Blast",
-        ARCANIST,
-        3,
-        45,
-        CastTime::Cast(ticks_from_ms(1_500)),
-        ticks_from_ms(10_000),
-        RANGED,
-        AbilityEffect::Blast {
-            damage: [12, 16],
-            per_level: 3,
-            radius: 500,
-            knockback: 600,
-        },
-    ),
-    ability(
-        17,
-        "Charge",
-        WARDEN,
-        3,
-        0,
-        CastTime::Instant,
-        ticks_from_ms(15_000),
-        // A charge covers 1 s at 13.5 m/s plus melee reach.
-        AbilityRange::Units(1_500),
-        AbilityEffect::Charge { knockback: 300 },
-    ),
-    // A one-second wind-up gives players time to step out (#297).
-    ability(
-        18,
-        "Stomp",
-        AbilityUser::Creature,
-        1,
-        0,
-        CastTime::Cast(ticks_from_ms(1_000)),
-        ticks_from_ms(12_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Stomp {
-            damage: [8, 12],
-            per_level: 2,
-            radius: 350,
-            knockback: 300,
-        },
-    ),
-    // Aimed specials (#291): always loosed along the facing, they fly physically and can miss.
-    shot(
-        ability(
-            19,
-            "Piercing Shot",
-            RANGER,
-            3,
-            35,
-            CastTime::Instant,
-            ticks_from_ms(10_000),
-            RANGED,
-            AbilityEffect::WeaponStrike {
-                numerator: 2,
-                denominator: 1,
-                bonus: 10,
-            },
-        ),
-        crate::ProjectileKind::Arrow,
-    ),
-    shot(
-        ability(
-            20,
-            "Ricochet Shot",
-            RANGER,
-            5,
-            30,
-            CastTime::Instant,
-            ticks_from_ms(8_000),
-            RANGED,
-            AbilityEffect::WeaponStrike {
-                numerator: 3,
-                denominator: 2,
-                bonus: 8,
-            },
-        ),
-        crate::ProjectileKind::Arrow,
-    ),
-    // Cones, beams and chains (#292).
-    ability(
-        21,
-        "Frost Breath",
-        ARCANIST,
-        5,
-        35,
-        CastTime::Instant,
-        ticks_from_ms(10_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Cone {
-            damage: [6, 9],
-            per_level: 2,
-            range: 800,
-            half_angle: 30,
-            percent: 40,
-            duration: ticks_from_ms(3_000),
-        },
-    ),
-    ability(
-        22,
-        "Lightning Beam",
-        ARCANIST,
-        8,
-        50,
-        CastTime::Channel(ticks_from_ms(2_000)),
-        ticks_from_ms(20_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Beam {
-            damage: [4, 6],
-            per_level: 1,
-            length: 2_000,
-            period: ticks_from_ms(500),
-        },
-    ),
-    ability(
-        23,
-        "Chain Lightning",
-        ARCANIST,
-        7,
-        45,
-        CastTime::Cast(ticks_from_ms(1_500)),
-        ticks_from_ms(12_000),
-        RANGED,
-        AbilityEffect::Chain {
-            damage: [10, 14],
-            per_level: 3,
-            jumps: 2,
-            radius: 800,
-        },
-    ),
-    // Garrick Redbrand's one telegraphed special (#276, Atlas 5.2.14): a 1.5 s wind-up, then a
-    // spinning sweep around him; stepping out of its ring avoids it.
-    ability(
-        24,
-        "Redbrand Whirl",
-        AbilityUser::Creature,
-        1,
-        0,
-        CastTime::Cast(ticks_from_ms(1_500)),
-        ticks_from_ms(15_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Stomp {
-            damage: [16, 22],
-            per_level: 0,
-            radius: 400,
-            knockback: 200,
-        },
-    ),
-    // The Redbrand Brute's overhead smash (#160): a 2 s wind-up with its facing locked, then a
-    // heavy blow in a 3.5 m arc ahead of it that knocks its victims back 2 m. Stepping aside,
-    // behind it or out of reach avoids it.
-    ability(
-        25,
-        "Overhead Smash",
-        AbilityUser::Creature,
-        1,
-        0,
-        CastTime::Cast(ticks_from_ms(2_000)),
-        ticks_from_ms(15_000),
-        AbilityRange::Melee,
-        AbilityEffect::Smash {
-            damage: [16, 22],
-            per_level: 0,
-            range: 350,
-            half_angle: 50,
-            knockback: 200,
-        },
-    ),
-    // The Necromancer (#301): a shadow missile that tracks its target, a curse, a life drain
-    // and a bone ward, in line with the Arcanist's mana costs. Summons follow with #295.
-    shot(
-        ability(
-            26,
-            "Shadow Bolt",
-            NECROMANCER,
-            1,
-            25,
-            CastTime::Cast(ticks_from_ms(2_000)),
-            0,
-            RANGED,
-            AbilityEffect::Bolt {
-                damage: [10, 14],
-                per_level: 3,
-            },
-        ),
-        crate::ProjectileKind::Shadow,
-    ),
-    shot(
-        ability(
-            27,
-            "Corruption",
-            NECROMANCER,
-            2,
-            30,
-            CastTime::Instant,
-            0,
-            RANGED,
-            AbilityEffect::DamageOverTime {
-                base: 30,
-                per_level: 4,
-                duration: ticks_from_ms(15_000),
-                period: ticks_from_ms(3_000),
-            },
-        ),
-        crate::ProjectileKind::Shadow,
-    ),
-    ability(
-        28,
-        "Drain Life",
-        NECROMANCER,
-        4,
-        45,
-        CastTime::Channel(ticks_from_ms(3_000)),
-        ticks_from_ms(10_000),
-        RANGED,
-        AbilityEffect::Drain {
-            damage: [5, 7],
-            per_level: 1,
-            period: ticks_from_ms(1_000),
-        },
-    ),
-    ability(
-        29,
-        "Bone Shield",
-        NECROMANCER,
-        6,
-        40,
-        CastTime::Instant,
-        ticks_from_ms(30_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Absorb {
-            base: 20,
-            per_level: 8,
-            duration: ticks_from_ms(20_000),
-        },
-    ),
-    // The Rogue (#302): a dagger strike, a poisoned blade, a stunning gouge and a burst of
-    // speed, on focus like the Ranger. Thrown weapons (#290) close the catalog; traps and
-    // dashes follow in #300 and #294.
-    ability(
-        30,
-        "Sinister Strike",
-        ROGUE,
-        1,
-        25,
-        CastTime::Instant,
-        0,
-        AbilityRange::Melee,
-        AbilityEffect::WeaponStrike {
-            numerator: 3,
-            denominator: 2,
-            bonus: 6,
-        },
-    ),
-    ability(
-        31,
-        "Poisoned Blade",
-        ROGUE,
-        2,
-        20,
-        CastTime::Instant,
-        0,
-        AbilityRange::Melee,
-        AbilityEffect::DamageOverTime {
-            base: 30,
-            per_level: 4,
-            duration: ticks_from_ms(15_000),
-            period: ticks_from_ms(3_000),
-        },
-    ),
-    ability(
-        32,
-        "Gouge",
-        ROGUE,
-        4,
-        15,
-        CastTime::Instant,
-        ticks_from_ms(12_000),
-        AbilityRange::Melee,
-        AbilityEffect::Bash {
-            stun_ticks: ticks_from_ms(2_000),
-            lockout_ticks: ticks_from_ms(4_000),
-            knockback: 0,
-        },
-    ),
-    ability(
-        33,
-        "Adrenaline Rush",
-        ROGUE,
-        6,
-        20,
-        CastTime::Instant,
-        ticks_from_ms(30_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Haste {
-            percent: 40,
-            duration: ticks_from_ms(10_000),
-        },
-    ),
-    // The Cleric (#303) on faith: Smite costs nothing and builds faith, so a fresh Cleric can
-    // always act; Renew and Divine Shield land on a selected friendly player or the caster.
-    // Numbers follow the Arcanist and Necromancer. Knockback blasts follow later.
-    shot(
-        ability(
-            34,
-            "Smite",
-            CLERIC,
-            1,
-            0,
-            CastTime::Cast(ticks_from_ms(2_000)),
-            0,
-            RANGED,
-            AbilityEffect::Bolt {
-                damage: [10, 14],
-                per_level: 3,
-            },
-        ),
-        crate::ProjectileKind::Holy,
-    ),
-    ability(
-        35,
-        "Renew",
-        CLERIC,
-        2,
-        25,
-        CastTime::Instant,
-        0,
-        FRIENDLY,
-        AbilityEffect::HealOverTime {
-            percent: 25,
-            duration: ticks_from_ms(15_000),
-            period: ticks_from_ms(3_000),
-        },
-    ),
-    ability(
-        36,
-        "Holy Beam",
-        CLERIC,
-        4,
-        40,
-        CastTime::Channel(ticks_from_ms(2_000)),
-        ticks_from_ms(20_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Beam {
-            damage: [4, 6],
-            per_level: 1,
-            length: 2_000,
-            period: ticks_from_ms(500),
-        },
-    ),
-    ability(
-        37,
-        "Divine Shield",
-        CLERIC,
-        6,
-        35,
-        CastTime::Instant,
-        ticks_from_ms(20_000),
-        FRIENDLY,
-        AbilityEffect::Absorb {
-            base: 20,
-            per_level: 8,
-            duration: ticks_from_ms(20_000),
-        },
-    ),
-    // The Druid (#304) on mana like the Arcanist: a nature missile, a single-target root,
-    // a heal over time on a selected friendly player or the caster, and a bark shield. The pet
-    // companion (#296) closes the catalog; stone walls follow in #293.
-    shot(
-        ability(
-            38,
-            "Wrath",
-            DRUID,
-            1,
-            25,
-            CastTime::Cast(ticks_from_ms(2_000)),
-            0,
-            RANGED,
-            AbilityEffect::Bolt {
-                damage: [10, 14],
-                per_level: 3,
-            },
-        ),
-        crate::ProjectileKind::Nature,
-    ),
-    ability(
-        39,
-        "Entangling Roots",
-        DRUID,
-        2,
-        30,
-        CastTime::Instant,
-        ticks_from_ms(20_000),
-        RANGED,
-        AbilityEffect::Root {
-            root_ticks: ticks_from_ms(6_000),
-            unbreakable_ticks: ticks_from_ms(1_000),
-        },
-    ),
-    ability(
-        40,
-        "Rejuvenation",
-        DRUID,
-        4,
-        35,
-        CastTime::Instant,
-        0,
-        FRIENDLY,
-        AbilityEffect::HealOverTime {
-            percent: 25,
-            duration: ticks_from_ms(15_000),
-            period: ticks_from_ms(3_000),
-        },
-    ),
-    ability(
-        41,
-        "Barkskin",
-        DRUID,
-        6,
-        40,
-        CastTime::Instant,
-        ticks_from_ms(30_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Absorb {
-            base: 20,
-            per_level: 8,
-            duration: ticks_from_ms(20_000),
-        },
-    ),
-    // The Rogue's thrown weapons (#290): a knife thrown at the unit it aims at (#884), and two
-    // aimed specials lobbed along the facing: a venom flask that shatters on impact and a bomb
-    // that bounces, rolls and bursts on its fuse.
-    shot(
-        ability(
-            42,
-            "Throwing Knife",
-            ROGUE,
-            3,
-            20,
-            CastTime::Instant,
-            ticks_from_ms(3_000),
-            AbilityRange::Units(2_500),
-            AbilityEffect::WeaponStrike {
-                numerator: 1,
-                denominator: 1,
-                bonus: 6,
-            },
-        ),
-        crate::ProjectileKind::Knife,
-    ),
-    shot(
-        ability(
-            43,
-            "Venom Flask",
-            ROGUE,
-            5,
-            30,
-            CastTime::Instant,
-            ticks_from_ms(12_000),
-            RANGED,
-            AbilityEffect::Splash {
-                base: 24,
-                per_level: 4,
-                radius: 300,
-                duration: ticks_from_ms(9_000),
-                period: ticks_from_ms(3_000),
-            },
-        ),
-        crate::ProjectileKind::Flask,
-    ),
-    shot(
-        ability(
-            44,
-            "Blasting Bomb",
-            ROGUE,
-            6,
-            35,
-            CastTime::Instant,
-            ticks_from_ms(15_000),
-            RANGED,
-            AbilityEffect::Blast {
-                damage: [14, 20],
-                per_level: 2,
-                radius: 400,
-                knockback: 350,
-            },
-        ),
-        crate::ProjectileKind::Bomb,
-    ),
-    // The Necromancer's summoned minions (#295): a skeleton that follows, forms up and fights
-    // for a minute. Up to four stand at once; group commands steer them (Atlas 5.2.84).
-    ability(
-        45,
-        "Raise Skeleton",
-        NECROMANCER,
-        3,
-        35,
-        CastTime::Cast(ticks_from_ms(1_500)),
-        ticks_from_ms(3_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Summon {
-            health: 45,
-            health_per_level: 12,
-            damage: [4, 7],
-            damage_per_level: 2,
-            swing_ticks: ticks_from_ms(2_000),
-            duration: ticks_from_ms(60_000),
-        },
-    ),
-    // The Druid's pet companion (#296): one wolf that follows, fights and obeys the same group
-    // orders as minions (Atlas 5.2.84). It is not timed; it stays until killed.
-    ability(
-        46,
-        "Call Companion",
-        DRUID,
-        3,
-        30,
-        CastTime::Cast(ticks_from_ms(2_000)),
-        ticks_from_ms(10_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Companion {
-            health: 80,
-            health_per_level: 20,
-            damage: [5, 8],
-            damage_per_level: 2,
-            swing_ticks: ticks_from_ms(1_800),
-        },
-    ),
-    // Captain Ulric Thorn's telegraphed sweep (#404 part 3): a 2 s wind-up, then a heavy blow
-    // around him; stepping out of its 4.5 m ring avoids it.
-    ability(
-        47,
-        "Reaver's Sweep",
-        AbilityUser::Creature,
-        1,
-        0,
-        CastTime::Cast(ticks_from_ms(2_000)),
-        ticks_from_ms(10_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Stomp {
-            damage: [16, 22],
-            per_level: 0,
-            radius: 450,
-            knockback: 200,
-        },
-    ),
-    // His last-phase order to a larger party's face (#404 part 3): a slower, wider ring that
-    // catches anyone inside 7 m.
-    ability(
-        48,
-        "Last Command",
-        AbilityUser::Creature,
-        1,
-        0,
-        CastTime::Cast(ticks_from_ms(2_500)),
-        ticks_from_ms(12_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Stomp {
-            damage: [12, 18],
-            per_level: 0,
-            radius: 700,
-            knockback: 100,
-        },
-    ),
-    // Summoned terrain (#293): temporary, destroyable obstacles raised 4 m ahead of the caster.
-    // The Arcanist owns these two; the Druid's roots and stone walls reuse the core in #304.
-    ability(
-        49,
-        "Ice Wall",
-        ARCANIST,
-        3,
-        30,
-        CastTime::Instant,
-        ticks_from_ms(18_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::SummonTerrain {
-            kind: crate::SummonedTerrainKind::IceWall,
-        },
-    ),
-    ability(
-        50,
-        "Earth Pillar",
-        ARCANIST,
-        5,
-        25,
-        CastTime::Instant,
-        ticks_from_ms(12_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::SummonTerrain {
-            kind: crate::SummonedTerrainKind::EarthPillar,
-        },
-    ),
-    // The movement kit (#294): the Warden's leap, the Ranger's hook and the Arcanist's blink.
-    ability(
-        51,
-        "Heroic Leap",
-        WARDEN,
-        4,
-        0,
-        CastTime::Instant,
-        ticks_from_ms(20_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Leap {
-            distance: 800,
-            damage: [6, 10],
-            per_level: 2,
-            radius: 400,
-            knockback: 400,
-        },
-    ),
-    ability(
-        52,
-        "Grappling Hook",
-        RANGER,
-        4,
-        25,
-        CastTime::Instant,
-        ticks_from_ms(14_000),
-        AbilityRange::Units(2_000),
-        AbilityEffect::Hook {
-            damage: [4, 7],
-            per_level: 1,
-        },
-    ),
-    ability(
-        53,
-        "Blink",
-        ARCANIST,
-        4,
-        40,
-        CastTime::Instant,
-        ticks_from_ms(15_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Blink { distance: 1_000 },
-    ),
-    // The Necromancer's corpse payoffs (#935): a victim that dies under the caster's Corruption
-    // leaves a fresh corpse for 10 s, spent once on either a raised helper or a burst. The
-    // numbers are provisional tuning.
-    ability(
-        54,
-        "Raise Dead",
-        NECROMANCER,
-        3,
-        20,
-        CastTime::Instant,
-        0,
-        AbilityRange::SelfCentred,
-        AbilityEffect::RaiseDead {
-            health: 60,
-            health_per_level: 12,
-            damage: [6, 9],
-            damage_per_level: 2,
-            swing_ticks: ticks_from_ms(2_000),
-            duration: ticks_from_ms(20_000),
-        },
-    ),
-    ability(
-        55,
-        "Corpse Burst",
-        NECROMANCER,
-        3,
-        25,
-        CastTime::Instant,
-        0,
-        AbilityRange::SelfCentred,
-        AbilityEffect::CorpseBurst {
-            damage: [24, 30],
-            per_level: 4,
-            radius: 600,
-        },
-    ),
-    // The Cleric's reckoning (#936, Atlas 5.2.i936): endure an enemy's blows, heal, then return
-    // 70% of the harm it dealt you and nearby allies this encounter, at most 200 stored. The
-    // rate and cap are provisional tuning.
-    ability(
-        56,
-        "Divine Reckoning",
-        CLERIC,
-        3,
-        30,
-        CastTime::Instant,
-        ticks_from_ms(12_000),
-        RANGED,
-        AbilityEffect::Reckoning {
-            percent: 70,
-            pool: 200,
-        },
-    ),
-    // A Redbrand signaler's horn call (#952): a 2.5 s call for help the signaler stands still
-    // for. A Shield Bash, a Gouge or any other stun breaks it, and the call waits its whole
-    // 30 s cooldown; completed, one authored partner joins the fight.
-    ability(
-        57,
-        "Signal Horn",
-        AbilityUser::Creature,
-        1,
-        0,
-        CastTime::Cast(ticks_from_ms(2_500)),
-        ticks_from_ms(30_000),
-        AbilityRange::SelfCentred,
-        AbilityEffect::SignalCall,
-    ),
-    // The Druid's wolf form (#957, Atlas 5.2.i957): shift to close a gap 40% faster and land one
-    // savage bite, then shift back for Wrath and Roots; no other spell works in the shape.
-    // Tuning is provisional.
-    ability(
-        58,
-        "Wolf Form",
-        DRUID,
-        4,
-        0,
-        CastTime::Instant,
-        ticks_from_ms(1_500),
-        AbilityRange::SelfCentred,
-        AbilityEffect::Shapeshift {
-            speed: 40,
-            duration: ticks_from_ms(600_000),
-        },
-    ),
-    ability(
-        59,
-        "Savage Bite",
-        DRUID,
-        4,
-        20,
-        CastTime::Instant,
-        ticks_from_ms(6_000),
-        AbilityRange::Melee,
-        AbilityEffect::WeaponStrike {
-            numerator: 2,
-            denominator: 1,
-            bonus: 12,
-        },
-    ),
-    // The bog toad's spit (#1000, Atlas 5.2.i1000): its cast is `greyhaven.wild.bog-toad`'s
-    // `Attack_A` up to the clip's spit (0.542 s), and a green glob carries the bolt, so it flies
-    // where everyone sees it and a wall or a raised shield stops it.
-    shot(
-        ability(
-            60,
-            "Bog Spit",
-            AbilityUser::Creature,
-            1,
-            0,
-            CastTime::Cast(ticks_from_ms(542)),
-            ticks_from_ms(5_000),
-            AbilityRange::Units(1_200),
-            AbilityEffect::Bolt {
-                damage: [4, 7],
-                per_level: 0,
-            },
-        ),
-        crate::ProjectileKind::Nature,
-    ),
-    // The Rogue's Smoke Bomb (#949, Atlas 5.2.i949-5): lobbed like the venom flask, it shatters
-    // into a 3 m cloud that stands 4 s; creatures inside it lose the Rogue (`smoke.rs`).
-    shot(
-        ability(
-            61,
-            "Smoke Bomb",
-            ROGUE,
-            7,
-            20,
-            CastTime::Instant,
-            ticks_from_ms(20_000),
-            RANGED,
-            AbilityEffect::Smoke {
-                radius: 300,
-                duration: ticks_from_ms(4_000),
-            },
-        ),
-        crate::ProjectileKind::Smoke,
-    ),
+/// The abilities code names by handle, with their string IDs; loading checks each pair.
+const HANDLES: [(&str, AbilityId); 61] = [
+    ("heroic-strike", ids::HEROIC_STRIKE),
+    ("shield-bash", ids::SHIELD_BASH),
+    ("rallying-cry", ids::RALLYING_CRY),
+    ("cleave", ids::CLEAVE),
+    ("aimed-shot", ids::AIMED_SHOT),
+    ("serpent-sting", ids::SERPENT_STING),
+    ("concussive-shot", ids::CONCUSSIVE_SHOT),
+    ("rapid-fire", ids::RAPID_FIRE),
+    ("firebolt", ids::FIREBOLT),
+    ("frost-nova", ids::FROST_NOVA),
+    ("arcane-barrier", ids::ARCANE_BARRIER),
+    ("blizzard", ids::BLIZZARD),
+    ("muck-bolt", ids::MUCK_BOLT),
+    ("crude-bandage", ids::CRUDE_BANDAGE),
+    ("crossbow-bolt", ids::CROSSBOW_BOLT),
+    ("fire-blast", ids::FIRE_BLAST),
+    ("charge", ids::CHARGE),
+    ("stomp", ids::STOMP),
+    ("piercing-shot", ids::PIERCING_SHOT),
+    ("ricochet-shot", ids::RICOCHET_SHOT),
+    ("frost-breath", ids::FROST_BREATH),
+    ("lightning-beam", ids::LIGHTNING_BEAM),
+    ("chain-lightning", ids::CHAIN_LIGHTNING),
+    ("redbrand-whirl", ids::REDBRAND_WHIRL),
+    ("overhead-smash", ids::OVERHEAD_SMASH),
+    ("shadow-bolt", ids::SHADOW_BOLT),
+    ("corruption", ids::CORRUPTION),
+    ("drain-life", ids::DRAIN_LIFE),
+    ("bone-shield", ids::BONE_SHIELD),
+    ("sinister-strike", ids::SINISTER_STRIKE),
+    ("poisoned-blade", ids::POISONED_BLADE),
+    ("gouge", ids::GOUGE),
+    ("adrenaline-rush", ids::ADRENALINE_RUSH),
+    ("smite", ids::SMITE),
+    ("renew", ids::RENEW),
+    ("holy-beam", ids::HOLY_BEAM),
+    ("divine-shield", ids::DIVINE_SHIELD),
+    ("wrath", ids::WRATH),
+    ("entangling-roots", ids::ENTANGLING_ROOTS),
+    ("rejuvenation", ids::REJUVENATION),
+    ("barkskin", ids::BARKSKIN),
+    ("throwing-knife", ids::THROWING_KNIFE),
+    ("venom-flask", ids::VENOM_FLASK),
+    ("blasting-bomb", ids::BLASTING_BOMB),
+    ("raise-skeleton", ids::RAISE_SKELETON),
+    ("call-companion", ids::CALL_COMPANION),
+    ("reavers-sweep", ids::REAVERS_SWEEP),
+    ("last-command", ids::LAST_COMMAND),
+    ("ice-wall", ids::ICE_WALL),
+    ("earth-pillar", ids::EARTH_PILLAR),
+    ("heroic-leap", ids::HEROIC_LEAP),
+    ("grappling-hook", ids::GRAPPLING_HOOK),
+    ("blink", ids::BLINK),
+    ("raise-dead", ids::RAISE_DEAD),
+    ("corpse-burst", ids::CORPSE_BURST),
+    ("divine-reckoning", ids::DIVINE_RECKONING),
+    ("signal-horn", ids::SIGNAL_HORN),
+    ("wolf-form", ids::WOLF_FORM),
+    ("savage-bite", ids::SAVAGE_BITE),
+    ("bog-spit", ids::BOG_SPIT),
+    ("smoke-bomb", ids::SMOKE_BOMB),
 ];
+
+/// Every ability, ordered by ID (row `i` has ID `i + 1`), with its string ID. It dereferences to
+/// the abilities.
+#[derive(Debug)]
+pub struct AbilityCatalog {
+    abilities: Vec<Ability>,
+    keys: Vec<&'static str>,
+}
+
+impl AbilityCatalog {
+    /// The stable string ID of ability `id`, as its content file names it.
+    #[must_use]
+    pub fn key(&self, id: AbilityId) -> Option<&'static str> {
+        self.keys
+            .get(usize::try_from(id.get().checked_sub(1)?).ok()?)
+            .copied()
+    }
+
+    /// The ability whose stable string ID is `key`.
+    #[must_use]
+    pub fn by_key(&self, key: &str) -> Option<&Ability> {
+        let index = self.keys.iter().position(|other| *other == key)?;
+        self.abilities.get(index)
+    }
+}
+
+impl Deref for AbilityCatalog {
+    type Target = [Ability];
+
+    fn deref(&self) -> &[Ability] {
+        &self.abilities
+    }
+}
+
+/// Every ability, parsed once from the content files.
+pub static ABILITY_CATALOG: LazyLock<AbilityCatalog> = LazyLock::new(|| {
+    parse_catalog(&CLASSES, CREATURES).expect("committed ability catalogue is valid")
+});
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileSource {
+    version: u32,
+    #[serde(default, rename = "note")]
+    _note: serde::de::IgnoredAny,
+    abilities: Entries<AbilitySource>,
+}
+
+/// One ability. Durations are milliseconds and lengths game units (centimetres); a class
+/// ability names its learn level and cost, a creature's has neither.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AbilitySource {
+    id: u32,
+    name: String,
+    #[serde(default, rename = "note")]
+    _note: serde::de::IgnoredAny,
+    #[serde(default)]
+    learn_level: Option<u8>,
+    #[serde(default)]
+    cost: Option<u16>,
+    /// A cast time; without it or `channel_ms` the ability is instant.
+    #[serde(default)]
+    cast_ms: Option<u32>,
+    #[serde(default)]
+    channel_ms: Option<u32>,
+    #[serde(default)]
+    cooldown_ms: u32,
+    range: RangeSource,
+    #[serde(default)]
+    projectile: Option<ProjectileSource>,
+    effect: EffectSource,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum RangeSource {
+    Melee,
+    #[serde(rename = "self")]
+    SelfCentred,
+    Hostile(i32),
+    Friendly(i32),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum ProjectileSource {
+    Arrow,
+    Bolt,
+    Missile,
+    Shadow,
+    Holy,
+    Nature,
+    Knife,
+    Flask,
+    Bomb,
+    Smoke,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum TerrainSource {
+    IceWall,
+    EarthPillar,
+}
+
+/// [`AbilityEffect`]'s numbers, named by kind; ticks are authored in milliseconds.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+enum EffectSource {
+    WeaponStrike {
+        /// Weapon damage × `[numerator, denominator]`.
+        multiplier: [u16; 2],
+        bonus: u16,
+    },
+    Bash {
+        stun_ms: u32,
+        lockout_ms: u32,
+        knockback: i32,
+    },
+    HealOverTime {
+        percent: u16,
+        duration_ms: u32,
+        period_ms: u32,
+    },
+    Cleave {
+        extra: u8,
+        radius: i32,
+    },
+    DamageOverTime {
+        base: u16,
+        per_level: u16,
+        duration_ms: u32,
+        period_ms: u32,
+    },
+    Snare {
+        percent: u16,
+        duration_ms: u32,
+    },
+    Haste {
+        percent: u16,
+        duration_ms: u32,
+    },
+    Bolt {
+        damage: [u16; 2],
+        per_level: u16,
+    },
+    Nova {
+        damage: [u16; 2],
+        per_level: u16,
+        radius: i32,
+        root_ms: u32,
+        unbreakable_ms: u32,
+    },
+    Absorb {
+        base: u16,
+        per_level: u16,
+        duration_ms: u32,
+    },
+    Blizzard {
+        damage: [u16; 2],
+        per_level: u16,
+        radius: i32,
+        period_ms: u32,
+    },
+    Bandage {
+        percent: u16,
+        below_percent: u16,
+    },
+    Blast {
+        damage: [u16; 2],
+        per_level: u16,
+        radius: i32,
+        knockback: i32,
+    },
+    Charge {
+        knockback: i32,
+    },
+    Stomp {
+        damage: [u16; 2],
+        per_level: u16,
+        radius: i32,
+        knockback: i32,
+    },
+    Smash {
+        damage: [u16; 2],
+        per_level: u16,
+        range: i32,
+        half_angle: u16,
+        knockback: i32,
+    },
+    Cone {
+        damage: [u16; 2],
+        per_level: u16,
+        range: i32,
+        half_angle: u16,
+        percent: u16,
+        duration_ms: u32,
+    },
+    Beam {
+        damage: [u16; 2],
+        per_level: u16,
+        length: i32,
+        period_ms: u32,
+    },
+    Chain {
+        damage: [u16; 2],
+        per_level: u16,
+        jumps: u8,
+        radius: i32,
+    },
+    Drain {
+        damage: [u16; 2],
+        per_level: u16,
+        period_ms: u32,
+    },
+    Root {
+        root_ms: u32,
+        unbreakable_ms: u32,
+    },
+    Splash {
+        base: u16,
+        per_level: u16,
+        radius: i32,
+        duration_ms: u32,
+        period_ms: u32,
+    },
+    Smoke {
+        radius: i32,
+        duration_ms: u32,
+    },
+    Summon {
+        health: u16,
+        health_per_level: u16,
+        damage: [u16; 2],
+        damage_per_level: u16,
+        swing_ms: u32,
+        duration_ms: u32,
+    },
+    SummonTerrain {
+        terrain: TerrainSource,
+    },
+    Leap {
+        distance: i32,
+        damage: [u16; 2],
+        per_level: u16,
+        radius: i32,
+        knockback: i32,
+    },
+    Hook {
+        damage: [u16; 2],
+        per_level: u16,
+    },
+    Blink {
+        distance: i32,
+    },
+    Companion {
+        health: u16,
+        health_per_level: u16,
+        damage: [u16; 2],
+        damage_per_level: u16,
+        swing_ms: u32,
+    },
+    RaiseDead {
+        health: u16,
+        health_per_level: u16,
+        damage: [u16; 2],
+        damage_per_level: u16,
+        swing_ms: u32,
+        duration_ms: u32,
+    },
+    CorpseBurst {
+        damage: [u16; 2],
+        per_level: u16,
+        radius: i32,
+    },
+    Reckoning {
+        percent: u16,
+        pool: u16,
+    },
+    Shapeshift {
+        speed: u16,
+        duration_ms: u32,
+    },
+    SignalCall,
+}
+
+/// [`ticks_from_ms`] of an authored duration, refusing one it would not compile in code.
+fn ticks(ms: u32) -> Result<u16, String> {
+    let ticks = (u64::from(ms) * u64::from(crate::TICK_HZ) + 500) / 1_000;
+    if ms > 0 && ticks == 0 {
+        return Err(format!("{ms} ms is shorter than half a tick"));
+    }
+    if ticks > u64::from(u16::MAX) {
+        return Err(format!("{ms} ms is too long"));
+    }
+    Ok(ticks_from_ms(ms))
+}
+
+impl EffectSource {
+    fn effect(self) -> Result<AbilityEffect, String> {
+        use AbilityEffect as E;
+        Ok(match self {
+            Self::WeaponStrike {
+                multiplier: [numerator, denominator],
+                bonus,
+            } => {
+                if denominator == 0 {
+                    return Err("a weapon strike's multiplier divides by zero".into());
+                }
+                E::WeaponStrike {
+                    numerator,
+                    denominator,
+                    bonus,
+                }
+            }
+            Self::Bash {
+                stun_ms,
+                lockout_ms,
+                knockback,
+            } => E::Bash {
+                stun_ticks: ticks(stun_ms)?,
+                lockout_ticks: ticks(lockout_ms)?,
+                knockback,
+            },
+            Self::HealOverTime {
+                percent,
+                duration_ms,
+                period_ms,
+            } => E::HealOverTime {
+                percent,
+                duration: ticks(duration_ms)?,
+                period: ticks(period_ms)?,
+            },
+            Self::Cleave { extra, radius } => E::Cleave { extra, radius },
+            Self::DamageOverTime {
+                base,
+                per_level,
+                duration_ms,
+                period_ms,
+            } => E::DamageOverTime {
+                base,
+                per_level,
+                duration: ticks(duration_ms)?,
+                period: ticks(period_ms)?,
+            },
+            Self::Snare {
+                percent,
+                duration_ms,
+            } => E::Snare {
+                percent,
+                duration: ticks(duration_ms)?,
+            },
+            Self::Haste {
+                percent,
+                duration_ms,
+            } => E::Haste {
+                percent,
+                duration: ticks(duration_ms)?,
+            },
+            Self::Bolt { damage, per_level } => E::Bolt { damage, per_level },
+            Self::Nova {
+                damage,
+                per_level,
+                radius,
+                root_ms,
+                unbreakable_ms,
+            } => E::Nova {
+                damage,
+                per_level,
+                radius,
+                root_ticks: ticks(root_ms)?,
+                unbreakable_ticks: ticks(unbreakable_ms)?,
+            },
+            Self::Absorb {
+                base,
+                per_level,
+                duration_ms,
+            } => E::Absorb {
+                base,
+                per_level,
+                duration: ticks(duration_ms)?,
+            },
+            Self::Blizzard {
+                damage,
+                per_level,
+                radius,
+                period_ms,
+            } => E::Blizzard {
+                damage,
+                per_level,
+                radius,
+                period: ticks(period_ms)?,
+            },
+            Self::Bandage {
+                percent,
+                below_percent,
+            } => E::Bandage {
+                percent,
+                below_percent,
+            },
+            Self::Blast {
+                damage,
+                per_level,
+                radius,
+                knockback,
+            } => E::Blast {
+                damage,
+                per_level,
+                radius,
+                knockback,
+            },
+            Self::Charge { knockback } => E::Charge { knockback },
+            Self::Stomp {
+                damage,
+                per_level,
+                radius,
+                knockback,
+            } => E::Stomp {
+                damage,
+                per_level,
+                radius,
+                knockback,
+            },
+            Self::Smash {
+                damage,
+                per_level,
+                range,
+                half_angle,
+                knockback,
+            } => E::Smash {
+                damage,
+                per_level,
+                range,
+                half_angle,
+                knockback,
+            },
+            Self::Cone {
+                damage,
+                per_level,
+                range,
+                half_angle,
+                percent,
+                duration_ms,
+            } => E::Cone {
+                damage,
+                per_level,
+                range,
+                half_angle,
+                percent,
+                duration: ticks(duration_ms)?,
+            },
+            Self::Beam {
+                damage,
+                per_level,
+                length,
+                period_ms,
+            } => E::Beam {
+                damage,
+                per_level,
+                length,
+                period: ticks(period_ms)?,
+            },
+            Self::Chain {
+                damage,
+                per_level,
+                jumps,
+                radius,
+            } => E::Chain {
+                damage,
+                per_level,
+                jumps,
+                radius,
+            },
+            Self::Drain {
+                damage,
+                per_level,
+                period_ms,
+            } => E::Drain {
+                damage,
+                per_level,
+                period: ticks(period_ms)?,
+            },
+            Self::Root {
+                root_ms,
+                unbreakable_ms,
+            } => E::Root {
+                root_ticks: ticks(root_ms)?,
+                unbreakable_ticks: ticks(unbreakable_ms)?,
+            },
+            Self::Splash {
+                base,
+                per_level,
+                radius,
+                duration_ms,
+                period_ms,
+            } => E::Splash {
+                base,
+                per_level,
+                radius,
+                duration: ticks(duration_ms)?,
+                period: ticks(period_ms)?,
+            },
+            Self::Smoke {
+                radius,
+                duration_ms,
+            } => E::Smoke {
+                radius,
+                duration: ticks(duration_ms)?,
+            },
+            Self::Summon {
+                health,
+                health_per_level,
+                damage,
+                damage_per_level,
+                swing_ms,
+                duration_ms,
+            } => E::Summon {
+                health,
+                health_per_level,
+                damage,
+                damage_per_level,
+                swing_ticks: ticks(swing_ms)?,
+                duration: ticks(duration_ms)?,
+            },
+            Self::SummonTerrain { terrain } => E::SummonTerrain {
+                kind: match terrain {
+                    TerrainSource::IceWall => crate::SummonedTerrainKind::IceWall,
+                    TerrainSource::EarthPillar => crate::SummonedTerrainKind::EarthPillar,
+                },
+            },
+            Self::Leap {
+                distance,
+                damage,
+                per_level,
+                radius,
+                knockback,
+            } => E::Leap {
+                distance,
+                damage,
+                per_level,
+                radius,
+                knockback,
+            },
+            Self::Hook { damage, per_level } => E::Hook { damage, per_level },
+            Self::Blink { distance } => E::Blink { distance },
+            Self::Companion {
+                health,
+                health_per_level,
+                damage,
+                damage_per_level,
+                swing_ms,
+            } => E::Companion {
+                health,
+                health_per_level,
+                damage,
+                damage_per_level,
+                swing_ticks: ticks(swing_ms)?,
+            },
+            Self::RaiseDead {
+                health,
+                health_per_level,
+                damage,
+                damage_per_level,
+                swing_ms,
+                duration_ms,
+            } => E::RaiseDead {
+                health,
+                health_per_level,
+                damage,
+                damage_per_level,
+                swing_ticks: ticks(swing_ms)?,
+                duration: ticks(duration_ms)?,
+            },
+            Self::CorpseBurst {
+                damage,
+                per_level,
+                radius,
+            } => E::CorpseBurst {
+                damage,
+                per_level,
+                radius,
+            },
+            Self::Reckoning { percent, pool } => E::Reckoning { percent, pool },
+            Self::Shapeshift { speed, duration_ms } => E::Shapeshift {
+                speed,
+                duration: ticks(duration_ms)?,
+            },
+            Self::SignalCall => E::SignalCall,
+        })
+    }
+}
+
+impl AbilitySource {
+    /// The ability of `user`, refusing what does not fit it.
+    fn ability(self, user: AbilityUser) -> Result<Ability, String> {
+        let (level, cost) = match (user, self.learn_level, self.cost) {
+            (AbilityUser::Class(_), Some(level), Some(cost)) if level >= 1 => (level, cost),
+            (AbilityUser::Class(_), ..) => {
+                return Err("a class ability names its learn level (1 or more) and cost".into());
+            }
+            (AbilityUser::Creature, None, None) => (1, 0),
+            (AbilityUser::Creature, ..) => {
+                return Err("a creature ability has no learn level or cost".into());
+            }
+        };
+        let cast = match (self.cast_ms, self.channel_ms) {
+            (None, None) => CastTime::Instant,
+            (Some(ms), None) if ms > 0 => CastTime::Cast(ticks(ms)?),
+            (None, Some(ms)) if ms > 0 => CastTime::Channel(ticks(ms)?),
+            _ => return Err("an ability casts or channels for a nonzero time, not both".into()),
+        };
+        let range = match self.range {
+            RangeSource::Melee => AbilityRange::Melee,
+            RangeSource::SelfCentred => AbilityRange::SelfCentred,
+            RangeSource::Hostile(units) if units > 0 => AbilityRange::Units(units),
+            RangeSource::Friendly(units) if units > 0 => AbilityRange::Friendly(units),
+            RangeSource::Hostile(_) | RangeSource::Friendly(_) => {
+                return Err("a reach is positive".into());
+            }
+        };
+        let projectile = self.projectile.map(|kind| {
+            use crate::ProjectileKind as P;
+            match kind {
+                ProjectileSource::Arrow => P::Arrow,
+                ProjectileSource::Bolt => P::Bolt,
+                ProjectileSource::Missile => P::Missile,
+                ProjectileSource::Shadow => P::Shadow,
+                ProjectileSource::Holy => P::Holy,
+                ProjectileSource::Nature => P::Nature,
+                ProjectileSource::Knife => P::Knife,
+                ProjectileSource::Flask => P::Flask,
+                ProjectileSource::Bomb => P::Bomb,
+                ProjectileSource::Smoke => P::Smoke,
+            }
+        });
+        Ok(Ability {
+            id: AbilityId(self.id),
+            name: Box::leak(self.name.into_boxed_str()),
+            user,
+            level,
+            cost,
+            cast,
+            cooldown: ticks(self.cooldown_ms)?,
+            range,
+            effect: self.effect.effect()?,
+            projectile,
+        })
+    }
+}
+
+/// The abilities of one file, each with its string ID.
+fn parse_file(
+    file: &str,
+    text: &str,
+    user: AbilityUser,
+) -> Result<Vec<(&'static str, Ability)>, String> {
+    let source: FileSource =
+        serde_json::from_str(text).map_err(|error| format!("{file}: {error}"))?;
+    if source.version != 1 {
+        return Err(format!("{file}: unknown version {}", source.version));
+    }
+    source
+        .abilities
+        .0
+        .into_iter()
+        .map(|(key, ability)| {
+            let ability = ability
+                .ability(user)
+                .map_err(|error| format!("{file}: {key}: {error}"))?;
+            Ok((&*Box::leak(key.into_boxed_str()), ability))
+        })
+        .collect()
+}
+
+/// The catalogue of the class files `classes` (`[(class name, contents)]`) and the creature
+/// file `creatures`.
+fn parse_catalog(classes: &[(&str, &str)], creatures: &str) -> Result<AbilityCatalog, String> {
+    let mut rows = Vec::new();
+    for &(stem, text) in classes {
+        let class = PlayerClass::VARIANTS
+            .iter()
+            .copied()
+            .find(|class| class.name() == stem)
+            .ok_or_else(|| format!("{stem}.json names no class"))?;
+        rows.extend(parse_file(stem, text, AbilityUser::Class(class))?);
+    }
+    rows.extend(parse_file("creatures", creatures, AbilityUser::Creature)?);
+    rows.sort_by_key(|(_, ability)| ability.id);
+    for (index, (key, ability)) in rows.iter().enumerate() {
+        if usize::try_from(ability.id.get()).ok() != Some(index + 1) {
+            return Err(format!(
+                "{key}: ability IDs run 1..={} without gaps or repeats",
+                rows.len()
+            ));
+        }
+        if rows[..index].iter().any(|(other, _)| other == key) {
+            return Err(format!("{key} names two abilities"));
+        }
+    }
+    let (keys, abilities): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+    let catalog = AbilityCatalog { abilities, keys };
+    for (key, id) in HANDLES {
+        if catalog.key(id) != Some(key) {
+            return Err(format!("code names ability {} {key}", id.get()));
+        }
+    }
+    Ok(catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_class_list_matches_the_directory() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/abilities");
+        let mut listed: Vec<String> = std::fs::read_dir(path)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+            .collect();
+        listed.sort();
+        let mut compiled: Vec<String> = CLASSES.iter().map(|(stem, _)| (*stem).into()).collect();
+        compiled.sort();
+        assert_eq!(listed, compiled);
+        assert_eq!(CLASSES.len(), PlayerClass::VARIANTS.len());
+    }
+
+    #[test]
+    fn string_ids_name_the_handles() {
+        assert_eq!(
+            ABILITY_CATALOG.key(ids::HEROIC_STRIKE),
+            Some("heroic-strike")
+        );
+        assert_eq!(
+            ABILITY_CATALOG
+                .by_key("smoke-bomb")
+                .map(|ability| ability.id),
+            Some(ids::SMOKE_BOMB)
+        );
+        assert_eq!(ABILITY_CATALOG.key(AbilityId::new(0)), None);
+        assert!(ABILITY_CATALOG.by_key("smoke bomb").is_none());
+    }
+
+    #[test]
+    fn loading_refuses_malformed_abilities() {
+        let refused = |class: &str, creatures: &str| {
+            let mut classes = CLASSES;
+            classes[0].1 = class;
+            parse_catalog(&classes, creatures).expect_err("refused")
+        };
+        let warden = CLASSES[0].1;
+        let swap = |from: &str, to: &str| {
+            assert!(warden.contains(from), "{from}");
+            warden.replacen(from, to, 1)
+        };
+        // A typo in an effect's numbers, a missing learn level, a cast and channel at once.
+        let typo = swap("\"bonus\": 6", "\"bonsu\": 6");
+        assert!(refused(&typo, CREATURES).contains("bonsu"));
+        let unlearned = swap("\"learn_level\": 1,", "");
+        assert!(refused(&unlearned, CREATURES).contains("learn level"));
+        let both = swap(
+            "\"cooldown_ms\": 12000",
+            "\"cast_ms\": 50, \"channel_ms\": 50",
+        );
+        assert!(refused(&both, CREATURES).contains("not both"));
+        // A repeated or skipped ID, a repeated string ID, a handle on another ability.
+        assert!(refused(&swap("\"id\": 2,", "\"id\": 1,"), CREATURES).contains("without gaps"));
+        assert!(refused(&swap("\"id\": 2,", "\"id\": 99,"), CREATURES).contains("without gaps"));
+        let twice = swap("\"shield-bash\"", "\"heroic-strike\"");
+        assert!(refused(&twice, CREATURES).contains("twice"));
+        assert!(refused(&swap("\"cleave\"", "\"cleaver\""), CREATURES).contains("code names"));
+        // A duration too short to be a tick.
+        let blink = swap("\"stun_ms\": 2000", "\"stun_ms\": 5");
+        assert!(refused(&blink, CREATURES).contains("half a tick"));
+        // A creature special with a learn level.
+        let from = "\"name\": \"Muck Bolt\",";
+        assert!(CREATURES.contains(from));
+        let creatures = CREATURES.replacen(from, "\"name\": \"Muck Bolt\", \"learn_level\": 1,", 1);
+        assert!(refused(warden, &creatures).contains("no learn level"));
+    }
+}

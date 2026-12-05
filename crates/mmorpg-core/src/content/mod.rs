@@ -4,6 +4,7 @@
 //! presentation data; collision shapes define physical truth. Generic validation
 //! lives here; each authored zone is its own submodule.
 
+pub(crate) mod entries;
 pub mod greyhaven_vale;
 pub mod incidents;
 pub mod redbrand_depths;

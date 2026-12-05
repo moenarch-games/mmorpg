@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "note": "The Warden's kit, on rage.",
+  "abilities": {
+    "heroic-strike": {
+      "id": 1,
+      "name": "Heroic Strike",
+      "learn_level": 1,
+      "cost": 15,
+      "range": "melee",
+      "effect": { "kind": "weapon-strike", "multiplier": [3, 2], "bonus": 6 }
+    },
+    "shield-bash": {
+      "id": 2,
+      "name": "Shield Bash",
+      "learn_level": 2,
+      "cost": 10,
+      "cooldown_ms": 12000,
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 300 }
+    },
+    "rallying-cry": {
+      "id": 3,
+      "name": "Rallying Cry",
+      "learn_level": 4,
+      "cost": 20,
+      "cooldown_ms": 30000,
+      "range": "self",
+      "effect": { "kind": "heal-over-time", "percent": 30, "duration_ms": 10000, "period_ms": 1000 }
+    },
+    "cleave": {
+      "id": 4,
+      "name": "Cleave",
+      "learn_level": 6,
+      "cost": 20,
+      "cooldown_ms": 6000,
+      "range": "melee",
+      "effect": { "kind": "cleave", "extra": 2, "radius": 300 }
+    },
+    "charge": {
+      "id": 17,
+      "name": "Charge",
+      "learn_level": 3,
+      "cost": 0,
+      "cooldown_ms": 15000,
+      "range": { "hostile": 1500 },
+      "effect": { "kind": "charge", "knockback": 300 }
+    },
+    "heroic-leap": {
+      "id": 51,
+      "name": "Heroic Leap",
+      "note": "The movement kit (#294): the Warden's leap.",
+      "learn_level": 4,
+      "cost": 0,
+      "cooldown_ms": 20000,
+      "range": "self",
+      "effect": { "kind": "leap", "distance": 800, "damage": [6, 10], "per_level": 2, "radius": 400, "knockback": 400 }
+    }
+  }
+}

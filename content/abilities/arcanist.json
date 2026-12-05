@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "note": "The Arcanist's kit, on mana.",
+  "abilities": {
+    "firebolt": {
+      "id": 9,
+      "name": "Firebolt",
+      "note": "A magic missile (#289): it flies straight at the unit it aims at (#884), or along the facing.",
+      "learn_level": 1,
+      "cost": 25,
+      "cast_ms": 2000,
+      "range": { "hostile": 3000 },
+      "projectile": "missile",
+      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 }
+    },
+    "frost-nova": {
+      "id": 10,
+      "name": "Frost Nova",
+      "learn_level": 2,
+      "cost": 30,
+      "cooldown_ms": 20000,
+      "range": "self",
+      "effect": { "kind": "nova", "damage": [4, 6], "per_level": 1, "radius": 800, "root_ms": 6000, "unbreakable_ms": 1000 }
+    },
+    "arcane-barrier": {
+      "id": 11,
+      "name": "Arcane Barrier",
+      "learn_level": 4,
+      "cost": 40,
+      "cooldown_ms": 30000,
+      "range": "self",
+      "effect": { "kind": "absorb", "base": 20, "per_level": 8, "duration_ms": 20000 }
+    },
+    "blizzard": {
+      "id": 12,
+      "name": "Blizzard",
+      "learn_level": 6,
+      "cost": 80,
+      "channel_ms": 6000,
+      "range": { "hostile": 3000 },
+      "effect": { "kind": "blizzard", "damage": [4, 6], "per_level": 1, "radius": 600, "period_ms": 1000 }
+    },
+    "fire-blast": {
+      "id": 16,
+      "name": "Fire Blast",
+      "learn_level": 3,
+      "cost": 45,
+      "cast_ms": 1500,
+      "cooldown_ms": 10000,
+      "range": { "hostile": 3000 },
+      "effect": { "kind": "blast", "damage": [12, 16], "per_level": 3, "radius": 500, "knockback": 600 }
+    },
+    "frost-breath": {
+      "id": 21,
+      "name": "Frost Breath",
+      "note": "Cones, beams and chains (#292).",
+      "learn_level": 5,
+      "cost": 35,
+      "cooldown_ms": 10000,
+      "range": "self",
+      "effect": { "kind": "cone", "damage": [6, 9], "per_level": 2, "range": 800, "half_angle": 30, "percent": 40, "duration_ms": 3000 }
+    },
+    "lightning-beam": {
+      "id": 22,
+      "name": "Lightning Beam",
+      "learn_level": 8,
+      "cost": 50,
+      "channel_ms": 2000,
+      "cooldown_ms": 20000,
+      "range": "self",
+      "effect": { "kind": "beam", "damage": [4, 6], "per_level": 1, "length": 2000, "period_ms": 500 }
+    },
+    "chain-lightning": {
+      "id": 23,
+      "name": "Chain Lightning",
+      "learn_level": 7,
+      "cost": 45,
+      "cast_ms": 1500,
+      "cooldown_ms": 12000,
+      "range": { "hostile": 3000 },
+      "effect": { "kind": "chain", "damage": [10, 14], "per_level": 3, "jumps": 2, "radius": 800 }
+    },
+    "ice-wall": {
+      "id": 49,
+      "name": "Ice Wall",
+      "note": "Summoned terrain (#293): temporary, destroyable obstacles raised 4 m ahead of the caster.",
+      "learn_level": 3,
+      "cost": 30,
+      "cooldown_ms": 18000,
+      "range": "self",
+      "effect": { "kind": "summon-terrain", "terrain": "ice-wall" }
+    },
+    "earth-pillar": {
+      "id": 50,
+      "name": "Earth Pillar",
+      "learn_level": 5,
+      "cost": 25,
+      "cooldown_ms": 12000,
+      "range": "self",
+      "effect": { "kind": "summon-terrain", "terrain": "earth-pillar" }
+    },
+    "blink": {
+      "id": 53,
+      "name": "Blink",
+      "note": "The movement kit (#294): the Arcanist's blink.",
+      "learn_level": 4,
+      "cost": 40,
+      "cooldown_ms": 15000,
+      "range": "self",
+      "effect": { "kind": "blink", "distance": 1000 }
+    }
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "note": "The Necromancer (#301): a shadow missile that tracks its target, a curse, a life drain and a bone ward, in line with the Arcanist's mana costs; summons (#295) and corpse payoffs (#935) follow.",
+  "abilities": {
+    "shadow-bolt": {
+      "id": 26,
+      "name": "Shadow Bolt",
+      "learn_level": 1,
+      "cost": 25,
+      "cast_ms": 2000,
+      "range": { "hostile": 3000 },
+      "projectile": "shadow",
+      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 }
+    },
+    "corruption": {
+      "id": 27,
+      "name": "Corruption",
+      "learn_level": 2,
+      "cost": 30,
+      "range": { "hostile": 3000 },
+      "projectile": "shadow",
+      "effect": { "kind": "damage-over-time", "base": 30, "per_level": 4, "duration_ms": 15000, "period_ms": 3000 }
+    },
+    "drain-life": {
+      "id": 28,
+      "name": "Drain Life",
+      "learn_level": 4,
+      "cost": 45,
+      "channel_ms": 3000,
+      "cooldown_ms": 10000,
+      "range": { "hostile": 3000 },
+      "effect": { "kind": "drain", "damage": [5, 7], "per_level": 1, "period_ms": 1000 }
+    },
+    "bone-shield": {
+      "id": 29,
+      "name": "Bone Shield",
+      "learn_level": 6,
+      "cost": 40,
+      "cooldown_ms": 30000,
+      "range": "self",
+      "effect": { "kind": "absorb", "base": 20, "per_level": 8, "duration_ms": 20000 }
+    },
+    "raise-skeleton": {
+      "id": 45,
+      "name": "Raise Skeleton",
+      "note": "The Necromancer's summoned minions (#295): a skeleton that follows, forms up and fights for a minute. Up to four stand at once; group commands steer them (Atlas 5.2.84).",
+      "learn_level": 3,
+      "cost": 35,
+      "cast_ms": 1500,
+      "cooldown_ms": 3000,
+      "range": "self",
+      "effect": { "kind": "summon", "health": 45, "health_per_level": 12, "damage": [4, 7], "damage_per_level": 2, "swing_ms": 2000, "duration_ms": 60000 }
+    },
+    "raise-dead": {
+      "id": 54,
+      "name": "Raise Dead",
+      "note": "The Necromancer's corpse payoffs (#935): a victim that dies under the caster's Corruption leaves a fresh corpse for 10 s, spent once on either a raised helper or a burst. The numbers are provisional tuning.",
+      "learn_level": 3,
+      "cost": 20,
+      "range": "self",
+      "effect": { "kind": "raise-dead", "health": 60, "health_per_level": 12, "damage": [6, 9], "damage_per_level": 2, "swing_ms": 2000, "duration_ms": 20000 }
+    },
+    "corpse-burst": {
+      "id": 55,
+      "name": "Corpse Burst",
+      "learn_level": 3,
+      "cost": 25,
+      "range": "self",
+      "effect": { "kind": "corpse-burst", "damage": [24, 30], "per_level": 4, "radius": 600 }
+    }
+  }
+}

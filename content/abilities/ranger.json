@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "note": "The Ranger's kit, on focus.",
+  "abilities": {
+    "aimed-shot": {
+      "id": 5,
+      "name": "Aimed Shot",
+      "learn_level": 1,
+      "cost": 30,
+      "cooldown_ms": 6000,
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 8 }
+    },
+    "serpent-sting": {
+      "id": 6,
+      "name": "Serpent Sting",
+      "learn_level": 2,
+      "cost": 20,
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "damage-over-time", "base": 30, "per_level": 4, "duration_ms": 15000, "period_ms": 3000 }
+    },
+    "concussive-shot": {
+      "id": 7,
+      "name": "Concussive Shot",
+      "learn_level": 4,
+      "cost": 15,
+      "cooldown_ms": 12000,
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "snare", "percent": 50, "duration_ms": 4000 }
+    },
+    "rapid-fire": {
+      "id": 8,
+      "name": "Rapid Fire",
+      "learn_level": 6,
+      "cost": 20,
+      "cooldown_ms": 30000,
+      "range": "self",
+      "effect": { "kind": "haste", "percent": 50, "duration_ms": 10000 }
+    },
+    "piercing-shot": {
+      "id": 19,
+      "name": "Piercing Shot",
+      "note": "Aimed specials (#291): always loosed along the facing, they fly physically and can miss.",
+      "learn_level": 3,
+      "cost": 35,
+      "cooldown_ms": 10000,
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 10 }
+    },
+    "ricochet-shot": {
+      "id": 20,
+      "name": "Ricochet Shot",
+      "learn_level": 5,
+      "cost": 30,
+      "cooldown_ms": 8000,
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "weapon-strike", "multiplier": [3, 2], "bonus": 8 }
+    },
+    "grappling-hook": {
+      "id": 52,
+      "name": "Grappling Hook",
+      "note": "The movement kit (#294): the Ranger's hook.",
+      "learn_level": 4,
+      "cost": 25,
+      "cooldown_ms": 14000,
+      "range": { "hostile": 2000 },
+      "effect": { "kind": "hook", "damage": [4, 7], "per_level": 1 }
+    }
+  }
+}

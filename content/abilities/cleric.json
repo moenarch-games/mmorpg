@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "note": "The Cleric (#303) on faith: Smite costs nothing and builds faith, so a fresh Cleric can always act; Renew and Divine Shield land on a selected friendly player or the caster. Numbers follow the Arcanist and Necromancer.",
+  "abilities": {
+    "smite": {
+      "id": 34,
+      "name": "Smite",
+      "learn_level": 1,
+      "cost": 0,
+      "cast_ms": 2000,
+      "range": { "hostile": 3000 },
+      "projectile": "holy",
+      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 }
+    },
+    "renew": {
+      "id": 35,
+      "name": "Renew",
+      "learn_level": 2,
+      "cost": 25,
+      "range": { "friendly": 3000 },
+      "effect": { "kind": "heal-over-time", "percent": 25, "duration_ms": 15000, "period_ms": 3000 }
+    },
+    "holy-beam": {
+      "id": 36,
+      "name": "Holy Beam",
+      "learn_level": 4,
+      "cost": 40,
+      "channel_ms": 2000,
+      "cooldown_ms": 20000,
+      "range": "self",
+      "effect": { "kind": "beam", "damage": [4, 6], "per_level": 1, "length": 2000, "period_ms": 500 }
+    },
+    "divine-shield": {
+      "id": 37,
+      "name": "Divine Shield",
+      "learn_level": 6,
+      "cost": 35,
+      "cooldown_ms": 20000,
+      "range": { "friendly": 3000 },
+      "effect": { "kind": "absorb", "base": 20, "per_level": 8, "duration_ms": 20000 }
+    },
+    "divine-reckoning": {
+      "id": 56,
+      "name": "Divine Reckoning",
+      "note": "The Cleric's reckoning (#936, Atlas 5.2.i936): endure an enemy's blows, heal, then return 70% of the harm it dealt you and nearby allies this encounter, at most 200 stored. The rate and cap are provisional tuning.",
+      "learn_level": 3,
+      "cost": 30,
+      "cooldown_ms": 12000,
+      "range": { "hostile": 3000 },
+      "effect": { "kind": "reckoning", "percent": 70, "pool": 200 }
+    }
+  }
+}
