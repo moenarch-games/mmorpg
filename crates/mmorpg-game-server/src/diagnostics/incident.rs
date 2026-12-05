@@ -119,9 +119,9 @@ pub use super::{DiagnosticsConfig, label};
 /// What a mark is answered with.
 type MarkReply = tokio::sync::oneshot::Sender<Value>;
 
-/// A zone's committed checkpoint object and the durable journal after it, as one replay
-/// log, read by its persistence worker as recovery reads it; `None` when the host keeps no
-/// journal for the zone.
+/// A zone's replay as its persistence worker holds it in memory: its diagnostics record of
+/// accepted inputs (#1583), or the last batch's baseline alone; `None` when the host keeps
+/// no replay for the zone.
 pub type JournalSource =
     Box<dyn Fn(ZoneId) -> std::result::Result<Option<ReplayLog>, String> + Send + Sync>;
 
@@ -904,7 +904,7 @@ impl Worker {
             "scenarioCommand": self.config.scenario.as_ref().map(|spec| format!("scripts/load-capacity.py --memory-max 8G --out <dir> --runs {spec}")),
             "deterministic": {
                 "zones": pending.zones,
-                "note": "The zones' durable journals hold the commands from their last checkpoint: recovering a copy of the world (greyhavenctl backup, then an isolated restore) replays that simulation work deterministically. With MMORPG_DIAGNOSTICS_REPLAY=1 the host also writes each zone's journal slice of the capture to replay-private/ beside this bundle, and mmorpg-zone-host --replay replays it with game-server's verifier. Journals and slices are the game's private replay material; neither enters this bundle, which names a slice only by file, ticks, size and SHA-256.",
+                "note": "Since ADR 0023 the world's database keeps no journal of commands: recovery restores the last snapshot and what the crash-loss policy logs locally after it. Only with MMORPG_DIAGNOSTICS_REPLAY=1 does each zone's storage worker record its accepted inputs (in memory, bounded), and the host write each zone's slice of them to replay-private/ beside this bundle, which mmorpg-zone-host --replay replays deterministically with game-server's verifier. Slices are the game's private replay material; none enters this bundle, which names a slice only by file, ticks, size and SHA-256.",
                 "slices": slices,
             },
             "externalConditions": {
@@ -920,7 +920,12 @@ impl Worker {
     /// private replay slice in `replay-private/`; the summary keeps only its reference.
     fn write_slices(&self, name: &str) -> Value {
         if !self.config.replay {
-            return json!({ "enabled": false, "enable": "MMORPG_DIAGNOSTICS_REPLAY=1, for a locally authorized playtest" });
+            return json!({
+                "enabled": false,
+                "replayableInputs": false,
+                "note": "This capture carries no replayable inputs: the host records them only with MMORPG_DIAGNOSTICS_REPLAY=1, and its storage keeps none (ADR 0023).",
+                "enable": "MMORPG_DIAGNOSTICS_REPLAY=1, for a locally authorized playtest",
+            });
         }
         let (zones, source) = {
             let shared = self.shared.lock().unwrap_or_else(|p| p.into_inner());
@@ -946,6 +951,8 @@ impl Worker {
                         "fromTick": from,
                         "toTick": to,
                         "records": slice.journal.records().len(),
+                        // A baseline alone replays no inputs: recording had not started.
+                        "replayableInputs": slice.journal.records().len() > 1,
                         "bytes": bytes.len(),
                         "sha256": hex(&Sha256::digest(&bytes)),
                     }))
@@ -960,7 +967,7 @@ impl Worker {
             "slices": slices,
             "replay": "mmorpg-zone-host --replay <diagnostics dir>/<file>",
             "export": "mmorpg-zone-host --replay-export <diagnostics dir>/<file> <out> [--include-chat]",
-            "scope": "the zone's last published checkpoint object and every journal row committed after it, read at the end of the post-trigger period (or as the host began to stop): what recovery would replay",
+            "scope": "a recent baseline of the zone and every input it accepted after it through its last whole tick, recorded in memory by its storage worker within a fixed byte bound and read at the end of the post-trigger period (or as the host began to stop)",
         })
     }
 

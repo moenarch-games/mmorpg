@@ -325,6 +325,7 @@ mod tests {
             ops: None,
             crash_loss: crate::persistence::hosted::CrashLoss::Snapshot,
             wal: None,
+            replay_recording: false,
         })
         .await
         .unwrap();

@@ -208,6 +208,7 @@ fn config(
             sync: Duration::from_millis(10),
             transient_ticks: 1,
         }),
+        replay_recording: false,
     }
 }
 
