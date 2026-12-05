@@ -280,6 +280,14 @@ fn spawns() -> Vec<CreatureSpawn> {
 }
 
 /// Captain Ulric Thorn: a veteran in the band's crimson, a little larger than his men.
+/// What Thorn's chest rolls among, by name in `content/greyhaven/items/` (#1607): the
+/// catalog resolves each at build time instead of the pool writing item IDs inline.
+const THORN_POOL: [&str; 3] = [
+    "Thornreaver Blade",
+    "Captain's Scarred Brigandine",
+    "Redbrand Command Signet",
+];
+
 fn thorn_template() -> crate::CreatureTemplate {
     use units::templates::GARRICK_REDBRAND;
     let mut thorn = units::creature_templates()
@@ -347,11 +355,14 @@ pub fn site() -> DepthsSite {
                     after_fallen: None,
                 })
                 .collect(),
-            pool: vec![
-                crate::ItemId::new(15),
-                crate::ItemId::new(16),
-                crate::ItemId::new(17),
-            ],
+            pool: THORN_POOL
+                .iter()
+                .map(|name| {
+                    greyhaven_vale::items::committed()
+                        .named(name)
+                        .expect("Thorn's pool names catalog items")
+                })
+                .collect(),
             drops_by_party: [1, 1, 2, 2, 2],
             roll_ticks: ROLL_TICKS,
             area_attack: crate::ability::ids::REAVERS_SWEEP,
