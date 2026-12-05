@@ -1,14 +1,14 @@
 use super::*;
 use mmorpg_core::{
     ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
-    training::{Control, DUMMIES, Range},
+    training::{Control, Range},
 };
 
 #[test]
 fn yard_blades_leave_surface_marks_only_on_contacts() {
     let content = greyhaven_vale::content();
     let scenery = mmorpg_scenery::greyhaven_vale_scenery();
-    for (index, dummy) in DUMMIES.iter().enumerate() {
+    for (index, dummy) in content.training_yard().unwrap().dummies.iter().enumerate() {
         let zone_id = ZoneId::new(1);
         let mut host = ZoneSimulation::with_content(zone_id, content.clone()).unwrap();
         host.add_player(1).unwrap();

@@ -162,7 +162,7 @@ impl MovementPredictor {
             .map(|timing| (timing.startup_ticks(), timing.active_ticks()))
     }
 
-    /// Estimates ordinary contact against one projected Timber Wolf using the owning strike
+    /// Estimates ordinary contact against one projected wolf using the owning strike
     /// rules and predicted player body. Only current positions enter the query. A private
     /// server roll can still miss, crit or choose a different amount.
     #[must_use]
@@ -176,10 +176,14 @@ impl MovementPredictor {
         stance: crate::MeleeStance,
     ) -> Option<PredictedContact> {
         use crate::{StrikeVariant, WaterMode, WeaponFamily};
+        // The projected creature's own template (its appearance), which must be a wolf's.
         let template = self
             .zone
             .content
-            .creature_template(crate::content::greyhaven_vale::units::templates::TIMBER_WOLF)?;
+            .creature_template(crate::CreatureTemplateId::new(wolf.appearance))
+            .filter(|template| {
+                template.family == crate::CreatureFamily::Wolf && template.prop().is_none()
+            })?;
         let origin = self.zone.player_position(PLAYER).ok()?;
         let [x, y, z] = wolf.position;
         let hy = template.half_extents[1];

@@ -1,12 +1,17 @@
 //! Two ordinary Greyhaven characters use the permanent yard through queued inputs.
 use mmorpg_core::ability::ids;
-use mmorpg_core::training::{Control, DUMMIES, Journal, Outcome, Range, ResourceClock, Session};
+use mmorpg_core::training::{Control, Dummy, Journal, Outcome, Range, ResourceClock, Session};
 use mmorpg_core::{
     CharacterId, EntityRef, ErrorCode, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
     greyhaven_vale,
 };
 
 const WEST: u16 = 49_152;
+
+/// Greyhaven Outpost's practice dummies (`content/greyhaven/practice-yard.json`).
+fn dummies() -> [Dummy; 3] {
+    greyhaven_vale::practice_yard::practice_yard().dummies
+}
 
 fn send(zone: &mut ZoneSimulation, player: u32, cmd: ZoneCommand) {
     let seq = zone
@@ -63,11 +68,11 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
             .feet(u16::try_from(slot).unwrap())
             .unwrap();
         assert!(
-            !mmorpg_core::training::OUTPOST_YARD.contains(feet),
+            !greyhaven_vale::practice_yard::practice_yard().contains(feet),
             "spawn slot {slot}"
         );
     }
-    for (i, dummy) in DUMMIES.iter().enumerate() {
+    for (i, dummy) in dummies().iter().enumerate() {
         let [x, z] = dummy.position;
         assert!(
             greyhaven_vale::road_distance(x, z) > i64::from(greyhaven_vale::ROAD_CLEARANCE_UNITS)
@@ -83,7 +88,7 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
             assert!(
                 h < zone
                     .content()
-                    .creature_template(DUMMIES[1].template)
+                    .creature_template(dummies()[1].template)
                     .unwrap()
                     .body_half_extents(body.facing)[1]
             );
@@ -141,7 +146,7 @@ fn offensive_abilities_and_basic_strikes_use_the_three_actual_bodies_and_private
             .any(|e| matches!(e, ZoneEvent::DamageDealt { .. }))
     );
 
-    let selected = EntityRef::Creature(DUMMIES[1].id);
+    let selected = EntityRef::Creature(dummies()[1].id);
     local
         .submit(ZoneCommand::SelectTarget(Some(selected)))
         .unwrap();
@@ -217,7 +222,7 @@ fn a_shot_through_each_dummys_torso_hits_but_its_outstretched_arm_does_not() {
     let training = practice([2, 0]);
     let content = training.content().clone();
     let state = training.snapshot().unwrap();
-    for (index, (dummy, sleeve_offset)) in DUMMIES.iter().zip([40., 75., -55.]).enumerate() {
+    for (index, (dummy, sleeve_offset)) in dummies().iter().zip([40., 75., -55.]).enumerate() {
         let aim = |offset: f32| {
             let mut placed = state.clone();
             // Straight west, close enough that a sleeve shot is outside the 15-degree centre aim.
@@ -274,7 +279,7 @@ fn the_host_refuses_training_resets_and_forged_dummy_targets_before_paying_or_re
     clocks.global_cooldown_total = 30;
     let mut control = ZoneSimulation::from_snapshot(record.clone(), content.clone()).unwrap();
     let mut host = ZoneSimulation::from_snapshot(record, content).unwrap();
-    let target = EntityRef::Creature(DUMMIES[1].id);
+    let target = EntityRef::Creature(dummies()[1].id);
     for command in [
         ZoneCommand::Training(Control::ResetCooldowns),
         ZoneCommand::Training(Control::RefillResource),
@@ -304,7 +309,7 @@ fn the_host_refuses_training_resets_and_forged_dummy_targets_before_paying_or_re
         &mut host,
         1,
         ZoneCommand::Loot(mmorpg_core::LootClaim {
-            creature: DUMMIES[1].id,
+            creature: dummies()[1].id,
             died_at: forged_death,
         }),
     );

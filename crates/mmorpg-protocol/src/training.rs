@@ -4,7 +4,7 @@ use crate::{
     wire::{decode_u8_count, decode_u16_count, encode_u8_count, encode_u16_count, read_u8, take},
 };
 use mmorpg_core::training::{
-    Attack, DUMMIES, Journal, LOG_LIMIT, Outcome, ResourceClock, Session, TrainingStrike,
+    Attack, DUMMY_COUNT, Journal, LOG_LIMIT, Outcome, ResourceClock, Session, TrainingStrike,
     TrainingView, WINDOW,
 };
 
@@ -96,7 +96,7 @@ pub(crate) fn decode_view(data: &[u8], at: &mut usize) -> Result<TrainingView, P
             3 => Outcome::Block,
             _ => return Err(ProtocolError::new("unknown training outcome")),
         };
-        if usize::from(dummy) >= DUMMIES.len() {
+        if usize::from(dummy) >= DUMMY_COUNT {
             return Err(ProtocolError::new("unknown training target"));
         }
         log.push(Attack {

@@ -1,8 +1,8 @@
 //! Exploration-unlocked waystones (#145, Atlas 5.1.9).
 //!
-//! The waystone network is one global catalog, [`WAYSTONES`]: every stone has
-//! a stable [`WaystoneId`], a name, its logical zone and where a traveller
-//! arrives. A zone's content binds the stones that stand in it
+//! The waystone network is one global catalog, [`waystones`], joined from the zones'
+//! content (#1575): every stone has a stable [`WaystoneId`], a name, its logical zone and
+//! where a traveller arrives. A zone's content binds the stones that stand in it
 //! ([`crate::ZoneContent::with_waystones`]).
 //!
 //! A living player who comes within [`WAYSTONE_DISCOVERY_UNITS`] of a bound
@@ -35,7 +35,7 @@ use crate::{
 pub const WAYSTONE_DISCOVERY_UNITS: i64 = 800;
 
 /// A stone of the global network; `0` names no stone. Whether a stone exists is the catalog's
-/// ([`WAYSTONES`]) to say.
+/// ([`waystones`]) to say.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct WaystoneId(u32);
 
@@ -58,7 +58,7 @@ pub struct WaystoneSet(BTreeSet<WaystoneId>);
 impl WaystoneSet {
     pub const EMPTY: Self = Self(BTreeSet::new());
 
-    /// The set of these stones; `None` when one is not a stone of [`WAYSTONES`].
+    /// The set of these stones; `None` when one is not a stone of [`waystones`].
     #[must_use]
     pub fn from_ids(ids: impl IntoIterator<Item = WaystoneId>) -> Option<Self> {
         let set: BTreeSet<_> = ids.into_iter().collect();
@@ -100,10 +100,10 @@ impl WaystoneSet {
 }
 
 /// One stone of the network.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WaystoneSite {
     pub id: WaystoneId,
-    pub name: &'static str,
+    pub name: String,
     /// The logical zone the stone stands in.
     pub zone: ZoneId,
     /// The stone's XZ centre in its zone, units.
@@ -113,85 +113,21 @@ pub struct WaystoneSite {
     pub facing: u16,
 }
 
-const fn id(value: u32) -> WaystoneId {
-    match WaystoneId::new(value) {
-        Some(id) => id,
-        None => panic!("waystone IDs are nonzero"),
-    }
+/// The whole network, in ID order: every zone's stones, which their content authors
+/// (Greyhaven's `content/greyhaven/waystones.json`, the Seam Test zones' code).
+#[must_use]
+pub fn waystones() -> &'static [WaystoneSite] {
+    crate::content::waystone_network()
 }
-
-/// The Greyhaven Outpost stone, beside the hub's well.
-pub const GREYHAVEN_OUTPOST: WaystoneId = id(1);
-/// The stone of the Seam Test West zone (#145).
-pub const SEAM_TEST_WEST: WaystoneId = id(2);
-/// The stone of the Seam Test East zone (#145).
-pub const SEAM_TEST_EAST: WaystoneId = id(3);
-/// Barrowdown's stone, by the hamlet's well on the King's Road Downs (#818).
-pub const BARROWDOWN: WaystoneId = id(4);
-/// Fenford's stone, by the Fenwater's ford (#818).
-pub const FENFORD: WaystoneId = id(5);
-/// The Westmere Lodge's stone, on Westmere Tarn's eastern shore (#818).
-pub const WESTMERE_LODGE: WaystoneId = id(6);
-
-/// The logical zone Greyhaven Vale runs as in the waystone network.
-pub const GREYHAVEN_ZONE: ZoneId = ZoneId::new(1);
-
-/// The whole network, in ID order.
-pub const WAYSTONES: [WaystoneSite; 6] = [
-    WaystoneSite {
-        id: GREYHAVEN_OUTPOST,
-        name: "Greyhaven Outpost",
-        zone: GREYHAVEN_ZONE,
-        stone: [-550, 3_050],
-        arrival: [-550, 2_800],
-        facing: 0,
-    },
-    WaystoneSite {
-        id: SEAM_TEST_WEST,
-        name: "Seam Test West",
-        zone: crate::seam_test::WEST_ZONE,
-        stone: crate::seam_test::STONE,
-        arrival: crate::seam_test::ARRIVAL,
-        facing: 0,
-    },
-    WaystoneSite {
-        id: SEAM_TEST_EAST,
-        name: "Seam Test East",
-        zone: crate::seam_test::EAST_ZONE,
-        stone: crate::seam_test::STONE,
-        arrival: crate::seam_test::ARRIVAL,
-        facing: 0,
-    },
-    WaystoneSite {
-        id: BARROWDOWN,
-        name: "Barrowdown",
-        zone: GREYHAVEN_ZONE,
-        stone: [55_000, 64_800],
-        arrival: [55_000, 65_200],
-        facing: 0,
-    },
-    WaystoneSite {
-        id: FENFORD,
-        name: "Fenford",
-        zone: GREYHAVEN_ZONE,
-        stone: [104_400, 22_600],
-        arrival: [104_400, 22_200],
-        facing: 32_768,
-    },
-    WaystoneSite {
-        id: WESTMERE_LODGE,
-        name: "Westmere Lodge",
-        zone: GREYHAVEN_ZONE,
-        stone: [-65_200, 8_400],
-        arrival: [-65_200, 8_000],
-        facing: 32_768,
-    },
-];
 
 /// The network's stone of `id`.
 #[must_use]
 pub fn waystone(id: WaystoneId) -> Option<&'static WaystoneSite> {
-    WAYSTONES.iter().find(|site| site.id == id)
+    let sites = waystones();
+    sites
+        .binary_search_by_key(&id, |site| site.id)
+        .ok()
+        .map(|index| &sites[index])
 }
 
 /// The stone bound in `content` within reach of the XZ point `at`, if any. Clients use it

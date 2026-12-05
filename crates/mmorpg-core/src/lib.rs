@@ -155,13 +155,18 @@ pub use construction::{
     ConstructionSite, ConstructionState, MAX_CONSTRUCTION_MATERIALS, MAX_CONSTRUCTION_SITES,
     STAND_TICKS as CONSTRUCTION_STAND_TICKS,
 };
+pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{
     fenford_trader_stock, item_value, loot_table, smith_stock, starter_vendor_stock,
+};
+pub use content::greyhaven_vale::waystones::{
+    BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, WESTMERE_LODGE,
 };
 pub use content::greyhaven_vale::{self, greyhaven_vale_definition};
 pub use content::incidents;
 pub use content::redbrand_depths;
 pub use content::seam_test::{self, content_for_zone};
+pub use content::seam_test::{SEAM_TEST_EAST, SEAM_TEST_WEST};
 pub use content::{
     CharacterPersistence, CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate,
     LARGE_CREATURE_HALF_WIDTH_UNITS, MAX_CONTENT_COORDINATE_UNITS, MAX_CREATURE_HALF_EXTENT_UNITS,
@@ -230,8 +235,8 @@ pub use evidence::{
     MAX_EVIDENCE_REACH_UNITS,
 };
 pub use finds::{
-    ITEM_FINDS, ItemFind, ItemQuality, ItemTrait, NamedWeapon, STANDARD_FIND_WEIGHT, find_text,
-    item_find, looked_strike, roll_variant, rolls_as, shaped_strike,
+    ItemFind, ItemQuality, ItemTrait, NamedWeapon, STANDARD_FIND_WEIGHT, find_text, item_find,
+    item_finds, looked_strike, roll_variant, rolls_as, shaped_strike,
 };
 pub use flank::{
     CREATURE_TURN_PER_TICK, FLANK_DAMAGE_PERCENT, FLANK_FRONT_HALF_ARC, FLANK_WARY_TICKS,
@@ -409,9 +414,8 @@ pub use vendor::{
 };
 pub use water::{AirPocket, Breath, WaterChannel, WaterMode, WaterVolume};
 pub use waystone::{
-    BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, GREYHAVEN_ZONE, SEAM_TEST_EAST, SEAM_TEST_WEST,
-    WAYSTONE_DISCOVERY_UNITS, WAYSTONES, WESTMERE_LODGE, WaystoneId, WaystoneSet, WaystoneSite,
-    waystone, waystone_within_reach,
+    WAYSTONE_DISCOVERY_UNITS, WaystoneId, WaystoneSet, WaystoneSite, waystone,
+    waystone_within_reach, waystones,
 };
 pub use weapon_look::{WeaponLook, strike_geometry};
 pub use world_carry::CarryReport;

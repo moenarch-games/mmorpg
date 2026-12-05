@@ -29,6 +29,32 @@ pub use zone_content::{CharacterPersistence, PlayerCombatPolicy, ZoneContent};
 use crate::entity::SUMMONED_BODY_BASE;
 use crate::{MAX_PLAYERS_PER_ZONE, PLAYER_HALF_EXTENTS_UNITS, ZoneError};
 
+/// The waystone network (#145): every zone's stones, by ID. Greyhaven's are content
+/// (`content/greyhaven/waystones.json`), the Seam Test zones' code; IDs are unique across them.
+pub(crate) fn waystone_network() -> &'static [crate::WaystoneSite] {
+    static NETWORK: std::sync::LazyLock<Vec<crate::WaystoneSite>> =
+        std::sync::LazyLock::new(|| {
+            let mut sites: Vec<_> = greyhaven_vale::waystones::sites()
+                .iter()
+                .cloned()
+                .chain(seam_test::waystone_sites())
+                .collect();
+            sites.sort_by_key(|site| site.id);
+            assert!(
+                sites.windows(2).all(|pair| pair[0].id != pair[1].id),
+                "waystone IDs are unique across zones"
+            );
+            sites
+        });
+    &NETWORK
+}
+
+/// The item catalog's finds (#918): Greyhaven authors them all
+/// (`content/greyhaven/items/finds.json`).
+pub(crate) fn item_finds() -> &'static [crate::ItemFind] {
+    greyhaven_vale::finds::finds()
+}
+
 /// One render metre corresponds to 100 integer simulation units; Y points up.
 pub const UNITS_PER_METRE: i32 = 100;
 

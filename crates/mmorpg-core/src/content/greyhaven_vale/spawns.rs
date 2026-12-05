@@ -130,7 +130,7 @@ struct NpcRow {
 /// A compass point or a yaw.
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum Facing {
+pub(super) enum Facing {
     Yaw(u16),
     Compass(String),
 }
@@ -149,7 +149,7 @@ const COMPASS: [(&str, u16); 8] = [
 ];
 
 impl Facing {
-    fn yaw(&self) -> Result<u16, String> {
+    pub(super) fn yaw(&self) -> Result<u16, String> {
         match self {
             Self::Yaw(yaw) => Ok(*yaw),
             Self::Compass(name) => COMPASS

@@ -1676,7 +1676,7 @@ impl ZoneContent {
             .is_some_and(|cart| cart.bandits.contains(&creature))
     }
 
-    /// Binds the network stones that stand in this zone (#145, [`crate::WAYSTONES`]): each
+    /// Binds the network stones that stand in this zone (#145, [`crate::waystones`]): each
     /// known, at most once, with its reach and arrival clear of every handoff corridor.
     pub fn with_waystones(
         mut self,
@@ -2018,13 +2018,16 @@ impl ZoneContent {
         yard: crate::training::Yard,
     ) -> Result<Self, ZoneError> {
         if yard.min.iter().zip(yard.max).any(|(&min, max)| min >= max)
-            || yard.targets.windows(2).any(|ids| ids[0] >= ids[1])
-            || yard.targets.iter().any(|&id| {
-                self.creature_entry(id).is_none_or(|(spawn, template)| {
-                    let [x, z] = spawn.position;
-                    template.prop() != Some(crate::PropKind::TrainingDummy)
-                        || !yard.contains([x, self.definition.ground_at(x, z), z])
-                })
+            || yard.targets().windows(2).any(|ids| ids[0] >= ids[1])
+            || yard.dummies.iter().any(|dummy| {
+                self.creature_entry(dummy.id)
+                    .is_none_or(|(spawn, template)| {
+                        let [x, z] = spawn.position;
+                        template.prop() != Some(crate::PropKind::TrainingDummy)
+                            || spawn.template != dummy.template
+                            || spawn.position != dummy.position
+                            || !yard.contains([x, self.definition.ground_at(x, z), z])
+                    })
             })
         {
             return Err(ZoneError::new(
@@ -2067,7 +2070,7 @@ impl ZoneContent {
         for bound in yard.min.into_iter().chain(yard.max) {
             hash.i32(bound);
         }
-        for target in yard.targets {
+        for target in yard.targets() {
             hash.u32(target.get());
         }
         hash.finish()

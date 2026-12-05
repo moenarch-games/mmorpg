@@ -191,7 +191,7 @@ fn points(content: &ZoneContent, areas: &[MapArea], sheet: Option<&QuestSheet>) 
         .iter()
         .filter_map(|&id| mmorpg_core::waystone(id))
     {
-        point(PointKind::Waystone, site.name, "Waystone", site.stone);
+        point(PointKind::Waystone, &site.name, "Waystone", site.stone);
     }
     for landmark in content.landmarks() {
         let (kind, detail) = match landmark.kind {

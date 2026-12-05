@@ -193,7 +193,7 @@ fn training_guides() -> Vec<String> {
     let mut range = training::Range::new(&standing, content.clone()).unwrap();
     range
         .submit(ZoneCommand::SelectTarget(Some(EntityRef::Creature(
-            training::DUMMIES[1].id,
+            content.training_yard().unwrap().dummies[1].id,
         ))))
         .unwrap();
     range
@@ -265,7 +265,7 @@ fn combat_marks() -> Vec<String> {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
     zone.add_player(1).unwrap();
     let actor = EntityRef::Player(1);
-    let dummy = &mmorpg_core::training::DUMMIES[1];
+    let dummy = content.training_yard().unwrap().dummies[1];
     let victim = EntityRef::Creature(dummy.id);
     let mut view = zone.snapshot_for_player(1).unwrap();
     let mut source = view.entities.remove(0);

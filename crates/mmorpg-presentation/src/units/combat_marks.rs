@@ -322,12 +322,10 @@ fn against_dummy(
     trace: &PlacedTrace,
     source: V,
     record: &mmorpg_core::EntitySnapshot,
+    dummy: mmorpg_core::training::Dummy,
     half_height: f64,
     work: &mut Work,
 ) -> Option<(Contact, Surface)> {
-    let dummy = mmorpg_core::training::DUMMIES
-        .iter()
-        .find(|dummy| EntityRef::Creature(dummy.id) == record.entity())?;
     let scale = f64::from(dummy.scale) / 1000.;
     let turn = qa(1, yaw(record.facing));
     let inverse = qa(1, -yaw(record.facing));
@@ -475,10 +473,11 @@ impl Marks {
         let started = snapshot.viewer.training.as_ref().map(|view| view.started);
         if started != self.training_started {
             self.training_started = started;
+            let yard = content.training_yard();
             self.marks.retain(|mark| {
                 !mark
                     .attached
-                    .is_some_and(|a| mmorpg_core::training::dummy_target(a.target))
+                    .is_some_and(|a| yard.is_some_and(|yard| yard.holds(a.target)))
             });
         }
         let viewer = EntityRef::Player(snapshot.viewer_id);
@@ -619,11 +618,16 @@ impl Marks {
             t.body_half_extents(record.facing)
         });
         let trace = swing.trace(source, Some((record.position, half)));
-        if mmorpg_core::training::dummy_target(record.entity()) {
+        let dummy = content.training_yard().and_then(|yard| {
+            yard.dummy_index(record.entity())
+                .map(|index| yard.dummies[index])
+        });
+        if let Some(dummy) = dummy {
             return against_dummy(
                 &trace,
                 metres(source.position),
                 record,
+                dummy,
                 f64::from(half[1]) / 100.,
                 &mut self.work,
             );

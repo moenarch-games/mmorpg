@@ -1,8 +1,14 @@
-//! Greyhaven Outpost's combat practice yard (#1466).
-use crate::greyhaven_vale::units::templates;
+//! Private combat practice (#1466): a yard whose stationary dummies a player strikes alone,
+//! with a damage journal and resets. A zone's content binds its yard
+//! ([`crate::ZoneContent::with_training_yard`]); Greyhaven's is the Outpost's,
+//! `content/greyhaven/practice-yard.json` ([`crate::greyhaven_vale::practice_yard`]).
 use crate::{CreatureId, CreatureTemplateId, EntityRef, PlayerId, ZoneSimulation};
 
+/// Every yard holds this many dummies; the journal and the wire name one by its index.
+pub const DUMMY_COUNT: usize = 3;
+
 /// A stationary creature prop and the scale of its settlement scarecrow model (thousandths).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Dummy {
     pub id: CreatureId,
     pub template: CreatureTemplateId,
@@ -10,58 +16,46 @@ pub struct Dummy {
     pub scale: u16,
 }
 
-/// Facing the east wall of the keep from the gate road, the small dummy is on the left.
-pub const DUMMIES: [Dummy; 3] = [
-    Dummy {
-        id: CreatureId::new(905),
-        template: templates::SMALL_DUMMY,
-        position: [-600, 375],
-        scale: 650,
-    },
-    Dummy {
-        id: CreatureId::new(906),
-        template: templates::TALL_DUMMY,
-        position: [-600, 200],
-        scale: 1200,
-    },
-    Dummy {
-        id: CreatureId::new(907),
-        template: templates::ARMORED_DUMMY,
-        position: [-600, 15],
-        scale: 900,
-    },
-];
-
-/// The authored region and bodies admitted to private combat practice.
+/// The authored region and bodies admitted to private combat practice, in centimetres.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Yard {
     pub min: [i32; 3],
     pub max: [i32; 3],
-    pub targets: [CreatureId; 3],
+    pub dummies: [Dummy; DUMMY_COUNT],
 }
-
-/// The yard between the keep and the north gate road, in centimetres.
-pub const OUTPOST_YARD: Yard = Yard {
-    min: [-735, 0, -245],
-    max: [-230, 550, 655],
-    targets: [DUMMIES[0].id, DUMMIES[1].id, DUMMIES[2].id],
-};
 
 impl Yard {
     #[must_use]
     pub fn contains(self, point: [i32; 3]) -> bool {
         (0..3).all(|axis| (self.min[axis]..=self.max[axis]).contains(&point[axis]))
     }
+
+    /// The dummies' creature IDs.
+    #[must_use]
+    pub fn targets(self) -> [CreatureId; DUMMY_COUNT] {
+        self.dummies.map(|dummy| dummy.id)
+    }
+
+    /// The index of the dummy `target` names.
+    #[must_use]
+    pub fn dummy_index(self, target: EntityRef) -> Option<usize> {
+        self.dummies
+            .iter()
+            .position(|dummy| target == EntityRef::Creature(dummy.id))
+    }
+
+    /// Whether `target` is one of the yard's dummies.
+    #[must_use]
+    pub fn holds(self, target: EntityRef) -> bool {
+        self.dummy_index(target).is_some()
+    }
 }
 
 impl ZoneSimulation {
     pub(crate) fn is_training_dummy(&self, unit: EntityRef) -> bool {
-        let EntityRef::Creature(id) = unit else {
-            return false;
-        };
         self.content
             .training_yard()
-            .is_some_and(|yard| yard.targets.contains(&id))
+            .is_some_and(|yard| yard.holds(unit))
     }
 
     /// The authority checks the character and the zone's content, including on hosted joins.
@@ -151,7 +145,7 @@ impl Journal {
             && v.log.windows(2).all(|p| p[0].tick <= p[1].tick)
             && v.log.iter().all(|a| {
                 inside(a.tick)
-                    && usize::from(a.dummy) < DUMMIES.len()
+                    && usize::from(a.dummy) < DUMMY_COUNT
                     && (a.ability == 0
                         || crate::ability_by_id(crate::AbilityId::new(a.ability)).is_some())
             })
@@ -310,8 +304,9 @@ impl ZoneSimulation {
         p.cast = None;
         let source = EntityRef::Player(id);
         self.projectiles.retain(|_, shot| shot.owner != source);
-        for dummy in &DUMMIES {
-            if let Some(target) = self.creatures.get_mut(&dummy.id) {
+        let targets = self.content.training_yard().map(Yard::targets);
+        for dummy in targets.iter().flatten() {
+            if let Some(target) = self.creatures.get_mut(dummy) {
                 target.auras.retain(|aura| aura.caster != source);
             }
         }
@@ -419,9 +414,10 @@ impl ZoneSimulation {
         if source != EntityRef::Player(id) {
             return;
         }
-        let Some(dummy) = DUMMIES
-            .iter()
-            .position(|dummy| EntityRef::Creature(dummy.id) == target)
+        let Some(dummy) = self
+            .content
+            .training_yard()
+            .and_then(|yard| yard.dummy_index(target))
         else {
             return;
         };
@@ -547,7 +543,7 @@ impl Range {
         let targets = content
             .training_yard()
             .ok_or_else(|| crate::ZoneError::new("practice yard is missing from zone content"))?
-            .targets;
+            .targets();
         let player = snapshot.viewer_id;
         let mut zone = ZoneSimulation::without_creatures_in(snapshot.zone_id, content, 0, true)?;
         for target in targets {
@@ -651,6 +647,8 @@ impl Range {
     /// a host command, and a range has no way to forward one or publish a canonical image.
     pub fn submit(&mut self, command: crate::ZoneCommand) -> Result<(), crate::ZoneError> {
         use crate::ZoneCommand as C;
+        let yard = self.zone.content.training_yard();
+        let dummy_target = |target| yard.is_some_and(|yard| yard.holds(target));
         let permitted = match command {
             C::Training(_)
             | C::Swing { .. }
@@ -811,14 +809,6 @@ impl Range {
         }
         (buckets, rows)
     }
-}
-
-/// Identifies the three yard targets in a command or projection.
-#[must_use]
-pub fn dummy_target(target: EntityRef) -> bool {
-    DUMMIES
-        .iter()
-        .any(|dummy| target == EntityRef::Creature(dummy.id))
 }
 
 #[must_use]

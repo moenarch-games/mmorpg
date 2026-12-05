@@ -161,7 +161,7 @@ struct Economy {
     loot: Vec<(CreatureTemplateId, LootTable)>,
 }
 
-fn item_named(name: &str) -> Result<ItemId, String> {
+pub(super) fn item_named(name: &str) -> Result<ItemId, String> {
     ITEM_CATALOG
         .iter()
         .find(|item| item.name == name)

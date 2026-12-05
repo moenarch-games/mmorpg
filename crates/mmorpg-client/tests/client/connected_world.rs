@@ -160,11 +160,12 @@ async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separat
     use mmorpg_core::{
         EntityRef, ZoneCommand,
         ability::ids,
-        training::{Control, DUMMIES, Outcome},
+        training::{Control, Outcome},
     };
     let zone_id = ZoneId::new(1);
     let content = greyhaven_vale::content();
     let revision = content.revision();
+    let dummies = content.training_yard().unwrap().dummies;
     let mut host = MatchHost::new(1).unwrap();
     host.insert(
         zone_match_id(zone_id).unwrap(),
@@ -196,14 +197,14 @@ async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separat
         let ack = admitted.acknowledged_sequence;
         let mut shown = admitted.clone();
         let firebolt = ids::FIREBOLT.get();
-        let first = EntityRef::Creature(DUMMIES[0].id);
+        let first = EntityRef::Creature(dummies[0].id);
         actor.send_select_target(Some(first)).await?;
         actor.send_command(ZoneCommand::Swing { facing: EAST, aim: Some(0) }).await?;
         while !shown.viewer.training.as_ref().unwrap().log.iter().any(|hit| hit.outcome == Outcome::Miss) {
             shown = actor.receive_snapshot().await?;
             assert!(shown.tick < admitted.tick + 180);
         }
-        for (index, dummy) in DUMMIES.iter().enumerate() {
+        for (index, dummy) in dummies.iter().enumerate() {
             let target = EntityRef::Creature(dummy.id);
             let facing = heading_to(shown.entities[0].position, dummy.position);
             actor.send_command(ZoneCommand::Training(Control::ResetCooldowns)).await?;
@@ -232,18 +233,18 @@ async fn outpost_practice_keeps_the_native_session_and_its_wire_sequence_separat
             let snapshot = watcher.receive_snapshot().await?;
             assert!(snapshot.viewer.training.as_ref().is_none_or(|report| report.total == 0));
             assert!(!snapshot.events.iter().any(|event| matches!(event,
-                mmorpg_core::ZoneEvent::DamageObserved { target, .. } if mmorpg_core::training::dummy_target(*target)
+                mmorpg_core::ZoneEvent::DamageObserved { target, .. } if dummies.iter().any(|dummy| *target == EntityRef::Creature(dummy.id))
             )));
             if snapshot.tick >= shown.tick {
                 break snapshot;
             }
         };
         assert!(observed.viewer.training.is_some(), "witness remains eligible");
-        let target = EntityRef::Creature(DUMMIES[0].id);
+        let target = EntityRef::Creature(dummies[0].id);
         watcher.send_command(ZoneCommand::UseAbility {
             ability: firebolt,
             target: Some(target),
-            facing: Some(heading_to(observed.entities[0].position, DUMMIES[0].position)),
+            facing: Some(heading_to(observed.entities[0].position, dummies[0].position)),
         }).await?;
         loop {
             let mine = watcher.receive_snapshot().await?;

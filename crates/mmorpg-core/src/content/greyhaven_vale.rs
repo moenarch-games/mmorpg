@@ -47,6 +47,7 @@ pub mod farmland;
 pub mod fen_pack;
 pub mod fenford;
 mod files;
+pub(crate) mod finds;
 pub mod flock;
 pub mod fort;
 pub mod granary;
@@ -70,6 +71,7 @@ pub mod ore;
 mod outlines;
 pub mod paint;
 pub mod powder_watch;
+pub mod practice_yard;
 pub mod quests;
 pub mod raid;
 pub mod ram;
@@ -92,8 +94,12 @@ pub mod traps;
 pub mod units;
 pub mod vale;
 pub mod village_props;
+pub mod waystones;
 pub mod westmere;
 pub mod wilds;
+
+/// The logical zone Greyhaven Vale runs as: its waystones' zone and the hosts' default.
+pub const ZONE: crate::ZoneId = crate::ZoneId::new(1);
 
 /// The fixed simulation seed, independent of the content revision, so content and economy
 /// changes do not reroll Greyhaven's existing creature/combat scripts.
@@ -2609,12 +2615,8 @@ fn content_with_spawns(
             // The rare enemies (#1388), after every reserved group.
             .with_rares(rares::rares())?
             .with_landmarks(landmarks::landmarks())?
-            .with_waystones(vec![
-                crate::GREYHAVEN_OUTPOST,
-                crate::BARROWDOWN,
-                crate::FENFORD,
-                crate::WESTMERE_LODGE,
-            ])?
+            // Every stone of `content/greyhaven/waystones.json` (#1575).
+            .with_waystones(waystones::sites().iter().map(|site| site.id).collect())?
             // Every named area but the Outpost, where every character starts, is a discovery (#916).
             .with_discoveries(
                 AREAS
@@ -2626,7 +2628,7 @@ fn content_with_spawns(
             )?
             .with_depths_threshold(cave::depths_threshold())
             .with_gather_nodes(ore::veins())?
-            .with_training_yard(crate::training::OUTPOST_YARD)?,
+            .with_training_yard(practice_yard::practice_yard())?,
     ))
 }
 

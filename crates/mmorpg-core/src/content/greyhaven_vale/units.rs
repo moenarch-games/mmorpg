@@ -279,18 +279,12 @@ pub(crate) fn creature_templates() -> Vec<CreatureTemplate> {
 
 pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
     // The areas' static creatures and props (`content/greyhaven/spawns/`, #1564), then the training
-    // dummies and the spawns that events, quests and encounters own.
+    // dummies (`content/greyhaven/practice-yard.json`, #1575) and the spawns that events, quests
+    // and encounters own.
     super::spawns::creature_spawns()
         .iter()
         .cloned()
-        .chain(crate::training::DUMMIES.iter().map(|dummy| CreatureSpawn {
-            id: dummy.id,
-            template: dummy.template,
-            position: dummy.position,
-            facing: crate::trig::YAW_QUARTER_TURN,
-            wander_radius: 0,
-            levels: None,
-        }))
+        .chain(super::practice_yard::spawns())
         .chain(crate::apprenticeship::spawns())
         .chain(super::raid::raider_spawns())
         // The Greyfang Approach's Redbrand patrol (#911).

@@ -1,5 +1,11 @@
 //! Greyhaven's trainer-taught techniques. Permanent knowledge is keyed by catalog ID.
 //! An active lesson lends its technique only to its own encounter.
+//!
+//! This module is Greyhaven-bound quest policy, not a generic rule (#1575): its quest, NPC and
+//! creature IDs, the guard's and the raid's positions and [`TECHNIQUES`] are handles into
+//! Greyhaven's quests (`content/greyhaven/quests.json`) and spawns, and its drills are the
+//! behaviour those quests' objectives name. Loading Greyhaven's spawns checks the wounded road
+//! guard stands at [`GUARD_AT`]. A second region's trainers would need these handles per zone.
 use std::collections::BTreeSet;
 
 use crate::ability::ids;

@@ -21,7 +21,6 @@
 
 use crate::{CreatureId, DiscoveryCache, ItemId};
 
-
 /// The discoveries' creature spawn IDs.
 pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_200..=2_239;
 /// The colliders generated from the sites' art.

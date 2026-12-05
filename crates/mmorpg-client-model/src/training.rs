@@ -1,5 +1,5 @@
 //! Player-facing readout of the zone's practice journal and its hit-geometry overlay.
-use mmorpg_core::training::{DUMMIES, Outcome};
+use mmorpg_core::training::Outcome;
 use mmorpg_core::{
     AbilityId, EntityKind, EntityRef, TICK_HZ, ZoneContent, ZoneSnapshot, ability_by_id,
 };
@@ -33,9 +33,9 @@ fn rate(value: u64, ticks: u64) -> String {
 pub fn readout(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<Readout> {
     let view = snapshot.viewer.training.as_ref()?;
     let elapsed = snapshot.tick.saturating_sub(view.started);
+    let yard = content.training_yard();
     let name = |index: usize| {
-        DUMMIES
-            .get(index)
+        yard.and_then(|yard| yard.dummies.get(index).copied())
             .and_then(|d| content.creature_template(d.template))
             .map_or("Practice dummy", |t| t.name.as_str())
     };
@@ -50,9 +50,9 @@ pub fn readout(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<Readout
             view.crits,
             u64::from(view.crits) * 100 / u64::from(view.hits.max(1))
         ),
-        target: DUMMIES
-            .iter()
-            .position(|d| Some(EntityRef::Creature(d.id)) == snapshot.viewer.target)
+        target: yard
+            .zip(snapshot.viewer.target)
+            .and_then(|(yard, target)| yard.dummy_index(target))
             .map_or("None", name)
             .to_owned(),
         resource: snapshot
@@ -103,11 +103,11 @@ pub fn geometry(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Geometry {
         selected: Vec::new(),
         strikes: Vec::new(),
     };
-    let Some(view) = &snapshot.viewer.training else {
+    let (Some(view), Some(yard)) = (&snapshot.viewer.training, content.training_yard()) else {
         return g;
     };
     for e in &snapshot.entities {
-        if e.kind != EntityKind::Creature || !DUMMIES.iter().any(|d| d.id.get() == e.id) {
+        if e.kind != EntityKind::Creature || !yard.targets().iter().any(|id| id.get() == e.id) {
             continue;
         }
         let Some(t) = content.creature_template(mmorpg_core::CreatureTemplateId::new(e.appearance))
@@ -196,7 +196,8 @@ pub fn geometry(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Geometry {
 pub struct Practice {
     range: Option<mmorpg_core::training::Range>,
     link: Option<(mmorpg_core::ZoneId, mmorpg_core::PlayerId, u64)>,
-    yard_content: bool,
+    /// The zone's practice yard, when its content matches the projection.
+    yard: Option<mmorpg_core::training::Yard>,
     host_target: Option<EntityRef>,
     latest_tick: Option<u64>,
     held_abilities: std::collections::BTreeSet<u32>,
@@ -224,8 +225,9 @@ impl Practice {
         if self.link != Some(link) {
             self.reset();
             let content = mmorpg_core::content_for_zone(snapshot.zone_id);
-            self.yard_content = content.revision() == snapshot.content_revision
-                && content.training_yard().is_some();
+            self.yard = content
+                .training_yard()
+                .filter(|_| content.revision() == snapshot.content_revision);
         }
         if self
             .latest_tick
@@ -235,7 +237,7 @@ impl Practice {
         }
         self.link = Some(link);
         self.latest_tick = Some(snapshot.tick);
-        if !self.yard_content || snapshot.viewer.training.is_none() {
+        if self.yard.is_none() || snapshot.viewer.training.is_none() {
             self.range = None;
             return Ok(());
         }
@@ -259,7 +261,9 @@ impl Practice {
         command: mmorpg_core::ZoneCommand,
     ) -> Result<bool, mmorpg_core::ZoneError> {
         use mmorpg_core::ZoneCommand as C;
-        use mmorpg_core::training::{dummy_target, exercise_ability};
+        use mmorpg_core::training::exercise_ability;
+        let yard = self.yard;
+        let dummy_target = move |target| yard.is_some_and(|yard| yard.holds(target));
 
         if let C::ReleaseAbility { ability, .. } = command {
             return Ok(self.held_abilities.remove(&ability));
@@ -273,7 +277,7 @@ impl Practice {
                 | C::UseAbility {
                     target: Some(target),
                     ..
-                } => self.yard_content && dummy_target(target),
+                } => dummy_target(target),
                 _ => false,
             });
         };
@@ -375,7 +379,7 @@ mod tests {
         let mut state = zone.snapshot().unwrap();
         state.players[0].position = [-465., 90., 200.];
         let mut zone = ZoneSimulation::from_snapshot(state, content.clone()).unwrap();
-        let selected = EntityRef::Creature(DUMMIES[1].id);
+        let selected = EntityRef::Creature(content.training_yard().unwrap().dummies[1].id);
         let mut range = mmorpg_core::training::Range::new(
             &zone.snapshot_for_player(1).unwrap(),
             content.clone(),
