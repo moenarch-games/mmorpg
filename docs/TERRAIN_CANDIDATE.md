@@ -51,7 +51,56 @@ The zone's ground is one 4 m grid, which the physics, both clients and the hosts
 amplification keeps every source sample and adds detail only between samples, so on that grid the
 amplified surface is the unmodified one. Its detail, up to about a metre, needs a finer collider
 and mesh. Erosion moves the samples themselves, so its valleys are in the game without a format
-change. `candidate.json` reports both (`checks.amplifiedOnZoneLattice`).
+change. `candidate.json` reports both (`checks.amplifiedOnZoneLattice`). Near water a candidate can
+add finer ground (below).
+
+### Fine ground near water
+
+A stream 2–3 m wide cannot have a wet bed and dry banks on a 4 m grid. The terrain therefore takes
+**fine patches** (#1625, `sim_foundation::TerrainPatch`). Each patch refines a block of whole 4 m
+cells 2× or 4× (2 m or 1 m). Every fine sample holds a height offset over the 4 m ground's
+bilinear surface. The offsets are zero on the patch's border, so the fine ground meets the cells
+beside it exactly: there is no seam, crack or step. The patches are part of the one terrain, so
+the same fine ground serves every reader:
+
+- **Footing.** `Terrain::height_at` and `low_within` (spawns, footing, opening the floor over a
+  bed below it).
+- **Collision.** Both physics backends lay one fine heightfield per patch and remove the 4 m cells
+  it refines.
+- **Drawing.** The scenery's near grid carries the patches. Both clients' near tiles, ground
+  overlays, skirts and `surface()` draw refined cells at fine resolution. Far tiles stay coarse;
+  their skirts reach the deepest cut.
+- **Content revision.** The revision hashes the patches; a terrain without them keeps its revision.
+
+A spec names its fine blocks in a `fine` section:
+
+```json
+"fine": {
+  "subdivision": 4,
+  "taperSamples": 2,
+  "source": "amplified",
+  "blocks": [{ "zoneCell": [503, 417], "cells": [5, 5] }]
+}
+```
+
+`source: "amplified"` keeps worldgen's amplified detail over the candidate's coarse ground. The
+amplified subdivision must be a multiple of the fine one. `source: "coarse"` starts the blocks flat
+on the coarse ground, for a later stage to shape. With fine blocks, `candidate.bin` is `MMTC`
+version 2: version 1's block and offsets, then the patches. `candidate.json` reports their size
+(`checks.fine`), and `--verify` checks that the candidate build's terrain holds each patch as
+written (`finePatchesInTheBuild`). The fixture export lists a build's patches in
+`layers.finePatches`; an ordinary build has none, so its fixture bytes are unchanged.
+
+A stage that carves at fine resolution, such as #1598's channel stage, uses
+`content/greyhaven/authoring/fine_ground.py`. `coarse_surface` gives a block's 4 m ground at its
+fine samples. The stage shapes that surface and passes it to `patch_from_surface`, which holds the
+border and blends the taper. `uv run content/greyhaven/authoring/fine_ground.py --self-test` checks
+the encoding and the border rule.
+
+**Cost.** A fine sample costs 4 bytes in the terrain, again in the drawn grid, and 2 bytes in the
+candidate file. Each refined cell draws `subdivision² × 2` triangles instead of 2, only on near
+tiles. A body's ground read tests each patch at most twice and reads at most 9 × 9 fine samples
+(`fine-ground-reads` in `.performance/contract.json`).
 
 ### Conflicts
 
@@ -187,14 +236,14 @@ first. An adopted refinement is two files in `content/greyhaven/terrain-refineme
   input commits of this repository and worldgen, the fixture fingerprint, the settings and seeds,
   the protection policy, worldgen's output identity and the bake's checks.
 
-`greyhaven_vale::terrain()` adds the offsets to the authored ground
+`greyhaven_vale::terrain()` adds the offsets, and any fine patches, to the authored ground
 (`greyhaven_vale/refinement.rs`). The zone's one terrain grid then carries them to the collider,
 the hosts, both clients and the content revision. No generator runs in the game.
 `greyhaven_vale::unrefined_terrain()` is the ground before the refinements: the handcrafted
 source, the reference to compare with and what a rollback returns to.
 
 The record also holds a fingerprint of the ground under the block as it was baked from, and of the
-offsets. Building the terrain panics when either differs, so a later edit of the authored ground
+offsets (with a version 2 file's fine patches). Building the terrain panics when either differs, so a later edit of the authored ground
 in the block (paint, terrain design, a graded road) fails every test that touches Greyhaven until
 the refinement is baked and reviewed again or removed.
 

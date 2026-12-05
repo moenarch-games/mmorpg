@@ -32,6 +32,15 @@ pub struct TerrainPatch {
     pub offsets: Vec<i32>,
 }
 
+/// What one body's ground reads cost ([`Terrain::read_work`]).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FineReadWork {
+    /// Patches tested for a cell: the height's lookup and the low read's overlap tests.
+    pub patch_tests: usize,
+    /// Fine samples the low read visited.
+    pub fine_samples: usize,
+}
+
 impl TerrainPatch {
     /// Fine samples across.
     #[must_use]
@@ -69,6 +78,23 @@ impl Terrain {
     #[must_use]
     pub fn patch_of(&self, column: i64, row: i64) -> Option<&TerrainPatch> {
         self.patches.iter().find(|patch| patch.refines(column, row))
+    }
+
+    /// The work of one body's ground reads at `(x, z)` (`fine-ground-reads` in
+    /// `.performance/contract.json`): [`Self::height_at`]'s patch tests, then
+    /// [`Self::low_within`]'s over `reach`, and the fine samples the latter reads.
+    #[must_use]
+    pub fn read_work(&self, x: i32, z: i32, reach: i32) -> FineReadWork {
+        let ((column, _), (row, _)) = self.cell_of(x, z);
+        let found = self
+            .patches
+            .iter()
+            .position(|patch| patch.refines(column, row));
+        let fine_samples = self.low_within_work(x, z, reach).1;
+        FineReadWork {
+            patch_tests: found.map_or(self.patches.len(), |index| index + 1) + self.patches.len(),
+            fine_samples,
+        }
     }
 
     /// The cell holding `(x, z)` (clamped to the grid) and the offsets into it: `(column, fx)`,
@@ -199,14 +225,14 @@ impl Terrain {
     }
 
     /// The lowest fine sample (floored to a unit) of the refined cells among coarse cells
-    /// `columns` × `rows`, if any is refined.
+    /// `columns` × `rows`, if any is refined, and how many fine samples it read.
     pub(super) fn fine_low(
         &self,
         columns: std::ops::RangeInclusive<i64>,
         rows: std::ops::RangeInclusive<i64>,
-    ) -> Option<i32> {
+    ) -> (Option<i32>, usize) {
         let step = i128::from(self.step) * i128::from(self.step);
-        let mut low = None::<i32>;
+        let (mut low, mut visited) = (None::<i32>, 0);
         for patch in &self.patches {
             let clip = |range: &std::ops::RangeInclusive<i64>, first: u16, count: u16| {
                 let lo = (*range.start()).max(i64::from(first));
@@ -234,10 +260,11 @@ impl Terrain {
                     let height = self.fine_scaled(patch, i, j).div_euclid(step);
                     let height = i32::try_from(height).unwrap_or(i32::MIN);
                     low = Some(low.map_or(height, |low| low.min(height)));
+                    visited += 1;
                 }
             }
         }
-        low
+        (low, visited)
     }
 
     /// Checks the patches against this grid: sizes, order, overlap, border and range.

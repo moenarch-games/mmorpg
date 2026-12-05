@@ -26,6 +26,7 @@ No new geography owner: each part is read from the source that already owns it.
 | Part | Source |
 | --- | --- |
 | 4 m heights, the window's datum | the zone's terrain: `greyhaven_vale::terrain()` (`zone_ground`: the heart, `design` landscape, graded roads, paint); not the drawn relief |
+| Fine ground near water | the terrain's fine patches (`layers.finePatches` of the core export, #1625): only a build with some, such as a candidate build, lists them |
 | Named area per sample, the subject's rings, shared edges | `greyhaven_vale::areas()` (`content/greyhaven/areas.json`, Atlas 5.2.4.i1063) |
 | Biome per sample | `mmorpg-scenery`'s drawn biomes |
 | Locked samples | World Studio's paint lock (`mmorpg_scenery::paint::lock_reasons`, the same rule as `locked_cells`) |

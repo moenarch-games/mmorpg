@@ -769,8 +769,7 @@ fn skirt_depth(g: &TerrainGrid, [c0, r0, c1, r1]: [usize; 4]) -> f64 {
     let fine = g
         .patches
         .iter()
-        .map(|patch| patch.offsets.iter().map(|&offset| metres(offset).abs()))
-        .flatten()
+        .flat_map(|patch| patch.offsets.iter().map(|&offset| metres(offset).abs()))
         .fold(0., f64::max);
     stray + fine + 0.5
 }

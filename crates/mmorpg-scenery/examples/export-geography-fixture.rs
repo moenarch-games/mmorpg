@@ -217,6 +217,21 @@ struct Layers {
     biome: Vec<u8>,
     /// The sample's rules, a set of [`RULES`] bits.
     rules: Vec<u32>,
+    /// The ground's fine patches near water inside the window (#1625), in zone-grid cells;
+    /// absent when there are none, so a fixture without them keeps its bytes.
+    #[serde(rename = "finePatches", skip_serializing_if = "Vec::is_empty")]
+    fine_patches: Vec<FinePatch>,
+}
+
+/// A fine patch of the zone's terrain ([`mmorpg_core::TerrainPatch`]).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FinePatch {
+    zone_cell: [u16; 2],
+    cells: [u16; 2],
+    subdivision: u8,
+    /// Units over the coarse bilinear surface per fine sample, row-major.
+    offsets: Vec<i32>,
 }
 
 #[derive(Serialize)]
@@ -538,6 +553,23 @@ fn export(name: &str, margin: i32, unrefined: bool) -> Result<Fixture, String> {
             area: area_layer,
             biome: biomes,
             rules,
+            fine_patches: ground
+                .patches
+                .iter()
+                .filter(|patch| {
+                    (0..2).all(|axis| {
+                        let first = i32::from(patch.cell[axis]) - zone_cell[axis];
+                        let size = [window.columns, window.rows][axis];
+                        first >= 0 && first + i32::from(patch.cells[axis]) < size
+                    })
+                })
+                .map(|patch| FinePatch {
+                    zone_cell: patch.cell,
+                    cells: patch.cells,
+                    subdivision: patch.subdivision,
+                    offsets: patch.offsets.clone(),
+                })
+                .collect(),
         },
         edges,
         hydrology: hydrology(design, &ground, &in_reach, content.waters()),

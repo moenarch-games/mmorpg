@@ -372,7 +372,9 @@ Intentional or explained differences:
    same cells as `HeightfieldDesc::removed_cells`); flat cells next to Stillwater Lake's basin
    stay, since the floor opens under a body straddling its edge. Engine overlap queries also
    see the terrain (Rapier skips box–heightfield pairs); door probes only look for units, so
-   occupancy agrees.
+   occupancy agrees. Fine patches near water (#1625) are one more heightfield each on both
+   arms (a Rapier tile, an engine heightfield body under the terrain's game ID), and both
+   remove the grid cells they refine.
 5. **Contact gap.** Rapier units came as close as 0.22 units to a box (`vale-climb`), engine
    units 0.2496, never inside.
 6. **Rapier on the heightfield.** Rapier's controller catches on heightfield cell seams: a

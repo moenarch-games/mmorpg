@@ -15,7 +15,7 @@ pub const fn within_content_range(value: i32) -> bool {
 
 mod fine;
 
-pub use fine::{MAX_SUBDIVISION, TerrainPatch};
+pub use fine::{FineReadWork, MAX_SUBDIVISION, TerrainPatch};
 
 /// Authored ground heights on a square grid (#159): `heights[row * columns + column]` is the
 /// ground's height in units at `(origin[0] + column × step, origin[1] + row × step)`. The zone's
@@ -53,6 +53,11 @@ impl Terrain {
     /// never dips below it.
     #[must_use]
     pub fn low_within(&self, x: i32, z: i32, reach: i32) -> i32 {
+        self.low_within_work(x, z, reach).0
+    }
+
+    /// [`Self::low_within`] and the fine samples it read.
+    fn low_within_work(&self, x: i32, z: i32, reach: i32) -> (i32, usize) {
         let columns = i64::from(self.columns);
         let rows = i64::from(self.rows);
         let step = i64::from(self.step);
@@ -75,12 +80,12 @@ impl Terrain {
             }
         }
         if self.patches.is_empty() {
-            return low;
+            return (low, 0);
         }
         // The cells are the samples' range less its last one.
         let cells = |samples: std::ops::RangeInclusive<i64>| *samples.start()..=*samples.end() - 1;
-        self.fine_low(cells(column_samples), cells(row_samples))
-            .map_or(low, |fine| low.min(fine))
+        let (fine, read) = self.fine_low(cells(column_samples), cells(row_samples));
+        (fine.map_or(low, |fine| low.min(fine)), read)
     }
 
     pub fn validate(&self) -> Result<(), ZoneError> {
