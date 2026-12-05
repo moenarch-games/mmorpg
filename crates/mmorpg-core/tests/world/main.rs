@@ -32,6 +32,7 @@ mod roll;
 mod soft_locks;
 mod structure_pathing;
 mod structures;
+mod stuck_sweep;
 mod summoned_terrain;
 mod traps;
 mod vale_basin;
