@@ -318,43 +318,77 @@ fn insert_ground(
         for column in starts(columns) {
             let tile_rows = GROUND_TILE_CELLS.min(rows - 1 - row) + 1;
             let tile_columns = GROUND_TILE_CELLS.min(columns - 1 - column) + 1;
-            let heights = (row..row + tile_rows)
-                .flat_map(|r| terrain.heights[r * columns + column..][..tile_columns].to_vec())
+            #[allow(clippy::cast_precision_loss)]
+            let heights: Vec<f32> = (row..row + tile_rows)
+                .flat_map(|r| &terrain.heights[r * columns + column..][..tile_columns])
+                .map(|&height| height as f32)
                 .collect();
             #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
             let offset = |index: usize| index as i32 * terrain.step;
-            let tile = crate::Terrain {
+            let tile = Field {
                 origin: [
                     terrain.origin[0] + offset(column),
                     terrain.origin[1] + offset(row),
                 ],
                 step: terrain.step,
-                columns: u16::try_from(tile_columns).unwrap_or(u16::MAX),
-                rows: u16::try_from(tile_rows).unwrap_or(u16::MAX),
-                heights,
+                columns: tile_columns,
+                rows: tile_rows,
+                heights: &heights,
             };
-            handles.push(insert_tile(world, id, &tile, terrain));
+            // A cell a fine patch refines is that patch's heightfield's (#1625).
+            #[allow(clippy::cast_possible_wrap)]
+            let refined = |r: usize, c: usize| {
+                terrain
+                    .patch_of((column + c) as i64, (row + r) as i64)
+                    .is_some()
+            };
+            handles.push(insert_tile(world, id, &tile, terrain, &refined));
         }
+    }
+    for patch in &terrain.patches {
+        #[allow(clippy::cast_possible_truncation)]
+        let heights: Vec<f32> = terrain
+            .fine_heights(patch)
+            .into_iter()
+            .map(|height| height as f32)
+            .collect();
+        let (origin, step) = terrain.fine_origin(patch);
+        let field = Field {
+            origin,
+            step,
+            columns: patch.columns(),
+            rows: patch.rows(),
+            heights: &heights,
+        };
+        handles.push(insert_tile(world, id, &field, terrain, &|_, _| false));
     }
     handles
 }
 
-/// Inserts one tile of `ground` as a heightfield collider: its rows run along +Z and its
-/// columns along +X.
+/// One heightfield collider's samples: heights in units, row by row along +Z.
+struct Field<'a> {
+    origin: [i32; 2],
+    step: i32,
+    columns: usize,
+    rows: usize,
+    heights: &'a [f32],
+}
+
+/// Inserts one tile of `ground` (or one of its fine patches) as a heightfield collider: its rows
+/// run along +Z and its columns along +X. Cells `removed` names are left out.
 fn insert_tile(
     world: &mut PhysicsWorld,
     id: BodyId,
-    terrain: &crate::Terrain,
+    terrain: &Field,
     ground: &crate::Terrain,
+    removed: &dyn Fn(usize, usize) -> bool,
 ) -> ColliderHandle {
-    let (columns, rows) = (usize::from(terrain.columns), usize::from(terrain.rows));
+    let (columns, rows) = (terrain.columns, terrain.rows);
     // Parry's heightfield is column-major with rows along Z: entry (row, column) at row + column × rows.
     let mut data = vec![0.0; columns * rows];
     for row in 0..rows {
         for column in 0..columns {
-            #[allow(clippy::cast_precision_loss)]
-            let height = terrain.heights[row * columns + column] as f32 / UNITS_PER_METRE;
-            data[row + column * rows] = height;
+            data[row + column * rows] = terrain.heights[row * columns + column] / UNITS_PER_METRE;
         }
     }
     #[allow(clippy::cast_precision_loss)]
@@ -385,7 +419,7 @@ fn insert_tile(
                 (row + 1, column + 1),
             ]
             .iter()
-            .all(|&(r, c)| terrain.heights[r * columns + c] == 0);
+            .all(|&(r, c)| terrain.heights[r * columns + c] == 0.0);
             let by_basin = || {
                 let (x, z) = (
                     cell_centre(column, terrain.origin[0]),
@@ -393,7 +427,7 @@ fn insert_tile(
                 );
                 ground.low_within(x, z, terrain.step) < 0
             };
-            if flat && !by_basin() {
+            if removed(row, column) || flat && !by_basin() {
                 field.set_cell_status(
                     row,
                     column,

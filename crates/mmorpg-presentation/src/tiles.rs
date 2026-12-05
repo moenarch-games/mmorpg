@@ -289,6 +289,9 @@ impl Tiles {
                         high = high.max(p[1]);
                     }
                 }
+                if let Some((fine_low, fine_high)) = crate::fine::range(g, cells) {
+                    (low, high) = (low.min(fine_low), high.max(fine_high));
+                }
                 tiles.push(Tile {
                     column,
                     row,
@@ -762,7 +765,14 @@ fn skirt_depth(g: &TerrainGrid, [c0, r0, c1, r1]: [usize; 4]) -> f64 {
     edge(&|c| h(c, r1), c0, c1);
     edge(&|r| h(c0, r), r0, r1);
     edge(&|r| h(c1, r), r0, r1);
-    stray + 0.5
+    // Fine ground (#1625) may lie below the coarse edges: a far neighbour's skirt must reach it.
+    let fine = g
+        .patches
+        .iter()
+        .map(|patch| patch.offsets.iter().map(|&offset| metres(offset).abs()))
+        .flatten()
+        .fold(0., f64::max);
+    stray + fine + 0.5
 }
 
 /// Hangs a skirt `depth` metres below each edge of the cells `cells`, through every `stride`-th
@@ -791,26 +801,66 @@ fn skirts(
         along(r0, r1).into_iter().map(|r| (c0, r)).collect(),
         along(r0, r1).into_iter().map(|r| (c1, r)).collect(),
     ];
+    // Fine cells along the edge between neighbouring samples `a` and `b` (#1625): the finest
+    // patch refining a cell on either side of it, so the skirt's top follows the fine ground.
+    let fine_cells = |a: (usize, usize), b: (usize, usize)| {
+        if stride != 1 || g.patches.is_empty() {
+            return 1;
+        }
+        let (c, r) = (a.0.min(b.0), a.1.min(b.1));
+        let beside = if a.1 == b.1 {
+            [(c, r.wrapping_sub(1)), (c, r)]
+        } else {
+            [(c.wrapping_sub(1), r), (c, r)]
+        };
+        beside
+            .iter()
+            .filter(|&&(c, r)| c < g.columns - 1 && r < g.rows - 1)
+            .filter_map(|&(c, r)| crate::fine::patch(g, c, r))
+            .map(|patch| usize::from(patch.subdivision))
+            .max()
+            .unwrap_or(1)
+    };
     for side in sides {
-        let base = out.p.len() as u32;
-        for &(c, r) in &side {
+        // The skirt's top: the side's samples, and the fine points between them.
+        let mut tops: Vec<(V, V, [f64; 3])> = Vec::new();
+        for (index, &(c, r)) in side.iter().enumerate() {
             let sample = r * g.columns + c;
             let [x, z] = g.sample_xz(c, r).map(metres);
             let n = terrain::smooth_normal(g, c as isize, r as isize, s);
             let y = metres(g.heights[sample]);
-            let c = rgb(color(sample, x, z)).map(f64::from);
-            for y in [y, y - depth] {
-                out.p.push([x, y, z]);
+            let colour = color(sample, x, z);
+            if let Some(&(c1, r1)) = side.get(index + 1) {
+                let cells = fine_cells((c, r), (c1, r1));
+                let next = r1 * g.columns + c1;
+                let [x1, z1] = g.sample_xz(c1, r1).map(metres);
+                let n1 = terrain::smooth_normal(g, c1 as isize, r1 as isize, s);
+                let colour1 = color(next, x1, z1);
+                tops.push(([x, y, z], n, rgb(colour).map(f64::from)));
+                for k in 1..cells {
+                    let t = k as f64 / cells as f64;
+                    let (px, pz) = (x + (x1 - x) * t, z + (z1 - z) * t);
+                    let n = norm(std::array::from_fn(|axis| {
+                        n[axis] * (1. - t) + n1[axis] * t
+                    }));
+                    let c = rgb(mix(colour, colour1, t)).map(f64::from);
+                    tops.push(([px, terrain::surface(g, px, pz), pz], n, c));
+                }
+            } else {
+                tops.push(([x, y, z], n, rgb(colour).map(f64::from)));
+            }
+        }
+        let base = out.p.len() as u32;
+        for &(p, n, c) in &tops {
+            for y in [p[1], p[1] - depth] {
+                out.p.push([p[0], y, p[2]]);
                 out.n.push(n);
                 out.colors.push(c);
             }
         }
-        for (k, pair) in side.windows(2).enumerate() {
-            let mid = |axis: usize| {
-                let point = |(c, r): (usize, usize)| metres(g.sample_xz(c, r)[axis]);
-                (point(pair[0]) + point(pair[1])) / 2.
-            };
-            let (x, z) = (mid(0), mid(1));
+        for (k, pair) in tops.windows(2).enumerate() {
+            let mid = |axis: usize| (pair[0].0[axis] + pair[1].0[axis]) / 2.;
+            let (x, z) = (mid(0), mid(2));
             if holes
                 .iter()
                 .any(|hole| hole[0] <= x && x <= hole[2] && hole[1] <= z && z <= hole[3])

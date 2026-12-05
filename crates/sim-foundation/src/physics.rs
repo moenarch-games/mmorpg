@@ -56,28 +56,12 @@ pub fn capsule_dimensions(half_extents: Vec3i) -> (f32, f32) {
     (half_height - radius, radius)
 }
 
-/// A short vertical ray spanning the queried terrain cell. Bounding it by its four samples
-/// avoids subtracting a world-height ray's nearly equal distances at half-unit rounding ties.
-#[allow(clippy::cast_precision_loss)]
+/// A short vertical ray spanning the queried terrain cell (the fine one where a patch refines
+/// it, #1625). Bounding it by its four samples avoids subtracting a world-height ray's nearly
+/// equal distances at half-unit rounding ties.
+#[allow(clippy::cast_possible_truncation)]
 fn terrain_probe_span(terrain: &crate::Terrain, x: i32, z: i32) -> (f32, f32) {
-    let cell = |value: i32, origin: i32, count: u16| {
-        usize::try_from(
-            (i64::from(value) - i64::from(origin))
-                .div_euclid(i64::from(terrain.step))
-                .clamp(0, i64::from(count) - 2),
-        )
-        .expect("validated terrain cell index")
-    };
-    let column = cell(x, terrain.origin[0], terrain.columns);
-    let row = cell(z, terrain.origin[1], terrain.rows);
-    let width = usize::from(terrain.columns);
-    let samples = [
-        row * width + column,
-        row * width + column + 1,
-        (row + 1) * width + column,
-        (row + 1) * width + column + 1,
-    ]
-    .map(|index| terrain.heights[index] as f32);
+    let samples = terrain.cell_corners(x, z).map(|height| height as f32);
     let top = samples.into_iter().fold(f32::NEG_INFINITY, f32::max) + 1.0;
     let bottom = samples.into_iter().fold(f32::INFINITY, f32::min) - 1.0;
     (top, top - bottom)
@@ -1380,6 +1364,7 @@ mod tests {
                 columns: 5,
                 rows: 5,
                 heights,
+                patches: Vec::new(),
             },
         );
         let unit = BodyId(10);
@@ -1397,6 +1382,98 @@ mod tests {
         let feet = world.body(unit).unwrap().exact_position()[1] - 90.0;
         assert!((-200.5..-150.0).contains(&feet), "feet at {feet}");
         assert!(world.grounded(unit));
+    }
+
+    #[test]
+    fn a_unit_walks_down_into_a_fine_channel_and_out_again() {
+        on_each_backend(a_unit_walks_down_into_a_fine_channel_and_out_again_on);
+    }
+
+    /// Finer ground near water (#1625): a 4 m grid, flat a metre up, with three cells refined
+    /// to 1 m and a channel cut 60 cm deep across them, its bed 2 m wide. The collider is the
+    /// fine ground: a unit walking across steps down onto the bed and climbs out the far bank,
+    /// with no step where it enters and leaves the fine cells.
+    fn a_unit_walks_down_into_a_fine_channel_and_out_again_on() {
+        let sub = 4;
+        let (columns, rows) = (3 * sub + 1, sub + 1);
+        let offsets = (0..rows)
+            .flat_map(|j| {
+                (0..columns).map(move |i| match (j, i) {
+                    (1..=3, 5..=7) => -60,
+                    (1..=3, 4 | 8) => -30,
+                    _ => 0,
+                })
+            })
+            .collect();
+        let terrain = crate::Terrain {
+            origin: [-800, -400],
+            step: 400,
+            columns: 5,
+            rows: 4,
+            heights: vec![100; 20],
+            patches: vec![crate::TerrainPatch {
+                cell: [1, 1],
+                cells: [3, 1],
+                subdivision: 4,
+                offsets,
+            }],
+        };
+        terrain.validate().unwrap();
+        let mut world = world();
+        world.set_terrain(BodyId(1), terrain.clone());
+        for (x, ground) in [
+            (-600, 100.0),
+            (-300, 100.0),
+            (50, 55.0),
+            (200, 40.0),
+            (700, 100.0),
+        ] {
+            assert_eq!(terrain.height_at(x, 200) as f32, ground);
+            let probed = world.terrain_height(x, 200).unwrap();
+            assert!((probed - ground).abs() < 0.5, "ground at {x}: {probed}");
+        }
+        let unit = BodyId(10);
+        world
+            .add_body(RigidBody::dynamic(
+                unit,
+                Vec3i::new(-650, 191, 200),
+                Vec3i::ZERO,
+                BODY,
+            ))
+            .unwrap();
+        for _ in 0..30 {
+            world.step().unwrap();
+        }
+        world.set_velocity(unit, Vec3i::new(3 * S, 0, 0)).unwrap();
+        let mut lowest = f32::INFINITY;
+        let mut track = Vec::new();
+        for _ in 0..500 {
+            // Walking: the zone sets the intended pace every tick and keeps the fall.
+            #[allow(clippy::cast_possible_truncation)]
+            let fall = (world.body(unit).unwrap().exact_velocity()[1] * S as f32) as i32;
+            world
+                .set_velocity(unit, Vec3i::new(3 * S, fall, 0))
+                .unwrap();
+            world.step().unwrap();
+            let [x, y, _] = world.body(unit).unwrap().exact_position();
+            let feet = y - 90.0;
+            lowest = lowest.min(feet);
+            track.push((x, feet));
+            if x > 650.0 {
+                break;
+            }
+        }
+        let (x, feet) = *track.last().unwrap();
+        assert!(x > 650.0, "the unit crossed the channel: {track:?}");
+        assert!(
+            (99.0..102.0).contains(&feet),
+            "back on the far bank: {feet}"
+        );
+        assert!((39.0..45.0).contains(&lowest), "down on the bed: {lowest}");
+        // No step where the walk enters the fine cells (x = -400); the bank slopes from x = -100.
+        for &(x, feet) in track.iter().filter(|(x, _)| (-450.0..-140.0).contains(x)) {
+            assert!((feet - 100.0).abs() < 1.5, "flat bank at {x}: {feet}");
+        }
     }
 
     /// A rock (#49) collides as its convex proxy inside its box: a unit walking into it stops

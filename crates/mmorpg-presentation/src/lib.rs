@@ -26,6 +26,7 @@ pub mod composition;
 pub mod crag;
 #[cfg(test)]
 mod fetched_bundles;
+mod fine;
 pub mod geometry;
 pub mod grass;
 pub mod ground;

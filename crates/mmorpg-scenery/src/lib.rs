@@ -443,6 +443,10 @@ pub struct TerrainGrid {
     pub biomes: Vec<Biome>,
     /// sRGB vertex colours: the biome's base colour, tinted per vertex.
     pub colors: Vec<[u8; 3]>,
+    /// The ground's fine patches near water (#1625) in this grid's cells, when the grid lies on
+    /// the ground's own lattice ([`Scenery::grid_patches`]): over a refined cell the drawn
+    /// surface is the cell's bilinear surface plus the patch's offsets, as the ground is.
+    pub patches: Vec<mmorpg_core::TerrainPatch>,
 }
 
 impl TerrainGrid {
@@ -1363,7 +1367,47 @@ impl Scenery {
             heights,
             biomes,
             colors,
+            patches: self.grid_patches(origin, step, columns, rows),
         }
+    }
+
+    /// The ground's fine patches (#1625) in the cells of a grid of `columns` × `rows` samples
+    /// from `origin` every `step` units: none unless the grid lies on the ground's own lattice.
+    /// A patch the grid does not hold whole is left out; patches lie near water, well inside
+    /// the drawn terrain.
+    #[must_use]
+    pub fn grid_patches(
+        &self,
+        origin: [i32; 2],
+        step: i32,
+        columns: usize,
+        rows: usize,
+    ) -> Vec<mmorpg_core::TerrainPatch> {
+        let Some(ground) = self.ground.as_ref() else {
+            return Vec::new();
+        };
+        let shift = [0, 1].map(|axis| ground.origin[axis] - origin[axis]);
+        if ground.step != step || shift.iter().any(|shift| shift % step != 0) {
+            return Vec::new();
+        }
+        let size = [columns, rows];
+        ground
+            .patches
+            .iter()
+            .filter_map(|patch| {
+                let cell =
+                    [0, 1].map(|axis| i64::from(patch.cell[axis]) + i64::from(shift[axis] / step));
+                let inside = (0..2).all(|axis| {
+                    cell[axis] >= 0
+                        && cell[axis] + i64::from(patch.cells[axis])
+                            < i64::try_from(size[axis]).unwrap_or(0)
+                });
+                inside.then(|| mmorpg_core::TerrainPatch {
+                    cell: cell.map(|value| u16::try_from(value).unwrap_or(0)),
+                    ..patch.clone()
+                })
+            })
+            .collect()
     }
 
     /// FNV-1a over every prop, road, water body and coarse samples of the

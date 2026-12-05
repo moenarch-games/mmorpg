@@ -4485,6 +4485,18 @@ impl ZoneContent {
             hash.u16(terrain.columns);
             hash.u16(terrain.rows);
             hash.i32s(&terrain.heights);
+            // Fine ground near water (#1625); a terrain without it keeps its revision.
+            if !terrain.patches.is_empty() {
+                hash.bytes(b"terrain patches");
+                hash.len(terrain.patches.len());
+                for patch in &terrain.patches {
+                    for value in patch.cell.iter().chain(&patch.cells) {
+                        hash.u16(*value);
+                    }
+                    hash.u8(patch.subdivision);
+                    hash.i32s(&patch.offsets);
+                }
+            }
         }
         hash.len(self.areas.areas().len());
         for area in self.areas.areas() {

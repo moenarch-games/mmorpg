@@ -60,6 +60,8 @@ pub fn seed(scenery: &Scenery, bytes: &[u8]) -> bool {
     if !cursor.is_empty() || near.step != TERRAIN_STEP_UNITS || far.step != FAR_TERRAIN_STEP_UNITS {
         return false;
     }
+    let mut near = near;
+    near.patches = scenery.grid_patches(near.origin, near.step, near.columns, near.rows);
     scenery.seed_grid(false, TERRAIN_STEP_UNITS, near);
     scenery.seed_grid(true, FAR_TERRAIN_STEP_UNITS, far);
     true
@@ -106,5 +108,7 @@ fn parse_grid(cursor: &mut &[u8]) -> Option<TerrainGrid> {
         heights,
         biomes,
         colors,
+        // The fine ground is the scenery's own, not cached ([`seed`]).
+        patches: Vec::new(),
     })
 }

@@ -1022,9 +1022,9 @@ fn ungraded_ground(x: i32, z: i32) -> i32 {
 #[must_use]
 pub fn terrain() -> Terrain {
     let mut ground = unrefined_terrain();
-    refinement::apply(&mut ground.heights);
+    refinement::apply(&mut ground);
     // Nothing in an ordinary build; a candidate build's offsets under review (#1394).
-    candidate::apply(&mut ground.heights);
+    candidate::apply(&mut ground);
     ground
 }
 
@@ -1052,6 +1052,7 @@ pub fn unrefined_terrain() -> Terrain {
         columns: terrain::ZONE_COLUMNS,
         rows: terrain::ZONE_ROWS,
         heights,
+        patches: Vec::new(),
     }
 }
 
@@ -1148,6 +1149,7 @@ pub fn seed_base(
         columns: terrain::ZONE_COLUMNS,
         rows: terrain::ZONE_ROWS,
         heights,
+        patches: Vec::new(),
     };
     if TERRAIN.cell.get().is_some()
         || COLLIDERS.cell.get().is_some()
@@ -1197,6 +1199,7 @@ pub fn authored_terrain() -> Terrain {
         columns: terrain::COLUMNS,
         rows: terrain::ROWS,
         heights,
+        patches: Vec::new(),
     }
 }
 
