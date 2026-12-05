@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "note": "Greyhaven's ores (#1595): gathered bag items bought back at vendors' ore rate. Keyed by name; `id` is the stable wire and save identity, `stack` the most one bag slot holds (1 when omitted) and `value` its worth in copper.",
+  "items": {
+    "Iron Ore": {"id": 28, "stack": 20, "value": 8, "note": "Mined from the ridge's veins (#917), a material of the smith's boar-spear recipe."}
+  }
+}

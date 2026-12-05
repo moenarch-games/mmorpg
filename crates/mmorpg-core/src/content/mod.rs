@@ -55,6 +55,16 @@ pub(crate) fn item_finds() -> &'static [crate::ItemFind] {
     greyhaven_vale::finds::finds()
 }
 
+/// The item catalog, in ID order: Greyhaven authors it (`content/greyhaven/items/`, #1595).
+pub(crate) fn item_catalog() -> &'static [crate::ItemTemplate] {
+    greyhaven_vale::items::catalog()
+}
+
+/// The largest stamina any combination of catalog items reaches, computed when the catalog loads.
+pub(crate) fn max_equipped_stamina() -> u16 {
+    greyhaven_vale::items::max_equipped_stamina()
+}
+
 /// One render metre corresponds to 100 integer simulation units; Y points up.
 pub const UNITS_PER_METRE: i32 = 100;
 

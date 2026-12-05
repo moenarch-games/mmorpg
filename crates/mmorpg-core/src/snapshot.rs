@@ -1647,7 +1647,7 @@ fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
                 // Amounts saved before #1370 came from a maximum up to 2 % higher.
                 let most_health = crate::physique::legacy_health_ceiling(
                     player_max_health(top)
-                        + u32::from(crate::MAX_EQUIPPED_STAMINA) * crate::HEALTH_PER_STAMINA,
+                        + u32::from(crate::max_equipped_stamina()) * crate::HEALTH_PER_STAMINA,
                 );
                 let most = crate::unit::percent_of(most_health, u32::from(percent));
                 aura.amount > 0 && u32::from(aura.amount) <= most

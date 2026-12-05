@@ -7,6 +7,18 @@ or below that item's stack limit. `ItemStack::new` validates imported stacks;
 private fields and a fixed-length slot array prevent unchecked or truncated
 imports. Queries expose immutable slots.
 
+The catalog is content (#1595): [`content/greyhaven/items/`](../content/greyhaven/items/), one
+file per item category (`weapons`, `armour`, `pelts`, `ore`, `provisions`, `trophies`,
+`quest`), each item defined once by name with its stable `id`, `stack` limit (1 when omitted),
+equipment `slot` or melee `weapon` family (which implies the main hand), `stats` and `value` in
+copper. It is compiled in and loaded once (`greyhaven_vale::items`, `item_catalog()`):
+`ItemTemplate::check` (`inventory.rs`) holds the generic rules (gear stacks to one, stats only on
+gear, a weapon family only in the main hand), and loading checks that each file's items fit its
+category, names and IDs are unique, only quest items are worth nothing, the IDs code names
+(quest items, gathering materials, the starter grant and the great weapons) still name the same
+items, and computes `max_equipped_stamina()` (the heaviest piece of every slot, 15 today) from
+the loaded catalog.
+
 The immutable catalog revision is 3 (revision 1 held only items 1 and 2, and
 revision 2 items 1–9, with the same names and limits; revision 3 adds the Wolf
 Pelt quest item):
@@ -126,10 +138,9 @@ pane below shows them.
 Each vendor has its own stock and its own prices (#1558, owner decision Atlas 5.3.i1558). The
 economy is data, compiled into every build (no file I/O at run time):
 
-- [`content/greyhaven/items/values.json`](../content/greyhaven/items/values.json): each catalog
-  item's **value** in copper and its **category** (weapon, armour, pelt, ore, provisions, trophy,
-  quest). Equipment takes its category from its slot unless the file names one; quest items have
-  no value.
+- [`content/greyhaven/items/`](../content/greyhaven/items/): each catalog item's **value** in
+  copper beside its definition, and its **category** (weapon, armour, pelt, ore, provisions,
+  trophy, quest), which is the file it is defined in; quest items have no value.
 - [`content/greyhaven/vendors/`](../content/greyhaven/vendors/), one file per vendor NPC, named
   by the NPC's name: a **markup** over value (percent) for each offer without its own `price`,
   the offers in wire order (a recipe adds `materials`, #917) and **buys**, a buy-back rate per
@@ -138,7 +149,7 @@ economy is data, compiled into every build (no file I/O at run time):
 A vendor pays `floor(value × rate / 100)` per unit, at least 1 copper where it buys the
 category; a category at rate 0 or absent (with no `default`) is refused with `NotSellable`, as
 are quest items at every vendor. Stock is unlimited. `greyhaven_vale::economy` resolves the
-names and checks what spans files: every catalog item valued once, each vendor NPC named
+names and checks what spans files: each vendor NPC named
 exactly once, Bram, Maren and the smith bound, and no vendor buying an item back for as much
 as any vendor sells it. `VendorStock::new` and `BuyRates::new` (`vendor.rs`) validate each
 stock and its rates (at most 100%, never quest items). `ZoneContent::with_vendors` binds stocks

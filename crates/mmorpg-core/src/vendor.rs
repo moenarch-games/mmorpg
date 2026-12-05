@@ -1,7 +1,7 @@
 //! Vendor rules (#67): a vendor's immutable stock of copper-priced offers, what it pays for each
 //! item category it buys back (#1558), and the atomic purchase and sale settlement. Content
 //! authors item values ([`item_value`]), each vendor's offers and buy-back rates and binds which
-//! NPCs trade (`content/greyhaven/vendors/`, `content/greyhaven/items/values.json`); the zone
+//! NPCs trade (`content/greyhaven/vendors/`, `content/greyhaven/items/`); the zone
 //! owns eligibility, revisions and the commit point.
 
 use std::{error::Error, fmt};

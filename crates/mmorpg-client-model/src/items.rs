@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn an_offer_names_price_materials_and_detail() {
-        let item = mmorpg_core::ITEM_CATALOG
+        let item = mmorpg_core::item_catalog()
             .iter()
             .find(|item| item.stats != ItemStats::NONE)
             .unwrap();

@@ -273,7 +273,7 @@ pub fn catalog(content: &ZoneContent) -> CatalogExport {
     CatalogExport {
         format: CATALOG_FORMAT,
         content_revision: content.revision().to_string(),
-        items: mmorpg_core::ITEM_CATALOG
+        items: mmorpg_core::item_catalog()
             .iter()
             .map(|item| ItemExport {
                 id: item.id.get(),

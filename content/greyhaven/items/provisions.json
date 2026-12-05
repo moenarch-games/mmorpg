@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "note": "Greyhaven's food and supplies (#1595): bag items bought back at vendors' provisions rate. Keyed by name; `id` is the stable wire and save identity, `stack` the most one bag slot holds (1 when omitted) and `value` its worth in copper.",
+  "items": {
+    "Stolen Grain Sack": {"id": 20, "stack": 10, "value": 4, "note": "A quest item of the region (#820): what its creatures carry while a quest needs it."},
+    "Supply Sack": {"id": 31, "stack": 5, "value": 4, "note": "The sacks the Wolfrun pack dragged off the abandoned cart, for *The Wolfrun Cart* (#984)."}
+  }
+}

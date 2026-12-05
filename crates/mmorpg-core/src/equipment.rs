@@ -2,7 +2,7 @@
 //! moves a catalog item between a player's own bag and slots atomically;
 //! the zone authority sequences and fences those moves.
 
-use crate::inventory::{INVENTORY_SLOTS, ITEM_CATALOG, Inventory, InventoryError, ItemId};
+use crate::inventory::{INVENTORY_SLOTS, Inventory, InventoryError, ItemId, ItemTemplate};
 use crate::{ItemStack, PlayerClass, item_template};
 use strum::VariantArray;
 
@@ -117,29 +117,28 @@ impl StatTotals {
     }
 }
 
-/// The largest stamina any combination of catalog items reaches: the
-/// most-stamina item of every slot. Bounds recovered heal-over-time amounts.
-pub const MAX_EQUIPPED_STAMINA: u16 = {
-    let mut total = 0;
-    let mut slot = 0;
-    while slot < EQUIPMENT_SLOTS {
-        let mut best = 0;
-        let mut index = 0;
-        while index < ITEM_CATALOG.len() {
-            let item = &ITEM_CATALOG[index];
-            if let Some(item_slot) = item.slot
-                && item_slot.index() as usize == slot
-                && item.stats.stamina > best
-            {
-                best = item.stats.stamina;
-            }
-            index += 1;
-        }
-        total += best as u16;
-        slot += 1;
-    }
-    total
-};
+/// The largest stamina any combination of catalog items reaches: the most-stamina item of every
+/// slot. Bounds recovered heal-over-time amounts. Computed from the catalog when it loads
+/// (#1595), since the catalog is content.
+#[must_use]
+pub fn max_equipped_stamina() -> u16 {
+    crate::content::max_equipped_stamina()
+}
+
+/// The largest stamina any combination of `items` reaches: the most-stamina item of every slot.
+pub(crate) fn stamina_bound(items: &[ItemTemplate]) -> u16 {
+    EquipmentSlot::VARIANTS
+        .iter()
+        .map(|&slot| {
+            items
+                .iter()
+                .filter(|item| item.slot == Some(slot))
+                .map(|item| u16::from(item.stats.stamina))
+                .max()
+                .unwrap_or(0)
+        })
+        .sum()
+}
 
 /// Six slots, each empty or holding one catalog item made for that slot.
 /// Private fields keep imported equipment valid.
@@ -335,14 +334,14 @@ mod tests {
 
     #[test]
     fn equippable_items_stack_to_one() {
-        for item in ITEM_CATALOG {
+        for item in crate::item_catalog() {
             if item.slot.is_some() {
                 assert_eq!(item.max_stack, 1, "{}", item.name);
             } else {
                 assert_eq!(item.stats, ItemStats::NONE, "{}", item.name);
             }
         }
-        assert_eq!(MAX_EQUIPPED_STAMINA, 15);
+        assert_eq!(max_equipped_stamina(), 15);
     }
 
     #[test]

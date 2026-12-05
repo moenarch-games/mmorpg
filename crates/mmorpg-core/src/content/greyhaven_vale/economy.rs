@@ -1,29 +1,28 @@
 //! Greyhaven Vale's economy (#1558), authored as data and parsed once:
 //!
-//! - `content/greyhaven/items/values.json`: each catalog item's value and category;
 //! - `content/greyhaven/vendors/<vendor>.json`: one vendor NPC each, named, with its markup over
 //!   value, its offers (an optional price override, a recipe's materials) and its buy-back rate
 //!   per item category;
 //! - `content/greyhaven/loot/<family>.json`: the loot tables of one creature family, by creature
 //!   name.
 //!
+//! Each item's value and category belong to its definition in `content/greyhaven/items/`
+//! ([`super::items`], #1595).
+//!
 //! The files are compiled in (no file I/O at run time, so WASM and replays see the same content);
 //! a test checks the lists below match the directories. [`LootTable::new`], [`VendorStock::new`]
 //! and [`BuyRates::new`] stay the only generic validation; loading resolves names and checks what
-//! spans files: every catalog item is valued once, each vendor NPC exists and the named ones are
-//! bound, each creature's table sits in its family's file, every creature that drops loot has a
-//! table, and no vendor buys an item back for as much as any vendor sells it.
+//! spans files: each vendor NPC exists and the named ones are bound, each creature's table sits in
+//! its family's file, every creature that drops loot has a table, and no vendor buys an item back
+//! for as much as any vendor sells it.
 
-use std::fmt;
-use std::marker::PhantomData;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
-use serde::de::{Deserializer, MapAccess, Visitor};
 
 use crate::{
-    BuyRates, CreatureTemplateId, EquipmentSlot, ITEM_CATALOG, ItemCategory, ItemId, ItemValue,
-    LootOutcome, LootTable, NpcId, VendorOffer, VendorStock, item_template,
+    BuyRates, CreatureTemplateId, ItemCategory, LootOutcome, LootTable, NpcId, VendorOffer,
+    VendorStock, item_catalog, item_value,
 };
 
 /// Innkeeper Bram Tolliver, who sells the starter stock.
@@ -33,12 +32,8 @@ pub const FENFORD_TRADER: NpcId = NpcId::new(42);
 /// Smith Wulfric Hale at the Outpost smithy, who makes the boar-spear (#917).
 pub const SMITH: NpcId = NpcId::new(43);
 
-use super::files::content_files;
-
-const VALUES: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/items/values.json"
-));
+use super::files::{Entries, content_files};
+use super::items::item_named;
 
 const VENDORS: [(&str, &str); 3] =
     content_files!("vendors": "bram-tolliver", "trader-maren", "wulfric-hale");
@@ -48,51 +43,6 @@ const LOOT: [(&str, &str); 18] = content_files!("loot":
     "adder", "badger", "bat", "bear", "boar", "crayfish", "lurker", "lynx", "marauder",
     "mirefin", "ogre", "ram", "redbrand", "spider", "stag", "toad", "vermin", "wolf",
 );
-
-/// A JSON object read as its entries in authored order, refusing a repeated key (a plain map
-/// would keep only the last).
-struct Entries<T>(Vec<(String, T)>);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Entries<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct EntriesVisitor<T>(PhantomData<T>);
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for EntriesVisitor<T> {
-            type Value = Entries<T>;
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("an object without repeated keys")
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut entries: Vec<(String, T)> = Vec::new();
-                while let Some((key, value)) = map.next_entry::<String, T>()? {
-                    if entries.iter().any(|(other, _)| *other == key) {
-                        return Err(serde::de::Error::custom(format!("{key:?} appears twice")));
-                    }
-                    entries.push((key, value));
-                }
-                Ok(Entries(entries))
-            }
-        }
-        deserializer.deserialize_map(EntriesVisitor(PhantomData))
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ValuesSource {
-    version: u32,
-    #[serde(rename = "note")]
-    _note: serde::de::IgnoredAny,
-    items: Entries<ValueSource>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ValueSource {
-    #[serde(default)]
-    value: u32,
-    #[serde(default)]
-    category: Option<String>,
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -117,12 +67,6 @@ struct OfferSource {
     price: Option<u32>,
     #[serde(default)]
     materials: Entries<u16>,
-}
-
-impl<T> Default for Entries<T> {
-    fn default() -> Self {
-        Self(Vec::new())
-    }
 }
 
 #[derive(Deserialize)]
@@ -155,18 +99,8 @@ struct OutcomeSource {
 }
 
 struct Economy {
-    /// Indexed by item ID; `None` for an ID outside the catalog.
-    values: Vec<Option<ItemValue>>,
     vendors: Vec<(NpcId, VendorStock)>,
     loot: Vec<(CreatureTemplateId, LootTable)>,
-}
-
-pub(super) fn item_named(name: &str) -> Result<ItemId, String> {
-    ITEM_CATALOG
-        .iter()
-        .find(|item| item.name == name)
-        .map(|item| item.id)
-        .ok_or_else(|| format!("unknown item {name:?}"))
 }
 
 fn version(file: &str, version: u32) -> Result<(), String> {
@@ -177,48 +111,7 @@ fn version(file: &str, version: u32) -> Result<(), String> {
     }
 }
 
-fn parse_values(source: &str) -> Result<Vec<Option<ItemValue>>, String> {
-    let source: ValuesSource =
-        serde_json::from_str(source).map_err(|error| format!("items/values.json: {error}"))?;
-    version("items/values.json", source.version)?;
-    let len = ITEM_CATALOG
-        .iter()
-        .map(|item| item.id.get() as usize)
-        .max()
-        .unwrap_or(0)
-        + 1;
-    let mut values = vec![None; len];
-    for (name, row) in source.items.0 {
-        let item = item_template(item_named(&name)?).expect("named items are catalog items");
-        let category = match (row.category.as_deref(), item.slot) {
-            (Some(category), _) => ItemCategory::from_name(category)
-                .ok_or_else(|| format!("{name:?}: unknown category {category:?}"))?,
-            (None, Some(EquipmentSlot::MainHand)) if item.weapon.is_some() => ItemCategory::Weapon,
-            (None, Some(_)) => ItemCategory::Armour,
-            (None, None) => return Err(format!("{name:?}: a bag item names its category")),
-        };
-        if (category == ItemCategory::Quest) != (row.value == 0) {
-            return Err(format!("{name:?}: every item but a quest item has a value"));
-        }
-        values[item.id.get() as usize] = Some(ItemValue {
-            copper: row.value,
-            category,
-        });
-    }
-    if let Some(missing) = ITEM_CATALOG
-        .iter()
-        .find(|item| values[item.id.get() as usize].is_none())
-    {
-        return Err(format!("{:?} has no value", missing.name));
-    }
-    Ok(values)
-}
-
-fn parse_vendor(
-    file: &str,
-    source: &str,
-    values: &[Option<ItemValue>],
-) -> Result<(NpcId, VendorStock), String> {
+fn parse_vendor(file: &str, source: &str) -> Result<(NpcId, VendorStock), String> {
     let source: VendorSource =
         serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
     version(file, source.version)?;
@@ -234,7 +127,7 @@ fn parse_vendor(
         .into_iter()
         .map(|offer| {
             let item = item_named(&offer.item)?;
-            let value = values[item.get() as usize].map_or(0, |value| value.copper);
+            let value = item_value(item).map_or(0, |value| value.copper);
             let price = match offer.price {
                 Some(price) => price,
                 // Rounded up, so a marked-up price never falls below value.
@@ -318,15 +211,12 @@ fn parse_loot(family: &str, source: &str) -> Result<Vec<(CreatureTemplateId, Loo
 }
 
 fn parse_economy(
-    values: &str,
     vendor_files: &[(&str, &str)],
     loot_files: &[(&str, &str)],
 ) -> Result<Economy, String> {
-    let values = parse_values(values)?;
-
     let mut vendors: Vec<(NpcId, VendorStock)> = Vec::with_capacity(vendor_files.len());
     for (stem, source) in vendor_files {
-        let (npc, stock) = parse_vendor(&format!("vendors/{stem}.json"), source, &values)?;
+        let (npc, stock) = parse_vendor(&format!("vendors/{stem}.json"), source)?;
         if vendors.iter().any(|(id, _)| *id == npc) {
             return Err(format!(
                 "vendors/{stem}.json: NPC {} has two files",
@@ -342,7 +232,7 @@ fn parse_economy(
         return Err(format!("named vendor NPC {} has no file", missing.get()));
     }
     // Buying back for as much as a vendor sells would mint copper by trading in circles.
-    for item in ITEM_CATALOG {
+    for item in item_catalog() {
         let sold_for = vendors
             .iter()
             .filter_map(|(_, stock)| {
@@ -356,7 +246,7 @@ fn parse_economy(
         let bought_for = vendors
             .iter()
             .filter_map(|(_, stock)| {
-                values[item.id.get() as usize].and_then(|value| stock.buys().price(value))
+                item_value(item.id).and_then(|value| stock.buys().price(value))
             })
             .max();
         if let (Some(sold_for), Some(bought_for)) = (sold_for, bought_for)
@@ -390,26 +280,11 @@ fn parse_economy(
     }
     loot.sort_by_key(|(template, _)| *template);
 
-    Ok(Economy {
-        values,
-        vendors,
-        loot,
-    })
+    Ok(Economy { vendors, loot })
 }
 
-static ECONOMY: LazyLock<Economy> = LazyLock::new(|| {
-    parse_economy(VALUES, &VENDORS, &LOOT).expect("committed Greyhaven economy is valid")
-});
-
-/// What one unit of a catalog item is worth, and its category; `None` for an unknown item.
-#[must_use]
-pub fn item_value(item: ItemId) -> Option<ItemValue> {
-    usize::try_from(item.get())
-        .ok()
-        .and_then(|index| ECONOMY.values.get(index))
-        .copied()
-        .flatten()
-}
+static ECONOMY: LazyLock<Economy> =
+    LazyLock::new(|| parse_economy(&VENDORS, &LOOT).expect("committed Greyhaven economy is valid"));
 
 /// The loot table of a creature template; unknown templates have none, and callers must not
 /// substitute another reward.
@@ -454,7 +329,7 @@ pub fn smith_stock() -> VendorStock {
     stock_of(SMITH)
 }
 
-/// The values file and one vendor file per stem, for loader tests.
+/// The vendor files with `stem`'s replaced, for loader tests.
 #[cfg(test)]
 fn vendor_files_with(stem: &str, source: &'static str) -> Vec<(&'static str, &'static str)> {
     VENDORS
@@ -472,7 +347,7 @@ fn vendor_files_with(stem: &str, source: &'static str) -> Vec<(&'static str, &'s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BOAR_HIDE, BOAR_TUSK, HOLLOWPINE_BOAR_SPEAR, IRON_ORE};
+    use crate::{BOAR_HIDE, BOAR_TUSK, HOLLOWPINE_BOAR_SPEAR, IRON_ORE, ItemId};
     use std::collections::BTreeMap;
 
     #[test]
@@ -484,7 +359,7 @@ mod tests {
 
     #[test]
     fn every_catalog_item_is_valued_and_only_quest_items_are_worth_nothing() {
-        for item in ITEM_CATALOG {
+        for item in item_catalog() {
             let value = item_value(item.id).expect("every catalog item is valued");
             // The lent trial arms and quest supplies (#1019) are items 36 to 55.
             let quest = (36..=55).contains(&item.id.get());
@@ -498,7 +373,7 @@ mod tests {
         }
         assert_eq!(item_value(ItemId::new(0)), None);
         assert_eq!(item_value(ItemId::new(99)), None);
-        // Derived from the slot unless the file says otherwise.
+        // Each item file is one category.
         let category = |item| item_value(item).unwrap().category;
         assert_eq!(category(HOLLOWPINE_BOAR_SPEAR), ItemCategory::Weapon);
         assert_eq!(category(ItemId::new(5)), ItemCategory::Armour);
@@ -580,11 +455,8 @@ mod tests {
 
     #[test]
     fn loading_refuses_unresolved_names_and_cross_file_mistakes() {
-        let refused = |vendors: &[(&str, &str)]| {
-            parse_economy(VALUES, vendors, &LOOT)
-                .err()
-                .expect("refused")
-        };
+        let refused =
+            |vendors: &[(&str, &str)]| parse_economy(vendors, &LOOT).err().expect("refused");
         let unknown_npc = r#"{"version": 1, "npc": "Nobody", "note": "", "markup": 100,
             "offers": [{"item": "Worn Boots"}], "buys": {}}"#;
         assert!(
@@ -612,7 +484,7 @@ mod tests {
             {"creature": "Young Boar", "copper": [0, 0], "outcomes": [{"weight": 1}]}]}"#,
         )];
         assert!(
-            parse_economy(VALUES, &VENDORS, &wrong_family)
+            parse_economy(&VENDORS, &wrong_family)
                 .err()
                 .expect("refused")
                 .contains("boar family")
@@ -623,33 +495,17 @@ mod tests {
             {"creature": "Dire Wolf", "copper": [0, 0], "outcomes": [{"weight": 1}]}]}"#,
         )];
         assert!(
-            parse_economy(VALUES, &VENDORS, &unknown_creature)
+            parse_economy(&VENDORS, &unknown_creature)
                 .err()
                 .expect("refused")
                 .contains("Dire Wolf")
         );
         // Dropping a family's file leaves its creatures without loot.
         assert!(
-            parse_economy(VALUES, &VENDORS, &LOOT[1..])
+            parse_economy(&VENDORS, &LOOT[1..])
                 .err()
                 .expect("refused")
                 .contains("no loot table")
-        );
-
-        let repeated = r#"{"version": 1, "note": "", "items": {
-            "Torn Fur": {"value": 4, "category": "pelt"},
-            "Torn Fur": {"value": 5, "category": "pelt"}}}"#;
-        assert!(
-            parse_values(repeated)
-                .expect_err("refused")
-                .contains("twice")
-        );
-        let missing = r#"{"version": 1, "note": "", "items": {
-            "Torn Fur": {"value": 4, "category": "pelt"}}}"#;
-        assert!(
-            parse_values(missing)
-                .expect_err("refused")
-                .contains("no value")
         );
     }
 }

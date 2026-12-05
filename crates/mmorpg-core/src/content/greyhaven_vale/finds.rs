@@ -83,11 +83,11 @@ fn parse(source: &str) -> Result<Vec<ItemFind>, String> {
     }
     let mut finds = Vec::with_capacity(source.finds.len());
     for row in source.finds {
-        let item = super::economy::item_named(&row.item)?;
+        let item = super::items::item_named(&row.item)?;
         let base = row
             .base
             .as_deref()
-            .map(super::economy::item_named)
+            .map(super::items::item_named)
             .transpose()?;
         let named = row
             .model
