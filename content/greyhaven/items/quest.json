@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "note": "Greyhaven's quest items (#1595): what quest content lends, names as a collect objective or takes back at the turn-in. They are worth nothing (no `value`) and no vendor buys them. Keyed by name; `id` is the stable wire and save identity and `stack` the most one bag slot holds (1 when omitted). A lent weapon names its `weapon` family and `stats` like those of weapons.json.",
+  "items": {
+    "Wulfric's Trial Blade": {"id": 36, "weapon": "sword", "stats": {"stamina": 1, "strength": 2, "agility": 1}, "note": "The smith's trial arms (#1019), lent for *The Smith's Trial*: one per hand the classes wield, with the level 3 Militia Shortsword's strength in the stats its wielders use, returned at the turn-in."},
+    "Wulfric's Trial Staff": {"id": 37, "weapon": "staff", "stats": {"stamina": 1, "intellect": 3}},
+    "Wulfric's Trial Mace": {"id": 38, "weapon": "mace", "stats": {"stamina": 1, "strength": 1, "intellect": 2}},
+    "Clean Bandage": {"id": 39, "note": "The Core Vale's quest supplies (#1019): a bandage for a wounded guard."},
+    "Fever Draught": {"id": 40, "note": "A farmhand's fever draught (#1019)."},
+    "Forged Toll Pass": {"id": 41, "note": "The toll pass a courier dropped (#1019)."},
+    "Inscription Rubbing": {"id": 42, "note": "The rubbing of the Sunken Shrine's drowned inscription (#1019)."},
+    "Bertil's Locket": {"id": 43, "note": "Old Bertil's hidden heirloom (#1019)."},
+    "Tainted Mutton": {"id": 44, "note": "Shepherd Lise's bait for the hedges of her fold (#1019)."},
+    "Wolf Snare": {"id": 45, "note": "Shepherd Lise's snare for the hedges of her fold (#1019)."},
+    "Barrow Torc": {"id": 46, "note": "The barrow's torc Cobb the Digger took (#1019)."},
+    "Signal Tinder": {"id": 47, "note": "The pitch-soaked tinder that lights the Downs signal (#1019)."},
+    "Redbrand Order Pouch": {"id": 48, "note": "The orders the Redbrand supply patrol's packbearer carries (#1019)."},
+    "Rope Block": {"id": 49, "note": "The iron block of Ferryman Osk's ford rope, lost on the ford's bed (#1019)."},
+    "Smuggler's Token": {"id": 50, "note": "The token from the smuggler's shipment above the ford (#1019)."},
+    "Crayfish Lure": {"id": 51, "note": "Osk's gut-baited line that turns a river crayfish aside (#1019)."},
+    "Brann's Net Weight": {"id": 52, "note": "Westmere Tarn (#1019): the lead weight off Brann's bitten net, found on the tarn's bed."},
+    "Tarn Lure": {"id": 53, "note": "Westmere Tarn (#1019): Brann's gut-baited lure that raises Old Tarnjaw."},
+    "Crown Track Sketch": {"id": 54, "note": "Westmere Tarn (#1019): the sketch of the Crown Track made on the lookout rock."},
+    "Netcutter's Hook": {"id": 55, "note": "Westmere Tarn (#1019): the hook knife from the net-cutters' stash."}
+  }
+}

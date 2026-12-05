@@ -57,6 +57,7 @@ pub mod highland_bandits;
 pub mod highlands;
 pub mod hunt;
 pub mod inn;
+pub(crate) mod items;
 pub mod kit_buildings;
 pub mod landmarks;
 pub mod landscape;

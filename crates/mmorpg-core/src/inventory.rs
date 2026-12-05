@@ -1,4 +1,5 @@
-//! Immutable item content and bounded bag rules. Player ownership and queued
+//! Item templates, their rules and bounded bag rules; the catalog itself is content
+//! (`content/greyhaven/items/`, #1595). Player ownership and queued
 //! intents are integrated separately; this value never grants network authority.
 
 use std::{error::Error, fmt};
@@ -38,619 +39,44 @@ pub struct ItemTemplate {
     pub stats: ItemStats,
 }
 
-/// Starter catalog, in stable ID order. Equippable items stack to one;
-/// consumable effects, prices and loot tables are separate rules. Quest
-/// items are plain bag items that quest content names as collect objectives.
-pub const ITEM_CATALOG: [ItemTemplate; 57] = [
-    ItemTemplate {
-        id: ItemId::new(1),
-        name: "Torn Fur",
-        max_stack: 20,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(2),
-        name: "Worn Dagger",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Dagger),
-        stats: ItemStats {
-            stamina: 0,
-            strength: 2,
-            agility: 2,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(3),
-        name: "Militia Shortsword",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Sword),
-        stats: ItemStats {
-            stamina: 1,
-            strength: 3,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(4),
-        name: "Apprentice Wand",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Staff),
-        stats: ItemStats {
-            stamina: 0,
-            strength: 0,
-            agility: 0,
-            intellect: 4,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(5),
-        name: "Pine Buckler",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::OffHand),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 2,
-            strength: 0,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(6),
-        name: "Cloth Hood",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Head),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 1,
-            strength: 0,
-            agility: 0,
-            intellect: 2,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(7),
-        name: "Padded Tunic",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Chest),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 2,
-            strength: 0,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(8),
-        name: "Padded Trousers",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Legs),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 1,
-            strength: 0,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(9),
-        name: "Worn Boots",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Feet),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 1,
-            strength: 0,
-            agility: 2,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(10),
-        name: "Wolf Pelt",
-        max_stack: 10,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(11),
-        name: "Sunken Relic",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // Level 6 rewards of *Deeper into the Hollow* (#160), one per class's primary stat.
-    ItemTemplate {
-        id: ItemId::new(12),
-        name: "Brute-Breaker Mace",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Mace),
-        stats: ItemStats {
-            stamina: 2,
-            strength: 5,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(13),
-        name: "Greyfang Scout Jerkin",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Chest),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 2,
-            strength: 0,
-            agility: 4,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(14),
-        name: "Hollow-Delver's Cowl",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Head),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 2,
-            strength: 0,
-            agility: 0,
-            intellect: 4,
-        },
-    },
-    // Level 7 boss rewards of the Redbrand Depths (#404 part 3): Captain Ulric Thorn's shared
-    // Need/Greed pool.
-    ItemTemplate {
-        id: ItemId::new(15),
-        name: "Thornreaver Blade",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Sword),
-        stats: ItemStats {
-            stamina: 3,
-            strength: 6,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(16),
-        name: "Captain's Scarred Brigandine",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Chest),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 5,
-            strength: 2,
-            agility: 2,
-            intellect: 0,
-        },
-    },
-    // No trinket slot exists; this off-hand token stands in for one.
-    ItemTemplate {
-        id: ItemId::new(17),
-        name: "Redbrand Command Signet",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::OffHand),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 3,
-            strength: 0,
-            agility: 2,
-            intellect: 3,
-        },
-    },
-    // The one-time reward of *The Captain Below* (#160), never in Thorn's repeatable pool.
-    ItemTemplate {
-        id: ItemId::new(18),
-        name: "Marshal's Commendation Greaves",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Feet),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 1,
-            strength: 3,
-            agility: 3,
-            intellect: 3,
-        },
-    },
-    // The region's quest items (#820): what its creatures carry while a quest needs it.
-    ItemTemplate {
-        id: ItemId::new(19),
-        name: "Boar Tusk",
-        max_stack: 10,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(20),
-        name: "Stolen Grain Sack",
-        max_stack: 10,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(21),
-        name: "Lurker Scale",
-        max_stack: 10,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(22),
-        name: "Redbrand Orders",
-        max_stack: 5,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // The spear family's first weapon (#885): the longest reach, sold beside the shortsword.
-    ItemTemplate {
-        id: ItemId::new(23),
-        name: "Militia Spear",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Spear),
-        stats: ItemStats {
-            stamina: 1,
-            strength: 3,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    // Hybrid loot (#918): rolled variants of the shortsword and the spear, and Garrick
-    // Redbrand's named cleaver; `finds` holds their quality, trait and source.
-    ItemTemplate {
-        id: ItemId::new(24),
-        name: "Fine Militia Shortsword",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Sword),
-        stats: ItemStats {
-            stamina: 2,
-            strength: 4,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(25),
-        name: "Balanced Militia Shortsword",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Sword),
-        stats: ItemStats {
-            stamina: 1,
-            strength: 3,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(26),
-        name: "Long-hafted Militia Spear",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Spear),
-        stats: ItemStats {
-            stamina: 1,
-            strength: 3,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(27),
-        name: "Garrick's Cleaver",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Sword),
-        stats: ItemStats {
-            stamina: 2,
-            strength: 5,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    // Gathering and the smith's recipe (#917): ridge ore, a boar's hide, and the boar-spear
-    // the Outpost smith makes from them; `finds` holds the spear's trait and source.
-    ItemTemplate {
-        id: ItemId::new(28),
-        name: "Iron Ore",
-        max_stack: 20,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(29),
-        name: "Boar Hide",
-        max_stack: 10,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(30),
-        name: "Hollowpine Boar-Spear",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::Spear),
-        stats: ItemStats {
-            stamina: 1,
-            strength: 4,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    // The sacks the Wolfrun pack dragged off the abandoned cart, for *The Wolfrun Cart* (#984).
-    ItemTemplate {
-        id: ItemId::new(31),
-        name: "Supply Sack",
-        max_stack: 5,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // The great weapons (#1073), forged at the Outpost smithy: one two-handed row, four looks
-    // ([`GreatWeapon`]). Equipping one empties the off hand.
-    great_weapon(GreatWeapon::Maul, "Ironbound Maul"),
-    great_weapon(GreatWeapon::GreatHammer, "Smith's Great Hammer"),
-    great_weapon(GreatWeapon::GreatAxe, "Woodsman's Great Axe"),
-    great_weapon(GreatWeapon::Greatsword, "Outpost Greatsword"),
-    // The smith's trial arms (#1019), lent for *The Smith's Trial*: one per hand the classes
-    // wield, a starter weapon's strength, returned at the turn-in.
-    trial_weapon(36, "Wulfric's Trial Blade", WeaponFamily::Sword),
-    trial_weapon(37, "Wulfric's Trial Staff", WeaponFamily::Staff),
-    trial_weapon(38, "Wulfric's Trial Mace", WeaponFamily::Mace),
-    // The Core Vale's quest supplies (#1019): a bandage for a wounded guard, a farmhand's fever
-    // draught and the toll pass a courier dropped.
-    ItemTemplate {
-        id: ItemId::new(39),
-        name: "Clean Bandage",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(40),
-        name: "Fever Draught",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(41),
-        name: "Forged Toll Pass",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // The rubbing of the Sunken Shrine's drowned inscription (#1019), worth nothing to a vendor.
-    ItemTemplate {
-        id: ItemId::new(42),
-        name: "Inscription Rubbing",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // Old Bertil's hidden heirloom (#1019), worth nothing to a vendor.
-    ItemTemplate {
-        id: ItemId::new(43),
-        name: "Bertil's Locket",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // Shepherd Lise's bait and snare for the hedges of her fold (#1019), worth nothing to a vendor.
-    ItemTemplate {
-        id: ItemId::new(44),
-        name: "Tainted Mutton",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(45),
-        name: "Wolf Snare",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // The barrow's torc Cobb the Digger took (#1019), worth nothing to a vendor.
-    ItemTemplate {
-        id: ItemId::new(46),
-        name: "Barrow Torc",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // The pitch-soaked tinder that lights the Downs signal (#1019), a quest supply.
-    ItemTemplate {
-        id: ItemId::new(47),
-        name: "Signal Tinder",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // The orders the Redbrand supply patrol's packbearer carries (#1019), worth nothing to a
-    // vendor.
-    ItemTemplate {
-        id: ItemId::new(48),
-        name: "Redbrand Order Pouch",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // The iron block of Ferryman Osk's ford rope, lost on the ford's bed (#1019), and the token
-    // from the smuggler's shipment above the ford, both worth nothing to a vendor.
-    ItemTemplate {
-        id: ItemId::new(49),
-        name: "Rope Block",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(50),
-        name: "Smuggler's Token",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // Osk's gut-baited line that turns a river crayfish aside (#1019), a supply worth nothing to
-    // a vendor.
-    ItemTemplate {
-        id: ItemId::new(51),
-        name: "Crayfish Lure",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // Westmere Tarn's quest items (#1019), all worth nothing to a vendor: the lead weight off
-    // Brann's bitten net, found on the tarn's bed; his gut-baited lure that raises Old Tarnjaw;
-    // the sketch of the Crown Track made on the lookout rock; and the hook knife from the
-    // net-cutters' stash.
-    ItemTemplate {
-        id: ItemId::new(52),
-        name: "Brann's Net Weight",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(53),
-        name: "Tarn Lure",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(54),
-        name: "Crown Track Sketch",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    ItemTemplate {
-        id: ItemId::new(55),
-        name: "Netcutter's Hook",
-        max_stack: 1,
-        slot: None,
-        weapon: None,
-        stats: ItemStats::NONE,
-    },
-    // The rare enemies' named equipment (#1388, Atlas 5.3.i1388): distinctive pieces of a
-    // level 5 elite's worth, good to wear without outclassing the crafted and quest gear.
-    ItemTemplate {
-        id: ItemId::new(56),
-        name: "Ironback Hide Jerkin",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Chest),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 3,
-            strength: 2,
-            agility: 0,
-            intellect: 0,
-        },
-    },
-    ItemTemplate {
-        id: ItemId::new(57),
-        name: "Deserter's Faded Cowl",
-        max_stack: 1,
-        slot: Some(EquipmentSlot::Head),
-        weapon: None,
-        stats: ItemStats {
-            stamina: 2,
-            strength: 1,
-            agility: 2,
-            intellect: 0,
-        },
-    },
-];
-
-/// A trial weapon's catalog row (#1019): a main-hand weapon of `family` with the strength of
-/// the level 3 Militia Shortsword, in the stat its wielders use.
-const fn trial_weapon(id: u32, name: &'static str, family: WeaponFamily) -> ItemTemplate {
-    let stats = match family {
-        WeaponFamily::Staff => ItemStats {
-            stamina: 1,
-            strength: 0,
-            agility: 0,
-            intellect: 3,
-        },
-        WeaponFamily::Mace => ItemStats {
-            stamina: 1,
-            strength: 1,
-            agility: 0,
-            intellect: 2,
-        },
-        _ => ItemStats {
-            stamina: 1,
-            strength: 2,
-            agility: 1,
-            intellect: 0,
-        },
-    };
-    ItemTemplate {
-        id: ItemId::new(id),
-        name,
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(family),
-        stats,
+impl ItemTemplate {
+    /// The rules every catalog item keeps: a nonzero ID and a name, room for at least one in a
+    /// stack, gear that stacks to one, stats only on gear, and a melee family only on a main-hand
+    /// weapon.
+    pub fn check(&self) -> Result<(), &'static str> {
+        if self.id.get() == 0 {
+            return Err("item ID 0 is reserved");
+        }
+        if self.name.trim().is_empty() {
+            return Err("an item has a name");
+        }
+        if self.max_stack == 0 {
+            return Err("an item stacks to at least one");
+        }
+        match self.slot {
+            Some(_) if self.max_stack != 1 => Err("gear stacks to one"),
+            None if self.stats != ItemStats::NONE => Err("only gear has stats"),
+            _ if self.weapon.is_some() && self.slot != Some(EquipmentSlot::MainHand) => {
+                Err("a weapon goes in the main hand")
+            }
+            _ if self.weapon == Some(WeaponFamily::Unarmed) => Err("a weapon is not unarmed"),
+            _ => Ok(()),
+        }
     }
 }
 
-/// A great weapon's catalog row (#1073): a two-handed main-hand weapon, the strength of the
-/// level 6 Brute-Breaker Mace.
-const fn great_weapon(look: GreatWeapon, name: &'static str) -> ItemTemplate {
-    ItemTemplate {
-        id: look.item(),
-        name,
-        max_stack: 1,
-        slot: Some(EquipmentSlot::MainHand),
-        weapon: Some(WeaponFamily::TwoHanded),
-        stats: ItemStats {
-            stamina: 2,
-            strength: 5,
-            agility: 0,
-            intellect: 0,
-        },
-    }
+/// Every catalog item, in stable ID order: content (`content/greyhaven/items/`, #1595), checked
+/// when it loads. Equippable items stack to one; consumable effects, prices and loot tables are
+/// separate rules. Quest items are plain bag items that quest content names as collect
+/// objectives.
+#[must_use]
+pub fn item_catalog() -> &'static [ItemTemplate] {
+    crate::content::item_catalog()
 }
+
+/// The stacks every new player's bag starts with ([`Inventory::starter`]); loading the catalog
+/// checks each fits its item.
+pub(crate) const STARTER_GRANT: [(ItemId, u16); 2] = [(ItemId::new(1), 3), (ItemId::new(2), 1)];
 
 /// Which great weapon a two-handed item is (#1073): they share one
 /// [`WeaponFamily::TwoHanded`] row and differ only in the model and strike clip clients show.
@@ -707,7 +133,11 @@ impl GreatWeapon {
 
 #[must_use]
 pub fn item_template(id: ItemId) -> Option<&'static ItemTemplate> {
-    ITEM_CATALOG.iter().find(|item| item.id == id)
+    let catalog = item_catalog();
+    catalog
+        .binary_search_by_key(&id, |item| item.id)
+        .ok()
+        .map(|index| &catalog[index])
 }
 
 /// A nonempty, catalog-valid stack. Private fields prevent invalid imported
@@ -779,12 +209,12 @@ impl Inventory {
     pub(crate) const fn starter() -> Self {
         let mut slots = [None; INVENTORY_SLOTS];
         slots[0] = Some(ItemStack {
-            item: ItemId::new(1),
-            quantity: 3,
+            item: STARTER_GRANT[0].0,
+            quantity: STARTER_GRANT[0].1,
         });
         slots[1] = Some(ItemStack {
-            item: ItemId::new(2),
-            quantity: 1,
+            item: STARTER_GRANT[1].0,
+            quantity: STARTER_GRANT[1].1,
         });
         Self { slots }
     }

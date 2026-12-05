@@ -157,8 +157,9 @@ pub use construction::{
 };
 pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{
-    fenford_trader_stock, item_value, loot_table, smith_stock, starter_vendor_stock,
+    fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
 };
+pub use content::greyhaven_vale::items::item_value;
 pub use content::greyhaven_vale::waystones::{
     BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, WESTMERE_LODGE,
 };
@@ -226,8 +227,8 @@ pub use encounter::{
 pub use entity::{CreatureId, CreatureTemplateId, EntityKind, EntityRef, MinionId, NpcId};
 pub use ephemeral::EphemeralCharacterBuild;
 pub use equipment::{
-    EQUIPMENT_SLOTS, Equipment, EquipmentSlot, HEALTH_PER_STAMINA, ItemStats, MAX_EQUIPPED_STAMINA,
-    PRIMARY_STAT_PER_DAMAGE, StatTotals,
+    EQUIPMENT_SLOTS, Equipment, EquipmentSlot, HEALTH_PER_STAMINA, ItemStats,
+    PRIMARY_STAT_PER_DAMAGE, StatTotals, max_equipped_stamina,
 };
 pub use events::{ErrorCode, MAX_EVENTS_PER_PLAYER, ZoneEvent};
 pub use evidence::{
@@ -266,8 +267,8 @@ pub use home::{
 pub use hunt::{HuntOutcome, HuntOuting};
 pub use interest::{InterestMaintenanceStats, InterestQueryStats, PlayerProjection};
 pub use inventory::{
-    GreatWeapon, INVENTORY_SLOTS, ITEM_CATALOG, Inventory, InventoryError, ItemId, ItemStack,
-    ItemTemplate, item_template,
+    GreatWeapon, INVENTORY_SLOTS, Inventory, InventoryError, ItemId, ItemStack, ItemTemplate,
+    item_catalog, item_template,
 };
 pub use landmark::{Landmark, LandmarkKind};
 pub use loot::{

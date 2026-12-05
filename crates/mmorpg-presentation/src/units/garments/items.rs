@@ -702,7 +702,7 @@ mod tests {
             EquipmentSlot::MainHand | EquipmentSlot::OffHand => None,
         };
         let mut armour = 0;
-        for template in mmorpg_core::ITEM_CATALOG {
+        for template in mmorpg_core::item_catalog() {
             let Some(slot) = template.slot.and_then(slot) else {
                 continue;
             };

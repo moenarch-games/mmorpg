@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "note": "Greyhaven's tusks, relics, papers and other oddments (#1595): bag items bought back at vendors' trophy rate. Keyed by name; `id` is the stable wire and save identity, `stack` the most one bag slot holds (1 when omitted) and `value` its worth in copper.",
+  "items": {
+    "Sunken Relic": {"id": 11, "value": 4},
+    "Boar Tusk": {"id": 19, "stack": 10, "value": 4, "note": "A quest item of the region (#820): what its creatures carry while a quest needs it."},
+    "Redbrand Orders": {"id": 22, "stack": 5, "value": 4, "note": "A quest item of the region (#820)."}
+  }
+}

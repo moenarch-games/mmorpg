@@ -168,7 +168,7 @@ pub fn waystone_offer(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{DepthsDropView, ITEM_CATALOG};
+    use mmorpg_core::{DepthsDropView, item_catalog};
 
     fn view(states: &[DropView]) -> DepthsLootView {
         DepthsLootView {
@@ -178,7 +178,7 @@ mod tests {
                 .enumerate()
                 .map(|(index, state)| DepthsDropView {
                     drop: u8::try_from(index).unwrap(),
-                    item: ITEM_CATALOG[0].id,
+                    item: item_catalog()[0].id,
                     state: *state,
                 })
                 .collect(),
@@ -243,7 +243,7 @@ mod tests {
             .collect();
         assert_eq!(first, [("Need", false), ("Greed", true), ("Pass", true)]);
         assert_eq!(rows[2].buttons[0].action, LootAction::Claim);
-        assert_eq!(rows[0].item_name, ITEM_CATALOG[0].name);
+        assert_eq!(rows[0].item_name, item_catalog()[0].name);
     }
 
     #[test]

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "note": "Greyhaven's furs, pelts, hides and scales (#1595): bag items bought back at vendors' pelt rate. Keyed by name; `id` is the stable wire and save identity, `stack` the most one bag slot holds (1 when omitted) and `value` its worth in copper.",
+  "items": {
+    "Torn Fur": {"id": 1, "stack": 20, "value": 4, "note": "Three come in every new player's bag."},
+    "Wolf Pelt": {"id": 10, "stack": 10, "value": 4},
+    "Lurker Scale": {"id": 21, "stack": 10, "value": 4, "note": "A quest item of the region (#820): what its creatures carry while a quest needs it."},
+    "Boar Hide": {"id": 29, "stack": 10, "value": 8, "note": "A material of the Outpost smith's boar-spear recipe (#917)."}
+  }
+}

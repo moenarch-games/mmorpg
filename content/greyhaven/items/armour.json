@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "note": "Greyhaven's armour (#1595): gear worn in an equipment `slot` other than a weapon's (offHand, head, chest, legs or feet), bought back at vendors' armour rate. Keyed by name; `id` is the stable wire and save identity. `stats` are the attributes it adds while equipped (omitted ones are 0) and `value` its worth in copper. Armour stacks to one.",
+  "items": {
+    "Pine Buckler": {"id": 5, "slot": "offHand", "stats": {"stamina": 2}, "value": 20},
+    "Cloth Hood": {"id": 6, "slot": "head", "stats": {"stamina": 1, "intellect": 2}, "value": 15},
+    "Padded Tunic": {"id": 7, "slot": "chest", "stats": {"stamina": 2}, "value": 15},
+    "Padded Trousers": {"id": 8, "slot": "legs", "stats": {"stamina": 1}, "value": 12},
+    "Worn Boots": {"id": 9, "slot": "feet", "stats": {"stamina": 1, "agility": 2}, "value": 12},
+    "Greyfang Scout Jerkin": {"id": 13, "slot": "chest", "stats": {"stamina": 2, "agility": 4}, "value": 36, "note": "A level 6 reward of *Deeper into the Hollow* (#160)."},
+    "Hollow-Delver's Cowl": {"id": 14, "slot": "head", "stats": {"stamina": 2, "intellect": 4}, "value": 36, "note": "A level 6 reward of *Deeper into the Hollow* (#160)."},
+    "Captain's Scarred Brigandine": {"id": 16, "slot": "chest", "stats": {"stamina": 5, "strength": 2, "agility": 2}, "value": 72, "note": "A level 7 boss reward of the Redbrand Depths (#404)."},
+    "Redbrand Command Signet": {"id": 17, "slot": "offHand", "stats": {"stamina": 3, "agility": 2, "intellect": 3}, "value": 72, "note": "A level 7 boss reward of the Redbrand Depths (#404). No trinket slot exists; this off-hand token stands in for one."},
+    "Marshal's Commendation Greaves": {"id": 18, "slot": "feet", "stats": {"stamina": 1, "strength": 3, "agility": 3, "intellect": 3}, "value": 72, "note": "The one-time reward of *The Captain Below* (#160), never in Thorn's repeatable pool."},
+    "Ironback Hide Jerkin": {"id": 56, "slot": "chest", "stats": {"stamina": 3, "strength": 2}, "value": 48, "note": "The rare enemies' named equipment (#1388): a level 5 elite's worth, good to wear without outclassing the crafted and quest gear."},
+    "Deserter's Faded Cowl": {"id": 57, "slot": "head", "stats": {"stamina": 2, "strength": 1, "agility": 2}, "value": 48, "note": "The rare enemies' named equipment (#1388)."}
+  }
+}

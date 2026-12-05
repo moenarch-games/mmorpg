@@ -4261,7 +4261,7 @@ impl ZoneContent {
         hash.bytes(b"mmorpg.zone-content/v5");
         hash.u64(fingerprint);
         // Item values and each vendor's buy-back rates price every sale (#1558).
-        for item in crate::ITEM_CATALOG {
+        for item in crate::item_catalog() {
             hash.u32(item.id.get());
             let value = crate::item_value(item.id);
             hash.u32(value.map_or(0, |value| value.copper));
@@ -4363,8 +4363,8 @@ impl ZoneContent {
         hash.bytes(b"mmorpg.zone-content/v2");
         hash.u64(self.simulation_fingerprint);
         hash.u64(self.rng_seed);
-        hash.len(crate::ITEM_CATALOG.len());
-        for item in crate::ITEM_CATALOG {
+        hash.len(crate::item_catalog().len());
+        for item in crate::item_catalog() {
             hash.u32(item.id.get());
             hash.text(item.name);
             hash.u16(item.max_stack);
