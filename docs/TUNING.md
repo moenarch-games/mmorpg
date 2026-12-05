@@ -1,12 +1,14 @@
 # Tuning loop
 
-Greyhaven's tuning lives in readable files under `content/greyhaven/`, and the game compiles them in with
-`include_str!`, so WASM, network hosts and replays see the same content without file I/O. The tuning loop (#1591)
-lets a designer edit one of them and see the change in seconds, in local development only.
+Greyhaven's tuning lives in readable files under `content/greyhaven/`, the class kits under `content/abilities/`,
+and the game compiles them in with `include_str!`, so WASM, network hosts and replays see the same content without
+file I/O. The tuning loop (#1591) lets a designer edit one of them and see the change in seconds, in local
+development only.
 
 ## The files
 
-The tuning loaders read these files (`mmorpg_core::content_sources::files()`):
+The tuning loaders read these files (`mmorpg_core::content_sources::files()`), under `content/greyhaven/` unless
+the path starts at `content/`:
 
 | Files | Schema | Loader |
 | --- | --- | --- |
@@ -21,11 +23,14 @@ The tuning loaders read these files (`mmorpg_core::content_sources::files()`):
 | `items/finds.json` | `item-finds` | `greyhaven_vale/finds.rs` |
 | `region.json` | `region` | `greyhaven_vale/region.rs` |
 | `quests.json` | `quests` | `greyhaven_vale/quests.rs` |
+| `content/abilities/<class>.json`, `abilities/creatures.json` | `abilities` | `ability/catalog.rs` |
 
 Geometry, layout and art files (`design.json`, `terrain.json`, `areas.json`, `landscape.json`, `dressing/`,
 `paint/`, collision, …) are not part of the loop: they feed terrain, colliders and the scenery other modules derive,
 so a change to them needs a rebuild. So does a new or renamed file in a tuning directory: each loader lists its
-files in code.
+files in code. The interface theme (`content/ui/theme.json` and `logo.json`, HUD palette included) is not a zone
+loader's either: the client rules parse it and the dev server writes it into the page's CSS when it starts, so an
+edit needs a restart of `bun run dev`.
 
 ## Edit, check, see
 
@@ -56,5 +61,9 @@ refused or migrated as it always is.
 - The simulation never reads files: the browser hands the text to the module, which installs it once, before any
   loader runs, and the loaders parse and validate it exactly as they parse the compiled-in text. Determinism and
   authority are unchanged.
+- The WebGPU world (`?renderer=webgpu` or `auto`) is a separate WASM module that keeps the compiled-in abilities:
+  the zone and the HUD play the edited ones, but its presentation-only reads (an instant ability's wind-up, a
+  knockback's reaction, an aura's look) need a restart of `bun run dev` after an edit that changes them. The
+  default WebGL2 renderer reads the installed set.
 - The native client keeps compiled-in content: rebuild it after an edit (`cargo run -p mmorpg-client`), and use
   `check-content` first for a fast check. Network hosts never take edited content.

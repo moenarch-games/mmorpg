@@ -1,11 +1,11 @@
 //! Where Greyhaven's tuning loaders read their files (#1591).
 //!
 //! Every tuning file (items and their finds, creatures, vendors, loot, spawns, incidents, the
-//! practice yard, waystones, the region and the quests) is compiled in with `include_str!`, so
-//! WASM, network hosts and replays see the same content without file I/O. The loaders read that
-//! text through [`Sources`]: [`Sources::COMPILED`] is the compiled-in text, and
-//! [`Sources::overriding`] lays a map of edited files over it, keyed by their path under
-//! `content/` (`greyhaven/vendors/trader-maren.json`).
+//! practice yard, waystones, the region, the quests and the class and creature abilities) is
+//! compiled in with `include_str!`, so WASM, network hosts and replays see the same content
+//! without file I/O. The loaders read that text through [`Sources`]: [`Sources::COMPILED`] is the
+//! compiled-in text, and [`Sources::overriding`] lays a map of edited files over it, keyed by
+//! their path under `content/` (`greyhaven/vendors/trader-maren.json`).
 //!
 //! [`check`] runs the same loaders and validation over such a set without touching the zone's
 //! committed content, for the `check-content` example and the browser's dev reload. Only the
@@ -21,6 +21,7 @@ use super::greyhaven_vale::{
     economy, finds, items, practice_yard, quests, region, spawns, units, waystones,
 };
 use super::incidents;
+use crate::ability::catalog as abilities;
 
 /// The text the tuning loaders read: the compiled-in files, with an optional set of edited ones
 /// over them.
@@ -176,6 +177,7 @@ pub fn files() -> Vec<File> {
     files.extend(finds::files());
     files.extend(region::files());
     files.extend(quests::files());
+    files.extend(abilities::files());
     files
 }
 
@@ -223,6 +225,7 @@ pub fn check(sources: Sources) -> Vec<String> {
     record(waystones::load(sources).map(drop));
     record(region::load(sources).map(drop));
     record(quests::load(sources).map(drop));
+    record(abilities::load(sources).map(drop));
     errors
 }
 
@@ -337,6 +340,50 @@ mod tests {
     }
 
     #[test]
+    fn an_ability_edit_is_planned_and_checked() {
+        let warden = files()
+            .into_iter()
+            .find(|file| file.path == "abilities/warden.json")
+            .unwrap();
+        let mut edited = BTreeMap::new();
+        edited.insert(
+            warden.path.clone(),
+            warden
+                .compiled
+                .replacen("\"cooldown_ms\": 12000", "\"cooldown_ms\": 9000", 1),
+        );
+        let plan = plan(edited);
+        assert_eq!(
+            plan.changed.keys().collect::<Vec<_>>(),
+            ["abilities/warden.json"]
+        );
+        assert_eq!(
+            check(Sources::overriding(&plan.changed)),
+            Vec::<String>::new()
+        );
+        let catalog = abilities::load(Sources::overriding(&plan.changed)).unwrap();
+        let bash = catalog.by_key("shield-bash").unwrap();
+        assert_eq!(bash.cooldown, 540);
+
+        // A cast and a channel at once: the loader's own validation, named by path.
+        let mut edited = BTreeMap::new();
+        edited.insert(
+            warden.path.clone(),
+            warden.compiled.replacen(
+                "\"cooldown_ms\": 12000",
+                "\"cast_ms\": 50, \"channel_ms\": 50",
+                1,
+            ),
+        );
+        let errors = check(Sources::overriding(&edited));
+        assert_eq!(errors.len(), 1, "{errors:#?}");
+        assert!(
+            errors[0].starts_with("abilities/warden.json: "),
+            "{errors:#?}"
+        );
+    }
+
+    #[test]
     fn a_plan_keeps_changed_tuning_files_and_names_the_rest() {
         let mut edited = BTreeMap::new();
         let region = files()
@@ -408,6 +455,7 @@ mod tests {
             finds::schemas(),
             region::schemas(),
             quests::schemas(),
+            abilities::schemas(),
         ]
         .concat();
         let files = files();

@@ -168,6 +168,19 @@
         "content/greyhaven/quests.json"
       ],
       "url": "./content/schemas/quests.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/abilities/warden.json",
+        "content/abilities/ranger.json",
+        "content/abilities/arcanist.json",
+        "content/abilities/necromancer.json",
+        "content/abilities/rogue.json",
+        "content/abilities/cleric.json",
+        "content/abilities/druid.json",
+        "content/greyhaven/abilities/creatures.json"
+      ],
+      "url": "./content/schemas/abilities.schema.json"
     }
   ]
 }

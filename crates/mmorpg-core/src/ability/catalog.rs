@@ -9,9 +9,11 @@
 //! An ability's numbers and lists are data: its numeric ID (the wire, records and the content
 //! revision name it by that), name, learn level, cost, cast or channel time, cooldown, range,
 //! projectile and its effect's numbers. What an effect kind does stays code ([`AbilityEffect`]).
-//! The files are compiled in (no file I/O at run time, so WASM and replays see the same content);
-//! a test checks the class list matches the directory. Loading checks the IDs run 1..=N, the
-//! string IDs are unique, and every [`ids`] handle code names is the ability its string ID says.
+//! The files are compiled in (no file I/O at run time, so WASM and replays see the same content)
+//! and read through [`crate::content::sources`], so the tuning loop (#1591) checks them and the
+//! browser's dev build can lay edited ones over them; a test checks the class list matches the
+//! directory. Loading checks the IDs run 1..=N, the string IDs are unique, and every [`ids`]
+//! handle code names is the ability its string ID says.
 //! The types it is made of are [`super`]'s; its byte encoding for content identity is
 //! `identity.rs`'s.
 
@@ -23,6 +25,7 @@ use strum::VariantArray;
 
 use super::*;
 use crate::content::entries::Entries;
+use crate::content::sources::{self, File, Sources, shape};
 
 /// `[(class name, contents)]` of `content/abilities/<class>.json`, compiled in.
 macro_rules! class_files {
@@ -232,28 +235,66 @@ impl Deref for AbilityCatalog {
 }
 
 /// Every ability, parsed once from the content files.
-pub static ABILITY_CATALOG: LazyLock<AbilityCatalog> = LazyLock::new(|| {
-    parse_catalog(&CLASSES, CREATURES).expect("committed ability catalogue is valid")
-});
+pub static ABILITY_CATALOG: LazyLock<AbilityCatalog> =
+    LazyLock::new(|| load(sources::active()).expect("committed ability catalogue is valid"));
+
+/// `abilities/<class>.json`.
+fn class_path(stem: &str) -> String {
+    format!("abilities/{stem}.json")
+}
+
+/// The creature specials' path under `content/`.
+const CREATURES_PATH: &str = "greyhaven/abilities/creatures.json";
+
+/// The files the loader reads (#1591), in the order it reads them.
+pub(crate) fn files() -> Vec<File> {
+    let mut files: Vec<File> = CLASSES
+        .iter()
+        .map(|&(stem, text)| File::new(class_path(stem), "abilities", text, shape::<FileSource>))
+        .collect();
+    files.push(File::new(
+        CREATURES_PATH,
+        "abilities",
+        CREATURES,
+        shape::<FileSource>,
+    ));
+    files
+}
+
+/// The catalogue of `sources`.
+pub(crate) fn load(sources: Sources) -> Result<AbilityCatalog, String> {
+    let classes: Vec<(&str, &str)> = CLASSES
+        .iter()
+        .map(|&(stem, text)| (stem, sources.text(&class_path(stem), text)))
+        .collect();
+    parse_catalog(&classes, sources.text(CREATURES_PATH, CREATURES))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![("abilities", schemars::schema_for!(FileSource))]
+}
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FileSource {
     version: u32,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     abilities: Entries<AbilitySource>,
 }
 
 /// One ability. Durations are milliseconds and lengths game units (centimetres); a class
 /// ability names its learn level and cost, a creature's has neither.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct AbilitySource {
     id: u32,
     name: String,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     #[serde(default)]
     learn_level: Option<u8>,
     #[serde(default)]
@@ -272,6 +313,7 @@ struct AbilitySource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum RangeSource {
     Melee,
@@ -282,6 +324,7 @@ enum RangeSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum ProjectileSource {
     Arrow,
@@ -297,6 +340,7 @@ enum ProjectileSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum TerrainSource {
     IceWall,
@@ -305,6 +349,7 @@ enum TerrainSource {
 
 /// [`AbilityEffect`]'s numbers, named by kind; ticks are authored in milliseconds.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 enum EffectSource {
     WeaponStrike {
@@ -882,9 +927,17 @@ fn parse_catalog(classes: &[(&str, &str)], creatures: &str) -> Result<AbilityCat
             .copied()
             .find(|class| class.name() == stem)
             .ok_or_else(|| format!("{stem}.json names no class"))?;
-        rows.extend(parse_file(stem, text, AbilityUser::Class(class))?);
+        rows.extend(parse_file(
+            &class_path(stem),
+            text,
+            AbilityUser::Class(class),
+        )?);
     }
-    rows.extend(parse_file("creatures", creatures, AbilityUser::Creature)?);
+    rows.extend(parse_file(
+        CREATURES_PATH,
+        creatures,
+        AbilityUser::Creature,
+    )?);
     rows.sort_by_key(|(_, ability)| ability.id);
     for (index, (key, ability)) in rows.iter().enumerate() {
         if usize::try_from(ability.id.get()).ok() != Some(index + 1) {
