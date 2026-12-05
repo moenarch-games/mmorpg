@@ -1,0 +1,501 @@
+# The representative solo starter journey (#1524): one new Warden through real sessions on
+# the hosted Greyhaven composition, checked against what the zone decides.
+#
+# Entry and class choice; a standing jump that rises and lands where it left; quests
+# refused out of reach and while locked; the run east and into the inn, where Innkeeper
+# Bram Tolliver buys three Torn Fur and the Worn Dagger at his own prices (#1558), refuses
+# a purchase the purse cannot cover and sells the dagger back; Reset Character out of
+# combat (#1525) from inside the inn to the graveyard at half health, once, with purse, bag
+# and experience untouched; the walk to the courtyard, where Sergeant Ada Greywatch gives
+# *A Soldier's Discipline* and starts its lesson; the sparring partner targeted, Heroic
+# Strike refused before the lesson and credited once rage allows, Reset Character refused
+# in combat; the turn-in at Marshal Elden Greywatch with its experience and copper, a
+# duplicate turn-in refused without a second grant. *Silence the Horn* stays closed: it
+# teaches Shield Bash, a level 2 technique (`open_to` in core apprenticeship.rs), an intentional gate.
+# Death and release are `vale-wolf-hunt`'s; the remaining coverage map is docs/SCENARIOS.md.
+name = "starter-journey"
+zone = 1
+ticks = 1400
+digest_interval = 50
+
+[[bots]]
+name = "recruit"
+
+[[steps]]
+tick = 0
+bot = "recruit"
+action = "join"
+
+[[steps]]
+tick = 1
+bot = "recruit"
+action = "choose_class"
+class = "warden"
+sex = "female"
+
+# A standing jump on the flat plaza: up about 1.2 m, down on the spot it left.
+[[steps]]
+tick = 4
+bot = "recruit"
+action = "jump"
+
+# Out of the Sergeant's reach, and the second lesson before the first.
+[[steps]]
+tick = 70
+bot = "recruit"
+action = "accept_quest"
+npc = 72
+quest = 101
+
+[[steps]]
+tick = 72
+bot = "recruit"
+action = "accept_quest"
+npc = 72
+quest = 102
+
+# vendor-resume's route: east along the plaza, north to the inn door, in to the bar.
+[[steps]]
+tick = 74
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 16384
+
+[[steps]]
+tick = 364
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 32768
+
+[[steps]]
+tick = 426
+bot = "recruit"
+action = "move"
+forward = 0
+strafe = 0
+facing = 32768
+
+[[steps]]
+tick = 428
+bot = "recruit"
+action = "use_door"
+door = 1
+open = true
+
+[[steps]]
+tick = 432
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 32768
+
+[[steps]]
+tick = 490
+bot = "recruit"
+action = "move"
+forward = 0
+strafe = 0
+facing = 32768
+
+[[steps]]
+tick = 492
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 16384
+
+[[steps]]
+tick = 532
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 32768
+
+[[steps]]
+tick = 548
+bot = "recruit"
+action = "move"
+forward = 0
+strafe = 0
+facing = 32768
+
+# Three Torn Fur buy no 4-copper dagger; the starter dagger's sale makes up the price.
+[[steps]]
+tick = 584
+bot = "recruit"
+action = "sell_item"
+npc = 3
+bag_slot = 0
+quantity = 3
+
+[[steps]]
+tick = 586
+bot = "recruit"
+action = "buy_item"
+npc = 3
+offer = 0
+quantity = 1
+
+[[steps]]
+tick = 588
+bot = "recruit"
+action = "sell_item"
+npc = 3
+bag_slot = 1
+quantity = 1
+
+[[steps]]
+tick = 590
+bot = "recruit"
+action = "buy_item"
+npc = 3
+offer = 0
+quantity = 1
+
+# Reset Character out of combat: to the graveyard at half health; the repeat changes nothing.
+[[steps]]
+tick = 594
+bot = "recruit"
+action = "reset_character"
+
+[[steps]]
+tick = 598
+bot = "recruit"
+action = "reset_character"
+
+# South from the graveyard through the brook, then east to the courtyard.
+[[steps]]
+tick = 602
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 30402
+
+[[steps]]
+tick = 860
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 21728
+
+[[steps]]
+tick = 962
+bot = "recruit"
+action = "move"
+forward = 0
+strafe = 0
+facing = 21728
+
+# The lesson: accepted and started beside the Sergeant, whose partner then stands in the yard.
+[[steps]]
+tick = 964
+bot = "recruit"
+action = "accept_quest"
+npc = 72
+quest = 101
+
+[[steps]]
+tick = 966
+bot = "recruit"
+action = "quest_action"
+npc = 72
+
+[[steps]]
+tick = 970
+bot = "recruit"
+action = "select_target"
+entity = "creature:3400"
+
+[[steps]]
+tick = 972
+bot = "recruit"
+action = "use_ability"
+ability = 1
+
+# Swings build the rage (the first contact credits the first drill), then Heroic Strike.
+[[steps]]
+tick = 976
+bot = "recruit"
+action = "swing"
+entity = "creature:3400"
+until = 1180
+every = 75
+
+[[steps]]
+tick = 1150
+bot = "recruit"
+action = "use_ability"
+ability = 1
+
+# Still fighting the partner, so no reset; sheathed, back across the plaza to the Marshal.
+[[steps]]
+tick = 1154
+bot = "recruit"
+action = "reset_character"
+
+[[steps]]
+tick = 1156
+bot = "recruit"
+action = "sheathe"
+
+[[steps]]
+tick = 1158
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 51516
+
+[[steps]]
+tick = 1268
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 40960
+
+[[steps]]
+tick = 1328
+bot = "recruit"
+action = "move"
+forward = 0
+strafe = 0
+facing = 40960
+
+# The turn-in pays 15 experience and 1 copper once; the repeat is refused and pays nothing.
+[[steps]]
+tick = 1330
+bot = "recruit"
+action = "complete_quest"
+npc = 1
+quest = 101
+choice = 0
+
+[[steps]]
+tick = 1332
+bot = "recruit"
+action = "complete_quest"
+npc = 1
+quest = 101
+choice = 0
+
+[[expect]]
+kind = "identity"
+bot = "recruit"
+tick = 1
+
+[[expect]]
+kind = "health"
+bot = "recruit"
+tick = 2
+health = 50
+
+[[expect]]
+kind = "position"
+bot = "recruit"
+tick = 30
+position = [-1550, 210, 1250]
+
+[[expect]]
+kind = "position"
+bot = "recruit"
+tick = 69
+position = [-1550, 90, 1250]
+
+[[expect]]
+kind = "event"
+bot = "recruit"
+tick = 71
+event = "error:out_of_range"
+
+[[expect]]
+kind = "event"
+bot = "recruit"
+tick = 73
+event = "error:invalid_quest"
+
+[[expect]]
+kind = "marker"
+bot = "recruit"
+tick = 73
+npc = 72
+marker = "available"
+
+[[expect]]
+kind = "area"
+bot = "recruit"
+tick = 549
+area = "Greyhaven Outpost"
+
+[[expect]]
+kind = "copper"
+bot = "recruit"
+tick = 583
+copper = 0
+
+[[expect]]
+kind = "copper"
+bot = "recruit"
+tick = 585
+copper = 3
+
+[[expect]]
+kind = "event"
+bot = "recruit"
+tick = 587
+event = "error:not_enough_money"
+
+[[expect]]
+kind = "copper"
+bot = "recruit"
+tick = 589
+copper = 4
+
+[[expect]]
+kind = "copper"
+bot = "recruit"
+tick = 591
+copper = 0
+
+[[expect]]
+kind = "inventory"
+bot = "recruit"
+tick = 591
+inventory_revision = 4
+sheet = true
+slot = 0
+item = 2
+quantity = 1
+
+[[expect]]
+kind = "position"
+bot = "recruit"
+tick = 595
+position = [-2000, 90, 4150]
+
+[[expect]]
+kind = "health"
+bot = "recruit"
+tick = 595
+health = 25
+
+[[expect]]
+kind = "position"
+bot = "recruit"
+tick = 599
+position = [-2000, 90, 4150]
+
+[[expect]]
+kind = "health"
+bot = "recruit"
+tick = 599
+health = 25
+
+[[expect]]
+kind = "copper"
+bot = "recruit"
+tick = 599
+copper = 0
+
+[[expect]]
+kind = "progression"
+bot = "recruit"
+tick = 599
+level = 1
+experience = 0
+
+[[expect]]
+kind = "target"
+bot = "recruit"
+tick = 971
+entity = "creature:3400"
+
+[[expect]]
+kind = "event"
+bot = "recruit"
+tick = 973
+event = "error:not_learned"
+
+[[expect]]
+kind = "quest"
+bot = "recruit"
+tick = 993
+quest = 101
+quest_state = "active"
+progress = [1, 0, 0]
+
+[[expect]]
+kind = "quest"
+bot = "recruit"
+tick = 1151
+quest = 101
+quest_state = "active"
+progress = [1, 1, 0]
+
+[[expect]]
+kind = "event"
+bot = "recruit"
+tick = 1155
+event = "error:in_combat"
+
+[[expect]]
+kind = "unit"
+bot = "recruit"
+tick = 1155
+entity = "bot:recruit"
+state = "in_combat"
+
+[[expect]]
+kind = "quest"
+bot = "recruit"
+tick = 1331
+quest = 101
+quest_state = "completed"
+
+[[expect]]
+kind = "copper"
+bot = "recruit"
+tick = 1331
+copper = 1
+
+[[expect]]
+kind = "progression"
+bot = "recruit"
+tick = 1331
+level = 1
+experience = 15
+
+[[expect]]
+kind = "event"
+bot = "recruit"
+tick = 1333
+event = "error:invalid_quest"
+
+[[expect]]
+kind = "copper"
+bot = "recruit"
+tick = 1340
+copper = 1
+
+[[expect]]
+kind = "progression"
+bot = "recruit"
+tick = 1340
+level = 1
+experience = 15
+
+[[expect]]
+kind = "marker"
+bot = "recruit"
+tick = 1340
+npc = 72
+marker = "none"

@@ -93,6 +93,9 @@ pub enum Action {
     AcceptQuest,
     CompleteQuest,
     AbandonQuest,
+    QuestAction,
+    Sheathe,
+    ResetCharacter,
     Disconnect,
     Reconnect,
 }
@@ -122,6 +125,9 @@ impl Action {
             Self::AcceptQuest => "accept_quest",
             Self::CompleteQuest => "complete_quest",
             Self::AbandonQuest => "abandon_quest",
+            Self::QuestAction => "quest_action",
+            Self::Sheathe => "sheathe",
+            Self::ResetCharacter => "reset_character",
             Self::Disconnect => "disconnect",
             Self::Reconnect => "reconnect",
         }
@@ -150,7 +156,10 @@ impl Action {
             | Self::UseDoor
             | Self::AcceptQuest
             | Self::CompleteQuest
-            | Self::AbandonQuest => "applied",
+            | Self::AbandonQuest
+            | Self::QuestAction
+            | Self::Sheathe
+            | Self::ResetCharacter => "applied",
             Self::Disconnect => "disconnected",
             Self::Reconnect => "resumed",
         }
@@ -179,7 +188,10 @@ impl Action {
             | Self::UseDoor
             | Self::AcceptQuest
             | Self::CompleteQuest
-            | Self::AbandonQuest => true,
+            | Self::AbandonQuest
+            | Self::QuestAction
+            | Self::Sheathe
+            | Self::ResetCharacter => true,
             Self::Join | Self::Disconnect | Self::Reconnect => false,
         }
     }
@@ -226,7 +238,8 @@ pub struct Step {
     /// `equip_item` and `sell_item`: the bag slot, passed through unchanged.
     pub bag_slot: Option<u8>,
     /// `buy_item` and `sell_item`: the vendor's NPC ID; `accept_quest` and
-    /// `complete_quest`: the quest's giver or ender. Passed through unchanged.
+    /// `complete_quest`: the quest's giver or ender; `quest_action`: the NPC whose quest
+    /// action (a lesson's start, #1019) the bot takes. Passed through unchanged.
     pub npc: Option<u32>,
     /// `accept_quest`, `complete_quest` and `abandon_quest`: the quest ID,
     /// passed through unchanged.
@@ -493,9 +506,9 @@ fn validate(scenario: &BotScenario) -> Result<(), String> {
             ));
         }
         let at_npc = matches!(step.action, Action::AcceptQuest | Action::CompleteQuest);
-        if step.npc.is_some() != (trades || at_npc) {
+        if step.npc.is_some() != (trades || at_npc || step.action == Action::QuestAction) {
             return Err(format!(
-                "{at}: npc is required only for buy_item, sell_item, accept_quest and complete_quest"
+                "{at}: npc is required only for buy_item, sell_item, accept_quest, complete_quest and quest_action"
             ));
         }
         if step.quest.is_some() != (at_npc || step.action == Action::AbandonQuest) {
@@ -917,7 +930,10 @@ impl Runner<'_> {
             | Action::UseDoor
             | Action::AcceptQuest
             | Action::CompleteQuest
-            | Action::AbandonQuest => self.submit(index, step)?,
+            | Action::AbandonQuest
+            | Action::QuestAction
+            | Action::Sheathe
+            | Action::ResetCharacter => self.submit(index, step)?,
             Action::Disconnect => self.disconnect(index)?,
             Action::Reconnect => self.reconnect(index)?,
         };
@@ -1222,6 +1238,17 @@ impl Runner<'_> {
                 }
             }
             Action::CancelCast => (ZoneCommand::CancelCast, String::new()),
+            Action::QuestAction => {
+                let npc = step.npc.ok_or("quest_action npc is required")?;
+                (
+                    ZoneCommand::QuestAction {
+                        npc: mmorpg_core::NpcId::new(npc),
+                    },
+                    format!(" npc={npc}"),
+                )
+            }
+            Action::Sheathe => (ZoneCommand::SetWeaponDrawn(false), String::new()),
+            Action::ResetCharacter => (ZoneCommand::ResetCharacter, String::new()),
             Action::UseDoor => {
                 let door = step.door.ok_or("use_door door is required")?;
                 let open = step.open.ok_or("use_door open is required")?;
