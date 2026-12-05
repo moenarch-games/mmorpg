@@ -18,6 +18,8 @@ import {
 import { ReviewScene, type SceneSnapshot } from "./scene";
 import { textureNote } from "./textures";
 import Wardrobe from "./Wardrobe";
+import { ViewerFallback, type FallbackKind } from "./Fallback";
+import { CONTEXT_LOST, isWebGLError, probeWebGL, WEBGL_DISABLED, type WebGLStatus } from "./webgl";
 
 declare global {
   interface Window { __productionReview?: { snapshot: () => SceneSnapshot; findings: () => Finding[]; layers: () => LayerState[]; ready: boolean } }
@@ -100,13 +102,40 @@ const STATUS_LABEL: Record<Finding["status"], string> = {
   info: "info",
 };
 
-export default function Viewer({ token, project, revision, previous, onAnchor, request }: {
+type ViewerProps = {
   token: string;
   project: string;
   revision: Revision;
   previous: Revision | null;
   onAnchor: (anchor: Anchor) => void;
   request: { anchor: ViewRequest; nonce: number } | null;
+};
+
+/**
+ * The review, or the fallback when this browser cannot draw it (#1620): WebGL is asked for before
+ * anything is fetched, a renderer that still fails to build and a lost context show the same panel,
+ * and Retry asks again and builds the review from scratch.
+ */
+export default function Viewer(props: ViewerProps & { probe?: () => WebGLStatus }) {
+  const { probe = probeWebGL, ...rest } = props;
+  const [failure, setFailure] = useState<{ kind: FallbackKind; reason: string } | null>(() => {
+    const status = probe();
+    return status.ok ? null : { kind: "webgl", reason: status.reason };
+  });
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => {
+    const status = probe();
+    setFailure(status.ok ? null : { kind: "webgl", reason: status.reason });
+    setAttempt((n) => n + 1);
+  };
+  if (failure) {
+    return <ViewerFallback token={rest.token} project={rest.project} revision={rest.revision} kind={failure.kind} reason={failure.reason} onRetry={retry} />;
+  }
+  return <ReviewViewer key={attempt} {...rest} onFailure={(kind, reason) => setFailure({ kind, reason })} />;
+}
+
+function ReviewViewer({ token, project, revision, previous, onAnchor, request, onFailure }: ViewerProps & {
+  onFailure: (kind: FallbackKind, reason: string) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReviewScene | null>(null);
@@ -140,8 +169,19 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
   // Build the scene once the bytes are in.
   useEffect(() => {
     if (!loaded || !canvas.current) { return; }
-    const review = new ReviewScene(canvas.current, view);
+    const element = canvas.current;
+    let review: ReviewScene;
+    try {
+      review = new ReviewScene(element, view);
+    } catch (error) {
+      // The probe passed but the renderer still could not get a context (#1620).
+      onFailure(isWebGLError(error) ? "webgl" : "error", isWebGLError(error) ? WEBGL_DISABLED : (error as Error).message);
+      return;
+    }
     scene.current = review;
+    // A lost context (GPU reset, too many contexts) shows the fallback rather than a frozen view.
+    const lost = (event: Event) => { event.preventDefault(); onFailure("lost", CONTEXT_LOST); };
+    element.addEventListener("webglcontextlost", lost);
     let alive = true;
     review.setGame(loaded.exported, loaded.subject);
     const usePrevious = reference === "previous" && loaded.previous && loaded.previousLevels.length > 0;
@@ -178,6 +218,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
     const unsubscribe = review.subscribe(() => { setView(review.view); setSnapshot(review.snapshot()); });
     return () => {
       alive = false;
+      element.removeEventListener("webglcontextlost", lost);
       unsubscribe();
       review.dispose();
       scene.current = null;

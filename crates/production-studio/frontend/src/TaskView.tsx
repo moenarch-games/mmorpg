@@ -6,6 +6,7 @@ import {
 import { shortActor, STATE_LABEL } from "./App";
 import { Panel } from "./panel";
 import { formatRoute, linkTo, type Route } from "./route";
+import { ViewerBoundary } from "./viewer/Fallback";
 import { LAYERS as VIEWER_LAYERS, requestFrom, type ViewRequest } from "./viewer/review";
 
 // three.js loads only when a task is opened.
@@ -186,20 +187,22 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
       </Panel>
 
       <div ref={viewerBox}>
-        <Suspense fallback={<section className="review3d"><h3 id="viewer-heading">3D review</h3><p>Loading the viewer…</p></section>}>
-          {viewed.manifest.review_config.terrain ? <TerrainReview token={token} project={project.id} revision={viewed} task={task}
-            onAnchor={(anchor) => { setDraft({ anchor, nonce: Date.now() }); jumpTo("comment-body"); }} request={terrainRequest} /> : <Viewer
-            token={token}
-            project={project.id}
-            revision={viewed}
-            previous={previous}
-            onAnchor={(anchor) => {
-              setDraft({ anchor, nonce: Date.now() });
-              jumpTo("comment-body");
-            }}
-            request={viewRequest}
-          />}
-        </Suspense>
+        <ViewerBoundary key={viewed.identity} token={token} project={project.id} revision={viewed}>
+          <Suspense fallback={<section className="review3d"><h3 id="viewer-heading">3D review</h3><p>Loading the viewer…</p></section>}>
+            {viewed.manifest.review_config.terrain ? <TerrainReview token={token} project={project.id} revision={viewed} task={task}
+              onAnchor={(anchor) => { setDraft({ anchor, nonce: Date.now() }); jumpTo("comment-body"); }} request={terrainRequest} /> : <Viewer
+              token={token}
+              project={project.id}
+              revision={viewed}
+              previous={previous}
+              onAnchor={(anchor) => {
+                setDraft({ anchor, nonce: Date.now() });
+                jumpTo("comment-body");
+              }}
+              request={viewRequest}
+            />}
+          </Suspense>
+        </ViewerBoundary>
         {Object.keys(viewed.manifest.review_config).length > 0 && (
           <details><summary>Review configuration</summary><pre>{JSON.stringify(viewed.manifest.review_config, null, 2)}</pre></details>
         )}
