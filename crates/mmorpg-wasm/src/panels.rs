@@ -17,6 +17,7 @@ use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
 use crate::client_model::{ProjectionArg, core_snapshot, to_js};
 use crate::host::hosted_content;
+use crate::scenery::hex;
 use crate::wire::EntityRef;
 
 /// Whether an aura helps its bearer.
@@ -285,11 +286,33 @@ pub struct MinimapRules {
     /// The scenery prop kinds drawn as building footprints.
     pub building_kinds: Vec<String>,
     pub marker_glyphs: MarkerGlyphs,
+    /// Each dot class's colour, `#rrggbb`.
+    pub dot_colors: DotColors,
+    /// A night raid's disturbance circle and its rim pip.
+    pub disturbance_color: String,
+    /// An active quest's approximate area and its rim pip.
+    pub hint_color: String,
+    /// A discovered landmark's marker and name, and the north letter.
+    pub label_color: String,
+    /// The outline around a discovered landmark's marker.
+    pub label_outline_color: String,
+}
+
+/// Each minimap dot class's colour, `#rrggbb`, keyed as `MinimapDotClass`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct DotColors {
+    pub player: String,
+    pub friendly: String,
+    pub hostile: String,
+    pub neutral: String,
+    pub minion: String,
+    pub dead: String,
 }
 
 /// The minimap's constants.
 #[wasm_bindgen(js_name = minimapRules)]
 pub fn minimap_rules() -> Result<Ts<MinimapRules>, JsError> {
+    let dot = |class| hex(minimap::dot_color(class));
     Ok(MinimapRules {
         radii_metres: minimap::RADII_METRES.to_vec(),
         default_zoom: minimap::DEFAULT_ZOOM,
@@ -304,6 +327,18 @@ pub fn minimap_rules() -> Result<Ts<MinimapRules>, JsError> {
             complete: quest::marker_glyph(core::QuestMarker::Complete).to_owned(),
             in_progress: quest::marker_glyph(core::QuestMarker::InProgress).to_owned(),
         },
+        dot_colors: DotColors {
+            player: dot(DotClass::Player),
+            friendly: dot(DotClass::Friendly),
+            hostile: dot(DotClass::Hostile),
+            neutral: dot(DotClass::Neutral),
+            minion: dot(DotClass::Minion),
+            dead: dot(DotClass::Dead),
+        },
+        disturbance_color: hex(minimap::DISTURBANCE_COLOR),
+        hint_color: hex(minimap::HINT_COLOR),
+        label_color: hex(minimap::LABEL_COLOR),
+        label_outline_color: hex(minimap::LABEL_OUTLINE_COLOR),
     }
     .into_ts()?)
 }

@@ -38,7 +38,8 @@ impl Cull {
             Self::Detail | Self::Scatter => 10.,
         }
     }
-    /// Camera distance (metres, to the group's bounding circle) beyond which the class is hidden.
+    /// Camera distance (metres, to the group's bounding circle) beyond which the class is hidden;
+    /// the browser reads it from `mmorpg-wasm`'s static-scene layout (`cullReach`).
     #[must_use]
     pub fn reach(self) -> f64 {
         match self {

@@ -63,3 +63,64 @@ fn region(r: model::RegionInfo) -> WorldMapRegion {
         zone: r.zone,
     }
 }
+
+/// The map's colours, `#rrggbb` each; the page keeps its own opacities and line widths.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldMapPalette {
+    pub sea: String,
+    pub lake: String,
+    pub river: String,
+    pub road: String,
+    pub zone: String,
+    pub border: String,
+    pub capital: String,
+    pub town: String,
+    pub ink: String,
+    pub waystone: String,
+    pub dungeon: String,
+    pub dungeon_outline: String,
+    pub landmark: String,
+    pub service: String,
+    pub quest: String,
+}
+
+/// The world map's constants, read once per page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldMapRules {
+    pub palette: WorldMapPalette,
+    /// The zoom the map opens at.
+    pub open_zoom: f64,
+    /// The closest zoom.
+    pub max_zoom: f64,
+}
+
+/// The world map's colours and zooms.
+#[wasm_bindgen(js_name = worldMapRules)]
+pub fn world_map_rules() -> Result<tsify::Ts<WorldMapRules>, JsError> {
+    use crate::scenery::hex;
+    let p = model::PALETTE;
+    Ok(WorldMapRules {
+        palette: WorldMapPalette {
+            sea: hex(p.sea),
+            lake: hex(p.lake),
+            river: hex(p.river),
+            road: hex(p.road),
+            zone: hex(p.zone),
+            border: hex(p.border),
+            capital: hex(p.capital),
+            town: hex(p.town),
+            ink: hex(p.ink),
+            waystone: hex(p.waystone),
+            dungeon: hex(p.dungeon),
+            dungeon_outline: hex(p.dungeon_outline),
+            landmark: hex(p.landmark),
+            service: hex(p.service),
+            quest: hex(p.quest),
+        },
+        open_zoom: model::OPEN_ZOOM,
+        max_zoom: model::MAX_ZOOM,
+    }
+    .into_ts()?)
+}

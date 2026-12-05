@@ -10,15 +10,16 @@ use maps_core::{
 };
 use mmorpg_client_model::exploration::{ExplorationMap, PointKind};
 use mmorpg_client_model::journal::Journal;
-use mmorpg_client_model::world_map::{self as model, LonLat, WorldMap};
-use mmorpg_core::{EntityKind, ZoneSnapshot};
+use mmorpg_client_model::world_map::{
+    self as model, LonLat, MAX_ZOOM, OPEN_ZOOM, PALETTE, WorldMap,
+};
+use mmorpg_core::{EntityKind, UNITS_PER_METRE, ZoneSnapshot};
 
-const SEA: Color32 = Color32::from_rgb(47, 93, 124);
-const LAKE: Color32 = Color32::from_rgb(79, 134, 168);
-const OPEN_ZOOM: f64 = 13.2;
+use super::minimap::{color, translucent};
+
+const SEA: Color32 = color(PALETTE.sea);
+const LAKE: Color32 = color(PALETTE.lake);
 const MIN_ZOOM: f64 = 10.0;
-const MAX_ZOOM: f64 = 17.0;
-const UNITS_PER_METRE: f64 = 100.0;
 
 /// A filled area triangulated in normalized Web Mercator coordinates, ready to scale to the screen.
 struct Fill {
@@ -83,12 +84,11 @@ impl WorldMapWindow {
             })
             .collect();
         fills.extend(map.lakes.iter().filter_map(|l| triangulate(&l.rings, LAKE)));
-        fills.extend(map.zones.iter().filter_map(|z| {
-            triangulate(
-                &z.area.rings,
-                Color32::from_rgba_unmultiplied(210, 60, 45, 30),
-            )
-        }));
+        fills.extend(
+            map.zones
+                .iter()
+                .filter_map(|z| triangulate(&z.area.rings, translucent(PALETTE.zone, 30))),
+        );
         Self {
             center: [0.0, 0.0],
             zoom: OPEN_ZOOM,
@@ -254,42 +254,24 @@ impl WorldMapWindow {
                     &mut lines,
                     &outline(ring),
                     1.0,
-                    Color32::from_rgba_unmultiplied(59, 43, 38, 150),
+                    translucent(PALETTE.border, 150),
                     true,
                 );
             }
         }
         for river in &map.rivers {
             for part in &river.parts {
-                stroke(
-                    &mut lines,
-                    &outline(part),
-                    2.0,
-                    Color32::from_rgb(52, 98, 160),
-                    false,
-                );
+                stroke(&mut lines, &outline(part), 2.0, color(PALETTE.river), false);
             }
         }
         for road in &map.roads {
             for part in &road.parts {
-                stroke(
-                    &mut lines,
-                    &outline(part),
-                    1.6,
-                    Color32::from_rgb(122, 74, 42),
-                    false,
-                );
+                stroke(&mut lines, &outline(part), 1.6, color(PALETTE.road), false);
             }
         }
         for zone in &map.zones {
             for ring in &zone.area.rings {
-                stroke(
-                    &mut lines,
-                    &outline(ring),
-                    2.5,
-                    Color32::from_rgb(210, 60, 45),
-                    true,
-                );
+                stroke(&mut lines, &outline(ring), 2.5, color(PALETTE.zone), true);
             }
         }
         painter.add(Shape::mesh(lines));
@@ -319,9 +301,9 @@ impl WorldMapWindow {
                 at,
                 if capital { 5.5 } else { 3.5 },
                 if capital {
-                    Color32::from_rgb(140, 30, 30)
+                    color(PALETTE.capital)
                 } else {
-                    Color32::from_rgb(42, 30, 30)
+                    color(PALETTE.town)
                 },
                 Stroke::new(1.5, Color32::from_rgb(250, 246, 236)),
             );
@@ -368,8 +350,8 @@ impl WorldMapWindow {
             ];
             painter.add(Shape::convex_polygon(
                 arrow,
-                Color32::from_rgb(255, 211, 77),
-                Stroke::new(1.5, Color32::from_rgb(29, 26, 20)),
+                color(PALETTE.quest),
+                Stroke::new(1.5, color(PALETTE.ink)),
             ));
         }
 
@@ -449,7 +431,7 @@ fn area_contains(rings: &[Vec<[f32; 2]>], [x, z]: [f32; 2]) -> bool {
 
 /// A point of interest's marker (#1063): each kind its own shape and colour.
 fn marker(painter: &egui::Painter, at: Pos2, kind: PointKind, detail: &str) {
-    let ink = Stroke::new(1.4, Color32::from_rgb(29, 26, 20));
+    let ink = Stroke::new(1.4, color(PALETTE.ink));
     match kind {
         PointKind::Waystone => {
             painter.add(Shape::convex_polygon(
@@ -459,7 +441,7 @@ fn marker(painter: &egui::Painter, at: Pos2, kind: PointKind, detail: &str) {
                     at + Vec2::new(0.0, 7.0),
                     at + Vec2::new(-5.0, 0.0),
                 ],
-                Color32::from_rgb(110, 200, 230),
+                color(PALETTE.waystone),
                 ink,
             ));
         }
@@ -470,27 +452,27 @@ fn marker(painter: &egui::Painter, at: Pos2, kind: PointKind, detail: &str) {
                     at + Vec2::new(6.5, 5.0),
                     at + Vec2::new(-6.5, 5.0),
                 ],
-                Color32::from_rgb(92, 70, 58),
-                Stroke::new(1.4, Color32::from_rgb(240, 225, 200)),
+                color(PALETTE.dungeon),
+                Stroke::new(1.4, color(PALETTE.dungeon_outline)),
             ));
         }
         PointKind::Landmark => {
             let square = Rect::from_center_size(at, Vec2::splat(9.0));
-            painter.rect_filled(square, 1.5, Color32::from_rgb(200, 196, 186));
+            painter.rect_filled(square, 1.5, color(PALETTE.landmark));
             painter.rect_stroke(square, 1.5, ink, egui::StrokeKind::Outside);
         }
         PointKind::Service => {
-            painter.circle(at, 5.0, Color32::from_rgb(232, 178, 64), ink);
+            painter.circle(at, 5.0, color(PALETTE.service), ink);
         }
         PointKind::QuestGiver => {
             let mark = if detail == "Quest ready" { "?" } else { "!" };
-            painter.circle(at, 7.0, Color32::from_rgb(29, 26, 20), Stroke::NONE);
+            painter.circle(at, 7.0, color(PALETTE.ink), Stroke::NONE);
             painter.text(
                 at,
                 Align2::CENTER_CENTER,
                 mark,
                 FontId::proportional(13.0),
-                Color32::from_rgb(255, 211, 77),
+                color(PALETTE.quest),
             );
         }
     };
@@ -528,7 +510,7 @@ fn explored(
             )
         } else {
             (
-                Color32::from_rgba_unmultiplied(29, 26, 20, 64),
+                translucent(PALETTE.ink, 64),
                 Color32::from_rgb(91, 84, 70),
                 0.8,
             )
@@ -554,7 +536,7 @@ fn explored(
     }
     painter.add(Shape::mesh(fills));
     painter.add(Shape::mesh(lines));
-    let gold = Color32::from_rgb(255, 211, 77);
+    let gold = color(PALETTE.quest);
     for hint in &map.hints {
         let ring: Option<Vec<Pos2>> = (0..=48)
             .map(|i| {
@@ -568,7 +550,7 @@ fn explored(
         if let Some(ring) = ring {
             painter.add(Shape::convex_polygon(
                 ring.clone(),
-                Color32::from_rgba_unmultiplied(255, 211, 77, 40),
+                translucent(PALETTE.quest, 40),
                 Stroke::NONE,
             ));
             painter.extend(Shape::dashed_line(&ring, Stroke::new(2.0, gold), 6.0, 4.0));
@@ -698,8 +680,8 @@ fn viewer(snapshot: Option<&ZoneSnapshot>) -> Option<(LonLat, f64)> {
         .iter()
         .find(|e| e.kind == EntityKind::Player && e.id == snapshot.viewer_id)?;
     let at = model::zone_to_map(
-        f64::from(me.position[0]) / UNITS_PER_METRE,
-        f64::from(me.position[2]) / UNITS_PER_METRE,
+        f64::from(me.position[0]) / f64::from(UNITS_PER_METRE),
+        f64::from(me.position[2]) / f64::from(UNITS_PER_METRE),
     );
     let yaw = f64::from(me.facing) / 65_536.0 * std::f64::consts::TAU;
     Some((at, model::bearing(yaw)))

@@ -24,7 +24,6 @@ use three_d_camera::PerspectiveCamera;
 use three_d_core::Vec3;
 #[cfg(not(target_arch = "wasm32"))]
 use winit::window::Window;
-const FAR_PLANE_METRES: f32 = 1400.;
 
 /// How large the 3D scene is drawn, as a share of the output per axis (#1383).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -158,8 +157,8 @@ pub(crate) fn scene_camera(
         Vec3::new(0.0, 1.0, 0.0),
         view.field_of_view_degrees.to_radians(),
         viewport[0] as f32 / viewport[1] as f32,
-        0.2,
-        FAR_PLANE_METRES,
+        mmorpg_client_model::camera::NEAR_PLANE_METRES as f32,
+        mmorpg_client_model::camera::FAR_PLANE_METRES as f32,
     )?)
 }
 

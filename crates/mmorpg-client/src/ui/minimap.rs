@@ -4,24 +4,25 @@
 //! Its rules (zoom radii, dot classes, the heading projection, the raid
 //! disturbance and the landmark range) are `mmorpg_client_model::minimap`'s (#1280).
 use egui::{Color32, Pos2, Shape, Stroke, Vec2, epaint::CircleShape};
-use mmorpg_client_model::minimap::{self as rules, DotClass};
-use mmorpg_core::{QuestMarker, QuestSheet, ZoneContent, ZoneSnapshot};
+use mmorpg_client_model::minimap::{self as rules, DotClass, Rgb};
+use mmorpg_core::{QuestMarker, QuestSheet, UNITS_PER_METRE, ZoneContent, ZoneSnapshot};
 use mmorpg_presentation::minimap::MinimapLayers;
 use mmorpg_scenery::Scenery;
 
 pub use rules::RADII_METRES;
-const UNITS_PER_METRE: f32 = 100.0;
 
-/// Each dot class's colour, as the browser's `DOT_COLORS`.
+/// A shared colour as egui's.
+pub(crate) const fn color(rgb: Rgb) -> Color32 {
+    Color32::from_rgb(rgb[0], rgb[1], rgb[2])
+}
+
+/// A shared colour at straight `alpha`, as egui's.
+pub(crate) fn translucent(rgb: Rgb, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], alpha)
+}
+
 const fn dot_color(class: DotClass) -> Color32 {
-    match class {
-        DotClass::Player => Color32::from_rgb(0x4e, 0xa8, 0xff),
-        DotClass::Friendly => Color32::from_rgb(0x5c, 0xcf, 0x6c),
-        DotClass::Hostile => Color32::from_rgb(0xe5, 0x48, 0x3d),
-        DotClass::Neutral => Color32::from_rgb(0xf0, 0xcf, 0x4a),
-        DotClass::Minion => Color32::from_rgb(0xd8, 0xd0, 0xb4),
-        DotClass::Dead => Color32::from_rgb(0x6e, 0x6e, 0x6e),
-    }
+    color(rules::dot_color(class))
 }
 
 /// The native minimap paints the shared vector layers directly in egui.
@@ -63,8 +64,8 @@ impl Minimap {
             return;
         };
         let origin = [
-            viewer.position[0] as f32 / UNITS_PER_METRE,
-            viewer.position[2] as f32 / UNITS_PER_METRE,
+            viewer.position[0] as f32 / UNITS_PER_METRE as f32,
+            viewer.position[2] as f32 / UNITS_PER_METRE as f32,
         ];
         let heading = rules::heading_of(forward);
         let to_offset =
@@ -142,14 +143,14 @@ impl Minimap {
         // A night raid's approximate disturbance area while its assault runs (#530): a soft
         // circle, or a pip on the rim pointing at it while it is off the map.
         if let Some(area) = rules::disturbance(snapshot, content) {
-            let colour = Color32::from_rgb(255, 122, 61);
+            let colour = color(rules::DISTURBANCE_COLOR);
             let at = to_screen([area.x, area.z]);
             let size = area.radius * scale;
             if (at - centre).length() - size < radius {
                 painter.add(CircleShape {
                     center: at,
                     radius: size,
-                    fill: Color32::from_rgba_unmultiplied(255, 122, 61, 56),
+                    fill: translucent(rules::DISTURBANCE_COLOR, 56),
                     stroke: Stroke::new(1.5, colour),
                 });
             } else {
@@ -164,7 +165,7 @@ impl Minimap {
             &snapshot.viewer.discoveries,
             quests,
         );
-        let gold = Color32::from_rgb(255, 211, 77);
+        let gold = color(rules::HINT_COLOR);
         for hint in &exploration.hints {
             let at = to_screen(hint.center);
             let size = hint.radius * scale;
@@ -172,7 +173,7 @@ impl Minimap {
                 painter.add(CircleShape {
                     center: at,
                     radius: size,
-                    fill: Color32::from_rgba_unmultiplied(255, 211, 77, 36),
+                    fill: translucent(rules::HINT_COLOR, 36),
                     stroke: Stroke::NONE,
                 });
                 let ring: Vec<Pos2> = (0..=48)
@@ -204,8 +205,8 @@ impl Minimap {
                     at + Vec2::new(0.0, s),
                     at + Vec2::new(-s, 0.0),
                 ],
-                Color32::from_rgb(243, 230, 184),
-                Stroke::new(1.0, Color32::from_rgb(58, 42, 20)),
+                color(rules::LABEL_COLOR),
+                Stroke::new(1.0, color(rules::LABEL_OUTLINE_COLOR)),
             ));
             if diameter >= 150.0 {
                 painter.text(
@@ -213,7 +214,7 @@ impl Minimap {
                     egui::Align2::CENTER_TOP,
                     &area.name,
                     egui::FontId::proportional(10.0),
-                    Color32::from_rgb(243, 230, 184),
+                    color(rules::LABEL_COLOR),
                 );
             }
         }
@@ -224,8 +225,8 @@ impl Minimap {
             }
             let at = on_rim(
                 [
-                    entity.position[0] as f32 / UNITS_PER_METRE,
-                    entity.position[2] as f32 / UNITS_PER_METRE,
+                    entity.position[0] as f32 / UNITS_PER_METRE as f32,
+                    entity.position[2] as f32 / UNITS_PER_METRE as f32,
                 ],
                 5.0,
             );
@@ -243,8 +244,8 @@ impl Minimap {
                 };
                 let at = on_rim(
                     [
-                        npc.position[0] as f32 / UNITS_PER_METRE,
-                        npc.position[1] as f32 / UNITS_PER_METRE,
+                        npc.position[0] as f32 / UNITS_PER_METRE as f32,
+                        npc.position[1] as f32 / UNITS_PER_METRE as f32,
                     ],
                     6.0,
                 );
@@ -291,7 +292,7 @@ impl Minimap {
             egui::Align2::CENTER_CENTER,
             "N",
             egui::FontId::proportional(11.0),
-            Color32::from_rgb(243, 230, 184),
+            color(rules::LABEL_COLOR),
         );
     }
 }
