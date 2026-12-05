@@ -21,7 +21,9 @@ The browser and the native client draw the same selection screens from one descr
   natively, which claims its character for the whole session) come from the same module.
 - Colours, corner radii, spacing, text sizes and motion timings come from
   `content/ui/theme.json`: the browser build turns it into `--ui-*` CSS custom properties,
-  the native client into egui visuals (`ui/theme.rs`). Change the look of both there.
+  the native client into egui visuals (`ui/theme.rs`). Change the look of both there. Its
+  `game` section is the in-game HUD palette both clients draw (#1590): floating combat text,
+  resource and cast bars, chat channels and name dispositions, as `--ui-game-*` properties.
 - **The logo opens the game.** `content/ui/logo.json` defines the Greyhaven crest (a double
   ring, the vale's peaks, the keep and the waystone gem) and its opening timeline. The browser
   writes it as inline SVG into `index.html` at build time (`web/scripts/ui-logo.ts`, with the
