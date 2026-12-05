@@ -997,6 +997,12 @@ async fn serve_durable(
         }
         None => None,
     };
+    // Replay slices need the zones' accepted inputs, which only the storage workers see and
+    // the store no longer keeps (ADR 0023): they record them for diagnostics only (#1583).
+    let replay_recording = settings
+        .diagnostics
+        .as_ref()
+        .is_some_and(|config| config.replay);
     let operator_backend = backend.clone();
     let startup_name = match startup {
         StartupKind::Bootstrap => "bootstrap",
@@ -1069,6 +1075,7 @@ async fn serve_durable(
                 ops: Some(Arc::clone(&ops)),
                 crash_loss,
                 wal: wal.clone(),
+                replay_recording,
             })
             .await?;
             workers.push(worker);
@@ -1174,8 +1181,8 @@ async fn serve_durable(
         None => None,
     };
     // Replay slices (#1496): at the end of a capture the diagnostics worker asks each zone's
-    // persistence worker for its committed checkpoint and journal suffix, read and verified
-    // as recovery reads them; the tick never waits on it.
+    // persistence worker for the replay it holds in memory (#1583: its record of accepted
+    // inputs under MMORPG_DIAGNOSTICS_REPLAY=1); the tick never waits on it.
     if let Some(diagnostics) = &diagnostics {
         let journals = stores.0.clone();
         let runtime = tokio::runtime::Handle::current();
@@ -1184,8 +1191,7 @@ async fn serve_durable(
             let Some(store) = journals.get(&id).cloned() else {
                 return Ok(None);
             };
-            // A read between a batch's commands and its tick's checkpoint is not yet
-            // recoverable; the next committed row is. The read is read-only: three tries.
+            // The read is read-only: three tries.
             for attempt in 1..=3 {
                 // The timer is made inside the runtime: this runs on the diagnostics thread.
                 let read = runtime

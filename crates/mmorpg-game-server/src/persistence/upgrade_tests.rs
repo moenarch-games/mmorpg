@@ -112,6 +112,7 @@ pub(super) fn config(
         ops: None,
         crash_loss: super::hosted::CrashLoss::Snapshot,
         wal: None,
+        replay_recording: false,
     }
 }
 
