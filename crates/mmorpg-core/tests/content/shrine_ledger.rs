@@ -61,7 +61,10 @@ impl World {
                 completed: completed.iter().copied().collect(),
                 ..QuestLog::default()
             };
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],
@@ -75,7 +78,7 @@ impl World {
             sequences: characters.iter().map(|c| (c.0, 10)).collect(),
         };
         for (player, ..) in characters {
-            world.beside(*player, quests::MARSHAL);
+            world.beside(*player, quests::npc_named("Marshal Elden Greywatch"));
         }
         world
     }
@@ -89,11 +92,11 @@ impl World {
     }
 
     fn accept(&mut self, player: u32, quest: QuestId) {
-        self.beside(player, quests::MARSHAL);
+        self.beside(player, quests::npc_named("Marshal Elden Greywatch"));
         let events = self.send(
             player,
             ZoneCommand::AcceptQuest {
-                npc: quests::MARSHAL,
+                npc: quests::npc_named("Marshal Elden Greywatch"),
                 quest: quest.get(),
             },
         );
@@ -101,11 +104,11 @@ impl World {
     }
 
     fn turn_in(&mut self, player: u32, quest: QuestId, choice: u8) -> Vec<ZoneEvent> {
-        self.beside(player, quests::MARSHAL);
+        self.beside(player, quests::npc_named("Marshal Elden Greywatch"));
         self.send(
             player,
             ZoneCommand::CompleteQuest {
-                npc: quests::MARSHAL,
+                npc: quests::npc_named("Marshal Elden Greywatch"),
                 quest: quest.get(),
                 choice,
             },
@@ -258,7 +261,11 @@ fn a_diver_takes_a_rubbing_of_the_drowned_inscription_and_the_marshal_reads_it()
     assert_eq!(world.carries(1, RUBBING), 0);
     assert!(world.log(1).is_completed(DROWNED));
     // The relic's quest is untouched: its altar still stands before the seal.
-    assert!(world.log(1).is_completed(quests::THE_SUNKEN_SHRINE));
+    assert!(
+        world
+            .log(1)
+            .is_completed(quests::quest_named("The Sunken Shrine"))
+    );
 }
 
 #[test]
@@ -283,7 +290,7 @@ fn two_glyphs_sink_the_seal_for_their_openers_and_it_rises_again() {
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!((seal(&world).set, seal(&world).open), (0b01, false));
     // (Waiting out the window on the shore, not drowning beside the glyph.)
-    world.beside(1, quests::MARSHAL);
+    world.beside(1, quests::npc_named("Marshal Elden Greywatch"));
     world.ticks(SEAL_WINDOW_TICKS);
     assert_eq!(seal(&world).set, 0, "the glyph dropped back");
     world.at_spot(1, lakeward);
@@ -352,7 +359,7 @@ fn late_arrival_can_work_an_open_seals_glyph_for_quest_credit() {
     assert!(world.zone.seal_views()[0].open);
     assert_eq!(world.progress(1, SEAL), [1]);
     let opened = world.zone.snapshot().unwrap().seals;
-    world.beside(1, quests::MARSHAL);
+    world.beside(1, quests::npc_named("Marshal Elden Greywatch"));
 
     let operate = || ZoneCommand::Operate {
         mechanism: lakeward.get(),

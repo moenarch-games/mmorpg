@@ -21,8 +21,12 @@ use mmorpg_core::{
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN: u8 = 0;
 const ARCANIST: u8 = 2;
-const GWEN: NpcId = quests::ALEWIFE;
-const MAUD: NpcId = quests::OLD_MAUD;
+fn gwen_npc() -> NpcId {
+    quests::npc_named("Alewife Gwen Barrow")
+}
+fn maud_npc() -> NpcId {
+    quests::npc_named("Old Maud")
+}
 const COBB: NpcId = barrowdown::COBB;
 /// The Apprentice Wand, a staff-family main-hand weapon.
 const WAND: ItemId = ItemId::new(4);
@@ -64,7 +68,10 @@ impl World {
             let mut slots = *record.equipment.slots();
             slots[usize::from(EquipmentSlot::MainHand.index())] = staff.then_some(WAND);
             record.equipment = Equipment::from_slots(slots).unwrap();
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],
@@ -258,33 +265,36 @@ fn the_ring_spots_and_stones_stand_on_their_ground_and_cobb_digs_west_of_it() {
     }
     // Old Maud gives and takes the ring's quests; Cobb is no quest giver and keeps no routine.
     assert_eq!(
-        content.npc(MAUD).unwrap().role,
+        content.npc(maud_npc()).unwrap().role,
         mmorpg_core::NpcRole::QuestGiver
     );
     assert!(content.routine(COBB).is_none());
     assert_eq!(
-        mmorpg_core::item_value(quests::BARROW_TORC).map(|value| value.category),
+        mmorpg_core::item_value(quests::item_named("Barrow Torc")).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
 }
 
 #[test]
 fn mauds_warning_hears_her_out_and_reads_the_two_stones() {
-    let quest = quests::MAUDS_WARNING;
+    let quest = quests::quest_named("Maud's Warning");
     let mut world = World::new(&[(1, WARDEN, false)], &before(&[]));
-    world.accept(1, GWEN, quest);
+    world.accept(1, gwen_npc(), quest);
     // Standing beside Maud is hearing her account.
-    world.beside(1, MAUD);
+    world.beside(1, maud_npc());
     assert_eq!(world.progress(1, quest), [1, 0, 0]);
-    for spot in [quests::SPADE_MARKS, quests::SCATTERED_OFFERING] {
+    for spot in [
+        quests::spot_named("spade marks at the north-east stone"),
+        quests::spot_named("an offering scattered at the south-west stone"),
+    ] {
         let events = world.inspect(1, spot);
         assert_eq!(refusal(&events), None, "{events:?}");
     }
     assert_eq!(world.progress(1, quest), [1, 1, 1]);
     // Read once: a second look credits nothing twice.
-    world.inspect(1, quests::SPADE_MARKS);
+    world.inspect(1, quests::spot_named("spade marks at the north-east stone"));
     assert_eq!(world.progress(1, quest), [1, 1, 1]);
-    let events = world.turn_in(1, MAUD, quest);
+    let events = world.turn_in(1, maud_npc(), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(quest));
 }
@@ -292,9 +302,9 @@ fn mauds_warning_hears_her_out_and_reads_the_two_stones() {
 #[test]
 fn the_rings_measure_is_worked_in_the_inscriptions_order_and_a_wrong_stone_starts_it_over() {
     use barrowdown::{DAWN_STONE, DUSK_STONE, NIGHT_STONE, NOON_STONE};
-    let quest = quests::THE_RINGS_MEASURE;
+    let quest = quests::quest_named("The Ring's Measure");
     let mut world = World::new(&[(1, WARDEN, false), (2, WARDEN, false)], &before(&[63]));
-    world.accept(1, MAUD, quest);
+    world.accept(1, maud_npc(), quest);
     // Before the lintel is read the stones answer nothing.
     world.work(1, DAWN_STONE);
     assert_eq!(world.progress(1, quest), [0, 0]);
@@ -302,7 +312,7 @@ fn the_rings_measure_is_worked_in_the_inscriptions_order_and_a_wrong_stone_start
     let events = world.work(2, DAWN_STONE);
     assert_eq!(refusal(&events), None);
     assert!(world.log(2).entry(quest).is_none());
-    world.inspect(1, quests::RING_INSCRIPTION);
+    world.inspect(1, quests::spot_named("the lintel's inscription"));
     assert_eq!(world.progress(1, quest), [1, 0]);
     // Dawn, then noon: two in order, and dawn's again is no harm once counted.
     for stone in [DAWN_STONE, NOON_STONE] {
@@ -335,7 +345,7 @@ fn the_rings_measure_is_worked_in_the_inscriptions_order_and_a_wrong_stone_start
     let events = world.work(1, NOON_STONE);
     assert_eq!(refusal(&events), None);
     assert_eq!(world.progress(1, quest), [1, 4]);
-    let events = world.turn_in(1, MAUD, quest);
+    let events = world.turn_in(1, maud_npc(), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
 }
 
@@ -343,8 +353,8 @@ fn the_rings_measure_is_worked_in_the_inscriptions_order_and_a_wrong_stone_start
 fn robber(players: &[(u32, u8, bool)]) -> World {
     let mut world = World::new(players, &before(&[63, 64]));
     for &(player, ..) in players {
-        world.accept(player, MAUD, quests::THE_GRAVE_ROBBER);
-        let events = world.inspect(player, quests::TURNED_EARTH);
+        world.accept(player, maud_npc(), quests::quest_named("The Grave Robber"));
+        let events = world.inspect(player, quests::spot_named("turned earth west of the ring"));
         assert_eq!(refusal(&events), None, "{events:?}");
     }
     world
@@ -352,14 +362,14 @@ fn robber(players: &[(u32, u8, bool)]) -> World {
 
 #[test]
 fn the_grave_robber_hands_the_torc_over_when_talked_round() {
-    let quest = quests::THE_GRAVE_ROBBER;
+    let quest = quests::quest_named("The Grave Robber");
     let mut world = robber(&[(1, WARDEN, false)]);
     assert_eq!(world.progress(1, quest), [1, 0, 0]);
     let events = world.decide(1, COBB, 1);
     assert_eq!(refusal(&events), None, "{events:?}");
     // The choice is stored and the torc is in the bag; Cobb stays at his diggings.
     assert_eq!(world.progress(1, quest), [1, 1, 0]);
-    assert_eq!(world.carries(1, quests::BARROW_TORC), 1);
+    assert_eq!(world.carries(1, quests::item_named("Barrow Torc")), 1);
     assert!(!world.zone.npc_hidden(COBB));
     assert!(matches!(
         world.foe_life(),
@@ -372,9 +382,9 @@ fn the_grave_robber_hands_the_torc_over_when_talked_round() {
     );
     assert_eq!(refusal(&world.act(1, COBB)), Some(ErrorCode::InvalidQuest));
     // Turned in, the torc goes home and the peaceful choice stays with the character.
-    let events = world.turn_in(1, MAUD, quest);
+    let events = world.turn_in(1, maud_npc(), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.carries(1, quests::BARROW_TORC), 0);
+    assert_eq!(world.carries(1, quests::item_named("Barrow Torc")), 0);
     assert_eq!(world.log(1).outcome(quest), Some(1));
     world.reload(1);
     assert_eq!(world.log(1).outcome(quest), Some(1));
@@ -382,13 +392,13 @@ fn the_grave_robber_hands_the_torc_over_when_talked_round() {
 
 #[test]
 fn the_grave_robber_fights_when_faced_and_the_torc_comes_from_his_body() {
-    let quest = quests::THE_GRAVE_ROBBER;
+    let quest = quests::quest_named("The Grave Robber");
     let mut world = robber(&[(1, WARDEN, false)]);
     let events = world.decide(1, COBB, 2);
     assert_eq!(refusal(&events), None, "{events:?}");
     // He turns: the NPC is gone while his foe stands and attacks the one who chose the fight.
     assert_eq!(world.progress(1, quest), [1, 2, 0]);
-    assert_eq!(world.carries(1, quests::BARROW_TORC), 0);
+    assert_eq!(world.carries(1, quests::item_named("Barrow Torc")), 0);
     assert!(world.zone.npc_hidden(COBB));
     let foe = world
         .zone
@@ -418,7 +428,7 @@ fn the_grave_robber_fights_when_faced_and_the_torc_comes_from_his_body() {
     let target = EntityRef::Creature(barrowdown::GRAVE_ROBBER_FOE);
     world.send(1, ZoneCommand::SelectTarget(Some(target)));
     for _ in 0..mmorpg_core::golden::t30(600) {
-        if world.carries(1, quests::BARROW_TORC) == 1 {
+        if world.carries(1, quests::item_named("Barrow Torc")) == 1 {
             break;
         }
         let view = world.zone.snapshot_for_player(1).unwrap();
@@ -433,23 +443,23 @@ fn the_grave_robber_fights_when_faced_and_the_torc_comes_from_his_body() {
             None => world.zone.advance_tick().unwrap(),
         }
     }
-    assert_eq!(world.carries(1, quests::BARROW_TORC), 1);
+    assert_eq!(world.carries(1, quests::item_named("Barrow Torc")), 1);
     assert_eq!(world.progress(1, quest)[..2], [1, 2]);
     world.send(1, ZoneCommand::SetWeaponDrawn(false));
-    let events = world.turn_in(1, MAUD, quest);
+    let events = world.turn_in(1, maud_npc(), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.log(1).outcome(quest), Some(2));
 }
 
 #[test]
 fn a_robber_who_gives_up_his_fight_is_faced_again_at_his_diggings() {
-    let quest = quests::THE_GRAVE_ROBBER;
+    let quest = quests::quest_named("The Grave Robber");
     let mut world = robber(&[(1, WARDEN, false)]);
     world.decide(1, COBB, 2);
     assert!(world.zone.npc_hidden(COBB));
     // The player runs back to Maud and the fight drops off (his threat cleared): he leaves the
     // world and Cobb is back, the choice still stored.
-    world.beside(1, MAUD);
+    world.beside(1, maud_npc());
     world.restore(|state| {
         let foe = state
             .creatures
@@ -483,18 +493,22 @@ fn believer(players: &[(u32, u8, bool)], extra: &[u32]) -> World {
     done.extend_from_slice(extra);
     let mut world = World::new(players, &before(&done));
     for &(player, ..) in players {
-        world.accept(player, GWEN, quests::A_MATTER_OF_BELIEF);
+        world.accept(
+            player,
+            gwen_npc(),
+            quests::quest_named("A Matter of Belief"),
+        );
     }
     world
 }
 
 #[test]
 fn maud_refuses_a_shown_staff_with_its_reason_and_hears_its_bearer_once_it_is_put_away() {
-    let quest = quests::A_MATTER_OF_BELIEF;
+    let quest = quests::quest_named("A Matter of Belief");
     // Not a class rule: an Arcanist with the wand in hand and a Warden holding one alike.
     let mut world = believer(&[(1, ARCANIST, true), (2, WARDEN, true)], &[]);
     for player in [1, 2] {
-        let events = world.act(player, MAUD);
+        let events = world.act(player, maud_npc());
         assert_eq!(refusal(&events), Some(ErrorCode::StaffShown), "{events:?}");
         assert_eq!(world.progress(player, quest), [0]);
     }
@@ -506,32 +520,35 @@ fn maud_refuses_a_shown_staff_with_its_reason_and_hears_its_bearer_once_it_is_pu
         },
     );
     assert_eq!(world.carries(1, WAND), 1);
-    let events = world.act(1, MAUD);
+    let events = world.act(1, maud_npc());
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.progress(1, quest), [1]);
-    let events = world.turn_in(1, MAUD, quest);
+    let events = world.turn_in(1, maud_npc(), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
 }
 
 #[test]
 fn a_trusted_party_mate_or_gwens_word_has_maud_hear_a_staff_bearer() {
-    let quest = quests::A_MATTER_OF_BELIEF;
+    let quest = quests::quest_named("A Matter of Belief");
     // A party mate without a staff speaks for the Arcanist; it completes nothing for the mate.
     let mut world = believer(&[(1, ARCANIST, true), (2, WARDEN, false)], &[]);
     world.party(&[1, 2]);
-    world.beside(2, MAUD);
-    let events = world.act(1, MAUD);
+    world.beside(2, maud_npc());
+    let events = world.act(1, maud_npc());
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.progress(1, quest), [1]);
     assert_eq!(world.progress(2, quest), [0]);
     // A mate showing a staff too speaks for nobody.
     let mut world = believer(&[(1, ARCANIST, true), (2, WARDEN, true)], &[]);
     world.party(&[1, 2]);
-    world.beside(2, MAUD);
-    assert_eq!(refusal(&world.act(1, MAUD)), Some(ErrorCode::StaffShown));
+    world.beside(2, maud_npc());
+    assert_eq!(
+        refusal(&world.act(1, maud_npc())),
+        Some(ErrorCode::StaffShown)
+    );
     // Alone, Gwen's word (her grain brought back, quest 15) is enough.
     let mut world = believer(&[(1, ARCANIST, true)], &[15]);
-    let events = world.act(1, MAUD);
+    let events = world.act(1, maud_npc());
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.progress(1, quest), [1]);
 }

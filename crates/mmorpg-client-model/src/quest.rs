@@ -1283,25 +1283,28 @@ mod tests {
     /// not evidence already read, nor any quest's evidence out of reach.
     #[test]
     fn interact_inspects_only_open_evidence_in_reach() {
-        use greyhaven_vale::quests::{self, CUT_SACKS, REDBRAND_MARKER};
+        use greyhaven_vale::quests::{quest_named, spot_named};
         let content = content();
         let centre = |spot: EvidenceId| {
             let [x, y, z] = content.evidence_spot(spot).unwrap().at;
             [x + 20, y + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], z]
         };
-        let open = [entry(quests::CUT_SACKS_RED_RAGS, &[0, 0, 0])];
-        let read = [entry(quests::CUT_SACKS_RED_RAGS, &[1, 0, 0])];
+        let open = [entry(quest_named("Cut Sacks, Red Rags"), &[0, 0, 0])];
+        let read = [entry(quest_named("Cut Sacks, Red Rags"), &[1, 0, 0])];
         assert_eq!(
-            evidence_in_reach(&content, &open, centre(CUT_SACKS)),
-            Some(CUT_SACKS)
+            evidence_in_reach(&content, &open, centre(spot_named("the cut sacks"))),
+            Some(spot_named("the cut sacks"))
         );
         // The marker stands beside the sacks: once they are read, Interact reads the marker.
         assert_eq!(
-            evidence_in_reach(&content, &read, centre(CUT_SACKS)),
-            Some(REDBRAND_MARKER)
+            evidence_in_reach(&content, &read, centre(spot_named("the cut sacks"))),
+            Some(spot_named("the red-ragged marker"))
         );
-        assert_eq!(evidence_in_reach(&content, &[], centre(CUT_SACKS)), None);
-        let [x, y, z] = centre(CUT_SACKS);
+        assert_eq!(
+            evidence_in_reach(&content, &[], centre(spot_named("the cut sacks"))),
+            None
+        );
+        let [x, y, z] = centre(spot_named("the cut sacks"));
         assert_eq!(evidence_in_reach(&content, &open, [x + 2_000, y, z]), None);
         assert_eq!(evidence_in_reach(&content, &open, [x, y + 400, z]), None);
     }
@@ -1310,24 +1313,29 @@ mod tests {
     /// reach (#1077); nothing while the arms are full or the delivery is done.
     #[test]
     fn interact_lifts_an_open_deliverys_load_in_reach() {
-        use greyhaven_vale::quests::{CART_SACK, THE_LAST_SACK};
+        use greyhaven_vale::quests::{load_named, quest_named};
         use mmorpg_core::{LoadKind, LoadView, ZoneCommand};
         let content = content();
-        let [x, y, z] = content.load_spot(CART_SACK).unwrap().at;
+        let [x, y, z] = content.load_spot(load_named("the last sack")).unwrap().at;
         let centre = [x + 150, y + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], z];
-        let open = [entry(THE_LAST_SACK, &[0])];
+        let open = [entry(quest_named("The Last Sack"), &[0])];
         let lift = |entries: &[QuestEntry], at, carrying, loads: &[LoadView]| {
             lift_in_reach(&content, entries, at, carrying, loads)
         };
         assert_eq!(
             lift(&open, centre, false, &[]),
             Some(ZoneCommand::Lift {
-                source: Some(CART_SACK)
+                source: Some(load_named("the last sack"))
             })
         );
         assert_eq!(lift(&open, centre, true, &[]), None);
         assert_eq!(
-            lift(&[entry(THE_LAST_SACK, &[1])], centre, false, &[]),
+            lift(
+                &[entry(quest_named("The Last Sack"), &[1])],
+                centre,
+                false,
+                &[]
+            ),
             None
         );
         assert_eq!(lift(&[], centre, false, &[]), None);

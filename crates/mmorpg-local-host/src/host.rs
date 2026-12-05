@@ -1171,7 +1171,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             quests.entries[0].quest,
-            mmorpg_core::greyhaven_vale::quests::WORD_FROM_THE_DOWNS
+            mmorpg_core::greyhaven_vale::quests::quest_named("Word from the Downs")
         );
     }
 

@@ -59,7 +59,10 @@ impl World {
                 completed: completed.iter().copied().collect(),
                 ..QuestLog::default()
             };
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],
@@ -238,14 +241,18 @@ fn westmeres_spots_and_people_stand_where_authored() {
         .find(|water| water.name.contains("Westmere"))
         .unwrap();
     // The weight lies deeper than a floating swimmer's feet reach, so only a dive finds it.
-    let bed = content.evidence_spot(quests::TARN_BED).unwrap();
+    let bed = content
+        .evidence_spot(quests::spot_named("the tarn's deep bed"))
+        .unwrap();
     assert!(bed.hidden());
     assert!((bed.at[1] - ground(bed.at)).abs() <= 50);
     let floating = tarn.surface - mmorpg_core::water::FLOAT_DEPTH_UNITS;
     assert!(floating - bed.at[1] > mmorpg_core::EVIDENCE_HEIGHT_UNITS);
     // The lookout rock's crown is on its generated rock, out of reach from the ground round it,
     // and the rock climbs.
-    let crown = content.evidence_spot(quests::LOOKOUT_CROWN).unwrap();
+    let crown = content
+        .evidence_spot(quests::spot_named("the lookout rock's crown"))
+        .unwrap();
     assert!(crown.at[1] - ground(crown.at) > 2 * mmorpg_core::EVIDENCE_HEIGHT_UNITS);
     let rock = greyhaven_vale::fort::dressing_meshes()
         .into_iter()
@@ -264,10 +271,10 @@ fn westmeres_spots_and_people_stand_where_authored() {
     );
     // The new items are worth nothing to a vendor.
     for item in [
-        quests::NET_WEIGHT,
+        quests::item_named("Brann's Net Weight"),
         quests::TARN_LURE,
-        quests::CROWN_TRACK_SKETCH,
-        quests::NETCUTTERS_HOOK,
+        quests::item_named("Crown Track Sketch"),
+        quests::item_named("Netcutter's Hook"),
     ] {
         assert_eq!(
             mmorpg_core::item_value(item).map(|value| value.category),
@@ -279,21 +286,27 @@ fn westmeres_spots_and_people_stand_where_authored() {
 #[test]
 fn brann_s_nets_are_read_and_their_weight_found_only_by_diving() {
     let mut world = World::new(&[(1, region_done(&[]))]);
-    world.accept(1, quests::BRANNS_TORN_NETS);
-    for spot in [quests::CUT_NET, quests::BITTEN_NET] {
+    world.accept(1, quests::quest_named("Brann's Torn Nets"));
+    for spot in [
+        quests::spot_named("the cut net on the drying frame"),
+        quests::spot_named("the bitten net on Brann's stake"),
+    ] {
         let events = world.inspect(1, spot);
         assert_eq!(refusal(&events), None, "{events:?}");
     }
-    assert_eq!(world.progress(1, quests::BRANNS_TORN_NETS), vec![1, 1]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("Brann's Torn Nets")),
+        vec![1, 1]
+    );
     // Once only: a second look is no longer needed.
     assert_eq!(
-        refusal(&world.inspect(1, quests::CUT_NET)),
+        refusal(&world.inspect(1, quests::spot_named("the cut net on the drying frame"))),
         Some(ErrorCode::InvalidQuest)
     );
-    world.turn_in(1, quests::BRANNS_TORN_NETS);
+    world.turn_in(1, quests::quest_named("Brann's Torn Nets"));
 
-    world.accept(1, quests::THE_WEIGHT_BENEATH);
-    let bed = world.spot(quests::TARN_BED);
+    world.accept(1, quests::quest_named("The Weight Beneath"));
+    let bed = world.spot(quests::spot_named("the tarn's deep bed"));
     // Floating at the surface over it is too far up.
     let surface = world
         .zone
@@ -313,13 +326,22 @@ fn brann_s_nets_are_read_and_their_weight_found_only_by_diving() {
     );
     let events = world.send(1, ZoneCommand::Inspect { spot: 37 });
     assert_eq!(refusal(&events), Some(ErrorCode::OutOfRange));
-    assert_eq!(world.carries(1, quests::NET_WEIGHT), 0);
+    assert_eq!(
+        world.carries(1, quests::item_named("Brann's Net Weight")),
+        0
+    );
     // Down on the bed it is found.
-    let events = world.inspect(1, quests::TARN_BED);
+    let events = world.inspect(1, quests::spot_named("the tarn's deep bed"));
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.carries(1, quests::NET_WEIGHT), 1);
-    world.turn_in(1, quests::THE_WEIGHT_BENEATH);
-    assert_eq!(world.carries(1, quests::NET_WEIGHT), 0);
+    assert_eq!(
+        world.carries(1, quests::item_named("Brann's Net Weight")),
+        1
+    );
+    world.turn_in(1, quests::quest_named("The Weight Beneath"));
+    assert_eq!(
+        world.carries(1, quests::item_named("Brann's Net Weight")),
+        0
+    );
 }
 
 #[test]
@@ -332,7 +354,7 @@ fn brann_s_lure_raises_old_tarnjaw_whose_kill_completes_something_in_the_deep() 
         refusal(&world.inspect(2, quests::BECK_MOUTH_STAKE)),
         Some(ErrorCode::MissingMaterials)
     );
-    world.accept(1, quests::SOMETHING_IN_THE_DEEP);
+    world.accept(1, quests::quest_named("Something in the Deep"));
     assert_eq!(world.carries(1, quests::TARN_LURE), 1);
     world.send(1, ZoneCommand::SetWeaponDrawn(false));
     let events = world.inspect(1, quests::BECK_MOUTH_STAKE);
@@ -369,9 +391,12 @@ fn brann_s_lure_raises_old_tarnjaw_whose_kill_completes_something_in_the_deep() 
         }
     }
     assert_ne!(world.creature().life, CreatureLife::Alive);
-    assert_eq!(world.progress(1, quests::SOMETHING_IN_THE_DEEP), vec![1]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("Something in the Deep")),
+        vec![1]
+    );
     world.send(1, ZoneCommand::SetWeaponDrawn(false));
-    world.turn_in(1, quests::SOMETHING_IN_THE_DEEP);
+    world.turn_in(1, quests::quest_named("Something in the Deep"));
     // It never rises again on its own.
     for _ in 0..u64::from(mmorpg_core::long_ticks_from_ms(120_000)) + 100 {
         world.zone.advance_tick().unwrap();
@@ -382,29 +407,41 @@ fn brann_s_lure_raises_old_tarnjaw_whose_kill_completes_something_in_the_deep() 
 #[test]
 fn the_crown_track_is_sketched_only_on_the_climbed_rock_s_crown() {
     let mut world = World::new(&[(1, region_done(&[]))]);
-    world.accept(1, quests::THE_CROWN_TRACK);
-    let crown = world.spot(quests::LOOKOUT_CROWN);
+    world.accept(1, quests::quest_named("The Crown Track"));
+    let crown = world.spot(quests::spot_named("the lookout rock's crown"));
     // At the rock's foot the crown is out of reach.
     world.stand_at(1, [crown[0] + 450, crown[2] + 300]);
     let events = world.send(1, ZoneCommand::Inspect { spot: 39 });
     assert_eq!(refusal(&events), Some(ErrorCode::OutOfRange));
-    assert_eq!(world.carries(1, quests::CROWN_TRACK_SKETCH), 0);
+    assert_eq!(
+        world.carries(1, quests::item_named("Crown Track Sketch")),
+        0
+    );
     // Up on its crown the sketch is made.
     world.place(1, crown);
     let events = world.send(1, ZoneCommand::Inspect { spot: 39 });
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.carries(1, quests::CROWN_TRACK_SKETCH), 1);
-    world.turn_in(1, quests::THE_CROWN_TRACK);
-    assert_eq!(world.carries(1, quests::CROWN_TRACK_SKETCH), 0);
+    assert_eq!(
+        world.carries(1, quests::item_named("Crown Track Sketch")),
+        1
+    );
+    world.turn_in(1, quests::quest_named("The Crown Track"));
+    assert_eq!(
+        world.carries(1, quests::item_named("Crown Track Sketch")),
+        0
+    );
 }
 
 #[test]
 fn the_lost_angler_is_tracked_then_led_home_to_the_lodge() {
     let mut world = World::new(&[(1, region_done(&[]))]);
-    world.accept(1, quests::THE_LOST_ANGLER);
+    world.accept(1, quests::quest_named("The Lost Angler"));
     // He will not come before his trail is followed.
     assert_eq!(refusal(&world.act(1, DUNN)), Some(ErrorCode::InvalidQuest));
-    for spot in [quests::ANGLERS_CREEL, quests::ANGLERS_FIRE] {
+    for spot in [
+        quests::spot_named("Dunn's creel on the north shore"),
+        quests::spot_named("a cold fire up the beck's east side"),
+    ] {
         let events = world.inspect(1, spot);
         assert_eq!(refusal(&events), None, "{events:?}");
     }
@@ -434,7 +471,7 @@ fn the_lost_angler_is_tracked_then_led_home_to_the_lodge() {
             for _ in 0..200 {
                 world.zone.advance_tick().unwrap();
             }
-            if world.progress(1, quests::THE_LOST_ANGLER)[2] == 1 {
+            if world.progress(1, quests::quest_named("The Lost Angler"))[2] == 1 {
                 break;
             }
             assert!(world.zone.escort(DUNN).is_some(), "Dunn lost at {to:?}");
@@ -443,8 +480,11 @@ fn the_lost_angler_is_tracked_then_led_home_to_the_lodge() {
     for _ in 0..600 {
         world.zone.advance_tick().unwrap();
     }
-    assert_eq!(world.progress(1, quests::THE_LOST_ANGLER), vec![1, 1, 1]);
-    world.turn_in(1, quests::THE_LOST_ANGLER);
+    assert_eq!(
+        world.progress(1, quests::quest_named("The Lost Angler")),
+        vec![1, 1, 1]
+    );
+    world.turn_in(1, quests::quest_named("The Lost Angler"));
 }
 
 #[test]
@@ -459,38 +499,50 @@ fn ivo_tells_only_those_the_hunters_trust_and_the_stash_is_found_without_him_too
     };
     let mut world = World::new(&[(1, region_done(&[80])), (2, stranger()), (3, stranger())]);
     for player in 1..=3 {
-        world.accept(player, quests::A_FAMILIAR_FACE);
+        world.accept(player, quests::quest_named("A Familiar Face"));
     }
     // A stranger, whatever the class, is refused.
     assert_eq!(refusal(&world.act(2, IVO)), Some(ErrorCode::Distrusted));
-    assert_eq!(world.progress(2, quests::A_FAMILIAR_FACE), vec![0, 0]);
+    assert_eq!(
+        world.progress(2, quests::quest_named("A Familiar Face")),
+        vec![0, 0]
+    );
     // The hunters' word is enough.
     let events = world.act(1, IVO);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.progress(1, quests::A_FAMILIAR_FACE), vec![1, 0]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("A Familiar Face")),
+        vec![1, 0]
+    );
     // A trusted party mate beside Ivo speaks for 3.
     world.party(&[1, 3]);
     world.beside(1, IVO);
     let events = world.act(3, IVO);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.progress(3, quests::A_FAMILIAR_FACE), vec![1, 0]);
+    assert_eq!(
+        world.progress(3, quests::quest_named("A Familiar Face")),
+        vec![1, 0]
+    );
     // 2 finds the stash without the lead: the find completes the lead with it.
-    let events = world.inspect(2, quests::CUTTERS_STASH);
+    let events = world.inspect(2, quests::spot_named("the net-cutters' stash"));
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.carries(2, quests::NETCUTTERS_HOOK), 1);
+    assert_eq!(world.carries(2, quests::item_named("Netcutter's Hook")), 1);
     // The log stores the lead; the find is the hook in the bag.
-    assert_eq!(world.progress(2, quests::A_FAMILIAR_FACE), vec![1, 0]);
-    world.turn_in(2, quests::A_FAMILIAR_FACE);
+    assert_eq!(
+        world.progress(2, quests::quest_named("A Familiar Face")),
+        vec![1, 0]
+    );
+    world.turn_in(2, quests::quest_named("A Familiar Face"));
     // 1 follows the lead to it.
-    let events = world.inspect(1, quests::CUTTERS_STASH);
+    let events = world.inspect(1, quests::spot_named("the net-cutters' stash"));
     assert_eq!(refusal(&events), None, "{events:?}");
-    world.turn_in(1, quests::A_FAMILIAR_FACE);
+    world.turn_in(1, quests::quest_named("A Familiar Face"));
 }
 
 #[test]
 fn the_tarns_quiet_night_is_kept_only_after_dusk_then_the_nets_are_mended() {
     let mut world = World::new(&[(1, region_done(&[80, 85]))]);
-    world.accept(1, quests::THE_TARNS_QUIET_NIGHT);
+    world.accept(1, quests::quest_named("The Tarn's Quiet Night"));
     // A new zone starts at 08:00: Brann keeps watch only after dusk.
     assert!(!mmorpg_core::is_night(mmorpg_core::time_of_day(
         world.zone.current_tick()
@@ -532,11 +584,17 @@ fn the_tarns_quiet_night_is_kept_only_after_dusk_then_the_nets_are_mended() {
         )),
         "{events:?}"
     );
-    assert_eq!(world.progress(1, quests::THE_TARNS_QUIET_NIGHT), vec![1, 0]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("The Tarn's Quiet Night")),
+        vec![1, 0]
+    );
     // The drying nets are mended afterwards.
     world.stand_at(1, [-69_950, 4_000]);
     let events = world.send(1, ZoneCommand::RaidAid { task: 0 });
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.progress(1, quests::THE_TARNS_QUIET_NIGHT), vec![1, 1]);
-    world.turn_in(1, quests::THE_TARNS_QUIET_NIGHT);
+    assert_eq!(
+        world.progress(1, quests::quest_named("The Tarn's Quiet Night")),
+        vec![1, 1]
+    );
+    world.turn_in(1, quests::quest_named("The Tarn's Quiet Night"));
 }

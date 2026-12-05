@@ -87,7 +87,10 @@ fn reader_with(log: QuestLog) -> Player {
         .unwrap();
     record.quests = log;
     let content = greyhaven_vale::content();
-    let [x, z] = content.npc(quests::TANNER).unwrap().position;
+    let [x, z] = content
+        .npc(quests::npc_named("Tanner Hilda Brook"))
+        .unwrap()
+        .position;
     record.location = CharacterLocation {
         zone_id: GREYHAVEN,
         position: [x + 100, 90, z + 100],
@@ -97,7 +100,7 @@ fn reader_with(log: QuestLog) -> Player {
     zone.admit_character(1, &record).unwrap();
     zone.advance_tick().unwrap();
     let mut player = Player { zone, sequence: 10 };
-    player.beside(quests::TANNER);
+    player.beside(quests::npc_named("Tanner Hilda Brook"));
     player
 }
 
@@ -106,7 +109,7 @@ fn reader() -> Player {
     reader_with(QuestLog {
         taught: Default::default(),
         entries: Vec::new(),
-        completed: [quests::THE_WOLFRUN_CART].into(),
+        completed: [quests::quest_named("The Wolfrun Cart")].into(),
         outcomes: Default::default(),
     })
 }
@@ -115,78 +118,103 @@ fn reader() -> Player {
 fn reading_the_wolfrun_carts_signs_one_by_one_completes_cut_sacks_red_rags() {
     let mut player = reader();
     // The cart's evidence counts for nobody before the quest: inspecting it is refused.
-    player.beside_evidence(quests::CUT_SACKS);
+    player.beside_evidence(quests::spot_named("the cut sacks"));
     assert_eq!(
-        refusal(&player.inspect(quests::CUT_SACKS)),
+        refusal(&player.inspect(quests::spot_named("the cut sacks"))),
         Some(ErrorCode::InvalidQuest)
     );
 
-    player.beside(quests::TANNER);
+    player.beside(quests::npc_named("Tanner Hilda Brook"));
     let events = player.send(ZoneCommand::AcceptQuest {
-        npc: quests::TANNER,
-        quest: quests::CUT_SACKS_RED_RAGS.get(),
+        npc: quests::npc_named("Tanner Hilda Brook"),
+        quest: quests::quest_named("Cut Sacks, Red Rags").get(),
     });
     assert_eq!(refusal(&events), None, "{events:?}");
     // From the Outpost the cart's sacks are out of reach, and unknown evidence is no target.
     assert_eq!(
-        refusal(&player.inspect(quests::CUT_SACKS)),
+        refusal(&player.inspect(quests::spot_named("the cut sacks"))),
         Some(ErrorCode::OutOfRange)
     );
     assert_eq!(
         refusal(&player.inspect(EvidenceId::new(999))),
         Some(ErrorCode::InvalidTarget)
     );
-    assert_eq!(player.progress(quests::CUT_SACKS_RED_RAGS), [0, 0, 0]);
+    assert_eq!(
+        player.progress(quests::quest_named("Cut Sacks, Red Rags")),
+        [0, 0, 0]
+    );
 
     // At the sacks, inspecting them credits only their objective, once.
-    player.beside_evidence(quests::CUT_SACKS);
-    let events = player.inspect(quests::CUT_SACKS);
+    player.beside_evidence(quests::spot_named("the cut sacks"));
+    let events = player.inspect(quests::spot_named("the cut sacks"));
     assert!(
         events.contains(&ZoneEvent::QuestProgress {
-            quest: quests::CUT_SACKS_RED_RAGS,
+            quest: quests::quest_named("Cut Sacks, Red Rags"),
             objective: 0,
             count: 1,
         }),
         "{events:?}"
     );
-    assert_eq!(player.progress(quests::CUT_SACKS_RED_RAGS), [1, 0, 0]);
     assert_eq!(
-        refusal(&player.inspect(quests::CUT_SACKS)),
+        player.progress(quests::quest_named("Cut Sacks, Red Rags")),
+        [1, 0, 0]
+    );
+    assert_eq!(
+        refusal(&player.inspect(quests::spot_named("the cut sacks"))),
         Some(ErrorCode::InvalidQuest)
     );
-    assert_eq!(player.progress(quests::CUT_SACKS_RED_RAGS), [1, 0, 0]);
+    assert_eq!(
+        player.progress(quests::quest_named("Cut Sacks, Red Rags")),
+        [1, 0, 0]
+    );
 
     // The credit is stored progress: a canonical snapshot and a saved character carry it.
     let state = player.zone.snapshot().unwrap();
     let content = Arc::clone(player.zone.content());
     player.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-    assert_eq!(player.progress(quests::CUT_SACKS_RED_RAGS), [1, 0, 0]);
+    assert_eq!(
+        player.progress(quests::quest_named("Cut Sacks, Red Rags")),
+        [1, 0, 0]
+    );
     let mut player = reader_with(player.log());
-    assert_eq!(player.progress(quests::CUT_SACKS_RED_RAGS), [1, 0, 0]);
+    assert_eq!(
+        player.progress(quests::quest_named("Cut Sacks, Red Rags")),
+        [1, 0, 0]
+    );
 
-    for (index, spot) in [(1, quests::BAIT_RACK), (2, quests::REDBRAND_MARKER)] {
+    for (index, spot) in [
+        (1, quests::spot_named("the bait rack")),
+        (2, quests::spot_named("the red-ragged marker")),
+    ] {
         player.beside_evidence(spot);
         let events = player.inspect(spot);
         assert_eq!(refusal(&events), None, "{events:?}");
-        assert_eq!(player.progress(quests::CUT_SACKS_RED_RAGS)[index], 1);
+        assert_eq!(
+            player.progress(quests::quest_named("Cut Sacks, Red Rags"))[index],
+            1
+        );
     }
 
-    player.beside(quests::TANNER);
+    player.beside(quests::npc_named("Tanner Hilda Brook"));
     let events = player.send(ZoneCommand::CompleteQuest {
-        npc: quests::TANNER,
-        quest: quests::CUT_SACKS_RED_RAGS.get(),
+        npc: quests::npc_named("Tanner Hilda Brook"),
+        quest: quests::quest_named("Cut Sacks, Red Rags").get(),
         choice: 0,
     });
     assert_eq!(refusal(&events), None, "{events:?}");
     let log = player.log();
     assert!(
-        log.completed.contains(&quests::CUT_SACKS_RED_RAGS),
+        log.completed
+            .contains(&quests::quest_named("Cut Sacks, Red Rags")),
         "{log:?}"
     );
     // Hilda's two leads open: the bait's trail and her ledger.
-    for quest in [quests::THE_BAIT_TRAIL, quests::THE_TANNERS_LEDGER] {
+    for quest in [
+        quests::quest_named("The Bait Trail"),
+        quests::quest_named("The Tanner's Ledger"),
+    ] {
         let events = player.send(ZoneCommand::AcceptQuest {
-            npc: quests::TANNER,
+            npc: quests::npc_named("Tanner Hilda Brook"),
             quest: quest.get(),
         });
         assert_eq!(refusal(&events), None, "{events:?}");
@@ -195,11 +223,11 @@ fn reading_the_wolfrun_carts_signs_one_by_one_completes_cut_sacks_red_rags() {
         player.log().entries,
         [
             QuestEntry {
-                quest: quests::THE_BAIT_TRAIL,
+                quest: quests::quest_named("The Bait Trail"),
                 progress: [0, 0, 0],
             },
             QuestEntry {
-                quest: quests::THE_TANNERS_LEDGER,
+                quest: quests::quest_named("The Tanner's Ledger"),
                 progress: [0, 0, 0],
             },
         ]
@@ -213,26 +241,43 @@ fn the_tanners_ledger_is_read_at_both_ends_of_the_millbrook_road() {
     let mut player = reader_with(QuestLog {
         taught: Default::default(),
         entries: vec![QuestEntry {
-            quest: quests::THE_TANNERS_LEDGER,
+            quest: quests::quest_named("The Tanner's Ledger"),
             progress: [0, 0, 0],
         }],
-        completed: [quests::THE_WOLFRUN_CART, quests::CUT_SACKS_RED_RAGS].into(),
+        completed: [
+            quests::quest_named("The Wolfrun Cart"),
+            quests::quest_named("Cut Sacks, Red Rags"),
+        ]
+        .into(),
         outcomes: Default::default(),
     });
-    player.beside_evidence(quests::HILDAS_LEDGER);
-    assert_eq!(refusal(&player.inspect(quests::HILDAS_LEDGER)), None);
-    player.beside(quests::FARMER);
-    player.beside_evidence(quests::DELIVERY_TALLY);
-    assert_eq!(refusal(&player.inspect(quests::DELIVERY_TALLY)), None);
-    assert_eq!(player.progress(quests::THE_TANNERS_LEDGER), [1, 1, 1]);
-    player.beside(quests::TANNER);
+    player.beside_evidence(quests::spot_named("Hilda's ledger"));
+    assert_eq!(
+        refusal(&player.inspect(quests::spot_named("Hilda's ledger"))),
+        None
+    );
+    player.beside(quests::npc_named("Farmer Osric Mill"));
+    player.beside_evidence(quests::spot_named("Millbrook's delivery tally"));
+    assert_eq!(
+        refusal(&player.inspect(quests::spot_named("Millbrook's delivery tally"))),
+        None
+    );
+    assert_eq!(
+        player.progress(quests::quest_named("The Tanner's Ledger")),
+        [1, 1, 1]
+    );
+    player.beside(quests::npc_named("Tanner Hilda Brook"));
     let events = player.send(ZoneCommand::CompleteQuest {
-        npc: quests::TANNER,
-        quest: quests::THE_TANNERS_LEDGER.get(),
+        npc: quests::npc_named("Tanner Hilda Brook"),
+        quest: quests::quest_named("The Tanner's Ledger").get(),
         choice: 0,
     });
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(player.log().is_completed(quests::THE_TANNERS_LEDGER));
+    assert!(
+        player
+            .log()
+            .is_completed(quests::quest_named("The Tanner's Ledger"))
+    );
 }
 
 /// Every evidence spot a quest names is drawn: the world dressing places art within a metre of

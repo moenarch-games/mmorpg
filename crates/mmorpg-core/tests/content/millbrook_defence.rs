@@ -183,7 +183,7 @@ fn farmhand(done: QuestId) -> Player {
 
 #[test]
 fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
-    let mut player = farmhand(quests::THE_LAST_SACK);
+    let mut player = farmhand(quests::quest_named("The Last Sack"));
     // Both barricades start unbuilt: no health and no collider.
     for piece in [farm::NORTH_BARRICADE, farm::EAST_BARRICADE] {
         assert_eq!(player.piece_health(piece), 0);
@@ -200,7 +200,7 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
         source: Some(farm::TIMBER_PILE),
     });
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
-    let events = player.quest(quests::BARRICADES_AT_MILLBROOK, true);
+    let events = player.quest(quests::quest_named("Barricades at Millbrook"), true);
     assert_eq!(refusal(&events), None, "{events:?}");
 
     // One load is not a barricade.
@@ -214,7 +214,7 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
     );
     assert_eq!(player.piece_health(farm::NORTH_BARRICADE), 0);
     assert_eq!(
-        player.progress(quests::BARRICADES_AT_MILLBROOK),
+        player.progress(quests::quest_named("Barricades at Millbrook")),
         Some([0, 0, 0])
     );
     // The second raises it: full health, its collider, and the build objective done once.
@@ -225,7 +225,7 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
     assert_eq!((site.materials, site.builders.is_empty()), (0, true));
     assert!(site.raised.is_some());
     assert_eq!(
-        player.progress(quests::BARRICADES_AT_MILLBROOK),
+        player.progress(quests::quest_named("Barricades at Millbrook")),
         Some([1, 0, 0])
     );
     // More timber at a standing barricade is only set down on the ground.
@@ -237,7 +237,7 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
             .is_some_and(|load| load.placed.is_some())
     );
     assert_eq!(
-        player.progress(quests::BARRICADES_AT_MILLBROOK),
+        player.progress(quests::quest_named("Barricades at Millbrook")),
         Some([1, 0, 0])
     );
 
@@ -247,12 +247,16 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
     player.carry_timber_to(farm::EAST_BARRICADE);
     assert_eq!(player.piece_health(farm::EAST_BARRICADE), 90);
     assert_eq!(
-        player.progress(quests::BARRICADES_AT_MILLBROOK),
+        player.progress(quests::quest_named("Barricades at Millbrook")),
         Some([1, 1, 0])
     );
-    let events = player.quest(quests::BARRICADES_AT_MILLBROOK, false);
+    let events = player.quest(quests::quest_named("Barricades at Millbrook"), false);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(player.log().is_completed(quests::BARRICADES_AT_MILLBROOK));
+    assert!(
+        player
+            .log()
+            .is_completed(quests::quest_named("Barricades at Millbrook"))
+    );
     // With no open build the pile hands out no more timber.
     player.stand_at([x + 100, z + 100]);
     let events = player.send(ZoneCommand::Lift {
@@ -282,8 +286,8 @@ fn barricades_rise_from_carried_timber_and_stand_for_a_while() {
 
 /// A defender on *Hold Until Dawn*, its defence started at Osric.
 fn defender() -> Player {
-    let mut player = farmhand(quests::BARRICADES_AT_MILLBROOK);
-    let events = player.quest(quests::HOLD_UNTIL_DAWN, true);
+    let mut player = farmhand(quests::quest_named("Barricades at Millbrook"));
+    let events = player.quest(quests::quest_named("Hold Until Dawn"), true);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(player.zone.defence_ready());
     let events = player.send(ZoneCommand::QuestAction {
@@ -337,7 +341,10 @@ fn hold_until_dawn_holds_when_the_farmfolk_stand() {
     let last = player.zone.raid().last.unwrap();
     assert!(last.defence);
     assert_eq!(last.outcome, RaidOutcome::Defended);
-    assert_eq!(player.progress(quests::HOLD_UNTIL_DAWN), Some([1, 0, 0]));
+    assert_eq!(
+        player.progress(quests::quest_named("Hold Until Dawn")),
+        Some([1, 0, 0])
+    );
     // The aftermath: the two struck farmfolk need tending; the barn took no damage.
     let tasks = player.zone.content().raid().unwrap().aid.len() as u32;
     assert_eq!(
@@ -345,9 +352,13 @@ fn hold_until_dawn_holds_when_the_farmfolk_stand() {
         [tasks, tasks + 1].into_iter().collect()
     );
     assert_eq!(marta(&player), Some(tuning().injured_health_percent));
-    let events = player.quest(quests::HOLD_UNTIL_DAWN, false);
+    let events = player.quest(quests::quest_named("Hold Until Dawn"), false);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(player.log().is_completed(quests::HOLD_UNTIL_DAWN));
+    assert!(
+        player
+            .log()
+            .is_completed(quests::quest_named("Hold Until Dawn"))
+    );
 }
 
 #[test]
@@ -355,7 +366,10 @@ fn an_overrun_defence_completes_nothing_and_is_tried_again_once_the_farm_recover
     let mut player = defender();
     let events = end_defence(&mut player, [0, 0, farm::CIVILIAN_HEALTH]);
     assert_eq!(notices(&events), vec![RaidNotice::Overrun]);
-    assert_eq!(player.progress(quests::HOLD_UNTIL_DAWN), Some([0, 0, 0]));
+    assert_eq!(
+        player.progress(quests::quest_named("Hold Until Dawn")),
+        Some([0, 0, 0])
+    );
     // Not again while the fallen lie wounded …
     player.beside(quests::OSRIC_MILL);
     let events = player.send(ZoneCommand::QuestAction {
@@ -428,8 +442,8 @@ fn a_defences_raiders_strike_the_farmfolk_before_the_barn() {
 
 #[test]
 fn after_the_raid_credits_the_aid_actually_given() {
-    let mut player = farmhand(quests::HOLD_UNTIL_DAWN);
-    let events = player.quest(quests::AFTER_THE_RAID, true);
+    let mut player = farmhand(quests::quest_named("Hold Until Dawn"));
+    let events = player.quest(quests::quest_named("After the Raid"), true);
     assert_eq!(refusal(&events), None, "{events:?}");
     let site = player.zone.content().raid().unwrap().clone();
     let tasks = site.tasks();
@@ -452,7 +466,10 @@ fn after_the_raid_credits_the_aid_actually_given() {
     player.stand_at([at[0] + 150, at[1] + 150]);
     let events = player.send(ZoneCommand::RaidAid { task: marta });
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(player.progress(quests::AFTER_THE_RAID), Some([0, 1, 0]));
+    assert_eq!(
+        player.progress(quests::quest_named("After the Raid")),
+        Some([0, 1, 0])
+    );
     let events = player.send(ZoneCommand::RaidAid { task: marta });
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidTarget));
     // A tended farmhand gives the barn nothing back; a mended breach does.
@@ -461,9 +478,16 @@ fn after_the_raid_credits_the_aid_actually_given() {
     player.stand_at([at[0], at[1] - 150]);
     let events = player.send(ZoneCommand::RaidAid { task: 0 });
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(player.progress(quests::AFTER_THE_RAID), Some([1, 1, 0]));
+    assert_eq!(
+        player.progress(quests::quest_named("After the Raid")),
+        Some([1, 1, 0])
+    );
     assert!(player.zone.raid().damage < 500);
-    let events = player.quest(quests::AFTER_THE_RAID, false);
+    let events = player.quest(quests::quest_named("After the Raid"), false);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(player.log().is_completed(quests::AFTER_THE_RAID));
+    assert!(
+        player
+            .log()
+            .is_completed(quests::quest_named("After the Raid"))
+    );
 }

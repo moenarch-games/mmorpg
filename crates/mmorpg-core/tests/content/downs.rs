@@ -20,8 +20,12 @@ use mmorpg_core::{
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN: u8 = 0;
-const GWEN: NpcId = quests::ALEWIFE;
-const MAUD: NpcId = quests::OLD_MAUD;
+fn gwen_npc() -> NpcId {
+    quests::npc_named("Alewife Gwen Barrow")
+}
+fn maud_npc() -> NpcId {
+    quests::npc_named("Old Maud")
+}
 const BRENNA: NpcId = downs::LOOKOUT;
 
 /// The quests before *The Unpaid Ale*: the opening, the region's 1-16 and Maud's first three.
@@ -65,7 +69,10 @@ impl World {
                 ..QuestLog::default()
             };
             record.copper = copper;
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],
@@ -206,14 +213,14 @@ impl World {
         let [x, _, z] = self
             .zone
             .content()
-            .evidence_spot(quests::DOWNS_BEACON)
+            .evidence_spot(quests::spot_named("the cold signal beacon"))
             .unwrap()
             .at;
         self.stand_at(player, [x, z]);
         self.send(
             player,
             ZoneCommand::Inspect {
-                spot: quests::DOWNS_BEACON.get(),
+                spot: quests::spot_named("the cold signal beacon").get(),
             },
         )
     }
@@ -244,7 +251,9 @@ fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
 #[test]
 fn the_beacon_and_the_lookout_stand_above_the_road_the_patrol_walks() {
     let content = greyhaven_vale::content();
-    let beacon = content.evidence_spot(quests::DOWNS_BEACON).unwrap();
+    let beacon = content
+        .evidence_spot(quests::spot_named("the cold signal beacon"))
+        .unwrap();
     let ground = content.definition().ground_at(beacon.at[0], beacon.at[2]);
     assert!((beacon.at[1] - ground).abs() <= 50, "{}", beacon.name);
     let patrol = content.supply_patrol(BRENNA).unwrap();
@@ -277,11 +286,12 @@ fn the_beacon_and_the_lookout_stand_above_the_road_the_patrol_walks() {
         assert!(matches!(record.life, CreatureLife::Despawned { .. }));
     }
     assert_eq!(
-        mmorpg_core::item_value(quests::SIGNAL_TINDER).map(|value| value.category),
+        mmorpg_core::item_value(quests::item_named("Signal Tinder")).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
     assert_eq!(
-        mmorpg_core::item_value(quests::ORDER_POUCH).map(|value| value.category),
+        mmorpg_core::item_value(quests::item_named("Redbrand Order Pouch"))
+            .map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
     // The catalogue holds IDs 1-70 first; later slices add theirs after them.
@@ -295,38 +305,41 @@ fn the_beacon_and_the_lookout_stand_above_the_road_the_patrol_walks() {
 
 #[test]
 fn the_unpaid_ale_is_split_between_corin_and_tobin_or_paid_by_the_player() {
-    let quest = quests::THE_UNPAID_ALE;
+    let quest = quests::quest_named("The Unpaid Ale");
     let mut world = World::new(&[1, 2], &before(&[]), 20);
     for player in [1, 2] {
-        assert_eq!(refusal(&world.accept(player, GWEN, quest)), None);
+        assert_eq!(refusal(&world.accept(player, gwen_npc(), quest)), None);
         // Gwen will not settle before both have been heard.
         assert_eq!(
-            refusal(&world.decide(player, GWEN, 1)),
+            refusal(&world.decide(player, gwen_npc(), 1)),
             Some(ErrorCode::InvalidQuest)
         );
-        for npc in [quests::SHEPHERD_CORIN, quests::FARMER_TOBIN] {
+        for npc in [
+            quests::npc_named("Shepherd Corin"),
+            quests::npc_named("Farmer Tobin Hale"),
+        ] {
             let events = world.act(player, npc);
             assert_eq!(refusal(&events), None, "{events:?}");
         }
         assert_eq!(world.progress(player, quest), [1, 1, 0]);
     }
     // Split between them: free.
-    let events = world.decide(1, GWEN, 1);
+    let events = world.decide(1, gwen_npc(), 1);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.progress(1, quest), [1, 1, 1]);
     assert_eq!(world.copper(1), 20);
     // Paid by the player: the round's 15 copper go at once.
-    let events = world.decide(2, GWEN, 2);
+    let events = world.decide(2, gwen_npc(), 2);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.progress(2, quest), [1, 1, 2]);
     assert_eq!(world.copper(2), 5);
     // Settled once: a second choice changes nothing.
     assert_eq!(
-        refusal(&world.decide(2, GWEN, 1)),
+        refusal(&world.decide(2, gwen_npc(), 1)),
         Some(ErrorCode::InvalidQuest)
     );
     for (player, outcome) in [(1, 1), (2, 2)] {
-        let events = world.turn_in(player, GWEN, quest, 0);
+        let events = world.turn_in(player, gwen_npc(), quest, 0);
         assert_eq!(refusal(&events), None, "{events:?}");
         assert_eq!(world.log(player).outcome(quest), Some(outcome));
     }
@@ -334,13 +347,13 @@ fn the_unpaid_ale_is_split_between_corin_and_tobin_or_paid_by_the_player() {
 
 #[test]
 fn a_player_without_the_rounds_copper_cannot_pay_it() {
-    let quest = quests::THE_UNPAID_ALE;
+    let quest = quests::quest_named("The Unpaid Ale");
     let mut world = World::new(&[1], &before(&[]), 10);
-    world.accept(1, GWEN, quest);
-    world.act(1, quests::SHEPHERD_CORIN);
-    world.act(1, quests::FARMER_TOBIN);
+    world.accept(1, gwen_npc(), quest);
+    world.act(1, quests::npc_named("Shepherd Corin"));
+    world.act(1, quests::npc_named("Farmer Tobin Hale"));
     assert_eq!(
-        refusal(&world.decide(1, GWEN, 2)),
+        refusal(&world.decide(1, gwen_npc(), 2)),
         Some(ErrorCode::NotEnoughMoney)
     );
     assert_eq!(world.progress(1, quest), [1, 1, 0]);
@@ -349,10 +362,10 @@ fn a_player_without_the_rounds_copper_cannot_pay_it() {
 
 #[test]
 fn the_roadside_signal_lights_the_beacon_and_watches_the_patrol_come_up_the_road() {
-    let quest = quests::THE_ROADSIDE_SIGNAL;
+    let quest = quests::quest_named("The Roadside Signal");
     let mut world = World::new(&[1], &before(&[67]), 0);
-    assert_eq!(refusal(&world.accept(1, GWEN, quest)), None);
-    assert_eq!(world.carries(1, quests::SIGNAL_TINDER), 1);
+    assert_eq!(refusal(&world.accept(1, gwen_npc(), quest)), None);
+    assert_eq!(world.carries(1, quests::item_named("Signal Tinder")), 1);
     // Before the beacon is lit Brenna calls nothing out.
     assert_eq!(
         refusal(&world.act(1, BRENNA)),
@@ -362,7 +375,7 @@ fn the_roadside_signal_lights_the_beacon_and_watches_the_patrol_come_up_the_road
     let events = world.light(1);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.progress(1, quest), [1, 0]);
-    assert_eq!(world.carries(1, quests::SIGNAL_TINDER), 0);
+    assert_eq!(world.carries(1, quests::item_named("Signal Tinder")), 0);
     // Asked to keep watch, she calls the patrol out: it forms up on the road out of her sight.
     let events = world.act(1, BRENNA);
     assert_eq!(refusal(&events), None, "{events:?}");
@@ -385,7 +398,7 @@ fn the_roadside_signal_lights_the_beacon_and_watches_the_patrol_come_up_the_road
     let now = world.feet(downs::PACKBEARER);
     let walked = |a: [i32; 2], b: [i32; 2]| (a[0] - b[0]).abs() + (a[1] - b[1]).abs();
     assert!(walked(start, now) > 1_000, "{start:?} -> {now:?}");
-    let events = world.turn_in(1, GWEN, quest, 0);
+    let events = world.turn_in(1, gwen_npc(), quest, 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(quest));
 }
@@ -394,7 +407,7 @@ fn the_roadside_signal_lights_the_beacon_and_watches_the_patrol_come_up_the_road
 fn ambush() -> World {
     let mut world = World::new(&[1], &before(&[67, 68]), 0);
     assert_eq!(
-        refusal(&world.accept(1, GWEN, quests::THE_DOWNS_AMBUSH)),
+        refusal(&world.accept(1, gwen_npc(), quests::quest_named("The Downs Ambush"))),
         None
     );
     let events = world.act(1, BRENNA);
@@ -405,7 +418,7 @@ fn ambush() -> World {
 
 #[test]
 fn the_downs_ambush_stops_the_packbearer_on_the_road_for_his_order_pouch() {
-    let quest = quests::THE_DOWNS_AMBUSH;
+    let quest = quests::quest_named("The Downs Ambush");
     let mut world = ambush();
     // The march survives recovery: the player meets the column on the road, and the packbearer,
     // nearly beaten, falls there.
@@ -423,7 +436,7 @@ fn the_downs_ambush_stops_the_packbearer_on_the_road_for_his_order_pouch() {
     let target = EntityRef::Creature(downs::PACKBEARER);
     world.send(1, ZoneCommand::SelectTarget(Some(target)));
     for _ in 0..mmorpg_core::golden::t30(600) {
-        if world.carries(1, quests::ORDER_POUCH) == 1 {
+        if world.carries(1, quests::item_named("Redbrand Order Pouch")) == 1 {
             break;
         }
         let view = world.zone.snapshot_for_player(1).unwrap();
@@ -438,7 +451,10 @@ fn the_downs_ambush_stops_the_packbearer_on_the_road_for_his_order_pouch() {
             None => world.zone.advance_tick().unwrap(),
         }
     }
-    assert_eq!(world.carries(1, quests::ORDER_POUCH), 1);
+    assert_eq!(
+        world.carries(1, quests::item_named("Redbrand Order Pouch")),
+        1
+    );
     // Stopped on the road: the ambush is done, once (the pouch counts from the bag), and the
     // patrol's run is over.
     assert_eq!(world.progress(1, quest), [1, 0]);
@@ -449,15 +465,18 @@ fn the_downs_ambush_stops_the_packbearer_on_the_road_for_his_order_pouch() {
         refusal(&world.act(1, BRENNA)),
         Some(ErrorCode::InvalidQuest)
     );
-    let events = world.turn_in(1, GWEN, quest, 1);
+    let events = world.turn_in(1, gwen_npc(), quest, 1);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(quest));
-    assert_eq!(world.carries(1, quests::ORDER_POUCH), 0);
+    assert_eq!(
+        world.carries(1, quests::item_named("Redbrand Order Pouch")),
+        0
+    );
 }
 
 #[test]
 fn a_patrol_that_reaches_its_camp_fails_the_ambush_and_is_called_again() {
-    let quest = quests::THE_DOWNS_AMBUSH;
+    let quest = quests::quest_named("The Downs Ambush");
     let mut world = ambush();
     // The player waits at Brenna's post while the column is already near the camp.
     let patrol = world.zone.content().supply_patrol(BRENNA).unwrap().clone();
@@ -538,35 +557,42 @@ fn a_patrol_that_reaches_its_camp_fails_the_ambush_and_is_called_again() {
 
 #[test]
 fn peace_at_the_rest_needs_the_torc_home_and_the_slate_settled() {
-    let quest = quests::PEACE_AT_THE_REST;
+    let quest = quests::quest_named("Peace at the Rest");
     // The slate settled but the torc still out: Maud offers nothing.
     let mut world = World::new(
         &[1],
         &[
             (1..=16).map(QuestId::new).collect::<Vec<_>>(),
-            vec![QuestId::new(63), QuestId::new(64), quests::THE_UNPAID_ALE],
+            vec![
+                QuestId::new(63),
+                QuestId::new(64),
+                quests::quest_named("The Unpaid Ale"),
+            ],
         ]
         .concat(),
         0,
     );
     assert_eq!(
-        refusal(&world.accept(1, MAUD, quest)),
+        refusal(&world.accept(1, maud_npc(), quest)),
         Some(ErrorCode::InvalidQuest)
     );
     // Both settled.
     let mut world = World::new(&[1], &before(&[67]), 0);
-    let events = world.accept(1, MAUD, quest);
+    let events = world.accept(1, maud_npc(), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
-    for npc in [quests::SHEPHERD_CORIN, quests::FARMER_TOBIN] {
+    for npc in [
+        quests::npc_named("Shepherd Corin"),
+        quests::npc_named("Farmer Tobin Hale"),
+    ] {
         world.beside(1, npc);
     }
     assert_eq!(world.progress(1, quest), [1, 1]);
     // Maud's word goes to Gwen, not back to Maud.
     assert_eq!(
-        refusal(&world.turn_in(1, MAUD, quest, 0)),
+        refusal(&world.turn_in(1, maud_npc(), quest, 0)),
         Some(ErrorCode::InvalidQuest)
     );
-    let events = world.turn_in(1, GWEN, quest, 0);
+    let events = world.turn_in(1, gwen_npc(), quest, 0);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(quest));
 }

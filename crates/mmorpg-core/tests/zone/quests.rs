@@ -749,7 +749,7 @@ fn the_hosted_chain_starts_at_the_marshal() {
     assert_eq!(
         sheet.markers,
         [marker(
-            greyhaven_vale::quests::MARSHAL,
+            greyhaven_vale::quests::npc_named("Marshal Elden Greywatch"),
             QuestMarker::Available
         )]
     );

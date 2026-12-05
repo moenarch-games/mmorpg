@@ -5,7 +5,7 @@ mod arena;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::quests::{MARSHAL, TANNER, THE_WOLFRUN_CART, WOLF_PELT};
+use mmorpg_core::greyhaven_vale::quests::{item_named, npc_named, quest_named};
 use mmorpg_core::{
     CreatureId, CreatureLife, EntityRef, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
 };
@@ -59,11 +59,11 @@ fn an_active_quest_and_its_pending_intents_continue_through_canonical_bytes() {
     let mut zone = teleported(&zone, [-1_800, 900]);
     for (sequence, command) in [
         ZoneCommand::AcceptQuest {
-            npc: MARSHAL,
-            quest: THE_WOLFRUN_CART.get(),
+            npc: npc_named("Marshal Elden Greywatch"),
+            quest: quest_named("The Wolfrun Cart").get(),
         },
         ZoneCommand::AcceptQuest {
-            npc: TANNER,
+            npc: npc_named("Tanner Hilda Brook"),
             quest: 2,
         },
     ]
@@ -90,7 +90,7 @@ fn an_active_quest_and_its_pending_intents_continue_through_canonical_bytes() {
         1,
         3,
         ZoneCommand::AcceptQuest {
-            npc: TANNER,
+            npc: npc_named("Tanner Hilda Brook"),
             quest: 2,
         },
     )
@@ -137,7 +137,7 @@ fn an_active_quest_and_its_pending_intents_continue_through_canonical_bytes() {
             let rewards = wolf.loot.unwrap();
             assert_eq!(
                 rewards.quest_item.map(|stack| stack.item()),
-                Some(WOLF_PELT)
+                Some(item_named("Wolf Pelt"))
             );
             let mut again = recovered(&zone);
             continue_equally(&mut zone, &mut again, 30);

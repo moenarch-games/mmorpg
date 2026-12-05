@@ -6,10 +6,7 @@
 //! Tanner Hilda Brook, then follows the Millbrook Road to Farmer Osric Mill for *The Missing
 //! Farmhand*. Every outcome comes from the real content, AI and zone RNG.
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::quests::{
-    FARMER, MARAUDERS_IN_THE_FIELDS, MARSHAL, PELTS_FOR_THE_TANNER, SUPPLY_SACK, TANNER,
-    THE_MISSING_FARMHAND, THE_WOLFRUN_CART, WOLF_PELT,
-};
+use mmorpg_core::greyhaven_vale::quests::{item_named, npc_named, quest_named};
 use mmorpg_core::greyhaven_vale::vale;
 use mmorpg_core::{
     EntityKind, NpcId, NpcMarker, QuestId, QuestMarker, QuestSheet, ZoneCommand, ZoneEvent, ZoneId,
@@ -393,7 +390,7 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
     assert_eq!(
         script.sheet.markers,
         [
-            marker(MARSHAL, QuestMarker::Available),
+            marker(npc_named("Marshal Elden Greywatch"), QuestMarker::Available),
             marker(
                 mmorpg_core::apprenticeship::YARD_MASTER,
                 QuestMarker::Available
@@ -406,49 +403,59 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
     // bait drew carry off three supply sacks, and the Tanner takes them back.
     script.walk_path(TO_MARSHAL);
     script.quest_command(ZoneCommand::AcceptQuest {
-        npc: MARSHAL,
-        quest: THE_WOLFRUN_CART.get(),
+        npc: npc_named("Marshal Elden Greywatch"),
+        quest: quest_named("The Wolfrun Cart").get(),
     });
-    assert_eq!(script.marker(MARSHAL), None);
-    assert_eq!(script.marker(TANNER), Some(QuestMarker::InProgress));
+    assert_eq!(script.marker(npc_named("Marshal Elden Greywatch")), None);
+    assert_eq!(
+        script.marker(npc_named("Tanner Hilda Brook")),
+        Some(QuestMarker::InProgress)
+    );
     script.walk_path(&[HUB]);
     script.walk_path(TO_WOODS);
     assert_eq!(
         script
-            .progress(THE_WOLFRUN_CART)
+            .progress(quest_named("The Wolfrun Cart"))
             .map(|progress| progress[0]),
         Some(1),
         "the trail past the cart explores the Wolfrun Woods"
     );
-    script.hunt(|script| script.progress(THE_WOLFRUN_CART) == Some([1, 3, 0]));
+    script.hunt(|script| script.progress(quest_named("The Wolfrun Cart")) == Some([1, 3, 0]));
     let bag = script.zone.snapshot().unwrap().players[0].inventory.clone();
-    assert_eq!(bag.count(SUPPLY_SACK), 3, "sacks drop only while needed");
     assert_eq!(
-        bag.count(WOLF_PELT),
+        bag.count(item_named("Supply Sack")),
+        3,
+        "sacks drop only while needed"
+    );
+    assert_eq!(
+        bag.count(item_named("Wolf Pelt")),
         0,
         "no pelts without the Tanner's quest"
     );
-    assert_eq!(script.marker(TANNER), Some(QuestMarker::Complete));
+    assert_eq!(
+        script.marker(npc_named("Tanner Hilda Brook")),
+        Some(QuestMarker::Complete)
+    );
     script.walk_path(FROM_WOODS);
     script.walk_path(TO_TANNER);
     let copper = script.view.viewer.copper;
     script.quest_command(ZoneCommand::CompleteQuest {
-        npc: TANNER,
-        quest: THE_WOLFRUN_CART.get(),
+        npc: npc_named("Tanner Hilda Brook"),
+        quest: quest_named("The Wolfrun Cart").get(),
         choice: 0,
     });
     assert!(script.events.contains(&ZoneEvent::QuestCompleted {
-        quest: THE_WOLFRUN_CART
+        quest: quest_named("The Wolfrun Cart")
     }));
     let opening = script.ticks;
     assert_eq!(script.view.viewer.copper, copper + 15);
     assert_eq!(
         script.sheet.completed,
-        std::collections::BTreeSet::from([THE_WOLFRUN_CART])
+        std::collections::BTreeSet::from([quest_named("The Wolfrun Cart")])
     );
     let player = script.zone.snapshot().unwrap().players.remove(0);
     assert_eq!(
-        player.inventory.count(SUPPLY_SACK),
+        player.inventory.count(item_named("Supply Sack")),
         0,
         "the turn-in takes them"
     );
@@ -458,46 +465,64 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
         "the Worn Boots were chosen"
     );
     // The Tanner gives the lead to Millbrook and, on the side, still wants pelts.
-    assert_eq!(script.marker(TANNER), Some(QuestMarker::Available));
+    assert_eq!(
+        script.marker(npc_named("Tanner Hilda Brook")),
+        Some(QuestMarker::Available)
+    );
     assert!(
         script
             .zone
             .content()
-            .quest(PELTS_FOR_THE_TANNER)
-            .is_some_and(|quest| quest.prerequisite == Some(THE_WOLFRUN_CART))
+            .quest(quest_named("Pelts for the Tanner"))
+            .is_some_and(|quest| quest.prerequisite == Some(quest_named("The Wolfrun Cart")))
     );
 
     // The Missing Farmhand: talk to Farmer Osric Mill at Millbrook.
     script.quest_command(ZoneCommand::AcceptQuest {
-        npc: TANNER,
-        quest: THE_MISSING_FARMHAND.get(),
+        npc: npc_named("Tanner Hilda Brook"),
+        quest: quest_named("The Missing Farmhand").get(),
     });
-    assert_eq!(script.marker(FARMER), Some(QuestMarker::InProgress));
+    assert_eq!(
+        script.marker(npc_named("Farmer Osric Mill")),
+        Some(QuestMarker::InProgress)
+    );
     script.walk_path(&[HUB]);
     script.walk_path(TO_FARMER);
     for _ in 0..10 {
         script.tick();
     }
-    assert_eq!(script.progress(THE_MISSING_FARMHAND), Some([1, 0, 0]));
-    assert_eq!(script.marker(FARMER), Some(QuestMarker::Complete));
+    assert_eq!(
+        script.progress(quest_named("The Missing Farmhand")),
+        Some([1, 0, 0])
+    );
+    assert_eq!(
+        script.marker(npc_named("Farmer Osric Mill")),
+        Some(QuestMarker::Complete)
+    );
     script.quest_command(ZoneCommand::CompleteQuest {
-        npc: FARMER,
-        quest: THE_MISSING_FARMHAND.get(),
+        npc: npc_named("Farmer Osric Mill"),
+        quest: quest_named("The Missing Farmhand").get(),
         choice: 0,
     });
     assert_eq!(
         script.sheet.completed,
-        std::collections::BTreeSet::from([THE_WOLFRUN_CART, THE_MISSING_FARMHAND])
+        std::collections::BTreeSet::from([
+            quest_named("The Wolfrun Cart"),
+            quest_named("The Missing Farmhand")
+        ])
     );
     assert!(script.sheet.entries.is_empty());
     // Osric now offers Marauders in the Fields.
-    assert_eq!(script.marker(FARMER), Some(QuestMarker::Available));
+    assert_eq!(
+        script.marker(npc_named("Farmer Osric Mill")),
+        Some(QuestMarker::Available)
+    );
     assert!(
         script
             .zone
             .content()
-            .quest(MARAUDERS_IN_THE_FIELDS)
-            .is_some_and(|quest| quest.giver == FARMER)
+            .quest(quest_named("Marauders in the Fields"))
+            .is_some_and(|quest| quest.giver == npc_named("Farmer Osric Mill"))
     );
     // Moderate pacing (#908): the first wolves level up within two minutes
     // and kills and quests keep levelling, but the opening chain does not
