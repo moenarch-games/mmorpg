@@ -52,7 +52,7 @@ t=522 alice buy_item -> applied seq=14 epoch=1 npc=6 offer=0 quantity=1
 t=523 expect alice event error:invalid_vendor ok events[error:invalid_vendor]
 t=523 alice p1 e1 ack14 (1915,90,-178) sees[] events[error:invalid_vendor]
 t=524 alice sell_item -> applied seq=15 epoch=1 npc=3 bag_slot=1 quantity=1
-t=525 expect alice copper ok copper=5
+t=525 expect alice copper ok copper=4
 t=525 alice p1 e1 ack15 (1915,90,-178) sees[]
 t=528 alice disconnect -> disconnected player=1
 t=529 alice p1 offline

@@ -221,7 +221,7 @@ event = "error:invalid_vendor"
 kind = "copper"
 bot = "alice"
 tick = 525
-copper = 5
+copper = 4
 
 [[expect]]
 kind = "identity"

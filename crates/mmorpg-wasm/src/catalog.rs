@@ -725,14 +725,14 @@ mod tests {
             vendors,
             json!([
                 {"npc": 3, "offers": [
-                    offer(2, 5), offer(9, 12), offer(8, 12), offer(7, 15),
+                    offer(2, 4), offer(9, 12), offer(8, 12), offer(7, 15),
                     offer(6, 15), offer(5, 20), offer(3, 25), offer(4, 25),
                     offer(23, 25),
                 ]},
-                // Trader Maren at Fenford (#826).
+                // Trader Maren at Fenford (#826), a quarter over value (#1558).
                 {"npc": 42, "offers": [
-                    offer(9, 12), offer(8, 12), offer(7, 15), offer(5, 20),
-                    offer(3, 25), offer(23, 25), offer(12, 45), offer(13, 45), offer(14, 45),
+                    offer(9, 15), offer(8, 15), offer(7, 19), offer(5, 25),
+                    offer(3, 32), offer(23, 32), offer(12, 45), offer(13, 45), offer(14, 45),
                 ]},
                 // The Outpost smith's boar-spear recipe (#917) and great weapons (#1073).
                 {"npc": 43, "offers": [
