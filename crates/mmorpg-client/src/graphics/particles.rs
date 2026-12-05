@@ -383,6 +383,9 @@ const fn gcd(a: u32, b: u32) -> u32 {
 fn impact(sheet: &Sheet, texture: Option<TextureId>, spray: bool) -> Emitter {
     let size = if spray { sheet.size * 0.45 } else { sheet.size };
     Emitter {
+        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
+        // budget; adopting that budget is its own change.
+        cosmetic: false,
         capacity: if spray {
             IMPACT_CAPACITY * SPRAY_COUNT
         } else {
@@ -446,6 +449,9 @@ fn soft(puff: Option<TextureId>) -> Option<ParticleTexture> {
 /// and smaller: these are small campfires whose flame mesh already glows).
 fn flames(puff: Option<TextureId>, seed: u32) -> Emitter {
     Emitter {
+        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
+        // budget; adopting that budget is its own change.
+        cosmetic: false,
         capacity: 48,
         spawner: Spawner::rate(45.0),
         seed,
@@ -488,6 +494,9 @@ fn flames(puff: Option<TextureId>, seed: u32) -> Emitter {
 /// Sparks streaking up and falling (the showcase's `embers`, sparser).
 fn sparks(seed: u32) -> Emitter {
     Emitter {
+        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
+        // budget; adopting that budget is its own change.
+        cosmetic: false,
         capacity: 48,
         spawner: Spawner::rate(14.0),
         seed,
@@ -531,6 +540,9 @@ fn sparks(seed: u32) -> Emitter {
 /// Lighter, sparser than the showcase's large smoke column: these are small campfires.
 fn smoke(puff: Option<TextureId>, seed: u32) -> Emitter {
     Emitter {
+        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
+        // budget; adopting that budget is its own change.
+        cosmetic: false,
         capacity: 128,
         spawner: Spawner::rate(16.0),
         seed,
@@ -580,6 +592,9 @@ fn mist(puff: Option<TextureId>, patch: &MistPatch, seed: u32) -> Emitter {
     let size = (hx.min(hz) * 0.8).clamp(1.5, 5.0);
     let color = Vec4::new(0.82, 0.85, 0.88, 0.16);
     Emitter {
+        // Spawns in full under every quality profile, as before render-engine#204's cosmetic
+        // budget; adopting that budget is its own change.
+        cosmetic: false,
         capacity: count,
         spawner: Spawner::rate(count as f32 / lifetime),
         seed,
