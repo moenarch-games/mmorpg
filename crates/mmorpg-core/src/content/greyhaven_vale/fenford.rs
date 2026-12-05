@@ -25,7 +25,7 @@
 //!
 //! Osk's rope block on the ford's bed, the ford's three stakes, the shipment's hiding place, the
 //! casting stakes, the alder spring Hob Ferris sends players to and the lane's hurdles are
-//! evidence spots and load sources in `content/greyhaven/quests.json`.
+//! evidence spots and load sources in `content/greyhaven/quests/`.
 
 use crate::{
     ConstructionSite, CreatureId, CreatureSpawn, CrossingRaider, LoadSpotId, Lure, Npc, NpcId,
@@ -38,7 +38,7 @@ use super::units::templates::{REDBRAND_BANDIT, RIVER_CRAYFISH};
 /// The mill's structure site and its brake wheel.
 pub const MILL_SITE: u32 = 6;
 pub const BRAKE_WHEEL: PieceId = PieceId::new(10);
-/// The crated wheel on the village cart: a load source in `content/greyhaven/quests.json`.
+/// The crated wheel on the village cart: a load source in `content/greyhaven/quests/fenford.json`.
 pub const CRATED_WHEEL: LoadSpotId = LoadSpotId::new(6);
 /// The jug filled at the alder spring, upstream in the Fenwater Alders.
 pub const SPRING_JUG: LoadSpotId = LoadSpotId::new(7);

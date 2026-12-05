@@ -54,7 +54,7 @@
     {"path": "content/greyhaven/terrain.json", "role": "geography"},
     {"path": "content/greyhaven/landscape.json", "role": "geography"},
     {"path": "content/greyhaven/areas.json", "role": "geography"},
-    {"path": "content/greyhaven/quests.json", "role": "gameplay"},
+    {"path": "content/greyhaven/quests/*", "role": "gameplay"},
     {"path": "content/greyhaven/chores.json", "role": "gameplay"},
     {"path": "content/world/atlas.json", "role": "geography"},
     {"path": "content/world/anchors.json", "role": "geography"},

@@ -201,7 +201,7 @@ pub enum AidChore {
 }
 
 impl AidChore {
-    /// Content name, as `content/greyhaven/quests.json` spells it.
+    /// Content name, as the quest files (`content/greyhaven/quests/`) spell it.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {

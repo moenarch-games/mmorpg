@@ -22,7 +22,7 @@ the path starts at `content/`:
 | `waystones.json` | `waystones` | `greyhaven_vale/waystones.rs` |
 | `items/finds.json` | `item-finds` | `greyhaven_vale/finds.rs` |
 | `region.json` | `region` | `greyhaven_vale/region.rs` |
-| `quests.json` | `quests` | `greyhaven_vale/quests.rs` |
+| `quests/<chain>.json` | `quests` | `greyhaven_vale/quests.rs` |
 | `content/abilities/<class>.json`, `abilities/creatures.json` | `abilities` | `ability/catalog.rs` |
 
 Geometry, layout and art files (`design.json`, `terrain.json`, `areas.json`, `landscape.json`, `dressing/`,

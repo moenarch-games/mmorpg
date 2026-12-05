@@ -96,7 +96,7 @@ impl LoadKind {
         }
     }
 
-    /// The content name, as `content/greyhaven/quests.json` spells it.
+    /// The content name, as the quest files (`content/greyhaven/quests/`) spell it.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {

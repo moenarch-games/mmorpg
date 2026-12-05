@@ -92,7 +92,7 @@ const AFTER_NATURE: [&str; 13] = [
         "/../../content/greyhaven/dressing/wolfrun-cart.json"
     )),
     // Quest evidence off the Wolfrun cart's trail, at the Tanner's and at Millbrook (#1019), at
-    // the spots `content/greyhaven/quests.json` names.
+    // the spots the quest files (`content/greyhaven/quests/`) name.
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/evidence.json"

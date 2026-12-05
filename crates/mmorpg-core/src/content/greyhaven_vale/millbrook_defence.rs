@@ -18,7 +18,7 @@ pub const SITE: u32 = 2;
 pub const NORTH_BARRICADE: PieceId = PieceId::new(4);
 pub const EAST_BARRICADE: PieceId = PieceId::new(5);
 /// Millbrook's timber pile, between the farmhouse and the barn: a load source in
-/// `content/greyhaven/quests.json`.
+/// `content/greyhaven/quests/`.
 pub const TIMBER_PILE: LoadSpotId = LoadSpotId::new(2);
 /// Timber loads one barricade takes.
 pub const TIMBER_PER_BARRICADE: u8 = 2;
