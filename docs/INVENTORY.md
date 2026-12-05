@@ -148,7 +148,8 @@ economy is data, compiled into every build (no file I/O at run time):
 
 A vendor pays `floor(value × rate / 100)` per unit, at least 1 copper where it buys the
 category; a category at rate 0 or absent (with no `default`) is refused with `NotSellable`, as
-are quest items at every vendor. Stock is unlimited. `greyhaven_vale::economy` resolves the
+are quest items at every vendor. Most offers are unlimited; a few are limited (below).
+`greyhaven_vale::economy` resolves the
 names and checks what spans files: each vendor NPC named
 exactly once, Bram, Maren and the smith bound, and no vendor buying an item back for as much
 as any vendor sells it. `VendorStock::new` and `BuyRates::new` (`vendor.rs`) validate each
@@ -225,6 +226,42 @@ sequenced intents resolved in tick step 1 like `MoveItem`:
 
 Pending trades are canonical intents and continue exactly after recovery; the
 `vendor-resume` scenario covers reach, copper, refusals and a connection resume.
+
+### Stock limits (#1589)
+
+An offer is unlimited unless its vendor file gives it a `limit` (owner decision Atlas
+5.3.i1589): `{"per_player": N, "refill_minutes": M}` lets each character buy N per period,
+`{"global": N, "refill_minutes": M}` holds N for everyone in the zone. The loader allows one
+scope, 1–999 units and a period of 1 minute to a week (`VendorStock::new` refuses the rest
+with `InvalidLimit`), at most 32 limited offers per zone, and the limit enters the content
+revision.
+
+| Vendor | Offers | Limit |
+| --- | --- | --- |
+| Trader Maren | Brute-Breaker Mace, Greyfang Scout Jerkin, Hollow-Delver's Cowl | 1 per character per hour |
+| Smith Wulfric Hale | the four great weapons | 2 each per half hour, for everyone |
+
+Periods are fixed windows of the zone clock (`tick / refill_ticks`): every limited offer
+refills at the same boundaries for everyone, and refill is computed when a count is read, so
+there is no per-tick work. The zone remembers, as canonical state, how many units of each
+limited offer were sold this period (globally, or per buyer: the durable character, or the
+session of a player without one). A purchase checks the count before settling and counts the
+units in the same step that commits bag and copper; a buy beyond what is left is refused whole
+with `SoldOut` (global) or `PurchaseLimit` (per player), leaving bag, copper and the count
+unchanged. Counting a sale drops every count an earlier period left.
+
+A character's count survives logout and reconnect within the period in that zone. It is zone
+state, not part of the character record (ADR 0023: hot state stays in memory): a crash rolls
+the counts back to the last snapshot, so at worst one more unit sells, a world upgrade onto
+changed content starts every offer full, and a count does not follow the character to another
+zone. Each viewer's records sheet (the waystone sheet, [PROTOCOL.md](PROTOCOL.md)) carries the
+limited offers it or everyone bought from this period, with the tick they refill; it is
+rebuilt only when a limited sale changes the counts.
+
+Both clients show a line under each limited offer from `items::offer_limit_text` (`Limit 1 per
+hour`, `Limit reached · more in 42 min`, `1 of 2 in stock · restocks in 12 min`, `Sold out ·
+restocks in 12 min`) and disable **Buy** while it is spent; the browser reads the lines through
+`vendorOfferLimits(npc, tick, views)` when the vendor, its views or the minute change.
 
 ### Browser vendor window
 
