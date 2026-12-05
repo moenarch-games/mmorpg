@@ -3,6 +3,11 @@
 # The test phase's critical path is its longest single tests. They start first, so they run
 # beside the many short tests instead of after them. Higher priority starts earlier (default 0).
 
+[profile.default]
+# Run every test even after one fails, so a CI run reports all failures at once instead of
+# cancelling the rest of its partition (PR #1579 needed two rounds and left 280 tests unrun).
+fail-fast = false
+
 [[profile.default.overrides]]
 # The longest single tests of a CI run (#1417, 1.5-5 minutes each on a hosted runner): the native
 # world parity and reference checks (they build the release WASM module for the Pages exporter),
