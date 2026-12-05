@@ -15,6 +15,14 @@
 //!   both clients bend the drawn swing the same way toward the unit they show it striking.
 //! - **The test.** [`trace_covers`]: a segment, pitched by the aim, turned to the facing and
 //!   stretched by an item trait's reach and arc, passes within the thickness of the body's box.
+//! - **The timing (#1603).** Frame `i` of a slash is the blade `i - CONTACT_FRAME` 120ths of a
+//!   second from its contact: [`CONTACT_FRAME`] frames of the blade coming in (the last four
+//!   ticks), the contact frame, then [`FOLLOW_THROUGH_FRAMES`] of its follow-through (the next two
+//!   ticks). A game resolves the strike once, on its authoritative contact tick, against every
+//!   frame, so the blow lands where the whole cut passes within a blade's breadth of 33 ms; the
+//!   clients fit the clip's contact frame to that tick, so the drawn blade is on the contact
+//!   frame when it lands. [`swept_frames`] says how many frames the blade has passed a number of
+//!   ticks before its contact, for a view that follows the cut tick by tick.
 //!
 //! Pure integer geometry; target filtering and line of sight stay with each game.
 
@@ -55,6 +63,27 @@ impl StrikeTrace {
             segments,
         }
     }
+}
+
+/// Frames of a slash per second: one every 1/120 s, two a 60 Hz tick.
+pub const FRAMES_PER_SECOND: u16 = 120;
+/// Frames of a slash per zone tick.
+pub const FRAMES_PER_TICK: u16 = FRAMES_PER_SECOND / 60;
+/// The index of a slash's contact frame: the blade where the clip's contact frame puts it, after
+/// this many frames of its approach (#1603).
+pub const CONTACT_FRAME: usize = 8;
+/// A slash's frames after its contact frame: the follow-through its contact also counts.
+pub const FOLLOW_THROUGH_FRAMES: usize = 4;
+/// Every slash's frames: the approach, the contact frame and the follow-through.
+pub const SLASH_FRAMES: usize = CONTACT_FRAME + 1 + FOLLOW_THROUGH_FRAMES;
+
+/// How many of a slash's frames, from its first, the blade has passed `ticks_to_contact` ticks
+/// before its contact (#1603): none before its approach begins, then two a tick, up to and
+/// including the contact frame at the contact. The contact itself tests all [`SLASH_FRAMES`].
+#[must_use]
+pub const fn swept_frames(ticks_to_contact: u16) -> usize {
+    let ahead = ticks_to_contact as usize * FRAMES_PER_TICK as usize;
+    (CONTACT_FRAME + 1).saturating_sub(ahead)
 }
 
 /// The furthest a strike aims down: 75°, a stoop, so even a jab reaches a critter at the feet.
@@ -268,6 +297,69 @@ mod tests {
             "turned a quarter, ahead is +X"
         );
         assert!(!covers(16_384, 0, [0, 120, 140], HALF));
+    }
+
+    #[test]
+    fn the_blade_sweeps_two_frames_a_tick_up_to_its_contact_frame() {
+        assert_eq!(SLASH_FRAMES, 13);
+        assert_eq!(swept_frames(9), 0, "before its approach");
+        assert_eq!(swept_frames(5), 0);
+        assert_eq!(swept_frames(4), 1, "the approach's first frame");
+        assert_eq!(swept_frames(1), 7);
+        assert_eq!(
+            swept_frames(0),
+            CONTACT_FRAME + 1,
+            "through the contact frame"
+        );
+    }
+
+    /// Every family's slash (#1603) is its weapon's path around the contact frame: thirteen
+    /// frames, the tip at the contact frame its focus, and every frame inside the blade sweep
+    /// its strike's reach, half width and height are placed by (#1249), so the reach, arc and
+    /// band a strike is aimed and broad-phased with cover the cut it lands.
+    #[test]
+    fn every_family_slash_lies_inside_its_reach_band_and_arc() {
+        use crate::melee::{
+            FamilyMelee, StrikeVariant, TARGET_RADIUS_UNITS, WeaponFamily, blade_sweep,
+        };
+        for family in WeaponFamily::ALL {
+            for variant in StrikeVariant::ALL {
+                let trace = strike_trace(family, variant);
+                let sweep = blade_sweep(family, variant);
+                let label = format!("{family:?} {variant:?}");
+                assert_eq!(trace.segments.len(), SLASH_FRAMES, "{label}");
+                let contact = trace.segments[CONTACT_FRAME];
+                assert_eq!(trace.focus, [contact[4], contact[5]], "{label}");
+                let reach = FamilyMelee::of(family).strike(variant).reach_units;
+                for (frame, segment) in trace.segments.iter().enumerate() {
+                    let [x, y, z] = [segment[3], segment[4], segment[5]].map(f64::from);
+                    let out = x.hypot(z);
+                    // Each table rounds its own metres to whole units.
+                    assert!(
+                        out <= f64::from(sweep.tip_units) + 2.,
+                        "{label} {frame}: {out}"
+                    );
+                    assert!(
+                        out + f64::from(TARGET_RADIUS_UNITS) <= f64::from(reach) + 2.,
+                        "{label} {frame}"
+                    );
+                    assert!(
+                        (f64::from(sweep.low_units) - 2.0..=f64::from(sweep.high_units) + 2.)
+                            .contains(&y),
+                        "{label} {frame}: {y} outside {}..{}",
+                        sweep.low_units,
+                        sweep.high_units
+                    );
+                    if z > 0. && out >= f64::from(sweep.tip_units) / 2. {
+                        let degrees = x.atan2(z).to_degrees().abs();
+                        assert!(
+                            degrees <= f64::from(sweep.half_arc_degrees) + 2.,
+                            "{label} {frame}: {degrees}°"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

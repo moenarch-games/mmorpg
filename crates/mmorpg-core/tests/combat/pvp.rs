@@ -854,6 +854,13 @@ fn the_hitbox_debug_view_draws_the_winding_strike_the_hit_test_resolves() {
         (strike.player, strike.facing, strike.contact),
         (1, 16_384, 1)
     );
+    // A tick before its contact the blade has swept its approach up to two frames short of the
+    // contact frame (#1603); the contact tests the whole slash.
+    assert_eq!(
+        strike.slash.segments.len(),
+        mmorpg_core::trace::SLASH_FRAMES
+    );
+    assert_eq!(strike.swept, mmorpg_core::trace::CONTACT_FRAME - 1);
     assert_eq!(
         strike.band,
         mmorpg_core::FamilyMelee::of(strike.family).band
