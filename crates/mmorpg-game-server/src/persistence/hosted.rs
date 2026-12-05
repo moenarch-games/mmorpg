@@ -839,6 +839,9 @@ struct State {
     /// Sessions recovery ends without a write (ADR 0023), by character, until a batch
     /// no longer holds them: their records and grants are not this zone's to store.
     leaving: BTreeMap<CharacterId, game_server::PlayerId>,
+    /// Freezes the last batch's journal applied to players its snapshot still had live:
+    /// they count with the next batch ([`transit::carry`], #1546).
+    carried_freezes: BTreeMap<game_server::PlayerId, TransferId>,
     /// Handed to the host once, at startup.
     recovered: Recovered,
     bindings: BTreeMap<CharacterId, Binding>,
@@ -1386,10 +1389,21 @@ impl State {
             .collect();
         // Transfer steps that commit with this batch (#1139): take-backs first, then the
         // begun handoffs of the characters an earlier batch froze. Bookkeeping work per
-        // batch: one look per journal record, one step per binding (`zone-transit-tick` in
+        // batch: one look per journal record, one step per binding, and one look per live
+        // player when the batch froze someone (`zone-transit-tick` in
         // .performance/contract.json).
         let mut work = TransitWork::default();
-        let frozen = transit::freezes(batch.journal.records(), &mut work);
+        let journal_frozen = transit::freezes(batch.journal.records(), &mut work);
+        let mut frozen = std::mem::take(&mut self.carried_freezes);
+        frozen.extend(&journal_frozen);
+        self.carried_freezes = transit::carry(
+            journal_frozen,
+            records
+                .values()
+                .filter(|stored| !stored.parked)
+                .map(|stored| stored.player),
+            &mut work,
+        );
         let mut transfers = TickTransfers::default();
         let mut cancel_replies = Vec::new();
         let mut begin_requests = Vec::new();
@@ -1683,7 +1697,9 @@ impl State {
             };
             characters.insert(id.as_str().to_owned(), revision);
         }
+        let started = std::time::Instant::now();
         let published = self.publish_snapshot(characters);
+        let uploaded = started.elapsed();
         let verified = match published {
             Ok(verified) => Some(verified),
             Err(CheckpointFailure::Unavailable(cause)) => {
@@ -1714,6 +1730,7 @@ impl State {
             && let Some(ops) = &self.ops
         {
             ops.checkpointed(self.snapshot_tick, self.journal.retained());
+            ops.snapshot_took(uploaded, started.elapsed().saturating_sub(uploaded));
         }
         self.ensure_authority().map_err(CheckpointFailure::Fatal)?;
         Ok(cancelled)
@@ -2420,6 +2437,7 @@ fn initialize(
         crash_loss: config.crash_loss,
         wal: None,
         leaving: BTreeMap::new(),
+        carried_freezes: BTreeMap::new(),
         recovered: Recovered::default(),
         bindings: BTreeMap::new(),
         arrivals: BTreeMap::new(),

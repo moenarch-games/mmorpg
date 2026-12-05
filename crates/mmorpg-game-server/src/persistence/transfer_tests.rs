@@ -272,6 +272,24 @@ impl Zone {
         self.service.commit(&batch).await.unwrap();
     }
 
+    /// One tick whose batch is captured after `late` ran, as game-server starts the batch
+    /// of a commit that landed between ticks (`start_pending`): the journal carries what
+    /// `late` applied, the snapshot is still the tick's.
+    fn tick_with_late(&self, late: impl FnOnce()) {
+        let snapshot = self.runtime.lock().unwrap().advance_tick().unwrap();
+        late();
+        let batch = {
+            let mut runtime = self.runtime.lock().unwrap();
+            SnapshotCommitBatch {
+                match_id: self.match_id.clone(),
+                snapshot,
+                journal: runtime.replay_log().unwrap().clone(),
+                checkpoint: runtime.checkpoint_replay().unwrap(),
+            }
+        };
+        self.handle.block_on(self.service.commit(&batch)).unwrap();
+    }
+
     fn ticks(&self, count: usize) {
         for _ in 0..count {
             self.handle.block_on(self.tick());
@@ -776,6 +794,54 @@ fn a_source_crash_after_the_freeze_tick_keeps_the_character_at_the_source() {
     let acquired = world.west.claim(&walker.character, player).unwrap();
     assert_eq!(acquired.lease.holder, world.west.holder());
     assert_eq!(acquired.record, Some(before));
+}
+
+/// #1546: the freeze lands in a batch whose snapshot is the tick before it, so the
+/// player is still live there and only the next batch has the player gone, with no
+/// freeze in its journal. The worker holds the frozen binding through that batch (it
+/// took the absence for a lost session and released the character, and the zone
+/// fenced itself once the refused handoff put the player back live), and the handoff
+/// begins.
+#[test]
+fn a_freeze_after_its_batch_snapshot_still_holds_the_character() {
+    let Some(world) = World::new() else {
+        return;
+    };
+    let walker = world.traveller("late-freeze-walker");
+    let mut frozen = None;
+    world.west.tick_with_late(|| {
+        frozen = Some(
+            world
+                .west
+                .live(Some(walker.player))
+                .freeze(
+                    walker.player,
+                    walker.character.clone(),
+                    transfer_id(),
+                    walker.arrival,
+                )
+                .unwrap(),
+        );
+    });
+    world.west.ticks(2);
+    assert_eq!(
+        world.leased_by(&walker.character),
+        Some(world.west.holder()),
+        "the frozen character is held, not released"
+    );
+    assert!(!world.west.holds_none());
+    let transfer = frozen.unwrap();
+    world
+        .west
+        .ticking()
+        .begin_handoff(&walker.lease, &transfer, world.east.holder())
+        .unwrap();
+    assert_eq!(
+        world
+            .pending(&walker.character)
+            .map(|pending| pending.transfer),
+        Some(transfer)
+    );
 }
 
 /// Source crashes after the store recorded the handoff with its tick, before

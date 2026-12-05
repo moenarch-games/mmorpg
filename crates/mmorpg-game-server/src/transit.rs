@@ -20,11 +20,12 @@
 //!   write commits after the cancellation.
 //!
 //! [`step`] is that rule for one binding; [`freezes`] reads the freezes a
-//! tick's journal applied. Both are pure: the worker commits what they
+//! batch's journal applied, and [`carry`] keeps those its snapshot does not show yet for
+//! the next batch. All are pure: the worker commits what they
 //! decide in the tick's own fenced transaction. Work per tick is one step
 //! per binding and one look per journal record ([`TransitWork`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use game_server::ReplayRecord;
@@ -95,6 +96,8 @@ pub struct TransitWork {
     pub bindings_visited: u64,
     /// Journal records looked at for freezes.
     pub replay_records_scanned: u64,
+    /// Live players read to carry a batch's freezes ([`carry`]): none unless it froze one.
+    pub live_players_indexed: u64,
 }
 
 /// One binding's next transit state and what the tick commits for it.
@@ -146,6 +149,37 @@ pub fn freezes(journal: &[ReplayRecord], work: &mut TransitWork) -> BTreeMap<Pla
     frozen
 }
 
+/// The freezes of a batch's journal ([`freezes`]) whose players its snapshot still holds
+/// live: they count with the next batch too.
+///
+/// A freeze is a host input applied between ticks. A batch captured as a commit lands
+/// carries the journal up to that moment but the snapshot of the tick before (game-server's
+/// pipelined commits, #1546), so its journal can freeze a player its snapshot still has
+/// live; only the next batch's snapshot has the player gone. Without the freeze then, the
+/// worker took the absence for a lost session and released the character. One batch is
+/// enough: the next snapshot is taken after the freeze, so a player it still has live
+/// was put back (the transfer was taken back).
+///
+/// `live_players` are the players the batch's snapshot holds live. They are read only when
+/// the journal froze someone, once each ([`TransitWork::live_players_indexed`]).
+pub fn carry(
+    journal_freezes: BTreeMap<PlayerId, TransferId>,
+    live_players: impl IntoIterator<Item = PlayerId>,
+    work: &mut TransitWork,
+) -> BTreeMap<PlayerId, TransferId> {
+    if journal_freezes.is_empty() {
+        return journal_freezes;
+    }
+    let live: BTreeSet<PlayerId> = live_players
+        .into_iter()
+        .inspect(|_| work.live_players_indexed += 1)
+        .collect();
+    journal_freezes
+        .into_iter()
+        .filter(|(player, _)| live.contains(player))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +227,59 @@ mod tests {
         assert_eq!(
             step(Transit::Returning(t), true, Presence::Absent, None),
             Ok((Transit::Returning(t), Action::Hold))
+        );
+    }
+
+    /// #1546: a batch captured as a commit lands ends with the freeze while its snapshot
+    /// still has the player live. The next batch's snapshot has the player gone; without
+    /// the carried freeze its binding was released as a lost session, and the zone fenced
+    /// itself when the refused handoff put the player back live.
+    #[test]
+    fn a_freeze_its_snapshot_does_not_show_yet_counts_with_the_next_batch() {
+        let t = transfer();
+        let freeze = ReplayRecord::HostInputApplied {
+            tick: 10,
+            player_id: 3,
+            payload: crate::freeze_input(t),
+        };
+        let mut work = TransitWork::default();
+        let first = freezes(&[freeze], &mut work);
+        assert_eq!(
+            step(
+                Transit::Resident,
+                true,
+                Presence::Live,
+                first.get(&3).copied()
+            ),
+            Ok((Transit::Resident, Action::Store))
+        );
+        let carried = carry(first, [3, 4], &mut work);
+        assert_eq!(carried.get(&3), Some(&t));
+        // The next batch's journal has no freeze; the carried one holds the binding.
+        let mut second = carried;
+        second.extend(freezes(&[], &mut work));
+        assert_eq!(
+            step(
+                Transit::Resident,
+                true,
+                Presence::Absent,
+                second.get(&3).copied()
+            ),
+            Ok((Transit::Frozen(t), Action::Hold))
+        );
+        // Without it, the same batch released the character (the defect).
+        assert_eq!(
+            step(Transit::Resident, true, Presence::Absent, None),
+            Ok((Transit::Resident, Action::Release))
+        );
+        // A freeze whose snapshot already shows the player gone is not carried, and a
+        // carried freeze of a player put back live is dropped by the next carry.
+        assert!(carry(second, [4], &mut work).is_empty());
+        assert_eq!(work.live_players_indexed, 3);
+        assert!(carry(BTreeMap::new(), [3, 4], &mut work).is_empty());
+        assert_eq!(
+            work.live_players_indexed, 3,
+            "a batch without freezes reads no player"
         );
     }
 

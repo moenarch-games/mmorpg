@@ -1045,6 +1045,16 @@
             { "dimension": "bindings", "bound": "linear" },
             { "dimension": "frozen", "bound": "constant" }
           ]
+        },
+        {
+          "name": "live_players_indexed",
+          "unit": "players",
+          "signal": "operation-count",
+          "notes": "Live players transit::carry reads to keep the freezes a batch's snapshot does not show yet (#1546): once each, and none when the batch froze no one. The sample's snapshot still holds every frozen player live (the worst case).",
+          "growth": [
+            { "dimension": "bindings", "bound": "linear" },
+            { "dimension": "frozen", "bound": "constant" }
+          ]
         }
       ]
     },

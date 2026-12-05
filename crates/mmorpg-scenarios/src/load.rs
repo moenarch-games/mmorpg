@@ -397,6 +397,11 @@ struct BotStats {
     logged_out: bool,
     final_zone: u32,
     final_progress: Option<(u8, u32, u32)>,
+    /// What a crash-and-recover run took back from this bot (#1548): zone ticks its
+    /// projections went backwards in one zone, and progression it was shown and then lost
+    /// (levels, experience within a level, copper).
+    rolled_back_ticks: u64,
+    lost_progress: [u64; 3],
     /// Where the bot spawned and ended, and the closest it came to a living creature (cm).
     home: Option<[i32; 2]>,
     final_feet: [i32; 2],
@@ -443,6 +448,8 @@ struct Bot {
     /// The next leg of the crowd walk (`WOLFRUN_ROUTE`).
     route_step: usize,
     progress: Option<(u8, u32, u32)>,
+    /// The highest tick a projection showed in the current zone, across resumes.
+    highest_tick: Option<(ZoneId, u64)>,
     rng: Rng,
     stats: BotStats,
 }
@@ -713,11 +720,29 @@ impl Bot {
             let best = self.stats.closest_creature.get_or_insert(closest);
             *best = (*best).min(closest);
         }
-        self.progress = Some((
+        // A recovered zone resumes at an earlier tick and an earlier copy of the character
+        // (ADR 0023's crash-loss policies): count what went backwards.
+        match self.highest_tick {
+            Some((zone, highest)) if zone == snapshot.zone_id && snapshot.tick <= highest => {
+                let back = highest - snapshot.tick;
+                self.stats.rolled_back_ticks = self.stats.rolled_back_ticks.max(back);
+            }
+            _ => self.highest_tick = Some((snapshot.zone_id, snapshot.tick)),
+        }
+        let shown = (
             snapshot.viewer.level,
             snapshot.viewer.experience,
             snapshot.viewer.copper,
-        ));
+        );
+        if let Some((level, experience, copper)) = self.progress {
+            let lost = &mut self.stats.lost_progress;
+            lost[0] += u64::from(level.saturating_sub(shown.0));
+            if shown.0 == level {
+                lost[1] += u64::from(experience.saturating_sub(shown.1));
+            }
+            lost[2] += u64::from(copper.saturating_sub(shown.2));
+        }
+        self.progress = Some(shown);
     }
 
     fn pick_waypoint(&mut self, mix: Mix, sites: usize) -> Option<[i32; 2]> {
@@ -1027,6 +1052,7 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
         waypoint_best: i64::MAX,
         route_step: 0,
         progress: None,
+        highest_tick: None,
         rng: Rng(config.seed ^ (index as u64).wrapping_mul(0x9E37_79B9)),
         stats: BotStats::default(),
     };
@@ -1472,6 +1498,14 @@ fn summarize(
             "redirects": sum(|bot| bot.redirects),
             "arrivals": sum(|bot| bot.arrivals),
             "handoffMs": distribution(&mut handoffs),
+        },
+        "rollback": {
+            "bots": bots.iter().filter(|bot| bot.rolled_back_ticks > 0).count(),
+            "ticksMax": bots.iter().map(|bot| bot.rolled_back_ticks).max().unwrap_or(0),
+            "botsLosingProgress": bots.iter().filter(|bot| bot.lost_progress.iter().any(|&lost| lost > 0)).count(),
+            "levelsLost": sum(|bot| bot.lost_progress[0]),
+            "experienceLost": sum(|bot| bot.lost_progress[1]),
+            "copperLost": sum(|bot| bot.lost_progress[2]),
         },
         "errors": errors,
         "timeline": shared.timeline.report(),

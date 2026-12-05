@@ -110,7 +110,7 @@ The host answers its operator over loopback (#1358, [ADR 0016](adr/0016-operator
 | `zones[].epoch`, `permit` | the zone's grant epoch, whether this host's permit is current and how long until it needs its next renewal |
 | `zones[].players` | active players, occupied sessions (including parked ones) and capacity |
 | `storage.journal` | the last tick its storage worker took and the snapshot position, `lagTicks` (simulated but not yet handed to the worker), last and highest time the worker took for a batch (its cold writes, never a tick's wait), retained legacy journal batches/bytes (none once a world written before ADR 0023 took its first snapshot), `headroomPercent` |
-| `storage.checkpoint` | last snapshot tick and age (a crash rolls back to it), published count, failures and the current failure streak |
+| `storage.checkpoint` | last snapshot tick and age (a crash rolls back to it), published count, failures and the current failure streak; the last and slowest snapshot upload (`uploadMs`) and fenced transaction (`transactionMs`) |
 | `storage.recoveredTick`, `startup`, `phase` | where startup recovered the zone, `bootstrap`/`recover`/`resume`, `starting`/`serving`/`draining` |
 | `transfers` | departure attempts and failures, arrivals and refused arrivals, accepted transfers awaiting retirement, arrivals awaiting their claim, the last failure (naming the zones) |
 
