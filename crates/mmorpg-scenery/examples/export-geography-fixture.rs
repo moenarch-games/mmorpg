@@ -237,6 +237,31 @@ struct Hydrology {
     lakes: Vec<Lake>,
     fords: Vec<Ford>,
     bridges: Vec<Bridge>,
+    /// Every water volume of the zone in reach, as the rules swim, float and drift in it: the
+    /// lakes and pools, the brook and the designed rivers' reaches (#1598).
+    waters: Vec<Water>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Water {
+    name: String,
+    surface: i32,
+    /// The ellipse of a lake or pool; a channel's footprint is its centre line and half width.
+    centre: [i32; 2],
+    radii: [i32; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channel: Option<Channel>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Channel {
+    /// The centre line, downstream.
+    points: Vec<[i32; 2]>,
+    half_width: i32,
+    /// Units per second along the centre line.
+    current: i32,
 }
 
 #[derive(Serialize)]
@@ -291,6 +316,10 @@ struct Site {
     /// The XZ box it stands on, for structures and collision geometry.
     #[serde(skip_serializing_if = "Option::is_none")]
     footprint: Option<[[i32; 2]; 2]>,
+    /// The lowest and highest point of a structure or collision geometry (units): how far the
+    /// ground under it may fall before it floats (#1598).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    heights: Option<[i32; 2]>,
     /// The quests that send players here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     quests: Vec<u32>,
@@ -511,7 +540,7 @@ fn export(name: &str, margin: i32, unrefined: bool) -> Result<Fixture, String> {
             rules,
         },
         edges,
-        hydrology: hydrology(design, &ground, &in_reach),
+        hydrology: hydrology(design, &ground, &in_reach, content.waters()),
         roads: design
             .roads
             .iter()
@@ -595,6 +624,16 @@ fn mesh_bounds(mesh: &StaticMesh) -> [[i32; 2]; 2] {
         }
     }
     bounds
+}
+
+/// The lowest and highest vertex of a mesh, placed.
+fn mesh_heights(mesh: &StaticMesh) -> [i32; 2] {
+    mesh.vertices
+        .iter()
+        .fold([i32::MAX, i32::MIN], |[low, high], vertex| {
+            let y = vertex[1] + mesh.position[1];
+            [low.min(y), high.max(y)]
+        })
 }
 
 fn within(bounds: &[[i32; 2]; 2], x: i32, z: i32, margin: i32) -> bool {
@@ -771,6 +810,7 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
         name,
         at: [at[0], at[1], ground.height_at(at[0], at[1])],
         footprint: None,
+        heights: None,
         quests,
     };
     let mut sites = Vec::new();
@@ -842,14 +882,15 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
         if !paint::locks_ground(collider) || design::region_body(collider).is_some() {
             continue;
         }
-        let [x, _, z] = collider.position;
-        let [hx, _, hz] = collider.half_extents;
+        let [x, y, z] = collider.position;
+        let [hx, hy, hz] = collider.half_extents;
         sites.push(Site {
             kind: "structure",
             id: collider.id.to_string(),
             name: String::new(),
             at: [x, z, ground.height_at(x, z)],
             footprint: Some([[x - hx, z - hz], [x + hx, z + hz]]),
+            heights: Some([y - hy, y + hy]),
             quests: Vec::new(),
         });
     }
@@ -868,6 +909,7 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
             name: String::new(),
             at: [x, z, ground.height_at(x, z)],
             footprint: Some(bounds),
+            heights: Some(mesh_heights(mesh)),
             quests: Vec::new(),
         });
     }
@@ -923,6 +965,7 @@ fn hydrology(
     design: &design::Design,
     ground: &Terrain,
     in_reach: &dyn Fn(&[[i32; 2]]) -> bool,
+    waters: &[mmorpg_core::WaterVolume],
 ) -> Hydrology {
     let rivers: Vec<&design::River> = design
         .rivers
@@ -987,6 +1030,26 @@ fn hydrology(
                 centre: bridge.centre,
                 foot: bridge.foot,
                 along_x: bridge.along_x,
+            })
+            .collect(),
+        waters: waters
+            .iter()
+            .filter(|water| {
+                water.channel.as_ref().map_or_else(
+                    || in_reach(&[water.centre]),
+                    |channel| in_reach(&channel.points),
+                )
+            })
+            .map(|water| Water {
+                name: water.name.clone(),
+                surface: water.surface,
+                centre: water.centre,
+                radii: water.radii,
+                channel: water.channel.as_ref().map(|channel| Channel {
+                    points: channel.points.clone(),
+                    half_width: channel.half_width,
+                    current: channel.current,
+                }),
             })
             .collect(),
     }

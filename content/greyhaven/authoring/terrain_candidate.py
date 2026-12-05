@@ -43,6 +43,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import channel
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 SPECS = HERE / "terrain-candidates"
@@ -53,6 +55,8 @@ REFINEMENTS = REPO / "content" / "greyhaven" / "terrain-refinements"
 # crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads this layout.
 MAGIC = b"MMTC\x01\0\0\0"
 VARIABLE = "MMORPG_TERRAIN_CANDIDATE"
+# water-v2.bin: this, the block as candidate.bin's header, then (current, foam) bytes per sample.
+WATER_MAGIC = b"MMWV\x01\0\0\0"
 EXPORTER = ["cargo", "run", "-q", "--release", "--locked", "-p", "mmorpg-scenery",
             "--example", "export-geography-fixture", "--"]
 # Slopes (rise over run) reported as steep: 30° and the 45° no unit walks up.
@@ -195,16 +199,53 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     edge_moved = int(np.count_nonzero(offsets[edge]))
     if exact_moved or edge_moved:
         raise Refused(f"the candidate moves {exact_moved} exactly protected samples and {edge_moved} on the window's edge")
+
+    # A region-wide candidate keeps the refinements the owner already adopted (#1598): erosion
+    # fades out towards their blocks. Their water was exact when they were baked, so the channel
+    # stage may still carve it unless the spec keeps the blocks from it too.
+    adopted = adopted_blocks(w) if spec.get("keepAdopted") else np.zeros(offsets.shape, dtype=bool)
+    if adopted.any():
+        ramp = int(spec["erosion"].get("protectionRamp", 10))
+        fade = np.clip(channel.chebyshev_distance(adopted, ramp + 1) / (ramp + 1), 0, 1)
+        offsets = np.rint(offsets * fade).astype(np.int64)
+    erosion_offsets = offsets.copy()
+    channel_report, water_v2, channel_moved = None, None, np.zeros(offsets.shape, dtype=bool)
+    if "channel" in spec:
+        kept = adopted if spec["channel"].get("keepAdopted") else None
+        carved, channel_report, water_v2, channel_moved = channel.carve(doc, ground + offsets, spec["channel"], kept)
+        offsets = carved - ground
+        channel_report["exactProtectedMoved"] = int(np.count_nonzero(channel_moved & (protection == 2)))
+        channel_report["adoptedBlockMoved"] = int(np.count_nonzero(channel_moved & adopted))
+        if np.count_nonzero(offsets[edge]):
+            raise Refused("the channel stage moved a sample on the window's edge")
     if np.abs(offsets).max() > 32767:
         raise Refused("an offset does not fit the candidate file")
 
     body = MAGIC + np.array([w["zoneCell"][0], w["zoneCell"][1], w["columns"], w["rows"]], dtype="<u2").tobytes() \
         + offsets.astype("<i2").tobytes()
     (out / "candidate.bin").write_bytes(body)
+    water_body = b""
+    if water_v2 is not None:
+        # Water v2's per-vertex inputs on the same block (red: current, green: foam). The
+        # candidate file carries heights only; this is the input a later water mesh reads.
+        water_body = WATER_MAGIC + np.array([w["zoneCell"][0], w["zoneCell"][1], w["columns"], w["rows"]],
+                                            dtype="<u2").tobytes() + water_v2.tobytes()
+        (out / "water-v2.bin").write_bytes(water_body)
 
     amplified_header, amplified_mm = read_body(amplified_dir, "amplified")
     checks, more = measure(doc, ground, offsets, protection, amplified_mm, spec["amplified"]["subdivision"])
     conflicts += more
+    checks["exactProtectedMoved"] = int(np.count_nonzero(offsets[protection == 2]))
+    checks["exactProtectedMovedByErosion"] = int(np.count_nonzero(erosion_offsets[protection == 2]))
+    checks["exactProtectedMovedByChannel"] = channel_report["exactProtectedMoved"] if channel_report else 0
+    checks["adoptedRefinementSamplesKept"] = int(adopted.sum())
+    if channel_report:
+        checks["channel"] = channel_report
+        if channel_report["banksShortOfFreeboard"]:
+            conflicts.append({"kind": "bankShortOfFreeboard", "count": channel_report["banksShortOfFreeboard"],
+                              "note": "Samples beside a water whose bank would need more than the channel "
+                                      "stage's largest raise to stand above the surface: the water's edge "
+                                      "may still stand proud of the ground there."})
     worldgen_checks = eroded_header["checks"]
     kept = worldgen_checks.pop("keptDepressions", [])
     identity = {
@@ -237,6 +278,7 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
             "amplifiedFingerprint": amplified_header["fingerprint"],
             "amplifiedDigest": amplified_header["digest"],
             "repeatBakeIdentical": True,
+            "waterV2Sha256": sha256(water_body) if water_body else None,
         },
         "cost": cost,
         "checks": checks,
@@ -248,9 +290,12 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     }
     (out / "candidate.json").write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
     maps(doc, ground, offsets, protection, amplified_mm, out / "maps")
+    if water_v2 is not None:
+        channel_maps(doc, ground, erosion_offsets, offsets, water_v2, out / "maps")
     print(f"{spec['name']}: {w['columns']} × {w['rows']} samples at {w['step'] // 100} m; "
           f"{checks['changedSamples']} moved, {checks['offsetCm']['min']}..{checks['offsetCm']['max']} cm; "
-          f"0 exactly protected samples moved; {len(conflicts)} conflicts to review; "
+          f"erosion moved 0 exactly protected samples, the channel stage {checks['exactProtectedMovedByChannel']}; "
+          f"{len(conflicts)} conflicts to review; "
           f"candidate sha256 {identity['output']['candidateSha256'][:16]}; wrote {out}")
     return 0
 
@@ -388,7 +433,7 @@ def maps(doc, ground, offsets, protection, amplified_mm, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     w = doc["window"]
     step_m = w["step"] / 100
-    scale = 4
+    scale = map_scale(w)
     size = (w["columns"] * scale, w["rows"] * scale)
     surfaces = {
         "unmodified": (ground / 100.0, step_m),
@@ -433,6 +478,34 @@ def maps(doc, ground, offsets, protection, amplified_mm, out: Path) -> None:
     overlay(Image.fromarray(mask).resize(size, Image.NEAREST)).save(out / "masks.png")
 
 
+def map_scale(w: dict) -> int:
+    """Pixels per sample: a region-wide window's maps stay about 2 000 pixels across."""
+    return 4 if w["columns"] <= 500 else 2
+
+
+def adopted_blocks(w: dict) -> np.ndarray:
+    """The window's samples under an adopted refinement's block."""
+    mask = np.zeros((w["rows"], w["columns"]), dtype=bool)
+    for path in sorted(REFINEMENTS.glob("*.json")):
+        block = json.loads(path.read_text())["block"]
+        c0 = block["zoneCell"][0] - w["zoneCell"][0]
+        r0 = block["zoneCell"][1] - w["zoneCell"][1]
+        c1, r1 = c0 + block["columns"], r0 + block["rows"]
+        mask[max(r0, 0):max(min(r1, w["rows"]), 0), max(c0, 0):max(min(c1, w["columns"]), 0)] = True
+    return mask
+
+
+def channel_maps(doc, ground, erosion_offsets, offsets, water_v2, out: Path) -> None:
+    """The channel stage's change and Water v2's inputs, on the other maps' frame."""
+    w = doc["window"]
+    scale = map_scale(w)
+    size = (w["columns"] * scale, w["rows"] * scale)
+    diverging((offsets - erosion_offsets) / 100.0, 3.0).resize(size, Image.NEAREST).save(out / "delta-channel.png")
+    rgb = np.zeros(water_v2.shape[:2] + (3,), dtype=np.uint8)
+    rgb[..., 0], rgb[..., 1] = water_v2[..., 0], water_v2[..., 1]
+    Image.fromarray(rgb).resize(size, Image.NEAREST).save(out / "water-v2.png")
+
+
 # ---- verifying a candidate build ------------------------------------------------------------
 
 def verify(folder: Path) -> int:
@@ -469,7 +542,10 @@ def verify(folder: Path) -> int:
     }
     (folder / "verify.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(json.dumps(report, indent=2, sort_keys=True))
-    ok = report["groundIsFixturePlusOffsets"] and report["exactProtectedMoved"] == 0 and report["areasUnchanged"] \
+    # The channel stage is the one stage that moves water samples erosion keeps exact (#1598).
+    report["exactProtectedMovedByChannel"] = identity["checks"].get("exactProtectedMovedByChannel", 0)
+    ok = report["groundIsFixturePlusOffsets"] and report["areasUnchanged"] \
+        and report["exactProtectedMoved"] == report["exactProtectedMovedByChannel"] \
         and report["candidateContentRevision"] != report["acceptedContentRevision"]
     return 0 if ok else 1
 
@@ -511,7 +587,8 @@ def adopt(folder: Path) -> int:
         "settings": identity["settings"],
         "generated": {key: identity["output"][key] for key in ("erodedFingerprint", "erodedDigest")},
         "checks": {key: checks[key] for key in ("samples", "changedSamples", "exactProtectedSamples",
-                                                "exactProtectedMoved", "windowEdgeMoved", "offsetCm")},
+                                                "exactProtectedMoved", "windowEdgeMoved", "offsetCm")}
+        | {"exactProtectedMovedByChannel": checks.get("exactProtectedMovedByChannel", 0)},
     }
     REFINEMENTS.mkdir(exist_ok=True)
     (REFINEMENTS / f"{identity['name']}.bin").write_bytes(body)
@@ -554,9 +631,12 @@ def check_adopted(name: str) -> int:
         "exactProtectedMoved": int(np.count_nonzero(offsets[protection == 2])),
         "windowEdgeMoved": int(np.count_nonzero(offsets[edge])),
     }
+    # Only a channel stage moves exactly protected (water) samples, as many as it did at the bake.
+    report["exactProtectedMovedByChannel"] = record["checks"].get("exactProtectedMovedByChannel", 0)
     print(json.dumps(report, indent=2, sort_keys=True))
     ok = report["fileIsRecorded"] and report["baseGroundIsRecorded"] and report["groundIsBasePlusOffsets"] \
-        and report["exactProtectedMoved"] == 0 and report["windowEdgeMoved"] == 0
+        and report["exactProtectedMoved"] == report["exactProtectedMovedByChannel"] \
+        and report["windowEdgeMoved"] == 0
     return 0 if ok else 1
 
 

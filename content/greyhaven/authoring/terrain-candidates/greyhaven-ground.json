@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "name": "greyhaven-ground",
+  "note": "Review candidate for #1598 (Greyhaven overhaul layer 1: ground). The whole zone grid: Farmland and Hamlets (an area with an atlas region, as the fixture requires) with a margin the grid clips on every side. Editing this file makes another candidate; nothing here is adopted content.",
+  "area": "Farmland and Hamlets",
+  "marginMetres": 4000,
+  "keepAdopted": true,
+  "seeds": {
+    "region": 1196574041,
+    "note": "0x47524559, region_design.py's seed, as for Delving Heights."
+  },
+  "amplified": {
+    "subdivision": 2
+  },
+  "erosion": {
+    "seed": 1196574041,
+    "fineIterations": 40,
+    "erodibility": 0.012,
+    "deposition": 1.0,
+    "maxIncision": 5.0,
+    "maxDeposition": 3.0,
+    "slopeHardening": 2.0,
+    "strata": 0.4,
+    "strataWavelength": 60.0,
+    "thermalIterations": 32,
+    "thermalRate": 0.25,
+    "hillslopeCreep": 0.45,
+    "blendWeight": 0.8,
+    "protectionRamp": 10,
+    "profile": {
+      "erodibility": 1.0,
+      "hardness": 1.0,
+      "talus": 0.8
+    }
+  },
+  "channel": {
+    "note": "channel.py: carved beds and banks for the zone's water volumes, a shelf/slope/deep profile for the named lakes. Depths in metres; a channel's deepest is perHalfWidthM per metre of half width, clamped; riffles every spacingWidths channel widths take amplitude of it away.",
+    "keep": ["crossing", "ford", "shrine", "cave", "road", "pad"],
+    "keepFootprints": ["structure", "mesh"],
+    "footprintMarginM": 0.5,
+    "largeFootprintM2": 400,
+    "spans": ["680", "681", "682", "684", "690"],
+    "spansNote": "The Outpost bridge's deck and rails, the culvert's top and the sink rock span the brook: the bed may deepen under them.",
+    "keepBoxes": [
+      {"note": "the player spawn grid (greyhaven_vale::SPAWN_GRID, 32 x 16 slots at 1 m), which must stay at y 0", "min": [-1550, 1250], "max": [1550, 2750]}
+    ],
+    "skip": [],
+    "rampSamples": 2,
+    "bedReachAboveM": 0.0,
+    "keepAdopted": false,
+    "shallows": [
+      {"note": "the brook's ford below the Outpost bridge, walked in tests/world/village_brook.rs", "water": "Greyhaven Brook", "at": [300, 3850], "radiusM": 8, "depthM": 0.45},
+      {"note": "the rim outlet's upper ford", "water": "Stillwater Outlet", "at": [-7100, -3000], "radiusM": 8, "depthM": 0.45}
+    ],
+    "depth": {"perHalfWidthM": 0.55, "minM": 0.9, "maxM": 2.4, "edgeM": 0.25, "coreSteps": 0.6},
+    "riffle": {"spacingWidths": 6, "amplitude": 0.45},
+    "bank": {"freeboardM": 0.05, "rise": 0.5, "reachM": 6, "maxRaiseM": 1.0, "edgeFreeboardM": 0.05},
+    "lakes": {
+      "Stillwater Lake": {"edgeM": 0.15, "shelfM": 3, "shelfDepthM": 0.5, "slope": 0.6, "depthM": 9.0}
+    },
+    "noBankRaise": ["Stillwater Inflow", "Stillwater Outlet"],
+    "noBankRaiseNote": "2.6 m channels at the lake's level whose ground falls 0.6 m and more below their surface: no bank raise the lattice allows fixes them, and levees along them block the Hollow's paths (vale_basin.rs). Their footprint or surface is the fix (owner decision)."
+  }
+}

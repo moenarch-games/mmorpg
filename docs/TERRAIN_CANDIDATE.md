@@ -64,6 +64,78 @@ change. `candidate.json` reports both (`checks.amplifiedOnZoneLattice`).
 - `keptDepressions` and `sourceFindings` come from worldgen: closed hollows that stay, and
   inconsistencies of the accepted ground itself, which generation preserves.
 
+### Region-wide candidates and the channel stage
+
+`terrain-candidates/greyhaven-ground.json` (candidate 1, the heart kept) and
+`greyhaven-ground-2.json` (candidate 2, the heart reshaped) cover the whole zone grid (#1598,
+Greyhaven overhaul layer 1). Their subject is Farmland and Hamlets, with a margin the grid clips
+on every side; the fixture needs an area with an atlas region. `greyhaven-ground-poses.json`
+adds close brook, ford, Stillwater and river poses to `scripts/review-poses.json`. Two spec keys
+extend the bake:
+
+- `keepAdopted`: erosion fades out over `protectionRamp` samples towards every adopted
+  refinement's block and leaves the block itself alone, so the ground the owner already approved
+  (Delving Heights) is not eroded again. Its water was exact when it was baked, so the channel
+  stage still shapes it unless `channel.keepAdopted` is set.
+- `channel`: after erosion, `channel.py` shapes the ground under and beside the zone's own water
+  volumes (the fixture's `hydrology.waters`):
+  - A channel gets a carved bed, shallow at the edge and deepest on the centre line (`depth`),
+    with pools and riffles along it (`riffle`). Only ground within `bedReachAboveM` of the surface
+    is bed, so a ravine's walls are not cut back. `shallows` keep named fords on a water's own
+    course (the brook's) wadeable.
+  - On the 4 m lattice the ground between a bed sample and a bank sample is a straight line. A
+    channel narrower than a step is therefore only deepened as far as keeps that line crossing
+    the surface near the water's edge (`latticeCapCm` in the report).
+  - Banks stand above the surface past the edge (`bank.freeboardM`). A last pass raises the
+    samples outside the water, by at most `bank.maxRaiseM`, until the ground just past every
+    edge stands `bank.edgeFreeboardM` above the surface. Without it, the drawn water's edge would
+    hang in the air beside the ground.
+  - A lake named in `lakes` gets a shore shelf, a slope and a deep basin. The stage only deepens
+    a lake.
+  - What it keeps: samples under a `keep` rule (crossings, fords, roads, pads, the shrine, the
+    cave), every sample of the cells under a `keepBoxes` box (the player spawn grid, which content
+    validation requires at y 0) and the window's edge. Structures and collision geometry are
+    kept by the samples of the 4 m cells their footprints touch, since the ground under a
+    footprint depends on all of them (not the coarser `structure`/`mesh` locks, whose boxes grown
+    by 4 m cover the whole brook). The ground under them is never raised, and never lowered where
+    they stand in the water. The bed may deepen on the waterside samples of a structure beside
+    the water, under a footprint over `largeFootprintM2` (a rock mass's box is not its base) and
+    under the `spans` (the Outpost bridge, the culvert's top, the sink rock).
+    `checks.channel.structuresGroundChanged` lists every structure whose ground still moves by
+    5 cm or more. The change ramps out over `rampSamples`.
+  - `structures: "regrade"` (candidate 2; owner 2026-12-05: the pass may reshape the whole heart)
+    re-grades the ground under structures instead of keeping it. Structures stay where they are
+    as objects. Every sample of a footprint's cells stays at or above the structure's lowest
+    point, which the fixture now exports as `heights` (so nothing floats), and at most
+    `regradeRaiseCm` above its ground (so nothing is buried and doors stay clear). A low prop,
+    whose top is at most `lowPropM` over its ground (Stillwater's shore boulders), may sink by
+    up to `regradeRaiseLowCm`, unless it is listed in `walkedOn` (the lakeshore dock).
+    `noBankRaise` names waters that get no banks raised, such as Stillwater's outlet, whose
+    levees would block the Hollow's ridge path.
+  - Water volumes that are neither a channel nor a named lake (the marsh pools, the shrine's
+    cave) stay as they are.
+
+Erosion still keeps every exactly protected sample. The channel stage is the one stage that moves
+water samples the policy keeps exact for erosion: `candidate.json` reports how many
+(`checks.exactProtectedMovedByChannel`, with `checks.channel.movedUnderRule`), and `--verify` and
+`--check-adopted` accept exactly that many. The conflict `bankShortOfFreeboard` counts banks
+that would need more than the largest raise, and `checks.channel.edgePointsBelowSurface` the
+points just past an edge still below the surface.
+
+A region-wide refinement overlaps Delving Heights' block. Its record names the ground after
+Delving Heights as its base, so the build applies the two in order. `--check-adopted` still
+compares one refinement with the unrefined ground, so checking stacked refinements needs it to
+apply the earlier ones first. That change belongs with an adoption.
+
+The stage also bakes Water v2's per-vertex inputs, `water-v2.bin` (`MMWV` version 1, the block as
+in `candidate.bin`, then a byte of current and a byte of foam allowance per sample) and
+`maps/water-v2.png` (red current, green foam). The candidate file carries heights only, so no
+build reads it yet; a water mesh that samples it at its vertices is the follow-up.
+
+`cargo run --release -p mmorpg-core --example water_survey -- --json OUT.json` measures every water
+volume against the ground under it (centre and edge depth, bank height past the edge); in a
+candidate build it surveys the candidate.
+
 ## Candidate builds
 
 `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` at build time makes any build a candidate build:

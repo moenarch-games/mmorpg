@@ -1,0 +1,289 @@
+{
+  "size": [
+    1440,
+    900
+  ],
+  "poses": [
+    {
+      "name": "barrowdown-cottage",
+      "note": "A Barrowdown cottage's corner, walls against the ground",
+      "eye": [
+        521.5,
+        11,
+        642
+      ],
+      "target": [
+        516,
+        10.5,
+        636.5
+      ]
+    },
+    {
+      "name": "barrowdown-well",
+      "note": "Barrowdown's well and the green round it",
+      "eye": [
+        532,
+        13,
+        640
+      ],
+      "target": [
+        540,
+        9.5,
+        648
+      ]
+    },
+    {
+      "name": "stag",
+      "note": "The stag, ambient animal 30, from 5 m off",
+      "ambient": 30,
+      "offset": [
+        5,
+        2.5,
+        5
+      ]
+    },
+    {
+      "name": "meadow",
+      "note": "The meadow from the default third-person view",
+      "player": true
+    },
+    {
+      "name": "meadow-flowers",
+      "note": "A harebell drift east of Barrowdown at third-person height (#868)",
+      "eye": [
+        534.5,
+        10.4,
+        678.5
+      ],
+      "target": [
+        540,
+        8.3,
+        684
+      ]
+    },
+    {
+      "name": "meadow-hillside",
+      "note": "Barrowdown's meadow to the sunlit hillside beyond it, where far ground met the near turf as a pale wedge (#870)",
+      "eye": [
+        530,
+        35,
+        640
+      ],
+      "target": [
+        750,
+        0,
+        620
+      ]
+    },
+    {
+      "name": "hamlet-cottage",
+      "note": "A farmland hamlet's cottage",
+      "eye": [
+        -34,
+        9,
+        560
+      ],
+      "target": [
+        -34,
+        5,
+        550
+      ]
+    },
+    {
+      "name": "eastdown",
+      "note": "The Eastdown meadow from the Downs' edge at third-person height: lone oak, hedgerow, copse, hilltop crown (#872)",
+      "eye": [
+        985,
+        12,
+        695
+      ],
+      "target": [
+        1180,
+        20,
+        790
+      ]
+    },
+    {
+      "name": "eastdown-landmarks",
+      "note": "The Eastdown cairn and the shoulder's rock scar from the slope (#872)",
+      "eye": [
+        1125,
+        19,
+        742
+      ],
+      "target": [
+        1150,
+        17.5,
+        760
+      ]
+    },
+    {
+      "name": "water-brook-bridge",
+      "note": "#1598: the Greyhaven Brook upstream of the Outpost bridge, from its west bank",
+      "eye": [
+        -12,
+        2.2,
+        24
+      ],
+      "target": [
+        0,
+        -0.3,
+        32
+      ]
+    },
+    {
+      "name": "water-brook-ford",
+      "note": "#1598: the brook's ford below the bridge (village_brook.rs), from the east bank by house 105",
+      "eye": [
+        8,
+        2.2,
+        41
+      ],
+      "target": [
+        1.5,
+        -0.3,
+        38.5
+      ]
+    },
+    {
+      "name": "water-brook-downstream",
+      "note": "#1598: the brook running south from the culvert towards the sink",
+      "eye": [
+        -2,
+        1.93,
+        47
+      ],
+      "target": [
+        -7,
+        -0.4,
+        62
+      ]
+    },
+    {
+      "name": "water-stillwater-east-shore",
+      "note": "#1598: Stillwater Lake from its east shore at standing height: shelf, slope, deep water",
+      "eye": [
+        -62,
+        13.2,
+        -50
+      ],
+      "target": [
+        -85,
+        10.6,
+        -56
+      ]
+    },
+    {
+      "name": "water-stillwater-inflow",
+      "note": "#1598: the inflow where it reaches Stillwater",
+      "eye": [
+        -112,
+        13.47,
+        -62
+      ],
+      "target": [
+        -125,
+        11.0,
+        -80
+      ]
+    },
+    {
+      "name": "water-stillwater-outlet-ford",
+      "note": "#1598: the rim outlet's upper ford (village_brook.rs)",
+      "eye": [
+        -64,
+        13.03,
+        -24
+      ],
+      "target": [
+        -72,
+        10.9,
+        -32
+      ]
+    },
+    {
+      "name": "water-greywater-bank",
+      "note": "#1598: the Greywater from its bank",
+      "eye": [
+        160,
+        5.78,
+        300
+      ],
+      "target": [
+        140,
+        1.0,
+        250
+      ]
+    },
+    {
+      "name": "water-fenwater-ford",
+      "note": "#1598: the Fen Road's ford over the Fenwater",
+      "eye": [
+        1095,
+        1.8,
+        300
+      ],
+      "target": [
+        1085,
+        0.0,
+        288
+      ]
+    },
+    {
+      "name": "water-westmere-tarn",
+      "note": "#1598: Westmere Tarn's shore",
+      "eye": [
+        -700,
+        -11.65,
+        60
+      ],
+      "target": [
+        -790,
+        -20.3,
+        40
+      ]
+    },
+    {
+      "name": "water-vale-overview",
+      "note": "#1598: the Outpost, brook, outlet and Stillwater from above",
+      "eye": [
+        40,
+        70,
+        110
+      ],
+      "target": [
+        -50,
+        5,
+        -20
+      ]
+    },
+    {
+      "name": "overview",
+      "note": "Delving Heights from the south-west, high above the Delving Run",
+      "eye": [
+        760,
+        190,
+        -380
+      ],
+      "target": [
+        1050,
+        90,
+        -760
+      ]
+    },
+    {
+      "name": "bridge-up-the-run",
+      "note": "From the Delving Run footbridge, north up the ravine",
+      "eye": [
+        701.5,
+        51,
+        -605
+      ],
+      "target": [
+        695,
+        52,
+        -700
+      ]
+    }
+  ]
+}
