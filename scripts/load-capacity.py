@@ -248,7 +248,7 @@ class Storage:
             (self.state / name).write_text("")
         self.environment = dict(
             os.environ, MMORPG_INSTANCE=self.name, MMORPG_STATE_DIR=str(self.state),
-            MMORPG_IMAGE="unused-by-storage", MMORPG_UID=str(os.getuid()), MMORPG_GID=str(os.getgid()),
+            MMORPG_IMAGE="unused-by-storage", MMORPG_STOP_TIMEOUT_S="1", MMORPG_UID=str(os.getuid()), MMORPG_GID=str(os.getgid()),
             MMORPG_PRIMARY_PORT=str(self.ports["primary"]), MMORPG_STANDBY_PORT=str(self.ports["standby"]),
             MMORPG_OBJECTS_PORT=str(self.ports["objects"]))
 

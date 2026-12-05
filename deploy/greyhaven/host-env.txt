@@ -1,0 +1,81 @@
+# The zone host's environment: every MMORPG_* variable it reads, its default (- unset)
+# and kind (setting | secret | hook). Generated from HOST_ENV in
+# crates/mmorpg-game-server/src/settings.rs; do not edit. Regenerate with
+# MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-game-server --lib settings::
+# greyhavenctl passes the non-secret ones through and takes their defaults from here.
+# NAME DEFAULT KIND DESCRIPTION
+MMORPG_ZONE_IDS 1 setting comma-separated zones this host serves
+MMORPG_PORT 4433 setting WebTransport UDP port
+MMORPG_STATUS_PORT 8080 setting HTTP status port (/healthz, /readyz, /status)
+MMORPG_BIND_IP 127.0.0.1 setting address the WebTransport and status ports listen on
+MMORPG_RECONNECT_GRACE_TICKS 1200 setting ticks a disconnected player's unit stays in the zone
+MMORPG_DRAIN_GRACE_MS 500 setting graceful-stop drain before the final checkpoint
+MMORPG_CERT_PEM cert.pem setting WebTransport certificate (PEM)
+MMORPG_KEY_PEM key.pem setting WebTransport private key (PEM)
+MMORPG_ROUTE_PREFIX /game setting browser session route prefix
+MMORPG_ALLOWED_ORIGINS - setting comma-separated browser origins an account host admits
+MMORPG_RECOVERY_DIR - setting file development host: recovery directory
+MMORPG_CHARACTER_DIR - setting file development host: character directory
+MMORPG_WORLD_INVITES - setting a dedicated world's invitation directory (#1353)
+MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS - setting 1: accept unauthenticated character claims (#1141)
+MMORPG_OIDC_ISSUER - setting account sign-in issuer, with MMORPG_OIDC_AUDIENCE (ADR 0017)
+MMORPG_OIDC_AUDIENCE - setting account sign-in audience, with MMORPG_OIDC_ISSUER
+MMORPG_OIDC_JWKS_URI - setting account sign-in key set, instead of the issuer's discovery
+MMORPG_PERSISTENCE_MODE - setting the durable host's mode (bootstrap, recover, migrate, retire, ...)
+MMORPG_HANDOFF_DATABASE_URL - secret the trusted-LAN handoff host's database
+MMORPG_COORDINATOR_DATABASE_URL - secret zone directory database
+MMORPG_ZONE_DATABASE_URL - secret zone journal database
+MMORPG_MIGRATION_DATABASE_URL - secret schema migration login
+MMORPG_DIRECTORY_RESET - setting 1: repair-directories resets the directory
+MMORPG_COORDINATOR_STANDBY_URL - secret zone directory standby
+MMORPG_CHARACTER_STANDBY_URL - secret character standby (profile)
+MMORPG_ZONE_STANDBY_URL - secret zone journal standby
+MMORPG_PROFILE_CHARACTER - setting the character the profile step reads
+MMORPG_EXPECTED_ZONE_EPOCH - setting the grant epoch the retire step fences on
+MMORPG_ROUTES_DATABASE_URL - secret route service's directory login (#1356)
+MMORPG_ROUTES_PORT 8443 setting route service port
+MMORPG_START_ZONE 1 setting the zone the route service sends new characters to
+MMORPG_HOST_ID - setting this host's identity in the zone directory (durable hosts require it)
+MMORPG_GRANT_TTL_MS 30000 setting zone grant lifetime
+MMORPG_GRANT_RENEW_MS 10000 setting zone grant renewal interval
+MMORPG_CONFIRM_SOURCE_STOPPED - setting 1: the operator confirms the old host stopped (retire)
+MMORPG_ZONE_ROUTES - setting zone=link@session,...: each peer zone's transfer link and session route
+MMORPG_HANDOFF_TIMEOUT_MS 2000 setting cross-zone handoff timeout
+MMORPG_DEPTHS_GRACE_MS 900000 setting how long an emptied Redbrand Depths run stays resumable
+MMORPG_TRANSFER_LINK 127.0.0.1:4500 setting handoff transfer link (the durable host: unset is no handoff)
+MMORPG_CHECKPOINT_DIR - setting file checkpoints (handoff host, upgrade)
+MMORPG_MAX_UNCOMMITTED_MS 1000 setting how far a zone's storage may fall behind its ticks (#1449)
+MMORPG_DIAGNOSTICS_DIR - setting playtest diagnostics directory (#1496); the other DIAGNOSTICS settings need it
+MMORPG_DIAGNOSTICS_AUTO 1 setting 0: incident bundles only on an operator mark
+MMORPG_DIAGNOSTICS_CPU_STACKS 1 setting 0: incident bundles without CPU stacks
+MMORPG_DIAGNOSTICS_SCENARIO - setting label recorded in incident bundles
+MMORPG_DIAGNOSTICS_REPLAY 0 setting 1: private journal slices for replay
+MMORPG_PERSISTENCE_TIMEOUT_MS 5000 setting storage operation timeout
+MMORPG_COMMIT_TIMEOUT_MS 25000 setting journal commit timeout
+MMORPG_CHECKPOINT_INTERVAL_TICKS 600 setting how often a zone snapshots (ADR 0023)
+MMORPG_EMPTY_ZONE_GRACE_MS - setting grace before an empty zone suspends
+MMORPG_OPERATOR_DIR - setting the operator control's directory (#1358)
+MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES 8388608 setting largest canonical zone snapshot a checkpoint holds
+MMORPG_CRASH_LOSS - setting what a crash may lose: snapshot (unset), events or wal (ADR 0023)
+MMORPG_WAL_DIR - setting the write-ahead log of MMORPG_CRASH_LOSS=wal
+MMORPG_WAL_SYNC_MS 100 setting write-ahead log sync interval
+MMORPG_PUBLIC_URL - setting the session URL the route service sends clients to (#1356)
+MMORPG_HOST_HEARTBEAT_TTL_MS 15000 setting route service host heartbeat lifetime
+MMORPG_CHECKPOINT_S3_ENDPOINT - setting S3 checkpoint endpoint
+MMORPG_CHECKPOINT_S3_BUCKET - setting S3 checkpoint bucket
+MMORPG_CHECKPOINT_S3_REGION us-east-1 setting S3 checkpoint region
+MMORPG_CHECKPOINT_ALLOW_HTTP - setting 1: the S3 endpoint may be plain HTTP
+MMORPG_CHECKPOINT_MAX_COMPRESSED_BYTES 16777216 setting largest compressed checkpoint object
+MMORPG_CHECKPOINT_MAX_DECODED_BYTES 67108864 setting largest decoded checkpoint
+MMORPG_CHECKPOINT_TIMEOUT_MS 5000 setting checkpoint upload timeout
+MMORPG_JOURNAL_MAX_BATCH_BYTES 16777216 setting largest journal batch
+MMORPG_JOURNAL_MAX_RETAINED_BYTES 67108864 setting journal bytes kept after a checkpoint
+MMORPG_JOURNAL_MAX_BATCHES 900 setting journal batches kept after a checkpoint
+MMORPG_JOURNAL_MAX_REPLAY_TICKS 1800 setting ticks of journal replayed after a checkpoint
+MMORPG_MAX_REWARD_RECEIPTS 131072 setting reward receipts a zone remembers (#1112)
+MMORPG_MAX_TICK_GRANTS 2048 setting reward grants per tick (#1112)
+MMORPG_SHARED_ART_DIR - hook installed host art, instead of assets/ambient beside the executable
+MMORPG_TEST_SETUP_ENDPOINT - hook loopback signaling service for real-process tests
+MMORPG_WEBRTC_BIND_IP - hook the interface WebRTC guests reach (default: the default route's)
+MMORPG_TEST_OFFLINE_HOST - hook keeps a hosted world from registering with signaling (tests)
+MMORPG_CRASH_AT - hook a named crash point a debug build aborts at

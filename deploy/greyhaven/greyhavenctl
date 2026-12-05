@@ -10,8 +10,6 @@ umask 077
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-bucket=greyhaven-checkpoints
-zone=1
 
 die() { printf 'greyhavenctl: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*" >&2; }
@@ -73,22 +71,29 @@ fi
 command=${1:-help}
 [ $# -gt 0 ] && shift
 
-# The settings a config may hold. Anything else, secrets especially, is refused.
-allowed=" MMORPG_INSTANCE MMORPG_STATE_DIR MMORPG_IMAGE MMORPG_HOST_ID MMORPG_INVITES
-  MMORPG_PRIMARY_PORT MMORPG_STANDBY_PORT MMORPG_OBJECTS_PORT MMORPG_PORT MMORPG_STATUS_PORT
-  MMORPG_BIND_IP MMORPG_WEBRTC_BIND_IP MMORPG_TLS_NAME MMORPG_BACKUP_DIR MMORPG_BACKUP_KEEP
-  MMORPG_STOP_TIMEOUT_S MMORPG_READY_TIMEOUT_S MMORPG_DRAIN_GRACE_MS MMORPG_RECONNECT_GRACE_TICKS
-  MMORPG_GRANT_TTL_MS MMORPG_GRANT_RENEW_MS MMORPG_CHECKPOINT_INTERVAL_TICKS
-  MMORPG_PERSISTENCE_TIMEOUT_MS MMORPG_CHECKPOINT_TIMEOUT_MS MMORPG_COMMIT_TIMEOUT_MS
-  MMORPG_MAX_UNCOMMITTED_MS MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES MMORPG_CRASH_LOSS
-  MMORPG_WAL_SYNC_MS MMORPG_TEST_SETUP_ENDPOINT "
-allowed=" $(printf '%s ' $allowed)"
-# Host settings copied into the host's environment when set.
-passthrough="MMORPG_WEBRTC_BIND_IP MMORPG_DRAIN_GRACE_MS MMORPG_RECONNECT_GRACE_TICKS
-  MMORPG_GRANT_TTL_MS MMORPG_GRANT_RENEW_MS MMORPG_CHECKPOINT_INTERVAL_TICKS
-  MMORPG_PERSISTENCE_TIMEOUT_MS MMORPG_CHECKPOINT_TIMEOUT_MS MMORPG_COMMIT_TIMEOUT_MS
-  MMORPG_MAX_UNCOMMITTED_MS MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES MMORPG_CRASH_LOSS
-  MMORPG_WAL_SYNC_MS MMORPG_TEST_SETUP_ENDPOINT"
+# The zone host's own variables, defaults and kinds, generated from its settings (#1567,
+# host-env.txt). A non-secret one the config sets is passed through to the host; one it leaves
+# out takes the host's own default.
+host_env=$here/host-env.txt
+host_settings=" " host_secrets=" "
+while read -r name _ kind _; do
+  case $name in '' | \#*) continue ;; esac
+  if [ "$kind" = secret ]; then host_secrets+="$name "; else host_settings+="$name "; fi
+done < "$host_env"
+host_default() { awk -v name="$1" '$1 == name && $2 != "-" { print $2 }' "$host_env"; }
+# This deployment's own settings, beside the host's.
+deployment=" MMORPG_INSTANCE MMORPG_STATE_DIR MMORPG_IMAGE MMORPG_INVITES MMORPG_PRIMARY_PORT
+  MMORPG_STANDBY_PORT MMORPG_OBJECTS_PORT MMORPG_TLS_NAME MMORPG_BACKUP_DIR MMORPG_BACKUP_KEEP
+  MMORPG_STOP_TIMEOUT_S MMORPG_READY_TIMEOUT_S "
+deployment=" $(printf '%s ' $deployment)"
+# Host variables greyhavenctl sets itself: container paths, storage wiring, per-step modes and
+# switches this deployment never turns on (unauthenticated claims, directory resets).
+managed=" MMORPG_CERT_PEM MMORPG_KEY_PEM MMORPG_CHECKPOINT_S3_ENDPOINT MMORPG_CHECKPOINT_ALLOW_HTTP
+  MMORPG_OPERATOR_DIR MMORPG_WORLD_INVITES MMORPG_WAL_DIR MMORPG_PERSISTENCE_MODE
+  MMORPG_EXPECTED_ZONE_EPOCH MMORPG_CONFIRM_SOURCE_STOPPED MMORPG_PROFILE_CHARACTER
+  MMORPG_DIRECTORY_RESET MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS MMORPG_RECOVERY_DIR
+  MMORPG_CHARACTER_DIR MMORPG_CHECKPOINT_DIR MMORPG_DIAGNOSTICS_DIR MMORPG_SHARED_ART_DIR "
+managed=" $(printf '%s ' $managed)"
 
 load_config() {
   [ -n "$config" ] || die "name the config with --config FILE or MMORPG_DEPLOY_CONFIG (template: deploy/greyhaven/greyhaven.env.example)"
@@ -100,24 +105,33 @@ load_config() {
     [[ $line == *=* ]] || die "config: '$line' is not KEY=VALUE"
     key=${line%%=*}
     value=${line#*=}
-    [[ $allowed == *" $key "* ]] || die "config: $key is not a deployment setting (secrets belong in the state directory's secrets/, never in the config)"
+    [[ $host_secrets == *" $key "* ]] \
+      && die "config: $key carries a credential; greyhavenctl generates it into the state directory's secrets/, never into the config"
+    [[ $managed == *" $key "* ]] && die "config: greyhavenctl sets $key itself"
+    [[ $deployment == *" $key "* || $host_settings == *" $key "* ]] \
+      || die "config: $key is neither a deployment setting nor one the zone host reads (deploy/greyhaven/host-env.txt)"
     printf -v "$key" '%s' "$value"
     export "${key?}"
   done < "$config"
-  : "${MMORPG_INSTANCE:=greyhaven}" "${MMORPG_INVITES:=1}" "${MMORPG_HOST_ID:=greyhaven-1}"
+  : "${MMORPG_INSTANCE:=greyhaven}" "${MMORPG_INVITES:=1}"
   : "${MMORPG_PRIMARY_PORT:=15432}" "${MMORPG_STANDBY_PORT:=15433}" "${MMORPG_OBJECTS_PORT:=19000}"
-  : "${MMORPG_PORT:=4433}" "${MMORPG_STATUS_PORT:=8080}" "${MMORPG_BIND_IP:=127.0.0.1}"
   : "${MMORPG_BACKUP_KEEP:=7}" "${MMORPG_STOP_TIMEOUT_S:=120}" "${MMORPG_READY_TIMEOUT_S:=180}"
   : "${MMORPG_TLS_NAME:=localhost}"
   [ -n "${MMORPG_STATE_DIR:-}" ] || die "config: set MMORPG_STATE_DIR"
   : "${MMORPG_BACKUP_DIR:=$MMORPG_STATE_DIR/backups}"
-  export MMORPG_INSTANCE MMORPG_INVITES MMORPG_HOST_ID MMORPG_PRIMARY_PORT MMORPG_STANDBY_PORT \
-    MMORPG_OBJECTS_PORT MMORPG_PORT MMORPG_STATUS_PORT MMORPG_BIND_IP MMORPG_BACKUP_KEEP \
-    MMORPG_STOP_TIMEOUT_S MMORPG_READY_TIMEOUT_S MMORPG_TLS_NAME MMORPG_BACKUP_DIR
+  export MMORPG_INSTANCE MMORPG_INVITES MMORPG_PRIMARY_PORT MMORPG_STANDBY_PORT \
+    MMORPG_OBJECTS_PORT MMORPG_BACKUP_KEEP MMORPG_STOP_TIMEOUT_S MMORPG_READY_TIMEOUT_S \
+    MMORPG_TLS_NAME MMORPG_BACKUP_DIR
   export MMORPG_IMAGE=${MMORPG_IMAGE:-}
   export MMORPG_UID MMORPG_GID
   MMORPG_UID=$(id -u)
   MMORPG_GID=$(id -g)
+  # What the host will use: the config's value, otherwise the host's own default.
+  zone=${MMORPG_ZONE_IDS:-$(host_default MMORPG_ZONE_IDS)}
+  port=${MMORPG_PORT:-$(host_default MMORPG_PORT)}
+  status_port=${MMORPG_STATUS_PORT:-$(host_default MMORPG_STATUS_PORT)}
+  bind_ip=${MMORPG_BIND_IP:-$(host_default MMORPG_BIND_IP)}
+  bucket=${MMORPG_CHECKPOINT_S3_BUCKET:-}
   validate_config
 }
 
@@ -128,19 +142,24 @@ validate_config() {
   [[ $MMORPG_INSTANCE =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "config: MMORPG_INSTANCE must be lower-case letters, digits, - or _"
   [[ $MMORPG_STATE_DIR == /* ]] || die "config: MMORPG_STATE_DIR must be an absolute path"
   [[ $MMORPG_BACKUP_DIR == /* ]] || die "config: MMORPG_BACKUP_DIR must be an absolute path"
-  [[ $MMORPG_HOST_ID =~ ^[A-Za-z0-9._-]+$ ]] || die "config: MMORPG_HOST_ID must name this host ([A-Za-z0-9._-])"
-  local port
-  for port in MMORPG_PRIMARY_PORT MMORPG_STANDBY_PORT MMORPG_OBJECTS_PORT MMORPG_PORT MMORPG_STATUS_PORT; do
-    is_port "${!port}" || die "config: $port must be a port number"
+  [[ ${MMORPG_HOST_ID:-} =~ ^[A-Za-z0-9._-]+$ ]] || die "config: MMORPG_HOST_ID must name this host ([A-Za-z0-9._-])"
+  [[ $bucket =~ ^[a-z0-9][a-z0-9.-]*$ ]] \
+    || die "config: MMORPG_CHECKPOINT_S3_BUCKET must name the checkpoint bucket (lower-case letters, digits, . or -)"
+  [[ $zone =~ ^[1-9][0-9]*$ ]] || die "config: this deployment serves one zone; MMORPG_ZONE_IDS must be one zone ID"
+  local name
+  for name in MMORPG_PRIMARY_PORT MMORPG_STANDBY_PORT MMORPG_OBJECTS_PORT; do
+    is_port "${!name}" || die "config: $name must be a port number"
   done
-  [ "$(printf '%s\n' "$MMORPG_PRIMARY_PORT" "$MMORPG_STANDBY_PORT" "$MMORPG_OBJECTS_PORT" "$MMORPG_STATUS_PORT" | sort -u | wc -l)" = 4 ] \
+  is_port "$port" || die "config: MMORPG_PORT must be a port number"
+  is_port "$status_port" || die "config: MMORPG_STATUS_PORT must be a port number"
+  [ "$(printf '%s\n' "$MMORPG_PRIMARY_PORT" "$MMORPG_STANDBY_PORT" "$MMORPG_OBJECTS_PORT" "$status_port" | sort -u | wc -l)" = 4 ] \
     || die "config: the PostgreSQL, RustFS and status ports must differ"
   [[ $MMORPG_BACKUP_KEEP =~ ^[1-9][0-9]*$ ]] || die "config: MMORPG_BACKUP_KEEP must be a positive number"
   [[ $MMORPG_STOP_TIMEOUT_S =~ ^[1-9][0-9]*$ ]] || die "config: MMORPG_STOP_TIMEOUT_S must be a positive number of seconds"
   [[ $MMORPG_READY_TIMEOUT_S =~ ^[1-9][0-9]*$ ]] || die "config: MMORPG_READY_TIMEOUT_S must be a positive number of seconds"
   case $MMORPG_INVITES in
     1) ;;
-    0) is_loopback "$MMORPG_BIND_IP" \
+    0) is_loopback "$bind_ip" \
          || die "config: without invitations (MMORPG_INVITES=0) character claims are unauthenticated, so MMORPG_BIND_IP must be loopback" ;;
     *) die "config: MMORPG_INVITES must be 1 (invitation-only world) or 0 (loopback drill)" ;;
   esac
@@ -252,21 +271,20 @@ ensure_tls() {
   say "Generated a self-signed WebTransport certificate for $MMORPG_TLS_NAME (replace $directory/*.pem with a CA-issued pair to expose WebTransport)"
 }
 
-# The host's non-secret environment, rendered from the config on every start.
+# The host's non-secret environment, rendered from the config on every start: what
+# greyhavenctl wires up, then every host setting the config sets (host-env.txt); the host's
+# own defaults apply to the rest.
 render_run_env() {
   local name
   {
-    echo "MMORPG_ZONE_IDS=$zone"
-    echo "MMORPG_HOST_ID=$MMORPG_HOST_ID"
-    echo "MMORPG_PORT=$MMORPG_PORT"
-    echo "MMORPG_STATUS_PORT=$MMORPG_STATUS_PORT"
-    echo "MMORPG_BIND_IP=$MMORPG_BIND_IP"
     echo "MMORPG_CERT_PEM=/etc/mmorpg/tls/cert.pem"
     echo "MMORPG_KEY_PEM=/etc/mmorpg/tls/key.pem"
     echo "MMORPG_CHECKPOINT_S3_ENDPOINT=http://127.0.0.1:$MMORPG_OBJECTS_PORT"
-    echo "MMORPG_CHECKPOINT_S3_BUCKET=$bucket"
     echo "MMORPG_CHECKPOINT_ALLOW_HTTP=1"
-    for name in $passthrough; do
+    for name in $host_settings; do
+      # Operator steps keep the host's loopback default; only the serving host binds elsewhere.
+      [ "$name" = MMORPG_BIND_IP ] && continue
+      [[ $managed == *" $name "* ]] && continue
       [ -n "${!name:-}" ] && echo "$name=${!name}"
     done
     # The local write-ahead log of MMORPG_CRASH_LOSS=wal (ADR 0023): this server's own disk.
@@ -274,9 +292,10 @@ render_run_env() {
       echo "MMORPG_WAL_DIR=/var/lib/mmorpg/wal"
     fi
   } > "$MMORPG_STATE_DIR/run/operator.env"
-  sed -i "s/^MMORPG_BIND_IP=.*/MMORPG_BIND_IP=127.0.0.1/" "$MMORPG_STATE_DIR/run/operator.env"
   cp "$MMORPG_STATE_DIR/run/operator.env" "$MMORPG_STATE_DIR/run/host.env"
-  sed -i "s/^MMORPG_BIND_IP=.*/MMORPG_BIND_IP=$MMORPG_BIND_IP/" "$MMORPG_STATE_DIR/run/host.env"
+  if [ -n "${MMORPG_BIND_IP:-}" ]; then
+    echo "MMORPG_BIND_IP=$MMORPG_BIND_IP" >> "$MMORPG_STATE_DIR/run/host.env"
+  fi
   # The serving host's operator control (#1358): a per-run capability, never backed up.
   echo "MMORPG_OPERATOR_DIR=/var/lib/mmorpg/operator" >> "$MMORPG_STATE_DIR/run/host.env"
   if [ "$MMORPG_INVITES" = 1 ]; then
@@ -348,14 +367,14 @@ host_running() {
 }
 
 status_address() {
-  if [[ $MMORPG_BIND_IP == 0.0.0.0 || $MMORPG_BIND_IP == :: ]]; then echo 127.0.0.1; else echo "$MMORPG_BIND_IP"; fi
+  if [[ $bind_ip == 0.0.0.0 || $bind_ip == :: ]]; then echo 127.0.0.1; else echo "$bind_ip"; fi
 }
 
 status_url() {
   local address
   address=$(status_address)
   [[ $address == *:* ]] && address="[$address]"
-  printf 'http://%s:%s%s' "$address" "$MMORPG_STATUS_PORT" "$1"
+  printf 'http://%s:%s%s' "$address" "$status_port" "$1"
 }
 
 # Why the host is not serving, from its own log, with the operator's next step.

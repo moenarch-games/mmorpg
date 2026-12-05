@@ -20,13 +20,14 @@ use mmorpg_core::{ZoneId, long_ticks_from_ms};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::str::FromStr;
 
 const DEFAULT_ZONE_IDS: &str = "1";
 const DEFAULT_PORT: u16 = 4433;
 const DEFAULT_STATUS_PORT: u16 = game_server::DEFAULT_HOST_STATUS_PORT;
+const DEFAULT_BIND_IP: &str = "127.0.0.1";
 /// A disconnected player keeps its unit this long (20 s) before it leaves the zone.
 const DEFAULT_RECONNECT_GRACE_TICKS: u64 = long_ticks_from_ms(20_000) as u64;
 const DEFAULT_DRAIN_GRACE_MS: u64 = 500;
@@ -77,6 +78,441 @@ pub mod hooks {
     /// A named crash point a debug build aborts at (`crash_point`).
     pub const CRASH_AT: &str = "MMORPG_CRASH_AT";
 }
+
+/// A variable's default as an operator would write it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EnvDefault {
+    /// Unset: the setting is off, or the mode that needs it refuses to start without it.
+    Unset,
+    Text(&'static str),
+    Number(u64),
+}
+
+impl fmt::Display for EnvDefault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset => formatter.write_str("-"),
+            Self::Text(text) => formatter.write_str(text),
+            Self::Number(number) => write!(formatter, "{number}"),
+        }
+    }
+}
+
+/// What kind of variable it is, for a deployment deciding what it may pass through.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EnvKind {
+    /// A setting [`HostSettings`] reads.
+    Setting,
+    /// A setting that carries a credential (a database URL with its password): it belongs
+    /// in a secrets file, never in a config, a log or a listing of values.
+    Secret,
+    /// A process hook from [`hooks`], read where it is used.
+    Hook,
+}
+
+impl fmt::Display for EnvKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Setting => "setting",
+            Self::Secret => "secret",
+            Self::Hook => "hook",
+        })
+    }
+}
+
+/// One `MMORPG_*` variable the zone host reads.
+#[derive(Clone, Copy, Debug)]
+pub struct EnvSetting {
+    pub name: &'static str,
+    pub default: EnvDefault,
+    pub kind: EnvKind,
+    /// One line for an operator.
+    pub about: &'static str,
+}
+
+const fn setting(name: &'static str, default: EnvDefault, about: &'static str) -> EnvSetting {
+    EnvSetting {
+        name,
+        default,
+        kind: EnvKind::Setting,
+        about,
+    }
+}
+
+const fn secret(name: &'static str, about: &'static str) -> EnvSetting {
+    EnvSetting {
+        name,
+        default: EnvDefault::Unset,
+        kind: EnvKind::Secret,
+        about,
+    }
+}
+
+const fn hook(name: &'static str, about: &'static str) -> EnvSetting {
+    EnvSetting {
+        name,
+        default: EnvDefault::Unset,
+        kind: EnvKind::Hook,
+        about,
+    }
+}
+
+use EnvDefault::{Number, Text, Unset};
+
+/// Every variable `mmorpg-zone-host` reads (#1567), with the defaults above. A test keeps
+/// it equal to what [`HostSettings::from_lookup`] and [`hooks`] read, and keeps
+/// `deploy/greyhaven/host-env.txt` (what `greyhavenctl` passes through) generated from it.
+pub const HOST_ENV: &[EnvSetting] = &[
+    // Serving.
+    setting(
+        "MMORPG_ZONE_IDS",
+        Text(DEFAULT_ZONE_IDS),
+        "comma-separated zones this host serves",
+    ),
+    setting(
+        "MMORPG_PORT",
+        Number(DEFAULT_PORT as u64),
+        "WebTransport UDP port",
+    ),
+    setting(
+        "MMORPG_STATUS_PORT",
+        Number(DEFAULT_STATUS_PORT as u64),
+        "HTTP status port (/healthz, /readyz, /status)",
+    ),
+    setting(
+        "MMORPG_BIND_IP",
+        Text(DEFAULT_BIND_IP),
+        "address the WebTransport and status ports listen on",
+    ),
+    setting(
+        "MMORPG_RECONNECT_GRACE_TICKS",
+        Number(DEFAULT_RECONNECT_GRACE_TICKS),
+        "ticks a disconnected player's unit stays in the zone",
+    ),
+    setting(
+        "MMORPG_DRAIN_GRACE_MS",
+        Number(DEFAULT_DRAIN_GRACE_MS),
+        "graceful-stop drain before the final checkpoint",
+    ),
+    setting(
+        "MMORPG_CERT_PEM",
+        Text(DEFAULT_CERT_PEM),
+        "WebTransport certificate (PEM)",
+    ),
+    setting(
+        "MMORPG_KEY_PEM",
+        Text(DEFAULT_KEY_PEM),
+        "WebTransport private key (PEM)",
+    ),
+    setting(
+        "MMORPG_ROUTE_PREFIX",
+        Text(DEFAULT_ROUTE_PREFIX),
+        "browser session route prefix",
+    ),
+    setting(
+        "MMORPG_ALLOWED_ORIGINS",
+        Unset,
+        "comma-separated browser origins an account host admits",
+    ),
+    setting(
+        "MMORPG_RECOVERY_DIR",
+        Unset,
+        "file development host: recovery directory",
+    ),
+    setting(
+        "MMORPG_CHARACTER_DIR",
+        Unset,
+        "file development host: character directory",
+    ),
+    setting(
+        "MMORPG_WORLD_INVITES",
+        Unset,
+        "a dedicated world's invitation directory (#1353)",
+    ),
+    setting(
+        "MMORPG_ALLOW_UNAUTHENTICATED_CLAIMS",
+        Unset,
+        "1: accept unauthenticated character claims (#1141)",
+    ),
+    setting(
+        "MMORPG_OIDC_ISSUER",
+        Unset,
+        "account sign-in issuer, with MMORPG_OIDC_AUDIENCE (ADR 0017)",
+    ),
+    setting(
+        "MMORPG_OIDC_AUDIENCE",
+        Unset,
+        "account sign-in audience, with MMORPG_OIDC_ISSUER",
+    ),
+    setting(
+        "MMORPG_OIDC_JWKS_URI",
+        Unset,
+        "account sign-in key set, instead of the issuer's discovery",
+    ),
+    // Which host, its databases and operator commands.
+    setting(
+        "MMORPG_PERSISTENCE_MODE",
+        Unset,
+        "the durable host's mode (bootstrap, recover, migrate, retire, ...)",
+    ),
+    secret(
+        "MMORPG_HANDOFF_DATABASE_URL",
+        "the trusted-LAN handoff host's database",
+    ),
+    secret("MMORPG_COORDINATOR_DATABASE_URL", "zone directory database"),
+    secret("MMORPG_ZONE_DATABASE_URL", "zone journal database"),
+    secret("MMORPG_MIGRATION_DATABASE_URL", "schema migration login"),
+    setting(
+        "MMORPG_DIRECTORY_RESET",
+        Unset,
+        "1: repair-directories resets the directory",
+    ),
+    secret("MMORPG_COORDINATOR_STANDBY_URL", "zone directory standby"),
+    secret(
+        "MMORPG_CHARACTER_STANDBY_URL",
+        "character standby (profile)",
+    ),
+    secret("MMORPG_ZONE_STANDBY_URL", "zone journal standby"),
+    setting(
+        "MMORPG_PROFILE_CHARACTER",
+        Unset,
+        "the character the profile step reads",
+    ),
+    setting(
+        "MMORPG_EXPECTED_ZONE_EPOCH",
+        Unset,
+        "the grant epoch the retire step fences on",
+    ),
+    // The route service.
+    secret(
+        "MMORPG_ROUTES_DATABASE_URL",
+        "route service's directory login (#1356)",
+    ),
+    setting(
+        "MMORPG_ROUTES_PORT",
+        Number(DEFAULT_ROUTES_PORT as u64),
+        "route service port",
+    ),
+    setting(
+        "MMORPG_START_ZONE",
+        Number(DEFAULT_START_ZONE as u64),
+        "the zone the route service sends new characters to",
+    ),
+    // Durable hosts: grants and handoff.
+    setting(
+        "MMORPG_HOST_ID",
+        Unset,
+        "this host's identity in the zone directory (durable hosts require it)",
+    ),
+    setting(
+        "MMORPG_GRANT_TTL_MS",
+        Number(DEFAULT_GRANT_TTL_MS),
+        "zone grant lifetime",
+    ),
+    setting(
+        "MMORPG_GRANT_RENEW_MS",
+        Number(DEFAULT_GRANT_RENEW_MS),
+        "zone grant renewal interval",
+    ),
+    setting(
+        "MMORPG_CONFIRM_SOURCE_STOPPED",
+        Unset,
+        "1: the operator confirms the old host stopped (retire)",
+    ),
+    setting(
+        "MMORPG_ZONE_ROUTES",
+        Unset,
+        "zone=link@session,...: each peer zone's transfer link and session route",
+    ),
+    setting(
+        "MMORPG_HANDOFF_TIMEOUT_MS",
+        Number(DEFAULT_HANDOFF_TIMEOUT_MS),
+        "cross-zone handoff timeout",
+    ),
+    setting(
+        "MMORPG_DEPTHS_GRACE_MS",
+        Number(DEFAULT_DEPTHS_GRACE_MS),
+        "how long an emptied Redbrand Depths run stays resumable",
+    ),
+    setting(
+        "MMORPG_TRANSFER_LINK",
+        Text(DEFAULT_TRANSFER_LINK),
+        "handoff transfer link (the durable host: unset is no handoff)",
+    ),
+    setting(
+        "MMORPG_CHECKPOINT_DIR",
+        Unset,
+        "file checkpoints (handoff host, upgrade)",
+    ),
+    // Storage and pacing.
+    setting(
+        "MMORPG_MAX_UNCOMMITTED_MS",
+        Number(DEFAULT_MAX_UNCOMMITTED_MS),
+        "how far a zone's storage may fall behind its ticks (#1449)",
+    ),
+    setting(
+        "MMORPG_DIAGNOSTICS_DIR",
+        Unset,
+        "playtest diagnostics directory (#1496); the other DIAGNOSTICS settings need it",
+    ),
+    setting(
+        "MMORPG_DIAGNOSTICS_AUTO",
+        Text("1"),
+        "0: incident bundles only on an operator mark",
+    ),
+    setting(
+        "MMORPG_DIAGNOSTICS_CPU_STACKS",
+        Text("1"),
+        "0: incident bundles without CPU stacks",
+    ),
+    setting(
+        "MMORPG_DIAGNOSTICS_SCENARIO",
+        Unset,
+        "label recorded in incident bundles",
+    ),
+    setting(
+        "MMORPG_DIAGNOSTICS_REPLAY",
+        Text("0"),
+        "1: private journal slices for replay",
+    ),
+    setting(
+        "MMORPG_PERSISTENCE_TIMEOUT_MS",
+        Number(DEFAULT_PERSISTENCE_TIMEOUT_MS),
+        "storage operation timeout",
+    ),
+    setting(
+        "MMORPG_COMMIT_TIMEOUT_MS",
+        Number(DEFAULT_COMMIT_TIMEOUT_MS),
+        "journal commit timeout",
+    ),
+    setting(
+        "MMORPG_CHECKPOINT_INTERVAL_TICKS",
+        Number(DEFAULT_CHECKPOINT_INTERVAL_TICKS),
+        "how often a zone snapshots (ADR 0023)",
+    ),
+    setting(
+        "MMORPG_EMPTY_ZONE_GRACE_MS",
+        Unset,
+        "grace before an empty zone suspends",
+    ),
+    setting(
+        "MMORPG_OPERATOR_DIR",
+        Unset,
+        "the operator control's directory (#1358)",
+    ),
+    setting(
+        "MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES",
+        Number(DEFAULT_CHECKPOINT_MAX_SNAPSHOT_BYTES as u64),
+        "largest canonical zone snapshot a checkpoint holds",
+    ),
+    setting(
+        "MMORPG_CRASH_LOSS",
+        Unset,
+        "what a crash may lose: snapshot (unset), events or wal (ADR 0023)",
+    ),
+    setting(
+        "MMORPG_WAL_DIR",
+        Unset,
+        "the write-ahead log of MMORPG_CRASH_LOSS=wal",
+    ),
+    setting(
+        "MMORPG_WAL_SYNC_MS",
+        Number(DEFAULT_WAL_SYNC_MS),
+        "write-ahead log sync interval",
+    ),
+    setting(
+        "MMORPG_PUBLIC_URL",
+        Unset,
+        "the session URL the route service sends clients to (#1356)",
+    ),
+    setting(
+        "MMORPG_HOST_HEARTBEAT_TTL_MS",
+        Number(DEFAULT_HOST_HEARTBEAT_TTL_MS),
+        "route service host heartbeat lifetime",
+    ),
+    setting(
+        "MMORPG_CHECKPOINT_S3_ENDPOINT",
+        Unset,
+        "S3 checkpoint endpoint",
+    ),
+    setting("MMORPG_CHECKPOINT_S3_BUCKET", Unset, "S3 checkpoint bucket"),
+    setting(
+        "MMORPG_CHECKPOINT_S3_REGION",
+        Text(DEFAULT_CHECKPOINT_S3_REGION),
+        "S3 checkpoint region",
+    ),
+    setting(
+        "MMORPG_CHECKPOINT_ALLOW_HTTP",
+        Unset,
+        "1: the S3 endpoint may be plain HTTP",
+    ),
+    setting(
+        "MMORPG_CHECKPOINT_MAX_COMPRESSED_BYTES",
+        Number(DEFAULT_CHECKPOINT_MAX_COMPRESSED_BYTES as u64),
+        "largest compressed checkpoint object",
+    ),
+    setting(
+        "MMORPG_CHECKPOINT_MAX_DECODED_BYTES",
+        Number(DEFAULT_CHECKPOINT_MAX_DECODED_BYTES as u64),
+        "largest decoded checkpoint",
+    ),
+    setting(
+        "MMORPG_CHECKPOINT_TIMEOUT_MS",
+        Number(DEFAULT_CHECKPOINT_TIMEOUT_MS),
+        "checkpoint upload timeout",
+    ),
+    setting(
+        "MMORPG_JOURNAL_MAX_BATCH_BYTES",
+        Number(DEFAULT_JOURNAL_MAX_BATCH_BYTES),
+        "largest journal batch",
+    ),
+    setting(
+        "MMORPG_JOURNAL_MAX_RETAINED_BYTES",
+        Number(DEFAULT_JOURNAL_MAX_RETAINED_BYTES),
+        "journal bytes kept after a checkpoint",
+    ),
+    setting(
+        "MMORPG_JOURNAL_MAX_BATCHES",
+        Number(DEFAULT_JOURNAL_MAX_BATCHES),
+        "journal batches kept after a checkpoint",
+    ),
+    setting(
+        "MMORPG_JOURNAL_MAX_REPLAY_TICKS",
+        Number(DEFAULT_JOURNAL_MAX_REPLAY_TICKS),
+        "ticks of journal replayed after a checkpoint",
+    ),
+    setting(
+        "MMORPG_MAX_REWARD_RECEIPTS",
+        Number(DEFAULT_MAX_REWARD_RECEIPTS as u64),
+        "reward receipts a zone remembers (#1112)",
+    ),
+    setting(
+        "MMORPG_MAX_TICK_GRANTS",
+        Number(DEFAULT_MAX_TICK_GRANTS as u64),
+        "reward grants per tick (#1112)",
+    ),
+    // Process hooks.
+    hook(
+        hooks::SHARED_ART_DIR,
+        "installed host art, instead of assets/ambient beside the executable",
+    ),
+    hook(
+        hooks::TEST_SETUP_ENDPOINT,
+        "loopback signaling service for real-process tests",
+    ),
+    hook(
+        hooks::WEBRTC_BIND_IP,
+        "the interface WebRTC guests reach (default: the default route's)",
+    ),
+    hook(
+        hooks::TEST_OFFLINE_HOST,
+        "keeps a hosted world from registering with signaling (tests)",
+    ),
+    hook(
+        hooks::CRASH_AT,
+        "a named crash point a debug build aborts at",
+    ),
+];
 
 /// Every problem `from_env` found, reported together.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -524,12 +960,10 @@ pub fn parse_zone_routes(value: &str) -> Result<BTreeMap<ZoneId, ZoneRoute>, Str
 
 /// The address the host serves on: loopback unless `MMORPG_BIND_IP` names one (#1141).
 pub fn parse_bind_ip(value: Option<&str>) -> Result<IpAddr, String> {
-    match value {
-        None => Ok(Ipv4Addr::LOCALHOST.into()),
-        Some(value) => value
-            .parse()
-            .map_err(|error| format!("MMORPG_BIND_IP {value:?} is not an IP address: {error}")),
-    }
+    let value = value.unwrap_or(DEFAULT_BIND_IP);
+    value
+        .parse()
+        .map_err(|error| format!("MMORPG_BIND_IP {value:?} is not an IP address: {error}"))
 }
 
 /// Reads variables through a lookup and collects every problem instead of stopping at the
@@ -623,6 +1057,7 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Ipv4Addr;
     use std::time::Duration;
 
     fn from(pairs: &[(&str, &str)]) -> Result<HostSettings, SettingsError> {
@@ -858,6 +1293,103 @@ mod tests {
         assert_eq!(
             set.handoff_checkpoint_dir(),
             Ok(Some(PathBuf::from("/srv/checkpoints")))
+        );
+    }
+
+    /// `HOST_ENV` names exactly what the host reads: every lookup `from_lookup` makes (the
+    /// diagnostics settings only once `MMORPG_DIAGNOSTICS_DIR` is set) and the hooks.
+    #[test]
+    fn the_declared_environment_is_what_the_host_reads() {
+        let looked_up = std::cell::RefCell::new(std::collections::BTreeSet::new());
+        for diagnostics in [None, Some("incidents")] {
+            let _ = HostSettings::from_lookup(&|name| {
+                looked_up.borrow_mut().insert(name.to_owned());
+                diagnostics
+                    .filter(|_| name == "MMORPG_DIAGNOSTICS_DIR")
+                    .map(OsString::from)
+            });
+        }
+        let declared = |kinds: &[EnvKind]| {
+            HOST_ENV
+                .iter()
+                .filter(|setting| kinds.contains(&setting.kind))
+                .map(|setting| setting.name.to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(
+            declared(&[EnvKind::Setting, EnvKind::Secret]),
+            looked_up.into_inner()
+        );
+        let hook_names = [
+            hooks::SHARED_ART_DIR,
+            hooks::TEST_SETUP_ENDPOINT,
+            hooks::WEBRTC_BIND_IP,
+            hooks::TEST_OFFLINE_HOST,
+            hooks::CRASH_AT,
+        ];
+        assert_eq!(
+            declared(&[EnvKind::Hook]),
+            hook_names.iter().map(|name| (*name).to_owned()).collect()
+        );
+        assert_eq!(
+            declared(&[EnvKind::Setting, EnvKind::Secret, EnvKind::Hook]).len(),
+            HOST_ENV.len(),
+            "a variable is declared twice"
+        );
+        // Database URLs carry their login's password.
+        for setting in HOST_ENV {
+            let credential =
+                setting.name.ends_with("DATABASE_URL") || setting.name.ends_with("STANDBY_URL");
+            assert_eq!(
+                credential,
+                setting.kind == EnvKind::Secret,
+                "{}",
+                setting.name
+            );
+            assert!(
+                !setting.default.to_string().contains(char::is_whitespace)
+                    && !setting.about.contains('\n'),
+                "{}",
+                setting.name
+            );
+        }
+        // The one text default not taken from a constant parses as the unset value does.
+        assert_eq!(
+            parse_bind_ip(Some(DEFAULT_BIND_IP)),
+            Ok(IpAddr::from(Ipv4Addr::LOCALHOST))
+        );
+    }
+
+    /// `deploy/greyhaven/host-env.txt` is generated from `HOST_ENV`; `greyhavenctl` passes
+    /// through exactly its names and takes its defaults from it.
+    /// `MMORPG_UPDATE_FIXTURES=1` rewrites it.
+    #[test]
+    fn the_deployment_host_env_listing_is_current() {
+        let mut listing = String::from(
+            "# The zone host's environment: every MMORPG_* variable it reads, its default (- unset)\n\
+             # and kind (setting | secret | hook). Generated from HOST_ENV in\n\
+             # crates/mmorpg-game-server/src/settings.rs; do not edit. Regenerate with\n\
+             # MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-game-server --lib settings::\n\
+             # greyhavenctl passes the non-secret ones through and takes their defaults from here.\n\
+             # NAME DEFAULT KIND DESCRIPTION\n",
+        );
+        for setting in HOST_ENV {
+            listing.push_str(&format!(
+                "{} {} {} {}\n",
+                setting.name, setting.default, setting.kind, setting.about
+            ));
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../deploy/greyhaven/host-env.txt");
+        if std::env::var_os("MMORPG_UPDATE_FIXTURES").is_some() {
+            std::fs::write(&path, &listing).unwrap();
+        }
+        let committed = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            committed == listing,
+            "{} is stale; regenerate it with MMORPG_UPDATE_FIXTURES=1 cargo test -p \
+             mmorpg-game-server --lib settings::",
+            path.display()
         );
     }
 
