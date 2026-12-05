@@ -1,5 +1,6 @@
 import type { Axis } from "../command-wire";
 import type { EntityRef } from "../entity-ref";
+import type { CameraRules } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../wasm";
 import type { MovementInput } from "./movement-outbox";
 
@@ -12,8 +13,13 @@ export function pointerOwner(mode: CameraMode, captured: boolean, gesture: boole
   return mode.kind === "free-look" && captured ? "camera" : "interface";
 }
 
-/** Browser pixel scrolling: this many pixels count as one wheel line. */
-export const PIXELS_PER_WHEEL_LINE = 40;
+let rules: CameraRules | null = null;
+
+/** The world camera's clipping planes and wheel scale (`mmorpg-client-model`'s `camera`, as the native client's); read once per page. */
+export function cameraRules(): CameraRules {
+  rules ??= wasm.cameraRules();
+  return rules;
+}
 
 export type Vec3 = [number, number, number];
 export type CameraView = { eye: Vec3; target: Vec3 };

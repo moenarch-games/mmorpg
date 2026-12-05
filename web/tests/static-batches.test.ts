@@ -143,7 +143,7 @@ describe("BatchedScenery", () => {
     indices: Uint32Array.of(0, 1, 2),
   });
   const group = (index: number) => ({
-    cull: "near" as const, center: [index * 10, 0] as const, radius: 1, group: index,
+    cull: "near" as const, center: [index * 10, 0] as const, radius: 1, reach: 75, group: index,
     node: { id: `g${index}`, color: "#ff0000", modelMatrix: new THREE.Matrix4().makeTranslation(index, 0, 0).toArray() } as unknown as StaticBatch["node"],
     buffers: () => buffers(index),
   }) satisfies StaticBatch;

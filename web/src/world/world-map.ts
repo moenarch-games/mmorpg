@@ -4,7 +4,8 @@ import { GeoJsonLayer, MapView, type MapViewState } from "@moritzbrantner/maps";
 import "@moritzbrantner/maps/styles.css";
 import { wasm } from "../wasm";
 import type { ExplorationMap } from "./exploration";
-import { areaPolygon, metresPerPixel, pointMarker, POINT_STYLES, type PointKind } from "./map-features";
+import type { WorldMapRules } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { areaPolygon, metresPerPixel, pointMarker, pointStyles, type PointKind, type PointStyle } from "./map-features";
 
 /**
  * The world map (M): the continent atlas drawn by the Maps library's own flat runtime
@@ -24,8 +25,16 @@ type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 type Hit = { properties: Record<string, unknown> };
 type Bundle = { kingdoms: { id: string; name: string; color: string }[]; layers: Record<string, Feature[]> };
 
-const SEA = "#2f5d7c";
-const OPEN_ZOOM = 13.2; // about 6 km across a typical panel
+let rules: (WorldMapRules & { points: Record<PointKind, PointStyle> }) | null = null;
+
+/** The map's colours and zooms, `mmorpg-client-model`'s `world_map` as the native client draws it; read once per page. */
+function worldMapRules(): WorldMapRules & { points: Record<PointKind, PointStyle> } {
+  if (!rules) {
+    const shared = wasm.worldMapRules();
+    rules = { ...shared, points: pointStyles(shared.palette) };
+  }
+  return rules;
+}
 
 /** `[longitude, latitude]` of a zone position in metres. */
 function mapPoint(x: number, z: number): [number, number] {
@@ -93,6 +102,7 @@ function regionTooltip(id: unknown) {
 }
 
 function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | null; exploration: () => ExplorationMap | null; onClose: () => void }) {
+  const { palette, maxZoom, points: styles } = worldMapRules();
   const bundle = useMemo(() => JSON.parse(wasm.worldMapBundle()) as Bundle, []);
   const colours = useMemo(() => new Map(bundle.kingdoms.map((k) => [k.id, k.color])), [bundle]);
   const layers = useMemo(() => {
@@ -103,7 +113,7 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
   const [me, setMe] = useState<MapSelf | null>(() => self());
   const [view, setView] = useState<MapViewState>(() => {
     const at: [number, number] = me ? mapPoint(me.x, me.z) : [0, 0];
-    return { center: [at[0], at[1]], zoom: OPEN_ZOOM };
+    return { center: [at[0], at[1]], zoom: worldMapRules().openZoom };
   });
   const [explored, setExplored] = useState<ExplorationMap | null>(() => exploration());
   const overlay = useMemo(() => (explored ? explorationLayers(explored) : null), [explored]);
@@ -131,7 +141,7 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
       explored ? h("span", { className: "world-map-explored", "aria-label": `${explored.discovered} of ${explored.total} areas discovered` }, `Discovered ${explored.discovered} / ${explored.total}`) : null,
       h("span", { className: "world-map-hint" }, "M or Esc to close · drag to pan · wheel to zoom"),
       h("button", { type: "button", className: "world-map-close", onClick: onClose, "aria-label": "Close the world map" }, "×")),
-    h("div", { className: "world-map-surface", style: { background: SEA } },
+    h("div", { className: "world-map-surface", style: { background: palette.sea } },
       h(MapView, {
         flatRuntime: "maps",
         mapStyle: { tiles: false },
@@ -139,10 +149,10 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
         fitToData: false,
         showAttributionControl: false,
 
-        maxZoom: 17,
+        maxZoom,
         viewState: view,
         onViewStateChange: (next: MapViewState) => setView(next),
-        style: { height: "100%", width: "100%", background: SEA },
+        style: { height: "100%", width: "100%", background: palette.sea },
       },
       h(GeoJsonLayer, {
         layerId: "world-map-regions",
@@ -151,41 +161,41 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
         getFeatureStyle: (f: Hit) => ({
           polygonFillColor: colours.get(String(f.properties.kingdom)) ?? "#888888",
           polygonFillOpacity: 0.78,
-          polygonStrokeColor: "#3b2b26",
+          polygonStrokeColor: palette.border,
           polygonStrokeWidth: 0.6,
         }),
         renderFeatureTooltip: (f: Hit) => regionTooltip(f.properties.id),
       }),
-      h(GeoJsonLayer, { layerId: "world-map-lakes", featureCollection: layers.lakes, polygonFillColor: "#4f86a8", polygonFillOpacity: 1, polygonStrokeColor: "#3c6f8f", polygonStrokeWidth: 0.6, isFeatureInteractive: () => false }),
-      h(GeoJsonLayer, { layerId: "world-map-rivers", featureCollection: layers.rivers, lineColor: "#3462a0", lineWidth: 2, isFeatureInteractive: () => false }),
-      h(GeoJsonLayer, { layerId: "world-map-roads", featureCollection: layers.roads, lineColor: "#7a4a2a", lineWidth: 1.6, lineDasharray: [3, 2],
+      h(GeoJsonLayer, { layerId: "world-map-lakes", featureCollection: layers.lakes, polygonFillColor: palette.lake, polygonFillOpacity: 1, polygonStrokeColor: "#3c6f8f", polygonStrokeWidth: 0.6, isFeatureInteractive: () => false }),
+      h(GeoJsonLayer, { layerId: "world-map-rivers", featureCollection: layers.rivers, lineColor: palette.river, lineWidth: 2, isFeatureInteractive: () => false }),
+      h(GeoJsonLayer, { layerId: "world-map-roads", featureCollection: layers.roads, lineColor: palette.road, lineWidth: 1.6, lineDasharray: [3, 2],
         renderFeatureTooltip: (f: Hit) => h("div", { className: "world-map-tooltip" }, h("strong", null, String(f.properties.name))) }),
-      h(GeoJsonLayer, { layerId: "world-map-zones", featureCollection: layers.zones, polygonFillColor: "#d23c2d", polygonFillOpacity: 0.08, polygonStrokeColor: "#d23c2d", polygonStrokeWidth: 2.5,
+      h(GeoJsonLayer, { layerId: "world-map-zones", featureCollection: layers.zones, polygonFillColor: palette.zone, polygonFillOpacity: 0.08, polygonStrokeColor: palette.zone, polygonStrokeWidth: 2.5,
         renderFeatureTooltip: (f: Hit) => h("div", { className: "world-map-tooltip" }, h("strong", null, String(f.properties.name)), h("span", null, "Playable zone")) }),
       h(GeoJsonLayer, { layerId: "world-map-settlements", featureCollection: layers.settlements,
-        getFeatureStyle: (f: Hit) => ({ pointColor: f.properties.kind === "capital" ? "#8c1e1e" : "#2a1e1e", pointRadius: f.properties.kind === "capital" ? 6 : 4 }),
+        getFeatureStyle: (f: Hit) => ({ pointColor: f.properties.kind === "capital" ? palette.capital : palette.town, pointRadius: f.properties.kind === "capital" ? 6 : 4 }),
         renderFeatureTooltip: (f: Hit) => h("div", { className: "world-map-tooltip" }, h("strong", null, String(f.properties.name)), h("span", null, String(f.properties.kind))) }),
       h(GeoJsonLayer, { layerId: "world-map-gates", featureCollection: layers.gates, pointColor: "#3c3232", pointRadius: 4,
         renderFeatureTooltip: (f: Hit) => h("div", { className: "world-map-tooltip" }, h("strong", null, String(f.properties.name)), h("span", null, "Gate of the Shattered Crown")) }),
       overlay ? h(GeoJsonLayer, { layerId: "world-map-areas", featureCollection: overlay.areas,
         getFeatureStyle: (f: Hit) => f.properties.discovered
           ? { polygonFillColor: "#ffe9a8", polygonFillOpacity: 0.12, polygonStrokeColor: "#f5d27a", polygonStrokeWidth: 1.6 }
-          : { polygonFillColor: "#1d1a14", polygonFillOpacity: 0.22, polygonStrokeColor: "#5b5446", polygonStrokeWidth: 0.8 },
+          : { polygonFillColor: palette.ink, polygonFillOpacity: 0.22, polygonStrokeColor: "#5b5446", polygonStrokeWidth: 0.8 },
         renderFeatureTooltip: (f: Hit) => h("div", { className: "world-map-tooltip" },
           h("strong", null, f.properties.discovered ? String(f.properties.name) : "Unexplored"),
           h("span", null, f.properties.discovered ? "Discovered" : "Not yet discovered")) }) : null,
-      overlay ? h(GeoJsonLayer, { layerId: "world-map-quest-hints", featureCollection: overlay.hints, polygonFillColor: "#ffd34d", polygonFillOpacity: 0.16, polygonStrokeColor: "#ffd34d", polygonStrokeWidth: 2,
+      overlay ? h(GeoJsonLayer, { layerId: "world-map-quest-hints", featureCollection: overlay.hints, polygonFillColor: palette.quest, polygonFillOpacity: 0.16, polygonStrokeColor: palette.quest, polygonStrokeWidth: 2,
         renderFeatureTooltip: (f: Hit) => h("div", { className: "world-map-tooltip" }, h("strong", null, String(f.properties.label)), h("span", null, "Somewhere around here")) }) : null,
       overlay ? h(GeoJsonLayer, { layerId: "world-map-area-labels", featureCollection: overlay.labels, pointColor: "#f3e6b8", pointRadius: 3.5,
         renderFeatureTooltip: (f: Hit) => h("div", { className: "world-map-tooltip" }, h("strong", null, String(f.properties.name))) }) : null,
       points ? h(GeoJsonLayer, { layerId: "world-map-points", featureCollection: points,
         getFeatureStyle: (f: Hit) => {
-          const style = POINT_STYLES[f.properties.kind as PointKind] ?? POINT_STYLES.landmark;
+          const style = styles[f.properties.kind as PointKind] ?? styles.landmark;
           return { polygonFillColor: style.fill, polygonFillOpacity: 1, polygonStrokeColor: style.stroke, polygonStrokeWidth: 1.2 };
         },
         renderFeatureTooltip: (f: Hit) => h("div", { className: "world-map-tooltip" }, h("strong", null, String(f.properties.name)), h("span", null, String(f.properties.detail))) }) : null,
-      marker ? h(GeoJsonLayer, { layerId: "world-map-self-heading", featureCollection: marker.heading, polygonFillColor: "#ffd34d", polygonFillOpacity: 1, polygonStrokeColor: "#1d1a14", polygonStrokeWidth: 1.5, isFeatureInteractive: () => false }) : null,
-      marker ? h(GeoJsonLayer, { layerId: "world-map-self", featureCollection: marker.point, pointColor: "#ffd34d", pointRadius: 5,
+      marker ? h(GeoJsonLayer, { layerId: "world-map-self-heading", featureCollection: marker.heading, polygonFillColor: palette.quest, polygonFillOpacity: 1, polygonStrokeColor: palette.ink, polygonStrokeWidth: 1.5, isFeatureInteractive: () => false }) : null,
+      marker ? h(GeoJsonLayer, { layerId: "world-map-self", featureCollection: marker.point, pointColor: palette.quest, pointRadius: 5,
         renderFeatureTooltip: () => h("div", { className: "world-map-tooltip" }, h("strong", null, "You")) }) : null),
       explored ? h("ol", { className: "world-map-discoveries", "aria-label": "Discovered areas" },
         explored.hints.map((hint, i) => h("li", { key: `hint-${i}`, className: "world-map-hint-entry" }, h("span", { className: "world-map-swatch world-map-swatch-hint" }), hint.label)),
@@ -197,8 +207,8 @@ function WorldMapPanel({ self, exploration, onClose }: { self: () => MapSelf | n
           h("strong", null, entry.recorded ? entry.name : `${entry.name} (rumoured)`), h("p", null, entry.text))))) : null,
       h("ol", { className: "world-map-legend", "aria-label": "Kingdoms and places" },
         bundle.kingdoms.map((k) => h("li", { key: k.id }, h("span", { className: "world-map-swatch", style: { background: k.color } }), k.name)),
-        (Object.keys(POINT_STYLES) as PointKind[]).map((kind) => h("li", { key: `point-${kind}` },
-          h("span", { className: `world-map-swatch world-map-swatch-${kind}`, style: { background: POINT_STYLES[kind].fill } }), POINT_STYLES[kind].label))),
+        (Object.keys(styles) as PointKind[]).map((kind) => h("li", { key: `point-${kind}` },
+          h("span", { className: `world-map-swatch world-map-swatch-${kind}`, style: { background: styles[kind].fill } }), styles[kind].label))),
       h("button", { type: "button", className: "world-map-recentre", disabled: !me,
         onClick: () => { if (me) { const at = mapPoint(me.x, me.z); setView({ ...view, center: [at[0], at[1]] }); } } }, "Centre on me")));
 }

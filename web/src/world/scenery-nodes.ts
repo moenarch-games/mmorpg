@@ -27,16 +27,6 @@ export type WaterSurface = {
  */
 export type CullClass = "always" | "far" | "mid" | "near" | "detail" | "scatter";
 
-/** Beyond this camera distance (metres, to the group's bounding circle) a class is hidden. */
-export const CULL_DISTANCE_METRES: Readonly<Record<CullClass, number>> = {
-  always: Number.POSITIVE_INFINITY,
-  far: 420,
-  mid: 150,
-  near: 75,
-  detail: 30,
-  scatter: 60,
-};
-
 /** What the WASM module exposes about the shared static world. */
 export type StaticSceneContent = {
   staticScene(): string;
@@ -95,7 +85,8 @@ const NO_KITS: DrawnKits = { outpost: false, settlementProps: false, nature: fal
 type FallbackKit = keyof DrawnKits;
 
 /** `fallback`: the kit whose procedural stand-in the group is, hidden while the client draws that kit. */
-type Bounds = { cull: CullClass; center: readonly [number, number]; radius: number; fallback?: FallbackKit };
+/** A group's class, bounding circle (XZ, metres) and `reach`: the camera distance to that circle beyond which it hides. */
+type Bounds = { cull: CullClass; center: readonly [number, number]; radius: number; reach: number; fallback?: FallbackKit };
 /** One merged static group's geometry as typed views of the shared WASM buffers, for the batches. */
 export type GroupBuffers = { positions: Float32Array; normals: Float32Array; colors: Float32Array | null; indices: Uint32Array };
 /**
@@ -169,7 +160,8 @@ type DrawEntry = {
 };
 
 type GroupEntry = { cull: CullClass; instanced: boolean; fallback?: FallbackKit | null; min: [number, number]; max: [number, number]; draws: DrawEntry[] };
-type Layout = { format: string; prefix: string; geometries: GeometryEntry[]; groups: GroupEntry[]; water: DrawEntry[]; animated: DrawEntry[][] };
+/** `cullReach` is `mmorpg-presentation`'s `Cull::reach` for every class but `always`, which has no limit. */
+type Layout = { format: string; prefix: string; cullReach: Record<Exclude<CullClass, "always">, number>; geometries: GeometryEntry[]; groups: GroupEntry[]; water: DrawEntry[]; animated: DrawEntry[][] };
 
 function fail(reason: string): never {
   throw new Error(`Invalid static scene: ${reason}`);
@@ -196,11 +188,12 @@ function instanceBatchName(id: string, group: GroupEntry): string {
   return `scenery.${kind === "scenery" ? "prop-pieces" : kind}.${group.cull}${group.fallback ? `.fallback-${group.fallback}` : ""}`;
 }
 
-function bounds(group: GroupEntry): Bounds {
+function bounds(group: GroupEntry, reach: Layout["cullReach"]): Bounds {
   const [minX, minZ] = group.min;
   const [maxX, maxZ] = group.max;
   return {
     cull: group.cull, center: [(minX + maxX) / 2, (minZ + maxZ) / 2], radius: Math.hypot(maxX - minX, maxZ - minZ) / 2,
+    reach: group.cull === "always" ? Number.POSITIVE_INFINITY : reach[group.cull],
     ...(group.fallback ? { fallback: group.fallback } : {}),
   };
 }
@@ -222,6 +215,9 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
   }
   if (!layout.prefix.startsWith(`scenery:${scenery.contentRevision}:`)) {
     fail(`prefix ${layout.prefix} does not match content revision ${scenery.contentRevision}`);
+  }
+  if (CULLS.some((cull) => cull !== "always" && !Number.isFinite(layout.cullReach?.[cull]))) {
+    fail("cull reach is missing a class");
   }
   const vertices = content.staticSceneVertices();
   const indices = content.staticSceneIndices();
@@ -310,7 +306,7 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
         continue;
       }
       batches.push({
-        ...bounds(group),
+        ...bounds(group, layout.cullReach),
         group: groupIndex,
         buffers: () => buffers(draw!),
         node: lazyGeometry({
@@ -335,7 +331,7 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
       enumerable: true,
       get: () => (instances ??= group.draws.map((draw) => ({ modelMatrix: model(draw), color: draw.color }))),
     });
-    instanceBatches.push({ ...bounds(group), group: groupIndex, batch });
+    instanceBatches.push({ ...bounds(group, layout.cullReach), group: groupIndex, batch });
   }
   const water = layout.water.filter((draw) => !draw.water).map((draw): RendererSceneNode => lazyGeometry({
     id: draw.id, color: draw.color, opacity: draw.opacity, modelMatrix: model(draw),
@@ -399,7 +395,7 @@ function batchShown(batch: Bounds, eyeX: number, eyeZ: number, kits: DrawnKits):
 /** Whether a group is within its class's distance of the camera eye (XZ, metres). */
 export function batchVisible(batch: Bounds, eyeX: number, eyeZ: number): boolean {
   const distance = Math.hypot(batch.center[0] - eyeX, batch.center[1] - eyeZ) - batch.radius;
-  return distance <= CULL_DISTANCE_METRES[batch.cull];
+  return distance <= batch.reach;
 }
 
 /**

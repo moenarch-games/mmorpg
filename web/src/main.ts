@@ -388,7 +388,8 @@ async function initializeView(): Promise<WorldView> {
   lighting = display.lighting;
   renderer = display.renderer;
   enableWebGl = display.start;
-  camera = new presentation.three.PerspectiveCamera(50, 1, 0.2, 1_400);
+  const planes = wasm.cameraRules();
+  camera = new presentation.three.PerspectiveCamera(50, 1, planes.nearPlaneMetres, planes.farPlaneMetres);
   previewCamera = new presentation.three.PerspectiveCamera(48, 1, 0.1, 80);
   worldView = new presentation.WorldView(renderer, camera, lighting, worldElements);
   worldView.interaction.onPointerLockLost = openGameMenu;

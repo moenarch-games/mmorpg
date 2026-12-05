@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { IndexedMeshGeometry } from "@moritzbrantner/three-d-renderer";
 import { BatchedMesh } from "three";
 import { Ground, unpackTile } from "../src/world/ground";
-import { CULL_DISTANCE_METRES, SceneryFrame, batchVisible, buildSceneryScene, type StaticSceneContent, type TerrainStreamSource } from "../src/world/scenery-nodes";
+import { SceneryFrame, batchVisible, buildSceneryScene, type StaticSceneContent, type TerrainStreamSource } from "../src/world/scenery-nodes";
 import { expectValidMesh } from "./support/geometry";
 import { greyhavenScenery, warmSceneryFrames } from "./support/work/scenery-frame";
 
@@ -78,7 +78,8 @@ describe("the shared static scene in the browser", () => {
     const far = frame.nodes([5_000, 5, 5_000], { seconds: 0, animate: false });
     expect(far.visibleBatches).toBeLessThan(still.visibleBatches);
     const [batch] = scene.batches.filter((candidate) => candidate.cull === "near");
-    const reach = CULL_DISTANCE_METRES.near + batch!.radius;
+    expect(batch!.reach).toBe(75); // `Cull::Near.reach()`, through the static-scene layout
+    const reach = batch!.reach + batch!.radius;
     expect(batchVisible(batch!, batch!.center[0] + reach - 0.01, batch!.center[1])).toBe(true);
     expect(batchVisible(batch!, batch!.center[0] + reach + 0.01, batch!.center[1])).toBe(false);
   });
