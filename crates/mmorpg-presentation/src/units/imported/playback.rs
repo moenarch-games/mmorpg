@@ -2176,6 +2176,10 @@ impl Playback {
             Some(stance)
                 .filter(|&clip| available(clip))
                 .map(|stance| Want::looped(stance, 1.))
+        } else if strike.is_some() {
+            // A whole-body strike drives the arms too (#1603): the weapon swings where the zone's
+            // slash says it does, not held in the stance below.
+            None
         } else {
             // A dagger holder stands in the low dagger stance (#603) over the idle legs, a great
             // weapon's holder with it drawn in both hands (#1073).
@@ -4849,6 +4853,56 @@ mod tests {
             ..cues(0.1, 0.9)
         };
         assert_eq!(Playback::climb(clips, &half, face).at, None);
+    }
+
+    /// A standing basic strike drives the whole body (#1603): the dagger and great-weapon stances
+    /// once held the arms still over it, so the drawn weapon never followed the zone's slash.
+    #[test]
+    fn a_whole_body_strike_swings_the_arms_over_a_held_weapon_stance() {
+        let clips = Kind::Ranger.clips();
+        for (loadout, stance, strike) in [
+            (Loadout::TwinDaggers, "Dagger_Idle_Loop", "Dagger_Stab_R"),
+            (Loadout::Maul, GREAT_WEAPON_IDLE, "TwoHand_Swing_A"),
+        ] {
+            let step = |playback: &mut Playback, now: f64| {
+                playback.advance(
+                    clips,
+                    |_: &str| 1.,
+                    Cues {
+                        dt: 0.1,
+                        now,
+                        loadout: Some(loadout),
+                        weapon_drawn: Some(true),
+                        ..Cues::default()
+                    },
+                    Blend::default(),
+                )
+            };
+            let mut playback = Playback::default();
+            let mut now = 0.;
+            let mut standing = step(&mut playback, now);
+            // A great weapon is drawn first, then held in its stance.
+            for _ in 0..12 {
+                now += 0.1;
+                standing = step(&mut playback, now);
+            }
+            assert_eq!(standing.upper.0, stance, "{loadout:?}");
+            playback.strike(strike, 1., Region::Footwork, now);
+            let mut striking = standing;
+            for _ in 0..4 {
+                now += 0.1;
+                striking = step(&mut playback, now);
+            }
+            assert_eq!(striking.upper.0, strike, "{loadout:?}");
+            assert!(
+                striking
+                    .layers
+                    .iter()
+                    .all(|layer| layer.clip != stance || layer.weight < 1e-3),
+                "{loadout:?}: {:?}",
+                striking.layers
+            );
+        }
     }
 
     #[test]
