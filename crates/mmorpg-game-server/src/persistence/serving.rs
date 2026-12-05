@@ -1404,13 +1404,11 @@ async fn serve_durable(
         None => None,
     };
     let (stop, requests) = mpsc::channel(1);
-    let serving = game_server::serve_live_match_host_with_status_and_control_and_shutdown(
-        host,
-        (*control).clone(),
-        transport,
-        status,
-        requests,
-    );
+    let serving = game_server::MatchHostServer::new(host, transport)
+        .control((*control).clone())
+        .status(status)
+        .shutdown(requests)
+        .serve();
     tokio::pin!(serving);
     let link_abort = links.as_ref().map(tokio::task::JoinHandle::abort_handle);
     let link_stopped = async move {

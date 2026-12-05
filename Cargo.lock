@@ -2043,11 +2043,13 @@ dependencies = [
 [[package]]
 name = "game-server"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/game-server.git?branch=main#31950262a1763791d67f3817a5ea05cc661fd3de"
+source = "git+https://github.com/moritzbrantner/game-server.git?branch=main#8f8fb16ea1e45b7502dad4b10b58337ab5f53863"
 dependencies = [
  "async-trait",
  "bytes",
  "futures-util",
+ "hyper",
+ "hyper-util",
  "reqwest 0.13.5",
  "ring",
  "rustix 1.1.6",

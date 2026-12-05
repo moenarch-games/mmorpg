@@ -234,8 +234,8 @@ mod tests {
         zone_match_id,
     };
     use game_server::{
-        BrowserRoutePrefix, MatchHost, MatchHostWebTransportConfig, RejectMatchControlService,
-        SnapshotPersistence, WELCOME_BYTES, decode_welcome,
+        BrowserRoutePrefix, MatchHost, MatchHostWebTransportConfig, SnapshotPersistence,
+        WELCOME_BYTES, decode_welcome,
     };
     use mmorpg_control_plane::{HostId, ZoneLease};
     use mmorpg_core::ZoneId;
@@ -378,9 +378,8 @@ mod tests {
         drop(reservation);
         let (shutdown, requests) = mpsc::channel(1);
         let server = tokio::spawn(
-            game_server::serve_live_match_host_with_control_and_shutdown(
+            game_server::MatchHostServer::new(
                 host.clone(),
-                RejectMatchControlService,
                 MatchHostWebTransportConfig {
                     bind_ip: None,
                     port,
@@ -390,8 +389,9 @@ mod tests {
                     allowed_origins: None,
                     drain_grace: Duration::ZERO,
                 },
-                requests,
-            ),
+            )
+            .shutdown(requests)
+            .serve(),
         );
         tokio::time::timeout(Duration::from_secs(5), async {
             while !host.is_serving() || host.checkpoint(&id).await.is_err() {
