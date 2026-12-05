@@ -401,6 +401,9 @@ struct BotStats {
     /// projections went backwards in one zone, and progression it was shown and then lost
     /// (levels, experience within a level, copper).
     rolled_back_ticks: u64,
+    /// How far (cm) the bot's own character stood from where it last saw itself when its
+    /// zone came back at an earlier tick: what a recovery moved it back (#1548).
+    position_back_cm: i64,
     lost_progress: [u64; 3],
     /// Where the bot spawned and ended, and the closest it came to a living creature (cm).
     home: Option<[i32; 2]>,
@@ -450,6 +453,8 @@ struct Bot {
     progress: Option<(u8, u32, u32)>,
     /// The highest tick a projection showed in the current zone, across resumes.
     highest_tick: Option<(ZoneId, u64)>,
+    /// Whether the current rollback's position jump was measured.
+    back_measured: bool,
     rng: Rng,
     stats: BotStats,
 }
@@ -648,6 +653,7 @@ impl Bot {
     fn observe(&mut self, snapshot: &ZoneSnapshot, window: &Window, timeline: &Timeline) {
         let now = Instant::now();
         let measuring = window.contains(now);
+        let feet_before = self.feet;
         if let Some(previous) = self.last_snapshot
             && measuring
         {
@@ -726,8 +732,18 @@ impl Bot {
             Some((zone, highest)) if zone == snapshot.zone_id && snapshot.tick <= highest => {
                 let back = highest - snapshot.tick;
                 self.stats.rolled_back_ticks = self.stats.rolled_back_ticks.max(back);
+                // The first snapshot after the zone went back (a resume consumes none): how
+                // far the character stood from where it last saw itself.
+                if !self.back_measured {
+                    self.back_measured = true;
+                    let moved = distance(feet_before, self.feet);
+                    self.stats.position_back_cm = self.stats.position_back_cm.max(moved);
+                }
             }
-            _ => self.highest_tick = Some((snapshot.zone_id, snapshot.tick)),
+            _ => {
+                self.highest_tick = Some((snapshot.zone_id, snapshot.tick));
+                self.back_measured = false;
+            }
         }
         let shown = (
             snapshot.viewer.level,
@@ -1053,6 +1069,7 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
         route_step: 0,
         progress: None,
         highest_tick: None,
+        back_measured: false,
         rng: Rng(config.seed ^ (index as u64).wrapping_mul(0x9E37_79B9)),
         stats: BotStats::default(),
     };
@@ -1502,6 +1519,8 @@ fn summarize(
         "rollback": {
             "bots": bots.iter().filter(|bot| bot.rolled_back_ticks > 0).count(),
             "ticksMax": bots.iter().map(|bot| bot.rolled_back_ticks).max().unwrap_or(0),
+            "positionBackCmMax": bots.iter().map(|bot| bot.position_back_cm).max().unwrap_or(0),
+            "positionBackCmMean": if bots.is_empty() { 0 } else { bots.iter().map(|bot| bot.position_back_cm).sum::<i64>() / i64::try_from(bots.len()).unwrap_or(1) },
             "botsLosingProgress": bots.iter().filter(|bot| bot.lost_progress.iter().any(|&lost| lost > 0)).count(),
             "levelsLost": sum(|bot| bot.lost_progress[0]),
             "experienceLost": sum(|bot| bot.lost_progress[1]),

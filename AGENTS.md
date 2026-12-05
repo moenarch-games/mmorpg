@@ -131,6 +131,7 @@ A test that reads a fetched bundle panics with the `scripts/fetch-bundles.sh` hi
 - Stable IDs and ordered collections are preferred inside authoritative code.
 - Commands with stale or duplicate sequence numbers fail closed.
 - Canonical snapshots remain suitable for replay/recovery even when clients receive player-scoped projections.
+- MMORPG production crash recovery need not reproduce the exact pre-crash ticks (Atlas 3.3.i1548-3, ADR 0023): it restores the last snapshot and applies the durable outcomes logged since, idempotently, without losing or duplicating an acknowledged one. Deterministic simulation and reproducible tests and diagnostics stay requirements, and `game-server` keeps its reusable replay for consumers that need exact recovery.
 - Performance changes need deterministic workload evidence; do not gate correctness on wall-clock timings. Wall-clock runtime gates performance only, through the named scenarios of `.performance/runtime.json` (Atlas 7.1.i1256).
 
 ## Architecture

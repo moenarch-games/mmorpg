@@ -1107,7 +1107,7 @@
     },
     {
       "id": "zone-wal-frame",
-      "description": "A durable zone's storage worker under MMORPG_CRASH_LOSS=wal (#1548, ADR 0023) encoding one batch's write-ahead frame after the batch's cold steps: the batch's journal segment, the sessions and each in-zone character's revision and unwritten grants. It only queues the frame: the WAL's writer thread writes it and syncs at most once per MMORPG_WAL_SYNC_MS, off the tick path, and the frame takes no database round trip.",
+      "description": "A durable zone's storage worker under MMORPG_CRASH_LOSS=wal (#1548, ADR 0023; a diagnostic baseline since selective became the default) encoding one batch's write-ahead frame after the batch's cold steps: the batch's journal segment, the sessions and each in-zone character's revision and unwritten grants. It only queues the frame: the WAL's writer thread writes it and syncs at most once per MMORPG_WAL_SYNC_MS, off the tick path, and the frame takes no database round trip.",
       "dimensions": {
         "players": { "description": "durable characters (and sessions) in the zone" },
         "inputs": { "description": "commands the zone accepted during the batch" }
@@ -1168,6 +1168,73 @@
           "growth": [
             { "dimension": "players", "bound": "linearithmic" },
             { "dimension": "inputs", "bound": "linearithmic" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone-selective-frame",
+      "description": "A durable zone's storage worker under MMORPG_CRASH_LOSS=selective (the default, #1548, ADR 0023) deciding and encoding one batch's outcome frame after the batch's cold steps: each in-zone character's latest record is compared with the one last logged or stored for it; a change of durable progress (level, experience, copper, items, quests, ...) or a new grant logs it at once, a change of transient state (position, health, resources, cooldowns) only when the transient interval (MMORPG_WAL_TRANSIENT_TICKS) comes round. A batch without either appends nothing. The worker only queues the frame: the WAL's writer thread writes it and syncs at most once per MMORPG_WAL_SYNC_MS, off the tick path, and it takes no database round trip. Samples are the heaviest batch, the one the transient interval comes round in, with every character moved.",
+      "dimensions": {
+        "players": { "description": "in-zone durable characters the worker holds" },
+        "changed": { "description": "characters whose durable progress changed during the batch" }
+      },
+      "scalePoints": [
+        { "players": 4, "changed": 1 },
+        { "players": 16, "changed": 1 },
+        { "players": 64, "changed": 1 },
+        { "players": 16, "changed": 4 },
+        { "players": 16, "changed": 16 }
+      ],
+      "metrics": [
+        {
+          "name": "characters_classified",
+          "unit": "characters",
+          "signal": "operation-count",
+          "notes": "Records compared with the last logged one (wal::SelectiveWork); one per in-zone character, field by field; crates/mmorpg-game-server/examples/selective_frame_work.rs.",
+          "growth": [
+            { "dimension": "players", "bound": "linear" },
+            { "dimension": "changed", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "important_logged",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Records logged at once because durable progress changed or a grant was paid: one per changed character.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "changed", "bound": "linear" }
+          ]
+        },
+        {
+          "name": "transient_logged",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Records logged with the transient interval because only transient state changed: the moved characters that did not change progress. Zero in every batch the interval does not come round in.",
+          "growth": [
+            { "dimension": "players", "bound": "linear" },
+            { "dimension": "changed", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "frames_encoded",
+          "unit": "frames",
+          "signal": "operation-count",
+          "notes": "Frames encoded and queued: at most one per batch, none for a batch that logs nothing.",
+          "growth": [
+            { "dimension": "players", "bound": "constant" },
+            { "dimension": "changed", "bound": "constant" }
+          ]
+        },
+        {
+          "name": "frame_bytes",
+          "unit": "bytes",
+          "signal": "operation-count",
+          "notes": "Encoded frame bytes, header and SHA-256 trailer included: per logged character its metadata (session, revision, grants) and its binary record. Linear in the records logged; the decimal widths of character IDs and player IDs in the frame's JSON metadata add the logarithmic factor.",
+          "growth": [
+            { "dimension": "players", "bound": "linearithmic" },
+            { "dimension": "changed", "bound": "linearithmic" }
           ]
         }
       ]

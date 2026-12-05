@@ -49,6 +49,10 @@ postgres = ["dep:postgres", "dep:mmorpg-postgres", "mmorpg-characters/postgres",
 [[example]]
 name = "wal_frame_work"
 required-features = ["postgres"]
+# The outcome-frame evidence (`zone-selective-frame`, #1548) measures the same worker.
+[[example]]
+name = "selective_frame_work"
+required-features = ["postgres"]
 
 [dev-dependencies]
 # Test ID tokens (#1354): base64url JWK coordinates.

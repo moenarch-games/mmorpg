@@ -404,6 +404,9 @@ impl Fleet {
                 "MMORPG_CHECKPOINT_DIR",
                 self.directory.0.join("checkpoints"),
             )
+            // The default crash-loss policy, `selective`, keeps a local log (ADR 0023) on
+            // the host's own disk.
+            .env("MMORPG_WAL_DIR", self.directory.0.join("wal"))
             .env("MMORPG_TRANSFER_LINK", format!("127.0.0.1:{link}"))
             // The redirect notice's URL is the static peer route; a routed client
             // resolves the destination from the directory instead.

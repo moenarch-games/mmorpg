@@ -56,11 +56,100 @@ impl ZoneGameServerAdapter {
         Ok(payload)
     }
 
+    /// `selective` recovery (ADR 0023, #1548): readmits an active session from `record`, its
+    /// character's latest logged outcome that recovery has just written to the store, as an
+    /// admission readmits a session (`[1, 14] · record`). The unit, party and combat state
+    /// start afresh; the receipts the zone held for the session stay. A recorded host input,
+    /// so replay readmits it at the same tick.
+    pub fn readmission_input(record: &CharacterRecord) -> Result<Vec<u8>, SimulationError> {
+        let mut payload = vec![1, 14];
+        payload.extend_from_slice(&encode_character_record(record).map_err(map_protocol_error)?);
+        if payload.len() > game_server::MAX_COMMAND_PAYLOAD_BYTES {
+            return Err(SimulationError::new(
+                "character readmission exceeds host input limit",
+            ));
+        }
+        Ok(payload)
+    }
+
+    /// A receipt the store holds for a session [`Self::readmission_input`] readmitted
+    /// (`[1, 15] · receipt`): a grant the snapshot the zone recovered from did not know, which
+    /// the logged outcome or an earlier write after the snapshot carried.
+    pub fn readmission_receipt_input(
+        key: mmorpg_core::RewardKey,
+    ) -> Result<Vec<u8>, SimulationError> {
+        let mut payload = vec![1, 15];
+        payload.extend_from_slice(
+            &mmorpg_protocol::encode_reward_receipt(key).map_err(map_protocol_error)?,
+        );
+        Ok(payload)
+    }
+
+    /// `[1, 14]` and `[1, 15]`: see [`Self::readmission_input`].
+    fn readmit(
+        &mut self,
+        player: game_server::PlayerId,
+        payload: &[u8],
+    ) -> Result<bool, SimulationError> {
+        let active = |adapter: &Self, id: &mmorpg_core::CharacterId| {
+            adapter.characters.get(&player) == Some(id)
+                && !adapter.parked_characters.contains_key(&player)
+        };
+        if let Some(bytes) = payload.strip_prefix(&[1, 15]) {
+            let key = mmorpg_protocol::decode_reward_receipt(bytes).map_err(map_protocol_error)?;
+            if !self.characters.contains_key(&player)
+                || self.parked_characters.contains_key(&player)
+            {
+                return Err(SimulationError::new(
+                    "a readmission receipt needs an active session",
+                ));
+            }
+            self.zone
+                .load_reward_receipt(player, key)
+                .map_err(map_zone_error)?;
+            return Ok(true);
+        }
+        let Some(bytes) = payload.strip_prefix(&[1, 14]) else {
+            return Ok(false);
+        };
+        let record = decode_character_record(bytes).map_err(map_protocol_error)?;
+        if !active(self, &record.character_id) {
+            return Err(SimulationError::new(
+                "a readmission needs the session's own active character",
+            ));
+        }
+        let receipts = self
+            .zone
+            .reward_history()
+            .and_then(|history| history.players.get(&player))
+            .cloned()
+            .unwrap_or_default();
+        // As an admission does (#1476): a refused record puts back the zone it started from.
+        let before = self.zone.snapshot().map_err(map_zone_error)?;
+        self.zone.remove_player(player);
+        let readmitted = self.zone.admit_character(player, &record).and_then(|()| {
+            receipts
+                .into_iter()
+                .try_for_each(|key| self.zone.load_reward_receipt(player, key))
+        });
+        if let Err(error) = readmitted {
+            let mut restored = ZoneSimulation::from_snapshot(before, self.zone.content().clone())
+                .map_err(map_zone_error)?;
+            restored.adopt_transfers(&mut self.zone);
+            self.zone = restored;
+            return Err(map_zone_error(error));
+        }
+        Ok(true)
+    }
+
     pub(super) fn admit_stored_character(
         &mut self,
         player: game_server::PlayerId,
         payload: &[u8],
     ) -> Result<(), SimulationError> {
+        if self.readmit(player, payload)? {
+            return Ok(());
+        }
         if payload == [1, 4] {
             if self.characters.contains_key(&player) {
                 return Err(SimulationError::new(

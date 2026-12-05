@@ -146,6 +146,8 @@ struct Zone {
     worker: Option<PersistenceWorker>,
     staged: Mutex<BTreeMap<TransferId, CharacterTransfer>>,
     handle: tokio::runtime::Handle,
+    /// The zone's local write-ahead log: `selective` when set, `snapshot` otherwise.
+    wal: Option<std::path::PathBuf>,
 }
 
 fn adapter(zone: ZoneId, channel: &HandoffChannel) -> ZoneGameServerAdapter {
@@ -160,6 +162,7 @@ fn config(
     fence: StreamFence,
     objects: &Arc<InMemory>,
     startup: Startup,
+    wal: Option<&std::path::Path>,
 ) -> HostedPersistenceConfig {
     let zone = fence.lease.zone_id;
     let permit = LocalZonePermit::from_confirmed_lease(
@@ -185,22 +188,31 @@ fn config(
             max_decoded_bytes: 4 * 1024 * 1024,
             timeout: TIMEOUT,
         },
-        // Every committed tick is checkpointed, so a recovering worker
-        // starts from the crashed one's last committed tick.
-        checkpoint_interval_ticks: 1,
+        // Every committed tick is checkpointed (`snapshot`), so a recovering worker
+        // starts from the crashed one's last committed tick; `selective` snapshots only on
+        // startup and recovers from its log.
+        checkpoint_interval_ticks: if wal.is_some() { 1_000_000 } else { 1 },
         content: content_for_zone(zone),
         match_id: zone_match_id(zone).unwrap(),
         startup,
         authority: Some(Arc::new(permit)),
         handoffs: true,
         ops: None,
-        crash_loss: Default::default(),
-        wal: None,
+        crash_loss: if wal.is_some() {
+            super::hosted::CrashLoss::Selective
+        } else {
+            super::hosted::CrashLoss::Snapshot
+        },
+        wal: wal.map(|dir| super::wal::WalSettings {
+            dir: dir.to_owned(),
+            sync: Duration::from_millis(10),
+            transient_ticks: 1,
+        }),
     }
 }
 
 impl Zone {
-    async fn bootstrap(url: &str, fence: StreamFence) -> Self {
+    async fn bootstrap(url: &str, fence: StreamFence, wal: Option<std::path::PathBuf>) -> Self {
         let zone = fence.lease.zone_id;
         let channel = HandoffChannel::default();
         let mut runtime = MatchRuntime::new_with_replay_capture(adapter(zone, &channel), 30);
@@ -211,6 +223,7 @@ impl Zone {
             fence.clone(),
             &objects,
             Startup::Bootstrap(image.clone()),
+            wal.as_deref(),
         ))
         .await
         .unwrap();
@@ -225,6 +238,7 @@ impl Zone {
             worker: Some(worker),
             staged: Mutex::default(),
             handle: tokio::runtime::Handle::current(),
+            wal,
         }
     }
 
@@ -242,6 +256,7 @@ impl Zone {
                 fence.clone(),
                 &self.objects,
                 Startup::Recover,
+                self.wal.as_deref(),
             )))
             .unwrap();
         let runtime =
@@ -525,6 +540,22 @@ fn transfer_id() -> TransferId {
 
 impl World {
     fn new() -> Option<Self> {
+        Self::with_logs(None)
+    }
+
+    /// Both zones under `selective`, each with its own local log under a fresh directory
+    /// named after `name`.
+    fn selective(name: &str) -> Option<Self> {
+        Self::with_logs(Some(
+            std::env::temp_dir().join(format!("mmorpg-transfer-{name}-{}", std::process::id())),
+        ))
+    }
+
+    fn with_logs(logs: Option<std::path::PathBuf>) -> Option<Self> {
+        if let Some(logs) = &logs {
+            let _ = std::fs::remove_dir_all(logs);
+        }
+        let wal = |zone: &str| logs.as_ref().map(|logs| logs.join(zone));
         let database = Database::create()?;
         let mut coordinator = Coordinator(mmorpg_postgres::connect(&database.url).unwrap());
         let west = coordinator.grant(WEST, "west", 0);
@@ -536,8 +567,8 @@ impl World {
             .unwrap();
         let (west, east) = runtime.block_on(async {
             (
-                Zone::bootstrap(&database.url, west).await,
-                Zone::bootstrap(&database.url, east).await,
+                Zone::bootstrap(&database.url, west, wal("west")).await,
+                Zone::bootstrap(&database.url, east, wal("east")).await,
             )
         });
         Some(Self {
@@ -609,7 +640,11 @@ impl World {
             .into_iter()
             .find(|due| due.player == player)
             .expect("the traveller is due to leave");
-        assert_eq!(self.committed(&character).unwrap().location.zone_id, WEST);
+        // `selective` writes a new character first when its handoff freezes it.
+        assert!(
+            self.committed(&character)
+                .is_none_or(|record| record.location.zone_id == WEST)
+        );
         Traveller {
             character,
             player,
@@ -1268,4 +1303,62 @@ fn a_returned_arrival_still_expires() {
     assert!(world.east.holds_none());
     assert_eq!(world.leased_by(&walker.character), None);
     assert_eq!(world.committed(&walker.character), Some(transfer.record));
+}
+
+/// `selective`: the source crashes after the handoff began. Its local log holds the
+/// traveller's earlier outcome (its creation), but the freeze wrote the frozen record and the
+/// handoff is pending in the store: recovery drops the outcome and writes nothing, the next
+/// epoch cancels the handoff, and the character exists once, at the source, with exactly its
+/// frozen record.
+#[test]
+fn selective_a_source_crash_mid_handoff_keeps_one_copy() {
+    let Some(mut world) = World::selective("mid-handoff") else {
+        return;
+    };
+    let walker = world.traveller("selective-walker");
+    let transfer = world
+        .west
+        .live(Some(walker.player))
+        .freeze(
+            walker.player,
+            walker.character.clone(),
+            transfer_id(),
+            walker.arrival,
+        )
+        .unwrap();
+    // The freeze's batch writes the new character's frozen record; the begin follows it.
+    world.west.ticks(1);
+    world
+        .west
+        .ticking()
+        .begin_handoff(&walker.lease, &transfer, world.east.holder())
+        .unwrap();
+    assert!(world.pending(&walker.character).is_some());
+    let frozen = world.entry(&walker.character).unwrap();
+
+    world.crash_west();
+    let after = world.entry(&walker.character).unwrap();
+    assert_eq!(
+        (after.revision, &after.record),
+        (frozen.revision, &frozen.record),
+        "recovery wrote nothing over the frozen record"
+    );
+    let lease = world.west.lease();
+    assert!(matches!(
+        resolve_pending_handoff(
+            &mut world.west.store(),
+            &mut world.authority,
+            &lease,
+            &walker.character
+        ),
+        Ok(Resolution::Cancelled(_))
+    ));
+    assert!(
+        world.accept(transfer).is_err(),
+        "the destination never gets a copy"
+    );
+    let (player, _) = world.west.session(3);
+    let claimed = world.west.claim(&walker.character, player).unwrap();
+    assert_eq!(claimed.lease.holder, world.west.holder());
+    assert_eq!(claimed.record, Some(frozen.record));
 }

@@ -68,35 +68,47 @@ pub(crate) struct ClaimedCharacter {
 /// How much progress a crash may lose (`MMORPG_CRASH_LOSS`, ADR 0023).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum CrashLoss {
-    /// A crash rolls the zone and its in-zone characters back to the last snapshot.
+    /// The default (#1548): important outcomes (progress, items, copper, rewards) are
+    /// appended to the local write-ahead log ([`super::wal`]) with the batch that made them,
+    /// and transient state (position, health, resources) once per transient interval.
+    /// Recovery restores the last snapshot, writes each character's latest logged outcome to
+    /// the store once and continues its session from it; nothing is replayed.
     #[default]
+    Selective,
+    /// A crash rolls the zone and its in-zone characters back to the last snapshot.
     Snapshot,
     /// As `Snapshot`, and a batch that grants a character rewards writes its record and
     /// grants at once, so rewards that reached the store stand after a crash.
     Events,
-    /// As `Snapshot`, and every batch is appended to a local write-ahead log
-    /// ([`super::wal`]) that recovery replays after the snapshot, to the last whole tick
-    /// it holds.
+    /// A diagnostic baseline (#1548): as `Snapshot`, and every batch's accepted inputs are
+    /// appended to the local write-ahead log ([`super::wal`]), which recovery replays after
+    /// the snapshot, to the last whole tick it holds.
     Wal,
 }
 
 impl CrashLoss {
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
         match value {
+            "selective" => Ok(Self::Selective),
             "snapshot" => Ok(Self::Snapshot),
             "events" => Ok(Self::Events),
             "wal" => Ok(Self::Wal),
             other => Err(format!(
-                "MMORPG_CRASH_LOSS must be snapshot, events or wal, not {other:?}"
+                "MMORPG_CRASH_LOSS must be selective, snapshot, events or wal, not {other:?}"
             )),
         }
     }
     pub(crate) const fn name(self) -> &'static str {
         match self {
+            Self::Selective => "selective",
             Self::Snapshot => "snapshot",
             Self::Events => "events",
             Self::Wal => "wal",
         }
+    }
+    /// Whether the policy keeps a local write-ahead log (`MMORPG_WAL_DIR`).
+    pub(crate) const fn logs(self) -> bool {
+        matches!(self, Self::Selective | Self::Wal)
     }
 }
 
@@ -130,6 +142,14 @@ impl Recovered {
         Ok(())
     }
 }
+
+/// `selective` recovery's readmissions: by continuing session, the record recovery wrote for
+/// its character and the personal receipts the store holds for it after that write.
+type Readmissions = Vec<(
+    game_server::PlayerId,
+    CharacterRecord,
+    Vec<mmorpg_core::RewardKey>,
+)>;
 
 pub(crate) enum Durability {
     #[cfg(test)]
@@ -179,7 +199,7 @@ pub(crate) struct HostedPersistenceConfig {
     pub ops: Option<Arc<crate::operations::ZoneOps>>,
     /// How much a crash may lose (ADR 0023).
     pub crash_loss: CrashLoss,
-    /// The local write-ahead log, which [`CrashLoss::Wal`] requires.
+    /// The local write-ahead log, which [`CrashLoss::Selective`] and [`CrashLoss::Wal`] require.
     pub wal: Option<WalSettings>,
 }
 
@@ -342,9 +362,9 @@ impl HostedPersistence {
         if config.checkpoint_interval_ticks == 0 {
             return Err(error("checkpoint interval must be positive"));
         }
-        if (config.crash_loss == CrashLoss::Wal) != config.wal.is_some() {
+        if config.crash_loss.logs() != config.wal.is_some() {
             return Err(error(
-                "MMORPG_CRASH_LOSS=wal needs MMORPG_WAL_DIR, and only it uses one (ADR 0023)",
+                "MMORPG_CRASH_LOSS=selective and wal need MMORPG_WAL_DIR, and only they use one (ADR 0023)",
             ));
         }
         let (requests, receiver) = mpsc::channel(1);
@@ -753,6 +773,10 @@ struct Binding {
     /// Grants the zone paid the character that no write has carried yet; each write of
     /// its record carries all of them.
     unpersisted: BTreeSet<GrantId>,
+    /// `selective`: the record the local log last carried for it since the store's (`None`:
+    /// the store's is the last), and how many of `unpersisted` that entry carried.
+    logged: Option<CharacterRecord>,
+    logged_grants: usize,
 }
 
 impl Binding {
@@ -764,7 +788,21 @@ impl Binding {
             transit: Transit::Resident,
             latest: None,
             unpersisted: BTreeSet::new(),
+            logged: None,
+            logged_grants: 0,
         }
+    }
+    /// The unpersisted grants as the local log keeps them: encoded reward receipts.
+    fn encoded_grants(&self) -> Result<Vec<Vec<u8>>, PersistenceError> {
+        self.unpersisted
+            .iter()
+            .map(|grant| {
+                let key = grant
+                    .reward_key()
+                    .ok_or_else(|| error("an unpersisted grant has no reward"))?;
+                mmorpg_protocol::encode_reward_receipt(key).map_err(error)
+            })
+            .collect()
     }
     /// A write of `record` carrying every unpersisted grant (and its creation, for a
     /// character the store has no record of yet), or `None` when the store already holds
@@ -834,8 +872,11 @@ struct State {
     /// The tick of the last committed snapshot, at the stream's `position`.
     snapshot_tick: u64,
     crash_loss: CrashLoss,
-    /// The open segment of the local write-ahead log under [`CrashLoss::Wal`].
+    /// The open segment of the local write-ahead log under [`CrashLoss::logs`].
     wal: Option<WalWriter>,
+    /// `selective`: ticks between logs of transient state, and the tick the next is due.
+    transient_ticks: u64,
+    next_transient: u64,
     /// Sessions recovery ends without a write (ADR 0023), by character, until a batch
     /// no longer holds them: their records and grants are not this zone's to store.
     leaving: BTreeMap<CharacterId, game_server::PlayerId>,
@@ -1163,6 +1204,182 @@ impl State {
         self.bindings.remove(&id);
         Ok(())
     }
+    /// `selective` recovery (ADR 0023, #1548): writes each character's latest logged outcome
+    /// to the store once, under this epoch's fence, before the zone is reconciled.
+    ///
+    /// An outcome applies when the store still leases the character to an earlier epoch of
+    /// this zone, no handoff is pending, and the store holds exactly the revision the outcome
+    /// follows (or, for a character never written, nothing yet). Anything else means the
+    /// store moved on after the outcome (a logout, a handoff or a later snapshot wrote a
+    /// newer record, which carries everything the outcome did), and the outcome is dropped.
+    /// The revision makes the write idempotent: a recovery that crashes after it finds the
+    /// store one revision on, holding exactly the outcome's record, and takes it as written.
+    ///
+    /// The record commits with every grant the outcome carries, like any write. A character
+    /// the restored zone holds live in the outcome's session keeps its lease, passed to this
+    /// epoch, and is returned with what the store now holds; its session is readmitted from
+    /// that record ([`ZoneGameServerAdapter::readmission_input`]) with every personal receipt
+    /// the store holds for it that the restored zone could pay again. Any other outcome is
+    /// written as a logout: the lease is released, and the next login is admitted from it.
+    fn apply_outcomes(
+        &mut self,
+        outcomes: wal::Outcomes,
+        live: &[StoredCharacter],
+    ) -> Result<(BTreeMap<CharacterId, Acquired>, Readmissions), PersistenceError> {
+        enum Step {
+            Write,
+            Written,
+            Skip,
+        }
+        self.ensure_authority()?;
+        let holder = self.holder();
+        let ours = |held: Option<LeaseHolder>| {
+            held.is_some_and(|held| {
+                held.zone_id == holder.zone_id && held.zone_epoch < holder.zone_epoch
+            })
+        };
+        let mut entries = Vec::with_capacity(outcomes.latest.len());
+        for (id, outcome) in outcomes.latest {
+            let id = CharacterId::new(id).map_err(error)?;
+            let keep = live
+                .iter()
+                .any(|stored| stored.record.character_id == id && stored.player == outcome.player);
+            entries.push((id, outcome, keep));
+        }
+        let decided = self
+            .journal
+            .characters(|store| {
+                entries
+                    .iter()
+                    .map(|(id, outcome, keep)| {
+                        if store.pending_handoff(id)?.is_some() {
+                            return Ok((Step::Skip, None));
+                        }
+                        let step = match store.committed(id)? {
+                            Some(committed)
+                                if ours(committed.leased_by)
+                                    && committed.revision == outcome.revision =>
+                            {
+                                Step::Write
+                            }
+                            Some(committed)
+                                if *keep
+                                    && ours(committed.leased_by)
+                                    && Some(committed.revision)
+                                        == outcome.revision.checked_add(1)
+                                    && committed.record == outcome.record =>
+                            {
+                                Step::Written
+                            }
+                            // Created after the snapshot and never written.
+                            None if outcome.revision == 0 => Step::Write,
+                            _ => Step::Skip,
+                        };
+                        if matches!(step, Step::Skip) {
+                            return Ok((step, None));
+                        }
+                        match store.acquire(id, holder) {
+                            Ok(acquired)
+                                if acquired.revision
+                                    == match step {
+                                        Step::Written => outcome.revision + 1,
+                                        _ => outcome.revision,
+                                    } =>
+                            {
+                                Ok((step, Some(acquired)))
+                            }
+                            Ok(_) => Ok((Step::Skip, None)),
+                            Err(error @ (StoreError::Backend(_) | StoreError::Corrupt(_))) => {
+                                Err(error)
+                            }
+                            Err(_) => Ok((Step::Skip, None)),
+                        }
+                    })
+                    .collect::<Result<Vec<_>, StoreError>>()
+            })
+            .map_err(error)?;
+        let mut writes = Vec::new();
+        let mut applied = BTreeMap::new();
+        let mut readmissions = Vec::new();
+        let (mut written, mut skipped) = (0, 0);
+        for ((id, outcome, keep), (step, acquired)) in entries.into_iter().zip(decided) {
+            let Some(acquired) = acquired else {
+                skipped += 1;
+                continue;
+            };
+            let keys = outcome
+                .grants
+                .iter()
+                .map(|receipt| mmorpg_protocol::decode_reward_receipt(receipt).map_err(error))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut after = acquired.clone();
+            if matches!(step, Step::Write) {
+                let mut binding = Binding::new(outcome.player, acquired);
+                for &key in &keys {
+                    binding.unpersisted.insert(
+                        GrantId::for_reward(
+                            &self.fence.world_id,
+                            self.fence.lease.zone_id,
+                            &id,
+                            key,
+                        )
+                        .map_err(error)?,
+                    );
+                }
+                if let Some(write) =
+                    binding.write(&outcome.record, !keep, &mut CommitWork::default())?
+                {
+                    after.revision = write
+                        .expected_revision
+                        .checked_add(1)
+                        .ok_or_else(|| error("character revision exhausted"))?;
+                    writes.push(write);
+                    written += 1;
+                }
+                after.record = Some(outcome.record.clone());
+            }
+            if keep {
+                readmissions.push((outcome.player, outcome.record, keys));
+                applied.insert(id, after);
+            }
+        }
+        // In character order, like a batch's writes.
+        self.journal
+            .commit_cold(self.position, &writes, &TickTransfers::default(), None)
+            .map_err(error)?;
+        // The outcome carries only the grants no write had carried yet: one a mid-session
+        // write took after the snapshot (a handoff freeze that was taken back) is in the store
+        // alone. A readmitted session loads every personal receipt the store holds that the
+        // restored zone could pay again, as an admission does, so none pays twice (#1581).
+        // World loot follows with the reconciliation's world receipts.
+        if let Some(maximum) = self.receipt_limit {
+            for (_, record, keys) in &mut readmissions {
+                let stored = self
+                    .journal
+                    .reward_receipts(
+                        &record.character_id,
+                        &self.reward_lives,
+                        self.reward_floors,
+                        maximum,
+                    )
+                    .map_err(error)?;
+                let mut all: BTreeSet<_> = keys.drain(..).collect();
+                all.extend(stored.into_iter().filter(|key| !key.world_owned()));
+                keys.extend(all);
+            }
+        }
+        if let Some(ops) = &self.ops {
+            eprintln!(
+                "ops event=wal-applied zone={} epoch={} written={written} continued={} released={} dropped={skipped}",
+                ops.zone(),
+                ops.epoch(),
+                applied.len(),
+                writes.iter().filter(|write| write.release).count(),
+            );
+        }
+        self.ensure_authority()?;
+        Ok((applied, readmissions))
+    }
     /// Recovery's reconciliation with the store (ADR 0023), in one fenced transaction. A
     /// character the restored zone holds live continues when the store still leases it to
     /// this zone (an earlier epoch), with no handoff pending, at exactly the revision and
@@ -1176,11 +1393,16 @@ impl State {
     /// revisions are the frame's and the zone's records are newer than the store's: the
     /// revision alone decides, a character the store has no record of yet continues at
     /// revision 0, and each continuing binding gets back the grants no write carried.
+    ///
+    /// After `selective`'s outcomes (`applied`: what the store holds now for each session
+    /// [`Self::apply_outcomes`] continued, under this epoch's lease) those characters continue
+    /// at once; the zone has just readmitted each from that record.
     fn reconcile(
         &mut self,
         live: Vec<StoredCharacter>,
         expected: &BTreeMap<String, u64>,
         wal: Option<&BTreeMap<String, WalCharacter>>,
+        applied: &BTreeMap<CharacterId, Acquired>,
     ) -> Result<(), PersistenceError> {
         self.ensure_authority()?;
         let holder = self.holder();
@@ -1209,6 +1431,17 @@ impl State {
                 live.iter()
                     .map(|stored| {
                         let id = &stored.record.character_id;
+                        // `selective`: just written from the log under this epoch's lease, and
+                        // the zone readmitted its session from that record.
+                        if let Some(acquired) = applied.get(id) {
+                            return if acquired.record.as_ref() == Some(&stored.record) {
+                                Ok(Some(acquired.clone()))
+                            } else {
+                                Err(StoreError::Corrupt(
+                                    "a readmitted session differs from its written outcome".into(),
+                                ))
+                            };
+                        }
                         let committed = store.committed(id)?;
                         // Created after the snapshot and never written: the WAL names it at
                         // revision 0, and only this zone's earlier epoch may hold its lease.
@@ -1563,7 +1796,7 @@ impl State {
             .current_tick
             .saturating_sub(self.last_attempt_tick)
             >= self.checkpoint_interval
-            && (self.wal.is_none()
+            && (self.crash_loss != CrashLoss::Wal
                 || wal::ends_on_tick(&batch.journal, self.last_image.current_tick));
         let position = self.position;
         let cancelled = if due {
@@ -1573,7 +1806,12 @@ impl State {
             self.commit_writes(writes, &transfers, None)?
         };
         if self.wal.is_some() {
-            if self.position == position {
+            if self.position != position {
+                // The snapshot holds this batch: the next segment starts after it.
+                if let Some(wal) = &mut self.wal {
+                    wal.rotate(&self.fence, self.position)?;
+                }
+            } else if self.crash_loss == CrashLoss::Wal {
                 // After the batch's cold steps, so the frame names the revisions they left
                 // (`zone-wal-frame` in .performance/contract.json).
                 let frame = wal::encode_frame(
@@ -1587,9 +1825,9 @@ impl State {
                 if let Some(wal) = &mut self.wal {
                     wal.append(frame)?;
                 }
-            } else if let Some(wal) = &mut self.wal {
-                // The snapshot holds this batch: the next segment starts after it.
-                wal.rotate(&self.fence, self.position)?;
+            } else {
+                // `selective`, after the batch's cold steps for the same reason.
+                self.log_outcomes(&mut wal::SelectiveWork::default())?;
             }
         }
         if let Some(ops) = &self.ops {
@@ -1646,6 +1884,9 @@ impl State {
                     .ok_or_else(|| error("character revision exhausted"))?;
                 binding.acquired.record = Some(write.record);
                 binding.unpersisted.clear();
+                // The store's record is now the one the log's next entry follows.
+                binding.logged = None;
+                binding.logged_grants = 0;
             }
         }
         Ok(cancelled)
@@ -1865,25 +2106,72 @@ impl State {
             .iter()
             .filter(|(_, binding)| binding.in_zone())
             .map(|(id, binding)| {
-                let grants = binding
-                    .unpersisted
-                    .iter()
-                    .map(|grant| {
-                        let key = grant
-                            .reward_key()
-                            .ok_or_else(|| error("an unpersisted grant has no reward"))?;
-                        mmorpg_protocol::encode_reward_receipt(key).map_err(error)
-                    })
-                    .collect::<Result<_, _>>()?;
                 Ok((
                     id.as_str().to_owned(),
                     WalCharacter {
                         revision: binding.acquired.revision,
-                        grants,
+                        grants: binding.encoded_grants()?,
+                        player: None,
                     },
                 ))
             })
             .collect()
+    }
+    /// `selective` (ADR 0023, #1548): after the batch's cold steps, appends one outcome frame
+    /// with the latest record of every in-zone character whose durable progress changed or
+    /// that earned a grant since the log or the store last carried it, and, once the
+    /// transient interval has come round, of every one whose record changed at all. Each
+    /// entry names its session, the store revision it follows and every grant no write
+    /// carried. A batch without any appends nothing (`zone-selective-frame` in
+    /// .performance/contract.json).
+    fn log_outcomes(&mut self, work: &mut wal::SelectiveWork) -> Result<(), PersistenceError> {
+        let tick = self.last_image.current_tick;
+        let transient_due = tick >= self.next_transient;
+        if transient_due {
+            self.next_transient = tick.saturating_add(self.transient_ticks);
+        }
+        let before = *work;
+        let mut entries = BTreeMap::new();
+        for (id, binding) in &self.bindings {
+            let Some(latest) = binding.latest.as_ref().filter(|_| binding.in_zone()) else {
+                continue;
+            };
+            let logged = binding.logged.as_ref().or(binding.acquired.record.as_ref());
+            let new_grants = binding.unpersisted.len() > binding.logged_grants;
+            if wal::classify(logged, latest, new_grants, transient_due, work).is_none() {
+                continue;
+            }
+            let entry = WalCharacter {
+                revision: binding.acquired.revision,
+                grants: binding.encoded_grants()?,
+                player: Some(binding.player),
+            };
+            entries.insert(id.as_str().to_owned(), (entry, latest));
+        }
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let logged: Vec<CharacterId> = entries
+            .keys()
+            .map(|id| CharacterId::new(id.clone()).map_err(error))
+            .collect::<Result<_, _>>()?;
+        let frame = wal::encode_outcomes(&self.fence, self.position, tick, entries, work)?;
+        if let Some(wal) = &mut self.wal {
+            wal.append(frame)?;
+        }
+        for id in logged {
+            if let Some(binding) = self.bindings.get_mut(&id) {
+                binding.logged = binding.latest.clone();
+                binding.logged_grants = binding.unpersisted.len();
+            }
+        }
+        if let Some(ops) = &self.ops {
+            ops.wal_logged(
+                work.important_logged - before.important_logged,
+                work.transient_logged - before.transient_logged,
+            );
+        }
+        Ok(())
     }
     /// A new zone's first checkpoint, at position 0; the operator metrics (#1358) record
     /// the outcome.
@@ -2325,13 +2613,15 @@ fn initialize(
     }
     // The shared replay interpreter, not storage, validates the authoritative
     // continuation before this image can be handed to a serving host.
-    let adapter = || -> Result<ZoneGameServerAdapter, PersistenceError> {
-        let mut adapter = ZoneGameServerAdapter::with_content(
-            config.fence.lease.zone_id,
-            Arc::clone(&config.content),
-        )
-        .map_err(error)?;
-        if config.handoffs {
+    let (zone_id, zone_content, handoffs) = (
+        config.fence.lease.zone_id,
+        Arc::clone(&config.content),
+        config.handoffs,
+    );
+    let adapter = move || -> Result<ZoneGameServerAdapter, PersistenceError> {
+        let mut adapter = ZoneGameServerAdapter::with_content(zone_id, Arc::clone(&zone_content))
+            .map_err(error)?;
+        if handoffs {
             // Replays waystone departures and depths thresholds as the live zone, which a
             // handoff host serves, ran them.
             adapter.attach_handoffs(crate::HandoffChannel::default());
@@ -2339,14 +2629,20 @@ fn initialize(
         }
         Ok(adapter)
     };
-    // `wal`: the local log that follows the snapshot replays after it, to its last whole
-    // tick. A log that is absent, refused or does not replay leaves the snapshot (policy 2).
+    // The local log that follows the snapshot. `wal`: replayed after it, to its last whole
+    // tick. `selective`: each character's latest outcome, applied below once the snapshot is
+    // restored. A log that is absent, refused or does not replay leaves the snapshot alone.
     let mut wal_facts = None;
+    let mut outcomes = None;
     let mut image = image;
     let mut restored = None;
     if let (Some(settings), Some(reference)) = (&config.wal, &reference) {
+        let kind = match config.crash_loss {
+            CrashLoss::Wal => wal::FrameKind::Inputs,
+            _ => wal::FrameKind::Outcomes,
+        };
         let found = if position == reference.position {
-            wal::find(settings, &config.fence, position)?
+            wal::find(settings, &config.fence, position, kind)?
         } else {
             wal::Found::Refused("a legacy journal suffix follows the snapshot".into())
         };
@@ -2363,6 +2659,28 @@ fn initialize(
         match found {
             wal::Found::Absent => note("wal-absent", String::new()),
             wal::Found::Refused(reason) => note("wal-refused", format!("reason={reason:?}")),
+            wal::Found::Frames {
+                path,
+                frames,
+                truncated,
+            } if kind == wal::FrameKind::Outcomes => match wal::outcomes(frames) {
+                Ok(read) => {
+                    note(
+                        "wal-read",
+                        format!(
+                            "tick={} frames={} characters={} truncated_bytes={truncated}",
+                            read.tick.unwrap_or(reference.tick),
+                            read.frames,
+                            read.latest.len()
+                        ),
+                    );
+                    outcomes = Some(read);
+                }
+                Err(cause) => {
+                    wal::set_aside(&path);
+                    note("wal-refused", format!("reason={:?}", cause.to_string()));
+                }
+            },
             wal::Found::Frames {
                 path,
                 frames,
@@ -2436,6 +2754,11 @@ fn initialize(
         snapshot_tick: reference.as_ref().map_or(tick, |reference| reference.tick),
         crash_loss: config.crash_loss,
         wal: None,
+        transient_ticks: config
+            .wal
+            .as_ref()
+            .map_or(u64::MAX, |wal| wal.transient_ticks.max(1)),
+        next_transient: 0,
         leaving: BTreeMap::new(),
         carried_freezes: BTreeMap::new(),
         recovered: Recovered::default(),
@@ -2453,11 +2776,45 @@ fn initialize(
         ));
     }
     if let Some(reference) = &reference {
-        let live: Vec<StoredCharacter> = records
+        let mut live: Vec<StoredCharacter> = records
             .into_iter()
             .filter(|stored| !stored.parked)
             .collect();
-        state.reconcile(live, &reference.characters, wal_facts.as_ref())?;
+        // `selective`: the log's outcomes reach the store first. The sessions they continue
+        // are readmitted from them through recorded host inputs, which apply at once, and the
+        // image is rebased on the result: what the host restores and the startup snapshot
+        // below holds.
+        let mut applied = BTreeMap::new();
+        if let Some(outcomes) = outcomes {
+            let readmissions;
+            (applied, readmissions) = state.apply_outcomes(outcomes, &live)?;
+            if !readmissions.is_empty() {
+                let mut runtime =
+                    MatchRuntime::restore_from_recovery(adapter()?, state.last_image.clone())
+                        .map_err(error)?;
+                for (player, record, keys) in &readmissions {
+                    let input = ZoneGameServerAdapter::readmission_input(record).map_err(error)?;
+                    runtime.submit_host_input(*player, &input).map_err(error)?;
+                    for key in keys {
+                        let input = ZoneGameServerAdapter::readmission_receipt_input(*key)
+                            .map_err(error)?;
+                        runtime.submit_host_input(*player, &input).map_err(error)?;
+                    }
+                }
+                state.last_image = runtime.checkpoint_replay().map_err(error)?;
+                let snapshot = runtime.snapshot().map_err(error)?;
+                live = ZoneGameServerAdapter::decode_stored_zone(
+                    &snapshot.payload,
+                    Arc::clone(&state.content),
+                )
+                .map_err(error)?
+                .1
+                .into_iter()
+                .filter(|stored| !stored.parked)
+                .collect();
+            }
+        }
+        state.reconcile(live, &reference.characters, wal_facts.as_ref(), &applied)?;
     }
     if bootstrap {
         state.bootstrap_checkpoint().map_err(|cause| match cause {
@@ -2467,9 +2824,10 @@ fn initialize(
             CheckpointFailure::Fatal(cause) => cause,
         })?;
     } else if config.wal.is_some() {
-        // A `wal` writer snapshots before it serves: the snapshot holds what the log replayed
-        // and moves the stream past the segment the previous writer left, so no later
-        // recovery replays that segment (nor one of any writer before it).
+        // A writer with a local log snapshots before it serves: the snapshot holds what the
+        // log replayed (`wal`) or refreshed (`selective`) and moves the stream past the
+        // segment the previous writer left, so no later recovery reads that segment (nor
+        // one of any writer before it).
         state
             .snapshot(
                 Vec::new(),
@@ -2479,7 +2837,8 @@ fn initialize(
             )
             .map_err(|cause| match cause {
                 CheckpointFailure::Unavailable(cause) => error(format!(
-                    "a wal writer cannot start without a fresh snapshot: {cause}"
+                    "a {} writer cannot start without a fresh snapshot: {cause}",
+                    state.crash_loss.name()
                 )),
                 CheckpointFailure::Fatal(cause) => cause,
             })?;
@@ -2490,6 +2849,7 @@ fn initialize(
             &state.fence,
             state.position,
             config.database_timeout,
+            state.ops.clone(),
         )?);
     }
     // A recovered writer's next snapshot is due an interval after the last one published,
@@ -2644,7 +3004,7 @@ mod tests {
                 authority: Some(authority),
                 handoffs: false,
                 ops: None,
-                crash_loss: Default::default(),
+                crash_loss: CrashLoss::Snapshot,
                 wal: None,
             }
         };

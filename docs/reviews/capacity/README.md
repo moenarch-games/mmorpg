@@ -45,7 +45,105 @@ Timings here are wall-clock evidence from one shared workstation, never gates (A
 The deterministic contracts stay in `.performance/contract.json` and the scenario tests, and
 `.performance/runtime.json` gains no budget from this report.
 
+## Selective local WAL (#1548 step 5, 2026-12-05)
+
+The owner chose a selective local write-ahead log as the default (Atlas 3.3.i1548-3): important
+outcomes promptly, position and other transient state about every 5 s, and no exact replay of
+the crashed ticks. `MMORPG_CRASH_LOSS=selective` now does that
+([ADR 0023](../../adr/0023-hot-zone-state-cold-database.md#selective-as-built-step-5)). Each of
+the four policies ran a `--recovery` crash at 16, 64 and 128 crowded players on one build, and
+`selective` a `seam:8` travel run. A recovery run kills the host about 9 s after its zone's last
+snapshot (interval 10 s), retires it and restarts it in `recover` mode.
+
+**Result: `selective` keeps every logged outcome and continues every session, at the database
+load of `snapshot` and a small fraction of the full-input log's disk traffic.** It is the
+default.
+
+| Players | Policy | Ack p50 / p95 / p99 (ms) | Committed Hz | Host CPU (cores) | DB commits/s | Local log KiB/s, syncs/s | Log delay to durable p99 / max (ms) | World rolled back | Characters moved back, mean / max (m) | Ready after restart | Bots losing progress | Profiles checked, lost / duplicated |
+| ---: | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | ---: | ---: | --- |
+| 16 | selective | 14.0 / 22.2 / 22.9 | 60.0 | 0.25 | 4.2 | 0.7, 0.3 | ≤150 / 103 | 9.1 s | 0.01 / 0.10 | 2.7 s | 0 | 16, 0 / 0 |
+| 16 | snapshot | 12.1 / 20.2 / 22.7 | 60.0 | 0.25 | 4.0 | – | – | 9.1 s | 0.06 / 0.79 | 2.1 s | 0 | 16, 0 / 0 |
+| 16 | events | 11.8 / 19.2 / 20.3 | 60.0 | 0.28 | 4.2 | – | – | 9.1 s | 0.01 / 0.12 | 2.1 s | 0 | 16, 0 / 0 |
+| 16 | wal | 11.7 / 17.2 / 19.4 | 58.4 | 0.28 | 4.0 | 258, 8.1 | ≤1000 / 1041 | 0 | 0 / 0 | 4.4 s | 0 | 16, 0 / 0 |
+| 64 | selective | 14.0 / 22.9 / 27.0 | 60.0 | 0.73 | 7.1 | 4.1, 0.6 | ≤150 / 102 | 9.1 s | 2.84 / 17.2 | 2.9 s | 0 | 64, 0 / 0 |
+| 64 | snapshot | 12.5 / 16.0 / 24.4 | 59.9 | 0.63 | 7.0 | – | – | 9.2 s | 9.36 / 27.2 | 2.1 s | 1 (a level) | 64, 0 / 0 |
+| 64 | events | 11.4 / 14.8 / 18.6 | 60.0 | 0.54 | 10.6 | – | – | 9.1 s | 8.46 / 34.4 | 2.1 s | 0 | 64, 0 / 0 |
+| 64 | wal | 12.9 / 22.3 / 26.7 | 60.0 | 0.64 | 6.9 | 922, 15.5 | ≤150 / 103 | 0 | 0 / 0 | 4.8 s | 0 | 64, 0 / 0 |
+| 128 | selective | 19.2 / 29.7 / 33.6 | 57.3 | 1.33 | 9.6 | 9.8, 0.4 | ≤150 / 102 | 9.0 s | 4.93 / 19.8 | 3.0 s | 0 | 128, 0 / 0 |
+| 128 | snapshot | 18.6 / 29.3 / 33.2 | 57.2 | 1.34 | 9.6 | – | – | 9.1 s | 3.16 / 28.5 | 2.3 s | 0 | 128, 0 / 0 |
+| 128 | events | 19.2 / 31.2 / 49.2 | 57.3 | 1.29 | 15.4 | – | – | 9.1 s | 1.95 / 26.6 | 2.3 s | 0 | 127, 0 / 0 (1 session ended by recovery) |
+| 128 | wal | 18.4 / 28.2 / 32.7 | 59.1 | 1.26 | 9.6 | 1797, 15.8 | ≤150 / 114 | 3.2 s | 1.17 / 21.1 | 5.1 s | 0 | 128, 0 / 0 |
+
+- **What a crash cost under `selective`.** The world (creatures, corpses, ground loot) came back
+  at the snapshot, as under `snapshot`: the 9 s in **World rolled back**. The characters did not:
+  recovery wrote 3, 40 and 109 characters' latest logged outcomes to the store, each exactly once,
+  and continued all 16, 64 and 128 sessions from them; no session ended and no bot saw progress go
+  back. Their positions were as old as the last log of them: the last frame before the kill was
+  4.0 s (16, 128 players) and 1.5 s (64, an outcome frame) old, within the 5 s transient interval.
+  **Characters moved back** is how far each bot stood from where it last saw itself once its zone
+  came back: up to 17–20 m under `selective` against 27–34 m under `snapshot` and `events`,
+  which put every character back 9 s. The crowd bots stand and fight most of the time, so means
+  are small and noisy.
+- **Loss of acknowledged progress.** None under any policy in these runs (**Bots losing
+  progress**, **Profiles**: 831 profiles checked, none lost or duplicated). The crowd bots earn
+  most of their progress from area discoveries as they arrive; few rewards fall inside the 9 s
+  before a crash, so the 64-player `snapshot` run lost one level and the rest nothing. Crashes in the middle
+  of a reward, a movement, a logout and a handoff are covered by the recovery tests
+  (`persistence::recovery_tests::selective_*`,
+  `persistence::transfer_tests::selective_a_source_crash_mid_handoff_keeps_one_copy`): the
+  reward's record and receipt are written once, a logout or handoff after a logged outcome
+  supersedes it, a recovery that dies after writing does not write again, and a handed-off
+  character exists once.
+- **Durability delay.** A `selective` frame waited at most 102–103 ms from its queueing to the end
+  of its sync: the 100 ms sync interval plus an `fdatasync` of at most 2.7 ms. Before that the
+  batch waits for the storage worker, at most 2 ticks behind (publication lag 0–2 ticks), and the
+  worker's own step took p99 ≤ 0.1 ms (≤ 20 ms in a batch with a snapshot). So an outcome is on the
+  host's disk at most about 150 ms after its tick on a quiet disk. A killed process loses nothing
+  the worker queued (the page cache keeps it); a power loss up to that delay. The full-input
+  `wal` at 16 players shows the disk's share: one sync took 505 ms under another agent's disk
+  load, and a frame waited 1.04 s.
+- **Cost.** `selective` writes 0.7–9.8 KiB/s to its log with one sync every 1.7–3.3 s, against
+  258–1797 KiB/s and 8–16 syncs/s for `wal`, and adds no database commits (`snapshot`'s rate;
+  `events` adds 50–60 % at 64 and 128 players). Tick rate, ack latency and host CPU stay within
+  run-to-run noise of `snapshot`; 128 crowded players sit near this zone's population cliff, so all
+  four policies committed 57–59 Hz there. Recovery takes 0.6–0.8 s longer than `snapshot`: the
+  outcome writes, the readmissions and the startup snapshot; `wal` replays its log and needs
+  4.4–5.1 s.
+- **`wal` under sustained commit pressure** again stopped replay short of the kill at 128 players
+  (348 of 539 frames, 3.2 s lost), as [below](#wal-under-sustained-commit-pressure). `selective`
+  has no such limit: an outcome frame is whole by construction.
+- **Seam travel (#1546)** under `selective`: 561 handoffs at p50 36 ms and p95 58 ms, both zones at
+  60 Hz, no session lost and no zone fenced (8 profiles checked, none lost or duplicated). The log
+  carried only transient frames there (0.5 KiB/s per zone): arrivals and freezes write the store
+  themselves.
+
+**Conditions.** One release build (`--seconds 60 --warmup 15 --join-rate 4 --storage tmpfs
+--host durable`, seed 1359); databases on tmpfs, the local log on the NVMe disk; the fdatasync
+probe read 2 µs (tmpfs). The thermal guard now lowers the agents' CPU quota while hot (16 cores
+is unthrottled) and pauses the database containers at 77 °C. Each run waited for the CPU to cool
+below 66 °C with the quota back at 16 cores; a run whose window saw a quota below 16 or a pause
+was repeated: `events` at 16 and 128 and `selective` at 64 once, `wal` at 64 twice,
+`wal` at 128 twice (every attempt was throttled, during its own replay or the logouts
+after the window, and the table's attempt only after its window and recovery had ended), and
+the seam run twice. Other agents compiled throughout; load averaged 1.4–6.7. Records:
+`runs/selective-wal.json` (each run's guard verdict under `thermalGuard`).
+
+**Not measured:** the #1496 diagnostics bundles (the runs read the operator status), a machine
+crash or power loss (the log then loses up to the delay above), a lost
+disk (the zone then recovers as under `snapshot`), a crash timed inside a handoff or a trade under
+load (the recovery tests cover those), and shorter snapshot intervals.
+
+```sh
+S="scripts/load-capacity.py --memory-max 8G --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs"
+for players in 16 64 128; do for policy in selective snapshot events wal; do
+  $S --out ../crash-$policy-$players --recovery "$players@crashloss=$policy"; done; done
+$S --out ../seam-selective --runs "seam:8@crashloss=selective"
+```
+
 ## Crash-loss policies (#1548, 2026-12-05)
+
+*The default since step 5 is the [selective local WAL](#selective-local-wal-1548-step-5-2026-12-05),
+measured above; this section keeps the step-4 comparison and recommendation as they were.*
 
 ADR 0023 keeps hot zone state in memory and lets a host setting, `MMORPG_CRASH_LOSS`, choose how
 much a crash may lose: `snapshot` (roll back to the last snapshot), `events` (the same, but

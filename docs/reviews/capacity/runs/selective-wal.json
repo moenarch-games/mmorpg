@@ -1,0 +1,6082 @@
+{
+ "schema": "mmorpg.capacity-run/v2",
+ "scenarioVersion": 2,
+ "startedAt": "2026-12-05T04:47:32+0100",
+ "hardware": {
+  "cpu": "AMD Ryzen 7 5700X 8-Core Processor",
+  "logicalCpus": 16,
+  "memoryMiB": 30971,
+  "os": "Ubuntu 26.04.1 LTS",
+  "kernel": "7.0.0-44-generic",
+  "gpu": "NVIDIA GeForce RTX 3060 Ti",
+  "note": "the GPU plays no part: hosts and bots are headless"
+ },
+ "identity": {
+  "commit": "353141c375935cd0d5a6eedcd3ef52866a7ed5c7",
+  "dirty": true,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargoLockSha256": "befd63262fbad47f3333218703002cccb9f2df47431d6e9cebdb551b419f4d34",
+  "host": {
+   "commit": "unknown",
+   "greyhavenContentRevision": "b88fc00d35a93d14",
+   "package": "mmorpg-game-server",
+   "postgres": true,
+   "protocolId": "0096bf3e",
+   "version": "0.1.0"
+  },
+  "binariesSha256": {
+   "mmorpg-zone-host": "271d9aa00f3f9a62b93f067fbd6d09419ad047c1bede7dcaaabd4a9653c7364d",
+   "mmorpg-scenario": "56eb7294ff2d0c1ec11280084de258324c82caa2e129f088708a4d233d835fc5"
+  },
+  "profile": "release",
+  "features": [
+   "mmorpg-game-server/postgres"
+  ]
+ },
+ "command": [
+  "scripts/load-capacity.py",
+  "--memory-max",
+  "8G",
+  "--binaries",
+  "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+  "--out",
+  "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/selective-16",
+  "--seconds",
+  "60",
+  "--warmup",
+  "15",
+  "--join-rate",
+  "4",
+  "--storage",
+  "tmpfs",
+  "--recovery",
+  "16@crashloss=selective"
+ ],
+ "memoryCapBytes": 8589934592,
+ "maxPlayers": null,
+ "quality": {
+  "committedHzMin": 57.0,
+  "ackP95MsMax": 250.0
+ },
+ "sweeps": [],
+ "fingerprints": {
+  "hardware": "bfdb244afaafdbdc",
+  "build": "94f78dedd5b74933",
+  "content": "b88fc00d35a93d14",
+  "protocol": "0096bf3e"
+ },
+ "storage": {
+  "host": "durable",
+  "volumes": "tmpfs",
+  "fsyncBefore": {
+   "volume": "tmpfs",
+   "oneWrite8kB": {
+    "open_datasync": {
+     "opsPerSecond": 731729.219,
+     "usecsPerOp": 1.0
+    },
+    "fdatasync": {
+     "opsPerSecond": 532982.137,
+     "usecsPerOp": 2.0
+    },
+    "fsync": {
+     "opsPerSecond": 532268.081,
+     "usecsPerOp": 2.0
+    },
+    "open_sync": {
+     "opsPerSecond": 730763.154,
+     "usecsPerOp": 1.0
+    }
+   }
+  },
+  "fsyncAfter": {
+   "volume": "tmpfs",
+   "oneWrite8kB": {
+    "open_datasync": {
+     "opsPerSecond": 733351.4,
+     "usecsPerOp": 1.0
+    },
+    "fdatasync": {
+     "opsPerSecond": 536535.708,
+     "usecsPerOp": 2.0
+    },
+    "fsync": {
+     "opsPerSecond": 536657.56,
+     "usecsPerOp": 2.0
+    },
+    "open_sync": {
+     "opsPerSecond": 732482.21,
+     "usecsPerOp": 1.0
+    }
+   }
+  }
+ },
+ "finishedAt": "2026-12-05T04:49:56+0100",
+ "sources": [
+  {
+   "source": "selective-16",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/selective-16",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "16@crashloss=selective"
+   ],
+   "startedAt": "2026-12-05T04:47:32+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 04:47:31",
+    "end": "2026-12-05 04:49:56",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.38 3.89 5.20",
+    "load_end": "1.85 3.43 4.87",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "snapshot-16",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/snapshot-16",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "16@crashloss=snapshot"
+   ],
+   "startedAt": "2026-12-05T04:49:56+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 04:49:56",
+    "end": "2026-12-05 04:52:19",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "1.85 3.43 4.87",
+    "load_end": "0.97 2.56 4.34",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "events-16-r2",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/events-16-r2",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "16@crashloss=events"
+   ],
+   "startedAt": "2026-12-05T05:42:25+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 05:42:25",
+    "end": "2026-12-05 05:44:49",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "4.03 5.28 5.37",
+    "load_end": "3.74 4.69 5.14",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "wal-16",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/wal-16",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "16@crashloss=wal"
+   ],
+   "startedAt": "2026-12-05T04:56:32+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 04:56:32",
+    "end": "2026-12-05 04:59:28",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "4.56 4.66 4.87",
+    "load_end": "6.27 5.33 5.09",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "selective-64-r2",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/selective-64-r2",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "64@crashloss=selective"
+   ],
+   "startedAt": "2026-12-05T05:46:20+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 05:46:20",
+    "end": "2026-12-05 05:49:31",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.91 4.52 5.04",
+    "load_end": "4.72 4.28 4.81",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "snapshot-64",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/snapshot-64",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "64@crashloss=snapshot"
+   ],
+   "startedAt": "2026-12-05T05:11:22+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 05:11:22",
+    "end": "2026-12-05 05:14:23",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "2.14 4.54 5.02",
+    "load_end": "2.33 3.55 4.54",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "events-64",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/events-64",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "64@crashloss=events"
+   ],
+   "startedAt": "2026-12-05T05:14:24+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 05:14:23",
+    "end": "2026-12-05 05:17:11",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "2.33 3.55 4.54",
+    "load_end": "4.22 3.50 4.34",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "wal-64-r3",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/wal-64-r3",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "64@crashloss=wal"
+   ],
+   "startedAt": "2026-12-05T05:53:33+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 05:53:33",
+    "end": "2026-12-05 05:56:21",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.70 4.94 5.03",
+    "load_end": "3.38 4.10 4.68",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "selective-128",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/selective-128",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "128@crashloss=selective"
+   ],
+   "startedAt": "2026-12-05T05:21:18+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 05:21:17",
+    "end": "2026-12-05 05:24:39",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "5.25 4.65 4.64",
+    "load_end": "5.42 5.23 4.87",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "snapshot-128",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/snapshot-128",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "128@crashloss=snapshot"
+   ],
+   "startedAt": "2026-12-05T05:25:25+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 05:25:24",
+    "end": "2026-12-05 05:28:45",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.73 4.82 4.75",
+    "load_end": "5.15 4.86 4.76",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "events-128-r2",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/events-128-r2",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "128@crashloss=events"
+   ],
+   "startedAt": "2026-12-05T05:56:22+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 05:56:22",
+    "end": "2026-12-05 05:59:57",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.38 4.10 4.68",
+    "load_end": "4.56 4.45 4.69",
+    "verdict": "clean"
+   }
+  },
+  {
+   "source": "wal-128-r3",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/wal-128-r3",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--recovery",
+    "128@crashloss=wal"
+   ],
+   "startedAt": "2026-12-05T06:03:23+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 06:03:23",
+    "end": "2026-12-05 06:06:45",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "4",
+    "paused_containers": "0",
+    "load_start": "3.97 4.43 4.62",
+    "load_end": "6.08 4.71 4.65",
+    "verdict": "throttled",
+    "window": "unthrottled: the quota fell at 06:06:23, after the window (06:04:53-06:05:53) and recovery (06:05:29), during logout verification"
+   }
+  },
+  {
+   "source": "seam-selective-r3",
+   "command": [
+    "scripts/load-capacity.py",
+    "--memory-max",
+    "8G",
+    "--binaries",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-bin",
+    "--out",
+    "/home/moenarch/moritzbrantner/artifacts-1548/step5-runs/seam-selective-r3",
+    "--seconds",
+    "60",
+    "--warmup",
+    "15",
+    "--join-rate",
+    "4",
+    "--storage",
+    "tmpfs",
+    "--runs",
+    "seam:8@crashloss=selective"
+   ],
+   "startedAt": "2026-12-05T06:26:26+0100",
+   "thermalGuard": {
+    "start": "2026-12-05 06:26:26",
+    "end": "2026-12-05 06:28:48",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "4.03 5.52 5.28",
+    "load_end": "3.34 4.73 5.02",
+    "verdict": "clean"
+   }
+  }
+ ],
+ "runs": [
+  {
+   "label": "r00-crowd-16",
+   "spec": {
+    "mix": "crowd",
+    "players": 16,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "selective",
+    "text": "crowd:16@crashloss=selective"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "selective",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 16,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 16@crashloss=selective",
+   "loadAverageBefore": [
+    4.57,
+    4.17,
+    5.26
+   ],
+   "ioPressureBefore": 0.01,
+   "availableMiBBefore": 22287,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-16-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 521569.612,
+      "usecsPerOp": 2.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 381199.138,
+      "usecsPerOp": 3.0
+     },
+     "fsync": {
+      "opsPerSecond": 439648.285,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 740634.594,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-16-host": 2.228
+   },
+   "recovery": {
+    "killTick": {
+     "100": 2944
+    },
+    "lossTicks": {
+     "100": 544
+    },
+    "lossSeconds": {
+     "100": 9.07
+    },
+    "killedAtWindowS": 30.0,
+    "retireS": 0.031,
+    "recoverToReadyS": 2.723,
+    "outageS": 2.984,
+    "lastSampledCommittedTick": {
+     "100": 2944
+    },
+    "lastCommittedTick": {
+     "100": 2400
+    },
+    "recoveredTick": {
+     "100": 2400
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 8765,
+     "max": 25.553,
+     "mean": 14.2,
+     "p50": 14.032,
+     "p95": 22.203,
+     "p99": 22.854
+    },
+    "commands": 12356,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 16,
+     "prefix": "r00-crowd-16-838193",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:48351/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 16
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5428,
+      "max": 2.047,
+      "mean": 1.055,
+      "p50": 1.065,
+      "p95": 1.761,
+      "p99": 1.929
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 16,
+     "max": 325.882,
+     "mean": 57.868,
+     "p50": 40.123,
+     "p95": 75.454,
+     "p99": 325.882
+    },
+    "joined": 16,
+    "loggedOut": 16,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 16,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 10,
+     "positionBackCmMean": 1,
+     "ticksMax": 403
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 52478,
+      "max": 20.929,
+      "mean": 16.667,
+      "p50": 16.761,
+      "p95": 18.557,
+      "p99": 18.94
+     },
+     "missedPublications": 0,
+     "payloadBytes": 72859066,
+     "perPlayerHz": 54.681,
+     "received": 52494,
+     "servedTickHz": 60.0
+    },
+    "supersededCommands": 832,
+    "swings": 139,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 54495517,
+     "downDatagrams": 52813,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 454.129,
+     "perPlayerUpKbps": 14.436,
+     "upBytes": 1732294,
+     "upDatagrams": 36085
+    }
+   },
+   "hosts": {
+    "r00-crowd-16-host": {
+     "cpuCores": 0.249,
+     "cpuCoresPerPlayer": 0.01553,
+     "rssMiB": {
+      "start": 896.5,
+      "end": 1041.8,
+      "max": 1041.8
+     },
+     "rssMiBPerPlayer": 65.112,
+     "threads": 23,
+     "diskWriteKiBPerSecond": 0.9,
+     "writeCallsPerSecond": 304.8,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.018,
+      "mmorpg-zone-per": 0.033,
+      "tokio-rt-worker": 0.196
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 60.04,
+       "simulatedTickHz": 60.01,
+       "rolledBackTicks": 538,
+       "tickDeficitPercent": -0.07,
+       "commitMsSampled": {
+        "count": 140,
+        "mean": 0.002,
+        "p50": 0.002,
+        "p95": 0.004,
+        "p99": 0.008,
+        "max": 0.021
+       },
+       "maxCommitMs": 9.71,
+       "lagTicks": {
+        "count": 140,
+        "mean": 0.064,
+        "p50": 0,
+        "p95": 1,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 595,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": 1,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 7,
+        "mean": 4.465,
+        "p50": 4.509,
+        "p95": 5.628,
+        "p99": 5.628,
+        "max": 5.628
+       },
+       "snapshotUploadMsMax": 5.19,
+       "snapshotTransactionMsMax": 4.509,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 16,
+       "wal": {
+        "framesPerSecond": 0.3,
+        "bytesPerSecond": 673.2,
+        "syncsPerSecond": 0.3,
+        "bytesTotal": 21214,
+        "framesTotal": 11,
+        "syncsTotal": 11,
+        "maxSyncMs": 2.672,
+        "durabilityMsAtMost": {
+         "p50": 150,
+         "p99": 150
+        },
+        "durabilityMsMax": 102.857,
+        "loggedImportantPerSecond": 0.0,
+        "loggedTransientPerSecond": 1.7
+       }
+      }
+     },
+     "degraded": [],
+     "statusSamples": 140
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.07,
+    "rssMiBMax": 13.2
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 4.1,
+     "cpuPercentMax": 7.2,
+     "memoryMiBMax": 94.1
+    },
+    "primary": {
+     "cpuPercentMean": 3.0,
+     "cpuPercentMax": 7.3,
+     "memoryMiBMax": 100.0
+    },
+    "objects": {
+     "cpuPercentMean": 0.0,
+     "cpuPercentMax": 0.1,
+     "memoryMiBMax": 110.7
+    },
+    "standbyReplayLagMs": {
+     "count": 12,
+     "mean": 0.232,
+     "p50": 0.235,
+     "p95": 0.258,
+     "p99": 0.337,
+     "max": 0.337
+    },
+    "commitsPerSecond": 4.2,
+    "walKiBPerSecond": 1.1,
+    "replayLagMsAtEnd": 0.189
+   },
+   "progression": {
+    "r00-crowd-16-host": {
+     "checked": 16,
+     "withProgress": 3,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-16-host": 0.665
+   },
+   "loadAverageAfter": [
+    2.09,
+    3.55,
+    4.93
+   ],
+   "ioPressureAfter": 0.0,
+   "loadAverageWindow": {
+    "count": 12,
+    "mean": 2.906,
+    "p50": 2.76,
+    "p95": 3.74,
+    "p99": 4.24,
+    "max": 4.24
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5428,
+     "max": 2.047,
+     "mean": 1.055,
+     "p50": 1.065,
+     "p95": 1.761,
+     "p99": 1.929
+    },
+    "cpuCores": 0.07,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.003
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "selective-16",
+   "thermalGuard": {
+    "start": "2026-12-05 04:47:31",
+    "end": "2026-12-05 04:49:56",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.38 3.89 5.20",
+    "load_end": "1.85 3.43 4.87",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-16",
+   "spec": {
+    "mix": "crowd",
+    "players": 16,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "snapshot",
+    "text": "crowd:16@crashloss=snapshot"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "snapshot",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 16,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 16@crashloss=snapshot",
+   "loadAverageBefore": [
+    2.0,
+    3.34,
+    4.8
+   ],
+   "ioPressureBefore": 0.0,
+   "availableMiBBefore": 24120,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-16-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 732294.945,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 535993.568,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 536858.021,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 737068.418,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-16-host": 2.225
+   },
+   "recovery": {
+    "killTick": {
+     "100": 2945
+    },
+    "lossTicks": {
+     "100": 545
+    },
+    "lossSeconds": {
+     "100": 9.08
+    },
+    "killedAtWindowS": 30.0,
+    "retireS": 0.032,
+    "recoverToReadyS": 2.072,
+    "outageS": 2.338,
+    "lastSampledCommittedTick": {
+     "100": 2945
+    },
+    "lastCommittedTick": {
+     "100": 2400
+    },
+    "recoveredTick": {
+     "100": 2400
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 8768,
+     "max": 24.24,
+     "mean": 12.517,
+     "p50": 12.103,
+     "p95": 20.188,
+     "p99": 22.657
+    },
+    "commands": 12358,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 16,
+     "prefix": "r00-crowd-16-845855",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:39685/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 16
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5429,
+      "max": 4.063,
+      "mean": 1.053,
+      "p50": 1.073,
+      "p95": 1.758,
+      "p99": 1.939
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 16,
+     "max": 291.124,
+     "mean": 46.851,
+     "p50": 28.745,
+     "p95": 40.868,
+     "p99": 291.124
+    },
+    "joined": 16,
+    "loggedOut": 16,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 16,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 79,
+     "positionBackCmMean": 6,
+     "ticksMax": 365
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 52494,
+      "max": 19.993,
+      "mean": 16.666,
+      "p50": 16.828,
+      "p95": 18.304,
+      "p99": 18.91
+     },
+     "missedPublications": 0,
+     "payloadBytes": 71540876,
+     "perPlayerHz": 54.698,
+     "received": 52510,
+     "servedTickHz": 60.002
+    },
+    "supersededCommands": 832,
+    "swings": 35,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 53214532,
+     "downDatagrams": 52835,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 443.454,
+     "perPlayerUpKbps": 14.422,
+     "upBytes": 1730695,
+     "upDatagrams": 35988
+    }
+   },
+   "hosts": {
+    "r00-crowd-16-host": {
+     "cpuCores": 0.25,
+     "cpuCoresPerPlayer": 0.01561,
+     "rssMiB": {
+      "start": 895.2,
+      "end": 726.6,
+      "max": 895.4
+     },
+     "rssMiBPerPlayer": 45.411,
+     "threads": 22,
+     "diskWriteKiBPerSecond": 0.0,
+     "writeCallsPerSecond": 362.6,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.017,
+      "mmorpg-zone-per": 0.022,
+      "tokio-rt-worker": 0.209
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 60.04,
+       "simulatedTickHz": 59.98,
+       "rolledBackTicks": 542,
+       "tickDeficitPercent": -0.07,
+       "commitMsSampled": {
+        "count": 143,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "max": 0.001
+       },
+       "maxCommitMs": 9.662,
+       "lagTicks": {
+        "count": 143,
+        "mean": 0.035,
+        "p50": 0,
+        "p95": 0,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 599,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": 0,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 6,
+        "mean": 4.599,
+        "p50": 4.257,
+        "p95": 5.645,
+        "p99": 5.645,
+        "max": 5.645
+       },
+       "snapshotUploadMsMax": 5.256,
+       "snapshotTransactionMsMax": 4.52,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 16,
+       "wal": null
+      }
+     },
+     "degraded": [],
+     "statusSamples": 143
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.072,
+    "rssMiBMax": 13.1
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 3.3,
+     "cpuPercentMax": 7.2,
+     "memoryMiBMax": 93.9
+    },
+    "primary": {
+     "cpuPercentMean": 4.8,
+     "cpuPercentMax": 7.4,
+     "memoryMiBMax": 100.6
+    },
+    "objects": {
+     "cpuPercentMean": 0.1,
+     "cpuPercentMax": 0.1,
+     "memoryMiBMax": 115.6
+    },
+    "standbyReplayLagMs": {
+     "count": 12,
+     "mean": 0.211,
+     "p50": 0.208,
+     "p95": 0.291,
+     "p99": 0.354,
+     "max": 0.354
+    },
+    "commitsPerSecond": 4.0,
+    "walKiBPerSecond": 1.1,
+    "replayLagMsAtEnd": 0.196
+   },
+   "progression": {
+    "r00-crowd-16-host": {
+     "checked": 16,
+     "withProgress": 3,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-16-host": 0.614
+   },
+   "loadAverageAfter": [
+    0.96,
+    2.67,
+    4.42
+   ],
+   "ioPressureAfter": 0.03,
+   "loadAverageWindow": {
+    "count": 12,
+    "mean": 1.386,
+    "p50": 1.37,
+    "p95": 1.83,
+    "p99": 1.99,
+    "max": 1.99
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5429,
+     "max": 4.063,
+     "mean": 1.053,
+     "p50": 1.073,
+     "p95": 1.758,
+     "p99": 1.939
+    },
+    "cpuCores": 0.072,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "snapshot-16",
+   "thermalGuard": {
+    "start": "2026-12-05 04:49:56",
+    "end": "2026-12-05 04:52:19",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "1.85 3.43 4.87",
+    "load_end": "0.97 2.56 4.34",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-16",
+   "spec": {
+    "mix": "crowd",
+    "players": 16,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "events",
+    "text": "crowd:16@crashloss=events"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "events",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 16,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 16@crashloss=events",
+   "loadAverageBefore": [
+    3.35,
+    5.01,
+    5.28
+   ],
+   "ioPressureBefore": 0.0,
+   "availableMiBBefore": 22113,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-16-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 736439.108,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 534051.659,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 537773.471,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 737695.197,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-16-host": 2.385
+   },
+   "recovery": {
+    "killTick": {
+     "100": 2946
+    },
+    "lossTicks": {
+     "100": 546
+    },
+    "lossSeconds": {
+     "100": 9.1
+    },
+    "killedAtWindowS": 30.1,
+    "retireS": 0.039,
+    "recoverToReadyS": 2.124,
+    "outageS": 2.408,
+    "lastSampledCommittedTick": {
+     "100": 2946
+    },
+    "lastCommittedTick": {
+     "100": 2400
+    },
+    "recoveredTick": {
+     "100": 2400
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 8768,
+     "max": 22.327,
+     "mean": 13.113,
+     "p50": 11.837,
+     "p95": 19.152,
+     "p99": 20.344
+    },
+    "commands": 12356,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 16,
+     "prefix": "r00-crowd-16-1070559",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:49523/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 16
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5427,
+      "max": 4.074,
+      "mean": 1.056,
+      "p50": 1.122,
+      "p95": 1.716,
+      "p99": 1.924
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 16,
+     "max": 348.495,
+     "mean": 53.645,
+     "p50": 29.413,
+     "p95": 98.264,
+     "p99": 348.495
+    },
+    "joined": 16,
+    "loggedOut": 16,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 16,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 12,
+     "positionBackCmMean": 1,
+     "ticksMax": 368
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 52480,
+      "max": 21.16,
+      "mean": 16.666,
+      "p50": 16.708,
+      "p95": 18.661,
+      "p99": 19.165
+     },
+     "missedPublications": 0,
+     "payloadBytes": 75071812,
+     "perPlayerHz": 54.683,
+     "received": 52496,
+     "servedTickHz": 60.001
+    },
+    "supersededCommands": 832,
+    "swings": 68,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 56571387,
+     "downDatagrams": 52817,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 471.428,
+     "perPlayerUpKbps": 14.394,
+     "upBytes": 1727300,
+     "upDatagrams": 35810
+    }
+   },
+   "hosts": {
+    "r00-crowd-16-host": {
+     "cpuCores": 0.282,
+     "cpuCoresPerPlayer": 0.01765,
+     "rssMiB": {
+      "start": 895.2,
+      "end": 726.7,
+      "max": 895.7
+     },
+     "rssMiBPerPlayer": 45.419,
+     "threads": 22,
+     "diskWriteKiBPerSecond": 0.0,
+     "writeCallsPerSecond": 276.8,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.017,
+      "mmorpg-zone-per": 0.027,
+      "tokio-rt-worker": 0.236
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 59.98,
+       "simulatedTickHz": 59.95,
+       "rolledBackTicks": 425,
+       "tickDeficitPercent": 0.04,
+       "commitMsSampled": {
+        "count": 143,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.001,
+        "p99": 0.001,
+        "max": 0.009
+       },
+       "maxCommitMs": 13.303,
+       "lagTicks": {
+        "count": 143,
+        "mean": 0.063,
+        "p50": 0,
+        "p95": 1,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 598,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": 0,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 6,
+        "mean": 5.412,
+        "p50": 5.073,
+        "p95": 6.78,
+        "p99": 6.78,
+        "max": 6.78
+       },
+       "snapshotUploadMsMax": 7.315,
+       "snapshotTransactionMsMax": 5.957,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 16,
+       "wal": null
+      }
+     },
+     "degraded": [],
+     "statusSamples": 143
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.105,
+    "rssMiBMax": 12.8
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 3.9,
+     "cpuPercentMax": 8.9,
+     "memoryMiBMax": 93.0
+    },
+    "primary": {
+     "cpuPercentMean": 3.9,
+     "cpuPercentMax": 9.4,
+     "memoryMiBMax": 99.1
+    },
+    "objects": {
+     "cpuPercentMean": 0.1,
+     "cpuPercentMax": 0.2,
+     "memoryMiBMax": 114.4
+    },
+    "standbyReplayLagMs": {
+     "count": 12,
+     "mean": 0.268,
+     "p50": 0.253,
+     "p95": 0.354,
+     "p99": 0.496,
+     "max": 0.496
+    },
+    "commitsPerSecond": 4.2,
+    "walKiBPerSecond": 1.2,
+    "replayLagMsAtEnd": 0.217
+   },
+   "progression": {
+    "r00-crowd-16-host": {
+     "checked": 16,
+     "withProgress": 2,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-16-host": 0.615
+   },
+   "loadAverageAfter": [
+    3.62,
+    4.74,
+    5.16
+   ],
+   "ioPressureAfter": 0.0,
+   "loadAverageWindow": {
+    "count": 12,
+    "mean": 4.212,
+    "p50": 4.27,
+    "p95": 4.6,
+    "p99": 4.71,
+    "max": 4.71
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5427,
+     "max": 4.074,
+     "mean": 1.056,
+     "p50": 1.122,
+     "p95": 1.716,
+     "p99": 1.924
+    },
+    "cpuCores": 0.105,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "events-16-r2",
+   "thermalGuard": {
+    "start": "2026-12-05 05:42:25",
+    "end": "2026-12-05 05:44:49",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "4.03 5.28 5.37",
+    "load_end": "3.74 4.69 5.14",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-16",
+   "spec": {
+    "mix": "crowd",
+    "players": 16,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "wal",
+    "text": "crowd:16@crashloss=wal"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "wal",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 16,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 16@crashloss=wal",
+   "loadAverageBefore": [
+    4.86,
+    4.77,
+    4.9
+   ],
+   "ioPressureBefore": 6.78,
+   "availableMiBBefore": 22354,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-16-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 726325.105,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 526731.046,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 450028.549,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 616471.369,
+      "usecsPerOp": 2.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-16-host": 2.691
+   },
+   "recovery": {
+    "killTick": {
+     "100": 2950
+    },
+    "lossTicks": {
+     "100": 0
+    },
+    "lossSeconds": {
+     "100": 0.0
+    },
+    "killedAtWindowS": 30.3,
+    "retireS": 0.055,
+    "recoverToReadyS": 4.443,
+    "outageS": 5.034,
+    "lastSampledCommittedTick": {
+     "100": 2950
+    },
+    "lastCommittedTick": {
+     "100": 2400
+    },
+    "recoveredTick": {
+     "100": 2950
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 8768,
+     "max": 88.403,
+     "mean": 11.934,
+     "p50": 11.679,
+     "p95": 17.161,
+     "p99": 19.358
+    },
+    "commands": 12358,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 16,
+     "prefix": "r00-crowd-16-879522",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:48879/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 16
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5419,
+      "max": 9.256,
+      "mean": 1.072,
+      "p50": 1.115,
+      "p95": 1.754,
+      "p99": 1.972
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 16,
+     "max": 285.249,
+     "mean": 54.847,
+     "p50": 39.759,
+     "p95": 41.0,
+     "p99": 285.249
+    },
+    "joined": 16,
+    "loggedOut": 16,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 0,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 0,
+     "positionBackCmMean": 0,
+     "ticksMax": 0
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 52350,
+      "max": 124.366,
+      "mean": 16.702,
+      "p50": 16.71,
+      "p95": 18.641,
+      "p99": 19.339
+     },
+     "missedPublications": 2,
+     "payloadBytes": 74456889,
+     "perPlayerHz": 54.548,
+     "received": 52366,
+     "servedTickHz": 59.874
+    },
+    "supersededCommands": 832,
+    "swings": 182,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 56044922,
+     "downDatagrams": 52721,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 467.041,
+     "perPlayerUpKbps": 14.416,
+     "upBytes": 1729864,
+     "upDatagrams": 35971
+    }
+   },
+   "hosts": {
+    "r00-crowd-16-host": {
+     "cpuCores": 0.281,
+     "cpuCoresPerPlayer": 0.01754,
+     "rssMiB": {
+      "start": 896.8,
+      "end": 726.2,
+      "max": 897.3
+     },
+     "rssMiBPerPlayer": 45.391,
+     "threads": 23,
+     "diskWriteKiBPerSecond": 144.1,
+     "writeCallsPerSecond": 380.9,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.018,
+      "mmorpg-zone-per": 0.042,
+      "tokio-rt-worker": 0.218
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 58.43,
+       "simulatedTickHz": 59.94,
+       "rolledBackTicks": 0,
+       "tickDeficitPercent": 2.61,
+       "commitMsSampled": {
+        "count": 133,
+        "mean": 0.025,
+        "p50": 0.023,
+        "p95": 0.043,
+        "p99": 0.056,
+        "max": 0.165
+       },
+       "maxCommitMs": 254.096,
+       "lagTicks": {
+        "count": 133,
+        "mean": 1.203,
+        "p50": 0,
+        "p95": 2,
+        "p99": 31,
+        "max": 46
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 599,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": 1,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 7,
+        "mean": 4.687,
+        "p50": 4.807,
+        "p95": 5.653,
+        "p99": 5.653,
+        "max": 5.653
+       },
+       "snapshotUploadMsMax": 549.603,
+       "snapshotTransactionMsMax": 5.254,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 16,
+       "wal": {
+        "framesPerSecond": 106.0,
+        "bytesPerSecond": 264110.6,
+        "syncsPerSecond": 8.1,
+        "bytesTotal": 7860191,
+        "framesTotal": 3156,
+        "syncsTotal": 241,
+        "maxSyncMs": 504.995,
+        "durabilityMsAtMost": {
+         "p50": 300,
+         "p99": 1000
+        },
+        "durabilityMsMax": 1040.669,
+        "loggedImportantPerSecond": 0.0,
+        "loggedTransientPerSecond": 0.0
+       }
+      }
+     },
+     "degraded": [],
+     "statusSamples": 133
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.088,
+    "rssMiBMax": 13.1
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 2.4,
+     "cpuPercentMax": 7.6,
+     "memoryMiBMax": 92.9
+    },
+    "primary": {
+     "cpuPercentMean": 3.8,
+     "cpuPercentMax": 7.4,
+     "memoryMiBMax": 104.2
+    },
+    "objects": {
+     "cpuPercentMean": 0.3,
+     "cpuPercentMax": 1.0,
+     "memoryMiBMax": 119.5
+    },
+    "standbyReplayLagMs": {
+     "count": 11,
+     "mean": 0.217,
+     "p50": 0.212,
+     "p95": 0.273,
+     "p99": 0.273,
+     "max": 0.273
+    },
+    "commitsPerSecond": 4.0,
+    "walKiBPerSecond": 1.0,
+    "replayLagMsAtEnd": 0.274
+   },
+   "progression": {
+    "r00-crowd-16-host": {
+     "checked": 16,
+     "withProgress": 2,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-16-host": 2.625
+   },
+   "loadAverageAfter": [
+    7.4,
+    5.49,
+    5.14
+   ],
+   "ioPressureAfter": 9.35,
+   "loadAverageWindow": {
+    "count": 11,
+    "mean": 5.528,
+    "p50": 5.52,
+    "p95": 5.91,
+    "p99": 5.91,
+    "max": 5.91
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5419,
+     "max": 9.256,
+     "mean": 1.072,
+     "p50": 1.115,
+     "p95": 1.754,
+     "p99": 1.972
+    },
+    "cpuCores": 0.088,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "wal-16",
+   "thermalGuard": {
+    "start": "2026-12-05 04:56:32",
+    "end": "2026-12-05 04:59:28",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "4.56 4.66 4.87",
+    "load_end": "6.27 5.33 5.09",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-64",
+   "spec": {
+    "mix": "crowd",
+    "players": 64,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "selective",
+    "text": "crowd:64@crashloss=selective"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "selective",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 64,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 64@crashloss=selective",
+   "loadAverageBefore": [
+    3.26,
+    4.32,
+    4.95
+   ],
+   "ioPressureBefore": 0.01,
+   "availableMiBBefore": 23001,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-64-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 730498.234,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 535433.039,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 535665.501,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 736897.842,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-64-host": 2.182
+   },
+   "recovery": {
+    "killTick": {
+     "100": 4148
+    },
+    "lossTicks": {
+     "100": 548
+    },
+    "lossSeconds": {
+     "100": 9.13
+    },
+    "killedAtWindowS": 38.1,
+    "retireS": 0.035,
+    "recoverToReadyS": 2.887,
+    "outageS": 3.174,
+    "lastSampledCommittedTick": {
+     "100": 4148
+    },
+    "lastCommittedTick": {
+     "100": 3600
+    },
+    "recoveredTick": {
+     "100": 3600
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 34669,
+     "max": 669.793,
+     "mean": 15.291,
+     "p50": 13.953,
+     "p95": 22.855,
+     "p99": 27.045
+    },
+    "commands": 52916,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 64,
+     "prefix": "r00-crowd-64-1088021",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:58630/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 64
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5363,
+      "max": 665.88,
+      "mean": 1.189,
+      "p50": 1.061,
+      "p95": 1.846,
+      "p99": 1.98
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 64,
+     "max": 293.173,
+     "mean": 34.742,
+     "p50": 28.678,
+     "p95": 44.776,
+     "p99": 46.261
+    },
+    "joined": 64,
+    "loggedOut": 64,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 64,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 1720,
+     "positionBackCmMean": 284,
+     "ticksMax": 418
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 209844,
+      "max": 718.96,
+      "mean": 16.667,
+      "p50": 16.779,
+      "p95": 19.828,
+      "p99": 21.147
+     },
+     "missedPublications": 0,
+     "payloadBytes": 355058282,
+     "perPlayerHz": 54.664,
+     "received": 209908,
+     "servedTickHz": 59.999
+    },
+    "supersededCommands": 3350,
+    "swings": 1430,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 233337073,
+     "downDatagrams": 211237,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 486.119,
+     "perPlayerUpKbps": 14.268,
+     "upBytes": 6848741,
+     "upDatagrams": 141865
+    }
+   },
+   "hosts": {
+    "r00-crowd-64-host": {
+     "cpuCores": 0.732,
+     "cpuCoresPerPlayer": 0.01144,
+     "rssMiB": {
+      "start": 905.6,
+      "end": 1053.1,
+      "max": 1053.1
+     },
+     "rssMiBPerPlayer": 16.454,
+     "threads": 23,
+     "diskWriteKiBPerSecond": 3.3,
+     "writeCallsPerSecond": 902.6,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.008,
+      "mmorpg-zone-per": 0.052,
+      "tokio-rt-worker": 0.669
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 59.98,
+       "simulatedTickHz": 59.98,
+       "rolledBackTicks": 477,
+       "tickDeficitPercent": 0.04,
+       "commitMsSampled": {
+        "count": 138,
+        "mean": 0.023,
+        "p50": 0.021,
+        "p95": 0.036,
+        "p99": 0.095,
+        "max": 0.105
+       },
+       "maxCommitMs": 26.938,
+       "lagTicks": {
+        "count": 138,
+        "mean": 0.174,
+        "p50": 0,
+        "p95": 1,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 599,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": -2,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 6,
+        "mean": 8.161,
+        "p50": 7.649,
+        "p95": 15.513,
+        "p99": 15.513,
+        "max": 15.513
+       },
+       "snapshotUploadMsMax": 11.26,
+       "snapshotTransactionMsMax": 15.513,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 64,
+       "wal": {
+        "framesPerSecond": 0.7,
+        "bytesPerSecond": 4224.1,
+        "syncsPerSecond": 0.6,
+        "bytesTotal": 130999,
+        "framesTotal": 22,
+        "syncsTotal": 20,
+        "maxSyncMs": 1.779,
+        "durabilityMsAtMost": {
+         "p50": 150,
+         "p99": 150
+        },
+        "durabilityMsMax": 101.959,
+        "loggedImportantTotal": 22,
+        "loggedTransientTotal": 336,
+        "loggedImportantPerSecond": 0.7,
+        "loggedTransientPerSecond": 10.8
+       }
+      }
+     },
+     "degraded": [],
+     "statusSamples": 138
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.352,
+    "rssMiBMax": 63.2
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 4.1,
+     "cpuPercentMax": 11.3,
+     "memoryMiBMax": 93.7
+    },
+    "primary": {
+     "cpuPercentMean": 6.3,
+     "cpuPercentMax": 18.6,
+     "memoryMiBMax": 99.8
+    },
+    "objects": {
+     "cpuPercentMean": 0.1,
+     "cpuPercentMax": 0.2,
+     "memoryMiBMax": 111.7
+    },
+    "standbyReplayLagMs": {
+     "count": 12,
+     "mean": 0.359,
+     "p50": 0.321,
+     "p95": 0.536,
+     "p99": 0.591,
+     "max": 0.591
+    },
+    "commitsPerSecond": 7.1,
+    "walKiBPerSecond": 2.9,
+    "replayLagMsAtEnd": 0.222
+   },
+   "progression": {
+    "r00-crowd-64-host": {
+     "checked": 64,
+     "withProgress": 61,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-64-host": 0.715
+   },
+   "loadAverageAfter": [
+    3.71,
+    4.1,
+    4.78
+   ],
+   "ioPressureAfter": 0.04,
+   "loadAverageWindow": {
+    "count": 12,
+    "mean": 3.657,
+    "p50": 3.6,
+    "p95": 4.08,
+    "p99": 4.31,
+    "max": 4.31
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5363,
+     "max": 665.88,
+     "mean": 1.189,
+     "p50": 1.061,
+     "p95": 1.846,
+     "p99": 1.98
+    },
+    "cpuCores": 0.352,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "selective-64-r2",
+   "thermalGuard": {
+    "start": "2026-12-05 05:46:20",
+    "end": "2026-12-05 05:49:31",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.91 4.52 5.04",
+    "load_end": "4.72 4.28 4.81",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-64",
+   "spec": {
+    "mix": "crowd",
+    "players": 64,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "snapshot",
+    "text": "crowd:64@crashloss=snapshot"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "snapshot",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 64,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 64@crashloss=snapshot",
+   "loadAverageBefore": [
+    2.34,
+    4.32,
+    4.93
+   ],
+   "ioPressureBefore": 4.69,
+   "availableMiBBefore": 23501,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-64-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 731266.106,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 537027.093,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 536549.488,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 731773.146,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-64-host": 2.229
+   },
+   "recovery": {
+    "killTick": {
+     "100": 4149
+    },
+    "lossTicks": {
+     "100": 549
+    },
+    "lossSeconds": {
+     "100": 9.15
+    },
+    "killedAtWindowS": 38.1,
+    "retireS": 0.033,
+    "recoverToReadyS": 2.13,
+    "outageS": 2.406,
+    "lastSampledCommittedTick": {
+     "100": 4148
+    },
+    "lastCommittedTick": {
+     "100": 3600
+    },
+    "recoveredTick": {
+     "100": 3600
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 35059,
+     "max": 31.04,
+     "mean": 12.71,
+     "p50": 12.482,
+     "p95": 15.966,
+     "p99": 24.368
+    },
+    "commands": 53269,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 64,
+     "prefix": "r00-crowd-64-928031",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:33427/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 64
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5427,
+      "max": 2.068,
+      "mean": 1.056,
+      "p50": 1.062,
+      "p95": 1.841,
+      "p99": 1.976
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 64,
+     "max": 294.636,
+     "mean": 35.873,
+     "p50": 29.183,
+     "p95": 45.245,
+     "p99": 46.012
+    },
+    "joined": 64,
+    "loggedOut": 64,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 64,
+     "botsLosingProgress": 1,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 1,
+     "positionBackCmMax": 2724,
+     "positionBackCmMean": 936,
+     "ticksMax": 374
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 209950,
+      "max": 701.947,
+      "mean": 16.667,
+      "p50": 16.844,
+      "p95": 19.201,
+      "p99": 20.516
+     },
+     "missedPublications": 0,
+     "payloadBytes": 355356341,
+     "perPlayerHz": 54.691,
+     "received": 210014,
+     "servedTickHz": 59.998
+    },
+    "supersededCommands": 3332,
+    "swings": 1305,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 233636076,
+     "downDatagrams": 211257,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 486.742,
+     "perPlayerUpKbps": 14.432,
+     "upBytes": 6927566,
+     "upDatagrams": 144276
+    }
+   },
+   "hosts": {
+    "r00-crowd-64-host": {
+     "cpuCores": 0.627,
+     "cpuCoresPerPlayer": 0.00979,
+     "rssMiB": {
+      "start": 904.4,
+      "end": 736.7,
+      "max": 906.2
+     },
+     "rssMiBPerPlayer": 11.512,
+     "threads": 22,
+     "diskWriteKiBPerSecond": 0.0,
+     "writeCallsPerSecond": 1329.6,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.009,
+      "mmorpg-zone-per": 0.033,
+      "tokio-rt-worker": 0.582
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 59.92,
+       "simulatedTickHz": 59.95,
+       "rolledBackTicks": 470,
+       "tickDeficitPercent": 0.14,
+       "commitMsSampled": {
+        "count": 141,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.001,
+        "max": 0.001
+       },
+       "maxCommitMs": 12.795,
+       "lagTicks": {
+        "count": 141,
+        "mean": 0.092,
+        "p50": 0,
+        "p95": 1,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 599,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": -3,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 5,
+        "mean": 5.894,
+        "p50": 5.754,
+        "p95": 6.836,
+        "p99": 6.836,
+        "max": 6.836
+       },
+       "snapshotUploadMsMax": 5.879,
+       "snapshotTransactionMsMax": 6.836,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 64,
+       "wal": null
+      }
+     },
+     "degraded": [],
+     "statusSamples": 141
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.289,
+    "rssMiBMax": 59.3
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 3.3,
+     "cpuPercentMax": 10.4,
+     "memoryMiBMax": 94.0
+    },
+    "objects": {
+     "cpuPercentMean": 0.1,
+     "cpuPercentMax": 0.2,
+     "memoryMiBMax": 123.7
+    },
+    "primary": {
+     "cpuPercentMean": 6.0,
+     "cpuPercentMax": 18.5,
+     "memoryMiBMax": 100.6
+    },
+    "standbyReplayLagMs": {
+     "count": 12,
+     "mean": 0.526,
+     "p50": 0.306,
+     "p95": 0.446,
+     "p99": 3.168,
+     "max": 3.168
+    },
+    "commitsPerSecond": 7.0,
+    "walKiBPerSecond": 2.5,
+    "replayLagMsAtEnd": 0.243
+   },
+   "progression": {
+    "r00-crowd-64-host": {
+     "checked": 64,
+     "withProgress": 62,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-64-host": 0.615
+   },
+   "loadAverageAfter": [
+    2.24,
+    3.62,
+    4.59
+   ],
+   "ioPressureAfter": 0.57,
+   "loadAverageWindow": {
+    "count": 12,
+    "mean": 2.359,
+    "p50": 2.38,
+    "p95": 2.64,
+    "p99": 2.69,
+    "max": 2.69
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5427,
+     "max": 2.068,
+     "mean": 1.056,
+     "p50": 1.062,
+     "p95": 1.841,
+     "p99": 1.976
+    },
+    "cpuCores": 0.289,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "snapshot-64",
+   "thermalGuard": {
+    "start": "2026-12-05 05:11:22",
+    "end": "2026-12-05 05:14:23",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "2.14 4.54 5.02",
+    "load_end": "2.33 3.55 4.54",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-64",
+   "spec": {
+    "mix": "crowd",
+    "players": 64,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "events",
+    "text": "crowd:64@crashloss=events"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "events",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 64,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 64@crashloss=events",
+   "loadAverageBefore": [
+    2.17,
+    3.43,
+    4.48
+   ],
+   "ioPressureBefore": 0.28,
+   "availableMiBBefore": 22642,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-64-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 734933.711,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 535460.574,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 537254.404,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 732633.208,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-64-host": 2.225
+   },
+   "recovery": {
+    "killTick": {
+     "100": 4148
+    },
+    "lossTicks": {
+     "100": 548
+    },
+    "lossSeconds": {
+     "100": 9.13
+    },
+    "killedAtWindowS": 38.1,
+    "retireS": 0.032,
+    "recoverToReadyS": 2.123,
+    "outageS": 2.399,
+    "lastSampledCommittedTick": {
+     "100": 4148
+    },
+    "lastCommittedTick": {
+     "100": 3600
+    },
+    "recoveredTick": {
+     "100": 3600
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 34688,
+     "max": 44.815,
+     "mean": 11.663,
+     "p50": 11.385,
+     "p95": 14.796,
+     "p99": 18.555
+    },
+    "commands": 52901,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 64,
+     "prefix": "r00-crowd-64-938022",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:41907/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 64
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5367,
+      "max": 674.697,
+      "mean": 1.18,
+      "p50": 1.065,
+      "p95": 1.846,
+      "p99": 1.966
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 64,
+     "max": 281.681,
+     "mean": 34.769,
+     "p50": 30.006,
+     "p95": 46.075,
+     "p99": 47.899
+    },
+    "joined": 64,
+    "loggedOut": 64,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 64,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 3438,
+     "positionBackCmMean": 846,
+     "ticksMax": 372
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 209956,
+      "max": 697.628,
+      "mean": 16.667,
+      "p50": 16.863,
+      "p95": 19.023,
+      "p99": 20.133
+     },
+     "missedPublications": 0,
+     "payloadBytes": 356363122,
+     "perPlayerHz": 54.693,
+     "received": 210020,
+     "servedTickHz": 59.999
+    },
+    "supersededCommands": 3335,
+    "swings": 632,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 234250685,
+     "downDatagrams": 211306,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 488.022,
+     "perPlayerUpKbps": 14.309,
+     "upBytes": 6868437,
+     "upDatagrams": 142987
+    }
+   },
+   "hosts": {
+    "r00-crowd-64-host": {
+     "cpuCores": 0.544,
+     "cpuCoresPerPlayer": 0.0085,
+     "rssMiB": {
+      "start": 898.5,
+      "end": 738.7,
+      "max": 903.1
+     },
+     "rssMiBPerPlayer": 11.543,
+     "threads": 22,
+     "diskWriteKiBPerSecond": 0.0,
+     "writeCallsPerSecond": 1347.9,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.01,
+      "mmorpg-zone-per": 0.033,
+      "tokio-rt-worker": 0.498
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 60.01,
+       "simulatedTickHz": 59.98,
+       "rolledBackTicks": 468,
+       "tickDeficitPercent": -0.02,
+       "commitMsSampled": {
+        "count": 140,
+        "mean": 0.043,
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.001,
+        "max": 6.044
+       },
+       "maxCommitMs": 12.871,
+       "lagTicks": {
+        "count": 140,
+        "mean": 0.157,
+        "p50": 0,
+        "p95": 1,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 598,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": -3,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 5,
+        "mean": 6.597,
+        "p50": 6.092,
+        "p95": 8.189,
+        "p99": 8.189,
+        "max": 8.189
+       },
+       "snapshotUploadMsMax": 6.711,
+       "snapshotTransactionMsMax": 6.092,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 64,
+       "wal": null
+      }
+     },
+     "degraded": [],
+     "statusSamples": 140
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.282,
+    "rssMiBMax": 62.4
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 4.0,
+     "cpuPercentMax": 10.2,
+     "memoryMiBMax": 94.0
+    },
+    "primary": {
+     "cpuPercentMean": 5.3,
+     "cpuPercentMax": 18.2,
+     "memoryMiBMax": 100.5
+    },
+    "objects": {
+     "cpuPercentMean": 0.1,
+     "cpuPercentMax": 0.1,
+     "memoryMiBMax": 114.7
+    },
+    "standbyReplayLagMs": {
+     "count": 12,
+     "mean": 0.25,
+     "p50": 0.235,
+     "p95": 0.353,
+     "p99": 0.398,
+     "max": 0.398
+    },
+    "commitsPerSecond": 10.6,
+    "walKiBPerSecond": 3.4,
+    "replayLagMsAtEnd": 0.233
+   },
+   "progression": {
+    "r00-crowd-64-host": {
+     "checked": 64,
+     "withProgress": 60,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-64-host": 0.615
+   },
+   "loadAverageAfter": [
+    4.39,
+    3.5,
+    4.35
+   ],
+   "ioPressureAfter": 0.33,
+   "loadAverageWindow": {
+    "count": 12,
+    "mean": 2.515,
+    "p50": 2.55,
+    "p95": 2.8,
+    "p99": 2.81,
+    "max": 2.81
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5367,
+     "max": 674.697,
+     "mean": 1.18,
+     "p50": 1.065,
+     "p95": 1.846,
+     "p99": 1.966
+    },
+    "cpuCores": 0.282,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "events-64",
+   "thermalGuard": {
+    "start": "2026-12-05 05:14:23",
+    "end": "2026-12-05 05:17:11",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "2.33 3.55 4.54",
+    "load_end": "4.22 3.50 4.34",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-64",
+   "spec": {
+    "mix": "crowd",
+    "players": 64,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "wal",
+    "text": "crowd:64@crashloss=wal"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "wal",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 64,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 64@crashloss=wal",
+   "loadAverageBefore": [
+    3.26,
+    4.73,
+    4.96
+   ],
+   "ioPressureBefore": 2.15,
+   "availableMiBBefore": 23585,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-64-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 731530.953,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 535847.713,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 535920.033,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 735810.378,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-64-host": 2.341
+   },
+   "recovery": {
+    "killTick": {
+     "100": 4147
+    },
+    "lossTicks": {
+     "100": 0
+    },
+    "lossSeconds": {
+     "100": 0.0
+    },
+    "killedAtWindowS": 38.1,
+    "retireS": 0.037,
+    "recoverToReadyS": 4.837,
+    "outageS": 5.12,
+    "lastSampledCommittedTick": {
+     "100": 4147
+    },
+    "lastCommittedTick": {
+     "100": 3600
+    },
+    "recoveredTick": {
+     "100": 4147
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 34847,
+     "max": 31.765,
+     "mean": 13.594,
+     "p50": 12.886,
+     "p95": 22.328,
+     "p99": 26.664
+    },
+    "commands": 53080,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 64,
+     "prefix": "r00-crowd-64-1119956",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:56384/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 64
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5393,
+      "max": 401.334,
+      "mean": 1.127,
+      "p50": 1.068,
+      "p95": 1.821,
+      "p99": 1.966
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 64,
+     "max": 325.361,
+     "mean": 45.683,
+     "p50": 42.327,
+     "p95": 44.952,
+     "p99": 75.297
+    },
+    "joined": 64,
+    "loggedOut": 64,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 0,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 0,
+     "positionBackCmMean": 0,
+     "ticksMax": 0
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 209953,
+      "max": 697.38,
+      "mean": 16.666,
+      "p50": 16.847,
+      "p95": 19.039,
+      "p99": 20.115
+     },
+     "missedPublications": 0,
+     "payloadBytes": 354666443,
+     "perPlayerHz": 54.692,
+     "received": 210017,
+     "servedTickHz": 60.003
+    },
+    "supersededCommands": 3358,
+    "swings": 1451,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 232744530,
+     "downDatagrams": 211329,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 484.884,
+     "perPlayerUpKbps": 14.343,
+     "upBytes": 6884411,
+     "upDatagrams": 142989
+    }
+   },
+   "hosts": {
+    "r00-crowd-64-host": {
+     "cpuCores": 0.644,
+     "cpuCoresPerPlayer": 0.01006,
+     "rssMiB": {
+      "start": 905.5,
+      "end": 747.2,
+      "max": 910.2
+     },
+     "rssMiBPerPlayer": 11.675,
+     "threads": 23,
+     "diskWriteKiBPerSecond": 507.1,
+     "writeCallsPerSecond": 1324.2,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.008,
+      "mmorpg-zone-per": 0.08,
+      "tokio-rt-worker": 0.55
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 59.98,
+       "simulatedTickHz": 59.98,
+       "rolledBackTicks": 0,
+       "tickDeficitPercent": 0.04,
+       "commitMsSampled": {
+        "count": 134,
+        "mean": 0.049,
+        "p50": 0.046,
+        "p95": 0.066,
+        "p99": 0.081,
+        "max": 0.081
+       },
+       "maxCommitMs": 11.194,
+       "lagTicks": {
+        "count": 134,
+        "mean": 0.03,
+        "p50": 0,
+        "p95": 0,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 599,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": -2,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 6,
+        "mean": 5.428,
+        "p50": 5.521,
+        "p95": 5.973,
+        "p99": 5.973,
+        "max": 5.973
+       },
+       "snapshotUploadMsMax": 6.521,
+       "snapshotTransactionMsMax": 5.521,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 64,
+       "wal": {
+        "framesPerSecond": 103.9,
+        "bytesPerSecond": 944260.2,
+        "syncsPerSecond": 15.5,
+        "bytesTotal": 28574102,
+        "framesTotal": 3143,
+        "syncsTotal": 468,
+        "maxSyncMs": 2.332,
+        "durabilityMsAtMost": {
+         "p50": 100,
+         "p99": 150
+        },
+        "durabilityMsMax": 102.619,
+        "loggedImportantTotal": 0,
+        "loggedTransientTotal": 0,
+        "loggedImportantPerSecond": 0.0,
+        "loggedTransientPerSecond": 0.0
+       }
+      }
+     },
+     "degraded": [],
+     "statusSamples": 134
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.268,
+    "rssMiBMax": 62.3
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 3.9,
+     "cpuPercentMax": 10.2,
+     "memoryMiBMax": 93.9
+    },
+    "primary": {
+     "cpuPercentMean": 3.9,
+     "cpuPercentMax": 10.7,
+     "memoryMiBMax": 103.8
+    },
+    "objects": {
+     "cpuPercentMean": 0.1,
+     "cpuPercentMax": 0.2,
+     "memoryMiBMax": 112.0
+    },
+    "standbyReplayLagMs": {
+     "count": 12,
+     "mean": 0.264,
+     "p50": 0.217,
+     "p95": 0.382,
+     "p99": 0.537,
+     "max": 0.537
+    },
+    "commitsPerSecond": 6.9,
+    "walKiBPerSecond": 3.0,
+    "replayLagMsAtEnd": 0.253
+   },
+   "progression": {
+    "r00-crowd-64-host": {
+     "checked": 64,
+     "withProgress": 60,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-64-host": 0.615
+   },
+   "loadAverageAfter": [
+    3.69,
+    4.19,
+    4.72
+   ],
+   "ioPressureAfter": 0.25,
+   "loadAverageWindow": {
+    "count": 12,
+    "mean": 2.672,
+    "p50": 2.71,
+    "p95": 2.81,
+    "p99": 2.83,
+    "max": 2.83
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5393,
+     "max": 401.334,
+     "mean": 1.127,
+     "p50": 1.068,
+     "p95": 1.821,
+     "p99": 1.966
+    },
+    "cpuCores": 0.268,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "wal-64-r3",
+   "thermalGuard": {
+    "start": "2026-12-05 05:53:33",
+    "end": "2026-12-05 05:56:21",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.70 4.94 5.03",
+    "load_end": "3.38 4.10 4.68",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-128",
+   "spec": {
+    "mix": "crowd",
+    "players": 128,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "selective",
+    "text": "crowd:128@crashloss=selective"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "selective",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 128,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 128@crashloss=selective",
+   "loadAverageBefore": [
+    5.09,
+    4.66,
+    4.64
+   ],
+   "ioPressureBefore": 0.06,
+   "availableMiBBefore": 20923,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-128-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 697648.628,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 512405.826,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 508655.353,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 732417.408,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-128-host": 2.281
+   },
+   "recovery": {
+    "killTick": {
+     "100": 4742
+    },
+    "lossTicks": {
+     "100": 542
+    },
+    "lossSeconds": {
+     "100": 9.03
+    },
+    "killedAtWindowS": 34.6,
+    "retireS": 0.034,
+    "recoverToReadyS": 3.03,
+    "outageS": 3.298,
+    "lastSampledCommittedTick": {
+     "100": 4741
+    },
+    "lastCommittedTick": {
+     "100": 4200
+    },
+    "recoveredTick": {
+     "100": 4200
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 70069,
+     "max": 49.895,
+     "mean": 19.46,
+     "p50": 19.18,
+     "p95": 29.659,
+     "p99": 33.642
+    },
+    "commands": 116730,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 128,
+     "prefix": "r00-crowd-128-971969",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:54077/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 128
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5432,
+      "max": 3.409,
+      "mean": 1.046,
+      "p50": 1.026,
+      "p95": 1.865,
+      "p99": 1.992
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 128,
+     "max": 310.122,
+     "mean": 53.145,
+     "p50": 45.334,
+     "p95": 90.059,
+     "p99": 101.111
+    },
+    "joined": 128,
+    "loggedOut": 128,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 128,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 1977,
+     "positionBackCmMean": 493,
+     "ticksMax": 419
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 398591,
+      "max": 46.896,
+      "mean": 17.542,
+      "p50": 17.032,
+      "p95": 23.564,
+      "p99": 27.351
+     },
+     "missedPublications": 500,
+     "payloadBytes": 821434285,
+     "perPlayerHz": 51.917,
+     "received": 398719,
+     "servedTickHz": 57.077
+    },
+    "supersededCommands": 6695,
+    "swings": 1010,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 445778592,
+     "downDatagrams": 401817,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 464.353,
+     "perPlayerUpKbps": 13.906,
+     "upBytes": 13349357,
+     "upDatagrams": 267321
+    }
+   },
+   "hosts": {
+    "r00-crowd-128-host": {
+     "cpuCores": 1.329,
+     "cpuCoresPerPlayer": 0.01038,
+     "rssMiB": {
+      "start": 917.7,
+      "end": 1066.5,
+      "max": 1066.5
+     },
+     "rssMiBPerPlayer": 8.332,
+     "threads": 23,
+     "diskWriteKiBPerSecond": 5.9,
+     "writeCallsPerSecond": 2046.5,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.02,
+      "mmorpg-zone-per": 0.07,
+      "tokio-rt-worker": 1.236
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 57.26,
+       "simulatedTickHz": 57.19,
+       "rolledBackTicks": 533,
+       "tickDeficitPercent": 4.57,
+       "commitMsSampled": {
+        "count": 138,
+        "mean": 0.286,
+        "p50": 0.038,
+        "p95": 0.063,
+        "p99": 13.986,
+        "max": 19.8
+       },
+       "maxCommitMs": 15.448,
+       "lagTicks": {
+        "count": 138,
+        "mean": 0.609,
+        "p50": 1,
+        "p95": 1,
+        "p99": 1,
+        "max": 2
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 599,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": -2,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 7,
+        "mean": 7.622,
+        "p50": 7.869,
+        "p95": 10.391,
+        "p99": 10.391,
+        "max": 10.391
+       },
+       "snapshotUploadMsMax": 7.104,
+       "snapshotTransactionMsMax": 8.34,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 128,
+       "wal": {
+        "framesPerSecond": 0.4,
+        "bytesPerSecond": 9993.7,
+        "syncsPerSecond": 0.4,
+        "bytesTotal": 312425,
+        "framesTotal": 11,
+        "syncsTotal": 11,
+        "maxSyncMs": 0.946,
+        "durabilityMsAtMost": {
+         "p50": 150,
+         "p99": 150
+        },
+        "durabilityMsMax": 101.598,
+        "loggedImportantPerSecond": 0.0,
+        "loggedTransientPerSecond": 28.2
+       }
+      }
+     },
+     "degraded": [],
+     "statusSamples": 138
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.632,
+    "rssMiBMax": 69.7
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 3.8,
+     "cpuPercentMax": 9.7,
+     "memoryMiBMax": 93.6
+    },
+    "primary": {
+     "cpuPercentMean": 4.3,
+     "cpuPercentMax": 8.4,
+     "memoryMiBMax": 101.5
+    },
+    "objects": {
+     "cpuPercentMean": 0.1,
+     "cpuPercentMax": 0.5,
+     "memoryMiBMax": 109.5
+    },
+    "standbyReplayLagMs": {
+     "count": 11,
+     "mean": 0.439,
+     "p50": 0.356,
+     "p95": 0.739,
+     "p99": 0.739,
+     "max": 0.739
+    },
+    "commitsPerSecond": 9.6,
+    "walKiBPerSecond": 6.3,
+    "replayLagMsAtEnd": 0.246
+   },
+   "progression": {
+    "r00-crowd-128-host": {
+     "checked": 128,
+     "withProgress": 125,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-128-host": 0.665
+   },
+   "loadAverageAfter": [
+    5.86,
+    5.3,
+    4.88
+   ],
+   "ioPressureAfter": 0.0,
+   "loadAverageWindow": {
+    "count": 11,
+    "mean": 6.655,
+    "p50": 6.7,
+    "p95": 7.77,
+    "p99": 7.77,
+    "max": 7.77
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5432,
+     "max": 3.409,
+     "mean": 1.046,
+     "p50": 1.026,
+     "p95": 1.865,
+     "p99": 1.992
+    },
+    "cpuCores": 0.632,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "selective-128",
+   "thermalGuard": {
+    "start": "2026-12-05 05:21:17",
+    "end": "2026-12-05 05:24:39",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "5.25 4.65 4.64",
+    "load_end": "5.42 5.23 4.87",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-128",
+   "spec": {
+    "mix": "crowd",
+    "players": 128,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "snapshot",
+    "text": "crowd:128@crashloss=snapshot"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "snapshot",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 128,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 128@crashloss=snapshot",
+   "loadAverageBefore": [
+    3.28,
+    4.62,
+    4.69
+   ],
+   "ioPressureBefore": 0.04,
+   "availableMiBBefore": 23148,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-128-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 729863.052,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 532762.541,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 536553.488,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 735878.434,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-128-host": 2.278
+   },
+   "recovery": {
+    "killTick": {
+     "100": 4745
+    },
+    "lossTicks": {
+     "100": 545
+    },
+    "lossSeconds": {
+     "100": 9.08
+    },
+    "killedAtWindowS": 34.6,
+    "retireS": 0.037,
+    "recoverToReadyS": 2.327,
+    "outageS": 2.612,
+    "lastSampledCommittedTick": {
+     "100": 4744
+    },
+    "lastCommittedTick": {
+     "100": 4200
+    },
+    "recoveredTick": {
+     "100": 4200
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 70094,
+     "max": 48.03,
+     "mean": 19.146,
+     "p50": 18.551,
+     "p95": 29.304,
+     "p99": 33.188
+    },
+    "commands": 116342,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 128,
+     "prefix": "r00-crowd-128-995820",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:36743/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 128
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5431,
+      "max": 3.139,
+      "mean": 1.048,
+      "p50": 1.034,
+      "p95": 1.86,
+      "p99": 1.987
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 128,
+     "max": 310.274,
+     "mean": 53.476,
+     "p50": 47.69,
+     "p95": 98.201,
+     "p99": 121.914
+    },
+    "joined": 128,
+    "loggedOut": 128,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 128,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 2849,
+     "positionBackCmMean": 316,
+     "ticksMax": 380
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 396738,
+      "max": 42.023,
+      "mean": 17.629,
+      "p50": 17.04,
+      "p95": 23.899,
+      "p99": 27.424
+     },
+     "missedPublications": 223,
+     "payloadBytes": 816615321,
+     "perPlayerHz": 51.675,
+     "received": 396866,
+     "servedTickHz": 56.756
+    },
+    "supersededCommands": 6666,
+    "swings": 956,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 442930534,
+     "downDatagrams": 399953,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 461.386,
+     "perPlayerUpKbps": 13.831,
+     "upBytes": 13278208,
+     "upDatagrams": 264944
+    }
+   },
+   "hosts": {
+    "r00-crowd-128-host": {
+     "cpuCores": 1.344,
+     "cpuCoresPerPlayer": 0.0105,
+     "rssMiB": {
+      "start": 924.0,
+      "end": 750.0,
+      "max": 926.7
+     },
+     "rssMiBPerPlayer": 5.859,
+     "threads": 22,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.017,
+      "mmorpg-zone-per": 0.055,
+      "tokio-rt-worker": 1.262
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 57.17,
+       "simulatedTickHz": 57.21,
+       "rolledBackTicks": 532,
+       "tickDeficitPercent": 4.71,
+       "commitMsSampled": {
+        "count": 131,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.001,
+        "p99": 0.001,
+        "max": 0.002
+       },
+       "maxCommitMs": 13.86,
+       "lagTicks": {
+        "count": 131,
+        "mean": 0.687,
+        "p50": 1,
+        "p95": 1,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 589,
+        "limit": 1800
+       },
+       "headroomPercentMin": 68,
+       "checkpointsPublished": -3,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 6,
+        "mean": 7.569,
+        "p50": 7.386,
+        "p95": 8.838,
+        "p99": 8.838,
+        "max": 8.838
+       },
+       "snapshotUploadMsMax": 6.355,
+       "snapshotTransactionMsMax": 7.386,
+       "checkpointAgeSMax": 10,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 128,
+       "wal": null
+      }
+     },
+     "degraded": [],
+     "statusSamples": 131
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.616,
+    "rssMiBMax": 75.5
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 3.0,
+     "cpuPercentMax": 8.9,
+     "memoryMiBMax": 95.8
+    },
+    "primary": {
+     "cpuPercentMean": 3.1,
+     "cpuPercentMax": 9.0,
+     "memoryMiBMax": 100.5
+    },
+    "objects": {
+     "cpuPercentMean": 0.1,
+     "cpuPercentMax": 0.2,
+     "memoryMiBMax": 114.6
+    },
+    "standbyReplayLagMs": {
+     "count": 11,
+     "mean": 0.498,
+     "p50": 0.57,
+     "p95": 0.845,
+     "p99": 0.845,
+     "max": 0.845
+    },
+    "commitsPerSecond": 9.6,
+    "walKiBPerSecond": 5.6,
+    "replayLagMsAtEnd": 0.276
+   },
+   "progression": {
+    "r00-crowd-128-host": {
+     "checked": 128,
+     "withProgress": 125,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-128-host": 0.615
+   },
+   "loadAverageAfter": [
+    5.36,
+    4.88,
+    4.77
+   ],
+   "ioPressureAfter": 0.0,
+   "loadAverageWindow": {
+    "count": 11,
+    "mean": 4.732,
+    "p50": 4.8,
+    "p95": 5.62,
+    "p99": 5.62,
+    "max": 5.62
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5431,
+     "max": 3.139,
+     "mean": 1.048,
+     "p50": 1.034,
+     "p95": 1.86,
+     "p99": 1.987
+    },
+    "cpuCores": 0.616,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "snapshot-128",
+   "thermalGuard": {
+    "start": "2026-12-05 05:25:24",
+    "end": "2026-12-05 05:28:45",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.73 4.82 4.75",
+    "load_end": "5.15 4.86 4.76",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-128",
+   "spec": {
+    "mix": "crowd",
+    "players": 128,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "events",
+    "text": "crowd:128@crashloss=events"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "events",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 128,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 128@crashloss=events",
+   "loadAverageBefore": [
+    2.92,
+    3.93,
+    4.6
+   ],
+   "ioPressureBefore": 0.12,
+   "availableMiBBefore": 22413,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-128-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 725144.474,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 531573.279,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 532178.082,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 724299.481,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-128-host": 2.225
+   },
+   "recovery": {
+    "killTick": {
+     "100": 4743
+    },
+    "lossTicks": {
+     "100": 543
+    },
+    "lossSeconds": {
+     "100": 9.05
+    },
+    "killedAtWindowS": 32.8,
+    "retireS": 0.041,
+    "recoverToReadyS": 2.276,
+    "outageS": 2.579,
+    "lastSampledCommittedTick": {
+     "100": 4742
+    },
+    "lastCommittedTick": {
+     "100": 4200
+    },
+    "recoveredTick": {
+     "100": 4200
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 69703,
+     "max": 182.234,
+     "mean": 20.43,
+     "p50": 19.195,
+     "p95": 31.224,
+     "p99": 49.171
+    },
+    "commands": 116534,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 128,
+     "prefix": "r00-crowd-128-1132574",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:53122/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "recovery resume: welcome: connection closed by peer: session error: unknown reconnect token (code 3)": 1,
+     "snapshot timeout": 128
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5432,
+      "max": 4.328,
+      "mean": 1.047,
+      "p50": 1.023,
+      "p95": 1.863,
+      "p99": 1.99
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 128,
+     "max": 293.268,
+     "mean": 51.115,
+     "p50": 49.494,
+     "p95": 81.099,
+     "p99": 91.052
+    },
+    "joined": 128,
+    "loggedOut": 127,
+    "lostSessions": 1,
+    "rollback": {
+     "bots": 127,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 2660,
+     "positionBackCmMean": 195,
+     "ticksMax": 377
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 408211,
+      "max": 207.316,
+      "mean": 17.082,
+      "p50": 16.857,
+      "p95": 23.0,
+      "p99": 26.346
+     },
+     "missedPublications": 1869,
+     "payloadBytes": 831235605,
+     "perPlayerHz": 53.169,
+     "received": 408338,
+     "servedTickHz": 58.808
+    },
+    "supersededCommands": 6835,
+    "swings": 373,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 456510749,
+     "downDatagrams": 411510,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 475.532,
+     "perPlayerUpKbps": 14.159,
+     "upBytes": 13592519,
+     "upDatagrams": 274806
+    }
+   },
+   "hosts": {
+    "r00-crowd-128-host": {
+     "cpuCores": 1.289,
+     "cpuCoresPerPlayer": 0.01007,
+     "rssMiB": {
+      "start": 915.4,
+      "end": 750.9,
+      "max": 918.2
+     },
+     "rssMiBPerPlayer": 5.866,
+     "threads": 22,
+     "diskWriteKiBPerSecond": 0.0,
+     "writeCallsPerSecond": 2085.8,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.019,
+      "mmorpg-zone-per": 0.05,
+      "tokio-rt-worker": 1.217
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 57.29,
+       "simulatedTickHz": 59.22,
+       "rolledBackTicks": 435,
+       "tickDeficitPercent": 4.52,
+       "commitMsSampled": {
+        "count": 136,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.001,
+        "p99": 0.001,
+        "max": 0.001
+       },
+       "maxCommitMs": 1172.213,
+       "lagTicks": {
+        "count": 136,
+        "mean": 2.368,
+        "p50": 1,
+        "p95": 4,
+        "p99": 49,
+        "max": 60
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 599,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": -3,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 6,
+        "mean": 8.59,
+        "p50": 7.886,
+        "p95": 10.559,
+        "p99": 10.559,
+        "max": 10.559
+       },
+       "snapshotUploadMsMax": 1164.438,
+       "snapshotTransactionMsMax": 7.65,
+       "checkpointAgeSMax": 11,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 127,
+       "wal": null
+      }
+     },
+     "degraded": [],
+     "statusSamples": 136
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.647,
+    "rssMiBMax": 69.7
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 4.1,
+     "cpuPercentMax": 8.4,
+     "memoryMiBMax": 94.0
+    },
+    "primary": {
+     "cpuPercentMean": 5.1,
+     "cpuPercentMax": 11.2,
+     "memoryMiBMax": 101.6
+    },
+    "objects": {
+     "cpuPercentMean": 0.3,
+     "cpuPercentMax": 1.0,
+     "memoryMiBMax": 121.9
+    },
+    "standbyReplayLagMs": {
+     "count": 12,
+     "mean": 0.382,
+     "p50": 0.252,
+     "p95": 0.803,
+     "p99": 0.86,
+     "max": 0.86
+    },
+    "commitsPerSecond": 15.4,
+    "walKiBPerSecond": 6.2,
+    "replayLagMsAtEnd": 0.196
+   },
+   "progression": {
+    "r00-crowd-128-host": {
+     "checked": 127,
+     "withProgress": 124,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-128-host": 0.915
+   },
+   "loadAverageAfter": [
+    5.9,
+    4.66,
+    4.76
+   ],
+   "ioPressureAfter": 2.83,
+   "loadAverageWindow": {
+    "count": 12,
+    "mean": 5.073,
+    "p50": 5.24,
+    "p95": 5.57,
+    "p99": 5.84,
+    "max": 5.84
+   },
+   "quality": {
+    "served": false,
+    "reasons": [
+     "logged out 127/128",
+     "1 sessions lost"
+    ],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5432,
+     "max": 4.328,
+     "mean": 1.047,
+     "p50": 1.023,
+     "p95": 1.863,
+     "p99": 1.99
+    },
+    "cpuCores": 0.647,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "events-128-r2",
+   "thermalGuard": {
+    "start": "2026-12-05 05:56:22",
+    "end": "2026-12-05 05:59:57",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "3.38 4.10 4.68",
+    "load_end": "4.56 4.45 4.69",
+    "verdict": "clean"
+   }
+  },
+  {
+   "label": "r00-crowd-128",
+   "spec": {
+    "mix": "crowd",
+    "players": 128,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "wal",
+    "text": "crowd:128@crashloss=wal"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "wal",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "crowd",
+    "players": 128,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --recovery 128@crashloss=wal",
+   "loadAverageBefore": [
+    2.95,
+    4.15,
+    4.52
+   ],
+   "ioPressureBefore": 0.22,
+   "availableMiBBefore": 21148,
+   "topology": {
+    "hosts": [
+     {
+      "name": "r00-crowd-128-host",
+      "zones": [
+       100
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 730300.697,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 534453.19,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 537401.014,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 732996.34,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "r00-crowd-128-host": 2.225
+   },
+   "recovery": {
+    "killTick": {
+     "100": 4887
+    },
+    "lossTicks": {
+     "100": 192
+    },
+    "lossSeconds": {
+     "100": 3.2
+    },
+    "killedAtWindowS": 35.9,
+    "retireS": 0.033,
+    "recoverToReadyS": 5.096,
+    "outageS": 5.387,
+    "lastSampledCommittedTick": {
+     "100": 4886
+    },
+    "lastCommittedTick": {
+     "100": 4347
+    },
+    "recoveredTick": {
+     "100": 4695
+    },
+    "epochsBefore": {
+     "100": 1
+    }
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 68802,
+     "max": 40.782,
+     "mean": 18.587,
+     "p50": 18.432,
+     "p95": 28.232,
+     "p99": 32.694
+    },
+    "commands": 115185,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "crowd",
+     "players": 128,
+     "prefix": "r00-crowd-128-1164980",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:52763/game/matches/zone-100",
+       "zone": 100
+      }
+     ]
+    },
+    "errors": {
+     "snapshot timeout": 128
+    },
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5432,
+      "max": 2.073,
+      "mean": 1.047,
+      "p50": 1.027,
+      "p95": 1.877,
+      "p99": 1.993
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 128,
+     "max": 298.526,
+     "mean": 58.556,
+     "p50": 47.961,
+     "p95": 118.187,
+     "p99": 162.106
+    },
+    "joined": 128,
+    "loggedOut": 128,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 128,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 2106,
+     "positionBackCmMean": 117,
+     "ticksMax": 187
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 405596,
+      "max": 39.591,
+      "mean": 16.931,
+      "p50": 16.889,
+      "p95": 21.949,
+      "p99": 23.992
+     },
+     "missedPublications": 193,
+     "payloadBytes": 823722096,
+     "perPlayerHz": 52.829,
+     "received": 405724,
+     "servedTickHz": 59.09
+    },
+    "supersededCommands": 6684,
+    "swings": 381,
+    "travel": {
+     "arrivals": 0,
+     "handoffMs": {
+      "count": 0
+     },
+     "redirects": 0
+    },
+    "udp": {
+     "downBytes": 453109388,
+     "downDatagrams": 408363,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 471.989,
+     "perPlayerUpKbps": 14.256,
+     "upBytes": 13685446,
+     "upDatagrams": 272044
+    }
+   },
+   "hosts": {
+    "r00-crowd-128-host": {
+     "cpuCores": 1.262,
+     "cpuCoresPerPlayer": 0.00986,
+     "rssMiB": {
+      "start": 919.4,
+      "end": 753.3,
+      "max": 921.4
+     },
+     "rssMiBPerPlayer": 5.885,
+     "threads": 23,
+     "cpuCoresByThread": {
+      "mmorpg-zone-hos": 0.008,
+      "mmorpg-zone-per": 0.098,
+      "tokio-rt-worker": 1.166
+     },
+     "zones": {
+      "100": {
+       "committedTickHz": 59.12,
+       "simulatedTickHz": 59.19,
+       "rolledBackTicks": 181,
+       "tickDeficitPercent": 1.47,
+       "commitMsSampled": {
+        "count": 135,
+        "mean": 0.086,
+        "p50": 0.084,
+        "p95": 0.115,
+        "p99": 0.124,
+        "max": 0.131
+       },
+       "maxCommitMs": 13.003,
+       "lagTicks": {
+        "count": 135,
+        "mean": 0.548,
+        "p50": 1,
+        "p95": 1,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 884,
+        "limit": 1800
+       },
+       "headroomPercentMin": 51,
+       "checkpointsPublished": -3,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 6,
+        "mean": 7.79,
+        "p50": 7.498,
+        "p95": 9.409,
+        "p99": 9.409,
+        "max": 9.409
+       },
+       "snapshotUploadMsMax": 5.988,
+       "snapshotTransactionMsMax": 6.918,
+       "checkpointAgeSMax": 15,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 128,
+       "wal": {
+        "framesPerSecond": 102.1,
+        "bytesPerSecond": 1840381.7,
+        "syncsPerSecond": 15.8,
+        "bytesTotal": 56157978,
+        "framesTotal": 3117,
+        "syncsTotal": 482,
+        "maxSyncMs": 13.835,
+        "durabilityMsAtMost": {
+         "p50": 100,
+         "p99": 150
+        },
+        "durabilityMsMax": 114.481,
+        "loggedImportantTotal": 0,
+        "loggedTransientTotal": 0,
+        "loggedImportantPerSecond": 0.0,
+        "loggedTransientPerSecond": 0.0
+       }
+      }
+     },
+     "degraded": [],
+     "statusSamples": 135
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.529,
+    "rssMiBMax": 75.5
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 4.0,
+     "cpuPercentMax": 7.8,
+     "memoryMiBMax": 93.2
+    },
+    "primary": {
+     "cpuPercentMean": 4.0,
+     "cpuPercentMax": 8.1,
+     "memoryMiBMax": 101.2
+    },
+    "objects": {
+     "cpuPercentMean": 0.3,
+     "cpuPercentMax": 2.8,
+     "memoryMiBMax": 124.0
+    },
+    "standbyReplayLagMs": {
+     "count": 11,
+     "mean": 0.385,
+     "p50": 0.227,
+     "p95": 0.832,
+     "p99": 0.832,
+     "max": 0.832
+    },
+    "commitsPerSecond": 9.6,
+    "walKiBPerSecond": 6.4,
+    "replayLagMsAtEnd": 0.269
+   },
+   "progression": {
+    "r00-crowd-128-host": {
+     "checked": 128,
+     "withProgress": 126,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "r00-crowd-128-host": 0.719
+   },
+   "loadAverageAfter": [
+    4.29,
+    4.25,
+    4.5
+   ],
+   "ioPressureAfter": 0.0,
+   "loadAverageWindow": {
+    "count": 11,
+    "mean": 4.377,
+    "p50": 4.48,
+    "p95": 4.93,
+    "p99": 4.93,
+    "max": 4.93
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5432,
+     "max": 2.073,
+     "mean": 1.047,
+     "p50": 1.027,
+     "p95": 1.877,
+     "p99": 1.993
+    },
+    "cpuCores": 0.529,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "recovery",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "wal-128-r3",
+   "thermalGuard": {
+    "start": "2026-12-05 06:03:23",
+    "end": "2026-12-05 06:06:45",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "4",
+    "paused_containers": "0",
+    "load_start": "3.97 4.43 4.62",
+    "load_end": "6.08 4.71 4.65",
+    "verdict": "throttled",
+    "window": "unthrottled: the quota fell at 06:06:23, after the window (06:04:53-06:05:53) and recovery (06:05:29), during logout verification"
+   }
+  },
+  {
+   "label": "r00-seam-8",
+   "spec": {
+    "mix": "seam",
+    "players": 8,
+    "zones": 1,
+    "delay": 0,
+    "loss": 0.0,
+    "churn": 0.0,
+    "crashloss": "selective",
+    "text": "seam:8@crashloss=selective"
+   },
+   "seconds": 60.0,
+   "warmup": 15.0,
+   "parameters": {
+    "scenarioVersion": 2,
+    "churn": 0.0,
+    "contention": 0,
+    "crashloss": "selective",
+    "dbdelay": 0,
+    "delay": 0,
+    "diagnostics": false,
+    "host": "durable",
+    "hosts": 1,
+    "hz": 10.0,
+    "join": 4.0,
+    "loadThreads": 4,
+    "loss": 0.0,
+    "mix": "seam",
+    "players": 8,
+    "seconds": 60.0,
+    "seed": 1359,
+    "sites": 3,
+    "storage": "tmpfs",
+    "warmup": 15.0,
+    "window": 1000,
+    "zones": 1
+   },
+   "reproduce": "scripts/load-capacity.py --memory-max 8G --out OUT --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable --runs seam:8@crashloss=selective",
+   "loadAverageBefore": [
+    4.1,
+    5.44,
+    5.26
+   ],
+   "ioPressureBefore": 1.56,
+   "availableMiBBefore": 22898,
+   "topology": {
+    "hosts": [
+     {
+      "name": "seam-west",
+      "zones": [
+       901
+      ]
+     },
+     {
+      "name": "seam-east",
+      "zones": [
+       902
+      ]
+     }
+    ],
+    "storage": "PostgreSQL 17 primary + streaming standby + RustFS (deploy/greyhaven/compose.yaml), tmpfs volumes",
+    "transport": "WebTransport over loopback through the load relay"
+   },
+   "fsyncBefore": {
+    "volume": "tmpfs",
+    "oneWrite8kB": {
+     "open_datasync": {
+      "opsPerSecond": 733276.201,
+      "usecsPerOp": 1.0
+     },
+     "fdatasync": {
+      "opsPerSecond": 534156.056,
+      "usecsPerOp": 2.0
+     },
+     "fsync": {
+      "opsPerSecond": 535572.038,
+      "usecsPerOp": 2.0
+     },
+     "open_sync": {
+      "opsPerSecond": 735046.444,
+      "usecsPerOp": 1.0
+     }
+    }
+   },
+   "startupS": {
+    "seam-west": 0.162,
+    "seam-east": 0.157
+   },
+   "load": {
+    "churn": {
+     "attempts": 0,
+     "resumeMs": {
+      "count": 0
+     },
+     "resumed": 0
+    },
+    "claimRetries": 0,
+    "commandAckMs": {
+     "count": 4493,
+     "max": 20.525,
+     "mean": 11.73,
+     "p50": 12.054,
+     "p95": 18.828,
+     "p99": 19.598
+    },
+    "commands": 6100,
+    "config": {
+     "churnPerMinute": 0.0,
+     "commandHz": 10.0,
+     "delayMs": 0,
+     "joinRate": 4.0,
+     "loss": 0.0,
+     "mix": "seam",
+     "players": 8,
+     "prefix": "r00-seam-8-1244388",
+     "seconds": 60.0,
+     "seed": 1359,
+     "sites": 3,
+     "threads": 4,
+     "warmupSeconds": 15.0,
+     "zones": [
+      {
+       "url": "https://127.0.0.1:57311/game/matches/zone-901",
+       "zone": 901
+      },
+      {
+       "url": "https://127.0.0.1:46018/game/matches/zone-902",
+       "zone": 902
+      }
+     ]
+    },
+    "errors": {},
+    "generator": {
+     "schedulerLagMs": {
+      "count": 5428,
+      "max": 5.009,
+      "mean": 1.055,
+      "p50": 1.065,
+      "p95": 1.754,
+      "p99": 1.928
+     },
+     "schedulerProbeMs": 10,
+     "threads": 4
+    },
+    "joinMs": {
+     "count": 8,
+     "max": 41.522,
+     "mean": 35.082,
+     "p50": 39.515,
+     "p95": 41.522,
+     "p99": 41.522
+    },
+    "joined": 8,
+    "loggedOut": 8,
+    "lostSessions": 0,
+    "rollback": {
+     "bots": 0,
+     "botsLosingProgress": 0,
+     "copperLost": 0,
+     "experienceLost": 0,
+     "levelsLost": 0,
+     "positionBackCmMax": 0,
+     "positionBackCmMean": 0,
+     "ticksMax": 0
+    },
+    "schema": "mmorpg.load-run/v2",
+    "snapshots": {
+     "interarrivalMs": {
+      "count": 25493,
+      "max": 20.202,
+      "mean": 16.667,
+      "p50": 16.696,
+      "p95": 17.708,
+      "p99": 17.953
+     },
+     "missedPublications": 0,
+     "payloadBytes": 10349349,
+     "perPlayerHz": 54.279,
+     "received": 26054,
+     "servedTickHz": 59.998
+    },
+    "supersededCommands": 0,
+    "swings": 0,
+    "travel": {
+     "arrivals": 561,
+     "handoffMs": {
+      "count": 561,
+      "max": 72.899,
+      "mean": 34.819,
+      "p50": 36.466,
+      "p95": 57.615,
+      "p99": 60.427
+     },
+     "redirects": 561
+    },
+    "udp": {
+     "downBytes": 13111502,
+     "downDatagrams": 37086,
+     "droppedByRelay": 0,
+     "perPlayerDownKbps": 218.525,
+     "perPlayerUpKbps": 94.329,
+     "upBytes": 5659748,
+     "upDatagrams": 28715
+    }
+   },
+   "hosts": {
+    "seam-west": {
+     "cpuCores": 0.084,
+     "cpuCoresPerPlayer": 0.02105,
+     "rssMiB": {
+      "start": 31.4,
+      "end": 33.9,
+      "max": 33.9
+     },
+     "rssMiBPerPlayer": 8.467,
+     "threads": 27,
+     "diskWriteKiBPerSecond": 0.9,
+     "writeCallsPerSecond": 204.7,
+     "cpuCoresByThread": {
+      "mmorpg-zone-per": 0.023,
+      "tokio-rt-worker": 0.06
+     },
+     "zones": {
+      "901": {
+       "committedTickHz": 59.98,
+       "simulatedTickHz": 60.01,
+       "rolledBackTicks": 0,
+       "tickDeficitPercent": 0.03,
+       "commitMsSampled": {
+        "count": 150,
+        "mean": 0.333,
+        "p50": 0.001,
+        "p95": 3.005,
+        "p99": 3.46,
+        "max": 3.982
+       },
+       "maxCommitMs": 12.693,
+       "lagTicks": {
+        "count": 150,
+        "mean": 0.04,
+        "p50": 0,
+        "p95": 0,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 597,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": 6,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 7,
+        "mean": 4.599,
+        "p50": 4.609,
+        "p95": 5.549,
+        "p99": 5.549,
+        "max": 5.549
+       },
+       "snapshotUploadMsMax": 8.633,
+       "snapshotTransactionMsMax": 5.549,
+       "checkpointAgeSMax": 9,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 5,
+       "wal": {
+        "framesPerSecond": 0.3,
+        "bytesPerSecond": 539.8,
+        "syncsPerSecond": 0.3,
+        "bytesTotal": 18628,
+        "framesTotal": 12,
+        "syncsTotal": 12,
+        "maxSyncMs": 1.914,
+        "durabilityMsAtMost": {
+         "p50": 150,
+         "p99": 150
+        },
+        "durabilityMsMax": 102.024,
+        "loggedImportantTotal": 0,
+        "loggedTransientTotal": 47,
+        "loggedImportantPerSecond": 0.0,
+        "loggedTransientPerSecond": 1.4
+       }
+      }
+     },
+     "degraded": [],
+     "statusSamples": 150
+    },
+    "seam-east": {
+     "cpuCores": 0.083,
+     "cpuCoresPerPlayer": 0.02067,
+     "rssMiB": {
+      "start": 31.1,
+      "end": 33.8,
+      "max": 33.8
+     },
+     "rssMiBPerPlayer": 8.442,
+     "threads": 27,
+     "diskWriteKiBPerSecond": 1.0,
+     "writeCallsPerSecond": 202.3,
+     "cpuCoresByThread": {
+      "mmorpg-zone-per": 0.023,
+      "tokio-rt-worker": 0.059
+     },
+     "zones": {
+      "902": {
+       "committedTickHz": 59.98,
+       "simulatedTickHz": 59.98,
+       "rolledBackTicks": 0,
+       "tickDeficitPercent": 0.03,
+       "commitMsSampled": {
+        "count": 150,
+        "mean": 0.557,
+        "p50": 0.001,
+        "p95": 3.613,
+        "p99": 3.806,
+        "max": 5.962
+       },
+       "maxCommitMs": 10.293,
+       "lagTicks": {
+        "count": 150,
+        "mean": 0.02,
+        "p50": 0,
+        "p95": 0,
+        "p99": 1,
+        "max": 1
+       },
+       "retainedBatches": {
+        "max": 0,
+        "limit": 900
+       },
+       "retainedBytes": {
+        "max": 0,
+        "limit": 67108864
+       },
+       "replayTicks": {
+        "max": 599,
+        "limit": 1800
+       },
+       "headroomPercentMin": 67,
+       "checkpointsPublished": 6,
+       "checkpointFailures": 0,
+       "snapshotTransactionMs": {
+        "count": 7,
+        "mean": 4.384,
+        "p50": 4.465,
+        "p95": 4.5,
+        "p99": 4.5,
+        "max": 4.5
+       },
+       "snapshotUploadMsMax": 5.816,
+       "snapshotTransactionMsMax": 4.5,
+       "checkpointAgeSMax": 9,
+       "live": true,
+       "fenced": false,
+       "problems": [],
+       "activePlayers": 3,
+       "wal": {
+        "framesPerSecond": 0.3,
+        "bytesPerSecond": 559.8,
+        "syncsPerSecond": 0.3,
+        "bytesTotal": 19319,
+        "framesTotal": 12,
+        "syncsTotal": 12,
+        "maxSyncMs": 0.906,
+        "durabilityMsAtMost": {
+         "p50": 150,
+         "p99": 150
+        },
+        "durabilityMsMax": 101.412,
+        "loggedImportantTotal": 0,
+        "loggedTransientTotal": 49,
+        "loggedImportantPerSecond": 0.0,
+        "loggedTransientPerSecond": 1.4
+       }
+      }
+     },
+     "degraded": [],
+     "statusSamples": 150
+    }
+   },
+   "loadGenerator": {
+    "cpuCores": 0.074,
+    "rssMiBMax": 14.2
+   },
+   "database": {
+    "standby": {
+     "cpuPercentMean": 6.9,
+     "cpuPercentMax": 11.1,
+     "memoryMiBMax": 98.9
+    },
+    "objects": {
+     "cpuPercentMean": 0.2,
+     "cpuPercentMax": 2.0,
+     "memoryMiBMax": 123.0
+    },
+    "primary": {
+     "cpuPercentMean": 15.3,
+     "cpuPercentMax": 20.2,
+     "memoryMiBMax": 127.6
+    },
+    "standbyReplayLagMs": {
+     "count": 11,
+     "mean": 0.159,
+     "p50": 0.162,
+     "p95": 0.195,
+     "p99": 0.195,
+     "max": 0.195
+    },
+    "commitsPerSecond": 252.5,
+    "walKiBPerSecond": 48.4,
+    "replayLagMsAtEnd": 0.185
+   },
+   "progression": {
+    "seam-west": {
+     "checked": 5,
+     "withProgress": 0,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    },
+    "seam-east": {
+     "checked": 3,
+     "withProgress": 0,
+     "lost": [],
+     "duplicated": [],
+     "missing": [],
+     "errors": [],
+     "errorCount": 0,
+     "notLoggedOut": 0
+    }
+   },
+   "stopS": {
+    "seam-west": 0.565,
+    "seam-east": 0.565
+   },
+   "loadAverageAfter": [
+    3.44,
+    4.82,
+    5.05
+   ],
+   "ioPressureAfter": 0.32,
+   "loadAverageWindow": {
+    "count": 11,
+    "mean": 3.607,
+    "p50": 3.57,
+    "p95": 3.8,
+    "p99": 3.8,
+    "max": 3.8
+   },
+   "quality": {
+    "served": true,
+    "reasons": [],
+    "thresholds": {
+     "committedHzMin": 57.0,
+     "ackP95MsMax": 250.0
+    }
+   },
+   "generator": {
+    "saturated": false,
+    "schedulerLagMs": {
+     "count": 5428,
+     "max": 5.009,
+     "mean": 1.055,
+     "p50": 1.065,
+     "p95": 1.754,
+     "p99": 1.928
+    },
+    "cpuCores": 0.074,
+    "threads": 4,
+    "thresholds": {
+     "lagP99Ms": 20.0,
+     "cpuShareOfThreads": 0.85
+    }
+   },
+   "contention": {
+    "contended": false,
+    "reasons": [],
+    "fdatasyncMs": 0.002
+   },
+   "group": "runs",
+   "repeat": 0,
+   "fingerprints": {
+    "hardware": "bfdb244afaafdbdc",
+    "build": "94f78dedd5b74933",
+    "content": "b88fc00d35a93d14",
+    "protocol": "0096bf3e"
+   },
+   "source": "seam-selective-r3",
+   "thermalGuard": {
+    "start": "2026-12-05 06:26:26",
+    "end": "2026-12-05 06:28:48",
+    "status": "0",
+    "quota_start": "16",
+    "quota_min": "16",
+    "paused_containers": "0",
+    "load_start": "4.03 5.52 5.28",
+    "load_end": "3.34 4.73 5.02",
+    "verdict": "clean"
+   }
+  }
+ ]
+}

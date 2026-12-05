@@ -42,6 +42,9 @@ const MAX_REASON_BYTES: usize = 500;
 const MAX_ACTOR_BYTES: usize = 64;
 /// A zone whose last commit is older than this is not live: its tick or storage stalled.
 pub const LIVENESS_WINDOW: Duration = Duration::from_secs(5);
+/// Upper bounds (ms) of the write-ahead log's durability-delay buckets; a last bucket holds
+/// the rest.
+pub const WAL_DELAY_BOUNDS_MS: [u64; 12] = [1, 2, 5, 10, 20, 50, 100, 150, 200, 300, 500, 1000];
 /// Below this share of any journal limit left, the zone reports storage backpressure.
 const HEADROOM_WARNING_PERCENT: u64 = 25;
 
@@ -77,6 +80,13 @@ pub struct ZoneOps {
     /// The last and slowest snapshot (ADR 0023): its object upload and its fenced
     /// transaction, in microseconds.
     snapshot_micros: [AtomicU64; 4],
+    /// The local write-ahead log (`selective`, `wal`; ADR 0023): frames and bytes written,
+    /// syncs and their total and longest time (µs), each synced frame's durability delay
+    /// (queueing to its sync's end) in [`WAL_DELAY_BOUNDS_MS`] buckets and its longest
+    /// (µs), and the outcome entries `selective` logged at once and with the interval.
+    wal: [AtomicU64; 6],
+    wal_delays: [AtomicU64; WAL_DELAY_BOUNDS_MS.len() + 1],
+    wal_logged: [AtomicU64; 2],
     recovered_tick: AtomicU64,
     fenced: AtomicBool,
     problem: Mutex<Option<String>>,
@@ -121,6 +131,9 @@ impl ZoneOps {
             checkpoint_failures: AtomicU64::new(0),
             checkpoint_streak: AtomicU64::new(0),
             snapshot_micros: Default::default(),
+            wal: Default::default(),
+            wal_delays: Default::default(),
+            wal_logged: Default::default(),
             recovered_tick: AtomicU64::new(0),
             fenced: AtomicBool::new(false),
             problem: Mutex::new(None),
@@ -203,6 +216,78 @@ impl ZoneOps {
             );
             *self.problem.lock().unwrap_or_else(|p| p.into_inner()) = None;
         }
+    }
+
+    /// The write-ahead log's writer thread wrote a frame of `bytes`.
+    pub fn wal_written(&self, bytes: u64) {
+        self.wal[0].fetch_add(1, Ordering::Relaxed);
+        self.wal[1].fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    /// The write-ahead log synced in `took`, making durable frames that waited `delays` from
+    /// their queueing.
+    pub fn wal_synced(&self, took: Duration, delays: impl Iterator<Item = Duration>) {
+        let micros = |duration: Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
+        self.wal[2].fetch_add(1, Ordering::Relaxed);
+        self.wal[3].fetch_add(micros(took), Ordering::Relaxed);
+        self.wal[4].fetch_max(micros(took), Ordering::Relaxed);
+        for delay in delays {
+            let bucket = WAL_DELAY_BOUNDS_MS
+                .iter()
+                .position(|&bound| delay <= Duration::from_millis(bound))
+                .unwrap_or(WAL_DELAY_BOUNDS_MS.len());
+            self.wal_delays[bucket].fetch_add(1, Ordering::Relaxed);
+            self.wal[5].fetch_max(micros(delay), Ordering::Relaxed);
+        }
+    }
+
+    /// `selective` logged these outcome entries in one batch: at once, and with the
+    /// transient interval.
+    pub fn wal_logged(&self, important: u64, transient: u64) {
+        self.wal_logged[0].fetch_add(important, Ordering::Relaxed);
+        self.wal_logged[1].fetch_add(transient, Ordering::Relaxed);
+    }
+
+    /// The write-ahead log's part of the operator view: counters, and the durability delay's
+    /// buckets (cumulative counts, so a window's share is a difference) with the percentiles
+    /// they bound.
+    fn wal_report(&self) -> serde_json::Value {
+        let load = |value: &AtomicU64| value.load(Ordering::Relaxed);
+        let buckets: Vec<u64> = self.wal_delays.iter().map(load).collect();
+        let total: u64 = buckets.iter().sum();
+        let percentile = |p: u64| -> serde_json::Value {
+            if total == 0 {
+                return serde_json::Value::Null;
+            }
+            let rank = (total * p).div_ceil(100);
+            let mut seen = 0;
+            for (index, count) in buckets.iter().enumerate() {
+                seen += count;
+                if seen >= rank {
+                    return WAL_DELAY_BOUNDS_MS
+                        .get(index)
+                        .map_or(serde_json::Value::Null, |&bound| bound.into());
+                }
+            }
+            serde_json::Value::Null
+        };
+        let syncs = load(&self.wal[2]);
+        serde_json::json!({
+            "frames": load(&self.wal[0]),
+            "bytes": load(&self.wal[1]),
+            "syncs": syncs,
+            "meanSyncMs": if syncs == 0 { 0.0 } else { load(&self.wal[3]) as f64 / syncs as f64 / 1000.0 },
+            "maxSyncMs": load(&self.wal[4]) as f64 / 1000.0,
+            "durability": {
+                "boundsMs": WAL_DELAY_BOUNDS_MS,
+                "buckets": buckets,
+                "p50AtMostMs": percentile(50),
+                "p99AtMostMs": percentile(99),
+                "maxMs": load(&self.wal[5]) as f64 / 1000.0,
+            },
+            "loggedImportant": load(&self.wal_logged[0]),
+            "loggedTransient": load(&self.wal_logged[1]),
+        })
     }
 
     /// How long a published snapshot took: uploading its object, then its fenced
@@ -354,6 +439,7 @@ impl ZoneOps {
                 "maxUploadMs": snapshot_ms(2),
                 "maxTransactionMs": snapshot_ms(3),
             },
+            "wal": self.wal_report(),
             "recoveredTick": self.recovered_tick.load(Ordering::Relaxed),
             "fenced": self.is_fenced(),
             "problem": self.problem.lock().unwrap_or_else(|p| p.into_inner()).clone(),

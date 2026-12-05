@@ -22,7 +22,7 @@ mod upgrade;
 #[cfg(test)]
 mod upgrade_tests;
 mod wal;
-pub use wal::{WalWork, evidence_frame};
+pub use wal::{Logged, SelectiveWork, WalWork, classify, evidence_frame, evidence_outcome_frame};
 mod zone_lifecycle;
 
 use mmorpg_characters::CharacterLease;

@@ -49,6 +49,8 @@ const DEFAULT_MAX_UNCOMMITTED_MS: u64 = game_server::DEFAULT_MAX_UNCOMMITTED.as_
 const DEFAULT_CHECKPOINT_MAX_SNAPSHOT_BYTES: usize =
     game_server::DEFAULT_MAX_CHECKPOINT_SNAPSHOT_BYTES;
 const DEFAULT_WAL_SYNC_MS: u64 = 100;
+/// How often `selective` logs transient state (ADR 0023, #1548): 5 s, 300 ticks at 60 Hz.
+const DEFAULT_WAL_TRANSIENT_TICKS: u64 = long_ticks_from_ms(5_000) as u64;
 const DEFAULT_HOST_HEARTBEAT_TTL_MS: u64 = 15_000;
 const DEFAULT_CHECKPOINT_S3_REGION: &str = "us-east-1";
 const DEFAULT_CHECKPOINT_MAX_COMPRESSED_BYTES: usize = 16 * 1024 * 1024;
@@ -408,17 +410,22 @@ pub const HOST_ENV: &[EnvSetting] = &[
     setting(
         "MMORPG_CRASH_LOSS",
         Unset,
-        "what a crash may lose: snapshot (unset), events or wal (ADR 0023)",
+        "what a crash may lose: selective (unset), snapshot, events or wal (ADR 0023)",
     ),
     setting(
         "MMORPG_WAL_DIR",
         Unset,
-        "the write-ahead log of MMORPG_CRASH_LOSS=wal",
+        "the local write-ahead log of MMORPG_CRASH_LOSS=selective (the default) and wal",
     ),
     setting(
         "MMORPG_WAL_SYNC_MS",
         Number(DEFAULT_WAL_SYNC_MS),
         "write-ahead log sync interval",
+    ),
+    setting(
+        "MMORPG_WAL_TRANSIENT_TICKS",
+        Number(DEFAULT_WAL_TRANSIENT_TICKS),
+        "how often selective logs position and other transient state",
     ),
     setting(
         "MMORPG_PUBLIC_URL",
@@ -639,9 +646,11 @@ pub struct DurableSettings {
     pub checkpoint_max_snapshot_bytes: usize,
     /// `MMORPG_CRASH_LOSS`, as written (ADR 0023; parsed by the host).
     pub crash_loss: Option<String>,
-    /// `MMORPG_WAL_DIR` / `MMORPG_WAL_SYNC_MS` (`wal` only).
+    /// `MMORPG_WAL_DIR` / `MMORPG_WAL_SYNC_MS` (`selective` and `wal`) and
+    /// `MMORPG_WAL_TRANSIENT_TICKS` (`selective`).
     pub wal_dir: Option<PathBuf>,
     pub wal_sync_ms: u64,
+    pub wal_transient_ticks: u64,
     /// `MMORPG_PUBLIC_URL` / `MMORPG_HOST_HEARTBEAT_TTL_MS`: global routing (#1356).
     pub public_url: Option<String>,
     pub host_heartbeat_ttl_ms: u64,
@@ -848,6 +857,8 @@ impl DurableSettings {
             crash_loss: read.text("MMORPG_CRASH_LOSS"),
             wal_dir: read.os("MMORPG_WAL_DIR").map(PathBuf::from),
             wal_sync_ms: read.number("MMORPG_WAL_SYNC_MS", DEFAULT_WAL_SYNC_MS),
+            wal_transient_ticks: read
+                .number("MMORPG_WAL_TRANSIENT_TICKS", DEFAULT_WAL_TRANSIENT_TICKS),
             public_url: read.text("MMORPG_PUBLIC_URL"),
             host_heartbeat_ttl_ms: read.number(
                 "MMORPG_HOST_HEARTBEAT_TTL_MS",
@@ -1074,7 +1085,7 @@ mod tests {
     fn an_empty_environment_gives_the_documented_defaults() {
         let settings = from(&[]).unwrap();
         let durable = &settings.durable;
-        let numbers: [(&str, u64, u64); 23] = [
+        let numbers: [(&str, u64, u64); 24] = [
             ("MMORPG_PORT", settings.port.into(), 4433),
             ("MMORPG_STATUS_PORT", settings.status_port.into(), 8080),
             (
@@ -1119,6 +1130,11 @@ mod tests {
                 8 * 1024 * 1024,
             ),
             ("MMORPG_WAL_SYNC_MS", durable.wal_sync_ms, 100),
+            (
+                "MMORPG_WAL_TRANSIENT_TICKS",
+                durable.wal_transient_ticks,
+                300,
+            ),
             (
                 "MMORPG_HOST_HEARTBEAT_TTL_MS",
                 durable.host_heartbeat_ttl_ms,
