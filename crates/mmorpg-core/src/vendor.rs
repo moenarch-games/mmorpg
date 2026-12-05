@@ -7,8 +7,8 @@
 use std::{error::Error, fmt};
 
 use crate::{
-    EntityRef, ErrorCode, Inventory, InventoryError, ItemId, NpcId, NpcRole, PlayerId, ZoneError,
-    ZoneSimulation, item_template, item_value,
+    EntityRef, ErrorCode, Inventory, InventoryError, ItemId, ItemTemplate, NpcId, NpcRole,
+    PlayerId, ZoneError, ZoneSimulation, item_template, item_value,
 };
 
 /// Inclusive horizontal (XZ) distance from a vendor's feet to the player (5 m).
@@ -153,11 +153,20 @@ pub struct VendorStock {
 impl VendorStock {
     /// A stock that buys nothing back; [`Self::buying`] adds the rates.
     pub fn new(offers: &[VendorOffer]) -> Result<Self, VendorStockError> {
+        Self::over(offers, item_template)
+    }
+
+    /// [`Self::new`] over the item catalog `template` looks items up in, which loading passes
+    /// when it checks content other than the zone's (#1591).
+    pub(crate) fn over<'a>(
+        offers: &[VendorOffer],
+        template: impl Fn(ItemId) -> Option<&'a ItemTemplate>,
+    ) -> Result<Self, VendorStockError> {
         if offers.is_empty() || u32::try_from(offers.len()).is_err() {
             return Err(VendorStockError::OfferCount);
         }
         for (index, offer) in offers.iter().enumerate() {
-            if item_template(offer.item).is_none() {
+            if template(offer.item).is_none() {
                 return Err(VendorStockError::UnknownItem);
             }
             if offer.price == 0 {
@@ -173,7 +182,7 @@ impl VendorStock {
                 .any(|(at, &(item, quantity))| {
                     quantity == 0
                         || item == offer.item
-                        || item_template(item).is_none_or(|template| template.max_stack < quantity)
+                        || template(item).is_none_or(|template| template.max_stack < quantity)
                         || offer.materials[..at].iter().any(|other| other.0 == item)
                 })
             {

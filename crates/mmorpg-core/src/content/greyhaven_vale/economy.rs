@@ -170,7 +170,8 @@ fn parse_vendor(
         }
     }
     let buys = BuyRates::new(&rates, default).map_err(|error| format!("{file}: {error}"))?;
-    let stock = VendorStock::new(&offers).map_err(|error| format!("{file}: {error}"))?;
+    let stock = VendorStock::over(&offers, |id| catalog.template(id))
+        .map_err(|error| format!("{file}: {error}"))?;
     Ok((npc, stock.buying(buys)))
 }
 
@@ -217,7 +218,7 @@ fn parse_loot(
                     )),
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            let table = LootTable::new(row.copper, &outcomes)
+            let table = LootTable::over(row.copper, &outcomes, |id| catalog.template(id))
                 .map_err(|error| format!("{file}: {:?}: {error}", row.creature))?;
             Ok((template.id, table))
         })

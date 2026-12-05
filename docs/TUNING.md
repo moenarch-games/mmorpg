@@ -11,7 +11,7 @@ The tuning loaders read these files (`mmorpg_core::content_sources::files()`):
 | Files | Schema | Loader |
 | --- | --- | --- |
 | `creatures/<family>.json` | `creatures` | `greyhaven_vale/units.rs` |
-| `items/values.json` | `item-values` | `greyhaven_vale/economy.rs` |
+| `items/<category>.json` | `items` | `greyhaven_vale/items.rs` |
 | `vendors/<vendor>.json` | `vendor` | `greyhaven_vale/economy.rs` |
 | `loot/<family>.json` | `loot` | `greyhaven_vale/economy.rs` |
 | `spawns/<area>.json` | `spawns` | `greyhaven_vale/spawns.rs` |
