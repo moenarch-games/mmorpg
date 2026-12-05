@@ -30,6 +30,9 @@ use std::time::Duration;
 const ZONE: ZoneId = mmorpg_core::GREYHAVEN_ZONE;
 const SEED: u64 = 0x1548_0000_0000_5eed;
 const GRACE: u64 = 30;
+/// How long a statement, or the WAL writer's work after a snapshot, may take before a test
+/// fails: a liveness ceiling for a loaded machine, never a measure of correctness (#1610).
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// One durable Greyhaven zone, its database and its weakened creature.
 struct World {
@@ -187,6 +190,8 @@ impl World {
         startup: Startup,
     ) -> super::hosted::HostedPersistenceConfig {
         let mut config = config(url, fence, checkpoints, startup);
+        config.database_timeout = PATIENCE;
+        config.checkpoint_limits.timeout = PATIENCE;
         // Only the snapshots a test takes.
         config.checkpoint_interval_ticks = 1_000_000;
         config.crash_loss = crash_loss;
@@ -384,9 +389,12 @@ impl World {
     }
 
     /// The host dies. Under `wal` its log holds every batch the worker took: a killed process
-    /// leaves what it wrote in the page cache.
+    /// leaves what it wrote in the page cache. The dead worker's threads have stopped when
+    /// this returns, as a killed process's have, so it touches no file after the crash.
     fn crash(&mut self) {
-        drop(self.worker.take());
+        if let Some(worker) = self.worker.take() {
+            worker.crash();
+        }
     }
 
     /// The next epoch's worker recovers the zone; see [`Self::crash_and_recover`].
@@ -439,7 +447,7 @@ impl World {
 
     fn entry(&self, name: &str) -> Option<Committed> {
         let id = CharacterId::new(name).unwrap();
-        PostgresEntries::connect(&self.database.url, Duration::from_secs(5))
+        PostgresEntries::connect(&self.database.url, PATIENCE)
             .unwrap()
             .transaction(|store| store.committed(&id))
             .unwrap()
@@ -546,17 +554,18 @@ fn a_wal_crash_recovers_the_last_logged_tick_and_pays_once() {
     };
     let (mut warden, _, _) = world.join("wal-warden", 16);
     world.ticks(3);
+    let before = segment(&world.wal);
     world.snapshot();
-    // A snapshot starts a new, empty segment and deletes the old one (on the writer thread).
+    // A snapshot starts a new, empty segment and deletes the old one (on the writer thread,
+    // which nothing signals: poll until that segment is gone and its successor alone, with a
+    // liveness ceiling only). Until the writer takes the rotation, the old one is alone.
+    let started = std::time::Instant::now();
     let mut after_snapshot = segments(&world.wal);
-    for _ in 0..500 {
-        if after_snapshot.len() == 1 {
-            break;
-        }
+    while (after_snapshot.len() != 1 || before.exists()) && started.elapsed() < PATIENCE {
         std::thread::sleep(Duration::from_millis(10));
         after_snapshot = segments(&world.wal);
     }
-    assert_eq!(after_snapshot.len(), 1);
+    assert_eq!(after_snapshot.len(), 1, "{after_snapshot:?}");
     assert_eq!(after_snapshot[0].1, 0, "{after_snapshot:?}");
     let snapshotted = world.entry("wal-warden").unwrap();
     let (late, stored, _) = world.join("wal-late", 17);
