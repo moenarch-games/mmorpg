@@ -1094,8 +1094,10 @@ impl World {
 
     /// The first walkable static support `shape` meets cast from `body` by `down`, from the
     /// reused hit buffer: a too-steep face met first (a ramp's chute end) is passed over, as
-    /// physics-engine's own support test does (physics-engine #395). Over the lake basin the
-    /// floor is open, as in the body's moves.
+    /// physics-engine's own support test does (physics-engine #395), and a terrain's steep face
+    /// gives way to the walkable contact beside it that it hid, by the engine's own rule
+    /// (`World::support_of`, #1580). Over the lake basin the floor is open, as in the body's
+    /// moves.
     fn support_hit(
         &self,
         body: &RigidBody,
@@ -1114,21 +1116,20 @@ impl World {
             .cast_shape(cast, filter, hits)
             .map_err(|failure| engine_error("grounded cast", failure))?;
         let open = self.open_floor(body);
-        Ok(hits
-            .iter()
-            .find(|hit| {
-                Some(hit.body) != open
-                    && (hit.starts_overlapping || hit.normal.1 > 0.0)
-                    // Up within the slope limit and, on a mesh, some face at the touched point
-                    // too, so a palisade stake's tip is no ground (physics-engine #603, #683).
-                    && self.engine.walkable_support(hit, self.settings.max_slope)
-                    && self
-                        .games
-                        .get(&hit.body.to_bits())
-                        .and_then(|game| self.bodies.get(game))
-                        .is_none_or(|body| !body.is_moving())
-            })
-            .copied())
+        Ok(hits.iter().find_map(|hit| {
+            (Some(hit.body) != open
+                && (hit.starts_overlapping || hit.normal.1 > 0.0)
+                && self
+                    .games
+                    .get(&hit.body.to_bits())
+                    .and_then(|game| self.bodies.get(game))
+                    .is_none_or(|body| !body.is_moving()))
+            // Up within the slope limit and, on a mesh or terrain, some face at the touched
+            // point too, so a palisade stake's tip or a crease of two steep terrain faces is
+            // no ground (physics-engine #603, #683, #1580).
+            .then(|| self.engine.support_of(hit, cast, self.settings.max_slope))
+            .flatten()
+        }))
     }
 
     pub fn overlap_query(&self, aabb: Aabb) -> Result<Vec<BodyId>, PhysicsError> {
