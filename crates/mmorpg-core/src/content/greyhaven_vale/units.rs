@@ -1,11 +1,12 @@
 //! Greyhaven Vale's creatures, NPCs and graveyard (content revision 3).
 //!
-//! Numbers follow the design contract's starting table in
-//! `docs/STARTER_ZONE.md`. Spawn points sit on corners of the Wolfrun Woods
-//! trunk grid (always clear of trunks) or in open ground of their subzone,
-//! and every creature's wander area stays more than the interest radius away
-//! from the hub spawn plaza. Tests validate both. The creature templates' numbers live in
-//! `content/greyhaven/creatures.json` (#1557); [`templates`] names their IDs.
+//! Numbers follow the design contract's starting table in `docs/STARTER_ZONE.md`. The creature
+//! templates live in `content/greyhaven/creatures/<family>.json` (#1557, #1564); [`templates`] names
+//! their IDs. The static creatures, props and NPCs stand in one file per named area,
+//! `content/greyhaven/spawns/<area>.json` (`spawns`, #1564): spawn points sit on corners
+//! of the Wolfrun Woods trunk grid (always clear of trunks) or in open ground of their area, and
+//! every creature's wander area stays more than the interest radius away from the hub spawn
+//! plaza. Tests validate both. Spawns an event, quest or encounter owns stay in its module.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -14,11 +15,13 @@ use serde::Deserialize;
 use strum::VariantArray;
 
 use crate::content::{
-    CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate, Npc, NpcRole, PropKind,
+    CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate, Npc, PropKind,
 };
 use crate::{CreatureId, CreatureTemplateId, NpcId, SeatId};
 
-/// Creature templates by ID; each names exactly one template in `creatures.json`.
+use super::files::content_files;
+
+/// Creature templates by ID; each names exactly one template in `creatures/`.
 pub mod templates {
     use crate::CreatureTemplateId;
 
@@ -92,7 +95,7 @@ pub mod templates {
     pub const ARMORED_DUMMY: CreatureTemplateId = CreatureTemplateId::new(39);
     pub const REDBRAND_DESERTER: CreatureTemplateId = CreatureTemplateId::new(36);
 
-    /// Every named ID above; loading `creatures.json` checks each names one template.
+    /// Every named ID above; loading `creatures/` checks each names one template.
     pub(super) const NAMED: [CreatureTemplateId; 41] = [
         YARD_PARTNER,
         HORN_SCOUT,
@@ -140,241 +143,25 @@ pub mod templates {
 
 /// Idle creatures wander within 6 m of their spawn point.
 pub const WANDER_RADIUS_UNITS: i32 = 600;
-/// Stillwater Lake's lurkers (spawn IDs) wander only 2 m, so they float over the basin's deep water
-/// and never touch its slopes (#1343; physics-engine #394 sinks units resting on slopes).
-pub const LAKE_LURKERS: std::ops::Range<u32> = 300..308;
-pub const LAKE_WANDER_RADIUS_UNITS: i32 = 200;
-/// Wolf 108 at the den clearing where the Wolfrun Trail ends.
-const DEN_WOLF: u32 = 108;
+/// Wolf 108 at the den clearing where the Wolfrun Trail ends: always level 1, a new hunter's first
+/// fight (#861; `content/greyhaven/spawns/`).
+pub(super) const DEN_WOLF: u32 = 108;
 /// Released spirits return beside the graveyard, south of the gravestones'
 /// western end and clear of houses.
 pub const GRAVEYARD: [i32; 2] = [-2_000, 4_150];
 
-type CavernRow = (u32, CreatureTemplateId, [i32; 2], u16, [u8; 2]);
-
-/// The Greyfang cavern (#160) as `(spawn id, template, feet XZ, facing, levels)`: Redbrands
-/// at levels 4–5 hold the outer cavern and the inner chamber, a Brute in each; the inner
-/// Brute guards the sealed threshold, and Cave Spiders (#889) hold the mouth. They wander only [`CAVERN_WANDER_RADIUS_UNITS`].
-#[rustfmt::skip]
-const CAVERN: [CavernRow; 9] = {
-    use templates::*;
-    [
-        (650, REDBRAND_BRUTE, [6_100, -13_700], 0, [5, 5]),
-        (651, REDBRAND_BANDIT, [5_300, -13_500], 0, [4, 5]),
-        (652, REDBRAND_CROSSBOWMAN, [5_100, -14_100], 16_384, [4, 5]),
-        (653, REDBRAND_CROSSBOWMAN, [6_500, -14_100], 49_152, [4, 5]),
-        (654, REDBRAND_BANDIT, [7_450, -13_450], 49_152, [4, 5]),
-        (655, REDBRAND_BRUTE, [7_650, -13_800], 49_152, [5, 5]),
-        // Cave Spiders (#889) in the north mouth's passage between its rocks.
-        (656, CAVE_SPIDER, [6_280, -14_480], 32_768, [3, 4]),
-        (657, CAVE_SPIDER, [6_520, -14_650], 32_768, [3, 4]),
-        (658, CAVE_SPIDER, [6_300, -14_700], 32_768, [3, 3]),
-    ]
-};
-/// Cavern Redbrands keep to their rock.
-pub const CAVERN_WANDER_RADIUS_UNITS: i32 = 200;
-
-/// Breakable props (#288) as `(spawn id, template, feet XZ, facing)`: crates and barrels by
-/// Greyhaven's smithy and houses, crates, barrels and fences at Millbrook Farm, and powder
-/// barrels in the Redbrand camp, set close enough to chain-react, and supplies inside its cave.
-#[rustfmt::skip]
-const PROPS: [(u32, CreatureTemplateId, [i32; 2], u16); 23] = {
-    use templates::*;
-    [
-        // Greyhaven Outpost.
-        (900, CRATE, [2_200, 1_000], 0),
-        (901, CRATE, [2_310, 1_000], 2_048),
-        (902, BARREL, [2_700, 1_050], 0),
-        (903, BARREL, [1_750, 3_300], 0),
-        (904, CRATE, [-1_900, 3_200], 4_096),
-        // Millbrook Farm.
-        (910, CRATE, [7_250, 3_450], 0),
-        (911, CRATE, [7_250, 3_340], 0),
-        (912, BARREL, [8_750, 3_450], 0),
-        (913, BARREL, [6_700, 4_300], 0),
-        (914, FENCE, [5_200, 3_600], 0),
-        (915, FENCE, [5_430, 3_600], 0),
-        (916, FENCE, [5_000, 3_730], 16_384),
-        // Millbrook Farm: two heavy crates south of the barn that knockbacks slide (#58).
-        (917, HEAVY_CRATE, [7_400, 3_200], 0),
-        (918, HEAVY_CRATE, [7_550, 3_200], 0),
-        // Redbrand quarry: powder barrels by the campfire and beside the northern tents.
-        (920, EXPLOSIVE_BARREL, [-700, -11_000], 0),
-        (921, EXPLOSIVE_BARREL, [-700, -10_930], 0),
-        (922, EXPLOSIVE_BARREL, [-765, -10_965], 0),
-        (923, EXPLOSIVE_BARREL, [-200, -11_950], 0),
-        (924, EXPLOSIVE_BARREL, [-200, -12_020], 0),
-        // The boulder trap above the quarry's gateway (#299, #1195): it rests on the south spur's
-        // rim (`super::perches`), and pushed off it falls into the gateway below.
-        (925, BOULDER, [-2_350, -9_950], 0),
-        // Redbrand Cave (#719): a small supply row along the outer chamber's west wall.
-        // Broken panels/staves meet the authored wall and floor, clear of the mouth,
-        // south shelf and passage to the inner chamber. These barrels contain no powder.
-        (926, CRATE, [4_900, -13_900], 0),
-        (927, CRATE, [4_900, -13_800], 0),
-        (928, BARREL, [4_900, -13_700], 0),
-    ]
-};
-
-/// `(spawn id, template, feet XZ, facing)`. IDs group by subzone:
-/// 100s Wolfrun Woods, 200s Millbrook Farm, 300s Stillwater Lake, 400s
-/// Redbrand Hollow, 500s–800s the outer valley (#159).
-#[rustfmt::skip]
-const SPAWNS: [(u32, CreatureTemplateId, [i32; 2], u16); 75] = {
-    use templates::*;
-    [
-        // Wolfrun Woods: timber wolves on trunk-grid corners. Wolf 108 guards
-        // the den clearing where the Wolfrun Trail ends; the others keep
-        // more than 12 m from the trail and from it.
-        (100, TIMBER_WOLF, [-10_250, -2_700], 0),
-        (101, TIMBER_WOLF, [-9_350, -3_150], 8_192),
-        (102, TIMBER_WOLF, [-8_000, -2_700], 16_384),
-        (103, TIMBER_WOLF, [-6_650, -3_150], 24_576),
-        (104, TIMBER_WOLF, [-6_200, -2_700], 32_768),
-        (105, TIMBER_WOLF, [-10_700, -1_800], 40_960),
-        (106, TIMBER_WOLF, [-9_350, -1_350], 49_152),
-        (107, TIMBER_WOLF, [-8_000, -1_800], 57_344),
-        (108, TIMBER_WOLF, [-8_450, 450], 16_384),
-        (109, TIMBER_WOLF, [-10_700, 1_800], 0),
-        (110, TIMBER_WOLF, [-9_800, 3_150], 8_192),
-        (111, TIMBER_WOLF, [-8_450, 3_600], 16_384),
-        (112, TIMBER_WOLF, [-7_100, 3_150], 24_576),
-        (113, TIMBER_WOLF, [-11_150, 4_050], 32_768),
-        // Wolfrun Woods: young boars.
-        (120, YOUNG_BOAR, [-11_150, -900], 0),
-        (121, YOUNG_BOAR, [-9_800, 900], 16_384),
-        (122, YOUNG_BOAR, [-7_550, -2_250], 32_768),
-        (123, YOUNG_BOAR, [-10_250, 2_700], 49_152),
-        (124, YOUNG_BOAR, [-7_100, 4_050], 8_192),
-        // Stillwater now occupies the old northern clearing; retain this boar on dry woodland.
-        (125, YOUNG_BOAR, [-10_900, -2_300], 24_576),
-        // Millbrook Farm: grain rats around the barn and farmhouse.
-        (200, GRAIN_RAT, [7_200, 4_000], 0),
-        (201, GRAIN_RAT, [8_800, 4_400], 16_384),
-        (202, GRAIN_RAT, [8_000, 3_400], 32_768),
-        (203, GRAIN_RAT, [6_900, 4_700], 49_152),
-        (204, GRAIN_RAT, [8_800, 2_700], 8_192),
-        (205, GRAIN_RAT, [7_600, 5_400], 24_576),
-        // Millbrook Farm: field marauders inside the fenced fields, 10 m apart.
-        (220, FIELD_MARAUDER, [5_800, 6_400], 32_768),
-        (221, FIELD_MARAUDER, [6_800, 6_200], 32_768),
-        (222, FIELD_MARAUDER, [7_800, 6_400], 32_768),
-        (223, FIELD_MARAUDER, [8_800, 6_200], 32_768),
-        (224, FIELD_MARAUDER, [6_300, 7_300], 0),
-        (225, FIELD_MARAUDER, [7_300, 7_200], 0),
-        (226, FIELD_MARAUDER, [8_300, 7_300], 0),
-        (227, FIELD_MARAUDER, [9_200, 7_200], 0),
-        (228, FIELD_MARAUDER, [5_800, 8_000], 16_384),
-        (229, FIELD_MARAUDER, [7_800, 8_000], 49_152),
-        // Stillwater Lake: mirefin lurkers float over the basin's deep water round the Sunken
-        // Shrine's plaza, clear of its cave's rock cover (#274, #1343), and never touch the bed.
-        (300, MIREFIN_LURKER, [4_400, -4_500], 16_384),
-        (301, MIREFIN_LURKER, [5_100, -4_400], 32_768),
-        (302, MIREFIN_LURKER, [5_800, -4_300], 32_768),
-        (303, MIREFIN_LURKER, [5_900, -6_400], 49_152),
-        (304, MIREFIN_LURKER, [5_400, -6_700], 57_344),
-        (305, MIREFIN_LURKER, [4_900, -6_400], 0),
-        (306, MIREFIN_LURKER, [4_100, -5_800], 8_192),
-        (307, MIREFIN_LURKER, [4_000, -5_100], 24_576),
-        // Redbrand Hollow: the bandit camp on the quarry's floor (#1195).
-        (400, REDBRAND_BANDIT, [-1_500, -12_300], 49_152),
-        (401, REDBRAND_BANDIT, [-1_600, -10_300], 49_152),
-        (402, REDBRAND_BANDIT, [-1_300, -11_800], 49_152),
-        (403, REDBRAND_BANDIT, [-1_200, -10_700], 49_152),
-        (404, REDBRAND_BANDIT, [-700, -12_250], 0),
-        (405, REDBRAND_BANDIT, [-600, -10_300], 32_768),
-        (406, REDBRAND_BANDIT, [0, -11_550], 49_152),
-        (407, REDBRAND_BANDIT, [100, -10_800], 49_152),
-        (408, REDBRAND_BANDIT, [300, -12_600], 57_344),
-        (409, REDBRAND_BANDIT, [500, -10_000], 40_960),
-        (410, REDBRAND_BANDIT, [-300, -13_150], 0),
-        (411, REDBRAND_BANDIT, [-1_350, -9_750], 32_768),
-        (412, REDBRAND_BANDIT, [300, -11_300], 49_152),
-        (413, REDBRAND_BANDIT, [-1_700, -11_800], 0),
-        // Garrick Redbrand holds the old mine's adit under the east wall.
-        (450, GARRICK_REDBRAND, [1_550, -11_100], 49_152),
-        // The outer valley (#159), on trunk-grid corners of its woods.
-        // Hollowpine Reach: wolves and boars among the pines.
-        (500, TIMBER_WOLF, [-18_600, -8_000], 0),
-        (501, TIMBER_WOLF, [-17_250, -4_400], 16_384),
-        (502, TIMBER_WOLF, [-19_050, 550], 32_768),
-        (503, TIMBER_WOLF, [-16_800, 4_150], 49_152),
-        (504, YOUNG_BOAR, [-18_150, 8_200], 8_192),
-        (505, YOUNG_BOAR, [-16_800, -2_150], 40_960),
-        // Greyfang Ridge: Redbrand outriders watching the standing stones.
-        (600, REDBRAND_CROSSBOWMAN, [-1_350, -17_250], 0),
-        (601, REDBRAND_CROSSBOWMAN, [1_350, -17_250], 0),
-        (602, REDBRAND_CROSSBOWMAN, [0, -18_600], 32_768),
-        // Southmeadow Downs: boars and a rat around the ruined farmstead.
-        (700, YOUNG_BOAR, [3_600, 17_300], 16_384),
-        (701, YOUNG_BOAR, [9_000, 16_850], 49_152),
-        (702, GRAIN_RAT, [5_850, 17_300], 0),
-        // A hill ogre (#297) squats east of the ruined farmstead.
-        (710, HILL_OGRE, [7_450, 18_150], 32_768),
-        // Eastwater Fen: mirefin lurkers in the wet ground.
-        (800, MIREFIN_LURKER, [14_850, -7_100], 16_384),
-        (801, MIREFIN_LURKER, [17_550, -4_400], 32_768),
-        (802, MIREFIN_LURKER, [16_200, 2_350], 49_152),
-    ]
-};
-
-/// The four gate guards share one name.
-const GUARD: &str = "Greyhaven Guard";
-
-/// `(id, name, role, level, feet XZ, facing)`.
-type NpcRow = (u32, &'static str, NpcRole, u8, [i32; 2], u16);
-
-#[rustfmt::skip]
-const NPCS: [NpcRow; 26] = [
-    (72, "Sergeant Ada Greywatch", NpcRole::QuestGiver, 6, [-290, 940], 0),
-    (73, "Wounded Road Guard", NpcRole::Guard, 3, crate::apprenticeship::GUARD_AT, 16384),
-    (1, "Marshal Elden Greywatch", NpcRole::QuestGiver, 10, [-2_200, 900], 0),
-    (2, "Tanner Hilda Brook", NpcRole::QuestGiver, 5, [-2_400, 3_150], 32_768),
-    // Inside the inn, behind its bar, facing the room (#158).
-    (3, "Innkeeper Bram Tolliver", NpcRole::Vendor, 5, [1_920, -380], 0),
-    (4, "Farmer Osric Mill", NpcRole::QuestGiver, 4, [6_200, 4_150], 32_768),
-    (5, "Brother Aldous", NpcRole::SpiritHealer, 10, [-1_650, 4_550], 49_152),
-    // Guards stand inside the palisade beside the north, south, west and
-    // east gates, facing out. The western guard now watches the mill towpath.
-    (6, GUARD, NpcRole::Guard, 10, [-500, -800], 32_768),
-    (7, GUARD, NpcRole::Guard, 10, [500, 4_800], 0),
-    (8, GUARD, NpcRole::Guard, 10, [-2_620, 2_250], 49_152),
-    // The east guard stands a metre south of the market square's front crate (#577).
-    (9, GUARD, NpcRole::Guard, 10, [2_900, 2_600], 16_384),
-    (10,"Weaver Lysa Reed",NpcRole::Resident,2,[-2100,1850],0),
-    (11,"Carpenter Owen Alder",NpcRole::Resident,3,[2150,1850],0),
-    (12,"Mara Wells",NpcRole::Resident,2,[700,4000],32768),
-    (13,"Davin Moss",NpcRole::Resident,2,[-1000,2900],0),
-    // Small conversations and stall customers at the edges of the clear spawn square.
-    (14,"Baker Anwen",NpcRole::Resident,3,[1900,2800],16384),
-    (15,"Miller Tomas",NpcRole::Resident,3,[2050,2850],49152),
-    // The herbalist gives *The Miller's Medicine* (#1019).
-    (16,"Herbalist Nessa",NpcRole::QuestGiver,3,[1750,2450],16384),
-    (17,"Peddler Rowan",NpcRole::Resident,3,[1850,2350],49152),
-    (18,"Fisher Ada",NpcRole::Resident,2,[-1750,2400],49152),
-    (19,"Porter Ben",NpcRole::Resident,2,[-1900,2500],16384),
-    (20,"Washer Elin",NpcRole::Resident,2,[1400,3100],49152),
-    // On the market bench by day (#619): the stand spot of seat 1.
-    (21,"Apprentice Finn",NpcRole::Resident,2,[2410,2520],0),
-    // In the smithy's back yard by his bench, facing the alley from the square (#917).
-    (43, "Smith Wulfric Hale", NpcRole::Vendor, 6, [2_300, -250], 0),
-    // Core Vale B (#1019): the wounded watchman on the Wolfrun terrace at the top of the climb,
-    // and the courier loitering outside the east gate, facing it.
-    (44, "Guardsman Tam Hollis", NpcRole::Guard, 6, [-5_600, 1_450], 32_768),
-    (45, "Courier Wat Ferrow", NpcRole::Resident, 4, [3_650, 2_300], 49_152),
-];
-
-/// The creature templates (#1557): committed content, parsed once.
-const CREATURES: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/creatures.json"
-));
+/// The creature templates (#1557, #1564): one committed file per [`CreatureFamily`], whose stem is
+/// the family's name, parsed once.
+const CREATURES: [(&str, &str); 19] = content_files!("creatures":
+    "adder", "badger", "bat", "bear", "boar", "crayfish", "lurker", "lynx", "marauder",
+    "mirefin", "ogre", "prop", "ram", "redbrand", "spider", "stag", "toad", "vermin", "wolf",
+);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreaturesSource {
     version: u32,
-    #[serde(rename = "note")]
+    #[serde(default, rename = "note")]
     _note: serde::de::IgnoredAny,
     templates: Vec<TemplateSource>,
 }
@@ -386,8 +173,6 @@ struct TemplateSource {
     name: String,
     #[serde(default, rename = "note")]
     _note: serde::de::IgnoredAny,
-    /// A [`CreatureFamily::name`].
-    family: String,
     /// A [`CreatureBehaviour::name`]; a prop also names its [`PropKind::name`] in `prop`.
     behaviour: String,
     #[serde(default)]
@@ -403,60 +188,29 @@ struct TemplateSource {
     half_extents_cm: [i32; 3],
 }
 
-fn parse_templates(source: &str) -> Result<Vec<CreatureTemplate>, String> {
-    let source: CreaturesSource =
-        serde_json::from_str(source).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown creatures version {}", source.version));
-    }
+/// Every family file's templates, ordered by ID.
+fn parse_templates(files: &[(&str, &str)]) -> Result<Vec<CreatureTemplate>, String> {
     let mut ids = BTreeSet::new();
-    let mut parsed = Vec::with_capacity(source.templates.len());
-    for row in source.templates {
-        let id = CreatureTemplateId::new(row.id);
-        if !ids.insert(id) {
-            return Err(format!("creature template {} appears twice", row.id));
-        }
+    let mut parsed = Vec::new();
+    for &(stem, source) in files {
         let family = CreatureFamily::VARIANTS
             .iter()
             .copied()
-            .find(|family| family.name() == row.family)
-            .ok_or_else(|| format!("template {}: unknown family {:?}", row.id, row.family))?;
-        let behaviour = match (row.behaviour.as_str(), row.prop.as_deref()) {
-            ("aggressive", None) => CreatureBehaviour::Aggressive,
-            ("neutral", None) => CreatureBehaviour::Neutral,
-            ("prop", Some(kind)) => CreatureBehaviour::Prop(
-                PropKind::VARIANTS
-                    .iter()
-                    .copied()
-                    .find(|prop| prop.name() == kind)
-                    .ok_or_else(|| format!("template {}: unknown prop {kind:?}", row.id))?,
-            ),
-            (behaviour, prop) => {
-                return Err(format!(
-                    "template {}: behaviour {behaviour:?} with prop {prop:?}",
-                    row.id
-                ));
-            }
-        };
-        let swing_ticks = u16::try_from(crate::long_ticks_from_ms(row.swing_ms))
-            .map_err(|_| format!("template {}: swing too long", row.id))?;
-        parsed.push(CreatureTemplate {
-            id,
-            name: row.name,
-            family,
-            behaviour,
-            min_level: row.levels[0],
-            max_level: row.levels[1],
-            elite: row.elite,
-            health: row.health,
-            health_per_level: row.health_per_level,
-            damage: row.damage,
-            damage_per_level: row.damage_per_level,
-            swing_ticks,
-            respawn_ticks: crate::long_ticks_from_ms(row.respawn_ms),
-            half_extents: row.half_extents_cm,
-        });
+            .find(|family| family.name() == stem)
+            .ok_or_else(|| format!("creatures/{stem}.json: unknown family"))?;
+        let source: CreaturesSource = serde_json::from_str(source)
+            .map_err(|error| format!("creatures/{stem}.json: {error}"))?;
+        if source.version != 1 {
+            return Err(format!(
+                "creatures/{stem}.json: unknown version {}",
+                source.version
+            ));
+        }
+        for row in source.templates {
+            parsed.push(parse_template(row, family, &mut ids)?);
+        }
     }
+    parsed.sort_by_key(|template| template.id);
     let named: BTreeSet<_> = templates::NAMED.into_iter().collect();
     if named.len() != templates::NAMED.len() {
         return Err("two named creature templates share an ID".to_owned());
@@ -470,8 +224,54 @@ fn parse_templates(source: &str) -> Result<Vec<CreatureTemplate>, String> {
     Ok(parsed)
 }
 
+fn parse_template(
+    row: TemplateSource,
+    family: CreatureFamily,
+    ids: &mut BTreeSet<CreatureTemplateId>,
+) -> Result<CreatureTemplate, String> {
+    let id = CreatureTemplateId::new(row.id);
+    if !ids.insert(id) {
+        return Err(format!("creature template {} appears twice", row.id));
+    }
+    let behaviour = match (row.behaviour.as_str(), row.prop.as_deref()) {
+        ("aggressive", None) => CreatureBehaviour::Aggressive,
+        ("neutral", None) => CreatureBehaviour::Neutral,
+        ("prop", Some(kind)) => CreatureBehaviour::Prop(
+            PropKind::VARIANTS
+                .iter()
+                .copied()
+                .find(|prop| prop.name() == kind)
+                .ok_or_else(|| format!("template {}: unknown prop {kind:?}", row.id))?,
+        ),
+        (behaviour, prop) => {
+            return Err(format!(
+                "template {}: behaviour {behaviour:?} with prop {prop:?}",
+                row.id
+            ));
+        }
+    };
+    let swing_ticks = u16::try_from(crate::long_ticks_from_ms(row.swing_ms))
+        .map_err(|_| format!("template {}: swing too long", row.id))?;
+    Ok(CreatureTemplate {
+        id,
+        name: row.name,
+        family,
+        behaviour,
+        min_level: row.levels[0],
+        max_level: row.levels[1],
+        elite: row.elite,
+        health: row.health,
+        health_per_level: row.health_per_level,
+        damage: row.damage,
+        damage_per_level: row.damage_per_level,
+        swing_ticks,
+        respawn_ticks: crate::long_ticks_from_ms(row.respawn_ms),
+        half_extents: row.half_extents_cm,
+    })
+}
+
 static TEMPLATES: LazyLock<Vec<CreatureTemplate>> =
-    LazyLock::new(|| parse_templates(CREATURES).expect("committed Greyhaven creatures are valid"));
+    LazyLock::new(|| parse_templates(&CREATURES).expect("committed Greyhaven creatures are valid"));
 
 pub(crate) fn creature_templates() -> Vec<CreatureTemplate> {
     TEMPLATES.clone()
@@ -498,57 +298,11 @@ pub(super) fn spawns_of(rows: &[SpawnRow]) -> Vec<CreatureSpawn> {
 }
 
 pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
-    SPAWNS
+    // The areas' static creatures and props (`content/greyhaven/spawns/`, #1564), then the training
+    // dummies and the spawns that events, quests and encounters own.
+    super::spawns::creature_spawns()
         .iter()
-        .map(|&(id, template, position, facing)| CreatureSpawn {
-            id: CreatureId::new(id),
-            template,
-            position: if LAKE_LURKERS.contains(&id) {
-                super::lake::place(position)
-            } else {
-                position
-            },
-            facing: if LAKE_LURKERS.contains(&id) {
-                facing.wrapping_add(32768)
-            } else {
-                facing
-            },
-            // Stillwater Lake's lurkers keep over its deep water (#1343).
-            wander_radius: if LAKE_LURKERS.contains(&id) {
-                LAKE_WANDER_RADIUS_UNITS
-            } else if super::powder_watch::holds_post(id) {
-                // The Redbrand powder watch keeps its posts by the powder (#954).
-                super::powder_watch::POST_WANDER_RADIUS_UNITS
-            } else {
-                WANDER_RADIUS_UNITS
-            },
-            // The den wolf, a new hunter's first fight on the Wolfrun Trail, is always level 1 (#861).
-            levels: (id == DEN_WOLF).then_some([1, 1]),
-        })
-        .chain(
-            CAVERN
-                .iter()
-                .map(|&(id, template, position, facing, levels)| CreatureSpawn {
-                    id: CreatureId::new(id),
-                    template,
-                    position,
-                    facing,
-                    wander_radius: CAVERN_WANDER_RADIUS_UNITS,
-                    levels: Some(levels),
-                }),
-        )
-        .chain(
-            PROPS
-                .iter()
-                .map(|&(id, template, position, facing)| CreatureSpawn {
-                    id: CreatureId::new(id),
-                    template,
-                    position,
-                    facing,
-                    wander_radius: 0,
-                    levels: None,
-                }),
-        )
+        .cloned()
         .chain(crate::training::DUMMIES.iter().map(|dummy| CreatureSpawn {
             id: dummy.id,
             template: dummy.template,
@@ -565,8 +319,6 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
         .chain(super::marsh_creatures::spawns())
         // The new sub-regions' creatures (#816).
         .chain(super::wilds::spawns())
-        // The farmland hamlets' creatures (#859).
-        .chain(super::hamlet_creatures::spawns())
         // The Greyfang Approach's Redbrand patrol (#911).
         .chain(super::redbrand_patrol::spawns())
         // The Rimewood scouts, an Arcanist's group-control fight (#933).
@@ -581,24 +333,8 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
         .chain(super::hunt::spawns())
         // Peddler Rowan's cart robbers (#992).
         .chain(super::cart::spawns())
-        // The Southwood lynxes (#989).
-        .chain(super::lynx::spawns())
-        // The Eastwater Fen adders (#990).
-        .chain(super::adder::spawns())
-        // The Greyfang cave bats (#995).
-        .chain(super::bat::spawns())
-        // The Fenwater river crayfish (#996).
-        .chain(super::crayfish::spawns())
-        // The Southwood stags (#997).
-        .chain(super::stag::spawns())
-        // The Millbrook badger at its sett (#998).
-        .chain(super::badger::spawns())
-        // The highland rams on the Crown Foothills' slope (#999).
-        .chain(super::ram::spawns())
         // The rare enemies, Ironback and the Redbrand Deserter (#1388).
         .chain(super::rares::spawns())
-        // The bog toads on the Heron Pool's rim (#1000).
-        .chain(super::toad::spawns())
         // The Sunken Shrine's warden in its sealed vault (#1019).
         .chain(super::shrine::vault::spawns())
         // The Core Vale's confrontation foes (#1019).
@@ -619,24 +355,14 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
 }
 
 pub(super) fn npcs() -> Vec<Npc> {
-    NPCS.iter()
-        .map(|&(id, name, role, level, position, facing)| Npc {
-            id: NpcId::new(id),
-            name: name.to_owned(),
-            role,
-            level,
-            position,
-            facing,
-        })
-        .chain(super::residents::npcs())
-        // Millbrook's farmfolk (#1019).
-        .chain(super::millbrook_defence::npcs())
+    // The areas' stationary NPCs (`content/greyhaven/spawns/`, #1564), then the ones quests own.
+    super::spawns::npcs()
+        .iter()
+        .cloned()
         // The farmland tower's watchman (#1019).
         .chain(super::hamlet_stories::npcs())
         // Lise's stray ewe and her fold's ewes (#1019).
         .chain(super::flock::npcs())
-        // The Tollys and the granary hands (#1019).
-        .chain(super::granary::npcs())
         // Barrowdown's grave robber (#1019).
         .chain(super::barrowdown::npcs())
         // The Downs road's lookout (#1019).
@@ -644,8 +370,6 @@ pub(super) fn npcs() -> Vec<Npc> {
         // Fenford's watchman at the ford, the boatman above it, the carter on the south bank and
         // the reed-cutter on the Marsh Lake's island (#1019).
         .chain(super::fenford::npcs())
-        // Westmere's lost angler, the pedlar and the lodge hands (#1019).
-        .chain(super::westmere::npcs())
         .collect()
 }
 
@@ -792,4 +516,23 @@ pub(crate) fn seats() -> Vec<crate::Seat> {
 /// (NPC 42, #826).
 pub(crate) fn closed_at_night() -> Vec<NpcId> {
     vec![NpcId::new(3), NpcId::new(42)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::files::{listed, stems};
+    use super::*;
+
+    #[test]
+    fn the_compiled_family_list_matches_the_content_directory() {
+        assert_eq!(stems(&CREATURES), listed("creatures"));
+    }
+
+    #[test]
+    fn a_template_in_an_unknown_familys_file_is_refused() {
+        let error = parse_templates(&[("dragon", r#"{"version": 1, "templates": []}"#)])
+            .err()
+            .unwrap();
+        assert!(error.contains("unknown family"), "{error}");
+    }
 }

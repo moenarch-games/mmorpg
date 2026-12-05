@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "area": "Stillwater Lake",
+  "creatures": [
+    {
+      "note": "Timber wolves on corners of the Wolfrun Woods trunk grid, always clear of trunks. Wolf 108 guards the den clearing where the Wolfrun Trail ends and is always level 1, a new hunter's first fight (#861); the others keep more than 12 m from the trail and from it.",
+      "creature": "Timber Wolf",
+      "spawns": [
+        {"id": 100, "at": [-10250, -2700], "facing": "south"},
+        {"id": 101, "at": [-9350, -3150], "facing": "south-east"}
+      ]
+    },
+    {
+      "note": "Mirefin lurkers float over Stillwater Lake's deep water round the Sunken Shrine's plaza, clear of its cave's rock cover (#274, #1343), and never touch the bed: they wander only 2 m, so they never touch the basin's slopes (physics-engine #394 sinks units resting on slopes).",
+      "creature": "Mirefin Lurker",
+      "wander": 200,
+      "spawns": [
+        {"id": 300, "at": [-7600, -6300], "facing": "west"},
+        {"id": 301, "at": [-8300, -6400], "facing": "south"},
+        {"id": 302, "at": [-9000, -6500], "facing": "south"},
+        {"id": 303, "at": [-9100, -4400], "facing": "east"},
+        {"id": 304, "at": [-8600, -4100], "facing": "north-east"},
+        {"id": 305, "at": [-8100, -4400], "facing": "north"},
+        {"id": 306, "at": [-7300, -5000], "facing": "north-west"},
+        {"id": 307, "at": [-7200, -5700], "facing": "south-west"}
+      ]
+    }
+  ]
+}

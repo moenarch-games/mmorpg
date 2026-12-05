@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "area": "Millbrook Farm",
+  "creatures": [
+    {
+      "note": "Grain rats around Millbrook's barn and farmhouse.",
+      "creature": "Grain Rat",
+      "spawns": [
+        {"id": 200, "at": [7200, 4000], "facing": "south"},
+        {"id": 201, "at": [8800, 4400], "facing": "east"},
+        {"id": 202, "at": [8000, 3400], "facing": "north"},
+        {"id": 203, "at": [6900, 4700], "facing": "west"},
+        {"id": 204, "at": [8800, 2700], "facing": "south-east"},
+        {"id": 205, "at": [7600, 5400], "facing": "north-east"}
+      ]
+    },
+    {
+      "note": "Field marauders inside Millbrook's fenced fields, 10 m apart.",
+      "creature": "Field Marauder",
+      "spawns": [
+        {"id": 220, "at": [5800, 6400], "facing": "north"},
+        {"id": 221, "at": [6800, 6200], "facing": "north"},
+        {"id": 222, "at": [7800, 6400], "facing": "north"},
+        {"id": 223, "at": [8800, 6200], "facing": "north"},
+        {"id": 224, "at": [6300, 7300], "facing": "south"},
+        {"id": 225, "at": [7300, 7200], "facing": "south"},
+        {"id": 226, "at": [8300, 7300], "facing": "south"},
+        {"id": 227, "at": [9200, 7200], "facing": "south"},
+        {"id": 228, "at": [5800, 8000], "facing": "east"},
+        {"id": 229, "at": [7800, 8000], "facing": "west"}
+      ]
+    },
+    {
+      "note": "The Millbrook badger (#998) keeps a sett at the foot of the tree hedgerow off the south-east corner of Millbrook Farm's field, some 20 m from the field's marauders and well off the farm's roads. It stands 1.5 m west of the sett's mouth (`badger::SETT`, which `dressing/millbrook-sett.json` places), 3.9 m and more from the hedgerow's trees, and keeps within 0.8 m of its spot, clear of the bank. It is neutral; a player who crowds the sett within 3 m (`SETT_RADIUS_UNITS`) or strikes it is a threat. Spawn IDs 3200-3219 are the badger's (`badger::SPAWN_IDS`).",
+      "creature": "Millbrook Badger",
+      "wander": 80,
+      "spawns": [
+        {"id": 3200, "at": [9860, 8880], "facing": "west"}
+      ]
+    }
+  ],
+  "props": [
+    {
+      "note": "Breakable crates, barrels and fences at Millbrook Farm (#288).",
+      "spawns": [
+        {"id": 910, "prop": "Crate", "at": [7250, 3450], "facing": "south"},
+        {"id": 911, "prop": "Crate", "at": [7250, 3340], "facing": "south"},
+        {"id": 912, "prop": "Barrel", "at": [8750, 3450], "facing": "south"},
+        {"id": 913, "prop": "Barrel", "at": [6700, 4300], "facing": "south"},
+        {"id": 914, "prop": "Fence", "at": [5200, 3600], "facing": "south"},
+        {"id": 915, "prop": "Fence", "at": [5430, 3600], "facing": "south"},
+        {"id": 916, "prop": "Fence", "at": [5000, 3730], "facing": "east"}
+      ]
+    },
+    {
+      "note": "Two heavy crates south of Millbrook's barn that knockbacks slide (#58).",
+      "prop": "Heavy Crate",
+      "spawns": [
+        {"id": 917, "at": [7400, 3200], "facing": "south"},
+        {"id": 918, "at": [7550, 3200], "facing": "south"}
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "people": [
+        {
+          "id": 73,
+          "name": "Wounded Road Guard",
+          "note": "Stands where the apprenticeship's drill expects him (`apprenticeship::GUARD_AT`).",
+          "role": "guard",
+          "level": 3,
+          "at": [4000, 2130],
+          "facing": "east"
+        },
+        {"id": 4, "name": "Farmer Osric Mill", "role": "quest_giver", "level": 4, "at": [6200, 4150], "facing": "north"}
+      ]
+    },
+    {
+      "note": "Millbrook's farmfolk (#1019): Osric's wife and his two farmhands, each at the barn door they hold in a defence (`millbrook_defence::civilians`).",
+      "role": "resident",
+      "people": [
+        {"id": 46, "name": "Marta Mill", "level": 3, "at": [7150, 4100], "facing": "west"},
+        {"id": 47, "name": "Farmhand Cole", "level": 2, "at": [8850, 3950], "facing": "east"},
+        {"id": 48, "name": "Farmhand Edda", "level": 2, "at": [8850, 4750], "facing": "east"}
+      ]
+    }
+  ]
+}

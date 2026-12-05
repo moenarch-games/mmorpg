@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 22,
+      "name": "Forest Lynx",
+      "note": "The Southwood lynx (#989): Southwood's level, a light body and a hard, slow pounce. Body: The wildlife release's 0.8 m lynx (#989) on a square footprint between its width and length.",
+      "behaviour": "aggressive",
+      "levels": [2, 3],
+      "elite": false,
+      "health": 50,
+      "health_per_level": 12,
+      "damage": [4, 7],
+      "damage_per_level": 1,
+      "swing_ms": 2600,
+      "respawn_ms": 60000,
+      "half_extents_cm": [30, 40, 30]
+    }
+  ]
+}

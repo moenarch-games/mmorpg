@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "area": "Fenford",
+  "creatures": [
+    {
+      "note": "The Fenwater river crayfish (#996) lie on the Fenwater's north bank in the alders, some 100 m upstream (west) of Fenford's ford: 20 m apart along the bank, 5.2 m north of the channel's centre line (its 4 m half width and 1.2 m of margin), where the bank is barely above the water. None needs to swim. Each keeps to a metre of its spot. Its front shell and claws turn blows from inside its front arc, so a blow from its side or rear lands. Spawn IDs 3160-3179 are theirs (`crayfish::SPAWN_IDS`).",
+      "creature": "River Crayfish",
+      "wander": 100,
+      "spawns": [
+        {"id": 3162, "at": [97106, 25160], "facing": "north"}
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "note": "Fenford's people (#818).",
+      "role": "quest_giver",
+      "people": [
+        {"id": 27, "name": "Innkeeper Hob Ferris", "level": 4, "at": [105300, 20000], "facing": "east"},
+        {"id": 28, "name": "Miller Wynne", "level": 3, "at": [101800, 23150], "facing": "south"},
+        {"id": 30, "name": "Netter Ilsa", "level": 2, "at": [104000, 21200], "facing": "west"}
+      ]
+    },
+    {
+      "note": "Fenford's trader (#826), who closes at night.",
+      "role": "vendor",
+      "people": [
+        {"id": 42, "name": "Trader Maren", "level": 4, "at": [102000, 20600], "facing": "east"}
+      ]
+    }
+  ]
+}

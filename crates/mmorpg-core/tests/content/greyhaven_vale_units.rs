@@ -1281,7 +1281,12 @@ fn stillwater_lurkers_float_over_deep_water() {
     let lurkers: Vec<_> = content
         .creature_spawns()
         .iter()
-        .filter(|spawn| units::LAKE_LURKERS.contains(&spawn.id.get()))
+        .filter(|spawn| {
+            let [x, z] = spawn.position;
+            spawn.template == units::templates::MIREFIN_LURKER
+                && greyhaven_vale::area_at(x, z)
+                    .is_some_and(|area| area.name() == "Stillwater Lake")
+        })
         .collect();
     assert_eq!(lurkers.len(), 8);
     for spawn in lurkers {

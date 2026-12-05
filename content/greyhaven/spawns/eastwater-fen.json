@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "area": "Eastwater Fen",
+  "creatures": [
+    {
+      "note": "Mirefin lurkers in Eastwater Fen's wet ground (#159).",
+      "creature": "Mirefin Lurker",
+      "spawns": [
+        {"id": 800, "at": [14850, -7100], "facing": "east"},
+        {"id": 801, "at": [17550, -4400], "facing": "north"},
+        {"id": 802, "at": [16200, 2350], "facing": "west"}
+      ]
+    },
+    {
+      "note": "The Eastwater Fen adders (#990) lie coiled in the fen's low, wet western edge, Adder Hollow, 70 m and more south of the Fen Road, facing out of it toward the fen. Each keeps within 1.5 m of its coil, some 10 m apart, so a player meets them one at a time. A player who comes within 4 m is warned: the adder coils and hisses for over a second, then strikes close and quick and lies open in its recovery. Backing off through the hiss dodges the strike; it slithers after slowly enough to walk away from. Spawn IDs 3120-3139 are theirs (`adder::SPAWN_IDS`).",
+      "creature": "Marsh Adder",
+      "wander": 150,
+      "spawns": [
+        {"id": 3120, "at": [13000, -8200], "facing": "north"},
+        {"id": 3121, "at": [13300, -9200], "facing": "east"},
+        {"id": 3122, "at": [13800, -10100], "facing": "east"}
+      ]
+    }
+  ]
+}

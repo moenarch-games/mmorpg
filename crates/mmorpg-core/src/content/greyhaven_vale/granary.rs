@@ -10,9 +10,12 @@
 //!   Three granary hands guard the stores at its doors; two must stand. Survivors withdraw north
 //!   of the west fields toward the plateau's north-west corner and leave the world there.
 //!   Raiders are the hamlets' spawns 1420-1431.
+//!
+//! The Tollys and the granary hands stand in `content/greyhaven/spawns/farmland-and-hamlets.json`
+//! (#1564).
 
 use crate::content::CreatureSpawn;
-use crate::{AidKind, AidTask, Civilian, EscortCompanion, Npc, NpcId, NpcRole, RaidSite};
+use crate::{AidKind, AidTask, Civilian, EscortCompanion, NpcId, RaidSite};
 
 use super::raid::{ApproachRow, raid_approaches, staged_raiders};
 
@@ -30,36 +33,6 @@ pub const GRANARY: u32 = *super::ids::FARMLAND_BUILDINGS.start() + 4;
 pub const RAIDER_IDS: std::ops::RangeInclusive<u32> = 1_420..=1_431;
 /// What a granary hand can take, as Millbrook's farmfolk.
 pub const HAND_HEALTH: u32 = 240;
-
-use crate::trig::facing::{EAST, SOUTH, WEST};
-
-/// `(id, name, level, feet XZ, facing)` of the Tollys in the hollow and the granary hands at the
-/// barn's doors: one by the west door, two by the south doors.
-#[rustfmt::skip]
-const PEOPLE: [(u32, &str, u8, [i32; 2], u16); 6] = [
-    (54, "Hal Tolly", 3, [-17_400, 41_000], EAST),
-    (55, "Wenna Tolly", 2, [-17_650, 41_200], EAST),
-    (56, "Bram Tolly", 1, [-17_450, 40_750], EAST),
-    (57, "Granary Hand Oda", 2, [-11_650, 35_600], WEST),
-    (58, "Granary Hand Piet", 2, [-10_950, 36_650], SOUTH),
-    (59, "Granary Hand Wilm", 2, [-10_450, 36_650], SOUTH),
-];
-
-/// The Tollys and the granary hands: residents without routines.
-#[must_use]
-pub fn npcs() -> Vec<Npc> {
-    PEOPLE
-        .iter()
-        .map(|&(id, name, level, position, facing)| Npc {
-            id: NpcId::new(id),
-            name: name.to_owned(),
-            role: NpcRole::Resident,
-            level,
-            position,
-            facing,
-        })
-        .collect()
-}
 
 /// Wenna follows Hal and Bram follows his mother.
 #[must_use]
@@ -125,14 +98,13 @@ pub fn site() -> RaidSite {
         tracks: RETREAT[0],
         lookout: GRANARY_HANDS[0],
         braces: Vec::new(),
-        civilians: PEOPLE[3..]
-            .iter()
-            .map(|&(id, _, _, at, _)| Civilian {
-                npc: NpcId::new(id),
-                at,
+        civilians: GRANARY_HANDS
+            .map(|npc| Civilian {
+                npc,
+                at: super::spawns::npc(npc).position,
                 health: HAND_HEALTH,
             })
-            .collect(),
+            .to_vec(),
         steward: Some(GOODWIFE_ENA),
         night_only: false,
     }

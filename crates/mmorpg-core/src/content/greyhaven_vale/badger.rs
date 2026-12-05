@@ -7,12 +7,7 @@
 //! (`creature_attack`), and stands open through the bite's recovery before it hunkers again.
 //! It shuffles after a target only slowly, so walking away ends the fight. It is an ordinary
 //! spawn that respawns in place. Spawn IDs 3200–3219 are the badger's.
-
-use crate::CreatureId;
-use crate::content::CreatureSpawn;
-use crate::trig::facing::WEST;
-
-use super::units::templates::MILLBROOK_BADGER;
+//! It stands in `content/greyhaven/spawns/millbrook-farm.json` (#1564).
 
 /// The badger's creature spawn IDs.
 pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 3_200..=3_219;
@@ -20,23 +15,3 @@ pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 3_200..=3_219;
 /// faces west, toward the field. `content/greyhaven/dressing/millbrook-sett.json` places the
 /// den kit's mouth here.
 pub const SETT: [i32; 2] = [10_010, 8_880];
-/// The badger keeps within 0.8 m of its spot before the sett's mouth, clear of the bank.
-const WANDER: i32 = 80;
-/// `(id, feet XZ in units)`: 1.5 m west of the sett's centre, 3.9 m and more from the
-/// hedgerow's trees.
-const BADGERS: [(u32, [i32; 2]); 1] = [(3_200, [SETT[0] - 150, SETT[1]])];
-
-/// The badger's creature spawns.
-pub(super) fn spawns() -> Vec<CreatureSpawn> {
-    BADGERS
-        .iter()
-        .map(|&(id, position)| CreatureSpawn {
-            id: CreatureId::new(id),
-            template: MILLBROOK_BADGER,
-            position,
-            facing: WEST,
-            wander_radius: WANDER,
-            levels: None,
-        })
-        .collect()
-}

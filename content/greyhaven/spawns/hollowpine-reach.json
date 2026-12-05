@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "area": "Hollowpine Reach",
+  "creatures": [
+    {
+      "note": "The outer valley's Hollowpine Reach (#159): wolves and boars among the pines, on trunk-grid corners.",
+      "spawns": [
+        {"id": 500, "creature": "Timber Wolf", "at": [-18600, -8000], "facing": "south"},
+        {"id": 501, "creature": "Timber Wolf", "at": [-17250, -4400], "facing": "east"},
+        {"id": 502, "creature": "Timber Wolf", "at": [-19050, 550], "facing": "north"},
+        {"id": 503, "creature": "Timber Wolf", "at": [-16800, 4150], "facing": "west"},
+        {"id": 504, "creature": "Young Boar", "at": [-18150, 8200], "facing": "south-east"},
+        {"id": 505, "creature": "Young Boar", "at": [-16800, -2150], "facing": "north-west"}
+      ]
+    }
+  ]
+}

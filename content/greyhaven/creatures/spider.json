@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 19,
+      "name": "Cave Spider",
+      "behaviour": "aggressive",
+      "levels": [3, 4],
+      "elite": false,
+      "health": 40,
+      "health_per_level": 10,
+      "damage": [2, 4],
+      "damage_per_level": 1,
+      "swing_ms": 1300,
+      "respawn_ms": 60000,
+      "half_extents_cm": [40, 23, 40]
+    }
+  ]
+}

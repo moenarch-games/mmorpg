@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "area": "Westmere Woods",
+  "npcs": [
+    {
+      "note": "Angler Dunn (#1019) lost his way up the beck's east side; he stands hurt, facing down the slope toward the tarn, until a player leads him home to the lodge.",
+      "role": "resident",
+      "people": [
+        {"id": 66, "name": "Angler Dunn", "level": 2, "at": [-77600, -22000], "facing": "south"}
+      ]
+    }
+  ]
+}

@@ -21,7 +21,7 @@ loot-stream draw ([STARTER_ZONE.md](STARTER_ZONE.md#quests)).
 
 Every gear outcome is one item (equippable items stack to one). The tables are authored in
 [`content/greyhaven/loot/<family>.json`](../content/greyhaven/loot/), one file per creature family of
-`creatures.json`, by creature and item name
+[`creatures/<family>.json`](../content/greyhaven/creatures/), by creature and item name
 (#1558), compiled in and loaded by `greyhaven_vale::economy`, which checks each creature sits in
 its family's file and every creature that drops loot has a table; `LootTable::new` validates each.
 

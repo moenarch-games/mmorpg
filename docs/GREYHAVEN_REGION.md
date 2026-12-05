@@ -248,7 +248,7 @@ settlements, and Farmer Osric Mill a fourth through the farmland's hamlets:
 | The Greyfang Road | After *Garrick Redbrand* | Watchman Garth at Greyfang Watch | *The Greyfang Watch*, *Orders on the Road* (crossbowmen's orders), *The Delving Workings* (retake the mine camp), *Ogres of the Heights* |
 | The hamlets | After *Marauders in the Fields* | Farmer Osric Mill, then Goodwife Ena, Miller Hanne and Shepherd Lise | *The Hamlets*, *Rats in the Granary* (grain rats about the western barn), *Boars in the Barley* (boars west of the southern hamlet), *The Shepherd's Wolves* (a pack east of the eastern pastures) |
 
-The hamlets' rats, boars and wolves (`greyhaven_vale::hamlet_creatures`, spawns 1400–1411) stand
+The hamlets' rats, boars and wolves (spawns 1400–1411 in `content/greyhaven/spawns/farmland-and-hamlets.json`) stand
 clear of the hamlets' buildings, fields, roads and residents' ways. The quests themselves are
 content in `content/greyhaven/quests.json` (#862); a new chain adds entries there, with no fixed cap
 on quests or quest NPCs beyond the quest sheet's packet budget.

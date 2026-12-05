@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "area": "Greyfang Watch",
+  "npcs": [
+    {
+      "note": "Greyfang Watch's watchmen (#818).",
+      "people": [
+        {"id": 34, "name": "Watchman Garth", "role": "quest_giver", "level": 8, "at": [13200, -88400], "facing": "north"},
+        {"id": 35, "name": "Watchman Pell", "role": "guard", "level": 8, "at": [11600, -86000], "facing": "east"}
+      ]
+    }
+  ]
+}

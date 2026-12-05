@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 5,
+      "name": "Mirefin Lurker",
+      "behaviour": "aggressive",
+      "levels": [3, 3],
+      "elite": false,
+      "health": 70,
+      "health_per_level": 0,
+      "damage": [3, 6],
+      "damage_per_level": 0,
+      "swing_ms": 2000,
+      "respawn_ms": 60000,
+      "half_extents_cm": [35, 80, 35]
+    },
+    {
+      "id": 34,
+      "name": "Old Tarnjaw",
+      "note": "Westmere Tarn's great lurker (#1019): a level 4 lurker three times the tarn lurkers' health with a heavier, slower bite; it stands only when Brann's lure raises it. Body: Old Tarnjaw (#1019): a lurker grown half again as large.",
+      "behaviour": "aggressive",
+      "levels": [4, 4],
+      "elite": false,
+      "health": 210,
+      "health_per_level": 0,
+      "damage": [5, 9],
+      "damage_per_level": 0,
+      "swing_ms": 2600,
+      "respawn_ms": 60000,
+      "half_extents_cm": [52, 110, 52]
+    }
+  ]
+}

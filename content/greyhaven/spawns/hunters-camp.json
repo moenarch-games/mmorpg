@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "area": "Hunters' Camp",
+  "npcs": [
+    {
+      "note": "The hunters' camp in Southwood (#818).",
+      "people": [
+        {"id": 32, "name": "Huntsman Edric Vale", "role": "quest_giver", "level": 6, "at": [-48200, 79250], "facing": "south"},
+        {"id": 33, "name": "Trapper Sela", "role": "resident", "level": 4, "at": [-49000, 78900], "facing": "west"}
+      ]
+    }
+  ]
+}

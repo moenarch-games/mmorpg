@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 32,
+      "name": "Highland Ram",
+      "note": "The Crown Foothills' highland ram (#999): the uplands' level, a stout body and a slow, warned rush whose butt shoves. Body: The wildlife release's highland ram (#999), 0.65 m wide, 1.3 m long and 1 m tall, on a square footprint between its width and length.",
+      "behaviour": "neutral",
+      "levels": [3, 4],
+      "elite": false,
+      "health": 90,
+      "health_per_level": 16,
+      "damage": [5, 8],
+      "damage_per_level": 1,
+      "swing_ms": 3200,
+      "respawn_ms": 60000,
+      "half_extents_cm": [49, 50, 49]
+    }
+  ]
+}

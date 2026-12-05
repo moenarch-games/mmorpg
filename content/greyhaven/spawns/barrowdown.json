@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "area": "Barrowdown",
+  "npcs": [
+    {
+      "note": "Barrowdown's people (#818).",
+      "people": [
+        {"id": 22, "name": "Alewife Gwen Barrow", "role": "quest_giver", "level": 4, "at": [55800, 67400], "facing": "east"},
+        {"id": 23, "name": "Shepherd Corin", "role": "resident", "level": 3, "at": [53000, 70600], "facing": "south"},
+        {"id": 24, "name": "Old Maud", "role": "quest_giver", "level": 5, "at": [48800, 60600], "facing": "west"},
+        {"id": 25, "name": "Farmer Tobin Hale", "role": "resident", "level": 3, "at": [53400, 68000], "facing": "west"},
+        {"id": 26, "name": "Pip", "role": "resident", "level": 1, "at": [54400, 64200], "facing": "south"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "area": "Farmland and Hamlets",
+  "creatures": [
+    {
+      "note": "The farmland hamlets' creatures (#859), for the hamlets' quests; each wander disc keeps clear of the hamlets' structures, roads, fields and every resident's way. Spawn IDs 1400-1419 are the hamlets' (`hamlet_creatures::SPAWN_IDS`). Here, rats about the western hamlet's granary barn and its haystack.",
+      "creature": "Grain Rat",
+      "spawns": [
+        {"id": 1400, "at": [-12100, 34300], "facing": "east"},
+        {"id": 1401, "at": [-11800, 37000], "facing": "north"},
+        {"id": 1402, "at": [-9900, 37000], "facing": "west"},
+        {"id": 1403, "at": [-9600, 35500], "facing": "west"}
+      ]
+    },
+    {
+      "note": "Young boars along the eastern edge of the southern hamlet's barley (#859).",
+      "creature": "Young Boar",
+      "spawns": [
+        {"id": 1404, "at": [-10800, 53500], "facing": "west"},
+        {"id": 1405, "at": [-10600, 56800], "facing": "west"},
+        {"id": 1406, "at": [-9000, 58900], "facing": "north"},
+        {"id": 1407, "at": [-11000, 59500], "facing": "north"}
+      ]
+    },
+    {
+      "note": "A timber wolf pack east of the eastern hamlet's pastures (#859).",
+      "creature": "Timber Wolf",
+      "spawns": [
+        {"id": 1408, "at": [19400, 46700], "facing": "west"},
+        {"id": 1409, "at": [19700, 48200], "facing": "west"},
+        {"id": 1410, "at": [18900, 52600], "facing": "north"},
+        {"id": 1411, "at": [20500, 50500], "facing": "south"}
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "note": "The farmland hamlets' people (#424).",
+      "people": [
+        {"id": 36, "name": "Goodwife Ena", "role": "quest_giver", "level": 2, "at": [-8800, 35300], "facing": "east"},
+        {"id": 37, "name": "Ploughman Garr", "role": "resident", "level": 3, "at": [-12800, 32000], "facing": "west"},
+        {"id": 38, "name": "Old Bertil", "role": "quest_giver", "level": 4, "at": [12000, 46100], "facing": "east"},
+        {"id": 39, "name": "Shepherd Lise", "role": "quest_giver", "level": 2, "at": [15200, 47200], "facing": "east"},
+        {"id": 40, "name": "Miller Hanne", "role": "quest_giver", "level": 3, "at": [-4350, 56150], "facing": "south"},
+        {"id": 41, "name": "Farmhand Jory", "role": "resident", "level": 2, "at": [-6400, 54000], "facing": "west"}
+      ]
+    },
+    {
+      "note": "The Tollys (#1019) hide in the hollow by the plateau's west wall, by their handcart, until a player leads them home to Goodwife Ena: Hal follows the player, Wenna and Bram walk behind him (`granary::companions`).",
+      "role": "resident",
+      "people": [
+        {"id": 54, "name": "Hal Tolly", "level": 3, "at": [-17400, 41000], "facing": "east"},
+        {"id": 55, "name": "Wenna Tolly", "level": 2, "at": [-17650, 41200], "facing": "east"},
+        {"id": 56, "name": "Bram Tolly", "level": 1, "at": [-17450, 40750], "facing": "east"}
+      ]
+    },
+    {
+      "note": "The granary hands (#1019) guard the stores at the barn's doors in *The Granary Stand*'s defence: one by the west door, two by the south doors (`granary::site`).",
+      "role": "resident",
+      "people": [
+        {"id": 57, "name": "Granary Hand Oda", "level": 2, "at": [-11650, 35600], "facing": "west"},
+        {"id": 58, "name": "Granary Hand Piet", "level": 2, "at": [-10950, 36650], "facing": "south"},
+        {"id": 59, "name": "Granary Hand Wilm", "level": 2, "at": [-10450, 36650], "facing": "south"}
+      ]
+    }
+  ]
+}

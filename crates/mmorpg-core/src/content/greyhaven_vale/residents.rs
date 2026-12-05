@@ -3,69 +3,14 @@
 //! at set hours ([`crate::Errand`]): to the well, the alehouse, the market, the fields, the
 //! fishing shore or the woods. The Outpost's residents (NPCs 10–20) live in its houses; the
 //! region's settlements (#818) and the farmland's hamlets (#424) have their own people
-//! (NPCs 22–41).
+//! (NPCs 22–41). Where each stands is in its area's `content/greyhaven/spawns/<area>.json` (#1564).
 //!
 //! Every point here is an open spot: a doorstep a little in front of a house, a well's side, a
 //! road's line. Placement is a pure function of the zone tick, so no state needs saving.
 
-use crate::{Errand, HOUR_TICKS, Npc, NpcId, NpcRole, NpcRoutine};
+use crate::{Errand, HOUR_TICKS, NpcId, NpcRoutine};
 
 use crate::trig::facing::{EAST, NORTH, SOUTH, WEST};
-
-/// `(id, name, level, feet XZ, facing)` of the region's new residents.
-#[rustfmt::skip]
-const NEW: [(u32, &str, u8, [i32; 2], u16); 21] = [
-    // Barrowdown (#818).
-    (22, "Alewife Gwen Barrow", 4, [55_800, 67_400], EAST),
-    (23, "Shepherd Corin", 3, [53_000, 70_600], SOUTH),
-    (24, "Old Maud", 5, [48_800, 60_600], WEST),
-    (25, "Farmer Tobin Hale", 3, [53_400, 68_000], WEST),
-    (26, "Pip", 1, [54_400, 64_200], SOUTH),
-    // Fenford (#818).
-    (27, "Innkeeper Hob Ferris", 4, [105_300, 20_000], EAST),
-    (28, "Miller Wynne", 3, [101_800, 23_150], SOUTH),
-    (29, "Ferryman Osk", 4, [107_000, 26_000], SOUTH),
-    (30, "Netter Ilsa", 2, [104_000, 21_200], WEST),
-    // Westmere Lodge (#818).
-    (31, "Fisher Brann", 3, [-69_600, 5_000], WEST),
-    // The hunters' camp in Southwood (#818).
-    (32, "Huntsman Edric Vale", 6, [-48_200, 79_250], SOUTH),
-    (33, "Trapper Sela", 4, [-49_000, 78_900], WEST),
-    // Greyfang Watch (#818).
-    (34, "Watchman Garth", 8, [13_200, -88_400], NORTH),
-    (35, "Watchman Pell", 8, [11_600, -86_000], EAST),
-    // The farmland's hamlets (#424).
-    (36, "Goodwife Ena", 2, [-8_800, 35_300], EAST),
-    (37, "Ploughman Garr", 3, [-12_800, 32_000], WEST),
-    (38, "Old Bertil", 4, [12_000, 46_100], EAST),
-    (39, "Shepherd Lise", 2, [15_200, 47_200], EAST),
-    (40, "Miller Hanne", 3, [-4_350, 56_150], SOUTH),
-    (41, "Farmhand Jory", 2, [-6_400, 54_000], WEST),
-    // Fenford's trader (#826).
-    (42, "Trader Maren", 4, [102_000, 20_600], EAST),
-];
-
-/// The region's new residents.
-pub(super) fn npcs() -> Vec<Npc> {
-    NEW.iter()
-        .map(|&(id, name, level, position, facing)| Npc {
-            id: NpcId::new(id),
-            name: name.to_owned(),
-            // The region's quest givers (#820) and the hamlets' (#859, Old Bertil, Old Maud, Miller
-            // Wynne, Ferryman Osk and Netter Ilsa since #1019), then Greyfang Watch's other
-            // watchman.
-            role: match id {
-                22 | 24 | 27..=32 | 34 | 36 | 38 | 39 | 40 => NpcRole::QuestGiver,
-                35 => NpcRole::Guard,
-                42 => NpcRole::Vendor,
-                _ => NpcRole::Resident,
-            },
-            level,
-            position,
-            facing,
-        })
-        .collect()
-}
 
 /// `tenths` of an hour after midnight, in ticks.
 const fn at(tenths: u32) -> u32 {

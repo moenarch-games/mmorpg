@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 20,
+      "name": "Marsh Lurker",
+      "behaviour": "aggressive",
+      "levels": [2, 3],
+      "elite": false,
+      "health": 60,
+      "health_per_level": 14,
+      "damage": [3, 6],
+      "damage_per_level": 1,
+      "swing_ms": 2400,
+      "respawn_ms": 60000,
+      "half_extents_cm": [38, 15, 38]
+    }
+  ]
+}

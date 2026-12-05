@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 13,
+      "name": "Hill Ogre",
+      "note": "A large creature (#297): slow heavy swings, shoves and stomps. Body: 1.4 m across and 2.8 m tall: a large creature (#297).",
+      "behaviour": "aggressive",
+      "levels": [5, 5],
+      "elite": false,
+      "health": 300,
+      "health_per_level": 0,
+      "damage": [9, 15],
+      "damage_per_level": 1,
+      "swing_ms": 2800,
+      "respawn_ms": 60000,
+      "half_extents_cm": [70, 140, 70]
+    },
+    {
+      "id": 28,
+      "name": "Shrine Warden",
+      "note": "The Sunken Shrine's warden (#1019): a level 6 elite of an ogre's frame and heavy, slow blows, turned aside by its ward until a glyph exposes its weak point; Garrick's respawn. Body: 1.4 m across and 2.8 m tall: a large creature (#297).",
+      "behaviour": "aggressive",
+      "levels": [6, 6],
+      "elite": true,
+      "health": 420,
+      "health_per_level": 0,
+      "damage": [9, 15],
+      "damage_per_level": 0,
+      "swing_ms": 2800,
+      "respawn_ms": 120000,
+      "half_extents_cm": [70, 140, 70]
+    }
+  ]
+}

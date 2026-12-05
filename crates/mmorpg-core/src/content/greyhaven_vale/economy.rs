@@ -33,22 +33,7 @@ pub const FENFORD_TRADER: NpcId = NpcId::new(42);
 /// Smith Wulfric Hale at the Outpost smithy, who makes the boar-spear (#917).
 pub const SMITH: NpcId = NpcId::new(43);
 
-/// `[(file stem, contents)]` of `content/greyhaven/<dir>/<stem>.json`, compiled in.
-macro_rules! content_files {
-    ($dir:literal: $($stem:literal),+ $(,)?) => {
-        [$((
-            $stem,
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../content/greyhaven/",
-                $dir,
-                "/",
-                $stem,
-                ".json"
-            )),
-        )),+]
-    };
-}
+use super::files::content_files;
 
 const VALUES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -58,7 +43,7 @@ const VALUES: &str = include_str!(concat!(
 const VENDORS: [(&str, &str); 3] =
     content_files!("vendors": "bram-tolliver", "trader-maren", "wulfric-hale");
 
-/// One file per creature family of `creatures.json`; the stem is the family.
+/// One file per creature family of `creatures/`; the stem is the family.
 const LOOT: [(&str, &str); 18] = content_files!("loot":
     "adder", "badger", "bat", "bear", "boar", "crayfish", "lurker", "lynx", "marauder",
     "mirefin", "ogre", "ram", "redbrand", "spider", "stag", "toad", "vermin", "wolf",
@@ -150,7 +135,7 @@ struct LootSource {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TableSource {
-    /// A creature template's name in `creatures.json`.
+    /// A creature template's name in `creatures/<family>.json`.
     creature: String,
     #[serde(default, rename = "note")]
     _note: serde::de::IgnoredAny,
@@ -490,25 +475,9 @@ mod tests {
     use crate::{BOAR_HIDE, BOAR_TUSK, HOLLOWPINE_BOAR_SPEAR, IRON_ORE};
     use std::collections::BTreeMap;
 
-    fn listed(dir: &str) -> Vec<String> {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/greyhaven/");
-        let mut stems: Vec<String> = std::fs::read_dir(format!("{path}{dir}"))
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
-            .collect();
-        stems.sort();
-        stems
-    }
-
     #[test]
     fn the_compiled_file_lists_match_the_content_directories() {
-        let stems = |files: &[(&str, &str)]| {
-            let mut stems: Vec<String> = files.iter().map(|(stem, _)| (*stem).into()).collect();
-            stems.sort();
-            stems
-        };
+        use super::super::files::{listed, stems};
         assert_eq!(stems(&VENDORS), listed("vendors"));
         assert_eq!(stems(&LOOT), listed("loot"));
     }

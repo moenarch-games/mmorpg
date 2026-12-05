@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 23,
+      "name": "Marsh Adder",
+      "note": "The Eastwater Fen adder (#990): the fen's level, a frail body and a quick, warned strike. Body: The wildlife release's marsh adder (#990) in its coil: 0.42 m across, 0.19 m tall.",
+      "behaviour": "aggressive",
+      "levels": [2, 3],
+      "elite": false,
+      "health": 34,
+      "health_per_level": 10,
+      "damage": [4, 7],
+      "damage_per_level": 1,
+      "swing_ms": 2600,
+      "respawn_ms": 60000,
+      "half_extents_cm": [22, 10, 22]
+    }
+  ]
+}

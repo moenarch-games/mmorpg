@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "area": "Southmeadow Downs",
+  "creatures": [
+    {
+      "note": "Boars and a rat around Southmeadow Downs' ruined farmstead (#159).",
+      "spawns": [
+        {"id": 700, "creature": "Young Boar", "at": [3600, 17300], "facing": "east"},
+        {"id": 701, "creature": "Young Boar", "at": [9000, 16850], "facing": "west"},
+        {"id": 702, "creature": "Grain Rat", "at": [5850, 17300], "facing": "south"}
+      ]
+    },
+    {
+      "note": "A hill ogre (#297) squats east of the ruined farmstead.",
+      "creature": "Hill Ogre",
+      "spawns": [
+        {"id": 710, "at": [7450, 18150], "facing": "north"}
+      ]
+    }
+  ]
+}
