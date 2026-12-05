@@ -39,6 +39,8 @@
     "keepFootprints": ["structure", "mesh"],
     "structures": "regrade",
     "regradeRaiseCm": 5,
+    "regradeRaiseLowCm": 50,
+    "lowPropM": 3.0,
     "footprintMarginM": 0.5,
     "largeFootprintM2": 400,
     "spans": ["680", "681", "682", "684", "690"],
