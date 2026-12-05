@@ -182,7 +182,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     # (so it never floats) and at most `regradeRaiseCm` above the ground it had (so it is not
     # buried); the ground under the footprint, a blend of those samples, keeps both.
     regrade = spec.get("structures") == "regrade"
-    floor = np.full((rows, columns), -np.inf)
+    standing_floor = np.full((rows, columns), -np.inf)
     ceiling = np.full((rows, columns), np.inf)
     for site in doc["sites"]:
         if site["kind"] not in spec["keepFootprints"] or "footprint" not in site or site["id"] in spans:
@@ -192,7 +192,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
         large = (x1 - x0) * (z1 - z0) > spec["largeFootprintM2"] * 10_000
         if regrade and "heights" in site:
             if not large:
-                floor[cells] = np.maximum(floor[cells], site["heights"][0])
+                standing_floor[cells] = np.maximum(standing_floor[cells], site["heights"][0])
                 ceiling[cells] = np.minimum(ceiling[cells], heights[cells] + spec["regradeRaiseCm"])
             footprints.append((site, cells))
             continue
@@ -374,7 +374,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     shortfall = np.where(lift, raise_to - out, 0)
     too_low = lift & (shortfall > max_raise)
     out[lift] = out[lift] + np.minimum(shortfall[lift], max_raise) * raise_weight[lift]
-    bounds = (np.minimum(floor, heights), ceiling)
+    bounds = (np.minimum(standing_floor, heights), ceiling)
     np.clip(out, *bounds, out=out)
     edges_low = repair_edges(doc, out, heights, spec, wet, raise_weight, skip, ceiling)
     np.clip(out, *bounds, out=out)
