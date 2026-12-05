@@ -2,6 +2,18 @@
   "json.schemas": [
     {
       "fileMatch": [
+        "content/greyhaven/items/armour.json",
+        "content/greyhaven/items/ore.json",
+        "content/greyhaven/items/pelts.json",
+        "content/greyhaven/items/provisions.json",
+        "content/greyhaven/items/quest.json",
+        "content/greyhaven/items/trophies.json",
+        "content/greyhaven/items/weapons.json"
+      ],
+      "url": "./content/schemas/items.schema.json"
+    },
+    {
+      "fileMatch": [
         "content/greyhaven/creatures/adder.json",
         "content/greyhaven/creatures/badger.json",
         "content/greyhaven/creatures/bat.json",
@@ -23,12 +35,6 @@
         "content/greyhaven/creatures/wolf.json"
       ],
       "url": "./content/schemas/creatures.schema.json"
-    },
-    {
-      "fileMatch": [
-        "content/greyhaven/items/values.json"
-      ],
-      "url": "./content/schemas/item-values.schema.json"
     },
     {
       "fileMatch": [

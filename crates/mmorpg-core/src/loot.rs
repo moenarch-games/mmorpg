@@ -3,7 +3,7 @@
 
 use std::{error::Error, fmt};
 
-use crate::{Inventory, InventoryError, ItemId, ItemStack, item_template};
+use crate::{Inventory, InventoryError, ItemId, ItemStack, ItemTemplate, item_template};
 
 pub const MAX_LOOT_OUTCOMES: usize = 4;
 
@@ -106,6 +106,16 @@ pub struct LootTable {
 
 impl LootTable {
     pub fn new(money: [u32; 2], outcomes: &[LootOutcome]) -> Result<Self, LootTableError> {
+        Self::over(money, outcomes, item_template)
+    }
+
+    /// [`Self::new`] over the item catalog `template` looks items up in, which loading passes
+    /// when it checks content other than the zone's (#1591).
+    pub(crate) fn over<'a>(
+        money: [u32; 2],
+        outcomes: &[LootOutcome],
+        template: impl Fn(ItemId) -> Option<&'a ItemTemplate>,
+    ) -> Result<Self, LootTableError> {
         if money[0] > money[1] {
             return Err(LootTableError::InvalidMoneyRange);
         }
@@ -119,7 +129,7 @@ impl LootTable {
             }
             total_weight += u32::from(outcome.weight());
             if let LootOutcome::Item { item, quantity, .. } = outcome {
-                let template = item_template(*item).ok_or(LootTableError::UnknownItem)?;
+                let template = template(*item).ok_or(LootTableError::UnknownItem)?;
                 if quantity[0] == 0 || quantity[0] > quantity[1] || quantity[1] > template.max_stack
                 {
                     return Err(LootTableError::InvalidQuantity);
