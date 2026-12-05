@@ -96,7 +96,7 @@ def edge_points(water: dict, offsets_cm: list[float], spacing: float = 100.0) ->
 
 
 def repair_edges(doc: dict, out: np.ndarray, heights: np.ndarray, spec: dict, wet: np.ndarray,
-                 weight: np.ndarray, skip: set) -> int:
+                 weight: np.ndarray, skip: set, ceiling: np.ndarray) -> int:
     """Raises the lattice samples outside the water until the ground just past each water's edge
     stands above its surface: on the 4 m lattice the ground between a deepened bed sample and a
     bank sample is a straight line, which can still dip below the surface past the edge. Works
@@ -104,7 +104,7 @@ def repair_edges(doc: dict, out: np.ndarray, heights: np.ndarray, spec: dict, we
     w = doc["window"]
     step, origin = w["step"], w["origin"]
     bank_cfg = spec["bank"]
-    limit = heights + bank_cfg["maxRaiseM"] * 100
+    limit = np.minimum(heights + bank_cfg["maxRaiseM"] * 100, ceiling)
     margin = bank_cfg["edgeFreeboardM"] * 100
     low = 0
     for water in doc["hydrology"]["waters"]:
@@ -176,13 +176,28 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     footprints = []
     margin = spec["footprintMarginM"] * 100
     spans = set(spec.get("spans", []))
+    # `regrade` (#1598, owner 2026-12-05: the whole heart may be reshaped): structures stay as
+    # objects and the ground under them is re-graded within what they stand on instead of being
+    # kept. Every sample of a footprint's cells stays at or above the structure's lowest point
+    # (so it never floats) and at most `regradeRaiseCm` above the ground it had (so it is not
+    # buried); the ground under the footprint, a blend of those samples, keeps both.
+    regrade = spec.get("structures") == "regrade"
+    floor = np.full((rows, columns), -np.inf)
+    ceiling = np.full((rows, columns), np.inf)
     for site in doc["sites"]:
         if site["kind"] not in spec["keepFootprints"] or "footprint" not in site or site["id"] in spans:
             continue
         (x0, z0), (x1, z1) = site["footprint"]
         cells = corners(x0 - margin, z0 - margin, x1 + margin, z1 + margin)
+        large = (x1 - x0) * (z1 - z0) > spec["largeFootprintM2"] * 10_000
+        if regrade and "heights" in site:
+            if not large:
+                floor[cells] = np.maximum(floor[cells], site["heights"][0])
+                ceiling[cells] = np.minimum(ceiling[cells], heights[cells] + spec["regradeRaiseCm"])
+            footprints.append((site, cells))
+            continue
         no_raise |= cells
-        if (x1 - x0) * (z1 - z0) <= spec["largeFootprintM2"] * 10_000:
+        if not large:
             footprints.append((site, cells))
 
     depth_cfg, bank_cfg, riffle_cfg = spec["depth"], spec["bank"], spec["riffle"]
@@ -339,7 +354,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
 
     in_water = []
     for site, cells in footprints:
-        if (cells & under).any() and stands_in_water(site):
+        if not regrade and (cells & under).any() and stands_in_water(site):
             no_lower |= cells
             in_water.append(site["id"])
     report["structuresInWater"] = sorted(set(in_water))
@@ -359,7 +374,10 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     shortfall = np.where(lift, raise_to - out, 0)
     too_low = lift & (shortfall > max_raise)
     out[lift] = out[lift] + np.minimum(shortfall[lift], max_raise) * raise_weight[lift]
-    edges_low = repair_edges(doc, out, heights, spec, wet, raise_weight, skip)
+    bounds = (np.minimum(floor, heights), ceiling)
+    np.clip(out, *bounds, out=out)
+    edges_low = repair_edges(doc, out, heights, spec, wet, raise_weight, skip, ceiling)
+    np.clip(out, *bounds, out=out)
 
     # How far the ground under each structure's footprint moved, sampled every 0.5 m.
     moved_under = []

@@ -316,6 +316,10 @@ struct Site {
     /// The XZ box it stands on, for structures and collision geometry.
     #[serde(skip_serializing_if = "Option::is_none")]
     footprint: Option<[[i32; 2]; 2]>,
+    /// The lowest and highest point of a structure or collision geometry (units): how far the
+    /// ground under it may fall before it floats (#1598).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    heights: Option<[i32; 2]>,
     /// The quests that send players here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     quests: Vec<u32>,
@@ -622,6 +626,16 @@ fn mesh_bounds(mesh: &StaticMesh) -> [[i32; 2]; 2] {
     bounds
 }
 
+/// The lowest and highest vertex of a mesh, placed.
+fn mesh_heights(mesh: &StaticMesh) -> [i32; 2] {
+    mesh.vertices
+        .iter()
+        .fold([i32::MAX, i32::MIN], |[low, high], vertex| {
+            let y = vertex[1] + mesh.position[1];
+            [low.min(y), high.max(y)]
+        })
+}
+
 fn within(bounds: &[[i32; 2]; 2], x: i32, z: i32, margin: i32) -> bool {
     x >= bounds[0][0] - margin
         && x <= bounds[1][0] + margin
@@ -796,6 +810,7 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
         name,
         at: [at[0], at[1], ground.height_at(at[0], at[1])],
         footprint: None,
+        heights: None,
         quests,
     };
     let mut sites = Vec::new();
@@ -867,14 +882,15 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
         if !paint::locks_ground(collider) || design::region_body(collider).is_some() {
             continue;
         }
-        let [x, _, z] = collider.position;
-        let [hx, _, hz] = collider.half_extents;
+        let [x, y, z] = collider.position;
+        let [hx, hy, hz] = collider.half_extents;
         sites.push(Site {
             kind: "structure",
             id: collider.id.to_string(),
             name: String::new(),
             at: [x, z, ground.height_at(x, z)],
             footprint: Some([[x - hx, z - hz], [x + hx, z + hz]]),
+            heights: Some([y - hy, y + hy]),
             quests: Vec::new(),
         });
     }
@@ -893,6 +909,7 @@ fn sites(content: &mmorpg_core::ZoneContent, ground: &Terrain, window: &SampleWi
             name: String::new(),
             at: [x, z, ground.height_at(x, z)],
             footprint: Some(bounds),
+            heights: Some(mesh_heights(mesh)),
             quests: Vec::new(),
         });
     }
