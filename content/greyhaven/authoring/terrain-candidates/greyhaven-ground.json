@@ -37,7 +37,13 @@
     "note": "channel.py: carved beds and banks for the zone's water volumes, a shelf/slope/deep profile for the named lakes. Depths in metres; a channel's deepest is perHalfWidthM per metre of half width, clamped; riffles every spacingWidths channel widths take amplitude of it away.",
     "keep": ["crossing", "ford", "shrine", "cave", "road", "pad"],
     "keepFootprints": ["structure", "mesh"],
-    "footprintMarginM": 1.0,
+    "footprintMarginM": 0.5,
+    "largeFootprintM2": 400,
+    "spans": ["680", "681", "682", "684", "690"],
+    "spansNote": "The Outpost bridge's deck and rails, the culvert's top and the sink rock span the brook: the bed may deepen under them.",
+    "keepBoxes": [
+      {"note": "the player spawn grid (greyhaven_vale::SPAWN_GRID, 32 x 16 slots at 1 m), which must stay at y 0", "min": [-1550, 1250], "max": [1550, 2750]}
+    ],
     "skip": [],
     "rampSamples": 2,
     "bedReachAboveM": 0.5,

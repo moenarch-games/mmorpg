@@ -159,13 +159,30 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     # coarser `structure`/`mesh` locks (their boxes grown by 4 m cover the whole brook): what
     # stands on the ground keeps it. Under the water itself nothing stands on the ground, so the
     # bed may deepen there, under a bridge's deck too.
-    standing = np.zeros((rows, columns), dtype=bool)
+    def corners(x0, z0, x1, z1):
+        """The samples whose cells reach into the box: all the ground under it depends on."""
+        return (xs > x0 - step) & (xs < x1 + step) & (zs > z0 - step) & (zs < z1 + step)
+
+    for box_ in spec.get("keepBoxes", []):
+        kept |= corners(*box_["min"], *box_["max"])
+    # What stands on the ground: never raised under. A structure standing in the water (a post,
+    # a weir) is never lowered under either; one beside it shares a 4 m cell with the water, and
+    # the bed may deepen on that cell's waterside samples (`structuresGroundChanged` reports by
+    # how much the ground under each footprint moves). A rock mass's box is not its base: the
+    # water through it may deepen too. Spans (bridge decks) stand over the water.
+    no_raise = np.zeros((rows, columns), dtype=bool)
+    no_lower = np.zeros((rows, columns), dtype=bool)
+    footprints = []
     margin = spec["footprintMarginM"] * 100
+    spans = set(spec.get("spans", []))
     for site in doc["sites"]:
-        if site["kind"] not in spec["keepFootprints"] or "footprint" not in site:
+        if site["kind"] not in spec["keepFootprints"] or "footprint" not in site or site["id"] in spans:
             continue
         (x0, z0), (x1, z1) = site["footprint"]
-        standing |= (xs >= x0 - margin) & (xs <= x1 + margin) & (zs >= z0 - margin) & (zs <= z1 + margin)
+        cells = corners(x0 - margin, z0 - margin, x1 + margin, z1 + margin)
+        no_raise |= cells
+        if (x1 - x0) * (z1 - z0) <= spec["largeFootprintM2"] * 10_000:
+            footprints.append((site, cells))
 
     depth_cfg, bank_cfg, riffle_cfg = spec["depth"], spec["bank"], spec["riffle"]
     skip = set(spec.get("skip", []))
@@ -173,6 +190,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     raise_to = np.full((rows, columns), -np.inf)  # the lowest bank a sample must reach (cm)
     wet = np.zeros((rows, columns), dtype=bool)  # inside some water's footprint
     under = np.zeros((rows, columns), dtype=bool)  # under some water (its own footprint)
+    courses, ellipses = [], []  # the shaped waters' footprints
     current = np.zeros((rows, columns))
     foam = np.zeros((rows, columns))
     fastest = max((wa["channel"]["current"] for wa in doc["hydrology"]["waters"] if "channel" in wa), default=1)
@@ -244,6 +262,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             sub_c, sub_f = current[box], foam[box]
             current[box] = np.where(in_water, np.maximum(sub_c, np.clip(speed, 0, 1)), sub_c)
             foam[box] = np.where(in_water, np.maximum(sub_f, froth), sub_f)
+            courses.append((pts, half))
             report["waters"].append({"name": name, "kind": "channel", "surfaceCm": surface,
                                      "halfWidthCm": half, "bedHalfWidthCm": bed_half,
                                      "deepCm": round(deep), "edgeCm": round(edge),
@@ -287,6 +306,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             under[box] = under[box] | inside
             sub_f = foam[box]
             foam[box] = np.where(inside, np.maximum(sub_f, 0.25 * np.clip(1 - inward / shelf, 0, 1)), sub_f)
+            ellipses.append(((cx, cz), (rx, rz)))
             report["waters"].append({"name": name, "kind": "lake", "surfaceCm": surface,
                                      "shelfM": lake_cfg["shelfM"], "shelfDepthM": lake_cfg["shelfDepthM"],
                                      "slope": lake_cfg["slope"], "depthM": lake_cfg["depthM"]})
@@ -304,19 +324,60 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
         current[near] = np.minimum(current[near] * 1.2, 1)
         foam[near] = np.maximum(foam[near], 0.6 * share[near])
 
-    kept |= standing & ~under
+    def stands_in_water(site) -> bool:
+        (x0, z0), (x1, z1) = site["footprint"]
+        px, pz = np.meshgrid(np.linspace(x0, x1, max(2, int((x1 - x0) / 50) + 1)),
+                             np.linspace(z0, z1, max(2, int((z1 - z0) / 50) + 1)))
+        px, pz = px.ravel(), pz.ravel()
+        for points, half in courses:
+            d, _, _ = polyline_field(points, px, pz)
+            if (d <= half).any():
+                return True
+        return any(((((px - cx) / rx) ** 2 + ((pz - cz) / rz) ** 2) < 1).any() for (cx, cz), (rx, rz) in ellipses)
+
+    in_water = []
+    for site, cells in footprints:
+        if (cells & under).any() and stands_in_water(site):
+            no_lower |= cells
+            in_water.append(site["id"])
+    report["structuresInWater"] = sorted(set(in_water))
     ramp = int(spec["rampSamples"])
-    weight = np.clip(chebyshev_distance(kept, ramp + 1).astype(float) / (ramp + 1), 0, 1)
+
+    def ramp_from(mask):
+        return np.clip(chebyshev_distance(mask, ramp + 1).astype(float) / (ramp + 1), 0, 1)
+
+    lower_weight = ramp_from(kept | no_lower)
+    raise_weight = ramp_from(kept | no_raise)
 
     out = heights.astype(float).copy()
     deepen = np.isfinite(lower) & (lower < out)
-    out[deepen] = out[deepen] + (lower[deepen] - out[deepen]) * weight[deepen]
+    out[deepen] = out[deepen] + (lower[deepen] - out[deepen]) * lower_weight[deepen]
     max_raise = bank_cfg["maxRaiseM"] * 100
     lift = np.isfinite(raise_to) & ~wet & (raise_to > out)
     shortfall = np.where(lift, raise_to - out, 0)
     too_low = lift & (shortfall > max_raise)
-    out[lift] = out[lift] + np.minimum(shortfall[lift], max_raise) * weight[lift]
-    edges_low = repair_edges(doc, out, heights, spec, wet, weight, skip)
+    out[lift] = out[lift] + np.minimum(shortfall[lift], max_raise) * raise_weight[lift]
+    edges_low = repair_edges(doc, out, heights, spec, wet, raise_weight, skip)
+
+    # How far the ground under each structure's footprint moved, sampled every 0.5 m.
+    moved_under = []
+    for site, cells in footprints:
+        if not (cells & (np.abs(out - heights) >= 1)).any():
+            continue
+        (x0, z0), (x1, z1) = site["footprint"]
+        fx = (np.linspace(x0, x1, max(2, int((x1 - x0) / 50) + 1)) - w["origin"][0]) / step
+        fz = (np.linspace(z0, z1, max(2, int((z1 - z0) / 50) + 1)) - w["origin"][1]) / step
+        fx, fz = np.meshgrid(np.clip(fx, 0, columns - 1.001), np.clip(fz, 0, rows - 1.001))
+        c0, r0 = fx.astype(int), fz.astype(int)
+        u, v = fx - c0, fz - r0
+        delta = out - heights
+        under_it = (delta[r0, c0] * (1 - u) * (1 - v) + delta[r0, c0 + 1] * u * (1 - v)
+                    + delta[r0 + 1, c0] * (1 - u) * v + delta[r0 + 1, c0 + 1] * u * v)
+        worst = float(under_it.ravel()[np.argmax(np.abs(under_it))])
+        if abs(worst) >= 5:
+            moved_under.append({"id": site["id"], "kind": site["kind"], "name": site.get("name", ""),
+                                "footprint": site["footprint"], "worstCm": round(worst)})
+    report["structuresGroundChanged"] = sorted(moved_under, key=lambda s: -abs(s["worstCm"]))
     out = np.rint(out).astype(np.int64)
     change = out - heights
     report["changedSamples"] = int(np.count_nonzero(change))
