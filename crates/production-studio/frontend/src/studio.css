@@ -215,3 +215,67 @@ a { color: var(--lapis); }
 .terrain-stages [aria-current] { font-weight: bold; }
 .terrain-review pre { max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .terrain-panes { grid-template-columns: 1fr; } }
+
+/* Collapsible sections (#1592): the heading's button opens and closes its section. */
+.panel-toggle { font: inherit; font-weight: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+.panel-toggle::before { content: "▾"; display: inline-block; width: 1em; color: var(--stone); transition: transform 0.12s; }
+.panel-toggle[aria-expanded="false"]::before { transform: rotate(-90deg); }
+.panel-aside { font-weight: 400; }
+.panel[data-open="false"] > .panel-head { margin-bottom: 0; }
+.controls fieldset.panel[data-open="false"] { padding-bottom: 0.3rem; }
+.table-scroll { overflow-x: auto; }
+.who-details { display: flex; gap: 0.8rem; align-items: center; }
+.who-toggle, .queue-head, .small-only { display: none; }
+
+/* Phone (#1592): the page scrolls as one document under a slim header, the queue folds away
+   while a task is open, task rows take two lines, and the decision is a bar at the bottom. */
+@media (max-width: 800px) {
+  .small-only { display: inline; }
+  .wide-only { display: none; }
+
+  .studio { height: auto; min-height: 100%; }
+  .bar { position: relative; flex-wrap: nowrap; gap: 0.5rem; padding: 0.3rem 0.6rem; border-bottom-width: 3px; }
+  .bar h1 { font-size: 1rem; white-space: nowrap; }
+  .bar .project { flex: 1; min-width: 0; }
+  .bar .project > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .bar .project select { min-width: 0; width: 100%; padding: 0.15rem 0.3rem; }
+  .bar .who { margin-left: 0; }
+  .who-toggle { display: inline-flex; gap: 0.3rem; align-items: center; max-width: 9rem; font: inherit; font-size: 0.85rem; color: var(--vellum); background: none; border: 1px solid rgb(255 255 255 / 0.35); border-radius: 3px; padding: 0.1rem 0.4rem; cursor: pointer; white-space: nowrap; }
+  .who-toggle code { overflow: hidden; text-overflow: ellipsis; }
+  .who.collapsible:not(.open) .who-details { display: none; }
+  .who.collapsible.open .who-details { position: absolute; z-index: 5; top: 100%; right: 0; left: 0; flex-direction: column; align-items: flex-start; gap: 0.4rem; padding: 0.6rem 0.8rem; background: var(--moss); border-bottom: 3px solid var(--survey); }
+  .who-details a { color: var(--survey); }
+
+  .workspace { display: block; }
+  .queue { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; max-height: none; overflow: visible; padding: 0.4rem 0.6rem; border-right: 0; border-bottom: 1px solid var(--lichen); }
+  .queue > * { flex: 1 1 100%; }
+  .queue-head { display: flex; flex: 1 1 auto; gap: 0.4rem; }
+  .queue-toggle, .filters-toggle { font: inherit; font-weight: 800; font-size: 0.95rem; padding: 0.25rem 0.5rem; border: 1px solid var(--stone); border-radius: 3px; background: var(--paper); color: var(--moss); cursor: pointer; white-space: nowrap; }
+  .queue-toggle::before, .filters-toggle::before { content: "▾ "; color: var(--stone); }
+  .queue-toggle[aria-expanded="false"]::before, .filters-toggle[aria-expanded="false"]::before { content: "▸ "; }
+  .queue .next { flex: 0 0 auto; width: auto; margin: 0; padding: 0.25rem 0.7rem; }
+  .filters:not(.open) { display: none; }
+  .queue-count { display: none; }
+  .queue:not(.open) .tasks { display: none; }
+  .tasks { gap: 0.25rem; }
+  .tasks a { grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.5rem; padding: 0.3rem 0.5rem; border-left-width: 4px; }
+  .tasks .asset { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tasks .meta { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tasks .checks { grid-column: 2; text-align: right; white-space: nowrap; }
+
+  .task { overflow: visible; padding: 0.5rem 0.75rem 4.5rem; }
+  .task > section, .task > .viewer-slot { margin-top: 0.8rem; }
+  .task-head h2 { font-size: 1.25rem; }
+  .task-head .copy { margin-left: 0; }
+  .revisions { margin: 0.3rem 0; }
+  .stage canvas { height: clamp(240px, 42vh, 420px); }
+  .review3d .instructions { font-size: 0.9rem; }
+  .controls { grid-template-columns: 1fr; gap: 0.3rem; }
+  .readouts { grid-template-columns: 1fr; }
+  .readouts .panel { overflow-x: auto; }
+
+  /* The decision row, fixed above the screen's bottom edge while the task is open for a decision. */
+  .verdicts { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; margin: 0; flex-wrap: nowrap; gap: 0.35rem; padding: 0.45rem 0.6rem calc(0.45rem + env(safe-area-inset-bottom)); background: var(--paper); border-top: 3px solid var(--survey); box-shadow: 0 -2px 8px rgb(0 0 0 / 0.15); }
+  .verdicts .primary { flex: 1 1 auto; padding: 0.45rem 0.4rem; font-size: 0.95rem; }
+  .verdicts .jump { flex: 0 0 auto; font: inherit; font-size: 0.9rem; font-weight: 500; padding: 0.45rem 0.4rem; background: none; border: 1px solid var(--stone); border-radius: 3px; color: var(--lapis); cursor: pointer; }
+}

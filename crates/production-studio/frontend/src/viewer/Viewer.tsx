@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { type Anchor, type Revision } from "../api";
+import { FieldPanel, Panel } from "../panel";
 import { type CatalogueSource } from "./compose";
 import { loadCatalogue, loadRevision, Unsupported, verified, type Integrity } from "./load";
 import {
@@ -260,8 +261,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
       </div>
 
       <div className="controls">
-        <fieldset>
-          <legend>Compare</legend>
+        <FieldPanel id="viewer.compare" title="Compare">
           <label><span>Left pane</span>
             <select value={reference} onChange={(event) => setReference(event.target.value as typeof reference)}>
               <option value="source">Source level (LOD0) of this revision</option>
@@ -275,10 +275,9 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
               <button key={lod.level} type="button" role="radio" aria-checked={view.forcedLod === lod.level} onClick={() => apply({ ...view, forcedLod: lod.level })}>LOD{lod.level}</button>
             ))}
           </div>
-        </fieldset>
+        </FieldPanel>
 
-        <fieldset>
-          <legend>Camera</legend>
+        <FieldPanel id="viewer.camera" title="Camera">
           <div className="segmented" role="radiogroup" aria-label="Camera mode">
             <button type="button" role="radio" aria-checked={view.camera.kind === "game"} disabled={!loaded.exported} onClick={() => setCamera({ kind: "game" })}>Game</button>
             <button type="button" role="radio" aria-checked={view.camera.kind === "orbit"} onClick={() => setCamera({ kind: "orbit" })}>Orbit</button>
@@ -302,10 +301,9 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
           {loaded.exported && view.camera.kind === "game" && (view.camera.distance < loaded.exported.camera.distanceRangeMetres[0] || view.camera.distance > loaded.exported.camera.distanceRangeMetres[1]) && (
             <p className="small">Beyond the player camera's {loaded.exported.camera.distanceRangeMetres.join("–")} m: the game rig seen from another player's distance.</p>
           )}
-        </fieldset>
+        </FieldPanel>
 
-        <fieldset>
-          <legend>Time</legend>
+        <FieldPanel id="viewer.time" title="Time">
           <label><span>Plays</span>
             <select aria-label="Timeline source" value={t.mode === "game" ? `state:${t.state}` : `clip:${t.clip ?? ""}`} onChange={(event) => {
               const [kind, name] = event.target.value.split(/:(.*)/s);
@@ -335,17 +333,15 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
             <input type="range" aria-label="Scrub" min={0} max={Math.max(t.duration, 0)} step={FRAME_SECONDS} value={t.time} disabled={t.duration <= 0} onChange={(event) => setTimeline(scrub({ ...t, playing: false }, Number(event.target.value)))} />
           </label>
           {sample && <p className="small">Game sample <code>{sample}</code></p>}
-        </fieldset>
+        </FieldPanel>
 
-        <fieldset>
-          <legend>Lighting</legend>
+        <FieldPanel id="viewer.lighting" title="Lighting" defaultOpen="wide" aside={`${light.azimuth}° · ${light.elevation}° · ×${light.intensity.toFixed(2)}`}>
           <label><span>Sun azimuth {light.azimuth}°</span><input type="range" aria-label="Sun azimuth" min={0} max={360} value={light.azimuth} onChange={(event) => setLight({ ...light, azimuth: Number(event.target.value) })} /></label>
           <label><span>Sun elevation {light.elevation}°</span><input type="range" aria-label="Sun elevation" min={5} max={90} value={light.elevation} onChange={(event) => setLight({ ...light, elevation: Number(event.target.value) })} /></label>
           <label><span>Intensity {light.intensity.toFixed(2)}</span><input type="range" aria-label="Light intensity" min={0.2} max={2} step={0.05} value={light.intensity} onChange={(event) => setLight({ ...light, intensity: Number(event.target.value) })} /></label>
-        </fieldset>
+        </FieldPanel>
 
-        <fieldset className="overlays">
-          <legend>Overlays</legend>
+        <FieldPanel id="viewer.overlays" title="Overlays" className="overlays" defaultOpen="wide" aside={`${LAYERS.filter((layer) => view.overlays[layer.id]).length} of ${LAYERS.length} on`}>
           {LAYERS.map((layer) => {
             const state = layers.find((each) => each.id === layer.id);
             const shown = !state || state.status === "shown";
@@ -361,7 +357,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
               </div>
             );
           })}
-        </fieldset>
+        </FieldPanel>
       </div>
 
       <Wardrobe token={token} project={project} asset={candidate.logicalAssetId} source={loaded.catalogue} review={ready} referenceLabel={panes[0]?.label ?? "the reference pane"} />
@@ -372,8 +368,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
       </p>
 
       <div className="readouts">
-        <section aria-labelledby="counts-heading">
-          <h4 id="counts-heading">Counts (measured from the loaded bytes)</h4>
+        <Panel level={4} id="viewer.counts" title="Counts" aside="(measured from the loaded bytes)" defaultOpen="wide">
           <table className="readout">
             <thead><tr><th scope="col">Level</th><th scope="col">Triangles</th><th scope="col">Vertices</th><th scope="col">Materials</th><th scope="col">Bones</th><th scope="col">Switch</th></tr></thead>
             <tbody>
@@ -388,10 +383,9 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
               })}
             </tbody>
           </table>
-        </section>
+        </Panel>
 
-        <section aria-labelledby="validation-heading">
-          <h4 id="validation-heading">Technical validation</h4>
+        <Panel level={4} id="viewer.validation" title="Technical validation" aside={validations.every((row) => row.ok) ? `all ${validations.length} pass` : `${validations.filter((row) => !row.ok).length} of ${validations.length} failing`}>
           <ul className="checks-list">
             {validations.map((row, i) => (
               <li key={`${row.what}-${i}`} className={row.ok ? "pass" : "fail"}>
@@ -399,10 +393,9 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
 
-        <section aria-labelledby="frame-heading">
-          <h4 id="frame-heading">Common frame</h4>
+        <Panel level={4} id="viewer.frame" title="Common frame" defaultOpen="wide">
           <ul className="frame-steps">
             {steps.map((s) => <li key={s.what} className={s.supported ? undefined : "problem"}><strong>{s.side}</strong>: {s.what}</li>)}
             {snapshot && loaded.subject?.kind === "humanoid" && <li><strong>presentation</strong>: figure scaled ×{snapshot.scale} to the collision height, as the clients draw it</li>}
@@ -415,10 +408,9 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
                   : `: no subject is drawn as ${loaded.candidate.logicalAssetId} (the export has ${loaded.exported.subjects.map((s) => s.id).join(", ")}) and review_config names none; game layers are not shown`}</li>
             )}
           </ul>
-        </section>
+        </Panel>
 
-        <section aria-labelledby="findings-heading">
-          <h4 id="findings-heading">Findings at sampled poses <span className="small">(review evidence; nothing is changed)</span></h4>
+        <Panel level={4} id="viewer.findings" title="Findings at sampled poses" aside={`(review evidence; nothing is changed) · ${findings.filter((f) => f.status === "mismatch").length} mismatch`} defaultOpen="wide">
           <p className="small">
             {(["mismatch", "match", "by-design", "unsupported", "info"] as const).map((status) => `${findings.filter((f) => f.status === status).length} ${STATUS_LABEL[status]}`).join(" · ")}
           </p>
@@ -433,7 +425,7 @@ export default function Viewer({ token, project, revision, previous, onAnchor, r
               ))}
             </tbody>
           </table>
-        </section>
+        </Panel>
       </div>
     </section>
   );
