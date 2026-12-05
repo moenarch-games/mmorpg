@@ -1,0 +1,60 @@
+# Tuning loop
+
+Greyhaven's tuning lives in readable files under `content/greyhaven/`, and the game compiles them in with
+`include_str!`, so WASM, network hosts and replays see the same content without file I/O. The tuning loop (#1591)
+lets a designer edit one of them and see the change in seconds, in local development only.
+
+## The files
+
+The tuning loaders read these files (`mmorpg_core::content_sources::files()`):
+
+| Files | Schema | Loader |
+| --- | --- | --- |
+| `creatures/<family>.json` | `creatures` | `greyhaven_vale/units.rs` |
+| `items/values.json` | `item-values` | `greyhaven_vale/economy.rs` |
+| `vendors/<vendor>.json` | `vendor` | `greyhaven_vale/economy.rs` |
+| `loot/<family>.json` | `loot` | `greyhaven_vale/economy.rs` |
+| `spawns/<area>.json` | `spawns` | `greyhaven_vale/spawns.rs` |
+| `practice-yard.json` | `practice-yard` | `greyhaven_vale/practice_yard.rs` |
+| `incidents/<incident>.json` | `incident-<incident>` | `content/incidents.rs` |
+| `waystones.json` | `waystones` | `greyhaven_vale/waystones.rs` |
+| `items/finds.json` | `item-finds` | `greyhaven_vale/finds.rs` |
+| `region.json` | `region` | `greyhaven_vale/region.rs` |
+| `quests.json` | `quests` | `greyhaven_vale/quests.rs` |
+
+Geometry, layout and art files (`design.json`, `terrain.json`, `areas.json`, `landscape.json`, `dressing/`,
+`paint/`, collision, …) are not part of the loop: they feed terrain, colliders and the scenery other modules derive,
+so a change to them needs a rebuild. So does a new or renamed file in a tuning directory: each loader lists its
+files in code.
+
+## Edit, check, see
+
+1. **Editor:** `.vscode/settings.json` maps every tuning file to its JSON Schema in `content/schemas/`, so VS Code
+   completes field names and marks unknown or missing fields and wrong types as you type. The schemas come from the
+   loaders' own source types (`schemars`); `cargo test -p mmorpg-core --lib content::sources` fails when a committed
+   one is stale, and `MMORPG_UPDATE_FIXTURES=1` regenerates them and the mapping.
+2. **Check without a client:** `cargo run -p mmorpg-core --example check-content` runs every tuning loader over
+   `content/` (or `-- --dir <dir>`) and prints every error: a missing or unlisted file, each file's shape with its
+   JSON path, line and column, then each loader's own validation and what spans files (names resolve, every creature
+   has loot, no vendor buys back above any sell price, …). It exits non-zero on any error.
+3. **See it in the browser:** run `bun run dev` in `web/`, open the local single-player world and edit a tuning file.
+   The dev server sends the files edited since it started; the page checks them with the same loaders inside its
+   WASM module and reloads, and the fresh module installs them before anything reads content, so the local zone
+   restarts on the edited content. An edit that does not load shows the loader's errors in an overlay and the page
+   keeps running on the last content that did. An edited geometry or art file is listed as needing a rebuild
+   (restart `bun run dev`).
+
+The content revision is a hash of the parsed content, so an edit changes it: a local save from another revision is
+refused or migrated as it always is.
+
+## What stays as it was
+
+- Release, hosted and Pages builds read only the compiled-in files. Installing edited files needs `mmorpg-core`'s
+  non-default `dev-content` feature, which only `mmorpg-wasm`'s `dev-content` feature turns on, and only
+  `bun run dev` builds the module with it (`scripts/build-wasm.ts --dev-content`). The dev server's watcher and the
+  page's `src/dev-content.ts` exist only under `vite` serve and `import.meta.env.DEV`.
+- The simulation never reads files: the browser hands the text to the module, which installs it once, before any
+  loader runs, and the loaders parse and validate it exactly as they parse the compiled-in text. Determinism and
+  authority are unchanged.
+- The native client keeps compiled-in content: rebuild it after an edit (`cargo run -p mmorpg-client`), and use
+  `check-content` first for a fast check. Network hosts never take edited content.
