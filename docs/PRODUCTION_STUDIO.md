@@ -189,6 +189,13 @@ credential.
   what was decided. The refusal takes focus.
 - **Deep links**: `#/<project>/tasks/<task>/r/<revision>` and `…/c/<comment>`, copied from the
   task header and each comment.
+- **Collapsible sections** (#1592): the task's sections and the 3D review's control groups and
+  readouts open and close from their heading, and the browser remembers each choice. On a
+  phone (800 px wide or less) the page scrolls as one under a slim bar whose reviewer label opens
+  the full ID and account link; the queue folds away while a task is open, its filters sit behind
+  a toggle and each row takes two lines; lighting, overlays, try-on, the baseline table, counts, common frame,
+  findings and history start closed; and approve, request changes, reject and jumps to the
+  decision note and the comment box stay in a bar at the bottom of the screen.
 
 `scripts/smoke-production-studio.py` drives all of this in Chromium against a real
 `serve --dev`, in two projects and across a restart; `--candidates` submits real candidate
