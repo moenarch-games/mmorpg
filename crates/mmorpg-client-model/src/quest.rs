@@ -509,7 +509,7 @@ pub fn defence_status(
     Some(format!(
         "{} under attack: wave {phase} of {}, {standing} of {} of its people standing ({} must stand)",
         site.name,
-        mmorpg_core::raid::RAID_PHASES,
+        mmorpg_core::incidents::raid().phases,
         site.civilians.len(),
         site.hold()
     ))

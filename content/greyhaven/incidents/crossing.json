@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "note": [
+    "A cart over the ford under attack (#1019, A Crossing Under Fire, The Ford Watch): a carter drives his cart across a ford while reserved raiders go for it, and the players near it see it over only if it reaches the far bank alive. Routes, raiders and their timings are authored in greyhaven_vale/crossings.rs; this file is the cart's pace and how long a crossing may take.",
+    "Units: speeds in metres per second (a whole number of centimetres per tick at 60 Hz), distances in metres, seconds and minutes are real time. Code keeps MAX_CROSSINGS, MAX_CROSSING_RAIDERS and MAX_CROSSING_ROUTE_POINTS. Changing any value here changes the content revision (ADR 0006)."
+  ],
+  "cart": {
+    "note": "The cart rolls along its route at speed_m_per_s, slower than a walking player, and halts while a living raider stands within strike_reach_m of it; a raider there strikes it on its swing timer. Raiders running for the cart stop 1.4 m from it, so the reach must be longer.",
+    "speed_m_per_s": 1.2,
+    "strike_reach_m": 2
+  },
+  "timing": {
+    "note": "A crossing still under way after lost_after_minutes has failed: the cart is lost. Either way the cart then stands where it ended for rest_seconds, longer than a body lies, before the carter is back at his post with a whole cart.",
+    "lost_after_minutes": 4,
+    "rest_seconds": 45
+  }
+}

@@ -1,26 +1,29 @@
 //! A merchant's cart journey (#992, Atlas 5.1.49, 5.1.54, 5.4.15): a public incident that runs
 //! on the zone's clock whether or not anyone watches.
 //!
+//! Tuning, the `snake_case` values below: `content/greyhaven/incidents/cart.json`
+//! ([`crate::incidents::CartTuning`], #1570).
+//!
 //! - **Journey**: every day at its authored hour the merchant leaves its post with its handcart
 //!   ([`crate::PostureView::Hauling`]), walks its road to the destination, trades there a while
 //!   and walks home. Its placement is a pure function of the tick and the outcome below, like a
 //!   routine's (#158, #819) or a hunter's outing (#991), so recovery and replay place it exactly.
 //!   A player's arrival starts nothing.
 //! - **Day roll**: whether bandits wait on the road that day is a hash of the content seed and
-//!   the day's number, on [`AMBUSH_DAYS`] of days, fixed before the day begins.
+//!   the day's number, on `ambush_days` of days, fixed before the day begins.
 //! - **Ambush**: on such a day the zone stands the journey's reserved bandits, ordinary
 //!   creatures with their ordinary combat, threat and leash, round the robbery site as the cart
-//!   reaches it. The merchant halts there under threat for [`HOLD_TICKS`] (projected at
-//!   [`THREATENED_HEALTH_PERCENT`]).
+//!   reaches it. The merchant halts there under threat for `hold_ticks` (projected at
+//!   `threatened_health_percent`).
 //! - **Outcome**: if every bandit dies during the hold, the cart is **saved**: the merchant
 //!   travels on from the moment the last one fell, its whole day shifted by the delay. Otherwise
 //!   it is **robbed**: the merchant abandons the cart and limps home at half pace
-//!   ([`crate::PostureView::Hurt`], at [`ROBBED_HEALTH_PERCENT`]) to rest until dusk, while the
-//!   bandits stay at the site over the spoils for [`LINGER_TICKS`] and then leave once out of
+//!   ([`crate::PostureView::Hurt`], at `robbed_health_percent`) to rest until dusk, while the
+//!   bandits stay at the site over the spoils for `linger_ticks` and then leave once out of
 //!   combat. A quiet day is a **safe arrival**. The outcome follows from the tick and the
 //!   bandits' canonical lives alone.
 //! - **Rewards**: a character who fights the bandits during the hold (it has threat on one of
-//!   them: damage, or healing a defender) earns [`REWARD_EXPERIENCE`] and [`REWARD_COPPER`] once
+//!   them: damage, or healing a defender) earns `reward_experience` and `reward_copper` once
 //!   per incident, whatever the outcome. Standing nearby earns nothing. The once-only grant is
 //!   the raid state's canonical `cart_rewarded` list (the zone's shared incident state, #530)
 //!   plus the durable [`crate::RewardKey::CartDefence`] receipt, so recovery and reconnects never
@@ -31,22 +34,10 @@
 use std::sync::Arc;
 
 use crate::creature::Life;
+use crate::incidents::cart as tuning;
 use crate::routine::{DUSK, NpcPlacement, along, legs, time_of_day, walk_ticks};
 use crate::{CreatureId, EntityRef, NpcId, PlayerId, PostureView, ZoneError, ZoneSimulation};
 
-/// One of two days the bandits wait on the road.
-pub const AMBUSH_DAYS: [u64; 2] = [1, 2];
-/// The merchant holds at the robbery site for 2 min before it gives the cart up.
-pub const HOLD_TICKS: u32 = crate::long_ticks_from_ms(2 * 60 * 1_000);
-/// Robbers stay over the spoils for 1 min after the merchant flees.
-pub const LINGER_TICKS: u32 = crate::long_ticks_from_ms(60 * 1_000);
-/// A merchant under threat's projected health.
-pub const THREATENED_HEALTH_PERCENT: u8 = 60;
-/// A robbed merchant's projected health.
-pub const ROBBED_HEALTH_PERCENT: u8 = 35;
-/// What a defender earns once per incident: the night raid's participation reward (#531).
-pub const REWARD_EXPERIENCE: u32 = crate::raid::REWARD_EXPERIENCE;
-pub const REWARD_COPPER: u32 = crate::raid::REWARD_COPPER;
 /// Keeps the cart's roll independent of the raid's and the hunt's.
 const AMBUSH_SALT: u64 = 0x2c41_b8e7_06d9_5f13;
 
@@ -79,8 +70,8 @@ pub enum CartOutcome {
 
 /// Whether the day containing `tick` is an ambush day.
 #[must_use]
-pub const fn ambush_day(seed: u64, tick: u64) -> bool {
-    crate::routine::day_roll(seed, tick, AMBUSH_SALT, AMBUSH_DAYS)
+pub fn ambush_day(seed: u64, tick: u64) -> bool {
+    crate::routine::day_roll(seed, tick, AMBUSH_SALT, tuning().ambush_days)
 }
 
 /// The incident a day's ambush is, for its receipts: the day's number, from 1.
@@ -160,22 +151,26 @@ impl CartRun {
                 let site: i64 = legs.iter().take(self.ambush + 1).map(|leg| leg.2).sum();
                 let mut halt = along(&legs, site, true);
                 halt.velocity = [0, 0];
-                Some((halt, PostureView::Hauling, THREATENED_HEALTH_PERCENT))
+                Some((
+                    halt,
+                    PostureView::Hauling,
+                    tuning().threatened_health_percent,
+                ))
             }
             CartOutcome::Robbed => {
-                let back = held - i64::from(HOLD_TICKS);
+                let back = held - i64::from(tuning().hold_ticks);
                 let out = &legs[..=self.ambush.min(legs.len().saturating_sub(1))];
                 // Limping, it covers half the ground a tick.
                 if back < 2 * to_ambush {
                     let limp = crate::routine::limp_along(out, back);
-                    return Some((limp, PostureView::Hurt, ROBBED_HEALTH_PERCENT));
+                    return Some((limp, PostureView::Hurt, tuning().robbed_health_percent));
                 }
                 let home = NpcPlacement {
                     position: work,
                     facing: work_facing,
                     velocity: [0, 0],
                 };
-                (time < DUSK).then_some((home, PostureView::Hurt, ROBBED_HEALTH_PERCENT))
+                (time < DUSK).then_some((home, PostureView::Hurt, tuning().robbed_health_percent))
             }
         }
     }
@@ -195,7 +190,7 @@ impl CartRun {
         bandits.dedup();
         if self.path.is_empty()
             || self.ambush + 1 >= self.path.len()
-            || self.end(work).saturating_add(HOLD_TICKS) >= DUSK
+            || self.end(work).saturating_add(tuning().hold_ticks) >= DUSK
             || self.bandits.is_empty()
             || bandits.len() != self.bandits.len()
             || self.bandits.iter().any(|&bandit| {
@@ -219,7 +214,10 @@ pub(crate) fn cart_floor(content: &crate::ZoneContent, seed: u64, tick: u64) -> 
     let holding = ambush_day(seed, next)
         && content.cart().is_some_and(|run| {
             content.npc(run.merchant).is_some_and(|merchant| {
-                time_of_day(next) < run.arrival(merchant.position).saturating_add(HOLD_TICKS)
+                time_of_day(next)
+                    < run
+                        .arrival(merchant.position)
+                        .saturating_add(tuning().hold_ticks)
             })
         });
     if holding { day } else { day.saturating_add(1) }
@@ -242,7 +240,7 @@ impl ZoneSimulation {
         let Some(start) = crate::routine::incident_start(now, run.arrival(work)) else {
             return CartOutcome::Held;
         };
-        let hold = start..start + u64::from(HOLD_TICKS);
+        let hold = start..start + u64::from(tuning().hold_ticks);
         let fell = run.bandits.iter().map(|bandit| {
             self.creatures
                 .get(bandit)
@@ -284,9 +282,11 @@ impl ZoneSimulation {
         let time = time_of_day(now);
         let arrival = run.arrival(merchant.position);
         let ambush = ambush_day(self.rng_seed(), now);
-        let holding = ambush && (arrival..arrival.saturating_add(HOLD_TICKS)).contains(&time);
-        let standing =
-            ambush && (arrival..arrival.saturating_add(HOLD_TICKS + LINGER_TICKS)).contains(&time);
+        let holding =
+            ambush && (arrival..arrival.saturating_add(tuning().hold_ticks)).contains(&time);
+        let standing = ambush
+            && (arrival..arrival.saturating_add(tuning().hold_ticks + tuning().linger_ticks))
+                .contains(&time);
         if ambush && time == arrival {
             self.raid.cart_rewarded.clear();
             for &bandit in &run.bandits {
@@ -339,8 +339,8 @@ impl ZoneSimulation {
         incident: u32,
     ) -> Result<(), ZoneError> {
         let payout = crate::rewards::RewardPayout {
-            experience: REWARD_EXPERIENCE,
-            copper: REWARD_COPPER,
+            experience: tuning().reward_experience,
+            copper: tuning().reward_copper,
         };
         self.pay_incident_once(
             |zone| &mut zone.raid.cart_rewarded,
@@ -353,7 +353,7 @@ impl ZoneSimulation {
 
 #[cfg(test)]
 mod tests {
-    use super::{CartOutcome, CartRun, HOLD_TICKS, ROBBED_HEALTH_PERCENT};
+    use super::{CartOutcome, CartRun, tuning};
     use crate::routine::{DUSK, HOUR_TICKS, walk_ticks};
     use crate::{CreatureId, NpcId, PostureView};
 
@@ -381,15 +381,18 @@ mod tests {
         // Held under threat at the site.
         let held = at(arrival + 5, CartOutcome::Held).unwrap();
         assert_eq!((held.0.position, held.0.velocity), ([1_200, 0], [0, 0]));
-        assert_eq!(held.2, super::THREATENED_HEALTH_PERCENT);
+        assert_eq!(held.2, tuning().threatened_health_percent);
         // Saved after 10 ticks: it travels on 10 ticks behind a safe day.
         assert_eq!(
             at(arrival + 30, CartOutcome::Saved(10)),
             at(arrival + 20, CartOutcome::Safe)
         );
         // Robbed: it limps back without the cart and rests until dusk.
-        let limp = at(arrival + HOLD_TICKS + 4, CartOutcome::Robbed).unwrap();
-        assert_eq!((limp.1, limp.2), (PostureView::Hurt, ROBBED_HEALTH_PERCENT));
+        let limp = at(arrival + tuning().hold_ticks + 4, CartOutcome::Robbed).unwrap();
+        assert_eq!(
+            (limp.1, limp.2),
+            (PostureView::Hurt, tuning().robbed_health_percent)
+        );
         assert!(limp.0.position[0] < 1_200 && limp.0.velocity[0] < 0);
         let home = at(DUSK - 1, CartOutcome::Robbed).unwrap();
         assert_eq!((home.0.position, home.1), ([0, 0], PostureView::Hurt));

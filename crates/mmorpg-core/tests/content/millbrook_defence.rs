@@ -7,9 +7,7 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::greyhaven_vale::{self, millbrook_defence as farm, quests};
-use mmorpg_core::raid::{
-    CIVILIAN_RECOVERY_TICKS, INJURED_HEALTH_PERCENT, PHASE_TICKS, RAID_PHASES,
-};
+use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     CONSTRUCTION_STAND_TICKS, CharacterId, CharacterLocation, EntityKind, ErrorCode, NpcId,
     PieceId, QuestId, QuestLog, RaidNotice, RaidOutcome, RaidResolution, ZoneCommand, ZoneEvent,
@@ -308,9 +306,9 @@ fn end_defence(player: &mut Player, health: [u32; 3]) -> Vec<ZoneEvent> {
     let tick = player.zone.current_tick();
     player.restore(|state| {
         let incident = state.raid.active.as_mut().unwrap();
-        incident.phase = RAID_PHASES;
-        incident.scaled_for = vec![1; usize::from(RAID_PHASES)];
-        incident.phase_started = tick + 1 - u64::from(PHASE_TICKS);
+        incident.phase = tuning().phases;
+        incident.scaled_for = vec![1; usize::from(tuning().phases)];
+        incident.phase_started = tick + 1 - u64::from(tuning().phase_ticks);
         incident.participants = vec![1];
         incident.civilians = health.to_vec();
     });
@@ -346,7 +344,7 @@ fn hold_until_dawn_holds_when_the_farmfolk_stand() {
         player.zone.raid().aftermath,
         [tasks, tasks + 1].into_iter().collect()
     );
-    assert_eq!(marta(&player), Some(INJURED_HEALTH_PERCENT));
+    assert_eq!(marta(&player), Some(tuning().injured_health_percent));
     let events = player.quest(quests::HOLD_UNTIL_DAWN, false);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(player.log().is_completed(quests::HOLD_UNTIL_DAWN));
@@ -369,7 +367,7 @@ fn an_overrun_defence_completes_nothing_and_is_tried_again_once_the_farm_recover
     let tick = player.zone.current_tick();
     player.restore(|state| {
         state.raid.last = Some(RaidResolution {
-            at: tick - u64::from(CIVILIAN_RECOVERY_TICKS),
+            at: tick - u64::from(tuning().civilian_recovery_ticks),
             ..state.raid.last.unwrap()
         });
     });

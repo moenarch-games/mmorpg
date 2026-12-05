@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use mmorpg_core::greyhaven_vale::vale;
-use mmorpg_core::raid::{DEFENCE_EXPERIENCE, PHASE_TICKS, RAID_PHASES, REWARD_EXPERIENCE};
+use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     CharacterId, ClassChoice, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, RaidOutcome, RewardKey, Sex,
     ZoneId, ZoneSimulation, discovery_experience, greyhaven_vale,
@@ -131,18 +131,18 @@ fn a_defended_raid_pays_its_rewarded_participants_one_bounded_bonus() {
         state.raid.rewarded = vec![1];
         let incident = state.raid.active.as_mut().unwrap();
         incident.participants = vec![1];
-        incident.phase = RAID_PHASES;
-        incident.scaled_for = vec![0; usize::from(RAID_PHASES)];
-        incident.phase_started = state.tick + 1 - u64::from(PHASE_TICKS);
+        incident.phase = tuning().phases;
+        incident.scaled_for = vec![0; usize::from(tuning().phases)];
+        incident.phase_started = state.tick + 1 - u64::from(tuning().phase_ticks);
         if outcome == RaidOutcome::Lost {
-            state.raid.damage = mmorpg_core::raid::OBJECTIVE_INTEGRITY;
+            state.raid.damage = tuning().objective_integrity;
         }
         let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
         ticks(&mut zone, 1);
         let last = zone.raid().last.unwrap();
         assert_eq!(last.outcome, outcome);
         let bonus = if outcome == RaidOutcome::Defended {
-            DEFENCE_EXPERIENCE
+            tuning().defence_experience
         } else {
             0
         };
@@ -162,7 +162,7 @@ fn a_defended_raid_pays_its_rewarded_participants_one_bounded_bonus() {
         ticks(&mut recovered, 60);
         assert_eq!(total(&recovered), before + bonus);
         assert!(
-            bonus + REWARD_EXPERIENCE < 1_000,
+            bonus + tuning().reward_experience < 1_000,
             "less than the level-4 threshold"
         );
     }

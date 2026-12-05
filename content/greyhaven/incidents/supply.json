@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "note": [
+    "Supply patrols on the road (#1019): a column of creatures walks an authored route to its camp when a lookout calls it out, to be watched from the lookout and stopped on the way. Members, routes, sight and post radii are authored per patrol in greyhaven_vale; this file is how long a run may take and who shares its interception.",
+    "Units: distances in metres, seconds and minutes are real time. Code keeps MAX_SUPPLY_PATROLS, MAX_SUPPLY_MEMBERS and MAX_SUPPLY_ROUTE_POINTS. Changing any value here changes the content revision (ADR 0006)."
+  ],
+  "interception": {
+    "note": "The carrier falling before it reaches the camp ends the run: every player within radius_m of its body with an ambush objective of the patrol ready completes it.",
+    "radius_m": 40
+  },
+  "timing": {
+    "note": "A march still under way after march_minutes has slipped through and ends as arrived. After a run the patrol rests rest_seconds before it may be called again: longer than a body lies, so every member of the last run is gone by then.",
+    "march_minutes": 5,
+    "rest_seconds": 45
+  }
+}

@@ -1,29 +1,32 @@
 //! Server-simulated livestock (#1019): a stray to drive home and a flock to keep through a night
 //! watch. Both are NPCs the zone moves and wounds; clients draw them as farm animals.
 //!
+//! Tuning, the `snake_case` values below: `content/greyhaven/incidents/flock.json`
+//! ([`crate::incidents::FlockTuning`], #1570).
+//!
 //! - **Stray** ([`Stray`]): an NPC standing at its scatter point (its authored post) that shies
-//!   from players. A living player within [`SHY_RADIUS_UNITS`] drives it: it trots straight away
-//!   from the nearest one at [`STRAY_UNITS_PER_TICK`], and when that way is blocked (a fence, a
+//!   from players. A living player within `shy_radius_units` drives it: it trots straight away
+//!   from the nearest one at `stray_units_per_tick`, and when that way is blocked (a fence, a
 //!   wall, a hurdle) it tries 45° and then 90° to either side, so a player herds it along a wall.
 //!   Physics owns the geometric test (the creatures' straight-way shape cast). Once it stands in
 //!   its authored pen it is home: every [`crate::QuestObjective::Herd`] of it is done for the
 //!   player who drove it in and each party mate within quest reach, once per character and only
 //!   once the quest's earlier objectives (its tracks) are done, and it
-//!   grazes in the pen for [`PEN_REST_TICKS`] before it slips out to its scatter point again. A
-//!   stray left alone or stuck away from its scatter point for [`STRAY_TIMEOUT_TICKS`] bolts back
+//!   grazes in the pen for `pen_rest_ticks` before it slips out to its scatter point again. A
+//!   stray left alone or stuck away from its scatter point for `stray_timeout_ticks` bolts back
 //!   there ([`crate::ErrorCode::StrayBolted`] to its driver).
 //! - **Watch** ([`HedgeWatch`]): a [`crate::QuestObjective::Watch`]'s
 //!   [`crate::ZoneCommand::QuestAction`] at the shepherd starts one when the flock stands and no
 //!   watch runs; otherwise [`crate::ErrorCode::FlockUnsettled`]. Its prowlers, reserved wolf spawns,
 //!   stand on their authored ticks and go for the flock: each first to its gap in the hedge, where
-//!   the bait or snare laid there holds it [`GAP_HOLD_TICKS`], then for the nearest standing sheep,
+//!   the bait or snare laid there holds it `gap_hold_ticks`, then for the nearest standing sheep,
 //!   which it bites on its swing timer for its damage range's midpoint. A prowler picks no fight
 //!   with a player but answers one that strikes it. The watch ends when every prowler has stood
 //!   and none still stands, when fewer than [`HedgeWatch::hold`] sheep stand, or after
-//!   [`WATCH_TICKS`]; the sheep standing decide it, not the kills. Held, every player within its
+//!   `watch_ticks`; the sheep standing decide it, not the kills. Held, every player within its
 //!   radius with the watch objective ready (the bait and snare laid) completes it; lost, each hears
 //!   [`crate::ErrorCode::FlockFell`]. Prowlers still standing slink off, and after
-//!   [`RECOVER_TICKS`] the flock stands whole again and the watch may be tried again.
+//!   `recover_ticks` the flock stands whole again and the watch may be tried again.
 //!
 //! Driven strays and the watch are canonical zone state, so snapshots, replay and recovery
 //! continue them; a stray at its scatter point and a flock without a watch store nothing.
@@ -32,6 +35,7 @@ use std::sync::Arc;
 
 use crate::creature::Life;
 use crate::events::push_event;
+use crate::incidents::flock as tuning;
 use crate::physics::Vec3i;
 use crate::reach::xz_distance;
 use crate::snapshot::CreatureAi;
@@ -40,31 +44,16 @@ use crate::{
     ZoneSimulation,
 };
 
-/// A stray shies from a living player this close (5 m).
-pub const SHY_RADIUS_UNITS: i32 = 500;
-/// A driven stray trots this many units per tick (2.4 m/s), slower than a walking player.
-pub const STRAY_UNITS_PER_TICK: i32 = crate::units_per_tick(240);
 /// A stray looks this far ahead for a blocker before each step (0.6 m).
 pub const STRAY_LOOKAHEAD_UNITS: i32 = 60;
-/// A stray alone or stuck away from its scatter point this long (30 s) bolts back there.
-pub const STRAY_TIMEOUT_TICKS: u16 = crate::ticks_from_ms(30_000);
-/// A stray driven home grazes in its pen this long (1 min) before it slips out again.
-pub const PEN_REST_TICKS: u32 = crate::long_ticks_from_ms(60_000);
 /// A stray's body for the way test: a sheep, 0.8 m across and 0.9 m tall.
 const STRAY_HALF_EXTENTS: [i32; 3] = [40, 45, 40];
-/// A prowler at its gap is held there this long (6 s) by the bait or snare laid there.
-pub const GAP_HOLD_TICKS: u16 = crate::ticks_from_ms(6_000);
 /// A prowler this close to its gap is at it.
 pub const GAP_REACH_UNITS: i32 = 150;
 /// A prowler bites a standing sheep this close (1.4 m) ...
 pub const BITE_REACH_UNITS: i32 = 140;
 /// ... and closes in to stop this close.
 const BITE_STOP_UNITS: i32 = 100;
-/// A watch lasts at most this long (3 min); prowlers still standing then slink off.
-pub const WATCH_TICKS: u32 = crate::long_ticks_from_ms(180_000);
-/// After a watch the flock stands whole again this long after (45 s): longer than a corpse
-/// lies, so every prowler is gone before the next watch.
-pub const RECOVER_TICKS: u32 = crate::long_ticks_from_ms(45_000);
 /// Most sheep a watch's flock and most prowlers it may hold.
 pub const MAX_FLOCK: usize = 8;
 pub const MAX_PROWLERS: usize = 8;
@@ -264,7 +253,7 @@ impl ZoneSimulation {
         };
         #[allow(clippy::cast_possible_truncation)]
         let here = [centre[0].round() as i32, centre[2].round() as i32];
-        let (goal, stop, speed) = if state.held[index] < GAP_HOLD_TICKS {
+        let (goal, stop, speed) = if state.held[index] < tuning().gap_hold_ticks {
             (
                 watch.prowlers[index].gap,
                 crate::ARRIVAL_RADIUS_UNITS,
@@ -370,7 +359,7 @@ impl ZoneSimulation {
                 if !self.stray_way_clear(here, heading) {
                     continue;
                 }
-                let step = crate::trig::point_along([0, 0], heading, STRAY_UNITS_PER_TICK);
+                let step = crate::trig::point_along([0, 0], heading, tuning().stray_units_per_tick);
                 state.position = [here[0] + step[0], here[1] + step[1]];
                 state.velocity =
                     step.map(|axis| i8::try_from(axis.clamp(-127, 127)).unwrap_or_default());
@@ -392,7 +381,7 @@ impl ZoneSimulation {
         }
         if stray.penned(state.position) {
             state.velocity = [0, 0];
-            state.rests_until = now.saturating_add(u64::from(PEN_REST_TICKS));
+            state.rests_until = now.saturating_add(u64::from(tuning().pen_rest_ticks));
             let driver = state.driver;
             self.strays.insert(npc, state);
             if let Some(driver) = driver {
@@ -400,7 +389,7 @@ impl ZoneSimulation {
             }
             return Ok(());
         }
-        if state.still > STRAY_TIMEOUT_TICKS {
+        if state.still > tuning().stray_timeout_ticks {
             self.strays.remove(&npc);
             if let Some(driver) = state.driver
                 && let Some(player) = self.players.get_mut(&driver)
@@ -419,11 +408,14 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// The nearest living player within [`SHY_RADIUS_UNITS`] of `here`, the lowest ID on a tie,
+    /// The nearest living player within `shy_radius_units` of `here`, the lowest ID on a tie,
     /// with its feet.
     fn nearest_driver(&self, here: [i32; 2]) -> Result<Option<(PlayerId, [i32; 2])>, ZoneError> {
         let mut nearest: Option<(i64, PlayerId, [i32; 2])> = None;
-        for entity in self.interest.near(here[0], here[1], SHY_RADIUS_UNITS) {
+        for entity in self
+            .interest
+            .near(here[0], here[1], tuning().shy_radius_units)
+        {
             let EntityRef::Player(player) = entity else {
                 continue;
             };
@@ -437,7 +429,9 @@ impl ZoneSimulation {
             let at = self.player_position(player)?;
             let at = [at.x, at.z];
             let far = xz_distance(here, at);
-            if far <= i64::from(SHY_RADIUS_UNITS) && nearest.is_none_or(|(best, ..)| far < best) {
+            if far <= i64::from(tuning().shy_radius_units)
+                && nearest.is_none_or(|(best, ..)| far < best)
+            {
                 nearest = Some((far, player, at));
             }
         }
@@ -510,7 +504,7 @@ impl ZoneSimulation {
             let ready = self.objective_swing_ready(prowler.creature);
             let at = self.unit_position(EntityRef::Creature(prowler.creature))?;
             let here = [at[0], at[2]];
-            if state.held[index] < GAP_HOLD_TICKS {
+            if state.held[index] < tuning().gap_hold_ticks {
                 if xz_distance(here, prowler.gap) <= i64::from(GAP_REACH_UNITS) {
                     state.held[index] += 1;
                 }
@@ -539,9 +533,9 @@ impl ZoneSimulation {
                 .is_none_or(|creature| !creature.is_alive())
         });
         let lost = state.standing() < watch.hold;
-        let over = elapsed >= u64::from(WATCH_TICKS);
+        let over = elapsed >= u64::from(tuning().watch_ticks);
         if lost || (all_stood && none_left) || over {
-            state.recovers_at = now.saturating_add(u64::from(RECOVER_TICKS));
+            state.recovers_at = now.saturating_add(u64::from(tuning().recover_ticks));
             self.watch = Some(state);
             self.end_watch(watch, !lost, now)?;
         } else {
@@ -658,8 +652,8 @@ impl ZoneSimulation {
         if strays.windows(2).any(|pair| pair[0].npc >= pair[1].npc)
             || strays.iter().any(|stray| {
                 content.stray(stray.npc).is_none()
-                    || stray.still > STRAY_TIMEOUT_TICKS
-                    || stray.rests_until > tick.saturating_add(u64::from(PEN_REST_TICKS))
+                    || stray.still > tuning().stray_timeout_ticks
+                    || stray.rests_until > tick.saturating_add(u64::from(tuning().pen_rest_ticks))
                     || stray
                         .position
                         .iter()
@@ -673,10 +667,13 @@ impl ZoneSimulation {
                 state.flock.len() == watch.flock.len()
                     && state.flock.iter().all(|&health| health <= watch.health)
                     && state.held.len() == watch.prowlers.len()
-                    && state.held.iter().all(|&held| held <= GAP_HOLD_TICKS)
+                    && state
+                        .held
+                        .iter()
+                        .all(|&held| held <= tuning().gap_hold_ticks)
                     && u32::from(state.stood) < (1_u32 << watch.prowlers.len())
                     && state.started <= tick
-                    && state.recovers_at <= tick.saturating_add(u64::from(RECOVER_TICKS))
+                    && state.recovers_at <= tick.saturating_add(u64::from(tuning().recover_ticks))
             });
             if !valid {
                 return Err(ZoneError::new("snapshot watch is invalid"));

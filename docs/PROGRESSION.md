@@ -99,7 +99,8 @@ rules are unchanged; there is no multiplier and no anti-grind penalty.
   once per incident and character (`RaidDefence` receipt). A lost raid pays no
   bonus. With the 120 XP that is about 100 XP a minute over the raid's three
   75 s phases, kills aside, and raids come at most once a night after a
-  one-hour cooldown.
+  one-hour cooldown. These numbers are tuned in
+  `content/greyhaven/incidents/raid.json` (#1570).
 
 The first crafting loop (#917) pays no XP yet: a once-per-character crafting grant needs a durable crafted fact in the character record (Atlas 5.3.16.i917).
 

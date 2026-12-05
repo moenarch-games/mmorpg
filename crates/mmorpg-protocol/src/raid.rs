@@ -82,7 +82,7 @@ pub(crate) fn encode_state(payload: &mut Vec<u8>, state: &RaidState) -> Result<(
         payload.extend_from_slice(&incident.phase_started.to_be_bytes());
         payload.push(encode_u8_count(
             incident.scaled_for.len(),
-            usize::from(mmorpg_core::raid::RAID_PHASES),
+            usize::from(mmorpg_core::raid::MAX_RAID_PHASES),
             "raid phases exceed their count",
         )?);
         payload.extend_from_slice(&incident.scaled_for);
@@ -154,7 +154,7 @@ pub(crate) fn decode_state(payload: &[u8], offset: &mut usize) -> Result<RaidSta
         let phases = decode_u8_count(
             payload,
             offset,
-            usize::from(mmorpg_core::raid::RAID_PHASES),
+            usize::from(mmorpg_core::raid::MAX_RAID_PHASES),
             "raid phases exceed their count",
         )?;
         let scaled_for = (0..phases)
@@ -314,7 +314,7 @@ const fn flag(set: bool, bit: u8) -> u8 {
 }
 
 fn view_valid(view: &RaidView) -> bool {
-    view.phase <= mmorpg_core::raid::RAID_PHASES
+    view.phase <= mmorpg_core::raid::MAX_RAID_PHASES
         && view.integrity <= 100
         && (!view.signs || (view.phase == 0 && view.aid.is_empty() && view.integrity == 100))
         && (!view.scouted || view.signs)

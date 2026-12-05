@@ -6,10 +6,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use mmorpg_core::raid::{
-    FOREWARNING_TIME, OBJECTIVE_INTEGRITY, PHASE_TICKS, RAID_PHASES, TRIGGER_TIME, raid_night,
-    signs_night,
-};
+use mmorpg_core::incidents::raid as tuning;
+use mmorpg_core::raid::{raid_night, signs_night};
 use mmorpg_core::{
     DAY_TICKS, ErrorCode, PlayerId, RaidNotice, RaidOutcome, RaidPrep, RaidState, ZONE_START_TIME,
     ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
@@ -156,7 +154,7 @@ fn signs_come_before_every_raid_and_some_false_alarms_and_never_change_the_trigg
     assert_eq!(signs, raids + false_alarms);
 
     for raid in [true, false] {
-        let dusk = evening(0, FOREWARNING_TIME, true, raid);
+        let dusk = evening(0, tuning().forewarning_time, true, raid);
         // Not yet before 19:00; then the tracks show near the farm, with no timer or phase.
         let mut zone = zone_at(dusk - 2, &[BY_LOOKOUT]);
         zone.advance_tick().unwrap();
@@ -170,7 +168,7 @@ fn signs_come_before_every_raid_and_some_false_alarms_and_never_change_the_trigg
         );
         // Fully prepared or not, the nightly check decides exactly as its roll says.
         for prepared in [unprepared(), full()] {
-            let check = dusk + u64::from(TRIGGER_TIME - FOREWARNING_TIME);
+            let check = dusk + u64::from(tuning().trigger_time - tuning().forewarning_time);
             let mut zone = restored(&zone_at(check - 1, &[BY_LOOKOUT]), |state| {
                 prepare_raid(&mut state.raid, prepared.clone());
                 state.raid.scouted = vec![1];
@@ -189,7 +187,7 @@ fn signs_come_before_every_raid_and_some_false_alarms_and_never_change_the_trigg
         }
     }
     // An evening without signs shows nothing.
-    let quiet = evening(0, FOREWARNING_TIME + 10, false, false);
+    let quiet = evening(0, tuning().forewarning_time + 10, false, false);
     let zone = zone_at(quiet, &[BY_LOOKOUT]);
     assert_eq!(zone.snapshot_for_player(1).unwrap().raid, None);
 }
@@ -197,7 +195,7 @@ fn signs_come_before_every_raid_and_some_false_alarms_and_never_change_the_trigg
 #[test]
 fn players_read_the_tracks_warn_the_lookout_and_brace_the_barn_once_each() {
     let site = site();
-    let dusk = evening(0, FOREWARNING_TIME, true, true) + 600;
+    let dusk = evening(0, tuning().forewarning_time, true, true) + 600;
     let near_tracks = [site.tracks[0], site.tracks[1] - 100];
     let near_brace = |index: usize| [site.braces[index][0], site.braces[index][1] + 100];
     let mut zone = zone_at(dusk, &[BY_LOOKOUT, BY_LOOKOUT]);
@@ -289,7 +287,7 @@ fn players_read_the_tracks_warn_the_lookout_and_brace_the_barn_once_each() {
 
     // Once the raid is on, the evening is over: no more preparing.
     let mut zone = restored(&zone, |state| {
-        state.tick = dusk - 600 + u64::from(TRIGGER_TIME - FOREWARNING_TIME) - 1;
+        state.tick = dusk - 600 + u64::from(tuning().trigger_time - tuning().forewarning_time) - 1;
     });
     zone.advance_tick().unwrap();
     assert!(zone.raid().active.is_some());
@@ -301,7 +299,7 @@ fn players_read_the_tracks_warn_the_lookout_and_brace_the_barn_once_each() {
 
 /// Runs an unwatched raid from `zone` to its resolution; the ticks it took.
 fn run_raid(zone: &mut ZoneSimulation) -> u64 {
-    let bound = u64::from(PHASE_TICKS) * u64::from(RAID_PHASES) + 10;
+    let bound = u64::from(tuning().phase_ticks) * u64::from(tuning().phases) + 10;
     for step in 0..bound {
         zone.advance_tick().unwrap();
         if zone.raid().active.is_none() {
@@ -322,7 +320,7 @@ fn readiness_slows_an_unopposed_raid_without_saving_the_barn_and_retires_with_it
     let prepared_ticks = run_raid(&mut prepared);
     for zone in [&plain, &prepared] {
         assert_eq!(zone.raid().last.unwrap().outcome, RaidOutcome::Lost);
-        assert_eq!(zone.raid().damage, OBJECTIVE_INTEGRITY);
+        assert_eq!(zone.raid().damage, tuning().objective_integrity);
         assert_eq!(
             readiness(zone.raid()),
             unprepared(),
@@ -342,9 +340,9 @@ fn readiness_slows_an_unopposed_raid_without_saving_the_barn_and_retires_with_it
     assert!(held.begin_raid().unwrap());
     let mut held = restored(&held, |state| {
         let incident = state.raid.active.as_mut().unwrap();
-        incident.phase = RAID_PHASES;
+        incident.phase = tuning().phases;
         incident.scaled_for = vec![0, 0, 0];
-        incident.phase_started = state.tick + 1 - u64::from(PHASE_TICKS);
+        incident.phase_started = state.tick + 1 - u64::from(tuning().phase_ticks);
     });
     held.advance_tick().unwrap();
     assert_eq!(held.raid().last.unwrap().outcome, RaidOutcome::Defended);

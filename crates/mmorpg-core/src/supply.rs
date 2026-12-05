@@ -1,6 +1,9 @@
 //! Supply patrols on the road (#1019): a column of creatures that walks an authored route to its
 //! camp when a lookout calls it out, to be watched from the lookout and stopped on the way.
 //!
+//! Tuning, the `snake_case` values below: `content/greyhaven/incidents/supply.json`
+//! ([`crate::incidents::SupplyTuning`], #1570).
+//!
 //! - **Patrol** ([`SupplyPatrol`]): reserved creature spawns, the first of them the carrier, an
 //!   authored route from the point where they form up to their camp, and the lookout NPC who
 //!   watches the road. The members stand only while a run is under way and never respawn on their
@@ -17,15 +20,15 @@
 //!   player within [`SupplyPatrol::post`] of the lookout with a sight objective of it ready (its
 //!   earlier objectives done) completes it.
 //! - **Interception**: the carrier falling before it reaches the camp ends the run: every player
-//!   within [`INTERCEPT_RADIUS_UNITS`] of its body with an ambush objective of the patrol ready
+//!   within `intercept_radius_units` of its body with an ambush objective of the patrol ready
 //!   completes it. The carrier's body yields what a quest collects from its template (the order
 //!   pouch), as any creature's does for its tapper.
 //! - **Arrival**: the carrier passing the route's last waypoint, or a march outlasting
-//!   [`MARCH_TICKS`], ends the run as arrived: every player in the zone with a sight or ambush
+//!   `march_ticks`, ends the run as arrived: every player in the zone with a sight or ambush
 //!   objective of the patrol ready hears [`crate::ErrorCode::PatrolArrived`] and asks the lookout
 //!   again once the patrol has rested.
 //! - **Rest**: after a run ends, living members out of a fight leave the world, and the patrol
-//!   rests [`REST_TICKS`] (longer than a body lies) before it may be called again.
+//!   rests `rest_ticks` (longer than a body lies) before it may be called again.
 //!
 //! Runs are canonical zone state, so snapshots, replay and recovery continue them; a patrol at
 //! rest with every member gone stores nothing.
@@ -34,6 +37,7 @@ use std::sync::Arc;
 
 use crate::creature::Life;
 use crate::events::push_event;
+use crate::incidents::supply as tuning;
 use crate::physics::Vec3i;
 use crate::reach::xz_distance;
 use crate::snapshot::CreatureAi;
@@ -47,13 +51,6 @@ pub const MAX_SUPPLY_PATROLS: usize = 16;
 pub const MAX_SUPPLY_MEMBERS: usize = 6;
 /// Most points a supply patrol's route may have.
 pub const MAX_SUPPLY_ROUTE_POINTS: usize = 16;
-/// Players this close (40 m) to the carrier's body share its interception.
-pub const INTERCEPT_RADIUS_UNITS: i32 = 4_000;
-/// A march this long (5 min) has slipped through: it ends as arrived.
-pub const MARCH_TICKS: u32 = crate::long_ticks_from_ms(300_000);
-/// A patrol rests this long (45 s) after a run before it may be called again: longer than a
-/// body lies, so every member of the last run is gone by then.
-pub const REST_TICKS: u32 = crate::long_ticks_from_ms(45_000);
 
 /// A supply patrol (#1019) the lookout `npc` calls out.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -312,16 +309,16 @@ impl ZoneSimulation {
                 .get(&patrol.carrier())
                 .is_some_and(crate::creature::CreatureState::is_alive);
             if !carrier_stands {
-                run.rests_until = now.saturating_add(u64::from(REST_TICKS));
+                run.rests_until = now.saturating_add(u64::from(tuning().rest_ticks));
             }
             let arrived = run
                 .marches
                 .first()
                 .is_some_and(|march| usize::from(march.waypoint) >= patrol.route.len());
-            let overdue = now.saturating_sub(run.started) >= u64::from(MARCH_TICKS);
+            let overdue = now.saturating_sub(run.started) >= u64::from(tuning().march_ticks);
             if run.rests_until == 0 && (arrived || overdue) {
                 self.supply_arrived(patrol.npc);
-                run.rests_until = now.saturating_add(u64::from(REST_TICKS));
+                run.rests_until = now.saturating_add(u64::from(tuning().rest_ticks));
             }
             self.supply_runs.insert(patrol.npc, run);
         }
@@ -343,9 +340,13 @@ impl ZoneSimulation {
             return Ok(());
         }
         let npc = patrol.npc;
-        self.credit_near(at, INTERCEPT_RADIUS_UNITS, QuestObjective::Ambush { npc })?;
+        self.credit_near(
+            at,
+            tuning().intercept_radius_units,
+            QuestObjective::Ambush { npc },
+        )?;
         if let Some(run) = self.supply_runs.get_mut(&npc) {
-            run.rests_until = now.saturating_add(u64::from(REST_TICKS));
+            run.rests_until = now.saturating_add(u64::from(tuning().rest_ticks));
         }
         Ok(())
     }
@@ -399,7 +400,7 @@ impl ZoneSimulation {
                                     .all(|value| value.abs() <= crate::MAX_CONTENT_COORDINATE_UNITS)
                         })
                         && run.started <= tick
-                        && run.rests_until <= tick.saturating_add(u64::from(REST_TICKS))
+                        && run.rests_until <= tick.saturating_add(u64::from(tuning().rest_ticks))
                 })
             });
         if !valid {

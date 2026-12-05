@@ -1,14 +1,16 @@
 //! Night raids (#530, child 1 of #275; Atlas 5.1.49, 5.1.53–5.1.58, 5.1.63–5.1.68): Redbrand
-//! raiders attack Millbrook Farm's barn at night.
+//! raiders attack Millbrook Farm's barn at night. How often and how hard, the `snake_case` values
+//! below, is the designer's file `content/greyhaven/incidents/raid.json`
+//! ([`crate::incidents::RaidTuning`], #1570).
 //!
-//! - **Trigger** (5.1.49, 5.1.58, 5.1.68): at [`TRIGGER_TIME`] each night the zone commits an
+//! - **Trigger** (5.1.49, 5.1.58, 5.1.68): at `trigger_time` each night the zone commits an
 //!   incident against its one authored target, but only when the target is **eligible** and the
 //!   night's roll succeeds. The roll is a hash of the content seed and the night's number, so it
-//!   draws nothing from the zone RNG, and [`TRIGGER_NIGHTS`] of nights are raid nights.
+//!   draws nothing from the zone RNG, and `trigger_nights` of nights are raid nights.
 //!   Eligibility means no incident is running, the barn is fully restored, and
-//!   [`COOLDOWN_TICKS`] have passed since the last incident resolved. The target is committed
+//!   `cooldown_ticks` have passed since the last incident resolved. The target is committed
 //!   with the incident and never changes.
-//! - **Assault** (5.1.55, 5.1.56, 5.1.67): [`RAID_PHASES`] phases of [`PHASE_TICKS`] each. Each
+//! - **Assault** (5.1.55, 5.1.56, 5.1.67): `phases` phases of `phase_ticks` each. Each
 //!   phase begins by committing one wave of raiders at the authored staging slots on the farm's
 //!   outskirts, preferring slots that no player is near. The wave's size comes from the
 //!   participation snapshot taken at that boundary: players who fought this incident's raiders
@@ -21,38 +23,38 @@
 //! - **Retreat** (5.1.63–5.1.66): the surviving raiders withdraw as a group along the authored
 //!   retreat route to Redbrand Hollow, defending themselves without restarting the attack.
 //!   There they join the camp's ordinary defence (aggro and assist, around their own camp spot)
-//!   for [`CAMP_STAY_TICKS`], then leave the world. Later incidents commit fresh raider lives,
+//!   for `camp_stay_ticks`, then leave the world. Later incidents commit fresh raider lives,
 //!   never camp survivors. A raider that died stays gone.
 //! - **Recovery and cooldown** (5.1.68): the barn's integrity grows back by one point every
-//!   [`RECOVERY_TICKS_PER_POINT`] after resolution. Both conditions of the next eligibility
+//!   `recovery_ticks_per_point` after resolution. Both conditions of the next eligibility
 //!   follow from the resolution tick and the integrity alone.
 //! - **Off-screen** (5.1.54): the single zone simulates every creature every tick whether or
 //!   not anyone watches, so an unwatched raid advances and resolves exactly as a watched one.
-//! - **Signals** (5.1.53): players within [`SIGNAL_RADIUS_UNITS`] of the barn receive a
+//! - **Signals** (5.1.53): players within `signal_radius_units` of the barn receive a
 //!   [`RaidView`]. It carries the phase, the barn's integrity, and an approximate disturbance
 //!   circle around the farm for the minimap. Clients show smoke over a burning or damaged barn.
 //!   No region-wide announcement is sent.
 //!
 //! - **Aftermath** (#531, 5.1.50): a lost raid opens the site's authored aid tasks: breaches in
 //!   the barn's walls, and gate guards who answered the alarm and now lie injured by the farmhouse
-//!   instead of standing at their gates (projected at [`INJURED_HEALTH_PERCENT`]). The tasks close
+//!   instead of standing at their gates (projected at `injured_health_percent`). The tasks close
 //!   on their own, in authored order, as the barn's integrity grows back; the last one closes when
 //!   the barn is whole again, so the farm returns to normal in finite time without any help.
 //! - **Recovery aid** (#531, 5.1.51): a player within [`AID_REACH_UNITS`] of an open task's spot
 //!   can tend that guard or mend that breach ([`crate::ZoneCommand::RaidAid`]). The task closes
-//!   once, for whoever got there first, and the shared barn regains [`AID_RESTORE_POINTS`]. Aid
+//!   once, for whoever got there first, and the shared barn regains `aid_restore_points`. Aid
 //!   speeds the restoration only; the cooldown (5.1.68) still runs from the resolution tick.
-//! - **Participation rewards** (#531, 5.1.52): a character earns [`REWARD_EXPERIENCE`] and
-//!   [`REWARD_COPPER`] once per incident, the first time it either fights the incident's raiders
+//! - **Participation rewards** (#531, 5.1.52): a character earns `reward_experience` and
+//!   `reward_copper` once per incident, the first time it either fights the incident's raiders
 //!   (it has threat on one of them: damage, or healing a defender) or has an aid action
 //!   accepted. Standing nearby earns nothing, and there is no ranking. The once-only grant is the
 //!   zone's `rewarded` list plus the durable [`crate::RewardKey::RaidParticipation`] receipt.
 //!   When the barn is defended, each rewarded participant still within
-//!   [`PARTICIPANT_RADIUS_UNITS`] earns [`DEFENCE_EXPERIENCE`] more (#916), once per incident
+//!   `participant_radius_units` earns `defence_experience` more (#916), once per incident
 //!   and character ([`crate::RewardKey::RaidDefence`]); a lost raid pays no bonus.
 //!
-//! - **Forewarning** (#532, 5.1.61, 5.1.62): from [`FOREWARNING_TIME`] until the nightly check,
-//!   on every raid night and on [`FALSE_ALARM_NIGHTS`] of the other nights, a scouting party's
+//! - **Forewarning** (#532, 5.1.61, 5.1.62): from `forewarning_time` until the nightly check,
+//!   on every raid night and on `false_alarm_nights` of the other nights, a scouting party's
 //!   tracks lie on the site's approach while the target is eligible. Guards and residents speak of
 //!   them, so the signs are uncertain: about one evening in five with tracks passes without a raid.
 //!   A player within [`TRACKS_REACH_UNITS`] of the tracks investigates them, and may then report
@@ -60,7 +62,7 @@
 //!   decides exactly as it would without them.
 //! - **Preparation** (#532, 5.1.59, 5.1.60, 5.1.69): a report the lookout accepts posts the
 //!   guards' watch, and once warned the guards ask for help bracing the objective at its authored
-//!   brace spots. Each accepted preparation takes [`PREPARED_HIT_PERCENT`] off every raider's hit
+//!   brace spots. Each accepted preparation takes `prepared_hit_percent` off every raider's hit
 //!   on the objective; all of them together still let an unopposed raid bring it down. The
 //!   readiness belongs to the coming incident only: it retires when that incident resolves,
 //!   whatever the outcome, and expires at the nightly check when no incident commits. Each step
@@ -77,7 +79,7 @@
 //!   [`CIVILIAN_REACH_UNITS`] before the objective itself, so players protect them by drawing
 //!   the raiders off. A civilian at no health has fallen and lies wounded. When the incident
 //!   resolves, by either outcome, the defence **held** if at least [`RaidSite::hold`] civilians
-//!   stand: each participant still within [`PARTICIPANT_RADIUS_UNITS`] completes its open defend
+//!   stand: each participant still within `participant_radius_units` completes its open defend
 //!   objective, once. Raiders slain decide nothing. Nearby players hear whether it held
 //!   ([`RaidNotice::Stood`] or [`RaidNotice::Overrun`]); a defence that did not hold is retried
 //!   by asking again once the site is ready.
@@ -86,7 +88,7 @@
 //!   task for each civilian who was struck, standing or fallen, numbered after the authored tasks
 //!   ([`RaidSite::tasks`]). The guards fought no defence, so their tasks stay closed. These tasks
 //!   do not settle with the objective's integrity: each closes when a helper does it, and those
-//!   left close together [`CIVILIAN_RECOVERY_TICKS`] after the defence, the wounded recovered and
+//!   left close together `civilian_recovery_ticks` after the defence, the wounded recovered and
 //!   the farmhands' own repairs done. Every accepted aid action, after a raid or a defence,
 //!   completes one step of the helper's open [`crate::QuestObjective::Aid`] objective of its
 //!   [`AidChore`].
@@ -109,90 +111,38 @@ use std::sync::Arc;
 use crate::creature::Life;
 use crate::creature_store::Activity;
 use crate::entity::body_id;
-use crate::routine::{HOUR_TICKS, time_of_day};
+use crate::incidents::raid as tuning;
+use crate::routine::time_of_day;
 use crate::snapshot::CreatureAi;
 use crate::{
     CreatureId, EntityRef, ErrorCode, NpcId, PlayerId, ZoneError, ZoneEvent, ZoneSimulation,
 };
 
-/// The nightly check, at 22:00.
-pub const TRIGGER_TIME: u32 = 22 * HOUR_TICKS;
-/// Two of three eligible nights are raid nights.
-pub const TRIGGER_NIGHTS: [u64; 2] = [2, 3];
-/// Assault phases per incident.
-pub const RAID_PHASES: u8 = 3;
-/// One assault phase lasts 75 s.
-pub const PHASE_TICKS: u32 = crate::long_ticks_from_ms(75_000);
-/// Raiders each phase commits for one participant …
-pub const WAVE_BASE: [u8; RAID_PHASES as usize] = [3, 3, 4];
-/// … plus one more for each further participant …
-pub const WAVE_PER_EXTRA_PARTICIPANT: u8 = 1;
-/// … and at most this many.
-pub const WAVE_MAX: u8 = 6;
-/// The barn's full integrity: three unopposed waves bring it down in the last phase.
-pub const OBJECTIVE_INTEGRITY: u32 = 2_400;
-/// One integrity point grows back every 0.5 s, so a fully broken barn is restored in 20 min.
-pub const RECOVERY_TICKS_PER_POINT: u32 = crate::long_ticks_from_ms(500);
-/// A new incident against the same target waits 12 zone hours (1 real hour) after the last one
-/// resolved.
-pub const COOLDOWN_TICKS: u32 = 12 * HOUR_TICKS;
 /// A raider within this horizontal distance of the barn's footprint hits it.
 pub const OBJECTIVE_REACH_UNITS: i32 = 150;
 /// A raider at the objective pushed farther than this from it closes in again.
 const STAND_OFF_UNITS: i32 = 110;
 /// A march waypoint counts as reached within this distance.
 pub const WAYPOINT_RADIUS_UNITS: i32 = 100;
-/// Players who fought the raid count as participants while they are within 60 m of the barn.
-pub const PARTICIPANT_RADIUS_UNITS: i32 = 6_000;
-/// A staging slot counts as watched while a player is within 30 m of it.
-pub const STAGING_WATCH_RADIUS_UNITS: i32 = 3_000;
-/// Players within 150 m of the barn see the raid's signals.
-pub const SIGNAL_RADIUS_UNITS: i32 = 15_000;
-/// The minimap's disturbance circle has a 35 m radius …
-pub const AREA_RADIUS_UNITS: i32 = 3_500;
-/// … centred this far from the barn's centre, so it shows the farm rather than the exact spot.
-pub const AREA_OFFSET_UNITS: [i32; 2] = [-600, 400];
-/// Survivors reinforce the camp for 20 min.
-pub const CAMP_STAY_TICKS: u32 = crate::long_ticks_from_ms(20 * 60 * 1_000);
-/// A retreating raider that has not reached the camp after 5 min leaves the world once no player
-/// is near it.
-pub const RETREAT_TIMEOUT_TICKS: u32 = crate::long_ticks_from_ms(5 * 60 * 1_000);
 /// Most raiders a site may reserve.
 pub const MAX_RAIDERS: usize = 24;
 /// Most waypoints of one authored route.
 pub const MAX_RAID_WAYPOINTS: usize = 24;
 /// A player aids a task within 3 m of its spot.
 pub const AID_REACH_UNITS: i32 = 300;
-/// One accepted aid action gives the barn back 360 integrity points, 3 of its 20 min of
-/// restoration.
-pub const AID_RESTORE_POINTS: u32 = 360;
-/// What a defender or helper earns once per incident: a little more than one level-4 kill.
-pub const REWARD_EXPERIENCE: u32 = 120;
-pub const REWARD_COPPER: u32 = 15;
-/// What a rewarded participant still within [`PARTICIPANT_RADIUS_UNITS`] of the barn earns when
-/// the incident is defended (#916): with [`REWARD_EXPERIENCE`] about a level-5 player's 100 XP
-/// a minute over the raid's three phases, kills aside.
-pub const DEFENCE_EXPERIENCE: u32 = 240;
-/// An injured guard's projected health.
-pub const INJURED_HEALTH_PERCENT: u8 = 30;
-/// Forewarning signs lie on the approach from 19:00 until the nightly check (#532).
-pub const FOREWARNING_TIME: u32 = 19 * HOUR_TICKS;
-/// One of two nights without a raid still shows signs: a false alarm.
-pub const FALSE_ALARM_NIGHTS: [u64; 2] = [1, 2];
 /// A player investigates the tracks within 3 m of them.
 pub const TRACKS_REACH_UNITS: i32 = 300;
 /// A player braces the objective within 3 m of a brace spot.
 pub const BRACE_REACH_UNITS: i32 = 300;
-/// Each accepted preparation takes this share off every raider's hit on the objective.
-pub const PREPARED_HIT_PERCENT: u32 = 10;
 /// A raider at the objective strikes a standing civilian within 3 m of it first (#1019).
 pub const CIVILIAN_REACH_UNITS: i32 = 300;
-/// A fallen civilian recovers by itself 5 min after its defence (#1019).
-pub const CIVILIAN_RECOVERY_TICKS: u32 = crate::long_ticks_from_ms(300_000);
 /// Most civilians a site may name (#1019).
 pub const MAX_CIVILIANS: usize = 4;
 /// Most raid sites a zone may have (#1019): the night raid target and quest defence sites.
 pub const MAX_RAID_SITES: usize = 4;
+/// Most assault phases (waves) a raid may have: the canonical incident and the raid wire encoding
+/// bound the per-phase participation list by it.
+pub const MAX_RAID_PHASES: u8 = 3;
 
 /// One preparation step (#532, 5.1.59): investigate the tracks, report them to the lookout, or
 /// brace the objective at brace spot `k`.
@@ -389,7 +339,7 @@ impl RaidSite {
         let count = u64::try_from(self.aid.len()).unwrap_or(u64::MAX);
         let index = u64::try_from(index).unwrap_or(u64::MAX);
         u64::from(damage) * count
-            <= u64::from(OBJECTIVE_INTEGRITY) * count.saturating_sub(index + 1)
+            <= u64::from(tuning().objective_integrity) * count.saturating_sub(index + 1)
     }
 
     /// The injured guard or fallen civilian `npc`'s spot while its task is open in `aftermath`.
@@ -423,17 +373,17 @@ impl RaidSite {
         let centre = self.centre();
         (
             [
-                centre[0] + AREA_OFFSET_UNITS[0],
-                centre[1] + AREA_OFFSET_UNITS[1],
+                centre[0] + tuning().area_offset_units[0],
+                centre[1] + tuning().area_offset_units[1],
             ],
-            AREA_RADIUS_UNITS,
+            tuning().area_radius_units,
         )
     }
 
-    /// Whether its signal reaches `at` (#1019): within [`SIGNAL_RADIUS_UNITS`] of the footprint.
+    /// Whether its signal reaches `at` (#1019): within `signal_radius_units` of the footprint.
     #[must_use]
     pub fn signals(&self, at: [i32; 2]) -> bool {
-        self.footprint_distance_squared(at) <= i64::from(SIGNAL_RADIUS_UNITS).pow(2)
+        self.footprint_distance_squared(at) <= i64::from(tuning().signal_radius_units).pow(2)
     }
 
     /// The horizontal distance from `at` to the footprint, squared.
@@ -649,7 +599,7 @@ pub struct RaidResolution {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RaidIncident {
     pub id: u32,
-    /// `1..=RAID_PHASES`.
+    /// `1..=phases` of the raid tuning.
     pub phase: u8,
     pub phase_started: u64,
     /// The participation snapshot each committed phase was sized for, in phase order.
@@ -680,7 +630,7 @@ pub struct RaidState {
     /// Incidents committed so far; the next one's ID is one more.
     pub incidents: u32,
     pub active: Option<RaidIncident>,
-    /// Integrity the objective has lost, `0..=OBJECTIVE_INTEGRITY`.
+    /// Integrity the objective has lost, `0..=objective_integrity` of the raid tuning.
     pub damage: u32,
     pub last: Option<RaidResolution>,
     /// The last lost incident's aid tasks still open, by authored index (#531, #882).
@@ -760,7 +710,7 @@ impl RaidState {
         }
         let active_ok = self.active.as_ref().is_none_or(|incident| {
             incident.id == self.incidents
-                && (1..=RAID_PHASES).contains(&incident.phase)
+                && (1..=tuning().phases).contains(&incident.phase)
                 && incident.phase_started <= now
                 && incident.scaled_for.len() == usize::from(incident.phase)
                 && incident.participants.len() <= crate::MAX_PLAYERS_PER_ZONE
@@ -783,7 +733,7 @@ impl RaidState {
         let last_ok = self.last.is_none_or(|last| {
             last.at <= now && last.incident >= 1 && last.incident <= self.incidents
         });
-        if !active_ok || !last_ok || self.damage > OBJECTIVE_INTEGRITY {
+        if !active_ok || !last_ok || self.damage > tuning().objective_integrity {
             return Err(ZoneError::new("raid state is out of range"));
         }
         Ok(())
@@ -793,7 +743,7 @@ impl RaidState {
 /// What a player near the target sees of the raid (5.1.53).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RaidView {
-    /// The assault phase, `1..=RAID_PHASES`, or 0 once it resolved and the barn is still
+    /// The assault phase, `1..=phases` of the raid tuning, or 0 once it resolved and the barn is still
     /// recovering.
     pub phase: u8,
     /// The objective's integrity in percent, rounded up while any is left.
@@ -817,28 +767,28 @@ pub(crate) type Steering = ([i32; 2], Option<u16>);
 
 /// Whether the night containing `tick` is a raid night.
 #[must_use]
-pub const fn raid_night(seed: u64, tick: u64) -> bool {
-    crate::routine::day_roll(seed, tick, 0, TRIGGER_NIGHTS)
+pub fn raid_night(seed: u64, tick: u64) -> bool {
+    crate::routine::day_roll(seed, tick, 0, tuning().trigger_nights)
 }
 
 /// Whether the evening containing `tick` shows forewarning signs: every raid night, and a false
-/// alarm on [`FALSE_ALARM_NIGHTS`] of the others.
+/// alarm on `false_alarm_nights` of the others.
 #[must_use]
-pub const fn signs_night(seed: u64, tick: u64) -> bool {
+pub fn signs_night(seed: u64, tick: u64) -> bool {
     raid_night(seed, tick)
-        || crate::routine::day_roll(seed, tick, FALSE_ALARM_SALT, FALSE_ALARM_NIGHTS)
+        || crate::routine::day_roll(seed, tick, FALSE_ALARM_SALT, tuning().false_alarm_nights)
 }
 
 /// Keeps the false-alarm roll independent of the raid roll.
 const FALSE_ALARM_SALT: u64 = 0x5ca7_7e2d_7aac_5000;
 
 /// A raider's hit on the objective after `preparations` accepted preparations:
-/// [`PREPARED_HIT_PERCENT`] less per preparation, never below nothing, rounded up.
+/// `prepared_hit_percent` less per preparation, never below nothing, rounded up.
 #[must_use]
 pub fn prepared_hit(amount: u32, preparations: usize) -> u32 {
     let off = u32::try_from(preparations)
         .unwrap_or(u32::MAX)
-        .saturating_mul(PREPARED_HIT_PERCENT)
+        .saturating_mul(tuning().prepared_hit_percent)
         .min(100);
     (amount * (100 - off)).div_ceil(100)
 }
@@ -862,7 +812,7 @@ pub fn defence_aftermath(
         .map(|(index, _)| index)
         .collect();
     let breaches = (u64::from(damage) * mends.len() as u64)
-        .div_ceil(u64::from(OBJECTIVE_INTEGRITY))
+        .div_ceil(u64::from(tuning().objective_integrity))
         .max(u64::from(breached));
     let struck = site
         .civilians
@@ -882,12 +832,17 @@ pub fn defence_aftermath(
 /// The raiders a phase commits for `participants`.
 #[must_use]
 pub fn wave_size(phase: u8, participants: u8) -> u8 {
-    let base = WAVE_BASE
+    let base = tuning()
+        .wave_base
         .get(usize::from(phase.saturating_sub(1)))
         .copied()
         .unwrap_or(0);
-    base.saturating_add(WAVE_PER_EXTRA_PARTICIPANT.saturating_mul(participants.saturating_sub(1)))
-        .min(WAVE_MAX)
+    base.saturating_add(
+        tuning()
+            .wave_per_extra_participant
+            .saturating_mul(participants.saturating_sub(1)),
+    )
+    .min(tuning().wave_max)
 }
 
 impl ZoneSimulation {
@@ -928,17 +883,16 @@ impl ZoneSimulation {
             && self.raid.active.is_none()
             && self.raid.damage == 0
             && self.raid.aftermath.is_empty()
-            && self
-                .raid
-                .last
-                .is_none_or(|last| now >= last.at.saturating_add(u64::from(COOLDOWN_TICKS)))
+            && self.raid.last.is_none_or(|last| {
+                now >= last.at.saturating_add(u64::from(tuning().cooldown_ticks))
+            })
     }
 
     /// Whether the scouts' tracks lie on the approach at `now` (#532): a forewarned evening
     /// before the nightly check, while the target is eligible.
     #[must_use]
     pub fn forewarned(&self, now: u64) -> bool {
-        (FOREWARNING_TIME..TRIGGER_TIME).contains(&time_of_day(now))
+        (tuning().forewarning_time..tuning().trigger_time).contains(&time_of_day(now))
             && self.raid_eligible(now)
             && signs_night(self.rng_seed(), now)
     }
@@ -1151,7 +1105,7 @@ impl ZoneSimulation {
                 .map_or([0, 0], |spawn| spawn.position);
             let watched = self
                 .interest
-                .near(staging[0], staging[1], STAGING_WATCH_RADIUS_UNITS)
+                .near(staging[0], staging[1], tuning().staging_watch_radius_units)
                 .into_iter()
                 .any(|entity| matches!(entity, EntityRef::Player(_)));
             ways.push((watched, index));
@@ -1223,7 +1177,7 @@ impl ZoneSimulation {
             }
             let at = self.player_position(player_id)?;
             if site.footprint_distance_squared([at.x, at.z])
-                <= i64::from(PARTICIPANT_RADIUS_UNITS).pow(2)
+                <= i64::from(tuning().participant_radius_units).pow(2)
             {
                 count = count.saturating_add(1);
             }
@@ -1261,7 +1215,7 @@ impl ZoneSimulation {
             self.tick_work.raid_sites_visited += 1;
             self.advance_site(index, site, &mine, now)?;
         }
-        if time_of_day(now) == TRIGGER_TIME {
+        if time_of_day(now) == tuning().trigger_time {
             if self.raid_eligible(now) && raid_night(self.rng_seed(), now) {
                 self.commit_incident(now)?;
             }
@@ -1292,7 +1246,7 @@ impl ZoneSimulation {
         } else if state.damage > 0
             && let Some(last) = state.last
             && now > last.at
-            && (now - last.at).is_multiple_of(u64::from(RECOVERY_TICKS_PER_POINT))
+            && (now - last.at).is_multiple_of(u64::from(tuning().recovery_ticks_per_point))
         {
             self.site_raid(index).damage -= 1;
             self.settle_aftermath(index, site)?;
@@ -1303,7 +1257,10 @@ impl ZoneSimulation {
             && !state.aftermath.is_empty()
             && let Some(last) = state.last
             && last.defence
-            && now >= last.at.saturating_add(u64::from(CIVILIAN_RECOVERY_TICKS))
+            && now
+                >= last
+                    .at
+                    .saturating_add(u64::from(tuning().civilian_recovery_ticks))
         {
             self.site_raid(index).aftermath.clear();
             self.place_npcs(false)?;
@@ -1370,8 +1327,8 @@ impl ZoneSimulation {
             return Ok(());
         }
         let payout = crate::rewards::RewardPayout {
-            experience: REWARD_EXPERIENCE,
-            copper: REWARD_COPPER,
+            experience: tuning().reward_experience,
+            copper: tuning().reward_copper,
         };
         self.pay_incident_once(
             |zone| &mut zone.raid.rewarded,
@@ -1382,14 +1339,14 @@ impl ZoneSimulation {
     }
 
     /// The defence bonus (#916): each player already rewarded for `incident` who is still near
-    /// the barn as it is defended earns [`DEFENCE_EXPERIENCE`]. The incident resolves once, and
+    /// the barn as it is defended earns `defence_experience`. The incident resolves once, and
     /// the durable [`crate::RewardKey::RaidDefence`] receipt keeps it once per character.
     fn reward_defenders(&mut self, incident: u32) -> Result<(), ZoneError> {
         let Some([x, z]) = self.content.raid().map(RaidSite::centre) else {
             return Ok(());
         };
         let key = crate::RewardKey::RaidDefence { incident };
-        let radius = i64::from(PARTICIPANT_RADIUS_UNITS);
+        let radius = i64::from(tuning().participant_radius_units);
         for player_id in self.raid.rewarded.clone() {
             let Ok(at) = self.player_position(player_id) else {
                 continue;
@@ -1404,7 +1361,7 @@ impl ZoneSimulation {
                 continue;
             }
             let payout = crate::rewards::RewardPayout {
-                experience: DEFENCE_EXPERIENCE,
+                experience: tuning().defence_experience,
                 copper: 0,
             };
             self.pay_zone_reward(player_id, key, payout)?;
@@ -1433,7 +1390,7 @@ impl ZoneSimulation {
 
     /// The `RaidAid` intent (5.1.51): tends or mends open aid task `task` within reach, at the
     /// site whose signal reaches the player (#1019; the night raid target's otherwise). The task
-    /// closes, the objective regains [`AID_RESTORE_POINTS`] (not for a civilian tended, #1019),
+    /// closes, the objective regains `aid_restore_points` (not for a civilian tended, #1019),
     /// the helper earns the incident's participation reward once and completes a step of its open
     /// aid objective of the task's chore in a quest the site's steward ends (#1019).
     pub(crate) fn aid_raid(
@@ -1464,7 +1421,7 @@ impl ZoneSimulation {
         let state = self.site_raid(index);
         state.aftermath.remove(&task);
         if site.civilian_task(task).is_none() {
-            state.damage = state.damage.saturating_sub(AID_RESTORE_POINTS);
+            state.damage = state.damage.saturating_sub(tuning().aid_restore_points);
         }
         self.settle_aftermath(index, site)?;
         self.place_npcs(false)?;
@@ -1574,7 +1531,7 @@ impl ZoneSimulation {
             };
             let raid = self.site_raid(index);
             let amount = prepared_hit(hit, usize::from(raid.warned) + raid.braced.len());
-            raid.damage = (raid.damage + amount).min(OBJECTIVE_INTEGRITY);
+            raid.damage = (raid.damage + amount).min(tuning().objective_integrity);
         }
         Ok(())
     }
@@ -1640,7 +1597,7 @@ impl ZoneSimulation {
     ) -> Result<(), ZoneError> {
         let held = incident.standing() >= site.hold();
         if held {
-            let radius = i64::from(PARTICIPANT_RADIUS_UNITS).pow(2);
+            let radius = i64::from(tuning().participant_radius_units).pow(2);
             let steward = site.steward;
             for &player_id in &incident.participants {
                 let Ok(at) = self.player_position(player_id) else {
@@ -1662,7 +1619,7 @@ impl ZoneSimulation {
         let [x, z] = site.centre();
         let near: Vec<PlayerId> = self
             .interest
-            .near(x, z, SIGNAL_RADIUS_UNITS)
+            .near(x, z, tuning().signal_radius_units)
             .into_iter()
             .filter_map(|entity| match entity {
                 EntityRef::Player(id) => Some(id),
@@ -1684,17 +1641,17 @@ impl ZoneSimulation {
         let Some(incident) = &state.active else {
             return Ok(());
         };
-        if state.damage >= OBJECTIVE_INTEGRITY {
+        if state.damage >= tuning().objective_integrity {
             return self.resolve(index, now, RaidOutcome::Lost);
         }
         if now
             < incident
                 .phase_started
-                .saturating_add(u64::from(PHASE_TICKS))
+                .saturating_add(u64::from(tuning().phase_ticks))
         {
             return Ok(());
         }
-        if incident.phase >= RAID_PHASES {
+        if incident.phase >= tuning().phases {
             return self.resolve(index, now, RaidOutcome::Defended);
         }
         if let Some(incident) = self.site_raid(index).active.as_mut() {
@@ -1748,7 +1705,7 @@ impl ZoneSimulation {
             if let Some([x, z]) = self.content.raid().map(RaidSite::centre) {
                 let near: Vec<PlayerId> = self
                     .interest
-                    .near(x, z, SIGNAL_RADIUS_UNITS)
+                    .near(x, z, tuning().signal_radius_units)
                     .into_iter()
                     .filter_map(|entity| match entity {
                         EntityRef::Player(id) => Some(id),
@@ -1815,10 +1772,11 @@ impl ZoneSimulation {
                         }
                         false
                     } else {
-                        idle && elapsed >= u64::from(RETREAT_TIMEOUT_TICKS) && !self.watched(id)?
+                        idle && elapsed >= u64::from(tuning().retreat_timeout_ticks)
+                            && !self.watched(id)?
                     }
                 }
-                RaidLeg::Camp => idle && elapsed >= u64::from(CAMP_STAY_TICKS),
+                RaidLeg::Camp => idle && elapsed >= u64::from(tuning().camp_stay_ticks),
             };
             if retire {
                 self.retire_raider(id, now)?;
@@ -1937,8 +1895,9 @@ impl ZoneSimulation {
         if phase == 0 && raid.damage == 0 && !signs && raid.aftermath.is_empty() {
             return None;
         }
-        let left = OBJECTIVE_INTEGRITY - raid.damage;
-        let integrity = u8::try_from((left * 100).div_ceil(OBJECTIVE_INTEGRITY)).unwrap_or(100);
+        let left = tuning().objective_integrity - raid.damage;
+        let integrity =
+            u8::try_from((left * 100).div_ceil(tuning().objective_integrity)).unwrap_or(100);
         Some(RaidView {
             phase,
             integrity,

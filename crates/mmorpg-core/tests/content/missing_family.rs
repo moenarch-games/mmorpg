@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use mmorpg_core::greyhaven_vale::{self, granary, quests};
-use mmorpg_core::raid::{PHASE_TICKS, RAID_PHASES};
+use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     CharacterId, CharacterLocation, ErrorCode, EvidenceId, NpcId, PartyMember, PartyRoster,
     PartyState, QuestId, QuestLog, RaidNotice, RaidOutcome, ZoneCommand, ZoneEvent, ZoneId,
@@ -427,15 +427,15 @@ fn defender() -> World {
 /// hands at `health`.
 fn end_defence(world: &mut World, health: [u32; 3]) -> Vec<ZoneEvent> {
     // A whole phase has run.
-    while world.zone.current_tick() < u64::from(PHASE_TICKS) {
+    while world.zone.current_tick() < u64::from(tuning().phase_ticks) {
         world.zone.advance_tick().unwrap();
     }
     let tick = world.zone.current_tick();
     world.restore(|state| {
         let incident = state.site_raids[0].active.as_mut().unwrap();
-        incident.phase = RAID_PHASES;
-        incident.scaled_for = vec![1; usize::from(RAID_PHASES)];
-        incident.phase_started = tick + 1 - u64::from(PHASE_TICKS);
+        incident.phase = tuning().phases;
+        incident.scaled_for = vec![1; usize::from(tuning().phases)];
+        incident.phase_started = tick + 1 - u64::from(tuning().phase_ticks);
         incident.participants = vec![1];
         incident.civilians = health.to_vec();
         // The barn untouched: whatever happens to it, a defence here leaves a breach.

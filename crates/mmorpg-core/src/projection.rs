@@ -833,7 +833,7 @@ impl ZoneSimulation {
                         // A sheep of a watch (#1019) shows what it has left, a fallen one barely alive.
                         health.max(1)
                     } else if self.injured_at(npc_id).is_some() {
-                        crate::raid::INJURED_HEALTH_PERCENT
+                        crate::incidents::raid().injured_health_percent
                     } else if let Some((_, health)) = cart {
                         health
                     } else if let Some(health) = self.cart_health(npc_id) {
@@ -841,7 +841,7 @@ impl ZoneSimulation {
                         // fallen one barely whole.
                         health.max(1)
                     } else if hunting == Some(crate::PostureView::Hurt) {
-                        crate::hunt::INJURED_HEALTH_PERCENT
+                        crate::incidents::hunt().injured_health_percent
                     } else {
                         100
                     },
