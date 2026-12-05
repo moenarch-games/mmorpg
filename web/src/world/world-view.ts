@@ -38,6 +38,7 @@ import { ImpactEffects } from "./impact-effects";
 import { HitboxOverlay } from "./hitbox-overlay";
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
+import { presentationAssets } from "./presentation-assets";
 import { RaidSmoke } from "./raid-smoke";
 import { type RaidSiteSpots, raidSiteAt } from "./raid-aid";
 import type { RaidPrepSpots } from "./raid-prep";
@@ -1949,9 +1950,9 @@ export class WorldView {
       /** Copies of actual submitted geometry transforms, never a simulation control. */
       unitNodes: (identity: string) => structuredClone(this.#lastUnitNodes.filter((node) => node.id.startsWith(`${identity}-`))),
       /** The walk-in inn (#158): whether its bundle loaded and which entries the last frame showed. */
-      inn: () => this.#zone?.inn.observe("greyhaven.inn") ?? null,
+      inn: () => this.#zone?.inn.observe(presentationAssets().innBundle) ?? null,
       /** Elden's private home (#158), likewise. */
-      marshalHouse: () => this.#zone?.inn.observe("greyhaven.marshal-house") ?? null,
+      marshalHouse: () => this.#zone?.inn.observe(presentationAssets().marshalHouseBundle) ?? null,
       /** The Outpost kit buildings (#420): whether their modules loaded and which are placed. */
       outpost: () => this.#zone?.outpost.observe() ?? null,
       fortifications: () => this.#zone?.fortifications.observe() ?? null,

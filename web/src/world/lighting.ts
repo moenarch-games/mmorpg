@@ -41,6 +41,15 @@ export type LightingTables = {
   noonElevationDegrees: number; moonLagHours: number;
   /** Aerial perspective (#526): contrast falls to 5 % here; the per-metre coefficients below redden distance least. */
   fogVisibilityMetres: number; fogExtinction: Vec3; fogInscattering: Vec3;
+  /** Emissive presentation colours glow at this luminance, cd/m² (`EMISSIVE_NITS`). */
+  emissiveNits: number;
+  /**
+   * The sun shadows (#1573): the native `SUN_SHADOWS` out to the same 160 m but in three cascades instead of four
+   * (`sun_cascades`, #600), the far ones taking turns (#1083: the near one every frame, the two far ones every other
+   * frame each; three-lighting `cascadeUpdateIntervals`), and a caster under `minCasterTexels` of a cascade casting
+   * nothing there (three-lighting `minCasterTexels`).
+   */
+  sunShadows: SunShadows; cascadeUpdateIntervals: readonly number[]; minCasterTexels: number;
 };
 
 let tables: LightingTables | null = null;
@@ -50,30 +59,6 @@ export function lightingTables(): LightingTables {
   tables ??= JSON.parse(wasm.lightingTables()) as LightingTables;
   return tables;
 }
-
-/** Emissive presentation colours glow at this luminance, cd/m² (`EMISSIVE_NITS`). */
-export const EMISSIVE_NITS = 80;
-/**
- * Sun cascades for the gameplay camera, the native `SUN_SHADOWS` out to the same 160 m but in three cascades instead
- * of four: three.js redraws the scene once per cascade, one draw call per mesh, and a fourth cascade cost the browser
- * about a fifth of its frame rate in Greyhaven (#600). Since #615 the static scenery draws in batches (about 1 100
- * draw calls a frame instead of 2 700), but a fourth cascade still costs about a tenth of the frame rate (45 instead of
- * 50 fps in Chrome on an RTX 3060 Ti), so three cascades remain.
- */
-export const SUN_SHADOWS: SunShadows = {
-  numCascades: 3, minDistance: 0.2, firstCascadeFarBound: 12, maxDistance: 160, overlapProportion: 0.2, depthBias: 0.02, normalBias: 1.8,
-};
-/**
- * The far cascades take turns (#1083): the near one is redrawn every frame, the two far ones every other frame each,
- * so a frame draws two cascades. A kept cascade holds its map and matrices (no swimming) and is redrawn early when
- * the view leaves it (three-lighting `cascadeUpdateIntervals`).
- */
-export const CASCADE_UPDATE_INTERVALS: readonly number[] = [1, 2, 2];
-/**
- * A caster (or instance) whose bounding radius is under this many texels of a cascade casts nothing there (#1083):
- * under the Gaussian filter it would leave a faint smudge of a few texels (three-lighting `minCasterTexels`).
- */
-export const MIN_CASTER_TEXELS = 2;
 
 /**
  * How far the sun or moon may turn and the camera move or turn before the atmosphere's sky-view and aerial-view LUTs
@@ -89,8 +74,9 @@ export const SKY_REUSE = {
 function configured(lighting: Lighting): Lighting {
   lighting.tonemapping = "tonyMcMapface";
   lighting.shadowFilter = "gaussian";
-  lighting.cascadeUpdateIntervals = [...CASCADE_UPDATE_INTERVALS];
-  lighting.minCasterTexels = MIN_CASTER_TEXELS;
+  const { cascadeUpdateIntervals, minCasterTexels } = lightingTables();
+  lighting.cascadeUpdateIntervals = [...cascadeUpdateIntervals];
+  lighting.minCasterTexels = minCasterTexels;
   lighting.skyReuse = { ...SKY_REUSE };
   return lighting;
 }
@@ -140,7 +126,7 @@ export function presentationMaterial({ node }: RendererMaterialRequest): THREE.M
     baseColor: linearRgb(node.color ?? 0xffffff),
     alpha: opacity,
     alphaMode: opacity < 1 ? "blend" : "opaque",
-    emissive: linearRgb(node.emissive ?? 0x000000).map((channel) => channel * EMISSIVE_NITS) as unknown as Vec3,
+    emissive: linearRgb(node.emissive ?? 0x000000).map((channel) => channel * lightingTables().emissiveNits) as unknown as Vec3,
     perceptualRoughness: opacity < 1 && node.unlit !== true ? 0.3 : ROUGHNESS,
     metallic: opacity < 1 ? 0 : METALLIC,
     doubleSided: node.doubleSided === true,
@@ -211,8 +197,8 @@ export class GreyhavenLighting {
   #quality: QualityProfile = "high";
   #resolved: ResolvedQuality | null = null;
   #resolvedContext: WebGL2RenderingContext | null = null;
-  /** `SUN_SHADOWS` within the resolved profile's cascades. */
-  #sunShadows: SunShadows = SUN_SHADOWS;
+  /** The shared sun shadows within the resolved profile's cascades, once resolved. */
+  #sunShadows: SunShadows | null = null;
 
   /**
    * Loads the tone-mapping LUTs from `base`, where `vite.config.ts` copies them (`luts/`), and the module that owns the
@@ -283,7 +269,8 @@ export class GreyhavenLighting {
     lighting.sun = null;
     applyQuality(lighting, resolved);
     lighting.sun = sun;
-    this.#sunShadows = { ...SUN_SHADOWS, numCascades: Math.min(SUN_SHADOWS.numCascades, resolved.settings.sunCascades) };
+    const shared = lightingTables().sunShadows;
+    this.#sunShadows = { ...shared, numCascades: Math.min(shared.numCascades, resolved.settings.sunCascades) };
     this.#resolved = resolved;
   }
 
@@ -319,7 +306,7 @@ export class GreyhavenLighting {
     const { transmission } = light;
     lighting.ev100 = light.ev100;
     lighting.time = frame.seconds ?? 0;
-    const shadows = light.sunShadows ? this.#sunShadows : null;
+    const shadows = light.sunShadows ? (this.#sunShadows ?? shared.sunShadows) : null;
     this.#sunShadow = null;
     if (this.drawsSky) {
       lighting.sky = { ...DEFAULT_SKY, environmentIntensity: light.environmentIntensity };

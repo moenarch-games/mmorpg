@@ -1,11 +1,9 @@
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { bundleUrl, presentationAssets } from "./presentation-assets";
 import { loadBundleGltfs } from "./static-bundle";
 import type { PresentedEffect } from "./unit-presenter";
 
-/** The rolling `strike-effects` and `spell-effects` bundles (#894) `scripts/fetch-bundles.sh` places in `web/public`. */
-const STRIKE_BUNDLE = `${import.meta.env.BASE_URL}effects/strike.effects/`;
-const SPELL_BUNDLE = `${import.meta.env.BASE_URL}effects/spell.effects/`;
 
 /** One pooled copy of an entry: its own materials (a tint recolours them) and clip action. */
 type Instance = {
@@ -53,7 +51,9 @@ export class KitEffects {
   }
 
   async #load(): Promise<void> {
-    for (const bundle of [STRIKE_BUNDLE, SPELL_BUNDLE]) {
+    // The rolling `strike-effects` and `spell-effects` bundles (#894) `scripts/fetch-bundles.sh` places in `web/public`.
+    const { strikeEffectsBundle, spellEffectsBundle } = presentationAssets();
+    for (const bundle of [bundleUrl(strikeEffectsBundle), bundleUrl(spellEffectsBundle)]) {
       const response = await fetch(new URL("manifest.json", new URL(bundle, window.location.href)).href);
       if (!response.ok) { throw new Error(`${bundle} manifest is missing (${response.status})`); }
       const keys = (((await response.json()) as { assets?: { key: string; variant: string }[] }).assets ?? [])
