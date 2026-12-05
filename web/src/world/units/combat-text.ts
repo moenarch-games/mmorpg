@@ -25,9 +25,21 @@ export function viewerInterrupted(snapshot: ProjectionView): boolean {
   return wasm.viewerInterrupted(snapshot);
 }
 
+let shape: { ms: number; max: number } | undefined;
+
+/** The shared floating-text lifetime and cap, read from WASM once (#1590). */
+function textShape(): { ms: number; max: number } {
+  return shape ??= { ms: wasm.combatTextMs(), max: wasm.maxFloatingTexts() };
+}
+
 /** How long a floating text lives, in milliseconds. */
 export function combatTextMs(): number {
-  return wasm.combatTextMs();
+  return textShape().ms;
+}
+
+/** At most this many floating texts at once; the oldest leaves first (the native client's cap). */
+export function maxFloatingTexts(): number {
+  return textShape().max;
 }
 
 /** The interrupt flash on the player cast bar shows for this long. */

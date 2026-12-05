@@ -5,7 +5,7 @@ import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState
 import { panelViews, type AuraRow, type AuraRows } from "./panel-views";
 import { castBarView } from "./cast-bar";
 import { HEROIC_STRIKE_ABILITY } from "./directed-strike";
-import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, viewerInterrupted } from "./combat-text";
+import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, maxFloatingTexts, viewerInterrupted } from "./combat-text";
 import { hudTexts } from "./hud-texts";
 
 /** The aim and guard grids' layout, built before the WASM module loads: high row first, left column first. */
@@ -23,7 +23,6 @@ export type ClassHudCallbacks = { onUse: (slot: number) => void };
 const SVG = "http://www.w3.org/2000/svg";
 const LONG_PRESS_MS = 450;
 const TOOLTIP_MARGIN_PX = 8;
-const MAX_FLOATING_TEXTS = 12;
 /** Slots 1–10, then the Shift row 11–20 (#294). */
 const KEYBIND_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "⇧1", "⇧2", "⇧3", "⇧4", "⇧5", "⇧6", "⇧7", "⇧8", "⇧9", "⇧0"] as const;
 
@@ -609,9 +608,11 @@ export class ClassHud {
     element.className = `combat-text-entry ct-${kind}`;
     element.textContent = text;
     element.style.setProperty("--drift", `${(this.#floating.length % 5 - 2) * 1.1}rem`);
+    // The rise lasts the shared lifetime (mmorpg-client-model's COMBAT_TEXT_MS), not a CSS copy.
+    element.style.animationDuration = `${combatTextMs()}ms`;
     this.#text.append(element);
     this.#floating.push({ element, until: now + combatTextMs() });
-    while (this.#floating.length > MAX_FLOATING_TEXTS) {
+    while (this.#floating.length > maxFloatingTexts()) {
       this.#floating.shift()?.element.remove();
     }
   }

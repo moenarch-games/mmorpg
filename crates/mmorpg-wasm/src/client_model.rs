@@ -287,6 +287,13 @@ pub fn combat_text_ms() -> f64 {
     combat_text::COMBAT_TEXT_MS as f64
 }
 
+/// At most this many floating combat texts at once, as the native client (#1590).
+#[wasm_bindgen(js_name = maxFloatingTexts)]
+#[must_use]
+pub fn max_floating_texts() -> u32 {
+    combat_text::MAX_FLOATING_TEXTS as u32
+}
+
 /// The floating texts a stream of projections raises (#1234), each projection taken once:
 /// its events' texts, then a cleave or pierce through several units and a mastery level gained.
 #[wasm_bindgen]
