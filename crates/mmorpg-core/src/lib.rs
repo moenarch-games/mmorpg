@@ -159,6 +159,7 @@ pub use content::greyhaven_vale::economy::{
     fenford_trader_stock, item_value, loot_table, smith_stock, starter_vendor_stock,
 };
 pub use content::greyhaven_vale::{self, greyhaven_vale_definition};
+pub use content::incidents;
 pub use content::redbrand_depths;
 pub use content::seam_test::{self, content_for_zone};
 pub use content::{
@@ -237,9 +238,8 @@ pub use flank::{
     WARY_TURN_PER_TICK, flanks,
 };
 pub use flock::{
-    BITE_REACH_UNITS, GAP_HOLD_TICKS, GAP_REACH_UNITS, HedgeWatch, MAX_FLOCK, MAX_PROWLERS,
-    MAX_STRAYS, PEN_REST_TICKS, Prowler, RECOVER_TICKS, SHY_RADIUS_UNITS, STRAY_TIMEOUT_TICKS,
-    STRAY_UNITS_PER_TICK, Stray, StrayState, WATCH_TICKS, WatchState,
+    BITE_REACH_UNITS, GAP_REACH_UNITS, HedgeWatch, MAX_FLOCK, MAX_PROWLERS, MAX_STRAYS, Prowler,
+    Stray, StrayState, WatchState,
 };
 pub use forced::{
     CHARGE_MAX_TICKS, CHARGE_SPEED_SUBUNITS_PER_TICK, FORCED_IMMUNITY_TICKS, ForcedMove,
@@ -389,8 +389,8 @@ pub use summoned::{
     SWING_SUMMONED_DAMAGE, SummonedTerrain, SummonedTerrainKind, SummonedView,
 };
 pub use supply::{
-    INTERCEPT_RADIUS_UNITS, MAX_SUPPLY_MEMBERS, MAX_SUPPLY_PATROLS, MAX_SUPPLY_ROUTE_POINTS,
-    SupplyMarch, SupplyPatrol, SupplyRun,
+    MAX_SUPPLY_MEMBERS, MAX_SUPPLY_PATROLS, MAX_SUPPLY_ROUTE_POINTS, SupplyMarch, SupplyPatrol,
+    SupplyRun,
 };
 pub use surface::{SurfaceEffect, SurfaceKind, SurfacePatch};
 pub use swing::{

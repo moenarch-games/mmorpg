@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use mmorpg_core::greyhaven_vale::{self, quests, settlements, westmere};
-use mmorpg_core::raid::{PHASE_TICKS, RAID_PHASES};
+use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureLife, EntityRef, ErrorCode, EvidenceId, ItemId, NpcId,
     PartyMember, PartyRoster, PartyState, QuestId, QuestLog, RaidNotice, ZoneCommand, ZoneEvent,
@@ -514,9 +514,9 @@ fn the_tarns_quiet_night_is_kept_only_after_dusk_then_the_nets_are_mended() {
     let tick = world.zone.current_tick();
     world.restore(|state| {
         let incident = state.site_raids[LODGE_SITE - 1].active.as_mut().unwrap();
-        incident.phase = RAID_PHASES;
-        incident.scaled_for = vec![1; usize::from(RAID_PHASES)];
-        incident.phase_started = tick + 1 - u64::from(PHASE_TICKS);
+        incident.phase = tuning().phases;
+        incident.scaled_for = vec![1; usize::from(tuning().phases)];
+        incident.phase_started = tick + 1 - u64::from(tuning().phase_ticks);
         incident.participants = vec![1];
         incident.civilians = vec![westmere::HAND_HEALTH, 0];
         state.site_raids[LODGE_SITE - 1].damage = 0;

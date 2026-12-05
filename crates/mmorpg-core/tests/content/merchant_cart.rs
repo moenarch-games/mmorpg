@@ -88,8 +88,8 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     let run = content.cart().unwrap();
     let post = content.npc(cart::MERCHANT).unwrap().position;
     let arrival = run.arrival(post);
-    let hold = mmorpg_core::cart::HOLD_TICKS;
-    let linger = mmorpg_core::cart::LINGER_TICKS;
+    let hold = mmorpg_core::incidents::cart().hold_ticks;
+    let linger = mmorpg_core::incidents::cart().linger_ticks;
     let (quiet, ambush) = days();
     let fresh = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
     assert!(
@@ -125,7 +125,7 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
         (
             cart::SITE,
             PostureView::Hauling,
-            mmorpg_core::cart::THREATENED_HEALTH_PERCENT
+            mmorpg_core::incidents::cart().threatened_health_percent
         )
     );
     // ... take the cart when the hold ends: Rowan limps home hurt, the robbers linger ...
@@ -135,7 +135,10 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     let (feet, posture, health) = observe(&zone);
     assert_eq!(
         (posture, health),
-        (PostureView::Hurt, mmorpg_core::cart::ROBBED_HEALTH_PERCENT)
+        (
+            PostureView::Hurt,
+            mmorpg_core::incidents::cart().robbed_health_percent
+        )
     );
     assert!(feet[1] < cart::SITE[1], "{feet:?}");
     // ... and slip away; Rowan rests at his post until dusk.
@@ -152,7 +155,7 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
         (
             post,
             PostureView::Hurt,
-            mmorpg_core::cart::ROBBED_HEALTH_PERCENT
+            mmorpg_core::incidents::cart().robbed_health_percent
         )
     );
 
@@ -201,7 +204,10 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     );
     strike(&mut zone, &mut sequence, 2_910);
     assert!(matches!(lives(&zone)[0], CreatureLife::Corpse { .. }));
-    assert_eq!(copper(&zone), paid + mmorpg_core::cart::REWARD_COPPER);
+    assert_eq!(
+        copper(&zone),
+        paid + mmorpg_core::incidents::cart().reward_copper
+    );
     assert_eq!(zone.raid().cart_rewarded, vec![1]);
     // Restoring mid-fight and replaying the same ticks agree, and neither pays again.
     let mut replay =
@@ -212,7 +218,10 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     strike(&mut replay, &mut replayed, 2_911);
     assert_eq!(zone.snapshot().unwrap(), replay.snapshot().unwrap());
     assert!(matches!(lives(&zone)[1], CreatureLife::Corpse { .. }));
-    assert_eq!(copper(&zone), paid + mmorpg_core::cart::REWARD_COPPER);
+    assert_eq!(
+        copper(&zone),
+        paid + mmorpg_core::incidents::cart().reward_copper
+    );
     assert!(zone.snapshot().unwrap().tick < start + u64::from(hold));
     // Saved: Rowan travels on with his cart, whole, and the hold's end robs nothing.
     let mut zone = at(&zone, tick_at(ambush, arrival + hold + 10));
@@ -220,7 +229,10 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     let (feet, posture, health) = observe(&zone);
     assert_eq!((posture, health), (PostureView::Hauling, 100));
     assert!(feet[1] > cart::SITE[1], "{feet:?}");
-    assert_eq!(copper(&zone), paid + mmorpg_core::cart::REWARD_COPPER);
+    assert_eq!(
+        copper(&zone),
+        paid + mmorpg_core::incidents::cart().reward_copper
+    );
 }
 
 fn act(zone: &mut ZoneSimulation, sequence: &mut u32, command: ZoneCommand) {

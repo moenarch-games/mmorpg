@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "note": [
+    "Coordinated Redbrand patrols (#911): creatures on the existing templates, each with a small role (bruiser, skirmisher, marksman) that shapes a fight into a readable spatial challenge instead of a pile. Members and roles are authored in greyhaven_vale/redbrand_patrol.rs; this file is the patrols' size and the roles' timing and spacing.",
+    "Units: distances in metres. Changing any value here changes the content revision (ADR 0006)."
+  ],
+  "members": {
+    "note": "Every authored patrol has between fewest and most members.",
+    "fewest": 2,
+    "most": 4
+  },
+  "skirmisher": {
+    "note": "The skirmisher flanks its bruiser's target. After each swing it falls back out of reach for recovery_percent of its swing interval, recovery_standoff_m beyond its reach: a visible recovery that opens a window and keeps its blows from stacking on the bruiser's.",
+    "recovery_percent": 40,
+    "recovery_standoff_m": 1.5
+  },
+  "marksman": {
+    "note": "The marksman keeps its distance: inside nearest_m it backs away at walking pace, so a player who closes in catches it; beyond farthest_m (inside its 20 m crossbow range) or without a line of sight it closes in; in between it holds and shoots.",
+    "nearest_m": 5,
+    "farthest_m": 15
+  }
+}

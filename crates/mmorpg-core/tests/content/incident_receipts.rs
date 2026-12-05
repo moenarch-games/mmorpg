@@ -4,7 +4,7 @@
 //! expiry continues exactly like the unbroken run.
 use std::sync::Arc;
 
-use mmorpg_core::raid::{PHASE_TICKS, RAID_PHASES, REWARD_COPPER};
+use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureAi, DAY_TICKS, EntityRef, PlayerId, QuestId, RaidOutcome,
     RaidResolution, RewardKey, ThreatEntry, ZONE_START_TIME, ZoneId, ZoneSimulation,
@@ -127,7 +127,7 @@ fn a_raid_pays_once_across_its_expiry_and_recovery_continues_exactly() {
     zone.advance_tick().unwrap();
     let incident = zone.raid().active.as_ref().unwrap().id;
     let participation = RewardKey::RaidParticipation { incident };
-    assert_eq!(copper(&zone, 1), REWARD_COPPER);
+    assert_eq!(copper(&zone, 1), tuning().reward_copper);
     assert_eq!(receipts(&zone, 1), vec![participation]);
 
     // Player 1's character leaves mid-incident and comes back as player 3: its stored receipt
@@ -145,9 +145,9 @@ fn a_raid_pays_once_across_its_expiry_and_recovery_continues_exactly() {
     // The last phase ends on the next tick: the raid is defended and pays its bonus.
     let mut zone = restored(&zone, |state| {
         let running = state.raid.active.as_mut().unwrap();
-        running.phase = RAID_PHASES;
-        running.scaled_for = vec![1; usize::from(RAID_PHASES)];
-        running.phase_started = state.tick + 1 - u64::from(PHASE_TICKS);
+        running.phase = tuning().phases;
+        running.scaled_for = vec![1; usize::from(tuning().phases)];
+        running.phase_started = state.tick + 1 - u64::from(tuning().phase_ticks);
     });
     assert_eq!(zone.incident_floors().raid, incident);
     let mut recovered = restored(&zone, |_| {});
@@ -201,7 +201,10 @@ fn a_cart_day_expires_as_its_ambush_hold_ends_and_recovers_exactly() {
     let run = content.cart().unwrap();
     let arrival = run.arrival(content.npc(run.merchant).unwrap().position);
     // The last tick of the hold comes next.
-    let last = tick_at(ambush, arrival + mmorpg_core::cart::HOLD_TICKS - 1);
+    let last = tick_at(
+        ambush,
+        arrival + mmorpg_core::incidents::cart().hold_ticks - 1,
+    );
     let mut zone = restored(&zone_with(1, 64), |state| state.tick = last - 1);
     let day = mmorpg_core::cart::incident(last);
     assert_eq!(zone.incident_floors().cart, day, "the day can still pay");

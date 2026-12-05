@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "note": [
+    "Server-simulated livestock (#1019): a stray to drive home and a flock to keep through a night watch. Strays, pens, sheep, prowlers and gaps are authored in greyhaven_vale/flock.rs; this file is how they behave.",
+    "Units: speeds in metres per second (a whole number of centimetres per tick at 60 Hz), distances in metres, seconds and minutes are real time. Code keeps MAX_FLOCK, MAX_PROWLERS, MAX_STRAYS and the animals' bodies and reaches. Changing any value here changes the content revision (ADR 0006)."
+  ],
+  "stray": {
+    "note": "A living player within shy_radius_m drives a stray: it trots straight away from the nearest one at trot_m_per_s (slower than a walking player), trying 45 and then 90 degrees to either side when that way is blocked, so a player herds it along a wall. Driven into its pen it grazes there pen_rest_seconds before it slips out to its scatter point again. Left alone or stuck away from its scatter point for bolt_after_seconds (at most 18 minutes), it bolts back there.",
+    "shy_radius_m": 5,
+    "trot_m_per_s": 2.4,
+    "pen_rest_seconds": 60,
+    "bolt_after_seconds": 30
+  },
+  "watch": {
+    "note": "A night watch's prowlers go first to their gap in the hedge, where the bait or snare laid there holds each gap_hold_seconds (at most 18 minutes), then for the nearest standing sheep. The watch ends when every prowler has stood and none still stands, when too few sheep stand, or after length_minutes; the sheep standing decide it, not the kills. recover_seconds after it ends the flock stands whole again: longer than a corpse lies, so every prowler is gone before the next watch. Each prowler must stand before the watch's length runs out.",
+    "gap_hold_seconds": 6,
+    "length_minutes": 3,
+    "recover_seconds": 45
+  }
+}

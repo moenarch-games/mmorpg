@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "note": [
+    "A hunter's outing (#991; Atlas 5.1.49, 5.1.54, 5.4.15): every day at its authored hour the hunter walks to its hunting ground and stalks there a while, whether or not anyone watches. The outing itself (hunter, hour, path, beast) is authored in greyhaven_vale/hunt.rs; this file is how often the game turns on the hunter and what it costs.",
+    "Units: zone_hours are hours on the zone clock (a zone hour is 5 real minutes). Changing any value here changes the content revision (ADR 0006)."
+  ],
+  "confrontation": {
+    "note": "Whether the day's game turns on the hunter is a hash of the content seed and the day's number, on confrontation_days of days, fixed before the day begins and never rolled when someone looks. On such a day the outing's beast stands at the hunting ground when the hunter arrives; players may fight it or walk on.",
+    "confrontation_days": { "days": 1, "in": 2 }
+  },
+  "catch": {
+    "note": "A quiet day, or a confrontation day when the beast died while the hunter stood its ground, is a catch: the hunter walks home carrying it and dresses it at its post for dress_zone_hours.",
+    "dress_zone_hours": 1
+  },
+  "hurt": {
+    "note": "Otherwise the hunter was hurt: it limps home at half pace and rests bandaged at its post until dusk, shown at injured_health_percent.",
+    "injured_health_percent": 35
+  }
+}

@@ -4,7 +4,7 @@
 //! ticking until room frees.
 use std::sync::Arc;
 
-use mmorpg_core::raid::REWARD_COPPER;
+use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureAi, EntityRef, MAX_PLAYERS_PER_ZONE, PlayerId, RewardKey,
     ThreatEntry, ZoneId, ZoneSimulation, greyhaven_vale,
@@ -86,7 +86,7 @@ fn a_payout_to_more_players_than_the_tick_bound_pays_everyone_and_recovers_exact
     assert_eq!(
         defenders
             .iter()
-            .filter(|&&player| copper(&zone, player) == REWARD_COPPER)
+            .filter(|&&player| copper(&zone, player) == tuning().reward_copper)
             .count(),
         4
     );
@@ -105,7 +105,7 @@ fn a_payout_to_more_players_than_the_tick_bound_pays_everyone_and_recovers_exact
     for &player in &defenders {
         assert_eq!(
             copper(&zone, player),
-            REWARD_COPPER,
+            tuning().reward_copper,
             "player {player} paid once"
         );
         assert!(!zone.reward_history().unwrap().allows(
@@ -157,7 +157,7 @@ fn a_full_zone_with_full_receipt_sets_keeps_ticking_and_pays_once_room_frees() {
     assert!(
         defenders
             .iter()
-            .all(|&player| copper(&zone, player) == REWARD_COPPER)
+            .all(|&player| copper(&zone, player) == tuning().reward_copper)
     );
 }
 
@@ -184,7 +184,7 @@ fn a_departing_player_is_paid_its_waiting_payout_past_the_tick_bound_and_recover
 
     // A logout pays it at once (#1153), past the tick's grant bound, and spends its receipt.
     assert_eq!(zone.pay_departing_rewards(leaving).unwrap(), 1);
-    assert_eq!(copper(&zone, leaving), REWARD_COPPER);
+    assert_eq!(copper(&zone, leaving), tuning().reward_copper);
     let history = zone.reward_history().unwrap();
     assert_eq!(history.grants.len(), usize::from(TICK_GRANTS) + 1);
     assert_eq!(
@@ -217,7 +217,7 @@ fn a_departing_player_is_paid_its_waiting_payout_past_the_tick_bound_and_recover
     for &player in defenders.iter().filter(|&&player| player != leaving) {
         assert_eq!(
             copper(&zone, player),
-            REWARD_COPPER,
+            tuning().reward_copper,
             "player {player} paid once"
         );
     }
@@ -250,7 +250,7 @@ fn a_handoff_pays_the_waiting_payout_and_freezes_once_it_has_committed() {
         zone.freeze_for_transfer(leaving, character.clone(), transfer, destination)
             .is_err()
     );
-    assert_eq!(copper(&zone, leaving), REWARD_COPPER);
+    assert_eq!(copper(&zone, leaving), tuning().reward_copper);
     assert!(
         zone.reward_history()
             .unwrap()
@@ -263,7 +263,7 @@ fn a_handoff_pays_the_waiting_payout_and_freezes_once_it_has_committed() {
     let frozen = zone
         .freeze_for_transfer(leaving, character, transfer, destination)
         .unwrap();
-    assert_eq!(frozen.record.copper, REWARD_COPPER);
+    assert_eq!(frozen.record.copper, tuning().reward_copper);
 }
 
 #[test]

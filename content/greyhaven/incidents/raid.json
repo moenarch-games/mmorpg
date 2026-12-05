@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "note": [
+    "Night raids on Millbrook Farm's barn (#530, #531, #532, #916, #1019; Atlas 5.1.49-5.1.69): Redbrand raiders attack the barn at night, and a quest's defence (Hold Until Dawn) runs the same incident on demand.",
+    "Units: times of day are the zone clock (HH:MM), zone_hours are hours on it (a zone day lasts 2 real hours, a zone hour 5 real minutes), seconds and minutes are real time, distances are metres. Everything converts to ticks and centimetres once at load; a value that is not a whole number of them is refused.",
+    "Code keeps the capacity and encoding bounds (MAX_RAID_PHASES, MAX_RAIDERS, MAX_CIVILIANS, MAX_RAID_SITES ...) and the reaches clients mirror (aid, tracks, brace, civilian). Changing any value here changes the content revision: saved worlds and checkpoints from before are refused (ADR 0006)."
+  ],
+  "trigger": {
+    "note": "At check_at each night the zone commits an incident against its one target, but only when the target is eligible (no incident running, the barn whole, cooldown_zone_hours since the last incident resolved) and the night's roll wins. The roll hashes the content seed and the night's number, drawing nothing from the zone RNG. The cooldown runs from the resolution tick; aid speeds the barn's restoration but never the cooldown.",
+    "check_at": "22:00",
+    "raid_nights": { "nights": 2, "in": 3 },
+    "cooldown_zone_hours": 12
+  },
+  "forewarning": {
+    "note": "From `from` until the nightly check, on every raid night and on false_alarm_nights of the other nights, a scouting party's tracks lie on the approach while the target is eligible, so about one evening in five with tracks passes without a raid. Reporting them posts the guards' watch; each accepted bracing takes prepared_hit_percent off every raider's hit on the barn. All braces together must still let an unopposed raid bring it down. Signs cancel or postpone nothing.",
+    "from": "19:00",
+    "false_alarm_nights": { "nights": 1, "in": 2 },
+    "prepared_hit_percent": 10
+  },
+  "assault": {
+    "note": "One phase per wave, each phase_seconds long. A phase begins by committing a wave at the staging slots on the farm's outskirts, preferring slots no player stands within staging_watch_radius_m of. A wave is the phase's raiders for one participant, plus extra_raiders_per_participant for each further one, at most raiders_at_most; participants are players who fought this incident's raiders and are still alive near the barn at that boundary. Later participation never rescales a standing raider. 1 to 3 waves (MAX_RAID_PHASES in code).",
+    "phase_seconds": 75,
+    "waves": [
+      { "raiders": 3 },
+      { "raiders": 3 },
+      { "raiders": 4 }
+    ],
+    "extra_raiders_per_participant": 1,
+    "raiders_at_most": 6,
+    "staging_watch_radius_m": 30
+  },
+  "barn": {
+    "note": "The objective's integrity: three unopposed waves bring it down in the last phase. After a raid it grows back by one point at a time, a fully broken barn whole again in full_recovery_minutes (rounded to whole ticks per point). Each accepted aid action (tend a guard, mend a breach) gives back aid_restore_points. Guards who answered the alarm lie injured at injured_guard_health_percent after a lost raid.",
+    "integrity": 2400,
+    "full_recovery_minutes": 20,
+    "aid_restore_points": 360,
+    "injured_guard_health_percent": 30
+  },
+  "retreat": {
+    "note": "Surviving raiders withdraw together to Redbrand Hollow and reinforce the camp for camp_stay_minutes, then leave the world. A retreating raider that has not reached the camp after timeout_minutes leaves once no player is near it.",
+    "camp_stay_minutes": 20,
+    "timeout_minutes": 5
+  },
+  "defence": {
+    "note": "A quest's defence (#1019): the aid tasks it leaves that nobody does close together civilian_recovery_minutes after it, the wounded recovered and the farmhands' own repairs done.",
+    "civilian_recovery_minutes": 5
+  },
+  "signals": {
+    "note": "Players within radius_m of the barn see the raid (phase, integrity, smoke); no region-wide announcement. The minimap shows a disturbance circle of disturbance_radius_m centred disturbance_offset_m [x, z] from the barn's centre, so it shows the farm rather than the exact spot. Two raid sites' signals never overlap.",
+    "radius_m": 150,
+    "disturbance_radius_m": 35,
+    "disturbance_offset_m": [-6, 4]
+  },
+  "participation": {
+    "note": "A character earns experience and copper once per incident, the first time it fights the raiders (damage, or healing a defender) or has an aid action accepted; standing nearby earns nothing and there is no ranking. When the barn is defended, each rewarded participant still within radius_m earns defence_experience more (#916), with the participation reward about a level-5 player's 100 XP a minute over the three phases, kills aside. A lost raid pays no bonus; quest defence sites pay through their quest instead.",
+    "radius_m": 60,
+    "experience": 120,
+    "copper": 15,
+    "defence_experience": 240
+  }
+}

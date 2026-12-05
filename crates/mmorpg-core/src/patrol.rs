@@ -2,16 +2,19 @@
 //! navigation, leash, aggro and family assist, each with a small role that shapes a fight into a
 //! readable spatial challenge instead of a pile.
 //!
+//! Tuning, the `snake_case` values below: `content/greyhaven/incidents/patrol.json`
+//! ([`crate::incidents::PatrolTuning`], #1570).
+//!
 //! - **Bruiser** holds the front: it chases straight at its target, as every creature does.
 //! - **Skirmisher** comes in from the side: it closes on the point [`FLANK_YAW`] off the bearing
 //!   from the target to its patrol's bruiser, on whichever side it already stands. The two melee
 //!   opponents then stand inside one 100° swing arc, so a player who faces between them strikes
 //!   both with one directed slash (#909), while one who lets them split takes blows from a side
-//!   lane. After each swing it falls back out of reach for [`RECOVERY_PERCENT`] of its swing
+//!   lane. After each swing it falls back out of reach for `recovery_percent` of its swing
 //!   interval, a visible recovery that opens a window and keeps its blows from stacking on the
 //!   bruiser's.
-//! - **Marksman** keeps its distance: inside [`MARKSMAN_MIN_UNITS`] it backs away at walking pace,
-//!   so a player who closes in catches it; beyond [`MARKSMAN_MAX_UNITS`] or without a line of
+//! - **Marksman** keeps its distance: inside `marksman_min_units` it backs away at walking pace,
+//!   so a player who closes in catches it; beyond `marksman_max_units` or without a line of
 //!   sight it closes in; in between it holds and shoots its crossbow's wind-up bolt.
 //!
 //! Every role step derives from canonical positions, swing timers and threat each tick, so a
@@ -19,6 +22,7 @@
 //! around obstacles, casting and evading keep their ordinary behaviour.
 
 use crate::ai::{offset, steer};
+use crate::incidents::patrol as tuning;
 use crate::reach::xz_distance_squared;
 use crate::snapshot::CreatureAi;
 use crate::{CreatureId, EntityRef, ZoneError, ZoneSimulation, trig};
@@ -55,24 +59,14 @@ pub struct PatrolMember {
     pub role: PatrolRole,
 }
 
-/// A patrol has two to four members.
-pub const PATROL_SIZE: [usize; 2] = [2, 4];
 /// The skirmisher's approach angle off the bruiser's bearing: 60°, so both stand within 30° of a
 /// player facing between them, well inside a 100° swing arc.
 pub const FLANK_YAW: u16 = 10_923;
-/// The share of its swing interval a skirmisher spends out of reach after a swing.
-pub const RECOVERY_PERCENT: u16 = 40;
-/// How far beyond its reach a recovering skirmisher stands: 1.5 m.
-pub const RECOVERY_STANDOFF_UNITS: i32 = 150;
-/// A marksman backs away from a target closer than 5 m …
-pub const MARKSMAN_MIN_UNITS: i32 = 500;
-/// … and closes on one beyond 15 m, inside its 20 m crossbow range.
-pub const MARKSMAN_MAX_UNITS: i32 = 1_500;
 
 /// Whether a skirmisher that swung `swing_ticks` ago, with `timer` ticks left, is recovering.
 #[must_use]
-pub const fn recovering(timer: u16, swing_ticks: u16) -> bool {
-    let recovery = (swing_ticks as u32 * RECOVERY_PERCENT as u32 / 100) as u16;
+pub fn recovering(timer: u16, swing_ticks: u16) -> bool {
+    let recovery = (u32::from(swing_ticks) * u32::from(tuning().recovery_percent) / 100) as u16;
     timer > swing_ticks.saturating_sub(recovery)
 }
 
@@ -100,9 +94,9 @@ pub fn flank_point(target: [i32; 2], anchor: [i32; 2], here: [i32; 2], standoff:
 /// A marksman's step against a target `distance` away: `Some(true)` backs away, `Some(false)`
 /// holds, `None` closes in as an ordinary chase.
 #[must_use]
-pub const fn marksman_step(distance_squared: i64, sight: bool) -> Option<bool> {
-    let min = MARKSMAN_MIN_UNITS as i64;
-    let max = MARKSMAN_MAX_UNITS as i64;
+pub fn marksman_step(distance_squared: i64, sight: bool) -> Option<bool> {
+    let min = i64::from(tuning().marksman_min_units);
+    let max = i64::from(tuning().marksman_max_units);
     if distance_squared < min * min {
         Some(true)
     } else if distance_squared > max * max || !sight {
@@ -134,7 +128,7 @@ impl ZoneSimulation {
             PatrolRole::Bruiser => Ok(None),
             PatrolRole::Marksman => {
                 let range = xz_distance_squared(here, to);
-                let sight = range <= i64::from(MARKSMAN_MAX_UNITS).pow(2)
+                let sight = range <= i64::from(tuning().marksman_max_units).pow(2)
                     && self.line_of_sight(EntityRef::Creature(id), target)?;
                 Ok(marksman_step(range, sight).map(|back| {
                     let velocity = if back {
@@ -156,7 +150,7 @@ impl ZoneSimulation {
                 let template = Self::creature_content(&self.content, id)?.1;
                 let reach = crate::ai::creature_reach(template, target);
                 let standoff = if recovering(timer, swing_ticks) {
-                    reach + RECOVERY_STANDOFF_UNITS
+                    reach + tuning().recovery_standoff_units
                 } else {
                     reach - 2 * crate::ARRIVAL_RADIUS_UNITS
                 };

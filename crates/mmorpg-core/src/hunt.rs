@@ -1,12 +1,15 @@
 //! A hunter's outing (#991, Atlas 5.1.49, 5.1.54, 5.4.15): a living-world encounter that runs
 //! on the zone's clock whether or not anyone watches.
 //!
+//! Tuning, the `snake_case` values below: `content/greyhaven/incidents/hunt.json`
+//! ([`crate::incidents::HuntTuning`], #1570).
+//!
 //! - **Outing**: every day at its authored hour the hunter leaves its post, walks its path to the
 //!   hunting ground and stalks there for a while. Its routine NPC's placement is a pure function
 //!   of the tick and the outcome below, like any routine (#158, #819), so recovery and replay
 //!   place it exactly. A player's arrival starts nothing.
 //! - **Day roll**: whether the day's game turns on the hunter is a hash of the content seed and
-//!   the day's number, drawn from nothing else, on [`CONFRONTATION_DAYS`] of days. It is fixed
+//!   the day's number, drawn from nothing else, on `confrontation_days` of days. It is fixed
 //!   before the day begins and never rolled when someone looks.
 //! - **Confrontation**: on such a day the zone stands the outing's reserved beast, an ordinary
 //!   creature with its ordinary combat, threat and leash, at the hunting ground when the hunter
@@ -14,8 +17,8 @@
 //! - **Outcome**: when the stalk ends, the hunt succeeded on a quiet day, or on a confrontation
 //!   day when the beast died while the hunter stood its ground: the hunter walks home with its
 //!   catch ([`crate::PostureView::Carrying`]) and dresses it at its post for
-//!   [`DRESS_TICKS`]. Otherwise it was hurt: it limps home at half pace and rests bandaged at its
-//!   post until dusk ([`crate::PostureView::Hurt`], shown at [`INJURED_HEALTH_PERCENT`]). The
+//!   `dress_ticks`. Otherwise it was hurt: it limps home at half pace and rests bandaged at its
+//!   post until dusk ([`crate::PostureView::Hurt`], shown at `injured_health_percent`). The
 //!   outcome follows from the tick and the beast's canonical life alone, so the outing needs no
 //!   state of its own.
 //! - **Withdrawal**: a beast still standing outside its day's stalk leaves the world once it is
@@ -24,15 +27,10 @@
 use std::sync::Arc;
 
 use crate::creature::Life;
-use crate::routine::{DUSK, HOUR_TICKS, NpcPlacement, along, legs, time_of_day, walk_ticks};
+use crate::incidents::hunt as tuning;
+use crate::routine::{DUSK, NpcPlacement, along, legs, time_of_day, walk_ticks};
 use crate::{CreatureId, NpcId, PostureView, ZoneError, ZoneSimulation};
 
-/// One of two days the game turns on the hunter.
-pub const CONFRONTATION_DAYS: [u64; 2] = [1, 2];
-/// A hurt hunter's projected health.
-pub const INJURED_HEALTH_PERCENT: u8 = 35;
-/// A successful hunter carries its catch at its post for an hour after it is back.
-pub const DRESS_TICKS: u32 = HOUR_TICKS;
 /// Keeps the hunt's roll independent of the raid's.
 const CONFRONTATION_SALT: u64 = 0x4a7e_d0c5_91f3_2b60;
 
@@ -60,8 +58,8 @@ pub enum HuntOutcome {
 
 /// Whether the day containing `tick` is a confrontation day.
 #[must_use]
-pub const fn confrontation_day(seed: u64, tick: u64) -> bool {
-    crate::routine::day_roll(seed, tick, CONFRONTATION_SALT, CONFRONTATION_DAYS)
+pub fn confrontation_day(seed: u64, tick: u64) -> bool {
+    crate::routine::day_roll(seed, tick, CONFRONTATION_SALT, tuning().confrontation_days)
 }
 
 impl HuntOuting {
@@ -118,9 +116,8 @@ impl HuntOuting {
             HuntOutcome::Catch if since < walk => {
                 Some((along(&legs, since * speed, false), PostureView::Carrying))
             }
-            HuntOutcome::Catch => {
-                (since < walk + i64::from(DRESS_TICKS)).then_some((at_work, PostureView::Carrying))
-            }
+            HuntOutcome::Catch => (since < walk + i64::from(tuning().dress_ticks))
+                .then_some((at_work, PostureView::Carrying)),
             // Limping, it covers half the ground a tick.
             HuntOutcome::Injured if since < 2 * walk => {
                 Some((crate::routine::limp_along(&legs, since), PostureView::Hurt))
@@ -218,7 +215,7 @@ impl ZoneSimulation {
 
 #[cfg(test)]
 mod tests {
-    use super::{DRESS_TICKS, HuntOutcome, HuntOuting};
+    use super::{HuntOutcome, HuntOuting, tuning};
     use crate::routine::{DUSK, HOUR_TICKS, walk_ticks};
     use crate::{CreatureId, NpcId, PostureView};
 
@@ -251,7 +248,10 @@ mod tests {
             at(end + walk + 1, HuntOutcome::Catch).map(|(p, posture)| (p.position, posture)),
             Some(([0, 0], PostureView::Carrying))
         );
-        assert_eq!(at(end + walk + DRESS_TICKS, HuntOutcome::Catch), None);
+        assert_eq!(
+            at(end + walk + tuning().dress_ticks, HuntOutcome::Catch),
+            None
+        );
         // Hurt, it limps home at half pace and rests until dusk.
         let limp = at(end + walk / 2, HuntOutcome::Injured).unwrap();
         assert_eq!(limp.1, PostureView::Hurt);

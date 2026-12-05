@@ -181,5 +181,5 @@ fn unwatched_outings_end_by_the_day_and_a_helper_can_turn_a_confrontation() {
 }
 
 fn hunt_injured() -> u8 {
-    mmorpg_core::hunt::INJURED_HEALTH_PERCENT
+    mmorpg_core::incidents::hunt().injured_health_percent
 }

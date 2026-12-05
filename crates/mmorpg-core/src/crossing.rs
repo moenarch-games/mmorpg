@@ -2,6 +2,9 @@
 //! carter drives his cart along an authored route across a ford while reserved raiders go for it,
 //! and the players near it see it over only if it reaches the far bank alive.
 //!
+//! Tuning, the `snake_case` values below: `content/greyhaven/incidents/crossing.json`
+//! ([`crate::incidents::CrossingTuning`], #1570).
+//!
 //! - **Crossing** ([`WagonCrossing`]): the carter NPC, whose post is the route's first point, the
 //!   route to the far bank, the cart's health, the reserved raiders and the radius round the cart
 //!   whose players share its arrival. The raiders stand only while a crossing runs and never
@@ -10,9 +13,9 @@
 //!   carter starts a crossing when none runs and every raider of the last one is gone. A start
 //!   while one runs joins it and changes nothing; while the last one settles it is refused with
 //!   [`crate::ErrorCode::CartResting`].
-//! - **Drive**: the cart rolls along the route at [`CART_UNITS_PER_TICK`], its placement the
+//! - **Drive**: the cart rolls along the route at `cart_units_per_tick`, its placement the
 //!   point that far along the route, so it never leaves the authored line. It halts while a living
-//!   raider stands within [`STRIKE_REACH_UNITS`] of it.
+//!   raider stands within `strike_reach_units` of it.
 //! - **Raiders**: each stands at its spawn [`CrossingRaider::after_ticks`] into the crossing and
 //!   runs for the cart. One out of a fight that reaches it strikes it on its swing timer for its
 //!   damage range's midpoint. A raider picks no fight with a player but answers one that strikes
@@ -20,10 +23,10 @@
 //! - **Arrival**: the cart reaching the route's end with health left is over: every player within
 //!   [`WagonCrossing::radius`] of it with the crossing objective ready completes it, once.
 //!   Reaching the far bank oneself completes nothing.
-//! - **Loss**: the cart at no health, or a crossing outlasting [`CROSSING_TICKS`], is lost: every
+//! - **Loss**: the cart at no health, or a crossing outlasting `crossing_ticks`, is lost: every
 //!   player in the zone with the objective ready hears [`crate::ErrorCode::CartLost`].
 //! - **Rest**: either way the raiders still standing leave, the cart stands where it ended for
-//!   [`REST_TICKS`] (longer than a body lies), and then the carter is back at his post with a
+//!   `rest_ticks` (longer than a body lies), and then the carter is back at his post with a
 //!   whole cart, ready to try again.
 //!
 //! Crossings are canonical zone state, so snapshots, replay and recovery continue them; a carter
@@ -33,6 +36,7 @@ use std::sync::Arc;
 
 use crate::creature::Life;
 use crate::events::push_event;
+use crate::incidents::crossing as tuning;
 use crate::physics::Vec3i;
 use crate::reach::xz_distance;
 use crate::snapshot::CreatureAi;
@@ -47,17 +51,8 @@ pub const MAX_CROSSINGS: usize = 4;
 pub const MAX_CROSSING_RAIDERS: usize = 6;
 /// Most points a crossing's route may have.
 pub const MAX_CROSSING_ROUTE_POINTS: usize = 16;
-/// The cart rolls this many units a tick (1.2 m/s), slower than a walking player.
-pub const CART_UNITS_PER_TICK: i32 = crate::units_per_tick(120);
-/// A raider this close (2 m) to the cart strikes it, and the cart halts while one stands there.
-pub const STRIKE_REACH_UNITS: i32 = 200;
 /// A raider running for the cart stops this close (1.4 m).
-const STRIKE_STOP_UNITS: i32 = 140;
-/// A crossing this long (4 min) has failed: the cart is lost.
-pub const CROSSING_TICKS: u32 = crate::long_ticks_from_ms(240_000);
-/// After a crossing the cart stands this long (45 s), longer than a body lies, before the carter
-/// is back at his post.
-pub const REST_TICKS: u32 = crate::long_ticks_from_ms(45_000);
+pub(crate) const STRIKE_STOP_UNITS: i32 = 140;
 
 /// One raider of a crossing (#1019): a reserved creature spawn standing `after_ticks` into it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -156,8 +151,10 @@ impl ZoneSimulation {
         let velocity = if rolling {
             let (x, z) = crate::trig::direction(facing);
             [x, z].map(|axis| {
-                i8::try_from(crate::trig::checked_scale(CART_UNITS_PER_TICK, axis).unwrap_or(0))
-                    .unwrap_or_default()
+                i8::try_from(
+                    crate::trig::checked_scale(tuning().cart_units_per_tick, axis).unwrap_or(0),
+                )
+                .unwrap_or_default()
             })
         } else {
             [0, 0]
@@ -310,7 +307,7 @@ impl ZoneSimulation {
                     continue;
                 }
                 let at = self.unit_position(EntityRef::Creature(raider.creature))?;
-                if xz_distance([at[0], at[2]], cart) > i64::from(STRIKE_REACH_UNITS) {
+                if xz_distance([at[0], at[2]], cart) > i64::from(tuning().strike_reach_units) {
                     continue;
                 }
                 halted = true;
@@ -328,13 +325,13 @@ impl ZoneSimulation {
             if !halted && run.health > 0 {
                 run.progress = run
                     .progress
-                    .saturating_add(CART_UNITS_PER_TICK.unsigned_abs())
+                    .saturating_add(tuning().cart_units_per_tick.unsigned_abs())
                     .min(length);
             }
             let arrived = run.health > 0 && run.progress >= length;
-            let lost = run.health == 0 || elapsed >= u64::from(CROSSING_TICKS);
+            let lost = run.health == 0 || elapsed >= u64::from(tuning().crossing_ticks);
             if arrived || lost {
-                run.rests_until = now.saturating_add(u64::from(REST_TICKS));
+                run.rests_until = now.saturating_add(u64::from(tuning().rest_ticks));
                 self.crossing_runs.insert(crossing.npc, run.clone());
                 self.end_crossing(crossing, &run, arrived, now)?;
             } else {
@@ -407,7 +404,7 @@ impl ZoneSimulation {
                         && run.health <= crossing.health
                         && u32::from(run.stood) < (1_u32 << crossing.raiders.len())
                         && run.started <= tick
-                        && run.rests_until <= tick.saturating_add(u64::from(REST_TICKS))
+                        && run.rests_until <= tick.saturating_add(u64::from(tuning().rest_ticks))
                 })
             });
         if !valid {

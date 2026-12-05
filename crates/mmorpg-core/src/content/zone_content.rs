@@ -766,7 +766,7 @@ impl ZoneContent {
         {
             return Err(ZoneError::new("patrol names an unknown creature spawn"));
         }
-        let [fewest, most] = crate::patrol::PATROL_SIZE;
+        let [fewest, most] = super::incidents::patrol().size;
         if members.iter().any(|member| {
             let size = members
                 .iter()
@@ -1593,7 +1593,7 @@ impl ZoneContent {
     /// where a player stands names the one site it sees.
     pub fn with_raid(mut self, site: crate::RaidSite) -> Result<Self, ZoneError> {
         site.validate(&self)?;
-        let reach = 2 * i64::from(crate::raid::SIGNAL_RADIUS_UNITS);
+        let reach = 2 * i64::from(super::incidents::raid().signal_radius_units);
         let clashes = self.raids.iter().any(|other| {
             let ([ax, az], [bx, bz]) = (other.centre(), site.centre());
             other
@@ -2041,7 +2041,22 @@ impl ZoneContent {
         self.training_yard
     }
 
+    /// The revision: every content table, then the incident tuning every zone's incidents read
+    /// (#1570). The tuning stays out of the simulation fingerprint, so it never moves the RNG
+    /// seed.
     fn compute_fingerprint(&self) -> u64 {
+        let tuning = super::incidents::fingerprint();
+        let mut hash = Fnv1a::new();
+        hash.bytes(b"mmorpg.zone-content/incident-tuning-v1");
+        hash.u64(self.compute_yard_fingerprint());
+        hash.len(tuning.len());
+        for &word in tuning {
+            hash.u64(word);
+        }
+        hash.finish()
+    }
+
+    fn compute_yard_fingerprint(&self) -> u64 {
         let fingerprint = self.compute_rewind_fingerprint();
         let Some(yard) = self.training_yard else {
             return fingerprint;
@@ -2800,7 +2815,7 @@ impl ZoneContent {
                         && !watch.prowlers[..index]
                             .iter()
                             .any(|earlier| earlier.creature == prowler.creature)
-                        && prowler.after_ticks < crate::WATCH_TICKS
+                        && prowler.after_ticks < super::incidents::flock().watch_ticks
                 });
             if self.npc(watch.npc).is_none()
                 || !flock_valid

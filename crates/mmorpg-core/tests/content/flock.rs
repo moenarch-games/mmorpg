@@ -12,9 +12,8 @@ use std::sync::Arc;
 
 use mmorpg_core::greyhaven_vale::{self, flock, quests};
 use mmorpg_core::{
-    CharacterId, CharacterLocation, EntityKind, ErrorCode, EvidenceId, GAP_HOLD_TICKS, ItemId,
-    NpcId, QuestId, QuestLog, STRAY_TIMEOUT_TICKS, StrayState, ZoneCommand, ZoneEvent, ZoneId,
-    ZoneSimulation,
+    CharacterId, CharacterLocation, EntityKind, ErrorCode, EvidenceId, ItemId, NpcId, QuestId,
+    QuestLog, StrayState, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::classes;
 
@@ -326,7 +325,9 @@ fn a_stray_left_alone_bolts_back_to_where_it_was_found() {
     world.beside(1, LISE);
     let still = world.zone.stray(EWE).unwrap().still;
     assert!(still > 0);
-    world.restore(|state| state.strays[0].still = STRAY_TIMEOUT_TICKS - 1);
+    world.restore(|state| {
+        state.strays[0].still = mmorpg_core::incidents::flock().stray_timeout_ticks - 1
+    });
     let mut events = Vec::new();
     for _ in 0..3 {
         world.zone.advance_tick().unwrap();
@@ -428,13 +429,16 @@ fn prowlers_are_held_at_their_gap_then_bite_the_flock() {
         world.zone.advance_tick().unwrap();
     }
     let held = world.zone.watch().unwrap().held[0];
-    assert!(held > 0 && held < GAP_HOLD_TICKS, "{held}");
+    assert!(
+        held > 0 && held < mmorpg_core::incidents::flock().gap_hold_ticks,
+        "{held}"
+    );
     // ... then goes for the nearest ewe and bites.
     let sheep = flock::FLOCK[0];
     let at = world.zone.npc_placement(sheep).unwrap().position;
     let ground = world.zone.content().definition().ground_at(at[0], at[1]);
     world.restore(|state| {
-        state.watch.as_mut().unwrap().held[0] = GAP_HOLD_TICKS;
+        state.watch.as_mut().unwrap().held[0] = mmorpg_core::incidents::flock().gap_hold_ticks;
         let record = state
             .creatures
             .iter_mut()

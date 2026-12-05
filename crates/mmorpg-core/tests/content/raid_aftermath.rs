@@ -5,10 +5,7 @@
 //! character to defenders and helpers only.
 use std::sync::Arc;
 
-use mmorpg_core::raid::{
-    AID_RESTORE_POINTS, INJURED_HEALTH_PERCENT, OBJECTIVE_INTEGRITY, RECOVERY_TICKS_PER_POINT,
-    REWARD_COPPER, REWARD_EXPERIENCE,
-};
+use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     AidKind, CreatureAi, EntityKind, EntityRef, ErrorCode, PlayerId, RaidOutcome, RewardKey,
     ThreatEntry, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
@@ -20,7 +17,9 @@ fn open_from(first: u32) -> std::collections::BTreeSet<u32> {
 }
 /// A fresh level-1 character, and one who earned the reward: level 2 with the rest of the XP.
 const FRESH: (u8, u32, u32) = (1, 0, 0);
-const REWARDED: (u8, u32, u32) = (2, REWARD_EXPERIENCE - 100, REWARD_COPPER);
+fn rewarded() -> (u8, u32, u32) {
+    (2, tuning().reward_experience - 100, tuning().reward_copper)
+}
 
 /// A zone at a late tick with reward tracking and `feet.len()` players standing at `feet`.
 fn zone_at(feet: &[[i32; 2]]) -> ZoneSimulation {
@@ -51,7 +50,9 @@ fn restored(
 /// Commits an incident and loses it on the next tick.
 fn lose_raid(mut zone: ZoneSimulation) -> ZoneSimulation {
     assert!(zone.begin_raid().unwrap());
-    let mut zone = restored(&zone, |state| state.raid.damage = OBJECTIVE_INTEGRITY);
+    let mut zone = restored(&zone, |state| {
+        state.raid.damage = tuning().objective_integrity
+    });
     zone.advance_tick().unwrap();
     assert_eq!(zone.raid().last.unwrap().outcome, RaidOutcome::Lost);
     zone
@@ -115,10 +116,13 @@ fn a_lost_raid_injures_the_gate_guards_and_the_farm_recovers_on_its_own_in_order
     let mut zone = zone_at(&[[5_600, 4_650]]);
     zone = lose_raid(zone);
     assert_eq!(zone.raid().aftermath, open_from(0));
-    assert_eq!(guard(&zone, 1, east), (tasks[2].at, INJURED_HEALTH_PERCENT));
+    assert_eq!(
+        guard(&zone, 1, east),
+        (tasks[2].at, tuning().injured_health_percent)
+    );
     assert_eq!(
         guard(&zone, 1, south),
-        (tasks[4].at, INJURED_HEALTH_PERCENT)
+        (tasks[4].at, tuning().injured_health_percent)
     );
     let view = zone.snapshot_for_player(1).unwrap().raid.unwrap();
     assert_eq!((view.phase, view.integrity, view.aid), (0, 0, open_from(0)));
@@ -126,10 +130,10 @@ fn a_lost_raid_injures_the_gate_guards_and_the_farm_recovers_on_its_own_in_order
     // restoration reaches its share; the last one once the barn is whole. Skip ahead to the
     // point just above each share instead of simulating the whole 20 min.
     for task in 0..5_u32 {
-        let share = OBJECTIVE_INTEGRITY * (4 - task) / 5;
+        let share = tuning().objective_integrity * (4 - task) / 5;
         zone = restored(&zone, |state| state.raid.damage = share + 1);
         assert_eq!(zone.raid().aftermath, open_from(task));
-        for _ in 0..=RECOVERY_TICKS_PER_POINT {
+        for _ in 0..=tuning().recovery_ticks_per_point {
             zone.advance_tick().unwrap();
         }
         assert_eq!(zone.raid().damage, share);
@@ -171,8 +175,8 @@ fn aid_closes_a_task_once_speeds_the_shared_restoration_and_rewards_each_helper_
         zone.raid().aftermath,
         std::collections::BTreeSet::from([0, 1, 3, 4])
     );
-    assert!(zone.raid().damage <= before - AID_RESTORE_POINTS);
-    assert_eq!(purse(&zone, 1), REWARDED);
+    assert!(zone.raid().damage <= before - tuning().aid_restore_points);
+    assert_eq!(purse(&zone, 1), rewarded());
     let history = zone.reward_history().unwrap();
     assert!(!history.allows(1, RewardKey::RaidParticipation { incident }));
     let AidKind::TendGuard(east) = tasks[2].kind else {
@@ -190,7 +194,7 @@ fn aid_closes_a_task_once_speeds_the_shared_restoration_and_rewards_each_helper_
 
     // A second helper earns its own reward; recovery and replay continue exactly.
     assert_eq!(aid(&mut zone, 2, 1, 0), None);
-    assert_eq!(purse(&zone, 2), REWARDED);
+    assert_eq!(purse(&zone, 2), rewarded());
     let copy = restored(&zone, |_| {});
     assert_eq!(copy.snapshot().unwrap(), zone.snapshot().unwrap());
 
@@ -201,7 +205,7 @@ fn aid_closes_a_task_once_speeds_the_shared_restoration_and_rewards_each_helper_
             mmorpg_core::physics::from_units([tasks[3].at[0], 1_190, tasks[3].at[1] - 100]);
     });
     assert_eq!(aid(&mut zone, 1, 4, 3), None);
-    assert_eq!(purse(&zone, 1), REWARDED);
+    assert_eq!(purse(&zone, 1), rewarded());
     assert_eq!(purse(&zone, 3), FRESH);
     assert!(
         !zone.raid_eligible(zone.snapshot().unwrap().tick),
@@ -242,6 +246,6 @@ fn defenders_who_fought_are_rewarded_once_and_bystanders_are_not() {
     for _ in 0..30 {
         zone.advance_tick().unwrap();
     }
-    assert_eq!(purse(&zone, 1).2, REWARD_COPPER, "granted once");
+    assert_eq!(purse(&zone, 1).2, tuning().reward_copper, "granted once");
     assert_eq!(purse(&zone, 2), FRESH);
 }

@@ -4,10 +4,8 @@
 //! the next incident. Recovery mid-raid continues exactly.
 use std::sync::Arc;
 
-use mmorpg_core::raid::{
-    COOLDOWN_TICKS, OBJECTIVE_INTEGRITY, PHASE_TICKS, RAID_PHASES, TRIGGER_TIME, raid_night,
-    wave_size,
-};
+use mmorpg_core::incidents::raid as tuning;
+use mmorpg_core::raid::{raid_night, wave_size};
 use mmorpg_core::{
     CanonicalCreatureSnapshot, CreatureLife, DAY_TICKS, RaidLeg, RaidOutcome, ZONE_START_TIME,
     ZoneId, ZoneSimulation, greyhaven_vale,
@@ -69,7 +67,8 @@ fn phases_scale_their_waves_with_participants_up_to_a_bound() {
 fn two_of_three_nights_are_raid_nights_without_wall_clock_or_zone_rng() {
     let seed = greyhaven_vale::content().rng_seed();
     let check = |night: u64| {
-        u64::from(TRIGGER_TIME + DAY_TICKS - ZONE_START_TIME) + night * u64::from(DAY_TICKS)
+        u64::from(tuning().trigger_time + DAY_TICKS - ZONE_START_TIME)
+            + night * u64::from(DAY_TICKS)
     };
     let nights = (0..300)
         .filter(|&night| raid_night(seed, check(night)))
@@ -88,7 +87,7 @@ fn an_unwatched_raid_breaks_the_barn_and_the_survivors_reinforce_the_camp() {
         (f64::from(at[0] - barn[0]).powi(2) + f64::from(at[1] - barn[1]).powi(2)).sqrt()
     };
     let mut recovered: Option<ZoneSimulation> = None;
-    let bound = u64::from(PHASE_TICKS) * u64::from(RAID_PHASES) + 10;
+    let bound = u64::from(tuning().phase_ticks) * u64::from(tuning().phases) + 10;
     for step in 0..bound {
         zone.advance_tick().unwrap();
         if let Some(copy) = recovered.as_mut() {
@@ -125,10 +124,10 @@ fn an_unwatched_raid_breaks_the_barn_and_the_survivors_reinforce_the_camp() {
         .last
         .expect("the raid resolves within its phases");
     assert_eq!(last.outcome, RaidOutcome::Lost, "nobody defended the barn");
-    assert_eq!(zone.raid().damage, OBJECTIVE_INTEGRITY);
+    assert_eq!(zone.raid().damage, tuning().objective_integrity);
     assert!(zone.raid().active.is_none());
     assert!(
-        !zone.raid_eligible(last.at + u64::from(COOLDOWN_TICKS)),
+        !zone.raid_eligible(last.at + u64::from(tuning().cooldown_ticks)),
         "the barn still recovers"
     );
     let survivors = raiders(&zone);
@@ -140,7 +139,7 @@ fn an_unwatched_raid_breaks_the_barn_and_the_survivors_reinforce_the_camp() {
     );
     // They withdraw all the way to the camp and stand there as its defenders.
     let mut arrived = false;
-    for step in 0..u64::from(mmorpg_core::raid::RETREAT_TIMEOUT_TICKS) {
+    for step in 0..u64::from(tuning().retreat_timeout_ticks) {
         zone.advance_tick().unwrap();
         if step % 60 != 0 {
             continue;
@@ -189,7 +188,8 @@ fn zone_at(tick: u64, feet: &[[i32; 2]]) -> ZoneSimulation {
 /// The first tick at `TRIGGER_TIME` after `from` whose night is (or is not) a raid night.
 fn trigger_tick(from: u64, raid: bool) -> u64 {
     let seed = greyhaven_vale::content().rng_seed();
-    let first = u64::from(TRIGGER_TIME + DAY_TICKS - ZONE_START_TIME) % u64::from(DAY_TICKS);
+    let first =
+        u64::from(tuning().trigger_time + DAY_TICKS - ZONE_START_TIME) % u64::from(DAY_TICKS);
     (0..)
         .map(|night| first + night * u64::from(DAY_TICKS))
         .find(|&tick| tick > from && raid_night(seed, tick) == raid)
@@ -206,13 +206,13 @@ fn the_nightly_check_commits_a_raid_only_on_raid_nights_once_eligible() {
         assert_eq!(!raiders(&zone).is_empty(), raid);
     }
     // A raid night inside the last incident's cooldown passes without a raid.
-    let tick = trigger_tick(u64::from(COOLDOWN_TICKS), true);
+    let tick = trigger_tick(u64::from(tuning().cooldown_ticks), true);
     let mut zone = zone_at(tick - 1, &[]);
     let mut state = zone.snapshot().unwrap();
     state.raid.incidents = 1;
     state.raid.last = Some(mmorpg_core::RaidResolution {
         incident: 1,
-        at: tick - u64::from(COOLDOWN_TICKS) + 1,
+        at: tick - u64::from(tuning().cooldown_ticks) + 1,
         outcome: RaidOutcome::Defended,
         defence: false,
     });
@@ -231,7 +231,7 @@ fn a_phase_boundary_sizes_the_next_wave_for_nearby_participants_and_the_last_def
     let mut state = zone.snapshot().unwrap();
     let incident = state.raid.active.as_mut().unwrap();
     incident.participants = vec![1, 2, 3];
-    incident.phase_started = state.tick + 1 - u64::from(PHASE_TICKS);
+    incident.phase_started = state.tick + 1 - u64::from(tuning().phase_ticks);
     zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
     zone.advance_tick().unwrap();
     let incident = zone.raid().active.clone().unwrap();
@@ -241,9 +241,9 @@ fn a_phase_boundary_sizes_the_next_wave_for_nearby_participants_and_the_last_def
     // raiders withdraw.
     let mut state = zone.snapshot().unwrap();
     let incident = state.raid.active.as_mut().unwrap();
-    incident.phase = RAID_PHASES;
+    incident.phase = tuning().phases;
     incident.scaled_for = vec![0, 2, 2];
-    incident.phase_started = state.tick + 1 - u64::from(PHASE_TICKS);
+    incident.phase_started = state.tick + 1 - u64::from(tuning().phase_ticks);
     zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
     zone.advance_tick().unwrap();
     let last = zone.raid().last.unwrap();
@@ -254,6 +254,6 @@ fn a_phase_boundary_sizes_the_next_wave_for_nearby_participants_and_the_last_def
             .all(|raider| raider.raid.unwrap().leg == RaidLeg::Retreat)
     );
     // A defended, undamaged barn still waits for the cooldown.
-    assert!(!zone.raid_eligible(last.at + u64::from(COOLDOWN_TICKS) - 1));
-    assert!(zone.raid_eligible(last.at + u64::from(COOLDOWN_TICKS)));
+    assert!(!zone.raid_eligible(last.at + u64::from(tuning().cooldown_ticks) - 1));
+    assert!(zone.raid_eligible(last.at + u64::from(tuning().cooldown_ticks)));
 }

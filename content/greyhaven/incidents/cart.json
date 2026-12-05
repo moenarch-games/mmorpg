@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "note": [
+    "A merchant's cart journey (#992; Atlas 5.1.49, 5.1.54, 5.4.15): every day at its authored hour the merchant hauls its handcart down its road, trades and walks home, whether or not anyone watches. The journey itself (merchant, hour, road, robbery site, bandits) is authored in greyhaven_vale/cart.rs; this file is how often and how hard it goes wrong.",
+    "Units: seconds are real time. Changing any value here changes the content revision (ADR 0006)."
+  ],
+  "ambush": {
+    "note": "Whether bandits wait on the road that day is a hash of the content seed and the day's number, fixed before the day begins, on ambush_days of days. On such a day the bandits stand round the robbery site as the cart reaches it and the merchant halts there under threat for hold_seconds, shown at threatened_health_percent.",
+    "ambush_days": { "days": 1, "in": 2 },
+    "hold_seconds": 120,
+    "threatened_health_percent": 60
+  },
+  "outcome": {
+    "note": "Every bandit dead during the hold saves the cart: the merchant travels on from the moment the last one fell. Otherwise it is robbed: the merchant abandons the cart and limps home at half pace, shown at robbed_health_percent, to rest until dusk, while the bandits stay over the spoils for linger_seconds and then leave once out of combat.",
+    "robbed_health_percent": 35,
+    "linger_seconds": 60
+  },
+  "reward": {
+    "note": "What a character who fights the bandits during the hold (damage, or healing a defender) earns once per incident, whatever the outcome; standing nearby earns nothing. The same as the night raid's participation reward (#531).",
+    "experience": 120,
+    "copper": 15
+  }
+}
