@@ -453,6 +453,8 @@ struct Bot {
     progress: Option<(u8, u32, u32)>,
     /// The highest tick a projection showed in the current zone, across resumes.
     highest_tick: Option<(ZoneId, u64)>,
+    /// Whether the current rollback's position jump was measured.
+    back_measured: bool,
     rng: Rng,
     stats: BotStats,
 }
@@ -651,7 +653,7 @@ impl Bot {
     fn observe(&mut self, snapshot: &ZoneSnapshot, window: &Window, timeline: &Timeline) {
         let now = Instant::now();
         let measuring = window.contains(now);
-        let (feet_before, tick_before) = (self.feet, self.last_tick);
+        let feet_before = self.feet;
         if let Some(previous) = self.last_snapshot
             && measuring
         {
@@ -730,13 +732,18 @@ impl Bot {
             Some((zone, highest)) if zone == snapshot.zone_id && snapshot.tick <= highest => {
                 let back = highest - snapshot.tick;
                 self.stats.rolled_back_ticks = self.stats.rolled_back_ticks.max(back);
-                // The first snapshot after the zone went back: how far the character moved.
-                if tick_before.is_some_and(|tick| snapshot.tick < tick) {
+                // The first snapshot after the zone went back (a resume consumes none): how
+                // far the character stood from where it last saw itself.
+                if !self.back_measured {
+                    self.back_measured = true;
                     let moved = distance(feet_before, self.feet);
                     self.stats.position_back_cm = self.stats.position_back_cm.max(moved);
                 }
             }
-            _ => self.highest_tick = Some((snapshot.zone_id, snapshot.tick)),
+            _ => {
+                self.highest_tick = Some((snapshot.zone_id, snapshot.tick));
+                self.back_measured = false;
+            }
         }
         let shown = (
             snapshot.viewer.level,
@@ -1062,6 +1069,7 @@ async fn run_bot(index: usize, shared: Arc<Shared>, certificate: Certificate) ->
         route_step: 0,
         progress: None,
         highest_tick: None,
+        back_measured: false,
         rng: Rng(config.seed ^ (index as u64).wrapping_mul(0x9E37_79B9)),
         stats: BotStats::default(),
     };
