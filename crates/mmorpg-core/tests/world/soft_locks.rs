@@ -209,3 +209,37 @@ fn a_character_saved_in_the_wolfrun_notch_enters_and_walks_off() {
         walked.position
     );
 }
+
+/// A running jump west from the Wolfrun floor into the rim band's too-steep face (#1580) rides
+/// up it, as an intent that rises may, and falls back off it at once: the run's push into the
+/// face no longer cancels gravity's share of the slide, which held the body still in the air
+/// for 30 ticks at the top (physics-engine #623).
+#[test]
+fn a_running_jump_into_the_wolfrun_rim_face_does_not_hang_on_it() {
+    const WEST: u16 = 49_152;
+    let mut driver = Driver {
+        zone: placed(greyhaven_vale::content(), [-4_784.0, 90.0, -2_808.0]),
+        sequence: 0,
+    };
+    driver.run(30);
+    driver.command(arena::walk(WEST));
+    driver.command(ZoneCommand::Jump);
+    let mut last = player(&driver.zone).position;
+    let (mut held, mut longest, mut peak) = (0, 0, last[1]);
+    for _ in 0..90 {
+        driver.zone.advance_tick().unwrap();
+        let now = player(&driver.zone);
+        let still = (0..3).all(|axis| (now.position[axis] - last[axis]).abs() < 0.01);
+        held = if now.combat.landing.airborne && still {
+            held + 1
+        } else {
+            0
+        };
+        longest = longest.max(held);
+        peak = peak.max(now.position[1]);
+        last = now.position;
+    }
+    assert!(peak > 300.0, "rode up the face: peak {peak}");
+    assert!(longest <= 2, "held still in the air {longest} ticks");
+    assert!(last[1] < peak - 50.0, "fell back down: {last:?}");
+}
