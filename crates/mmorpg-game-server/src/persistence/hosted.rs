@@ -752,6 +752,19 @@ impl PersistenceWorker {
         }
         Ok(())
     }
+
+    /// A test's crash: the worker goes as [`Drop`] lets it (cancelled, no final snapshot),
+    /// and the test waits until its thread has stopped. Its WAL writer drains and joins with
+    /// it, so the files the crash left are settled before the test reads them or the next
+    /// writer recovers from them.
+    #[cfg(test)]
+    pub(crate) fn crash(mut self) {
+        let thread = self.thread.take();
+        drop(self);
+        if let Some(thread) = thread {
+            let _ = thread.join();
+        }
+    }
 }
 impl Drop for PersistenceWorker {
     fn drop(&mut self) {
