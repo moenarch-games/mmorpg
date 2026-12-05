@@ -411,8 +411,10 @@ pub use trap::{
     TrapView, TriggerVolume,
 };
 pub use vendor::{
-    BuyRates, ItemCategory, ItemValue, MAX_BUY_RATE_PERCENT, VENDOR_REACH_UNITS, VendorOffer,
-    VendorStock, VendorStockError, VendorTradeError, settle_purchase, settle_sale,
+    BuyRates, Buyer, ItemCategory, ItemValue, LimitScope, MAX_BUY_RATE_PERCENT, MAX_LIMITED_OFFERS,
+    MAX_OFFER_LIMIT, MAX_REFILL_TICKS, MAX_VENDOR_SALES, OfferLimit, VENDOR_REACH_UNITS,
+    VendorLimitView, VendorOffer, VendorSale, VendorStock, VendorStockError, VendorTradeError,
+    settle_purchase, settle_sale,
 };
 pub use water::{AirPocket, Breath, WaterChannel, WaterMode, WaterVolume};
 pub use waystone::{

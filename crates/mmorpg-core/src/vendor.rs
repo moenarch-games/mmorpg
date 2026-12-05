@@ -4,11 +4,12 @@
 //! NPCs trade (`content/greyhaven/vendors/`, `content/greyhaven/items/`); the zone
 //! owns eligibility, revisions and the commit point.
 
+use std::collections::BTreeMap;
 use std::{error::Error, fmt};
 
 use crate::{
-    EntityRef, ErrorCode, Inventory, InventoryError, ItemId, NpcId, NpcRole, PlayerId, ZoneError,
-    ZoneSimulation, item_template, item_value,
+    CharacterId, EntityRef, ErrorCode, Inventory, InventoryError, ItemId, NpcId, NpcRole, PlayerId,
+    TICK_HZ, ZoneError, ZoneSimulation, item_template, item_value,
 };
 
 /// Inclusive horizontal (XZ) distance from a vendor's feet to the player (5 m).
@@ -139,6 +140,70 @@ pub struct VendorOffer {
     pub price: u32,
     /// `(item, quantity)` consumed per unit, in authored order; empty for a plain offer.
     pub materials: &'static [(ItemId, u16)],
+    /// How many one refill period allows (#1589); `None`, the default, sells without limit.
+    pub limit: Option<OfferLimit>,
+}
+
+/// Who a limited offer counts against (#1589).
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum LimitScope {
+    /// Each character may buy up to the count per refill period.
+    PerPlayer,
+    /// The vendor holds the count for everyone in the zone.
+    Global,
+}
+
+impl LimitScope {
+    /// Its code in the content revision and on the wire.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::PerPlayer => 1,
+            Self::Global => 2,
+        }
+    }
+}
+
+/// The most one limited offer allows per refill period (#1589).
+pub const MAX_OFFER_LIMIT: u16 = 999;
+/// The longest refill period: one week of zone ticks (#1589).
+pub const MAX_REFILL_TICKS: u32 = 7 * 24 * 60 * 60 * TICK_HZ as u32;
+/// The most limited offers one zone's vendors carry, so every one fits a viewer's records
+/// sheet (#1589).
+pub const MAX_LIMITED_OFFERS: usize = 32;
+/// The most purchase counts a zone remembers at once (#1589): a buy that would need another
+/// once the spent ones are dropped is refused as sold out.
+pub const MAX_VENDOR_SALES: usize = 4096;
+
+/// A limited offer (#1589): `count` units per refill period of `refill_ticks`. Periods follow
+/// the zone clock, `tick / refill_ticks`, so every offer refills on the same boundaries for
+/// everyone and refill is computed on access, never ticked.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OfferLimit {
+    pub scope: LimitScope,
+    pub count: u16,
+    pub refill_ticks: u32,
+}
+
+impl OfferLimit {
+    /// The refill period `tick` falls in.
+    #[must_use]
+    pub const fn window(&self, tick: u64) -> u64 {
+        tick / self.refill_ticks as u64
+    }
+
+    /// The first tick of the period after `tick`'s: when the offer is full again.
+    #[must_use]
+    pub const fn refills_at(&self, tick: u64) -> u64 {
+        (self.window(tick) + 1).saturating_mul(self.refill_ticks as u64)
+    }
+
+    const fn valid(&self) -> bool {
+        self.count > 0
+            && self.count <= MAX_OFFER_LIMIT
+            && self.refill_ticks > 0
+            && self.refill_ticks <= MAX_REFILL_TICKS
+    }
 }
 
 /// What one vendor trades: one or more offers of distinct catalog items with nonzero prices, in
@@ -178,6 +243,9 @@ impl VendorStock {
                 })
             {
                 return Err(VendorStockError::InvalidMaterials);
+            }
+            if offer.limit.is_some_and(|limit| !limit.valid()) {
+                return Err(VendorStockError::InvalidLimit);
             }
         }
         Ok(Self {
@@ -224,6 +292,7 @@ pub enum VendorStockError {
     DuplicateItem,
     InvalidMaterials,
     InvalidBuyRates,
+    InvalidLimit,
 }
 
 impl fmt::Display for VendorStockError {
@@ -236,6 +305,9 @@ impl fmt::Display for VendorStockError {
             Self::InvalidMaterials => "a recipe's materials are invalid",
             Self::InvalidBuyRates => {
                 "buy-back rates name a category twice, exceed 100% or buy quest items"
+            }
+            Self::InvalidLimit => {
+                "an offer's limit allows 1 to 999 per refill period of up to a week"
             }
         })
     }
@@ -370,6 +442,32 @@ impl ZoneSimulation {
         if !self.vendor_open(npc) {
             return refuse(ErrorCode::VendorClosed);
         }
+        // A limited offer (#1589) refuses what its refill period has left no room for.
+        let limited = match (trade, offer) {
+            (
+                Trade::Buy {
+                    offer: index,
+                    quantity,
+                },
+                Some(VendorOffer {
+                    limit: Some(limit), ..
+                }),
+            ) => {
+                let key = SaleKey {
+                    buyer: match limit.scope {
+                        LimitScope::Global => None,
+                        LimitScope::PerPlayer => Some(self.buyer(player_id)?),
+                    },
+                    npc,
+                    offer: index,
+                };
+                if let Some(code) = self.limit_refusal(&key, limit, quantity) {
+                    return refuse(code);
+                }
+                Some((key, limit, quantity))
+            }
+            _ => None,
+        };
         let player = self
             .players
             .get_mut(&player_id)
@@ -409,6 +507,220 @@ impl ZoneSimulation {
                 }
             },
         };
+        // Counted in the same step the bag and copper commit in, so a sale and its count never
+        // part (#1589).
+        if code.is_none()
+            && let Some((key, limit, quantity)) = limited
+        {
+            self.record_sale(key, limit, quantity);
+        }
         Ok(code.map(|code| (code, target)))
     }
+
+    /// Who a per-player count belongs to (#1589).
+    fn buyer(&self, player_id: PlayerId) -> Result<Buyer, ZoneError> {
+        let player = self
+            .players
+            .get(&player_id)
+            .ok_or_else(|| ZoneError::new("trading player is absent"))?;
+        Ok(player
+            .character
+            .clone()
+            .map_or(Buyer::Session(player_id), Buyer::Character))
+    }
+
+    /// Units of a limited offer taken in the refill period `tick` falls in: a count from an
+    /// earlier period is spent, so refill is computed on access (#1589).
+    fn sold_this_period(&self, key: &SaleKey, limit: OfferLimit) -> u16 {
+        self.vendor_sales
+            .get(key)
+            .filter(|count| count.window == limit.window(self.tick))
+            .map_or(0, |count| count.sold)
+    }
+
+    fn limit_refusal(&self, key: &SaleKey, limit: OfferLimit, quantity: u16) -> Option<ErrorCode> {
+        let over = u32::from(self.sold_this_period(key, limit)) + u32::from(quantity)
+            > u32::from(limit.count);
+        let full = !self.vendor_sales.contains_key(key)
+            && self.vendor_sales.len() >= MAX_VENDOR_SALES
+            && self.live_sales() >= MAX_VENDOR_SALES;
+        match (over || full, limit.scope) {
+            (false, _) => None,
+            (true, LimitScope::Global) => Some(ErrorCode::SoldOut),
+            (true, LimitScope::PerPlayer) => Some(ErrorCode::PurchaseLimit),
+        }
+    }
+
+    /// The limit content gives `key`'s offer, if it still has one.
+    fn sale_limit(&self, key: &SaleKey) -> Option<OfferLimit> {
+        self.content.vendor_stock(key.npc)?.offer(key.offer)?.limit
+    }
+
+    fn live_sales(&self) -> usize {
+        self.vendor_sales
+            .iter()
+            .filter(|(key, count)| {
+                self.sale_limit(key)
+                    .is_some_and(|limit| count.window == limit.window(self.tick))
+            })
+            .count()
+    }
+
+    /// Counts `quantity` more units of a limited offer this period, dropping every count an
+    /// earlier period left (#1589). Runs only on a limited sale, never per tick.
+    fn record_sale(&mut self, key: SaleKey, limit: OfferLimit, quantity: u16) {
+        let window = limit.window(self.tick);
+        let sold = self.sold_this_period(&key, limit).saturating_add(quantity);
+        let spent: Vec<SaleKey> = self
+            .vendor_sales
+            .iter()
+            .filter(|(key, count)| {
+                self.sale_limit(key)
+                    .is_none_or(|limit| count.window != limit.window(self.tick))
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        let sales = &mut *self.vendor_sales;
+        for key in &spent {
+            sales.remove(key);
+        }
+        sales.insert(key, SaleCount { window, sold });
+    }
+
+    /// The canonical purchase counts (#1589), in key order.
+    pub(crate) fn canonical_vendor_sales(&self) -> Vec<VendorSale> {
+        self.vendor_sales
+            .iter()
+            .map(|(key, count)| VendorSale {
+                npc: key.npc,
+                offer: key.offer,
+                buyer: key.buyer.clone(),
+                window: count.window,
+                sold: count.sold,
+            })
+            .collect()
+    }
+
+    /// Restores the purchase counts of a snapshot taken at `tick`: each names a limited offer
+    /// of this content, a buyer exactly for a per-player one, a period no later than `tick`'s
+    /// and a count within the limit, once (#1589).
+    pub(crate) fn restore_vendor_sales(
+        &mut self,
+        sales: &[VendorSale],
+        tick: u64,
+    ) -> Result<(), ZoneError> {
+        if sales.len() > MAX_VENDOR_SALES {
+            return Err(ZoneError::new(
+                "snapshot purchase counts exceed their capacity",
+            ));
+        }
+        let mut restored = BTreeMap::new();
+        for sale in sales {
+            let key = SaleKey {
+                buyer: sale.buyer.clone(),
+                npc: sale.npc,
+                offer: sale.offer,
+            };
+            let valid = self.sale_limit(&key).is_some_and(|limit| {
+                (limit.scope == LimitScope::PerPlayer) == sale.buyer.is_some()
+                    && sale.window <= limit.window(tick)
+                    && sale.sold > 0
+                    && sale.sold <= limit.count
+            });
+            let count = SaleCount {
+                window: sale.window,
+                sold: sale.sold,
+            };
+            if !valid || restored.insert(key, count).is_some() {
+                return Err(ZoneError::new("snapshot purchase counts are invalid"));
+            }
+        }
+        *self.vendor_sales = restored;
+        Ok(())
+    }
+
+    /// The limited offers `player_id` has bought from or everyone has bought from this period,
+    /// in `(npc, offer)` order (#1589); an offer without a view is full. Built only with the
+    /// records sheet, when a sale changed the counts.
+    pub(crate) fn vendor_limit_views(&self, player_id: PlayerId) -> Vec<VendorLimitView> {
+        let Ok(buyer) = self.buyer(player_id) else {
+            return Vec::new();
+        };
+        let mut views: Vec<VendorLimitView> = self
+            .vendor_sales
+            .iter()
+            .filter(|(key, _)| key.buyer.as_ref().is_none_or(|owner| *owner == buyer))
+            .filter_map(|(key, count)| {
+                let limit = self.sale_limit(key)?;
+                (count.window == limit.window(self.tick)).then(|| VendorLimitView {
+                    npc: key.npc,
+                    offer: key.offer,
+                    sold: count.sold,
+                    refills_at: limit.refills_at(self.tick),
+                })
+            })
+            .collect();
+        views.sort_unstable_by_key(|view| (view.npc, view.offer));
+        views
+    }
 }
+
+/// Who a per-player count belongs to (#1589): the durable character, so its count outlives a
+/// logout within the refill period in this zone, or the session of a player without one.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Buyer {
+    Character(CharacterId),
+    Session(PlayerId),
+}
+
+/// One purchase count the zone remembers (#1589), canonical: `sold` units of `npc`'s offer
+/// `offer` in refill period `window`, by `buyer` for a per-player offer and `None` for a
+/// global one.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VendorSale {
+    pub npc: NpcId,
+    pub offer: u32,
+    pub buyer: Option<Buyer>,
+    pub window: u64,
+    pub sold: u16,
+}
+
+/// A limited offer as one viewer sees it (#1589): `sold` of its count are taken in the period
+/// that ends at `refills_at`, by the viewer for a per-player offer and by everyone for a global
+/// one. A client treats the view as spent from `refills_at` on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct VendorLimitView {
+    pub npc: NpcId,
+    pub offer: u32,
+    pub sold: u16,
+    pub refills_at: u64,
+}
+
+impl VendorLimitView {
+    /// Units of `limit` the viewer may still buy at `tick`.
+    #[must_use]
+    pub fn remaining(views: &[Self], npc: NpcId, offer: u32, limit: OfferLimit, tick: u64) -> u16 {
+        let sold = views
+            .iter()
+            .find(|view| view.npc == npc && view.offer == offer && tick < view.refills_at)
+            .map_or(0, |view| view.sold);
+        limit.count.saturating_sub(sold)
+    }
+}
+
+/// A purchase count's key: global counts (`buyer: None`) first, then each buyer's.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct SaleKey {
+    buyer: Option<Buyer>,
+    npc: NpcId,
+    offer: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SaleCount {
+    window: u64,
+    sold: u16,
+}
+
+/// Every purchase count the zone remembers, by key (#1589).
+pub(crate) type VendorSales = BTreeMap<SaleKey, SaleCount>;

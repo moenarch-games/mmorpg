@@ -551,6 +551,13 @@ async fn the_world_saved_before_the_reset_cooldown_upgrades() {
     upgrades_saved_world("greyhaven-d95323").await;
 }
 
+/// Before vendor stock limits (#1589) a world remembered no purchase counts: every limited offer
+/// upgrades full.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_vendor_limits_upgrades() {
+    upgrades_saved_world("greyhaven-7d5ec4").await;
+}
+
 fn stored_character_bytes(url: &str) -> Vec<u8> {
     mmorpg_postgres::connect(url)
         .unwrap()

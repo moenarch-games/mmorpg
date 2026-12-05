@@ -41,5 +41,6 @@ mod smoke_step;
 mod sparring_release;
 mod supply_step;
 mod vendor;
+mod vendor_limits;
 mod waystones;
 mod workload_stats;
