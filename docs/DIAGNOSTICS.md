@@ -109,6 +109,8 @@ Heap and lock profiles (runtime-profiler reports them unsupported); allocation v
 
 A capture still in its post-trigger period when the host stops gracefully (SIGTERM, an operator drain) is finished and written first: its replay slices are taken as the host begins to stop, while the zones still serve, and the host waits up to the rest of the 5 s period plus 10 s for the bundle. A crash or `SIGKILL` still loses it.
 
+Since ADR 0023 (#1548) a durable host appends no rows to the journal a slice reads, so a slice holds the zone's last checkpoint alone and none of the trigger's commands; `--replay` then verifies only that checkpoint (`records: 1`). The hosted journey `party_journey` reports this case; see [SCENARIOS](SCENARIOS.md#from-a-playtest-incident-to-a-regression) for reproducing an incident meanwhile.
+
 ## Playtest evidence (2026-12-04)
 
 `scripts/load-capacity.py --memory-max 8G --diagnostics --runs crowd:16@seconds=100 --runs crowd:16@contention=1,seconds=100` on one AMD Ryzen 7 5700X (shared with other work; release build, PostgreSQL 17 primary + standby and RustFS from `deploy/greyhaven/compose.yaml`), each run marked with `--operator … mark` about 65 s after its host started:

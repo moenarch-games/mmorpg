@@ -51,7 +51,8 @@ name = "alice"
 [[steps]]                   # applied at `tick`, before it advances to tick + 1
 tick = 0
 bot = "alice"
-action = "join"             # join | move | jump | select_target | swing | release_spirit | move_item | loot | guard | disconnect | reconnect
+action = "join"             # join | move | jump | select_target | swing | release_spirit | move_item | loot | guard
+                            # | quest_action | sheathe | reset_character | disconnect | reconnect (and the vocabularies below)
 
 [[steps]]
 tick = 0
@@ -273,3 +274,123 @@ concern the attacker for the defender and digest as
 `guard_broken:<attacker>><defender>:<lane>:<ticks>`. Bots do not guard yet;
 `crates/mmorpg-core/tests/combat/guard.rs` covers lanes, coverage, breaks, re-guard,
 slowed movement and replay.
+
+### Lesson and reset vocabulary
+
+`quest_action` steps require `npc` and send `QuestAction` to it, the way a lesson's steward
+starts its exercise (Sergeant Ada Greywatch's courtyard partner, #1019). `sheathe` sends
+`SetWeaponDrawn(false)`: quest givers, vendors and doors refuse a drawn weapon
+(`error:weapon_drawn`). `reset_character` sends Reset Character (#1525): the zone refuses it in
+combat (`error:in_combat`), releases a dead player and otherwise respawns the player where a
+released spirit stands, at no more than half health.
+
+## Gameplay regression journeys (#1524)
+
+Owner decision (Atlas 7.1.i1524): automated journeys protect ordinary play, instrumented manual
+playtesting finds what they miss, and a reproducible incident becomes a focused regression
+before private alpha. Manual owner testing is never a merge gate. The journeys reuse the
+runners above and the hosted tests; there is no separate simulator.
+
+| Journey | Runs | Command |
+| --- | --- | --- |
+| Solo starter, `scenarios/bots/starter-journey.toml` | every `cargo test -p mmorpg-scenarios` (about 5 s) | `cargo run -p mmorpg-scenarios --locked -- bots crates/mmorpg-scenarios/scenarios/bots/starter-journey.toml` |
+| Hosted party and crash recovery, `mmorpg-game-server/tests/party_journey.rs` | opt-in: needs PostgreSQL (about 30 s) | `MMORPG_CHARACTERS_POSTGRES_URL=postgres://… cargo test -p mmorpg-game-server --features postgres --locked --test party_journey` |
+
+**Solo starter.** One new Warden on the hosted Greyhaven composition, 1400 ticks, 33 semantic
+expectations against what the zone decided: entry and class; a standing jump that rises 1.2 m
+and lands where it left; *A Soldier's Discipline* refused out of reach and *Silence the Horn*
+refused while locked; the run into the inn, where Innkeeper Bram Tolliver buys three Torn Fur
+(1 copper each) and the Worn Dagger (1), refuses a 4-copper purchase from 3 copper and sells the
+dagger back (#1558's per-vendor prices); Reset Character out of combat from inside the inn to
+the graveyard at half health, a repeat changing nothing, purse and experience untouched; the
+lesson started at the Sergeant, the sparring partner targeted, Heroic Strike refused before
+the lesson (`not_learned`) and credited once 15 rage allows; Reset Character refused in
+combat; the turn-in at the Marshal paying 15 experience and 1 copper once, and a duplicate
+turn-in refused (`invalid_quest`) without a second grant. Death and release stay with
+`vale-wolf-hunt`.
+
+**Hosted party and recovery.** Two level 5 Wardens on one real `mmorpg-zone-host` (the
+trusted-LAN durable host on PostgreSQL, playtest diagnostics with replay slices on) claim their
+characters over WebTransport, form a party through party control (an invite to an unknown name
+is refused `NotFound`), and fight one Grain Rat: *Rats in the Granary* credits both from the one
+kill, which only the party share can do. The test then marks the moment through the operator
+control, waits for the bundle and the zone's replay slice, checks the bundle names neither
+character nor player, and runs `--replay` and `--replay-export` on the slice. It waits until
+both committed records carry the kill, `SIGKILL`s the host, restarts it, and both players claim
+again: the kill and its experience are there once, the party stands, and the next rat is
+credited to both. Both log out with the second kill committed. It asserts nothing about the
+window after the last snapshot, so it holds under every ADR 0023 crash-loss policy.
+
+**Injected failure.** Removing Reset Character's in-combat refusal (`if false &&` before
+`self.player_in_combat` in `crates/mmorpg-core/src/reset.rs`) fails `starter-journey` at its
+first affected expectation, `t=1155 expect recruit event error:in_combat FAIL got events[]`, and
+then at the turn-in, because the reset teleported the recruit out of the Marshal's reach. Core's
+`resets_are_refused_in_combat_released_when_dead_and_bounded_when_repeated` catches it too.
+
+### Coverage
+
+What the automated checks cover, as of #1524. *Core* names `mmorpg-core`'s themed test
+binaries, *bots* the scenarios here, *hosted* `mmorpg-game-server`'s process-level tests.
+
+| Capability | Covered | Uncovered or unsupported |
+| --- | --- | --- |
+| Character entry, class, claim | bots `starter-journey`, `class-abilities`, `session-resume`; hosted `party_journey`, `persistence_host` | — |
+| Walking, jumping, landing | bots `starter-journey`, `browser-local-session`; core `world/movement.rs`, `combat/action_traversal.rs` | climbing, swimming and falls in a hosted journey (core `world/climbing.rs`, `world/water.rs` only) |
+| Soft-lock recovery | core `world/soft_locks.rs` (crease slide, cradle), `world/reset_character.rs`; opt-in `world/stuck_sweep.rs` (`--ignored`, about two minutes in release); Reset Character through sessions in `starter-journey` | a wedged body reset in a hosted journey (core only) |
+| Quest accept, objective, turn-in | bots `starter-journey`, `quest-resume`; core `zone/quests.rs`, `content/quest_chain.rs`, `content/apprenticeship.rs` | — |
+| Duplicate and refused grants | bots `starter-journey` (turn-in), `corpse-loot-resume` (loot), `stale-and-duplicate-commands`; core `content/incident_receipts.rs`; hosted `party_journey` (kill paid once across a crash) | — |
+| Reachability and prerequisites | core `content/region_quests.rs`: every quest's chain ends at a first quest, its giver, ender and hunted creatures are placed (`every_quest_is_reachable_with_its_people_and_creatures_placed`) | quests needing a story decision or a timed incident are reachable only through their own module tests |
+| Rewards and inventory capacity | core `content/reward_capacity.rs`, `zone/inventory*.rs`, `zone/loot_settlement.rs`; quest copper and experience in `starter-journey` | a full bag at a quest's item choice through sessions |
+| Vendors and prices | bots `vendor-resume`, `starter-journey`; core `zone/vendor.rs` | — |
+| Combat, targeting, training targets | bots `vale-wolf-hunt`, `class-abilities`, `warden-guard`, `starter-journey`; core `combat/*`; Action Lab (manual) | directed strikes and timed swings from bots (core only) |
+| Death and release | bots `vale-wolf-hunt`; core `world/reset_character.rs` | — |
+| Party shared objective | hosted `party_journey`; core `zone/parties.rs`; in-process `party_encounter_tests.rs` | bots have no party actions; party objectives across a zone seam |
+| Durable reconnect and crash recovery | hosted `party_journey`, `persistence_host`, `handoff_hosts` (crash points); in-process `persistence/recovery_tests.rs` (crash-loss policies) | — |
+| Incident capture and replay | hosted `party_journey` (mark, bundle, `--replay`, `--replay-export`) | **replay slices hold only their checkpoint** since ADR 0023 (finding 2 below) |
+| Client presentation, input, timing | native and browser smokes, `profile-browser.py`, review shots (GPU, opt-in) | not reproducible from a server slice |
+
+### From a playtest incident to a regression
+
+1. Play on a durable host with `MMORPG_OPERATOR_DIR`, `MMORPG_DIAGNOSTICS_DIR` and
+   `MMORPG_DIAGNOSTICS_REPLAY=1` ([diagnostics](DIAGNOSTICS.md)); when something goes wrong,
+   `mmorpg-zone-host --operator DIR mark <label>` with a label naming the symptom
+   (`quest-credit-missing`, `stuck-at-mill`).
+2. The bundle's `summary.json` holds the build (commit, protocol ID, content revision), the
+   configuration, each zone's epoch and committed tick at the trigger, and the slice's file,
+   ticks and SHA-256. Write the gameplay symptom beside it; the bundle holds no names or chat.
+3. `mmorpg-zone-host --replay SLICE` replays the zone's work; `--replay-export SLICE OUT` moves a
+   copy off the host. A server-side symptom that replays is deterministic: reduce it to the
+   commands and state that matter and add a bots scenario (when the runner's actions express
+   it) or a test in the owning crate's themed binary, with the symptom as its assertion.
+4. A symptom that does not replay (a client's picture, input or timing) goes to the native or
+   browser evidence instead; contention goes to the recorded scenario's injected conditions.
+5. **Unsupported now:** a slice holds the checkpoint and no commands (finding 2), so step 3
+   reproduces the state at the last snapshot, not the incident's command window. Until the
+   slice reads what the crash-loss policy keeps, reproduce from the summary's committed tick,
+   the checkpoint and the reported symptom.
+
+### Findings (2026-12-05)
+
+1. **Bug, open: the courtyard sparring partner never lets the recruit out of combat.** After
+   *A Soldier's Discipline*'s drills, Sergeant Ada Greywatch's partner (creature 3400, 1 damage
+   every 5 s) follows the recruit anywhere within its 40 m leash: to the Marshal, across the
+   plaza and into the inn. The recruit stays in combat until it kills the 150-health partner or
+   leaves the leash, so Reset Character is refused all that time. `starter-journey.expected`
+   shows it (`in_combat` from tick 992 to the end). Not fixed here: whether the partner should
+   stand down, calm or leash shorter after the lesson is a design choice, and a stand-down from
+   the drill's credit would run inside the damage path.
+2. **Regression, open: replay slices lost their journal.** Since ADR 0023 (#1548 step 2) a
+   durable host appends no rows to `mmorpg_persistence.journal`, so #1496's slice is the last
+   checkpoint alone (`records: 1`, `sameCanonicalState: false`) and holds none of the trigger's
+   commands. `party_journey` reports it and checks the replay only for a slice with a journal.
+   Reported on #1548, which owns the persistence change.
+3. **Unverified: an admitted record below the ground stays there.** A test seed placed two
+   characters 10 m under Millbrook's terrace; the host admitted them and they stayed under the
+   terrain. No real path is known to write such a record; Reset Character frees one.
+4. **Intentional restriction:** *Silence the Horn* stays closed after the first lesson. It
+   teaches Shield Bash, a level 2 technique, and lessons open only to a class that can learn
+   theirs at its level; the first lesson's 15 experience does not reach level 2.
+5. **Harness defects found while writing the journeys and fixed in them:** a seeded quest log
+   needs its prerequisite chain turned in, a fresh claim is bound to the party service about
+   100 ms later, a seed must stand on the terrain, and a Warden needs to hold a small creature
+   between about 0.7 and 1.4 m to hit it.
