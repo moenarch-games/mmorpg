@@ -773,6 +773,8 @@ def summarize_wal(storage, span):
             "maxSyncMs": max(log["maxSyncMs"] for log in logs),
             "durabilityMsAtMost": {"p50": at_most(50), "p99": at_most(99)},
             "durabilityMsMax": max(log["durability"]["maxMs"] for log in logs),
+            "loggedImportantTotal": grown(lambda log: log["loggedImportant"]),
+            "loggedTransientTotal": grown(lambda log: log["loggedTransient"]),
             "loggedImportantPerSecond": per(grown(lambda log: log["loggedImportant"])),
             "loggedTransientPerSecond": per(grown(lambda log: log["loggedTransient"]))}
 
