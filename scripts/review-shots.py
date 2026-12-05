@@ -183,8 +183,8 @@ def main():
                 raise
             page.get_by_role("button", name="Create character", exact=True).click()
             page.get_by_role("radio", name="Warden").check()
-            for _ in range(2):
-                page.get_by_role("button", name="Continue", exact=True).click()
+            page.get_by_role("button", name="Continue", exact=True).click()
+            page.get_by_role("button", name="Skip to name", exact=True).click()
             page.get_by_label("Name").fill("Combat Review")
             page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
             enter = page.get_by_role("button", name="Enter World")

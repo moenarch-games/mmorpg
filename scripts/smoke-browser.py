@@ -548,8 +548,8 @@ class BrowserAcceptance(unittest.TestCase):
         page = self.page
         page.get_by_role("button", name="Create character", exact=True).click()
         page.get_by_role("radio", name=re.compile("^Druid")).check()
-        for _ in range(2):
-            page.get_by_role("button", name="Continue", exact=True).click()
+        page.get_by_role("button", name="Continue", exact=True).click()
+        page.get_by_role("button", name="Skip to name", exact=True).click()
         page.get_by_label("Name").fill("Training Druid")
         page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
         self.enter_world()
@@ -2029,7 +2029,7 @@ class BrowserAcceptance(unittest.TestCase):
     def test_character_creation_classes_sex_and_roster_persistence(self):
         self.open()
         self.page.get_by_role("button", name="Create character", exact=True).click()
-        # Three steps since #772: class, then sex and appearance, then name.
+        # Five steps since #1528: class, body, face, hair, then name with a review; the middle three are optional.
         expect(self.page.get_by_role("heading", name="Choose your class")).to_be_visible()
         class_radios = self.page.get_by_role("group", name="Class").get_by_role("radio")
         self.assertEqual(class_radios.count(), 7)
@@ -2037,7 +2037,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.get_by_role("radio", name=re.compile("^Ranger")).check()
         self.page.get_by_role("button", name="Continue", exact=True).click()
 
-        expect(self.page.get_by_role("heading", name="Shape your character")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Choose your body")).to_be_visible()
         expect(self.page.get_by_role("radio", name="Male", exact=True)).to_be_checked()
         self.page.get_by_role("radio", name="Female").check()
         expect(self.page.locator("#character-subtitle")).to_contain_text("Female Human Ranger")
@@ -2045,9 +2045,14 @@ class BrowserAcceptance(unittest.TestCase):
         self.frames()
         self.page.screenshot(path=str(ARTIFACTS / "character-creation-female-ranger.png"))
         self.page.get_by_role("button", name="Continue", exact=True).click()
+        expect(self.page.get_by_role("heading", name="Shape the face")).to_be_visible()
+        self.page.get_by_role("button", name="Continue", exact=True).click()
+        expect(self.page.get_by_role("heading", name="Hair & facial hair")).to_be_visible()
+        self.page.get_by_role("button", name="Continue", exact=True).click()
 
         expect(self.page.get_by_role("heading", name="Begin your story")).to_be_visible()
         self.page.get_by_label("Name").fill("Lyra Vale")
+        expect(self.page.locator("#creation-equipment")).to_contain_text("Ashwood Longbow")
         self.page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
 
         roster_buttons = self.page.locator("#character-roster")
@@ -2078,7 +2083,7 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.get_by_role("radio", name="Male", exact=True)).to_be_checked()
         expect(self.page.locator("#character-subtitle")).to_contain_text("Male Human Arcanist")
         expect(self.page.locator("#equipment-list")).to_contain_text("Emberglass Staff")
-        self.page.get_by_role("button", name="Continue", exact=True).click()
+        self.page.get_by_role("button", name="Skip to name", exact=True).click()
         self.page.get_by_label("Name").fill("Dorian Voss")
         self.page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
         expect(self.page.locator("#character-roster").get_by_role("button", name=re.compile("Dorian Voss"))).to_be_visible()
@@ -2199,11 +2204,11 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.locator(".weapon-mode")).to_have_attribute("data-mode", "combat")
 
     def create_and_select(self, name, class_label):
-        """Creation's three steps (#772): class, then sex and appearance, then name."""
+        """Creation's steps (#1528): the class, then Skip to name past the optional body, face and hair."""
         self.page.get_by_role("button", name="Create character", exact=True).click()
         self.page.get_by_role("radio", name=re.compile(f"^{class_label}")).check()
         self.page.get_by_role("button", name="Continue", exact=True).click()
-        self.page.get_by_role("button", name="Continue", exact=True).click()
+        self.page.get_by_role("button", name="Skip to name", exact=True).click()
         self.page.get_by_label("Name").fill(name)
         self.page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
         expect(self.page.locator("#character-name")).to_have_text(name)

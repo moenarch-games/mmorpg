@@ -849,7 +849,7 @@ def creator_journey(browser, url, args):
         settle("sex", 'input[name="characterSex"][value="female"]')
         settle("sex", 'input[name="characterSex"][value="male"]')
         phase("hair-rapid")
-        page.locator('[data-creator-tab="hair"]').click()
+        page.locator("#creation-rail button").nth(3).click()
         hair = offered("#hair-options")
         settles["hairRapidLastToVisible"] = [rapid(hair + hair[:1])]
         phase("hair-each")
@@ -858,12 +858,12 @@ def creator_journey(browser, url, args):
         for selector in offered("#hair-colors")[:6]:
             settle("hairColor", selector)
         phase("face")
-        page.locator('[data-creator-tab="face"]').click()
+        page.locator("#creation-rail button").nth(2).click()
         for select in page.locator("select[data-face-feature]").all():
             feature = select.get_attribute("data-face-feature")
             for option in select.locator("option").all():
                 settle("face", f'select[data-face-feature="{feature}"]', option.get_attribute("value"))
-        page.locator('[data-creator-tab="body"]').click()
+        page.locator("#creation-rail button").nth(1).click()
         phase("next-back")
         for _ in range(3):
             page.locator("#creation-next").click()
