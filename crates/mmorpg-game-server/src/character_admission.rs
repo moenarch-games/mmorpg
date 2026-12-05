@@ -73,8 +73,8 @@ impl ZoneGameServerAdapter {
     }
 
     /// A receipt the store holds for a session [`Self::readmission_input`] readmitted
-    /// (`[1, 15] · receipt`): a grant the logged outcome carried, which the snapshot the zone
-    /// recovered from did not know.
+    /// (`[1, 15] · receipt`): a grant the snapshot the zone recovered from did not know, which
+    /// the logged outcome or an earlier write after the snapshot carried.
     pub fn readmission_receipt_input(
         key: mmorpg_core::RewardKey,
     ) -> Result<Vec<u8>, SimulationError> {

@@ -45,6 +45,8 @@ struct World {
     wal: std::path::PathBuf,
     /// `selective`'s transient interval (ticks).
     transient: u64,
+    /// The live zone's handoff exchange, when the zone lets travellers leave by waystone.
+    handoffs: Option<crate::HandoffChannel>,
     creature: CreatureId,
     at: [i32; 3],
     handle: tokio::runtime::Runtime,
@@ -67,6 +69,16 @@ impl World {
     }
 
     fn with_transient(crash_loss: CrashLoss, name: &str, transient: u64) -> Option<Self> {
+        Self::build(crash_loss, name, transient, false)
+    }
+
+    /// As [`Self::new`], with waystone departures: a warden that joins beside the creature
+    /// stands within reach of Greyhaven's waystone and can freeze for a handoff.
+    fn with_handoffs(crash_loss: CrashLoss, name: &str) -> Option<Self> {
+        Self::build(crash_loss, name, 1, true)
+    }
+
+    fn build(crash_loss: CrashLoss, name: &str, transient: u64, handoffs: bool) -> Option<Self> {
         let database = Database::create()?;
         let mut coordinator = Coordinator(mmorpg_postgres::connect(&database.url).unwrap());
         let fence = coordinator.grant(ZONE, "recovery", 0);
@@ -80,7 +92,8 @@ impl World {
                 mmorpg_core::DEFAULT_MAX_TICK_GRANTS,
             )
             .unwrap();
-        // A kill quest's creature (out in the open), weakened to fall to one blow.
+        // A kill quest's creature (out in the open, beside Greyhaven's waystone), weakened to
+        // fall to one blow.
         let template = content
             .quests()
             .iter()
@@ -103,6 +116,7 @@ impl World {
             .find(|creature| creature.creature_id == spawn)
             .unwrap();
         creature.health = 1;
+        let handoffs = handoffs.then(crate::HandoffChannel::default);
         let (id, at) = (creature.creature_id, creature.position);
         *adapter.zone_mut() = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
         let genesis = MatchRuntime::new_with_replay_capture(adapter, GRACE)
@@ -121,22 +135,20 @@ impl World {
             .enable_all()
             .build()
             .unwrap();
-        let (service, ready, worker) = handle
-            .block_on(HostedPersistence::start(Self::config(
-                &database.url,
-                fence.clone(),
-                &checkpoints,
-                &wal,
-                crash_loss,
-                transient,
-                Startup::Bootstrap(genesis),
-            )))
-            .unwrap();
-        let live = MatchRuntime::restore_from_recovery(
-            ZoneGameServerAdapter::with_content(ZONE, content).unwrap(),
-            ready,
-        )
-        .unwrap();
+        let mut config = Self::config(
+            &database.url,
+            fence.clone(),
+            &checkpoints,
+            &wal,
+            crash_loss,
+            transient,
+            Startup::Bootstrap(genesis),
+        );
+        config.handoffs = handoffs.is_some();
+        let (service, ready, worker) = handle.block_on(HostedPersistence::start(config)).unwrap();
+        let live =
+            MatchRuntime::restore_from_recovery(Self::live_adapter(handoffs.as_ref()), ready)
+                .unwrap();
         Some(Self {
             live,
             service,
@@ -145,6 +157,7 @@ impl World {
             coordinator,
             crash_loss,
             transient,
+            handoffs,
             checkpoints,
             wal,
             creature: id,
@@ -152,6 +165,16 @@ impl World {
             handle,
             database,
         })
+    }
+
+    /// The live host's adapter, with the zone's handoff exchange when it has one.
+    fn live_adapter(handoffs: Option<&crate::HandoffChannel>) -> ZoneGameServerAdapter {
+        let mut adapter =
+            ZoneGameServerAdapter::with_content(ZONE, content_for_zone(ZONE)).unwrap();
+        if let Some(channel) = handoffs {
+            adapter.attach_handoffs(channel.clone());
+        }
+        adapter
     }
 
     fn config(
@@ -223,11 +246,16 @@ impl World {
                 )
                 .unwrap();
             let mut record = scratch.capture_character(1, id).unwrap();
-            record.location = CharacterLocation {
-                zone_id: ZONE,
-                position: [self.at[0] + 90, self.at[1], self.at[2]],
-                facing: 0,
-            };
+            record.location = self.beside_creature();
+            if self.handoffs.is_some() {
+                record.location = self.at_waystone();
+                // Greyhaven's stone and one in another zone, to travel to.
+                record.waystones = mmorpg_core::WaystoneSet::from_ids([
+                    content_for_zone(ZONE).waystones()[0],
+                    mmorpg_core::SEAM_TEST_WEST,
+                ])
+                .unwrap();
+            }
             record
         });
         let receipts = claimed.receipts.clone();
@@ -306,6 +334,35 @@ impl World {
         panic!("the warden did not kill the creature");
     }
 
+    /// Moves `session`'s character to `location` through a trusted, recorded readmission of
+    /// its own record (the creature and the waystone stand far apart), and ticks.
+    fn relocate(&mut self, session: &Session, name: &str, location: CharacterLocation) {
+        let mut record = self.record(session, name);
+        record.location = location;
+        self.live
+            .submit_host_input(
+                session.player,
+                &ZoneGameServerAdapter::readmission_input(&record).unwrap(),
+            )
+            .unwrap();
+        self.ticks(3);
+    }
+
+    /// Where a traveller to Greyhaven's waystone arrives, far from the creature.
+    fn at_waystone(&self) -> CharacterLocation {
+        let stone = mmorpg_core::waystone(content_for_zone(ZONE).waystones()[0]).unwrap();
+        self.live.simulation().zone().waystone_arrival(stone)
+    }
+
+    /// Beside the creature, where a warden joins (with handoffs, at the waystone instead).
+    fn beside_creature(&self) -> CharacterLocation {
+        CharacterLocation {
+            zone_id: ZONE,
+            position: [self.at[0] + 90, self.at[1], self.at[2]],
+            facing: 0,
+        }
+    }
+
     fn record(&self, session: &Session, name: &str) -> CharacterRecord {
         self.live
             .simulation()
@@ -338,21 +395,26 @@ impl World {
         let fence = self
             .coordinator
             .grant(ZONE, "recovery", self.fence.lease.epoch);
+        let mut config = Self::config(
+            &self.database.url,
+            fence.clone(),
+            &self.checkpoints,
+            &self.wal,
+            self.crash_loss,
+            self.transient,
+            Startup::Recover,
+        );
+        config.handoffs = self.handoffs.is_some();
         let (service, image, worker) = self
             .handle
-            .block_on(HostedPersistence::start(Self::config(
-                &self.database.url,
-                fence.clone(),
-                &self.checkpoints,
-                &self.wal,
-                self.crash_loss,
-                self.transient,
-                Startup::Recover,
-            )))
+            .block_on(HostedPersistence::start(config))
             .unwrap();
         let recovered = service.recovered().clone();
-        let mut adapter =
-            ZoneGameServerAdapter::with_content(ZONE, content_for_zone(ZONE)).unwrap();
+        // The host's exchange went with it.
+        if let Some(channel) = &mut self.handoffs {
+            *channel = crate::HandoffChannel::default();
+        }
+        let mut adapter = Self::live_adapter(self.handoffs.as_ref());
         adapter.end_sessions_on_recovery(&recovered.departures);
         self.live = MatchRuntime::restore_from_recovery(adapter, image).unwrap();
         recovered.load_world_receipts(&mut self.live).unwrap();
@@ -1036,4 +1098,122 @@ fn selective_recovery_that_dies_after_writing_the_outcome_writes_it_once() {
     let entry = world.entry("twice-warden").unwrap();
     assert_eq!((entry.revision, entry.record), (written.revision, killed));
     assert_eq!(world.kill_grants("twice-warden"), 1);
+}
+
+/// A reward the store took mid-session (#1581's review): the warden's kill after the
+/// snapshot is logged, then a handoff freeze writes it with its grant and is taken back, and a
+/// later outcome follows that write, carrying only what was earned since. Recovery restores
+/// the snapshot (the creature alive at the same life) and readmits the warden from that last
+/// outcome: it must hold the kill's receipt from the store, so the rolled-back creature never
+/// pays it twice (a second grant the store would refuse, fencing the host).
+#[test]
+fn selective_a_reward_a_cancelled_freeze_wrote_is_not_paid_again() {
+    let Some(mut world) = World::with_handoffs(CrashLoss::Selective, "selective-freeze") else {
+        return;
+    };
+    // The warden joins at the waystone, far from the creature, which idles at the snapshot.
+    let (mut warden, _, _) = world.join("freeze-warden", 26);
+    world.ticks(3);
+    world.snapshot();
+    let snapshotted = world.entry("freeze-warden").unwrap();
+    let beside = world.beside_creature();
+    world.relocate(&warden, "freeze-warden", beside);
+    world.kill(&mut warden);
+    world.ticks(2);
+    assert_eq!(world.kill_grants("freeze-warden"), 0, "logged, not written");
+
+    // Back at the waystone, the warden sets off for another zone once out of combat, and
+    // freezes.
+    let stone = world.at_waystone();
+    world.relocate(&warden, "freeze-warden", stone);
+    let channel = world.handoffs.clone().unwrap();
+    let player = warden.player;
+    let due = || channel.departures().iter().any(|due| due.player == player);
+    for _ in 0..600 {
+        if due() {
+            break;
+        }
+        world.command(
+            &mut warden,
+            ZoneCommand::UseWaystone {
+                waystone: mmorpg_core::SEAM_TEST_WEST,
+            },
+        );
+        world.tick();
+    }
+    assert!(due(), "the warden is due to leave");
+    let transfer = mmorpg_core::TransferId::new(0x1581).unwrap();
+    world
+        .live
+        .submit_host_input(warden.player, &crate::departures::freeze_input(transfer))
+        .unwrap();
+    world.tick();
+    let frozen = world.entry("freeze-warden").unwrap();
+    assert_eq!(frozen.revision, snapshotted.revision + 1);
+    assert_eq!(world.kill_grants("freeze-warden"), 1, "the freeze wrote it");
+    // The handoff never began: the zone takes the warden back, and it walks on.
+    world
+        .live
+        .submit_host_input(warden.player, &crate::departures::take_back_input(transfer))
+        .unwrap();
+    world.tick();
+    for _ in 0..5 {
+        world.command(
+            &mut warden,
+            ZoneCommand::Move {
+                forward: 1,
+                strafe: 0,
+                facing: 0,
+            },
+        );
+        world.tick();
+    }
+    let walked = world.record(&warden, "freeze-warden");
+    assert_ne!(walked.location, frozen.record.location);
+    assert_eq!(world.entry("freeze-warden").unwrap(), frozen);
+
+    let recovered = world.crash_and_recover();
+    assert!(recovered.departures.is_empty(), "the warden continues");
+    assert!(
+        !world.creature_dead(),
+        "the world rolled back to the snapshot"
+    );
+    assert_eq!(world.record(&warden, "freeze-warden"), walked);
+    let held = world
+        .live
+        .simulation()
+        .zone()
+        .reward_history()
+        .and_then(|history| history.players.get(&warden.player).cloned())
+        .unwrap_or_default();
+    assert!(
+        held.iter().any(|key| matches!(
+            key,
+            RewardKey::KillExperience { creature, .. } if *creature == world.creature
+        )),
+        "the readmitted warden holds the kill's receipt the freeze wrote"
+    );
+
+    let entry = world.entry("freeze-warden").unwrap();
+    assert_eq!(
+        entry.revision,
+        frozen.revision + 1,
+        "recovery wrote the outcome"
+    );
+
+    // The creature falls again at the same life and pays nothing, and the next write (a
+    // snapshot) commits: no second grant for the store to refuse.
+    world.reconnect(&mut warden);
+    let beside = world.beside_creature();
+    world.relocate(&warden, "freeze-warden", beside);
+    world.kill(&mut warden);
+    world.ticks(2);
+    let again = world.record(&warden, "freeze-warden");
+    assert_eq!(
+        (again.level, again.experience),
+        (walked.level, walked.experience)
+    );
+    world.snapshot();
+    assert_eq!(world.kill_grants("freeze-warden"), 1);
+    assert_eq!(world.entry("freeze-warden").unwrap().record, again);
 }

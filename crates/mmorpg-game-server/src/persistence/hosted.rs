@@ -144,7 +144,7 @@ impl Recovered {
 }
 
 /// `selective` recovery's readmissions: by continuing session, the record recovery wrote for
-/// its character and the receipts that write carried.
+/// its character and the personal receipts the store holds for it after that write.
 type Readmissions = Vec<(
     game_server::PlayerId,
     CharacterRecord,
@@ -1218,7 +1218,8 @@ impl State {
     /// The record commits with every grant the outcome carries, like any write. A character
     /// the restored zone holds live in the outcome's session keeps its lease, passed to this
     /// epoch, and is returned with what the store now holds; its session is readmitted from
-    /// that record ([`ZoneGameServerAdapter::readmission_input`]). Any other outcome is
+    /// that record ([`ZoneGameServerAdapter::readmission_input`]) with every personal receipt
+    /// the store holds for it that the restored zone could pay again. Any other outcome is
     /// written as a logout: the lease is released, and the next login is admitted from it.
     fn apply_outcomes(
         &mut self,
@@ -1346,6 +1347,27 @@ impl State {
         self.journal
             .commit_cold(self.position, &writes, &TickTransfers::default(), None)
             .map_err(error)?;
+        // The outcome carries only the grants no write had carried yet: one a mid-session
+        // write took after the snapshot (a handoff freeze that was taken back) is in the store
+        // alone. A readmitted session loads every personal receipt the store holds that the
+        // restored zone could pay again, as an admission does, so none pays twice (#1581).
+        // World loot follows with the reconciliation's world receipts.
+        if let Some(maximum) = self.receipt_limit {
+            for (_, record, keys) in &mut readmissions {
+                let stored = self
+                    .journal
+                    .reward_receipts(
+                        &record.character_id,
+                        &self.reward_lives,
+                        self.reward_floors,
+                        maximum,
+                    )
+                    .map_err(error)?;
+                let mut all: BTreeSet<_> = keys.drain(..).collect();
+                all.extend(stored.into_iter().filter(|key| !key.world_owned()));
+                keys.extend(all);
+            }
+        }
         if let Some(ops) = &self.ops {
             eprintln!(
                 "ops event=wal-applied zone={} epoch={} written={written} continued={} released={} dropped={skipped}",
