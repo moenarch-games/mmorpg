@@ -66,6 +66,7 @@ fn player(
         character: None,
         depths: mmorpg_core::DepthsRecord::default(),
         appearance: mmorpg_core::Appearance::DEFAULT,
+        reset_cooldown: 0,
     })
 }
 

@@ -160,6 +160,8 @@ pub struct ViewerState {
     pub global_cooldown: u16,
     /// The length the running global cooldown began with, haste included (#884, #885).
     pub global_cooldown_total: u16,
+    /// Ticks until Reset Character may be used again (#1588); 0 when it is ready.
+    pub reset_cooldown: u16,
     /// Inclusive melee damage range, the equipment bonus included.
     pub damage: [u16; 2],
     pub guard: GuardView,
@@ -499,6 +501,7 @@ impl ZoneSimulation {
                     cast: viewer.cast.and_then(cast_view),
                     global_cooldown: viewer.global_cooldown,
                     global_cooldown_total: viewer.global_cooldown_total,
+                    reset_cooldown: viewer.reset_cooldown,
                     damage: viewer.melee_damage(),
                     guard: GuardView {
                         raised: viewer.guard.raised,

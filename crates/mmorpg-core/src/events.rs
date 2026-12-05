@@ -192,6 +192,9 @@ pub enum ErrorCode {
     RewardsWithheld,
     /// The steward keeps watch only at night (#1019): ask again after dusk.
     NotNight,
+    /// Reset Character was used within the last two minutes (#1588): the viewer's projection
+    /// carries how long is left.
+    ResetNotReady,
 }
 
 /// One feedback event addressed to a player.

@@ -227,6 +227,7 @@ pub const fn error_code(code: ErrorCode) -> u16 {
         ErrorCode::TooDeep => 74,
         ErrorCode::RewardsWithheld => 75,
         ErrorCode::NotNight => 76,
+        ErrorCode::ResetNotReady => 77,
     }
 }
 
@@ -308,6 +309,7 @@ pub fn decode_error_code(code: u16) -> Result<ErrorCode, ProtocolError> {
         74 => ErrorCode::TooDeep,
         75 => ErrorCode::RewardsWithheld,
         76 => ErrorCode::NotNight,
+        77 => ErrorCode::ResetNotReady,
         _ => return Err(ProtocolError::new("unknown error code")),
     })
 }
@@ -1901,11 +1903,12 @@ mod tests {
             (74, ErrorCode::TooDeep),
             (75, ErrorCode::RewardsWithheld),
             (76, ErrorCode::NotNight),
+            (77, ErrorCode::ResetNotReady),
         ] {
             assert_eq!(error_code(code), wire);
             assert_eq!(decode_error_code(wire).unwrap(), code);
         }
-        for unknown in [0, 77, u16::MAX] {
+        for unknown in [0, 78, u16::MAX] {
             assert_eq!(
                 decode_error_code(unknown).unwrap_err().to_string(),
                 "unknown error code"

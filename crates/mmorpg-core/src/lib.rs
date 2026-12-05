@@ -339,6 +339,7 @@ pub use rare::{
     MAX_RARE_TEXT_BYTES, MAX_RARES, MAX_ROAM_STOPS, RareEncounter, RareHabit, RoamRoute, RoamStop,
 };
 pub use reckoning::{Harm, MAX_RECKONING_POOLS, RECKONING_ALLY_RADIUS};
+pub use reset::RESET_CHARACTER_COOLDOWN_TICKS;
 pub use rewards::{
     DEFAULT_MAX_KNOWN_RECEIPTS, DEFAULT_MAX_TICK_GRANTS, DeferredReward, IncidentFloors,
     MAX_DEFERRED_REWARDS, RECEIPTS_PER_CHARACTER, RewardGrant, RewardHistory, RewardKey,

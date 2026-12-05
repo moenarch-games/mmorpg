@@ -168,6 +168,8 @@ pub(crate) struct PlayerState {
     pub(crate) global_cooldown_total: u16,
     /// Running cooldowns ordered by ability.
     pub(crate) cooldowns: Vec<crate::Cooldown>,
+    /// Ticks until Reset Character may be used again (#1588); canonical and durable.
+    pub(crate) reset_cooldown: u16,
     pub(crate) cast: Option<crate::CastState>,
     /// Auras in slot order.
     pub(crate) auras: Vec<crate::Aura>,
@@ -282,6 +284,7 @@ impl PlayerState {
             global_cooldown: 0,
             global_cooldown_total: 0,
             cooldowns: Vec::new(),
+            reset_cooldown: 0,
             cast: None,
             auras: Vec::new(),
             reckoning: Vec::new(),

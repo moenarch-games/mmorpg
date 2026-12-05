@@ -79,6 +79,7 @@ fn measure(name: &str) -> Result<(), Box<dyn Error>> {
             character: None,
             depths: mmorpg_core::DepthsRecord::default(),
             appearance: mmorpg_core::Appearance::DEFAULT,
+            reset_cooldown: 0,
         });
     }
     let mut zone = ZoneSimulation::from_snapshot(canonical, Arc::clone(empty.content()))?;
