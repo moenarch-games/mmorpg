@@ -18,6 +18,8 @@ pub enum State {
     Working(&'static str),
     Ready(RunningWorld, mmorpg_game_server::hosted_access::ShareStatus),
     Failed(String),
+    /// The saved world cannot be loaded by this build; the owner may archive it (#1600).
+    Unrecoverable(String),
 }
 
 #[derive(Clone)]
@@ -26,6 +28,8 @@ pub struct Hosting {
     operation: Arc<Mutex<()>>,
     revision: Arc<AtomicU64>,
     directory: Option<PathBuf>,
+    /// The zone host to launch; none means `mmorpg-zone-host` beside this executable.
+    executable: Option<PathBuf>,
     pub available: bool,
 }
 
@@ -38,6 +42,31 @@ impl Default for Hosting {
             revision: Arc::default(),
             available: true,
             directory: crate::roster::config_dir().map(|dir| dir.join("worlds/default")),
+            executable: None,
+        }
+    }
+}
+
+/// One hosting operation, run on the worker thread.
+enum Action {
+    Probe,
+    Start,
+    /// Archive the unrecoverable saved world, then start a new one (#1600).
+    ArchiveAndStart,
+    Stop,
+    Guest(String, GuestDecision),
+    Share,
+}
+
+impl Action {
+    fn working(&self) -> &'static str {
+        match self {
+            Self::Probe => "Checking local world…",
+            Self::Start => "Starting world…",
+            Self::ArchiveAndStart => "Archiving the saved world and starting a new one…",
+            Self::Stop => "Stopping world and saving…",
+            Self::Guest(..) => "Updating guest access…",
+            Self::Share => "Retrying world registration…",
         }
     }
 }
@@ -56,34 +85,30 @@ impl Hosting {
 
     /// Probe only; opening the game never starts a world.
     pub fn refresh(&self) {
-        self.run(false, true);
+        self.run(Action::Probe);
     }
     pub fn start(&self) {
-        self.run(false, false);
+        self.run(Action::Start);
+    }
+    /// Only on the owner's click: the saved world is moved aside, never deleted.
+    pub fn archive_and_start(&self) {
+        self.run(Action::ArchiveAndStart);
     }
     pub fn stop(&self) {
-        self.run(true, false);
+        self.run(Action::Stop);
     }
 
     pub fn guest_decision(&self, key: String, decision: GuestDecision) {
-        self.run_action(false, false, Some((key, decision)), false);
+        self.run(Action::Guest(key, decision));
     }
     pub fn retry_sharing(&self) {
-        self.run_action(false, false, None, true);
+        self.run(Action::Share);
     }
-    fn run(&self, stop: bool, probe: bool) {
-        self.run_action(stop, probe, None, false);
-    }
-    fn run_action(
-        &self,
-        stop: bool,
-        probe: bool,
-        decision: Option<(String, GuestDecision)>,
-        share: bool,
-    ) {
+    fn run(&self, action: Action) {
         if matches!(self.state(), State::Working(_)) {
             return;
         }
+        let probe = matches!(action, Action::Probe);
         // A user action queues behind a read-only probe instead of silently disappearing.
         if probe && self.operation.try_lock().is_err() {
             return;
@@ -96,17 +121,7 @@ impl Hosting {
         // Polls must not remove and reposition Copy/Approve underneath the pointer.
         // The worker mutex still serializes background probes and user actions.
         if !probe || !matches!(self.state(), State::Ready(..)) {
-            self.state.send_replace(State::Working(if stop {
-                "Stopping world and saving…"
-            } else if probe {
-                "Checking local world…"
-            } else if decision.is_some() {
-                "Updating guest access…"
-            } else if share {
-                "Retrying world registration…"
-            } else {
-                "Starting world…"
-            }));
+            self.state.send_replace(State::Working(action.working()));
         }
         let this = self.clone();
         std::thread::spawn(move || {
@@ -116,64 +131,85 @@ impl Hosting {
                 ));
                 return;
             };
-            let result = (|| {
-                let directory = this
-                    .directory
-                    .as_ref()
-                    .ok_or("No save directory. Set MMORPG_CONFIG_DIR to a writable directory.")?;
-                if stop {
-                    local_world::stop(directory).map_err(|error| error.to_string())?;
-                    return Ok(State::Stopped);
-                }
-                let ready = |world: RunningWorld| -> Result<State, String> {
-                    let status = world.share_status().map_err(|e| e.to_string())?;
-                    Ok(State::Ready(world, status))
-                };
-                if let Some((key, decision)) = decision {
-                    let world = local_world::running(directory)
-                        .map_err(|e| e.to_string())?
-                        .ok_or("Local world stopped")?;
-                    world
-                        .guest_decision(&key, decision)
-                        .map_err(|e| e.to_string())?;
-                    return ready(world);
-                }
-                if share {
-                    let world = local_world::running(directory)
-                        .map_err(|e| e.to_string())?
-                        .ok_or("Local world stopped")?;
-                    world.retry_sharing().map_err(|e| e.to_string())?;
-                    return ready(world);
-                }
-                if probe {
-                    return local_world::running(directory)
-                        .map_err(|e| e.to_string())
-                        .and_then(|world| world.map_or(Ok(State::Stopped), ready))
-                        .map_err(|error| {
-                            format!(
-                                "Cannot reach the local world: {error}. Check {}.",
-                                directory.join("host.log").display()
-                            )
-                        });
-                }
-                let executable = std::env::current_exe()
-                    .map_err(|error| error.to_string())?
-                    .with_file_name(if cfg!(windows) {
-                        "mmorpg-zone-host.exe"
-                    } else {
-                        "mmorpg-zone-host"
-                    });
-                local_world::start(directory, &executable)
-                    .map_err(|e| e.to_string())
-                    .and_then(ready)
-                    .map_err(|error| error.to_string())
-            })();
+            let result = this.perform(action);
             // A probe started before a user action must not replace its Working state.
             if this.revision.load(Ordering::Acquire) == revision {
                 this.state
                     .send_replace(result.unwrap_or_else(State::Failed));
             }
         });
+    }
+
+    fn perform(&self, action: Action) -> Result<State, String> {
+        let directory = self
+            .directory
+            .as_ref()
+            .ok_or("No save directory. Set MMORPG_CONFIG_DIR to a writable directory.")?;
+        let ready = |world: RunningWorld| -> Result<State, String> {
+            let status = world.share_status().map_err(|e| e.to_string())?;
+            Ok(State::Ready(world, status))
+        };
+        let running = || {
+            local_world::running(directory)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Local world stopped".to_owned())
+        };
+        match action {
+            Action::Stop => {
+                local_world::stop(directory).map_err(|error| error.to_string())?;
+                return Ok(State::Stopped);
+            }
+            Action::Guest(key, decision) => {
+                let world = running()?;
+                world
+                    .guest_decision(&key, decision)
+                    .map_err(|e| e.to_string())?;
+                return ready(world);
+            }
+            Action::Share => {
+                let world = running()?;
+                world.retry_sharing().map_err(|e| e.to_string())?;
+                return ready(world);
+            }
+            Action::Probe => {
+                return local_world::running(directory)
+                    .map_err(|e| e.to_string())
+                    .and_then(|world| world.map_or(Ok(State::Stopped), ready))
+                    .map_err(|error| {
+                        format!(
+                            "Cannot reach the local world: {error}. Check {}.",
+                            directory.join("host.log").display()
+                        )
+                    });
+            }
+            Action::ArchiveAndStart => {
+                local_world::archive_recovery(directory)
+                    .map_err(|error| format!("Could not archive the saved world: {error}"))?;
+            }
+            Action::Start => {}
+        }
+        let executable = match &self.executable {
+            Some(executable) => executable.clone(),
+            None => std::env::current_exe()
+                .map_err(|error| error.to_string())?
+                .with_file_name(if cfg!(windows) {
+                    "mmorpg-zone-host.exe"
+                } else {
+                    "mmorpg-zone-host"
+                }),
+        };
+        match local_world::start(directory, &executable) {
+            Ok(world) => ready(world),
+            // The host exited because the save cannot be loaded: offer the archive.
+            Err(error)
+                if error
+                    .downcast_ref::<local_world::StartFailure>()
+                    .is_some_and(|failure| failure.unrecoverable) =>
+            {
+                Ok(State::Unrecoverable(error.to_string()))
+            }
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     /// Called after Host World selected a character. Wait for the real /readyz result.
@@ -184,7 +220,7 @@ impl Hosting {
             match current {
                 State::Ready(world, _) => return Ok(world),
                 State::Working(_) => {}
-                State::Failed(error) => return Err(error),
+                State::Failed(error) | State::Unrecoverable(error) => return Err(error),
                 State::Stopped => return Err("Choose Host World to start the saved world.".into()),
             }
             state
@@ -218,5 +254,71 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
+    }
+
+    /// A host that exits at startup is reported with what it logged, and an unrecoverable
+    /// save offers the archive, which moves the bundle aside before the next start (#1600).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_host_that_exits_at_startup_fails_with_its_reason() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let save = directory.path().join("save");
+        let host = |name: &str, line: &str, code: i32| {
+            let path = directory.path().join(name);
+            std::fs::write(
+                &path,
+                format!("#!/bin/sh\necho '{line}' >&2\nexit {code}\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        std::fs::create_dir_all(save.join("recovery")).unwrap();
+        let mut hosting = Hosting {
+            directory: Some(save.clone()),
+            executable: Some(host(
+                "unrecoverable",
+                "Error: the recovery bundle has no readable world seed",
+                local_world::UNRECOVERABLE_WORLD_EXIT_CODE,
+            )),
+            ..Hosting::default()
+        };
+        let settled = |hosting: &Hosting| {
+            let mut state = hosting.state.subscribe();
+            async move {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    state.wait_for(|state| !matches!(state, State::Working(_))),
+                )
+                .await
+                .expect("a dead host is reported well before the readiness deadline")
+                .unwrap()
+                .clone()
+            }
+        };
+        hosting.start();
+        let State::Unrecoverable(message) = settled(&hosting).await else {
+            panic!("an unloadable save offers the archive");
+        };
+        assert!(message.contains("no readable world seed"), "{message}");
+        assert!(message.contains("host.log"), "{message}");
+        assert!(save.join("recovery").is_dir(), "never reset on failure");
+
+        hosting.executable = Some(host("broken", "Error: boom", 1));
+        hosting.start();
+        let State::Failed(message) = settled(&hosting).await else {
+            panic!("any other startup failure is Failed");
+        };
+        assert!(message.contains("boom"), "{message}");
+
+        hosting.archive_and_start();
+        assert!(matches!(settled(&hosting).await, State::Failed(_)));
+        assert!(!save.join("recovery").exists());
+        let archived: Vec<_> = std::fs::read_dir(save.join("archive"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path().join("recovery"))
+            .collect();
+        assert!(matches!(archived.as_slice(), [recovery] if recovery.is_dir()));
     }
 }
