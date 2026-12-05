@@ -165,7 +165,8 @@ pub fn training_target(entry: &str, model: &[f32; 16]) -> Option<mmorpg_core::Cr
         return None;
     }
     let xz = [model[12], model[14]];
-    mmorpg_core::training::DUMMIES.iter().find_map(|dummy| {
+    let yard = mmorpg_core::greyhaven_vale::practice_yard::practice_yard();
+    yard.dummies.iter().find_map(|dummy| {
         xz.into_iter()
             .zip(dummy.position)
             .all(|(metres, units)| {

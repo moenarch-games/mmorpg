@@ -27,6 +27,33 @@ pub const STONE: [i32; 2] = [0, -2_000];
 /// Where travellers to either stone arrive (feet XZ).
 pub const ARRIVAL: [i32; 2] = [0, -1_700];
 
+/// The stone of the Seam Test West zone (#145).
+pub const SEAM_TEST_WEST: crate::WaystoneId = match crate::WaystoneId::new(2) {
+    Some(id) => id,
+    None => panic!("waystone IDs are nonzero"),
+};
+/// The stone of the Seam Test East zone (#145).
+pub const SEAM_TEST_EAST: crate::WaystoneId = match crate::WaystoneId::new(3) {
+    Some(id) => id,
+    None => panic!("waystone IDs are nonzero"),
+};
+
+/// The test zones' stones of the waystone network, one in each zone at the same place.
+pub(crate) fn waystone_sites() -> [crate::WaystoneSite; 2] {
+    let site = |id, name: &str, zone| crate::WaystoneSite {
+        id,
+        name: name.to_owned(),
+        zone,
+        stone: STONE,
+        arrival: ARRIVAL,
+        facing: 0,
+    };
+    [
+        site(SEAM_TEST_WEST, "Seam Test West", WEST_ZONE),
+        site(SEAM_TEST_EAST, "Seam Test East", EAST_ZONE),
+    ]
+}
+
 const HALF_DEPTH: i32 = 3_000;
 const GRAVEYARD: [i32; 2] = [0, 2_400];
 const SPAWN_GRID: SpawnGrid = SpawnGrid {

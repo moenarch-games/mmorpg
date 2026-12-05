@@ -7,7 +7,7 @@
 //!
 //! Each settlement's yard is a level pad of the designed land ([`super::design`]), and its
 //! buildings reuse the Vale's visuals. Three of them hold a waystone of the network
-//! ([`crate::WAYSTONES`]).
+//! ([`crate::waystones`]).
 
 use super::{Road, ids, on_terrain};
 use crate::{AreaId, StaticCollider, XzBounds};

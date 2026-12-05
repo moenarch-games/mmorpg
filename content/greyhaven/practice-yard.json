@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "Greyhaven Outpost's combat practice yard (#1466): the region between the keep and the north gate road that admits private practice, and the three stationary dummies in it. Facing the keep's east wall from the gate road, the small dummy is on the left. Bounds and positions are in centimetres (`min`/`max` as [x, y, z], feet `at` as [x, z]); each dummy is a training-dummy prop template (content/greyhaven/creatures/prop.json) drawn as the settlement scarecrow at `scale` times its model's size. The yard's rules (who may practise, the journal, the controls) are code: crates/mmorpg-core/src/training.rs.",
+  "bounds": {"min": [-735, 0, -245], "max": [-230, 550, 655]},
+  "facing": "east",
+  "dummies": [
+    {"id": 905, "creature": "Small Practice Dummy", "at": [-600, 375], "scale": 0.65},
+    {"id": 906, "creature": "Tall Practice Dummy", "at": [-600, 200], "scale": 1.2},
+    {"id": 907, "creature": "Armored Practice Dummy", "at": [-600, 15], "scale": 0.9}
+  ]
+}

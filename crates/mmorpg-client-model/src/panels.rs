@@ -2,8 +2,8 @@
 //! waystone panel. Each button only names a command; the zone validates every roll, claim and
 //! journey.
 use mmorpg_core::{
-    DepthsLootView, DropView, RollChoice, TICK_HZ, WAYSTONES, WaystoneId, ZoneContent,
-    ZoneSnapshot, waystone, waystone_within_reach,
+    DepthsLootView, DropView, RollChoice, TICK_HZ, WaystoneId, ZoneContent, ZoneSnapshot, waystone,
+    waystone_within_reach, waystones,
 };
 
 use crate::items::item_name;
@@ -140,12 +140,12 @@ pub fn waystone_offer(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<
     let viewer = snapshot.entities.first()?;
     let here = waystone_within_reach(content, [viewer.position[0], viewer.position[2]])?;
     let unlocked = &snapshot.viewer.waystones;
-    let destinations: Vec<_> = WAYSTONES
+    let destinations: Vec<_> = waystones()
         .iter()
         .filter(|site| site.id != here && unlocked.contains(site.id))
-        .map(|site| (site.id, site.name))
+        .map(|site| (site.id, site.name.as_str()))
         .collect();
-    let undiscovered = WAYSTONES
+    let undiscovered = waystones()
         .iter()
         .filter(|site| !unlocked.contains(site.id))
         .count();
@@ -158,7 +158,7 @@ pub fn waystone_offer(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<
     };
     Some(WaystoneOffer {
         here,
-        name: waystone(here).map_or("Waystone", |site| site.name),
+        name: waystone(here).map_or("Waystone", |site| site.name.as_str()),
         destinations,
         undiscovered,
         status,
@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn the_waystone_panel_offers_the_unlocked_other_stones() {
         let content = mmorpg_core::greyhaven_vale::content();
-        let stone = WAYSTONES
+        let stone = waystones()
             .iter()
             .find(|site| waystone_within_reach(&content, site.stone) == Some(site.id))
             .expect("a stone of the hosted zone");

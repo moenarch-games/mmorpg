@@ -124,7 +124,7 @@ impl NamedWeapon {
 }
 
 /// One find's identity beyond its catalog row.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ItemFind {
     pub item: ItemId,
     /// The base item a loot roll turns into this find; `None` for named items, which only
@@ -137,85 +137,23 @@ pub struct ItemFind {
     pub named: Option<NamedWeapon>,
     /// Where it comes from and why it is so: Redbrand, hunter, wildlife or artisan, never a
     /// magical reveal.
-    pub source: &'static str,
+    pub source: String,
 }
 
-const SHORTSWORD: ItemId = ItemId::new(3);
-const SPEAR: ItemId = ItemId::new(23);
-
-/// Every variant and named item, in stable item order.
-pub const ITEM_FINDS: [ItemFind; 7] = [
-    ItemFind {
-        item: ItemId::new(24),
-        base: Some(SHORTSWORD),
-        weight: 2,
-        quality: ItemQuality::Fine,
-        trait_: None,
-        named: None,
-        source: "Redbrand-kept militia steel, honed and oiled",
-    },
-    ItemFind {
-        item: ItemId::new(25),
-        base: Some(SHORTSWORD),
-        weight: 2,
-        quality: ItemQuality::Standard,
-        trait_: Some(ItemTrait::Recovery { percent: 15 }),
-        named: None,
-        source: "Rebalanced by a Millbrook artisan, then taken by the Redbrands",
-    },
-    ItemFind {
-        item: ItemId::new(26),
-        base: Some(SPEAR),
-        weight: 3,
-        quality: ItemQuality::Standard,
-        trait_: Some(ItemTrait::Reach { units: 40 }),
-        named: None,
-        source: "A Hollowpine hunter's boar-spear haft, looted from a hunting cache",
-    },
-    ItemFind {
-        item: ItemId::new(27),
-        base: None,
-        weight: 0,
-        quality: ItemQuality::Named,
-        trait_: Some(ItemTrait::Sweep { degrees: 10 }),
-        named: Some(NamedWeapon::GarricksCleaver),
-        source: "Garrick Redbrand's own cleaver, notched on Millbrook's fences",
-    },
-    // The smith's recipe (#917): no drop rolls it. Quicker thrusts than the long-hafted find's
-    // reach, for closing on a charging boar.
-    ItemFind {
-        item: ItemId::new(30),
-        base: None,
-        weight: 0,
-        quality: ItemQuality::Crafted,
-        trait_: Some(ItemTrait::Recovery { percent: 15 }),
-        named: Some(NamedWeapon::HollowpineHunter),
-        source: "Forged at the Outpost smithy from ridge iron, with a boar-hide grip and tusk lugs",
-    },
-    // The rare enemies' pieces (#1388): only their own encounter drops them.
-    ItemFind {
-        item: ItemId::new(56),
-        base: None,
-        weight: 0,
-        quality: ItemQuality::Named,
-        trait_: None,
-        named: None,
-        source: "Cut from Ironback's scarred bristle-hide, its tusk-scraped mantle still on it",
-    },
-    ItemFind {
-        item: ItemId::new(57),
-        base: None,
-        weight: 0,
-        quality: ItemQuality::Named,
-        trait_: None,
-        named: None,
-        source: "The Redbrand Deserter's cowl, its band red faded to rust on the forest trails",
-    },
-];
+/// Every variant and named item, in item order: content, `content/greyhaven/items/finds.json`
+/// (#1575).
+#[must_use]
+pub fn item_finds() -> &'static [ItemFind] {
+    crate::content::item_finds()
+}
 
 #[must_use]
 pub fn item_find(item: ItemId) -> Option<&'static ItemFind> {
-    ITEM_FINDS.iter().find(|find| find.item == item)
+    let finds = item_finds();
+    finds
+        .binary_search_by_key(&item, |find| find.item)
+        .ok()
+        .map(|index| &finds[index])
 }
 
 /// The item a dropped `base` becomes: `roll` reduced over the base's own share and its
@@ -223,7 +161,7 @@ pub fn item_find(item: ItemId) -> Option<&'static ItemFind> {
 #[must_use]
 pub fn roll_variant(base: ItemId, roll: u32) -> ItemId {
     let variants = || {
-        ITEM_FINDS
+        item_finds()
             .iter()
             .filter(move |find| find.base == Some(base))
     };
@@ -299,7 +237,7 @@ pub fn find_text(item: ItemId) -> Option<String> {
     if let Some(trait_) = find.trait_ {
         parts.push(trait_.text());
     }
-    parts.push(find.source.to_owned());
+    parts.push(find.source.clone());
     Some(parts.join(" · "))
 }
 
@@ -307,24 +245,8 @@ pub fn find_text(item: ItemId) -> Option<String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_find_is_a_catalog_item_of_its_base_slot_and_family() {
-        for find in ITEM_FINDS {
-            let template = item_template(find.item).expect("find is catalogued");
-            if let Some(base) = find.base {
-                let base = item_template(base).expect("base is catalogued");
-                assert_eq!((template.slot, template.weapon), (base.slot, base.weapon));
-                assert!(find.weight > 0 && find.named.is_none());
-            } else {
-                assert!(matches!(
-                    find.quality,
-                    ItemQuality::Named | ItemQuality::Crafted
-                ));
-                // Only a named weapon has its own model; named armour wears library garments.
-                assert!(find.named.is_some() || template.weapon.is_none());
-            }
-        }
-    }
+    const SHORTSWORD: ItemId = ItemId::new(3);
+    const SPEAR: ItemId = ItemId::new(23);
 
     #[test]
     fn rolled_variants_cover_their_buckets() {

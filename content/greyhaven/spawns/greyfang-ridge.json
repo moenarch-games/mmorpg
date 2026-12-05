@@ -41,6 +41,15 @@
         {"id": 3140, "at": [5665, -14148], "facing": "north"},
         {"id": 3141, "at": [5745, -14148], "facing": "north"}
       ]
+    },
+    {
+      "note": "A Bandit and a Crossbowman hold the Greyfang lookout's foot (#913, `discoveries::LOOKOUT_CACHE`).",
+      "levels": [4, 5],
+      "wander": 200,
+      "spawns": [
+        {"id": 2210, "creature": "Redbrand Bandit", "at": [11080, -16880], "facing": "west"},
+        {"id": 2211, "creature": "Redbrand Crossbowman", "at": [11200, -16340], "facing": "west"}
+      ]
     }
   ],
   "props": [

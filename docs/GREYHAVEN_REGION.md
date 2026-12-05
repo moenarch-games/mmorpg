@@ -176,7 +176,13 @@ its buildings reuse the Vale's visuals:
 | Delving Run footbridge | Where the Delving Track crosses the Delving Run | A 9 m plank footbridge on trestles (#828), asset-tooling's `settlement.props.footbridge` (asset-tooling#651); players walk its deck, end ramps and between its rails |
 
 Barrowdown, Fenford and Westmere Lodge hold the network's fourth to sixth waystones, so a
-traveller who has found them can return there from the Outpost's stone.
+traveller who has found them can return there from the Outpost's stone. Greyhaven's stones are
+content, `content/greyhaven/waystones.json` (#1575): one row each with its durable network ID,
+name, stone and arrival in centimetres and the facing on arrival.
+
+The region's static creatures stand one file per named area in `content/greyhaven/spawns/`
+(#1564, #1575), including the Bandit Highlands garrison, the Marsh-Lake Wetlands, the wild
+sub-regions, the discoveries' guards, the Rimewood scouts and the two rares.
 
 ## People and their days
 

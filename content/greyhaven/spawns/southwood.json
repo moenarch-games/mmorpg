@@ -19,6 +19,56 @@
         {"id": 3180, "at": [-75000, 52000], "facing": "east"},
         {"id": 3181, "at": [-74800, 57000], "facing": "east"}
       ]
+    },
+    {
+      "note": "Boars under the oaks (#816).",
+      "creature": "Young Boar",
+      "levels": [1, 2],
+      "spawns": [
+        {"id": 1230, "at": [-40000, 62000], "facing": "east"},
+        {"id": 1231, "at": [-52000, 64000], "facing": "south"},
+        {"id": 1232, "at": [-60000, 72000], "facing": "north"},
+        {"id": 1233, "at": [-47000, 84000], "facing": "west"},
+        {"id": 1234, "at": [-56000, 84000], "facing": "east"},
+        {"id": 1235, "at": [-36000, 78000], "facing": "north"}
+      ]
+    },
+    {
+      "note": "Two wolf packs.",
+      "creature": "Timber Wolf",
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 1240, "at": [-56000, 56000], "facing": "south"},
+        {"id": 1241, "at": [-55200, 57000], "facing": "west"},
+        {"id": 1242, "at": [-60000, 76000], "facing": "east"},
+        {"id": 1243, "at": [-59000, 77000], "facing": "north"}
+      ]
+    },
+    {
+      "note": "A Brown Bear (#889) in the deep woods.",
+      "creature": "Brown Bear",
+      "levels": [3, 4],
+      "spawns": [
+        {"id": 1244, "at": [-64000, 82000], "facing": "north"}
+      ]
+    },
+    {
+      "note": "The territorial rare (#1388): Ironback roots about within 5 m of its hollow among the Southwood Stones (`rares::IRONBACK_HOLLOW`).",
+      "creature": "Ironback",
+      "levels": [5, 5],
+      "wander": 500,
+      "spawns": [
+        {"id": 3300, "at": [-70000, 66000], "facing": "north-east"}
+      ]
+    },
+    {
+      "note": "The wandering rare (#1388): the Redbrand Deserter, placed at his first camp (`rares::DESERTER_CAMPS`); his round of the Westwood Track's camps is code (`rares::deserter_route`).",
+      "creature": "Redbrand Deserter",
+      "levels": [5, 5],
+      "wander": 200,
+      "spawns": [
+        {"id": 3301, "at": [-46700, 56000], "facing": "south"}
+      ]
     }
   ]
 }

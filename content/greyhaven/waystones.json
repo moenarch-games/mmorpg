@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "note": "Greyhaven's stones of the waystone network (#145, #818): each with its stable network ID, the name travellers see, the stone's centre and where a traveller's feet arrive, both [x, z] in centimetres, and the facing on arrival. A player who comes within 8 m of a stone unlocks it for good and may travel from any stone within reach to any unlocked one; the rules are code (crates/mmorpg-core/src/waystone.rs). Every stone here stands in Greyhaven's logical zone and Greyhaven binds them all. IDs are durable: characters' unlocks store them, so a stone keeps its ID for good and a new stone takes an unused one (2 and 3 are the Seam Test zones').",
+  "stones": [
+    {"id": 1, "name": "Greyhaven Outpost", "note": "Beside the hub's well.", "stone": [-550, 3050], "arrival": [-550, 2800], "facing": "south"},
+    {"id": 4, "name": "Barrowdown", "note": "By the hamlet's well on the King's Road Downs.", "stone": [55000, 64800], "arrival": [55000, 65200], "facing": "south"},
+    {"id": 5, "name": "Fenford", "note": "By the Fenwater's ford.", "stone": [104400, 22600], "arrival": [104400, 22200], "facing": "north"},
+    {"id": 6, "name": "Westmere Lodge", "note": "On Westmere Tarn's eastern shore.", "stone": [-65200, 8400], "arrival": [-65200, 8000], "facing": "north"}
+  ]
+}

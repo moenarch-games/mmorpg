@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "area": "Greyfang Approach",
+  "creatures": [
+    {
+      "note": "A Redbrand outriders' camp beside the road north (#816).",
+      "levels": [4, 5],
+      "spawns": [
+        {"id": 1260, "creature": "Redbrand Bandit", "at": [6000, -90000], "facing": "east"},
+        {"id": 1261, "creature": "Redbrand Bandit", "at": [7000, -91200], "facing": "north"},
+        {"id": 1262, "creature": "Redbrand Bandit", "at": [4800, -91500], "facing": "east"},
+        {"id": 1263, "creature": "Redbrand Bandit", "at": [8200, -89000], "facing": "south"},
+        {"id": 1264, "creature": "Redbrand Crossbowman", "at": [3800, -88000], "facing": "east"},
+        {"id": 1265, "creature": "Redbrand Crossbowman", "at": [9200, -93000], "facing": "west"},
+        {"id": 1266, "creature": "Redbrand Crossbowman", "at": [2800, -92500], "facing": "south"}
+      ]
+    }
+  ]
+}

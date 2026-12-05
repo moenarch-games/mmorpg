@@ -135,7 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }));
         }
     }
-    for dummy in &mmorpg_core::training::DUMMIES {
+    for dummy in &mmorpg_core::greyhaven_vale::practice_yard::practice_yard().dummies {
         let [x, z] = dummy.position;
         placements.push(json!({
             "id": format!("training-dummy-{}", dummy.id.get()),

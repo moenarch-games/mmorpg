@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "note": "Hybrid loot finds (#918): catalog items (crates/mmorpg-core/src/inventory.rs) whose identity goes beyond their catalog row, by name. A variant names the `base` item a loot roll turns into it and its `weight` against the base's own share of 4 when the base drops; variants of one base roll in catalog order. A named or smith-made item has no base: only its encounter or recipe gives it. `quality` is standard (the default), fine, named or crafted; a `trait` reshapes the wielder's basic strikes of the weapon's family, as `reach` (cm further), `recovery` (percent sooner) or `sweep` (degrees wider each side); a named weapon's `model` is its own humanoid-equipment asset. `source` says where it comes from, never a magical reveal. The rules are code: crates/mmorpg-core/src/finds.rs.",
+  "finds": [
+    {"item": "Fine Militia Shortsword", "base": "Militia Shortsword", "weight": 2, "quality": "fine", "source": "Redbrand-kept militia steel, honed and oiled"},
+    {"item": "Balanced Militia Shortsword", "base": "Militia Shortsword", "weight": 2, "trait": {"recovery": 15}, "source": "Rebalanced by a Millbrook artisan, then taken by the Redbrands"},
+    {"item": "Long-hafted Militia Spear", "base": "Militia Spear", "weight": 3, "trait": {"reach": 40}, "source": "A Hollowpine hunter's boar-spear haft, looted from a hunting cache"},
+    {"item": "Garrick's Cleaver", "quality": "named", "trait": {"sweep": 10}, "model": "equipment.sword.garricks-cleaver", "source": "Garrick Redbrand's own cleaver, notched on Millbrook's fences"},
+    {"item": "Hollowpine Boar-Spear", "quality": "crafted", "trait": {"recovery": 15}, "model": "equipment.spear.hollowpine-hunter", "note": "The smith's recipe (#917): no drop rolls it. Quicker thrusts than the long-hafted find's reach, for closing on a charging boar.", "source": "Forged at the Outpost smithy from ridge iron, with a boar-hide grip and tusk lugs"},
+    {"item": "Ironback Hide Jerkin", "quality": "named", "note": "The rare enemies' pieces (#1388): only their own encounter drops them.", "source": "Cut from Ironback's scarred bristle-hide, its tusk-scraped mantle still on it"},
+    {"item": "Deserter's Faded Cowl", "quality": "named", "source": "The Redbrand Deserter's cowl, its band red faded to rust on the forest trails"}
+  ]
+}
