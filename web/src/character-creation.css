@@ -363,3 +363,130 @@
     display: none;
   }
 }
+
+/* The creation steps (#1528): a rail of the five steps, the current one gold, earlier ones checked off; any is a way back. */
+.creation-hint {
+  margin: .35rem 0 0;
+  color: #9aa69f;
+  font-size: .72rem;
+}
+
+.creation-rail {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: .3rem;
+  margin: 0 0 .9rem;
+  padding: 0;
+  list-style: none;
+}
+
+.creation-rail-step {
+  width: 100%;
+  min-height: 2.2rem;
+  padding: .3rem .2rem .35rem;
+  border: 0;
+  border-bottom: 2px solid rgb(255 255 255 / 10%);
+  background: transparent;
+  color: #87958d;
+  font: inherit;
+  font-size: .66rem;
+  font-weight: 650;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+}
+
+.creation-rail-step:hover { color: #dce4df; }
+.creation-rail-step.is-done { border-bottom-color: rgb(208 177 96 / 45%); color: #c5b27a; }
+.creation-rail-step.is-current { border-bottom-color: var(--gold-bright); color: #f1e7ce; }
+.creation-rail-step:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+
+/* Inside a step the Appearance section is the step itself: no second heading, and no tabs for a one-group step. */
+#creation-appearance-slot[hidden] { display: none; }
+#creation-appearance-slot .section-heading { display: none; }
+#creation-appearance-slot .section-panel { padding: 0; }
+#creation-appearance-slot .creator-tab[hidden] { display: none; }
+#creation-appearance-slot .creator-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+[data-creation-step="body"] #creation-appearance-slot .creator-tabs,
+[data-creation-step="hair"] #creation-appearance-slot .creator-tabs,
+[data-creation-step="body"] #creation-appearance-slot .creator-hint,
+[data-creation-step="hair"] #creation-appearance-slot .creator-hint { display: none; }
+[data-creation-step="body"] #creation-appearance-slot .creator-group { margin-top: .8rem; }
+
+/* The review: what was chosen, then the class's starter equipment. */
+.creation-review {
+  margin: .9rem 0 0;
+  padding: .8rem .85rem;
+  border-left: 2px solid var(--gold);
+  background: rgb(183 148 70 / 8%);
+}
+
+.creation-review[hidden] { display: none; }
+
+.creation-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: .3rem .9rem;
+  margin: 0 0 .8rem;
+  font-size: .76rem;
+}
+
+.creation-summary dt { color: #8f9993; }
+.creation-summary dd { margin: 0; color: #e7ece8; }
+.equipment-list--compact .equipment-item { padding: .4rem .5rem; }
+
+/* Back, Skip and Continue share the row; Continue takes what is left. */
+.creation-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.creation-actions button { flex: 1 1 3.5rem; }
+.creation-actions .create-confirm { flex: 1.6 1 5.5rem; }
+.creation-actions .creation-skip {
+  border-color: transparent;
+  background: transparent;
+  color: #c5b27a;
+}
+
+.creation-actions .creation-skip:hover { color: #f1e7ce; text-decoration: underline; }
+
+/* A new part still loading after the figure showed: a quiet note under the figure, never a veil over it. */
+.preview-pending {
+  position: absolute;
+  left: 50%;
+  bottom: .6rem;
+  z-index: 2;
+  margin: 0;
+  padding: .3rem .7rem;
+  border: 1px solid rgb(218 195 129 / 22%);
+  background: rgb(9 14 17 / 78%);
+  color: #d8c68f;
+  font-size: .68rem;
+  letter-spacing: .03em;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.preview-pending[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .creation-rail-step { transition: none; }
+}
+
+/* The pending note sits under the figure inside the preview. */
+.preview-surface { position: relative; }
+
+/* The step's controls sit directly in the creation panel, not in a second bordered card. */
+#creation-appearance-slot .selection-section {
+  margin: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+/* The step's hint already says appearance is cosmetic only. */
+#creation-appearance-slot .physique-disclosure { display: none; }
+.creation-actions .creation-skip { flex: 0 1 auto; padding-inline: .35rem; white-space: nowrap; }

@@ -101,8 +101,12 @@ export function faceLook(appearance: string, detail: FaceDetailSave): FaceDetail
   return JSON.parse(world.faceLook(appearance, JSON.stringify(detail))) as FaceDetailLook;
 }
 
-/** How the preview frames a creator group (#1374): the whole figure, or a close-up of the head. */
-export type CreatorFraming = "full-body" | "face";
+/** How the preview frames a creator group (#1374): the whole figure, head and shoulders (#1528) or a close-up of the head. */
+export type CreatorFraming = "full-body" | "portrait" | "face";
+/** One creation step (#1528, `creator::CreationStep`): its rail label, heading, hint, groups and framing. */
+export type CreationStepCard = {
+  id: string; label: string; title: string; hint: string; groups: string[]; framing: CreatorFraming; optional: boolean;
+};
 /**
  * The creator's shared layout (#1374, `mmorpg_client_model::creator::layout`, the native editor's too): the six groups
  * in order with their headings, hints and framing, and the group id of each part, face feature and descriptor control
@@ -110,6 +114,9 @@ export type CreatorFraming = "full-body" | "face";
  */
 export type CreatorModel = {
   groups: { id: string; label: string; hint: string; framing: CreatorFraming }[];
+  steps: CreationStepCard[];
+  /** How far each framing has moved the camera from the whole figure (0) to the face (1). */
+  framings: Record<CreatorFraming, number>;
   parts: Record<string, string>; features: Record<string, string>; controlGroups: Record<string, string>;
 };
 export function creatorModel(): CreatorModel {

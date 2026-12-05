@@ -85,6 +85,7 @@ const worldMode = requireElement<HTMLElement>("#world-mode");
 const connectionStatus = requireElement<HTMLElement>("#connection-status");
 const stageLoader = requireElement<HTMLElement>("#character-stage-loader");
 const stageLoaderText = requireElement<HTMLElement>("#character-stage-loader-text");
+const previewPending = requireElement<HTMLElement>("#preview-pending");
 const previewSurface = requireElement<HTMLElement>("#preview-surface");
 const returnButton = requireElement<HTMLButtonElement>("#return-to-characters");
 const gameMenu = requireElement<HTMLDialogElement>("#game-menu");
@@ -790,6 +791,8 @@ const PREVIEW_CENTRE_Y = 1.5;
 /** The face close-up (#411): the head of the PREVIEW_HEIGHT figure. */
 const CLOSE_UP_SPAN = 0.75;
 const CLOSE_UP_CENTRE_Y = 2.55;
+/** The close-up amount the WebGL preview camera was last laid out for; a framing ease lays it out each frame. */
+let laidOutCloseUp = -1;
 
 function layoutPreview() {
   if (!previewCamera || session.joined) return;
@@ -799,10 +802,14 @@ function layoutPreview() {
   // The figure (PREVIEW_HEIGHT plus headroom for hats) fills most of the preview's height (#362 owner
   // review); narrow layouts are bounded by the width instead.
   const displayHeight = Math.max(1, Math.min(rect.height * 0.9, rect.width * 1.9));
-  const span = entry.preview.closeUp ? CLOSE_UP_SPAN : PREVIEW_SPAN;
-  const centreY = entry.preview.closeUp ? CLOSE_UP_CENTRE_Y : PREVIEW_CENTRE_Y;
+  // The framing eases from the whole figure (0) toward the face (1) through the hair's portrait (#1528).
+  const closeUp = entry.preview.closeUp();
+  laidOutCloseUp = closeUp;
+  const mix = (whole: number, face: number) => whole + (face - whole) * closeUp;
+  const span = mix(PREVIEW_SPAN, CLOSE_UP_SPAN);
+  const centreY = mix(PREVIEW_CENTRE_Y, CLOSE_UP_CENTRE_Y);
   const distance = span * height / (2 * Math.tan(presentation.three.MathUtils.degToRad(24)) * displayHeight);
-  previewCamera.position.set(4.5, entry.preview.closeUp ? 0 : 1.25, 7.1).normalize().multiplyScalar(distance).add(new presentation.three.Vector3(-1.2, centreY, 0));
+  previewCamera.position.set(4.5, mix(1.25, 0), 7.1).normalize().multiplyScalar(distance).add(new presentation.three.Vector3(-1.2, centreY, 0));
   previewCamera.lookAt(-1.2, centreY, 0);
   previewCamera.setViewOffset(width, height, width / 2 - (rect.left + rect.width / 2), height / 2 - (rect.top + rect.height / 2), width, height);
   previewCamera.updateMatrixWorld(true);
@@ -878,9 +885,11 @@ function renderSelection() {
     const rect = previewSurface.getBoundingClientRect();
     const height = Math.max(1, canvas.clientHeight);
     const fill = Math.max(1, Math.min(rect.height * 0.9, rect.width * 1.9));
-    const distance = (entry.preview.closeUp ? 0.51 : 2.03) * height / (2 * Math.tan(Math.PI * 24 / 180) * fill);
+    const closeUp = entry.preview.closeUp();
+    const mix = (whole: number, face: number) => whole + (face - whole) * closeUp;
+    const distance = mix(2.03, 0.51) * height / (2 * Math.tan(Math.PI * 24 / 180) * fill);
     const x = (rect.left + rect.width / 2 - canvas.clientWidth / 2) / height * 2 * distance * Math.tan(Math.PI * 24 / 180);
-    const y = (entry.preview.closeUp ? 1.57 : 0.91) + (rect.top + rect.height / 2 - height / 2) / height * 2 * distance * Math.tan(Math.PI * 24 / 180);
+    const y = mix(0.91, 1.57) + (rect.top + rect.height / 2 - height / 2) / height * 2 * distance * Math.tan(Math.PI * 24 / 180);
     const key = JSON.stringify([look, x, y, distance, entry.preview.turntable.yaw]);
     gpu.preview(key, () => {
       const { choice, appearance } = entry.preview.gpuFigure();
@@ -888,14 +897,17 @@ function renderSelection() {
       const tx = x * Math.cos(angle);
       const tz = -x * Math.sin(angle);
       return [choice.classId, choice.sex, appearance ?? new Uint8Array(), look.headwear ?? undefined,
-        angle + entry.preview.turntable.yaw, 48, tx - distance * Math.sin(angle), y + (entry.preview.closeUp ? 0 : 0.15 * distance), tz - distance * Math.cos(angle), tx, y, tz];
+        angle + entry.preview.turntable.yaw, 48, tx - distance * Math.sin(angle), y + mix(0.15, 0) * distance, tz - distance * Math.cos(angle), tx, y, tz];
     });
     const ready = gpu.previewReady();
     previewStatus = { model: ready ? "ready" : gpu.bundleProgress.unavailable ? "failed" : "loading", outfit: ready };
     entry.preview.syncControls(look);
+    showLookPending(!ready);
     revealStage(look);
     return;
   }
+  // A framing change eases over a few frames (#1528): lay the camera out again while it moves.
+  if (entry.preview.closeUp() !== laidOutCloseUp) layoutPreview();
   const camera = {
     viewMatrix: [...previewCamera.matrixWorldInverse.elements] as Matrix4Values,
     projectionMatrix: presentation.webGpuProjection(previewCamera),
@@ -916,6 +928,7 @@ function renderSelection() {
     }
     renderer.render({ camera, nodes: selectionNodes, ...(kept ? { instanceBatches: kept.instanceBatches } : {}) });
   }
+  showLookPending(worldView.selectionLookLoading());
   revealStage(look);
   // The prebuild also waits on the lighting and the turntable's own prepare, which no page event announces (#855).
   if (performance.now() - prebuildAskedAt > 500) {
@@ -934,6 +947,19 @@ let selectionNodes: RendererSceneNode[] = selectionStageNodes;
 let stageModelReadyAt: number | null = null;
 /** An outfit that has not arrived by then pops in after the reveal rather than holding the veil. */
 const OUTFIT_GRACE_MS = 1500;
+
+/** Since when the shown figure's new part has been loading, if it is. */
+let lookPendingSince: number | null = null;
+/**
+ * Says so while a new part of the shown look still loads after the figure first showed (#1528), without hiding the
+ * figure; a part that arrives within a few frames shows no notice.
+ */
+function showLookPending(loading: boolean): void {
+  const now = performance.now();
+  lookPendingSince = loading && stageLoader.dataset.state === "revealed" ? lookPendingSince ?? now : null;
+  const shown = lookPendingSince !== null && now - lookPendingSince > 200;
+  if (previewPending.hidden === shown) previewPending.hidden = !shown;
+}
 
 /**
  * The stage stays veiled by a loading animation until the real character can stand on it in its

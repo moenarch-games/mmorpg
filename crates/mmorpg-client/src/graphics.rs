@@ -3291,10 +3291,9 @@ mod tests {
             let view = if selection_evidence {
                 crate::stage::framed_camera(
                     camera.view([0.0; 3]).field_of_view_degrees,
-                    match creator_evidence.as_ref().map(|(group, ..)| group.framing()) {
-                        Some(mmorpg_client_model::creator::Framing::Face) => 1.0,
-                        _ => 0.0,
-                    },
+                    creator_evidence
+                        .as_ref()
+                        .map_or(0.0, |(group, ..)| group.framing().close_up()),
                 )
             } else {
                 presentation.camera_view(&mut camera, &world, now)

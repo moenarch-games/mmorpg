@@ -193,7 +193,6 @@ export class PhysiqueEditor {
       notes.push(knight
         ? "This body wears the archer outfit, or fitted knight armor for Warden and equipped armor. Other class outfits are unavailable."
         : "This body wears the fitted archer outfit; class armor is unavailable.");
-      notes.push("Ranger cap, iron helm, buzzed and parted hair are unavailable. Saved choices are kept; choose hood, long hair or bald.");
     }
     this.#cosmeticNote.textContent = notes.join(" ");
     this.#cosmeticNote.hidden = notes.length === 0;

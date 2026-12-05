@@ -245,7 +245,7 @@ class GraphicsBackends(unittest.TestCase):
         page.locator('label:has(input[name="characterClass"][value="ranger"])').click()
         page.locator("#creation-next").click()
         page.locator('label:has(input[name="characterSex"][value="female"])').click()
-        page.locator('[data-creator-tab="face"]').click()
+        page.locator("#creation-next").click()
         expect(page.locator("#face-close-up")).to_have_attribute("aria-pressed", "true")
         page.locator("#creator-random").click()
         page.wait_for_function("window.__valeDebug.selectionStage().outfit", timeout=ENTRY_SECONDS * 1000)

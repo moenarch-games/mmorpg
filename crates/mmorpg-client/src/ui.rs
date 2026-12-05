@@ -161,6 +161,8 @@ struct RosterWindow {
     /// The draft's look, kept while another character is selected.
     draft_look: mmorpg_core::Appearance,
     editor: creator::Editor,
+    /// The creation step shown while drafting (#1528).
+    step: mmorpg_client_model::creator::CreationStep,
     /// What the last appearance change did.
     look_status: Option<String>,
 }
@@ -279,6 +281,7 @@ impl GameUi {
                 look_of: None,
                 draft_look: mmorpg_core::Appearance::DEFAULT,
                 editor: creator::Editor::default(),
+                step: mmorpg_client_model::creator::CreationStep::Class,
                 look_status: None,
             },
             character_name: None,
@@ -341,10 +344,12 @@ impl GameUi {
         };
         CharacterPreview {
             choice: mmorpg_core::ClassChoice { class, sex },
-            // A face close-up shows the face bare-headed; the chosen headwear is kept.
-            headwear: match window.editor.framing {
-                mmorpg_client_model::creator::Framing::Face => Headwear::NoHat,
-                mmorpg_client_model::creator::Framing::FullBody => headwear,
+            // A face close-up shows the face bare-headed, and the hair's portrait the hair until
+            // a head style is picked there (#1528); the chosen headwear is kept.
+            headwear: if window.editor.bare_head() {
+                Headwear::NoHat
+            } else {
+                headwear
             },
             degrees: window.degrees,
             look,
@@ -380,6 +385,7 @@ impl GameUi {
             window.name = "Wren".to_owned();
             window.look = mmorpg_client_model::creator::LookSession::new(look);
             window.look_of = None;
+            window.step = mmorpg_client_model::creator::CreationStep::of_group(group);
         } else if let Some(index) = window.selected {
             window.roster.set_look(index, look).unwrap();
         }
@@ -1254,7 +1260,14 @@ fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow) {
         Some(index) if index < window.roster.characters.len() => {
             let character = window.roster.characters[index].clone();
             ui.label(theme::heading("Appearance", theme.text.heading));
-            appearance(ui, window, character.sex, character.headwear, Some(index));
+            appearance(
+                ui,
+                window,
+                character.sex,
+                character.headwear,
+                Some(index),
+                &mmorpg_client_model::creator::CreatorGroup::ALL,
+            );
             ui.add_space(theme.space.sm);
             let delete = if window.confirm_delete {
                 "Confirm delete"
@@ -1277,52 +1290,7 @@ fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow) {
         }
         _ => {
             window.selected = None;
-            ui.label(theme::heading("Create character", theme.text.heading));
-            ui.label(theme::muted("Name"));
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut window.name)
-                    .hint_text("2–24 letters")
-                    .char_limit(48)
-                    .desired_width(f32::INFINITY),
-            );
-            window.name_focused = edit.has_focus();
-            ui.label(theme::muted("Class"));
-            ui.horizontal_wrapped(|ui| {
-                for &class in PlayerClass::VARIANTS {
-                    if ui
-                        .selectable_value(
-                            &mut window.class,
-                            class,
-                            front_end::class_card(class).name,
-                        )
-                        .clicked()
-                    {
-                        window.headwear = Headwear::for_class(class);
-                    }
-                }
-            });
-            ui.label(theme::muted(
-                front_end::class_card(window.class).description,
-            ));
-            ui.label(theme::muted("Body"));
-            ui.horizontal(|ui| {
-                for (sex, label) in [(Sex::Female, "Female"), (Sex::Male, "Male")] {
-                    if ui.selectable_value(&mut window.sex, sex, label).clicked() {
-                        // A choice the new body cannot draw takes the one it can.
-                        let fitted = creator::fit_to_body(window.look.look(), sex);
-                        window.look.set(fitted);
-                    }
-                }
-            });
-            ui.separator();
-            ui.label(theme::heading("Appearance", theme.text.heading));
-            let (sex, headwear) = (window.sex, window.headwear);
-            appearance(ui, window, sex, headwear, None);
-            ui.add_space(theme.space.sm);
-            if ui
-                .add_enabled(!full, egui::Button::new("Create character"))
-                .clicked()
-            {
+            if creation_step(ui, window, full) {
                 match window.roster.create(
                     &window.name,
                     window.class,
@@ -1341,6 +1309,11 @@ fn character_sidebar(ui: &mut egui::Ui, window: &mut RosterWindow) {
                         );
                         window.look_of = Some(window.roster.characters[index].id.clone());
                         window.look_status = Some("Created with this look".to_owned());
+                        // The next draft starts over, and the new character shows whole (#1528).
+                        window.step = mmorpg_client_model::creator::CreationStep::Class;
+                        window
+                            .editor
+                            .select(mmorpg_client_model::creator::CreatorGroup::Body);
                     }
                     Err(problem) => window.problem = Some(problem),
                 }
@@ -1358,8 +1331,12 @@ fn appearance(
     sex: Sex,
     headwear: Headwear,
     stored: Option<usize>,
+    groups: &[mmorpg_client_model::creator::CreatorGroup],
 ) {
-    for event in window.editor.show(ui, sex, &mut window.look, headwear) {
+    for event in window
+        .editor
+        .show(ui, groups, sex, &mut window.look, headwear)
+    {
         let change = match event {
             creator::Event::Headwear(hat) => {
                 match stored {
@@ -1396,6 +1373,146 @@ fn appearance(
             .as_deref()
             .unwrap_or("Changes save as you make them."),
     ));
+}
+
+/// The creation draft one step at a time (#1528, the shared `creator::CreationStep`): the
+/// class, the body, the face, the hair, then the name with a review. The step rail and Back go
+/// to any step without losing the draft; **Skip to name** leaves the optional steps as they
+/// are. Each step frames the stage as its first group does. True when Create is pressed.
+fn creation_step(ui: &mut egui::Ui, window: &mut RosterWindow, full: bool) -> bool {
+    use mmorpg_client_model::creator::CreationStep;
+    let theme = theme::shared();
+    let step = window.step;
+    if step.groups().is_empty() {
+        // The class and the review show the whole figure as it will enter, headwear on.
+        window.editor.framing = step.framing();
+        window.editor.headwear_picked = false;
+    }
+    let mut go = None;
+    ui.label(theme::heading(step.title(), theme.text.heading));
+    ui.horizontal_wrapped(|ui| {
+        for candidate in CreationStep::ALL {
+            let text = format!("{}. {}", candidate.index() + 1, candidate.label());
+            if ui.selectable_label(candidate == step, text).clicked() && candidate != step {
+                go = Some(candidate);
+            }
+        }
+    });
+    ui.label(theme::muted(step.hint()));
+    ui.add_space(theme.space.xs);
+    let (sex, headwear) = (window.sex, window.headwear);
+    match step {
+        CreationStep::Class => {
+            for &class in PlayerClass::VARIANTS {
+                let card = front_end::class_card(class);
+                let text = RichText::new(format!("{}\n{}", card.name, card.role));
+                let row = egui::Button::selectable(window.class == class, text)
+                    .min_size(Vec2::new(ui.available_width(), 40.0));
+                if ui.add(row).clicked() && window.class != class {
+                    window.class = class;
+                    window.headwear = Headwear::for_class(class);
+                }
+            }
+            ui.label(theme::muted(
+                front_end::class_card(window.class).description,
+            ));
+        }
+        CreationStep::Body => {
+            ui.horizontal(|ui| {
+                for (sex, label) in [(Sex::Female, "Female"), (Sex::Male, "Male")] {
+                    if ui.selectable_value(&mut window.sex, sex, label).clicked() {
+                        // A choice the new body cannot draw takes the one it can.
+                        let fitted = creator::fit_to_body(window.look.look(), sex);
+                        window.look.set(fitted);
+                    }
+                }
+            });
+            let sex = window.sex;
+            appearance(ui, window, sex, headwear, None, step.groups());
+        }
+        CreationStep::Face | CreationStep::Hair => {
+            appearance(ui, window, sex, headwear, None, step.groups());
+        }
+        CreationStep::Review => {
+            ui.label(theme::muted("Name"));
+            let edit = ui.add(
+                egui::TextEdit::singleline(&mut window.name)
+                    .hint_text("2–24 letters")
+                    .char_limit(48)
+                    .desired_width(f32::INFINITY),
+            );
+            window.name_focused = edit.has_focus();
+            let card = front_end::class_card(window.class);
+            let look = window.look.look();
+            let figure = match sex {
+                Sex::Male => mmorpg_presentation::units::imported::Figure::Male,
+                Sex::Female => mmorpg_presentation::units::imported::Figure::Female,
+            };
+            let hair = &mmorpg_presentation::units::hair::HAIR[usize::from(look.hair.code())];
+            let hair = if hair.offered(figure) {
+                hair.label
+            } else {
+                "Body default"
+            };
+            let beard = mmorpg_presentation::units::hair::FACIAL_HAIR
+                [usize::from(look.facial_hair.code())]
+            .label;
+            egui::Grid::new("creation-review")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    for (label, value) in [
+                        ("Class", format!("{} · {}", card.name, card.role)),
+                        (
+                            "Body",
+                            match sex {
+                                Sex::Female => "Female".to_owned(),
+                                Sex::Male => "Male".to_owned(),
+                            },
+                        ),
+                        ("Hair", hair.to_owned()),
+                        ("Facial hair", beard.to_owned()),
+                        ("Headwear", headwear.title().to_owned()),
+                        ("Starts", "Level 1 · Greyhaven Outpost".to_owned()),
+                    ] {
+                        ui.label(theme::muted(label));
+                        ui.label(value);
+                        ui.end_row();
+                    }
+                });
+            ui.label(theme::muted(card.description));
+        }
+    }
+    ui.add_space(theme.space.sm);
+    let mut create = false;
+    ui.horizontal_wrapped(|ui| {
+        if step != CreationStep::Class && ui.button("Back").clicked() {
+            go = Some(step.previous());
+        }
+        if step.optional()
+            && ui
+                .button("Skip to name")
+                .on_hover_text("Keep the rest of the look as it is")
+                .clicked()
+        {
+            go = Some(CreationStep::Review);
+        }
+        if step == CreationStep::Review {
+            create = ui
+                .add_enabled(!full, egui::Button::new("Create character"))
+                .clicked();
+        } else if ui.button("Continue").clicked() {
+            go = Some(step.next());
+        }
+    });
+    if let Some(next) = go {
+        window.step = next;
+        match next.groups().first() {
+            Some(&group) => window.editor.select(group),
+            None => window.editor.framing = next.framing(),
+        }
+        window.editor.headwear_picked = false;
+    }
+    create
 }
 
 fn character_line(class: PlayerClass, sex: Sex) -> String {

@@ -200,7 +200,7 @@ class OnlineAcceptance(unittest.TestCase):
             page.get_by_role("button", name="Create character", exact=True).click()
             page.get_by_role("radio", name=re.compile(f"^{class_label}")).check()
             page.get_by_role("button", name="Continue", exact=True).click()
-            page.get_by_role("button", name="Continue", exact=True).click()
+            page.get_by_role("button", name="Skip to name", exact=True).click()
             page.get_by_label("Name").fill(name)
             page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
         enter.click()

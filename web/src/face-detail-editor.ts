@@ -106,7 +106,7 @@ export class FaceDetailEditor {
         }));
       }
       presets.append(button("Reset", "hair-option", () => this.#events.commit({}, "Authored face", {})));
-      add("face", presets);
+      add("presets", heading("Starting faces"), presets);
     }
     if (options.skinTone) {
       const stops = options.skinTone.stops.map(({ factor }) => `rgb(${SKIN.map((c, i) => srgb(c * (factor[i] ?? 1))).join(", ")})`);
