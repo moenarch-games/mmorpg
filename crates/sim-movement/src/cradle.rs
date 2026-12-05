@@ -8,7 +8,10 @@
 //! treats it as standing (it may jump, and its fall ends):
 //!
 //! - its way straight down is blocked by an upward face, and its slide down that face by
-//!   another face turned against the slide;
+//!   another face turned against the slide: one the slide meets, or one the body already
+//!   touches through its contact offset ahead of it (a face nearly parallel to the slide, which
+//!   the slide would take far longer than its reach to meet: two near-parallel walls of a
+//!   narrow slot);
 //! - and either the two faces' summed normal is walkable (a V or trough no steeper than a
 //!   slope one may stand on), or the crease between them is blocked too, so it cannot slide
 //!   along it either.
@@ -16,7 +19,7 @@
 //! A body on one steep face alone, or in a crease it can slide down, still slides as physics
 //! moves it, so a steep gully is never a stair of jumps.
 //!
-//! The test is pose-only: at most three short capsule casts from where the body is, against
+//! The test is pose-only: at most four short capsule casts from where the body is, against
 //! static geometry. A restored world answers as the unbroken run would, and nothing is stored.
 
 use sim_foundation::entity::PLAYER_BODY_BASE;
@@ -28,6 +31,9 @@ pub const CRADLE_REACH_UNITS: f32 = 2.0;
 /// The controller's contact offset (units): a moving body's capsule rests this far above its
 /// game centre, as [`crate::climb`] probes it.
 const CONTACT_OFFSET: f32 = 0.25;
+/// How far (units) the cast for a face the body already touches looks: the contact offset,
+/// with as much again to spare.
+const TOUCH_REACH_UNITS: f32 = 2.0 * CONTACT_OFFSET;
 /// The steepest support either physics backend stands on: cos 45°.
 const WALKABLE_UP: f32 = core::f32::consts::FRAC_1_SQRT_2;
 
@@ -55,15 +61,15 @@ struct Caster<'a> {
 }
 
 impl Caster<'_> {
-    /// The normal of the static face met within [`CRADLE_REACH_UNITS`] along `direction`, if
-    /// any: one the capsule starts touching or inside answers nothing.
-    fn face(&self, direction: [f32; 3], work: &mut CradleWork) -> Option<[f32; 3]> {
+    /// The normal of the static face met within `reach` units along `direction`, if any: one
+    /// the capsule starts touching or inside answers nothing.
+    fn face(&self, direction: [f32; 3], reach: f32, work: &mut CradleWork) -> Option<[f32; 3]> {
         let size = length(direction);
         if size <= 1.0e-4 {
             return None;
         }
         work.casts += 1;
-        let translation = direction.map(|axis| axis / size * CRADLE_REACH_UNITS);
+        let translation = direction.map(|axis| axis / size * reach);
         let own = self.body;
         let world = self.world;
         world
@@ -104,20 +110,27 @@ pub fn cradled_counted(world: &World, body: BodyId, work: &mut CradleWork) -> bo
     };
     // Straight down onto an upward face.
     let Some(under) = caster
-        .face([0.0, -1.0, 0.0], work)
+        .face([0.0, -1.0, 0.0], CRADLE_REACH_UNITS, work)
         .filter(|normal| normal[1] > 0.0)
     else {
         return false;
     };
-    // Down that face (gravity less its part into the face), against another face.
+    // Down that face (gravity less its part into the face), against another face: one the
+    // slide meets, else one the body already touches ahead of it (the slide's way across).
     let slide = [
         under[1] * under[0],
         under[1] * under[1] - 1.0,
         under[1] * under[2],
     ];
+    let against = |normal: &[f32; 3]| dot(*normal, slide) < 0.0;
     let Some(other) = caster
-        .face(slide, work)
-        .filter(|normal| dot(*normal, slide) < 0.0)
+        .face(slide, CRADLE_REACH_UNITS, work)
+        .filter(against)
+        .or_else(|| {
+            caster
+                .face([slide[0], 0.0, slide[2]], TOUCH_REACH_UNITS, work)
+                .filter(against)
+        })
     else {
         return false;
     };
@@ -141,7 +154,7 @@ pub fn cradled_counted(world: &World, body: BodyId, work: &mut CradleWork) -> bo
     } else {
         crease
     };
-    down[1] < 0.0 && caster.face(down, work).is_some()
+    down[1] < 0.0 && caster.face(down, CRADLE_REACH_UNITS, work).is_some()
 }
 
 #[cfg(test)]
@@ -226,6 +239,49 @@ mod tests {
         let mut work = CradleWork::default();
         assert!(!cradled_counted(&world, BODY, &mut work));
         assert_eq!(work, CradleWork { reads: 1, casts: 1 });
+    }
+
+    /// A 10 m wide face along Z through the given (x, y) points, its normal toward +X if
+    /// `east`, else toward −X.
+    fn face(id: u32, [low, high]: [[i32; 2]; 2], east: bool) -> RigidBody {
+        let corner = |[x, y]: [i32; 2], z| [x, y, z];
+        let mut triangles = vec![[0, 1, 2], [0, 2, 3]];
+        if !east {
+            triangles.iter_mut().for_each(|t| t.swap(1, 2));
+        }
+        RigidBody::static_mesh(&sim_foundation::StaticMesh {
+            id,
+            position: [0, 0, 0],
+            vertices: vec![
+                corner(low, -500),
+                corner(high, -500),
+                corner(high, 500),
+                corner(low, 500),
+            ],
+            triangles,
+        })
+        .unwrap()
+    }
+
+    /// A narrow slot (#1526): an 82° face leaning back and an overhanging 84° one, nearly
+    /// parallel and closing downward over a level crease. The body wedges between them,
+    /// touching the overhang only through its contact offset, which the slide down the 82°
+    /// face would take far longer than its reach to meet: the body is cradled all the same.
+    #[test]
+    fn a_body_wedged_in_a_slot_of_near_parallel_faces_is_cradled() {
+        let mut world = world(vec![
+            face(1, [[56, -400], [-84, 600]], true),
+            face(2, [[118, -400], [11, 600]], false),
+        ]);
+        drop_in(&mut world, [0, 300, 0], 150);
+        let resting = world.body(BODY).unwrap().exact_position();
+        world.step().unwrap();
+        assert_eq!(world.body(BODY).unwrap().exact_position(), resting);
+        assert!(resting[1] > -400.0, "wedged in the slot, not below it");
+        assert!(!world.grounded(BODY), "physics stands on no steep face");
+        let mut work = CradleWork::default();
+        assert!(cradled_counted(&world, BODY, &mut work), "at {resting:?}");
+        assert_eq!(work, CradleWork { reads: 1, casts: 3 });
     }
 
     fn world_without_bodies() -> World {

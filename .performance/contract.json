@@ -738,7 +738,7 @@
     },
     {
       "id": "cradle-reads",
-      "description": "Ask every ungrounded, unrising player whether it rests cradled in a crease of faces too steep to stand on (#1526, sim_movement::cradle), in the zone's movement pass and its landing update: a standing or rising body is never asked, a falling one casts its capsule down once and meets nothing, a cradled one casts down and along the face it met (a third cast only for a crease steeper than a stand). Measured by sim-movement's cradle_work example and cradle_work test.",
+      "description": "Ask every ungrounded, unrising player whether it rests cradled in a crease of faces too steep to stand on (#1526, sim_movement::cradle), in the zone's movement pass and its landing update: a standing or rising body is never asked, a falling one casts its capsule down once and meets nothing, a cradled one casts down and along the face it met (one more, short, across to a face it already touches when the slide meets none, and one more for a crease steeper than a stand). Measured by sim-movement's cradle_work example and cradle_work test.",
       "dimensions": {
         "units": { "description": "bodies of each kind: standing on the floor, falling through open air and resting in a steep V of two 60° ramps" },
         "ticks": { "description": "measured ticks after the V's bodies settle" }
