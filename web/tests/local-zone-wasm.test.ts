@@ -476,15 +476,23 @@ describe("WASM local zone host", () => {
     expect(spot).not.toEqual(moved);
     expect(reset.viewer.health).toBeLessThanOrEqual(Math.ceil(before.maxHealth / 2));
     expect([reset.viewer.level, reset.viewer.experience]).toEqual([before.level, before.experience]);
-    // A second request finds it at the release spot already.
+    // A second request waits out the two-minute cooldown (#1588), which the viewer sees.
+    expect(reset.viewer.resetCooldown).toBeGreaterThan(0);
     first.sendCommand({ kind: "reset-character" });
     run(first, 1);
+    const refused = first.latestProjection()!;
+    expect(eventsOf(refused)?.flatMap((event) => (event.kind === "error" ? [event.code] : []))).toEqual(["reset-not-ready"]);
     expect(self(first).position).toEqual(spot);
+    const left = refused.viewer.resetCooldown;
     first.persist();
     first.leave();
     const reloaded = createLocalWorld(wasm, testCharacters(storage, new MemoryLocks())).source;
     await reloaded.join({ id: "local-1", classId: "warden", sex: "female" });
     expect(self(reloaded).position).toEqual(spot);
+    // A reload keeps the cooldown running where it stood.
+    run(reloaded, 1);
+    expect(reloaded.latestProjection()!.viewer.resetCooldown).toBeGreaterThan(0);
+    expect(reloaded.latestProjection()!.viewer.resetCooldown).toBeLessThan(left);
     reloaded.leave();
   });
 

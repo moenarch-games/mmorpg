@@ -32,7 +32,7 @@ import { onlineChoice, type ZoneServer } from "./world/online-config";
 import { AccountSignIn } from "./session/account-signin";
 import { OnlineZoneSource } from "./world/online-zone-source";
 import { BattleRoyaleEntry, matchStatus } from "./world/battle-royale/entry";
-import { ModeTabs, labelGameMenu, resetCharacterPrompt } from "./front-end";
+import { ModeTabs, labelGameMenu, resetCharacterButtonLabel, resetCharacterPrompt } from "./front-end";
 import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/world";
 import "./world/battle-royale/style.css";
 import { WorldSession, type SessionTarget } from "./world/active-session";
@@ -1014,6 +1014,7 @@ function frame(now: number) {
       if (timing) gpuFrameTimer()?.begin();
       worldView.frame(activeWorld, input.sample(), entry.preview.look(), paused ? 0 : deltaSeconds, now);
       trainingPanel.update(activeWorld.source.latestProjection());
+      if (gameMenu.open) { showResetCooldown(); }
       // The hitbox debug overlay (#1311): the local zone's own hit geometry round the viewer.
       if (hitboxesOn) {
         const view = activeWorld.source.hitboxDebug?.() ?? null;
@@ -1313,9 +1314,17 @@ function openGameMenu(): void {
     "reset-character": resetCharacterButton,
     leave: returnButton,
   });
+  showResetCooldown();
   showGameMenuEntries();
   gameMenu.showModal();
   requireElement<HTMLButtonElement>("#game-menu-resume").focus();
+}
+
+/** Reset Character's cooldown (#1588) on its menu entry, kept current while the menu is open. */
+function showResetCooldown(): void {
+  if (resetCharacterButton.hidden) { return; }
+  const label = resetCharacterButtonLabel(worldView.resetCooldown);
+  if (resetCharacterButton.textContent !== label) { resetCharacterButton.textContent = label; }
 }
 
 /** The game menu's entries, or Reset Character's confirmation (#1525) in their place. */

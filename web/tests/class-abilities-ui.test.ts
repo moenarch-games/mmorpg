@@ -205,6 +205,10 @@ describe("error messages", () => {
     }
   });
 
+  test("a reset on its cooldown says how long is left (#1588)", () => {
+    expect(errorText("reset-not-ready", snapshot({}, { resetCooldown: 83 * 60 }))).toBe("Reset Character is ready again in 1:23.");
+  });
+
   test("a resource shortage names the class resource", () => {
     expect(errorText("not-enough-resource", snapshot())).toBe("Not enough mana.");
     expect(errorText("not-enough-resource", snapshot({}, { resource: { kind: "rage", value: 0, max: 100 } }))).toBe("Not enough rage.");

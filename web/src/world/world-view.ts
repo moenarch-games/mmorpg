@@ -1046,6 +1046,11 @@ export class WorldView {
     return this.#lastProjection?.viewer.weaponDrawn ?? false;
   }
 
+  /** Ticks until Reset Character may be used again (#1588): 0 when ready or before a projection. */
+  get resetCooldown(): number {
+    return this.#lastProjection?.viewer.resetCooldown ?? 0;
+  }
+
   #requireFreeHands(): boolean {
     if (!this.weaponDrawn) { return true; }
     this.#chat.note("Sheathe your weapon to interact (H).");

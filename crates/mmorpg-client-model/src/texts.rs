@@ -188,6 +188,8 @@ pub fn refusal_text(code: ErrorCode, resource: Option<ResourceKind>) -> String {
         ErrorCode::NotNight => {
             "\"They come after dark, not before. Come back to keep watch once dusk falls.\""
         }
+        // Reset Character (#1588); [`event_line`] adds the time left from the projection.
+        ErrorCode::ResetNotReady => "Reset Character can be used once every two minutes.",
     };
     text.into()
 }
@@ -443,6 +445,11 @@ pub fn event_line(
                     | ErrorCode::TooDeep,
                     Some(npc @ EntityRef::Npc(_)),
                 ) => format!("{}: {text}", names.name(npc)),
+                (ErrorCode::ResetNotReady, _) => {
+                    reset_character_wait(snapshot.viewer.reset_cooldown).map_or(text, |left| {
+                        format!("Reset Character is ready again in {left}.")
+                    })
+                }
                 _ => text,
             };
             Some((LineKind::Refusal, text))
@@ -706,6 +713,14 @@ pub fn mastery_text(mastery: mmorpg_core::WeaponMastery) -> Option<String> {
         })
         .collect();
     (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+}
+
+/// How long Reset Character (#1588) still waits, as `m:ss` rounded up to the whole second, or
+/// `None` when it is ready. Both clients' menus and the refusal line say it the same way.
+#[must_use]
+pub fn reset_character_wait(reset_cooldown: u16) -> Option<String> {
+    let seconds = reset_cooldown.div_ceil(mmorpg_core::TICK_HZ);
+    (seconds > 0).then(|| format!("{}:{:02}", seconds / 60, seconds % 60))
 }
 
 /// Breath (#274) while it is spent: "Breath 15 s", or "Drowning!" at zero.
@@ -1023,6 +1038,35 @@ mod tests {
         assert_eq!(
             unit_name(EntityRef::Npc(NpcId::new(u32::MAX)), 7, None, &content),
             format!("NPC {}", u32::MAX)
+        );
+    }
+
+    /// A reset refused on its cooldown (#1588) says how long is left, from the projection.
+    #[test]
+    fn a_reset_on_cooldown_says_how_long_is_left() {
+        let tick = mmorpg_core::TICK_HZ;
+        assert_eq!(reset_character_wait(0), None);
+        assert_eq!(reset_character_wait(1).as_deref(), Some("0:01"));
+        assert_eq!(reset_character_wait(61 * tick).as_deref(), Some("1:01"));
+        assert_eq!(
+            reset_character_wait(mmorpg_core::RESET_CHARACTER_COOLDOWN_TICKS).as_deref(),
+            Some("2:00")
+        );
+        let refused = ZoneEvent::Error {
+            code: ErrorCode::ResetNotReady,
+            target: None,
+        };
+        let mut snapshot = crate::test_support::snapshot(7, 5);
+        snapshot.viewer.reset_cooldown = 83 * tick - 5;
+        assert_eq!(
+            lines(&snapshot, vec![refused]),
+            ["Reset Character is ready again in 1:23."]
+        );
+        // It ran out on the very tick that refused it.
+        snapshot.viewer.reset_cooldown = 0;
+        assert_eq!(
+            lines(&snapshot, vec![refused]),
+            ["Reset Character can be used once every two minutes."]
         );
     }
 

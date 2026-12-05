@@ -555,7 +555,10 @@ impl GameUi {
             return intents;
         }
         if self.game_menu_open {
-            self.game_menu(ctx, &mut intents);
+            let reset_cooldown = frame
+                .snapshot
+                .map_or(0, |snapshot| snapshot.viewer.reset_cooldown);
+            self.game_menu(ctx, reset_cooldown, &mut intents);
         }
         if let Some(text) = frame.connection {
             banner(
@@ -642,7 +645,7 @@ impl GameUi {
 
     /// The game menu (#636): Escape opens it when nothing else is open; Escape or Resume closes it.
     /// Its entries are the shared front end's (`mmorpg_client_model::front_end`).
-    fn game_menu(&mut self, ctx: &egui::Context, intents: &mut Vec<UiIntent>) {
+    fn game_menu(&mut self, ctx: &egui::Context, reset_cooldown: u16, intents: &mut Vec<UiIntent>) {
         let theme = theme::shared();
         egui::Area::new(egui::Id::unique("game-menu"))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -658,7 +661,14 @@ impl GameUi {
                         return;
                     }
                     for entry in front_end::game_menu(Platform::Native, Mode::Greyhaven) {
-                        let button = egui::Button::new(entry.label)
+                        // Reset Character shows its cooldown (#1588); the zone still decides.
+                        let label = match entry.action {
+                            MenuAction::ResetCharacter => {
+                                front_end::reset_character_label(reset_cooldown)
+                            }
+                            _ => entry.label.to_owned(),
+                        };
+                        let button = egui::Button::new(label)
                             .min_size(Vec2::new(ui.available_width(), 40.0));
                         if !ui.add(button).clicked() {
                             continue;
