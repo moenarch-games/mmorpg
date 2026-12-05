@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ASSET_AUTHORING_COMMIT, createPinnedAssetOperationCaller, record, sha256 } from "./asset-operation-api";
+import { ASSET_AUTHORING_COMMIT, ASSET_TOOLING_REPO, createPinnedAssetOperationCaller, record, sha256 } from "./asset-operation-api";
 
 export const RELIEF_PACKAGE_DIRECTORY = path.resolve(import.meta.dir, "../../crates/mmorpg-scenery/assets/outpost-relief");
 export const RELIEF_GRID = { originXzUnits: [-3500, -1300], stepUnits: 50, columns: 141, rows: 133, heightOffset: 128, unitsPerHeightByte: 1 } as const;
@@ -52,7 +52,7 @@ export async function buildReliefPackage(checkout: string, directory = RELIEF_PA
     assert.ok(typeof captured[key] === "string" && /^[0-9a-f]{16}$/.test(captured[key]));
   }
   assert.deepEqual(recipe.grid, RELIEF_GRID);
-  assert.deepEqual(recipe.producer, { repository: "https://github.com/moritzbrantner/asset-tooling", commit: ASSET_AUTHORING_COMMIT, operation: "image.height.mask-flatten@1" });
+  assert.deepEqual(recipe.producer, { repository: ASSET_TOOLING_REPO, commit: ASSET_AUTHORING_COMMIT, operation: "image.height.mask-flatten@1" });
   assert.deepEqual(recipe.flatten, { targetHeight: 128, channel: "scalar", glyphCoverage: GLYPHS, borderSamples: 2 });
   const source = record(JSON.parse(inputs.get("source.heights.json")!.toString("utf8")));
   assert.equal(sha256(inputs.get("source.heights.json")!), captured.heightSamplesSha256,

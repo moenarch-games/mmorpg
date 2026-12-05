@@ -1,0 +1,215 @@
+{
+  "$comment": [
+    "The asset-tooling release bundles both clients draw (#1619): scripts/fetch-bundles.sh downloads",
+    "each into web/public/<dest> (ignored build input, never committed), where the browser serves it",
+    "and crates/mmorpg-client/build.rs embeds it. To add a bundle, add one entry:",
+    "  dest       its directory under web/public/; its last segment is the bundle's name, unique,",
+    "             which build.rs looks it up by.",
+    "  release    the asset-tooling release tag it is published under.",
+    "  archive    the release's <archive>.tar holding the whole bundle. Without it the release is",
+    "             published file by file (#866) and each file is refreshed by its digest.",
+    "  immutable  true for a versioned release kept once downloaded; otherwise the release is",
+    "             rolling, read at whatever it currently holds (#507). Needs an archive.",
+    "  native     false when the native client does not embed it; build.rs uses every other",
+    "             entry and fails on one it never looks up.",
+    "  about      what it is, for people."
+  ],
+  "repository": "moritzbrantner/asset-tooling",
+  "bundles": [
+    {
+      "dest": "characters/humanoid.ranger.male",
+      "release": "humanoid-ranger-male",
+      "about": "The male Ranger figure (Atlas 6.3.7, #493), file by file (#866): the browser loads each entry it draws and the native build embeds them as published."
+    },
+    {
+      "dest": "characters/humanoid.ranger.female",
+      "release": "humanoid-ranger-female",
+      "about": "The female Ranger figure (#493), file by file like the male one."
+    },
+    {
+      "dest": "characters/humanoid.equipment",
+      "release": "humanoid-equipment",
+      "about": "The weapons, throwables and headwear both Ranger figures carry (asset-tooling #517), file by file."
+    },
+    {
+      "dest": "characters/humanoid.body.male",
+      "release": "humanoid-body-male",
+      "about": "The man's generic body in underwear on the one humanoid rig (#1332, asset-tooling #846), file by file."
+    },
+    {
+      "dest": "characters/humanoid.body.female",
+      "release": "humanoid-body-female",
+      "about": "The woman's generic body on the same rig (#1371), file by file."
+    },
+    {
+      "dest": "characters/humanoid.clothing",
+      "release": "humanoid-clothing",
+      "archive": "humanoid-clothing.kit",
+      "about": "The garment library the generic bodies are dressed from (#1338): meshes with material zones, one texture array per material family and a palette."
+    },
+    {
+      "dest": "characters/redbrand.kit",
+      "release": "redbrand-kit",
+      "archive": "redbrand.kit",
+      "about": "The Redbrand faction kit (#675, asset-tooling#522): the bandits' figures on the male rig and their belt and bracers, with KTX2 textures; they play the male figure's clips by joint name."
+    },
+    {
+      "dest": "characters/hair.kit",
+      "release": "hair-kit",
+      "archive": "hair.kit",
+      "about": "The hair and beard kit (#677, asset-tooling#525): the male figures' hairstyles and beards as skinned pieces on his head joint, with KTX2 textures."
+    },
+    {
+      "dest": "characters/textured-hair.kit",
+      "release": "textured-hair-kit",
+      "archive": "textured-hair.kit",
+      "about": "The textured hair kit (#1373, asset-tooling #557): curly, coily and braided styles, each fitted to the man's and the woman's head."
+    },
+    {
+      "dest": "buildings/monuments.kit",
+      "release": "monuments",
+      "archive": "monuments.kit",
+      "about": "The monuments kit: the walk-in mausoleum and its roof."
+    },
+    {
+      "dest": "buildings/greyhaven.inn",
+      "release": "greyhaven-inn-v1",
+      "archive": "greyhaven.inn",
+      "immutable": true,
+      "about": "The Greyhaven inn (#158)."
+    },
+    {
+      "dest": "scenery/shrine.kit",
+      "release": "shrine-kit",
+      "archive": "shrine.kit",
+      "about": "The Sunken Shrine kit (#431)."
+    },
+    {
+      "dest": "scenery/greyhaven.ambient-animals",
+      "release": "greyhaven-ambient-animals",
+      "archive": "greyhaven.ambient-animals",
+      "about": "Greyhaven's cosmetic cat, dog and rodent (#419)."
+    },
+    {
+      "dest": "scenery/greyhaven.farm-animals",
+      "release": "greyhaven-farm-animals",
+      "archive": "greyhaven.farm-animals",
+      "about": "Greyhaven's farm animals (#849): cows, horses, a donkey, pigs, sheep, goats and chickens."
+    },
+    {
+      "dest": "scenery/greyhaven.wildlife",
+      "release": "greyhaven-wildlife",
+      "archive": "greyhaven.wildlife",
+      "about": "Greyhaven's wildlife (#857): deer, foxes, rabbits, boar, crows, herons and songbirds."
+    },
+    {
+      "dest": "buildings/outpost.kit",
+      "release": "outpost-kit",
+      "archive": "outpost.kit",
+      "about": "The Outpost building kit (#420): the smithy and one house."
+    },
+    {
+      "dest": "buildings/sandstone.kit",
+      "release": "sandstone-kit",
+      "archive": "sandstone.kit",
+      "about": "The red sandstone building kit (asset-tooling docs/sandstone-kit.md): the masonry houses of Greyhaven's sandstone hamlet (#683.Q1)."
+    },
+    {
+      "dest": "scenery/settlement.props",
+      "release": "settlement-props",
+      "archive": "settlement.props",
+      "about": "Greyhaven's reusable settlement props (#421): the market square before house 106."
+    },
+    {
+      "dest": "buildings/greyhaven.marshal-house",
+      "release": "greyhaven-marshal-house",
+      "archive": "greyhaven.marshal-house",
+      "about": "Marshal Elden Greywatch's furnished private home on house 103 (#158, asset-tooling#413)."
+    },
+    {
+      "dest": "sounds/combat-sounds",
+      "release": "combat-sounds",
+      "archive": "combat-sounds",
+      "about": "The CC0 combat sounds both clients play (#447, asset-tooling#297)."
+    },
+    {
+      "dest": "scenery/greyhaven.terrain",
+      "release": "greyhaven-terrain",
+      "archive": "greyhaven.terrain",
+      "about": "Greyhaven's CC0 ground materials: grass, forest floor, scree, mud, sand, paths and rock (#525)."
+    },
+    {
+      "dest": "scenery/climbing.kit",
+      "release": "climbing-kit",
+      "archive": "climbing.kit",
+      "about": "Greyhaven's ladders, climbable ropes and climbing ivy with their LOD chains (#621)."
+    },
+    {
+      "dest": "scenery/crag.kit",
+      "release": "crag-kit",
+      "archive": "crag.kit",
+      "about": "The rock modules that dress Greyhaven's crags and the Redbrand Hollow's cliffs (#668, asset-tooling#480)."
+    },
+    {
+      "dest": "scenery/wolf-den.kit",
+      "release": "wolf-den",
+      "archive": "wolf-den.kit",
+      "about": "The Wolfrun Den's den mouth, bones and bedding (#963, asset-tooling#757)."
+    },
+    {
+      "dest": "scenery/gatherables.kit",
+      "release": "gatherables",
+      "archive": "gatherables.kit",
+      "about": "The ore veins and the boar and ore drops gathered for the smith's recipe (#917, asset-tooling#763)."
+    },
+    {
+      "dest": "scenery/discoveries.kit",
+      "release": "discoveries",
+      "archive": "discoveries.kit",
+      "about": "The optional discoveries' hunter's cache, Redbrand lookout and fen supply cache (#913, asset-tooling#764)."
+    },
+    {
+      "dest": "scenery/limestone-rocks.kit",
+      "release": "limestone-rocks",
+      "archive": "limestone-rocks.kit",
+      "about": "The limestone blocks Greyhaven's rocks are drawn as (asset-tooling#536)."
+    },
+    {
+      "dest": "scenery/river-stones.kit",
+      "release": "river-stones",
+      "archive": "river-stones.kit",
+      "about": "The stones along Greyhaven's watercourses (asset-tooling#538)."
+    },
+    {
+      "dest": "scenery/greyhaven.nature",
+      "release": "greyhaven-nature",
+      "archive": "greyhaven.nature",
+      "about": "Greyhaven's trees and rocks with their LOD chains and rock collision proxies (#49)."
+    },
+    {
+      "dest": "scenery/greyhaven-meadow.kit",
+      "release": "greyhaven-meadow",
+      "archive": "greyhaven-meadow.kit",
+      "about": "Cosmetic meadow ground detail (#782), using the existing placed-kit loaders."
+    },
+    {
+      "dest": "scenery/fortress.kit",
+      "release": "fortress-kit",
+      "archive": "fortress.kit",
+      "native": false,
+      "about": "The Battle Royale fortress's authored art (#591, asset-tooling#458/#461, pass 2), fitted to its collision, for the browser's arena."
+    },
+    {
+      "dest": "effects/strike.effects",
+      "release": "strike-effects",
+      "archive": "strike.effects",
+      "about": "The strike effects both clients play (#894, asset-tooling#725): strike arcs, impacts, ground slam and dust."
+    },
+    {
+      "dest": "effects/spell.effects",
+      "release": "spell-effects",
+      "archive": "spell.effects",
+      "about": "The spell effects both clients play (#894, asset-tooling#728): school bolts and impacts, Frost Nova, beams, heal motes and shots."
+    }
+  ]
+}

@@ -12,6 +12,20 @@ export function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+/** The asset-tooling repository the authoring operations and the client bundles come from. */
+export const ASSET_TOOLING_REPO = "https://github.com/moritzbrantner/asset-tooling";
+/** Where the packaging scripts look for an asset-tooling checkout unless given one. */
+export const ASSET_TOOLING_CHECKOUT = "../asset-tooling";
+
+/**
+ * The exact asset-tooling commit that produced the committed Greyhaven grass and relief packages
+ * (`crates/mmorpg-scenery/assets/outpost-{grass,relief}`), which record it as their provenance.
+ * A deliberate reproduction pin, not a dependency, so the follow-the-branch rule (Atlas
+ * 7.2.i1126) does not apply: full validation replays this exact source to prove those bytes,
+ * and following `main` would compare them against different producer code. Moving it means
+ * re-running `package-grass.ts` and `package-relief.ts --write` at the new commit.
+ * `.github/workflows/pages.yml` checks this commit out by reading it from here.
+ */
 export const ASSET_AUTHORING_COMMIT = "1e79d74ee0a62cd29706ed3254a0293c91d996ba";
 
 export function sha256(bytes: Uint8Array): string {

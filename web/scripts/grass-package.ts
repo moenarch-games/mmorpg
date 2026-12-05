@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ASSET_AUTHORING_COMMIT, createPinnedAssetOperationCaller, record, sha256 } from "./asset-operation-api";
+import { ASSET_AUTHORING_COMMIT, ASSET_TOOLING_REPO, createPinnedAssetOperationCaller, record, sha256 } from "./asset-operation-api";
 
 export { record, sha256 } from "./asset-operation-api";
 
@@ -55,7 +55,7 @@ export async function buildGrassPackage(checkout: string, directory = GRASS_PACK
   assert.equal(source.family, "grass-tuft");
   assert.equal(source.unitsPerMetre, 100);
   assert.deepEqual(source.worldOriginUnits, [0, 2000]);
-  assert.equal(record(source.producer).repository, "https://github.com/moritzbrantner/asset-tooling");
+  assert.equal(record(source.producer).repository, ASSET_TOOLING_REPO);
   assert.equal(record(source.producer).commit, GRASS_PRODUCER_COMMIT);
   assert.equal(record(source.producer).operation, "instances.filter.exclusion-mask@1");
   const mask = record(source.mask);

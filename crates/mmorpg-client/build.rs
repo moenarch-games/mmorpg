@@ -95,6 +95,103 @@ fn provided() -> bool {
 /// its bundle is essential, for `bundle_urls.rs`.
 static SITE_PATHS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
 
+/// The bundles of `scripts/bundles.json` (#1619), which `scripts/fetch-bundles.sh` fetches into
+/// `web/public/<dest>`, looked up by name: the last segment of their `dest`. Every bundle the
+/// manifest does not mark `"native": false` must be looked up, so the manifest and this build agree
+/// on what the native client embeds ([`Bundles::finish`]).
+struct Bundles {
+    public: PathBuf,
+    /// Each bundle's name, with its `dest` and whether the native client embeds it.
+    entries: std::collections::BTreeMap<String, (String, bool)>,
+    used: std::collections::BTreeSet<String>,
+}
+
+impl Bundles {
+    fn read(manifest_dir: &Path) -> Self {
+        let path = manifest_dir.join("../../scripts/bundles.json");
+        println!("cargo:rerun-if-changed={}", path.display());
+        let manifest: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(&path).expect("the bundle manifest is readable"),
+        )
+        .expect("the bundle manifest is JSON");
+        let mut entries = std::collections::BTreeMap::new();
+        for bundle in manifest["bundles"]
+            .as_array()
+            .expect("the manifest lists bundles")
+        {
+            let dest = bundle["dest"].as_str().expect("a bundle names its dest");
+            let native = bundle["native"].as_bool().unwrap_or(true);
+            let name = dest
+                .rsplit('/')
+                .next()
+                .expect("a dest has a name")
+                .to_owned();
+            assert!(
+                entries
+                    .insert(name.clone(), (dest.to_owned(), native))
+                    .is_none(),
+                "scripts/bundles.json names two bundles {name}"
+            );
+        }
+        Self {
+            public: manifest_dir.join("../../web/public"),
+            entries,
+            used: Default::default(),
+        }
+    }
+
+    /// Bundle `name`'s `dest` under `web/public/`.
+    fn dest(&mut self, name: &str) -> String {
+        let (dest, native) = self
+            .entries
+            .get(name)
+            .unwrap_or_else(|| panic!("scripts/bundles.json lists no bundle {name}"));
+        assert!(
+            *native,
+            "scripts/bundles.json marks {name} \"native\": false, but the native client embeds it"
+        );
+        self.used.insert(name.to_owned());
+        dest.clone()
+    }
+
+    /// Bundle `name`'s directory.
+    fn dir(&mut self, name: &str) -> PathBuf {
+        let dest = self.dest(name);
+        self.public.join(dest)
+    }
+
+    /// The one directory bundles `names` all sit in.
+    fn root(&mut self, names: &[&str]) -> PathBuf {
+        let roots: Vec<String> = names
+            .iter()
+            .map(|name| {
+                let dest = self.dest(name);
+                dest.rsplit_once('/')
+                    .map_or(String::new(), |(root, _)| root.to_owned())
+            })
+            .collect();
+        assert!(
+            roots.iter().all(|root| *root == roots[0]),
+            "scripts/bundles.json places {names:?} in more than one directory"
+        );
+        self.public.join(&roots[0])
+    }
+
+    /// Fails on a native bundle this build never looked up.
+    fn finish(self) {
+        let unused: Vec<&String> = self
+            .entries
+            .iter()
+            .filter(|(name, (_, native))| *native && !self.used.contains(*name))
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            unused.is_empty(),
+            "the native client embeds no {unused:?}; mark them \"native\": false in scripts/bundles.json"
+        );
+    }
+}
+
 /// Whether a page holds a bundle's files before it starts a world (#1470,
 /// `crate::bundled::Art`): the static world's bundles are essential; a bundle of unit art is
 /// optional, and the page fetches a file of it only when the presentation asks.
@@ -165,7 +262,20 @@ fn main() {
     println!("cargo:rerun-if-changed={}", art.display());
     warden_icons::validate(&art)
         .unwrap_or_else(|cause| panic!("Warden artwork validation failed: {cause}"));
-    let characters = manifest_dir.join("../../web/public/characters");
+    let mut bundles = Bundles::read(&manifest_dir);
+    // The figures and the kits fitted to them share one directory: the figures' `FILES` are
+    // paths relative to it.
+    let characters = bundles.root(&[
+        CHARACTER,
+        FEMALE,
+        EQUIPMENT,
+        BODY,
+        FEMALE_BODY,
+        "redbrand.kit",
+        "humanoid.clothing",
+        "hair.kit",
+        "textured-hair.kit",
+    ]);
     let equipment = Downloads::read(&characters, EQUIPMENT);
     let male = Downloads::read(&characters, CHARACTER);
     let (mut code, appearance) = figure(&male, &equipment);
@@ -276,20 +386,20 @@ fn main() {
     );
     streamed_bundle(
         "inn_bundle.rs",
-        &manifest_dir.join("../../web/public/buildings/greyhaven.inn"),
+        &bundles.dir("greyhaven.inn"),
         Some(&INN),
         false,
     );
     // Marshal Elden Greywatch's private home (#158).
     streamed_bundle(
         "marshal_house_bundle.rs",
-        &manifest_dir.join("../../web/public/buildings/greyhaven.marshal-house"),
+        &bundles.dir("greyhaven.marshal-house"),
         Some(&MARSHAL_HOUSE),
         false,
     );
     streamed_bundle(
         "monuments_bundle.rs",
-        &manifest_dir.join("../../web/public/buildings/monuments.kit"),
+        &bundles.dir("monuments.kit"),
         Some(&[
             "monuments.kit.mausoleum-walk-in",
             "monuments.kit.mausoleum-walk-in-roof",
@@ -301,50 +411,45 @@ fn main() {
     // guest takes whatever closure the host declares, verified file by file.
     streamed_bundle(
         "ambient_bundle.rs",
-        &manifest_dir.join("../../web/public/scenery/greyhaven.ambient-animals"),
+        &bundles.dir("greyhaven.ambient-animals"),
         Some(&["greyhaven.ambient.dog", "greyhaven.ambient.rodent"]),
         false,
     );
     // Greyhaven's farm animals (#849), every one.
     streamed_bundle(
         "farm_bundle.rs",
-        &manifest_dir.join("../../web/public/scenery/greyhaven.farm-animals"),
+        &bundles.dir("greyhaven.farm-animals"),
         None,
         false,
     );
     // Greyhaven's wildlife (#857), every one.
     streamed_bundle(
         "wild_bundle.rs",
-        &manifest_dir.join("../../web/public/scenery/greyhaven.wildlife"),
+        &bundles.dir("greyhaven.wildlife"),
         None,
         false,
     );
     // Its descriptor, which names each animal's rest clip (#989).
     descriptor(
-        &manifest_dir.join("../../web/public/scenery/greyhaven.wildlife"),
+        &bundles.dir("greyhaven.wildlife"),
         "wildlife-descriptor",
         "wild_descriptor.rs",
     );
     // The strike and spell effects (#894), every one.
     static_bundle(
         "strike_effects_bundle.rs",
-        &manifest_dir.join("../../web/public/effects/strike.effects"),
+        &bundles.dir("strike.effects"),
         None,
         false,
     );
     static_bundle(
         "spell_effects_bundle.rs",
-        &manifest_dir.join("../../web/public/effects/spell.effects"),
+        &bundles.dir("spell.effects"),
         None,
         false,
     );
     // Every module and roof variant of the Outpost building kit (#420).
-    streamed_bundle(
-        "outpost_bundle.rs",
-        &manifest_dir.join("../../web/public/buildings/outpost.kit"),
-        None,
-        true,
-    );
+    streamed_bundle("outpost_bundle.rs", &bundles.dir("outpost.kit"), None, true);
     streamed_bundle(
         "fort_bundle.rs",
         &manifest_dir.join("../../web/public/authored/greyhaven-fort"),
@@ -352,30 +457,30 @@ fn main() {
         false,
     );
     // Every prop of the settlement props (#421) and their descriptor, for the placed-kit library.
-    let settlement = manifest_dir.join("../../web/public/scenery/settlement.props");
+    let settlement = bundles.dir("settlement.props");
     streamed_bundle("settlement_bundle.rs", &settlement, None, false);
     descriptor(
         &settlement,
         "settlement-descriptor",
         "settlement_descriptor.rs",
     );
-    sound_bundle(&manifest_dir.join("../../web/public/sounds/combat-sounds"));
+    sound_bundle(&bundles.dir("combat-sounds"));
     // Greyhaven's trees, rocks and bushes with every level of detail (#49), and their descriptor.
-    let nature = manifest_dir.join("../../web/public/scenery/greyhaven.nature");
+    let nature = bundles.dir("greyhaven.nature");
     streamed_bundle("nature_bundle.rs", &nature, None, true);
     descriptor(&nature, "nature-descriptor", "nature_descriptor.rs");
     // Greyhaven's ladders, ropes and ivy with every level of detail (#621), and their descriptor.
-    let climbing = manifest_dir.join("../../web/public/scenery/climbing.kit");
+    let climbing = bundles.dir("climbing.kit");
     streamed_bundle("climbing_bundle.rs", &climbing, None, true);
     descriptor(&climbing, "climbing-descriptor", "climbing_descriptor.rs");
     // The crag kit's rock modules over the highland crags (#668) and its outcrops the world
     // dressing places (#683), with every level of detail, and their descriptor; not its macro
     // texture, which nothing places.
-    let crag = manifest_dir.join("../../web/public/scenery/crag.kit");
+    let crag = bundles.dir("crag.kit");
     streamed_bundle("crag_bundle.rs", &crag, Some(&CRAG), true);
     descriptor(&crag, "crag-descriptor", "crag_descriptor.rs");
     // The basin's ore veins and their spent look (#917, asset-tooling#763), and their descriptor.
-    let gatherables = manifest_dir.join("../../web/public/scenery/gatherables.kit");
+    let gatherables = bundles.dir("gatherables.kit");
     streamed_bundle("gatherables_bundle.rs", &gatherables, None, true);
     descriptor(
         &gatherables,
@@ -385,10 +490,11 @@ fn main() {
     // Every ordinary placed kit of the shared inventory (#683), and their descriptors: the
     // limestone rocks (asset-tooling#536), river stones (asset-tooling#538), meadow, Wolfrun
     // Den, discoveries, Sunken Shrine and any kit registered after them.
-    placed_kits(&manifest_dir);
+    placed_kits(&manifest_dir, &mut bundles);
     // Greyhaven's ground layer materials (#525).
-    let terrain = manifest_dir.join("../../web/public/scenery/greyhaven.terrain");
+    let terrain = bundles.dir("greyhaven.terrain");
     streamed_bundle("terrain_bundle.rs", &terrain, None, false);
+    bundles.finish();
     let nodes = MOTION_NODES.lock().expect("single build thread");
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it"));
     fs::write(
@@ -426,7 +532,7 @@ fn write_site_paths() {
 /// Every ordinary placed kit of `mmorpg-presentation`'s `placed-kits.json` (#683), embedded as
 /// `placed_kit_<n>_bundle.rs` and `placed_kit_<n>_descriptor.rs`, and `placed_kits.rs`: their
 /// `KITS` in inventory order, each a kit's glTF entries, files and descriptor JSON.
-fn placed_kits(manifest_dir: &Path) {
+fn placed_kits(manifest_dir: &Path, bundles: &mut Bundles) {
     let inventory = manifest_dir.join("../mmorpg-presentation/placed-kits.json");
     println!("cargo:rerun-if-changed={}", inventory.display());
     let inventory: serde_json::Value = serde_json::from_str(
@@ -443,7 +549,15 @@ fn placed_kits(manifest_dir: &Path) {
         let name = kit["descriptor"]
             .as_str()
             .expect("a kit names its descriptor");
-        let directory = manifest_dir.join("../../web/public").join(bundle);
+        // The inventory names the kit by its place under `web/public/`, which the bundle
+        // manifest owns.
+        let kit_name = bundle.rsplit('/').next().expect("a bundle path has a name");
+        assert_eq!(
+            bundles.dest(kit_name),
+            bundle,
+            "placed-kits.json and scripts/bundles.json place {kit_name} differently"
+        );
+        let directory = bundles.dir(kit_name);
         streamed_bundle(
             &format!("placed_kit_{index}_bundle.rs"),
             &directory,
