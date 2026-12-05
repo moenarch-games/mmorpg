@@ -1,0 +1,127 @@
+{
+  "$defs": {
+    "Bounds": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "min": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "type": "object"
+    },
+    "DummyRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "creature": {
+          "description": "A training-dummy prop template's name.",
+          "type": "string"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scale": {
+          "description": "Times the scarecrow model's size.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "creature",
+        "at",
+        "scale"
+      ],
+      "type": "object"
+    },
+    "Facing": {
+      "anyOf": [
+        {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A compass point or a yaw."
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bounds": {
+      "$ref": "#/$defs/Bounds"
+    },
+    "dummies": {
+      "items": {
+        "$ref": "#/$defs/DummyRow"
+      },
+      "type": "array"
+    },
+    "facing": {
+      "$ref": "#/$defs/Facing"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "bounds",
+    "facing",
+    "dummies"
+  ],
+  "title": "Greyhaven practice-yard file",
+  "type": "object"
+}

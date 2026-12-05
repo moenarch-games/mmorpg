@@ -9,7 +9,9 @@ format, without `learn_level` or `cost`.
 `mmorpg-core` compiles the files in and parses them once (`crates/mmorpg-core/src/ability/catalog.rs`,
 #1596). The numbers are data; what each effect `kind` does is code (`AbilityEffect` in
 `crates/mmorpg-core/src/ability.rs`). A change here changes the content revision, as any content
-change does.
+change does. The files are part of the [tuning loop](../../docs/TUNING.md) (#1591): the editor checks
+them against `content/schemas/abilities.schema.json`, `check-content` runs the loader over them, and
+`bun run dev` reloads the local zone on an edit.
 
 ```json
 "shield-bash": {

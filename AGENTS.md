@@ -65,6 +65,7 @@ cargo build -p mmorpg-core -p mmorpg-protocol -p mmorpg-wasm --target wasm32-unk
 (cd web && bun install --frozen-lockfile && bun test && bun run build)
 cargo test -p mmorpg-core --features physics-ab --test physics_ab --locked                                     # Rapier vs physics-engine A/B invariants (docs/PHYSICS_AB.md)
 cargo run --release -p mmorpg-core --example physics_ab --features physics-ab --locked                           # manual A/B physics timing
+cargo run -p mmorpg-core --example check-content --locked                                                          # every tuning loader over content/ without a client; `bun run dev` reloads edits live (docs/TUNING.md, #1591)
 cargo run -p mmorpg-scenarios --locked -- bots crates/mmorpg-scenarios/scenarios/bots/*.toml                    # headless multiplayer bots, no GPU
 cargo run -p mmorpg-scenarios --locked -- control-plane crates/mmorpg-scenarios/scenarios/control-plane/*.toml  # lease/handoff invariants
 cargo test --release -p mmorpg-core --locked --test world stuck_sweep::climbs -- --ignored --nocapture  # opt-in traversal soft-lock sweep: drops near the basin climbs that end stuck airborne (#1526)

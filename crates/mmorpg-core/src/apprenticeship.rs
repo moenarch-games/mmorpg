@@ -16,6 +16,7 @@ use crate::{
 
 /// One authoritative outcome in a trainer's exercise, authored in the quest catalog.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum Drill {

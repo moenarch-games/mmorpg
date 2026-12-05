@@ -1,0 +1,118 @@
+{
+  "$defs": {
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "PatrolMarksman": {
+      "additionalProperties": false,
+      "properties": {
+        "farthest_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "nearest_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "note",
+        "nearest_m",
+        "farthest_m"
+      ],
+      "type": "object"
+    },
+    "PatrolMembers": {
+      "additionalProperties": false,
+      "properties": {
+        "fewest": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "most": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "note",
+        "fewest",
+        "most"
+      ],
+      "type": "object"
+    },
+    "PatrolSkirmisher": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "recovery_percent": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "recovery_standoff_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "recovery_percent",
+        "recovery_standoff_m"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "marksman": {
+      "$ref": "#/$defs/PatrolMarksman"
+    },
+    "members": {
+      "$ref": "#/$defs/PatrolMembers"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "skirmisher": {
+      "$ref": "#/$defs/PatrolSkirmisher"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "members",
+    "skirmisher",
+    "marksman"
+  ],
+  "title": "Greyhaven incident-patrol file",
+  "type": "object"
+}

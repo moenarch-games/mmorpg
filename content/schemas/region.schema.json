@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "Grid": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "heights": {
+          "description": "Rows along +Z, each a row of samples along +X.",
+          "items": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "origin": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "step": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "origin",
+        "step",
+        "columns",
+        "rows",
+        "heights"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "outline": {
+      "items": {
+        "items": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "terrain": {
+      "$ref": "#/$defs/Grid"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "outline",
+    "terrain"
+  ],
+  "title": "Greyhaven region file",
+  "type": "object"
+}

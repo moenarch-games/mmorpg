@@ -1,0 +1,340 @@
+{
+  "$defs": {
+    "NightOdds": {
+      "additionalProperties": false,
+      "description": "`nights` of every `in` nights win the roll.",
+      "properties": {
+        "in": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nights": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "nights",
+        "in"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "RaidAssault": {
+      "additionalProperties": false,
+      "properties": {
+        "extra_raiders_per_participant": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "phase_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "raiders_at_most": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "staging_watch_radius_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "waves": {
+          "items": {
+            "$ref": "#/$defs/Wave"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "note",
+        "phase_seconds",
+        "waves",
+        "extra_raiders_per_participant",
+        "raiders_at_most",
+        "staging_watch_radius_m"
+      ],
+      "type": "object"
+    },
+    "RaidBarn": {
+      "additionalProperties": false,
+      "properties": {
+        "aid_restore_points": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "full_recovery_minutes": {
+          "format": "double",
+          "type": "number"
+        },
+        "injured_guard_health_percent": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "integrity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "note",
+        "integrity",
+        "full_recovery_minutes",
+        "aid_restore_points",
+        "injured_guard_health_percent"
+      ],
+      "type": "object"
+    },
+    "RaidDefence": {
+      "additionalProperties": false,
+      "properties": {
+        "civilian_recovery_minutes": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "note",
+        "civilian_recovery_minutes"
+      ],
+      "type": "object"
+    },
+    "RaidForewarning": {
+      "additionalProperties": false,
+      "properties": {
+        "false_alarm_nights": {
+          "$ref": "#/$defs/NightOdds"
+        },
+        "from": {
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "prepared_hit_percent": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "from",
+        "false_alarm_nights",
+        "prepared_hit_percent"
+      ],
+      "type": "object"
+    },
+    "RaidParticipation": {
+      "additionalProperties": false,
+      "properties": {
+        "copper": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "defence_experience": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "experience": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "radius_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "radius_m",
+        "experience",
+        "copper",
+        "defence_experience"
+      ],
+      "type": "object"
+    },
+    "RaidRetreat": {
+      "additionalProperties": false,
+      "properties": {
+        "camp_stay_minutes": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "timeout_minutes": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "camp_stay_minutes",
+        "timeout_minutes"
+      ],
+      "type": "object"
+    },
+    "RaidSignals": {
+      "additionalProperties": false,
+      "properties": {
+        "disturbance_offset_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "disturbance_radius_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "radius_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "radius_m",
+        "disturbance_radius_m",
+        "disturbance_offset_m"
+      ],
+      "type": "object"
+    },
+    "RaidTrigger": {
+      "additionalProperties": false,
+      "properties": {
+        "check_at": {
+          "type": "string"
+        },
+        "cooldown_zone_hours": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "raid_nights": {
+          "$ref": "#/$defs/NightOdds"
+        }
+      },
+      "required": [
+        "note",
+        "check_at",
+        "raid_nights",
+        "cooldown_zone_hours"
+      ],
+      "type": "object"
+    },
+    "Wave": {
+      "additionalProperties": false,
+      "properties": {
+        "raiders": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "raiders"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assault": {
+      "$ref": "#/$defs/RaidAssault"
+    },
+    "barn": {
+      "$ref": "#/$defs/RaidBarn"
+    },
+    "defence": {
+      "$ref": "#/$defs/RaidDefence"
+    },
+    "forewarning": {
+      "$ref": "#/$defs/RaidForewarning"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "participation": {
+      "$ref": "#/$defs/RaidParticipation"
+    },
+    "retreat": {
+      "$ref": "#/$defs/RaidRetreat"
+    },
+    "signals": {
+      "$ref": "#/$defs/RaidSignals"
+    },
+    "trigger": {
+      "$ref": "#/$defs/RaidTrigger"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "trigger",
+    "forewarning",
+    "assault",
+    "barn",
+    "retreat",
+    "defence",
+    "signals",
+    "participation"
+  ],
+  "title": "Greyhaven incident-raid file",
+  "type": "object"
+}

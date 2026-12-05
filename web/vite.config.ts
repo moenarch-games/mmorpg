@@ -1,7 +1,9 @@
 import { cpSync, mkdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import { logoSvg, splashHtml } from "./scripts/ui-logo";
 import { themeCss } from "./scripts/ui-theme";
+import { contentReload } from "./scripts/content-reload";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -42,7 +44,8 @@ if (Boolean(certificate) !== Boolean(privateKey)) {
 
 export default defineConfig({
   base: "/mmorpg/",
-  plugins: [sharedInterface],
+  // The tuning loop (#1591): dev server only.
+  plugins: [sharedInterface, contentReload(fileURLToPath(new URL("../content", import.meta.url)))],
   // The Maps library's WASM loader finds the .wasm beside its own module (new URL(..., import.meta.url)),
   // which dependency pre-bundling would move away from it; the rest of the library is pre-bundled.
   optimizeDeps: { exclude: ["@moritzbrantner/maps/wasm"] },

@@ -539,7 +539,7 @@ pub enum Shot {
     Bounce,
 }
 
-mod catalog;
+pub(crate) mod catalog;
 mod identity;
 pub use catalog::{ABILITY_CATALOG, AbilityCatalog, ids};
 pub(crate) use identity::catalog_bytes;

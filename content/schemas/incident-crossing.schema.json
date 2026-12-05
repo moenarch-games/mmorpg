@@ -1,0 +1,88 @@
+{
+  "$defs": {
+    "CrossingCart": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "speed_m_per_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "strike_reach_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "speed_m_per_s",
+        "strike_reach_m"
+      ],
+      "type": "object"
+    },
+    "CrossingTiming": {
+      "additionalProperties": false,
+      "properties": {
+        "lost_after_minutes": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "rest_seconds": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "lost_after_minutes",
+        "rest_seconds"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cart": {
+      "$ref": "#/$defs/CrossingCart"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "timing": {
+      "$ref": "#/$defs/CrossingTiming"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "cart",
+    "timing"
+  ],
+  "title": "Greyhaven incident-crossing file",
+  "type": "object"
+}
