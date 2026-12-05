@@ -20,6 +20,7 @@ use crate::content::{
 use crate::{CreatureTemplateId, NpcId, SeatId};
 
 use super::files::content_files;
+use crate::content::sources::{self, File, Sources, shape};
 
 /// Creature templates by ID; each names exactly one template in `creatures/`.
 pub mod templates {
@@ -158,21 +159,23 @@ const CREATURES: [(&str, &str); 19] = content_files!("creatures":
 );
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CreaturesSource {
     version: u32,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     templates: Vec<TemplateSource>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct TemplateSource {
     id: u32,
     name: String,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     /// A [`CreatureBehaviour::name`]; a prop also names its [`PropKind::name`] in `prop`.
     behaviour: String,
     #[serde(default)]
@@ -270,8 +273,28 @@ fn parse_template(
     })
 }
 
+/// The creature files the loaders read (#1591).
+pub(crate) fn files() -> Vec<File> {
+    File::dir(
+        "creatures",
+        "creatures",
+        &CREATURES,
+        shape::<CreaturesSource>,
+    )
+}
+
+/// Every creature template of `sources`, ordered by ID.
+pub(crate) fn load(sources: Sources) -> Result<Vec<CreatureTemplate>, String> {
+    parse_templates(&sources.dir("creatures", &CREATURES))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![("creatures", schemars::schema_for!(CreaturesSource))]
+}
+
 static TEMPLATES: LazyLock<Vec<CreatureTemplate>> =
-    LazyLock::new(|| parse_templates(&CREATURES).expect("committed Greyhaven creatures are valid"));
+    LazyLock::new(|| load(sources::active()).expect("committed Greyhaven creatures are valid"));
 
 pub(crate) fn creature_templates() -> Vec<CreatureTemplate> {
     TEMPLATES.clone()
@@ -317,8 +340,13 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
 }
 
 pub(super) fn npcs() -> Vec<Npc> {
-    // The areas' stationary NPCs (`content/greyhaven/spawns/`, #1564), then the ones quests own.
-    super::spawns::npcs()
+    npcs_with(super::spawns::npcs())
+}
+
+/// The areas' stationary NPCs `placed` (`content/greyhaven/spawns/`, #1564), then the ones quests
+/// own.
+pub(crate) fn npcs_with(placed: &[Npc]) -> Vec<Npc> {
+    placed
         .iter()
         .cloned()
         // The farmland tower's watchman (#1019).

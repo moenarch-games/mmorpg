@@ -7,7 +7,10 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-use crate::{ItemFind, ItemQuality, ItemTrait, NamedWeapon, item_template};
+use crate::content::sources::{self, File, Sources, shape};
+
+use super::items::Catalog;
+use crate::{ItemFind, ItemQuality, ItemTrait, NamedWeapon};
 
 const SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -15,15 +18,17 @@ const SOURCE: &str = include_str!(concat!(
 ));
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     finds: Vec<Row>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Row {
     item: String,
@@ -39,11 +44,12 @@ struct Row {
     #[serde(default)]
     model: Option<String>,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     source: String,
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 enum Quality {
     #[default]
@@ -54,6 +60,7 @@ enum Quality {
 }
 
 #[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 enum Trait {
     /// Centimetres further.
@@ -76,18 +83,18 @@ const MODELS: [(&str, NamedWeapon); 2] = [
     ),
 ];
 
-fn parse(source: &str) -> Result<Vec<ItemFind>, String> {
+fn parse(source: &str, catalog: &Catalog) -> Result<Vec<ItemFind>, String> {
     let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
     if source.version != 1 {
         return Err(format!("unknown version {}", source.version));
     }
     let mut finds = Vec::with_capacity(source.finds.len());
     for row in source.finds {
-        let item = super::items::item_named(&row.item)?;
+        let item = catalog.named(&row.item)?;
         let base = row
             .base
             .as_deref()
-            .map(super::items::item_named)
+            .map(|base| catalog.named(base))
             .transpose()?;
         let named = row
             .model
@@ -118,7 +125,7 @@ fn parse(source: &str) -> Result<Vec<ItemFind>, String> {
             named,
             source: row.source,
         };
-        check(&find).map_err(|error| format!("{}: {error}", row.item))?;
+        check(&find, catalog).map_err(|error| format!("{}: {error}", row.item))?;
         if finds.iter().any(|other: &ItemFind| other.item == item) {
             return Err(format!("{} appears twice", row.item));
         }
@@ -130,11 +137,15 @@ fn parse(source: &str) -> Result<Vec<ItemFind>, String> {
 
 /// A variant rolls from a base of its own slot and family; a named or smith-made item has no
 /// base, and only a named weapon has its own model.
-fn check(find: &ItemFind) -> Result<(), String> {
-    let template = item_template(find.item).ok_or("not in the item catalog")?;
+fn check(find: &ItemFind, catalog: &Catalog) -> Result<(), String> {
+    let template = catalog
+        .template(find.item)
+        .ok_or("not in the item catalog")?;
     match find.base {
         Some(base) => {
-            let base = item_template(base).ok_or("base not in the item catalog")?;
+            let base = catalog
+                .template(base)
+                .ok_or("base not in the item catalog")?;
             if (template.slot, template.weapon) != (base.slot, base.weapon) {
                 return Err("a variant must share its base's slot and family".to_owned());
             }
@@ -156,10 +167,25 @@ fn check(find: &ItemFind) -> Result<(), String> {
     Ok(())
 }
 
+const PATH: &str = "greyhaven/items/finds.json";
+
+/// The file the loader reads (#1591).
+pub(crate) fn files() -> Vec<File> {
+    vec![File::new(PATH, "item-finds", SOURCE, shape::<Source>)]
+}
+
+/// The item variants and named items of `sources`, over the item `catalog`.
+pub(crate) fn load(sources: Sources, catalog: &Catalog) -> Result<Vec<ItemFind>, String> {
+    parse(sources.text(PATH, SOURCE), catalog).map_err(|error| format!("items/finds.json: {error}"))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![("item-finds", schemars::schema_for!(Source))]
+}
+
 static FINDS: LazyLock<Vec<ItemFind>> = LazyLock::new(|| {
-    parse(SOURCE)
-        .map_err(|error| format!("items/finds.json: {error}"))
-        .expect("committed Greyhaven finds are valid")
+    load(sources::active(), super::items::committed()).expect("committed Greyhaven finds are valid")
 });
 
 /// Every variant and named item, in item order.
@@ -179,7 +205,9 @@ mod tests {
             "\"base\": \"Militia Shortsword\"",
             1,
         );
-        let error = parse(&spear_from_sword).err().unwrap();
+        let error = parse(&spear_from_sword, super::super::items::committed())
+            .err()
+            .unwrap();
         assert!(error.contains("slot and family"), "{error}");
     }
 }

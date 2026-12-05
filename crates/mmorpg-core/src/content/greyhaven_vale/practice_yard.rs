@@ -9,7 +9,8 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 use super::spawns::Facing;
-use crate::content::CreatureSpawn;
+use crate::content::sources::{self, File, Sources, shape};
+use crate::content::{CreatureSpawn, CreatureTemplate};
 use crate::training::{DUMMY_COUNT, Dummy, Yard};
 use crate::{CreatureId, PropKind};
 
@@ -19,17 +20,19 @@ const SOURCE: &str = include_str!(concat!(
 ));
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     bounds: Bounds,
     facing: Facing,
     dummies: Vec<DummyRow>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Bounds {
     min: [i32; 3],
@@ -37,6 +40,7 @@ struct Bounds {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct DummyRow {
     id: u32,
@@ -48,17 +52,16 @@ struct DummyRow {
 }
 
 /// The yard and the facing its dummies stand at.
-struct PracticeYard {
+pub(crate) struct PracticeYard {
     yard: Yard,
     facing: u16,
 }
 
-fn parse(source: &str) -> Result<PracticeYard, String> {
+fn parse(source: &str, templates: &[CreatureTemplate]) -> Result<PracticeYard, String> {
     let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
     if source.version != 1 {
         return Err(format!("unknown version {}", source.version));
     }
-    let templates = super::units::creature_templates();
     let dummies = source.dummies.into_iter().map(|row| {
         let template = templates
             .iter()
@@ -97,9 +100,29 @@ fn parse(source: &str) -> Result<PracticeYard, String> {
     })
 }
 
-static YARD: LazyLock<PracticeYard> = LazyLock::new(|| {
-    parse(SOURCE)
+const PATH: &str = "greyhaven/practice-yard.json";
+
+/// The yard's file (#1591).
+pub(crate) fn files() -> Vec<File> {
+    vec![File::new(PATH, "practice-yard", SOURCE, shape::<Source>)]
+}
+
+/// The yard of `sources`, its dummies resolved against `templates`.
+pub(crate) fn load(
+    sources: Sources,
+    templates: &[CreatureTemplate],
+) -> Result<PracticeYard, String> {
+    parse(sources.text(PATH, SOURCE), templates)
         .map_err(|error| format!("practice-yard.json: {error}"))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![("practice-yard", schemars::schema_for!(Source))]
+}
+
+static YARD: LazyLock<PracticeYard> = LazyLock::new(|| {
+    load(sources::active(), &super::units::creature_templates())
         .expect("committed Greyhaven practice yard is valid")
 });
 
@@ -129,7 +152,9 @@ mod tests {
     fn the_yard_loads_and_refuses_a_creature_that_is_no_dummy() {
         assert_eq!(practice_yard().dummies.len(), DUMMY_COUNT);
         let wolf = SOURCE.replacen("Small Practice Dummy", "Timber Wolf", 1);
-        let error = parse(&wolf).err().unwrap();
+        let error = parse(&wolf, &super::super::units::creature_templates())
+            .err()
+            .unwrap();
         assert!(error.contains("no training dummy"), "{error}");
     }
 }
