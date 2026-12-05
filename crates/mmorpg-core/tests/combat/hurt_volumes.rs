@@ -193,20 +193,27 @@ fn volumes_turn_with_the_facing_and_a_roll_tucks_the_head_low() {
     let head = part_centre(&east, BEAST, BodyPart::Head);
     assert!(head[0] > 60 && (head[2] + 500).abs() < 10, "{head:?}");
     // Every humanoid volume of a standing player lies within its body's height; a roll brings
-    // its head down to the ground (#516).
+    // its head down to the ground mid-tumble (#516) and up again as it ends, following its
+    // measured track tick by tick (#1604).
     let mut zone = zone(content([0, -2_000], NORTH, false));
     zone.advance_tick().unwrap();
     let player = EntityRef::Player(1);
     let standing = part_centre(&zone, player, BodyPart::Head)[1];
     assert!(standing > 130, "head at {standing}");
     zone.apply_command(1, 1, ZoneCommand::Roll).unwrap();
-    for _ in 0..8 {
+    let mut heads = Vec::new();
+    for _ in 0..mmorpg_core::roll::ROLL_TICKS + 2 {
         zone.advance_tick().unwrap();
+        heads.push(part_centre(&zone, player, BodyPart::Head)[1]);
     }
-    let rolling = part_centre(&zone, player, BodyPart::Head)[1];
+    let lowest = heads.iter().copied().min().unwrap();
     assert!(
-        rolling < standing - 60,
-        "standing {standing}, rolling {rolling}"
+        lowest < standing - 120,
+        "standing {standing}, rolling {heads:?}"
+    );
+    assert!(
+        heads.last().unwrap() > &(standing - 15),
+        "up again: {heads:?}"
     );
     let debug = zone.hitbox_debug();
     let body = debug

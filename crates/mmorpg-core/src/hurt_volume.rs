@@ -6,10 +6,14 @@
 //!   rig's volumes, scaled to their body's height; a Druid in wolf form the wolf's; each beast
 //!   family its own model's; a practice dummy its post, body and head. Every other prop keeps its
 //!   collision box, as one capsule.
-//! - **Pose.** A dodge roll tucks the body low along the roll (its clip is drawn turned to the
-//!   roll's travel), a jump lifts it, a basic strike or timed swing leans it into the strike, and
-//!   a creature's attack carries it toward its contact pose as the wind-up runs, so a bite's head
-//!   reaches out as it lands. Moving bodies take the run's stride; the rest stand.
+//! - **Pose.** A humanoid's dodge roll and basic standing or running strike follow their
+//!   measured tracks tick by tick (#1604, [`ZoneSimulation::hurt_track`]): the roll tumbling
+//!   along its travel (both clients draw it turned that way, #516), the strike from its press
+//!   through its contact and recovery. A jump lifts the body, a jumping strike reaches its
+//!   touchdown frame over its wind-up, a timed swing leans into its family's first strike, and
+//!   a creature's attack carries it toward its contact pose as the wind-up runs, so a bite's
+//!   head reaches out as it lands. Moving bodies take the run's stride; the rest stand. A dead
+//!   body has none: no attack reaches a corpse.
 //! - **Facing and place.** The volumes turn with the unit's authoritative facing and stand on
 //!   its body's feet, at its position now or, for a rewound swing (#680), where it stood.
 //!
@@ -18,7 +22,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sim_combat::hurt::{self, BodyPlan, HurtPose, HurtWork, PlacedHurt, PoseBlend};
+use sim_combat::hurt::{self, BodyPlan, HurtPose, HurtTrack, HurtWork, PlacedHurt, PoseBlend};
 
 use crate::entity::body_id;
 use crate::physics::Vec3i;
@@ -26,15 +30,11 @@ use crate::{CreatureFamily, EntityRef, StrikeVariant, ZoneSimulation};
 
 /// A body moving faster than this (subunits per tick, XZ) takes the run's stride: 1.2 m/s.
 const MOVING_SUBUNITS_PER_TICK: i64 = crate::subunits_per_tick(120) as i64;
-/// A dodge roll tucks the body over its first quarter.
-const ROLL_TUCK_TICKS: u32 = sim_movement::roll::ROLL_TICKS as u32 / 4;
 /// A Druid in wolf form (#957) is the wolf's height.
 const WOLF_FORM_HEIGHT_UNITS: i32 = 90;
 /// How far past a unit's centre its volumes may reach (units), for broad queries: a large
 /// creature's head or an ogre's arm.
 pub(crate) const HURT_BROAD_UNITS: i32 = 200;
-/// A half turn in yaw units.
-const HALF_TURN: u16 = 32_768;
 
 /// The body plan creatures of `family` take; `None` for a prop.
 #[must_use]
@@ -160,50 +160,114 @@ impl ZoneSimulation {
         })
     }
 
-    /// `unit`'s pose now and the facing its volumes turn to.
-    fn hurt_pose(&self, unit: EntityRef, facing: u16) -> (PoseBlend, u16) {
-        let resting = if self.body_moving(unit) {
-            HurtPose::Move
-        } else {
-            HurtPose::Stand
+    /// The measured track a humanoid player's body follows now and how many ticks into it
+    /// (#1604): a dodge roll from its first tick; a basic standing or running strike from its
+    /// press, through its wind-up (the countdown to its contact) and its recovery (the swing
+    /// timer, then the chain window, both set at the press). `None` for any other body or once
+    /// the strike's recovery and window have run out. Also the yaw the track's frame turns to:
+    /// the roll's travel, which both clients draw a roll along (#516), else the facing. Pure
+    /// authoritative state, so every host and tool places the same body; a client's clip clocks
+    /// never feed back into it. A blend of two keys ([`PoseBlend::along`]) is all a tick costs.
+    #[must_use]
+    pub fn hurt_track(&self, unit: EntityRef) -> Option<(HurtTrack, u32, u16)> {
+        let EntityRef::Player(id) = unit else {
+            return None;
         };
+        if self.body_plan(unit)?.0 != BodyPlan::Humanoid {
+            return None;
+        }
+        let player = self.players.get(&id)?;
+        if let crate::Roll::Rolling { yaw, ticks } = player.roll {
+            return Some((HurtTrack::Roll, u32::from(ticks), yaw));
+        }
+        if let Some(pending) = player.melee.pending {
+            if pending.variant == StrikeVariant::Jumping {
+                return None;
+            }
+            let whole = crate::PendingStrike::countdown(pending.family, pending.variant);
+            return Some((
+                HurtTrack::Strike(pending.family, pending.variant),
+                u32::from(whole.saturating_sub(pending.contact)),
+                player.facing,
+            ));
+        }
+        let variant = player
+            .melee
+            .last
+            .filter(|&variant| variant != StrikeVariant::Jumping && player.swing.is_none())?;
+        let family = crate::melee::weapon_family(player);
+        let interval = crate::aura::hasted_swing(
+            crate::melee::strike_profile_of(player, family, variant).interval_ticks,
+            &player.auras,
+        );
+        let since_press = if player.melee.window > 0 {
+            u32::from(interval) + u32::from(crate::CHAIN_WINDOW_TICKS)
+                - u32::from(player.melee.window)
+        } else if player.swing_timer > 0 {
+            u32::from(interval.saturating_sub(player.swing_timer))
+        } else {
+            return None;
+        };
+        Some((
+            HurtTrack::Strike(family, variant),
+            since_press,
+            player.facing,
+        ))
+    }
+
+    /// `unit`'s pose now and the facing its volumes turn to.
+    fn hurt_pose(&self, unit: EntityRef, plan: BodyPlan, facing: u16) -> (PoseBlend, u16) {
+        let resting = hurt::hurt_volumes(
+            plan,
+            if self.body_moving(unit) {
+                HurtPose::Move
+            } else {
+                HurtPose::Stand
+            },
+        );
+        let rest = (PoseBlend::of(resting), facing);
+        // A roll or strike follows its measured track (#1604).
+        if let Some((track, tick, yaw)) = self.hurt_track(unit)
+            && let Some(pose) = PoseBlend::along(track, tick)
+        {
+            return (pose, yaw);
+        }
         match unit {
             EntityRef::Player(id) => {
                 let Some(player) = self.players.get(&id) else {
-                    return (PoseBlend::at(resting), facing);
+                    return rest;
                 };
-                if let crate::Roll::Rolling { yaw, ticks } = player.roll {
-                    // The roll's clip tumbles toward the figure's back; both clients draw it
-                    // turned to the roll's travel (#516).
-                    return (
-                        PoseBlend::toward(
-                            resting,
-                            HurtPose::Roll,
-                            u32::from(ticks),
-                            ROLL_TUCK_TICKS,
-                        ),
-                        yaw.wrapping_add(HALF_TURN),
-                    );
+                if plan != BodyPlan::Humanoid {
+                    return rest;
                 }
-                if let Some(pending) = player.melee.pending {
-                    let whole = crate::PendingStrike::countdown(pending.family, pending.variant);
-                    let pose = HurtPose::Strike(pending.variant);
-                    // A jumping strike holds its pose through its flight.
-                    let done = if pending.variant == StrikeVariant::Jumping {
-                        u32::from(whole)
-                    } else {
-                        u32::from(whole.saturating_sub(pending.contact))
-                    };
-                    return (
-                        PoseBlend::toward(resting, pose, done, u32::from(whole)),
-                        facing,
+                if let Some(pending) = player.melee.pending
+                    && pending.variant == StrikeVariant::Jumping
+                {
+                    // A jumping strike's touchdown frame, which the clients hold through its
+                    // flight, reached over its wind-up.
+                    let whole = u32::from(
+                        sim_combat::melee::FamilyMelee::of(pending.family)
+                            .jumping
+                            .contact_ticks,
                     );
+                    let flown = u32::from(
+                        crate::PendingStrike::countdown(pending.family, pending.variant)
+                            .saturating_sub(pending.contact),
+                    );
+                    let pose = hurt::hurt_volumes(plan, HurtPose::JumpStrike(pending.family));
+                    return (PoseBlend::toward(resting, pose, flown, whole), facing);
                 }
                 if let Some(swing) = player.swing {
+                    // A timed swing leans toward its family's first strike at its contact.
+                    let family = crate::melee::weapon_family(player);
+                    let contact = sim_combat::melee::FamilyMelee::of(family).chain[0].contact_ticks;
+                    let keys = hurt::track_keys(HurtTrack::Strike(family, StrikeVariant::First));
+                    let key = usize::from(contact / hurt::TRACK_STEP_TICKS);
+                    let pose = keys.get(key).or(keys.last()).copied().unwrap_or(resting);
                     return (
                         PoseBlend::toward(
                             resting,
-                            HurtPose::Strike(StrikeVariant::First),
+                            pose,
                             u32::from(swing.elapsed),
                             u32::from(swing.startup.max(1)),
                         ),
@@ -211,16 +275,16 @@ impl ZoneSimulation {
                     );
                 }
                 if player.landing.airborne {
-                    return (PoseBlend::at(HurtPose::Air), facing);
+                    return (PoseBlend::at(plan, HurtPose::Air), facing);
                 }
-                (PoseBlend::at(resting), facing)
+                rest
             }
             EntityRef::Creature(id) => {
                 let Some(creature) = self.creatures.get(&id) else {
-                    return (PoseBlend::at(resting), facing);
+                    return rest;
                 };
                 let Some(pending) = creature.attack else {
-                    return (PoseBlend::at(resting), facing);
+                    return rest;
                 };
                 let family = Self::creature_content(&self.content, id)
                     .map_or(CreatureFamily::Prop, |(_, template)| template.family);
@@ -229,29 +293,37 @@ impl ZoneSimulation {
                 (
                     PoseBlend::toward(
                         resting,
-                        HurtPose::Attack { heavy },
+                        hurt::hurt_volumes(plan, HurtPose::Attack { heavy }),
                         u32::from(whole.saturating_sub(pending.contact)),
                         u32::from(whole),
                     ),
                     facing,
                 )
             }
-            EntityRef::Minion(_) | EntityRef::Npc(_) => (PoseBlend::at(resting), facing),
+            EntityRef::Minion(_) | EntityRef::Npc(_) => rest,
         }
     }
 
     /// `unit`'s hurt volumes with its body centred at `centre` (#1539): where it stands now, or
-    /// a rewound position. `None` once its body is gone.
+    /// a rewound position. `None` once its body is gone, or for a dead player or creature
+    /// (#1604): no attack can reach a corpse, which lies wherever its death clip throws it.
     pub(crate) fn hurt_at(&self, unit: EntityRef, centre: Vec3i) -> Option<PlacedHurt> {
+        let dead = match unit {
+            EntityRef::Player(id) => self.players.get(&id).is_some_and(|p| !p.is_alive()),
+            EntityRef::Creature(id) => self.creatures.get(&id).is_some_and(|c| !c.is_alive()),
+            EntityRef::Minion(_) | EntityRef::Npc(_) => false,
+        };
+        if dead {
+            return None;
+        }
         let body = self.world.body(body_id(unit))?;
         let half = body.half_extents();
         self.hurt_counters.bodies.fetch_add(1, Ordering::Relaxed);
         let Some((plan, height, facing)) = self.body_plan(unit) else {
             return Some(box_hurt(centre, half));
         };
-        let (pose, facing) = self.hurt_pose(unit, facing);
+        let (pose, facing) = self.hurt_pose(unit, plan, facing);
         Some(hurt::place(
-            plan,
             pose,
             hurt::feet_below(centre, half.y),
             facing,

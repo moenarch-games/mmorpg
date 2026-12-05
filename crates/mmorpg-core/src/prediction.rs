@@ -195,8 +195,7 @@ impl MovementPredictor {
             sim_combat::hurt::HurtPose::Stand
         };
         let body = sim_combat::hurt::place(
-            sim_combat::hurt::BodyPlan::Wolf,
-            sim_combat::hurt::PoseBlend::at(pose),
+            sim_combat::hurt::PoseBlend::at(sim_combat::hurt::BodyPlan::Wolf, pose),
             Vec3i::new(x, y - hy, z),
             wolf.facing,
             2 * hy,
