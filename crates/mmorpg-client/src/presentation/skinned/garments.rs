@@ -520,15 +520,28 @@ fn cache() -> &'static Mutex<AppearanceCache<Dressed>> {
 }
 
 /// The garment cache's work so far (hits, merges), for the profile.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by tests and the profile only")
+#[expect(
+    dead_code,
+    reason = "read by the profile only; tests count their own thread's merges"
 )]
 pub(in crate::presentation) fn work() -> garments::CacheWork {
     cache()
         .lock()
         .expect("the garment cache is not poisoned")
         .work()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The merges this thread ran: the cache is the process's, shared by tests running in
+    /// parallel, so a test counts its own (#1611).
+    static THREAD_MERGES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The merges the calling thread ran into the shared cache.
+#[cfg(test)]
+fn thread_merges() -> usize {
+    THREAD_MERGES.get()
 }
 
 /// A player of class `class` (None: unclassed) with the armour `drops` equipped (the viewer's,
@@ -705,6 +718,8 @@ fn dress(
         return None;
     }
     let mut cache = cache().lock().expect("the garment cache is not poisoned");
+    #[cfg(test)]
+    let merges = cache.work().merges;
     let dressed = cache
         .get_or_merge(key, || {
             let first = resolved
@@ -811,6 +826,8 @@ fn dress(
             })
         })
         .ok()?;
+    #[cfg(test)]
+    THREAD_MERGES.set(THREAD_MERGES.get() + (cache.work().merges - merges));
     Some(*dressed)
 }
 
@@ -1159,7 +1176,7 @@ mod tests {
             dressed(Some(PlayerClass::Ranger), NO_DROPS, Some(None), man()).expect("bare-headed");
         assert!(!bare.hair_forced_off);
         // Three looks (capped, hooded, bare-headed), each merged at most once whatever asked first.
-        assert!(work().merges <= 3);
+        assert!(thread_merges() <= 3);
         let garments: Vec<_> = hooded
             .model
             .primitives
