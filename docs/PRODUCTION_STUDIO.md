@@ -265,8 +265,9 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   (joint-local proxies follow their joint), game sockets (the bundle's, placed on the candidate's
   joint of that name; an armour socket's frame is where the figure-space armour piece's origin
   goes), game authored proxy, game collision (the movement capsule, a prop's simulated mesh) and
-  combat volumes (the hurt volumes: head, torso and limb capsules, #1539; a schema 1 export's hurt box; strike sector, the traced slash while a strike is pending; magenta at
-  contact). A layer with nothing to draw for the revision is disabled and says whether it is
+  combat volumes (the hurt volumes: head, torso and limb capsules, #1539; a schema 1 export's hurt box; while a strike is pending its traced slash, the segments its blade has
+  passed solid and the rest of the cut faint, all of it magenta at contact, #1603; a jumping strike's
+  slam sector). A layer with nothing to draw for the revision is disabled and says whether it is
   *absent* (the candidate declares no proxies), *not applicable* (a figure has no authored proxy)
   or *invalid* (a named subject the export lacks, declared sockets on joints the levels lack), with
   the reason, instead of an empty checked overlay (#1536). With a candidate clip, the game shapes
