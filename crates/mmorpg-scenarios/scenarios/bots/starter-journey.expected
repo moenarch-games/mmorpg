@@ -1,0 +1,149 @@
+scenario starter-journey zone=1 bots=1 ticks=1400 grace=120
+t=0 recruit join -> joined player=1 epoch=1
+t=1 expect recruit identity ok player=1 epoch=1
+t=1 recruit p1 e1 ack0 (-1550,90,1250) sees[]
+t=1 recruit choose_class -> applied seq=1 epoch=1 class=warden sex=female
+t=2 expect recruit health ok health=50/50
+t=2 recruit p1 e1 ack1 (-1550,90,1250) sees[] rage0/100
+t=4 recruit jump -> applied seq=2 epoch=1
+t=5 recruit p1 e1 ack2 (-1550,98,1250) sees[] rage0/100
+t=30 expect recruit position recruit ok [-1550, 210, 1250]
+t=30 recruit p1 e1 ack2 (-1550,210,1250) sees[] rage0/100
+t=50 recruit p1 e1 ack2 (-1550,188,1250) sees[] rage0/100
+t=69 expect recruit position recruit ok [-1550, 90, 1250]
+t=69 recruit p1 e1 ack2 (-1550,90,1250) sees[] rage0/100
+t=70 recruit accept_quest -> applied seq=3 epoch=1 npc=72 quest=101
+t=71 expect recruit event error:out_of_range ok events[error:out_of_range]
+t=71 recruit p1 e1 ack3 (-1550,90,1250) sees[] rage0/100 events[error:out_of_range]
+t=72 recruit accept_quest -> applied seq=4 epoch=1 npc=72 quest=102
+t=73 expect recruit event error:invalid_quest ok events[error:invalid_quest]
+t=73 expect recruit marker npc:72 ok npc=72 marker=available
+t=73 recruit p1 e1 ack4 (-1550,90,1250) sees[] rage0/100 events[error:invalid_quest]
+t=74 recruit move -> applied seq=5 epoch=1 forward=1 strafe=0 facing=16384
+t=75 recruit p1 e1 ack5 (-1540,90,1250) sees[] rage0/100
+t=100 recruit p1 e1 ack5 (-1277,90,1250) sees[] rage0/100
+t=150 recruit p1 e1 ack5 (-752,90,1250) sees[] rage0/100
+t=200 recruit p1 e1 ack5 (-227,90,1250) sees[] rage0/100
+t=250 recruit p1 e1 ack5 (298,90,1250) sees[] rage0/100
+t=300 recruit p1 e1 ack5 (823,90,1250) sees[] rage0/100
+t=350 recruit p1 e1 ack5 (1348,90,1250) sees[] rage0/100
+t=364 recruit move -> applied seq=6 epoch=1 forward=1 strafe=0 facing=32768
+t=365 recruit p1 e1 ack6 (1495,90,1240) sees[] rage0/100
+t=400 recruit p1 e1 ack6 (1495,90,872) sees[] rage0/100
+t=426 recruit move -> applied seq=7 epoch=1 forward=0 strafe=0 facing=32768
+t=427 recruit p1 e1 ack7 (1495,90,599) sees[] rage0/100
+t=428 recruit use_door -> applied seq=8 epoch=1 door=1 open=true
+t=429 recruit p1 e1 ack8 (1495,90,599) sees[] rage0/100
+t=432 recruit move -> applied seq=9 epoch=1 forward=1 strafe=0 facing=32768
+t=433 recruit p1 e1 ack9 (1495,90,589) sees[] rage0/100
+t=450 recruit p1 e1 ack9 (1495,90,410) sees[] rage0/100
+t=490 recruit move -> applied seq=10 epoch=1 forward=0 strafe=0 facing=32768
+t=491 recruit p1 e1 ack10 (1495,90,-10) sees[] rage0/100
+t=492 recruit move -> applied seq=11 epoch=1 forward=1 strafe=0 facing=16384
+t=493 recruit p1 e1 ack11 (1506,90,-10) sees[] rage0/100
+t=500 recruit p1 e1 ack11 (1579,90,-10) sees[] rage0/100
+t=532 recruit move -> applied seq=12 epoch=1 forward=1 strafe=0 facing=32768
+t=533 recruit p1 e1 ack12 (1915,90,-21) sees[] rage0/100
+t=548 recruit move -> applied seq=13 epoch=1 forward=0 strafe=0 facing=32768
+t=549 expect recruit area recruit ok recruit in Greyhaven Outpost
+t=549 recruit p1 e1 ack13 (1915,90,-178) sees[] rage0/100
+t=550 recruit p1 e1 ack13 (1915,90,-178) sees[] rage0/100
+t=583 expect recruit copper ok copper=0
+t=583 recruit p1 e1 ack13 (1915,90,-178) sees[] rage0/100
+t=584 recruit sell_item -> applied seq=14 epoch=1 npc=3 bag_slot=0 quantity=3
+t=585 expect recruit copper ok copper=3
+t=585 recruit p1 e1 ack14 (1915,90,-178) sees[] rage0/100
+t=586 recruit buy_item -> applied seq=15 epoch=1 npc=3 offer=0 quantity=1
+t=587 expect recruit event error:not_enough_money ok events[error:not_enough_money]
+t=587 recruit p1 e1 ack15 (1915,90,-178) sees[] rage0/100 events[error:not_enough_money]
+t=588 recruit sell_item -> applied seq=16 epoch=1 npc=3 bag_slot=1 quantity=1
+t=589 expect recruit copper ok copper=4
+t=589 recruit p1 e1 ack16 (1915,90,-178) sees[] rage0/100
+t=590 recruit buy_item -> applied seq=17 epoch=1 npc=3 offer=0 quantity=1
+t=591 expect recruit copper ok copper=0
+t=591 expect recruit inventory ok revision=4 sheet=true slot=0 item=2 quantity=1
+t=591 recruit p1 e1 ack17 (1915,90,-178) sees[] rage0/100
+t=594 recruit reset_character -> applied seq=18 epoch=1
+t=595 expect recruit position recruit ok [-2000, 90, 4150]
+t=595 expect recruit health ok health=25/50
+t=595 recruit p1 e1 ack18 (-2000,90,4150) sees[] hp25/50 rage0/100
+t=598 recruit reset_character -> applied seq=19 epoch=1
+t=599 expect recruit position recruit ok [-2000, 90, 4150]
+t=599 expect recruit health ok health=25/50
+t=599 expect recruit copper ok copper=0
+t=599 expect recruit progression ok level=1 xp=0/100
+t=599 recruit p1 e1 ack19 (-2000,90,4150) sees[] hp25/50 rage0/100
+t=600 recruit p1 e1 ack19 (-2000,90,4150) sees[] hp25/50 rage0/100
+t=602 recruit move -> applied seq=20 epoch=1 forward=1 strafe=0 facing=30402
+t=603 recruit p1 e1 ack20 (-1998,90,4140) sees[] hp25/50 rage0/100
+t=650 recruit p1 e1 ack20 (-1887,91,3659) sees[] hp25/50 rage0/100
+t=700 recruit p1 e1 ack20 (-1767,28,3150) sees[] hp25/50 rage0/100
+t=750 recruit p1 e1 ack20 (-1647,78,2649) sees[] hp25/50 rage0/100
+t=800 recruit p1 e1 ack20 (-1532,90,2138) sees[] hp25/50 rage0/100
+t=850 recruit p1 e1 ack20 (-1414,90,1626) sees[] hp25/50 rage0/100
+t=860 recruit move -> applied seq=21 epoch=1 forward=1 strafe=0 facing=21728
+t=861 recruit p1 e1 ack21 (-1381,90,1519) sees[] hp25/50 rage0/100
+t=900 recruit p1 e1 ack21 (-1024,90,1318) sees[] hp25/50 rage0/100
+t=950 recruit p1 e1 ack21 (-567,90,1060) sees[] hp25/50 rage0/100
+t=958 recruit p1 e1 ack21 (-493,90,1019) sees[] hp27/50 rage0/100
+t=962 recruit move -> applied seq=22 epoch=1 forward=0 strafe=0 facing=21728
+t=963 recruit p1 e1 ack22 (-457,90,999) sees[] hp27/50 rage0/100
+t=964 recruit accept_quest -> applied seq=23 epoch=1 npc=72 quest=101
+t=965 recruit p1 e1 ack23 (-457,90,999) sees[] hp27/50 rage0/100
+t=966 recruit quest_action -> applied seq=24 epoch=1 npc=72
+t=967 recruit p1 e1 ack24 (-457,90,999) sees[] hp27/50 rage0/100
+t=970 recruit select_target -> applied seq=25 epoch=1 entity=creature:3400
+t=971 expect recruit target creature:3400 ok target=creature:3400
+t=971 recruit p1 e1 ack25 (-457,90,999) sees[] hp27/50 target=creature:3400 rage0/100
+t=972 recruit use_ability -> applied seq=26 epoch=1 ability=1 entity=none
+t=973 expect recruit event error:not_learned ok events[error:not_learned]
+t=973 recruit p1 e1 ack26 (-457,90,999) sees[] hp27/50 target=creature:3400 rage0/100 events[error:not_learned]
+t=976 recruit swing -> applied seq=27 epoch=1 entity=creature:3400 facing=40549
+t=977 recruit p1 e1 ack27 (-457,90,999) sees[] hp27/50 target=creature:3400 rage0/100 events[strike:recruit:Sword:1+15]
+t=992 recruit p1 e1 ack27 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage6/100 events[reward:recruit:1+18,attack:recruit>creature:3400,dealt:creature:3400:3,quest:101:0=1,attack:creature:3400>recruit,miss:creature:3400>recruit]
+t=993 expect recruit quest 101 ok quest=101 active progress=[1, 0, 0]
+t=993 recruit p1 e1 ack27 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage6/100
+t=1000 recruit p1 e1 ack27 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage6/100
+t=1050 recruit p1 e1 ack27 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage6/100
+t=1051 recruit swing -> applied seq=28 epoch=1 entity=creature:3400 facing=40549
+t=1052 recruit p1 e1 ack28 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage6/100 events[strike:recruit:Sword:1+15]
+t=1067 recruit p1 e1 ack28 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage12/100 events[reward:recruit:1+18,attack:recruit>creature:3400,dealt:creature:3400:2]
+t=1100 recruit p1 e1 ack28 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage12/100
+t=1126 recruit swing -> applied seq=29 epoch=1 entity=creature:3400 facing=40549
+t=1127 recruit p1 e1 ack29 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage12/100 events[strike:recruit:Sword:1+15]
+t=1142 recruit p1 e1 ack29 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage18/100 events[reward:recruit:1+18,attack:recruit>creature:3400,dealt:creature:3400:4]
+t=1150 recruit p1 e1 ack29 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage18/100
+t=1150 recruit use_ability -> applied seq=30 epoch=1 ability=1 entity=none
+t=1151 expect recruit quest 101 ok quest=101 active progress=[1, 1, 0]
+t=1151 recruit p1 e1 ack30 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage3/100 events[used:recruit:1,quest:101:1=1,dealt:creature:3400:15]
+t=1154 recruit reset_character -> applied seq=31 epoch=1
+t=1155 expect recruit event error:in_combat ok events[error:in_combat]
+t=1155 expect recruit unit bot:recruit in_combat ok L1 hp54% (-457,90,999) [in_combat]
+t=1155 recruit p1 e1 ack31 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage3/100 events[error:in_combat]
+t=1156 recruit sheathe -> applied seq=32 epoch=1
+t=1157 recruit p1 e1 ack32 (-457,90,999) sees[] hp27/50 target=creature:3400 in_combat rage3/100
+t=1158 recruit move -> applied seq=33 epoch=1 forward=1 strafe=0 facing=51516
+t=1159 recruit p1 e1 ack33 (-467,90,1001) sees[] hp27/50 target=creature:3400 in_combat rage3/100
+t=1200 recruit p1 e1 ack33 (-887,90,1098) sees[] hp27/50 target=creature:3400 in_combat rage3/100
+t=1250 recruit p1 e1 ack33 (-1341,90,1229) sees[] hp27/50 target=creature:3400 in_combat rage3/100
+t=1268 recruit move -> applied seq=34 epoch=1 forward=1 strafe=0 facing=40960
+t=1269 recruit p1 e1 ack34 (-1532,90,1264) sees[] hp27/50 target=creature:3400 in_combat rage3/100
+t=1300 recruit p1 e1 ack34 (-1757,90,1039) sees[] hp27/50 target=creature:3400 in_combat rage3/100
+t=1305 recruit p1 e1 ack34 (-1751,90,1030) sees[] hp26/50 target=creature:3400 in_combat rage7/100 events[attack:creature:3400>recruit,taken:creature:3400:1]
+t=1328 recruit move -> applied seq=35 epoch=1 forward=0 strafe=0 facing=40960
+t=1329 recruit p1 e1 ack35 (-1855,90,862) sees[] hp26/50 target=creature:3400 in_combat rage7/100
+t=1330 recruit complete_quest -> applied seq=36 epoch=1 npc=1 quest=101 choice=0
+t=1331 expect recruit quest 101 ok quest=101 completed
+t=1331 expect recruit copper ok copper=1
+t=1331 expect recruit progression ok level=1 xp=15/100
+t=1331 recruit p1 e1 ack36 (-1855,90,862) sees[] hp26/50 target=creature:3400 in_combat rage7/100 events[quest_done:101]
+t=1332 recruit complete_quest -> applied seq=37 epoch=1 npc=1 quest=101 choice=0
+t=1333 expect recruit event error:invalid_quest ok events[error:invalid_quest]
+t=1333 recruit p1 e1 ack37 (-1855,90,862) sees[] hp26/50 target=creature:3400 in_combat rage7/100 events[error:invalid_quest]
+t=1340 expect recruit copper ok copper=1
+t=1340 expect recruit progression ok level=1 xp=15/100
+t=1340 expect recruit marker npc:72 ok npc=72 marker=none
+t=1340 recruit p1 e1 ack37 (-1855,90,862) sees[] hp26/50 target=creature:3400 in_combat rage7/100
+t=1350 recruit p1 e1 ack37 (-1855,90,862) sees[] hp26/50 target=creature:3400 in_combat rage7/100
+t=1400 recruit p1 e1 ack37 (-1855,90,862) sees[] hp26/50 target=creature:3400 in_combat rage7/100
+PASS starter-journey ticks=1400 steps=38 expectations=33 failures=0
