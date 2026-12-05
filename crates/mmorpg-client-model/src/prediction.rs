@@ -27,6 +27,10 @@ use crate::solo_combat::{CombatOverlay, PresentedCombatEvents, SoloCombat, SoloC
 pub struct OwnBodyPose {
     pub pose: Pose,
     pub velocity: [i8; 3],
+    /// The prediction holds the body off the ground (#1527): it stands in for the projection's
+    /// [`mmorpg_core::EntityFlags::airborne`], which trails the predicted pose by a round trip.
+    /// `None` keeps the projection's.
+    pub airborne: Option<bool>,
 }
 
 impl OwnBodyPose {
@@ -34,22 +38,51 @@ impl OwnBodyPose {
     pub fn new(pose: Pose, velocity: [f64; 3]) -> Self {
         #[allow(clippy::cast_possible_truncation)]
         let velocity = velocity.map(|axis| axis.round() as i8);
-        Self { pose, velocity }
+        Self {
+            pose,
+            velocity,
+            airborne: None,
+        }
     }
 
-    /// The browser's optional own-body override uses seven scalar components.
+    /// The same pose with the prediction's airborne state.
+    #[must_use]
+    pub const fn with_airborne(self, airborne: bool) -> Self {
+        Self {
+            airborne: Some(airborne),
+            ..self
+        }
+    }
+
+    /// The browser's optional own-body override: seven scalar components, and an eighth, non-zero
+    /// while the prediction holds the body off the ground (#1527).
     #[must_use]
     pub fn from_components(body: &[f64]) -> Option<Self> {
-        let &[x, y, z, facing, vx, vy, vz] = body else {
+        let (&[x, y, z, facing, vx, vy, vz], airborne) = (body.get(..7)?, body.get(7)) else {
             return None;
         };
-        Some(Self::new(
+        if body.len() > 8 {
+            return None;
+        }
+        let pose = Self::new(
             Pose {
                 position: [x, y, z],
                 facing,
             },
             [vx, vy, vz],
-        ))
+        );
+        Some(match airborne {
+            Some(&airborne) => pose.with_airborne(airborne != 0.),
+            None => pose,
+        })
+    }
+
+    /// The projected record of the own body with this pose's velocity and airborne state.
+    pub fn apply(&self, record: &mut mmorpg_core::EntitySnapshot) {
+        record.velocity = self.velocity;
+        if let Some(airborne) = self.airborne {
+            record.flags.airborne = airborne;
+        }
     }
 }
 
@@ -273,6 +306,12 @@ impl PredictedMovement {
     #[must_use]
     pub fn position(&self) -> Option<([f32; 3], u16)> {
         self.predictor.position()
+    }
+
+    /// The prediction holds the body off the ground after its last tick (#1527).
+    #[must_use]
+    pub fn airborne(&self) -> bool {
+        self.predictor.airborne()
     }
 
     /// Local ticks run so far.

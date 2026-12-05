@@ -605,7 +605,7 @@ impl Presentation {
                 let pose = if record.entity() == EntityRef::Player(self.player_id)
                     && let Some(body) = &self.predicted_body
                 {
-                    record.velocity = body.velocity;
+                    body.apply(&mut record);
                     &body.pose
                 } else {
                     pose

@@ -17,7 +17,7 @@ export type LinkState = "connected" | "reconnecting" | "travelling";
  * presenter, which keeps the pushed projections and draws units 2 ticks behind the newest:
  * `elapsedTicks` is how far past the newest projection the frame is (time since it arrived, or the
  * local clock's fraction of a tick; `Infinity` shows the newest exactly), and `ownBody` the viewer's
- * predicted body over it, `[x, y, z, facing, vx, vy, vz]`, while the source predicts it. A scrubbed
+ * predicted body over it, `[x, y, z, facing, vx, vy, vz, airborne]` (#1527), while the source predicts it. A scrubbed
  * recording shows exactly its `units` instead.
  */
 export type ShownUnits =

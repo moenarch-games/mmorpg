@@ -105,9 +105,11 @@ fn assert_matches_exhaustive(zone: &ZoneSimulation) {
                 facing: candidate.facing,
                 level: 1,
                 health_percent: 100,
-                // A player without a weapon projects as unarmed (#914).
+                // A player without a weapon projects as unarmed (#914); its legs follow the
+                // zone's landing state (#1527).
                 flags: EntityFlags {
                     weapon: Some(WeaponFamily::Unarmed),
+                    airborne: candidate.combat.landing.airborne,
                     ..EntityFlags::default()
                 },
             })

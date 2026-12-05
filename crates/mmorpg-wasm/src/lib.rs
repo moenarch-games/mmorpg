@@ -2314,12 +2314,14 @@ impl MovementPrediction {
         self.inner.combat_overlay().components()
     }
 
-    /// The predicted centre in units and facing: `[x, y, z, facing]`.
+    /// The predicted centre in units, facing, and 1 while the prediction holds the body off the
+    /// ground (#1527), else 0: `[x, y, z, facing, airborne]`.
     pub fn position(&self) -> Vec<f32> {
         self.inner
             .position()
             .map_or_else(Vec::new, |([x, y, z], facing)| {
-                vec![x, y, z, f32::from(facing)]
+                let airborne = if self.inner.airborne() { 1. } else { 0. };
+                vec![x, y, z, f32::from(facing), airborne]
             })
     }
 }

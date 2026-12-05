@@ -458,6 +458,10 @@ pub struct EntityFlags {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[tsify(optional)]
     pub shapeshifted: bool,
+    /// A player the zone holds off the ground (#1527).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[tsify(optional)]
+    pub airborne: bool,
     /// The load a player carries in both arms (#1077); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
@@ -517,6 +521,7 @@ impl From<&core::EntitySnapshot> for EntityState {
                 named_weapon: flags.named_weapon.map(Into::into),
                 great_weapon: flags.great_weapon.map(Into::into),
                 shapeshifted: flags.shapeshifted,
+                airborne: flags.airborne,
                 load: flags.load.map(Into::into),
                 hostile: flags.hostile,
                 attackable: flags.attackable,
@@ -551,6 +556,7 @@ impl From<&EntityState> for core::EntitySnapshot {
                 named_weapon: flags.named_weapon.map(Into::into),
                 great_weapon: flags.great_weapon.map(Into::into),
                 shapeshifted: flags.shapeshifted,
+                airborne: flags.airborne,
                 load: flags.load.map(Into::into),
                 hostile: flags.hostile,
                 attackable: flags.attackable,

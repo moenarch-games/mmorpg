@@ -42,6 +42,10 @@ pub struct EntityFlags {
     /// The load a player carries in both arms (#1077), which clients show with the loaded walk
     /// and run; `None` otherwise.
     pub load: Option<crate::LoadKind>,
+    /// A player the zone holds off the ground after its last physics step (#1527): its landing
+    /// state's `airborne`, so clients pose the legs as the body actually is. `false` for every
+    /// other unit. Presentation only.
+    pub airborne: bool,
     /// An aggressive creature: it attacks players on sight.
     pub hostile: bool,
     /// The viewer may attack it (living creatures).
@@ -723,6 +727,7 @@ impl ZoneSimulation {
                             crate::AuraKind::Shapeshift,
                         ),
                         load: self.carried_load(player_id),
+                        airborne: player.landing.airborne,
                         targets_viewer,
                         ..EntityFlags::default()
                     },
@@ -769,6 +774,7 @@ impl ZoneSimulation {
                         named_weapon: None,
                         great_weapon: None,
                         shapeshifted: false,
+                        airborne: false,
                         load: None,
                         in_combat: alive
                             && (creature.ai == CreatureAi::Engaged || creature.combat_timer > 0),

@@ -2302,6 +2302,10 @@ impl UnitPresenter {
                         direction: (-loc.right).atan2(loc.forward),
                         turn: loc.turn,
                         vertical_speed: vertical,
+                        // The zone says when a player is off the ground (#1527); for the
+                        // viewer in hosted play, the prediction does.
+                        airborne: (unit.record.kind == EntityKind::Player)
+                            .then_some(unit.record.flags.airborne),
                         water,
                         dead,
                         guard,

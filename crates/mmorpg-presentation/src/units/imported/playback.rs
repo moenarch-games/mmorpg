@@ -46,6 +46,20 @@ pub const RUN_CLIP_SPEED: f64 = 3.2;
 pub const DIVE_SPEED: f64 = 0.4;
 /// The shortest lower-body crossfade in seconds just after entering or leaving swimming depth.
 pub const WATER_BLEND_SECONDS: f32 = 0.3;
+/// The vertical speed in metres per second within which a body reads still: half a projected
+/// velocity step (one unit per tick), so a projected vertical velocity of 0 is still.
+pub const STILL_VERTICAL_SPEED: f64 = 0.3;
+/// The zone's gravity in metres per second squared ([`mmorpg_core::STANDARD_GRAVITY`]).
+const GRAVITY: f64 = -(mmorpg_core::STANDARD_GRAVITY[1] as f64)
+    / mmorpg_core::physics::SUBUNITS_PER_UNIT as f64
+    * (mmorpg_core::TICK_HZ as f64 * mmorpg_core::TICK_HZ as f64)
+    / mmorpg_core::UNITS_PER_METRE as f64;
+/// The longest a body in flight reads still (#1527): gravity carries its vertical speed through
+/// the still band at the apex in this long (a full projected step either way, whatever the
+/// rounding), plus a tick. A rise or fall that reads still for longer has met the ground: a
+/// touchdown on a slope or a ledge at or before the apex, which never falls.
+pub const APEX_STILL_SECONDS: f64 =
+    4. * STILL_VERTICAL_SPEED / GRAVITY + 1. / mmorpg_core::TICK_HZ as f64;
 /// The zone's dodge roll lasts this long in seconds (#516); its clip plays once over it.
 pub const ROLL_SECONDS: f64 = mmorpg_core::roll::ROLL_TICKS as f64 / mmorpg_core::TICK_HZ as f64;
 /// Ground speed in metres per second at which the forward run, and the run-speed strafes and
@@ -127,6 +141,11 @@ pub struct Cues<'a> {
     pub turn: f64,
     /// Cosmetic vertical velocity in metres per second.
     pub vertical_speed: f64,
+    /// Whether the zone holds the body off the ground (#1527): a player's projected (or, for the
+    /// predicted own body, predicted) landing state. The legs then land exactly when the body
+    /// does, and never stand while it is in the air. `None` for a unit the zone does not say it
+    /// for: its flight is read from `vertical_speed` alone.
+    pub airborne: Option<bool>,
     /// The zone's water mode at the unit's projected position (Atlas 6.6.41).
     pub water: WaterMode,
     pub dead: bool,
@@ -715,6 +734,10 @@ pub struct Playback {
     guarding: bool,
     serial: u32,
     landing: u32,
+    /// How many lift-offs have begun: each restarts the takeoff (#1527).
+    jumps: u32,
+    /// How long a rise or the airborne loop has read still, in seconds (#1527).
+    still: f64,
     /// In swimming depth last frame (Atlas 6.6.41).
     swimming: bool,
     /// The water entry or exit being shown, and how many have begun.
@@ -1328,7 +1351,7 @@ impl Playback {
             guarding: cues.guard.is_some(),
         };
         let (charge_run, stun) = self.step_rise_and_charge(&frame);
-        let (swims, held, traversing) = self.step_traversal(&frame);
+        let (swims, held, traversing) = self.step_traversal(&frame, stun);
         let stopped = self.step_strike(&frame, stun);
         self.step_readying(&frame);
         let footing = Footing {
@@ -1447,6 +1470,7 @@ impl Playback {
     fn step_traversal<D: Fn(&str) -> f32>(
         &mut self,
         frame: &Frame<'_, D>,
+        stun: Option<&'static str>,
     ) -> (bool, TraversalView, bool) {
         let Frame {
             clips,
@@ -1528,29 +1552,59 @@ impl Playback {
             self.letting_go = None;
         }
         let traversing = held.holds() || self.mantle.is_some();
-        // The projection already supplies cosmetic vertical velocity. Retain the flight phase
-        // through the apex instead of treating its zero velocity as a landing. This is a
-        // visual cue, not a grounded/physics decision. The water carries a swimmer: it neither
-        // jumps, falls nor lands; nor does a climber or a mantler, whom the zone carries.
+        // The flight phase the legs show (#1527). Where the zone says whether the body is off
+        // the ground (a player), the legs land exactly when it does, whatever vertical speed is
+        // left (a hop up a slope meets it still rising), and stay in the air while it is: a body
+        // the world holds aloft is never posed standing. In the air, the projected vertical
+        // speed tells a rise from a fall, and the phase keeps through the apex. Without the
+        // zone's word the speed alone tells: gravity changes it every tick in flight and it
+        // reads still on the ground, so a rise still for longer than an apex holds it
+        // ([`APEX_STILL_SECONDS`]) has met the ground before it fell. The water carries a
+        // swimmer: it neither jumps, falls nor lands; nor does a climber or a mantler, whom the
+        // zone carries.
+        let rising = vertical_speed > STILL_VERTICAL_SPEED;
+        let falling = vertical_speed < -STILL_VERTICAL_SPEED;
+        let up = matches!(self.flight, Flight::Rising | Flight::Airborne);
+        self.still = if up && !rising && !falling {
+            // One slow frame at the apex counts as a short one: a hitch is no touchdown.
+            self.still + cues.dt.min(1. / 30.)
+        } else {
+            0.
+        };
+        let grounded = cues.airborne.map_or_else(
+            || !rising && !falling && (!up || self.still >= APEX_STILL_SECONDS),
+            |airborne| !airborne,
+        );
+        // A landing shows the touchdown until the clip plays out, or until the zone moves,
+        // stuns or guards the body: an accepted state never waits for its end, and a body that
+        // touches down already moving, stunned or guarding runs, reels or guards on.
+        let interrupted = speed > 0.25 || stun.is_some() || frame.guarding;
         self.flight = if dead || swims || traversing {
             Flight::Ground
-        } else if vertical_speed > 0.3 {
+        } else if grounded {
             match self.flight {
-                Flight::Rising | Flight::Airborne => self.flight,
-                _ => Flight::Rising,
-            }
-        } else if vertical_speed < -0.3 {
-            Flight::Falling
-        } else {
-            match self.flight {
-                Flight::Falling if reduced => Flight::Ground,
-                Flight::Falling => {
+                Flight::Rising | Flight::Airborne | Flight::Falling if reduced || interrupted => {
+                    Flight::Ground
+                }
+                Flight::Rising | Flight::Airborne | Flight::Falling => {
                     self.landing = self.landing.wrapping_add(1);
                     Flight::Landing
                 }
-                Flight::Landing if landed => Flight::Ground,
+                Flight::Landing if landed || interrupted => Flight::Ground,
                 other => other,
             }
+        } else if rising {
+            if up {
+                self.flight
+            } else {
+                self.jumps = self.jumps.wrapping_add(1);
+                Flight::Rising
+            }
+        } else if falling {
+            Flight::Falling
+        } else {
+            // The apex, or a step off an edge before the fall builds up.
+            self.flight
         };
         if let Some(jump) = clips.jump
             && matches!(self.flight, Flight::Rising)
@@ -1972,7 +2026,7 @@ impl Playback {
         } else {
             match (clips.jump, self.flight) {
                 (Some(jump), Flight::Rising) if !reduced && frame.available(jump.start) => {
-                    Want::hold(jump.start, self.landing)
+                    Want::hold(jump.start, self.jumps)
                 }
                 (Some(jump), Flight::Rising | Flight::Airborne | Flight::Falling)
                     if frame.available(jump.airborne) =>
@@ -3486,6 +3540,440 @@ mod tests {
         assert_eq!(pose(0., 0.1), "Jump_Land");
         pose(0., 0.2);
         assert_eq!(pose(0., 0.1), "Idle_Loop");
+    }
+
+    /// The fetched Ranger's jump lengths: a takeoff and a landing each longer than a jump.
+    fn jump_lengths(clip: &str) -> f32 {
+        match clip {
+            "Jump_Start" => 1.333,
+            "Jump_Land" => 1.267,
+            _ => 1.,
+        }
+    }
+
+    const FRAME: f64 = 1. / 60.;
+
+    /// One 60 Hz frame of `cues` with the jump lengths.
+    fn jump_frame(playback: &mut Playback, now: &mut f64, cues: Cues<'_>) -> Animation {
+        *now += FRAME;
+        playback.advance(
+            Kind::Ranger.clips(),
+            jump_lengths,
+            Cues {
+                now: *now,
+                dt: FRAME,
+                ..cues
+            },
+            Blend::default(),
+        )
+    }
+
+    fn moving(speed: f64, vertical_speed: f64) -> Cues<'static> {
+        Cues {
+            speed,
+            vertical_speed,
+            ..Cues::default()
+        }
+    }
+
+    /// The share of the legs a clip drives.
+    fn leg_weight(animation: &Animation, clip: &str) -> f32 {
+        animation
+            .layers
+            .iter()
+            .filter(|layer| layer.clip == clip && layer.mask != Mask::Upper)
+            .map(|layer| layer.weight)
+            .sum()
+    }
+
+    /// A rise that meets the ground at or before its apex (a slope, a ledge) never falls: still
+    /// for longer than an apex holds it, the body lands at once rather than keeping the airborne
+    /// pose until some later fall (#1527). The apex itself stays airborne.
+    #[test]
+    fn a_rise_that_meets_the_ground_lands_without_a_fall() {
+        let mut playback = Playback::default();
+        let mut now = 0.;
+        jump_frame(&mut playback, &mut now, moving(0., 0.));
+        for _ in 0..12 {
+            let rising = jump_frame(&mut playback, &mut now, moving(0., 4.));
+            assert_eq!(rising.lower.0, "Jump_Start");
+        }
+        // The apex reads still for a moment and stays in the air.
+        for _ in 0..4 {
+            let apex = jump_frame(&mut playback, &mut now, moving(0., 0.));
+            assert_eq!(apex.lower.0, "Jump_Start", "{apex:?}");
+        }
+        assert_eq!(
+            jump_frame(&mut playback, &mut now, moving(0., -1.2))
+                .lower
+                .0,
+            "Jump_Loop"
+        );
+        assert_eq!(
+            jump_frame(&mut playback, &mut now, moving(0., 0.)).lower.0,
+            "Jump_Land"
+        );
+        for _ in 0..90 {
+            jump_frame(&mut playback, &mut now, moving(0., 0.));
+        }
+        assert_eq!(
+            jump_frame(&mut playback, &mut now, moving(0., 0.)).lower.0,
+            "Idle_Loop"
+        );
+
+        // Touchdown at the apex on a ledge, or on a slope while still rising: the vertical speed
+        // stays still. The landing shows within the apex's moment and a frame, never later.
+        for _ in 0..12 {
+            jump_frame(&mut playback, &mut now, moving(0., 4.));
+        }
+        let mut shown = Vec::new();
+        for _ in 0..30 {
+            shown.push(jump_frame(&mut playback, &mut now, moving(0., 0.)).lower.0);
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let within = (APEX_STILL_SECONDS / FRAME).ceil() as usize + 1;
+        let landed = shown.iter().position(|&clip| clip == "Jump_Land");
+        assert!(
+            landed.is_some_and(|frame| frame <= within),
+            "{within}: {shown:?}"
+        );
+        assert!(
+            shown[landed.unwrap()..]
+                .iter()
+                .all(|&clip| !clip.starts_with("Jump_") || clip == "Jump_Land"),
+            "{shown:?}"
+        );
+
+        // A single slow frame at the apex is no touchdown.
+        let mut hitch = Playback::default();
+        let mut now = 0.;
+        for _ in 0..12 {
+            jump_frame(&mut hitch, &mut now, moving(0., 4.));
+        }
+        now += 0.25;
+        let slow = hitch.advance(
+            Kind::Ranger.clips(),
+            jump_lengths,
+            Cues {
+                now,
+                dt: 0.25,
+                ..moving(0., 0.)
+            },
+            Blend::default(),
+        );
+        assert_eq!(slow.lower.0, "Jump_Start");
+        assert_eq!(
+            jump_frame(&mut hitch, &mut now, moving(0., -2.)).lower.0,
+            "Jump_Loop"
+        );
+    }
+
+    /// The landing shows the touchdown standing still, but any accepted state ends it at once
+    /// with the legs' bounded blend (#1527): running on, a new jump (whose takeoff starts from
+    /// its first frame), a stun or a raised guard. A touchdown already running never plays it.
+    #[test]
+    fn a_landing_gives_way_at_once_to_running_a_new_jump_a_stun_and_a_guard() {
+        let touchdown = |playback: &mut Playback, now: &mut f64, speed: f64| {
+            for _ in 0..12 {
+                jump_frame(playback, now, moving(speed, 4.));
+            }
+            for _ in 0..12 {
+                jump_frame(playback, now, moving(speed, -3.));
+            }
+            jump_frame(playback, now, moving(speed, 0.))
+        };
+        let blend = Blend::default().lower_seconds;
+
+        // Running on after a standing touchdown: the run takes the legs, the landing fades.
+        let mut playback = Playback::default();
+        let mut now = 0.;
+        assert_eq!(touchdown(&mut playback, &mut now, 0.).lower.0, "Jump_Land");
+        jump_frame(&mut playback, &mut now, moving(0., 0.));
+        let running = jump_frame(&mut playback, &mut now, moving(4., 0.));
+        assert_eq!(running.lower.0, "Run_Fwd_Loop", "{running:?}");
+        let mut faded = running;
+        let mut seconds = 0.;
+        while leg_weight(&faded, "Jump_Land") > 0. {
+            faded = jump_frame(&mut playback, &mut now, moving(4., 0.));
+            seconds += FRAME;
+            assert!(seconds <= f64::from(blend) + FRAME, "{faded:?}");
+        }
+
+        // A touchdown already running runs on: no landing at all.
+        let mut playback = Playback::default();
+        let mut now = 0.;
+        let landed = touchdown(&mut playback, &mut now, 4.);
+        assert_eq!(landed.lower.0, "Run_Fwd_Loop");
+        for _ in 0..30 {
+            let on = jump_frame(&mut playback, &mut now, moving(4., 0.));
+            assert_eq!(leg_weight(&on, "Jump_Land"), 0., "{on:?}");
+        }
+
+        // A jump straight after the touchdown starts its takeoff from the first frame.
+        let mut playback = Playback::default();
+        let mut now = 0.;
+        touchdown(&mut playback, &mut now, 0.);
+        jump_frame(&mut playback, &mut now, moving(0., 0.));
+        let again = jump_frame(&mut playback, &mut now, moving(0., 4.));
+        assert_eq!(again.lower.0, "Jump_Start");
+        assert!(again.lower.1 <= 2. * FRAME as f32, "{again:?}");
+
+        // A stun or a raised guard takes the legs from the landing.
+        for (cues, clip) in [
+            (
+                Cues {
+                    stunned: true,
+                    ..moving(0., 0.)
+                },
+                "Stun_Loop",
+            ),
+            (
+                Cues {
+                    guard: Some(StrikeHeight::Middle),
+                    ..moving(0., 0.)
+                },
+                "Idle_Shield_Loop",
+            ),
+        ] {
+            let mut playback = Playback::default();
+            let mut now = 0.;
+            touchdown(&mut playback, &mut now, 0.);
+            let taken = jump_frame(&mut playback, &mut now, cues);
+            assert_eq!(taken.lower.0, clip, "{taken:?}");
+        }
+    }
+
+    /// Successive hops whose rise meets rising ground each restart the takeoff: a lift-off never
+    /// continues the previous one's clip time (#1527).
+    #[test]
+    fn successive_hops_up_a_slope_each_restart_the_takeoff() {
+        let mut playback = Playback::default();
+        let mut now = 0.;
+        jump_frame(&mut playback, &mut now, moving(4., 0.));
+        for _ in 0..3 {
+            let lift = jump_frame(&mut playback, &mut now, moving(4., 4.));
+            assert_eq!(lift.lower.0, "Jump_Start");
+            assert!(lift.lower.1 <= FRAME as f32 + 1e-4, "{lift:?}");
+            for _ in 0..8 {
+                jump_frame(&mut playback, &mut now, moving(4., 3.));
+            }
+            // The slope meets the feet while they still rise: still from here on.
+            let mut ran = false;
+            for _ in 0..20 {
+                ran |=
+                    jump_frame(&mut playback, &mut now, moving(4., 0.)).lower.0 == "Run_Fwd_Loop";
+            }
+            assert!(ran, "the run takes the legs back after the touchdown");
+        }
+    }
+
+    /// A body the zone holds off the ground keeps the airborne pose however still it hangs: a
+    /// soft-lock in the world shows as one, never posed away as standing (#1527).
+    #[test]
+    fn a_body_the_zone_holds_aloft_keeps_the_airborne_pose() {
+        let mut playback = Playback::default();
+        let mut now = 0.;
+        let aloft = |vertical_speed| Cues {
+            airborne: Some(true),
+            ..moving(0., vertical_speed)
+        };
+        jump_frame(&mut playback, &mut now, moving(0., 0.));
+        for _ in 0..6 {
+            jump_frame(&mut playback, &mut now, aloft(4.));
+        }
+        for _ in 0..12 {
+            jump_frame(&mut playback, &mut now, aloft(-2.));
+        }
+        for _ in 0..120 {
+            let hanging = jump_frame(&mut playback, &mut now, aloft(0.));
+            assert_eq!(hanging.lower.0, "Jump_Loop", "{hanging:?}");
+        }
+        // The zone grounds it: it lands on that frame.
+        let landed = jump_frame(
+            &mut playback,
+            &mut now,
+            Cues {
+                airborne: Some(false),
+                ..moving(0., 0.)
+            },
+        );
+        assert_eq!(landed.lower.0, "Jump_Land");
+    }
+
+    /// The zone's own hop while running up a 27° ramp (#1527): the slope meets the feet while
+    /// they still rise, and the zone grounds the body with upward speed left, which decays over
+    /// several more ticks. The legs follow the zone's landing state: in the jump clips exactly
+    /// while it holds the body off the ground, running on from the tick it lands.
+    #[test]
+    fn a_zone_hop_up_a_ramp_lands_with_the_zone() {
+        use mmorpg_core::{
+            Ramp, RampRise, SpawnGrid, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
+            ZoneDefinition, ZoneId, ZoneSimulation,
+        };
+        let ground = ZoneDefinition::with_spawn_grid(
+            mmorpg_core::STANDARD_GRAVITY,
+            SpawnGrid {
+                origin: [3_000, 0],
+                columns: 8,
+                spacing: 100,
+            },
+            vec![StaticCollider {
+                id: 1,
+                position: [0, -50, 0],
+                half_extents: [10_000, 50, 10_000],
+            }],
+        )
+        .unwrap();
+        let ramp = Ramp {
+            body: 2,
+            position: [0, 200, 600],
+            half_extents: [300, 200, 400],
+            rises: RampRise::PosZ,
+        };
+        assert!((26.0..=27.0).contains(&ramp.slope_degrees()));
+        let content = std::sync::Arc::new(
+            ZoneContent::new(
+                ground,
+                ZoneAreas::default(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                [0, -3_000],
+            )
+            .unwrap()
+            .with_ramps(vec![ramp])
+            .unwrap(),
+        );
+        let mut zone =
+            ZoneSimulation::with_content(ZoneId::new(1), std::sync::Arc::clone(&content)).unwrap();
+        zone.add_player(1).unwrap();
+        let mut state = zone.snapshot().unwrap();
+        state.players[0].position = [0., 100., 0.];
+        let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+        // Each tick: the projected velocity in metres per second and the zone's airborne state.
+        let tick = |zone: &mut ZoneSimulation| {
+            zone.advance_tick().unwrap();
+            let airborne = zone.snapshot().unwrap().players[0].combat.landing.airborne;
+            let view = zone.snapshot_for_player(1).unwrap();
+            let me = view
+                .entities
+                .iter()
+                .find(|unit| unit.entity() == mmorpg_core::EntityRef::Player(1))
+                .unwrap();
+            let metres = |axis: i8| {
+                f64::from(axis) * f64::from(mmorpg_core::TICK_HZ)
+                    / f64::from(mmorpg_core::UNITS_PER_METRE)
+            };
+            let [x, y, z] = me.velocity.map(metres);
+            (x.hypot(z), y, airborne)
+        };
+        let mut ticks = Vec::new();
+        for _ in 0..40 {
+            ticks.push(tick(&mut zone));
+        }
+        zone.apply_command(
+            1,
+            1,
+            ZoneCommand::Move {
+                forward: 1,
+                strafe: 0,
+                facing: 0,
+            },
+        )
+        .unwrap();
+        for _ in 0..45 {
+            ticks.push(tick(&mut zone));
+        }
+        let jump = ticks.len();
+        zone.apply_command(1, 2, ZoneCommand::Jump).unwrap();
+        for _ in 0..60 {
+            ticks.push(tick(&mut zone));
+        }
+        // The zone's hop: airborne from the jump, then grounded on the slope before any fall.
+        let up = jump
+            + ticks[jump..]
+                .iter()
+                .position(|&(_, _, airborne)| airborne)
+                .expect("the hop leaves the ramp");
+        let down = up
+            + ticks[up..]
+                .iter()
+                .position(|&(_, _, airborne)| !airborne)
+                .expect("the hop lands on the ramp");
+        assert!(
+            ticks[up..down]
+                .iter()
+                .all(|&(_, vertical, _)| vertical > 0.),
+            "the slope meets the feet while they still rise: {:?}",
+            &ticks[jump..]
+        );
+        assert!(
+            ticks[down].1 > STILL_VERTICAL_SPEED
+                && ticks[down..].iter().all(|&(_, _, airborne)| !airborne),
+            "grounded on the slope with upward speed left: {:?}",
+            &ticks[jump..]
+        );
+        // The same ticks through the presentation at 60 Hz, with the zone's landing state.
+        let mut playback = Playback::default();
+        let mut now = 0.;
+        let shown: Vec<_> = ticks
+            .iter()
+            .map(|&(speed, vertical, airborne)| {
+                let cues = Cues {
+                    airborne: Some(airborne),
+                    ..moving(speed, vertical)
+                };
+                jump_frame(&mut playback, &mut now, cues).lower.0
+            })
+            .collect();
+        let aloft = |clip: &str| clip == "Jump_Start" || clip == "Jump_Loop";
+        assert!(
+            shown[up..down].iter().all(|&clip| aloft(clip)),
+            "{:?}",
+            &shown[jump..]
+        );
+        assert!(
+            shown[down..].iter().all(|&clip| !aloft(clip)),
+            "{:?}",
+            &shown[jump..]
+        );
+        assert_eq!(shown.last(), Some(&"Run_Fwd_Loop"), "{:?}", &shown[jump..]);
+    }
+
+    /// A jumping strike holds its touchdown frame only while the body is in the air: when the
+    /// rise meets the ground before any fall, the swing plays on at the touchdown (#1527).
+    #[test]
+    fn a_jumping_strike_plays_on_when_its_rise_meets_the_ground() {
+        let mut playback = Playback::default();
+        let mut now = 0.;
+        jump_frame(&mut playback, &mut now, moving(0., 0.));
+        jump_frame(&mut playback, &mut now, moving(0., 4.));
+        playback.melee(
+            "Sword_Attack",
+            1.,
+            Region::Footwork,
+            Melee {
+                fit: None,
+                land: Some(0.2),
+                settle: None,
+            },
+            now,
+        );
+        for _ in 0..20 {
+            jump_frame(&mut playback, &mut now, moving(0., 3.));
+        }
+        let held = jump_frame(&mut playback, &mut now, moving(0., 2.));
+        assert_eq!(held.upper.0, "Sword_Attack");
+        assert!((held.upper.1 - 0.2).abs() < 1e-3, "{held:?}");
+        // The rise meets a ledge: still, and the swing goes on through its recovery.
+        let mut last = held.upper.1;
+        for _ in 0..30 {
+            let on = jump_frame(&mut playback, &mut now, moving(0., 0.));
+            if on.upper.0 == "Sword_Attack" {
+                last = on.upper.1;
+            }
+        }
+        assert!(last > 0.5, "the swing froze at its touchdown frame: {last}");
     }
 
     #[test]
