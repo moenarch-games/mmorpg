@@ -691,7 +691,8 @@ fn diagnostics_replay_records_the_accepted_inputs_under_every_policy() {
         let journal = world
             .handle
             .block_on(world.service.replay_journal())
-            .unwrap();
+            .unwrap()
+            .journal;
         let slice = crate::diagnostics::replay::ReplaySlice::new(ZONE, journal);
         let contents = slice.contents();
         assert_eq!(
@@ -716,11 +717,15 @@ fn diagnostics_replay_records_the_accepted_inputs_under_every_policy() {
     };
     let (mut warden, _, _) = world.join("replay-off-warden", 22);
     world.kill(&mut warden);
-    let journal = world
+    let held = world
         .handle
         .block_on(world.service.replay_journal())
         .unwrap();
-    assert_eq!(journal.records().len(), 1, "a baseline alone");
+    assert_eq!(held.journal.records().len(), 1, "a baseline alone");
+    assert!(
+        held.gap
+            .is_some_and(|gap| gap.contains("MMORPG_DIAGNOSTICS_REPLAY"))
+    );
 }
 
 #[test]

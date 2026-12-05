@@ -6,8 +6,9 @@
 //! under `MMORPG_DIAGNOSTICS_REPLAY=1` (`persistence::hosted`, as its `tick` runs
 //! `ReplayRecorder::record` after the batch's cold steps): a Greyhaven zone with `players`
 //! admitted characters, `inputs` of whom moved during the batch's tick. The sample is the
-//! heaviest batch, one that also starts a generation: the recorder's bound is zero, so the
-//! batch's checkpoint becomes the next baseline at once. Recording stays in memory, off the
+//! heaviest batch, one that also starts a generation: the recorder's bound is set so that the
+//! batch takes its history to half of it, so its checkpoint becomes the next baseline (an
+//! earlier batch of moving ticks holds the rest). Recording stays in memory, off the
 //! tick path, and takes no storage I/O.
 use game_server::{MatchRuntime, ReconnectToken, ReplayLog};
 use mmorpg_core::{CharacterId, ClassChoice, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
@@ -42,31 +43,57 @@ fn sample(players: usize, inputs: usize) -> Result<String, Error> {
     let mut sessions = Vec::new();
     for index in 0..players {
         let lease = runtime.admit(ReconnectToken([u8::try_from(index % 250)? + 1; 16]))?;
-        let record = scratch.capture_character(1, CharacterId::new(format!("worker-{index}"))?)?;
+        let record =
+            scratch.capture_character(1, CharacterId::new(format!("worker-{index:03}"))?)?;
         runtime.submit_host_input(
             lease.player_id,
             &ZoneGameServerAdapter::character_admission_input(&record)?,
         )?;
         sessions.push(lease);
     }
+    let command = mmorpg_protocol::encode_command(ZoneCommand::Move {
+        forward: 1,
+        strafe: 0,
+        facing: 0,
+    });
     runtime.advance_tick()?;
-    let mut recorder = ReplayRecorder::new(0);
-    let journal = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
-    let checkpoint = runtime.checkpoint_replay()?;
-    recorder.record(&journal, &checkpoint, &mut RecorderWork::default());
+    let first = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
+    let first_checkpoint = runtime.checkpoint_replay()?;
+    let baseline = first_checkpoint.replay.encode()?.len();
+    // One batch of ticks in which everyone moves, until the record holds twice the
+    // baseline: a recorder whose half-bound the sampled batch reaches takes a baseline
+    // that size.
+    let mut sequence = 0;
+    let pad = loop {
+        sequence += 1;
+        for lease in &sessions {
+            runtime.submit_command(lease.player_id, lease.connection_epoch, sequence, &command)?;
+        }
+        runtime.advance_tick()?;
+        let pad = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
+        if pad.encode()?.len() >= 2 * baseline {
+            break pad;
+        }
+    };
+    let pad_checkpoint = runtime.checkpoint_replay()?;
     for lease in sessions.iter().take(inputs) {
-        let command = mmorpg_protocol::encode_command(ZoneCommand::Move {
-            forward: 1,
-            strafe: 0,
-            facing: 0,
-        });
-        runtime.submit_command(lease.player_id, lease.connection_epoch, 1, &command)?;
+        runtime.submit_command(
+            lease.player_id,
+            lease.connection_epoch,
+            sequence + 1,
+            &command,
+        )?;
     }
     runtime.advance_tick()?;
     let journal = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
     let checkpoint = runtime.checkpoint_replay()?;
+    // The sampled batch takes the record's history to exactly half the bound.
+    let mut recorder = ReplayRecorder::new(2 * (pad.encode()?.len() + journal.encode()?.len()));
+    recorder.record(&first, &first_checkpoint, &mut RecorderWork::default());
+    recorder.record(&pad, &pad_checkpoint, &mut RecorderWork::default());
     let mut work = RecorderWork::default();
     recorder.record(&journal, &checkpoint, &mut work);
+    assert!(recorder.gap().is_none(), "{:?}", recorder.gap());
     assert_eq!(work.batches, 1, "one record per batch");
     assert_eq!(work.baselines, 1, "the batch starts a generation");
     assert_eq!(

@@ -29,9 +29,8 @@
 //! ([`super::replay`]); the summary names it by file, ticks, size and hash only. A capture
 //! in progress when the host stops gracefully is finished before it exits.
 use super::ZoneDiagnostics;
-use super::replay::{EXTERNAL_CONDITIONS, ReplaySlice, write_private};
+use super::replay::{EXTERNAL_CONDITIONS, HeldReplay, ReplaySlice, write_private};
 use crate::ZoneGameServerAdapter;
-use game_server::ReplayLog;
 use game_server::runtime_measurements::{
     RuntimeCounter, RuntimeMeasurementWindow, RuntimeMeasurements, RuntimeQueue, RuntimeTiming,
 };
@@ -120,10 +119,10 @@ pub use super::{DiagnosticsConfig, label};
 type MarkReply = tokio::sync::oneshot::Sender<Value>;
 
 /// A zone's replay as its persistence worker holds it in memory: its diagnostics record of
-/// accepted inputs (#1583), or the last batch's baseline alone; `None` when the host keeps
+/// accepted inputs (#1583), or the last batch's baseline alone with why; `None` when the host keeps
 /// no replay for the zone.
 pub type JournalSource =
-    Box<dyn Fn(ZoneId) -> std::result::Result<Option<ReplayLog>, String> + Send + Sync>;
+    Box<dyn Fn(ZoneId) -> std::result::Result<Option<HeldReplay>, String> + Send + Sync>;
 
 /// Where replay slices go: beside the bundles, never inside one.
 const REPLAY_DIRECTORY: &str = "replay-private";
@@ -938,24 +937,32 @@ impl Worker {
             .map(|zone| {
                 let slice = || -> Result<Value> {
                     let source = source.as_ref().ok_or("the host attached no journals")?;
-                    let journal = source(zone)?.ok_or("the zone captures no journal")?;
-                    let slice = ReplaySlice::new(zone, journal);
+                    let held = source(zone)?.ok_or("the zone captures no journal")?;
+                    let slice = ReplaySlice::new(zone, held.journal);
                     let bytes = slice.encode()?;
                     create_private_directory(&directory)?;
                     let file = format!("{name}-zone-{}.slice", zone.get());
                     write_private(&directory.join(&file), &bytes)?;
                     let (from, to) = slice.ticks().unwrap_or_default();
-                    Ok(json!({
+                    // A baseline alone replays no inputs: recording had not started, or
+                    // stopped (a checkpoint too large for its bound, say) and says why.
+                    let replayable = slice.journal.records().len() > 1;
+                    let mut summary = json!({
                         "zone": zone.get(),
                         "file": format!("{REPLAY_DIRECTORY}/{file}"),
                         "fromTick": from,
                         "toTick": to,
                         "records": slice.journal.records().len(),
-                        // A baseline alone replays no inputs: recording had not started.
-                        "replayableInputs": slice.journal.records().len() > 1,
+                        "replayableInputs": replayable,
                         "bytes": bytes.len(),
                         "sha256": hex(&Sha256::digest(&bytes)),
-                    }))
+                    });
+                    if !replayable {
+                        summary["reason"] = json!(held.gap.unwrap_or_else(|| {
+                            "recording began at the zone's last committed batch: no input since its baseline".into()
+                        }));
+                    }
+                    Ok(summary)
                 };
                 slice().unwrap_or_else(
                     |cause| json!({ "zone": zone.get(), "unavailable": cause.to_string() }),

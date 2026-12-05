@@ -6,8 +6,8 @@
 //! checkpoint or digest the runtime recorded after each tick. Since ADR 0023 the store keeps
 //! no journal and crash recovery replays none, so the zone's storage worker records it only
 //! for diagnostics, under `MMORPG_DIAGNOSTICS_REPLAY=1`, in memory and whatever the
-//! crash-loss policy: a [`ReplayRecorder`] appends each committed batch's journal segment
-//! and stays within [`RECORDER_BYTES`] (#1583). Without it a slice holds the last batch's
+//! crash-loss policy: a [`ReplayRecorder`] appends each committed batch's journal segment,
+//! bounded by [`RECORDER_BYTES`] (#1583). Without it a slice holds the last batch's
 //! baseline alone and carries no replayable inputs. Replaying it is
 //! game-server's [`verify_replay`] over a fresh adapter of the same zone, the same
 //! interpreter recovery uses: every per-tick checkpoint must match, so a slice that
@@ -41,9 +41,8 @@ pub const MAX_SLICE_BYTES: usize = 64 * 1024 * 1024;
 pub const EXPORT_SCHEMA: &str = "mmorpg/replay-slice-export/v1";
 pub const EXTERNAL_CONDITIONS: &str = "Replay reproduces the simulation's work, not disk, network or CPU contention: repeat those with the scenario's injected conditions and compare the incident summaries.";
 
-/// The most one zone's [`ReplayRecorder`] holds before it moves to a later baseline: a
-/// quarter of the slice cap, so a slice always fits it and the recorder's memory (with its
-/// second generation) stays below half of it.
+/// The bound of one zone's [`ReplayRecorder`]: a quarter of the slice cap, so a slice
+/// (below three and a half bounds, see [`ReplayRecorder`]) always fits it.
 pub const RECORDER_BYTES: usize = MAX_SLICE_BYTES / 4;
 
 /// Whether `journal` ends with the checkpoint of `tick`: a batch the live host captured while
@@ -70,7 +69,8 @@ pub struct RecorderWork {
     pub bytes_measured: u64,
     /// Baselines taken: a batch checkpoint copied to start a generation.
     pub baselines: u64,
-    /// Encoded bytes of those baselines: the canonical zone snapshot.
+    /// Encoded bytes of the checkpoints measured to start a generation: the canonical zone
+    /// snapshot, a refused one (larger than half the bound) included.
     pub baseline_bytes: u64,
 }
 
@@ -78,20 +78,30 @@ pub struct RecorderWork {
 #[derive(Clone, Debug)]
 struct Generation {
     log: ReplayLog,
-    bytes: usize,
+    /// Encoded bytes of the journal segments appended after the baseline.
+    history: usize,
 }
 
 impl Generation {
-    fn start(checkpoint: &RecoveryImage, work: &mut RecorderWork) -> Result<Self> {
+    /// A generation at `checkpoint`, unless its baseline alone would take more than half
+    /// of `limit`: such a record could not keep its history within the bound.
+    fn start(checkpoint: &RecoveryImage, limit: usize, work: &mut RecorderWork) -> Result<Self> {
         let bytes = checkpoint
             .replay
             .encode()
             .map_err(|cause| cause.to_string())?
             .len();
-        work.baselines += 1;
         work.baseline_bytes += bytes as u64;
+        if bytes > limit / 2 {
+            return Err(format!(
+                "the zone's checkpoint at tick {} encodes to {bytes} bytes, more than half of the replay record's bound of {limit}: it records no inputs until a checkpoint fits",
+                checkpoint.current_tick
+            )
+            .into());
+        }
+        work.baselines += 1;
         Ok(Self {
-            bytes,
+            history: 0,
             log: checkpoint.replay.clone(),
         })
     }
@@ -100,7 +110,7 @@ impl Generation {
         self.log
             .append_journal(journal)
             .map_err(|cause| cause.to_string())?;
-        self.bytes += bytes;
+        self.history += bytes;
         work.records_appended += journal.records().len() as u64;
         Ok(())
     }
@@ -108,11 +118,17 @@ impl Generation {
 
 /// The diagnostics-only record of a zone's accepted inputs (#1583, ADR 0023): fed every
 /// committed batch by the zone's storage worker, off the tick path, it keeps a baseline and
-/// every whole tick after it. It starts at the first batch that ends on its tick. Once its
-/// record reaches half of `limit` it starts a second generation at the next whole tick's
-/// checkpoint, and when the record outgrows `limit` the second replaces it, so a slice
-/// always reaches back at least half of `limit` (or to the first batch) and memory stays
-/// below one and a half `limit`, plus the batches of one unfinished tick.
+/// every whole tick after it. It starts at the first batch that ends on its tick.
+///
+/// With `half` = `limit / 2` and history the journal recorded after a baseline: once the
+/// record's history reaches `half` it starts a second generation at that whole tick's
+/// checkpoint, and once the second's own history reaches `half` the second replaces it
+/// (and the next starts at once). So a slice always holds at least `half` of history (or
+/// everything since recording started), however large one batch is, and at most a
+/// baseline plus `limit` and two batches. A baseline is at most `half` (a larger
+/// checkpoint is refused, and the zone records nothing until one fits) and a tick's
+/// batches at most `limit` (more restarts the record), so a slice stays below three and a
+/// half `limit` and memory below two baselines, one and a half `limit` and four batches.
 #[derive(Clone, Debug)]
 pub struct ReplayRecorder {
     limit: usize,
@@ -120,6 +136,8 @@ pub struct ReplayRecorder {
     next: Option<Generation>,
     /// Batches after the last whole tick, with their encoded bytes.
     partial: Vec<(ReplayLog, usize)>,
+    /// Why the last record was dropped, until a new one starts.
+    stopped: Option<String>,
 }
 
 impl ReplayRecorder {
@@ -130,22 +148,24 @@ impl ReplayRecorder {
             current: None,
             next: None,
             partial: Vec::new(),
+            stopped: None,
         }
     }
 
     /// Records a committed batch: its `journal` and the `checkpoint` at its last tick. A
-    /// failure drops what was recorded and starts again at the next whole tick: the record
-    /// is diagnostics only and never fails the zone.
+    /// failure drops what was recorded, keeps why ([`Self::gap`]) and starts again at the
+    /// next whole tick that fits: the record is diagnostics only and never fails the zone.
     pub fn record(
         &mut self,
         journal: &ReplayLog,
         checkpoint: &RecoveryImage,
         work: &mut RecorderWork,
     ) {
-        if self.try_record(journal, checkpoint, work).is_err() {
+        if let Err(cause) = self.try_record(journal, checkpoint, work) {
             self.current = None;
             self.next = None;
             self.partial.clear();
+            self.stopped = Some(cause.to_string());
         }
     }
 
@@ -157,22 +177,28 @@ impl ReplayRecorder {
     ) -> Result<()> {
         work.batches += 1;
         let whole = ends_on_tick(journal, checkpoint.current_tick);
+        let half = self.limit / 2;
         let Some(current) = &mut self.current else {
             // The first batch that ends on its tick: its checkpoint is the baseline the
             // later batches' journals follow.
             if whole {
-                self.current = Some(Generation::start(checkpoint, work)?);
+                self.current = Some(Generation::start(checkpoint, self.limit, work)?);
+                self.stopped = None;
             }
             return Ok(());
         };
         let bytes = journal.encode().map_err(|cause| cause.to_string())?.len();
         work.bytes_measured += bytes as u64;
         self.partial.push((journal.clone(), bytes));
+        let pending: usize = self.partial.iter().map(|(_, bytes)| bytes).sum();
+        if pending > self.limit {
+            return Err(format!(
+                "one tick's journal of {pending} bytes outgrew the replay record's bound of {}",
+                self.limit
+            )
+            .into());
+        }
         if !whole {
-            let pending: usize = self.partial.iter().map(|(_, bytes)| bytes).sum();
-            if pending > self.limit {
-                return Err("an unfinished tick outgrew the replay record".into());
-            }
             return Ok(());
         }
         for (segment, bytes) in std::mem::take(&mut self.partial) {
@@ -181,13 +207,15 @@ impl ReplayRecorder {
                 next.append(&segment, bytes, work)?;
             }
         }
-        if self.next.is_none() && current.bytes >= self.limit / 2 {
-            self.next = Some(Generation::start(checkpoint, work)?);
-        }
-        if current.bytes > self.limit
+        // Only a second generation with history of its own replaces the first, so a batch
+        // that takes the record past both thresholds at once keeps it.
+        if self.next.as_ref().is_some_and(|next| next.history >= half)
             && let Some(next) = self.next.take()
         {
             *current = next;
+        }
+        if self.next.is_none() && current.history >= half {
+            self.next = Some(Generation::start(checkpoint, self.limit, work)?);
         }
         Ok(())
     }
@@ -197,6 +225,31 @@ impl ReplayRecorder {
     pub fn journal(&self) -> Option<&ReplayLog> {
         self.current.as_ref().map(|current| &current.log)
     }
+
+    /// Why the recorder holds no record, while it holds none.
+    #[must_use]
+    pub fn gap(&self) -> Option<String> {
+        self.current.is_none().then(|| {
+            self.stopped.clone().unwrap_or_else(|| {
+                "recording starts at the first committed batch that ends on its tick, and none has yet".into()
+            })
+        })
+    }
+
+    /// Encoded bytes of journal recorded after the slice's baseline.
+    #[cfg(test)]
+    fn history(&self) -> Option<usize> {
+        self.current.as_ref().map(|current| current.history)
+    }
+}
+
+/// A zone's replay as its storage worker holds it: the diagnostics record, or a baseline
+/// alone with why it carries no inputs.
+#[derive(Clone, Debug)]
+pub struct HeldReplay {
+    pub journal: ReplayLog,
+    /// Why the zone has no record of accepted inputs, when it has none.
+    pub gap: Option<String>,
 }
 
 /// One zone's journal slice and the build it replays on.
@@ -769,27 +822,101 @@ mod tests {
         assert_eq!(pipeline.work.baselines, 1);
     }
 
+    /// The encoded bytes of an idle zone's baseline and of a one-tick batch's journal.
+    fn sizes() -> (usize, usize) {
+        let mut pipeline = Pipeline::new(RECORDER_BYTES);
+        pipeline.ticks(21);
+        (
+            pipeline.last.replay.encode().unwrap().len(),
+            pipeline.work.bytes_measured as usize / 20,
+        )
+    }
+
     #[test]
     fn a_recorder_moves_to_a_later_baseline_within_its_bound() {
-        // A bound of the baseline and about a hundred ticks' journal.
-        let (baseline, per_tick) = {
-            let mut pipeline = Pipeline::new(RECORDER_BYTES);
-            pipeline.ticks(21);
-            let ticks = pipeline.work.bytes_measured as usize / 20;
-            (pipeline.last.replay.encode().unwrap().len(), ticks)
-        };
-        let limit = baseline + 100 * per_tick;
+        // Half the bound: the baseline and fifty ticks' journal.
+        let (baseline, per_tick) = sizes();
+        let limit = 2 * (baseline + 50 * per_tick);
         let mut pipeline = Pipeline::new(limit);
-        pipeline.ticks(400);
+        // The first baseline, the second, then the second's replacing the first and the
+        // third's starting at once.
+        while pipeline.work.baselines < 3 {
+            pipeline.ticks(1);
+        }
+        pipeline.ticks(10);
         let slice = pipeline.slice();
         let (from, to) = slice.ticks().unwrap();
         assert!(from > 1, "the record moved to a later baseline: {from}");
-        assert_eq!(to, 400);
-        assert!(pipeline.work.baselines > 2, "{:?}", pipeline.work);
+        assert_eq!(to, pipeline.runtime.snapshot().unwrap().tick);
+        assert!(pipeline.recorder.history().unwrap() >= limit / 2);
         assert!(
-            slice.journal.encode().unwrap().len() <= limit + baseline,
+            slice.journal.encode().unwrap().len() <= baseline + limit + 2 * per_tick,
             "the record stays within its bound"
         );
         assert_eq!(slice.replay().unwrap()["sameCanonicalState"], true);
+    }
+
+    #[test]
+    fn a_batch_past_both_thresholds_keeps_its_record() {
+        // The smallest bound that takes the baseline, with a little room for it to grow.
+        let (baseline, per_tick) = sizes();
+        let limit = 2 * (baseline + 10 * per_tick);
+        let mut pipeline = Pipeline::new(limit);
+        pipeline.ticks(2);
+        let history = pipeline.recorder.history().unwrap();
+        assert!(history < limit / 2);
+        // One batch of idle ticks that takes the record from below half its bound past
+        // the whole bound at once: each tick adds one digest checkpoint of the same size.
+        let segment = |pipeline: &Pipeline| {
+            records_after(pipeline.runtime.replay_log().unwrap(), pipeline.cursor)
+                .encode()
+                .unwrap()
+                .len()
+        };
+        pipeline.runtime.advance_tick().unwrap();
+        let one = segment(&pipeline);
+        pipeline.runtime.advance_tick().unwrap();
+        let step = segment(&pipeline) - one;
+        let wanted = limit - history + 1;
+        for _ in 0..(wanted - one).div_ceil(step) - 1 {
+            pipeline.runtime.advance_tick().unwrap();
+        }
+        let batch = segment(&pipeline);
+        assert!((wanted..=limit).contains(&batch), "{batch} of {limit}");
+        pipeline.batch();
+        assert!(pipeline.recorder.history().unwrap() > limit);
+        assert_eq!(pipeline.work.baselines, 2, "a second generation started");
+        let slice = pipeline.slice();
+        assert_eq!(slice.ticks().unwrap().0, 1, "the record kept its baseline");
+        assert_eq!(slice.replay().unwrap()["sameCanonicalState"], true);
+        // The second generation replaces it once it holds half the bound itself.
+        let second = pipeline.runtime.snapshot().unwrap().tick;
+        while pipeline.slice().ticks().unwrap().0 == 1 {
+            pipeline.ticks(1);
+        }
+        assert_eq!(pipeline.slice().ticks().unwrap().0, second);
+        assert!(pipeline.recorder.history().unwrap() >= limit / 2);
+        assert_eq!(
+            pipeline.slice().replay().unwrap()["sameCanonicalState"],
+            true
+        );
+    }
+
+    #[test]
+    fn a_checkpoint_too_large_for_the_bound_records_nothing_and_says_why() {
+        let (baseline, _) = sizes();
+        // A bound whose half the zone's checkpoint outgrows.
+        let mut pipeline = Pipeline::new(baseline);
+        assert!(pipeline.recorder.gap().unwrap().contains("none has yet"));
+        pipeline.ticks(3);
+        assert!(pipeline.recorder.journal().is_none());
+        let gap = pipeline.recorder.gap().unwrap();
+        assert!(
+            gap.contains("more than half of the replay record's bound"),
+            "{gap}"
+        );
+        assert_eq!(pipeline.work.batches, 3, "the zone's batches still commit");
+        assert_eq!(pipeline.work.baselines, 0, "no baseline was copied");
+        assert!(pipeline.work.baseline_bytes as usize >= 3 * baseline / 2);
     }
 }
