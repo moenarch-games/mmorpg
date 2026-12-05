@@ -1064,6 +1064,18 @@ impl FrameRenderer {
         }
     }
 
+    /// Review only (#1530): draws the water without its effects (render-engine#229), for
+    /// before/after shots in one build; shown, the profile's water tier. Cheap every frame.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn show_water_effects(&mut self, shown: bool) {
+        if shown {
+            self.quality.apply_water(&mut self.viewport);
+        } else {
+            self.viewport
+                .set_water_effects(render_engine::material::WaterEffects::NONE);
+        }
+    }
+
     /// The resolved shadow profile and the scene's current render scale.
     #[cfg(any(test, target_arch = "wasm32"))]
     pub(super) fn quality(&self) -> (&ResolvedQuality, f32) {

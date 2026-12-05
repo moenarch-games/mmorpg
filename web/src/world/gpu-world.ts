@@ -17,7 +17,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
-  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setTrainingGeometry" | "pick" | "report" | "loseDevice" | "stop" | "free"
+  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setTrainingGeometry" | "setWaterEffects" | "pick" | "report" | "loseDevice" | "stop" | "free"
   | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene">>;
 
 /**
@@ -323,6 +323,10 @@ export class GpuWorld {
 
   setTrainingGeometry(shown: boolean): void {
     this.#renderer.setTrainingGeometry(shown);
+  }
+
+  setWaterEffects(shown: boolean): void {
+    this.#renderer.setWaterEffects(shown);
   }
 
   /**

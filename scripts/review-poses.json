@@ -53,6 +53,24 @@
       "note": "The Eastdown cairn and the shoulder's rock scar from the slope (#872)",
       "eye": [1125, 19, 742],
       "target": [1150, 17.5, 760]
+    },
+    {
+      "name": "stillwater-lake",
+      "note": "Stillwater Lake from the eastern slope, the native frame-lake shot: glassy surface, thin broken waterline (#1530)",
+      "eye": [-56, 33, -39],
+      "target": [-87, 11, -53]
+    },
+    {
+      "name": "stillwater-outlet",
+      "note": "Stillwater's outlet stream close up: wavelets on the current, foam at the gravel banks, caustics on the bed (#1530)",
+      "eye": [-66, 13.2, -31],
+      "target": [-72.5, 11.1, -37]
+    },
+    {
+      "name": "brook-close",
+      "note": "The village brook at third-person height: wavelets, bank foam and caustics on the gravel (#1530)",
+      "eye": [-3, 1.7, 28.5],
+      "target": [-9, -0.1, 32.3]
     }
   ]
 }

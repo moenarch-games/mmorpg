@@ -144,6 +144,8 @@ def main():
     parser.add_argument("--channel", help="Playwright browser channel, e.g. chrome")
     parser.add_argument("--quality", choices=["low", "medium", "high"], default="medium",
                         help="graphics preset to draw (#1383; default medium, whatever the renderer)")
+    parser.add_argument("--no-water-effects", action="store_true",
+                        help="draw the water without its waves, foam and caustics (render-engine#229): the before shots")
     args = parser.parse_args()
     manifest = json.loads(args.poses.read_text())
     width, height = manifest["size"]
@@ -194,11 +196,17 @@ def main():
         expect(page.locator(".hud").first).to_be_visible(timeout=180_000)
         report["hudVisibleSeconds"] = round(time.monotonic() - started, 2)
         print(f"HUD visible after {report['hudVisibleSeconds']} s")
+        if args.no_water_effects:
+            page.evaluate("window.__valeDebug.setWaterEffects(false)")
         if not args.combat_recordings or args.renderer == "webgl2":
             page.evaluate("window.__valeDebug.fetchAllArt()")
         # Streamed art (kits, nature, ambient animals) arrives after the HUD.
         if not args.combat_recordings:
-            page.wait_for_function("window.__valeDebug.ambient()?.loaded === true", timeout=120_000)
+            # The WebGPU world draws the ambient animals itself and reports none to the page.
+            if args.renderer == "webgpu":
+                page.wait_for_function("window.__valeDebug.graphics()?.backend === 'webgpu'", timeout=120_000)
+            else:
+                page.wait_for_function("window.__valeDebug.ambient()?.loaded === true", timeout=120_000)
             page.wait_for_timeout(5_000)
         if args.combat_recordings:
             try:
