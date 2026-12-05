@@ -117,13 +117,14 @@ function removeGenerated(path: string): void {
 }
 
 /** Builds the release WASM module of `crate` and returns its generated bindings directory. */
-function buildModule(crate: string): string {
+function buildModule(crate: string, features: string[] = []): string {
   const artifact = crate.replaceAll("-", "_");
   const generated = join(generatedRoot, crate);
   const expected = lockedWasmBindgenVersion(readFileSync(join(repoRoot, "Cargo.lock"), "utf8"));
   const targetDirectory = cargoTargetDirectory();
   const bindgenCli = matchingCli(expected, targetDirectory);
-  run("cargo", ["build", "--profile", "wasm-release", "--locked", "--target", TARGET, "-p", crate], CARGO_BUILD_TIMEOUT_MS);
+  const featureArgs = features.length > 0 ? ["--features", features.join(",")] : [];
+  run("cargo", ["build", "--profile", "wasm-release", "--locked", "--target", TARGET, "-p", crate, ...featureArgs], CARGO_BUILD_TIMEOUT_MS);
   const wasm = join(targetDirectory, TARGET, "wasm-release", `${artifact}.wasm`);
   if (!existsSync(wasm)) {
     throw new Error(`cargo did not produce ${wasm}.`);
@@ -141,9 +142,12 @@ function buildModule(crate: string): string {
   return generated;
 }
 
-/** Builds `mmorpg-wasm`, the module every page and test needs, and returns its bindings directory. */
-export function buildWasm(): string {
-  return buildModule(CRATE);
+/**
+ * Builds `mmorpg-wasm`, the module every page and test needs, and returns its bindings directory. `devContent`
+ * adds the tuning loop's `dev-content` exports (#1591), which only `bun run dev` asks for: never the Pages build.
+ */
+export function buildWasm(devContent = false): string {
+  return buildModule(CRATE, devContent ? ["dev-content"] : []);
 }
 
 /**
@@ -157,7 +161,8 @@ export function buildWebGpu(): string {
 
 if (import.meta.main) {
   try {
-    for (const directory of [buildWasm(), buildWebGpu()]) {
+    const devContent = process.argv.includes("--dev-content");
+    for (const directory of [buildWasm(devContent), buildWebGpu()]) {
       console.log(`Generated ${relative(webRoot, directory)}`);
     }
   } catch (error) {

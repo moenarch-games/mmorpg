@@ -34,6 +34,8 @@ pub mod camera;
 pub mod catalog;
 pub mod client_model;
 pub mod constants;
+#[cfg(feature = "dev-content")]
+pub mod dev_content;
 pub mod front_end;
 pub mod garments;
 pub mod hitboxes;

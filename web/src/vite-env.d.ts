@@ -16,4 +16,6 @@ interface ImportMetaEnv {
 
 interface ImportMeta {
   readonly env: ImportMetaEnv;
+  /** The dev server's hot-module context; absent in `vite build` output (the tuning loop, #1591). */
+  readonly hot?: import("vite/types/hot.d.ts").ViteHotContext;
 }

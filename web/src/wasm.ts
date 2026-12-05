@@ -1,4 +1,4 @@
-import init from "./generated/mmorpg-wasm/mmorpg_wasm.js";
+import init, * as bindings from "./generated/mmorpg-wasm/mmorpg_wasm.js";
 import { countWasmBoundary, profiling } from "./world/frame-profile";
 
 /** The generated `mmorpg-wasm` bindings: the local zone host and the wire boundary (#541). */
@@ -26,6 +26,13 @@ export function loadWasm(): Promise<WebAssembly.Module> {
     // Under `?profile` each frame counts its boundary crossings (#1256).
     const instantiate = () => init({ module_or_path: module });
     await (profiling() ? countWasmBoundary(instantiate) : instantiate());
+    // `bun run dev` only (#1591): the content files edited since the dev server started, installed before anything
+    // reads content, and every later edit checked and applied by a reload.
+    if (import.meta.env.DEV) {
+      const dev = await import("./dev-content");
+      await dev.installEditedContent(bindings);
+      dev.watchEditedContent(bindings);
+    }
     return module;
   });
   return loading;
