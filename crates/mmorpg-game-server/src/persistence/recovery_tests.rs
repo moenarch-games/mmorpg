@@ -554,12 +554,14 @@ fn a_wal_crash_recovers_the_last_logged_tick_and_pays_once() {
     };
     let (mut warden, _, _) = world.join("wal-warden", 16);
     world.ticks(3);
+    let before = segment(&world.wal);
     world.snapshot();
     // A snapshot starts a new, empty segment and deletes the old one (on the writer thread,
-    // which nothing signals: poll until it has, with a liveness ceiling only).
+    // which nothing signals: poll until that segment is gone and its successor alone, with a
+    // liveness ceiling only). Until the writer takes the rotation, the old one is alone.
     let started = std::time::Instant::now();
     let mut after_snapshot = segments(&world.wal);
-    while after_snapshot.len() != 1 && started.elapsed() < PATIENCE {
+    while (after_snapshot.len() != 1 || before.exists()) && started.elapsed() < PATIENCE {
         std::thread::sleep(Duration::from_millis(10));
         after_snapshot = segments(&world.wal);
     }
