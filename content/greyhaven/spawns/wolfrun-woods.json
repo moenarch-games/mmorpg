@@ -37,6 +37,15 @@
         {"id": 124, "at": [-7100, 4050], "facing": "south-east"},
         {"id": 125, "at": [-10900, -2300], "facing": "north-east"}
       ]
+    },
+    {
+      "note": "Old Scarback, a level 5 elite bear, behind the dead hunter's lean-to: the Wolfrun hunter's cache's guard (#913, `discoveries::HUNTERS_CACHE`). Spawn IDs 2200-2239 are the discoveries' (`discoveries::SPAWN_IDS`).",
+      "creature": "Old Scarback",
+      "levels": [5, 5],
+      "wander": 200,
+      "spawns": [
+        {"id": 2200, "at": [-11478, 4855], "facing": "north-east"}
+      ]
     }
   ],
   "npcs": [

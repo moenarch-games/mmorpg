@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "area": "Delving Heights",
+  "creatures": [
+    {
+      "note": "Hill ogres roam about the workings, standing their ground (#816).",
+      "creature": "Hill Ogre",
+      "levels": [5, 5],
+      "wander": 0,
+      "spawns": [
+        {"id": 1275, "at": [95000, -76000], "facing": "south"},
+        {"id": 1276, "at": [122000, -56000], "facing": "west"}
+      ]
+    }
+  ]
+}

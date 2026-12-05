@@ -10,6 +10,39 @@
         {"id": 3220, "at": [-86000, -52000], "facing": "east"},
         {"id": 3221, "at": [-88000, -54000], "facing": "north"}
       ]
+    },
+    {
+      "note": "Two wolf packs below the peaks (#816).",
+      "creature": "Timber Wolf",
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 1250, "at": [-85000, -58000], "facing": "south"},
+        {"id": 1251, "at": [-84200, -57200], "facing": "east"},
+        {"id": 1252, "at": [-86000, -56800], "facing": "south"},
+        {"id": 1253, "at": [-105000, -62000], "facing": "east"},
+        {"id": 1254, "at": [-104000, -61200], "facing": "south"},
+        {"id": 1255, "at": [-106000, -63200], "facing": "north"}
+      ]
+    },
+    {
+      "note": "A hill ogre standing its ground below the peaks.",
+      "creature": "Hill Ogre",
+      "levels": [5, 5],
+      "wander": 0,
+      "spawns": [
+        {"id": 1256, "at": [-93000, -66000], "facing": "south"}
+      ]
+    },
+    {
+      "note": "The Rimewood scouts (#933), an Arcanist's group-control fight: a pair side by side 1.5 m apart at `rimewood::PAIR_AT` and a lookout 6 m behind and 4 m to one side, inside their assist radius. A short wander keeps the formation.",
+      "creature": "Redbrand Bandit",
+      "levels": [5, 5],
+      "wander": 100,
+      "spawns": [
+        {"id": 1800, "at": [-57000, -33075], "facing": "east"},
+        {"id": 1801, "at": [-57000, -32925], "facing": "east"},
+        {"id": 1802, "at": [-57600, -32600], "facing": "east"}
+      ]
     }
   ]
 }

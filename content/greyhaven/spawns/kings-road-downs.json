@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "area": "King's Road Downs",
+  "creatures": [
+    {
+      "note": "A marauders' camp in the southern hollow (#816).",
+      "creature": "Field Marauder",
+      "levels": [3, 3],
+      "spawns": [
+        {"id": 1290, "at": [64000, 78000], "facing": "south"},
+        {"id": 1291, "at": [65200, 79200], "facing": "west"},
+        {"id": 1292, "at": [62800, 79200], "facing": "east"},
+        {"id": 1293, "at": [66000, 77000], "facing": "north"}
+      ]
+    },
+    {
+      "note": "Boars and rats by the spinney.",
+      "spawns": [
+        {"id": 1294, "creature": "Young Boar", "at": [70000, 82000], "facing": "west", "levels": [2, 2]},
+        {"id": 1295, "creature": "Young Boar", "at": [76000, 76000], "facing": "south", "levels": [2, 2]},
+        {"id": 1296, "creature": "Young Boar", "at": [60000, 83000], "facing": "north", "levels": [2, 2]},
+        {"id": 1297, "creature": "Grain Rat", "at": [38000, 70000], "facing": "east", "levels": [1, 1]},
+        {"id": 1298, "creature": "Grain Rat", "at": [39500, 71800], "facing": "north", "levels": [1, 1]},
+        {"id": 1299, "creature": "Grain Rat", "at": [36200, 69000], "facing": "west", "levels": [1, 1]}
+      ]
+    },
+    {
+      "note": "Boars in the Fenwater alders, where they reach the Downs' northern edge.",
+      "creature": "Young Boar",
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 1284, "at": [85000, 43000], "facing": "east"},
+        {"id": 1285, "at": [90000, 47000], "facing": "north"},
+        {"id": 1286, "at": [82000, 47000], "facing": "west"}
+      ]
+    }
+  ]
+}

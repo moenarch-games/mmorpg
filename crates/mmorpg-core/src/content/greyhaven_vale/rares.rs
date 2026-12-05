@@ -19,8 +19,7 @@
 //! (`respawn_ms` in `content/greyhaven/creatures/`). The camps' and the hollow's signs are world dressing
 //! (`content/greyhaven/dressing/rares.json`, no colliders). Spawn IDs 3300–3319 are the rares'.
 
-use crate::content::CreatureSpawn;
-use crate::{CreatureId, RareEncounter, RareHabit, RoamRoute, RoamStop};
+use crate::{CreatureId, CreatureTemplateId, RareEncounter, RareHabit, RoamRoute, RoamStop};
 
 use super::units::templates::{IRONBACK, REDBRAND_DESERTER};
 
@@ -35,42 +34,23 @@ pub const DESERTER_RARE: u32 = 2;
 
 /// Ironback's hollow, feet XZ in units.
 pub const IRONBACK_HOLLOW: [i32; 2] = [-70_000, 66_000];
-/// Ironback roots about within 5 m of its hollow.
-const IRONBACK_WANDER: i32 = 500;
 
 /// The Deserter's three camps beside the Westwood Track, north to south, feet XZ in units.
 pub const DESERTER_CAMPS: [[i32; 2]; 3] = [[-46_700, 56_000], [-52_300, 44_800], [-52_500, 31_000]];
 /// The Westwood Track's bends between them, in units.
 const TRACK: [[i32; 2]; 2] = [[-48_000, 50_000], [-53_000, 38_000]];
-/// He lingers 4 min at a camp and paces within 2 m of it.
+/// He lingers 4 min at a camp (pacing within his spawn's wander, 2 m).
 const CAMP_TICKS: u32 = crate::long_ticks_from_ms(240_000);
-const DESERTER_WANDER: i32 = 200;
 /// Route points on the way lie at most this far apart (30 m), inside the creature routing span.
 const LEG_UNITS: i64 = 3_000;
 
-/// Yaw 0 faces +Z (south), 16 384 east, 32 768 north and 49 152 west.
-const NORTH_EAST: u16 = 24_576;
-const SOUTH: u16 = 0;
-
-/// The rares' creature spawns: Ironback in its hollow, the Deserter at his first camp.
-pub(super) fn spawns() -> Vec<CreatureSpawn> {
-    vec![
-        CreatureSpawn {
-            id: IRONBACK_SPAWN,
-            template: IRONBACK,
-            position: IRONBACK_HOLLOW,
-            facing: NORTH_EAST,
-            wander_radius: IRONBACK_WANDER,
-            levels: Some([5, 5]),
-        },
-        CreatureSpawn {
-            id: DESERTER_SPAWN,
-            template: REDBRAND_DESERTER,
-            position: DESERTER_CAMPS[0],
-            facing: SOUTH,
-            wander_radius: DESERTER_WANDER,
-            levels: Some([5, 5]),
-        },
+/// The rares' spawns, which stand in `content/greyhaven/spawns/southwood.json` (#1575): each
+/// handle, its template and where it must stand, Ironback in its hollow and the Deserter at his
+/// first camp, where his route begins.
+pub(super) fn homes() -> [(CreatureId, CreatureTemplateId, [i32; 2]); 2] {
+    [
+        (IRONBACK_SPAWN, IRONBACK, IRONBACK_HOLLOW),
+        (DESERTER_SPAWN, REDBRAND_DESERTER, DESERTER_CAMPS[0]),
     ]
 }
 

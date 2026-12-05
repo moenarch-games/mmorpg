@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "area": "Bandit Highlands",
+  "creatures": [
+    {
+      "note": "The Redbrand garrison's stronghold (#502): bandits round the campfire and among the tents, the Brutes guarding the keep's door with crossbowmen behind it, and sentries inside the gate, all at the templates' top level. Spawn points keep every highland tree and rock where it stands, each wander disc clear of every collider, and a viewer anywhere in the yard keeps room for other players in the 35-entity packet budget (tests/content/highland_bandits.rs). Spawn IDs 1000-1099 are the garrison's (`highland_bandits::SPAWN_IDS`).",
+      "levels": [5, 5],
+      "wander": 300,
+      "spawns": [
+        {"id": 1000, "creature": "Redbrand Bandit", "at": [-1800, -52000], "facing": "east"},
+        {"id": 1001, "creature": "Redbrand Bandit", "at": [-600, -52100], "facing": "west"},
+        {"id": 1002, "creature": "Redbrand Crossbowman", "at": [-1200, -52700], "facing": "south"},
+        {"id": 1003, "creature": "Redbrand Bandit", "at": [-2300, -52600], "facing": "east"},
+        {"id": 1004, "creature": "Redbrand Bandit", "at": [2300, -52600], "facing": "west"},
+        {"id": 1005, "creature": "Redbrand Crossbowman", "at": [2300, -53800], "facing": "west"},
+        {"id": 1006, "creature": "Redbrand Bandit", "at": [-2400, -54300], "facing": "east"},
+        {"id": 1007, "creature": "Redbrand Brute", "at": [-700, -53900], "facing": "south"},
+        {"id": 1008, "creature": "Redbrand Brute", "at": [900, -53700], "facing": "south"},
+        {"id": 1009, "creature": "Redbrand Crossbowman", "at": [-900, -55600], "facing": "east"},
+        {"id": 1010, "creature": "Redbrand Crossbowman", "at": [1100, -55600], "facing": "west"},
+        {"id": 1011, "creature": "Redbrand Bandit", "at": [-900, -50300], "facing": "south"},
+        {"id": 1012, "creature": "Redbrand Bandit", "at": [900, -50300], "facing": "south"}
+      ]
+    },
+    {
+      "note": "Outside the gate, on the trail's last leg.",
+      "creature": "Redbrand Bandit",
+      "levels": [4, 5],
+      "wander": 300,
+      "spawns": [
+        {"id": 1013, "at": [-900, -48300], "facing": "south"},
+        {"id": 1014, "at": [800, -48200], "facing": "south"}
+      ]
+    },
+    {
+      "note": "Highland Trail: past the gorge's top, at the bend north with a seasoned Brute among them, and on the last rise before the stronghold.",
+      "levels": [4, 5],
+      "wander": 300,
+      "spawns": [
+        {"id": 1020, "creature": "Redbrand Bandit", "at": [-2000, -34800], "facing": "south"},
+        {"id": 1021, "creature": "Redbrand Bandit", "at": [-2900, -36100], "facing": "east"},
+        {"id": 1022, "creature": "Redbrand Crossbowman", "at": [-1300, -35900], "facing": "west"},
+        {"id": 1023, "creature": "Redbrand Bandit", "at": [-7300, -40700], "facing": "west"},
+        {"id": 1024, "creature": "Redbrand Crossbowman", "at": [-8800, -41200], "facing": "east"},
+        {"id": 1025, "creature": "Redbrand Brute", "at": [-7500, -42000], "facing": "south", "levels": [5, 5]},
+        {"id": 1026, "creature": "Redbrand Bandit", "at": [-4200, -44900], "facing": "south"},
+        {"id": 1027, "creature": "Redbrand Crossbowman", "at": [-3400, -46100], "facing": "north"},
+        {"id": 1028, "creature": "Redbrand Bandit", "at": [-5000, -46000], "facing": "east"}
+      ]
+    },
+    {
+      "note": "A crossbowman at the Lookout tower's foot, watching the path; he keeps to the tower's foot (`highland_bandits::LOOKOUT`).",
+      "creature": "Redbrand Crossbowman",
+      "levels": [5, 5],
+      "wander": 200,
+      "spawns": [
+        {"id": 1030, "at": [12900, -38300], "facing": "south"}
+      ]
+    }
+  ]
+}

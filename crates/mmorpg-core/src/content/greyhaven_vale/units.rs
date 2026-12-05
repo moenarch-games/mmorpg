@@ -17,7 +17,7 @@ use strum::VariantArray;
 use crate::content::{
     CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate, Npc, PropKind,
 };
-use crate::{CreatureId, CreatureTemplateId, NpcId, SeatId};
+use crate::{CreatureTemplateId, NpcId, SeatId};
 
 use super::files::content_files;
 
@@ -277,26 +277,6 @@ pub(crate) fn creature_templates() -> Vec<CreatureTemplate> {
     TEMPLATES.clone()
 }
 
-/// A placed creature as a content table row: `(id, template, position, facing, levels, wander
-/// radius)`, the shape every Greyhaven group table (garrison, discoveries, marsh) uses (#1231).
-pub(super) type SpawnRow = (u32, CreatureTemplateId, [i32; 2], u16, [u8; 2], i32);
-
-/// A table of [`SpawnRow`]s as content spawns.
-pub(super) fn spawns_of(rows: &[SpawnRow]) -> Vec<CreatureSpawn> {
-    rows.iter()
-        .map(
-            |&(id, template, position, facing, levels, wander_radius)| CreatureSpawn {
-                id: CreatureId::new(id),
-                template,
-                position,
-                facing,
-                wander_radius,
-                levels: Some(levels),
-            },
-        )
-        .collect()
-}
-
 pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
     // The areas' static creatures and props (`content/greyhaven/spawns/`, #1564), then the training
     // dummies and the spawns that events, quests and encounters own.
@@ -313,28 +293,16 @@ pub(super) fn creature_spawns() -> Vec<CreatureSpawn> {
         }))
         .chain(crate::apprenticeship::spawns())
         .chain(super::raid::raider_spawns())
-        // Bandit Highlands garrison (#502).
-        .chain(super::highland_bandits::spawns())
-        // Marsh-Lake Wetlands creatures (#506).
-        .chain(super::marsh_creatures::spawns())
-        // The new sub-regions' creatures (#816).
-        .chain(super::wilds::spawns())
         // The Greyfang Approach's Redbrand patrol (#911).
         .chain(super::redbrand_patrol::spawns())
-        // The Rimewood scouts, an Arcanist's group-control fight (#933).
-        .chain(super::rimewood::spawns())
         // The Eastwater Fen wolf pack (#932).
         .chain(super::fen_pack::spawns())
-        // The optional discoveries' guards (#913).
-        .chain(super::discoveries::spawns())
         // The Rimewood signal post, a target-priority fight (#952).
         .chain(super::signal_post::spawns())
         // Trapper Sela's hunt's bear (#991).
         .chain(super::hunt::spawns())
         // Peddler Rowan's cart robbers (#992).
         .chain(super::cart::spawns())
-        // The rare enemies, Ironback and the Redbrand Deserter (#1388).
-        .chain(super::rares::spawns())
         // The Sunken Shrine's warden in its sealed vault (#1019).
         .chain(super::shrine::vault::spawns())
         // The Core Vale's confrontation foes (#1019).

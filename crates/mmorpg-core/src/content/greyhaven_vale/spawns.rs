@@ -25,12 +25,13 @@ use crate::content::{CreatureBehaviour, CreatureSpawn, CreatureTemplate, Npc, Np
 use crate::{CreatureId, CreatureTemplateId, NpcId};
 
 /// One file per named area with static units; the stem is the area's name in kebab case.
-const AREAS: [(&str, &str); 20] = content_files!("spawns":
-    "barrowdown", "crown-foothills", "eastwater-fen", "farmland-and-hamlets", "fenford",
-    "fenwater-crossing", "greyfang-ridge", "greyfang-watch", "greyhaven-outpost",
-    "hollowpine-reach", "hunters-camp", "marsh-lake-wetlands", "millbrook-farm",
-    "redbrand-hollow", "southmeadow-downs", "southwood", "stillwater-lake", "westmere-lodge",
-    "westmere-woods", "wolfrun-woods",
+const AREAS: [(&str, &str); 25] = content_files!("spawns":
+    "bandit-highlands", "barrowdown", "crown-foothills", "delving-heights", "delving-workings",
+    "eastwater-fen", "farmland-and-hamlets", "fenford", "fenwater-crossing", "greyfang-approach",
+    "greyfang-ridge", "greyfang-watch", "greyhaven-outpost", "hollowpine-reach", "hunters-camp",
+    "kings-road-downs", "marsh-lake-wetlands", "millbrook-farm", "redbrand-hollow",
+    "southmeadow-downs", "southwood", "stillwater-lake", "westmere-lodge", "westmere-woods",
+    "wolfrun-woods",
 );
 
 #[derive(Deserialize)]
@@ -328,8 +329,9 @@ fn parse(
 fn check_handles(placed: &Placed) -> Result<(), String> {
     use super::units::templates::*;
     use super::{
-        adder, badger, bat, crayfish, granary, hamlet_creatures, lynx, millbrook_defence,
-        powder_watch, ram, stag, toad, westmere,
+        adder, badger, bat, crayfish, discoveries, granary, hamlet_creatures, highland_bandits,
+        lynx, marsh_creatures, millbrook_defence, powder_watch, ram, rares, rimewood, stag, toad,
+        westmere, wilds,
     };
     let spawn = |id: u32| {
         placed
@@ -339,7 +341,44 @@ fn check_handles(placed: &Placed) -> Result<(), String> {
             .ok_or_else(|| format!("spawn handle {id} is in no area file"))
     };
     // Every module's spawn ID range holds its creatures, and only them.
-    let ranges: [(&str, std::ops::RangeInclusive<u32>, &[CreatureTemplateId]); 9] = [
+    let ranges: [(&str, std::ops::RangeInclusive<u32>, &[CreatureTemplateId]); 15] = [
+        (
+            "highland_bandits",
+            highland_bandits::SPAWN_IDS,
+            &[REDBRAND_BANDIT, REDBRAND_BRUTE, REDBRAND_CROSSBOWMAN],
+        ),
+        (
+            "marsh_creatures",
+            marsh_creatures::SPAWN_IDS,
+            &[MIREFIN_LURKER, YOUNG_BOAR, TIMBER_WOLF, MARSH_LURKER],
+        ),
+        (
+            "wilds",
+            wilds::SPAWN_IDS,
+            &[
+                TIMBER_WOLF,
+                YOUNG_BOAR,
+                MIREFIN_LURKER,
+                BROWN_BEAR,
+                HILL_OGRE,
+                REDBRAND_BANDIT,
+                REDBRAND_CROSSBOWMAN,
+                FIELD_MARAUDER,
+                GRAIN_RAT,
+            ],
+        ),
+        ("rimewood", rimewood::SPAWN_IDS, &[REDBRAND_BANDIT]),
+        (
+            "discoveries",
+            discoveries::SPAWN_IDS,
+            &[
+                OLD_SCARBACK,
+                REDBRAND_BANDIT,
+                REDBRAND_CROSSBOWMAN,
+                MARSH_LURKER,
+            ],
+        ),
+        ("rares", rares::SPAWN_IDS, &[IRONBACK, REDBRAND_DESERTER]),
         ("lynx", lynx::SPAWN_IDS, &[FOREST_LYNX]),
         ("adder", adder::SPAWN_IDS, &[MARSH_ADDER]),
         ("bat", bat::SPAWN_IDS, &[CAVE_BAT]),
@@ -405,6 +444,30 @@ fn check_handles(placed: &Placed) -> Result<(), String> {
     // The den wolf, a new hunter's first fight on the Wolfrun Trail, is always level 1 (#861).
     if spawn(super::units::DEN_WOLF)?.levels != Some([1, 1]) {
         return Err("the den wolf must be level 1".to_owned());
+    }
+    // The Highlands' Lookout crossbowman keeps to the tower's foot (#502).
+    let lookout = spawn(highland_bandits::LOOKOUT.get())?;
+    if lookout.template != REDBRAND_CROSSBOWMAN
+        || lookout.wander_radius != highland_bandits::LOOKOUT_WANDER_RADIUS_UNITS
+    {
+        return Err("the Highlands lookout must be a crossbowman at the tower's foot".to_owned());
+    }
+    // The Rimewood scouts keep their formation round rimewood::PAIR_AT (#933).
+    for (id, at) in rimewood::formation() {
+        if spawn(id.get())?.position != at {
+            return Err(format!(
+                "Rimewood scout {} must keep the formation round rimewood::PAIR_AT",
+                id.get()
+            ));
+        }
+    }
+    // The rares stand at the homes their encounters name: Ironback in its hollow, the Deserter at
+    // the first camp of his route (#1388).
+    for (id, template, at) in rares::homes() {
+        let rare = spawn(id.get())?;
+        if rare.template != template || rare.position != at {
+            return Err(format!("rare {} must stand at its home", id.get()));
+        }
     }
     let npc = |id: NpcId| {
         placed

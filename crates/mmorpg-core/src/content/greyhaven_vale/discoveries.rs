@@ -16,12 +16,11 @@
 //!
 //! The art is world dressing (`content/greyhaven/dressing/discoveries.json`, asset-tooling's
 //! `discoveries` kit) over generated colliders [`COLLIDERS`]; the lookout's ladder climbs.
-//! Spawn IDs 2200–2239 are the discoveries'.
+//! Spawn IDs 2200–2239 are the discoveries'; the guards stand in their areas' files
+//! (`content/greyhaven/spawns/`, #1575).
 
-use crate::content::CreatureSpawn;
 use crate::{CreatureId, DiscoveryCache, ItemId};
 
-use super::units::templates::{MARSH_LURKER, OLD_SCARBACK, REDBRAND_BANDIT, REDBRAND_CROSSBOWMAN};
 
 /// The discoveries' creature spawn IDs.
 pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_200..=2_239;
@@ -29,38 +28,11 @@ pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_200..=2_239;
 pub const COLLIDERS: std::ops::RangeInclusive<u32> = 65_150..=65_160;
 /// The Greyfang lookout's ladder, among [`COLLIDERS`].
 pub const LOOKOUT_LADDER: u32 = 65_154;
-/// Guards idle within 2 m of their posts.
-pub const WANDER_RADIUS_UNITS: i32 = 200;
 
 /// The caches' IDs.
 pub const HUNTERS_CACHE: u32 = 1;
 pub const LOOKOUT_CACHE: u32 = 2;
 pub const FEN_CACHE: u32 = 3;
-
-/// Yaw 0 faces +Z (south), 32 768 north, 16 384 east and 49 152 west.
-const NORTH_EAST: u16 = 24_576;
-use crate::trig::facing::WEST;
-const WEST_SOUTH_WEST: u16 = 40_000;
-
-/// `(spawn id, template, feet XZ, facing, levels, wander radius)`.
-type Row = super::units::SpawnRow;
-
-#[rustfmt::skip]
-const SPAWNS: [Row; 5] = [
-    // Old Scarback behind the hunter's lean-to.
-    (2_200, OLD_SCARBACK, [-11_478, 4_855], NORTH_EAST, [5, 5], WANDER_RADIUS_UNITS),
-    // The lookout's foot.
-    (2_210, REDBRAND_BANDIT, [11_080, -16_880], WEST, [4, 5], WANDER_RADIUS_UNITS),
-    (2_211, REDBRAND_CROSSBOWMAN, [11_200, -16_340], WEST, [4, 5], WANDER_RADIUS_UNITS),
-    // Marsh Lurkers in ambush by the fen's crates.
-    (2_220, MARSH_LURKER, [16_975, -1_638], WEST_SOUTH_WEST, [3, 3], 100),
-    (2_221, MARSH_LURKER, [16_723, -1_221], WEST_SOUTH_WEST, [3, 3], 100),
-];
-
-/// The discoveries' guards.
-pub(super) fn spawns() -> Vec<CreatureSpawn> {
-    super::units::spawns_of(&SPAWNS)
-}
 
 /// The three caches: the hunter's chest, the lookout's deck and the fen's crates, each with
 /// existing gear and some copper.

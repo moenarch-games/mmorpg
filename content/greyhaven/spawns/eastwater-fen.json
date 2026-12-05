@@ -20,6 +20,16 @@
         {"id": 3121, "at": [13300, -9200], "facing": "east"},
         {"id": 3122, "at": [13800, -10100], "facing": "east"}
       ]
+    },
+    {
+      "note": "Marsh Lurkers in ambush by the smugglers' crates of the Eastwater Fen supply cache (#913, `discoveries::FEN_CACHE`).",
+      "creature": "Marsh Lurker",
+      "levels": [3, 3],
+      "wander": 100,
+      "spawns": [
+        {"id": 2220, "at": [16975, -1638], "facing": 40000},
+        {"id": 2221, "at": [16723, -1221], "facing": 40000}
+      ]
     }
   ]
 }

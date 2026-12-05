@@ -1,6 +1,54 @@
 {
   "version": 1,
   "area": "Westmere Woods",
+  "creatures": [
+    {
+      "note": "Three wolf packs (#816). Spawn IDs 1200-1399 are the wild sub-regions' (`wilds::SPAWN_IDS`).",
+      "creature": "Timber Wolf",
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 1200, "at": [-64000, -6000], "facing": "east"},
+        {"id": 1201, "at": [-63200, -5200], "facing": "east"},
+        {"id": 1202, "at": [-65000, -4800], "facing": "south"},
+        {"id": 1203, "at": [-90000, -12000], "facing": "east"},
+        {"id": 1204, "at": [-89200, -11000], "facing": "south"},
+        {"id": 1205, "at": [-91000, -10800], "facing": "east"},
+        {"id": 1206, "at": [-60000, 21500], "facing": "north"},
+        {"id": 1207, "at": [-59200, 22500], "facing": "west"}
+      ]
+    },
+    {
+      "note": "Brown Bears (#889) in the deep woods, apart from the packs.",
+      "creature": "Brown Bear",
+      "levels": [3, 4],
+      "spawns": [
+        {"id": 1208, "at": [-98000, -15000], "facing": "east"},
+        {"id": 1209, "at": [-72000, 26000], "facing": "south"}
+      ]
+    },
+    {
+      "note": "Boars among the trees.",
+      "creature": "Young Boar",
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 1210, "at": [-76000, 14000], "facing": "east"},
+        {"id": 1211, "at": [-48000, -4000], "facing": "west"},
+        {"id": 1212, "at": [-50000, 18000], "facing": "north"},
+        {"id": 1213, "at": [-70000, 20000], "facing": "south"}
+      ]
+    },
+    {
+      "note": "Mirefin Lurkers in Westmere Tarn's deep water.",
+      "creature": "Mirefin Lurker",
+      "levels": [3, 3],
+      "wander": 200,
+      "spawns": [
+        {"id": 1220, "at": [-80000, 4000], "facing": "west"},
+        {"id": 1221, "at": [-83000, 3200], "facing": "east"},
+        {"id": 1222, "at": [-77200, 4800], "facing": "west"}
+      ]
+    }
+  ],
   "npcs": [
     {
       "note": "Angler Dunn (#1019) lost his way up the beck's east side; he stands hurt, facing down the slope toward the tarn, until a player leads him home to the lodge.",

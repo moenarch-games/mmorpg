@@ -10,6 +10,70 @@
         {"id": 3240, "at": [54124, 14880], "facing": "west"},
         {"id": 3241, "at": [52880, 16124], "facing": "south"}
       ]
+    },
+    {
+      "note": "Mirefin Lurkers (#506) swim Marsh Lake as at Stillwater: north and south of the island and off its eastern shelf, three beside the Causeway clear of its raised way, and in the two swimmable pools, the Cottage Pool and Southmere. Each 2 m wander disc lies wholly in water deep enough to float in, off the basins' slopes, so they never touch the bed; the approach and the island hold nothing else. Spawn IDs 1100-1199 are the wetlands' (`marsh_creatures::SPAWN_IDS`, tests/content/marsh_creatures.rs).",
+      "creature": "Mirefin Lurker",
+      "levels": [3, 3],
+      "wander": 200,
+      "spawns": [
+        {"id": 1100, "at": [43500, -5300], "facing": "south"},
+        {"id": 1101, "at": [46000, -5400], "facing": "south"},
+        {"id": 1102, "at": [48500, -5400], "facing": "west"},
+        {"id": 1103, "at": [43500, 1300], "facing": "north"},
+        {"id": 1104, "at": [46000, 1400], "facing": "north"},
+        {"id": 1105, "at": [48500, 1400], "facing": "west"},
+        {"id": 1106, "at": [50500, -2800], "facing": "west"},
+        {"id": 1107, "at": [50500, -1200], "facing": "west"},
+        {"id": 1110, "at": [41500, -3050], "facing": "south"},
+        {"id": 1111, "at": [42900, -3050], "facing": "south"},
+        {"id": 1112, "at": [42200, -950], "facing": "north"},
+        {"id": 1120, "at": [32500, 11000], "facing": "east"},
+        {"id": 1121, "at": [33500, 11000], "facing": "west"},
+        {"id": 1122, "at": [54800, -15000], "facing": "east"},
+        {"id": 1123, "at": [55200, -15000], "facing": "west"}
+      ]
+    },
+    {
+      "note": "Young Boars on the hummocks: west by the pass, and north, south and east of the lake.",
+      "creature": "Young Boar",
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 1140, "at": [27500, 8500], "facing": "south"},
+        {"id": 1141, "at": [29800, 10900], "facing": "east"},
+        {"id": 1142, "at": [27900, -4200], "facing": "north"},
+        {"id": 1143, "at": [31500, -3600], "facing": "west"},
+        {"id": 1144, "at": [39500, 14500], "facing": "south"},
+        {"id": 1145, "at": [46500, 15500], "facing": "west"},
+        {"id": 1146, "at": [43600, -14000], "facing": "north"},
+        {"id": 1147, "at": [59800, 4300], "facing": "west"}
+      ]
+    },
+    {
+      "note": "Timber Wolves roaming the Marsh Trail, short of the Causeway approach, and the Heron Path.",
+      "creature": "Timber Wolf",
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 1160, "at": [27000, 2000], "facing": "east"},
+        {"id": 1161, "at": [27900, 3100], "facing": "south"},
+        {"id": 1162, "at": [30200, 3500], "facing": "north"},
+        {"id": 1163, "at": [30900, 4700], "facing": "south"},
+        {"id": 1164, "at": [36200, 7300], "facing": "north"},
+        {"id": 1165, "at": [36700, 8500], "facing": "west"},
+        {"id": 1166, "at": [44800, 9000], "facing": "east"},
+        {"id": 1167, "at": [45700, 10200], "facing": "south"}
+      ]
+    },
+    {
+      "note": "Marsh Lurkers (#889) lying still beside the trails, waiting for a passer-by.",
+      "creature": "Marsh Lurker",
+      "levels": [3, 3],
+      "wander": 200,
+      "spawns": [
+        {"id": 1180, "at": [29000, 1000], "facing": "east"},
+        {"id": 1181, "at": [33000, 5500], "facing": "south"},
+        {"id": 1182, "at": [40500, 9500], "facing": "north"}
+      ]
     }
   ]
 }

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "area": "Delving Workings",
+  "creatures": [
+    {
+      "note": "Redbrand veterans hold the old workings (#816).",
+      "levels": [5, 5],
+      "spawns": [
+        {"id": 1270, "creature": "Redbrand Bandit", "at": [106000, -69000], "facing": "south"},
+        {"id": 1271, "creature": "Redbrand Bandit", "at": [110500, -64000], "facing": "west"},
+        {"id": 1272, "creature": "Redbrand Bandit", "at": [109500, -70000], "facing": "north"},
+        {"id": 1273, "creature": "Redbrand Crossbowman", "at": [104500, -64500], "facing": "east"},
+        {"id": 1274, "creature": "Redbrand Crossbowman", "at": [112000, -68000], "facing": "west"}
+      ]
+    }
+  ]
+}

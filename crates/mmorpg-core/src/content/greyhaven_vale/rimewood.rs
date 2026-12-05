@@ -5,11 +5,11 @@
 //! them while the lookout is still outside it; a caster who then backs off draws the lookout
 //! away, so a Chain Lightning on the rooted pair jumps between them and not to it (8 m jumps).
 //! Existing templates, AI, auras and spells only. Spawn IDs 1800–1809 are the scouts'.
+//!
+//! The scouts stand in `content/greyhaven/spawns/crown-foothills.json` (#1575); loading checks
+//! they keep the formation round [`PAIR_AT`] below.
 
 use crate::CreatureId;
-use crate::content::CreatureSpawn;
-
-use super::units::templates::REDBRAND_BANDIT;
 
 /// The scouts' creature spawn IDs.
 pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 1_800..=1_809;
@@ -20,26 +20,13 @@ pub const LOOKOUT: CreatureId = CreatureId::new(1_802);
 /// Where the pair stand: a caster coming from the east meets them first.
 pub const PAIR_AT: [i32; 2] = [-57_000, -33_000];
 
-use crate::trig::facing::EAST;
-/// A short wander keeps the scouts in their formation.
-const WANDER: i32 = 100;
-
-/// The Rimewood scouts.
-pub(super) fn spawns() -> Vec<CreatureSpawn> {
+/// Where each scout stands: the pair 75 cm either side of [`PAIR_AT`], the lookout 6 m behind
+/// (west) and 4 m to one side.
+pub(super) fn formation() -> [(CreatureId, [i32; 2]); 3] {
     let [x, z] = PAIR_AT;
     [
         (PAIR[0], [x, z - 75]),
         (PAIR[1], [x, z + 75]),
         (LOOKOUT, [x - 600, z + 400]),
     ]
-    .into_iter()
-    .map(|(id, position)| CreatureSpawn {
-        id,
-        template: REDBRAND_BANDIT,
-        position,
-        facing: EAST,
-        wander_radius: WANDER,
-        levels: Some([5, 5]),
-    })
-    .collect()
 }

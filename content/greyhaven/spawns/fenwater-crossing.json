@@ -10,6 +10,17 @@
         {"id": 3160, "at": [93106, 24320], "facing": "north"},
         {"id": 3161, "at": [95106, 24740], "facing": "north"}
       ]
+    },
+    {
+      "note": "Field marauders camped by the ford (#816).",
+      "creature": "Field Marauder",
+      "levels": [3, 3],
+      "spawns": [
+        {"id": 1280, "at": [100000, 37000], "facing": "west"},
+        {"id": 1281, "at": [101200, 38200], "facing": "north"},
+        {"id": 1282, "at": [99000, 38500], "facing": "east"},
+        {"id": 1283, "at": [102200, 36000], "facing": "south"}
+      ]
     }
   ],
   "npcs": [
