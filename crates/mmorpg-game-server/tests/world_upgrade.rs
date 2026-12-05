@@ -1,6 +1,6 @@
 //! A stopped Greyhaven world an earlier release saved, upgraded to this release (#1357,
 //! ADR 0015). `fixtures/persistence/greyhaven-<id>/` is the world protocol `<id>` left behind
-//! (d95323 before #1588's Reset Character cooldown, 4235a0 before #1525's Reset Character command, 365e56 before #1371, e205cd before #1373's facial hair, 9f142a before #1388's rare enemies'
+//! (7d5ec4 before #1589's vendor purchase counts, d95323 before #1588's Reset Character cooldown, 4235a0 before #1525's Reset Character command, 365e56 before #1371, e205cd before #1373's facial hair, 9f142a before #1388's rare enemies'
 //! journal, 11bed9 before #1372's face detail): its rows and checkpoint objects, recorded by `record_upgrade_fixture` on that
 //! release. The PostgreSQL half of the upgrade (fencing, publication, recovery, grants) is
 //! `persistence::upgrade_tests`; this half needs no database.
@@ -15,7 +15,8 @@ use mmorpg_game_server::{
 };
 
 /// Stopped-world fixtures for previous content and layout boundaries, newest first.
-const FIXTURES: [&str; 9] = [
+const FIXTURES: [&str; 10] = [
+    "greyhaven-7d5ec4",
     "greyhaven-d95323",
     "greyhaven-4235a0",
     "greyhaven-038785",

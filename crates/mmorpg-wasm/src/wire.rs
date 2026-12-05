@@ -316,6 +316,8 @@ mirror!(
         RewardsWithheld,
         NotNight,
         ResetNotReady,
+        SoldOut,
+        PurchaseLimit,
     }
 );
 mirror!(
@@ -682,6 +684,40 @@ pub struct ClaimedEncounterId {
     pub claimed_at: u64,
 }
 
+/// A limited vendor offer bought from this refill period (#1589): `sold` units by the viewer, or
+/// by everyone for a global limit, until tick `refillsAt`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct VendorLimitState {
+    pub npc: u32,
+    pub offer: u32,
+    pub sold: u16,
+    #[tsify(type = "bigint")]
+    pub refills_at: u64,
+}
+
+impl From<core::VendorLimitView> for VendorLimitState {
+    fn from(view: core::VendorLimitView) -> Self {
+        Self {
+            npc: view.npc.get(),
+            offer: view.offer,
+            sold: view.sold,
+            refills_at: view.refills_at,
+        }
+    }
+}
+
+impl From<VendorLimitState> for core::VendorLimitView {
+    fn from(state: VendorLimitState) -> Self {
+        Self {
+            npc: core::NpcId::new(state.npc),
+            offer: state.offer,
+            sold: state.sold,
+            refills_at: state.refills_at,
+        }
+    }
+}
+
 /// The viewer's own exact state.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
@@ -741,6 +777,10 @@ pub struct ViewerState {
     pub discoveries: Vec<u32>,
     /// Rare IDs the viewer recorded in its journal (#1388), ascending; the journal lists them.
     pub rares: Vec<u32>,
+    /// The limited vendor offers (#1589) the viewer or, for a global limit, anyone bought from
+    /// this refill period, by `(npc, offer)`; an offer without one is full.
+    #[serde(default)]
+    pub vendor_limits: Vec<VendorLimitState>,
 }
 
 /// The viewer's target's cast and auras; empty without a living visible target.
@@ -2306,6 +2346,12 @@ impl ProjectionPage {
                 waystones: viewer.waystones.iter().map(core::WaystoneId::get).collect(),
                 discoveries: viewer.discoveries.iter().map(|area| area.get()).collect(),
                 rares: viewer.rares.iter().copied().collect(),
+                vendor_limits: viewer
+                    .vendor_limits
+                    .iter()
+                    .copied()
+                    .map(Into::into)
+                    .collect(),
             },
             cooldowns: snapshot
                 .cooldowns
@@ -2554,6 +2600,12 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
                     .map(core::AreaId::new)
                     .collect(),
                 rares: viewer.rares.iter().copied().collect(),
+                vendor_limits: viewer
+                    .vendor_limits
+                    .iter()
+                    .copied()
+                    .map(Into::into)
+                    .collect(),
             },
             cooldowns: snapshot
                 .cooldowns

@@ -923,6 +923,16 @@ impl ZoneContent {
         {
             return Err(ZoneError::new("vendor stock names no vendor npc"));
         }
+        // Every limited offer of the zone fits one viewer's records sheet (#1589).
+        if vendors
+            .iter()
+            .flat_map(|(_, stock)| stock.offers())
+            .filter(|offer| offer.limit.is_some())
+            .count()
+            > crate::MAX_LIMITED_OFFERS
+        {
+            return Err(ZoneError::new("too many limited vendor offers"));
+        }
         self.vendor_bound = true;
         self.vendors = vendors;
         self.fingerprint = self.compute_fingerprint();
@@ -4284,6 +4294,13 @@ impl ZoneContent {
                         hash.u32(item.get());
                         hash.u16(quantity);
                     }
+                }
+                // A limited offer (#1589) hashes its limit; an unlimited one hashes as before.
+                if let Some(limit) = offer.limit {
+                    hash.bytes(b"limit");
+                    hash.u8(limit.scope.code());
+                    hash.u16(limit.count);
+                    hash.u32(limit.refill_ticks);
                 }
             }
         }

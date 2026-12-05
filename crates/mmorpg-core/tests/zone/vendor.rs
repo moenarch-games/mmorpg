@@ -405,6 +405,7 @@ fn content_without_vendors_refuses_every_trade_and_binding_is_validated() {
         item: BOOTS,
         price: 11,
         materials: &[],
+        limit: None,
     }])
     .unwrap();
     let other = base.with_vendors(vec![(VENDOR, cheaper)]).unwrap();
@@ -417,6 +418,7 @@ fn vendor_stock_is_validated() {
         item: ItemId::new(item),
         price,
         materials: &[],
+        limit: None,
     };
     assert_eq!(VendorStock::new(&[]), Err(VendorStockError::OfferCount));
     assert_eq!(

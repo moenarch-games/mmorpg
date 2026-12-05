@@ -144,7 +144,102 @@ pub fn encode_canonical_snapshot(
     encode_supply_runs(&mut payload, &snapshot.supply_runs)?;
     encode_crossings(&mut payload, &snapshot.crossing_runs, &snapshot.lures)?;
     encode_smoke(&mut payload, &snapshot.smoke)?;
+    encode_vendor_sales(&mut payload, &snapshot.vendor_sales)?;
     Ok(payload)
+}
+
+/// A global purchase count's buyer tag; a per-player count names its character or session.
+const GLOBAL_SALE: u8 = 0;
+const CHARACTER_SALE: u8 = 1;
+const SESSION_SALE: u8 = 2;
+
+/// Limited vendor offers' purchase counts (#1589): a count (`u16`, at most
+/// [`mmorpg_core::MAX_VENDOR_SALES`]), then per count in the zone's key order its buyer (a tag
+/// byte: 0 global; 1 a character, its ID as a length byte and the bytes; 2 a session, its
+/// player ID `u32`), the vendor NPC (`u32`), the offer index (`u32`), the refill period (`u64`)
+/// and the units sold in it (`u16`). Whether each names a limited offer is the core's check.
+fn encode_vendor_sales(
+    payload: &mut Vec<u8>,
+    sales: &[mmorpg_core::VendorSale],
+) -> Result<(), ProtocolError> {
+    let count = encode_u16_count(
+        sales.len(),
+        mmorpg_core::MAX_VENDOR_SALES,
+        "purchase counts exceed their capacity",
+    )?;
+    payload.extend_from_slice(&count.to_be_bytes());
+    for sale in sales {
+        match &sale.buyer {
+            None => payload.push(GLOBAL_SALE),
+            Some(mmorpg_core::Buyer::Character(character)) => {
+                payload.push(CHARACTER_SALE);
+                let bytes = character.as_str().as_bytes();
+                payload.push(encode_u8_count(
+                    bytes.len(),
+                    mmorpg_core::MAX_CHARACTER_ID_BYTES,
+                    "character ID is too long",
+                )?);
+                payload.extend_from_slice(bytes);
+            }
+            Some(mmorpg_core::Buyer::Session(player)) => {
+                payload.push(SESSION_SALE);
+                payload.extend_from_slice(&player.to_be_bytes());
+            }
+        }
+        payload.extend_from_slice(&sale.npc.get().to_be_bytes());
+        payload.extend_from_slice(&sale.offer.to_be_bytes());
+        payload.extend_from_slice(&sale.window.to_be_bytes());
+        payload.extend_from_slice(&sale.sold.to_be_bytes());
+    }
+    Ok(())
+}
+
+fn decode_vendor_sales(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<Vec<mmorpg_core::VendorSale>, ProtocolError> {
+    let count = decode_u16_count(
+        payload,
+        offset,
+        mmorpg_core::MAX_VENDOR_SALES,
+        "purchase counts exceed their capacity",
+    )?;
+    (0..count)
+        .map(|_| {
+            let buyer = match read_u8(payload, offset)? {
+                GLOBAL_SALE => None,
+                CHARACTER_SALE => {
+                    let length = decode_u8_count(
+                        payload,
+                        offset,
+                        mmorpg_core::MAX_CHARACTER_ID_BYTES,
+                        "character ID is too long",
+                    )?;
+                    let end = *offset + length;
+                    let id = payload
+                        .get(*offset..end)
+                        .ok_or_else(|| ProtocolError::new("payload is truncated"))?;
+                    *offset = end;
+                    let character = std::str::from_utf8(id)
+                        .ok()
+                        .and_then(|id| mmorpg_core::CharacterId::new(id).ok())
+                        .ok_or_else(|| ProtocolError::new("character ID is invalid"))?;
+                    Some(mmorpg_core::Buyer::Character(character))
+                }
+                SESSION_SALE => Some(mmorpg_core::Buyer::Session(u32::from_be_bytes(take(
+                    payload, offset,
+                )?))),
+                _ => return Err(ProtocolError::new("unknown purchase count buyer")),
+            };
+            Ok(mmorpg_core::VendorSale {
+                buyer,
+                npc: mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?)),
+                offer: u32::from_be_bytes(take(payload, offset)?),
+                window: u64::from_be_bytes(take(payload, offset)?),
+                sold: u16::from_be_bytes(take(payload, offset)?),
+            })
+        })
+        .collect()
 }
 
 /// The standing smoke clouds (#949): a count (`u8`, at most [`mmorpg_core::MAX_SMOKE_CLOUDS`]),
@@ -1265,6 +1360,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreVendorLimits
             | crate::upgrade::Layout::PreResetCooldown
             | crate::upgrade::Layout::PreResetCharacter
             | crate::upgrade::Layout::PreEncounterClaim
@@ -1294,6 +1390,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreVendorLimits
             | crate::upgrade::Layout::PreResetCooldown
             | crate::upgrade::Layout::PreResetCharacter
             | crate::upgrade::Layout::PreEncounterClaim
@@ -1866,6 +1963,8 @@ pub(crate) fn decode_canonical_in(
         CANONICAL_SNAPSHOT_SCOPE,
         layout.protocol_id(),
     )?;
+    // Purchase counts (#1589) close a current snapshot alone.
+    let vendor_sales_written = layout == crate::upgrade::Layout::Current;
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
     let content_revision = u64::from_be_bytes(take(payload, &mut offset)?);
@@ -1926,6 +2025,11 @@ pub(crate) fn decode_canonical_in(
     let supply_runs = decode_supply_runs(payload, &mut offset)?;
     let (crossing_runs, lures) = decode_crossings(payload, &mut offset)?;
     let smoke = decode_smoke(payload, &mut offset)?;
+    let vendor_sales = if vendor_sales_written {
+        decode_vendor_sales(payload, &mut offset)?
+    } else {
+        Vec::new()
+    };
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
         rewards,
@@ -1961,6 +2065,7 @@ pub(crate) fn decode_canonical_in(
         crossing_runs,
         lures,
         smoke,
+        vendor_sales,
         loads,
         constructions,
         seals,
@@ -4036,6 +4141,32 @@ pub(crate) mod tests {
                 until: 240,
                 released: vec![mmorpg_core::CreatureId::new(3)],
             }],
+            // A global count, a character's and a session's (#1589).
+            vendor_sales: vec![
+                mmorpg_core::VendorSale {
+                    npc: mmorpg_core::NpcId::new(43),
+                    offer: 1,
+                    buyer: None,
+                    window: 2,
+                    sold: 1,
+                },
+                mmorpg_core::VendorSale {
+                    npc: mmorpg_core::NpcId::new(42),
+                    offer: 6,
+                    buyer: Some(mmorpg_core::Buyer::Character(
+                        mmorpg_core::CharacterId::new("vendor-buyer").unwrap(),
+                    )),
+                    window: 1,
+                    sold: 1,
+                },
+                mmorpg_core::VendorSale {
+                    npc: mmorpg_core::NpcId::new(42),
+                    offer: 7,
+                    buyer: Some(mmorpg_core::Buyer::Session(1)),
+                    window: 1,
+                    sold: 1,
+                },
+            ],
             loads: vec![
                 mmorpg_core::LoadState {
                     player: 1,
@@ -4344,10 +4475,11 @@ pub(crate) mod tests {
 
     /// Worlds the two releases before Reset Character's cooldown (#1588) saved read with every
     /// player ready to reset: their players lack the cooldown's two bytes, and #1525 only moved
-    /// the commands.
+    /// the commands. Neither wrote purchase counts (#1589).
     #[test]
     fn the_pre_cooldown_layouts_read_every_player_ready() {
         let mut snapshot = snapshot();
+        snapshot.vendor_sales.clear();
         for player in &mut snapshot.players {
             player.reset_cooldown = 0;
         }
@@ -4358,13 +4490,15 @@ pub(crate) mod tests {
         }
         let cooling = encode_canonical_snapshot(&cooling).unwrap();
         // The bytes the two encodings differ in are exactly the players' cooldowns.
-        let old: Vec<u8> = ready
+        let mut old: Vec<u8> = ready
             .iter()
             .zip(&cooling)
             .filter(|(ready, cooling)| ready == cooling)
             .map(|(byte, _)| *byte)
             .collect();
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
+        // Without the empty purchase counts' `u16` count that closes this release's snapshot.
+        old.truncate(old.len() - 2);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -4377,6 +4511,41 @@ pub(crate) mod tests {
                 snapshot
             );
         }
+    }
+
+    /// The release before vendor stock limits (#1589) wrote this layout without its closing
+    /// purchase counts: its worlds read as this one's with no count remembered, so every limited
+    /// offer starts full.
+    #[test]
+    fn the_layout_before_vendor_limits_reads_without_purchase_counts() {
+        let mut snapshot = snapshot();
+        let current = encode_canonical_snapshot(&snapshot).unwrap();
+        snapshot.vendor_sales.clear();
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        // An empty count list is its `u16` count alone.
+        encoded.truncate(encoded.len() - 2);
+        assert!(current.len() > encoded.len());
+        let previous = crate::upgrade::Layout::PreVendorLimits.protocol_id();
+        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
+    }
+
+    /// Purchase counts round-trip by buyer kind and refuse an unknown buyer tag (#1589).
+    #[test]
+    fn purchase_counts_round_trip_and_refuse_an_unknown_buyer() {
+        let snapshot = snapshot();
+        assert_eq!(snapshot.vendor_sales.len(), 3);
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
+        // The last count is the session's: tag, player, NPC, offer, period and units.
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2);
+        assert_eq!(encoded[tag], SESSION_SALE);
+        encoded[tag] = 3;
+        assert!(decode_canonical_snapshot(&encoded).is_err());
     }
 
     #[test]

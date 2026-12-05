@@ -228,6 +228,8 @@ pub const fn error_code(code: ErrorCode) -> u16 {
         ErrorCode::RewardsWithheld => 75,
         ErrorCode::NotNight => 76,
         ErrorCode::ResetNotReady => 77,
+        ErrorCode::SoldOut => 78,
+        ErrorCode::PurchaseLimit => 79,
     }
 }
 
@@ -310,6 +312,8 @@ pub fn decode_error_code(code: u16) -> Result<ErrorCode, ProtocolError> {
         75 => ErrorCode::RewardsWithheld,
         76 => ErrorCode::NotNight,
         77 => ErrorCode::ResetNotReady,
+        78 => ErrorCode::SoldOut,
+        79 => ErrorCode::PurchaseLimit,
         _ => return Err(ProtocolError::new("unknown error code")),
     })
 }
@@ -559,6 +563,58 @@ pub(crate) fn decode_rares(
         return Err(ProtocolError::new("recorded rares are not nonzero IDs"));
     }
     Ok(rares)
+}
+
+/// The limited vendor offers bought from this refill period (#1589): a count (`u8`, at most
+/// [`mmorpg_core::MAX_LIMITED_OFFERS`]), then per offer in ascending `(npc, offer)` order the
+/// vendor NPC (`u32`), the offer index (`u32`), the units sold (`u16`, nonzero) and the tick it
+/// refills at (`u64`).
+pub(crate) fn encode_vendor_limits(
+    payload: &mut Vec<u8>,
+    views: &[mmorpg_core::VendorLimitView],
+) -> Result<(), ProtocolError> {
+    payload.push(encode_u8_count(
+        views.len(),
+        mmorpg_core::MAX_LIMITED_OFFERS,
+        "too many limited vendor offers",
+    )?);
+    for view in views {
+        payload.extend_from_slice(&view.npc.get().to_be_bytes());
+        payload.extend_from_slice(&view.offer.to_be_bytes());
+        payload.extend_from_slice(&view.sold.to_be_bytes());
+        payload.extend_from_slice(&view.refills_at.to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(crate) fn decode_vendor_limits(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<Vec<mmorpg_core::VendorLimitView>, ProtocolError> {
+    let count = decode_u8_count(
+        payload,
+        offset,
+        mmorpg_core::MAX_LIMITED_OFFERS,
+        "too many limited vendor offers",
+    )?;
+    let mut views: Vec<mmorpg_core::VendorLimitView> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let view = mmorpg_core::VendorLimitView {
+            npc: mmorpg_core::NpcId::new(u32::from_be_bytes(take(payload, offset)?)),
+            offer: u32::from_be_bytes(take(payload, offset)?),
+            sold: u16::from_be_bytes(take(payload, offset)?),
+            refills_at: u64::from_be_bytes(take(payload, offset)?),
+        };
+        if view.sold == 0
+            || views
+                .last()
+                .is_some_and(|last| (last.npc, last.offer) >= (view.npc, view.offer))
+        {
+            return Err(ProtocolError::new("limited vendor offers are malformed"));
+        }
+        views.push(view);
+    }
+    Ok(views)
 }
 
 /// A quest ID, never `0`; whether content defines it is the
@@ -1761,9 +1817,50 @@ pub(crate) fn decode_summoned_views(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::codec::generate::{CASES, Gen, round_trip};
+
+    /// A global offer half sold and a per-player one bought this hour (#1589).
+    pub(crate) fn vendor_limits() -> Vec<mmorpg_core::VendorLimitView> {
+        vec![
+            mmorpg_core::VendorLimitView {
+                npc: mmorpg_core::NpcId::new(42),
+                offer: 6,
+                sold: 1,
+                refills_at: 216_000,
+            },
+            mmorpg_core::VendorLimitView {
+                npc: mmorpg_core::NpcId::new(43),
+                offer: 1,
+                sold: 1,
+                refills_at: 108_000,
+            },
+        ]
+    }
+
+    /// Limited vendor offers round-trip in `(npc, offer)` order with a nonzero count; anything
+    /// else fails closed (#1589).
+    #[test]
+    fn vendor_limits_round_trip_in_order() {
+        let views = vendor_limits();
+        let mut bytes = Vec::new();
+        encode_vendor_limits(&mut bytes, &views).unwrap();
+        assert_eq!(bytes.len(), 1 + 2 * (4 + 4 + 2 + 8));
+        assert_eq!(decode_vendor_limits(&bytes, &mut 0).unwrap(), views);
+        let mut unordered = Vec::new();
+        encode_vendor_limits(&mut unordered, &[views[1], views[0]]).unwrap();
+        assert!(decode_vendor_limits(&unordered, &mut 0).is_err());
+        let mut unsold = Vec::new();
+        let none = mmorpg_core::VendorLimitView {
+            sold: 0,
+            ..views[0]
+        };
+        encode_vendor_limits(&mut unsold, &[none]).unwrap();
+        assert!(decode_vendor_limits(&unsold, &mut 0).is_err());
+        let too_many = vec![views[0]; mmorpg_core::MAX_LIMITED_OFFERS + 1];
+        assert!(encode_vendor_limits(&mut Vec::new(), &too_many).is_err());
+    }
 
     #[test]
     fn guard_events_carry_their_lane_and_amount() {
@@ -1904,11 +2001,13 @@ mod tests {
             (75, ErrorCode::RewardsWithheld),
             (76, ErrorCode::NotNight),
             (77, ErrorCode::ResetNotReady),
+            (78, ErrorCode::SoldOut),
+            (79, ErrorCode::PurchaseLimit),
         ] {
             assert_eq!(error_code(code), wire);
             assert_eq!(decode_error_code(wire).unwrap(), code);
         }
-        for unknown in [0, 78, u16::MAX] {
+        for unknown in [0, 80, u16::MAX] {
             assert_eq!(
                 decode_error_code(unknown).unwrap_err().to_string(),
                 "unknown error code"
