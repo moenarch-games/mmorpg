@@ -64,6 +64,60 @@ change. `candidate.json` reports both (`checks.amplifiedOnZoneLattice`).
 - `keptDepressions` and `sourceFindings` come from worldgen: closed hollows that stay, and
   inconsistencies of the accepted ground itself, which generation preserves.
 
+### Region-wide candidates and the channel stage
+
+`terrain-candidates/greyhaven-ground.json` is the whole zone grid (#1598, Greyhaven overhaul
+layer 1): its subject is the Outpost with a margin the grid clips on every side. Two spec keys
+extend the bake:
+
+- `keepAdopted`: erosion fades out over `protectionRamp` samples towards every adopted
+  refinement's block and leaves the block itself alone, so the ground the owner already approved
+  (Delving Heights) is not eroded again. Its water was exact when it was baked, so the channel
+  stage still shapes it unless `channel.keepAdopted` is set.
+- `channel`: after erosion, `channel.py` shapes the ground under and beside the zone's own water
+  volumes (the fixture's `hydrology.waters`):
+  - A channel gets a carved bed, shallow at the edge and deepest on the centre line (`depth`),
+    with pools and riffles along it (`riffle`). Only ground within `bedReachAboveM` of the surface
+    is bed, so a ravine's walls are not cut back. `shallows` keep named fords on a water's own
+    course (the brook's) wadeable.
+  - On the 4 m lattice the ground between a bed sample and a bank sample is a straight line. A
+    channel narrower than a step is therefore only deepened as far as keeps that line crossing
+    the surface near the water's edge (`latticeCapCm` in the report).
+  - Banks stand above the surface past the edge (`bank.freeboardM`). A last pass raises the
+    samples outside the water, by at most `bank.maxRaiseM`, until the ground just past every
+    edge stands `bank.edgeFreeboardM` above the surface. Without it, the drawn water's edge would
+    hang in the air beside the ground.
+  - A lake named in `lakes` gets a shore shelf, a slope and a deep basin. The stage only deepens
+    a lake.
+  - What it keeps: samples under a `keep` rule (crossings, fords, roads, pads, the shrine, the
+    cave), the footprints of structures and collision geometry with a `footprintMarginM` margin
+    (their own boxes, not the coarser `structure`/`mesh` locks, whose 4 m margin covers the whole
+    brook) and the window's edge. The change ramps out over `rampSamples`. Under a water's own
+    footprint nothing stands on the ground, so the bed deepens there, under a bridge's deck too.
+  - Water volumes that are neither a channel nor a named lake (the marsh pools, the shrine's
+    cave) stay as they are.
+
+Erosion still keeps every exactly protected sample. The channel stage is the one stage that moves
+water samples the policy keeps exact for erosion: `candidate.json` reports how many
+(`checks.exactProtectedMovedByChannel`, with `checks.channel.movedUnderRule`), and `--verify` and
+`--check-adopted` accept exactly that many. The conflict `bankShortOfFreeboard` counts banks
+that would need more than the largest raise, and `checks.channel.edgePointsBelowSurface` the
+points just past an edge still below the surface.
+
+A region-wide refinement overlaps Delving Heights' block. Its record names the ground after
+Delving Heights as its base, so the build applies the two in order. `--check-adopted` still
+compares one refinement with the unrefined ground, so checking stacked refinements needs it to
+apply the earlier ones first. That change belongs with an adoption.
+
+The stage also bakes Water v2's per-vertex inputs, `water-v2.bin` (`MMWV` version 1, the block as
+in `candidate.bin`, then a byte of current and a byte of foam allowance per sample) and
+`maps/water-v2.png` (red current, green foam). The candidate file carries heights only, so no
+build reads it yet; a water mesh that samples it at its vertices is the follow-up.
+
+`cargo run --release -p mmorpg-core --example water_survey -- --json OUT.json` measures every water
+volume against the ground under it (centre and edge depth, bank height past the edge); in a
+candidate build it surveys the candidate.
+
 ## Candidate builds
 
 `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` at build time makes any build a candidate build:
