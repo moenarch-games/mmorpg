@@ -2368,10 +2368,7 @@ impl ApplicationHandler for App {
                 });
                 shown.set_preview(preview);
                 // The stage camera eases toward the open group's framing in about a third of a second.
-                let close_up = match framing {
-                    mmorpg_client_model::creator::Framing::FullBody => 0.0,
-                    mmorpg_client_model::creator::Framing::Face => 1.0,
-                };
+                let close_up = framing.close_up();
                 let dt_seconds = self.scene.close_up_at.map_or(1.0, |at| {
                     now.saturating_duration_since(at).as_secs_f32().min(0.1)
                 });

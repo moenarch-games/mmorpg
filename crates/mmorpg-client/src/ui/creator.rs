@@ -28,11 +28,13 @@ pub enum Event {
     Headwear(Headwear),
 }
 
-/// The editor's own state: the open group and the preview framing.
+/// The editor's own state: the open group, the preview framing and whether a head style was
+/// just picked in the portrait (#1528), which shows it over the hair until a hair choice.
 #[derive(Clone, Copy, Debug)]
 pub struct Editor {
     pub group: CreatorGroup,
     pub framing: Framing,
+    pub headwear_picked: bool,
     randomized: u64,
 }
 
@@ -41,6 +43,7 @@ impl Default for Editor {
         Self {
             group: CreatorGroup::Body,
             framing: Framing::FullBody,
+            headwear_picked: false,
             randomized: 0,
         }
     }
@@ -120,19 +123,34 @@ impl Editor {
     pub fn select(&mut self, group: CreatorGroup) {
         self.group = group;
         self.framing = group.framing();
+        self.headwear_picked = false;
     }
 
-    /// Draws the editor of `session`'s look on `sex`'s body with the viewer's `headwear`.
+    /// Whether the stage shows the head bare: see [`Framing::bare_head`].
+    #[must_use]
+    pub const fn bare_head(&self) -> bool {
+        self.framing.bare_head(self.headwear_picked)
+    }
+
+    /// Draws the editor of `session`'s look on `sex`'s body with the viewer's `headwear`,
+    /// offering `groups`: every group for a stored character, a creation step's own while
+    /// creating (#1528); a single group shows no tabs.
     pub fn show(
         &mut self,
         ui: &mut Ui,
+        groups: &[CreatorGroup],
         sex: Sex,
         session: &mut LookSession,
         headwear: Headwear,
     ) -> Vec<Event> {
         let mut events = Vec::new();
+        if !groups.contains(&self.group)
+            && let Some(&first) = groups.first()
+        {
+            self.select(first);
+        }
         ui.horizontal_wrapped(|ui| {
-            for group in CreatorGroup::ALL {
+            for &group in groups.iter().filter(|_| groups.len() > 1) {
                 if ui
                     .selectable_label(self.group == group, group.label())
                     .clicked()
@@ -154,7 +172,10 @@ impl Editor {
             CreatorGroup::Hair => hair_group(ui, sex, &mut look, &mut hat, &mut events),
         }
         if hat != headwear {
+            self.headwear_picked = true;
             events.push(Event::Headwear(hat));
+        } else if look != session.look() {
+            self.headwear_picked = false;
         }
         ui.add_space(theme::shared().space.sm);
         ui.horizontal_wrapped(|ui| {
@@ -185,9 +206,22 @@ impl Editor {
             {
                 events.push(Event::Reverted);
             }
+            // The close-up toggles against the group's own framing (the portrait's or the
+            // whole figure's), or the whole figure for a group framed on the face.
+            let own = match self.group.framing() {
+                Framing::Face => Framing::FullBody,
+                framing => framing,
+            };
             let (text, next) = match self.framing {
-                Framing::FullBody => ("Face close-up", Framing::Face),
-                Framing::Face => ("Full body", Framing::FullBody),
+                Framing::Face => (
+                    if own == Framing::Portrait {
+                        "Head & shoulders"
+                    } else {
+                        "Full body"
+                    },
+                    own,
+                ),
+                _ => ("Face close-up", Framing::Face),
             };
             if ui.button(text).clicked() {
                 self.framing = next;
