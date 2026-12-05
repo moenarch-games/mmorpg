@@ -41,6 +41,8 @@
     "regradeRaiseCm": 5,
     "regradeRaiseLowCm": 50,
     "lowPropM": 3.0,
+    "walkedOn": ["7009", "7090"],
+    "walkedOnNote": "Low, but walked on: the lakeshore dock and its step (tests/world/art_collision.rs) keep the 5 cm rule.",
     "footprintMarginM": 0.5,
     "largeFootprintM2": 400,
     "spans": ["680", "681", "682", "684", "690"],

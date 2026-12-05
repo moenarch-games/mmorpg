@@ -194,7 +194,8 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             if not large:
                 standing_floor[cells] = np.maximum(standing_floor[cells], site["heights"][0])
                 # A low prop (a boulder, a stone) has no door to keep clear: it may sink deeper.
-                low = site["heights"][1] - site["at"][2] <= spec["lowPropM"] * 100
+                low = site["heights"][1] - site["at"][2] <= spec["lowPropM"] * 100 \
+                    and site["id"] not in spec.get("walkedOn", [])
                 rise = spec["regradeRaiseLowCm"] if low else spec["regradeRaiseCm"]
                 ceiling[cells] = np.minimum(ceiling[cells], heights[cells] + rise)
             footprints.append((site, cells))
