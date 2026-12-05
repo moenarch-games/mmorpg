@@ -39,7 +39,7 @@ use mmorpg_core::{
     PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex, SpawnGrid, StaticCollider, StaticMesh,
     StrikeVariant, TICK_HZ, UNITS_PER_METRE, WeaponFamily, WeaponLook, ZoneAreas, ZoneCommand,
     ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation, ZoneSnapshot, item_find, item_template,
-    physics, strike_geometry,
+    physics, strike_geometry, trace,
 };
 use mmorpg_presentation::units::imported::{
     self, Figure, Kind, Loadout, Outfit, melee_clips, placements,
@@ -319,6 +319,9 @@ impl Run {
                     "slash": {
                         "radiusUnits": area.slash.radius,
                         "segmentsUnits": area.slash.segments,
+                        "segmentsPerSecond": trace::FRAMES_PER_SECOND,
+                        "contactSegment": trace::CONTACT_FRAME,
+                        "sweptSegments": area.swept,
                     },
                 })
             });
@@ -501,7 +504,8 @@ fn strike_rules(family: WeaponFamily, look: Option<WeaponLook>) -> Value {
                     "pivotUnits": trace.pivot,
                     "focusUnits": trace.focus,
                     "radiusUnits": trace.radius,
-                    "segmentsPerSecond": 120,
+                    "segmentsPerSecond": trace::FRAMES_PER_SECOND,
+                    "contactSegment": trace::CONTACT_FRAME,
                     "segmentsUnits": trace.segments,
                 },
                 "clips": melee_clips(family, variant),
@@ -735,6 +739,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
             let resolved = last.clone().map(|mut strike| {
                 strike["resolved"] = json!(true);
                 strike["ticksToContact"] = json!(0);
+                strike["slash"]["sweptSegments"] = json!(trace::swept_frames(0));
                 strike
             });
             run.sample("attack", &projection, resolved.as_ref())?;
@@ -914,7 +919,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
                     },
                     "perBoneHitboxes": true,
                     "strikeRules": strike_rules(family, WeaponLook::of_item(main_hand)),
-                    "strikeSemantics": "a basic strike covers a body its slash (segments every 1/120 s around the contact, aimed and turned to the facing) passes within radiusUnits of; reach, halfWidth and band are the sector a jumping strike slams and the clients' reach readout",
+                    "strikeSemantics": "a basic strike covers a body its slash (the weapon's segment every 1/120 s from 4 ticks before its contact to 2 after, segment contactSegment at the contact, aimed and turned to the facing) passes within radiusUnits of, tested once at its contact tick; while it winds up, sweptSegments counts the segments the blade has passed (the cut tick by tick); reach, halfWidth and band are a basic strike's broad phase, the sector a jumping strike slams and the clients' reach readout",
                 },
                 "presentation": {
                     "layer": "presentation",
@@ -1207,7 +1212,24 @@ mod tests {
                 strike["slash"]["segmentsUnits"].as_array().map(Vec::len),
                 Some(trace.segments.len())
             );
+            // The blade's progress along the cut (#1603): none of it before the approach, two
+            // frames a tick, through the contact frame at the contact.
+            let to_contact = strike["ticksToContact"].as_u64().expect("ticks to contact");
+            assert_eq!(
+                strike["slash"]["sweptSegments"],
+                json!(trace::swept_frames(
+                    u16::try_from(to_contact).expect("short")
+                ))
+            );
+            assert_eq!(strike["slash"]["contactSegment"], trace::CONTACT_FRAME);
         }
+        let swept: Vec<_> = winding
+            .iter()
+            .map(|sample| sample["simulation"]["strike"]["slash"]["sweptSegments"].as_u64())
+            .collect();
+        assert!(swept.windows(2).all(|pair| pair[0] <= pair[1]), "{swept:?}");
+        assert_eq!(swept.first(), Some(&Some(0)));
+        assert_eq!(swept.last(), Some(&Some(trace::CONTACT_FRAME as u64 + 1)));
         assert_eq!(winding.last().expect("a strike")["tick"], contact);
         assert!(
             attack

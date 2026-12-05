@@ -10,7 +10,9 @@ import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
  *   which only moves it, faint.
  * - **Strikes.** A winding basic strike's slash (#1315): the blade's swept ribbon the zone tests at
  *   its contact (a body within the slash's thickness of it is struck; the outer edge marks the
- *   thickness past the tips), aimed at the nearest unit ahead. A jumping strike's slam instead: a sector from the striker's feet out to
+ *   thickness past the tips), aimed at the nearest unit ahead. It follows the cut tick by tick
+ *   (#1603): the frames the blade has passed bright, the rest of the cut still ahead of it dim, so
+ *   the ribbon grows with the drawn weapon toward the contact. A jumping strike's slam instead: a sector from the striker's feet out to
  *   its reach, its arc either side of the facing, from the feet to the top of its height band:
  *   yellow while it winds, red for a moment once it resolves.
  * - **Creature reach.** The front half-circle within which a creature begins its attack at its target's
@@ -33,6 +35,7 @@ const COLOURS = {
   creature: new THREE.Color("#4cff6a"),
   other: new THREE.Color("#c0c0c0"),
   winding: new THREE.Color("#ffe14a"),
+  ahead: new THREE.Color("#6e5f22"),
   contact: new THREE.Color("#ff3030"),
   reach: new THREE.Color("#8a8a8a"),
   bite: new THREE.Color("#ff9a2a"),
@@ -210,9 +213,11 @@ export class HitboxOverlay {
     const current = new Map<string, Flash>();
     for (const strike of view.strikes) {
       if (!near(strike.feet)) continue;
-      const draw = (into: LineBuffer, colour: THREE.Color) => {
+      // A flash at the contact draws the whole cut it tested.
+      const draw = (into: LineBuffer, colour: THREE.Color, swept = strike.slash.length) => {
         if (strike.slash.length > 0) {
-          slash(into, strike.slash, strike.slashRadius, colour);
+          if (swept < strike.slash.length) slash(into, strike.slash, strike.slashRadius, COLOURS.ahead);
+          if (swept > 0) slash(into, strike.slash.slice(0, swept), strike.slashRadius, colour);
           return;
         }
         // The band reaches below the feet (a crouched foe), but a sector under the ground reads as
@@ -231,7 +236,7 @@ export class HitboxOverlay {
           }
         }
       };
-      draw(lines, COLOURS.winding);
+      draw(lines, COLOURS.winding, strike.sweptFrames);
       current.set(`strike-${strike.player}`, { key: `strike-${strike.player}`, until: 0, draw });
     }
     for (const bite of view.bites) {

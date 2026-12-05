@@ -90,7 +90,7 @@ candidate against them, and they are not expected to coincide.
 | `frame` | units, axes, yaw and tick conventions above |
 | `camera` | the shared orbit camera's pivot, shoulder offset, distances and resting pitch; the clients' default 50° field of view (a player setting may change it). Each sample carries the camera's `eyeMetres` and `targetMetres` behind the facing |
 | `subjects[0]` | the humanoid: `id`, `profiles`, class, sex, equipment by slot; `simulation` (movement capsule, the hurt volumes' body plan and parts, `perBoneHitboxes: true`, the weapon family's `strikeRules` per variant: contact and interval ticks, reach, half width, band, blade sweep, trace segments, clip names); `presentation` (figure, outfit preset, replaced armour sockets, loadout, its items and dressed sockets, the bundle's release, file hashes, the sockets and clips used); `samples` |
-| `subjects[0].samples[]` | `id` (`<state>-<n>`), `state`, `tick`, `seconds`; `simulation`: centre, exact centre, feet, facing, velocity, speed, weapon drawn, the movement capsule at that tick and the hurt volumes (`hurtVolume`: `shape: capsules`, each volume's `part`, axis `endsUnits` and `radiusUnits`, placed by the zone from its pose and facing, #1539), and the winding `strike` (apex at the feet, facing, reach, half width, band, ticks to contact, contact tick and the placed slash: segments and radius); `presentation`: root feet and rotation, height the model is scaled to, clips, layers, aim, loadout, bow shot, items carried away from their dressed socket; `camera` |
+| `subjects[0].samples[]` | `id` (`<state>-<n>`), `state`, `tick`, `seconds`; `simulation`: centre, exact centre, feet, facing, velocity, speed, weapon drawn, the movement capsule at that tick and the hurt volumes (`hurtVolume`: `shape: capsules`, each volume's `part`, axis `endsUnits` and `radiusUnits`, placed by the zone from its pose and facing, #1539), and the winding `strike` (apex at the feet, facing, reach, half width, band, ticks to contact, contact tick and the placed slash: segments, radius, `segmentsPerSecond`, `contactSegment` and `sweptSegments`, [below](#strike-timing)); `presentation`: root feet and rotation, height the model is scaled to, clips, layers, aim, loadout, bow shot, items carried away from their dressed socket; `camera` |
 | `subjects[1]` | the prop: `authoredProxy` parts and provenance, `simulation` triangle mesh with placement and bounds |
 | `catalogue` | what a figure can wear and hold, for Production Studio's compose and try-on (#1541): `rules`, `figures`, `looks`, `items` and its own `missing` ([below](#catalogue)) |
 | `missing` | each layer the game does not have or this export does not compute, and why |
@@ -129,8 +129,21 @@ Every attack tests a unit's hurt volumes (#1539, Atlas 5.2.i1539): `sim-combat`'
 torso and limb capsules of its body plan, posed from the zone's state (standing, the run's stride,
 a jump, a roll, a strike leaning in) and turned to its facing. A basic strike covers a body when its
 slash passes within its thickness of one of them; the strike's sector (reach, half width, band) is
-what a jumping strike slams. Production Studio draws them in its combat layer and compares the
-posed mesh with their bounds.
+what a jumping strike slams, and only a basic strike's broad phase. Production Studio draws them in
+its combat layer and compares the posed mesh with their bounds.
+
+## Strike timing
+
+A basic strike's slash is its weapon's segment every 1/120 s (`segmentsPerSecond`) from four ticks
+before its contact to two after, measured from the clip both clients play (#1315):
+`contactSegment` (8) is the blade at the clip's contact frame, which the clients fit to the zone's
+contact tick, the four after it the follow-through. The zone tests the whole slash once, on that
+authoritative contact tick, so the hit lands where the cut passes within 33 ms of the blow (#1603).
+While the strike winds up, `sweptSegments` counts the segments the blade has passed by the sample
+(`sim-combat`'s `trace::swept_frames`): none before its approach, two a tick, through the contact
+segment at the contact. Production Studio draws the passed segments solid and the rest of the cut
+faint, so the hitbox follows the drawn weapon instead of standing finished from the press on, and at
+the contact draws the whole cut magenta, the follow-through fainter.
 
 ## Missing capabilities
 

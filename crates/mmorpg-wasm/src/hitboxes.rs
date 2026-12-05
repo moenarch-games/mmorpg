@@ -30,7 +30,8 @@ pub struct HitBody {
     pub volumes: Vec<HitVolume>,
 }
 
-/// A basic strike's coverage while it winds up: a sector from the feet.
+/// A basic strike while it winds up: its weapon's slash, or a jumping strike's sector from the
+/// feet.
 #[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct HitStrike {
@@ -51,6 +52,9 @@ pub struct HitStrike {
     pub slash: Vec<[f32; 6]>,
     /// How far from a segment the slash reaches, in metres.
     pub slash_radius: f32,
+    /// How many of the slash's frames, from its first, the blade has passed by now (#1603): the
+    /// cut drawn tick by tick toward its contact, which tests them all.
+    pub swept_frames: u16,
 }
 
 /// A creature's reach to the unit it fights: a circle about its centre.
@@ -154,6 +158,7 @@ pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
                     })
                     .collect(),
                 slash_radius: strike.slash.radius as f32 / METRES,
+                swept_frames: u16::try_from(strike.swept).unwrap_or(u16::MAX),
             })
             .collect(),
         bites: debug

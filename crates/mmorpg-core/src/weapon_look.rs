@@ -104,6 +104,17 @@ mod tests {
             let look = WeaponLook::of_item(Some(great.item())).expect("a look");
             assert_eq!(look.family(), WeaponFamily::TwoHanded);
         }
+        // Every look's slash keeps the frames the contact counts and views follow (#1603).
+        for look in WeaponLook::ALL {
+            for variant in StrikeVariant::ALL {
+                let (_, trace) = look_strike(look, variant);
+                assert_eq!(
+                    trace.segments.len(),
+                    sim_combat::trace::SLASH_FRAMES,
+                    "{look:?} {variant:?}"
+                );
+            }
+        }
         let cleaver = WeaponLook::of(Some(NamedWeapon::GarricksCleaver), None);
         assert_eq!(cleaver.map(WeaponLook::family), Some(WeaponFamily::Sword));
         // A look never reshapes another family's strike.

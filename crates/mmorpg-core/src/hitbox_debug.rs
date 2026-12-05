@@ -9,7 +9,11 @@
 //! that turn with its facing and follow its pose, not its collision box, which only moves it.
 //! A basic strike covers a body when its weapon's slash passes within its thickness of one of
 //! those volumes, aimed at that body ([`StrikeArea::slash`], `sim-combat`'s `trace`, #1315); the
-//! view aims it at the nearest unit ahead. A jumping strike instead covers a body with a volume
+//! view aims it at the nearest unit ahead, and says how far along the cut the blade is by now
+//! ([`StrikeArea::swept`], #1603): nothing is struck before the contact tick, which tests the whole
+//! slash, but a view can follow the blade frame by frame toward it instead of drawing the finished
+//! cut from the press on. The sector ([`StrikeArea::reach`], [`StrikeArea::half_width`],
+//! [`StrikeArea::band`]) only broad-phases a basic strike. A jumping strike instead covers a body with a volume
 //! within [`StrikeArea::reach`] of the striker's feet (XZ), inside [`StrikeArea::half_width`]
 //! either side of its facing and overlapping [`StrikeArea::band`]. Either resolves toward the
 //! striker's facing at its contact tick, so the area follows the facing until then. A creature
@@ -59,8 +63,13 @@ pub struct StrikeArea {
     /// Ticks to its contact; a jumping strike lands on touchdown instead.
     pub contact: u16,
     /// The weapon's slash (#1315), aimed at the nearest unit it may strike ahead: its
-    /// segments and thickness; none for a jumping strike, which slams its sector.
+    /// segments and thickness; none for a jumping strike, which slams its sector. Its contact
+    /// tests every frame: the approach, the contact frame (`sim_combat::trace::CONTACT_FRAME`)
+    /// and the follow-through.
     pub slash: sim_combat::trace::PlacedTrace,
+    /// How many of the slash's frames the blade has passed by now (#1603,
+    /// `sim_combat::trace::swept_frames`): the cut followed tick by tick; 0 for a jumping strike.
+    pub swept: usize,
 }
 
 /// A creature's attack winding up toward its contact, or its reach while it fights.
@@ -132,10 +141,13 @@ impl ZoneSimulation {
                 let profile =
                     crate::melee::strike_profile_of(player, pending.family, pending.variant);
                 let row = crate::FamilyMelee::of(pending.family);
-                let slash = if pending.variant == StrikeVariant::Jumping {
-                    sim_combat::trace::PlacedTrace::default()
+                let (slash, swept) = if pending.variant == StrikeVariant::Jumping {
+                    (sim_combat::trace::PlacedTrace::default(), 0)
                 } else {
-                    self.debug_balls(player_id, player.facing, pending, profile)
+                    (
+                        self.debug_balls(player_id, player.facing, pending, profile),
+                        sim_combat::trace::swept_frames(pending.contact),
+                    )
                 };
                 debug.strikes.push(StrikeArea {
                     player: player_id,
@@ -152,6 +164,7 @@ impl ZoneSimulation {
                     band: row.band,
                     contact: pending.contact,
                     slash,
+                    swept,
                 });
             }
             debug.bodies.push(unit);
