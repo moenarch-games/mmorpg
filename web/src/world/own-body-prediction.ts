@@ -6,6 +6,7 @@ export type PredictionHandle = {
   step(): void;
   acknowledge(tick: bigint, acknowledged: number): void;
   reconcile(tick: bigint, x: number, y: number, z: number, vx: number, vy: number, vz: number, facing: number): void;
+  /** `[x, y, z, facing]`, and `airborne` (1 or 0, #1527) where the binding has it. */
   position(): Float32Array;
   observeCombat?(store: IngestedProjection["store"], id: number): Float64Array;
   combatOverlay?(): Float64Array;
@@ -27,9 +28,9 @@ export class OwnBodyPrediction {
   readonly #handle: PredictionHandle;
   #reconciled = false;
   readonly #soloCombat: boolean;
-  /** The predicted own body after the previous and the latest local tick: `[x, y, z, facing]`. */
+  /** The predicted own body after the previous and the latest local tick: `[x, y, z, facing, airborne]`. */
   #predicted: [Float32Array | null, Float32Array | null] = [null, null];
-  readonly #body = new Float64Array(7);
+  readonly #body = new Float64Array(8);
 
   constructor(handle: PredictionHandle, soloCombat = false) {
     this.#handle = handle;
@@ -64,12 +65,12 @@ export class OwnBodyPrediction {
   record(): void {
     if (!this.#reconciled) { return; }
     const position = this.#handle.position();
-    this.#predicted = [this.#predicted[1], position.length === 4 ? position : null];
+    this.#predicted = [this.#predicted[1], position.length >= 4 ? position : null];
   }
 
   /**
    * The viewer's own body where the prediction puts it, `alpha` into the tick, as the unit
-   * presenter takes it (`[x, y, z, facing, vx, vy, vz]`, #1058); null before it reconciled.
+   * presenter takes it (`[x, y, z, facing, vx, vy, vz, airborne]`, #1058, #1527); null before it reconciled.
    */
   ownBody(alpha: number): Float64Array | null {
     const [previous, current] = this.#predicted;
@@ -79,6 +80,8 @@ export class OwnBodyPrediction {
     const body = this.#body;
     body[0] = at(0); body[1] = at(1); body[2] = at(2); body[3] = current[3]!;
     for (let axis = 0; axis < 3; axis += 1) { body[4 + axis] = current[axis]! - from[axis]!; }
+    // The prediction's own ground contact, which the projection's flag trails by a round trip.
+    body[7] = current[4] ?? 0;
     return body;
   }
 

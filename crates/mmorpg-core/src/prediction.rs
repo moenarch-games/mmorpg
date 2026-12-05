@@ -278,4 +278,14 @@ impl MovementPredictor {
         let facing = self.zone.players.get(&PLAYER)?.facing;
         Some((position, facing))
     }
+
+    /// The predicted body is off the ground after its last step: the landing state the zone's
+    /// projection carries as [`crate::EntityFlags::airborne`] (#1527), for the predicted pose.
+    #[must_use]
+    pub fn airborne(&self) -> bool {
+        self.zone
+            .players
+            .get(&PLAYER)
+            .is_some_and(|player| player.landing.airborne)
+    }
 }

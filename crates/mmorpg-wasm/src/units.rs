@@ -353,7 +353,8 @@ impl Units {
     /// One interpolated frame, laid out for the page (#1057, #1058, [`crate::unit_layout`]):
     /// `elapsed_ticks` is how far past the newest projection the frame is (see
     /// [`SnapshotHistory::sample`]); `own_body` is empty or the predicted viewer's
-    /// `[x, y, z, facing, vx, vy, vz]` in units, yaw steps and units per tick. `choice` is the
+    /// `[x, y, z, facing, vx, vy, vz]` in units, yaw steps and units per tick, and optionally an
+    /// eighth, non-zero while the prediction holds it off the ground (#1527). `choice` is the
     /// viewer's appearance code (0 for none), `headwear` a headwear style or empty,
     /// `preview_yaw` NaN without preview.
     ///
@@ -444,8 +445,8 @@ impl Units {
     pub fn interpolate(&mut self, elapsed_ticks: f64, own_body: &[f64]) -> Result<(), String> {
         let own = match own_body.len() {
             0 => None,
-            7 => OwnBodyPose::from_components(own_body),
-            _ => return Err("the own body must be seven numbers".into()),
+            7 | 8 => OwnBodyPose::from_components(own_body),
+            _ => return Err("the own body must be seven or eight numbers".into()),
         };
         let sample = self
             .history
@@ -457,7 +458,7 @@ impl Units {
             let mut record = record.clone();
             let (position, facing) = match own {
                 Some(own) if record.kind == EntityKind::Player && record.id == self.player_id => {
-                    record.velocity = own.velocity;
+                    own.apply(&mut record);
                     (own.pose.position, own.pose.facing)
                 }
                 _ => (pose.position, pose.facing),

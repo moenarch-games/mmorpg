@@ -241,6 +241,8 @@ pub struct PredictedBody {
     pub combat: CombatOverlay,
     previous: [f64; 3],
     current: Pose,
+    /// The prediction holds the body off the ground (#1527).
+    airborne: bool,
     at: Instant,
 }
 
@@ -260,6 +262,7 @@ impl PredictedBody {
             },
             speed,
         )
+        .with_airborne(self.airborne)
     }
 }
 
@@ -334,6 +337,7 @@ impl ClientSession {
                         position,
                         facing: f64::from(facing),
                     },
+                    airborne: prediction.model.airborne(),
                     at: Instant::now(),
                 }));
             }

@@ -221,10 +221,13 @@ const GREAT_MASK: u32 = 0x0700_0000;
 /// (#918).
 const NAMED_SHIFT: u32 = 27;
 const NAMED_MASK: u32 = 0x7800_0000;
+/// The appearance word's bit 22 on a player record: the zone holds the player off the ground
+/// (#1527).
+const AIRBORNE_BIT: u32 = 0x0040_0000;
 /// The appearance word's bit 23 on a player record: the player is in wolf form (#957).
 const SHIFTED_BIT: u32 = 0x0080_0000;
 /// The appearance bits a player record lends to its weapon and form.
-const PLAYER_ONLY_BITS: u32 = DRAWN_BIT | GREAT_MASK | NAMED_MASK | SHIFTED_BIT;
+const PLAYER_ONLY_BITS: u32 = DRAWN_BIT | GREAT_MASK | NAMED_MASK | SHIFTED_BIT | AIRBORNE_BIT;
 /// The weapon byte's low nibble on a player record: 1 + its weapon family's code, 0 for none
 /// (#1088); the high nibble: 1 + the code of the load it carries, 0 for none (#1077).
 const WEAPON_MASK: u8 = 0x0F;
@@ -266,7 +269,8 @@ impl Codec for EntitySnapshot {
                     || flags.named_weapon.is_some()
                     || flags.great_weapon.is_some()
                     || flags.load.is_some()
-                    || flags.shapeshifted))
+                    || flags.shapeshifted
+                    || flags.airborne))
         {
             return Err(ProtocolError::new("invalid drawn weapon appearance"));
         }
@@ -276,6 +280,7 @@ impl Codec for EntitySnapshot {
             | optional_code(flags.great_weapon.map(mmorpg_core::GreatWeapon::code)) << GREAT_SHIFT
             | optional_code(flags.named_weapon.map(mmorpg_core::NamedWeapon::code)) << NAMED_SHIFT
             | if flags.shapeshifted { SHIFTED_BIT } else { 0 }
+            | if flags.airborne { AIRBORNE_BIT } else { 0 }
             | if flags.weapon_drawn { DRAWN_BIT } else { 0 };
         let weapon = u8::try_from(optional_code(
             flags.weapon.map(mmorpg_core::WeaponFamily::code),
@@ -364,31 +369,32 @@ impl Codec for EntitySnapshot {
         if !player && record.weapon != 0 {
             return Err(ProtocolError::new("only a player record carries a weapon"));
         }
-        let (weapon_drawn, shapeshifted, weapon, named_weapon, great_weapon, appearance) = if player
-        {
-            (
-                encoded_appearance & DRAWN_BIT != 0,
-                encoded_appearance & SHIFTED_BIT != 0,
-                from_optional_code(
-                    u32::from(record.weapon & WEAPON_MASK),
-                    mmorpg_core::WeaponFamily::from_code,
-                    "invalid weapon family",
-                )?,
-                from_optional_code(
-                    (encoded_appearance & NAMED_MASK) >> NAMED_SHIFT,
-                    mmorpg_core::NamedWeapon::from_code,
-                    "invalid named weapon",
-                )?,
-                from_optional_code(
-                    (encoded_appearance & GREAT_MASK) >> GREAT_SHIFT,
-                    mmorpg_core::GreatWeapon::from_code,
-                    "invalid great weapon",
-                )?,
-                encoded_appearance & !PLAYER_ONLY_BITS,
-            )
-        } else {
-            (false, false, None, None, None, encoded_appearance)
-        };
+        let (weapon_drawn, shapeshifted, airborne, weapon, named_weapon, great_weapon, appearance) =
+            if player {
+                (
+                    encoded_appearance & DRAWN_BIT != 0,
+                    encoded_appearance & SHIFTED_BIT != 0,
+                    encoded_appearance & AIRBORNE_BIT != 0,
+                    from_optional_code(
+                        u32::from(record.weapon & WEAPON_MASK),
+                        mmorpg_core::WeaponFamily::from_code,
+                        "invalid weapon family",
+                    )?,
+                    from_optional_code(
+                        (encoded_appearance & NAMED_MASK) >> NAMED_SHIFT,
+                        mmorpg_core::NamedWeapon::from_code,
+                        "invalid named weapon",
+                    )?,
+                    from_optional_code(
+                        (encoded_appearance & GREAT_MASK) >> GREAT_SHIFT,
+                        mmorpg_core::GreatWeapon::from_code,
+                        "invalid great weapon",
+                    )?,
+                    encoded_appearance & !PLAYER_ONLY_BITS,
+                )
+            } else {
+                (false, false, false, None, None, None, encoded_appearance)
+            };
         let load = if player {
             from_optional_code(
                 u32::from(record.weapon >> LOAD_SHIFT),
@@ -485,6 +491,7 @@ impl Codec for EntitySnapshot {
                 named_weapon,
                 great_weapon,
                 shapeshifted,
+                airborne,
                 load,
                 hostile,
                 attackable,
@@ -629,6 +636,7 @@ mod tests {
                 appearance &= !PLAYER_ONLY_BITS;
                 flags.weapon_drawn = rng.bool();
                 flags.shapeshifted = rng.bool();
+                flags.airborne = rng.bool();
                 flags.weapon = maybe(rng, &all(mmorpg_core::WeaponFamily::from_code));
                 flags.named_weapon = maybe(rng, &all(mmorpg_core::NamedWeapon::from_code));
                 flags.great_weapon = maybe(rng, &all(mmorpg_core::GreatWeapon::from_code));
@@ -681,14 +689,14 @@ mod tests {
         let mut rng = Gen::new(5);
         let mut player = entity(&mut rng);
         player.kind = EntityKind::Player;
-        player.appearance = 0x0078_0003;
+        player.appearance = 0x0038_0003;
         player.flags = EntityFlags {
             weapon: Some(mmorpg_core::WeaponFamily::TwoHanded),
             ..EntityFlags::default()
         };
         let mut bytes = Vec::new();
         player.encode(&mut bytes).unwrap();
-        assert_eq!(bytes[5..9], [0, 0x78, 0, 3]);
+        assert_eq!(bytes[5..9], [0, 0x38, 0, 3]);
         assert_eq!(
             bytes[WEAPON_OFFSET],
             mmorpg_core::WeaponFamily::TwoHanded.code() + 1

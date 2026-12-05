@@ -1504,6 +1504,8 @@ pub(crate) mod tests {
                     health_percent: 40,
                     flags: EntityFlags {
                         in_combat: true,
+                        // Falling (#1527).
+                        airborne: true,
                         ..EntityFlags::default()
                     },
                     ..player(7, [10, 90, -30], [1, -2, 3], 16_384)
@@ -1526,6 +1528,7 @@ pub(crate) mod tests {
                         named_weapon: None,
                         great_weapon: None,
                         shapeshifted: false,
+                        airborne: false,
                         load: None,
                         hostile: true,
                         attackable: true,
@@ -2641,6 +2644,7 @@ pub(crate) mod tests {
                         named_weapon: None,
                         great_weapon: None,
                         shapeshifted: false,
+                        airborne: false,
                         load: None,
                         hostile: true,
                         attackable: true,
