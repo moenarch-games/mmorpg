@@ -195,6 +195,7 @@ export class GreyhavenLighting {
   #luts: ToneMappingLuts | null = null;
   /** The graphics preset's shadow profile (#1383), resolved against the drawing context at the next frame. */
   #quality: QualityProfile = "high";
+  #waterEffectsHidden = false;
   #resolved: ResolvedQuality | null = null;
   #resolvedContext: WebGL2RenderingContext | null = null;
   /** The shared sun shadows within the resolved profile's cascades, once resolved. */
@@ -237,6 +238,13 @@ export class GreyhavenLighting {
     this.#resolved = null;
   }
 
+  /** Review only (#1530): the water drawn without its effects (render-engine#229), so one build shoots it before and after. */
+  setWaterEffects(shown: boolean): void {
+    if (shown === !this.#waterEffectsHidden) return;
+    this.#waterEffectsHidden = !shown;
+    this.#resolved = null;
+  }
+
   /** The shadow profile in effect and what this context could not give it, once a frame resolved it. */
   get quality(): ResolvedQuality | null {
     return this.#resolved;
@@ -269,6 +277,7 @@ export class GreyhavenLighting {
     lighting.sun = null;
     applyQuality(lighting, resolved);
     lighting.sun = sun;
+    if (this.#waterEffectsHidden) { lighting.waterEffects = []; }
     const shared = lightingTables().sunShadows;
     this.#sunShadows = { ...shared, numCascades: Math.min(shared.numCascades, resolved.settings.sunCascades) };
     this.#resolved = resolved;

@@ -328,6 +328,8 @@ pub struct PageWorld {
     view: Option<CameraView>,
     reduced_motion: bool,
     training_geometry: bool,
+    /// Review only (#1530): the water drawn without its effects (render-engine#229).
+    water_effects_hidden: bool,
     /// The page's graphics settings (#1383): its preset, world detail and render scale.
     quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
@@ -757,6 +759,12 @@ impl PageWorld {
         }
     }
 
+    /// Review only (#1530): hides or shows the water effects (render-engine#229), so one build
+    /// shoots the water before and after them.
+    pub fn set_water_effects(&mut self, shown: bool) {
+        self.water_effects_hidden = !shown;
+    }
+
     pub fn set_training_geometry(&mut self, shown: bool) {
         self.training_geometry = shown;
         if let Some(zone) = &mut self.zone {
@@ -911,6 +919,7 @@ impl App for PageWorld {
             preset.ambient_particles,
             self.quality.render_scale,
         );
+        state.frame.show_water_effects(!self.water_effects_hidden);
         let (resolved, render_scale) = state.frame.quality();
         self.status.render_scale = render_scale;
         if self.status.shadows != resolved.profile.name() {

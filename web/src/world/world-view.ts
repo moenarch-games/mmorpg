@@ -1914,6 +1914,11 @@ export class WorldView {
       flyToPose: (eye: Vec3, target: Vec3) => {
         this.#flyTo = { eye, target };
       },
+      /** Review only (#1530): hides or shows the water effects (render-engine#229) on either renderer. */
+      setWaterEffects: (shown: boolean) => {
+        this.#lighting.setWaterEffects(shown);
+        this.#gpu?.setWaterEffects(shown);
+      },
       /** Stops (or resumes) advancing the world source, so captures at several poses see one zone state (#753). */
       holdWorld: (hold: boolean) => {
         this.#holdWorld = hold;

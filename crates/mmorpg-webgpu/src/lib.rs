@@ -356,6 +356,13 @@ impl WorldRenderer {
             .with(|world, _| world.set_reduced_motion(reduced));
     }
 
+    /// Review only (#1530): hides or shows the water effects (render-engine#229), so one build
+    /// shoots the water before and after them.
+    #[wasm_bindgen(js_name = setWaterEffects)]
+    pub fn set_water_effects(&self, shown: bool) {
+        self.running.with(|world, _| world.set_water_effects(shown));
+    }
+
     #[wasm_bindgen(js_name = setTrainingGeometry)]
     pub fn set_training_geometry(&self, shown: bool) {
         self.running

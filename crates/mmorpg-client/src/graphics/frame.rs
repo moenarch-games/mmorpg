@@ -103,7 +103,7 @@ struct CachedMaterial {
 }
 
 /// A material's exact field bits.
-type MaterialKey = ([u32; 14], Option<[u32; 15]>);
+type MaterialKey = ([u32; 14], Option<[u32; 22]>);
 
 /// A [`DrawBatch`] resolved into instances once (#588). It stays valid while the batch lives,
 /// drawn or culled, and is dropped with it; its meshes and materials stay resident until then.
@@ -258,7 +258,7 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
 }
 
 /// A water preset's exact field bits.
-fn water_key(w: &Water) -> [u32; 15] {
+fn water_key(w: &Water) -> [u32; 22] {
     let [ar, ag, ab] = w.absorption.map(f32::to_bits);
     let [sr, sg, sb] = w.scattering.map(f32::to_bits);
     let [fu, fv] = w.flow.map(f32::to_bits);
@@ -278,6 +278,13 @@ fn water_key(w: &Water) -> [u32; 15] {
         w.perceptual_roughness.to_bits(),
         w.refraction.to_bits(),
         w.fallback_depth.to_bits(),
+        w.waves.to_bits(),
+        w.wave_length.to_bits(),
+        w.foam.to_bits(),
+        w.foam_depth.to_bits(),
+        w.foam_width.to_bits(),
+        w.caustics.to_bits(),
+        w.caustic_scale.to_bits(),
     ]
 }
 
@@ -298,6 +305,15 @@ fn water_material(m: &DrawMaterial, w: &Water) -> WaterMaterial {
         perceptual_roughness: w.perceptual_roughness,
         refraction: w.refraction,
         fallback_depth: w.fallback_depth,
+        waves: w.waves,
+        wave_length: w.wave_length,
+        wave_direction: Vec2::ZERO,
+        foam: w.foam,
+        foam_depth: w.foam_depth,
+        foam_width: w.foam_width,
+        caustics: w.caustics,
+        caustic_scale: w.caustic_scale,
+        vertex_inputs: false,
         double_sided: m.double_sided,
     }
 }
@@ -1022,6 +1038,8 @@ impl FrameRenderer {
         let profile = QualityProfile::from_name(shadows.name()).unwrap_or_default();
         if profile != self.quality.profile {
             self.quality = profile.resolve(&self.renderer.capabilities());
+            // Its water tier (render-engine#229): none on low, all but caustics on medium.
+            self.quality.apply_water(&mut self.viewport);
             for degradation in &self.quality.degradations {
                 eprintln!("graphics quality {}: {degradation}", profile.name());
             }
@@ -1043,6 +1061,18 @@ impl FrameRenderer {
                     self.auto_scale = Some((control, GpuFrameTimer::new(&self.renderer)));
                 }
             }
+        }
+    }
+
+    /// Review only (#1530): draws the water without its effects (render-engine#229), for
+    /// before/after shots in one build; shown, the profile's water tier. Cheap every frame.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn show_water_effects(&mut self, shown: bool) {
+        if shown {
+            self.quality.apply_water(&mut self.viewport);
+        } else {
+            self.viewport
+                .set_water_effects(render_engine::material::WaterEffects::NONE);
         }
     }
 

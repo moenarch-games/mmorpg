@@ -290,6 +290,13 @@ struct WaterEntry {
     perceptual_roughness: f32,
     refraction: f32,
     fallback_depth: f32,
+    waves: f32,
+    wave_length: f32,
+    foam: f32,
+    foam_depth: f32,
+    foam_width: f32,
+    caustics: f32,
+    caustic_scale: f32,
     double_sided: bool,
 }
 
@@ -382,6 +389,13 @@ impl<'a> Buffers<'a> {
                 perceptual_roughness: w.perceptual_roughness,
                 refraction: w.refraction,
                 fallback_depth: w.fallback_depth,
+                waves: w.waves,
+                wave_length: w.wave_length,
+                foam: w.foam,
+                foam_depth: w.foam_depth,
+                foam_width: w.foam_width,
+                caustics: w.caustics,
+                caustic_scale: w.caustic_scale,
                 double_sided: material.double_sided,
             }),
         }

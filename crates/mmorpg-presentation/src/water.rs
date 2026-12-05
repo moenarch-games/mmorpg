@@ -27,6 +27,20 @@ pub struct Water {
     pub refraction: f32,
     /// Depth in metres assumed where nothing is drawn behind the surface.
     pub fallback_depth: f32,
+    /// Slope of the small directional waves riding the current (render-engine#229); 0 off.
+    pub waves: f32,
+    /// The longest wavelet's wavelength in metres.
+    pub wave_length: f32,
+    /// How much of the surface foam may cover along shores and around stones; 0 off.
+    pub foam: f32,
+    /// The water depth in metres under which foam forms.
+    pub foam_depth: f32,
+    /// How far in metres from where the water meets the bed foam reaches.
+    pub foam_width: f32,
+    /// Contrast of the sun's caustics on the visible bed; 0 off.
+    pub caustics: f32,
+    /// The caustic network's cell size in metres.
+    pub caustic_scale: f32,
 }
 
 /// Clear woodland streams (#1342): shallow gravel shows almost untinted, a faint green-amber
@@ -44,6 +58,16 @@ pub const fn stream(current_metres_per_second: f32) -> Water {
         perceptual_roughness: 0.08,
         refraction: 0.025,
         fallback_depth: 0.6,
+        // Water v2 (render-engine#229, #1530): small wavelets on the current, a broken line of
+        // foam where the gravel shallows meet the banks and stones, and restrained caustics so
+        // the gravel stays readable.
+        waves: 0.03,
+        wave_length: 0.25,
+        foam: 0.45,
+        foam_depth: 0.04,
+        foam_width: 0.3,
+        caustics: 0.18,
+        caustic_scale: 0.3,
     }
 }
 
@@ -60,6 +84,14 @@ pub const LAKE: Water = Water {
     perceptual_roughness: 0.05,
     refraction: 0.02,
     fallback_depth: 4.,
+    // Glassy (#1530): barely any waves, a thin broken waterline, faint caustics on the shelf.
+    waves: 0.004,
+    wave_length: 0.5,
+    foam: 0.25,
+    foam_depth: 0.025,
+    foam_width: 0.2,
+    caustics: 0.12,
+    caustic_scale: 0.45,
 };
 
 /// The wetlands' pools (#426): still, peat-stained water that browns quickly with depth.
@@ -74,4 +106,12 @@ pub const POOL: Water = Water {
     perceptual_roughness: 0.07,
     refraction: 0.015,
     fallback_depth: 1.5,
+    // Peat-dark and still: no waves, foam or caustics.
+    waves: 0.,
+    wave_length: 0.3,
+    foam: 0.,
+    foam_depth: 0.05,
+    foam_width: 0.3,
+    caustics: 0.,
+    caustic_scale: 0.35,
 };
