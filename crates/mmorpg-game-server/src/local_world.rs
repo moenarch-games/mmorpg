@@ -347,7 +347,16 @@ fn exit_reason(log: &Path, from: u64, status: std::process::ExitStatus) -> Strin
         .find_map(|line| line.strip_prefix("Error: "))
         .or(lines.last().copied());
     match line {
-        Some(line) => line.trim_end_matches('.').chars().take(400).collect(),
+        Some(line) => {
+            // Bounded, but long enough for a message that names two save paths.
+            const LIMIT: usize = 1000;
+            let line = line.trim_end_matches('.');
+            if line.chars().count() > LIMIT {
+                line.chars().take(LIMIT).chain(['…']).collect()
+            } else {
+                line.to_owned()
+            }
+        }
         None => format!("the zone host exited ({status}) without a message"),
     }
 }
