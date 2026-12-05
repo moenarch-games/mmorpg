@@ -17,6 +17,49 @@
     "danger": "#e0705a",
     "focus": "#e5cf86"
   },
+  "game": {
+    "combat_text": {
+      "damage": "#ffffff",
+      "critical": "#ffd640",
+      "periodic": "#ffeca0",
+      "taken": "#ff5648",
+      "heal": "#6eec6e",
+      "absorb": "#96cdff",
+      "interrupt": "#ffa040",
+      "miss": "#c8c8c8",
+      "block": "#cfe3ff",
+      "guard_break": "#ff6a4d",
+      "cleave": "#ffbe5a",
+      "flank": "#ff78c8",
+      "mastery": "#f4d98a"
+    },
+    "resource": {
+      "rage": "#c8281e",
+      "focus": "#dcb432",
+      "mana": "#3264e6",
+      "faith": "#f0d78c"
+    },
+    "cast_bar": {
+      "cast": "#f0a528",
+      "channel": "#46b4f0",
+      "interrupted": "#b83a32"
+    },
+    "chat": {
+      "say": "#ebebeb",
+      "yell": "#ff5a50",
+      "emote": "#ffa050",
+      "system": "#ffe678",
+      "combat": "#d2d2d2",
+      "quest": "#ffd200",
+      "refusal": "#ff6e64"
+    },
+    "disposition": {
+      "hostile": "#ff6e64",
+      "npc": "#78dc78",
+      "player": "#8cbeff",
+      "neutral": "#ffe678"
+    }
+  },
   "radius": {
     "panel": 10,
     "control": 6

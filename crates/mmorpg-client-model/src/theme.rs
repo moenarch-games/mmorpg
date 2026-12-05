@@ -1,8 +1,13 @@
 //! The interface theme both clients draw with (`content/ui/theme.json`):
 //! colours, corner radii, spacing, text sizes and motion timings. The browser
 //! turns the file into CSS custom properties at build time; the native client
-//! turns this parse into egui visuals. One file decides the look of both.
+//! turns this parse into egui visuals. One file decides the look of both,
+//! including the in-game HUD palette (`game`: combat text, resource and cast
+//! bars, chat channels and dispositions, #1590).
+use crate::{chat::LineKind, combat_text::CombatTextKind};
+use mmorpg_core::{EntityKind, ResourceKind};
 use serde::Deserialize;
+use std::sync::OnceLock;
 
 /// The shared theme file.
 pub const THEME_JSON: &str = include_str!("../../../content/ui/theme.json");
@@ -119,11 +124,157 @@ pub struct Motion {
     pub normal: u32,
 }
 
+/// Floating combat text by [`CombatTextKind`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CombatTextColors {
+    pub damage: Rgba,
+    pub critical: Rgba,
+    pub periodic: Rgba,
+    pub taken: Rgba,
+    pub heal: Rgba,
+    pub absorb: Rgba,
+    pub interrupt: Rgba,
+    pub miss: Rgba,
+    pub block: Rgba,
+    pub guard_break: Rgba,
+    pub cleave: Rgba,
+    pub flank: Rgba,
+    pub mastery: Rgba,
+}
+
+/// Class resource bar fills by [`ResourceKind`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResourceColors {
+    pub rage: Rgba,
+    pub focus: Rgba,
+    pub mana: Rgba,
+    pub faith: Rgba,
+}
+
+/// Cast bar fills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CastBarColors {
+    pub cast: Rgba,
+    pub channel: Rgba,
+    /// The browser's interrupt flash on the player cast bar.
+    pub interrupted: Rgba,
+}
+
+/// Chat and log lines by [`LineKind`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatColors {
+    pub say: Rgba,
+    pub yell: Rgba,
+    pub emote: Rgba,
+    pub system: Rgba,
+    pub combat: Rgba,
+    pub quest: Rgba,
+    pub refusal: Rgba,
+}
+
+/// Nameplate and target-name colours by disposition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DispositionColors {
+    pub hostile: Rgba,
+    pub npc: Rgba,
+    pub player: Rgba,
+    /// Anything else: creatures that are not hostile.
+    pub neutral: Rgba,
+}
+
+/// The in-game HUD palette both clients draw (#1590; the native client's colours won).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameColors {
+    pub combat_text: CombatTextColors,
+    pub resource: ResourceColors,
+    pub cast_bar: CastBarColors,
+    pub chat: ChatColors,
+    pub disposition: DispositionColors,
+}
+
+impl GameColors {
+    #[must_use]
+    pub const fn combat_text(&self, kind: CombatTextKind) -> Rgba {
+        let c = &self.combat_text;
+        match kind {
+            CombatTextKind::Damage => c.damage,
+            CombatTextKind::Critical => c.critical,
+            CombatTextKind::Periodic => c.periodic,
+            CombatTextKind::Taken => c.taken,
+            CombatTextKind::Heal => c.heal,
+            CombatTextKind::Absorb => c.absorb,
+            CombatTextKind::Interrupt => c.interrupt,
+            CombatTextKind::Miss => c.miss,
+            CombatTextKind::Block => c.block,
+            CombatTextKind::GuardBreak => c.guard_break,
+            CombatTextKind::Cleave => c.cleave,
+            CombatTextKind::Flank => c.flank,
+            CombatTextKind::Mastery => c.mastery,
+        }
+    }
+
+    #[must_use]
+    pub const fn resource(&self, kind: ResourceKind) -> Rgba {
+        let r = &self.resource;
+        match kind {
+            ResourceKind::Rage => r.rage,
+            ResourceKind::Focus => r.focus,
+            ResourceKind::Mana => r.mana,
+            ResourceKind::Faith => r.faith,
+        }
+    }
+
+    #[must_use]
+    pub const fn cast(&self, channel: bool) -> Rgba {
+        if channel {
+            self.cast_bar.channel
+        } else {
+            self.cast_bar.cast
+        }
+    }
+
+    #[must_use]
+    pub const fn chat(&self, kind: LineKind) -> Rgba {
+        let c = &self.chat;
+        match kind {
+            LineKind::Say => c.say,
+            LineKind::Yell => c.yell,
+            LineKind::Emote => c.emote,
+            LineKind::System => c.system,
+            LineKind::Combat => c.combat,
+            LineKind::Quest => c.quest,
+            LineKind::Refusal => c.refusal,
+        }
+    }
+
+    /// A unit's name colour: hostile, a non-player character, another player or anything else.
+    #[must_use]
+    pub fn disposition(&self, kind: EntityKind, hostile: bool) -> Rgba {
+        let d = &self.disposition;
+        if hostile {
+            d.hostile
+        } else if kind == EntityKind::Npc {
+            d.npc
+        } else if kind == EntityKind::Player {
+            d.player
+        } else {
+            d.neutral
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
     schema_version: u64,
     pub color: Colors,
+    pub game: GameColors,
     pub radius: Radius,
     pub space: Space,
     pub text: TextSizes,
@@ -153,6 +304,22 @@ impl Theme {
     }
 }
 
+/// The shared theme, parsed once per process.
+#[must_use]
+pub fn shared() -> &'static Theme {
+    static THEME: OnceLock<Theme> = OnceLock::new();
+    THEME.get_or_init(Theme::shared)
+}
+
+impl Rgba {
+    /// The colour as `0.0..=1.0` channels without alpha.
+    #[must_use]
+    pub fn unit_rgb(self) -> [f32; 3] {
+        let [r, g, b, _] = self.0;
+        [r, g, b].map(|channel| f32::from(channel) / 255.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,6 +330,27 @@ mod tests {
         assert_eq!(theme.color.gold, Rgba([0xc6, 0xa8, 0x5f, 0xff]));
         assert_eq!(theme.color.panel.0[3], 0xdc);
         assert!(theme.text.display > theme.text.heading);
+    }
+
+    /// The native client's HUD palette won (#1590): spot checks of each section.
+    #[test]
+    fn the_game_palette_is_the_native_clients() {
+        let game = shared().game;
+        assert_eq!(
+            game.combat_text(CombatTextKind::Critical),
+            Rgba([255, 214, 64, 255])
+        );
+        assert_eq!(game.resource(ResourceKind::Rage), Rgba([200, 40, 30, 255]));
+        assert_eq!(game.cast(true), Rgba([70, 180, 240, 255]));
+        assert_eq!(game.chat(LineKind::Yell), Rgba([255, 90, 80, 255]));
+        assert_eq!(
+            game.disposition(EntityKind::Player, false),
+            Rgba([140, 190, 255, 255])
+        );
+        assert_eq!(
+            game.disposition(EntityKind::Player, true),
+            game.disposition(EntityKind::Creature, true)
+        );
     }
 
     #[test]
