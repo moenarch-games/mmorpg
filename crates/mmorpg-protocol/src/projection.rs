@@ -229,6 +229,7 @@ fn pack(
         viewer.training.is_some(),
         viewer.trainer_access != [0, 0],
         viewer.claimed_encounter.is_some(),
+        viewer.reset_cooldown > 0,
     ]));
     if viewer.trainer_access != [0, 0] {
         payload.extend_from_slice(&viewer.trainer_access);
@@ -243,6 +244,10 @@ fn pack(
             return Err(ProtocolError::new("invalid projected encounter claim"));
         }
         encode_claim(&mut payload, claim);
+    }
+    // Reset Character's cooldown (#1588), like the trainer masks only while it runs.
+    if viewer.reset_cooldown > 0 {
+        payload.extend_from_slice(&viewer.reset_cooldown.to_be_bytes());
     }
     // Class appearances fit seven bits. The high bit carries the distinct
     // drawn/sheathed choice without growing the projection datagram (#802).
@@ -588,8 +593,14 @@ fn decode_projection(
     let experience = u32::from_be_bytes(take(payload, &mut offset)?);
     let experience_to_next_level = u32::from_be_bytes(take(payload, &mut offset)?);
     let copper = u32::from_be_bytes(take(payload, &mut offset)?);
-    let [dead, in_combat, has_training, has_trainer, has_claim] =
-        read_flags(read_u8(payload, &mut offset)?)?;
+    let [
+        dead,
+        in_combat,
+        has_training,
+        has_trainer,
+        has_claim,
+        has_reset_cooldown,
+    ] = read_flags(read_u8(payload, &mut offset)?)?;
     let trainer_access = if has_trainer {
         take(payload, &mut offset)?
     } else {
@@ -613,6 +624,15 @@ fn decode_projection(
         Some(claim)
     } else {
         None
+    };
+    let reset_cooldown = if has_reset_cooldown {
+        let ticks = u16::from_be_bytes(take(payload, &mut offset)?);
+        if !(1..=mmorpg_core::RESET_CHARACTER_COOLDOWN_TICKS).contains(&ticks) {
+            return Err(ProtocolError::new("invalid Reset Character cooldown"));
+        }
+        ticks
+    } else {
+        0
     };
     if !(1..=10).contains(&level)
         || (level == 10 && (experience != 0 || experience_to_next_level != 0))
@@ -914,6 +934,7 @@ fn decode_projection(
             cast,
             global_cooldown,
             global_cooldown_total,
+            reset_cooldown,
             damage,
             guard,
             stance,
@@ -1339,6 +1360,7 @@ pub(crate) mod tests {
                 }),
                 global_cooldown: 25,
                 global_cooldown_total: 60,
+                reset_cooldown: 0,
                 // Level 4's 6–9 plus half of 6 intellect.
                 damage: [9, 12],
                 // A held guard recovering from a break.
@@ -2727,6 +2749,7 @@ pub(crate) mod tests {
                 cast: None,
                 global_cooldown: 0,
                 global_cooldown_total: 0,
+                reset_cooldown: 0,
                 damage: [u16::MAX; 2],
                 guard: GuardView::default(),
                 stance: None,

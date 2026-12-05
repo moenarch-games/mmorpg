@@ -1586,6 +1586,7 @@ impl ZoneSimulation {
                 cooldown.remaining = cooldown.remaining.saturating_sub(1);
             }
             player.cooldowns.retain(|cooldown| cooldown.remaining > 0);
+            player.reset_cooldown = player.reset_cooldown.saturating_sub(1);
             let Some(mut cast) = player.cast else {
                 continue;
             };

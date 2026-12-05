@@ -1,4 +1,4 @@
-import { frontEndModes, gameMenu, resetCharacterConfirmation, type Confirmation, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
+import { frontEndModes, gameMenu, resetCharacterConfirmation, resetCharacterLabel, type Confirmation, type FrontEndMode, type ModeCard } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
 
 /**
  * The selection screen's mode tabs (`mmorpg_client_model::front_end`, drawn the same by the native
@@ -84,4 +84,9 @@ export function labelGameMenu(mode: FrontEndMode, buttons: Partial<Record<string
 /** What Reset Character (#1525) explains before the player confirms it, from the shared front end. */
 export function resetCharacterPrompt(): Confirmation {
   return resetCharacterConfirmation();
+}
+
+/** The game menu's Reset Character label (#1588): with the time its cooldown still runs, from the shared front end. */
+export function resetCharacterButtonLabel(resetCooldownTicks: number): string {
+  return resetCharacterLabel(resetCooldownTicks);
 }

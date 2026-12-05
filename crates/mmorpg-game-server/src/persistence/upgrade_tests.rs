@@ -539,10 +539,16 @@ async fn the_previous_training_world_requires_a_content_upgrade_without_changing
     upgrades_saved_world("greyhaven-038785").await;
 }
 
-/// Only the commands changed (#1525): the canonical bytes read as this release's.
+/// Only the commands changed (#1525): the canonical bytes read as the next release's.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_world_saved_before_reset_character_upgrades() {
     upgrades_saved_world("greyhaven-4235a0").await;
+}
+
+/// Before Reset Character's cooldown (#1588) a player lacked it: every one upgrades ready.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_the_reset_cooldown_upgrades() {
+    upgrades_saved_world("greyhaven-d95323").await;
 }
 
 fn stored_character_bytes(url: &str) -> Vec<u8> {

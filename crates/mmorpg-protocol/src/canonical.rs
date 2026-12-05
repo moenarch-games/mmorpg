@@ -796,6 +796,8 @@ impl Codec for CanonicalPlayerSnapshot {
         crate::character::encode_depths_record(payload, player.depths);
         crate::character::encode_appearance(payload, &player.appearance);
         crate::wire::encode_rares(payload, &player.rares)?;
+        // Reset Character's cooldown (#1588).
+        payload.extend_from_slice(&player.reset_cooldown.to_be_bytes());
         if let Some(session) = &player.combat.training {
             crate::training::encode_session(payload, session)?;
         }
@@ -832,7 +834,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let flags = read_u8(payload, offset)?;
         use crate::upgrade::Layout;
         let [jump_pending, has_training, has_environmental_damage] = match layout {
-            Layout::Current => crate::wire::read_flags(flags)?,
+            Layout::Current | Layout::PreResetCooldown => crate::wire::read_flags(flags)?,
             Layout::PreEncounterClaim | Layout::PreApprenticeship => {
                 let [jump, training] = crate::wire::read_flags(flags)?;
                 [jump, training, false]
@@ -1244,7 +1246,10 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         }
         let mut quests =
             crate::quest::decode_log(payload, offset, crate::quest::QuestIdWidth::Word, true)?;
-        quests.taught = if matches!(layout, Layout::Current | Layout::PreEncounterClaim) {
+        quests.taught = if matches!(
+            layout,
+            Layout::Current | Layout::PreResetCooldown | Layout::PreEncounterClaim
+        ) {
             crate::quest::decode_taught(payload, offset)?
         } else {
             class.map_or_else(Default::default, |choice| {
@@ -1260,6 +1265,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreResetCooldown
             | crate::upgrade::Layout::PreResetCharacter
             | crate::upgrade::Layout::PreEncounterClaim
             | crate::upgrade::Layout::PreApprenticeship
@@ -1288,6 +1294,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreResetCooldown
             | crate::upgrade::Layout::PreResetCharacter
             | crate::upgrade::Layout::PreEncounterClaim
             | crate::upgrade::Layout::PreApprenticeship
@@ -1298,7 +1305,13 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             | crate::upgrade::Layout::PreFacialHair
             | crate::upgrade::Layout::PreAppearance => std::collections::BTreeSet::new(),
         };
+        let reset_cooldown = match layout {
+            crate::upgrade::Layout::Current => u16::from_be_bytes(take(payload, offset)?),
+            // Before #1588 Reset Character had no cooldown: ready.
+            _ => 0,
+        };
         Ok(CanonicalPlayerSnapshot {
+            reset_cooldown,
             quests,
             waystones,
             discoveries,
@@ -1566,12 +1579,14 @@ impl CreatureClaim {
         offset: &mut usize,
         layout: crate::upgrade::Layout,
     ) -> Result<Self, ProtocolError> {
-        let [tapped, has_claim, has_environmental_damage] =
-            if layout == crate::upgrade::Layout::Current {
-                crate::wire::read_flags(read_u8(payload, offset)?)?
-            } else {
-                [read_bool(payload, offset)?, false, false]
-            };
+        let [tapped, has_claim, has_environmental_damage] = if matches!(
+            layout,
+            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreResetCooldown
+        ) {
+            crate::wire::read_flags(read_u8(payload, offset)?)?
+        } else {
+            [read_bool(payload, offset)?, false, false]
+        };
         let tapper = u32::from_be_bytes(take(payload, offset)?);
         let tapped_by = match (tapped, tapper) {
             (true, tapper) => Some(tapper),
@@ -3330,7 +3345,9 @@ fn decode_forced(
             };
             let patrol = if matches!(
                 layout,
-                crate::upgrade::Layout::Current | crate::upgrade::Layout::PreEncounterClaim
+                crate::upgrade::Layout::Current
+                    | crate::upgrade::Layout::PreResetCooldown
+                    | crate::upgrade::Layout::PreEncounterClaim
             ) {
                 match crate::wire::read_u8(payload, offset)? {
                     0 => None,
@@ -3739,6 +3756,7 @@ pub(crate) mod tests {
                             marks: [0, 255, 0, 128, 64, 0],
                         },
                     },
+                    reset_cooldown: 4_321,
                 },
                 CanonicalPlayerSnapshot {
                     chat_ready_at: 0,
@@ -3769,6 +3787,7 @@ pub(crate) mod tests {
                     character: None,
                     depths: mmorpg_core::DepthsRecord::default(),
                     appearance: mmorpg_core::Appearance::DEFAULT,
+                    reset_cooldown: 0,
                 },
             ],
             creatures: vec![
@@ -4323,18 +4342,41 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
     }
 
-    /// A world the previous release saved reads as this one's: only the commands moved.
+    /// Worlds the two releases before Reset Character's cooldown (#1588) saved read with every
+    /// player ready to reset: their players lack the cooldown's two bytes, and #1525 only moved
+    /// the commands.
     #[test]
-    fn the_pre_reset_layout_reads_as_the_current_one() {
-        let snapshot = snapshot();
-        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        let previous = crate::upgrade::Layout::PreResetCharacter.protocol_id();
-        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
-        assert!(decode_canonical_snapshot(&encoded).is_err());
-        assert_eq!(
-            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
-            snapshot
-        );
+    fn the_pre_cooldown_layouts_read_every_player_ready() {
+        let mut snapshot = snapshot();
+        for player in &mut snapshot.players {
+            player.reset_cooldown = 0;
+        }
+        let ready = encode_canonical_snapshot(&snapshot).unwrap();
+        let mut cooling = snapshot.clone();
+        for player in &mut cooling.players {
+            player.reset_cooldown = u16::MAX;
+        }
+        let cooling = encode_canonical_snapshot(&cooling).unwrap();
+        // The bytes the two encodings differ in are exactly the players' cooldowns.
+        let old: Vec<u8> = ready
+            .iter()
+            .zip(&cooling)
+            .filter(|(ready, cooling)| ready == cooling)
+            .map(|(byte, _)| *byte)
+            .collect();
+        assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
+        for layout in [
+            crate::upgrade::Layout::PreResetCooldown,
+            crate::upgrade::Layout::PreResetCharacter,
+        ] {
+            let mut encoded = old.clone();
+            encoded[..3].copy_from_slice(&layout.protocol_id().to_be_bytes()[1..]);
+            assert!(decode_canonical_snapshot(&encoded).is_err());
+            assert_eq!(
+                crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+                snapshot
+            );
+        }
     }
 
     #[test]

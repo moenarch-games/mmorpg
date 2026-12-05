@@ -356,6 +356,9 @@ pub struct CanonicalPlayerSnapshot {
     pub depths: crate::DepthsRecord,
     /// Cosmetic appearance (#1371).
     pub appearance: crate::Appearance,
+    /// Ticks until Reset Character may be used again (#1588), at most
+    /// [`crate::RESET_CHARACTER_COOLDOWN_TICKS`].
+    pub reset_cooldown: u16,
 }
 
 /// A creature; `position` is its body or corpse, zero once despawned, and
@@ -679,6 +682,7 @@ impl ZoneSimulation {
                     character: state.character.clone(),
                     depths: *state.depths,
                     appearance: state.appearance,
+                    reset_cooldown: state.reset_cooldown,
                 })
             })
             .collect::<Result<Vec<_>, ZoneError>>()?;
@@ -1025,6 +1029,9 @@ impl ZoneSimulation {
         {
             return Err(ZoneError::new("player queues exceed their capacity"));
         }
+        if player.reset_cooldown > crate::RESET_CHARACTER_COOLDOWN_TICKS {
+            return Err(ZoneError::new("player reset cooldown is out of range"));
+        }
         if player.chat.len() > crate::MAX_CHAT_PER_TICK
             || player.chat_ready_at > self.tick.saturating_add(crate::CHAT_INTERVAL_TICKS)
         {
@@ -1220,6 +1227,7 @@ impl ZoneSimulation {
                 character: player.character,
                 depths: player.depths.into(),
                 appearance: player.appearance,
+                reset_cooldown: player.reset_cooldown,
             },
         );
         Ok(())

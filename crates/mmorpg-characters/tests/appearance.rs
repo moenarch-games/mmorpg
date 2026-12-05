@@ -29,9 +29,10 @@ fn rares_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
     2 + 4 * record.rares.len()
 }
 
-/// Bytes for trainer-taught ability IDs appended to the character record (#1251).
+/// Bytes for trainer-taught ability IDs appended to the character record (#1251), then Reset
+/// Character's cooldown (#1588).
 fn taught_bytes(record: &mmorpg_core::CharacterRecord) -> usize {
-    1 + 4 * record.quests.taught.len()
+    1 + 4 * record.quests.taught.len() + 2
 }
 
 fn before_taught_payload(record: &mmorpg_core::CharacterRecord) -> Vec<u8> {

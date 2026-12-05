@@ -6,7 +6,8 @@
 //! health u32 · resource u16 · resource ticks u16 · mana delay u16 · global
 //! cooldown u16 · cooldown count u8 · (ability u32 · remaining u16)* · zone
 //! u32 · position 3 × i32 · facing u16 · appearance · discovered areas · opened caches · sword
-//! mastery (level u8, progress u16) · recorded rares`, big-endian (appearance: see
+//! mastery (level u8, progress u16) · recorded rares · taught techniques · Reset Character's
+//! cooldown u16`, big-endian (appearance: see
 //! [`encode_appearance`]; quest log: turned-in quest count u16 and IDs, then entries; waystones,
 //! discovered areas, opened caches and recorded rares: count u16 and IDs). Every content ID is a `u32` (#882). The decoder is strict:
 //! another version or schema, a truncated or over-long payload or an invalid
@@ -84,6 +85,7 @@ pub fn encode_character_record(record: &CharacterRecord) -> Result<Vec<u8>, Prot
     crate::wire::encode_mastery(&mut payload, record.mastery);
     crate::wire::encode_rares(&mut payload, &record.rares)?;
     crate::quest::encode_taught(&mut payload, &record.quests.taught)?;
+    payload.extend_from_slice(&record.reset_cooldown.to_be_bytes());
     Ok(payload)
 }
 
@@ -95,7 +97,13 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         ));
     }
     let schema = u16::from_be_bytes(take(payload, offset)?);
-    let has_taught = schema == CHARACTER_RECORD_SCHEMA_VERSION;
+    let has_reset_cooldown = schema == CHARACTER_RECORD_SCHEMA_VERSION;
+    let schema = if has_reset_cooldown {
+        PRE_RESET_COOLDOWN_SCHEMA_VERSION
+    } else {
+        schema
+    };
+    let has_taught = schema == PRE_RESET_COOLDOWN_SCHEMA_VERSION;
     let schema = if has_taught {
         PRE_APPRENTICESHIP_SCHEMA_VERSION
     } else {
@@ -272,6 +280,12 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
     } else {
         mmorpg_core::apprenticeship::previously_taught(class.class, level)
     };
+    // Before #1588 Reset Character had no cooldown: a loaded record is ready to reset.
+    let reset_cooldown = if has_reset_cooldown {
+        u16::from_be_bytes(take(payload, offset)?)
+    } else {
+        0
+    };
     if *offset != payload.len() {
         return Err(ProtocolError::new(
             "character record contains trailing bytes",
@@ -298,6 +312,7 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         mana_delay,
         global_cooldown,
         cooldowns,
+        reset_cooldown,
         location: CharacterLocation {
             zone_id,
             position,
@@ -306,6 +321,10 @@ pub fn decode_character_record(payload: &[u8]) -> Result<CharacterRecord, Protoc
         appearance,
     })
 }
+
+/// The record schema before Reset Character's cooldown (#1588): it ends at the taught
+/// techniques. Such records load ready to reset; they are written again in the current schema.
+const PRE_RESET_COOLDOWN_SCHEMA_VERSION: u16 = 0x3288;
 
 /// The last schema in which level alone granted the Warden kit.
 const PRE_APPRENTICESHIP_SCHEMA_VERSION: u16 = 0x7a3c;

@@ -153,10 +153,21 @@ pub const RESET_CHARACTER: Confirmation = Confirmation {
     body: "For a character that is stuck and cannot move. You return to where a released \
            spirit stands (the graveyard, or a dungeon run's entrance or checkpoint) with at \
            most half health, setting down anything you carry and stopping any cast. Level, \
-           experience, items, equipment, quests and cooldowns are kept. Not possible in combat.",
+           experience, items, equipment, quests and cooldowns are kept. Not possible in combat, \
+           and once every two minutes.",
     confirm: "Reset Character",
     cancel: "Cancel",
 };
+
+/// The game menu's Reset Character entry (#1588): its name while ready, with the time left while
+/// its cooldown runs (`reset_cooldown` in ticks, from the viewer's projection).
+#[must_use]
+pub fn reset_character_label(reset_cooldown: u16) -> String {
+    crate::texts::reset_character_wait(reset_cooldown).map_or_else(
+        || RESET_CHARACTER.confirm.to_owned(),
+        |left| format!("{} ({left})", RESET_CHARACTER.confirm),
+    )
+}
 
 /// How a class introduces itself on both selection screens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -255,6 +266,20 @@ mod tests {
         assert_eq!(
             labels(Platform::Native, Mode::Greyhaven),
             ["Resume", "Settings", "Reset Character", "Quit game"]
+        );
+    }
+
+    /// The menu shows Reset Character's cooldown (#1588) where the command is offered.
+    #[test]
+    fn the_reset_entry_shows_its_cooldown() {
+        assert_eq!(reset_character_label(0), "Reset Character");
+        assert_eq!(
+            reset_character_label(mmorpg_core::RESET_CHARACTER_COOLDOWN_TICKS),
+            "Reset Character (2:00)"
+        );
+        assert_eq!(
+            reset_character_label(95 * mmorpg_core::TICK_HZ),
+            "Reset Character (1:35)"
         );
     }
 

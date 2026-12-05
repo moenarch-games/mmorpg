@@ -119,6 +119,14 @@ pub fn reset_character_confirmation() -> Result<Ts<Confirmation>, JsError> {
     .into_ts()?)
 }
 
+/// The game menu's Reset Character label (#1588): with the time left while `reset_cooldown`
+/// ticks of its cooldown remain.
+#[wasm_bindgen(js_name = resetCharacterLabel)]
+#[must_use]
+pub fn reset_character_label(reset_cooldown: u16) -> String {
+    model::reset_character_label(reset_cooldown)
+}
+
 /// How a class introduces itself on a selection screen.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct ClassCard {

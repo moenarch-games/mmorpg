@@ -423,7 +423,7 @@ describe("WASM local zone host", () => {
     // A new character has made its class choice on entry.
     expect(projection.viewer).toEqual({
       copper: 0, health: 50, maxHealth: 50, experience: 0, experienceToNextLevel: 100, level: 1, dead: false, inCombat: false, weaponDrawn: false, target: null,
-      classChoice: { classId: "arcanist", sex: "female" }, resource: { kind: "mana", value: 110, max: 110 }, cast: null, globalCooldown: 0, globalCooldownTotal: 0, damage: { min: 3, max: 6 },
+      classChoice: { classId: "arcanist", sex: "female" }, resource: { kind: "mana", value: 110, max: 110 }, cast: null, globalCooldown: 0, globalCooldownTotal: 0, resetCooldown: 0, damage: { min: 3, max: 6 },
       guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], training: null, claimedEncounter: null, trainerAccess: [0, 0],
     });
     expect(() => zone.submit(player, 1, Uint8Array.of(1, 1, 0, 0, 0, 0))).toThrow();
@@ -476,15 +476,23 @@ describe("WASM local zone host", () => {
     expect(spot).not.toEqual(moved);
     expect(reset.viewer.health).toBeLessThanOrEqual(Math.ceil(before.maxHealth / 2));
     expect([reset.viewer.level, reset.viewer.experience]).toEqual([before.level, before.experience]);
-    // A second request finds it at the release spot already.
+    // A second request waits out the two-minute cooldown (#1588), which the viewer sees.
+    expect(reset.viewer.resetCooldown).toBeGreaterThan(0);
     first.sendCommand({ kind: "reset-character" });
     run(first, 1);
+    const refused = first.latestProjection()!;
+    expect(eventsOf(refused)?.flatMap((event) => (event.kind === "error" ? [event.code] : []))).toEqual(["reset-not-ready"]);
     expect(self(first).position).toEqual(spot);
+    const left = refused.viewer.resetCooldown;
     first.persist();
     first.leave();
     const reloaded = createLocalWorld(wasm, testCharacters(storage, new MemoryLocks())).source;
     await reloaded.join({ id: "local-1", classId: "warden", sex: "female" });
     expect(self(reloaded).position).toEqual(spot);
+    // A reload keeps the cooldown running where it stood.
+    run(reloaded, 1);
+    expect(reloaded.latestProjection()!.viewer.resetCooldown).toBeGreaterThan(0);
+    expect(reloaded.latestProjection()!.viewer.resetCooldown).toBeLessThan(left);
     reloaded.leave();
   });
 

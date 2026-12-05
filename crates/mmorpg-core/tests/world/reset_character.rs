@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use crate::support::arena;
 use mmorpg_core::{
-    CharacterId, CharacterRecord, ClassChoice, ErrorCode, PlayerClass, QuestId, Sex,
-    StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId,
-    ZoneSimulation, greyhaven_vale,
+    CharacterId, CharacterRecord, ClassChoice, ErrorCode, PlayerClass, QuestId,
+    RESET_CHARACTER_COOLDOWN_TICKS, Sex, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
+    ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
 };
 
 const SOUTH: u16 = 0;
@@ -80,9 +80,11 @@ fn earned_record(content: &Arc<ZoneContent>, position: [i32; 3]) -> CharacterRec
     record
 }
 
-/// What a reset must never change: everything but where the character stands and its health.
+/// What a reset must never change: everything but where the character stands, its health and
+/// the reset's own cooldown (#1588).
 fn earned(record: &CharacterRecord) -> CharacterRecord {
     let mut earned = record.clone();
+    earned.reset_cooldown = 0;
     earned.location.position = [0; 3];
     earned.location.facing = 0;
     earned.health = 0;
@@ -238,7 +240,7 @@ fn a_caged_character_resets_out_and_moves_again() {
 }
 
 /// A reset never escapes a fight; a dead player's reset is the release; a duplicate or
-/// replayed request fails closed or changes nothing more.
+/// replayed request fails closed or waits out the cooldown.
 #[test]
 fn resets_are_refused_in_combat_released_when_dead_and_bounded_when_repeated() {
     let (content, mut driver) = in_cage();
@@ -261,7 +263,7 @@ fn resets_are_refused_in_combat_released_when_dead_and_bounded_when_repeated() {
     assert_eq!(driver.xz(), arena::GRAVEYARD.map(|axis| axis as f32));
     let once = driver.player();
 
-    // A replayed sequence fails closed; a new request at the release spot changes nothing.
+    // A replayed sequence fails closed; a new request waits out the reset's cooldown (#1588).
     assert!(
         driver
             .zone
@@ -269,12 +271,16 @@ fn resets_are_refused_in_combat_released_when_dead_and_bounded_when_repeated() {
             .is_err()
     );
     driver.send(ZoneCommand::ResetCharacter);
-    driver.run(1);
+    let events = driver.run(1);
+    assert!(events.contains(&ZoneEvent::Error {
+        code: ErrorCode::ResetNotReady,
+        target: None,
+    }));
     let twice = driver.player();
     assert_eq!(twice.position, once.position);
     assert!(twice.combat.health <= once.combat.health.max(1) + 1);
 
-    // A dead player's reset releases its spirit as the ordinary release does.
+    // A dead player's reset releases its spirit as the ordinary release does, cooldown or not.
     let mut state = driver.zone.snapshot().unwrap();
     state.players[0].combat.health = 0;
     state.players[0].position = [1_500.0, 90.0, 1_500.0];
@@ -284,4 +290,91 @@ fn resets_are_refused_in_combat_released_when_dead_and_bounded_when_repeated() {
     let released = driver.player();
     assert_eq!(driver.xz(), arena::GRAVEYARD.map(|axis| axis as f32));
     assert!(released.combat.health > 0);
+}
+
+/// Reset Character's two-minute cooldown (#1588, Atlas 5.2.12.i1588): a second reset at once is
+/// refused and the viewer's projection says how long is left; the cooldown survives recovery
+/// and a logout, and once two minutes have passed the reset works again.
+#[test]
+fn a_second_reset_waits_two_minutes_through_recovery_and_logout() {
+    let content = greyhaven_vale::content();
+    let record = earned_record(&content, WOLFRUN_NOTCH);
+    let mut driver = admitted(&content, &record);
+    driver.run(10);
+    assert_eq!(record.reset_cooldown, 0, "a new character is ready");
+    assert_eq!(
+        driver
+            .zone
+            .snapshot_for_player(1)
+            .unwrap()
+            .viewer
+            .reset_cooldown,
+        0
+    );
+
+    driver.send(ZoneCommand::ResetCharacter);
+    let events = driver.run(1);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ZoneEvent::Error { .. }))
+    );
+    let graveyard = content.graveyard();
+    let at_graveyard = [graveyard[0] as f32, graveyard[1] as f32];
+    assert_eq!(driver.xz(), at_graveyard);
+    let cooldown = RESET_CHARACTER_COOLDOWN_TICKS;
+    assert_eq!(driver.player().reset_cooldown, cooldown - 1);
+
+    // At once again: refused, with the time left in the viewer's own projection.
+    driver.walked();
+    let away = driver.player().position;
+    driver.send(ZoneCommand::ResetCharacter);
+    let events = driver.run(1);
+    assert!(events.contains(&ZoneEvent::Error {
+        code: ErrorCode::ResetNotReady,
+        target: None,
+    }));
+    assert_eq!(driver.player().position, away, "refused on its cooldown");
+    let left = driver
+        .zone
+        .snapshot_for_player(1)
+        .unwrap()
+        .viewer
+        .reset_cooldown;
+    assert_eq!(left, driver.player().reset_cooldown);
+    assert!(left > 0 && left < cooldown);
+
+    // A recovered zone and a logged-out character both keep it running where it stood.
+    let state = driver.zone.snapshot().unwrap();
+    let recovered = ZoneSimulation::from_snapshot(state.clone(), Arc::clone(&content)).unwrap();
+    assert_eq!(recovered.snapshot().unwrap(), state);
+    let saved = driver
+        .zone
+        .capture_character(1, record.character_id.clone())
+        .unwrap();
+    assert_eq!(saved.reset_cooldown, left);
+    let mut driver = admitted(&content, &saved);
+    assert_eq!(driver.player().reset_cooldown, left);
+
+    // One tick short of two minutes since the reset: still refused.
+    driver.run(usize::from(left - 1));
+    driver.send(ZoneCommand::ResetCharacter);
+    let events = driver.run(1);
+    assert!(events.contains(&ZoneEvent::Error {
+        code: ErrorCode::ResetNotReady,
+        target: None,
+    }));
+    assert_eq!(driver.player().reset_cooldown, 0);
+
+    // Ready: the reset works again and starts a new cooldown.
+    driver.walked();
+    driver.send(ZoneCommand::ResetCharacter);
+    let events = driver.run(1);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ZoneEvent::Error { .. }))
+    );
+    assert_eq!(driver.xz(), at_graveyard);
+    assert_eq!(driver.player().reset_cooldown, cooldown - 1);
 }

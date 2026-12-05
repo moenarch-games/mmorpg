@@ -61,6 +61,7 @@ fn zone_at(positions: &[[i32; 3]]) -> ZoneSimulation {
             character: None,
             depths: mmorpg_core::DepthsRecord::default(),
             appearance: mmorpg_core::Appearance::DEFAULT,
+            reset_cooldown: 0,
         })
         .collect();
     ZoneSimulation::from_snapshot(canonical, Arc::clone(empty.content())).unwrap()

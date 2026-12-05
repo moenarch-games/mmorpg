@@ -315,6 +315,7 @@ mirror!(
         TooDeep,
         RewardsWithheld,
         NotNight,
+        ResetNotReady,
     }
 );
 mirror!(
@@ -712,6 +713,9 @@ pub struct ViewerState {
     pub global_cooldown: u16,
     /// The length the running global cooldown began with, haste included (#885).
     pub global_cooldown_total: u16,
+    /// Ticks until Reset Character may be used again (#1588); 0 when it is ready.
+    #[serde(default)]
+    pub reset_cooldown: u16,
     pub damage: DamageRange,
     pub guard: GuardState,
     /// A living Warden's movement-dependent melee stance (#155); null for other players.
@@ -2280,6 +2284,7 @@ impl ProjectionPage {
                 cast: viewer.cast.map(Into::into),
                 global_cooldown: viewer.global_cooldown,
                 global_cooldown_total: viewer.global_cooldown_total,
+                reset_cooldown: viewer.reset_cooldown,
                 damage: DamageRange { min, max },
                 guard: GuardState {
                     raised: viewer.guard.raised.map(Into::into),
@@ -2520,6 +2525,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
                 cast: viewer.cast.map(Into::into),
                 global_cooldown: viewer.global_cooldown,
                 global_cooldown_total: viewer.global_cooldown_total,
+                reset_cooldown: viewer.reset_cooldown,
                 damage: [viewer.damage.min, viewer.damage.max],
                 guard: core::GuardView {
                     raised: viewer.guard.raised.map(Into::into),

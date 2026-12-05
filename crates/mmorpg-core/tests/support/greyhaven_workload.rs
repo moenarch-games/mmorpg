@@ -196,6 +196,7 @@ pub fn initial_zone(fixture: Fixture) -> Result<ZoneSimulation, Box<dyn Error>> 
             character: None,
             depths: mmorpg_core::DepthsRecord::default(),
             appearance: mmorpg_core::Appearance::DEFAULT,
+            reset_cooldown: 0,
         });
     }
     Ok(ZoneSimulation::from_snapshot(state, content)?)

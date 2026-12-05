@@ -30,7 +30,7 @@ use crate::{
 /// (`mmorpg_protocol::decode_character_record`) also reads each earlier schema it lists,
 /// filling the fields that schema lacked with their starting values; a record of any other
 /// schema is rejected rather than reinterpreted.
-pub const CHARACTER_RECORD_SCHEMA_VERSION: u16 = 0x3288;
+pub const CHARACTER_RECORD_SCHEMA_VERSION: u16 = 0x3025;
 
 /// Longest [`CharacterId`] in bytes.
 pub const MAX_CHARACTER_ID_BYTES: usize = 64;
@@ -110,6 +110,9 @@ pub struct CharacterRecord {
     pub global_cooldown: u16,
     /// Running cooldowns in ability order.
     pub cooldowns: Vec<Cooldown>,
+    /// Ticks until Reset Character may be used again (#1588): a logout or a handoff keeps it
+    /// running where it stood.
+    pub reset_cooldown: u16,
     pub location: CharacterLocation,
     /// Cosmetic appearance (#1371): physique morphs, hair and face; records saved before a
     /// part of it load that part at its default.
@@ -196,6 +199,7 @@ struct DurableFacts<'a> {
     mana_delay: u16,
     global_cooldown: u16,
     cooldowns: &'a [Cooldown],
+    reset_cooldown: u16,
     /// The body centre in whole units, as gameplay sees it.
     position: Vec3i,
     facing: u16,
@@ -239,6 +243,7 @@ impl DurableFacts<'_> {
                 .training
                 .map_or(self.cooldowns, |r| r.cooldowns.as_slice())
                 .to_vec(),
+            reset_cooldown: self.reset_cooldown,
             location: CharacterLocation {
                 zone_id,
                 position: [self.position.x, self.position.y, self.position.z],
@@ -295,6 +300,7 @@ impl crate::CanonicalZoneSnapshot {
             mana_delay: abilities.mana_delay,
             global_cooldown: abilities.global_cooldown,
             cooldowns: &abilities.cooldowns,
+            reset_cooldown: player.reset_cooldown,
             position: crate::physics::round_units(player.position),
             facing: player.facing,
             appearance: player.appearance,
@@ -352,6 +358,7 @@ impl ZoneSimulation {
             mana_delay: player.resource.delay,
             global_cooldown: player.global_cooldown,
             cooldowns: &player.cooldowns,
+            reset_cooldown: player.reset_cooldown,
             position: self.player_position(player_id)?,
             facing: player.facing,
             appearance: player.appearance,
@@ -451,6 +458,7 @@ impl ZoneSimulation {
         state.global_cooldown = record.global_cooldown;
         state.global_cooldown_total = record.global_cooldown;
         state.cooldowns = record.cooldowns.clone();
+        state.reset_cooldown = record.reset_cooldown;
         self.players.insert(player_id, state);
         Ok(())
     }
@@ -481,6 +489,9 @@ impl ZoneSimulation {
             || record.health > crate::physique::legacy_health_ceiling(max_health)
         {
             return Err(ZoneError::new("character unit state is out of range"));
+        }
+        if record.reset_cooldown > crate::RESET_CHARACTER_COOLDOWN_TICKS {
+            return Err(ZoneError::new("character reset cooldown is out of range"));
         }
         if !record.mastery.is_valid() {
             return Err(ZoneError::new("character weapon mastery is out of range"));
