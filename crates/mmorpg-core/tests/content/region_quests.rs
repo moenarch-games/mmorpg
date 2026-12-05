@@ -196,3 +196,53 @@ fn characters_saved_under_the_old_wolf_quests_still_load() {
     );
     assert!(player.log().entry(quests::THE_MISSING_FARMHAND).is_some());
 }
+
+/// #1524's reachability audit, over the whole catalogue rather than one region: every quest's
+/// prerequisite chain ends at a quest without one, and its giver, its ender and the creatures
+/// its kill and collect objectives need are all placed in the hosted content.
+#[test]
+fn every_quest_is_reachable_with_its_people_and_creatures_placed() {
+    let content = greyhaven_vale::content();
+    let all = quests::quests();
+    let by_id: std::collections::BTreeMap<_, _> =
+        all.iter().map(|quest| (quest.id, quest)).collect();
+    let mut problems = Vec::new();
+    for quest in &all {
+        let (mut at, mut steps) = (quest, 0);
+        while let Some(previous) = at.prerequisite {
+            steps += 1;
+            match by_id.get(&previous) {
+                Some(earlier) if steps <= all.len() => at = earlier,
+                _ => {
+                    problems.push(format!("{}: no chain to a first quest", quest.name));
+                    break;
+                }
+            }
+        }
+        for npc in [quest.giver, quest.ender] {
+            if content.npc(npc).is_none() {
+                problems.push(format!("{}: {npc:?} is not placed", quest.name));
+            }
+        }
+        for objective in &quest.objectives {
+            let template = match *objective {
+                QuestObjective::Kill { template, .. } => template,
+                QuestObjective::Collect { item, source, .. } => {
+                    if item_template(item).is_none() {
+                        problems.push(format!("{}: {item:?} is no item", quest.name));
+                    }
+                    source
+                }
+                _ => continue,
+            };
+            if !content
+                .creature_spawns()
+                .iter()
+                .any(|spawn| spawn.template == template)
+            {
+                problems.push(format!("{}: nothing to hunt ({template:?})", quest.name));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}
