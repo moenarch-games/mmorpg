@@ -2,7 +2,7 @@
 //! and the action bar. What they show is `mmorpg_client_model::hud`, shared
 //! with the browser (#543); only the drawing lives here.
 use mmorpg_client_model::hud::{CombatHud, CooldownKind};
-use mmorpg_core::ResourceKind;
+use mmorpg_client_model::theme;
 
 /// Screen rectangles for the renderer, back to front: the cast bar, the
 /// resource bar and the action bar, centred above the bottom edge.
@@ -21,7 +21,7 @@ pub fn rects(hud: &CombatHud) -> Vec<HudRect> {
         ));
     };
     if let Some(cast) = hud.cast {
-        let color = if cast.channel { CHANNEL } else { CAST };
+        let color = theme::shared().game.cast(cast.channel).unit_rgb();
         bar(&mut rects, CAST_TOP, BAR_HEIGHT, cast.fill, color);
     }
     if let (Some(fill), Some(resource)) = (hud.resource_fill(), hud.resource) {
@@ -30,7 +30,7 @@ pub fn rects(hud: &CombatHud) -> Vec<HudRect> {
             RESOURCE_TOP,
             BAR_HEIGHT,
             fill,
-            resource_color(resource.kind),
+            theme::shared().game.resource(resource.kind).unit_rgb(),
         );
     }
     // Slots beyond the first row sit in a second row above the bars (Shift+1 to Shift+0, #294).
@@ -102,23 +102,12 @@ const READY_SLOT: [f32; 3] = [0.35, 0.33, 0.3];
 const DEAD_SLOT: [f32; 3] = [0.12, 0.12, 0.12];
 const COOLDOWN: [f32; 3] = [0.08, 0.08, 0.1];
 const GLOBAL: [f32; 3] = [0.18, 0.18, 0.2];
-const CAST: [f32; 3] = [0.95, 0.65, 0.15];
-const CHANNEL: [f32; 3] = [0.3, 0.75, 0.95];
-
-const fn resource_color(kind: ResourceKind) -> [f32; 3] {
-    match kind {
-        ResourceKind::Rage => [0.8, 0.12, 0.1],
-        ResourceKind::Focus => [0.9, 0.75, 0.2],
-        ResourceKind::Mana => [0.15, 0.35, 0.9],
-        ResourceKind::Faith => [0.95, 0.85, 0.55],
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use mmorpg_client_model::hud::{CastBar, SlotCooldown, SlotState};
-    use mmorpg_core::ResourceView;
+    use mmorpg_core::{ResourceKind, ResourceView};
 
     #[test]
     fn a_full_hud_fits_the_rect_budget_and_the_window() {

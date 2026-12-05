@@ -1,21 +1,10 @@
 //! The shared interface theme (`content/ui/theme.json`, parsed by
 //! `mmorpg_client_model::theme`) as egui visuals, so the native window wears
 //! the browser's colours, radii, spacing and text sizes.
-use egui::{Color32, CornerRadius, FontId, Margin, Stroke, Style, TextStyle, Vec2};
-use mmorpg_client_model::theme::{Rgba, Theme};
-use std::sync::OnceLock;
-
-/// The shared theme, parsed once.
-pub fn shared() -> &'static Theme {
-    static THEME: OnceLock<Theme> = OnceLock::new();
-    THEME.get_or_init(Theme::shared)
-}
-
-#[must_use]
-pub fn color(rgba: Rgba) -> Color32 {
-    let [r, g, b, a] = rgba.0;
-    Color32::from_rgba_unmultiplied(r, g, b, a)
-}
+pub use super::world_labels::{color, game};
+use egui::{CornerRadius, FontId, Margin, Stroke, Style, TextStyle, Vec2};
+use mmorpg_client_model::theme::Theme;
+pub use mmorpg_client_model::theme::shared;
 
 fn radius(pixels: f32) -> CornerRadius {
     CornerRadius::same(pixels.round().clamp(0.0, 255.0) as u8)
