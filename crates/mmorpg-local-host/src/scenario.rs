@@ -678,7 +678,10 @@ mod tests {
         for scenario in Scenario::VARIANTS {
             let record = scenario.record(&content).unwrap();
             let at = record.location.position;
-            if !starts.iter().any(|(_, other)| other.location.position == at) {
+            if !starts
+                .iter()
+                .any(|(_, other)| other.location.position == at)
+            {
                 starts.push((scenario.name(), record));
             }
         }
@@ -760,7 +763,9 @@ mod tests {
                 failures.push(format!("{name} at {at:?} rests airborne"));
             }
             if peak[index] - from.position[1] < 10.0 && !held[index] {
-                failures.push(format!("{name} at {at:?}: a jump neither lifts it nor grabs"));
+                failures.push(format!(
+                    "{name} at {at:?}: a jump neither lifts it nor grabs"
+                ));
             }
             if farthest[index] < 100.0 {
                 failures.push(format!("{name} at {at:?}: no walk carries it a metre"));
