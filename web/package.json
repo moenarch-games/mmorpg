@@ -6,7 +6,7 @@
   "scripts": {
     "build": "bun install --frozen-lockfile && bun scripts/warden-icon-package.ts && bun scripts/build-wasm.ts && tsc --noEmit && vite build && bun scripts/build-asset-cache.ts",
     "build:wasm": "bun scripts/build-wasm.ts",
-    "dev": "bun install --frozen-lockfile && bun scripts/warden-icon-package.ts && bun scripts/build-wasm.ts && vite",
+    "dev": "bun install --frozen-lockfile && bun scripts/warden-icon-package.ts && bun scripts/build-wasm.ts --dev-content && vite",
     "test": "bun test"
   },
   "dependencies": {
