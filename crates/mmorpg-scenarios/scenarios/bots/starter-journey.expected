@@ -68,11 +68,12 @@ t=595 expect recruit position recruit ok [-2000, 90, 4150]
 t=595 expect recruit health ok health=25/50
 t=595 recruit p1 e1 ack18 (-2000,90,4150) sees[] hp25/50 rage0/100
 t=598 recruit reset_character -> applied seq=19 epoch=1
+t=599 expect recruit event error:reset_not_ready ok events[error:reset_not_ready]
 t=599 expect recruit position recruit ok [-2000, 90, 4150]
 t=599 expect recruit health ok health=25/50
 t=599 expect recruit copper ok copper=0
 t=599 expect recruit progression ok level=1 xp=0/100
-t=599 recruit p1 e1 ack19 (-2000,90,4150) sees[] hp25/50 rage0/100
+t=599 recruit p1 e1 ack19 (-2000,90,4150) sees[] hp25/50 rage0/100 events[error:reset_not_ready]
 t=600 recruit p1 e1 ack19 (-2000,90,4150) sees[] hp25/50 rage0/100
 t=602 recruit move -> applied seq=20 epoch=1 forward=1 strafe=0 facing=30402
 t=603 recruit p1 e1 ack20 (-1998,90,4140) sees[] hp25/50 rage0/100
@@ -85,7 +86,7 @@ t=860 recruit move -> applied seq=21 epoch=1 forward=1 strafe=0 facing=21728
 t=861 recruit p1 e1 ack21 (-1381,90,1519) sees[] hp25/50 rage0/100
 t=900 recruit p1 e1 ack21 (-1024,90,1318) sees[] hp25/50 rage0/100
 t=950 recruit p1 e1 ack21 (-567,90,1060) sees[] hp25/50 rage0/100
-t=958 recruit p1 e1 ack21 (-493,90,1019) sees[] hp27/50 rage0/100
+t=954 recruit p1 e1 ack21 (-530,90,1040) sees[] hp27/50 rage0/100
 t=962 recruit move -> applied seq=22 epoch=1 forward=0 strafe=0 facing=21728
 t=963 recruit p1 e1 ack22 (-457,90,999) sees[] hp27/50 rage0/100
 t=964 recruit accept_quest -> applied seq=23 epoch=1 npc=72 quest=101
@@ -148,4 +149,4 @@ t=1400 recruit p1 e1 ack37 (-1855,90,862) sees[] hp27/50 target=creature:3400 in
 t=1450 expect recruit unit bot:recruit out_of_combat within t=1340..=1480 ok L1 hp54% (-1855,90,862) []
 t=1450 recruit p1 e1 ack37 (-1855,90,862) sees[] hp27/50 target=creature:3400 rage3/100
 t=1500 recruit p1 e1 ack37 (-1855,90,862) sees[] hp27/50 target=creature:3400 rage3/100
-PASS starter-journey ticks=1500 steps=38 expectations=34 failures=0
+PASS starter-journey ticks=1500 steps=38 expectations=35 failures=0
