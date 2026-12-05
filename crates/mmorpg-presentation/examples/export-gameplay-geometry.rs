@@ -70,6 +70,8 @@ const PROP_COLLISION_FILE: &str = "crates/mmorpg-core/content/collision/settleme
 /// Ticks each locomotion state holds before it is sampled, and the samples it takes.
 const SETTLE_TICKS: u64 = 30;
 const STATE_SAMPLES: [u64; 3] = [10, 20, 30];
+/// A jump's samples run this many ticks from the press: the flight and the landing (#1604).
+const JUMP_SAMPLE_TICKS: u64 = 60;
 /// Ticks sampled after the strike's contact, while it recovers.
 const RECOVERY_SAMPLES: u64 = 6;
 
@@ -758,6 +760,19 @@ pub fn export(options: &Options) -> Result<Value, String> {
             "the strike resolved at tick {contact}, not at its pending contact {predicted:?}"
         ));
     }
+    // A dodge roll sampled every tick and a jump every other (#1604), so a review follows the
+    // hurt volumes through them as it does through the strike.
+    run.hold("stop", 3 * SETTLE_TICKS, &[])?;
+    run.command(ZoneCommand::Roll)?;
+    let roll: Vec<u64> =
+        (1..=u64::from(mmorpg_core::roll::ROLL_TICKS) + RECOVERY_SAMPLES).collect();
+    run.hold("roll", roll.len() as u64, &roll)?;
+    run.hold("stop", 3 * SETTLE_TICKS, &[])?;
+    run.command(ZoneCommand::Jump)?;
+    let jump: Vec<u64> = (1..=JUMP_SAMPLE_TICKS)
+        .filter(|tick| tick % 2 == 1)
+        .collect();
+    run.hold("jump", JUMP_SAMPLE_TICKS, &jump)?;
     if bundle.is_some() && !run.presented {
         run.checks
             .push("the presenter drew no imported model for the subject".to_owned());
@@ -915,7 +930,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
                             .iter()
                             .map(|volume| volume.part.name())
                             .collect::<Vec<_>>(),
-                        "source": "sim-combat hurt::hurt_volumes: the head, torso and two capsules a limb measured from the humanoid rig's clips per pose, placed by mmorpg-core's hurt_volume from the zone's pose and facing; every attack tests them (hitbox_debug, #1539)",
+                        "source": "sim-combat hurt::hurt_volumes and hurt::track_keys: the head, torso and two capsules a limb measured from the humanoid rig's clips per pose, and every 3 ticks of a strike or dodge roll from the body the shared presenter draws (#1604), placed by mmorpg-core's hurt_volume from the zone's pose, track tick and facing; every attack tests them (hitbox_debug, #1539)",
                     },
                     "perBoneHitboxes": true,
                     "strikeRules": strike_rules(family, WeaponLook::of_item(main_hand)),

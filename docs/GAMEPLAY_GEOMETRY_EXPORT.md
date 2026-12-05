@@ -30,7 +30,10 @@ through the ordinary character path (`ChooseClass`) and wears its class's standa
    `RUN_CLIP_SPEED`). The snare's caster is a second player 30 m behind, removed afterwards;
 3. runs forward (`run`, 6.3 m/s);
 4. stops, then presses a basic strike (`Swing`) and is sampled every tick from the press through
-   its contact and six ticks of recovery (`attack`).
+   its contact and six ticks of recovery (`attack`);
+5. settles, dodge-rolls (`Roll`) and is sampled every tick of the roll and six after (`roll`);
+6. settles, jumps (`Jump`) and is sampled every other tick for a second (`jump`), through the
+   flight and the landing (#1604).
 
 Each tick the player's projection goes to the shared `UnitPresenter`, which both clients draw
 with, at 60 frames a second, so its clip clocks run as in a client. The figure's
@@ -127,7 +130,11 @@ catalogue's own `missing`.
 
 Every attack tests a unit's hurt volumes (#1539, Atlas 5.2.i1539): `sim-combat`'s measured head,
 torso and limb capsules of its body plan, posed from the zone's state (standing, the run's stride,
-a jump, a roll, a strike leaning in) and turned to its facing. A basic strike covers a body when its
+a jump, a jumping strike's touchdown, a creature's bite reaching out) and turned to its facing. A
+humanoid's dodge roll and basic standing or running strikes follow measured tracks (#1604): the
+volumes every 3 ticks of the action, fitted to the body the shared presenter draws at that tick of
+the zone's roll or strike (fitted to its contact, through its recovery), so they move with the
+drawn body tick by tick, turned to the roll's travel. A dead body has none. A basic strike covers a body when its
 slash passes within its thickness of one of them; the strike's sector (reach, half width, band) is
 what a jumping strike slams, and only a basic strike's broad phase. Production Studio draws them in
 its combat layer and compares the posed mesh with their bounds.
