@@ -67,7 +67,8 @@ cargo test -p mmorpg-core --features physics-ab --test physics_ab --locked      
 cargo run --release -p mmorpg-core --example physics_ab --features physics-ab --locked                           # manual A/B physics timing
 cargo run -p mmorpg-scenarios --locked -- bots crates/mmorpg-scenarios/scenarios/bots/*.toml                    # headless multiplayer bots, no GPU
 cargo run -p mmorpg-scenarios --locked -- control-plane crates/mmorpg-scenarios/scenarios/control-plane/*.toml  # lease/handoff invariants
-cargo test --release -p mmorpg-core --locked --test world stuck_sweep:: -- --ignored --nocapture       # opt-in traversal soft-lock sweep: drops near the basin climbs that end stuck airborne (#1526)
+cargo test --release -p mmorpg-core --locked --test world stuck_sweep::climbs -- --ignored --nocapture  # opt-in traversal soft-lock sweep: drops near the basin climbs that end stuck airborne (#1526)
+cargo test --release -p mmorpg-core --locked --test world stuck_sweep::areas -- --ignored --nocapture   # opt-in coarse soft-lock sweep: a 5 m grid over every named area's ground (#1580); MMORPG_SWEEP_STEP, MMORPG_SWEEP_AREA
 MMORPG_SCENARIOS_UPDATE=1 cargo test -p mmorpg-scenarios --locked                                              # regenerate expected scenario outputs
 cargo run --release -p mmorpg-scenarios --locked -- party-pve --faults                                         # client-coordinated party PvE vs zone simulation (#1512, docs/reviews/party-pve)
 MMORPG_UPDATE_FIXTURES=1 cargo nextest run --workspace --locked                                                 # regenerate every golden fixture (protocol hex, traces, scenarios); review the diff

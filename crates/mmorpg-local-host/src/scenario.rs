@@ -631,12 +631,13 @@ pub(crate) fn fresh_record(
     let mut record = CharacterRecord::fresh(LOCAL_ZONE_ID, Arc::clone(content), class, id)
         .map_err(zone_error)?;
     // Outer-valley hills are physical (#159): stand on the authored ground, not inside it.
-    // On the Redbrand quarry's wall (#1195), stand on its rock.
+    // On the Redbrand quarry's wall or the basin rim's rock band (#1195), stand on its rock:
+    // the band covers the terrain's step to the rim, so the terrain there lies inside it (#1580).
     let ground = content
         .definition()
         .terrain()
         .map_or(0, |terrain| terrain.height_at(x, z))
-        .max(mmorpg_core::greyhaven_vale::quarry_rock_top([x, z]).unwrap_or(i32::MIN));
+        .max(mmorpg_core::greyhaven_vale::landscape_rock_top([x, z]).unwrap_or(i32::MIN));
     record.level = level;
     record.experience = 0;
     record.location = CharacterLocation {
@@ -651,4 +652,129 @@ pub(crate) fn fresh_record(
 /// Full health for the record's level and equipment.
 pub(crate) fn restore_health(record: &mut CharacterRecord) {
     record.health = player_max_health(record.level) + record.equipment.totals().bonus_health();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmorpg_core::{CanonicalPlayerSnapshot, ZoneCommand, ZoneSimulation};
+
+    fn players(zone: &ZoneSimulation) -> Vec<CanonicalPlayerSnapshot> {
+        let mut players = zone.snapshot().unwrap().players;
+        players.sort_by_key(|player| player.player_id);
+        players
+    }
+
+    /// Every review scenario starts its character free (#1580): placed on the authored ground,
+    /// never inside a rock, it settles grounded, a jump lifts it or grabs the climbable face it
+    /// faces, and it can walk off. Low headroom and a guarded or barred facing pass: the jump
+    /// need only leave the ground, and any of the facing and four directions may carry it a
+    /// metre. One body per distinct start, at its scenario's level and health, shares each
+    /// zone, so the check stays cheap.
+    #[test]
+    fn every_scenario_starts_free() {
+        let content = hosted_content();
+        let mut starts: Vec<(&str, CharacterRecord)> = Vec::new();
+        for scenario in Scenario::VARIANTS {
+            let record = scenario.record(&content).unwrap();
+            let at = record.location.position;
+            if !starts
+                .iter()
+                .any(|(_, other)| other.location.position == at)
+            {
+                starts.push((scenario.name(), record));
+            }
+        }
+        let mut zone = ZoneSimulation::with_content(LOCAL_ZONE_ID, Arc::clone(&content)).unwrap();
+        for id in 1..=starts.len() as u32 {
+            zone.add_player(id).unwrap();
+        }
+        let mut state = zone.snapshot().unwrap();
+        for player in &mut state.players {
+            let record = &starts[(player.player_id - 1) as usize].1;
+            player.position = record.location.position.map(|axis| axis as f32);
+            player.facing = record.location.facing;
+            player.combat.level = record.level;
+            player.combat.health = record.health;
+        }
+        let mut settling = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+        for _ in 0..150 {
+            settling.advance_tick().unwrap();
+        }
+        let settled = settling.snapshot().unwrap();
+        let rest = players(&settling);
+        // Each body's highest point, whether it held a face, and how far it ended from rest.
+        let trying = |command: &dyn Fn(u16) -> ZoneCommand, ticks: usize| {
+            let mut zone =
+                ZoneSimulation::from_snapshot(settled.clone(), Arc::clone(&content)).unwrap();
+            for (index, (_, record)) in starts.iter().enumerate() {
+                let command = command(record.location.facing);
+                zone.apply_command(index as u32 + 1, 1, command).unwrap();
+            }
+            let mut peak: Vec<f32> = rest.iter().map(|player| player.position[1]).collect();
+            let mut held = vec![false; rest.len()];
+            for _ in 0..ticks {
+                zone.advance_tick().unwrap();
+                for ((peak, held), player) in peak.iter_mut().zip(&mut held).zip(players(&zone)) {
+                    *peak = peak.max(player.position[1]);
+                    *held |= player.combat.traversal.holds();
+                }
+            }
+            let moved: Vec<f32> = rest
+                .iter()
+                .zip(players(&zone))
+                .map(|(from, to)| {
+                    (0..3)
+                        .map(|axis| (to.position[axis] - from.position[axis]).powi(2))
+                        .sum::<f32>()
+                        .sqrt()
+                })
+                .collect();
+            (peak, held, moved)
+        };
+        let (peak, held, _) = trying(&|_| ZoneCommand::Jump, 40);
+        let walk = |facing: u16| ZoneCommand::Move {
+            forward: 1,
+            strafe: 0,
+            facing,
+        };
+        let mut farthest = vec![0.0_f32; starts.len()];
+        let ways: [&dyn Fn(u16) -> ZoneCommand; 5] = [
+            &walk,
+            &|_| walk(0),
+            &|_| walk(16_384),
+            &|_| walk(32_768),
+            &|_| walk(49_152),
+        ];
+        for way in ways {
+            let (.., moved) = trying(way, 60);
+            for (farthest, moved) in farthest.iter_mut().zip(moved) {
+                *farthest = farthest.max(moved);
+            }
+        }
+        let mut failures = Vec::new();
+        for (index, from) in rest.iter().enumerate() {
+            let (name, record) = &starts[index];
+            let at = record.location.position;
+            if from.combat.health == 0 {
+                failures.push(format!("{name} at {at:?} dies before it moves"));
+            }
+            if from.combat.landing.airborne {
+                failures.push(format!("{name} at {at:?} rests airborne"));
+            }
+            if peak[index] - from.position[1] < 10.0 && !held[index] {
+                failures.push(format!(
+                    "{name} at {at:?}: a jump neither lifts it nor grabs"
+                ));
+            }
+            if farthest[index] < 100.0 {
+                failures.push(format!("{name} at {at:?}: no walk carries it a metre"));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "scenario starts not free:\n{}",
+            failures.join("\n")
+        );
+    }
 }

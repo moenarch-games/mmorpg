@@ -2001,6 +2001,15 @@ pub fn quarry_rock_top([x, z]: [i32; 2]) -> Option<i32> {
         .max()
 }
 
+/// The top of Greyhaven's authored landscape rock over `(x, z)` (units), if any stands there:
+/// the Redbrand quarry's wall or the basin rim's rock band (#1195). The band stands over the
+/// terrain's step to the rim, so a body placed on the terrain there starts inside its closed
+/// mesh and no input frees it (#1580); place it on this top instead.
+#[must_use]
+pub fn landscape_rock_top(at: [i32; 2]) -> Option<i32> {
+    quarry_rock_top(at).max(basin_rim::rock_top(at))
+}
+
 /// Where Greyhaven's creatures and NPCs stand at their spawns (units), for authoring tools: the
 /// basin rim's rock band keeps clear of them (#1195, `content/greyhaven/authoring/basin_rim.py`).
 #[must_use]
