@@ -300,9 +300,9 @@ pub fn classify(
 
 /// Whether anything but transient state differs between two records of one character:
 /// level, experience, copper, inventory, equipment, quests and the other durable facts are
-/// logged at once; position, facing, health, resources and cooldowns, which recover by
-/// themselves, wait for the transient interval. Every field is named, so a new one must be
-/// classified here.
+/// logged at once; position, facing, health, resources and cooldowns (Reset Character's too,
+/// #1588), which recover by themselves, wait for the transient interval. Every field is named,
+/// so a new one must be classified here.
 pub(crate) fn progress_changed(logged: &CharacterRecord, latest: &CharacterRecord) -> bool {
     let CharacterRecord {
         character_id,
@@ -327,6 +327,7 @@ pub(crate) fn progress_changed(logged: &CharacterRecord, latest: &CharacterRecor
         mana_delay: _,
         global_cooldown: _,
         cooldowns: _,
+        reset_cooldown: _,
         location: _,
     } = latest;
     *character_id != logged.character_id
