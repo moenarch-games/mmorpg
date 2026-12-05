@@ -281,8 +281,9 @@ slowed movement and replay.
 starts its exercise (Sergeant Ada Greywatch's courtyard partner, #1019). `sheathe` sends
 `SetWeaponDrawn(false)`: quest givers, vendors and doors refuse a drawn weapon
 (`error:weapon_drawn`). `reset_character` sends Reset Character (#1525): the zone refuses it in
-combat (`error:in_combat`), releases a dead player and otherwise respawns the player where a
-released spirit stands, at no more than half health.
+combat (`error:in_combat`), within two minutes of the last reset (`error:reset_not_ready`,
+#1588), releases a dead player and otherwise respawns the player where a released spirit
+stands, at no more than half health.
 
 ## Gameplay regression journeys (#1524)
 
