@@ -22,9 +22,9 @@ use std::sync::Arc;
 pub(super) const STEP_SECONDS: f32 = 1.0 / 60.0;
 /// Most simulation steps one frame runs, so a stalled frame does not queue a GPU backlog.
 const MAX_STEPS_PER_FRAME: u32 = 3;
-/// Most live impact sprites per kind and intensity (the browser's `MAX_ACTIVE`); bursts beyond
-/// it are dropped by the emitter's capacity.
-const IMPACT_CAPACITY: u32 = 32;
+/// Most live impact sprites per kind and intensity (`mmorpg_presentation::assets`, the browser's
+/// bound); bursts beyond it are dropped by the emitter's capacity.
+const IMPACT_CAPACITY: u32 = mmorpg_presentation::assets::MAX_IMPACT_EFFECTS;
 /// Smaller copies of the authored sequence thrown along the blow's direction (full motion).
 const SPRAY_COUNT: u32 = 4;
 /// Mist wisps per square metre of water, and the most one water body holds.

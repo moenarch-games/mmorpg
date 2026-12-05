@@ -5,7 +5,10 @@
 //! moon from [`NOON_ELEVATION_DEGREES`] and [`MOON_LAG_HOURS`] and turns [`SceneLight`] into its
 //! scene. Presentation only: nothing here feeds gameplay.
 
-use crate::colour::{mix, rgb};
+use crate::{
+    colour::{mix, rgb},
+    quality::Host,
+};
 
 /// Greyhaven's sun path: 60° above the southern horizon at noon ...
 pub const NOON_ELEVATION_DEGREES: f32 = 60.0;
@@ -45,6 +48,68 @@ pub const FOG_CONTRAST_THRESHOLD: f32 = 0.05;
 pub const FOG_EXTINCTION: [f32; 3] = [1.1, 1.0, 0.9];
 /// See [`FOG_EXTINCTION`].
 pub const FOG_INSCATTERING: [f32; 3] = [0.9, 1.0, 1.1];
+
+/// Emissive presentation colours are scaled to this luminance in cd/m²: flames, lamp glass and
+/// lit windows glow in their own colour at night; by day the sun outshines them.
+pub const EMISSIVE_NITS: f32 = 80.0;
+
+/// The sun's cascaded shadows for the gameplay camera, 4 to 30 m from the player: where they
+/// start and end, the first cascade's far bound (the others spaced exponentially to the end), the
+/// blend between cascades and the biases. Each client draws [`sun_cascades`] of them over the
+/// same range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SunShadowRange {
+    /// View distance where shadows start, metres.
+    pub min_distance: f64,
+    /// Far bound of the first cascade, metres.
+    pub first_cascade_far_bound: f64,
+    /// View distance where shadows end, metres.
+    pub max_distance: f64,
+    /// Share of each cascade's far bound blended into the next one.
+    pub overlap_proportion: f64,
+    /// World-space offset towards the light.
+    pub depth_bias: f64,
+    /// Offset along the surface normal, in shadow texels.
+    pub normal_bias: f64,
+}
+
+/// Greyhaven's sun shadows on both clients.
+pub const SUN_SHADOWS: SunShadowRange = SunShadowRange {
+    min_distance: 0.2,
+    first_cascade_far_bound: 12.0,
+    max_distance: 160.0,
+    overlap_proportion: 0.2,
+    depth_bias: 0.02,
+    normal_bias: 1.8,
+};
+
+/// How many sun cascades a client draws over [`SUN_SHADOWS`]' range: four natively, three in the
+/// browser, where three.js redraws the scene once per cascade, one draw call per mesh, and a
+/// fourth cascade cost about a fifth of the frame rate in Greyhaven (#600) and, with static
+/// scenery batched (#615), still about a tenth (45 instead of 50 fps in Chrome on an RTX 3060 Ti).
+#[must_use]
+pub const fn sun_cascades(host: Host) -> usize {
+    match host {
+        Host::Native => 4,
+        Host::Browser => 3,
+    }
+}
+
+/// How often each sun cascade, nearest first, is redrawn (#1083, #1335): the near one every
+/// frame, the far ones every other frame each. A kept cascade holds its map and matrices (no
+/// swimming) and is redrawn early when the view leaves it. A client takes the first
+/// [`sun_cascades`] of them.
+pub const CASCADE_UPDATE_INTERVALS: [u32; 4] = [1, 2, 2, 2];
+
+/// The update intervals of `host`'s cascades ([`CASCADE_UPDATE_INTERVALS`]).
+#[must_use]
+pub fn cascade_update_intervals(host: Host) -> &'static [u32] {
+    &CASCADE_UPDATE_INTERVALS[..sun_cascades(host)]
+}
+
+/// A caster whose bounds are under this many texels of a cascade casts nothing there: under the
+/// shadow filter it would leave a faint smudge of a few texels.
+pub const MIN_CASTER_TEXELS: f32 = 2.0;
 
 /// The Outpost, western mill and Wolfrun approach share one light grade (#1299).
 /// Blend back to the wider Vale over the outskirts. Use the character's position
@@ -255,6 +320,33 @@ impl SceneLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The browser draws the first three of the native client's four cascades, at their cadence.
+    #[test]
+    fn each_client_takes_its_cascades_at_the_shared_cadence() {
+        assert_eq!(cascade_update_intervals(Host::Native), [1, 2, 2, 2]);
+        assert_eq!(cascade_update_intervals(Host::Browser), [1, 2, 2]);
+    }
+
+    /// The range is kept in `f64`, so the browser reads the decimals as written; narrowed for the
+    /// native renderer they are the `f32` values it used before (#1573).
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn the_sun_shadow_range_narrows_to_the_native_values() {
+        let s = SUN_SHADOWS;
+        assert_eq!(
+            [
+                s.min_distance,
+                s.first_cascade_far_bound,
+                s.max_distance,
+                s.overlap_proportion,
+                s.depth_bias,
+                s.normal_bias
+            ]
+            .map(|value| value as f32),
+            [0.2_f32, 12.0, 160.0, 0.2, 0.02, 1.8]
+        );
+    }
 
     #[test]
     fn exposure_keeps_daylight_contrast_and_brightens_night() {

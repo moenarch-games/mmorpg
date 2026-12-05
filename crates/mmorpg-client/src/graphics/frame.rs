@@ -17,6 +17,7 @@ use bytemuck::{Pod, Zeroable};
 use mmorpg_presentation::{
     ground::{Ground, Layer, MASK_CUTOFF, OVERLAY_ALPHA},
     lighting::{self, SceneLight},
+    quality::Host,
     water::Water,
 };
 use render_engine::{
@@ -48,22 +49,21 @@ pub const DAY_CYCLE: DayCycle = DayCycle {
     noon_elevation: lighting::NOON_ELEVATION_DEGREES.to_radians(),
     moon_lag_hours: lighting::MOON_LAG_HOURS,
 };
-/// Emissive presentation colours are scaled to this luminance in cd/m²: flames, lamp glass and
-/// lit windows glow in their own colour at night; by day the sun outshines them.
-pub const EMISSIVE_NITS: f32 = 80.0;
-/// Sun cascades sized for the gameplay camera, 4 to 30 m from the player.
+/// Emissive presentation colours' luminance in cd/m² (`mmorpg_presentation::lighting`).
+pub const EMISSIVE_NITS: f32 = lighting::EMISSIVE_NITS;
+/// The shared sun cascades (`mmorpg_presentation::lighting::SUN_SHADOWS`), four of them here.
 ///
 /// Their cost controls are the browser's (`web/src/world/lighting.ts`, #1083; here #1335): a
 /// caster under [`shadow::MIN_CASTER_TEXELS`] of a cascade casts nothing there, and the far
 /// cascades take turns ([`shadow::CASCADE_UPDATE_INTERVALS`]).
 pub const SUN_SHADOWS: SunShadows = SunShadows {
-    num_cascades: 4,
-    min_distance: 0.2,
-    first_cascade_far_bound: 12.0,
-    max_distance: 160.0,
-    overlap_proportion: 0.2,
-    depth_bias: 0.02,
-    normal_bias: 1.8,
+    num_cascades: lighting::sun_cascades(Host::Native),
+    min_distance: lighting::SUN_SHADOWS.min_distance as f32,
+    first_cascade_far_bound: lighting::SUN_SHADOWS.first_cascade_far_bound as f32,
+    max_distance: lighting::SUN_SHADOWS.max_distance as f32,
+    overlap_proportion: lighting::SUN_SHADOWS.overlap_proportion as f32,
+    depth_bias: lighting::SUN_SHADOWS.depth_bias as f32,
+    normal_bias: lighting::SUN_SHADOWS.normal_bias as f32,
     min_caster_texels: shadow::MIN_CASTER_TEXELS,
     cascade_update_intervals: shadow::CASCADE_UPDATE_INTERVALS,
 };

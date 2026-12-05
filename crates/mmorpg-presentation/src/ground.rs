@@ -27,6 +27,8 @@ use std::f64::consts::TAU;
 
 /// The asset-tooling bundle the layers' materials come from; entry `<BUNDLE>.<layer>`.
 pub const BUNDLE: &str = "greyhaven.terrain";
+/// Where `scripts/fetch-bundles.sh` places [`BUNDLE`] under `web/public`.
+pub const BUNDLE_DIR: &str = "scenery/greyhaven.terrain";
 /// An overlay texel shows where vertex alpha × base colour alpha reaches this.
 pub const MASK_CUTOFF: f32 = 0.5;
 /// An overlay material's base colour alpha; its vertex alpha is its weight over this.

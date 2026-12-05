@@ -29,6 +29,7 @@ pub use mmorpg_local_host::{
 };
 pub mod account;
 pub mod arena_presentation;
+pub mod assets;
 pub mod camera;
 pub mod catalog;
 pub mod client_model;

@@ -2,6 +2,8 @@
 use egui::{ColorImage, TextureHandle, TextureOptions, Vec2};
 use std::{collections::BTreeMap, io::Cursor};
 
+/// The 512 px derivatives of `mmorpg_presentation::assets::WARDEN_ICONS`, in its order; embedded
+/// at build time, so the paths are literals.
 const IMAGES: [(u32, &[u8]); 4] = [
     (
         1,
@@ -123,5 +125,18 @@ mod tests {
         assert!(art.image(&context, 17, false).is_none());
         assert!(art.problem().is_none());
         assert!(context.tex_manager().write().take_delta().set.is_empty());
+    }
+
+    /// The embedded images are the shared table's abilities and high-DPI files.
+    #[test]
+    fn embedded_art_is_the_shared_warden_table() {
+        use mmorpg_presentation::assets::WARDEN_ICONS;
+        let directory =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/assets/warden-icons");
+        assert_eq!(IMAGES.len(), WARDEN_ICONS.len());
+        for ((ability, bytes), icon) in IMAGES.into_iter().zip(WARDEN_ICONS) {
+            assert_eq!(ability, icon.ability);
+            assert_eq!(bytes, std::fs::read(directory.join(icon.high_dpi)).unwrap());
+        }
     }
 }

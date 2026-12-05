@@ -5,6 +5,7 @@
 
 use mmorpg_presentation::{
     clock, lighting,
+    quality::Host,
     units::{
         chores::Chores,
         imported::{
@@ -243,12 +244,26 @@ pub fn suggest_graphics_quality(renderer: &str) -> String {
 }
 
 /// The lighting constants a renderer binding sets once, as JSON: the sun path, moonlight, the
-/// bounce colour and the aerial perspective's per-metre coefficients.
+/// bounce colour, the aerial perspective's per-metre coefficients, the emissive luminance and
+/// the browser's sun shadows (`lighting::sun_cascades` for `Host::Browser`, #1573).
 #[wasm_bindgen(js_name = lightingTables)]
 #[must_use]
 pub fn lighting_tables() -> String {
     let (extinction, inscattering) = lighting::fog_coefficients(lighting::FOG_VISIBILITY_METRES);
+    let shadows = lighting::SUN_SHADOWS;
     json!({
+        "emissiveNits": lighting::EMISSIVE_NITS,
+        "sunShadows": {
+            "numCascades": lighting::sun_cascades(Host::Browser),
+            "minDistance": shadows.min_distance,
+            "firstCascadeFarBound": shadows.first_cascade_far_bound,
+            "maxDistance": shadows.max_distance,
+            "overlapProportion": shadows.overlap_proportion,
+            "depthBias": shadows.depth_bias,
+            "normalBias": shadows.normal_bias,
+        },
+        "cascadeUpdateIntervals": lighting::cascade_update_intervals(Host::Browser),
+        "minCasterTexels": lighting::MIN_CASTER_TEXELS,
         "noonElevationDegrees": lighting::NOON_ELEVATION_DEGREES,
         "moonLagHours": lighting::MOON_LAG_HOURS,
         "fogVisibilityMetres": lighting::FOG_VISIBILITY_METRES,
