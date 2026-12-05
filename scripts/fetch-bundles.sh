@@ -1,37 +1,49 @@
 #!/usr/bin/env bash
-# Downloads the asset-tooling bundles the clients draw: the Ranger figures (Atlas 6.3.7) and
-# their equipment into web/public/characters/humanoid.ranger.{male,female} and
-# web/public/characters/humanoid.equipment, the Redbrand faction
-# kit (#675) into web/public/characters/redbrand.kit, the hair and beard kit (#677) into
-# web/public/characters/hair.kit, the textured hair kit (#1373) into
-# web/public/characters/textured-hair.kit and the
-# Greyhaven inn (#158) into web/public/buildings/greyhaven.inn and the Sunken Shrine kit
-# (#431) into web/public/scenery/shrine.kit and the ambient animals (#419) into
-# web/public/scenery/greyhaven.ambient-animals and the farm animals (#849) into
-# web/public/scenery/greyhaven.farm-animals and the wildlife (#857) into
-# web/public/scenery/greyhaven.wildlife and the Outpost building kit (#420) into
-# web/public/buildings/outpost.kit and the settlement props (#421) into
-# web/public/scenery/settlement.props and Elden's house (#158) into
-# web/public/buildings/greyhaven.marshal-house and the CC0 combat sounds (#447) into
-# web/public/sounds/combat-sounds and Greyhaven's trees and rocks (#49) into
-# web/public/scenery/greyhaven.nature and Greyhaven's ground materials (#525) into
-# web/public/scenery/greyhaven.terrain and the climbing kit (#621) into web/public/scenery/climbing.kit and the
-# crag kit (#668) into web/public/scenery/crag.kit, where the
-# browser serves them and the native client build embeds them,
-# and the Battle Royale fortress kit (#591) into web/public/scenery/fortress.kit for the browser's arena.
-# The gatherables kit (#917) lands in web/public/scenery/gatherables.kit.
-# The Wolfrun Den kit (#963) lands in web/public/scenery/wolf-den.kit, and the discovery sites'
-# kit (#913) in web/public/scenery/discoveries.kit, and the red sandstone building kit in
-# web/public/buildings/sandstone.kit.
-# The strike and spell effects (#894) land in web/public/effects/strike.effects and
-# web/public/effects/spell.effects.
-# The directories are ignored build input, never committed.
+# Downloads the asset-tooling bundles the clients draw, each listed once in scripts/bundles.json
+# (#1619) with its release, archive and directory under web/public/, where the browser serves it
+# and the native client build embeds it. The directories are ignored build input, never committed.
 # With --identity it acquires nothing and prints one "<release> <identity> <path>" line per
 # release, for scripts/ci-asset-cache.sh.
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-RELEASES="https://github.com/moritzbrantner/asset-tooling/releases/download"
+MANIFEST="${ROOT_DIR}/scripts/bundles.json"
+# One "<kind> <release> <dest> [<archive>]" line per bundle, in manifest order, after the
+# repository's "repository <owner/name>" line; kind is files, rolling or immutable. python3 reads
+# the JSON because jq is not on every machine, and checks each entry as it goes.
+read_manifest() {
+  python3 -I -c 'import json, re, sys
+manifest = json.load(open(sys.argv[1]))
+word = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+repository = manifest["repository"]
+if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repository):
+    sys.exit(f"bundles.json: unexpected repository {repository!r}")
+print("repository", repository)
+names = set()
+for bundle in manifest["bundles"]:
+    unknown = set(bundle) - {"dest", "release", "archive", "immutable", "native", "about"}
+    dest, release, archive = bundle["dest"], bundle["release"], bundle.get("archive")
+    parts = dest.split("/")
+    if unknown or not all(word.fullmatch(part) for part in parts) or not word.fullmatch(release):
+        sys.exit(f"bundles.json: unexpected bundle {bundle!r}")
+    if parts[-1] in names:
+        sys.exit(f"bundles.json: two bundles are named {parts[-1]}")
+    names.add(parts[-1])
+    if archive is None:
+        if bundle.get("immutable", False):
+            sys.exit(f"bundles.json: {dest} is immutable but published file by file")
+        print("files", release, dest)
+    elif word.fullmatch(archive):
+        print("immutable" if bundle.get("immutable", False) is True else "rolling", release, dest, archive)
+    else:
+        sys.exit(f"bundles.json: unexpected archive {archive!r}")' "${MANIFEST}"
+}
+# A command substitution, so a manifest error stops the script before any download.
+MANIFEST_LINES="$(read_manifest)"
+mapfile -t BUNDLES <<< "${MANIFEST_LINES}"
+REPOSITORY="${BUNDLES[0]#repository }"
+BUNDLES=("${BUNDLES[@]:1}")
+RELEASES="https://github.com/${REPOSITORY}/releases/download"
 IDENTITY="${1:-}"
 case "${IDENTITY}" in
   "" | --identity) ;;
@@ -58,8 +70,8 @@ download_asset() {
   [[ -n "${GITHUB_RELEASE_TOKEN}" ]] || return 1
   echo "Public download of ${tag}/${file} failed; trying the authenticated API." >&2
   { [[ -s "${work}/release.json" ]] ||
-    github_release_json "moritzbrantner/asset-tooling/releases/tags/${tag}" "${work}/release.json"; } &&
-    github_release_asset moritzbrantner/asset-tooling "${work}/release.json" "${file}" "${out}" "${max_time}"
+    github_release_json "${REPOSITORY}/releases/tags/${tag}" "${work}/release.json"; } &&
+    github_release_asset "${REPOSITORY}""${work}/release.json" "${file}" "${out}" "${max_time}"
 }
 
 # Unpacks release `tag`'s `name`.tar into `work`/bundle.
@@ -157,10 +169,10 @@ fetch_file() {
 release_json() {
   local tag="$1" out="$2"
   if [[ -n "${GITHUB_RELEASE_TOKEN}" ]]; then
-    github_release_json "moritzbrantner/asset-tooling/releases/tags/${tag}" "${out}"
+    github_release_json "${REPOSITORY}/releases/tags/${tag}" "${out}"
   else
     curl -fsSL "${CURL_RETRY[@]}" --max-time 60 -H 'Accept: application/vnd.github+json' \
-      -o "${out}" "${GITHUB_RELEASE_API}/moritzbrantner/asset-tooling/releases/tags/${tag}"
+      -o "${out}" "${GITHUB_RELEASE_API}/${REPOSITORY}/releases/tags/${tag}"
   fi
 }
 
@@ -222,70 +234,12 @@ fetch_rolling_files() {
   place "${tag}" "${dest}" "${work}"
 }
 
-# The Ranger figures (Atlas 6.3.7, #493) and the equipment both carry (asset-tooling #517), file by
-# file: the browser loads each entry it draws and the native build embeds them as published.
-fetch_rolling_files humanoid-ranger-male characters/humanoid.ranger.male
-fetch_rolling_files humanoid-ranger-female characters/humanoid.ranger.female
-fetch_rolling_files humanoid-equipment characters/humanoid.equipment
-# The generic bodies in underwear on the one humanoid rig (#1332, asset-tooling #846), file by
-# file like the Ranger figures, and the garment library they are dressed from (#1338): meshes
-# with material zones, one texture array per material family and a palette.
-fetch_rolling_files humanoid-body-male characters/humanoid.body.male
-fetch_rolling_files humanoid-body-female characters/humanoid.body.female
-fetch_rolling humanoid-clothing humanoid-clothing.kit characters/humanoid.clothing
-# The Redbrand faction kit (#675, asset-tooling#522): the bandits' figures on the male rig and
-# their belt and bracers, with KTX2 textures; they play the male figure's clips by joint name.
-fetch_rolling redbrand-kit redbrand.kit characters/redbrand.kit
-# The hair and beard kit (#677, asset-tooling#525): the male figures' hairstyles and beards as
-# skinned pieces on his head joint, with KTX2 textures.
-fetch_rolling hair-kit hair.kit characters/hair.kit
-# The textured hair kit (#1373, asset-tooling #557): curly, coily and braided styles, each fitted
-# to the man's and the woman's head.
-fetch_rolling textured-hair-kit textured-hair.kit characters/textured-hair.kit
-fetch_rolling monuments monuments.kit buildings/monuments.kit
-fetch greyhaven-inn-v1 greyhaven.inn buildings/greyhaven.inn
-fetch_rolling shrine-kit shrine.kit scenery/shrine.kit
-# Greyhaven's cosmetic cat, dog and rodent (#419).
-fetch_rolling greyhaven-ambient-animals greyhaven.ambient-animals scenery/greyhaven.ambient-animals
-# Greyhaven's farm animals (#849): cows, horses, a donkey, pigs, sheep, goats and chickens.
-fetch_rolling greyhaven-farm-animals greyhaven.farm-animals scenery/greyhaven.farm-animals
-# Greyhaven's wildlife (#857): deer, foxes, rabbits, boar, crows, herons and songbirds.
-fetch_rolling greyhaven-wildlife greyhaven.wildlife scenery/greyhaven.wildlife
-# The Outpost building kit (#420): the smithy and one house.
-fetch_rolling outpost-kit outpost.kit buildings/outpost.kit
-# The red sandstone building kit (asset-tooling docs/sandstone-kit.md): the masonry houses of
-# Greyhaven's sandstone hamlet (#683.Q1).
-fetch_rolling sandstone-kit sandstone.kit buildings/sandstone.kit
-# Greyhaven's reusable settlement props (#421): the market square before house 106.
-fetch_rolling settlement-props settlement.props scenery/settlement.props
-# Marshal Elden Greywatch's furnished private home on house 103 (#158, asset-tooling#413).
-fetch_rolling greyhaven-marshal-house greyhaven.marshal-house buildings/greyhaven.marshal-house
-# The CC0 combat sounds both clients play (#447, asset-tooling#297).
-fetch_rolling combat-sounds combat-sounds sounds/combat-sounds
-# Greyhaven's CC0 ground materials: grass, forest floor, scree, mud, sand, paths and rock (#525).
-fetch_rolling greyhaven-terrain greyhaven.terrain scenery/greyhaven.terrain
-# Greyhaven's ladders, climbable ropes and climbing ivy with their LOD chains (#621).
-fetch_rolling climbing-kit climbing.kit scenery/climbing.kit
-# The rock modules that dress Greyhaven's crags and the Redbrand Hollow's cliffs (#668, asset-tooling#480).
-fetch_rolling crag-kit crag.kit scenery/crag.kit
-# The Wolfrun Den's den mouth, bones and bedding (#963, asset-tooling#757).
-fetch_rolling wolf-den wolf-den.kit scenery/wolf-den.kit
-# The ore veins and the boar and ore drops gathered for the smith's recipe (#917, asset-tooling#763).
-fetch_rolling gatherables gatherables.kit scenery/gatherables.kit
-# The optional discoveries' hunter's cache, Redbrand lookout and fen supply cache (#913, asset-tooling#764).
-fetch_rolling discoveries discoveries.kit scenery/discoveries.kit
-# The limestone blocks Greyhaven's rocks are drawn as (asset-tooling#536).
-fetch_rolling limestone-rocks limestone-rocks.kit scenery/limestone-rocks.kit
-# The stones along Greyhaven's watercourses (asset-tooling#538).
-fetch_rolling river-stones river-stones.kit scenery/river-stones.kit
-# Greyhaven's trees and rocks with their LOD chains and rock collision proxies (#49).
-fetch_rolling greyhaven-nature greyhaven.nature scenery/greyhaven.nature
-# Cosmetic meadow ground detail (#782), using the existing placed-kit loaders.
-fetch_rolling greyhaven-meadow greyhaven-meadow.kit scenery/greyhaven-meadow.kit
-# The Battle Royale fortress's authored art (#591, asset-tooling#458/#461, pass 2), fitted to its
-# collision.
-fetch_rolling fortress-kit fortress.kit scenery/fortress.kit
-# The strike and spell effects both clients play (#894, asset-tooling#725/#728): strike arcs,
-# impacts, ground slam and dust; school bolts and impacts, Frost Nova, beams, heal motes and shots.
-fetch_rolling strike-effects strike.effects effects/strike.effects
-fetch_rolling spell-effects spell.effects effects/spell.effects
+for bundle in "${BUNDLES[@]}"; do
+  read -r kind release dest archive <<< "${bundle}"
+  case "${kind}" in
+    files) fetch_rolling_files "${release}" "${dest}" ;;
+    rolling) fetch_rolling "${release}" "${archive}" "${dest}" ;;
+    immutable) fetch "${release}" "${archive}" "${dest}" ;;
+    *) exit 1 ;;
+  esac
+done
