@@ -1,0 +1,101 @@
+{
+  "$defs": {
+    "Facing": {
+      "anyOf": [
+        {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A compass point or a yaw."
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "Stone": {
+      "additionalProperties": false,
+      "properties": {
+        "arrival": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "facing": {
+          "$ref": "#/$defs/Facing"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "stone": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "stone",
+        "arrival",
+        "facing"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "stones": {
+      "items": {
+        "$ref": "#/$defs/Stone"
+      },
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "stones"
+  ],
+  "title": "Greyhaven waystones file",
+  "type": "object"
+}

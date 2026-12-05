@@ -1,0 +1,167 @@
+{
+  "json.schemas": [
+    {
+      "fileMatch": [
+        "content/greyhaven/creatures/adder.json",
+        "content/greyhaven/creatures/badger.json",
+        "content/greyhaven/creatures/bat.json",
+        "content/greyhaven/creatures/bear.json",
+        "content/greyhaven/creatures/boar.json",
+        "content/greyhaven/creatures/crayfish.json",
+        "content/greyhaven/creatures/lurker.json",
+        "content/greyhaven/creatures/lynx.json",
+        "content/greyhaven/creatures/marauder.json",
+        "content/greyhaven/creatures/mirefin.json",
+        "content/greyhaven/creatures/ogre.json",
+        "content/greyhaven/creatures/prop.json",
+        "content/greyhaven/creatures/ram.json",
+        "content/greyhaven/creatures/redbrand.json",
+        "content/greyhaven/creatures/spider.json",
+        "content/greyhaven/creatures/stag.json",
+        "content/greyhaven/creatures/toad.json",
+        "content/greyhaven/creatures/vermin.json",
+        "content/greyhaven/creatures/wolf.json"
+      ],
+      "url": "./content/schemas/creatures.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/items/values.json"
+      ],
+      "url": "./content/schemas/item-values.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/vendors/bram-tolliver.json",
+        "content/greyhaven/vendors/trader-maren.json",
+        "content/greyhaven/vendors/wulfric-hale.json"
+      ],
+      "url": "./content/schemas/vendor.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/loot/adder.json",
+        "content/greyhaven/loot/badger.json",
+        "content/greyhaven/loot/bat.json",
+        "content/greyhaven/loot/bear.json",
+        "content/greyhaven/loot/boar.json",
+        "content/greyhaven/loot/crayfish.json",
+        "content/greyhaven/loot/lurker.json",
+        "content/greyhaven/loot/lynx.json",
+        "content/greyhaven/loot/marauder.json",
+        "content/greyhaven/loot/mirefin.json",
+        "content/greyhaven/loot/ogre.json",
+        "content/greyhaven/loot/ram.json",
+        "content/greyhaven/loot/redbrand.json",
+        "content/greyhaven/loot/spider.json",
+        "content/greyhaven/loot/stag.json",
+        "content/greyhaven/loot/toad.json",
+        "content/greyhaven/loot/vermin.json",
+        "content/greyhaven/loot/wolf.json"
+      ],
+      "url": "./content/schemas/loot.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/spawns/bandit-highlands.json",
+        "content/greyhaven/spawns/barrowdown.json",
+        "content/greyhaven/spawns/crown-foothills.json",
+        "content/greyhaven/spawns/delving-heights.json",
+        "content/greyhaven/spawns/delving-workings.json",
+        "content/greyhaven/spawns/eastwater-fen.json",
+        "content/greyhaven/spawns/farmland-and-hamlets.json",
+        "content/greyhaven/spawns/fenford.json",
+        "content/greyhaven/spawns/fenwater-crossing.json",
+        "content/greyhaven/spawns/greyfang-approach.json",
+        "content/greyhaven/spawns/greyfang-ridge.json",
+        "content/greyhaven/spawns/greyfang-watch.json",
+        "content/greyhaven/spawns/greyhaven-outpost.json",
+        "content/greyhaven/spawns/hollowpine-reach.json",
+        "content/greyhaven/spawns/hunters-camp.json",
+        "content/greyhaven/spawns/kings-road-downs.json",
+        "content/greyhaven/spawns/marsh-lake-wetlands.json",
+        "content/greyhaven/spawns/millbrook-farm.json",
+        "content/greyhaven/spawns/redbrand-hollow.json",
+        "content/greyhaven/spawns/southmeadow-downs.json",
+        "content/greyhaven/spawns/southwood.json",
+        "content/greyhaven/spawns/stillwater-lake.json",
+        "content/greyhaven/spawns/westmere-lodge.json",
+        "content/greyhaven/spawns/westmere-woods.json",
+        "content/greyhaven/spawns/wolfrun-woods.json"
+      ],
+      "url": "./content/schemas/spawns.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/practice-yard.json"
+      ],
+      "url": "./content/schemas/practice-yard.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/incidents/raid.json"
+      ],
+      "url": "./content/schemas/incident-raid.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/incidents/cart.json"
+      ],
+      "url": "./content/schemas/incident-cart.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/incidents/hunt.json"
+      ],
+      "url": "./content/schemas/incident-hunt.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/incidents/crossing.json"
+      ],
+      "url": "./content/schemas/incident-crossing.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/incidents/supply.json"
+      ],
+      "url": "./content/schemas/incident-supply.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/incidents/flock.json"
+      ],
+      "url": "./content/schemas/incident-flock.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/incidents/patrol.json"
+      ],
+      "url": "./content/schemas/incident-patrol.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/waystones.json"
+      ],
+      "url": "./content/schemas/waystones.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/items/finds.json"
+      ],
+      "url": "./content/schemas/item-finds.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/region.json"
+      ],
+      "url": "./content/schemas/region.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/quests.json"
+      ],
+      "url": "./content/schemas/quests.schema.json"
+    }
+  ]
+}

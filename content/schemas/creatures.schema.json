@@ -1,0 +1,144 @@
+{
+  "$defs": {
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "TemplateSource": {
+      "additionalProperties": false,
+      "properties": {
+        "behaviour": {
+          "description": "A [`CreatureBehaviour::name`]; a prop also names its [`PropKind::name`] in `prop`.",
+          "type": "string"
+        },
+        "damage": {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "damage_per_level": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "elite": {
+          "type": "boolean"
+        },
+        "half_extents_cm": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "health": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "health_per_level": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "levels": {
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "prop": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "respawn_ms": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "swing_ms": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "behaviour",
+        "levels",
+        "elite",
+        "health",
+        "health_per_level",
+        "damage",
+        "damage_per_level",
+        "swing_ms",
+        "respawn_ms",
+        "half_extents_cm"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "templates": {
+      "items": {
+        "$ref": "#/$defs/TemplateSource"
+      },
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "templates"
+  ],
+  "title": "Greyhaven creatures file",
+  "type": "object"
+}

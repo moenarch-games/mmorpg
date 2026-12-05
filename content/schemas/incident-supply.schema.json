@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "SupplyInterception": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "radius_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "radius_m"
+      ],
+      "type": "object"
+    },
+    "SupplyTiming": {
+      "additionalProperties": false,
+      "properties": {
+        "march_minutes": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "rest_seconds": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "march_minutes",
+        "rest_seconds"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "interception": {
+      "$ref": "#/$defs/SupplyInterception"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "timing": {
+      "$ref": "#/$defs/SupplyTiming"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "interception",
+    "timing"
+  ],
+  "title": "Greyhaven incident-supply file",
+  "type": "object"
+}
