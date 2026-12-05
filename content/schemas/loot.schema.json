@@ -1,0 +1,111 @@
+{
+  "$defs": {
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "OutcomeSource": {
+      "additionalProperties": false,
+      "description": "Nothing without an `item`; otherwise one stack of `quantity`, `[1, 1]` when omitted.",
+      "properties": {
+        "item": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quantity": {
+          "default": null,
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "weight": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "weight"
+      ],
+      "type": "object"
+    },
+    "TableSource": {
+      "additionalProperties": false,
+      "properties": {
+        "copper": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "creature": {
+          "description": "A creature template's name in `creatures/<family>.json`.",
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "outcomes": {
+          "items": {
+            "$ref": "#/$defs/OutcomeSource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "creature",
+        "copper",
+        "outcomes"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "tables": {
+      "items": {
+        "$ref": "#/$defs/TableSource"
+      },
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "tables"
+  ],
+  "title": "Greyhaven loot file",
+  "type": "object"
+}

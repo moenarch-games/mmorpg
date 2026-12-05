@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "DayOdds": {
+      "additionalProperties": false,
+      "description": "`days` of every `in` days win the roll.",
+      "properties": {
+        "days": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "in": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "days",
+        "in"
+      ],
+      "type": "object"
+    },
+    "HuntCatch": {
+      "additionalProperties": false,
+      "properties": {
+        "dress_zone_hours": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "note",
+        "dress_zone_hours"
+      ],
+      "type": "object"
+    },
+    "HuntConfrontation": {
+      "additionalProperties": false,
+      "properties": {
+        "confrontation_days": {
+          "$ref": "#/$defs/DayOdds"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "note",
+        "confrontation_days"
+      ],
+      "type": "object"
+    },
+    "HuntHurt": {
+      "additionalProperties": false,
+      "properties": {
+        "injured_health_percent": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "note",
+        "injured_health_percent"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "catch": {
+      "$ref": "#/$defs/HuntCatch"
+    },
+    "confrontation": {
+      "$ref": "#/$defs/HuntConfrontation"
+    },
+    "hurt": {
+      "$ref": "#/$defs/HuntHurt"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "confrontation",
+    "catch",
+    "hurt"
+  ],
+  "title": "Greyhaven incident-hunt file",
+  "type": "object"
+}

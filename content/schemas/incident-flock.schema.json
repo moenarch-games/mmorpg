@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "FlockStray": {
+      "additionalProperties": false,
+      "properties": {
+        "bolt_after_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "pen_rest_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "shy_radius_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "trot_m_per_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "shy_radius_m",
+        "trot_m_per_s",
+        "pen_rest_seconds",
+        "bolt_after_seconds"
+      ],
+      "type": "object"
+    },
+    "FlockWatch": {
+      "additionalProperties": false,
+      "properties": {
+        "gap_hold_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "length_minutes": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "recover_seconds": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "note",
+        "gap_hold_seconds",
+        "length_minutes",
+        "recover_seconds"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "stray": {
+      "$ref": "#/$defs/FlockStray"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "watch": {
+      "$ref": "#/$defs/FlockWatch"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "stray",
+    "watch"
+  ],
+  "title": "Greyhaven incident-flock file",
+  "type": "object"
+}
