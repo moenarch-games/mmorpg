@@ -94,6 +94,20 @@ For each policy, on `scripts/load-capacity.py` with #1496 diagnostics, crowd run
 
 The PR that selects the default reports these numbers here.
 
+**Measured (step 4, 2026-12-05;
+[capacity review](../reviews/capacity/README.md#crash-loss-policies-1548-2026-12-05)).** The
+policies cost the same on the tick path at 16, 64 and 128 players. A crash 9 s after a snapshot
+lost about 9.1 s under `snapshot` and `events`, and nothing under `wal`. Recovery took 2.1–2.3 s,
+or 3.2–6.5 s for `wal`, which replays its log and snapshots before it serves. No profile lost or
+duplicated progression, and seam travel no longer fences a zone (#1546). Two findings:
+
+- Under sustained commit pressure `wal` can stop replay well short of the kill, at the last
+  frame that ends on a whole tick.
+- `events` adds database commits only as rewards happen.
+
+The review recommends `events` as the default until the owner's selective WAL (#1548) lands.
+The default stays `snapshot` until the owner answers 3.3.i1548-2.
+
 ## Not decided
 
 The default policy (Atlas 3.3.i1548-2). Offline progression, automatic failover and moving a WAL between machines are out of scope.

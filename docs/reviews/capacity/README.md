@@ -18,6 +18,10 @@ below the cliff), 64 per zone until this sweep is repeated on a dedicated machin
 ([below](#soak-crash-recovery-and-travel-2026-12-04)): a durable zone killed with 64 players
 failed to recover in 4 of 6 attempts (all 3 on main), and continuous seam travel fenced a zone
 in every run on both builds. Both fail closed; no acknowledged progression was lost in any run.
+**Update after #1548 ([ADR 0023](../../adr/0023-hot-zone-state-cold-database.md)): neither
+reproduces.** Every crash at 16, 64 and 128 players recovered under all three crash-loss
+policies, and seam travel ran 1,731 handoffs without fencing a zone (#1546 fixed)
+([below](#crash-loss-policies-1548-2026-12-05)).
 
 **Earlier verdict, after #1449: a durable Greyhaven zone holds 60 Hz at 64 players when its
 storage keeps up.** The storage worker no longer rebuilds the zone each tick, and the zone keeps ticking
@@ -40,6 +44,116 @@ from 8 to 64 players, and it stayed bounded and authoritative while doing so.
 Timings here are wall-clock evidence from one shared workstation, never gates (Atlas 7.1.i1256).
 The deterministic contracts stay in `.performance/contract.json` and the scenario tests, and
 `.performance/runtime.json` gains no budget from this report.
+
+## Crash-loss policies (#1548, 2026-12-05)
+
+ADR 0023 keeps hot zone state in memory and lets a host setting, `MMORPG_CRASH_LOSS`, choose how
+much a crash may lose: `snapshot` (roll back to the last snapshot), `events` (the same, but
+rewards are written as they happen) or `wal` (every batch's accepted inputs appended to a local
+log and replayed after the snapshot). Each policy ran a `--recovery` crash at 16, 64 and 128
+crowded players and a `seam:8` travel run, on one build. A recovery run kills the host 9 s after
+its zone's last snapshot (the snapshot interval is 10 s), so `snapshot` and `events` lose close
+to their worst case. It then retires the host's grant and restarts it in `recover` mode.
+
+**Recommendation for the owner (Atlas 3.3.i1548-2): `events` as the default until the selective
+WAL lands**, with the snapshot interval as the loss bound. The default stays `snapshot` until the
+owner confirms. Reasons:
+
+- The three policies cost the same on the tick path. Tick rate, ack latency and snapshot time
+  differ by no more than the noise between runs at every size: no policy waits on the database
+  or the disk.
+- `events` is the existing policy closest to the owner's updated direction on #1548: important
+  outcomes promptly, the rest periodically. It recovers as fast as `snapshot`, and its only
+  measured cost is more database commits as rewards happen: +33 % at 64 players and +59 % at
+  128, still under 16 commits/s. A process crash then costs at most one snapshot interval of
+  movement and combat, never a reward that reached the store.
+- `snapshot` is the simplest fallback if reward writes are unwanted. Its measured loss is the
+  same ~9 s rollback, rewards included.
+- Not `wal` (the full-input log): the owner has since ruled it a diagnostic baseline, because
+  production recovery need not replay the exact pre-crash ticks. It takes longest to recover
+  (3.2–6.5 s against 2.1–2.3 s, growing with the players it replays). Under sustained load it can
+  also lose seconds, not ticks: replay stops at the last frame that ends on a whole tick
+  ([below](#wal-under-sustained-commit-pressure)).
+
+| Players | Policy | Ack p50 / p95 / p99 (ms) | Committed Hz | Snapshot tx p95 / upload max (ms) | DB commits/s | Loss window | Ready after restart | Bots rolled back (max) | Profiles checked, lost / duplicated |
+| ---: | --- | --- | ---: | --- | ---: | --- | ---: | ---: | --- |
+| 16 | snapshot | 13.5 / 15.6 / 16.1 | 60.0 | 5.7 / 6.2 | 4.0 | 543 ticks, 9.1 s | 2.1 s | 364 ticks | 16, 0 / 0 |
+| 16 | events | 12.3 / 21.0 / 22.3 | 60.0 | 6.2 / 6.6 | 4.2 | 547 ticks, 9.1 s | 2.1 s | 372 ticks | 16, 0 / 0 |
+| 16 | wal | 8.9 / 20.9 / 23.2 | 60.0 | 7.4 / 6.7 | 4.0 | 0 | 3.2 s | 0 | 16, 0 / 0 |
+| 64 | snapshot | 14.7 / 26.3 / 28.7 | 60.0 | 8.1 / 6.0 | 7.0 | 550 ticks, 9.2 s | 2.3 s | 382 ticks | 64, 0 / 0 |
+| 64 | events | 13.9 / 25.5 / 28.4 | 60.0 | 8.3 / 7.8 | 9.3 | 551 ticks, 9.2 s | 2.3 s | 388 ticks | 63, 0 / 0 (1 session ended by recovery) |
+| 64 | wal | 13.9 / 25.3 / 29.3 | 60.0 | 7.9 / 7.9 | 7.0 | 0 | 5.0 s | 0 | 64, 0 / 0 |
+| 128 | snapshot | 18.0 / 30.3 / 33.1 | 60.1 | 8.7 / 6.5 | 9.6 | 549 ticks, 9.2 s | 2.2 s | 376 ticks | 128, 0 / 0 |
+| 128 | events | 20.1 / 30.2 / 33.2 | 60.0 | 7.4 / 5.8 | 15.3 | 546 ticks, 9.1 s | 2.2 s | 375 ticks | 128, 0 / 0 |
+| 128 | wal | 19.1 / 30.6 / 33.1 | 60.1 | 8.4 / 5.8 | 9.5 | 0 | 6.5 s | 0 | 128, 0 / 0 |
+
+- **Loss window** is the tick the zone had simulated when it was killed minus the tick recovery
+  resumed it at. **Bots rolled back** is the furthest a bot saw its world go back: what a player
+  would notice, shorter than the loss window because a bot's last projection trails the kill.
+  **Committed Hz** counts only the samples in which the host was serving, so the restart itself
+  is excluded. 128 players is near this zone's population cliff
+  ([below](#discovery-sweeps-2026-12-04)), so the zone's rate there follows the machine's load
+  rather than the policy. On a busier machine the same 128-player `snapshot` and `events` runs
+  committed 54.9 and 57.9 Hz. The table's 128-player rows ran under matched, quieter conditions.
+- **Correctness.** Every recovery restored the zone and passed game-server's recovery checks.
+  No committed profile lost or duplicated progression (647 checked, 563 with earned progress),
+  and no zone was fenced. In the 64-player `events` run one character's reward write made the
+  store newer than the snapshot, so recovery ended its session without a write, as ADR 0023
+  specifies. Its bot's resume was refused, and the player logs in again from the stored record.
+- **Seam travel (#1546).** `seam:8` ran 584 / 572 / 575 handoffs under `snapshot` / `events` /
+  `wal`, with handoff p50 35–37 ms and p95 46–57 ms. Both zones held 60 Hz, and no session was
+  lost or zone fenced. Before the fix every seam run fenced a zone within 17 s. Cause:
+  game-server starts the batch of a commit that lands between ticks with the journal up to that
+  moment but the snapshot of the tick before. A freeze could reach the storage worker in a batch
+  that still had its player live, and the next batch, with the player gone and no freeze in its
+  journal, released the character as a lost session. The worker now carries such a freeze into
+  the next batch (`transit::carry`, counted in `zone-transit-tick`'s `live_players_indexed`).
+- **Snapshot cost.** One commit's grant receipts are now one `INSERT … SELECT unnest(…)` instead
+  of one statement each. A snapshot of 128 characters took a 10 ms transaction (p95) and a
+  7–10 ms upload. The operator status reports both (`storage.checkpoint.uploadMs` and
+  `transactionMs`).
+
+### `wal` under sustained commit pressure
+
+A `wal` frame is one batch. A batch captured while a commit was in flight can end with inputs
+accepted after its tick's checkpoint, and replay stops at the last frame that ends on a whole
+tick. In the runs above the replay reached the kill tick: all 547 / 551 / 548 frames at
+16 / 64 / 128 players. In an earlier 128-player run on a busier machine (load from
+other agents, committing 56.8 Hz), every frame after the 303rd ended mid-tick. Replay stopped there: 303 of
+645 frames, a loss of 343 ticks (5.7 s) instead of none. Cutting the last frame's journal at its
+own checkpoint would remove the limit. game-server's `ReplayLog` has no public truncation, so
+that is a game-server change. It is not made here, because the owner's selective WAL replaces
+full-input replay.
+
+**Conditions.** The release build of this branch ran each policy in its own invocation
+(`--seconds 60 --warmup 15 --join-rate 4 --storage tmpfs --host durable`, seed 1359). The power
+profile was `power-saver` throughout, set by the workstation's thermal guard, which pauses work
+at 74 °C. Every run in whose window the guard paused anything was repeated:
+
+- `events` and `wal` at 64 players and `wal` at 128 (the run itself was paused);
+- `snapshot` at 16 (its databases were paused during setup).
+
+The 16- and 64-player runs started once the CPU had cooled below 64 °C or after 4 min. Another
+agent compiled at the time and the owner played a game (about 2 cores), so load averaged 3.6–6.9.
+The repeated 16-player `snapshot` run and all three 128-player runs waited until no compiler ran
+and the CPU was below 66 °C, so load averaged 1.7–3.9. An earlier set of runs was discarded: the
+harness sampled too coarsely to catch the point 9 s after a snapshot and killed the host only
+6 s after it. It now extrapolates from the last sample. The fdatasync probe read 2 µs (tmpfs),
+and the load generator never saturated (timer lag p99 ≤ 2 ms). The databases ran on tmpfs, as in
+the discovery sweeps; the `wal` log ran on the NVMe disk. The seam runs come from the first matrix
+of the same session (no guard pause in their windows). Records: `runs/crash-loss-policies.json`.
+
+**Not measured:** the `#1496` diagnostics bundles (the runs used the operator status only), a
+machine crash (`wal` then loses up to `MMORPG_WAL_SYNC_MS`), shorter snapshot intervals (the
+owner's ~5 s position target), crashes timed inside a handoff or a trade, and bytes written to
+the local log.
+
+```sh
+S="scripts/load-capacity.py --memory-max 8G --seconds 60 --warmup 15 --join-rate 4 --storage tmpfs"
+for policy in snapshot events wal; do for players in 16 64 128; do
+  $S --out ../crash-$policy-$players --recovery "$players@crashloss=$policy"; done
+  $S --out ../seam-$policy --runs "seam:8@crashloss=$policy"; done
+```
 
 ## Discovery sweeps (2026-12-04)
 
