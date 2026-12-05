@@ -64,7 +64,7 @@
     "lakes": {
       "Stillwater Lake": {"edgeM": 0.15, "shelfM": 3, "shelfDepthM": 0.5, "slope": 0.6, "depthM": 9.0}
     },
-    "noBankRaise": [],
-    "noBankRaiseNote": "Candidate 1 left Stillwater's inflow and outlet without banks; candidate 2 gives them banks above their surface."
+    "noBankRaise": ["Stillwater Outlet"],
+    "noBankRaiseNote": "Levees along the outlet block the Hollow's ridge path (vale_basin.rs) and leave its banks below its surface on the 4 m lattice: its footprint or surface is the fix (owner decision). The inflow gets banks."
   }
 }
