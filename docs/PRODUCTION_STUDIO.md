@@ -215,6 +215,14 @@ the browser client and asset-tooling's animation viewer use them, loaded only wh
 there is no renderer of its own and no gameplay is rebuilt: game shapes come only from the
 revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPORT.md)).
 
+- **Without WebGL** (#1620). The review asks the browser for a WebGL context before it fetches
+  anything. When there is none (hardware acceleration off, Brave Shields or fingerprinting
+  protection), when the renderer still fails to build, or when the context is lost later, a panel
+  takes the viewer's place: why, how to turn WebGL back on (`brave://settings/system`,
+  `brave://gpu`, Shields), a *Retry* that asks again, and the revision's submitted pictures
+  (PNG, JPEG, WebP; thumbnails or review renders) or a note that it has none. An error boundary
+  keeps any other failure of the viewer inside that panel; checks, comments, decisions, baseline
+  and history keep working.
 - **Bytes first.** The candidate manifest, every level GLB and the geometry export are fetched
   through the API and hashed in the browser against the studio manifest and against the
   candidate manifest's own artifact list; a level that fails is not drawn and the failure is
