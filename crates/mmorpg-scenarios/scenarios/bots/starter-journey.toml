@@ -5,13 +5,14 @@
 # refused out of reach and while locked; the run east and into the inn, where Innkeeper
 # Bram Tolliver buys three Torn Fur and the Worn Dagger at his own prices (#1558), refuses
 # a purchase the purse cannot cover and sells the dagger back; Reset Character out of
-# combat (#1525) from inside the inn to the graveyard at half health, once, with purse, bag
-# and experience untouched; the walk to the courtyard, where Sergeant Ada Greywatch gives
-# *A Soldier's Discipline* and starts its lesson; the sparring partner targeted, Heroic
-# Strike refused before the lesson and credited once rage allows, Reset Character refused
-# in combat; the turn-in at Marshal Elden Greywatch with its experience and copper, a
-# duplicate turn-in refused without a second grant; the partner stands down and the recruit
-# is out of combat once the fight lingers out (#1584). *Silence the Horn* stays closed: it
+# combat (#1525) from inside the inn to the graveyard at half health, once (the repeat
+# refused by its two-minute cooldown, #1588), with purse, bag and experience untouched; the
+# walk to the courtyard, where Sergeant Ada Greywatch gives *A Soldier's Discipline* and
+# starts its lesson; the sparring partner targeted, Heroic Strike refused before the lesson
+# and credited once rage allows, Reset Character refused in combat; the turn-in at Marshal
+# Elden Greywatch with its experience and copper, a duplicate turn-in refused without a second
+# grant; the partner stands down and the recruit is out of combat once the fight lingers out
+# (#1584). *Silence the Horn* stays closed: it
 # teaches Shield Bash, a level 2 technique (`open_to` in core apprenticeship.rs), an intentional gate.
 # Death and release are `vale-wolf-hunt`'s; the remaining coverage map is docs/SCENARIOS.md.
 name = "starter-journey"
@@ -160,7 +161,8 @@ npc = 3
 offer = 0
 quantity = 1
 
-# Reset Character out of combat: to the graveyard at half health; the repeat changes nothing.
+# Reset Character out of combat: to the graveyard at half health; the repeat is refused by its
+# two-minute cooldown (#1588) and changes nothing.
 [[steps]]
 tick = 594
 bot = "recruit"
@@ -237,7 +239,8 @@ bot = "recruit"
 action = "use_ability"
 ability = 1
 
-# Still fighting the partner, so no reset; sheathed, back across the plaza to the Marshal.
+# Still fighting the partner, so no reset (combat is refused before the cooldown); sheathed,
+# back across the plaza to the Marshal.
 [[steps]]
 tick = 1154
 bot = "recruit"
@@ -388,6 +391,12 @@ kind = "health"
 bot = "recruit"
 tick = 595
 health = 25
+
+[[expect]]
+kind = "event"
+bot = "recruit"
+tick = 599
+event = "error:reset_not_ready"
 
 [[expect]]
 kind = "position"

@@ -97,9 +97,10 @@ const PRE_QUEST_SET: u16 = 0x9d41;
 /// The schema before physique (#633).
 const PRE_PHYSIQUE: u16 = 0x6671;
 
-/// The current record ends with the taught-technique count and its stable IDs.
+/// The current record ends with the taught-technique count and its stable IDs, then Reset
+/// Character's cooldown (#1588).
 fn taught_bytes(record: &CharacterRecord) -> usize {
-    1 + 4 * record.quests.taught.len()
+    1 + 4 * record.quests.taught.len() + 2
 }
 
 /// The record's bytes in a layout from before #882 under `schema`: `u16` item IDs, one-byte
