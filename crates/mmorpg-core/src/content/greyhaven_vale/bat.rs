@@ -6,33 +6,10 @@
 //! bat hangs low and open to a counter after its contact. A bat flies slower than a player
 //! runs and gives up 15 m from its roost, so the cave mouth is always an escape (`flight`).
 //! They are ordinary spawns that respawn on their roost. Spawn IDs 3140–3159 are theirs.
-
-use crate::CreatureId;
-use crate::content::CreatureSpawn;
-
-use super::units::templates::CAVE_BAT;
+//! They hang in `content/greyhaven/spawns/greyfang-ridge.json` (#1564).
 
 /// The bats' creature spawn IDs.
 pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 3_140..=3_159;
 /// The roost: the outer cavern's stalactite (`content/collision/redbrand.json`, collider 660),
 /// whose tip hangs 3.4 m over the floor.
 pub const ROOST: [i32; 2] = [5_705, -14_148];
-
-use crate::trig::facing::NORTH;
-
-/// `(id, roost XZ in units)`: a bat either side of the stalactite's tip.
-const BATS: [(u32, [i32; 2]); 2] = [(3_140, [5_665, -14_148]), (3_141, [5_745, -14_148])];
-
-/// The bats' creature spawns.
-pub(super) fn spawns() -> Vec<CreatureSpawn> {
-    BATS.iter()
-        .map(|&(id, position)| CreatureSpawn {
-            id: CreatureId::new(id),
-            template: CAVE_BAT,
-            position,
-            facing: NORTH,
-            wander_radius: 0,
-            levels: None,
-        })
-        .collect()
-}

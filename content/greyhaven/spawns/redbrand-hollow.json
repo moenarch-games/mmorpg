@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "area": "Redbrand Hollow",
+  "creatures": [
+    {
+      "note": "The Redbrand bandit camp on the quarry's floor (#1195). Bandits 404, 406 and 410 are the powder watch (#954, `powder_watch`): they idle within 0.3 m of their posts, so the blast's reach of each stays the same.",
+      "creature": "Redbrand Bandit",
+      "spawns": [
+        {"id": 400, "at": [-1500, -12300], "facing": "west"},
+        {"id": 401, "at": [-1600, -10300], "facing": "west"},
+        {"id": 402, "at": [-1300, -11800], "facing": "west"},
+        {"id": 403, "at": [-1200, -10700], "facing": "west"},
+        {"id": 404, "at": [-700, -12250], "facing": "south", "wander": 30},
+        {"id": 405, "at": [-600, -10300], "facing": "north"},
+        {"id": 406, "at": [0, -11550], "facing": "west", "wander": 30},
+        {"id": 407, "at": [100, -10800], "facing": "west"},
+        {"id": 408, "at": [300, -12600], "facing": "south-west"},
+        {"id": 409, "at": [500, -10000], "facing": "north-west"},
+        {"id": 410, "at": [-300, -13150], "facing": "south", "wander": 30},
+        {"id": 411, "at": [-1350, -9750], "facing": "north"},
+        {"id": 412, "at": [300, -11300], "facing": "west"},
+        {"id": 413, "at": [-1700, -11800], "facing": "south"}
+      ]
+    },
+    {
+      "note": "Garrick Redbrand, the shared outdoor boss (#276), holds the old mine's adit under the quarry's east wall.",
+      "creature": "Garrick Redbrand",
+      "spawns": [
+        {"id": 450, "at": [1550, -11100], "facing": "west"}
+      ]
+    }
+  ],
+  "props": [
+    {
+      "note": "Powder barrels by the Redbrand quarry's campfire and beside the northern tents, set close enough to chain-react (#288). Barrels 923 and 924 are the powder watch's (#954).",
+      "prop": "Blasting Powder Barrel",
+      "spawns": [
+        {"id": 920, "at": [-700, -11000], "facing": "south"},
+        {"id": 921, "at": [-700, -10930], "facing": "south"},
+        {"id": 922, "at": [-765, -10965], "facing": "south"},
+        {"id": 923, "at": [-200, -11950], "facing": "south"},
+        {"id": 924, "at": [-200, -12020], "facing": "south"}
+      ]
+    },
+    {
+      "note": "The boulder trap above the quarry's gateway (#299, #1195): it rests on the south spur's rim (`perches`), and pushed off it falls into the gateway below.",
+      "prop": "Loose Boulder",
+      "spawns": [
+        {"id": 925, "at": [-2350, -9950], "facing": "south"}
+      ]
+    }
+  ]
+}

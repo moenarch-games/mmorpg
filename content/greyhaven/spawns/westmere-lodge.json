@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "area": "Westmere Lodge",
+  "npcs": [
+    {
+      "note": "Westmere Lodge's fisher (#818).",
+      "role": "quest_giver",
+      "people": [
+        {"id": 31, "name": "Fisher Brann", "level": 3, "at": [-69600, 5000], "facing": "west"}
+      ]
+    },
+    {
+      "note": "Drifter Ivo (#1019) warms himself at the lodge's fire, facing the lodge.",
+      "role": "resident",
+      "people": [
+        {"id": 67, "name": "Drifter Ivo", "level": 4, "at": [-66900, 6200], "facing": "east"}
+      ]
+    },
+    {
+      "note": "The lodge hands (#1019) stand by the lodge in its night watch, Gerda by its south-west corner and Orm by its south door (`westmere::site`).",
+      "role": "resident",
+      "people": [
+        {"id": 68, "name": "Netmender Gerda", "level": 2, "at": [-65000, 4300], "facing": "north"},
+        {"id": 69, "name": "Lodge Hand Orm", "level": 2, "at": [-64200, 5300], "facing": "north"}
+      ]
+    }
+  ]
+}

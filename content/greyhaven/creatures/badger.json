@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 31,
+      "name": "Millbrook Badger",
+      "note": "The Millbrook badger (#998): a step above the farm's rats and wolves, a stubborn body and a claw-and-bite flurry every 2.4 s, the bite half again. Body: The wildlife release's badger (#998), 0.36 m wide, 0.99 m long and 0.35 m tall, on a square footprint between its width and length.",
+      "behaviour": "neutral",
+      "levels": [2, 2],
+      "elite": false,
+      "health": 64,
+      "health_per_level": 0,
+      "damage": [2, 4],
+      "damage_per_level": 0,
+      "swing_ms": 2400,
+      "respawn_ms": 60000,
+      "half_extents_cm": [34, 18, 34]
+    }
+  ]
+}

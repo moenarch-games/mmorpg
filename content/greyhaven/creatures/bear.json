@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 18,
+      "name": "Brown Bear",
+      "note": "The beasts of #889: the bear tough and slow, the spider fast and fragile, the lurker a hard biter that waits for a player to come close. Body: The wildlife release's beasts (#889): a 1.3 m bear, a low, broad spider and a flat lurker.",
+      "behaviour": "aggressive",
+      "levels": [3, 4],
+      "elite": false,
+      "health": 130,
+      "health_per_level": 20,
+      "damage": [5, 9],
+      "damage_per_level": 1,
+      "swing_ms": 3000,
+      "respawn_ms": 60000,
+      "half_extents_cm": [50, 65, 50]
+    },
+    {
+      "id": 21,
+      "name": "Old Scarback",
+      "note": "The hunter's cache's elite bear (#913): a level 5 elite in the starter woods, a risk for a hunter not yet that strong, with the bear's slow, wound-up bites and Garrick's respawn. Body: Old Scarback (#913): a broader, taller bear, still short of a large creature.",
+      "behaviour": "aggressive",
+      "levels": [5, 5],
+      "elite": true,
+      "health": 360,
+      "health_per_level": 0,
+      "damage": [8, 13],
+      "damage_per_level": 0,
+      "swing_ms": 3000,
+      "respawn_ms": 120000,
+      "half_extents_cm": [60, 78, 60]
+    }
+  ]
+}

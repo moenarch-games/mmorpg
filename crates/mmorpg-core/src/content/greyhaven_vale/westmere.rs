@@ -29,9 +29,11 @@
 //! The nets, the weight, the stake, the rock's crown, Dunn's creel and fire and the stash are
 //! evidence spots in `content/greyhaven/quests.json`; the rock and the stakes are world dressing
 //! in `content/greyhaven/dressing/evidence.json`, the rock's collision generated from its art.
+//! Dunn, Ivo and the lodge hands stand in `content/greyhaven/spawns/westmere-woods.json` and
+//! `westmere-lodge.json` (#1564).
 
 use crate::content::CreatureSpawn;
-use crate::{AidKind, AidTask, Civilian, CreatureId, Lure, Npc, NpcId, NpcRole, RaidSite};
+use crate::{AidKind, AidTask, Civilian, CreatureId, Lure, NpcId, RaidSite};
 
 use super::quests::{BECK_MOUTH_STAKE, FISHER, TARN_LURE};
 use super::raid::{ApproachRow, raid_approaches, staged_raiders};
@@ -57,33 +59,7 @@ const LODGE_FOOTPRINT: [[i32; 2]; 2] = [[-64_850, 3_450], [-63_950, 4_150]];
 /// What a lodge hand can take, as the granary hands.
 pub const HAND_HEALTH: u32 = 240;
 
-use crate::trig::facing::{EAST, NORTH, SOUTH, WEST};
-
-/// `(id, name, level, feet XZ, facing)`: Dunn facing down the slope toward the tarn, Ivo at the fire
-/// facing the lodge, Gerda by the lodge's south-west corner and Orm by its south door.
-#[rustfmt::skip]
-const PEOPLE: [(NpcId, &str, u8, [i32; 2], u16); 4] = [
-    (ANGLER_DUNN, "Angler Dunn", 2, [-77_600, -22_000], SOUTH),
-    (DRIFTER_IVO, "Drifter Ivo", 4, [-66_900, 6_200], EAST),
-    (NETMENDER_GERDA, "Netmender Gerda", 2, [-65_000, 4_300], NORTH),
-    (LODGE_HAND_ORM, "Lodge Hand Orm", 2, [-64_200, 5_300], NORTH),
-];
-
-/// Dunn, Ivo and the lodge hands: residents without routines.
-#[must_use]
-pub fn npcs() -> Vec<Npc> {
-    PEOPLE
-        .iter()
-        .map(|&(id, name, level, position, facing)| Npc {
-            id,
-            name: name.to_owned(),
-            role: NpcRole::Resident,
-            level,
-            position,
-            facing,
-        })
-        .collect()
-}
+use crate::trig::facing::{NORTH, WEST};
 
 #[rustfmt::skip]
 const APPROACHES: [ApproachRow; 2] = [
@@ -157,14 +133,13 @@ pub fn site() -> RaidSite {
         tracks: RETREAT[0],
         lookout: NETMENDER_GERDA,
         braces: Vec::new(),
-        civilians: PEOPLE[2..]
-            .iter()
-            .map(|&(npc, _, _, at, _)| Civilian {
+        civilians: [NETMENDER_GERDA, LODGE_HAND_ORM]
+            .map(|npc| Civilian {
                 npc,
-                at,
+                at: super::spawns::npc(npc).position,
                 health: HAND_HEALTH,
             })
-            .collect(),
+            .to_vec(),
         steward: Some(FISHER),
         night_only: true,
     }

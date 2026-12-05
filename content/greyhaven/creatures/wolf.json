@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 1,
+      "name": "Timber Wolf",
+      "behaviour": "aggressive",
+      "levels": [1, 2],
+      "elite": false,
+      "health": 42,
+      "health_per_level": 14,
+      "damage": [2, 4],
+      "damage_per_level": 1,
+      "swing_ms": 2000,
+      "respawn_ms": 60000,
+      "half_extents_cm": [40, 45, 40]
+    }
+  ]
+}

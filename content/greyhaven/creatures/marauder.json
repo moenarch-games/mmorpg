@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 40,
+      "name": "Courtyard Sparring Partner",
+      "behaviour": "neutral",
+      "levels": [1, 1],
+      "elite": false,
+      "health": 150,
+      "health_per_level": 0,
+      "damage": [1, 1],
+      "damage_per_level": 0,
+      "swing_ms": 5000,
+      "respawn_ms": 60000,
+      "half_extents_cm": [30, 90, 30]
+    },
+    {
+      "id": 4,
+      "name": "Field Marauder",
+      "behaviour": "aggressive",
+      "levels": [2, 3],
+      "elite": false,
+      "health": 60,
+      "health_per_level": 16,
+      "damage": [3, 6],
+      "damage_per_level": 0,
+      "swing_ms": 2200,
+      "respawn_ms": 60000,
+      "half_extents_cm": [30, 90, 30]
+    },
+    {
+      "id": 29,
+      "name": "Grave Robber",
+      "note": "Barrowdown's grave robber (#1019): a level 4 marauder's body; he stands only when faced.",
+      "behaviour": "aggressive",
+      "levels": [4, 4],
+      "elite": false,
+      "health": 80,
+      "health_per_level": 16,
+      "damage": [4, 7],
+      "damage_per_level": 0,
+      "swing_ms": 2200,
+      "respawn_ms": 60000,
+      "half_extents_cm": [30, 90, 30]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 2,
+      "name": "Young Boar",
+      "behaviour": "neutral",
+      "levels": [1, 2],
+      "elite": false,
+      "health": 48,
+      "health_per_level": 14,
+      "damage": [2, 4],
+      "damage_per_level": 0,
+      "swing_ms": 2200,
+      "respawn_ms": 60000,
+      "half_extents_cm": [45, 45, 45]
+    },
+    {
+      "id": 35,
+      "name": "Ironback",
+      "note": "The rare enemies (#1388): level 5 elites a little tougher than Old Scarback, each returning only after the rares' long wait. Ironback bites with the boar's wind-ups and stamps the ground; the Deserter swings a heavy blade and smashes overhead. Body: Ironback (#1388): a boar grown a third again as large, still short of a large creature.",
+      "behaviour": "aggressive",
+      "levels": [5, 5],
+      "elite": true,
+      "health": 380,
+      "health_per_level": 0,
+      "damage": [8, 13],
+      "damage_per_level": 0,
+      "swing_ms": 2600,
+      "respawn_ms": 600000,
+      "half_extents_cm": [60, 60, 60]
+    }
+  ]
+}

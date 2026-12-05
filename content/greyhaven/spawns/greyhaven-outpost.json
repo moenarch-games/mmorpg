@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "area": "Greyhaven Outpost",
+  "props": [
+    {
+      "note": "Breakable crates and barrels by Greyhaven's smithy and houses (#288).",
+      "spawns": [
+        {"id": 900, "prop": "Crate", "at": [2200, 1000], "facing": "south"},
+        {"id": 901, "prop": "Crate", "at": [2310, 1000], "facing": 2048},
+        {"id": 902, "prop": "Barrel", "at": [2700, 1050], "facing": "south"},
+        {"id": 903, "prop": "Barrel", "at": [1750, 3300], "facing": "south"},
+        {"id": 904, "prop": "Crate", "at": [-1900, 3200], "facing": 4096}
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "people": [
+        {"id": 72, "name": "Sergeant Ada Greywatch", "role": "quest_giver", "level": 6, "at": [-290, 940], "facing": "south"},
+        {"id": 1, "name": "Marshal Elden Greywatch", "role": "quest_giver", "level": 10, "at": [-2200, 900], "facing": "south"},
+        {"id": 2, "name": "Tanner Hilda Brook", "role": "quest_giver", "level": 5, "at": [-2400, 3150], "facing": "north"},
+        {
+          "id": 3,
+          "name": "Innkeeper Bram Tolliver",
+          "note": "Inside the inn, behind its bar, facing the room (#158).",
+          "role": "vendor",
+          "level": 5,
+          "at": [1920, -380],
+          "facing": "south"
+        },
+        {"id": 5, "name": "Brother Aldous", "role": "spirit_healer", "level": 10, "at": [-1650, 4550], "facing": "west"}
+      ]
+    },
+    {
+      "note": "The four Greyhaven Guards stand inside the palisade beside the north, south, west and east gates, facing out. The western guard watches the mill towpath; the east guard stands a metre south of the market square's front crate (#577).",
+      "role": "guard",
+      "people": [
+        {"id": 6, "name": "Greyhaven Guard", "level": 10, "at": [-500, -800], "facing": "north"},
+        {"id": 7, "name": "Greyhaven Guard", "level": 10, "at": [500, 4800], "facing": "south"},
+        {"id": 8, "name": "Greyhaven Guard", "level": 10, "at": [-2620, 2250], "facing": "west"},
+        {"id": 9, "name": "Greyhaven Guard", "level": 10, "at": [2900, 2600], "facing": "east"}
+      ]
+    },
+    {
+      "note": "The Outpost's residents (#819): each works at its post by day and walks home at dusk (`residents`). Small conversations and stall customers stand at the edges of the clear spawn square.",
+      "people": [
+        {"id": 10, "name": "Weaver Lysa Reed", "role": "resident", "level": 2, "at": [-2100, 1850], "facing": "south"},
+        {"id": 11, "name": "Carpenter Owen Alder", "role": "resident", "level": 3, "at": [2150, 1850], "facing": "south"},
+        {"id": 12, "name": "Mara Wells", "role": "resident", "level": 2, "at": [700, 4000], "facing": "north"},
+        {"id": 13, "name": "Davin Moss", "role": "resident", "level": 2, "at": [-1000, 2900], "facing": "south"},
+        {"id": 14, "name": "Baker Anwen", "role": "resident", "level": 3, "at": [1900, 2800], "facing": "east"},
+        {"id": 15, "name": "Miller Tomas", "role": "resident", "level": 3, "at": [2050, 2850], "facing": "west"},
+        {
+          "id": 16,
+          "name": "Herbalist Nessa",
+          "note": "Gives *The Miller's Medicine* (#1019).",
+          "role": "quest_giver",
+          "level": 3,
+          "at": [1750, 2450],
+          "facing": "east"
+        },
+        {"id": 17, "name": "Peddler Rowan", "role": "resident", "level": 3, "at": [1850, 2350], "facing": "west"},
+        {"id": 18, "name": "Fisher Ada", "role": "resident", "level": 2, "at": [-1750, 2400], "facing": "west"},
+        {"id": 19, "name": "Porter Ben", "role": "resident", "level": 2, "at": [-1900, 2500], "facing": "east"},
+        {"id": 20, "name": "Washer Elin", "role": "resident", "level": 2, "at": [1400, 3100], "facing": "west"},
+        {
+          "id": 21,
+          "name": "Apprentice Finn",
+          "note": "On the market bench by day (#619): the stand spot of seat 1.",
+          "role": "resident",
+          "level": 2,
+          "at": [2410, 2520],
+          "facing": "south"
+        }
+      ]
+    },
+    {
+      "people": [
+        {
+          "id": 43,
+          "name": "Smith Wulfric Hale",
+          "note": "In the smithy's back yard by his bench, facing the alley from the square (#917).",
+          "role": "vendor",
+          "level": 6,
+          "at": [2300, -250],
+          "facing": "south"
+        },
+        {
+          "id": 45,
+          "name": "Courier Wat Ferrow",
+          "note": "Core Vale B (#1019): the courier loitering outside the east gate, facing it.",
+          "role": "resident",
+          "level": 4,
+          "at": [3650, 2300],
+          "facing": "west"
+        }
+      ]
+    }
+  ]
+}

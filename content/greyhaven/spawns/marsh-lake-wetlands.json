@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "area": "Marsh-Lake Wetlands",
+  "creatures": [
+    {
+      "note": "The bog toads (#1000) squat on the Heron Pool's level north-east rim (`toad::HERON_POOL`), 23 m from its centre and 17 m apart, facing the pool, on dry, even ground 50 m and more from the wetlands' boars and wolves. Each keeps within 1.5 m of its spot, never down the bank or into the pool. From up to 12 m a toad spits; close in it hops onto its target. Spawn IDs 3240-3259 are theirs (`toad::SPAWN_IDS`).",
+      "creature": "Bog Toad",
+      "wander": 150,
+      "spawns": [
+        {"id": 3240, "at": [54124, 14880], "facing": "west"},
+        {"id": 3241, "at": [52880, 16124], "facing": "south"}
+      ]
+    }
+  ]
+}

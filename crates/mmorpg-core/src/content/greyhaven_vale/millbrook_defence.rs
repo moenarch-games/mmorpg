@@ -6,6 +6,7 @@
 //! across the open rim east of the barn; both are 4 m of knee-high timber the raiders must walk
 //! round. They start unbuilt and stand for a while once raised ([`crate::ConstructionSite`]).
 //! Marta Mill keeps the barn's west door; Farmhands Cole and Edda the east wall's two doors.
+//! They stand at their doors in `content/greyhaven/spawns/millbrook-farm.json` (#1564).
 
 use crate::{
     Civilian, ConstructionSite, LoadSpotId, NpcId, PieceId, StructurePiece, StructureSite,
@@ -28,17 +29,6 @@ pub const FARMHAND_COLE: NpcId = NpcId::new(47);
 pub const FARMHAND_EDDA: NpcId = NpcId::new(48);
 /// What a civilian can take: about a minute and a half of one raider's blows.
 pub const CIVILIAN_HEALTH: u32 = 240;
-
-/// `(id, name, level, feet XZ, facing)` of the farmfolk, each at its door.
-#[rustfmt::skip]
-const FARMFOLK: [(u32, &str, u8, [i32; 2], u16); 3] = [
-    // At the barn's west door, beside the north approach's end, facing out (west).
-    (46, "Marta Mill", 3, [7_150, 4_100], 49_152),
-    // At the east wall's north door, beside the east approach's end, facing out (east).
-    (47, "Farmhand Cole", 2, [8_850, 3_950], 16_384),
-    // At the east wall's south door, beside the south-east approach's end.
-    (48, "Farmhand Edda", 2, [8_850, 4_750], 16_384),
-];
 
 /// The barricades' site.
 #[must_use]
@@ -102,30 +92,14 @@ pub fn constructions() -> Vec<ConstructionSite> {
         .to_vec()
 }
 
-/// The farmfolk as residents, at their doors.
-pub(super) fn npcs() -> Vec<crate::Npc> {
-    FARMFOLK
-        .iter()
-        .map(|&(id, name, level, position, facing)| crate::Npc {
-            id: NpcId::new(id),
-            name: name.to_owned(),
-            role: crate::NpcRole::Resident,
-            level,
-            position,
-            facing,
-        })
-        .collect()
-}
-
 /// The farmfolk as the raid site's civilians, at their doors.
 #[must_use]
 pub fn civilians() -> Vec<Civilian> {
-    FARMFOLK
-        .iter()
-        .map(|&(id, _, _, at, _)| Civilian {
-            npc: NpcId::new(id),
-            at,
+    [MARTA_MILL, FARMHAND_COLE, FARMHAND_EDDA]
+        .map(|npc| Civilian {
+            npc,
+            at: super::spawns::npc(npc).position,
             health: CIVILIAN_HEALTH,
         })
-        .collect()
+        .to_vec()
 }

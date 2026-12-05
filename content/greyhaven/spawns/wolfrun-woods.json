@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "area": "Wolfrun Woods",
+  "creatures": [
+    {
+      "note": "Timber wolves on corners of the Wolfrun Woods trunk grid, always clear of trunks. Wolf 108 guards the den clearing where the Wolfrun Trail ends and is always level 1, a new hunter's first fight (#861); the others keep more than 12 m from the trail and from it.",
+      "creature": "Timber Wolf",
+      "spawns": [
+        {"id": 102, "at": [-8000, -2700], "facing": "east"},
+        {"id": 103, "at": [-6650, -3150], "facing": "north-east"},
+        {"id": 104, "at": [-6200, -2700], "facing": "north"},
+        {"id": 105, "at": [-10700, -1800], "facing": "north-west"},
+        {"id": 106, "at": [-9350, -1350], "facing": "west"},
+        {"id": 107, "at": [-8000, -1800], "facing": "south-west"},
+        {
+          "id": 108,
+          "note": "The den wolf (`units::DEN_WOLF`).",
+          "at": [-8450, 450],
+          "facing": "east",
+          "levels": [1, 1]
+        },
+        {"id": 109, "at": [-10700, 1800], "facing": "south"},
+        {"id": 110, "at": [-9800, 3150], "facing": "south-east"},
+        {"id": 111, "at": [-8450, 3600], "facing": "east"},
+        {"id": 112, "at": [-7100, 3150], "facing": "north-east"},
+        {"id": 113, "at": [-11150, 4050], "facing": "north"}
+      ]
+    },
+    {
+      "note": "Young boars in the Wolfrun Woods. Stillwater now occupies the old northern clearing, so boar 125 keeps to dry woodland.",
+      "creature": "Young Boar",
+      "spawns": [
+        {"id": 120, "at": [-11150, -900], "facing": "south"},
+        {"id": 121, "at": [-9800, 900], "facing": "east"},
+        {"id": 122, "at": [-7550, -2250], "facing": "north"},
+        {"id": 123, "at": [-10250, 2700], "facing": "west"},
+        {"id": 124, "at": [-7100, 4050], "facing": "south-east"},
+        {"id": 125, "at": [-10900, -2300], "facing": "north-east"}
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "role": "guard",
+      "people": [
+        {
+          "id": 44,
+          "name": "Guardsman Tam Hollis",
+          "note": "Core Vale B (#1019): the wounded watchman on the Wolfrun terrace at the top of the climb.",
+          "level": 6,
+          "at": [-5600, 1450],
+          "facing": "north"
+        }
+      ]
+    }
+  ]
+}

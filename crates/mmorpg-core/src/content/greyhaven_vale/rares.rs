@@ -16,7 +16,7 @@
 //!   down the arc before him (Overhead Smash), so a player steps aside.
 //!
 //! Both drop their named piece every time and return after the rares' long wait
-//! (`respawn_ms` in `content/greyhaven/creatures.json`). The camps' and the hollow's signs are world dressing
+//! (`respawn_ms` in `content/greyhaven/creatures/`). The camps' and the hollow's signs are world dressing
 //! (`content/greyhaven/dressing/rares.json`, no colliders). Spawn IDs 3300–3319 are the rares'.
 
 use crate::content::CreatureSpawn;

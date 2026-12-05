@@ -5,37 +5,7 @@
 //! on its clip's contact and lies open in its recovery (`creature_attack`). Backing off
 //! through the hiss dodges the strike; it slithers after slowly enough to walk away from.
 //! They are ordinary spawns that respawn in place. Spawn IDs 3120–3139 are theirs.
-
-use crate::CreatureId;
-use crate::content::CreatureSpawn;
-
-use super::units::templates::MARSH_ADDER;
+//! They stand in `content/greyhaven/spawns/eastwater-fen.json` (#1564).
 
 /// The adders' creature spawn IDs.
 pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 3_120..=3_139;
-
-use crate::trig::facing::{EAST, NORTH};
-/// An adder stays within 1.5 m of its coil.
-const WANDER: i32 = 150;
-
-/// `(id, feet XZ in units, facing)` in the hollow, facing out of it toward the fen.
-const ADDERS: [(u32, [i32; 2], u16); 3] = [
-    (3_120, [13_000, -8_200], NORTH),
-    (3_121, [13_300, -9_200], EAST),
-    (3_122, [13_800, -10_100], EAST),
-];
-
-/// The adders' creature spawns.
-pub(super) fn spawns() -> Vec<CreatureSpawn> {
-    ADDERS
-        .iter()
-        .map(|&(id, position, facing)| CreatureSpawn {
-            id: CreatureId::new(id),
-            template: MARSH_ADDER,
-            position,
-            facing,
-            wander_radius: WANDER,
-            levels: None,
-        })
-        .collect()
-}

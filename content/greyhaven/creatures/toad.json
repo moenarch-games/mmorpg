@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 33,
+      "name": "Bog Toad",
+      "note": "The Heron Pool's bog toad (#1000): the marsh's level, a soft body, a slam every 2.4 s up close and its Bog Spit at range. Body: The wildlife release's bog toad (#1000), 0.54 m wide, 0.82 m long and 0.35 m tall, on a square footprint between its width and length.",
+      "behaviour": "aggressive",
+      "levels": [3, 3],
+      "elite": false,
+      "health": 52,
+      "health_per_level": 0,
+      "damage": [3, 6],
+      "damage_per_level": 0,
+      "swing_ms": 2400,
+      "respawn_ms": 60000,
+      "half_extents_cm": [34, 18, 34]
+    }
+  ]
+}

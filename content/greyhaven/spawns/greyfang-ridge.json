@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "area": "Greyfang Ridge",
+  "creatures": [
+    {
+      "note": "Redbrand outriders watching Greyfang Ridge's standing stones (#159).",
+      "creature": "Redbrand Crossbowman",
+      "spawns": [
+        {"id": 600, "at": [-1350, -17250], "facing": "south"},
+        {"id": 601, "at": [1350, -17250], "facing": "south"},
+        {"id": 602, "at": [0, -18600], "facing": "north"}
+      ]
+    },
+    {
+      "note": "The Greyfang cavern (#160): Redbrands at levels 4-5 hold the outer cavern and the inner chamber, a Brute in each; the inner Brute guards the sealed threshold. They keep to their rock.",
+      "wander": 200,
+      "spawns": [
+        {"id": 650, "creature": "Redbrand Brute", "at": [6100, -13700], "facing": "south", "levels": [5, 5]},
+        {"id": 651, "creature": "Redbrand Bandit", "at": [5300, -13500], "facing": "south", "levels": [4, 5]},
+        {"id": 652, "creature": "Redbrand Crossbowman", "at": [5100, -14100], "facing": "east", "levels": [4, 5]},
+        {"id": 653, "creature": "Redbrand Crossbowman", "at": [6500, -14100], "facing": "west", "levels": [4, 5]},
+        {"id": 654, "creature": "Redbrand Bandit", "at": [7450, -13450], "facing": "west", "levels": [4, 5]},
+        {"id": 655, "creature": "Redbrand Brute", "at": [7650, -13800], "facing": "west", "levels": [5, 5]}
+      ]
+    },
+    {
+      "note": "Cave Spiders (#889) hold the Greyfang cavern's north mouth, in the passage between its rocks.",
+      "creature": "Cave Spider",
+      "wander": 200,
+      "spawns": [
+        {"id": 656, "at": [6280, -14480], "facing": "north", "levels": [3, 4]},
+        {"id": 657, "at": [6520, -14650], "facing": "north", "levels": [3, 4]},
+        {"id": 658, "at": [6300, -14700], "facing": "north", "levels": [3, 3]}
+      ]
+    },
+    {
+      "note": "The Greyfang cave bats (#995) hang either side of the tip of the outer cavern's one low rock, the stalactite by the north mouth's passage (`bat::ROOST`, collider 660), 3.2 m over the floor. A player who walks under them within 4 m is their target: they drop off the roost, fly over the player's head out of a sword's reach and dive one at a time, each dive telegraphed by a flaring hiss. A bat flies slower than a player runs and gives up 15 m from its roost, so the cave mouth is always an escape. Spawn IDs 3140-3159 are theirs (`bat::SPAWN_IDS`).",
+      "creature": "Cave Bat",
+      "wander": 0,
+      "spawns": [
+        {"id": 3140, "at": [5665, -14148], "facing": "north"},
+        {"id": 3141, "at": [5745, -14148], "facing": "north"}
+      ]
+    }
+  ],
+  "props": [
+    {
+      "note": "Redbrand Cave (#719): a small supply row along the outer chamber's west wall. Broken panels and staves meet the authored wall and floor, clear of the mouth, the south shelf and the passage to the inner chamber. These barrels hold no powder.",
+      "spawns": [
+        {"id": 926, "prop": "Crate", "at": [4900, -13900], "facing": "south"},
+        {"id": 927, "prop": "Crate", "at": [4900, -13800], "facing": "south"},
+        {"id": 928, "prop": "Barrel", "at": [4900, -13700], "facing": "south"}
+      ]
+    }
+  ]
+}

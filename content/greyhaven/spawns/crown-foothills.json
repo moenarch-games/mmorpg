@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "area": "Crown Foothills",
+  "creatures": [
+    {
+      "note": "The highland rams (#999) graze a smooth grass slope on the Crown Foothills' eastern flank, about a 1-in-6 grade with even footing, 28 m apart, some 40 m off the nearest road and 30 m and more from the foothills' other creatures, so the slope has open approach and retreat routes. They are neutral, but a player who comes within 7 m of an idle ram is a threat: it rushes and butts, shoving what it strikes. Spawn IDs 3220-3239 are theirs (`ram::SPAWN_IDS`).",
+      "creature": "Highland Ram",
+      "wander": 400,
+      "spawns": [
+        {"id": 3220, "at": [-86000, -52000], "facing": "east"},
+        {"id": 3221, "at": [-88000, -54000], "facing": "north"}
+      ]
+    }
+  ]
+}

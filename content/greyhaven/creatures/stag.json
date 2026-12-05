@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": 26,
+      "name": "Southwood Stag",
+      "note": "The Southwood stag (#997): Southwood's upper level, a strong body and a slow, warned charge. Body: The wildlife release's 2 m stag (#997) to its antler tips, on a square footprint between its width and length.",
+      "behaviour": "neutral",
+      "levels": [3, 4],
+      "elite": false,
+      "health": 80,
+      "health_per_level": 16,
+      "damage": [5, 9],
+      "damage_per_level": 1,
+      "swing_ms": 3000,
+      "respawn_ms": 60000,
+      "half_extents_cm": [45, 100, 45]
+    }
+  ]
+}

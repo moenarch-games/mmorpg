@@ -1187,6 +1187,8 @@ class BrowserAcceptance(unittest.TestCase):
         expect(overlay).to_be_hidden()
 
     # Timber Wolf 108's den clearing in Wolfrun Woods, the vale-wolf-hunt scenario's destination.
+    # TODO(#1564): the wolf itself stands in content/greyhaven/spawns/wolfrun-woods.json; this is
+    # the walk's measured end beside it, so it is not read from there.
     NEAREST_ANIMAL_SPAWN = (-85.7, 8.7)
     # The hub spawn is (-15.5, 12.5) m and the woods stand on the rim above the basin: the
     # waypoints follow that scenario over the mill bank crossing and up the Wolfrun Climb.
