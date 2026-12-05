@@ -13,8 +13,8 @@
 
 use std::sync::LazyLock;
 
+use crate::content::sources::{self, File, Note, Sources, shape};
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 
 use crate::raid::MAX_RAID_PHASES;
 use crate::routine::{DAY_TICKS, HOUR_TICKS};
@@ -189,17 +189,57 @@ macro_rules! source {
     };
 }
 
+const FILES: Files<'static> = [
+    source!("raid"),
+    source!("cart"),
+    source!("hunt"),
+    source!("crossing"),
+    source!("supply"),
+    source!("flock"),
+    source!("patrol"),
+];
+
+fn path(incident: &str) -> String {
+    format!("greyhaven/incidents/{incident}.json")
+}
+
+/// The incident files the loaders read (#1591).
+pub(crate) fn files() -> Vec<File> {
+    let file = |(incident, text): (&'static str, &'static str), kind, shape| {
+        File::new(path(incident), kind, text, shape)
+    };
+    let [raid, cart, hunt, crossing, supply, flock, patrol] = FILES;
+    vec![
+        file(raid, "incident-raid", shape::<RaidSource>),
+        file(cart, "incident-cart", shape::<CartSource>),
+        file(hunt, "incident-hunt", shape::<HuntSource>),
+        file(crossing, "incident-crossing", shape::<CrossingSource>),
+        file(supply, "incident-supply", shape::<SupplySource>),
+        file(flock, "incident-flock", shape::<FlockSource>),
+        file(patrol, "incident-patrol", shape::<PatrolSource>),
+    ]
+}
+
+/// Every incident's tuning in `sources`.
+pub(crate) fn load(sources: Sources) -> Result<IncidentTuning, String> {
+    parse(FILES.map(|(incident, text)| (incident, sources.text(&path(incident), text))))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![
+        ("incident-raid", schemars::schema_for!(RaidSource)),
+        ("incident-cart", schemars::schema_for!(CartSource)),
+        ("incident-hunt", schemars::schema_for!(HuntSource)),
+        ("incident-crossing", schemars::schema_for!(CrossingSource)),
+        ("incident-supply", schemars::schema_for!(SupplySource)),
+        ("incident-flock", schemars::schema_for!(FlockSource)),
+        ("incident-patrol", schemars::schema_for!(PatrolSource)),
+    ]
+}
+
 static TUNING: LazyLock<IncidentTuning> = LazyLock::new(|| {
-    parse([
-        source!("raid"),
-        source!("cart"),
-        source!("hunt"),
-        source!("crossing"),
-        source!("supply"),
-        source!("flock"),
-        source!("patrol"),
-    ])
-    .expect("committed Greyhaven incident tuning is valid")
+    load(sources::active()).expect("committed Greyhaven incident tuning is valid")
 });
 
 static FINGERPRINT: LazyLock<Vec<u64>> = LazyLock::new(|| words(&TUNING));
@@ -341,11 +381,12 @@ fn words(tuning: &IncidentTuning) -> Vec<u64> {
 // --- The files ---------------------------------------------------------------------------------
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidSource {
     version: u32,
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     trigger: RaidTrigger,
     forewarning: RaidForewarning,
     assault: RaidAssault,
@@ -357,30 +398,33 @@ struct RaidSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidTrigger {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     check_at: String,
     raid_nights: NightOdds,
     cooldown_zone_hours: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidForewarning {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     from: String,
     false_alarm_nights: NightOdds,
     prepared_hit_percent: u32,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidAssault {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     phase_seconds: f64,
     waves: Vec<Wave>,
     extra_raiders_per_participant: u8,
@@ -389,16 +433,18 @@ struct RaidAssault {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Wave {
     raiders: u8,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidBarn {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     integrity: u32,
     full_recovery_minutes: f64,
     aid_restore_points: u32,
@@ -406,37 +452,41 @@ struct RaidBarn {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidRetreat {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     camp_stay_minutes: f64,
     timeout_minutes: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidDefence {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     civilian_recovery_minutes: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidSignals {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     radius_m: f64,
     disturbance_radius_m: f64,
     disturbance_offset_m: [f64; 2],
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RaidParticipation {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     radius_m: f64,
     experience: u32,
     copper: u32,
@@ -444,149 +494,165 @@ struct RaidParticipation {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CartSource {
     version: u32,
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     ambush: CartAmbush,
     outcome: CartOutcomeSource,
     reward: Reward,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CartAmbush {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     ambush_days: DayOdds,
     hold_seconds: f64,
     threatened_health_percent: u8,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CartOutcomeSource {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     robbed_health_percent: u8,
     linger_seconds: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Reward {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     experience: u32,
     copper: u32,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct HuntSource {
     version: u32,
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     confrontation: HuntConfrontation,
     catch: HuntCatch,
     hurt: HuntHurt,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct HuntConfrontation {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     confrontation_days: DayOdds,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct HuntCatch {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     dress_zone_hours: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct HuntHurt {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     injured_health_percent: u8,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CrossingSource {
     version: u32,
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     cart: CrossingCart,
     timing: CrossingTiming,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CrossingCart {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     speed_m_per_s: f64,
     strike_reach_m: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CrossingTiming {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     lost_after_minutes: f64,
     rest_seconds: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SupplySource {
     version: u32,
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     interception: SupplyInterception,
     timing: SupplyTiming,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SupplyInterception {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     radius_m: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SupplyTiming {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     march_minutes: f64,
     rest_seconds: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FlockSource {
     version: u32,
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     stray: FlockStray,
     watch: FlockWatch,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FlockStray {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     shy_radius_m: f64,
     trot_m_per_s: f64,
     pen_rest_seconds: f64,
@@ -594,55 +660,61 @@ struct FlockStray {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FlockWatch {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     gap_hold_seconds: f64,
     length_minutes: f64,
     recover_seconds: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct PatrolSource {
     version: u32,
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     members: PatrolMembers,
     skirmisher: PatrolSkirmisher,
     marksman: PatrolMarksman,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct PatrolMembers {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     fewest: usize,
     most: usize,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct PatrolSkirmisher {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     recovery_percent: u16,
     recovery_standoff_m: f64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct PatrolMarksman {
     #[serde(rename = "note")]
-    _note: IgnoredAny,
+    _note: Note,
     nearest_m: f64,
     farthest_m: f64,
 }
 
 /// `nights` of every `in` nights win the roll.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct NightOdds {
     nights: u64,
@@ -652,6 +724,7 @@ struct NightOdds {
 
 /// `days` of every `in` days win the roll.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct DayOdds {
     days: u64,
@@ -661,10 +734,10 @@ struct DayOdds {
 
 // --- Parsing -----------------------------------------------------------------------------------
 
-type Sources = [(&'static str, &'static str); 7];
+type Files<'a> = [(&'static str, &'a str); 7];
 
-fn parse(sources: Sources) -> Result<IncidentTuning, String> {
-    let [raid, cart, hunt, crossing, supply, flock, patrol] = sources;
+fn parse(files: Files<'_>) -> Result<IncidentTuning, String> {
+    let [raid, cart, hunt, crossing, supply, flock, patrol] = files;
     Ok(IncidentTuning {
         raid: within(raid, parse_raid)?,
         cart: within(cart, parse_cart)?,

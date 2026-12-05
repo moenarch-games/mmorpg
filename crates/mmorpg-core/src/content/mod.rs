@@ -8,6 +8,7 @@ pub mod greyhaven_vale;
 pub mod incidents;
 pub mod redbrand_depths;
 pub mod seam_test;
+pub mod sources;
 mod units;
 mod zone_content;
 

@@ -87,7 +87,7 @@ pub mod settlement_props;
 pub mod settlements;
 pub mod shrine;
 pub mod signal_post;
-mod spawns;
+pub(crate) mod spawns;
 pub mod stag;
 pub mod structures;
 pub mod toad;

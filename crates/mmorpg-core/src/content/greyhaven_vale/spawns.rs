@@ -21,6 +21,7 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 use super::files::content_files;
+use crate::content::sources::{self, File, Sources, shape};
 use crate::content::{CreatureBehaviour, CreatureSpawn, CreatureTemplate, Npc, NpcRole};
 use crate::{CreatureId, CreatureTemplateId, NpcId};
 
@@ -35,13 +36,14 @@ const AREAS: [(&str, &str); 25] = content_files!("spawns":
 );
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct AreaSource {
     version: u32,
     /// The area's name in `areas.json`.
     area: String,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     #[serde(default)]
     creatures: Vec<CreatureGroup>,
     #[serde(default)]
@@ -51,10 +53,11 @@ struct AreaSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CreatureGroup {
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     #[serde(default)]
     creature: Option<String>,
     #[serde(default)]
@@ -65,11 +68,12 @@ struct CreatureGroup {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct CreatureRow {
     id: u32,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     #[serde(default)]
     creature: Option<String>,
     at: [i32; 2],
@@ -81,21 +85,23 @@ struct CreatureRow {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct PropGroup {
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     #[serde(default)]
     prop: Option<String>,
     spawns: Vec<PropRow>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct PropRow {
     id: u32,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     #[serde(default)]
     prop: Option<String>,
     at: [i32; 2],
@@ -103,10 +109,11 @@ struct PropRow {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct NpcGroup {
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     /// An [`NpcRole::name`].
     #[serde(default)]
     role: Option<String>,
@@ -114,12 +121,13 @@ struct NpcGroup {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct NpcRow {
     id: u32,
     name: String,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     #[serde(default)]
     role: Option<String>,
     level: u8,
@@ -129,6 +137,7 @@ struct NpcRow {
 
 /// A compass point or a yaw.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub(super) enum Facing {
     Yaw(u16),
@@ -170,7 +179,7 @@ const ROLES: [NpcRole; 5] = [
 ];
 
 /// The static units of every area file.
-pub(super) struct Placed {
+pub(crate) struct Placed {
     pub creatures: Vec<CreatureSpawn>,
     pub npcs: Vec<Npc>,
 }
@@ -502,11 +511,26 @@ fn check_handles(placed: &Placed) -> Result<(), String> {
     Ok(())
 }
 
-static PLACED: LazyLock<Placed> = LazyLock::new(|| {
-    parse(&AREAS, &super::units::creature_templates(), |[x, z]| {
+/// The area files the loaders read (#1591).
+pub(crate) fn files() -> Vec<File> {
+    File::dir("spawns", "spawns", &AREAS, shape::<AreaSource>)
+}
+
+/// The static units of `sources`, their templates resolved against `templates`.
+pub(crate) fn load(sources: Sources, templates: &[CreatureTemplate]) -> Result<Placed, String> {
+    parse(&sources.dir("spawns", &AREAS), templates, |[x, z]| {
         super::area_at(x, z).map(|area| area.name().to_owned())
     })
-    .expect("committed Greyhaven spawns are valid")
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![("spawns", schemars::schema_for!(AreaSource))]
+}
+
+static PLACED: LazyLock<Placed> = LazyLock::new(|| {
+    load(sources::active(), &super::units::creature_templates())
+        .expect("committed Greyhaven spawns are valid")
 });
 
 /// The areas' static creatures and props, by ID.

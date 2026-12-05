@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 use crate::{
     BuyRates, CreatureTemplateId, ItemCategory, LootOutcome, LootTable, NpcId, VendorOffer,
-    VendorStock, item_catalog, item_value,
+    VendorStock,
 };
 
 /// Innkeeper Bram Tolliver, who sells the starter stock.
@@ -33,7 +33,9 @@ pub const FENFORD_TRADER: NpcId = NpcId::new(42);
 pub const SMITH: NpcId = NpcId::new(43);
 
 use super::files::{Entries, content_files};
-use super::items::item_named;
+use super::items::Catalog;
+use crate::content::sources::{self, File, Sources, shape};
+use crate::content::{CreatureTemplate, Npc};
 
 const VENDORS: [(&str, &str); 3] =
     content_files!("vendors": "bram-tolliver", "trader-maren", "wulfric-hale");
@@ -45,13 +47,14 @@ const LOOT: [(&str, &str); 18] = content_files!("loot":
 );
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct VendorSource {
     version: u32,
     /// The vendor NPC's name.
     npc: String,
     #[serde(rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     /// Percent of value charged for an offer without its own price.
     markup: u32,
     offers: Vec<OfferSource>,
@@ -60,6 +63,7 @@ struct VendorSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct OfferSource {
     item: String,
@@ -70,6 +74,7 @@ struct OfferSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct LootSource {
     version: u32,
@@ -77,18 +82,20 @@ struct LootSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct TableSource {
     /// A creature template's name in `creatures/<family>.json`.
     creature: String,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     copper: [u32; 2],
     outcomes: Vec<OutcomeSource>,
 }
 
 /// Nothing without an `item`; otherwise one stack of `quantity`, `[1, 1]` when omitted.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct OutcomeSource {
     weight: u16,
@@ -98,7 +105,7 @@ struct OutcomeSource {
     quantity: Option<[u16; 2]>,
 }
 
-struct Economy {
+pub(crate) struct Economy {
     vendors: Vec<(NpcId, VendorStock)>,
     loot: Vec<(CreatureTemplateId, LootTable)>,
 }
@@ -111,13 +118,16 @@ fn version(file: &str, version: u32) -> Result<(), String> {
     }
 }
 
-fn parse_vendor(file: &str, source: &str) -> Result<(NpcId, VendorStock), String> {
+fn parse_vendor(
+    file: &str,
+    source: &str,
+    catalog: &Catalog,
+    npcs: &[Npc],
+) -> Result<(NpcId, VendorStock), String> {
     let source: VendorSource =
         serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
     version(file, source.version)?;
-    let mut named = super::units::npcs()
-        .into_iter()
-        .filter(|npc| npc.name == source.npc);
+    let mut named = npcs.iter().filter(|npc| npc.name == source.npc);
     let npc = match (named.next(), named.next()) {
         (Some(npc), None) => npc.id,
         _ => return Err(format!("{file}: no single NPC is named {:?}", source.npc)),
@@ -126,8 +136,8 @@ fn parse_vendor(file: &str, source: &str) -> Result<(NpcId, VendorStock), String
         .offers
         .into_iter()
         .map(|offer| {
-            let item = item_named(&offer.item)?;
-            let value = item_value(item).map_or(0, |value| value.copper);
+            let item = catalog.named(&offer.item)?;
+            let value = catalog.value(item).map_or(0, |value| value.copper);
             let price = match offer.price {
                 Some(price) => price,
                 // Rounded up, so a marked-up price never falls below value.
@@ -138,7 +148,7 @@ fn parse_vendor(file: &str, source: &str) -> Result<(NpcId, VendorStock), String
                 .materials
                 .0
                 .iter()
-                .map(|(material, quantity)| Ok((item_named(material)?, *quantity)))
+                .map(|(material, quantity)| Ok((catalog.named(material)?, *quantity)))
                 .collect::<Result<Vec<_>, String>>()?;
             Ok(VendorOffer {
                 item,
@@ -164,12 +174,16 @@ fn parse_vendor(file: &str, source: &str) -> Result<(NpcId, VendorStock), String
     Ok((npc, stock.buying(buys)))
 }
 
-fn parse_loot(family: &str, source: &str) -> Result<Vec<(CreatureTemplateId, LootTable)>, String> {
+fn parse_loot(
+    family: &str,
+    source: &str,
+    templates: &[CreatureTemplate],
+    catalog: &Catalog,
+) -> Result<Vec<(CreatureTemplateId, LootTable)>, String> {
     let file = format!("loot/{family}.json");
     let source: LootSource =
         serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
     version(&file, source.version)?;
-    let templates = super::units::creature_templates();
     source
         .tables
         .into_iter()
@@ -194,7 +208,7 @@ fn parse_loot(family: &str, source: &str) -> Result<Vec<(CreatureTemplateId, Loo
                     }),
                     (Some(item), quantity) => Ok(LootOutcome::Item {
                         weight: outcome.weight,
-                        item: item_named(&item)?,
+                        item: catalog.named(&item)?,
                         quantity: quantity.unwrap_or([1, 1]),
                     }),
                     (None, Some(_)) => Err(format!(
@@ -213,10 +227,13 @@ fn parse_loot(family: &str, source: &str) -> Result<Vec<(CreatureTemplateId, Loo
 fn parse_economy(
     vendor_files: &[(&str, &str)],
     loot_files: &[(&str, &str)],
+    templates: &[CreatureTemplate],
+    npcs: &[Npc],
+    catalog: &Catalog,
 ) -> Result<Economy, String> {
     let mut vendors: Vec<(NpcId, VendorStock)> = Vec::with_capacity(vendor_files.len());
     for (stem, source) in vendor_files {
-        let (npc, stock) = parse_vendor(&format!("vendors/{stem}.json"), source)?;
+        let (npc, stock) = parse_vendor(&format!("vendors/{stem}.json"), source, catalog, npcs)?;
         if vendors.iter().any(|(id, _)| *id == npc) {
             return Err(format!(
                 "vendors/{stem}.json: NPC {} has two files",
@@ -232,7 +249,7 @@ fn parse_economy(
         return Err(format!("named vendor NPC {} has no file", missing.get()));
     }
     // Buying back for as much as a vendor sells would mint copper by trading in circles.
-    for item in item_catalog() {
+    for item in catalog.items() {
         let sold_for = vendors
             .iter()
             .filter_map(|(_, stock)| {
@@ -246,7 +263,9 @@ fn parse_economy(
         let bought_for = vendors
             .iter()
             .filter_map(|(_, stock)| {
-                item_value(item.id).and_then(|value| stock.buys().price(value))
+                catalog
+                    .value(item.id)
+                    .and_then(|value| stock.buys().price(value))
             })
             .max();
         if let (Some(sold_for), Some(bought_for)) = (sold_for, bought_for)
@@ -261,7 +280,7 @@ fn parse_economy(
 
     let mut loot: Vec<(CreatureTemplateId, LootTable)> = Vec::new();
     for (family, source) in loot_files {
-        for (template, table) in parse_loot(family, source)? {
+        for (template, table) in parse_loot(family, source, templates, catalog)? {
             if loot.iter().any(|(id, _)| *id == template) {
                 return Err(format!(
                     "loot/{family}.json: creature {} has two tables",
@@ -271,7 +290,7 @@ fn parse_economy(
             loot.push((template, table));
         }
     }
-    if let Some(missing) = super::units::creature_templates()
+    if let Some(missing) = templates
         .iter()
         .filter(|template| template.prop().is_none())
         .find(|template| loot.iter().all(|(id, _)| *id != template.id))
@@ -283,8 +302,47 @@ fn parse_economy(
     Ok(Economy { vendors, loot })
 }
 
-static ECONOMY: LazyLock<Economy> =
-    LazyLock::new(|| parse_economy(&VENDORS, &LOOT).expect("committed Greyhaven economy is valid"));
+/// The vendor and loot files the loaders read (#1591).
+pub(crate) fn files() -> Vec<File> {
+    let mut files = File::dir("vendors", "vendor", &VENDORS, shape::<VendorSource>);
+    files.extend(File::dir("loot", "loot", &LOOT, shape::<LootSource>));
+    files
+}
+
+/// The economy of `sources`: its loot resolved against `templates`, its vendors against `npcs`
+/// and both against the item `catalog`.
+pub(crate) fn load(
+    sources: Sources,
+    templates: &[CreatureTemplate],
+    npcs: &[Npc],
+    catalog: &Catalog,
+) -> Result<Economy, String> {
+    parse_economy(
+        &sources.dir("vendors", &VENDORS),
+        &sources.dir("loot", &LOOT),
+        templates,
+        npcs,
+        catalog,
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![
+        ("vendor", schemars::schema_for!(VendorSource)),
+        ("loot", schemars::schema_for!(LootSource)),
+    ]
+}
+
+static ECONOMY: LazyLock<Economy> = LazyLock::new(|| {
+    load(
+        sources::active(),
+        &super::units::creature_templates(),
+        &super::units::npcs(),
+        super::items::committed(),
+    )
+    .expect("committed Greyhaven economy is valid")
+});
 
 /// The loot table of a creature template; unknown templates have none, and callers must not
 /// substitute another reward.
@@ -347,8 +405,21 @@ fn vendor_files_with(stem: &str, source: &'static str) -> Vec<(&'static str, &'s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BOAR_HIDE, BOAR_TUSK, HOLLOWPINE_BOAR_SPEAR, IRON_ORE, ItemId};
+    use crate::{
+        BOAR_HIDE, BOAR_TUSK, HOLLOWPINE_BOAR_SPEAR, IRON_ORE, ItemId, item_catalog, item_value,
+    };
     use std::collections::BTreeMap;
+
+    /// [`parse_economy`] over the committed creatures, NPCs and items.
+    fn parse_with(vendors: &[(&str, &str)], loot: &[(&str, &str)]) -> Result<Economy, String> {
+        parse_economy(
+            vendors,
+            loot,
+            &super::super::units::creature_templates(),
+            &super::super::units::npcs(),
+            super::super::items::committed(),
+        )
+    }
 
     #[test]
     fn the_compiled_file_lists_match_the_content_directories() {
@@ -455,8 +526,7 @@ mod tests {
 
     #[test]
     fn loading_refuses_unresolved_names_and_cross_file_mistakes() {
-        let refused =
-            |vendors: &[(&str, &str)]| parse_economy(vendors, &LOOT).err().expect("refused");
+        let refused = |vendors: &[(&str, &str)]| parse_with(vendors, &LOOT).err().expect("refused");
         let unknown_npc = r#"{"version": 1, "npc": "Nobody", "note": "", "markup": 100,
             "offers": [{"item": "Worn Boots"}], "buys": {}}"#;
         assert!(
@@ -484,7 +554,7 @@ mod tests {
             {"creature": "Young Boar", "copper": [0, 0], "outcomes": [{"weight": 1}]}]}"#,
         )];
         assert!(
-            parse_economy(&VENDORS, &wrong_family)
+            parse_with(&VENDORS, &wrong_family)
                 .err()
                 .expect("refused")
                 .contains("boar family")
@@ -495,14 +565,14 @@ mod tests {
             {"creature": "Dire Wolf", "copper": [0, 0], "outcomes": [{"weight": 1}]}]}"#,
         )];
         assert!(
-            parse_economy(&VENDORS, &unknown_creature)
+            parse_with(&VENDORS, &unknown_creature)
                 .err()
                 .expect("refused")
                 .contains("Dire Wolf")
         );
         // Dropping a family's file leaves its creatures without loot.
         assert!(
-            parse_economy(&VENDORS, &LOOT[1..])
+            parse_with(&VENDORS, &LOOT[1..])
                 .err()
                 .expect("refused")
                 .contains("no loot table")

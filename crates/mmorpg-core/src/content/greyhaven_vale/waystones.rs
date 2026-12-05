@@ -7,6 +7,8 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
+use crate::content::sources::{self, File, Sources, shape};
+
 use super::spawns::Facing;
 use crate::{WaystoneId, WaystoneSite};
 
@@ -32,21 +34,23 @@ const SOURCE: &str = include_str!(concat!(
 ));
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     stones: Vec<Stone>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Stone {
     id: u32,
     name: String,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     stone: [i32; 2],
     arrival: [i32; 2],
     facing: Facing,
@@ -81,11 +85,25 @@ fn parse(source: &str) -> Result<Vec<WaystoneSite>, String> {
     Ok(sites)
 }
 
-static SITES: LazyLock<Vec<WaystoneSite>> = LazyLock::new(|| {
-    parse(SOURCE)
-        .map_err(|error| format!("waystones.json: {error}"))
-        .expect("committed Greyhaven waystones are valid")
-});
+const PATH: &str = "greyhaven/waystones.json";
+
+/// The file the loader reads (#1591).
+pub(crate) fn files() -> Vec<File> {
+    vec![File::new(PATH, "waystones", SOURCE, shape::<Source>)]
+}
+
+/// The waystones of `sources`.
+pub(crate) fn load(sources: Sources) -> Result<Vec<WaystoneSite>, String> {
+    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("waystones.json: {error}"))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![("waystones", schemars::schema_for!(Source))]
+}
+
+static SITES: LazyLock<Vec<WaystoneSite>> =
+    LazyLock::new(|| load(sources::active()).expect("committed Greyhaven waystones are valid"));
 
 /// Greyhaven's stones, by ID.
 pub(crate) fn sites() -> &'static [WaystoneSite] {
