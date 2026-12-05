@@ -155,6 +155,9 @@ pub use construction::{
     ConstructionSite, ConstructionState, MAX_CONSTRUCTION_MATERIALS, MAX_CONSTRUCTION_SITES,
     STAND_TICKS as CONSTRUCTION_STAND_TICKS,
 };
+pub use content::greyhaven_vale::economy::{
+    fenford_trader_stock, item_value, loot_table, smith_stock, starter_vendor_stock,
+};
 pub use content::greyhaven_vale::{self, greyhaven_vale_definition};
 pub use content::redbrand_depths;
 pub use content::seam_test::{self, content_for_zone};
@@ -264,7 +267,7 @@ pub use inventory::{
 pub use landmark::{Landmark, LandmarkKind};
 pub use loot::{
     LootOutcome, LootRewards, LootRolls, LootSettlementError, LootTable, LootTableError,
-    MAX_LOOT_OUTCOMES, loot_table, settle_loot,
+    MAX_LOOT_OUTCOMES, settle_loot,
 };
 pub use lure::{LURE_RADIUS_UNITS, LURE_TICKS, Lure, LureState, MAX_LURES};
 pub use mastery::{
@@ -401,9 +404,8 @@ pub use trap::{
     TrapView, TriggerVolume,
 };
 pub use vendor::{
-    VENDOR_REACH_UNITS, VendorOffer, VendorStock, VendorStockError, VendorTradeError,
-    fenford_trader_stock, sell_price, settle_purchase, settle_sale, smith_stock,
-    starter_vendor_stock,
+    BuyRates, ItemCategory, ItemValue, MAX_BUY_RATE_PERCENT, VENDOR_REACH_UNITS, VendorOffer,
+    VendorStock, VendorStockError, VendorTradeError, settle_purchase, settle_sale,
 };
 pub use water::{AirPocket, Breath, WaterChannel, WaterMode, WaterVolume};
 pub use waystone::{

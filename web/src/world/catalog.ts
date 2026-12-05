@@ -41,8 +41,6 @@ export type ItemRecord = {
   slot: EquipmentSlotName | null;
   /** Attributes added while equipped. */
   stats: ItemStats;
-  /** Copper a vendor pays for one unit. */
-  sellPrice: number;
   /** A find's quality, tactical trait and source (#918), or null for a standard item. */
   find: string | null;
   /** Its attributes and find as `mmorpg-client-model`'s `items` words them (#1280); empty for a plain bag item. */
@@ -354,7 +352,7 @@ export function decodeCatalog(json: string): ContentCatalog {
   });
   const items = list(root.items, "items", 256).map((value, index): ItemRecord => {
     const name = `item ${index}`;
-    const record = object(value, ["id", "name", "maxStack", "slot", "stats", "sellPrice", "find", "detail"], name);
+    const record = object(value, ["id", "name", "maxStack", "slot", "stats", "find", "detail"], name);
     const stats = object(record.stats, ["stamina", "strength", "agility", "intellect"], `${name} stats`);
     return {
       id: int(record.id, `${name} id`, 1, 0xffff),
@@ -367,7 +365,6 @@ export function decodeCatalog(json: string): ContentCatalog {
         agility: int(stats.agility, `${name} agility`, 0, 255),
         intellect: int(stats.intellect, `${name} intellect`, 0, 255),
       },
-      sellPrice: int(record.sellPrice, `${name} sale value`, 0, 0xffff_ffff),
       find: record.find === null ? null : text(record.find, `${name} find`, 200),
       detail: line(record.detail, `${name} detail`),
     };

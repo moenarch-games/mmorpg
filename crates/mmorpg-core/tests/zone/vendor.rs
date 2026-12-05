@@ -8,7 +8,8 @@ use std::sync::Arc;
 use mmorpg_core::{
     EntityRef, ErrorCode, INVENTORY_SLOTS, Inventory, ItemId, ItemStack, Npc, NpcId, NpcRole,
     VENDOR_REACH_UNITS, VendorOffer, VendorStock, VendorStockError, ZoneCommand, ZoneContent,
-    ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale, sell_price, starter_vendor_stock,
+    ZoneEvent, ZoneId, ZoneSimulation, fenford_trader_stock, greyhaven_vale, smith_stock,
+    starter_vendor_stock,
 };
 use support::arena;
 
@@ -19,7 +20,7 @@ const TROUSERS: ItemId = ItemId::new(8);
 const BOOTS: ItemId = ItemId::new(9);
 const VENDOR: NpcId = NpcId::new(3);
 const GUARD: NpcId = NpcId::new(6);
-/// The starter stock lists the Worn Dagger first (5 copper), Worn Boots
+/// The starter stock lists the Worn Dagger first (4 copper), Worn Boots
 /// second (12 copper) and the Militia Shortsword seventh (25 copper).
 const DAGGER_OFFER: u32 = 0;
 const BOOTS_OFFER: u32 = 1;
@@ -39,6 +40,11 @@ type RefusalCase = (
 
 fn stack(item: ItemId, quantity: u16) -> Option<ItemStack> {
     Some(ItemStack::new(item, quantity).unwrap())
+}
+
+/// Copper Bram pays for one unit of `item` (#1558).
+fn bram_pays(item: ItemId) -> u32 {
+    starter_vendor_stock().sale_price(item).unwrap()
 }
 
 fn starter_bag() -> Bag {
@@ -125,12 +131,12 @@ fn buying_and_selling_move_items_and_copper_together_under_the_bag_revision() {
     // Selling part of a stack pays its sale value per unit.
     assert!(step(&mut zone, 2, sell(0, 2)).is_empty());
     let player = zone.snapshot().unwrap().players.remove(0);
-    assert_eq!(player.copper, 18 + 2 * sell_price(FUR));
+    assert_eq!(player.copper, 18 + 2 * bram_pays(FUR));
     assert_eq!(player.inventory.slots()[0], stack(FUR, 1));
     // Selling the rest empties the slot.
     assert!(step(&mut zone, 3, sell(1, 1)).is_empty());
     let player = zone.snapshot().unwrap().players.remove(0);
-    assert_eq!(player.copper, 20 + sell_price(DAGGER));
+    assert_eq!(player.copper, 20 + bram_pays(DAGGER));
     assert_eq!(player.inventory.slots()[1], None);
     assert_eq!(player.inventory_revision, before.inventory_revision + 3);
 
@@ -431,13 +437,14 @@ fn vendor_stock_is_validated() {
     );
     let stock = starter_vendor_stock();
     assert_eq!(stock.offers().len(), 9);
-    assert_eq!(stock.offer(DAGGER_OFFER), Some(offer(2, 5)));
+    assert_eq!(stock.offer(DAGGER_OFFER), Some(offer(2, 4)));
     assert_eq!(stock.offer(BOOTS_OFFER), Some(offer(9, 12)));
     assert_eq!(stock.offer(2), Some(offer(8, 12)));
     assert_eq!(stock.offer(SHORTSWORD_OFFER), Some(offer(3, 25)));
     assert_eq!(stock.offer(8), Some(offer(23, 25)));
     assert_eq!(stock.offer(9), None);
-    assert_eq!(sell_price(TROUSERS), 3);
+    // Bram pays 15% of their 12 copper value for trousers (#1558).
+    assert_eq!(stock.sale_price(TROUSERS), Some(1));
 }
 
 #[test]
@@ -534,5 +541,94 @@ fn a_vendor_refuses_lent_trial_arms_and_quest_supplies() {
     // Plain loot beside them still sells.
     assert!(step(&mut zone, 3, sell(2, 1)).is_empty());
     let player = zone.snapshot().unwrap().players.remove(0);
-    assert_eq!(player.copper, 30 + sell_price(FUR));
+    assert_eq!(player.copper, 30 + bram_pays(FUR));
+}
+
+/// Each vendor charges and pays its own prices (#1558): the same boots cost Bram 12 copper and
+/// Trader Maren 15, the same ore fetches Bram one copper a piece and Maren two, and the smith
+/// refuses the grain sack Bram buys, with its reason and nothing changed.
+#[test]
+fn two_vendors_buy_and_sell_the_same_goods_at_their_own_prices() {
+    const TRADER: NpcId = NpcId::new(42);
+    const SMITH: NpcId = NpcId::new(43);
+    const ORE: ItemId = mmorpg_core::IRON_ORE;
+    const GRAIN: ItemId = ItemId::new(20);
+    let content = ZoneContent::clone(&arena::arena(
+        vec![],
+        vec![],
+        vec![
+            npc(VENDOR, NpcRole::Vendor, [-300, 0]),
+            npc(TRADER, NpcRole::Vendor, [0, -300]),
+            npc(SMITH, NpcRole::Vendor, [-250, -250]),
+        ],
+    ))
+    .with_vendors(vec![
+        (VENDOR, starter_vendor_stock()),
+        (TRADER, fenford_trader_stock()),
+        (SMITH, smith_stock()),
+    ])
+    .unwrap();
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::new(content)).unwrap();
+    zone.add_player(1).unwrap();
+    let mut state = zone.snapshot().unwrap();
+    let mut bag = [None; INVENTORY_SLOTS];
+    bag[0] = stack(ORE, 4);
+    bag[1] = stack(ORE, 4);
+    bag[2] = stack(GRAIN, 1);
+    state.players[0].inventory = Inventory::from_slots(bag);
+    state.players[0].copper = 30;
+    let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
+    let copper = |zone: &ZoneSimulation| zone.snapshot().unwrap().players[0].copper;
+    let buy_boots = |npc| ZoneCommand::BuyItem {
+        npc,
+        offer: 0,
+        quantity: 1,
+    };
+    let sell = |npc, bag_slot| ZoneCommand::SellItem {
+        npc,
+        bag_slot,
+        quantity: 4,
+    };
+
+    // Bram lists Worn Boots second at their value, Maren first, a quarter over it.
+    let bram_boots = ZoneCommand::BuyItem {
+        npc: VENDOR,
+        offer: BOOTS_OFFER,
+        quantity: 1,
+    };
+    assert!(step(&mut zone, 1, bram_boots).is_empty());
+    assert_eq!(copper(&zone), 18);
+    assert!(step(&mut zone, 2, buy_boots(TRADER)).is_empty());
+    assert_eq!(copper(&zone), 3);
+
+    assert!(step(&mut zone, 3, sell(VENDOR, 0)).is_empty());
+    assert_eq!(copper(&zone), 3 + 4);
+    assert!(step(&mut zone, 4, sell(TRADER, 1)).is_empty());
+    assert_eq!(copper(&zone), 7 + 4 * 2);
+
+    let before = zone.snapshot().unwrap().players.remove(0);
+    let refused = ZoneCommand::SellItem {
+        npc: SMITH,
+        bag_slot: 2,
+        quantity: 1,
+    };
+    assert_eq!(
+        step(&mut zone, 5, refused),
+        [ZoneEvent::Error {
+            code: ErrorCode::NotSellable,
+            target: Some(EntityRef::Npc(SMITH)),
+        }]
+    );
+    let after = zone.snapshot().unwrap().players.remove(0);
+    assert_eq!(
+        (after.inventory, after.copper, after.inventory_revision),
+        (before.inventory, before.copper, before.inventory_revision)
+    );
+    let grain = ZoneCommand::SellItem {
+        npc: VENDOR,
+        bag_slot: 2,
+        quantity: 1,
+    };
+    assert!(step(&mut zone, 6, grain).is_empty());
+    assert_eq!(copper(&zone), 15 + 2);
 }

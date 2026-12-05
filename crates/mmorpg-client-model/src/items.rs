@@ -2,7 +2,7 @@
 //! title, a vendor offer and what selling a bag stack does. The zone settles every trade and
 //! equipment change itself.
 use mmorpg_core::{
-    EquipmentSlot, ItemId, ItemStats, VendorOffer, find_text, item_template, sell_price,
+    EquipmentSlot, ItemId, ItemStats, VendorOffer, VendorStock, find_text, item_template,
 };
 
 /// The attribute names in the order items and stat totals list them.
@@ -90,29 +90,42 @@ pub fn offer_text(offer: &VendorOffer) -> String {
     text
 }
 
-/// What selling a bag stack does: a sale is always the whole stack.
+/// What selling a bag stack to one vendor does: a sale is always the whole stack.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sale {
     /// The quantity the sell command names.
     pub quantity: u16,
-    /// Copper the whole stack fetches.
-    pub value: u32,
-    /// The stack's row: `Wolf Pelt × 3 · 6 copper`.
+    /// Copper the whole stack fetches from this vendor; `None` when the vendor does not buy it.
+    pub value: Option<u32>,
+    /// The stack's row: `Wolf Pelt × 3 · 6 copper`, or `Wolf Pelt × 3 · not bought here`.
     pub text: String,
     /// The sell button's accessible label: `Sell Wolf Pelt × 3 for 6 copper`.
     pub label: String,
 }
 
-/// Selling `quantity` of `item` from one bag slot.
+/// Selling `quantity` of `item` from one bag slot to the vendor trading `stock`, at that
+/// vendor's own buy-back rate (#1558). The zone prices and settles the sale itself.
 #[must_use]
-pub fn sale(item: ItemId, quantity: u16) -> Sale {
-    let value = sell_price(item).saturating_mul(u32::from(quantity));
+pub fn sale(stock: &VendorStock, item: ItemId, quantity: u16) -> Sale {
+    let value = stock
+        .sale_price(item)
+        .map(|each| each.saturating_mul(u32::from(quantity)));
     let name = item_name(item);
+    let (text, label) = match value {
+        Some(value) => (
+            format!("{name} × {quantity} · {value} copper"),
+            format!("Sell {name} × {quantity} for {value} copper"),
+        ),
+        None => (
+            format!("{name} × {quantity} · not bought here"),
+            format!("This vendor does not buy {name}"),
+        ),
+    };
     Sale {
         quantity,
         value,
-        text: format!("{name} × {quantity} · {value} copper"),
-        label: format!("Sell {name} × {quantity} for {value} copper"),
+        text,
+        label,
     }
 }
 
@@ -134,15 +147,20 @@ mod tests {
     }
 
     #[test]
-    fn a_sale_is_the_whole_stack() {
-        let item = mmorpg_core::ITEM_CATALOG[0].id;
-        let sold = sale(item, 3);
+    fn a_sale_is_the_whole_stack_at_the_vendors_own_price() {
+        let ore = mmorpg_core::IRON_ORE;
+        let bram = mmorpg_core::starter_vendor_stock();
+        let smith = mmorpg_core::smith_stock();
+        let sold = sale(&bram, ore, 3);
         assert_eq!(sold.quantity, 3);
-        assert_eq!(sold.value, sell_price(item) * 3);
-        assert_eq!(
-            sold.text,
-            format!("{} × 3 · {} copper", item_name(item), sold.value)
-        );
+        assert_eq!(sold.value, Some(bram.sale_price(ore).unwrap() * 3));
+        assert_eq!(sold.text, "Iron Ore × 3 · 3 copper");
+        // The smith pays more for ore than the innkeeper.
+        assert_eq!(sale(&smith, ore, 3).text, "Iron Ore × 3 · 12 copper");
+        // And refuses provisions outright.
+        let refused = sale(&smith, ItemId::new(20), 1);
+        assert_eq!(refused.value, None);
+        assert_eq!(refused.text, "Stolen Grain Sack × 1 · not bought here");
     }
 
     #[test]

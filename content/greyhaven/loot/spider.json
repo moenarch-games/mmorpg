@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Cave Spider",
+      "copper": [0, 2],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    }
+  ]
+}

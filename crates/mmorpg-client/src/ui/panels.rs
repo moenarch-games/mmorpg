@@ -449,12 +449,24 @@ impl GameUi {
                                 ui.label("Waiting for the current bag sheet…");
                             }
                             Some(bag) => {
+                                // This vendor's own buy-back prices (#1558).
+                                let stock = content.vendor_stock(npc.id);
                                 for (index, stack) in bag.slots().iter().enumerate() {
-                                    let Some(stack) = stack else { continue };
+                                    let (Some(stack), Some(stock)) = (stack, stock) else {
+                                        continue;
+                                    };
                                     ui.horizontal(|ui| {
-                                        let sold = sale(stack.item(), stack.quantity());
+                                        let sold = sale(stock, stack.item(), stack.quantity());
                                         ui.label(&sold.text);
-                                        if ui.button("Sell").on_hover_text(&sold.label).clicked() {
+                                        if ui
+                                            .add_enabled(
+                                                sold.value.is_some(),
+                                                egui::Button::new("Sell"),
+                                            )
+                                            .on_hover_text(&sold.label)
+                                            .on_disabled_hover_text(&sold.label)
+                                            .clicked()
+                                        {
                                             act(context, index, true);
                                         }
                                     });

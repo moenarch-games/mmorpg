@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "npc": "Innkeeper Bram Tolliver",
+  "note": "The innkeeper sells the starter armour and weapons that humanoids also drop at their value, and a Worn Dagger under it that a new character's sold starter bag can just afford. He wants food and furs for the inn and pays little for gear.",
+  "markup": 100,
+  "offers": [
+    {"item": "Worn Dagger", "price": 4},
+    {"item": "Worn Boots"},
+    {"item": "Padded Trousers"},
+    {"item": "Padded Tunic"},
+    {"item": "Cloth Hood"},
+    {"item": "Pine Buckler"},
+    {"item": "Militia Shortsword"},
+    {"item": "Apprentice Wand"},
+    {"item": "Militia Spear"}
+  ],
+  "buys": {"provisions": 50, "pelt": 25, "weapon": 15, "armour": 15, "default": 20}
+}

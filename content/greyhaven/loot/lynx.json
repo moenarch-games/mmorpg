@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Forest Lynx",
+      "note": "A lynx's pelt is prized: usually one, a little coin.",
+      "copper": [1, 4],
+      "outcomes": [
+        {"weight": 3, "item": "Torn Fur"},
+        {"weight": 1}
+      ]
+    }
+  ]
+}

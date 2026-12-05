@@ -252,8 +252,6 @@ pub struct ItemExport {
     /// The camel-case equipment slot name, or `null` for plain bag items.
     pub slot: Option<&'static str>,
     pub stats: StatsExport,
-    /// Copper a vendor pays for one unit.
-    pub sell_price: u32,
     /// A find's quality, tactical trait and source (#918), `null` for a standard item.
     pub find: Option<String>,
     /// Its attributes and find joined, empty for a plain bag item.
@@ -288,7 +286,6 @@ pub fn catalog(content: &ZoneContent) -> CatalogExport {
                     agility: item.stats.agility,
                     intellect: item.stats.intellect,
                 },
-                sell_price: mmorpg_core::sell_price(item.id),
                 find: mmorpg_core::find_text(item.id),
                 detail: items::item_detail(item.id),
             })
@@ -450,9 +447,8 @@ mod tests {
                 22 | 31 => 5,
                 _ => 1,
             };
-            let sell_price = mmorpg_core::sell_price(mmorpg_core::ItemId::new(id));
             let item = mmorpg_core::ItemId::new(id);
-            json!({"id": id, "name": name, "maxStack": max_stack, "slot": slot, "stats": stats, "sellPrice": sell_price, "find": mmorpg_core::find_text(item), "detail": items::item_detail(item)})
+            json!({"id": id, "name": name, "maxStack": max_stack, "slot": slot, "stats": stats, "find": mmorpg_core::find_text(item), "detail": items::item_detail(item)})
         };
         assert_eq!(
             value["equipmentSlots"],
@@ -729,14 +725,14 @@ mod tests {
             vendors,
             json!([
                 {"npc": 3, "offers": [
-                    offer(2, 5), offer(9, 12), offer(8, 12), offer(7, 15),
+                    offer(2, 4), offer(9, 12), offer(8, 12), offer(7, 15),
                     offer(6, 15), offer(5, 20), offer(3, 25), offer(4, 25),
                     offer(23, 25),
                 ]},
-                // Trader Maren at Fenford (#826).
+                // Trader Maren at Fenford (#826), a quarter over value (#1558).
                 {"npc": 42, "offers": [
-                    offer(9, 12), offer(8, 12), offer(7, 15), offer(5, 20),
-                    offer(3, 25), offer(23, 25), offer(12, 45), offer(13, 45), offer(14, 45),
+                    offer(9, 15), offer(8, 15), offer(7, 19), offer(5, 25),
+                    offer(3, 32), offer(23, 32), offer(12, 45), offer(13, 45), offer(14, 45),
                 ]},
                 // The Outpost smith's boar-spear recipe (#917) and great weapons (#1073).
                 {"npc": 43, "offers": [

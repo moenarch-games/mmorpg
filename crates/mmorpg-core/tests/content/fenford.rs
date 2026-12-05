@@ -14,7 +14,7 @@ use std::sync::Arc;
 use mmorpg_core::greyhaven_vale::{self, fenford, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, ErrorCode, EvidenceId, ItemId, LoadKind, LoadSpotId, NpcId,
-    QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, sell_price,
+    QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
 use support::classes;
 
@@ -298,7 +298,10 @@ fn fenfords_spots_stand_on_their_ground_and_its_people_at_their_posts() {
         );
     }
     for item in [quests::ROPE_BLOCK, quests::SMUGGLERS_TOKEN] {
-        assert_eq!(sell_price(item), 0);
+        assert_eq!(
+            mmorpg_core::item_value(item).map(|value| value.category),
+            Some(mmorpg_core::ItemCategory::Quest)
+        );
     }
     // The regional story has IDs 1–86 through Westmere. The Warden lessons use 101–105.
     let ids: Vec<u32> = content

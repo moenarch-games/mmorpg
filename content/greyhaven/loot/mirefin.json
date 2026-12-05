@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Mirefin Lurker",
+      "copper": [1, 4],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Old Tarnjaw",
+      "note": "Westmere's Old Tarnjaw (#1019): what it swallowed off the lodge's lines, a little coin.",
+      "copper": [4, 9],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    }
+  ]
+}

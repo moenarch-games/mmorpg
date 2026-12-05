@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Millbrook Badger",
+      "note": "A badger's coarse pelt comes away most times, with a little coin.",
+      "copper": [1, 3],
+      "outcomes": [
+        {"weight": 2, "item": "Torn Fur"},
+        {"weight": 1}
+      ]
+    }
+  ]
+}

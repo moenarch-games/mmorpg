@@ -126,7 +126,7 @@ pub fn refusal_text(code: ErrorCode, resource: Option<ResourceKind>) -> String {
             "The escort is lost: you went too far ahead or fell. Find them at their post and try again."
         }
         ErrorCode::NotSellable => {
-            "Vendors will not buy quest supplies or lent arms. Finish or abandon the quest to hand them back."
+            "This vendor will not buy that. Quest supplies and lent arms go back when the quest ends; other goods may sell to another vendor."
         }
         // Carried loads (#1077).
         ErrorCode::HandsFull => "Your arms are full. Set the load down first (Interact).",

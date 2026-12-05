@@ -7,9 +7,9 @@ import type { BagState } from "./bag-state";
 import { panelRefusal } from "./hud-texts";
 import type { VendorSale } from "./panel-views";
 
-/** What selling each occupied bag slot does (`mmorpg-client-model`'s `items::sale`, #1280): always the whole stack. */
-export function vendorSales(slots: readonly (InventorySlot | null)[] | null): VendorSale[] {
-  return slots ? wasm.vendorSales(slots.map((stack) => stack && { itemId: stack.itemId, quantity: stack.quantity })) : [];
+/** What selling each occupied bag slot to vendor `npc` does at its own prices (`mmorpg-client-model`'s `items::sale`, #1280, #1558): always the whole stack; `value` is null where it does not buy. */
+export function vendorSales(npc: number, slots: readonly (InventorySlot | null)[] | null): VendorSale[] {
+  return slots ? wasm.vendorSales(npc, slots.map((stack) => stack && { itemId: stack.itemId, quantity: stack.quantity })) : [];
 }
 
 /** The nearest projected vendor NPC and whether it looks within the zone's vendor reach (a hint; the zone decides). */
@@ -136,8 +136,8 @@ export class VendorState {
     if (!vendor || !stack || !this.canTrade(vendor, bag)) {
       return null;
     }
-    const [sale] = vendorSales([stack]);
-    if (!sale) {
+    const [sale] = vendorSales(vendor.npc, [stack]);
+    if (!sale || sale.value === null) {
       return null;
     }
     this.#send("sell", vendor.npc, bag, "Selling…");

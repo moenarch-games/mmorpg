@@ -715,17 +715,6 @@ pub fn bosses() -> Vec<crate::BossRules> {
     }]
 }
 
-/// Innkeeper Bram Tolliver (NPC 3) sells the starter stock.
-pub(crate) fn vendors() -> Vec<(NpcId, crate::VendorStock)> {
-    vec![
-        (NpcId::new(3), crate::starter_vendor_stock()),
-        // Trader Maren at Fenford (#826).
-        (NpcId::new(42), crate::fenford_trader_stock()),
-        // Smith Wulfric Hale at the Outpost smithy makes the boar-spear (#917).
-        (NpcId::new(43), crate::smith_stock()),
-    ]
-}
-
 /// Tanner Hilda Brook (NPC 2) works by her tannery and spends the night in the inn's common
 /// room, crossing the square and opening the inn door on the way (#158, Atlas 5.1.45). Her
 /// quests stay available wherever she is. Marshal Elden Greywatch (NPC 1) walks home to house

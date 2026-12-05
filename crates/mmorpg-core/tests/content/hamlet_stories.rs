@@ -15,7 +15,6 @@ use mmorpg_core::greyhaven_vale::{self, hamlet_stories as hamlet, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, ErrorCode, EvidenceId, ItemId, LoadKind, LoadSpotId, NpcId,
     PieceId, QuestId, QuestLog, SEAL_OPEN_TICKS, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
-    sell_price,
 };
 use support::classes;
 
@@ -539,7 +538,10 @@ fn bertils_locket_is_found_from_his_directions_alone_and_is_worth_nothing_to_a_v
     let events = world.send(1, ZoneCommand::Inspect { spot: LOOSE_STONE });
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
     assert_eq!(world.carries(1, LOCKET), 1);
-    assert_eq!(sell_price(LOCKET), 0);
+    assert_eq!(
+        mmorpg_core::item_value(LOCKET).map(|value| value.category),
+        Some(mmorpg_core::ItemCategory::Quest)
+    );
 
     let events = world.turn_in(1, BERTIL, HEIRLOOM, 0);
     assert_eq!(refusal(&events), None, "{events:?}");

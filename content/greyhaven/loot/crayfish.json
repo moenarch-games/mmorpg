@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "River Crayfish",
+      "note": "A crayfish carries no pelt either; what it guarded on the bank is a little more coin.",
+      "copper": [2, 6],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    }
+  ]
+}

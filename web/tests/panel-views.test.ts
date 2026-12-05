@@ -13,8 +13,8 @@ for (const frames of [1, 4, 16]) {
   });
 }
 
-test("a sale is the whole stack, worded by the shared item rules (#1280)", () => {
-  const [sale] = vendorSales([null, { itemId: 1, quantity: 3 }]);
+test("a sale is the whole stack at the vendor's own price, worded by the shared item rules (#1280, #1558)", () => {
+  const [sale] = vendorSales(3, [null, { itemId: 1, quantity: 3 }]);
   expect(sale).toEqual({ slot: 1, quantity: 3, value: 3, text: "Torn Fur × 3 · 3 copper", label: "Sell Torn Fur × 3 for 3 copper" });
 });
 

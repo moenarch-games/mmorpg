@@ -18,7 +18,7 @@ use mmorpg_core::raid::{PHASE_TICKS, RAID_PHASES};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureLife, EntityRef, ErrorCode, EvidenceId, ItemId, NpcId,
     PartyMember, PartyRoster, PartyState, QuestId, QuestLog, RaidNotice, ZoneCommand, ZoneEvent,
-    ZoneId, ZoneSimulation, sell_price,
+    ZoneId, ZoneSimulation,
 };
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
@@ -269,7 +269,10 @@ fn westmeres_spots_and_people_stand_where_authored() {
         quests::CROWN_TRACK_SKETCH,
         quests::NETCUTTERS_HOOK,
     ] {
-        assert_eq!(sell_price(item), 0);
+        assert_eq!(
+            mmorpg_core::item_value(item).map(|value| value.category),
+            Some(mmorpg_core::ItemCategory::Quest)
+        );
     }
 }
 

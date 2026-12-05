@@ -365,28 +365,35 @@ pub struct BagStack {
     pub quantity: u16,
 }
 
-/// What selling one bag slot's stack does: always the whole stack.
+/// What selling one bag slot's stack to one vendor does: always the whole stack.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct VendorSale {
     pub slot: u8,
     pub quantity: u16,
-    pub value: u32,
+    /// Copper this vendor pays for the stack; `null` when it does not buy it (#1558).
+    pub value: Option<u32>,
     pub text: String,
     pub label: String,
 }
 
-/// The sale of each occupied bag slot, in slot order; the page reads it once per bag sheet.
+/// The sale of each occupied bag slot to vendor `npc`, at its own buy-back prices (#1558), in
+/// slot order; empty when `npc` trades nothing. The page reads it once per bag sheet and vendor.
 #[wasm_bindgen(js_name = vendorSales, unchecked_return_type = "VendorSale[]")]
 pub fn vendor_sales(
+    npc: u32,
     #[wasm_bindgen(unchecked_param_type = "(BagStack | null)[]")] slots: JsValue,
 ) -> Result<JsValue, JsError> {
     let slots: Vec<Option<BagStack>> = serde_wasm_bindgen::from_value(slots)?;
+    let content = hosted_content();
+    let Some(stock) = content.vendor_stock(core::NpcId::new(npc)) else {
+        return to_js(&Vec::<VendorSale>::new());
+    };
     let sales: Vec<VendorSale> = slots
         .into_iter()
         .enumerate()
         .filter_map(|(slot, stack)| {
             let stack = stack?;
-            let sold = items::sale(core::ItemId::new(stack.item_id), stack.quantity);
+            let sold = items::sale(stock, core::ItemId::new(stack.item_id), stack.quantity);
             Some(VendorSale {
                 slot: u8::try_from(slot).ok()?,
                 quantity: sold.quantity,

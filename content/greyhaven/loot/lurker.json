@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Marsh Lurker",
+      "copper": [1, 3],
+      "outcomes": [
+        {"weight": 1, "item": "Torn Fur"},
+        {"weight": 2}
+      ]
+    }
+  ]
+}

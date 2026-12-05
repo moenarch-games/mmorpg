@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Timber Wolf",
+      "copper": [0, 2],
+      "outcomes": [
+        {"weight": 3, "item": "Torn Fur", "quantity": [1, 2]},
+        {"weight": 1}
+      ]
+    }
+  ]
+}

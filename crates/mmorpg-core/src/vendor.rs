@@ -1,17 +1,135 @@
-//! Vendor rules (#67): an immutable stock of copper-priced offers, the
-//! copper a vendor pays for each catalog item, and the atomic purchase and
-//! sale settlement. Content binds which NPCs sell which stock; the zone owns
-//! eligibility, revisions and the commit point.
+//! Vendor rules (#67): a vendor's immutable stock of copper-priced offers, what it pays for each
+//! item category it buys back (#1558), and the atomic purchase and sale settlement. Content
+//! authors item values ([`item_value`]), each vendor's offers and buy-back rates and binds which
+//! NPCs trade (`content/greyhaven/vendors/`, `content/greyhaven/items/values.json`); the zone
+//! owns eligibility, revisions and the commit point.
 
 use std::{error::Error, fmt};
 
 use crate::{
     EntityRef, ErrorCode, Inventory, InventoryError, ItemId, NpcId, NpcRole, PlayerId, ZoneError,
-    ZoneSimulation, item_template,
+    ZoneSimulation, item_template, item_value,
 };
 
 /// Inclusive horizontal (XZ) distance from a vendor's feet to the player (5 m).
 pub const VENDOR_REACH_UNITS: i32 = 500;
+
+/// What kind of goods an item is, for vendors' buy-back rates (#1558). Quest items are never
+/// bought back: accepting, selling and abandoning a quest must not mint copper.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Hash)]
+pub enum ItemCategory {
+    Weapon,
+    Armour,
+    /// Furs, pelts, hides and scales.
+    Pelt,
+    Ore,
+    /// Food and supplies.
+    Provisions,
+    /// Tusks, relics, papers and other oddments.
+    Trophy,
+    Quest,
+}
+
+impl ItemCategory {
+    pub const ALL: [Self; 7] = [
+        Self::Weapon,
+        Self::Armour,
+        Self::Pelt,
+        Self::Ore,
+        Self::Provisions,
+        Self::Trophy,
+        Self::Quest,
+    ];
+
+    /// The name content authors use.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Weapon => "weapon",
+            Self::Armour => "armour",
+            Self::Pelt => "pelt",
+            Self::Ore => "ore",
+            Self::Provisions => "provisions",
+            Self::Trophy => "trophy",
+            Self::Quest => "quest",
+        }
+    }
+
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|category| category.name() == name)
+    }
+
+    const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// What one unit of a catalog item is worth: the list price vendors mark up from and buy back a
+/// share of. A quest item is worth nothing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ItemValue {
+    pub copper: u32,
+    pub category: ItemCategory,
+}
+
+/// The highest buy-back rate: a vendor never pays more than an item is worth.
+pub const MAX_BUY_RATE_PERCENT: u16 = 100;
+
+/// What a vendor pays per item category, in percent of an item's value; zero refuses the
+/// category. Quest items are always refused.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BuyRates {
+    percent: [u16; ItemCategory::ALL.len()],
+}
+
+impl BuyRates {
+    /// A vendor that buys nothing back.
+    pub const NONE: Self = Self {
+        percent: [0; ItemCategory::ALL.len()],
+    };
+
+    /// `rates` per named category, every other category at `default` (zero when `None`).
+    pub fn new(
+        rates: &[(ItemCategory, u16)],
+        default: Option<u16>,
+    ) -> Result<Self, VendorStockError> {
+        let mut percent = [default.unwrap_or(0); ItemCategory::ALL.len()];
+        percent[ItemCategory::Quest.index()] = 0;
+        for (at, &(category, rate)) in rates.iter().enumerate() {
+            if category == ItemCategory::Quest && rate != 0
+                || rates[..at].iter().any(|other| other.0 == category)
+            {
+                return Err(VendorStockError::InvalidBuyRates);
+            }
+            percent[category.index()] = rate;
+        }
+        if percent.iter().any(|&rate| rate > MAX_BUY_RATE_PERCENT) {
+            return Err(VendorStockError::InvalidBuyRates);
+        }
+        Ok(Self { percent })
+    }
+
+    /// The share of value paid for `category`, in percent; zero when refused.
+    #[must_use]
+    pub const fn percent(&self, category: ItemCategory) -> u16 {
+        self.percent[category.index()]
+    }
+
+    /// Copper paid for one unit worth `value`: `floor(copper × rate / 100)`, at least one when the
+    /// category is bought; `None` when it is refused or the item is worth nothing.
+    #[must_use]
+    pub fn price(&self, value: ItemValue) -> Option<u32> {
+        let rate = self.percent(value.category);
+        if rate == 0 || value.copper == 0 {
+            return None;
+        }
+        let price = u64::from(value.copper) * u64::from(rate) / 100;
+        Some(u32::try_from(price).unwrap_or(u32::MAX).max(1))
+    }
+}
 
 /// One item a vendor sells, at `price` copper per unit. A smith's recipe (#917) also takes
 /// `materials` from the bag for each unit it makes; a plain offer takes none.
@@ -23,14 +141,17 @@ pub struct VendorOffer {
     pub materials: &'static [(ItemId, u16)],
 }
 
-/// One or more offers of distinct catalog items with
-/// nonzero prices, in authored order; the offer index is the wire identity.
+/// What one vendor trades: one or more offers of distinct catalog items with nonzero prices, in
+/// authored order (the offer index is the wire identity), and what it pays for each item
+/// category it buys back.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VendorStock {
     offers: Vec<VendorOffer>,
+    buys: BuyRates,
 }
 
 impl VendorStock {
+    /// A stock that buys nothing back; [`Self::buying`] adds the rates.
     pub fn new(offers: &[VendorOffer]) -> Result<Self, VendorStockError> {
         if offers.is_empty() || u32::try_from(offers.len()).is_err() {
             return Err(VendorStockError::OfferCount);
@@ -61,7 +182,14 @@ impl VendorStock {
         }
         Ok(Self {
             offers: offers.to_vec(),
+            buys: BuyRates::NONE,
         })
+    }
+
+    /// This stock, buying back at `buys`.
+    #[must_use]
+    pub fn buying(self, buys: BuyRates) -> Self {
+        Self { buys, ..self }
     }
 
     #[must_use]
@@ -73,6 +201,19 @@ impl VendorStock {
     pub fn offer(&self, index: u32) -> Option<VendorOffer> {
         self.offers.get(usize::try_from(index).ok()?).copied()
     }
+
+    /// What this vendor pays per item category.
+    #[must_use]
+    pub const fn buys(&self) -> &BuyRates {
+        &self.buys
+    }
+
+    /// Copper this vendor pays for one unit of `item`; `None` when it refuses the item: a quest
+    /// item, an unknown one or a category it does not buy.
+    #[must_use]
+    pub fn sale_price(&self, item: ItemId) -> Option<u32> {
+        self.buys.price(item_value(item)?)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,6 +223,7 @@ pub enum VendorStockError {
     FreeOffer,
     DuplicateItem,
     InvalidMaterials,
+    InvalidBuyRates,
 }
 
 impl fmt::Display for VendorStockError {
@@ -92,123 +234,14 @@ impl fmt::Display for VendorStockError {
             Self::FreeOffer => "a vendor offer has no price",
             Self::DuplicateItem => "a vendor offers an item twice",
             Self::InvalidMaterials => "a recipe's materials are invalid",
+            Self::InvalidBuyRates => {
+                "buy-back rates name a category twice, exceed 100% or buy quest items"
+            }
         })
     }
 }
 
 impl Error for VendorStockError {}
-
-/// Copper any vendor pays for one unit of a catalog item; zero for unknown items. Every catalog
-/// item is sellable except the quest supplies, lent trial arms, the rubbing, the locket, the bait,
-/// the snare, the barrow's torc, the signal tinder, the order pouch, the rope block, the
-/// smuggler's token, the crayfish lure and Westmere's weight, lure, sketch and hook (#1019, items
-/// 36 to 55): a vendor refuses those, so
-/// accepting, selling and abandoning a quest never mints copper.
-#[must_use]
-pub const fn sell_price(item: ItemId) -> u32 {
-    match item.get() {
-        1 => 1,
-        2 => 2,
-        3 | 4 | 23 => 6,
-        24..=26 => 8,
-        27 => 14,
-        5 => 5,
-        6 | 7 => 4,
-        8 | 9 => 3,
-        10 | 11 => 1,
-        12..=14 => 9,
-        15..=18 => 18,
-        19..=22 | 31 => 1,
-        // Gathered materials and the smith's boar-spear (#917).
-        28 | 29 => 2,
-        30 => 10,
-        // The smith's great weapons (#1073).
-        32..=35 => 15,
-        // The rare enemies' named pieces (#1388).
-        56 | 57 => 12,
-        _ => 0,
-    }
-}
-
-/// Bram Tolliver's stock: the starter armour and weapons that humanoids
-/// also drop, at about four times their sale value, and a cheap Worn
-/// Dagger that a new character's sold starter bag can just afford.
-#[must_use]
-pub fn starter_vendor_stock() -> VendorStock {
-    let offer = |item, price| VendorOffer {
-        item: ItemId::new(item),
-        price,
-        materials: &[],
-    };
-    VendorStock::new(&[
-        offer(2, 5),
-        offer(9, 12),
-        offer(8, 12),
-        offer(7, 15),
-        offer(6, 15),
-        offer(5, 20),
-        offer(3, 25),
-        offer(4, 25),
-        offer(23, 25),
-    ])
-    .expect("the starter vendor stock is valid")
-}
-
-/// Trader Maren's stock at Fenford (#826): the padded armour, the buckler and the shortsword at
-/// Bram's prices, and the level 6 mace, jerkin and cowl at five times their sale value, for
-/// players working the region's eastern chains.
-#[must_use]
-pub fn fenford_trader_stock() -> VendorStock {
-    let offer = |item, price| VendorOffer {
-        item: ItemId::new(item),
-        price,
-        materials: &[],
-    };
-    VendorStock::new(&[
-        offer(9, 12),
-        offer(8, 12),
-        offer(7, 15),
-        offer(5, 20),
-        offer(3, 25),
-        offer(23, 25),
-        offer(12, 45),
-        offer(13, 45),
-        offer(14, 45),
-    ])
-    .expect("the Fenford trader's stock is valid")
-}
-
-/// What the smith's boar-spear takes per spear (#917): two veins' ore and two boars' hides and
-/// tusks.
-pub const BOAR_SPEAR_MATERIALS: [(ItemId, u16); 3] = [
-    (crate::IRON_ORE, 4),
-    (crate::BOAR_HIDE, 2),
-    (crate::BOAR_TUSK, 2),
-];
-
-/// The Outpost smith's stock (#917): the Hollowpine boar-spear, made from gathered materials
-/// for a small fee, and the four great weapons (#1073) for copper, at four times their sale
-/// value.
-#[must_use]
-pub fn smith_stock() -> VendorStock {
-    let great = |look: crate::GreatWeapon| VendorOffer {
-        item: look.item(),
-        price: 60,
-        materials: &[],
-    };
-    VendorStock::new(&[
-        VendorOffer {
-            item: crate::HOLLOWPINE_BOAR_SPEAR,
-            price: 20,
-            materials: &BOAR_SPEAR_MATERIALS,
-        },
-        great(crate::GreatWeapon::Maul),
-        great(crate::GreatWeapon::GreatHammer),
-        great(crate::GreatWeapon::GreatAxe),
-        great(crate::GreatWeapon::Greatsword),
-    ])
-    .expect("the smith's stock is valid")
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VendorTradeError {
@@ -216,7 +249,8 @@ pub enum VendorTradeError {
     NotEnoughMoney,
     /// Crediting the sale would overflow the copper balance.
     MoneyOverflow,
-    /// The item has no sale value: a quest's supply or lent arms (#1019).
+    /// This vendor does not buy the item: a quest's supply or lent arms (#1019), which no vendor
+    /// buys, or a category this vendor refuses (#1558).
     NotSellable,
     Inventory(InventoryError),
 }
@@ -226,7 +260,7 @@ impl fmt::Display for VendorTradeError {
         match self {
             Self::NotEnoughMoney => formatter.write_str("not enough copper"),
             Self::MoneyOverflow => formatter.write_str("the sale would overflow copper"),
-            Self::NotSellable => formatter.write_str("vendors do not buy that item"),
+            Self::NotSellable => formatter.write_str("this vendor does not buy that item"),
             Self::Inventory(error) => error.fmt(formatter),
         }
     }
@@ -264,23 +298,24 @@ pub fn settle_purchase(
     Ok(())
 }
 
-/// Sells `quantity` units from one bag slot at their sale value; an item without one
-/// ([`sell_price`] zero) is refused, and overflow refuses rather than saturating, leaving bag
-/// and copper unchanged.
+/// Sells `quantity` units from one bag slot to a vendor buying back at `buys`
+/// ([`BuyRates::price`] of the item's [`item_value`] per unit). An item the vendor refuses is
+/// refused, and overflow refuses rather than saturating, leaving bag and copper unchanged.
 pub fn settle_sale(
     inventory: &mut Inventory,
     copper: &mut u32,
     slot: usize,
     quantity: u16,
+    buys: &BuyRates,
 ) -> Result<(), VendorTradeError> {
     let mut bag = inventory.clone();
     let sold = bag
         .remove(slot, quantity)
         .map_err(VendorTradeError::Inventory)?;
-    if sell_price(sold.item()) == 0 {
-        return Err(VendorTradeError::NotSellable);
-    }
-    let value = u64::from(sell_price(sold.item())) * u64::from(sold.quantity());
+    let each = item_value(sold.item())
+        .and_then(|value| buys.price(value))
+        .ok_or(VendorTradeError::NotSellable)?;
+    let value = u64::from(each) * u64::from(sold.quantity());
     let balance =
         u32::try_from(u64::from(*copper) + value).map_err(|_| VendorTradeError::MoneyOverflow)?;
     *inventory = bag;
@@ -320,6 +355,8 @@ impl ZoneSimulation {
         let Some(stock) = self.content.vendor_stock(npc) else {
             return refuse(ErrorCode::InvalidVendor);
         };
+        // This vendor's own buy-back rates price a sale (#1558).
+        let buys = *stock.buys();
         let offer = match trade {
             Trade::Buy { offer, .. } => match stock.offer(offer) {
                 Some(offer) => Some(offer),
@@ -342,9 +379,13 @@ impl ZoneSimulation {
             (Trade::Buy { quantity, .. }, Some(offer)) => {
                 settle_purchase(&mut bag, &mut copper, offer, quantity)
             }
-            (Trade::Sell { bag_slot, quantity }, _) => {
-                settle_sale(&mut bag, &mut copper, usize::from(bag_slot), quantity)
-            }
+            (Trade::Sell { bag_slot, quantity }, _) => settle_sale(
+                &mut bag,
+                &mut copper,
+                usize::from(bag_slot),
+                quantity,
+                &buys,
+            ),
             (Trade::Buy { .. }, None) => return refuse(ErrorCode::InvalidVendor),
         };
         let code = match settled {
@@ -369,32 +410,5 @@ impl ZoneSimulation {
             },
         };
         Ok(code.map(|code| (code, target)))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ITEM_CATALOG;
-
-    #[test]
-    fn every_catalog_item_but_the_quest_supplies_is_sellable_and_every_offer_costs_more() {
-        for item in ITEM_CATALOG {
-            // The quest supplies, lent trial arms, the rubbing, the locket, the bait, the snare,
-            // the barrow's torc, the signal tinder, the order pouch, the rope block, the
-            // smuggler's token, the crayfish lure and Westmere's four (#1019) are worth nothing
-            // to a vendor.
-            let supply = (36..=55).contains(&item.id.get());
-            assert_eq!(sell_price(item.id) == 0, supply, "{}", item.name);
-        }
-        assert_eq!(sell_price(ItemId::new(0)), 0);
-        assert_eq!(sell_price(ItemId::new(99)), 0);
-        for offer in starter_vendor_stock()
-            .offers()
-            .iter()
-            .chain(fenford_trader_stock().offers())
-        {
-            assert!(offer.price > sell_price(offer.item));
-        }
     }
 }

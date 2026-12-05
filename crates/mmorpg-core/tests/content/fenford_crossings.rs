@@ -17,7 +17,6 @@ use mmorpg_core::greyhaven_vale::{self, crayfish, fenford, quests, wilds};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureId, CreatureLife, EntityRef, ErrorCode, EvidenceId,
     ItemId, LoadSpotId, NpcId, QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
-    sell_price,
 };
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
@@ -349,7 +348,10 @@ fn the_crossings_stand_where_their_stories_put_them() {
             .step_by(100)
             .any(|x| water_depth(&zone, [x, nell[1]]) > mmorpg_core::water::SWIM_DEPTH_UNITS)
     );
-    assert_eq!(sell_price(quests::CRAYFISH_LURE), 0);
+    assert_eq!(
+        mmorpg_core::item_value(quests::CRAYFISH_LURE).map(|value| value.category),
+        Some(mmorpg_core::ItemCategory::Quest)
+    );
 }
 
 /// Player 1 on *A Crossing Under Fire*, having told Aldo to drive on; player 2 on it too.

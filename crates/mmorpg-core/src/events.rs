@@ -141,8 +141,8 @@ pub enum ErrorCode {
     /// An escort failed (#1019): the player strayed too far, fell or gave the quest up; the NPC
     /// is back at its post.
     EscortLost,
-    /// A vendor does not buy a quest's supplies or lent arms (#1019): finishing or abandoning
-    /// the quest hands them back.
+    /// This vendor does not buy the item (#1558): no vendor buys a quest's supplies or lent arms
+    /// (#1019), and each vendor refuses the item categories it has no use for.
     NotSellable,
     /// Both hands hold a load (#1077): no swing, weapon, guard, ability, sit, repair, gathering,
     /// skinning, waystone, dodge roll or climb, and no second load. Set it down first.

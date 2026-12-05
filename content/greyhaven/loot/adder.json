@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Marsh Adder",
+      "note": "An adder carries no pelt, only a little coin, like a spider.",
+      "copper": [1, 4],
+      "outcomes": [
+        {"weight": 1}
+      ]
+    }
+  ]
+}

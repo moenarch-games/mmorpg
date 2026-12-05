@@ -14,7 +14,7 @@ use mmorpg_core::greyhaven_vale::{self, flock, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, EntityKind, ErrorCode, EvidenceId, GAP_HOLD_TICKS, ItemId,
     NpcId, QuestId, QuestLog, STRAY_TIMEOUT_TICKS, StrayState, ZoneCommand, ZoneEvent, ZoneId,
-    ZoneSimulation, sell_price,
+    ZoneSimulation,
 };
 use support::classes;
 
@@ -346,7 +346,14 @@ fn the_hedges_at_dusk_holds_when_two_ewes_stand_and_credits_the_party_on_watch()
     // Lise's supplies are worth nothing to a vendor.
     assert_eq!(world.carries(1, MUTTON), 1);
     assert_eq!(world.carries(1, SNARE), 1);
-    assert_eq!((sell_price(MUTTON), sell_price(SNARE)), (0, 0));
+    assert_eq!(
+        mmorpg_core::item_value(MUTTON).map(|value| value.category),
+        Some(mmorpg_core::ItemCategory::Quest)
+    );
+    assert_eq!(
+        mmorpg_core::item_value(SNARE).map(|value| value.category),
+        Some(mmorpg_core::ItemCategory::Quest)
+    );
     // The watch waits for the bait and the snare.
     world.beside(1, LISE);
     let events = world.send(1, ZoneCommand::QuestAction { npc: LISE });

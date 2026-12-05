@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Brown Bear",
+      "note": "The beasts of #889: a bear's thick pelt, spiders and lurkers carry little.",
+      "copper": [2, 6],
+      "outcomes": [
+        {"weight": 4, "item": "Torn Fur", "quantity": [2, 3]},
+        {"weight": 1}
+      ]
+    },
+    {
+      "creature": "Old Scarback",
+      "note": "An elite always gives up a pelt and often a hunter's boots (#913).",
+      "copper": [20, 30],
+      "outcomes": [
+        {"weight": 3, "item": "Torn Fur", "quantity": [3, 5]},
+        {"weight": 2, "item": "Worn Boots"}
+      ]
+    }
+  ]
+}

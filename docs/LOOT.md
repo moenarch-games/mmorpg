@@ -19,7 +19,11 @@ loot-stream draw ([STARTER_ZONE.md](STARTER_ZONE.md#quests)).
 | 6 | Redbrand Bandit | 4–9 | Worn Dagger, Militia Shortsword, Padded Tunic: weight 1 each; nothing: weight 3 |
 | 7 | Garrick Redbrand | 25–35 | Apprentice Wand, Pine Buckler, Cloth Hood, Militia Shortsword: weight 1 each |
 
-Every gear outcome is one item (equippable items stack to one).
+Every gear outcome is one item (equippable items stack to one). The tables are authored in
+[`content/greyhaven/loot/<family>.json`](../content/greyhaven/loot/), one file per creature family of
+`creatures.json`, by creature and item name
+(#1558), compiled in and loaded by `greyhaven_vale::economy`, which checks each creature sits in
+its family's file and every creature that drops loot has a table; `LootTable::new` validates each.
 
 `LootTable::new` validates authored money bounds and one to four ordered
 outcomes. Every weight is positive; item IDs and inclusive quantity ranges must

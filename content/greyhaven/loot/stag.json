@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "creature": "Southwood Stag",
+      "note": "A stag gives up its hide most times, and a little coin.",
+      "copper": [1, 4],
+      "outcomes": [
+        {"weight": 3, "item": "Torn Fur", "quantity": [1, 2]},
+        {"weight": 1}
+      ]
+    }
+  ]
+}
