@@ -35,6 +35,7 @@ EXAMPLES = [
     ("mmorpg-game-server", "zone_transit_work"),
     ("mmorpg-game-server", "durable_commit_work"),
     ("mmorpg-game-server", "wal_frame_work", "postgres"),
+    ("mmorpg-game-server", "selective_frame_work", "postgres"),
     ("mmorpg-game-server", "zone_operations_work"),
     ("mmorpg-game-server", "zone_diagnostics_work"),
     ("mmorpg-control-plane", "directory_poll_work"),

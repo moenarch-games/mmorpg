@@ -389,6 +389,12 @@ impl Hosts {
                 "MMORPG_CHECKPOINT_DIR",
                 self.directory.0.join(format!("{name}-checkpoints")),
             )
+            // The default crash-loss policy, `selective`, keeps a local log (ADR 0023) on
+            // each host's own disk.
+            .env(
+                "MMORPG_WAL_DIR",
+                self.directory.0.join(format!("{name}-wal")),
+            )
             .env(
                 "MMORPG_TRANSFER_LINK",
                 format!("127.0.0.1:{}", self.links[host]),

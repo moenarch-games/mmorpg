@@ -78,29 +78,38 @@ fn commit_pacing(settings: &DurableSettings) -> Result<(Duration, usize)> {
     }
     Ok((window, snapshot_bytes))
 }
-/// How much a crash may lose (ADR 0023): `MMORPG_CRASH_LOSS=snapshot` (the default) rolls
-/// a crashed zone back to its last snapshot; `events` also writes every reward at once;
-/// `wal` also appends every batch to a local write-ahead log in `MMORPG_WAL_DIR`, synced
-/// every `MMORPG_WAL_SYNC_MS` (default 100), which recovery replays after the snapshot.
+/// How much a crash may lose (ADR 0023): `MMORPG_CRASH_LOSS=selective` (the default) appends
+/// important outcomes at once and transient state every `MMORPG_WAL_TRANSIENT_TICKS` (default
+/// 300, 5 s) to a local write-ahead log in `MMORPG_WAL_DIR`, synced every `MMORPG_WAL_SYNC_MS`
+/// (default 100), which recovery applies to the store after the snapshot; `snapshot` rolls a
+/// crashed zone back to its last snapshot; `events` also writes every reward to the database
+/// at once; `wal` (a diagnostic baseline) appends every batch's inputs to the log and replays
+/// them. A policy with a log refuses to start without `MMORPG_WAL_DIR`.
 pub(crate) fn crash_loss(settings: &DurableSettings) -> Result<(CrashLoss, Option<WalSettings>)> {
     let policy = match &settings.crash_loss {
         Some(value) => CrashLoss::parse(value)?,
         None => CrashLoss::default(),
     };
     let dir = (settings.wal_dir.clone()).filter(|dir| !dir.as_os_str().is_empty());
-    let wal = match (policy, dir) {
-        (CrashLoss::Wal, Some(dir)) => Some(WalSettings {
+    let wal = match (policy.logs(), dir) {
+        (true, Some(dir)) => Some(WalSettings {
             dir,
             sync: millis("MMORPG_WAL_SYNC_MS", settings.wal_sync_ms)?,
+            transient_ticks: match settings.wal_transient_ticks {
+                0 => return Err("MMORPG_WAL_TRANSIENT_TICKS must be positive".into()),
+                ticks => ticks,
+            },
         }),
-        (CrashLoss::Wal, None) => {
-            return Err(
-                "MMORPG_CRASH_LOSS=wal needs MMORPG_WAL_DIR, a directory on the host's own disk"
-                    .into(),
-            );
+        (true, None) => {
+            return Err(format!(
+                "MMORPG_CRASH_LOSS={}{} needs MMORPG_WAL_DIR, a directory on the host's own disk (or choose MMORPG_CRASH_LOSS=snapshot or events)",
+                policy.name(),
+                if settings.crash_loss.is_none() { " (the default)" } else { "" }
+            )
+            .into());
         }
-        // Only `wal` keeps a log; the others leave a configured directory alone.
-        _ => None,
+        // Only `selective` and `wal` keep a log; the others leave a configured directory alone.
+        (false, _) => None,
     };
     Ok((policy, wal))
 }

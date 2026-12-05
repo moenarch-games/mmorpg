@@ -110,7 +110,7 @@ pub(super) fn config(
         authority: Some(Arc::new(permit)),
         handoffs: false,
         ops: None,
-        crash_loss: Default::default(),
+        crash_loss: super::hosted::CrashLoss::Snapshot,
         wal: None,
     }
 }

@@ -287,8 +287,9 @@ render_run_env() {
       [[ $managed == *" $name "* ]] && continue
       [ -n "${!name:-}" ] && echo "$name=${!name}"
     done
-    # The local write-ahead log of MMORPG_CRASH_LOSS=wal (ADR 0023): this server's own disk.
-    if [ "${MMORPG_CRASH_LOSS:-}" = wal ]; then
+    # The local write-ahead log of MMORPG_CRASH_LOSS=selective (the default) and wal (ADR 0023):
+    # this server's own disk.
+    if [ "${MMORPG_CRASH_LOSS:-selective}" = selective ] || [ "${MMORPG_CRASH_LOSS:-}" = wal ]; then
       echo "MMORPG_WAL_DIR=/var/lib/mmorpg/wal"
     fi
   } > "$MMORPG_STATE_DIR/run/operator.env"

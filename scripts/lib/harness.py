@@ -11,6 +11,7 @@ Scripts load it the way they load `native_window`:
 Viewport sizes stay with each script: their differences are deliberate.
 """
 import functools
+import tempfile
 import http.server
 import socket
 import threading
@@ -75,15 +76,24 @@ def postgres_port(port):
     return ["-p", f"127.0.0.1:{port}:5432"]
 
 
+@functools.cache
+def wal_dir():
+    """This script run's local write-ahead log directory for its durable hosts (ADR 0023)."""
+    return tempfile.mkdtemp(prefix="mmorpg-wal-")
+
+
 def host_env(*, cert, key, zones=GREYHAVEN_ZONE, port=DEFAULT_PORT, status_port=DEFAULT_STATUS_PORT,
              drain_grace_ms=DEFAULT_DRAIN_GRACE_MS, **extra):
     """`mmorpg-zone-host`'s serving environment: zones (one ID or several), QUIC and status ports,
-    TLS files and drain grace, defaulting to the host's own defaults, plus any other `MMORPG_*` settings."""
+    TLS files and drain grace, defaulting to the host's own defaults, plus any other `MMORPG_*` settings.
+    A durable host's default crash-loss policy, `selective`, keeps a local write-ahead log (ADR 0023):
+    `MMORPG_WAL_DIR` defaults to one directory per script run, so a restarted host finds its log."""
     if not isinstance(zones, (str, int)):
         zones = ",".join(str(zone) for zone in zones)
     environment = {
         "MMORPG_ZONE_IDS": str(zones), "MMORPG_PORT": str(port), "MMORPG_STATUS_PORT": str(status_port),
         "MMORPG_CERT_PEM": str(cert), "MMORPG_KEY_PEM": str(key), "MMORPG_DRAIN_GRACE_MS": str(drain_grace_ms),
+        "MMORPG_WAL_DIR": wal_dir(),
     }
     environment.update({name: str(value) for name, value in extra.items()})
     return environment

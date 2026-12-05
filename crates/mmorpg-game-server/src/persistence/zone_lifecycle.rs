@@ -323,7 +323,7 @@ mod tests {
             authority: Some(Arc::clone(&permit)),
             handoffs: false,
             ops: None,
-            crash_loss: Default::default(),
+            crash_loss: crate::persistence::hosted::CrashLoss::Snapshot,
             wal: None,
         })
         .await

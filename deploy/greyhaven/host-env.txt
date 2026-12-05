@@ -56,9 +56,10 @@ MMORPG_CHECKPOINT_INTERVAL_TICKS 600 setting how often a zone snapshots (ADR 002
 MMORPG_EMPTY_ZONE_GRACE_MS - setting grace before an empty zone suspends
 MMORPG_OPERATOR_DIR - setting the operator control's directory (#1358)
 MMORPG_CHECKPOINT_MAX_SNAPSHOT_BYTES 8388608 setting largest canonical zone snapshot a checkpoint holds
-MMORPG_CRASH_LOSS - setting what a crash may lose: snapshot (unset), events or wal (ADR 0023)
-MMORPG_WAL_DIR - setting the write-ahead log of MMORPG_CRASH_LOSS=wal
+MMORPG_CRASH_LOSS - setting what a crash may lose: selective (unset), snapshot, events or wal (ADR 0023)
+MMORPG_WAL_DIR - setting the local write-ahead log of MMORPG_CRASH_LOSS=selective (the default) and wal
 MMORPG_WAL_SYNC_MS 100 setting write-ahead log sync interval
+MMORPG_WAL_TRANSIENT_TICKS 300 setting how often selective logs position and other transient state
 MMORPG_PUBLIC_URL - setting the session URL the route service sends clients to (#1356)
 MMORPG_HOST_HEARTBEAT_TTL_MS 15000 setting route service host heartbeat lifetime
 MMORPG_CHECKPOINT_S3_ENDPOINT - setting S3 checkpoint endpoint

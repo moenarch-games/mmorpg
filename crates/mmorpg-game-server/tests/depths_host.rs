@@ -328,6 +328,8 @@ async fn a_qualified_character_enters_the_depths_and_an_unqualified_one_is_refus
             .env("MMORPG_TRANSFER_LINK", format!("127.0.0.1:{link}"))
             .env("MMORPG_ZONE_ROUTES", routes)
             .env("MMORPG_CHECKPOINT_DIR", directory.0.join("checkpoints"))
+            // The default crash-loss policy, `selective`, keeps a local log (ADR 0023).
+            .env("MMORPG_WAL_DIR", directory.0.join("wal"))
             .stdout(std::fs::File::create(&log).unwrap())
             .stderr(std::fs::File::create(log.with_extension("stderr")).unwrap())
             .spawn()

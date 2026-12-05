@@ -1,25 +1,40 @@
-//! The `wal` crash-loss policy's local write-ahead log (ADR 0023, #1548).
+//! The local write-ahead log of the `selective` and `wal` crash-loss policies (ADR 0023,
+//! #1548).
 //!
-//! The storage worker appends one frame per batch the zone hands it: the batch's
-//! accepted-input journal segment (game-server's replay records since the previous batch),
-//! its sessions, and the worker's own facts about every in-zone character (the store
-//! revision it holds and the reward grants no write has carried yet). A writer thread owns
-//! the file: it appends frames as they arrive and syncs every `MMORPG_WAL_SYNC_MS`, never on
-//! the zone's tick or acknowledgement path. A full queue holds the worker back (and through
-//! game-server's uncommitted window, the zone), and a writer that stays behind or fails
-//! fences the zone.
+//! One file format and one writer serve both. Under `selective` (the default) the storage
+//! worker appends an *outcome* frame for a batch only when it has something to log: the
+//! latest record of every in-zone character whose durable progress changed (items, copper,
+//! experience, quests, …) or that earned a reward, and, once per transient interval
+//! (`MMORPG_WAL_TRANSIENT_TICKS`, 5 s), of every character that only moved or regenerated.
+//! Each entry carries the store revision the record follows and the reward grants no write
+//! has carried yet. Recovery writes each character's latest entry to the store once (the
+//! revision makes it idempotent) and continues the session from it; nothing is replayed.
+//!
+//! Under `wal` (a diagnostic baseline since #1548) the worker appends an *input* frame per
+//! batch: the batch's accepted-input journal segment (game-server's replay records since the
+//! previous batch), its sessions, and the worker's facts about every in-zone character (the
+//! store revision it holds and the reward grants no write has carried yet), which recovery
+//! replays after the snapshot.
+//!
+//! A writer thread owns the file: it appends frames as they arrive and syncs every
+//! `MMORPG_WAL_SYNC_MS`, never on the zone's tick or acknowledgement path, and records how
+//! long each frame waited from its queueing to its sync (the durability delay). A full queue
+//! holds the worker back (and through game-server's uncommitted window, the zone), and a
+//! writer that stays behind or fails fences the zone.
 //!
 //! One segment follows each committed snapshot, named by the stream's timeline, the
 //! snapshot's position and the epoch of the writer that appends it. A committed snapshot
 //! starts a new segment and deletes the others. A frame is `MWAL`, its payload length, the
 //! payload and a SHA-256 over all three; recovery reads whole frames and truncates a torn
 //! tail. Only the segment that follows the stream's current snapshot, written by an earlier
-//! epoch of this zone, is replayed: every `wal` writer snapshots before it serves, so a
-//! segment left by a writer a later one superseded follows an older snapshot and is
-//! refused. game-server's recovery interpreter replays the frames; this module only frames
-//! them.
+//! epoch of this zone, is used: every WAL writer snapshots before it serves, so a segment left
+//! by a writer a later one superseded follows an older snapshot and is refused. A segment of
+//! the other kind (the policy changed across a restart) is refused too. game-server's
+//! recovery interpreter replays input frames; this module only frames them.
 use super::postgres::{SessionEnvelope, StreamFence};
+use crate::operations::ZoneOps;
 use game_server::{PersistenceError, RecoveryImage, ReplayLog, ReplayRecord};
+use mmorpg_core::CharacterRecord;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -48,21 +63,42 @@ const MAX_SEGMENT_BYTES: u64 = 1024 * 1024 * 1024;
 /// Frames the writer thread may have queued.
 const QUEUE_FRAMES: usize = 256;
 
-/// Where the log lives and how often it is synced (`MMORPG_WAL_DIR`, `MMORPG_WAL_SYNC_MS`).
+/// Where the log lives, how often it is synced (`MMORPG_WAL_DIR`, `MMORPG_WAL_SYNC_MS`) and,
+/// under `selective`, how often transient state is logged (`MMORPG_WAL_TRANSIENT_TICKS`).
 #[derive(Clone, Debug)]
 pub(crate) struct WalSettings {
     pub dir: PathBuf,
     pub sync: Duration,
+    pub transient_ticks: u64,
 }
 
 /// What the storage worker holds of one in-zone character after a batch: the store revision
-/// it last wrote or found, and the encoded reward receipts no write has carried yet.
+/// it last wrote or found, and the encoded reward receipts no write has carried yet. An
+/// outcome frame also names the character's session, and carries its record in the frame's
+/// body.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct WalCharacter {
     pub revision: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<game_server::PlayerId>,
+}
+
+/// What a frame logs: a batch's inputs (`wal`) or characters' outcomes (`selective`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum FrameKind {
+    #[default]
+    Inputs,
+    Outcomes,
+}
+
+impl FrameKind {
+    fn is_inputs(&self) -> bool {
+        *self == Self::Inputs
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -75,23 +111,37 @@ struct FrameMeta {
     epoch: u64,
     position: u64,
     tick: u64,
-    sessions: SessionEnvelope,
+    #[serde(default, skip_serializing_if = "FrameKind::is_inputs")]
+    kind: FrameKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sessions: Option<SessionEnvelope>,
     characters: BTreeMap<String, WalCharacter>,
 }
 
-/// One batch as recovery reads it back.
+/// A frame's body after its metadata.
+enum Body {
+    /// The batch's journal segment.
+    Inputs(ReplayLog),
+    /// The records of the metadata's characters, in its order.
+    Outcomes(Vec<CharacterRecord>),
+}
+
+/// One frame as recovery reads it back.
 pub(super) struct Frame {
     meta: FrameMeta,
-    journal: ReplayLog,
+    body: Body,
 }
 
 impl Frame {
     /// Whether the batch ends on its tick's checkpoint. A batch the live host captured
     /// while a commit was in flight may carry inputs accepted after its tick's checkpoint,
     /// for the tick after it; replay ends on a whole tick, so it stops at the last frame
-    /// that does.
+    /// that does. An outcome frame is always whole.
     pub(super) fn clean(&self) -> bool {
-        ends_on_tick(&self.journal, self.meta.tick)
+        match &self.body {
+            Body::Inputs(journal) => ends_on_tick(journal, self.meta.tick),
+            Body::Outcomes(_) => true,
+        }
     }
 }
 
@@ -130,22 +180,14 @@ pub fn evidence_frame(
     revisions: &BTreeMap<String, u64>,
     work: &mut WalWork,
 ) -> Result<Vec<u8>, PersistenceError> {
-    let fence = StreamFence {
-        lease: mmorpg_control_plane::ZoneLease {
-            zone_id: zone,
-            host_id: mmorpg_control_plane::HostId::new("wal-evidence").map_err(error)?,
-            epoch: 1,
-            expires_at_tick: u64::MAX,
-        },
-        world_id: "wal-evidence".into(),
-        timeline: 0,
-    };
+    let fence = evidence_fence(zone)?;
     let characters = revisions
         .iter()
         .map(|(id, &revision)| {
             let character = WalCharacter {
                 revision,
                 grants: Vec::new(),
+                player: None,
             };
             (id.clone(), character)
         })
@@ -153,7 +195,7 @@ pub fn evidence_frame(
     encode_frame(&fence, 0, journal, image, characters, work)
 }
 
-/// Encodes one frame of the batch that ended at `image.current_tick`.
+/// Encodes one input frame of the batch that ended at `image.current_tick` (`wal`).
 pub(super) fn encode_frame(
     fence: &StreamFence,
     position: u64,
@@ -173,12 +215,24 @@ pub(super) fn encode_frame(
         epoch: fence.lease.epoch,
         position,
         tick: image.current_tick,
-        sessions: SessionEnvelope::capture(image),
+        kind: FrameKind::Inputs,
+        sessions: Some(SessionEnvelope::capture(image)),
         characters,
     };
-    let meta = serde_json::to_vec(&meta).map_err(error)?;
-    let journal = journal.encode().map_err(error)?;
-    let length = 4 + meta.len() + journal.len();
+    let frame = seal(&meta, &journal.encode().map_err(error)?)?;
+    work.frames_encoded += 1;
+    work.journal_records += records;
+    work.sessions_recorded += sessions;
+    work.characters_recorded += character_count;
+    work.frame_bytes += frame.len() as u64;
+    Ok(frame)
+}
+
+/// `MWAL`, the payload's length, the metadata's length, the metadata, `body` and the
+/// checksum over all of it.
+fn seal(meta: &FrameMeta, body: &[u8]) -> Result<Vec<u8>, PersistenceError> {
+    let meta = serde_json::to_vec(meta).map_err(error)?;
+    let length = 4 + meta.len() + body.len();
     if length > MAX_FRAME_BYTES {
         return Err(error("a WAL frame exceeds its size limit"));
     }
@@ -187,15 +241,184 @@ pub(super) fn encode_frame(
     frame.extend_from_slice(&(length as u32).to_be_bytes());
     frame.extend_from_slice(&(meta.len() as u32).to_be_bytes());
     frame.extend_from_slice(&meta);
-    frame.extend_from_slice(&journal);
+    frame.extend_from_slice(body);
     let checksum = Sha256::digest(&frame);
     frame.extend_from_slice(&checksum);
+    Ok(frame)
+}
+
+/// What deciding and encoding one batch's outcome frame costs the storage worker under
+/// `selective` (`zone-selective-frame` in `.performance/contract.json`,
+/// `examples/selective_frame_work.rs`). Counters only.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SelectiveWork {
+    /// In-zone characters whose latest record was compared with the one last logged.
+    pub characters_classified: u64,
+    /// Records the frame carries because durable progress changed or a reward was paid.
+    pub important_logged: u64,
+    /// Records the frame carries because the transient interval came round and only
+    /// transient state (position, health, resources, cooldowns) changed.
+    pub transient_logged: u64,
+    /// Frames encoded: at most one per batch, none when nothing changed.
+    pub frames_encoded: u64,
+    /// Bytes of the encoded frames, header and checksum included.
+    pub frame_bytes: u64,
+}
+
+/// Why a `selective` frame logs a character's latest record, if it does.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Logged {
+    /// Durable progress changed, or the batch paid it a reward: logged in this batch.
+    Important,
+    /// Only transient state changed, and the transient interval came round.
+    Transient,
+}
+
+/// Whether a `selective` frame logs `latest` (ADR 0023, #1548): at once when its durable
+/// progress differs from `logged` (the record last logged or stored) or it earned a grant no
+/// frame carried yet; with the transient interval when only transient state differs.
+pub fn classify(
+    logged: Option<&CharacterRecord>,
+    latest: &CharacterRecord,
+    new_grants: bool,
+    transient_due: bool,
+    work: &mut SelectiveWork,
+) -> Option<Logged> {
+    work.characters_classified += 1;
+    let logged = match logged {
+        Some(logged) if !new_grants && !progress_changed(logged, latest) => logged,
+        _ => {
+            work.important_logged += 1;
+            return Some(Logged::Important);
+        }
+    };
+    (transient_due && logged != latest).then(|| {
+        work.transient_logged += 1;
+        Logged::Transient
+    })
+}
+
+/// Whether anything but transient state differs between two records of one character:
+/// level, experience, copper, inventory, equipment, quests and the other durable facts are
+/// logged at once; position, facing, health, resources and cooldowns, which recover by
+/// themselves, wait for the transient interval. Every field is named, so a new one must be
+/// classified here.
+pub(crate) fn progress_changed(logged: &CharacterRecord, latest: &CharacterRecord) -> bool {
+    let CharacterRecord {
+        character_id,
+        class,
+        level,
+        experience,
+        copper,
+        inventory,
+        equipment,
+        quests,
+        waystones,
+        discoveries,
+        caches,
+        rares,
+        mastery,
+        depths,
+        appearance,
+        // Transient: recovers by itself, logged with the interval.
+        health: _,
+        resource: _,
+        resource_ticks: _,
+        mana_delay: _,
+        global_cooldown: _,
+        cooldowns: _,
+        location: _,
+    } = latest;
+    *character_id != logged.character_id
+        || *class != logged.class
+        || *level != logged.level
+        || *experience != logged.experience
+        || *copper != logged.copper
+        || *inventory != logged.inventory
+        || *equipment != logged.equipment
+        || *quests != logged.quests
+        || *waystones != logged.waystones
+        || *discoveries != logged.discoveries
+        || *caches != logged.caches
+        || *rares != logged.rares
+        || *mastery != logged.mastery
+        || *depths != logged.depths
+        || *appearance != logged.appearance
+}
+
+/// Encodes one outcome frame (`selective`) at `tick`: each character's revision, grants and
+/// session in the metadata, its record in the body.
+pub(super) fn encode_outcomes(
+    fence: &StreamFence,
+    position: u64,
+    tick: u64,
+    characters: BTreeMap<String, (WalCharacter, &CharacterRecord)>,
+    work: &mut SelectiveWork,
+) -> Result<Vec<u8>, PersistenceError> {
+    let mut body = Vec::new();
+    let mut entries = BTreeMap::new();
+    for (id, (character, record)) in characters {
+        if record.character_id.as_str() != id || character.player.is_none() {
+            return Err(error("an outcome names another character or no session"));
+        }
+        let encoded = mmorpg_protocol::encode_character_record(record).map_err(error)?;
+        body.extend_from_slice(&(encoded.len() as u32).to_be_bytes());
+        body.extend_from_slice(&encoded);
+        entries.insert(id, character);
+    }
+    let meta = FrameMeta {
+        version: VERSION,
+        zone: fence.lease.zone_id.get(),
+        world: fence.world_id.clone(),
+        timeline: fence.timeline,
+        epoch: fence.lease.epoch,
+        position,
+        tick,
+        kind: FrameKind::Outcomes,
+        sessions: None,
+        characters: entries,
+    };
+    let frame = seal(&meta, &body)?;
     work.frames_encoded += 1;
-    work.journal_records += records;
-    work.sessions_recorded += sessions;
-    work.characters_recorded += character_count;
     work.frame_bytes += frame.len() as u64;
     Ok(frame)
+}
+
+/// The outcome frame the storage worker encodes for a batch, for the `zone-selective-frame`
+/// work evidence (`examples/selective_frame_work.rs`): zone `zone`'s writer at epoch 1 logging
+/// each of `characters` (session, store revision, latest record).
+pub fn evidence_outcome_frame(
+    zone: mmorpg_core::ZoneId,
+    tick: u64,
+    characters: &[(game_server::PlayerId, u64, CharacterRecord)],
+    work: &mut SelectiveWork,
+) -> Result<Vec<u8>, PersistenceError> {
+    let fence = evidence_fence(zone)?;
+    let characters = characters
+        .iter()
+        .map(|(player, revision, record)| {
+            let character = WalCharacter {
+                revision: *revision,
+                grants: Vec::new(),
+                player: Some(*player),
+            };
+            (record.character_id.as_str().to_owned(), (character, record))
+        })
+        .collect();
+    encode_outcomes(&fence, 0, tick, characters, work)
+}
+
+fn evidence_fence(zone: mmorpg_core::ZoneId) -> Result<StreamFence, PersistenceError> {
+    Ok(StreamFence {
+        lease: mmorpg_control_plane::ZoneLease {
+            zone_id: zone,
+            host_id: mmorpg_control_plane::HostId::new("wal-evidence").map_err(error)?,
+            epoch: 1,
+            expires_at_tick: u64::MAX,
+        },
+        world_id: "wal-evidence".into(),
+        timeline: 0,
+    })
 }
 
 /// The whole frames at the start of `bytes` and where the last one ends: a torn or corrupt
@@ -229,8 +452,28 @@ fn decode_frame(bytes: &[u8], offset: usize) -> Option<(Frame, usize)> {
     let meta_length = u32::from_be_bytes(payload[..4].try_into().ok()?) as usize;
     let meta = payload.get(4..4usize.checked_add(meta_length)?)?;
     let meta: FrameMeta = serde_json::from_slice(meta).ok()?;
-    let journal = ReplayLog::decode(&payload[4 + meta_length..]).ok()?;
-    Some((Frame { meta, journal }, end))
+    let rest = &payload[4 + meta_length..];
+    let body = match meta.kind {
+        FrameKind::Inputs => Body::Inputs(ReplayLog::decode(rest).ok()?),
+        FrameKind::Outcomes => Body::Outcomes(decode_records(rest, &meta)?),
+    };
+    Some((Frame { meta, body }, end))
+}
+
+/// The records of an outcome frame's body, one per character of its metadata, in order.
+fn decode_records(mut bytes: &[u8], meta: &FrameMeta) -> Option<Vec<CharacterRecord>> {
+    let mut records = Vec::with_capacity(meta.characters.len());
+    for id in meta.characters.keys() {
+        let length = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
+        let encoded = bytes.get(4..4usize.checked_add(length)?)?;
+        let record = mmorpg_protocol::decode_character_record(encoded).ok()?;
+        if record.character_id.as_str() != id {
+            return None;
+        }
+        records.push(record);
+        bytes = &bytes[4 + length..];
+    }
+    bytes.is_empty().then_some(records)
 }
 
 /// A segment's identity, from its file name.
@@ -279,13 +522,14 @@ pub(super) enum Found {
     },
 }
 
-/// Reads the segment that follows the snapshot at `position` for a writer of `fence`'s epoch
-/// recovering it. Segments of other snapshots are refused and left for the next rotation to
-/// delete.
+/// Reads the segment of `kind` that follows the snapshot at `position` for a writer of `fence`'s
+/// epoch recovering it. Segments of other snapshots or kinds are refused and left for the next
+/// rotation to delete.
 pub(super) fn find(
     settings: &WalSettings,
     fence: &StreamFence,
     position: u64,
+    kind: FrameKind,
 ) -> Result<Found, PersistenceError> {
     let directory = zone_dir(settings, fence);
     let entries = match fs::read_dir(&directory) {
@@ -357,6 +601,13 @@ pub(super) fn find(
                 name.file()
             )));
         }
+        if meta.kind != kind {
+            return Ok(Found::Refused(format!(
+                "segment {} holds {:?} frames, not {kind:?}: the crash-loss policy changed",
+                name.file(),
+                meta.kind
+            )));
+        }
         previous = Some(meta.tick);
     }
     let truncated = (bytes.len() - end) as u64;
@@ -391,7 +642,7 @@ pub(super) struct Applied {
     pub characters: Option<BTreeMap<String, WalCharacter>>,
 }
 
-/// Applies `frames` to the snapshot `image` through the last frame that ends on a whole
+/// Applies input `frames` to the snapshot `image` through the last frame that ends on a whole
 /// tick; game-server's recovery interpreter checks the result when the zone is restored.
 pub(super) fn apply(
     mut image: RecoveryImage,
@@ -409,12 +660,22 @@ pub(super) fn apply(
         if frame.meta.tick <= image.current_tick {
             return Err(error("a WAL frame does not follow its snapshot"));
         }
-        image.replay.append_journal(&frame.journal).map_err(error)?;
-        let (grace, sessions) = frame.meta.sessions.restore().map_err(error)?;
-        image.current_tick = frame.meta.tick;
+        let Frame {
+            meta,
+            body: Body::Inputs(journal),
+        } = frame
+        else {
+            return Err(error("an outcome frame in an input log"));
+        };
+        let sessions = meta
+            .sessions
+            .ok_or_else(|| error("an input frame without sessions"))?;
+        image.replay.append_journal(&journal).map_err(error)?;
+        let (grace, sessions) = sessions.restore().map_err(error)?;
+        image.current_tick = meta.tick;
         image.reconnect_grace_ticks = grace;
         image.sessions = sessions;
-        characters = Some(frame.meta.characters);
+        characters = Some(meta.characters);
     }
     Ok(Applied {
         image,
@@ -423,8 +684,61 @@ pub(super) fn apply(
     })
 }
 
+/// A character's latest logged outcome under `selective`: its session, the store revision
+/// the record follows, the record and the reward grants (encoded receipts) no write carried.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct Outcome {
+    pub player: game_server::PlayerId,
+    pub revision: u64,
+    pub grants: Vec<Vec<u8>>,
+    pub record: CharacterRecord,
+}
+
+/// What a `selective` log holds: each character's latest outcome, the frames read and the
+/// last frame's tick.
+pub(super) struct Outcomes {
+    pub latest: BTreeMap<String, Outcome>,
+    pub frames: usize,
+    pub tick: Option<u64>,
+}
+
+/// Each character's latest outcome across outcome `frames`, in log order. A later entry
+/// carries everything an earlier one of the same character did: every frame logs the
+/// character's latest record with every grant no write has carried yet.
+pub(super) fn outcomes(frames: Vec<Frame>) -> Result<Outcomes, PersistenceError> {
+    let mut latest = BTreeMap::new();
+    let count = frames.len();
+    let mut tick = None;
+    for frame in frames {
+        let Body::Outcomes(records) = frame.body else {
+            return Err(error("an input frame in an outcome log"));
+        };
+        tick = Some(frame.meta.tick);
+        for ((id, character), record) in frame.meta.characters.into_iter().zip(records) {
+            let player = character
+                .player
+                .ok_or_else(|| error("an outcome names no session"))?;
+            latest.insert(
+                id,
+                Outcome {
+                    player,
+                    revision: character.revision,
+                    grants: character.grants,
+                    record,
+                },
+            );
+        }
+    }
+    Ok(Outcomes {
+        latest,
+        frames: count,
+        tick,
+    })
+}
+
 enum Command {
-    Append(Vec<u8>),
+    /// A frame and when the storage worker queued it.
+    Append(Vec<u8>, Instant),
     /// Starts the segment at this path and deletes every other segment of the zone.
     Rotate(PathBuf),
 }
@@ -443,12 +757,14 @@ pub(super) struct WalWriter {
 
 impl WalWriter {
     /// Opens the segment that follows the snapshot at `position` for `fence`'s writer and
-    /// deletes the zone's other segments.
+    /// deletes the zone's other segments. The writer thread records its bytes, syncs and
+    /// each frame's durability delay in `ops`.
     pub(super) fn open(
         settings: &WalSettings,
         fence: &StreamFence,
         position: u64,
         patience: Duration,
+        ops: Option<Arc<ZoneOps>>,
     ) -> Result<Self, PersistenceError> {
         if settings.sync.is_zero() {
             return Err(error("the WAL sync interval must be positive"));
@@ -465,7 +781,7 @@ impl WalWriter {
         let thread = thread::Builder::new()
             .name("mmorpg-zone-wal".into())
             .spawn(move || {
-                if let Err(cause) = write(file, &thread_directory, receiver, sync) {
+                if let Err(cause) = write(file, &thread_directory, receiver, sync, ops.as_deref()) {
                     *thread_failure
                         .lock()
                         .unwrap_or_else(|poison| poison.into_inner()) = Some(cause);
@@ -499,7 +815,7 @@ impl WalWriter {
         if self.bytes > MAX_SEGMENT_BYTES {
             return Err(error("the WAL segment exceeds its size limit"));
         }
-        self.send(Command::Append(frame))
+        self.send(Command::Append(frame, Instant::now()))
     }
 
     /// A snapshot at `position` committed: its segment starts and the others go.
@@ -598,37 +914,60 @@ fn sync_directory(directory: &Path) -> Result<(), PersistenceError> {
 
 /// The writer thread: appends queued frames and syncs at most `sync` after the first
 /// unsynced one; a rotation syncs nothing of the segment it replaces, which its snapshot
-/// covers. Ends, synced, when the queue closes.
+/// covers. Ends, synced, when the queue closes. Each sync records, for every frame it made
+/// durable, the time from its queueing to the sync's end: the log's share of the durability
+/// delay, which the batch's own wait for the worker precedes.
 fn write(
     mut file: File,
     directory: &Path,
     commands: Receiver<Command>,
     sync: Duration,
+    ops: Option<&ZoneOps>,
 ) -> Result<(), String> {
     let mut unsynced: Option<Instant> = None;
+    // When each unsynced frame was queued.
+    let mut queued: Vec<Instant> = Vec::new();
+    let flush = |file: &File, queued: &mut Vec<Instant>| -> Result<(), String> {
+        let started = Instant::now();
+        file.sync_data().map_err(|cause| cause.to_string())?;
+        if let Some(ops) = ops {
+            let done = Instant::now();
+            ops.wal_synced(
+                done - started,
+                queued.iter().map(|at| done.saturating_duration_since(*at)),
+            );
+        }
+        queued.clear();
+        Ok(())
+    };
     loop {
         let wait = unsynced.map_or(Duration::from_secs(3600), |since| {
             sync.saturating_sub(since.elapsed())
         });
         match commands.recv_timeout(wait) {
-            Ok(Command::Append(frame)) => {
+            Ok(Command::Append(frame, at)) => {
                 file.write_all(&frame).map_err(|cause| cause.to_string())?;
+                if let Some(ops) = ops {
+                    ops.wal_written(frame.len() as u64);
+                }
+                queued.push(at);
                 unsynced.get_or_insert_with(Instant::now);
             }
             Ok(Command::Rotate(path)) => {
                 file = start_segment(directory, &path).map_err(|cause| cause.to_string())?;
                 unsynced = None;
+                queued.clear();
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
         if unsynced.is_some_and(|since| since.elapsed() >= sync) {
-            file.sync_data().map_err(|cause| cause.to_string())?;
+            flush(&file, &mut queued)?;
             unsynced = None;
         }
     }
     if unsynced.is_some() {
-        file.sync_data().map_err(|cause| cause.to_string())?;
+        flush(&file, &mut queued)?;
     }
     Ok(())
 }
@@ -667,10 +1006,13 @@ mod tests {
                 epoch: 1,
                 position: 0,
                 tick,
-                sessions: serde_json::from_value(serde_json::json!({
-                    "version": 1, "reconnect_grace_ticks": 30, "next_player_id": 1, "sessions": []
-                }))
-                .unwrap(),
+                kind: FrameKind::Inputs,
+                sessions: Some(
+                    serde_json::from_value(serde_json::json!({
+                        "version": 1, "reconnect_grace_ticks": 30, "next_player_id": 1, "sessions": []
+                    }))
+                    .unwrap(),
+                ),
                 characters: BTreeMap::new(),
             };
             let meta = serde_json::to_vec(&meta).unwrap();
@@ -699,5 +1041,119 @@ mod tests {
         let (frames, end) = decode_frames(&bytes);
         assert_eq!((frames.len(), end), (2, bytes.len()));
         assert_eq!(frames[1].meta.tick, 2);
+    }
+
+    fn record(id: &str) -> CharacterRecord {
+        let mut zone = mmorpg_core::ZoneSimulation::with_content(
+            mmorpg_core::GREYHAVEN_ZONE,
+            mmorpg_core::content_for_zone(mmorpg_core::GREYHAVEN_ZONE),
+        )
+        .unwrap();
+        zone.create_character(
+            1,
+            mmorpg_core::ClassChoice {
+                class: mmorpg_core::PlayerClass::Warden,
+                sex: mmorpg_core::Sex::Female,
+            },
+        )
+        .unwrap();
+        zone.capture_character(1, mmorpg_core::CharacterId::new(id).unwrap())
+            .unwrap()
+    }
+
+    /// `selective`: progress (here copper) and new grants are logged at once; movement and
+    /// health wait for the transient interval; an unchanged record is never logged.
+    #[test]
+    fn progress_is_logged_at_once_and_transient_state_with_the_interval() {
+        let logged = record("c");
+        let mut work = SelectiveWork::default();
+        let mut moved = logged.clone();
+        moved.location.position[0] += 100;
+        moved.health = moved.health.saturating_sub(1);
+        assert_eq!(
+            classify(Some(&logged), &logged, false, true, &mut work),
+            None
+        );
+        assert_eq!(
+            classify(Some(&logged), &moved, false, false, &mut work),
+            None
+        );
+        assert_eq!(
+            classify(Some(&logged), &moved, false, true, &mut work),
+            Some(Logged::Transient)
+        );
+        let mut paid = moved.clone();
+        paid.copper += 5;
+        assert_eq!(
+            classify(Some(&logged), &paid, false, false, &mut work),
+            Some(Logged::Important)
+        );
+        assert_eq!(
+            classify(Some(&logged), &logged, true, false, &mut work),
+            Some(Logged::Important),
+            "a grant no frame carried"
+        );
+        assert_eq!(
+            classify(None, &logged, false, false, &mut work),
+            Some(Logged::Important),
+            "nothing logged or stored yet"
+        );
+        assert_eq!(
+            (
+                work.characters_classified,
+                work.important_logged,
+                work.transient_logged
+            ),
+            (6, 3, 1)
+        );
+    }
+
+    /// Outcome frames round-trip, a torn tail ends the log, and each character's latest
+    /// entry wins.
+    #[test]
+    fn outcome_frames_keep_each_characters_latest_entry() {
+        let fence = evidence_fence(mmorpg_core::GREYHAVEN_ZONE).unwrap();
+        let (mut a, b) = (record("a"), record("b"));
+        let mut work = SelectiveWork::default();
+        let entry = |player, revision| WalCharacter {
+            revision,
+            grants: Vec::new(),
+            player: Some(player),
+        };
+        let mut bytes = encode_outcomes(
+            &fence,
+            3,
+            10,
+            BTreeMap::from([
+                ("a".to_owned(), (entry(1, 4), &a)),
+                ("b".to_owned(), (entry(2, 7), &b)),
+            ]),
+            &mut work,
+        )
+        .unwrap();
+        a.copper += 9;
+        let second = encode_outcomes(
+            &fence,
+            3,
+            12,
+            BTreeMap::from([("a".to_owned(), (entry(1, 4), &a))]),
+            &mut work,
+        )
+        .unwrap();
+        bytes.extend_from_slice(&second);
+        let (frames, end) = decode_frames(&bytes[..bytes.len() - 1]);
+        assert_eq!((frames.len(), end), (1, bytes.len() - second.len()));
+        let (frames, _) = decode_frames(&bytes);
+        assert!(
+            frames
+                .iter()
+                .all(|frame| frame.meta.kind == FrameKind::Outcomes)
+        );
+        let read = outcomes(frames).unwrap();
+        assert_eq!((read.frames, read.tick), (2, Some(12)));
+        assert_eq!(read.latest["a"].record, a);
+        assert_eq!(read.latest["b"].record, b);
+        assert_eq!((read.latest["b"].player, read.latest["b"].revision), (2, 7));
+        assert_eq!(work.frames_encoded, 2);
     }
 }

@@ -195,6 +195,11 @@ async fn postgres_host_acknowledges_claim_survives_process_loss_and_releases_on_
         ("MMORPG_DRAIN_GRACE_MS".into(), "0".into()),
         ("MMORPG_CERT_PEM".into(), cert.to_str().unwrap().into()),
         ("MMORPG_KEY_PEM".into(), key.to_str().unwrap().into()),
+        // The default crash-loss policy, `selective`, keeps a local log (ADR 0023).
+        (
+            "MMORPG_WAL_DIR".into(),
+            directory.0.join("wal").to_str().unwrap().into(),
+        ),
     ]);
     operator(&env, "migrate").await;
     let setup = primary.clone();

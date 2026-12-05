@@ -401,6 +401,9 @@ struct BotStats {
     /// projections went backwards in one zone, and progression it was shown and then lost
     /// (levels, experience within a level, copper).
     rolled_back_ticks: u64,
+    /// How far (cm) the bot's own character stood from where it last saw itself when its
+    /// zone came back at an earlier tick: what a recovery moved it back (#1548).
+    position_back_cm: i64,
     lost_progress: [u64; 3],
     /// Where the bot spawned and ended, and the closest it came to a living creature (cm).
     home: Option<[i32; 2]>,
@@ -648,6 +651,7 @@ impl Bot {
     fn observe(&mut self, snapshot: &ZoneSnapshot, window: &Window, timeline: &Timeline) {
         let now = Instant::now();
         let measuring = window.contains(now);
+        let (feet_before, tick_before) = (self.feet, self.last_tick);
         if let Some(previous) = self.last_snapshot
             && measuring
         {
@@ -726,6 +730,11 @@ impl Bot {
             Some((zone, highest)) if zone == snapshot.zone_id && snapshot.tick <= highest => {
                 let back = highest - snapshot.tick;
                 self.stats.rolled_back_ticks = self.stats.rolled_back_ticks.max(back);
+                // The first snapshot after the zone went back: how far the character moved.
+                if tick_before.is_some_and(|tick| snapshot.tick < tick) {
+                    let moved = distance(feet_before, self.feet);
+                    self.stats.position_back_cm = self.stats.position_back_cm.max(moved);
+                }
             }
             _ => self.highest_tick = Some((snapshot.zone_id, snapshot.tick)),
         }
@@ -1502,6 +1511,8 @@ fn summarize(
         "rollback": {
             "bots": bots.iter().filter(|bot| bot.rolled_back_ticks > 0).count(),
             "ticksMax": bots.iter().map(|bot| bot.rolled_back_ticks).max().unwrap_or(0),
+            "positionBackCmMax": bots.iter().map(|bot| bot.position_back_cm).max().unwrap_or(0),
+            "positionBackCmMean": if bots.is_empty() { 0 } else { bots.iter().map(|bot| bot.position_back_cm).sum::<i64>() / i64::try_from(bots.len()).unwrap_or(1) },
             "botsLosingProgress": bots.iter().filter(|bot| bot.lost_progress.iter().any(|&lost| lost > 0)).count(),
             "levelsLost": sum(|bot| bot.lost_progress[0]),
             "experienceLost": sum(|bot| bot.lost_progress[1]),

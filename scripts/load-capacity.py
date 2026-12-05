@@ -34,8 +34,8 @@ logouts per second, a login burst; default --join-rate), delay (one-way ms), los
 direction), churn (reconnects per bot-minute), dbdelay (one-way ms added to every database
 connection of the hosts: durable commit latency), seconds, warmup, hz (bot command rate), seed,
 window (the host's MMORPG_MAX_UNCOMMITTED_MS; 0 = serial commits), contention=1 (a direct-I/O
-writer on the database volumes' filesystem for the run) and crashloss=snapshot|events|wal (the
-hosts' MMORPG_CRASH_LOSS, ADR 0023; wal logs to OUT/wal). `--recovery N[@key=value,...]`
+writer on the database volumes' filesystem for the run) and crashloss=selective|snapshot|events|wal (the
+hosts' MMORPG_CRASH_LOSS, ADR 0023, default selective; the log is OUT/wal). `--recovery N[@key=value,...]`
 (repeatable) adds a crowd run that kills the host under N players 9 s after its last snapshot,
 from the window's middle, retires it and measures recovery: the loss window from the killed
 tick back to the recovered one, and what the bots saw rolled back. Needs Docker with compose, a Rust
@@ -82,9 +82,10 @@ SPEC_DEFAULTS = {"zones": 1, "hosts": 1, "sites": 3, "delay": 0, "loss": 0.0, "c
                  "dbdelay": 0, "hz": 10.0, "seed": 1359}
 FLOAT_KEYS = ("loss", "churn", "seconds", "warmup", "hz", "join")
 INT_KEYS = ("zones", "hosts", "sites", "delay", "dbdelay", "seed", "window", "contention")
-# The hosts' crash-loss policy (`crashloss=`, MMORPG_CRASH_LOSS, ADR 0023); `wal` keeps its
-# log in the output directory, on disk whatever --storage says.
-CRASH_LOSS = ("snapshot", "events", "wal")
+# The hosts' crash-loss policy (`crashloss=`, MMORPG_CRASH_LOSS, ADR 0023): unset is the hosts'
+# default, `selective`. Every host keeps its local write-ahead log (`selective`, `wal`) in the
+# output directory, on disk whatever --storage says.
+CRASH_LOSS = ("selective", "snapshot", "events", "wal")
 # A recovery run kills its host this many ticks after the zone's last snapshot (9 s of the
 # default 10 s interval), so the policies' loss windows compare near their worst case.
 KILL_AFTER_SNAPSHOT_TICKS = 540
@@ -603,7 +604,14 @@ def proc_sample(pid):
         except OSError:
             continue
         by_name[name] = by_name.get(name, 0.0) + (int(task_fields[11]) + int(task_fields[12])) / CLOCK
+    # Bytes the process sent to storage and its write calls (the local write-ahead log, #1548).
+    try:
+        io = dict(line.split(": ") for line in Path(f"/proc/{pid}/io").read_text().splitlines())
+        written, writes = int(io["write_bytes"]), int(io["syscw"])
+    except (OSError, KeyError, ValueError):
+        written, writes = None, None
     return {"cpuSeconds": (int(fields[11]) + int(fields[12])) / CLOCK, "rssMiB": rss, "threads": threads,
+            "writeBytes": written, "writeCalls": writes,
             "threadCpuSeconds": by_name}
 
 
@@ -658,6 +666,11 @@ def summarize_host(name, samples, window, players):
         result["rssMiB"] = {"start": round(rss[0], 1), "end": round(rss[-1], 1), "max": round(max(rss), 1)}
         result["rssMiBPerPlayer"] = round(rss[-1] / players, 3) if players else None
         result["threads"] = procs[-1][1]["threads"]
+        if all(proc.get("writeBytes") is not None for _, proc in procs):
+            result["diskWriteKiBPerSecond"] = round(sum(
+                max(0, b["writeBytes"] - a["writeBytes"]) for (_, a), (_, b) in pairs) / 1024 / span, 1)
+            result["writeCallsPerSecond"] = round(sum(
+                max(0, b["writeCalls"] - a["writeCalls"]) for (_, a), (_, b) in pairs) / span, 1)
         by_thread = {}
         for (_, a), (_, b) in pairs:
             for name, seconds in b["threadCpuSeconds"].items():
@@ -719,11 +732,49 @@ def summarize_host(name, samples, window, players):
             "fenced": any(item["fenced"] for item in storage),
             "problems": sorted({item["problem"] for item in storage if item["problem"]}),
             "activePlayers": series[-1][1]["players"]["active"],
+            "wal": summarize_wal(storage, span),
         }
     degraded = sorted({problem for _, status in statuses for problem in status.get("degraded", [])})
     result["degraded"] = degraded
     result["statusSamples"] = len(statuses)
     return result
+
+
+def summarize_wal(storage, span):
+    """The local write-ahead log over a run's window (`selective` and `wal`, #1548): rates and
+    the durability delay from the operator status's cumulative counters, counting only the
+    steps that went forward (a recovered host starts them again at zero)."""
+    logs = [item.get("wal") for item in storage]
+    if not logs or any(log is None for log in logs) or not logs[-1]["frames"] and not logs[0]["frames"]:
+        return None
+
+    def grown(read):
+        return sum(max(0, read(b) - read(a)) for a, b in zip(logs, logs[1:]))
+
+    bounds = logs[-1]["durability"]["boundsMs"]
+    buckets = [grown(lambda log, index=index: log["durability"]["buckets"][index])
+               for index in range(len(bounds) + 1)]
+    total = sum(buckets)
+
+    def at_most(p):
+        if not total:
+            return None
+        rank, seen = -(-total * p // 100), 0
+        for index, count in enumerate(buckets):
+            seen += count
+            if seen >= rank:
+                return bounds[index] if index < len(bounds) else f">{bounds[-1]}"
+        return None
+
+    frames, written, syncs = (grown(lambda log, key=key: log[key]) for key in ("frames", "bytes", "syncs"))
+    per = (lambda value: round(value / span, 1)) if span else (lambda value: None)
+    return {"framesPerSecond": per(frames), "bytesPerSecond": per(written), "syncsPerSecond": per(syncs),
+            "bytesTotal": written, "framesTotal": frames, "syncsTotal": syncs,
+            "maxSyncMs": max(log["maxSyncMs"] for log in logs),
+            "durabilityMsAtMost": {"p50": at_most(50), "p99": at_most(99)},
+            "durabilityMsMax": max(log["durability"]["maxMs"] for log in logs),
+            "loggedImportantPerSecond": per(grown(lambda log: log["loggedImportant"])),
+            "loggedTransientPerSecond": per(grown(lambda log: log["loggedTransient"]))}
 
 
 def summarize_load_process(samples, window):
@@ -1019,8 +1070,8 @@ class Runner:
             extra["MMORPG_MAX_UNCOMMITTED_MS"] = str(spec["window"])
         if "crashloss" in spec:
             extra["MMORPG_CRASH_LOSS"] = spec["crashloss"]
-            if spec["crashloss"] == "wal":
-                extra["MMORPG_WAL_DIR"] = str(self.directory / "wal")
+        # The hosts' default policy, `selective`, and `wal` keep a log on the host's own disk.
+        extra["MMORPG_WAL_DIR"] = str(self.directory / "wal")
         if self.arguments.diagnostics:
             # Opt-in playtest diagnostics (#1496, docs/DIAGNOSTICS.md): incident bundles per run.
             extra["MMORPG_DIAGNOSTICS_SCENARIO"] = spec["text"]
