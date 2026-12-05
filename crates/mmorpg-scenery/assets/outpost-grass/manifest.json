@@ -7,9 +7,9 @@
   },
   "consumerAdapter": {
     "source": "web/scripts/grass-package.ts",
-    "sha256": "a1800bcd85c7b96064611cb259ee20f0c8d503c473e20a0cd942b68eae87ac4d",
+    "sha256": "08daf980ff6ce1058d174bfb8e35d786debe4a61ab1e6ad80010541b2929cb31",
     "dependencies": {
-      "web/scripts/asset-operation-api.ts": "1b5093ed9ea2a09b278259b746d96dc8f431a08cfbb71afcdc50b182fb488cbd",
+      "web/scripts/asset-operation-api.ts": "d87996ee5ca45288576ee376c01957fbd008165e79bfc3c207710bc450759ca7",
       "web/scripts/asset-source-checkout.ts": "10cf14bd62e5766697b057043bb31b7021b0db4539e180b68eddb6a2c18d3780"
     }
   },
