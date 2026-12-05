@@ -42,7 +42,7 @@
   background: rgb(9 14 20 / 76%);
   backdrop-filter: blur(14px);
   box-shadow: 0 12px 36px rgb(0 0 0 / 22%);
-  color: #edf4ee;
+  color: var(--ui-color-text);
   font-size: .78rem;
 }
 
@@ -68,10 +68,10 @@
   background: #4fae5c;
 }
 
-.frame-bar.resource[data-resource="rage"] .fill { background: #c53b30; }
-.frame-bar.resource[data-resource="focus"] .fill { background: #d9962b; }
-.frame-bar.resource[data-resource="mana"] .fill { background: #3b7fd6; }
-.frame-bar.resource[data-resource="faith"] .fill { background: #e8cf7a; }
+.frame-bar.resource[data-resource="rage"] .fill { background: var(--ui-game-resource-rage); }
+.frame-bar.resource[data-resource="focus"] .fill { background: var(--ui-game-resource-focus); }
+.frame-bar.resource[data-resource="mana"] .fill { background: var(--ui-game-resource-mana); }
+.frame-bar.resource[data-resource="faith"] .fill { background: var(--ui-game-resource-faith); }
 .target-frame .frame-bar.health .fill { background: #b84a42; }
 
 .frame-text,
@@ -90,11 +90,10 @@
 .cast-time { right: .4rem; }
 .target-cast .cast-name { right: .4rem; }
 
-.cast-bar .fill { background: #d8b44e; }
-.cast-bar[data-channel="true"] .fill { background: #7ac4e8; }
-.cast-bar[data-interrupted="true"] .fill { background: #b83a32; }
+.cast-bar .fill { background: var(--ui-game-cast-bar-cast); }
+.cast-bar[data-channel="true"] .fill { background: var(--ui-game-cast-bar-channel); }
+.cast-bar[data-interrupted="true"] .fill { background: var(--ui-game-cast-bar-interrupted); }
 .target-cast { height: .9rem; margin-top: .05rem; }
-.target-cast .fill { background: #d98a3d; }
 
 .aura-row {
   display: flex;
@@ -278,7 +277,7 @@
 
 .ability-tooltip strong { display: block; color: var(--gold-bright); font-size: 1.16em; }
 .ability-tooltip span { display: block; color: #cbd6cd; }
-.ability-tooltip p { margin: .3em 0 0; color: #edf4ee; }
+.ability-tooltip p { margin: .3em 0 0; color: var(--ui-color-text); }
 .ability-tooltip .tooltip-directed { margin-top: .3em; color: #ffe0a0; }
 .ability-tooltip em { display: block; margin-top: .3em; color: #ff9d8a; font-style: normal; }
 
@@ -296,24 +295,24 @@
   white-space: nowrap;
   font-size: 1.3rem;
   font-weight: 800;
-  color: #fff3d6;
+  color: var(--ui-game-combat-text-damage);
   text-shadow: 0 0 3px #000, 0 2px 3px #000;
   transform: translateX(-50%);
   animation: combat-text-rise 1.4s ease-out forwards;
 }
 
-.ct-critical { font-size: 1.9rem; color: #ffb02e; }
-.ct-periodic { font-size: .95rem; font-weight: 700; color: #d6c27e; }
-.ct-taken { color: #ff6b5e; }
-.ct-heal { color: #6ee07f; }
-.ct-absorb { color: #8ec5ff; font-size: 1.05rem; }
-.ct-interrupt { color: #ffb347; font-size: 1.1rem; }
-.ct-block { color: #cfe3ff; font-size: 1.1rem; }
-.ct-guard-break { color: #ff6a4d; font-size: 1.2rem; font-weight: 700; }
-.ct-miss { color: #c3cbd2; font-size: 1rem; }
-.ct-cleave { color: #ffbe5a; font-size: 1.35rem; font-weight: 700; }
-.ct-flank { color: #ff78c8; font-size: 1.45rem; font-weight: 700; }
-.ct-mastery { color: #f4d98a; font-size: 1.2rem; font-weight: 700; }
+.ct-critical { font-size: 1.9rem; color: var(--ui-game-combat-text-critical); }
+.ct-periodic { font-size: .95rem; font-weight: 700; color: var(--ui-game-combat-text-periodic); }
+.ct-taken { color: var(--ui-game-combat-text-taken); }
+.ct-heal { color: var(--ui-game-combat-text-heal); }
+.ct-absorb { color: var(--ui-game-combat-text-absorb); font-size: 1.05rem; }
+.ct-interrupt { color: var(--ui-game-combat-text-interrupt); font-size: 1.1rem; }
+.ct-block { color: var(--ui-game-combat-text-block); font-size: 1.1rem; }
+.ct-guard-break { color: var(--ui-game-combat-text-guard-break); font-size: 1.2rem; font-weight: 700; }
+.ct-miss { color: var(--ui-game-combat-text-miss); font-size: 1rem; }
+.ct-cleave { color: var(--ui-game-combat-text-cleave); font-size: 1.35rem; font-weight: 700; }
+.ct-flank { color: var(--ui-game-combat-text-flank); font-size: 1.45rem; font-weight: 700; }
+.ct-mastery { color: var(--ui-game-combat-text-mastery); font-size: 1.2rem; font-weight: 700; }
 
 @keyframes combat-text-rise {
   from { opacity: 1; margin-top: 0; }
@@ -413,7 +412,7 @@
   border: 1px solid rgb(229 207 134 / 45%);
   border-radius: .7rem;
   background: rgb(9 14 20 / 88%);
-  color: #edf4ee;
+  color: var(--ui-color-text);
   text-align: center;
   z-index: 6;
 }

@@ -8,6 +8,9 @@ use mmorpg_core::{AuraKind, EntityRef, StrikeHeight, ZoneEvent, ZoneSnapshot};
 /// How long a floating text lives, in milliseconds.
 pub const COMBAT_TEXT_MS: u64 = 1_400;
 
+/// At most this many floating texts at once; the oldest leaves first (#1590: the native cap).
+pub const MAX_FLOATING_TEXTS: usize = 24;
+
 /// What a floating text says, which picks its look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CombatTextKind {

@@ -215,7 +215,7 @@ button { font: inherit; }
   font-size: .72rem;
 }
 .roster-copy { min-width: 0; display: grid; gap: .16rem; }
-.roster-copy strong { overflow: hidden; color: #f1e7ce; font-family: Georgia, "Times New Roman", serif; font-size: .9rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.roster-copy strong { overflow: hidden; color: var(--ui-color-text-heading); font-family: Georgia, "Times New Roman", serif; font-size: .9rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .roster-copy small { color: #91a098; font-size: .66rem; }
 .roster-check { margin-left: auto; color: var(--gold); font-size: .72rem; }
 
@@ -584,7 +584,7 @@ kbd {
 }
 
 .hat-option:hover { background: rgb(255 255 255 / 6%); }
-.hat-option:focus-visible { outline: 2px solid #e5cf86; outline-offset: 2px; }
+.hat-option:focus-visible { outline: 2px solid var(--ui-color-gold-bright); outline-offset: 2px; }
 .hair-options {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -619,7 +619,7 @@ kbd {
 
 .hair-option:hover, .hair-color:hover { background-color: rgb(255 255 255 / 6%); }
 .hair-color:hover { background: var(--swatch); filter: brightness(1.15); }
-.hair-option:focus-visible, .hair-color:focus-visible { outline: 2px solid #e5cf86; outline-offset: 2px; }
+.hair-option:focus-visible, .hair-color:focus-visible { outline: 2px solid var(--ui-color-gold-bright); outline-offset: 2px; }
 .hair-option.is-selected {
   border-color: rgb(208 177 96 / 58%);
   color: #f0e5c9;
@@ -643,7 +643,7 @@ kbd {
   cursor: pointer;
 }
 .creator-tab:hover { background: rgb(255 255 255 / 6%); }
-.creator-tab:focus-visible, .creator-actions button:focus-visible { outline: 2px solid #e5cf86; outline-offset: 2px; }
+.creator-tab:focus-visible, .creator-actions button:focus-visible { outline: 2px solid var(--ui-color-gold-bright); outline-offset: 2px; }
 .creator-tab.is-selected { border-color: rgb(208 177 96 / 58%); color: #f0e5c9; box-shadow: inset 0 -2px var(--gold); }
 .creator-hint { margin: .45rem 0 .55rem; color: #8f9993; font-size: .66rem; }
 .creator-group { display: grid; gap: .55rem; min-width: 0; }
@@ -668,7 +668,7 @@ kbd {
   font: inherit;
   font-size: .75rem;
 }
-.face-option select:focus-visible, .face-close-up:focus-visible { outline: 2px solid #e5cf86; outline-offset: 2px; }
+.face-option select:focus-visible, .face-close-up:focus-visible { outline: 2px solid var(--ui-color-gold-bright); outline-offset: 2px; }
 .face-close-up {
   padding: .25rem .55rem;
   border: 1px solid rgb(255 255 255 / 12%);
@@ -704,7 +704,7 @@ kbd {
 .physique-slider { display: grid; grid-template-columns: 6.5rem 1fr 2.6rem; align-items: center; gap: .45rem; font-weight: 650; }
 .physique-slider input { width: 100%; min-height: 1.6rem; accent-color: var(--gold); touch-action: pan-y; }
 .physique-slider output { text-align: right; font-variant-numeric: tabular-nums; color: #e3e8e4; }
-.physique-slider input:focus-visible { outline: 2px solid #e5cf86; outline-offset: 2px; }
+.physique-slider input:focus-visible { outline: 2px solid var(--ui-color-gold-bright); outline-offset: 2px; }
 
 .hat-option.is-selected {
   border-color: rgb(208 177 96 / 58%);
@@ -880,7 +880,7 @@ kbd {
 .bags-heading h2 { margin: 0; color: var(--gold-bright); font-size: 1.1rem; }
 .bags-panel p, .loot-panel p, .character-panel p, .vendor-panel p, .quest-panel p { font-size: .8rem; line-height: 1.4; }
 .bag-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
-.bags-panel button, .loot-panel button, .character-panel button, .vendor-panel button, .quest-panel button { color: #edf4ee; border: 1px solid var(--panel-border); border-radius: .35rem; background: rgb(255 255 255 / 5%); padding: .5rem; cursor: pointer; }
+.bags-panel button, .loot-panel button, .character-panel button, .vendor-panel button, .quest-panel button { color: var(--ui-color-text); border: 1px solid var(--panel-border); border-radius: .35rem; background: rgb(255 255 255 / 5%); padding: .5rem; cursor: pointer; }
 .bag-slot { min-height: 3.5rem; font-size: .75rem; overflow-wrap: anywhere; }
 .bag-slot[aria-pressed=true] { border-color: var(--gold-bright); background: rgb(198 168 95 / 18%); }
 .bags-panel button:disabled, .loot-panel button:disabled, .character-panel button:disabled, .vendor-panel button:disabled, .quest-panel button:disabled { opacity: .55; cursor: default; }
@@ -980,9 +980,10 @@ kbd {
   overflow-wrap: anywhere;
 }
 .chat-log:empty { display: none; }
-.chat-yell { color: #f0a36b; }
-.chat-emote { font-style: italic; color: #c9d6c1; }
-.chat-system { color: var(--gold-bright); }
+.chat-say { color: var(--ui-game-chat-say); }
+.chat-yell { color: var(--ui-game-chat-yell); }
+.chat-emote { font-style: italic; color: var(--ui-game-chat-emote); }
+.chat-system { color: var(--ui-game-chat-system); }
 .chat-form input {
   width: 100%;
   box-sizing: border-box;
@@ -990,7 +991,7 @@ kbd {
   border: 1px solid var(--panel-border);
   border-radius: .5rem;
   background: rgb(9 14 20 / 80%);
-  color: #edf4ee;
+  color: var(--ui-color-text);
   font: inherit;
   font-size: .85rem;
 }

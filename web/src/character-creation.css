@@ -78,7 +78,7 @@
 
 .creation-heading h2 {
   margin: .12rem 0 0;
-  color: #f1e7ce;
+  color: var(--ui-color-text-heading);
   font-family: Georgia, "Times New Roman", serif;
   font-size: 1.25rem;
   font-weight: 500;
@@ -127,7 +127,7 @@
 .creation-name {
   display: grid;
   gap: .35rem;
-  color: #aab8b0;
+  color: var(--ui-color-text-muted);
   font-size: .72rem;
   font-weight: 700;
 }
@@ -399,7 +399,7 @@
 
 .creation-rail-step:hover { color: #dce4df; }
 .creation-rail-step.is-done { border-bottom-color: rgb(208 177 96 / 45%); color: #c5b27a; }
-.creation-rail-step.is-current { border-bottom-color: var(--gold-bright); color: #f1e7ce; }
+.creation-rail-step.is-current { border-bottom-color: var(--gold-bright); color: var(--ui-color-text-heading); }
 .creation-rail-step:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 
 /* Inside a step the Appearance section is the step itself: no second heading, and no tabs for a one-group step. */
@@ -450,7 +450,7 @@
   color: #c5b27a;
 }
 
-.creation-actions .creation-skip:hover { color: #f1e7ce; text-decoration: underline; }
+.creation-actions .creation-skip:hover { color: var(--ui-color-text-heading); text-decoration: underline; }
 
 /* A new part still loading after the figure showed: a quiet note under the figure, never a veil over it. */
 .preview-pending {

@@ -33,8 +33,8 @@ use mmorpg_client_model::{
     texts,
 };
 use mmorpg_core::{
-    EntityKind, EntityRef, Equipment, Inventory, LootClaim, PlayerClass, QuestSheet, ResourceKind,
-    Sex, ZoneCommand, ZoneContent, ZoneSnapshot, ability_by_id,
+    EntityRef, Equipment, Inventory, LootClaim, PlayerClass, QuestSheet, ResourceKind, Sex,
+    ZoneCommand, ZoneContent, ZoneSnapshot, ability_by_id,
 };
 use mmorpg_game_server::guest_access::GuestDecision;
 use mmorpg_scenery::Scenery;
@@ -974,7 +974,7 @@ impl GameUi {
                     }
                     // Sword mastery (#915) once practised.
                     if let Some(text) = texts::mastery_text(viewer.mastery) {
-                        ui.colored_label(Color32::from_rgb(244, 217, 138), text);
+                        ui.colored_label(theme::color(theme::game().combat_text.mastery), text);
                     }
                     auras(ui, &snapshot.auras);
                 });
@@ -989,13 +989,7 @@ impl GameUi {
                     let title = frames::target_title(&(frame.names)(target), unit);
                     match unit {
                         Some(unit) => {
-                            let color = if unit.flags.hostile {
-                                Color32::from_rgb(255, 110, 100)
-                            } else if unit.kind == EntityKind::Npc {
-                                Color32::from_rgb(120, 220, 120)
-                            } else {
-                                Color32::from_rgb(255, 230, 120)
-                            };
+                            let color = world_labels::plate_color(unit.kind, unit.flags.hostile);
                             ui.label(RichText::new(title).strong().color(color));
                             if let Some(status) = frames::target_status(Some(unit)) {
                                 ui.label(status);
@@ -1599,13 +1593,8 @@ fn fraction(value: u32, max: u32) -> f32 {
     }
 }
 
-const fn resource_color(kind: ResourceKind) -> Color32 {
-    match kind {
-        ResourceKind::Rage => Color32::from_rgb(200, 40, 30),
-        ResourceKind::Focus => Color32::from_rgb(220, 180, 50),
-        ResourceKind::Mana => Color32::from_rgb(50, 100, 230),
-        ResourceKind::Faith => Color32::from_rgb(240, 215, 140),
-    }
+fn resource_color(kind: ResourceKind) -> Color32 {
+    theme::color(theme::game().resource(kind))
 }
 
 fn panel_frame() -> egui::Frame {
@@ -1638,11 +1627,7 @@ fn bar(ui: &mut egui::Ui, fill: f32, text: String, color: Color32) {
 fn cast_bar(ui: &mut egui::Ui, cast: mmorpg_core::CastView) {
     let view = hud::cast_bar(cast);
     let name = ability_by_id(cast.ability).map_or("Casting", |a| a.name);
-    let color = if view.channel {
-        Color32::from_rgb(70, 180, 240)
-    } else {
-        Color32::from_rgb(240, 165, 40)
-    };
+    let color = theme::color(theme::game().cast(view.channel));
     bar(ui, view.fill, name.to_owned(), color);
 }
 
@@ -1709,15 +1694,7 @@ fn banner(ctx: &egui::Context, id: &str, text: &str, color: Color32, top: f32) {
 }
 
 fn line_color(kind: LineKind) -> Color32 {
-    match kind {
-        LineKind::Say => Color32::from_gray(235),
-        LineKind::Yell => Color32::from_rgb(255, 90, 80),
-        LineKind::Emote => Color32::from_rgb(255, 160, 80),
-        LineKind::System => Color32::from_rgb(255, 230, 120),
-        LineKind::Combat => Color32::from_gray(210),
-        LineKind::Quest => Color32::from_rgb(255, 210, 0),
-        LineKind::Refusal => Color32::from_rgb(255, 110, 100),
-    }
+    theme::color(theme::game().chat(kind))
 }
 
 /// Shared between character selection and the in-world game menu. True when the owner

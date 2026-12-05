@@ -5,8 +5,9 @@
 //! Purely cosmetic: events are lossy, and everything shown already appears in
 //! the frames and logs.
 use egui::{Align2, Color32, FontId, Pos2};
-use mmorpg_client_model::combat_text::{COMBAT_TEXT_MS, CombatTextFeed};
+use mmorpg_client_model::combat_text::{COMBAT_TEXT_MS, CombatTextFeed, MAX_FLOATING_TEXTS};
 pub use mmorpg_client_model::combat_text::{CombatText, CombatTextKind};
+use mmorpg_client_model::theme::{self, GameColors, Rgba};
 use mmorpg_core::{EntityKind, EntityRef, QuestMarker, QuestSheet, ZoneSnapshot};
 // std's on native targets; in a browser the page's clock (#1291).
 use std::{collections::VecDeque, time::Duration};
@@ -14,7 +15,6 @@ use web_time::Instant;
 
 /// How long a floating text lives.
 pub const COMBAT_TEXT_LIFETIME: Duration = Duration::from_millis(COMBAT_TEXT_MS);
-const MAX_FLOATING_TEXTS: usize = 24;
 
 /// Where a unit's labels hang, above its presented head, in world metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,23 +26,34 @@ pub struct UnitLabel {
 /// A world point's place on screen in egui points, or `None` behind the eye.
 pub type Project<'a> = &'a dyn Fn([f32; 3]) -> Option<Pos2>;
 
-const fn text_style(kind: CombatTextKind) -> (Color32, f32) {
-    match kind {
-        CombatTextKind::Damage => (Color32::from_rgb(255, 255, 255), 20.0),
-        CombatTextKind::Critical => (Color32::from_rgb(255, 214, 64), 28.0),
-        CombatTextKind::Periodic => (Color32::from_rgb(255, 236, 160), 17.0),
-        CombatTextKind::Taken => (Color32::from_rgb(255, 86, 72), 20.0),
-        CombatTextKind::Heal => (Color32::from_rgb(110, 236, 110), 20.0),
-        CombatTextKind::Absorb => (Color32::from_rgb(150, 205, 255), 17.0),
-        CombatTextKind::Interrupt => (Color32::from_rgb(255, 160, 64), 19.0),
-        CombatTextKind::Miss => (Color32::from_rgb(200, 200, 200), 17.0),
-        // The guard's and mastery's colours are the browser's.
-        CombatTextKind::Block => (Color32::from_rgb(207, 227, 255), 18.0),
-        CombatTextKind::GuardBreak => (Color32::from_rgb(255, 106, 77), 20.0),
-        CombatTextKind::Cleave => (Color32::from_rgb(255, 190, 90), 22.0),
-        CombatTextKind::Flank => (Color32::from_rgb(255, 120, 200), 24.0),
-        CombatTextKind::Mastery => (Color32::from_rgb(244, 217, 138), 20.0),
-    }
+/// A floating text's colour (the shared theme's `game.combat_text`) and size.
+fn text_style(kind: CombatTextKind) -> (Color32, f32) {
+    let size = match kind {
+        CombatTextKind::Critical => 28.0,
+        CombatTextKind::Periodic | CombatTextKind::Absorb | CombatTextKind::Miss => 17.0,
+        CombatTextKind::Interrupt => 19.0,
+        CombatTextKind::Block => 18.0,
+        CombatTextKind::Cleave => 22.0,
+        CombatTextKind::Flank => 24.0,
+        CombatTextKind::Damage
+        | CombatTextKind::Taken
+        | CombatTextKind::Heal
+        | CombatTextKind::GuardBreak
+        | CombatTextKind::Mastery => 20.0,
+    };
+    (color(game().combat_text(kind)), size)
+}
+
+/// The in-game HUD palette of the shared theme (`content/ui/theme.json`, #1590).
+pub fn game() -> &'static GameColors {
+    &theme::shared().game
+}
+
+/// A theme colour for egui. This module also builds for the browser's WebGPU world, which has no
+/// `ui::theme`.
+pub fn color(rgba: Rgba) -> Color32 {
+    let [r, g, b, a] = rgba.0;
+    Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
 /// Floating combat texts alive now.
@@ -78,16 +89,8 @@ impl FloatingTexts {
 }
 
 /// Nameplate colour by disposition, as the target frame.
-fn plate_color(kind: EntityKind, hostile: bool) -> Color32 {
-    if hostile {
-        Color32::from_rgb(255, 110, 100)
-    } else if kind == EntityKind::Npc {
-        Color32::from_rgb(120, 220, 120)
-    } else if kind == EntityKind::Player {
-        Color32::from_rgb(140, 190, 255)
-    } else {
-        Color32::from_rgb(255, 230, 120)
-    }
+pub fn plate_color(kind: EntityKind, hostile: bool) -> Color32 {
+    color(game().disposition(kind, hostile))
 }
 
 /// Labels this far from the eye are not drawn.
