@@ -5,6 +5,8 @@
  * rebuilt when the zoom changes. Pure: the caller supplies where a zone position lies.
  */
 
+import type { WorldMapPalette } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+
 /** `[longitude, latitude]` in degrees. */
 export type LonLat = [number, number];
 /** Where a zone position (metres, x east, z south) lies on the map. */
@@ -13,14 +15,22 @@ export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>
 /** The exploration map's point kinds, as `mmorpg-client-model` names them. */
 export type PointKind = "waystone" | "dungeon" | "landmark" | "service" | "quest";
 
-/** Each kind's fill and outline; the legend uses the same. */
-export const POINT_STYLES: Record<PointKind, { fill: string; stroke: string; label: string }> = {
-  waystone: { fill: "#6ec8e6", stroke: "#1d1a14", label: "Waystone" },
-  dungeon: { fill: "#5c463a", stroke: "#f0e1c8", label: "Cave or hold" },
-  landmark: { fill: "#c8c4ba", stroke: "#1d1a14", label: "Landmark" },
-  service: { fill: "#e8b240", stroke: "#1d1a14", label: "Service" },
-  quest: { fill: "#ffd34d", stroke: "#1d1a14", label: "Quest" },
-};
+/** A marker's fill, outline and legend label. */
+export type PointStyle = { fill: string; stroke: string; label: string };
+
+/**
+ * Each kind's fill and outline from the map's palette (`mmorpg-client-model`'s `world_map::PALETTE`, the native
+ * client's colours, through `mmorpg-wasm`); the legend uses the same.
+ */
+export function pointStyles(palette: WorldMapPalette): Record<PointKind, PointStyle> {
+  return {
+    waystone: { fill: palette.waystone, stroke: palette.ink, label: "Waystone" },
+    dungeon: { fill: palette.dungeon, stroke: palette.dungeonOutline, label: "Cave or hold" },
+    landmark: { fill: palette.landmark, stroke: palette.ink, label: "Landmark" },
+    service: { fill: palette.service, stroke: palette.ink, label: "Service" },
+    quest: { fill: palette.quest, stroke: palette.ink, label: "Quest" },
+  };
+}
 
 const DEGREES_PER_METRE = 1 / 111_319.49; // at the equator, where the map sits
 

@@ -13,8 +13,8 @@ import { minimapRules, type MinimapDotClass } from "./units/panel-views";
  * points up (or north up), with the player's arrow in the middle and other
  * units as dots. `MinimapPresenter` decides which image it shows.
  *
- * Its rules are `mmorpg-client-model`'s `minimap` (#1280), as the native client draws them: the zoom radii
- * and landmark range are read once per page (`minimapRules`), each unit's dot class and the raid disturbance
+ * Its rules are `mmorpg-client-model`'s `minimap` (#1280), as the native client draws them: the zoom radii,
+ * landmark range and colours are read once per page (`minimapRules`), each unit's dot class and the raid disturbance
  * once per projection (`panelViews`). Only the per-frame projection runs here, held to the shared `minimap::offset`
  * by its test, since it runs for every dot every frame (Atlas 7.1.i1256).
  */
@@ -134,16 +134,6 @@ export function clampToRim(offset: readonly [number, number], radius: number): [
   return [(offset[0] / length) * radius, (offset[1] / length) * radius];
 }
 
-/** Each dot class's colour, as the native minimap's. */
-export const DOT_COLORS: Readonly<Record<MinimapDotClass, Color>> = {
-  hostile: "#e5483d",
-  neutral: "#f0cf4a",
-  friendly: "#5ccf6c",
-  player: "#4ea8ff",
-  minion: "#d8d0b4",
-  dead: "#6e6e6e",
-};
-
 export type MinimapElements = {
   root: HTMLElement;
   canvas: HTMLCanvasElement;
@@ -157,15 +147,11 @@ export type MinimapUnit = { x: number; z: number; dot: MinimapDotClass };
 /** An approximate disturbance area (#530): a night raid's circle, centre and radius in metres. */
 export type MinimapDisturbance = { x: number; z: number; radius: number };
 
-const DISTURBANCE_COLOR = "#ff7a3d";
-
 /** What the exploration map adds to the minimap (#983), in metres: approximate quest areas and discovered landmarks. */
 export type MinimapExploration = {
   hints: readonly { x: number; z: number; radius: number }[];
   landmarks: readonly { x: number; z: number; name: string }[];
 };
-
-const HINT_COLOR = "#ffd34d";
 
 /** A map image ready to draw and the world rectangle it covers. */
 export type MinimapImage = { source: HTMLCanvasElement | ImageBitmap; frame: MinimapFrame };
@@ -284,7 +270,7 @@ export class Minimap {
     // Units as dots, the player's arrow on top.
     for (const unit of units) {
       const [dx, dy] = clampToRim(minimapOffset(unit.x - self.x, unit.z - self.z, heading, this.#headingUp, pixelsPerMetre), radius - 5 * ratio);
-      context.fillStyle = DOT_COLORS[unit.dot];
+      context.fillStyle = minimapRules().dotColors[unit.dot];
       context.strokeStyle = "rgb(0 0 0 / 60%)";
       context.lineWidth = ratio;
       context.beginPath();
@@ -311,7 +297,7 @@ export class Minimap {
     context.restore();
     // North marker on the rim.
     const [nx, ny] = clampToRim(minimapOffset(0, -1e6, heading, this.#headingUp, 1), radius - 9 * ratio);
-    context.fillStyle = "#f3e6b8";
+    context.fillStyle = minimapRules().labelColor;
     context.font = `700 ${11 * ratio}px Georgia, serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
@@ -341,7 +327,7 @@ export class Minimap {
       const size = hint.radius * pixelsPerMetre;
       if (Math.hypot(dx, dy) - size < radius) {
         context.fillStyle = "rgb(255 211 77 / 14%)";
-        context.strokeStyle = HINT_COLOR;
+        context.strokeStyle = minimapRules().hintColor;
         context.lineWidth = 1.5 * ratio;
         context.setLineDash([5 * ratio, 4 * ratio]);
         context.beginPath();
@@ -351,7 +337,7 @@ export class Minimap {
         context.setLineDash([]);
       } else {
         const [px, py] = clampToRim([dx, dy], radius - 7 * ratio);
-        context.fillStyle = HINT_COLOR;
+        context.fillStyle = minimapRules().hintColor;
         context.strokeStyle = "rgb(0 0 0 / 60%)";
         context.lineWidth = ratio;
         context.beginPath();
@@ -368,8 +354,8 @@ export class Minimap {
       if (Math.hypot(dx, dy) > radius - 6 * ratio) { continue; }
       const [x, y] = [radius + dx, radius + dy];
       const s = 3.5 * ratio;
-      context.fillStyle = "#f3e6b8";
-      context.strokeStyle = "#3a2a14";
+      context.fillStyle = minimapRules().labelColor;
+      context.strokeStyle = minimapRules().labelOutlineColor;
       context.lineWidth = ratio;
       context.beginPath();
       context.moveTo(x, y - s);
@@ -407,7 +393,7 @@ export class Minimap {
     context.clip();
     if (Math.hypot(dx, dy) - size < radius) {
       context.fillStyle = "rgb(255 122 61 / 22%)";
-      context.strokeStyle = DISTURBANCE_COLOR;
+      context.strokeStyle = minimapRules().disturbanceColor;
       context.lineWidth = 1.5 * ratio;
       context.setLineDash([4 * ratio, 3 * ratio]);
       context.beginPath();
@@ -416,7 +402,7 @@ export class Minimap {
       context.stroke();
     } else {
       const [px, py] = clampToRim([dx, dy], radius - 7 * ratio);
-      context.fillStyle = DISTURBANCE_COLOR;
+      context.fillStyle = minimapRules().disturbanceColor;
       context.strokeStyle = "rgb(0 0 0 / 60%)";
       context.lineWidth = ratio;
       context.beginPath();

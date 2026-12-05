@@ -4,7 +4,9 @@
 //!
 //! Every value comes from the received projection, the zone content and local camera state;
 //! the clients only paint them.
-use mmorpg_core::{EntityKind, EntityRef, EntitySnapshot, ZoneContent, ZoneSnapshot};
+use mmorpg_core::{
+    EntityKind, EntityRef, EntitySnapshot, UNITS_PER_METRE, ZoneContent, ZoneSnapshot,
+};
 
 /// Zoom levels: metres from the centre to the rim, nearest first.
 pub const RADII_METRES: [f32; 4] = [30.0, 45.0, 70.0, 100.0];
@@ -14,8 +16,6 @@ pub const DEFAULT_ZOOM: usize = 1;
 
 /// How far from the viewer discovered landmarks show on the minimap, in metres.
 pub const LANDMARK_RANGE_METRES: f32 = 160.0;
-
-const UNITS_PER_METRE: f32 = 100.0;
 
 /// The class of dot a projected unit shows as; each client picks its colour.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,6 +48,31 @@ pub const fn dot_class(entity: &EntitySnapshot) -> DotClass {
         EntityKind::Minion => DotClass::Minion,
     }
 }
+
+/// An opaque sRGB colour, `[red, green, blue]`; each client turns it into its painter's colour.
+pub type Rgb = [u8; 3];
+
+/// The colour each dot class paints with.
+#[must_use]
+pub const fn dot_color(class: DotClass) -> Rgb {
+    match class {
+        DotClass::Player => [0x4e, 0xa8, 0xff],
+        DotClass::Friendly => [0x5c, 0xcf, 0x6c],
+        DotClass::Hostile => [0xe5, 0x48, 0x3d],
+        DotClass::Neutral => [0xf0, 0xcf, 0x4a],
+        DotClass::Minion => [0xd8, 0xd0, 0xb4],
+        DotClass::Dead => [0x6e, 0x6e, 0x6e],
+    }
+}
+
+/// A night raid's disturbance circle and its rim pip.
+pub const DISTURBANCE_COLOR: Rgb = [0xff, 0x7a, 0x3d];
+/// An active quest's approximate area and its rim pip.
+pub const HINT_COLOR: Rgb = [0xff, 0xd3, 0x4d];
+/// A discovered landmark's marker and name, and the north letter.
+pub const LABEL_COLOR: Rgb = [0xf3, 0xe6, 0xb8];
+/// The outline around a discovered landmark's marker.
+pub const LABEL_OUTLINE_COLOR: Rgb = [0x3a, 0x2a, 0x14];
 
 /// Whether `entity` is the viewer of `snapshot`, who shows as the arrow instead of a dot.
 #[must_use]
@@ -130,9 +155,9 @@ pub fn disturbance(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Option<Dis
         .1
         .area();
     Some(Disturbance {
-        x: x as f32 / UNITS_PER_METRE,
-        z: z as f32 / UNITS_PER_METRE,
-        radius: radius as f32 / UNITS_PER_METRE,
+        x: x as f32 / UNITS_PER_METRE as f32,
+        z: z as f32 / UNITS_PER_METRE as f32,
+        radius: radius as f32 / UNITS_PER_METRE as f32,
     })
 }
 

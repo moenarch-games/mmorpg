@@ -21,7 +21,7 @@
 
 use mmorpg_presentation::geometry::Geometry;
 use mmorpg_presentation::tiles::{BUILDS_PER_FRAME, Level, Streamer};
-use mmorpg_presentation::{Draw, StaticScene};
+use mmorpg_presentation::{Cull, Draw, StaticScene};
 use serde::Serialize;
 use std::collections::HashMap;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -194,11 +194,35 @@ pub fn seed_far_levels(prefix: String, levels: Vec<f32>) -> bool {
     })
 }
 
+/// Camera distance (metres, to a group's bounding circle) beyond which each limited class hides.
+#[derive(Serialize)]
+struct CullReach {
+    far: f64,
+    mid: f64,
+    near: f64,
+    detail: f64,
+    scatter: f64,
+}
+
+impl CullReach {
+    fn new() -> Self {
+        Self {
+            far: Cull::Far.reach(),
+            mid: Cull::Mid.reach(),
+            near: Cull::Near.reach(),
+            detail: Cull::Detail.reach(),
+            scatter: Cull::Scatter.reach(),
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Layout<'a> {
     format: &'static str,
     prefix: &'a str,
+    /// How far each cull class shows (`Cull::reach`); `always` has no limit and is left out.
+    cull_reach: CullReach,
     geometries: Vec<GeometryEntry<'a>>,
     groups: Vec<GroupEntry<'a>>,
     water: Vec<DrawEntry<'a>>,
@@ -429,6 +453,7 @@ pub(crate) fn encode(scene: &StaticScene) -> SceneBuffers {
     let layout = Layout {
         format: STATIC_SCENE_FORMAT,
         prefix: &scene.prefix,
+        cull_reach: CullReach::new(),
         geometries: buffers.geometries,
         groups,
         water,

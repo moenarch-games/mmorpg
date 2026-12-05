@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ENVIRONMENT } from "../src/world/environment";
 import {
-  Minimap, buildMinimapLayers, styleMinimapVectors, clampToRim, coarseMinimapFrame, DOT_COLORS, fullMinimapFrame, minimapOffset, minimapRotation,
+  Minimap, buildMinimapLayers, styleMinimapVectors, clampToRim, coarseMinimapFrame, fullMinimapFrame, minimapOffset, minimapRotation,
   minimapTerrainSource, type MinimapElements, type MinimapImage,
 } from "../src/world/minimap";
 import { MinimapPresenter, type MinimapPresenterPlatform, type MinimapWorker } from "../src/world/minimap-presenter";
@@ -10,7 +10,7 @@ import type { Scenery } from "../src/world/scenery";
 import type { EntityState } from "../src/replication";
 import { fixtureScenery } from "./support/scenery-fixture";
 import { NO_FLAGS, playerEntity, testSnapshot } from "./support/snapshots";
-import { panelViews } from "../src/world/units/panel-views";
+import { minimapRules, panelViews } from "../src/world/units/panel-views";
 import { wasm } from "../src/wasm";
 
 /** The rasterization before #527 moved it: the map must keep these exact bytes. */
@@ -162,7 +162,11 @@ describe("minimap projection", () => {
       ],
     }));
     expect(views.minimapDots.map((dot) => dot.class)).toEqual(["player", "hostile", "neutral", "friendly", "minion", "dead"]);
-    expect(Object.keys(DOT_COLORS).sort()).toEqual(["dead", "friendly", "hostile", "minion", "neutral", "player"]);
+    const colors = minimapRules().dotColors;
+    expect(Object.keys(colors).sort()).toEqual(["dead", "friendly", "hostile", "minion", "neutral", "player"]);
+    // The native minimap's colours (`mmorpg_client_model::minimap::dot_color`), one per class.
+    expect(colors.player).toBe("#4ea8ff");
+    expect(new Set(Object.values(colors)).size).toBe(6);
   });
 });
 

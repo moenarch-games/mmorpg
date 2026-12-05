@@ -8,7 +8,7 @@ import { touchContext, type TouchContext } from "../input/touch-layout";
 import type { ContentCatalog } from "./catalog";
 import { interactPress, nextInteraction, type InteractPress } from "./interaction";
 import type { MovementInput } from "./movement-outbox";
-import { movementInput, pointerOwner, PIXELS_PER_WHEEL_LINE, type CameraMode, type DragMode, type HeldIntent, type OrbitCamera, type PointerOwner } from "./orbit-camera";
+import { cameraRules, movementInput, pointerOwner, type CameraMode, type DragMode, type HeldIntent, type OrbitCamera, type PointerOwner } from "./orbit-camera";
 import type { SharedUnits } from "./unit-presenter";
 import { abilitySlots, cancelCast, useAbilitySlot } from "./units/abilities";
 import type { ChatFrame } from "./units/chat-frame";
@@ -911,7 +911,7 @@ export class WorldInteraction {
 
   wheel(event: WheelEvent): void {
     const lines = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
-      ? event.deltaY / PIXELS_PER_WHEEL_LINE
+      ? event.deltaY / cameraRules().pixelsPerWheelLine
       : event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY : event.deltaY * 3;
     // Scrolling up (negative delta) zooms in.
     this.host.orbit.zoom(-lines);

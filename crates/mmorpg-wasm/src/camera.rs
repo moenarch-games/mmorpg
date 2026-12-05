@@ -2,7 +2,9 @@
 //! the page feeds it pointer, wheel and pinch input and the frame's focus, and renders the view
 //! it returns. Views cross as `[eye x, y, z, target x, y, z]` in metres.
 use mmorpg_client_model::camera::{self, SightBox, View};
-use wasm_bindgen::prelude::wasm_bindgen;
+use serde::{Deserialize, Serialize};
+use tsify::{Ts, Tsify};
+use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
 fn view_of(values: &[f64]) -> Option<View> {
     let values: &[f64; 6] = values.try_into().ok()?;
@@ -132,4 +134,27 @@ pub fn clear_sight_line(view: &mut [f64], boxes: &[f64]) {
         })
         .collect();
     write(camera::clear_sight_line(parsed, &boxes), view);
+}
+
+/// The world camera's constants, read once per page.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraRules {
+    /// The near clipping plane, in metres.
+    pub near_plane_metres: f64,
+    /// The far clipping plane, in metres.
+    pub far_plane_metres: f64,
+    /// Pixel scrolling: this many pixels count as one wheel line.
+    pub pixels_per_wheel_line: f64,
+}
+
+/// The world camera's clipping planes and wheel scale.
+#[wasm_bindgen(js_name = cameraRules)]
+pub fn camera_rules() -> Result<Ts<CameraRules>, JsError> {
+    Ok(CameraRules {
+        near_plane_metres: camera::NEAR_PLANE_METRES,
+        far_plane_metres: camera::FAR_PLANE_METRES,
+        pixels_per_wheel_line: camera::PIXELS_PER_WHEEL_LINE,
+    }
+    .into_ts()?)
 }

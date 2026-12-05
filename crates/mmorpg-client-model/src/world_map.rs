@@ -10,10 +10,64 @@ use std::sync::OnceLock;
 
 use serde_json::Value;
 
+use crate::minimap::Rgb;
+
 /// The map as both clients receive it: GeoJSON layers in WGS84.
 pub const BUNDLE: &str = include_str!("../../../content/world/export/world-map.json");
 
 const EARTH_RADIUS: f64 = 6_378_137.0; // the Web Mercator sphere
+
+/// The zoom the map opens at: about 6 km across a typical panel.
+pub const OPEN_ZOOM: f64 = 13.2;
+/// The closest zoom.
+pub const MAX_ZOOM: f64 = 17.0;
+
+/// The colours both clients paint the map with; each client turns them into its painter's
+/// colours and keeps its own opacities and line widths.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Palette {
+    /// The sea behind every region.
+    pub sea: Rgb,
+    pub lake: Rgb,
+    pub river: Rgb,
+    pub road: Rgb,
+    /// A playable zone's tint and outline.
+    pub zone: Rgb,
+    /// The borders between regions.
+    pub border: Rgb,
+    pub capital: Rgb,
+    /// Every settlement but a capital.
+    pub town: Rgb,
+    /// The dark outline of markers and the viewer's arrow.
+    pub ink: Rgb,
+    pub waystone: Rgb,
+    /// A cave or hold: fill, then outline.
+    pub dungeon: Rgb,
+    pub dungeon_outline: Rgb,
+    pub landmark: Rgb,
+    pub service: Rgb,
+    /// Quest markers and the viewer.
+    pub quest: Rgb,
+}
+
+/// The map's colours.
+pub const PALETTE: Palette = Palette {
+    sea: [0x2f, 0x5d, 0x7c],
+    lake: [0x4f, 0x86, 0xa8],
+    river: [0x34, 0x62, 0xa0],
+    road: [0x7a, 0x4a, 0x2a],
+    zone: [0xd2, 0x3c, 0x2d],
+    border: [0x3b, 0x2b, 0x26],
+    capital: [0x8c, 0x1e, 0x1e],
+    town: [0x2a, 0x1e, 0x1e],
+    ink: [0x1d, 0x1a, 0x14],
+    waystone: [0x6e, 0xc8, 0xe6],
+    dungeon: [0x5c, 0x46, 0x3a],
+    dungeon_outline: [0xf0, 0xe1, 0xc8],
+    landmark: [0xc8, 0xc4, 0xba],
+    service: [0xe8, 0xb2, 0x40],
+    quest: [0xff, 0xd3, 0x4d],
+};
 
 /// `[longitude, latitude]` in degrees.
 pub type LonLat = [f64; 2];

@@ -585,7 +585,8 @@ fn record(scenery: &Scenery, prop: &mmorpg_scenery::Prop) -> PropRecord {
     ]
 }
 
-fn hex([red, green, blue]: [u8; 3]) -> String {
+/// A colour as CSS `#rrggbb`.
+pub(crate) fn hex([red, green, blue]: [u8; 3]) -> String {
     format!("#{red:02x}{green:02x}{blue:02x}")
 }
 

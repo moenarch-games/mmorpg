@@ -67,7 +67,6 @@ pub const SUN_SHADOWS: SunShadows = SunShadows {
     min_caster_texels: shadow::MIN_CASTER_TEXELS,
     cascade_update_intervals: shadow::CASCADE_UPDATE_INTERVALS,
 };
-const NEAR_PLANE_METRES: f32 = 0.2;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -450,7 +449,7 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
             eye: Vec3::from(view.eye),
             target: Vec3::from(view.target),
             fov_y: view.field_of_view_degrees.to_radians(),
-            near: NEAR_PLANE_METRES,
+            near: mmorpg_client_model::camera::NEAR_PLANE_METRES as f32,
             ev100: light.ev100,
             shadow_filter: ShadowFilter::Gaussian,
             tonemapping: Tonemapping::TonyMcMapface,

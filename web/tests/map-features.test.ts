@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { areaPolygon, metresPerPixel, pointMarker, POINT_STYLES, type PointKind } from "../src/world/map-features";
+import { areaPolygon, metresPerPixel, pointMarker, pointStyles, type PointKind } from "../src/world/map-features";
+import { wasm } from "../src/wasm";
 
 const flat = (x: number, z: number): [number, number] => [x, -z];
 
@@ -19,7 +20,8 @@ describe("world map zone features (#1063)", () => {
   });
 
   test("every point kind has its own closed marker shape and style", () => {
-    const kinds = Object.keys(POINT_STYLES) as PointKind[];
+    const styles = pointStyles(wasm.worldMapRules().palette);
+    const kinds = Object.keys(styles) as PointKind[];
     expect(kinds).toEqual(["waystone", "dungeon", "landmark", "service", "quest"]);
     const shapes = kinds.map((kind) => {
       const marker = pointMarker(`p-${kind}`, kind, [0, 0], 20, { name: kind });
@@ -31,7 +33,7 @@ describe("world map zone features (#1063)", () => {
       return JSON.stringify(ring);
     });
     expect(new Set(shapes).size).toBe(kinds.length);
-    expect(new Set(kinds.map((kind) => POINT_STYLES[kind].fill)).size).toBe(kinds.length);
+    expect(new Set(kinds.map((kind) => styles[kind].fill)).size).toBe(kinds.length);
   });
 
   test("markers keep their screen size as the map zooms", () => {

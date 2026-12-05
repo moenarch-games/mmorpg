@@ -478,9 +478,6 @@ fn held_movement(keyboard: PadMovement, pad: PadMovement) -> HeldMovement {
     }
 }
 
-/// Browser-style pixel scrolling: this many pixels count as one wheel line.
-const PIXELS_PER_WHEEL_LINE: f64 = 40.0;
-
 impl App {
     /// Whether an interface (a window, the menu, chat, Settings, an NPC context) or a lost
     /// focus or connection owns the pointer.
@@ -2089,7 +2086,9 @@ impl ApplicationHandler for App {
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, lines) => f64::from(lines),
-                    MouseScrollDelta::PixelDelta(position) => position.y / PIXELS_PER_WHEEL_LINE,
+                    MouseScrollDelta::PixelDelta(position) => {
+                        position.y / mmorpg_client_model::camera::PIXELS_PER_WHEEL_LINE
+                    }
                 };
                 self.control.camera.zoom(lines as f32);
             }

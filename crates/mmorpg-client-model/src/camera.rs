@@ -31,6 +31,12 @@ const FOCUS_FRAMING_METRES: f64 = 3.;
 /// How far in front of the first blocking surface a pulled-in eye stays.
 pub const SIGHT_CLEARANCE_METRES: f64 = 0.3;
 const START_DISTANCE_METRES: f64 = 3.5;
+/// The world camera's near clipping plane.
+pub const NEAR_PLANE_METRES: f64 = 0.2;
+/// The world camera's far clipping plane.
+pub const FAR_PLANE_METRES: f64 = 1400.;
+/// Pixel scrolling (a touchpad, a browser's wheel): this many pixels count as one wheel line.
+pub const PIXELS_PER_WHEEL_LINE: f64 = 40.;
 
 /// Eye and look-at point of one view.
 #[derive(Clone, Copy, Debug, PartialEq)]
