@@ -12,6 +12,8 @@ import { carriedPlacements, declaredChains, equipmentTables, figureAppearance, f
 import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
+import type { FigureKeys } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { bundleUrl, presentationAssets } from "../presentation-assets";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
 import { PLACE, type ChoreCarry, type ClassOutfit, type ClipLayer, type Hair as PresentedHair, type HeldPlacement, type ImportedModelKind, type ImportedRequest, type LayerMask, type Loadout as CarriedLoadout } from "../unit-presenter";
 
@@ -232,41 +234,23 @@ export type LoadedModel = [QuaterniusKind, [string, number][], string | null];
  * loads on first use and is instantiated per unit once ready. Clip choice and clock come from the shared presenter (#184).
  * Presentation only.
  */
-/** The beasts' `greyhaven-wildlife` entries (#889), which `scripts/fetch-bundles.sh` places in `web/public/scenery/`. */
-const WILD_ENTRIES: Readonly<Record<Exclude<QuaterniusKind, "Ranger">, string>> = {
-  Wolf: "greyhaven.wild.wolf",
-  Rat: "greyhaven.wild.rat",
-  Boar: "greyhaven.wild.boar",
-  Bear: "greyhaven.wild.bear",
-  Spider: "greyhaven.wild.spider",
-  Lurker: "greyhaven.wild.marsh-lurker",
-  Lynx: "greyhaven.wild.lynx",
-  Adder: "greyhaven.wild.marsh-adder",
-  Bat: "greyhaven.wild.cave-bat",
-  Crayfish: "greyhaven.wild.river-crayfish",
-  Stag: "greyhaven.wild.stag",
-  Badger: "greyhaven.wild.badger",
-  Ram: "greyhaven.wild.highland-ram",
-  Toad: "greyhaven.wild.bog-toad",
+/** A beast's scene in the `greyhaven-wildlife` release (#889, `imported::Kind::wild_key`), which `scripts/fetch-bundles.sh` places in `web/public/scenery/`. */
+const animalUrl = (kind: Exclude<QuaterniusKind, "Ranger">) => {
+  const { wildlifeBundle, wildEntries } = presentationAssets();
+  return new URL(`${bundleUrl(wildlifeBundle)}scenes/${wildEntries.get(kind)}/default.gltf`, window.location.href).href;
 };
-const animalUrl = (kind: Exclude<QuaterniusKind, "Ranger">) =>
-  new URL(`${import.meta.env.BASE_URL}scenery/greyhaven.wildlife/scenes/${WILD_ENTRIES[kind]}/default.gltf`, window.location.href).href;
 /**
- * The Ranger figures (`imported::Figure`): male and female local player bodies, plus each
- * resident's declared base (#493, #635). Only the male catalog currently has class outfits.
- * `scripts/fetch-bundles.sh` places each bundle in `web/public/characters/<character>/`.
+ * The Ranger figures (`imported::Figure`, `male` and `female`): male and female local player bodies, plus each
+ * resident's declared base (#493, #635). Only the male catalog currently has class outfits. The generic bodies in
+ * underwear on the one humanoid rig (`bodyMale`, `bodyFemale`; #1332, `imported::Figure::body`): the same joints,
+ * clips and sockets as the Ranger figures, dressed from the garment library ({@link Wardrobe}).
+ * `scripts/fetch-bundles.sh` places each bundle in `web/public/characters/<character>/`. Read once per page.
  */
-const MALE = "humanoid.ranger.male";
-const FEMALE = "humanoid.ranger.female";
-const FIGURES = [MALE, FEMALE] as const;
-/**
- * The generic bodies in underwear on the one humanoid rig (#1332, `imported::Figure::body`): the same joints, clips
- * and sockets as the Ranger figures, dressed from the garment library ({@link Wardrobe}).
- */
-const BODY_MALE = "humanoid.body.male";
-const BODY_FEMALE = "humanoid.body.female";
-/** The figures whose head the male hair kit and headwear fit. */
-const MALE_HEADS: ReadonlySet<string> = new Set([MALE, BODY_MALE]);
+const figureKeys = (): FigureKeys => presentationAssets().figures;
+/** The two Ranger figures. */
+const rangerFigureKeys = (): readonly string[] => [figureKeys().male, figureKeys().female];
+/** Whether the male hair kit and headwear fit the head of `character`. */
+const fitsMaleHead = (character: string): boolean => character === figureKeys().male || character === figureKeys().bodyMale;
 /** The figures' equipment release (asset-tooling #517), fetched beside them (#866). */
 const EQUIPMENT = "humanoid.equipment";
 
@@ -1264,7 +1248,7 @@ const TEXTURED_HAIR_SOCKET = "head.hair.textured";
 
 /** The player body `character`'s catalogue fit (`male`, `female`), or null for a Ranger figure. */
 function bodyFit(character: string): "male" | "female" | null {
-  return character === BODY_MALE ? "male" : character === BODY_FEMALE ? "female" : null;
+  return character === figureKeys().bodyMale ? "male" : character === figureKeys().bodyFemale ? "female" : null;
 }
 
 /** The kit piece `hair` draws on the body `fit` (#1373, `PlayerLook::hair_piece`): entry and fit, or null when bald or unfitted. */
@@ -1333,8 +1317,8 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const fit = bodyFit(character);
   const catalogue = equipmentOf().hairCatalogue;
   const kits = Promise.all([
-    character === MALE ? loadKit(REDBRAND_KIT, "redbrand-descriptor", "the bandits keep the soldier's outfit.") : null,
-    MALE_HEADS.has(character) ? loadKit(HAIR_KIT, "hair-descriptor", "the figure has only the hair and beards the Ranger bundle still offers.") : null,
+    character === figureKeys().male ? loadKit(REDBRAND_KIT, "redbrand-descriptor", "the bandits keep the soldier's outfit.") : null,
+    fitsMaleHead(character) ? loadKit(HAIR_KIT, "hair-descriptor", "the figure has only the hair and beards the Ranger bundle still offers.") : null,
     fit ? loadKit(catalogue.texturedKit, catalogue.texturedDescriptor, "players with textured hair show their body's default hair.") : null,
   ]);
   const [manifest, equipment] = await Promise.all([
@@ -1380,7 +1364,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const load = async (key: string, variant?: string) => {
     const path = (variant !== undefined ? kitScene(`${key}/${variant}`) : undefined) ?? entryUrl(key, variant);
     const scene = (await loader.loadAsync(path)).scene;
-    if (MALE_HEADS.has(character) && key === "hair.long") {
+    if (fitsMaleHead(character) && key === "hair.long") {
       // The male long locks are authored lower than the buzzed scalp in the same asset.
       // Lift only the locks so the scalp stays seated on the head.hair socket.
       const locks = scene.getObjectByName("Hair_Long");
@@ -1640,18 +1624,18 @@ function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
     if (!pending) {
       // The headwear is fitted to one figure's head (`HEADWEAR_FIGURE`); the other figures carry the rest.
       // The man's body (#1332) wears the headwear and hair fitted to his head too.
-      const maleHead = character === tables.headwearFigure || character === BODY_MALE;
+      const maleHead = character === tables.headwearFigure || character === figureKeys().bodyMale;
       const carried = maleHead ? keys : keys.filter((key) => !headwear.includes(key));
       pending = loadFigure(loader, character, carried, maleHead ? Object.values(tables.hair) : [], rest()).then((loaded) => {
         figures.set(character, loaded);
         // The bodies (#1332) dress players once loaded; the first drawable figure is a Ranger figure.
-        if ((FIGURES as readonly string[]).includes(character)) { settleFirst(loaded); }
+        if (rangerFigureKeys().includes(character)) { settleFirst(loaded); }
         return loaded;
       }, (error: unknown) => {
         failed.add(character);
         console.warn(`The Ranger figure ${character} failed to load.`, error);
-        if (character === MALE || character === FEMALE) {
-          const other = character === MALE ? FEMALE : MALE;
+        if (character === figureKeys().male || character === figureKeys().female) {
+          const other = character === figureKeys().male ? figureKeys().female : figureKeys().male;
           if (failed.has(other)) { failFirst(error); } else { void figure(other).catch(() => {}); }
         }
         throw error;
@@ -1688,21 +1672,21 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const lead = await set.first;
   /** The male figure, which the world's Rangers, residents and class outfits are drawn on. */
   const maleFigure = (): FigureBundle => {
-    const male = figures.get(MALE);
+    const male = figures.get(figureKeys().male);
     if (!male) { throw new Error("The male Ranger figure has not loaded."); }
     return male;
   };
   const worldReady = (async () => {
     const chosen = selection();
     await figure(chosen.figure).then((selected) => selected.loadItems(chosen.keys())).catch(() => {});
-    const male = await figure(MALE);
+    const male = await figure(figureKeys().male);
     await male.loadItems();
     return male.descriptor;
   })();
   let femaleKnight: ResidentLook | null = null;
   let loadingKnight: Promise<void> | null = null;
   const knightReady = (): boolean => {
-    const female = figures.get(FEMALE);
+    const female = figures.get(figureKeys().female);
     if (!female?.options.knight) { return false; }
     loadingKnight ??= residentLooks({ ...(female.appearance as object), presets: [
       { id: "player.knight", outfit: "outfit.knight", skin: "skin.light" },
@@ -1784,7 +1768,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const outfitReady = (preset: string): boolean => {
     if (outfits.has(preset)) { return outfits.get(preset) !== null; }
     // The class outfits are the male's: they wait for him without blocking another selected figure.
-    if (!playerReady(MALE)) { return false; }
+    if (!playerReady(figureKeys().male)) { return false; }
     const { appearance, look, scene } = maleFigure();
     outfits.set(preset, null);
     void Promise.all([
@@ -1810,7 +1794,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     const { loadout, headwear, face: chosen } = dress;
     // Everyone but the viewer wears the starter hair (parted, brown), as the native client draws it.
     const hair: Hair = dress.hair ?? { style: "parted", color: "brown" };
-    const body = figures.get(sex === "female" ? BODY_FEMALE : BODY_MALE);
+    const body = figures.get(sex === "female" ? figureKeys().bodyFemale : figureKeys().bodyMale);
     const wardrobe = set.garments();
     if (!body || !wardrobe) { throw new Error(`The ${sex} body or the garment library has not loaded.`); }
     const model = cloneSkinned(body.gltf.scene);
@@ -1856,7 +1840,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
    */
   const garmentsReady = (sex: "male" | "female", classId: string, drops: readonly number[], hat: Headwear | null): boolean => {
     const wardrobe = set.garments();
-    const body = sex === "female" ? BODY_FEMALE : BODY_MALE;
+    const body = sex === "female" ? figureKeys().bodyFemale : figureKeys().bodyMale;
     if (!wardrobe || failedFigures.has(body) || !playerReady(body)) { return false; }
     return wardrobe.ready(sex, classId, drops, hat ?? undefined);
   };
@@ -1868,7 +1852,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const dressSettled = (sex: "male" | "female", classId: string, loadout: Loadout, hat: Headwear | null, hair: Hair | null): boolean => {
     const wardrobe = set.garments();
     if (wardrobe === undefined) { return false; }
-    const body = sex === "female" ? BODY_FEMALE : BODY_MALE;
+    const body = sex === "female" ? figureKeys().bodyFemale : figureKeys().bodyMale;
     if (wardrobe === null || failedFigures.has(body)) { return true; }
     if (!playerReady(body)) { return false; }
     const piece = hair ? hairPiece(hair, sex)?.key : undefined;
@@ -1891,8 +1875,8 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     if (resident === null && dress.garments) {
       return dressGarments(dress, dress.garments);
     }
-    if (resident === null && dress.figure === FEMALE) {
-      const female = figures.get(FEMALE);
+    if (resident === null && dress.figure === figureKeys().female) {
+      const female = figures.get(figureKeys().female);
       if (!female) { throw new Error("The female player figure has not loaded."); }
       const knight = dress.outfit ? femaleKnight : null;
       const model = cloneSkinned(knight?.character ?? female.gltf.scene);
@@ -1929,7 +1913,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     }
     if (dress.outfit !== null) { return shaped(dressOutfit(dress.outfit, dress)); }
     if (resident !== null) {
-      const figure = figures.get(dress.figure ?? MALE);
+      const figure = figures.get(dress.figure ?? figureKeys().male);
       const preset = dress.variety !== null ? varied.get(`${resident}#${dress.variety}`) : residents?.get(resident);
       if (!figure || !preset) { throw new Error(`The Ranger bundle has no resident preset ${resident}.`); }
       const model = cloneSkinned(preset.character);
@@ -1984,7 +1968,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   /** Every figure's residents (and the male's enemies) with everything they may wear, all or none (#418, #39, #493). */
   const loadResidents = () => {
     pending ??= (async () => {
-      const all = await Promise.all(FIGURES.map(figure));
+      const all = await Promise.all(rangerFigureKeys().map(figure));
       await Promise.all(all.map((each) => each.loadItems()));
       const looks = await Promise.all(all.map((each) =>
         residentLooks(each.appearance, each.look, each.scene, (id) => id.startsWith("resident.") || id.startsWith("enemy."))));
@@ -2015,7 +1999,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const clips = new Map(lead.sources.durations());
   const itemsReady = (character: string, wanted: readonly string[]): boolean =>
     playerReady(character) && (figures.get(character)?.itemsReady(wanted) ?? false);
-  return { clips, descriptor: lead.descriptor, get motions() { return figures.get(MALE)?.motions ?? lead.motions; }, worldReady, itemsReady,
+  return { clips, descriptor: lead.descriptor, get motions() { return figures.get(figureKeys().male)?.motions ?? lead.motions; }, worldReady, itemsReady,
     instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled,
     playerFailed: (character) => failedFigures.has(character),
     playerOptions: (character) => figures.get(character)?.options,
@@ -2281,7 +2265,7 @@ export class QuaterniusUnits {
   #residents: Promise<boolean> | null = null;
   #residentsLoaded = false;
   /** The picker's selection (#979): its figure and look load before any optional art. */
-  #player: PlayerSelection = { figure: MALE, keys: () => [] };
+  #player: PlayerSelection = { figure: figureKeys().male, keys: () => [] };
   #figures: RangerFigures | null = null;
 
   /** `loaded` hands over models already loaded, by kind: stand-in figures for the `unit-pose-frame` work check. */
@@ -2407,7 +2391,7 @@ export class QuaterniusUnits {
     const asset = this.#assets.get("Ranger");
     if (asset === undefined || asset === "loading") { return undefined; }
     if (asset === "failed") { return null; }
-    const face = asset.playerFace?.(sex === "female" ? FEMALE : MALE);
+    const face = asset.playerFace?.(sex === "female" ? figureKeys().female : figureKeys().male);
     return face === undefined ? undefined : face?.features ?? null;
   }
 
@@ -2417,7 +2401,7 @@ export class QuaterniusUnits {
    * already started finish and stay loaded.
    */
   selectPlayer(sex: "male" | "female", loadout: Loadout = null, headwear: Headwear | null = null, hair: Hair | null = null): void {
-    this.#player = { figure: sex === "female" ? FEMALE : MALE, keys: () => lookItems(loadout, headwear, hair) };
+    this.#player = { figure: sex === "female" ? figureKeys().female : figureKeys().male, keys: () => lookItems(loadout, headwear, hair) };
     if (!this.#assets.has("Ranger")) { return; }
     this.#rangerFigures().playerReady(this.#player.figure);
     const asset = this.#assets.get("Ranger");
@@ -2450,7 +2434,7 @@ export class QuaterniusUnits {
 
   /** Player-base loading shares the resident figure loader, including its real failure. */
   playerStatus(sex: "male" | "female"): "loading" | "ready" | "failed" {
-    const figure = sex === "female" ? FEMALE : MALE;
+    const figure = sex === "female" ? figureKeys().female : figureKeys().male;
     // Before the Ranger starts, the asked figure leads it; while it loads, the asked figure starts too (#979).
     if (!this.#assets.has("Ranger")) { this.#player = { ...this.#player, figure }; }
     const status = this.status("Ranger");
@@ -2466,7 +2450,7 @@ export class QuaterniusUnits {
     if (sex === "male") { return this.outfitReady(preset); }
     const asset = this.#assets.get("Ranger");
     if (typeof asset !== "object") { return false; }
-    if (preset !== "class.warden" || !asset.playerOptions?.(FEMALE)?.knight) { return true; }
+    if (preset !== "class.warden" || !asset.playerOptions?.(figureKeys().female)?.knight) { return true; }
     return asset.knightReady?.() ?? false;
   }
 
@@ -2474,16 +2458,16 @@ export class QuaterniusUnits {
   appearanceOptions(sex: "male" | "female"): PlayerAppearanceOptions | undefined {
     const asset = this.#assets.get("Ranger");
     if (typeof asset !== "object") { return undefined; }
-    const ranger = asset.playerOptions?.(sex === "female" ? FEMALE : MALE);
+    const ranger = asset.playerOptions?.(sex === "female" ? figureKeys().female : figureKeys().male);
     // Players are drawn on the generic bodies (#1332): once one has loaded, its fitted hair and facial hair (#1373).
-    const body = asset.playerOptions?.(sex === "female" ? BODY_FEMALE : BODY_MALE);
+    const body = asset.playerOptions?.(sex === "female" ? figureKeys().bodyFemale : figureKeys().bodyMale);
     return ranger && body ? { ...ranger, hair: body.hair, facialHair: body.facialHair, face: body.face, random: body.random } : ranger ?? body;
   }
 
   /** The actually loaded player base's supported sliders; none while loading or after failure. */
   physiqueControls(sex: "male" | "female"): readonly string[] {
     const asset = this.#assets.get("Ranger");
-    return typeof asset === "object" ? asset.physiqueSupport?.(sex === "female" ? FEMALE : MALE) ?? [] : [];
+    return typeof asset === "object" ? asset.physiqueSupport?.(sex === "female" ? figureKeys().female : figureKeys().male) ?? [] : [];
   }
 
   /** A figure whose individual look is loading has no health bar until it appears. */
@@ -2516,20 +2500,20 @@ export class QuaterniusUnits {
       const own = unit.headwear && unit.kind === "Ranger";
       const look = unit.kind !== "Ranger" || unit.resident ? null
         : unit.look ?? (own ? { sex: viewer.sex ?? "male", hair: viewer.hair, face: viewer.face, physique: viewer.physique ?? null, detail: viewer.detail ?? null } : null);
-      const playerFigure = look?.sex === "female" ? FEMALE : MALE;
+      const playerFigure = look?.sex === "female" ? figureKeys().female : figureKeys().male;
       if (unit.kind === "Ranger" && !unit.resident && asset.playerReady?.(playerFigure) === false) { this.#hideBars(unit.id); continue; }
       const resident = unit.kind === "Ranger" && this.#residentsLoaded ? unit.resident : null;
       // Until its preset loads, a player keeps the bundle's default look.
       let outfit: ClassOutfit | null = null;
       if (unit.kind === "Ranger" && unit.outfit) {
-        if (playerFigure === MALE && asset.outfitReady?.(unit.outfit.preset)) { outfit = unit.outfit; }
-        if (playerFigure === FEMALE && (unit.outfit.preset === "class.warden" || unit.outfit.replaced.length > 0) && asset.knightReady?.()) {
+        if (playerFigure === figureKeys().male && asset.outfitReady?.(unit.outfit.preset)) { outfit = unit.outfit; }
+        if (playerFigure === figureKeys().female && (unit.outfit.preset === "class.warden" || unit.outfit.replaced.length > 0) && asset.knightReady?.()) {
           outfit = unit.outfit;
         }
       }
       // Every player wears their class outfit and equipped drops from the garment library on a generic body once it
       // has loaded (#1332, #1338 f); until then, or without the kit, the Ranger figure in its class outfit.
-      const sex = playerFigure === FEMALE ? "female" : "male";
+      const sex = playerFigure === figureKeys().female ? "female" : "male";
       const classId = unit.outfit?.preset.startsWith("class.") ? unit.outfit.preset.slice("class.".length) : "";
       const drops = unit.outfit?.drops ?? [];
       const garments = unit.kind === "Ranger" && !unit.resident &&
@@ -2537,16 +2521,16 @@ export class QuaterniusUnits {
       const dress: Dress = {
         loadout: unit.loadout, headwear: own ? viewer.headwear : null, hair: look?.hair ?? null,
         face: look?.face ?? null, physique: look?.physique ?? null, detail: look?.detail ?? null, resident,
-        figure: garments ? (sex === "female" ? BODY_FEMALE : BODY_MALE) : resident !== null ? unit.figure : playerFigure,
+        figure: garments ? (sex === "female" ? figureKeys().bodyFemale : figureKeys().bodyMale) : resident !== null ? unit.figure : playerFigure,
         outfit: garments ? null : outfit, garments,
         // Until a guard's own look has built, he wears the plain preset.
-        variety: resident !== null && unit.variety !== null && asset.variedReady?.(resident, unit.variety, unit.figure ?? MALE) ? unit.variety : null,
+        variety: resident !== null && unit.variety !== null && asset.variedReady?.(resident, unit.variety, unit.figure ?? figureKeys().male) ? unit.variety : null,
         // A player's carried load (#1077): lifting or setting it down redresses the figure with its holder.
         load: unit.kind === "Ranger" && !unit.resident && unit.chore?.item.startsWith("equipment.load.") ? unit.chore : null,
       };
       const changed = !instance || instance.kind !== unit.kind || instance.dress !== dressKey(dress);
       if (changed && unit.kind === "Ranger" && asset.itemsReady &&
-        !asset.itemsReady(dress.figure ?? MALE, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...detailItems(dress.detail),
+        !asset.itemsReady(dress.figure ?? figureKeys().male, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...detailItems(dress.detail),
           // A body draws its default piece for a style it lacks (#1373): that piece must have loaded too (#1374).
           ...(dress.garments && dress.hair ? [hairPiece(dress.hair, dress.garments.sex)?.key] : []).filter((key): key is string => key !== undefined),
           ...(dress.load ? [dress.load.item] : [])])) {

@@ -1,4 +1,5 @@
 import type { AbilityRecord, ContentCatalog } from "../catalog";
+import { presentationAssets } from "../presentation-assets";
 
 /**
  * Presentation facts the exported catalog does not carry: a one-line description and an icon.
@@ -125,16 +126,18 @@ export function glyphOf(ability: number): { glyph: string; accent: `#${string}` 
 
 export type AbilityArtwork = { regular: string; highDpi: string };
 
-/** Exact owner-approved Warden derivatives, bundled by Vite; no runtime service. */
-const WARDEN_ARTWORK: ReadonlyMap<number, AbilityArtwork> = new Map([
-  [1, { regular: new URL("../../../assets/warden-icons/warden-1-64.png", import.meta.url).href, highDpi: new URL("../../../assets/warden-icons/warden-1-512.png", import.meta.url).href }],
-  [2, { regular: new URL("../../../assets/warden-icons/warden-2-64.png", import.meta.url).href, highDpi: new URL("../../../assets/warden-icons/warden-2-512.png", import.meta.url).href }],
-  [3, { regular: new URL("../../../assets/warden-icons/warden-3-64.png", import.meta.url).href, highDpi: new URL("../../../assets/warden-icons/warden-3-512.png", import.meta.url).href }],
-  [4, { regular: new URL("../../../assets/warden-icons/warden-4-64.png", import.meta.url).href, highDpi: new URL("../../../assets/warden-icons/warden-4-512.png", import.meta.url).href }],
- ]);
+/**
+ * A Warden derivative in `web/assets/warden-icons/`, bundled by Vite; no runtime service. The template's `.png` keeps
+ * Vite's glob to the images.
+ */
+const wardenIcon = (file: string) => new URL(`../../../assets/warden-icons/${file.replace(/\.png$/, "")}.png`, import.meta.url).href;
+let wardenArtwork: ReadonlyMap<number, AbilityArtwork> | null = null;
 
+/** The exact owner-approved Warden derivatives (`mmorpg_presentation::assets::WARDEN_ICONS`), by ability ID. */
 export function artworkOf(ability: number): AbilityArtwork | null {
-  return WARDEN_ARTWORK.get(ability) ?? null;
+  wardenArtwork ??= new Map(presentationAssets().wardenIcons.map((icon) =>
+    [icon.ability, { regular: wardenIcon(icon.regular), highDpi: wardenIcon(icon.highDpi) }]));
+  return wardenArtwork.get(ability) ?? null;
 }
 
 /** The catalog abilities this table does not describe (empty when complete). */

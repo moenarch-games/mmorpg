@@ -2,12 +2,11 @@ import * as THREE from "three";
 import { LitMaterial } from "@moritzbrantner/three-lighting";
 import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import type { TerrainStreamSource } from "./scenery-nodes";
+import { bundleUrl, presentationAssets } from "./presentation-assets";
 import { loadBundleGltfs, readBundleAttachment } from "./static-bundle";
 import { GrowingBatch, type GrowingPlaced } from "./static-batches";
 import { freeHandle, retainedBundle } from "./zone-lifecycle";
 
-/** The `greyhaven-terrain` bundle `scripts/fetch-bundles.sh` places in `web/public` (#525). */
-export const TERRAIN_BUNDLE = `${import.meta.env.BASE_URL}scenery/greyhaven.terrain/`;
 /** `mmorpg_presentation::ground::MASK_CUTOFF`: an overlay texel shows where weight × height alpha reaches it. */
 const MASK_CUTOFF = 0.5;
 /**
@@ -126,7 +125,7 @@ export class Ground {
 
   constructor(stream: TerrainStreamSource, surfaces: readonly TileDraw[] = [], cutaways: readonly CutawaySurface[] = []) {
     this.#stream = stream;
-    this.root.name = "greyhaven.terrain";
+    this.root.name = presentationAssets().terrainKey;
     this.root.matrixAutoUpdate = false;
     const count = stream.count();
     this.#levels = new Uint8Array(count);
@@ -216,10 +215,13 @@ export class Ground {
 
   async #load(ktx2: KTX2Loader): Promise<boolean> {
     // The descriptor and the layers' glTFs are the bundle's, retained for every zone that draws the terrain (#1005).
-    const descriptor = JSON.parse(await retainedBundle(`terrain:${TERRAIN_BUNDLE}:descriptor`,
-      () => readBundleAttachment(TERRAIN_BUNDLE, "greyhaven.terrain.grass", "default", "terrain-descriptor"))) as Descriptor;
-    const loaded = await Promise.allSettled(LAYERS.map((layer) => retainedBundle(`terrain:${TERRAIN_BUNDLE}:${layer}`,
-      () => loadBundleGltfs(TERRAIN_BUNDLE, [`greyhaven.terrain.${layer}`], Infinity, ktx2))));
+    // The `greyhaven-terrain` bundle `scripts/fetch-bundles.sh` places in `web/public` (#525); entry `<key>.<layer>`.
+    const { terrainBundle, terrainKey } = presentationAssets();
+    const bundle = bundleUrl(terrainBundle);
+    const descriptor = JSON.parse(await retainedBundle(`terrain:${bundle}:descriptor`,
+      () => readBundleAttachment(bundle, `${terrainKey}.grass`, "default", "terrain-descriptor"))) as Descriptor;
+    const loaded = await Promise.allSettled(LAYERS.map((layer) => retainedBundle(`terrain:${bundle}:${layer}`,
+      () => loadBundleGltfs(bundle, [`${terrainKey}.${layer}`], Infinity, ktx2))));
     // A zone replaced while the bundle loaded keeps nothing (#1005).
     if (this.#disposed) { return false; }
     loaded.forEach((result, index) => {

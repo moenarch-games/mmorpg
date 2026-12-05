@@ -15,6 +15,9 @@ use mmorpg_scenery::Scenery;
 
 pub use crate::lod::{EntryLods, Lods, Placement, Shown};
 
+/// Where `scripts/fetch-bundles.sh` places the `crag-kit` bundle under `web/public`.
+pub const BUNDLE: &str = "scenery/crag.kit";
+
 /// The freestanding outcrops the world dressing places, sorted.
 pub const OUTCROPS: [&str; 5] = [
     "crag.kit.outcrop-buttress-1",
@@ -125,7 +128,8 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../../web/public/scenery/crag.kit"
         );
-        let Some(manifest) = crate::fetched_bundles::read("scenery/crag.kit/manifest.json") else {
+        let Some(manifest) = crate::fetched_bundles::read(&format!("{BUNDLE}/manifest.json"))
+        else {
             return;
         };
         let manifest: Value = serde_json::from_str(&manifest).unwrap();

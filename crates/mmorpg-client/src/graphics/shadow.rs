@@ -4,21 +4,22 @@
 //! `unit-presenter.ts`) and the skinned units' simplified shadow proxies
 //! (`web/src/world/shadow-lod.ts`). Shadow cost only: what a draw is and where it stands is
 //! unchanged.
+use mmorpg_presentation::lighting;
 use render_engine::{
     mesh::MeshData,
     scene::MAX_CASCADES,
     world::{MeshId, World},
 };
 
-/// A caster whose box is under this many texels of a cascade casts nothing there: under the
-/// filter it would leave a faint smudge of a few texels (the browser's `MIN_CASTER_TEXELS`).
-pub const MIN_CASTER_TEXELS: f32 = 2.0;
+/// A caster whose box is under this many texels of a cascade casts nothing there
+/// (`mmorpg_presentation::lighting`, as the browser).
+pub const MIN_CASTER_TEXELS: f32 = lighting::MIN_CASTER_TEXELS;
 
 /// The near cascade is redrawn every frame, the three far ones every other frame each, so a
 /// frame draws three of the four; a kept cascade holds its map and matrices (no swimming) and is
-/// redrawn early when the view leaves it (the browser's `CASCADE_UPDATE_INTERVALS` over its
-/// three cascades).
-pub const CASCADE_UPDATE_INTERVALS: [u32; MAX_CASCADES] = [1, 2, 2, 2];
+/// redrawn early when the view leaves it (`mmorpg_presentation::lighting`, whose first three the
+/// browser takes).
+pub const CASCADE_UPDATE_INTERVALS: [u32; MAX_CASCADES] = lighting::CASCADE_UPDATE_INTERVALS;
 
 /// Instanced detail (ground cover, handholds, repeated prop pieces) and breakable pieces cast
 /// only into the two near cascades: in the far ones they cover less than a texel.

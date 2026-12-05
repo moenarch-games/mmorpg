@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { InstancedLevels } from "./instanced-levels";
 import type { DrawnKits } from "./scenery-nodes";
 import { applyLayeredSurface, layeredSurfaceMaterial, type LayeredSurface } from "./layered-surface";
+import { bundleUrl, presentationAssets } from "./presentation-assets";
 import { drawnResources, generateMissingTangents, loadBundleGltfs, shareMaterials } from "./static-bundle";
 import { freeHandle, retainedBundle } from "./zone-lifecycle";
 
@@ -27,7 +28,10 @@ const KITS: Record<PlacedKitName, KitBundle> = {
   /** The rolling `climbing-kit` bundle: Greyhaven's ladders, ropes and ivy (#621). */
   climbing: { bundle: `${import.meta.env.BASE_URL}scenery/climbing.kit/`, descriptor: "climbing-descriptor", label: "climbing.kit" },
   /** The rolling `crag-kit` bundle: the rock modules over Greyhaven's highland crags (#668), KTX2 textures. */
-  crag: { bundle: `${import.meta.env.BASE_URL}scenery/crag.kit/`, descriptor: "crag-descriptor", label: "crag.kit" },
+  get crag(): KitBundle {
+    const bundle = presentationAssets().cragKitBundle;
+    return { bundle: bundleUrl(bundle), descriptor: "crag-descriptor", label: bundle.slice(bundle.lastIndexOf("/") + 1) };
+  },
   /** The rolling `gatherables` bundle: the basin's ore veins, full and spent (#917, asset-tooling#763). */
   gather: { bundle: `${import.meta.env.BASE_URL}scenery/gatherables.kit/`, descriptor: "gatherables-descriptor", label: "gatherables.kit" },
 };

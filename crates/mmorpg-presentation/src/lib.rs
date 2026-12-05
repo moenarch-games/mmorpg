@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ambient;
+pub mod assets;
 pub mod audio;
 pub mod batching;
 mod brook;

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { presentationAssets } from "./presentation-assets";
 
 /**
  * Authored combat impact effects (#52): asset-tooling's one-shot puff/ring frame sequences
@@ -50,8 +51,6 @@ export function impactFrameAt(atlas: ImpactAtlas, ageMs: number): number {
 const EFFECTS = `${import.meta.env.BASE_URL}effects/`;
 /** World size of a sequence's full source canvas, metres. */
 const SIZE_METRES: Record<ImpactFamily, number> = { puff: 1.1, ring: 1.3 };
-/** Bound on live effects; the oldest is retired first. */
-const MAX_ACTIVE = 32;
 
 type Sequence = { atlas: ImpactAtlas; materials: (THREE.SpriteMaterial | null)[] };
 type Active = { sprite: THREE.Sprite; sequence: Sequence; family: ImpactFamily; startMs: number };
@@ -117,7 +116,8 @@ export class ImpactEffects {
     if (!sequence) {
       return;
     }
-    if (this.#active.length >= MAX_ACTIVE) {
+    // Live effects are bounded (`mmorpg_presentation::assets::MAX_IMPACT_EFFECTS`): the oldest is retired first.
+    if (this.#active.length >= presentationAssets().maxImpactEffects) {
       this.#retire(0);
     }
     const sprite = new THREE.Sprite();

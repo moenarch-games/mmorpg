@@ -8,6 +8,10 @@ use strum::VariantArray;
 
 use super::*;
 
+/// Where `scripts/fetch-bundles.sh` places the `greyhaven-wildlife` release (#857, #889) under
+/// `web/public`: each beast's entry ([`Kind::wild_key`]) is a scene in it.
+pub const WILDLIFE_BUNDLE: &str = "scenery/greyhaven.wildlife";
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, strum::VariantArray)]
 pub enum Kind {
     Ranger,
@@ -1848,7 +1852,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         );
         let Some(manifest) =
-            crate::fetched_bundles::read("scenery/greyhaven.wildlife/manifest.json")
+            crate::fetched_bundles::read(&format!("{WILDLIFE_BUNDLE}/manifest.json"))
         else {
             return;
         };

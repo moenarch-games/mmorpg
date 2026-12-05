@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { shadowGeometry, StaggeredCascades } from "@moritzbrantner/three-lighting";
-import { CASCADE_UPDATE_INTERVALS, SUN_SHADOWS } from "../../../src/world/lighting";
+import { lightingTables } from "../../../src/world/lighting";
 import { triangles } from "../../../src/world/shadow-lod";
 import { mergeUnitMeshes } from "../../../src/world/units/merged-unit";
 import { wasm } from "../../../src/wasm";
@@ -22,10 +22,11 @@ function view(x: number, z: number, yaw: number): number[] {
 /** The most cascades any frame after the first redraws over `frames` frames of a walk at run speed, turning. */
 export function largestFrameCascadeRedraws(frames: number): number {
   const cascades = new StaggeredCascades();
+  const { sunShadows, cascadeUpdateIntervals } = lightingTables();
   const frame = (f: number) => cascades.update({
-    shadows: SUN_SHADOWS, mapSize: 2048, sunDirection: [-0.35, -0.85, -0.4], fovY: THREE.MathUtils.degToRad(55), aspect: 1.6,
+    shadows: sunShadows, mapSize: 2048, sunDirection: [-0.35, -0.85, -0.4], fovY: THREE.MathUtils.degToRad(55), aspect: 1.6,
     // 6 m/s at 60 frames a second, the camera turning a quarter turn every four seconds.
-    worldFromView: view(0.1 * f, -0.03 * f, f * (Math.PI / 2 / 240)), intervals: CASCADE_UPDATE_INTERVALS,
+    worldFromView: view(0.1 * f, -0.03 * f, f * (Math.PI / 2 / 240)), intervals: cascadeUpdateIntervals,
   }).filter((cascade) => cascade.redraw).length;
   frame(0);
   let largest = 0;
