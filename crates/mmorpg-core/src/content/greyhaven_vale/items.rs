@@ -1,7 +1,7 @@
 //! Greyhaven's item catalog (#1595), authored as data: `content/greyhaven/items/<category>.json`,
 //! one file per [`ItemCategory`], each item defined once, by name, with its stable ID, stack size,
 //! equipment slot or weapon family, stats and value. Loot, vendors, finds, recipes and quests
-//! refer to items by name ([`item_named`]).
+//! refer to items by name ([`Catalog::named`]).
 //!
 //! The files are compiled in (no file I/O at run time, so WASM and replays see the same content);
 //! a test checks the list below matches the directory. [`ItemTemplate::check`] stays the generic
@@ -17,6 +17,7 @@ use strum::VariantArray;
 
 use super::files::{Entries, content_files};
 use super::quests;
+use crate::content::sources::{self, File, Sources, shape};
 use crate::inventory::STARTER_GRANT;
 use crate::{
     BOAR_HIDE, BOAR_TUSK, EquipmentSlot, GreatWeapon, HOLLOWPINE_BOAR_SPEAR, IRON_ORE,
@@ -76,11 +77,12 @@ const NAMED: [(ItemId, &str); 32] = [
 ];
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
     #[serde(rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     /// By name.
     items: Entries<ItemSource>,
 }
@@ -88,6 +90,7 @@ struct Source {
 /// A bag item without `slot` or `weapon`; a main-hand weapon with a `weapon` family; other gear
 /// with a `slot`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ItemSource {
     id: u32,
@@ -104,11 +107,12 @@ struct ItemSource {
     #[serde(default)]
     value: Option<u32>,
     #[serde(default, rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
 }
 
 /// The equipment slots besides the main hand, which a `weapon` family implies.
 #[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 enum Slot {
     OffHand,
@@ -119,6 +123,7 @@ enum Slot {
 }
 
 #[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 enum Family {
     Sword,
@@ -131,6 +136,7 @@ enum Family {
 }
 
 #[derive(Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct StatsSource {
     #[serde(default)]
@@ -143,7 +149,7 @@ struct StatsSource {
     intellect: u8,
 }
 
-struct Catalog {
+pub(crate) struct Catalog {
     /// In ID order.
     items: Vec<ItemTemplate>,
     /// Beside `items`.
@@ -300,12 +306,64 @@ fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
     })
 }
 
+impl Catalog {
+    /// Every item, in ID order.
+    pub(crate) fn items(&self) -> &[ItemTemplate] {
+        &self.items
+    }
+
+    /// Item `id`'s template.
+    pub(crate) fn template(&self, id: ItemId) -> Option<&ItemTemplate> {
+        self.items
+            .binary_search_by_key(&id, |template| template.id)
+            .ok()
+            .map(|index| &self.items[index])
+    }
+
+    /// What one unit of item `id` is worth, and its category; `None` for an unknown item.
+    pub(crate) fn value(&self, id: ItemId) -> Option<ItemValue> {
+        self.items
+            .binary_search_by_key(&id, |template| template.id)
+            .ok()
+            .map(|index| self.values[index])
+    }
+
+    /// The item called `name`.
+    pub(crate) fn named(&self, name: &str) -> Result<ItemId, String> {
+        self.items
+            .iter()
+            .find(|item| item.name == name)
+            .map(|item| item.id)
+            .ok_or_else(|| format!("unknown item {name:?}"))
+    }
+}
+
+/// The item files the loaders read (#1591).
+pub(crate) fn files() -> Vec<File> {
+    File::dir("items", "items", &FILES, shape::<Source>)
+}
+
+/// The item catalog of `sources`.
+pub(crate) fn load(sources: Sources) -> Result<Catalog, String> {
+    parse(&sources.dir("items", &FILES))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![("items", schemars::schema_for!(Source))]
+}
+
 static CATALOG: LazyLock<Catalog> =
-    LazyLock::new(|| parse(&FILES).expect("committed Greyhaven item catalog is valid"));
+    LazyLock::new(|| load(sources::active()).expect("committed Greyhaven item catalog is valid"));
+
+/// The catalog the zone runs on.
+pub(crate) fn committed() -> &'static Catalog {
+    &CATALOG
+}
 
 /// Every item, in ID order.
 pub(crate) fn catalog() -> &'static [ItemTemplate] {
-    &CATALOG.items
+    CATALOG.items()
 }
 
 /// The largest stamina any combination of catalog items reaches.
@@ -316,21 +374,7 @@ pub(crate) fn max_equipped_stamina() -> u16 {
 /// What one unit of a catalog item is worth, and its category; `None` for an unknown item.
 #[must_use]
 pub fn item_value(item: ItemId) -> Option<ItemValue> {
-    CATALOG
-        .items
-        .binary_search_by_key(&item, |template| template.id)
-        .ok()
-        .map(|index| CATALOG.values[index])
-}
-
-/// The catalog item called `name`.
-pub(super) fn item_named(name: &str) -> Result<ItemId, String> {
-    CATALOG
-        .items
-        .iter()
-        .find(|item| item.name == name)
-        .map(|item| item.id)
-        .ok_or_else(|| format!("unknown item {name:?}"))
+    CATALOG.value(item)
 }
 
 /// The item files with `stem`'s replaced, for loader tests.
@@ -375,8 +419,8 @@ mod tests {
         assert_eq!(CATALOG.values.len(), items.len());
         // The heaviest piece of each slot: 3 + 3 + 2 + 5 + 1 + 1.
         assert_eq!(max_equipped_stamina(), 15);
-        assert_eq!(item_named("Worn Dagger"), Ok(ItemId::new(2)));
-        assert!(item_named("Golden Spoon").is_err());
+        assert_eq!(committed().named("Worn Dagger"), Ok(ItemId::new(2)));
+        assert!(committed().named("Golden Spoon").is_err());
     }
 
     #[test]

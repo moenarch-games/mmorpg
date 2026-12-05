@@ -168,6 +168,7 @@ pub use content::incidents;
 pub use content::redbrand_depths;
 pub use content::seam_test::{self, content_for_zone};
 pub use content::seam_test::{SEAM_TEST_EAST, SEAM_TEST_WEST};
+pub use content::sources as content_sources;
 pub use content::{
     CharacterPersistence, CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate,
     LARGE_CREATURE_HALF_WIDTH_UNITS, MAX_CONTENT_COORDINATE_UNITS, MAX_CREATURE_HALF_EXTENT_UNITS,

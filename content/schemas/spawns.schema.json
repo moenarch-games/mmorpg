@@ -1,0 +1,319 @@
+{
+  "$defs": {
+    "CreatureGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "creature": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "levels": {
+          "default": null,
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "spawns": {
+          "items": {
+            "$ref": "#/$defs/CreatureRow"
+          },
+          "type": "array"
+        },
+        "wander": {
+          "default": null,
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "spawns"
+      ],
+      "type": "object"
+    },
+    "CreatureRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "creature": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "facing": {
+          "$ref": "#/$defs/Facing"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "levels": {
+          "default": null,
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "wander": {
+          "default": null,
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "facing"
+      ],
+      "type": "object"
+    },
+    "Facing": {
+      "anyOf": [
+        {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A compass point or a yaw."
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "NpcGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "people": {
+          "items": {
+            "$ref": "#/$defs/NpcRow"
+          },
+          "type": "array"
+        },
+        "role": {
+          "default": null,
+          "description": "An [`NpcRole::name`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "people"
+      ],
+      "type": "object"
+    },
+    "NpcRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "facing": {
+          "$ref": "#/$defs/Facing"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "role": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "level",
+        "at",
+        "facing"
+      ],
+      "type": "object"
+    },
+    "PropGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "prop": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spawns": {
+          "items": {
+            "$ref": "#/$defs/PropRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spawns"
+      ],
+      "type": "object"
+    },
+    "PropRow": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "facing": {
+          "$ref": "#/$defs/Facing"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "prop": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "facing"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "area": {
+      "description": "The area's name in `areas.json`.",
+      "type": "string"
+    },
+    "creatures": {
+      "items": {
+        "$ref": "#/$defs/CreatureGroup"
+      },
+      "type": "array"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "npcs": {
+      "items": {
+        "$ref": "#/$defs/NpcGroup"
+      },
+      "type": "array"
+    },
+    "props": {
+      "items": {
+        "$ref": "#/$defs/PropGroup"
+      },
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "area"
+  ],
+  "title": "Greyhaven spawns file",
+  "type": "object"
+}

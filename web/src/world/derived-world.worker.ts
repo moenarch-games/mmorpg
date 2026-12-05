@@ -39,6 +39,8 @@ scope.onmessage = ({ data }) => {
 
 async function derive(module: WebAssembly.Module): Promise<void> {
   await init({ module_or_path: module });
+  // `bun run dev` only (#1591): this instance derives from the same edited content as the page's.
+  if (import.meta.env.DEV) { await (await import("../dev-content")).installEditedContent(generated, true); }
   // The whole derivation's heap in one grow, not thousands (#855).
   generated.reserveDerivationHeap();
   const { grids, content: cachedContent } = await cached;

@@ -1,0 +1,157 @@
+{
+  "$defs": {
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "Quality": {
+      "enum": [
+        "standard",
+        "fine",
+        "named",
+        "crafted"
+      ],
+      "type": "string"
+    },
+    "Row": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "item": {
+          "type": "string"
+        },
+        "model": {
+          "default": null,
+          "description": "A named weapon's humanoid-equipment asset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "quality": {
+          "$ref": "#/$defs/Quality"
+        },
+        "source": {
+          "type": "string"
+        },
+        "trait": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Trait"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weight": {
+          "default": 0,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Trait": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Centimetres further.",
+          "properties": {
+            "reach": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "reach"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Percent sooner.",
+          "properties": {
+            "recovery": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "recovery"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Degrees wider either side.",
+          "properties": {
+            "sweep": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "sweep"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "finds": {
+      "items": {
+        "$ref": "#/$defs/Row"
+      },
+      "type": "array"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "finds"
+  ],
+  "title": "Greyhaven item-finds file",
+  "type": "object"
+}

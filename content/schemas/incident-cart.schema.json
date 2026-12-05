@@ -1,0 +1,145 @@
+{
+  "$defs": {
+    "CartAmbush": {
+      "additionalProperties": false,
+      "properties": {
+        "ambush_days": {
+          "$ref": "#/$defs/DayOdds"
+        },
+        "hold_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "threatened_health_percent": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "ambush_days",
+        "hold_seconds",
+        "threatened_health_percent"
+      ],
+      "type": "object"
+    },
+    "CartOutcomeSource": {
+      "additionalProperties": false,
+      "properties": {
+        "linger_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "robbed_health_percent": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note",
+        "robbed_health_percent",
+        "linger_seconds"
+      ],
+      "type": "object"
+    },
+    "DayOdds": {
+      "additionalProperties": false,
+      "description": "`days` of every `in` days win the roll.",
+      "properties": {
+        "days": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "in": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "days",
+        "in"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "Reward": {
+      "additionalProperties": false,
+      "properties": {
+        "copper": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "experience": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "note",
+        "experience",
+        "copper"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "ambush": {
+      "$ref": "#/$defs/CartAmbush"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "outcome": {
+      "$ref": "#/$defs/CartOutcomeSource"
+    },
+    "reward": {
+      "$ref": "#/$defs/Reward"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "ambush",
+    "outcome",
+    "reward"
+  ],
+  "title": "Greyhaven incident-cart file",
+  "type": "object"
+}

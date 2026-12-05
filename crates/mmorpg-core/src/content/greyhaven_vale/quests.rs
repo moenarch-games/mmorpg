@@ -30,6 +30,8 @@
 
 use serde::Deserialize;
 
+use crate::content::sources::{self, File, Sources, shape};
+
 use crate::{
     AidChore, AreaId, Confrontation, CreatureId, CreatureTemplateId, DecisionOption, EvidenceId,
     EvidenceSpot, ItemId, LoadKind, LoadSpot, LoadSpotId, NpcAttitude, NpcDeparture, NpcId,
@@ -353,6 +355,7 @@ const SOURCE: &str = include_str!(concat!(
 ));
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
@@ -375,6 +378,7 @@ struct Source {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct DepartureSource {
     npc: u32,
@@ -383,6 +387,7 @@ struct DepartureSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct AttitudeSource {
     npc: u32,
@@ -400,6 +405,7 @@ struct AttitudeSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ConfrontationSource {
     npc: u32,
@@ -410,6 +416,7 @@ struct ConfrontationSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct SupplySource {
     item: u32,
@@ -432,6 +439,7 @@ fn classes(names: Vec<String>) -> Result<Vec<PlayerClass>, String> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct QuestSource {
     id: u32,
@@ -457,6 +465,7 @@ struct QuestSource {
 /// A decision option (#1019): free as a plain label, or with its copper, its turn-in reward, the
 /// item the NPC hands over or a fight.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
 enum OptionSource {
     Free(String),
@@ -464,6 +473,7 @@ enum OptionSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FullOptionSource {
     label: String,
@@ -493,6 +503,7 @@ impl From<OptionSource> for DecisionOption {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 enum ObjectiveSource {
     Drill(crate::apprenticeship::Drill),
@@ -609,6 +620,7 @@ enum ObjectiveSource {
 
 /// An aid objective's chore (#1019).
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 enum ChoreSource {
     Mend,
@@ -616,6 +628,7 @@ enum ChoreSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct LoadSource {
     id: u32,
@@ -626,6 +639,7 @@ struct LoadSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct EvidenceSource {
     id: u32,
@@ -638,6 +652,7 @@ struct EvidenceSource {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RewardsSource {
     experience: u32,
@@ -774,7 +789,7 @@ impl From<ObjectiveSource> for QuestObjective {
 }
 
 /// Everything `content/greyhaven/quests.json` defines.
-struct Parsed {
+pub(crate) struct Parsed {
     quests: Vec<Quest>,
     evidence: Vec<EvidenceSpot>,
     loads: Vec<LoadSpot>,
@@ -887,8 +902,44 @@ fn parse(source: &str) -> Result<Parsed, String> {
     })
 }
 
+const PATH: &str = "greyhaven/quests.json";
+
+/// The file the loader reads (#1591).
+pub(crate) fn files() -> Vec<File> {
+    vec![File::new(PATH, "quests", SOURCE, shape::<Source>)]
+}
+
+/// The quests of `sources`.
+pub(crate) fn load(sources: Sources) -> Result<Parsed, String> {
+    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("quests.json: {error}"))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    let mut schema = schemars::schema_for!(Source).to_value();
+    // The schema cannot read serde aliases: `find` is `transcribe` under its other name.
+    let variants = schema
+        .pointer_mut("/$defs/ObjectiveSource/oneOf")
+        .and_then(serde_json::Value::as_array_mut)
+        .expect("objectives are one of their variants");
+    let mut find = variants
+        .iter()
+        .find(|variant| variant.pointer("/properties/transcribe").is_some())
+        .expect("a transcribe objective")
+        .clone();
+    let properties = find["properties"].as_object_mut().expect("properties");
+    let fields = properties.remove("transcribe").expect("transcribe");
+    properties.insert("find".to_owned(), fields);
+    find["required"] = serde_json::json!(["find"]);
+    variants.push(find);
+    vec![(
+        "quests",
+        schemars::Schema::try_from(schema).expect("still a schema"),
+    )]
+}
+
 fn source() -> Parsed {
-    parse(SOURCE).unwrap_or_else(|error| panic!("content/greyhaven/quests.json: {error}"))
+    load(sources::active()).unwrap_or_else(|error| panic!("content/greyhaven/{error}"))
 }
 
 /// The chain as `content/greyhaven/quests.json` lists it; the zone orders and validates it.

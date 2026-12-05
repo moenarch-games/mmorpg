@@ -1,0 +1,166 @@
+{
+  "$defs": {
+    "Entries_ItemSource": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ItemSource"
+      },
+      "type": "object"
+    },
+    "Family": {
+      "enum": [
+        "sword",
+        "mace",
+        "dagger",
+        "staff",
+        "spear",
+        "bow",
+        "twoHanded"
+      ],
+      "type": "string"
+    },
+    "ItemSource": {
+      "additionalProperties": false,
+      "description": "A bag item without `slot` or `weapon`; a main-hand weapon with a `weapon` family; other gear\nwith a `slot`.",
+      "properties": {
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "slot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Slot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stack": {
+          "default": null,
+          "description": "The most one bag slot holds; 1 when omitted.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stats": {
+          "$ref": "#/$defs/StatsSource"
+        },
+        "value": {
+          "default": null,
+          "description": "Copper; quest items have none.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "weapon": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Family"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "Slot": {
+      "description": "The equipment slots besides the main hand, which a `weapon` family implies.",
+      "enum": [
+        "offHand",
+        "head",
+        "chest",
+        "legs",
+        "feet"
+      ],
+      "type": "string"
+    },
+    "StatsSource": {
+      "additionalProperties": false,
+      "properties": {
+        "agility": {
+          "default": 0,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intellect": {
+          "default": 0,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stamina": {
+          "default": 0,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "strength": {
+          "default": 0,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "$ref": "#/$defs/Entries_ItemSource",
+      "description": "By name."
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "items"
+  ],
+  "title": "Greyhaven items file",
+  "type": "object"
+}

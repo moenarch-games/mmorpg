@@ -37,6 +37,11 @@ tsify = { version = "=0.5.8", default-features = false, features = ["js"] }
 # The browser build selects a CLI matching the version resolved by Cargo.lock.
 wasm-bindgen = "0.2"
 
+[features]
+# The dev build's tuning loop only (#1591, `bun run dev`): exports `devCheckContent` and
+# `devInstallContent`. Never in the Pages build.
+dev-content = ["mmorpg-core/dev-content"]
+
 [dev-dependencies]
 # Parity evidence only: the local host must match the network host's session
 # semantics and projection bytes. Never a normal dependency (no tokio in WASM).

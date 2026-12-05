@@ -2,6 +2,8 @@
 //! wall follows and the base terrain inside it, exported once from the continent atlas
 //! (`atlas.py zone-export greyhaven`). The committed JSON is the zone's content, parsed once.
 use serde::Deserialize;
+
+use crate::content::sources::{self, File, Sources, shape};
 use std::sync::LazyLock;
 
 use crate::Terrain;
@@ -12,16 +14,18 @@ const SOURCE: &str = include_str!(concat!(
 ));
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
     #[serde(rename = "note")]
-    _note: serde::de::IgnoredAny,
+    _note: crate::content::sources::Note,
     outline: Vec<[i32; 2]>,
     terrain: Grid,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Grid {
     origin: [i32; 2],
@@ -87,8 +91,25 @@ fn parse(source: &str) -> Result<Region, String> {
     })
 }
 
+const PATH: &str = "greyhaven/region.json";
+
+/// The file the loader reads (#1591).
+pub(crate) fn files() -> Vec<File> {
+    vec![File::new(PATH, "region", SOURCE, shape::<Source>)]
+}
+
+/// The region of `sources`.
+pub(crate) fn load(sources: Sources) -> Result<Region, String> {
+    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("region.json: {error}"))
+}
+
+#[cfg(test)]
+pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
+    vec![("region", schemars::schema_for!(Source))]
+}
+
 static REGION: LazyLock<Region> =
-    LazyLock::new(|| parse(SOURCE).expect("committed Greyhaven region is valid"));
+    LazyLock::new(|| load(sources::active()).expect("committed Greyhaven region is valid"));
 
 /// The committed region.
 #[must_use]

@@ -1,0 +1,93 @@
+{
+  "$defs": {
+    "Entries_uint16": {
+      "additionalProperties": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "OfferSource": {
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "materials": {
+          "$ref": "#/$defs/Entries_uint16"
+        },
+        "price": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "buys": {
+      "$ref": "#/$defs/Entries_uint16",
+      "description": "Percent of value paid back per category name, `default` for the rest."
+    },
+    "markup": {
+      "description": "Percent of value charged for an offer without its own price.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "npc": {
+      "description": "The vendor NPC's name.",
+      "type": "string"
+    },
+    "offers": {
+      "items": {
+        "$ref": "#/$defs/OfferSource"
+      },
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "npc",
+    "note",
+    "markup",
+    "offers",
+    "buys"
+  ],
+  "title": "Greyhaven vendor file",
+  "type": "object"
+}
