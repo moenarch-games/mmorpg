@@ -30,6 +30,7 @@ No new geography owner: each part is read from the source that already owns it.
 | Biome per sample | `mmorpg-scenery`'s drawn biomes |
 | Locked samples | World Studio's paint lock (`mmorpg_scenery::paint::lock_reasons`, the same rule as `locked_cells`) |
 | Roads, rivers, lakes, fords, footbridge | `greyhaven_vale::design` (`content/greyhaven/design.json`), `crossings`; profiles sampled from the zone's ground |
+| Water volumes (`hydrology.waters`) | the zone's own volumes, as the rules swim in them: Stillwater, the brook and its inflow and outlet, the marsh pools, the designed rivers' reaches (#1598) |
 | Gameplay sites | the zone's content: creature spawns, NPCs, landmarks, caches, evidence, gather nodes, dens, structures and collision geometry, each with the quests that send players there |
 | 40 m and 16 m scales | `content/greyhaven/region.json` (`atlas.py zone-export`) and `content/greyhaven/terrain.json` (`region_design.py`), cropped round the window |
 | Atlas region, borders, junctions, neighbours, atlas rivers | `content/world/` through `atlas.py`'s `load_layers` and the map export's labels |

@@ -144,6 +144,9 @@ def classify(policy: dict, names: list[str], bits: np.ndarray) -> tuple[dict, li
             for j, lock in locks:
                 if rank[policy["rules"][lock][layer]] != exact:
                     continue
+                # A lock the policy orders against the edit (#1598) is no conflict either.
+                if first in order and lock in order:
+                    continue
                 both = claimed & ((bits >> j) & 1 == 1)
                 if both.any():
                     conflicts.append({"layer": layer, "rules": [first, lock], "samples": int(both.sum()),

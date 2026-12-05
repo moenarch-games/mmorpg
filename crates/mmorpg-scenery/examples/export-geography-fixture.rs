@@ -237,6 +237,31 @@ struct Hydrology {
     lakes: Vec<Lake>,
     fords: Vec<Ford>,
     bridges: Vec<Bridge>,
+    /// Every water volume of the zone in reach, as the rules swim, float and drift in it: the
+    /// lakes and pools, the brook and the designed rivers' reaches (#1598).
+    waters: Vec<Water>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Water {
+    name: String,
+    surface: i32,
+    /// The ellipse of a lake or pool; a channel's footprint is its centre line and half width.
+    centre: [i32; 2],
+    radii: [i32; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channel: Option<Channel>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Channel {
+    /// The centre line, downstream.
+    points: Vec<[i32; 2]>,
+    half_width: i32,
+    /// Units per second along the centre line.
+    current: i32,
 }
 
 #[derive(Serialize)]
@@ -511,7 +536,7 @@ fn export(name: &str, margin: i32, unrefined: bool) -> Result<Fixture, String> {
             rules,
         },
         edges,
-        hydrology: hydrology(design, &ground, &in_reach),
+        hydrology: hydrology(design, &ground, &in_reach, content.waters()),
         roads: design
             .roads
             .iter()
@@ -923,6 +948,7 @@ fn hydrology(
     design: &design::Design,
     ground: &Terrain,
     in_reach: &dyn Fn(&[[i32; 2]]) -> bool,
+    waters: &[mmorpg_core::WaterVolume],
 ) -> Hydrology {
     let rivers: Vec<&design::River> = design
         .rivers
@@ -987,6 +1013,26 @@ fn hydrology(
                 centre: bridge.centre,
                 foot: bridge.foot,
                 along_x: bridge.along_x,
+            })
+            .collect(),
+        waters: waters
+            .iter()
+            .filter(|water| {
+                water.channel.as_ref().map_or_else(
+                    || in_reach(&[water.centre]),
+                    |channel| in_reach(&channel.points),
+                )
+            })
+            .map(|water| Water {
+                name: water.name.clone(),
+                surface: water.surface,
+                centre: water.centre,
+                radii: water.radii,
+                channel: water.channel.as_ref().map(|channel| Channel {
+                    points: channel.points.clone(),
+                    half_width: channel.half_width,
+                    current: channel.current,
+                }),
             })
             .collect(),
     }
