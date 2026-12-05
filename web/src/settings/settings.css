@@ -9,7 +9,7 @@
   padding: 0;
   border: 1px solid var(--panel-border);
   background: #101719;
-  color: #edf4ee;
+  color: var(--ui-color-text);
   color-scheme: dark;
   box-shadow: 0 24px 80px rgb(0 0 0 / 55%);
 }
@@ -140,7 +140,7 @@
   border: 1px solid var(--settings-border);
   border-radius: .3rem;
   background: var(--settings-surface);
-  color: #edf4ee;
+  color: var(--ui-color-text);
   cursor: pointer;
 }
 .settings-bindings-toolbar button:hover { background: var(--settings-raised); }
@@ -160,7 +160,7 @@
   --ib-accent-soft: #333025;
   --ib-danger: #ff9b91;
   --ib-danger-soft: #372326;
-  --ib-warning: #e5cf86;
+  --ib-warning: var(--ui-color-gold-bright);
   color: inherit;
   color-scheme: dark;
   font-family: inherit;

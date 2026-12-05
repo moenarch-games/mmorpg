@@ -72,11 +72,11 @@
   padding: .85rem 1rem;
 }
 .continuation-panel .world-destination { margin-bottom: .6rem; }
-.continuation-panel .world-destination span { color: #aab8b0; font-size: .74rem; }
+.continuation-panel .world-destination span { color: var(--ui-color-text-muted); font-size: .74rem; }
 .continuation-controls { display: flex; flex-wrap: wrap; align-items: stretch; gap: .6rem; }
 .continuation-controls .enter-world { flex: 1 1 13rem; margin: 0; }
 .continuation-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.continuation-secondary .activity-choice { display: flex; align-items: center; gap: .4rem; font-size: .72rem; color: #aab8b0; }
+.continuation-secondary .activity-choice { display: flex; align-items: center; gap: .4rem; font-size: .72rem; color: var(--ui-color-text-muted); }
 .continuation-secondary .selection-settings { width: auto; margin: 0; padding: .45rem .8rem; }
 .selection-note { margin: .55rem 0 0; font-size: .68rem; color: #a3b1a7; }
 
@@ -154,7 +154,7 @@
   border: 1px solid var(--panel-border);
   border-radius: .3rem;
   background: #182522;
-  color: #edf4ee;
+  color: var(--ui-color-text);
   font: inherit;
   font-size: .8rem;
   cursor: pointer;
@@ -170,7 +170,7 @@
   border: 1px solid var(--panel-border);
   border-radius: .3rem;
   background: #182522;
-  color: #edf4ee;
+  color: var(--ui-color-text);
   font: inherit;
   font-size: .8rem;
   cursor: pointer;
@@ -278,7 +278,7 @@
   border: 1px solid var(--panel-border);
   border-radius: .4rem;
   background: #101a18;
-  color: #edf4ee;
+  color: var(--ui-color-text);
 }
 .game-menu::backdrop { background: rgb(4 7 9 / 55%); }
 .game-menu h2 { margin: 0 0 .9rem; font-size: 1.1rem; }
