@@ -286,7 +286,7 @@ a { color: var(--lapis); }
 .viewer-fallback .fallback-box ul { margin: 0.2rem 0 0.7rem; padding-left: 1.2rem; }
 .viewer-fallback .fallback-box li { margin: 0.15rem 0; }
 .viewer-fallback code { overflow-wrap: anywhere; }
-.previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.6rem; }
+.previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.6rem; align-items: start; }
 .previews figure { margin: 0; }
-.previews img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #1c2621; border-radius: 4px; }
+.previews img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; background: #1c2621; border-radius: 4px; }
 .previews figcaption { font-size: 0.8rem; color: var(--stone); overflow-wrap: anywhere; }
