@@ -88,7 +88,8 @@ services:
     <<: *zone-host
     environment:
       MMORPG_PERSISTENCE_MODE: ${MMORPG_HOST_MODE:-recover}
-    stop_grace_period: ${MMORPG_STOP_TIMEOUT_S:-120}s
+    # greyhavenctl's MMORPG_STOP_TIMEOUT_S, the one stop bound (deployment config).
+    stop_grace_period: ${MMORPG_STOP_TIMEOUT_S:?}s
 
   # One-shot operator steps with the serving logins (retire, profile); `greyhavenctl` sets the mode.
   # They take no invitation directory, so they run beside a serving host.

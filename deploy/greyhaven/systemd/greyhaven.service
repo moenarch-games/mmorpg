@@ -16,7 +16,10 @@ Environment=MMORPG_DEPLOY_CONFIG=/etc/greyhaven/greyhaven.env
 ExecStart=/opt/mmorpg/deploy/greyhaven/greyhavenctl start
 ExecStop=/opt/mmorpg/deploy/greyhaven/greyhavenctl stop
 TimeoutStartSec=300
-TimeoutStopSec=300
+# The config's MMORPG_STOP_TIMEOUT_S is the one stop bound: `greyhavenctl stop` gives the host
+# that long to drain, then Docker kills it. A second, independent limit here could cut a
+# configured drain short, so systemd waits for greyhavenctl.
+TimeoutStopSec=infinity
 
 [Install]
 WantedBy=multi-user.target
