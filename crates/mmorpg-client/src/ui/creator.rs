@@ -159,7 +159,10 @@ impl Editor {
                 }
             }
         });
-        ui.label(theme::muted(self.group.hint()));
+        // A one-group creation step already says what its group does.
+        if groups.len() > 1 {
+            ui.label(theme::muted(self.group.hint()));
+        }
         ui.add_space(theme::shared().space.xs);
         let mut look = session.look();
         let mut hat = headwear;
