@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, describe, storedToken, storeToken, type Project, type Summary, type TaskState } from "./api";
+import { usePanel } from "./panel";
 import { formatRoute, parseRoute, type Route } from "./route";
 import { TaskView } from "./TaskView";
 
@@ -44,6 +45,7 @@ export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
   // The Moenarch account page, when the studio accepts Moenarch sessions.
   const [accounts, setAccounts] = useState<string | null>(null);
+  const [identityOpen, setIdentityOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -122,11 +124,20 @@ export function App() {
             </select>
           </label>
         )}
-        <span className="who">
-          {project && <>{project.role === "reviewer" ? "Reviewing as" : "Producer (read only)"} <code>{project.actor}</code></>}
-          {token
-            ? <button className="quiet" onClick={() => signOut(null)}>Sign out</button>
-            : accounts && <a href={accounts}>Moenarch account</a>}
+        {/* On a phone the identity is a short label; the full ID and the account link open below it. */}
+        <span className={`who${project ? " collapsible" : ""}${identityOpen ? " open" : ""}`}>
+          {project && (
+            <button type="button" className="who-toggle" aria-expanded={identityOpen} aria-controls="who-details"
+              title={project.actor} onClick={() => setIdentityOpen((open) => !open)}>
+              {project.role === "reviewer" ? <span className="sr-only">Reviewing as </span> : "Producer "}<code>{actorLabel(project.actor)}</code>
+            </button>
+          )}
+          <span id="who-details" className="who-details">
+            {project && <span>{project.role === "reviewer" ? "Reviewing as" : "Producer (read only)"} <code>{project.actor}</code></span>}
+            {token
+              ? <button className="quiet" onClick={() => signOut(null)}>Sign out</button>
+              : accounts && <a href={accounts}>Moenarch account</a>}
+          </span>
         </span>
       </header>
       {problem && <p className="problem banner" role="alert">{problem}</p>}
@@ -204,6 +215,11 @@ function Workspace({ token, project, route, onUnauthorized }: {
   const [assetFilter, setAssetFilter] = useState("");
   const [generation, setGeneration] = useState(0);
   const refresh = useCallback(() => setGeneration((value) => value + 1), []);
+  // Phone only (studio.css): the queue shows when no task is open; opening a task folds it away.
+  const [queueOpen, setQueueOpen] = useState(route.task === null);
+  useEffect(() => { setQueueOpen(route.task === null); }, [route.task]);
+  const [filtersOpen, toggleFilters] = usePanel("queue.filters", false);
+  const activeFilters = Number(stateFilter !== "open") + Number(assignment !== "all") + Number(assetFilter !== "");
 
   useEffect(() => {
     let alive = true;
@@ -246,8 +262,17 @@ function Workspace({ token, project, route, onUnauthorized }: {
 
   return (
     <main className="workspace">
-      <nav className="queue" aria-label={`${project.title} review queue`}>
-        <div className="filters">
+      <nav className={`queue${queueOpen ? " open" : ""}`} aria-label={`${project.title} review queue`}>
+        {/* Phone only: the queue folds away while a task is open, and the filters behind their own toggle. */}
+        <div className="queue-head">
+          <button type="button" className="queue-toggle" aria-expanded={queueOpen} aria-controls="queue-tasks" onClick={() => setQueueOpen((open) => !open)}>
+            Queue <span className="small">{tasks ? `${shown.length} of ${tasks.length}` : "…"}</span>
+          </button>
+          <button type="button" className="filters-toggle" aria-expanded={filtersOpen} aria-controls="queue-filters" onClick={toggleFilters}>
+            Filters{activeFilters > 0 && <span className="small"> · {activeFilters} on</span>}
+          </button>
+        </div>
+        <div id="queue-filters" className={`filters${filtersOpen ? " open" : ""}`}>
           <label>
             <span>Status</span>
             <select value={stateFilter} onChange={(event) => setStateFilter(event.target.value as StateFilter)}>
@@ -272,8 +297,8 @@ function Workspace({ token, project, route, onUnauthorized }: {
         </button>
         {problem && <p className="problem" role="alert">{problem}</p>}
         {tasks === null && !problem && <p className="small">Loading tasks…</p>}
-        <p className="small" aria-live="polite">{tasks && `${shown.length} of ${tasks.length} tasks`}</p>
-        <ul className="tasks">
+        <p className="small queue-count" aria-live="polite">{tasks && `${shown.length} of ${tasks.length} tasks`}</p>
+        <ul id="queue-tasks" className="tasks">
           {shown.map((task) => {
             const current = route.task === task.id;
             return (
@@ -320,4 +345,10 @@ function rank(task: Summary, me: string): number {
 export function shortActor(actor: string): string {
   const hash = actor.lastIndexOf("#");
   return hash >= 0 ? actor.slice(hash + 1) : actor;
+}
+
+/** The header's short label: `shortActor`, an opaque ID such as a UUID cut to its first 8 characters. */
+export function actorLabel(actor: string): string {
+  const short = shortActor(actor);
+  return short.length > 12 ? `${short.slice(0, 8)}…` : short;
 }

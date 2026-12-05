@@ -4,6 +4,7 @@ import {
   api, ApiError, type Anchor, type ArtifactRef, type AuditEvent, type Comment, type Project, type Revision, type Task, type Verdict,
 } from "./api";
 import { shortActor, STATE_LABEL } from "./App";
+import { Panel } from "./panel";
 import { formatRoute, linkTo, type Route } from "./route";
 import { LAYERS as VIEWER_LAYERS, requestFrom, type ViewRequest } from "./viewer/review";
 
@@ -32,6 +33,15 @@ const when = (at: number) => new Date(at * 1000).toLocaleString();
 const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1 << 20 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / (1 << 20)).toFixed(1)} MiB`;
 
 type Refusal = { kind: string; message: string };
+
+/** A field further down, centred and focused; a closed section holding it opens first. */
+function jumpTo(id: string) {
+  const field = document.getElementById(id);
+  if (!field) { return; }
+  const closed = field.closest<HTMLElement>("[hidden]");
+  if (closed) { document.querySelector<HTMLButtonElement>(`[aria-controls="${closed.id}"]`)?.click(); }
+  requestAnimationFrame(() => { field.scrollIntoView({ block: "center" }); field.focus({ preventScroll: true }); });
+}
 
 export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
   token: string;
@@ -164,8 +174,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
         {notice && !refusal && <p className="banner ok" role="status">{notice}</p>}
       </div>
 
-      <section aria-labelledby="compare-heading">
-        <h3 id="compare-heading">Baseline and current</h3>
+      <Panel id="task.compare" title="Baseline and current" aside={previous ? `against revision ${previous.number}` : "first revision"} defaultOpen="wide">
         <dl className="facts">
           <div><dt>Accepted baseline</dt><dd>{viewed.manifest.baseline ? <code>{viewed.manifest.baseline}</code> : "none (new asset)"}</dd></div>
           <div><dt>Compared with</dt><dd>{previous ? `revision ${previous.number}` : "nothing earlier: first revision"}</dd></div>
@@ -173,20 +182,20 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
           <div><dt>Review identity</dt><dd><code title={viewed.identity}>{short(viewed.identity)}</code></dd></div>
           <div><dt>Submitted</dt><dd>{when(viewed.submitted_at)} by <code>{viewed.submitted_by}</code></dd></div>
         </dl>
-        <Comparison token={token} project={project.id} current={viewed} previous={previous} />
-      </section>
+        <div className="table-scroll"><Comparison token={token} project={project.id} current={viewed} previous={previous} /></div>
+      </Panel>
 
       <div ref={viewerBox}>
         <Suspense fallback={<section className="review3d"><h3 id="viewer-heading">3D review</h3><p>Loading the viewer…</p></section>}>
           {viewed.manifest.review_config.terrain ? <TerrainReview token={token} project={project.id} revision={viewed} task={task}
-            onAnchor={(anchor) => { setDraft({ anchor, nonce: Date.now() }); document.getElementById("comment-body")?.focus(); }} request={terrainRequest} /> : <Viewer
+            onAnchor={(anchor) => { setDraft({ anchor, nonce: Date.now() }); jumpTo("comment-body"); }} request={terrainRequest} /> : <Viewer
             token={token}
             project={project.id}
             revision={viewed}
             previous={previous}
             onAnchor={(anchor) => {
               setDraft({ anchor, nonce: Date.now() });
-              document.getElementById("comment-body")?.focus();
+              jumpTo("comment-body");
             }}
             request={viewRequest}
           />}
@@ -196,8 +205,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
         )}
       </div>
 
-      <section aria-labelledby="checks-heading">
-        <h3 id="checks-heading">Technical checks <span className="small">(the producer's tooling; not a human decision)</span></h3>
+      <Panel id="task.checks" title="Technical checks" aside={<>(the producer's tooling; not a human decision){viewed.manifest.technical.length > 0 && <> · {failing.length ? `${failing.length} of ${viewed.manifest.technical.length} failing` : `all ${viewed.manifest.technical.length} pass`}</>}</>}>
         {viewed.manifest.technical.length === 0
           ? <p className="small">The producer reported no technical checks.</p>
           : (
@@ -216,7 +224,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
               </ul>
             </>
           )}
-      </section>
+      </Panel>
 
       <section aria-labelledby="decision-heading">
         <h3 id="decision-heading">Human decision</h3>
@@ -260,8 +268,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
         onComment={(body, anchor) => act("Comment added.", () => api.comment(token, project.id, task.id, viewed.number, body, anchor))}
       />
 
-      <section aria-labelledby="history-heading">
-        <h3 id="history-heading">History</h3>
+      <Panel id="task.history" title="History" aside={`${events.length} event${events.length === 1 ? "" : "s"}`} defaultOpen="wide">
         <ol className="history">
           {events.map((event) => (
             <li key={event.seq}>
@@ -273,7 +280,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
             </li>
           ))}
         </ol>
-      </section>
+      </Panel>
     </article>
   );
 }
@@ -315,15 +322,20 @@ function DecisionForm({ busy, claimable, mine, otherHasIt, failing, revision, on
       {mine && <p className="small">You are reviewing this revision.</p>}
       <label>
         <span>Decision note</span>
-        <textarea rows={2} value={note} onChange={(event) => setNote(event.target.value)} placeholder="What the producer should know" />
+        <textarea id="decision-note" rows={2} value={note} onChange={(event) => setNote(event.target.value)} placeholder="What the producer should know" />
       </label>
-      <div className="verdicts">
+      {/* On a phone this row is a bar fixed to the bottom of the screen, reachable from anywhere in the task. */}
+      <div className="verdicts" role="group" aria-label={`Decide revision ${revision}`}>
         <button type="button" className="primary approve" disabled={busy || failing > 0} onClick={() => onDecide("approve", note)}
-          aria-describedby={failing > 0 ? "approve-blocked" : undefined}>
-          Approve revision {revision}
+          aria-label={`Approve revision ${revision}`} aria-describedby={failing > 0 ? "approve-blocked" : undefined}>
+          Approve<span className="wide-only"> revision {revision}</span>
         </button>
-        <button type="button" className="primary changes" disabled={busy} onClick={() => onDecide("request_changes", note)}>Request changes</button>
+        <button type="button" className="primary changes" disabled={busy} onClick={() => onDecide("request_changes", note)} aria-label="Request changes">
+          <span className="wide-only">Request changes</span><span className="small-only">Changes</span>
+        </button>
         <button type="button" className="primary reject" disabled={busy} onClick={() => onDecide("reject", note)}>Reject</button>
+        <button type="button" className="small-only jump" onClick={() => jumpTo("decision-note")}>Note</button>
+        <button type="button" className="small-only jump" onClick={() => jumpTo("comment-body")}>Comment</button>
       </div>
       {failing > 0 && <p id="approve-blocked" className="small">Approval is blocked while a technical check fails.</p>}
     </form>
@@ -465,8 +477,7 @@ function Comments({ project, task, viewed, highlighted, busy, onComment, draft, 
   });
 
   return (
-    <section aria-labelledby="comments-heading">
-      <h3 id="comments-heading">Comments on revision {viewed.number}</h3>
+    <Panel id="task.comments" title={`Comments on revision ${viewed.number}`} aside={`${comments.length} shown`} force={highlighted !== null || draft !== null}>
       <label className="inline">
         <input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> Show comments on every revision
       </label>
@@ -508,7 +519,7 @@ function Comments({ project, task, viewed, highlighted, busy, onComment, draft, 
         </fieldset>
         <button className="primary" type="submit" disabled={busy || !body.trim()}>Add comment</button>
       </form>
-    </section>
+    </Panel>
   );
 }
 

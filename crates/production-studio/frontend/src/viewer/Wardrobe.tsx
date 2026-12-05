@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type Revision } from "../api";
+import { Panel } from "../panel";
 import {
   attachMatrix, dressedChoices, figureFor, hiddenRegions, looksWith, partSources, preferredLook, socketChoices, sourceLabel,
   type CatalogueSource, type Look, type PartSource, type SocketChoice,
@@ -173,8 +174,7 @@ export default function Wardrobe({ token, project, asset, source, review, refere
   const unoffered = sockets.filter((choice) => choice.status !== "offered");
 
   return (
-    <section className="wardrobe" data-testid="wardrobe" aria-labelledby="wardrobe-heading">
-      <h4 id="wardrobe-heading">Compose and try on <span className="small">(viewer only: never changes the candidate, its identity or a decision)</span></h4>
+    <Panel level={4} id="viewer.wardrobe" className="wardrobe" title="Compose and try on" aside="(viewer only: never changes the candidate, its identity or a decision)" defaultOpen="wide">
       <p className="small">
         Catalogue: game {source.revision}, {source.origin === "revision" ? "from this revision's geometry export" : "from the project's published reference export (context only, not part of this revision's review)"}.
       </p>
@@ -246,7 +246,7 @@ export default function Wardrobe({ token, project, asset, source, review, refere
           )}
         </fieldset>
       </div>
-    </section>
+    </Panel>
   );
 }
 
