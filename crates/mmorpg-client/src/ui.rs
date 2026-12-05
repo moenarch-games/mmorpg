@@ -651,7 +651,7 @@ impl GameUi {
                 theme::panel().inner_margin(theme.space.lg).show(ui, |ui| {
                     ui.set_width(240.0);
                     ui.label(theme::heading("Game menu", theme.text.heading));
-                    hosting_controls(ui, &self.hosting);
+                    let _ = hosting_controls(ui, &self.hosting);
                     ui.add_space(theme.space.sm);
                     if self.reset_confirming {
                         self.reset_confirmation(ui, intents);
@@ -775,7 +775,9 @@ impl GameUi {
                     host_local = true;
                     self.enter_hosted_when_ready = false;
                 }
-                crate::hosting::State::Failed(_) => self.enter_hosted_when_ready = false,
+                crate::hosting::State::Failed(_) | crate::hosting::State::Unrecoverable(_) => {
+                    self.enter_hosted_when_ready = false;
+                }
                 crate::hosting::State::Stopped | crate::hosting::State::Working(_) => {}
             }
         }
@@ -784,7 +786,10 @@ impl GameUi {
             .show(ctx, |ui| {
                 theme::panel().show(ui, |ui| {
                     ui.set_width(420.0);
-                    hosting_controls(ui, &self.hosting);
+                    // A world started from these controls is entered once ready, like Host World.
+                    if hosting_controls(ui, &self.hosting) && chosen.is_some() {
+                        self.enter_hosted_when_ready = true;
+                    }
                     if ui.add_enabled(
                         self.hosting.available && chosen.is_some() && !matches!(self.hosting.state(), crate::hosting::State::Working(_)),
                         egui::Button::new("Host World"),
@@ -1705,9 +1710,11 @@ fn line_color(kind: LineKind) -> Color32 {
     }
 }
 
-/// Shared between character selection and the in-world game menu.
-fn hosting_controls(ui: &mut egui::Ui, hosting: &crate::hosting::Hosting) {
+/// Shared between character selection and the in-world game menu. True when the owner
+/// started a world from here (the archive action), so selection enters it once ready.
+fn hosting_controls(ui: &mut egui::Ui, hosting: &crate::hosting::Hosting) -> bool {
     use crate::hosting::State;
+    let mut started = false;
     match hosting.state() {
         State::Stopped => {
             ui.label("Local world stopped");
@@ -1789,5 +1796,24 @@ fn hosting_controls(ui: &mut egui::Ui, hosting: &crate::hosting::Hosting) {
                 hosting.stop();
             }
         }
+        State::Unrecoverable(error) => {
+            let theme = theme::shared();
+            ui.colored_label(theme::color(theme.color.danger), error);
+            ui.label(theme::muted(
+                "Archiving moves this world into the save folder's archive/; nothing is deleted and your characters stay.",
+            ));
+            // Only on this click: a saved world is never reset silently (#1600).
+            if ui
+                .button("Archive this world and start a new one")
+                .clicked()
+            {
+                hosting.archive_and_start();
+                started = true;
+            }
+            if ui.button("Check local world").clicked() {
+                hosting.refresh();
+            }
+        }
     }
+    started
 }

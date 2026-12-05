@@ -68,20 +68,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             .into());
         }
         let directory = PathBuf::from(&arguments[1]);
-        // Declare ownership before the runtime: even on failure/panic, runtime teardown
-        // joins every writer before the save lock can be released.
-        let mut owner = local_world::LocalWorldHost::acquire(&directory)
-            .map_err(|error| ConfigError(error.to_string()))?;
-        let runtime = tokio::runtime::Runtime::new()?;
-        let result = runtime.block_on(serve_local_world(directory, &mut owner));
-        drop(runtime);
-        drop(owner);
-        if let Err(error) = &result
-            && local_world::is_port_conflict(error.as_ref())
-        {
-            // The launcher starts a fresh host on new ports.
+        let result = local_world_host(directory);
+        if let Err(error) = &result {
+            // Display, not Debug: the launcher shows this run's last `Error:` line (#1600).
             eprintln!("Error: {error}");
-            std::process::exit(local_world::PORT_CONFLICT_EXIT_CODE);
+            std::process::exit(if local_world::is_port_conflict(error.as_ref()) {
+                // The launcher starts a fresh host on new ports.
+                local_world::PORT_CONFLICT_EXIT_CODE
+            } else if local_world::is_unrecoverable_world(error.as_ref()) {
+                // The launcher offers to archive the save; it never retries or resets it.
+                local_world::UNRECOVERABLE_WORLD_EXIT_CODE
+            } else {
+                1
+            });
         }
         return result;
     }
@@ -772,6 +771,19 @@ async fn serve_selected_host(
     Ok(())
 }
 
+/// Serves the save in `directory` as the client's local world until it is stopped.
+fn local_world_host(directory: PathBuf) -> Result<(), Box<dyn Error>> {
+    // Declare ownership before the runtime: even on failure/panic, runtime teardown
+    // joins every writer before the save lock can be released.
+    let mut owner = local_world::LocalWorldHost::acquire(&directory)
+        .map_err(|error| ConfigError(error.to_string()))?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let result = runtime.block_on(serve_local_world(directory, &mut owner));
+    drop(runtime);
+    drop(owner);
+    result
+}
+
 /// Local hosting config is deliberately isolated from developer environment overrides.
 async fn serve_local_world(
     directory: PathBuf,
@@ -786,7 +798,7 @@ async fn serve_local_world(
     mmorpg_game_server::serve_managed_character_host(
         DevelopmentCharacterHostConfig {
             directory: directory.join("characters"),
-            recovery_directory: Some(directory.join("recovery")),
+            recovery_directory: Some(local_world::recovery_directory(&directory)),
             zone_ids: vec![ZoneId::new(1)],
             reconnect_grace_ticks: defaults.reconnect_grace_ticks,
         },
@@ -807,8 +819,10 @@ async fn serve_local_world(
     )
     .await
     .map_err(|error| -> Box<dyn Error> {
-        // Kept typed so main can exit for a restart on fresh ports.
-        if local_world::is_port_conflict(error.as_ref()) {
+        // Kept typed so main can exit for a restart on fresh ports, or for the archive offer.
+        if local_world::is_port_conflict(error.as_ref())
+            || local_world::is_unrecoverable_world(error.as_ref())
+        {
             error
         } else {
             Box::new(ConfigError(error.to_string()))

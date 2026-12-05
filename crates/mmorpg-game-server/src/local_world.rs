@@ -32,6 +32,67 @@ pub fn is_port_conflict(error: &(dyn std::error::Error + 'static)) -> bool {
     )
 }
 
+/// A local world host whose saved world this build cannot recover exits with this code, so
+/// the launcher can offer to archive the save instead of retrying it (#1600).
+pub const UNRECOVERABLE_WORLD_EXIT_CODE: i32 = 76;
+
+/// The local world's recovery bundle in a save directory.
+#[must_use]
+pub fn recovery_directory(directory: &Path) -> PathBuf {
+    directory.join("recovery")
+}
+
+/// A saved world exists but this build cannot recover it: a bundle without its world seed
+/// (written before #1111), a content revision or protocol it cannot replay, or a corrupt
+/// bundle. The host never resets such a world; only the owner's explicit
+/// [`archive_recovery`] puts it aside (#1600).
+#[derive(Debug)]
+pub struct UnrecoverableWorld(pub String);
+
+impl std::fmt::Display for UnrecoverableWorld {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for UnrecoverableWorld {}
+
+/// Whether serving failed because the saved world cannot be recovered.
+pub fn is_unrecoverable_world(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.downcast_ref::<UnrecoverableWorld>().is_some()
+}
+
+/// A launched host that exited before it became ready, with the last error it logged.
+#[derive(Debug)]
+pub struct StartFailure {
+    pub reason: String,
+    pub log: PathBuf,
+    /// The saved world cannot be recovered by this build ([`UnrecoverableWorld`]).
+    pub unrecoverable: bool,
+}
+
+impl std::fmt::Display for StartFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.unrecoverable {
+            write!(
+                formatter,
+                "This build cannot load the saved world: {}. See {}.",
+                self.reason,
+                self.log.display()
+            )
+        } else {
+            write!(
+                formatter,
+                "The local world could not start: {}. See {}; saved data was retained.",
+                self.reason,
+                self.log.display()
+            )
+        }
+    }
+}
+
+impl std::error::Error for StartFailure {}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RunningWorld {
     pub port: u16,
@@ -215,18 +276,25 @@ pub fn start(directory: &Path, executable: &Path) -> Result<RunningWorld> {
             Ok(None) => None,
             Err(error) => Some(error),
         };
-        // A host that lost a port before binding it has exited and released the lock.
-        if let Some(child) = &mut host
-            && attempts < PORT_CONFLICT_ATTEMPTS
-            && child
-                .try_wait()
-                .ok()
-                .flatten()
-                .is_some_and(|status| status.code() == Some(PORT_CONFLICT_EXIT_CODE))
+        // Our host has exited and nothing holds the save: it will never become ready, so
+        // report what it logged now instead of waiting out the deadline (#1600).
+        if let Some(spawned) = &mut host
+            && last.is_none()
+            && let Some(status) = spawned.child.try_wait().ok().flatten()
         {
-            attempts += 1;
-            *child = spawn_host(directory, executable)?;
-            continue;
+            // A host that lost a port before binding it starts again on fresh ones.
+            if status.code() == Some(PORT_CONFLICT_EXIT_CODE) && attempts < PORT_CONFLICT_ATTEMPTS {
+                attempts += 1;
+                *spawned = spawn_host(directory, executable)?;
+                continue;
+            }
+            let log = directory.join("host.log");
+            break Err(StartFailure {
+                reason: exit_reason(&log, spawned.log_start, status),
+                log,
+                unrecoverable: status.code() == Some(UNRECOVERABLE_WORLD_EXIT_CODE),
+            }
+            .into());
         }
         if Instant::now() >= deadline {
             break Err(match last {
@@ -237,20 +305,59 @@ pub fn start(directory: &Path, executable: &Path) -> Result<RunningWorld> {
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    if let Some(mut child) = host {
+    if let Some(mut spawned) = host {
         // Reap the process without tying its lifetime to the launching client.
         std::thread::spawn(move || {
-            let _ = child.wait();
+            let _ = spawned.child.wait();
         });
     }
     outcome
 }
 
-fn spawn_host(directory: &Path, executable: &Path) -> Result<std::process::Child> {
+/// A launched host and where its output starts in the save's shared `host.log`.
+struct Spawned {
+    child: std::process::Child,
+    log_start: u64,
+}
+
+/// What an exited host said last: its final `Error:` line, else its last line. Only the
+/// output of this run counts, read from the tail of `host.log`.
+fn exit_reason(log: &Path, from: u64, status: std::process::ExitStatus) -> String {
+    const TAIL: u64 = 64 * 1024;
+    let text = (|| -> std::io::Result<String> {
+        use std::io::Seek;
+        let mut file = File::open(log)?;
+        let length = file.metadata()?.len();
+        file.seek(std::io::SeekFrom::Start(
+            from.max(length.saturating_sub(TAIL)),
+        ))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    })()
+    .unwrap_or_default();
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let line = lines
+        .iter()
+        .rev()
+        .find_map(|line| line.strip_prefix("Error: "))
+        .or(lines.last().copied());
+    match line {
+        Some(line) => line.trim_end_matches('.').chars().take(400).collect(),
+        None => format!("the zone host exited ({status}) without a message"),
+    }
+}
+
+fn spawn_host(directory: &Path, executable: &Path) -> Result<Spawned> {
     let log = OpenOptions::new()
         .create(true)
         .append(true)
         .open(directory.join("host.log"))?;
+    let log_start = log.metadata()?.len();
     let mut command = Command::new(executable);
     // Managed hosting must not inherit development endpoints, stores or routing.
     use crate::settings::hooks;
@@ -285,12 +392,91 @@ fn spawn_host(directory: &Path, executable: &Path) -> Result<std::process::Child
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x00000008 | 0x00000200);
     }
-    Ok(command.spawn().map_err(|error| {
+    let child = command.spawn().map_err(|error| {
         format!(
             "Cannot start {}: {error}. Build/install mmorpg-zone-host beside mmorpg-client.",
             executable.display()
         )
-    })?)
+    })?;
+    Ok(Spawned { child, log_start })
+}
+
+/// Puts an unrecoverable saved world aside so a new one can start (#1600): moves its
+/// recovery bundle and world seed into `archive/<UTC time>/` in the save and returns that
+/// folder. Nothing is deleted, character records stay, and a running world is refused.
+/// Only the owner's explicit action calls this; startup never does.
+pub fn archive_recovery(directory: &Path) -> Result<PathBuf> {
+    let launcher = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open({
+            lock_file(directory)?;
+            directory.join("launcher.lock")
+        })?;
+    launcher.lock()?;
+    let file = lock_file(directory)?;
+    file.try_lock()
+        .map_err(|_| "Stop the running world before archiving it; saved data was kept.")?;
+    let recovery = recovery_directory(directory);
+    let seed = crate::world_seed::path_for(&recovery);
+    let mut seed_temporary = seed.clone().into_os_string();
+    seed_temporary.push(".tmp");
+    // The seed moves first: a new world draws a fresh seed over a seed file left behind.
+    let items: Vec<PathBuf> = [seed, seed_temporary.into(), recovery]
+        .into_iter()
+        .filter(|path| fs::symlink_metadata(path).is_ok())
+        .collect();
+    if items.is_empty() {
+        return Err("There is no saved world to archive.".into());
+    }
+    let parent = directory.join("archive");
+    fs::create_dir_all(&parent)?;
+    let stamp = utc_stamp(std::time::SystemTime::now());
+    let mut archive = parent.join(&stamp);
+    let mut suffix = 1;
+    while let Err(error) = fs::create_dir(&archive) {
+        if error.kind() != std::io::ErrorKind::AlreadyExists {
+            return Err(error.into());
+        }
+        suffix += 1;
+        archive = parent.join(format!("{stamp}-{suffix}"));
+    }
+    for item in items {
+        let name = item.file_name().ok_or("archived path has no name")?;
+        fs::rename(&item, archive.join(name))?;
+    }
+    Ok(archive)
+}
+
+/// `YYYYMMDDTHHMMSSZ`, a sortable folder name.
+fn utc_stamp(time: std::time::SystemTime) -> String {
+    let seconds = time
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let shifted = days + 719_468;
+    let era = shifted / 146_097;
+    let day_of_era = shifted % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    format!(
+        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
 }
 
 /// Requests graceful shutdown and waits for the *save lock*, including the final flush.
@@ -424,6 +610,33 @@ mod tests {
         fs::write(directory.path().join("running.json"), old.to_string()).unwrap();
         let error = running(directory.path()).err().unwrap().to_string();
         assert!(error.contains("held by its zone host"), "{error}");
+    }
+
+    #[test]
+    fn archive_folders_are_named_by_utc_time() {
+        let at = |seconds| utc_stamp(std::time::UNIX_EPOCH + Duration::from_secs(seconds));
+        assert_eq!(at(0), "19700101T000000Z");
+        assert_eq!(at(951_782_400), "20000229T000000Z");
+        assert_eq!(at(1_796_467_985), "20261205T105305Z");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_start_reports_this_runs_last_error_line() {
+        use std::os::unix::process::ExitStatusExt;
+        let directory = tempfile::tempdir().unwrap();
+        let log = directory.path().join("host.log");
+        fs::write(&log, "Error: an older run\n").unwrap();
+        let from = fs::metadata(&log).unwrap().len();
+        let status = std::process::ExitStatus::from_raw(1 << 8);
+        assert_eq!(
+            exit_reason(&log, from, status),
+            "the zone host exited (exit status: 1) without a message"
+        );
+        let mut file = OpenOptions::new().append(true).open(&log).unwrap();
+        file.write_all(b"loading\nError: no seed.\nshutting down\n")
+            .unwrap();
+        assert_eq!(exit_reason(&log, from, status), "no seed");
     }
 
     #[test]

@@ -181,11 +181,24 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         .iter()
         .map(|id| (id.clone(), PartyChannel::default()))
         .collect();
+    // A saved world that fails to load (no seed, a revision this build cannot replay, a
+    // corrupt bundle) is reported as unrecoverable, so Host World can offer to archive it
+    // rather than retry it forever (#1600). It is never reset here.
+    let saved = std::fs::symlink_metadata(&recovery).is_ok();
+    let unrecoverable = |error: Box<dyn Error + Send + Sync>| -> Box<dyn Error + Send + Sync> {
+        if saved {
+            Box::new(crate::local_world::UnrecoverableWorld(error.to_string()))
+        } else {
+            error
+        }
+    };
     // The world replays from genesis on the next start, so its secret seed (#1111) is kept
     // beside the recovery bundle.
     let world_seed = {
         let recovery = recovery.clone();
-        tokio::task::spawn_blocking(move || crate::world_seed::for_recovery(&recovery)).await??
+        tokio::task::spawn_blocking(move || crate::world_seed::for_recovery(&recovery))
+            .await?
+            .map_err(|error| unrecoverable(error.into()))?
     };
     let prepared = prepare(
         ids.clone(),
@@ -195,7 +208,8 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
         grace,
         world_seed,
     )
-    .await?;
+    .await
+    .map_err(unrecoverable)?;
     let host = prepared.host();
     let party_authority: Box<dyn PartyAuthority + Send> =
         Box::new(mmorpg_control_plane::party::LocalParties::new());
