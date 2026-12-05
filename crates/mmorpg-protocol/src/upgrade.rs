@@ -20,6 +20,9 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Layout {
     Current,
+    /// Before vendor stock limits (#1589): the snapshot ended at its smoke clouds, without
+    /// purchase counts; the rest reads as [`Layout::Current`] reads it.
+    PreVendorLimits,
     /// Before Reset Character's cooldown (#1588): a player ended at its rares or its training
     /// session, ready to reset.
     PreResetCooldown,
@@ -43,6 +46,7 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
+            Self::PreVendorLimits => Self::Current,
             Self::PreResetCharacter => Self::PreResetCooldown,
             other => other,
         }
@@ -51,6 +55,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreVendorLimits => 0x007d_5ec4,
             Self::PreResetCooldown => 0x00d9_5323,
             Self::PreResetCharacter => 0x0042_35a0,
             Self::PreEncounterClaim => 0x0003_8785,
@@ -76,6 +81,11 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreVendorLimits.protocol_id(),
+        left_by: "#1589 vendor stock limits",
+        layout: Layout::PreVendorLimits,
+    },
     PreviousLayout {
         protocol_id: Layout::PreResetCooldown.protocol_id(),
         left_by: "#1588 Reset Character cooldown",

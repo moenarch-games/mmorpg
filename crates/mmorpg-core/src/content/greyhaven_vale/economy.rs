@@ -21,8 +21,8 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 use crate::{
-    BuyRates, CreatureTemplateId, ItemCategory, LootOutcome, LootTable, NpcId, VendorOffer,
-    VendorStock, item_catalog, item_value,
+    BuyRates, CreatureTemplateId, ItemCategory, LimitScope, LootOutcome, LootTable, NpcId,
+    OfferLimit, VendorOffer, VendorStock, item_catalog, item_value,
 };
 
 /// Innkeeper Bram Tolliver, who sells the starter stock.
@@ -68,6 +68,42 @@ struct OfferSource {
     price: Option<u32>,
     #[serde(default)]
     materials: Entries<u16>,
+    /// Absent for the default, an unlimited offer (#1589).
+    #[serde(default)]
+    limit: Option<LimitSource>,
+}
+
+/// An offer's limit (#1589): exactly one of `per_player` and `global`, and its refill period in
+/// minutes of the zone clock.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LimitSource {
+    #[serde(default)]
+    per_player: Option<u16>,
+    #[serde(default)]
+    global: Option<u16>,
+    refill_minutes: u32,
+}
+
+fn parse_limit(file: &str, item: &str, limit: &LimitSource) -> Result<OfferLimit, String> {
+    let (scope, count) = match (limit.per_player, limit.global) {
+        (Some(count), None) => (LimitScope::PerPlayer, count),
+        (None, Some(count)) => (LimitScope::Global, count),
+        _ => {
+            return Err(format!(
+                "{file}: {item:?}'s limit names exactly one of per_player and global"
+            ));
+        }
+    };
+    let refill_ticks = limit
+        .refill_minutes
+        .checked_mul(60 * u32::from(crate::TICK_HZ))
+        .ok_or_else(|| format!("{file}: {item:?} refills too slowly"))?;
+    Ok(OfferLimit {
+        scope,
+        count,
+        refill_ticks,
+    })
 }
 
 #[derive(Deserialize)]
@@ -141,11 +177,17 @@ fn parse_vendor(file: &str, source: &str) -> Result<(NpcId, VendorStock), String
                 .iter()
                 .map(|(material, quantity)| Ok((item_named(material)?, *quantity)))
                 .collect::<Result<Vec<_>, String>>()?;
+            let limit = offer
+                .limit
+                .as_ref()
+                .map(|limit| parse_limit(file, &offer.item, limit))
+                .transpose()?;
             Ok(VendorOffer {
                 item,
                 price,
                 // Parsed once into a process-wide static: a recipe's materials live as long.
                 materials: materials.leak(),
+                limit,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -410,6 +452,40 @@ mod tests {
         assert_eq!(maren.offer(6).map(|offer| offer.price), Some(45));
     }
 
+    /// Most offers sell without limit; Maren's level 6 pieces come one per character an hour and
+    /// the smith racks two of each great weapon every half hour for everyone (#1589).
+    #[test]
+    fn a_few_rare_offers_are_limited() {
+        let minutes = |minutes: u32| minutes * 60 * u32::from(crate::TICK_HZ);
+        let limits = |stock: VendorStock| -> Vec<_> {
+            stock.offers().iter().map(|offer| offer.limit).collect()
+        };
+        assert!(limits(starter_vendor_stock()).iter().all(Option::is_none));
+        let hourly = Some(OfferLimit {
+            scope: LimitScope::PerPlayer,
+            count: 1,
+            refill_ticks: minutes(60),
+        });
+        assert_eq!(
+            limits(fenford_trader_stock())[6..],
+            [hourly, hourly, hourly]
+        );
+        assert!(
+            limits(fenford_trader_stock())[..6]
+                .iter()
+                .all(Option::is_none)
+        );
+        let racked = Some(OfferLimit {
+            scope: LimitScope::Global,
+            count: 2,
+            refill_ticks: minutes(30),
+        });
+        assert_eq!(
+            limits(smith_stock()),
+            [None, racked, racked, racked, racked]
+        );
+    }
+
     #[test]
     fn vendors_buy_back_by_category_at_their_own_rates() {
         let (bram, maren, smith) = (
@@ -478,6 +554,29 @@ mod tests {
         let elsewhere = r#"{"version": 1, "npc": "Innkeeper Bram Tolliver", "note": "",
             "markup": 100, "offers": [{"item": "Worn Boots"}], "buys": {}}"#;
         assert!(refused(&vendor_files_with("trader-maren", elsewhere)).contains("two files"));
+        // A limit names exactly one scope and a count and period the rules allow (#1589).
+        for (limit, says) in [
+            (r#"{"refill_minutes": 60}"#, "exactly one"),
+            (
+                r#"{"per_player": 1, "global": 1, "refill_minutes": 60}"#,
+                "exactly one",
+            ),
+            (r#"{"global": 0, "refill_minutes": 60}"#, "limit allows"),
+            (r#"{"per_player": 1, "refill_minutes": 0}"#, "limit allows"),
+            (
+                r#"{"per_player": 1, "refill_minutes": 20000}"#,
+                "limit allows",
+            ),
+            (r#"{"per_player": 1, "refill_hours": 1}"#, "refill_hours"),
+        ] {
+            let source = format!(
+                r#"{{"version": 1, "npc": "Trader Maren", "note": "", "markup": 100,
+                "offers": [{{"item": "Worn Boots", "limit": {limit}}}], "buys": {{}}}}"#
+            );
+            let source: &'static str = source.leak();
+            let error = refused(&vendor_files_with("trader-maren", source));
+            assert!(error.contains(says), "{limit}: {error}");
+        }
 
         let wrong_family = [(
             "wolf",

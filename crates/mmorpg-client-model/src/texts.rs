@@ -190,6 +190,12 @@ pub fn refusal_text(code: ErrorCode, resource: Option<ResourceKind>) -> String {
         }
         // Reset Character (#1588); [`event_line`] adds the time left from the projection.
         ErrorCode::ResetNotReady => "Reset Character can be used once every two minutes.",
+        // Limited vendor offers (#1589); the vendor panel shows when each refills.
+        ErrorCode::SoldOut => "The vendor has sold out of that for now. It restocks soon.",
+        ErrorCode::PurchaseLimit => {
+            "You have bought as many of that as the vendor sells you for now. Come back once it \
+             restocks."
+        }
     };
     text.into()
 }

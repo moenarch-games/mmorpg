@@ -42,7 +42,8 @@ pub(crate) enum Sheet {
     /// The zone's doors, its pieces that are not intact and the night raid's signal, if near
     /// (#158, #305, #530, #882).
     World,
-    /// The viewer's unlocked waystones (#145, #882) and discovered areas (#916, #983).
+    /// The viewer's unlocked waystones (#145, #882) and discovered areas (#916, #983), its
+    /// recorded rares (#1388) and the limited vendor offers bought from this period (#1589).
     Waystones,
     /// The public looks of the projected players, the viewer's among them (#1371): sent when a
     /// look changes or a player comes into view, never every tick.
@@ -494,6 +495,7 @@ fn encode_sheet(sheet: Sheet, snapshot: &ZoneSnapshot) -> Result<Option<Vec<u8>>
             crate::wire::encode_waystones(&mut waystones, &snapshot.viewer.waystones)?;
             crate::wire::encode_discoveries(&mut waystones, &snapshot.viewer.discoveries)?;
             crate::wire::encode_rares(&mut waystones, &snapshot.viewer.rares)?;
+            crate::wire::encode_vendor_limits(&mut waystones, &snapshot.viewer.vendor_limits)?;
             budgeted(waystones)
         }
         // Absent without a classed player in view, like the party sheet.
@@ -589,6 +591,7 @@ pub(crate) fn read_sheet<'a>(
             crate::wire::decode_waystones(payload, offset)?;
             crate::wire::decode_discoveries(payload, offset)?;
             crate::wire::decode_rares(payload, offset)?;
+            crate::wire::decode_vendor_limits(payload, offset)?;
         }
         Sheet::Looks => {
             read_looks(payload, offset)?;
@@ -808,11 +811,13 @@ fn read_world_sheet(payload: &[u8], offset: &mut usize) -> Result<WorldSheet, Pr
 }
 
 /// The waystone sheet: unlocked waystones, then discovered areas (#983), then the rares the
-/// viewer recorded in its journal (#1388).
+/// viewer recorded in its journal (#1388), then the limited vendor offers it or
+/// everyone bought from this refill period (#1589).
 pub(crate) type WaystoneSheet = (
     mmorpg_core::WaystoneSet,
     std::collections::BTreeSet<mmorpg_core::AreaId>,
     std::collections::BTreeSet<u32>,
+    Vec<mmorpg_core::VendorLimitView>,
 );
 
 pub(crate) fn decode_waystone_sheet(bytes: &[u8]) -> Result<WaystoneSheet, ProtocolError> {
@@ -821,6 +826,7 @@ pub(crate) fn decode_waystone_sheet(bytes: &[u8]) -> Result<WaystoneSheet, Proto
         crate::wire::decode_waystones(bytes, &mut offset)?,
         crate::wire::decode_discoveries(bytes, &mut offset)?,
         crate::wire::decode_rares(bytes, &mut offset)?,
+        crate::wire::decode_vendor_limits(bytes, &mut offset)?,
     );
     ensure_fully_consumed(bytes, offset)?;
     Ok(sheet)

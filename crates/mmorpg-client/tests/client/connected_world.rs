@@ -963,7 +963,11 @@ async fn a_budget_packed_crowded_projection_reaches_a_client() {
                 + 4 * snapshot.viewer.discoveries.len()
                 // The recorded rares (#1388).
                 + 2
-                + 4 * snapshot.viewer.rares.len();
+                + 4 * snapshot.viewer.rares.len()
+                // The limited vendor offers bought this period (#1589): NPC, offer, sold and
+                // refill tick each.
+                + 1
+                + 18 * snapshot.viewer.vendor_limits.len();
             let expected_entities = (MAX_PLAYER_PROJECTION_BYTES
                 - PLAYER_SNAPSHOT_FIXED_BYTES
                 - sheet_bytes

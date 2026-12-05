@@ -4,7 +4,8 @@ use super::{GameUi, LogTab, UiFrame, UiIntent, chat, line_color, panel_frame};
 use crate::interaction::NpcContext;
 use egui::{Align2, Color32, RichText, Vec2};
 use mmorpg_client_model::items::{
-    ATTRIBUTE_NAMES, item_detail, item_line, item_name, offer_text, sale, slot_title,
+    ATTRIBUTE_NAMES, item_detail, item_line, item_name, offer_available, offer_limit_text,
+    offer_text, sale, slot_title,
 };
 use mmorpg_client_model::panels::{LootAction, depths_loot_rows};
 use mmorpg_client_model::party::{self as party_model, PartyChat};
@@ -430,16 +431,29 @@ impl GameUi {
                         ui.label(RichText::new("For sale").strong());
                         if let Some(stock) = content.vendor_stock(npc.id) {
                             for (index, offer) in stock.offers().iter().enumerate() {
+                                let slot = u32::try_from(index).unwrap_or(u32::MAX);
+                                let views = &snapshot.viewer.vendor_limits;
                                 ui.horizontal(|ui| {
                                     ui.label(offer_text(offer));
+                                    // A limited offer (#1589) waits for its refill once spent.
+                                    let available =
+                                        offer_available(offer, views, npc.id, slot, snapshot.tick);
                                     let affordable = snapshot.viewer.copper >= offer.price;
                                     if ui
-                                        .add_enabled(affordable, egui::Button::new("Buy"))
+                                        .add_enabled(
+                                            affordable && available,
+                                            egui::Button::new("Buy"),
+                                        )
                                         .clicked()
                                     {
                                         act(context, index, false);
                                     }
                                 });
+                                if let Some(limit) =
+                                    offer_limit_text(offer, views, npc.id, slot, snapshot.tick)
+                                {
+                                    ui.label(RichText::new(limit).small().weak());
+                                }
                             }
                         }
                         ui.separator();

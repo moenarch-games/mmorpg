@@ -500,6 +500,8 @@ pub struct ZoneSimulation {
     pub(crate) lures: BTreeMap<crate::EvidenceId, crate::LureState>,
     /// Standing smoke clouds (#949), oldest first, canonical.
     pub(crate) smoke: Vec<crate::SmokeCloud>,
+    /// Limited vendor offers' purchase counts (#1589), canonical; refill is computed on access.
+    pub(crate) vendor_sales: crate::revisioned::Revisioned<crate::vendor::VendorSales>,
     /// Every player's one load, carried or set down (#1077), canonical.
     pub(crate) loads: BTreeMap<PlayerId, crate::LoadState>,
     /// Every construction site's material and raising (#1019), canonical.
@@ -698,6 +700,7 @@ impl ZoneSimulation {
             crossing_runs: BTreeMap::new(),
             lures: BTreeMap::new(),
             smoke: Vec::new(),
+            vendor_sales: crate::revisioned::Revisioned::default(),
             loads: BTreeMap::new(),
             constructions,
             seals,

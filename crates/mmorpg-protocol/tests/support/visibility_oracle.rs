@@ -123,6 +123,8 @@ pub fn exhaustive_projection(
             waystones: observer.waystones.clone(),
             discoveries: observer.discoveries.clone(),
             rares: observer.rares.clone(),
+            // The workloads buy nothing from a limited offer (#1589).
+            vendor_limits: Vec::new(),
         },
         cooldowns: Vec::new(),
         auras: Vec::new(),

@@ -195,6 +195,12 @@ pub enum ErrorCode {
     /// Reset Character was used within the last two minutes (#1588): the viewer's projection
     /// carries how long is left.
     ResetNotReady,
+    /// The vendor has sold every unit of a globally limited offer this refill period (#1589), or
+    /// cannot remember another buyer: come back once it refills.
+    SoldOut,
+    /// The character bought as many of a per-player limited offer as one refill period allows
+    /// (#1589): come back once it refills.
+    PurchaseLimit,
 }
 
 /// One feedback event addressed to a player.

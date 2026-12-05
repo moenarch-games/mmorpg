@@ -28,6 +28,7 @@ export const HEALTHY_VIEWER: ViewerState = {
   waystones: [],
   discoveries: [],
   rares: [],
+  vendorLimits: [],
   training: null,
   claimedEncounter: null,
   trainerAccess: [0, 0],

@@ -177,6 +177,10 @@ pub struct ViewerState {
     pub discoveries: std::collections::BTreeSet<crate::AreaId>,
     /// Rare enemies the viewer recorded in its journal (#1388), on the same sheet.
     pub rares: std::collections::BTreeSet<u32>,
+    /// The limited vendor offers (#1589) the viewer or, for a global limit, anyone bought from
+    /// this refill period, in `(npc, offer)` order, on the same sheet; an offer without one is
+    /// full.
+    pub vendor_limits: Vec<crate::VendorLimitView>,
     /// The harm a Divine Reckoning would draw on against the viewer's target (#936): 0 without
     /// a creature target or stored harm.
     pub reckoning: u16,
@@ -202,7 +206,8 @@ pub struct SheetStamps {
     pub quests: Option<SheetStamp>,
     /// The zone-wide doors, pieces and spent veins of [`crate::ZoneSimulation`]'s tick.
     pub world: Option<SheetStamp>,
-    /// Unlocked waystones and discovered areas.
+    /// Unlocked waystones, discovered areas, recorded rares and the zone's purchase counts
+    /// (#1589).
     pub waystones: Option<SheetStamp>,
 }
 
@@ -431,7 +436,7 @@ impl ZoneSimulation {
                 viewer.waystones.revision(),
                 viewer.discoveries.revision(),
                 viewer.rares.revision(),
-                0,
+                self.vendor_sales.revision(),
             ]),
         };
         let mut build = |current: Option<SheetStamp>, held: Option<SheetStamp>| {
@@ -525,6 +530,11 @@ impl ZoneSimulation {
                         (*viewer.rares).clone()
                     } else {
                         BTreeSet::new()
+                    },
+                    vendor_limits: if build_waystones {
+                        self.vendor_limit_views(player_id)
+                    } else {
+                        Vec::new()
                     },
                     reckoning: self.harm_against(player_id, viewer.target),
                     mastery: viewer.mastery,

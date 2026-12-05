@@ -222,6 +222,15 @@ mod tests {
             &reads,
         ));
         sample.clear();
+        // The waystone sheet's limited vendor offers (#1589); the projection samples buy none.
+        crate::wire::encode_vendor_limits(&mut sample, &crate::wire::tests::vendor_limits())
+            .unwrap();
+        let (decoded, reads) = trace::fields(&sample, |bytes| {
+            crate::wire::decode_vendor_limits(bytes, &mut 0)
+        });
+        decoded.expect("vendor limits");
+        layout.push_str(&describe_fields("vendor-limits", &sample, &reads));
+        sample.clear();
         let zone = ZoneId::new(1);
         crate::projection::encode_claim(
             &mut sample,
