@@ -1101,7 +1101,8 @@ impl ZoneSimulation {
     ///    the tick has room (#1112);
     /// 1. every player's pending intents, in `(player id, sequence)` order,
     ///    including class choices and ability use (instant abilities resolve
-    ///    here, casts and channels start here);
+    ///    here, casts and channels start here); then the courtyard sparring partner drops
+    ///    recruits whose lesson is done or who left its exercise ground (#1584);
     /// 2. creature AI decisions in creature-ID order (aggro, assist, chase,
     ///    wander, leash, evade and creature ability casts), which set
     ///    creature velocities; roots and stuns stop them, snares slow them; then minion
@@ -1149,6 +1150,8 @@ impl ZoneSimulation {
         // Zone payouts that did not fit an earlier tick come first (#1112).
         self.pay_deferred_rewards()?;
         self.consume_intents()?;
+        // The courtyard partner lets go of recruits whose lesson is over or elsewhere (#1584).
+        self.release_sparring();
         self.decide_creatures()?;
         self.decide_minions()?;
         self.drive_players()?;

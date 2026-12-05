@@ -270,6 +270,50 @@ impl ZoneSimulation {
         masks
     }
 
+    /// The courtyard partner is a practice opponent, not a hostile creature (#1584). It fights
+    /// only recruits still in the lesson on its exercise ground. A recruit whose drills against
+    /// it are done, or who walks off that ground, drops off its threat table; with nobody left
+    /// it stands down and walks back to its post the ordinary way, and the recruit's combat
+    /// lingers out as after any fight. Real hostile creatures keep their leash and threat rules.
+    pub(crate) fn release_sparring(&mut self) {
+        let Some(partner) = self.creatures.get(&SPARRING_PARTNER) else {
+            return;
+        };
+        if !partner.is_alive() {
+            return;
+        }
+        let ended: Vec<EntityRef> = partner
+            .threat
+            .iter()
+            .map(|entry| entry.entity)
+            .filter(|&unit| !self.sparring(unit))
+            .collect();
+        if ended.is_empty() {
+            return;
+        }
+        if let Some(partner) = self.creatures.get_mut(&SPARRING_PARTNER) {
+            for unit in ended {
+                crate::creature::forget_departed(&mut partner.threat, &mut partner.cast, unit);
+            }
+        }
+    }
+
+    /// Whether `unit` (a recruit, or a recruit's minion) is still in the courtyard lesson.
+    fn sparring(&self, unit: EntityRef) -> bool {
+        let player = match unit {
+            EntityRef::Player(player) => player,
+            EntityRef::Minion(id) => match self.minions.get(&id) {
+                Some(minion) => minion.summoner,
+                None => return false,
+            },
+            _ => return false,
+        };
+        matches!(
+            self.open_drill(player, SOLDIERS_DISCIPLINE),
+            Some(drill @ (Drill::BuildRage | Drill::HeroicStrike)) if self.at_exercise(player, drill)
+        )
+    }
+
     pub(crate) fn try_drill(&mut self, player: PlayerId, drill: Drill) {
         if !self.at_exercise(player, drill) {
             return;
