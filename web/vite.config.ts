@@ -5,6 +5,7 @@ import { logoSvg, splashHtml } from "./scripts/ui-logo";
 import { themeCss } from "./scripts/ui-theme";
 import { contentReload } from "./scripts/content-reload";
 
+const contentRoot = fileURLToPath(new URL("../content", import.meta.url));
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 /**
@@ -45,12 +46,15 @@ if (Boolean(certificate) !== Boolean(privateKey)) {
 export default defineConfig({
   base: "/mmorpg/",
   // The tuning loop (#1591): dev server only.
-  plugins: [sharedInterface, contentReload(fileURLToPath(new URL("../content", import.meta.url)))],
+  plugins: [sharedInterface, contentReload(contentRoot)],
   // The Maps library's WASM loader finds the .wasm beside its own module (new URL(..., import.meta.url)),
-  // which dependency pre-bundling would move away from it; the rest of the library is pre-bundled.
-  optimizeDeps: { exclude: ["@moritzbrantner/maps/wasm"] },
+  // which dependency pre-bundling would move away from it; the rest of the library is pre-bundled. The
+  // settings adapter and the audio library load their WASM the same way, so they are not pre-bundled either (#1628).
+  optimizeDeps: { exclude: ["@moritzbrantner/maps/wasm", "@moritzbrantner/settings-browser", "@moritzbrantner/game-audio"] },
   server: {
-    fs: { allow: [searchForWorkspaceRoot(process.cwd())] },
+    // The repository's content/ too: the page fetches files from it by import.meta.url, such as the
+    // Greyhaven nature dressing (#1628).
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), contentRoot] },
     https: certificate && privateKey
       ? { cert: readFileSync(certificate), key: readFileSync(privateKey) }
       : undefined,
