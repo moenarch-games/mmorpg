@@ -8,7 +8,7 @@ t=86 warden p1 e1 ack3 (-1561,90,2143) sees[] rage0/100
 t=200 warden p1 e1 ack3 (-2756,74,2143) sees[] rage0/100
 t=337 warden move -> applied seq=4 epoch=1 forward=1 strafe=0 facing=32768
 t=338 warden p1 e1 ack4 (-4186,70,2133) sees[] rage0/100
-t=400 warden p1 e1 ack4 (-4184,179,1504) sees[] rage0/100
+t=400 warden p1 e1 ack4 (-4184,180,1504) sees[] rage0/100
 t=600 warden p1 e1 ack4 (-4184,541,-532) sees[] rage0/100
 t=712 warden move -> applied seq=5 epoch=1 forward=1 strafe=0 facing=49152
 t=713 warden p1 e1 ack5 (-4195,730,-1674) sees[] rage0/100

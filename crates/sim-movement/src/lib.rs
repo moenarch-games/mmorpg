@@ -34,6 +34,18 @@ pub const BACKPEDAL_SPEED_SUBUNITS_PER_TICK: i32 =
 pub const JUMP_VELOCITY_UNITS_PER_SECOND: i32 = 480;
 pub const JUMP_VELOCITY_SUBUNITS_PER_TICK: i32 = subunits_per_tick(JUMP_VELOCITY_UNITS_PER_SECOND);
 
+/// The highest riser a walking character steps up without jumping, and follows down (#1640):
+/// the masonry kit's 25 cm risers (asset-tooling greyhaven-masonry) with 3 cm to spare for the
+/// ground at a flight's foot. Walls, fences, palisades, rocks and furniture stand taller.
+pub const STEP_UP_HEIGHT_UNITS: i32 = 28;
+/// The free depth a step's top needs (#1640): a kerb or tread, not a post or a rail.
+pub const STEP_UP_MIN_WIDTH_UNITS: i32 = 20;
+/// The step-up every character body walks with (#1640, [`physics::World::set_step_up`]).
+pub const STEP_UP: physics::StepUp = physics::StepUp {
+    max_height: STEP_UP_HEIGHT_UNITS,
+    min_width: STEP_UP_MIN_WIDTH_UNITS,
+};
+
 /// Scales a horizontal velocity by `percent`, rounding toward zero.
 #[must_use]
 pub fn scale_velocity(velocity: [i32; 2], percent: i32) -> [i32; 2] {
