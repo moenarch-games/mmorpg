@@ -30,7 +30,7 @@ use crate::melee::{StrikeVariant, WeaponFamily};
 mod shapes;
 mod tracks;
 pub use shapes::{blow_point, measured_volumes};
-pub use tracks::{TRACK_STEP_TICKS, track_keys};
+pub use tracks::{TRACK_STEP_TICKS, loop_track, track_keys};
 
 /// What a volume is part of; labels for debugging and review only, every part takes the same
 /// damage.
@@ -176,6 +176,117 @@ pub enum HurtTrack {
     Strike(WeaponFamily, StrikeVariant),
     /// A humanoid's dodge roll (#516), from its first tick, in the frame of the roll's travel.
     Roll,
+    /// A humanoid's jump (#1645) from its take-off: the jump's start rising, then the air
+    /// loop until it lands.
+    Jump,
+    /// A humanoid's landing (#1645) from its touchdown.
+    Land,
+    /// A humanoid's cast or channel of the ability with this code (#1645), from its first
+    /// tick, holding a `family` weapon.
+    Cast(u32, WeaponFamily),
+    /// A creature's `heavy` or quick attack (#1645) from the first tick of its wind-up to its
+    /// contact, its body posed by the clips both clients play over it.
+    Bite(BodyPlan, bool),
+    /// A loop a humanoid plays over and over (#1645): its key is the zone tick, which phases
+    /// the loop's clip in both the zone and the clients ([`loop_phase`]).
+    Loop(HurtLoop),
+}
+
+/// Which way a gait travels from the body's facing (#1645), as the clients pick its clip:
+/// within 60° of the facing forward, beyond 120° back, else to a side.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Heading {
+    Forward,
+    Back,
+    Left,
+    Right,
+}
+
+impl Heading {
+    pub const ALL: [Self; 4] = [Self::Forward, Self::Back, Self::Left, Self::Right];
+
+    /// The heading of travel `forward` along the facing and `left` across it (any scale).
+    #[must_use]
+    pub const fn of(forward: i64, left: i64) -> Self {
+        // tan 60° = √3: within it when the cross component's square is at most 3 times the
+        // along one's.
+        if left.saturating_mul(left) <= forward.saturating_mul(forward).saturating_mul(3) {
+            if forward >= 0 {
+                Self::Forward
+            } else {
+                Self::Back
+            }
+        } else if left > 0 {
+            Self::Left
+        } else {
+            Self::Right
+        }
+    }
+}
+
+/// Ground speed (units per second) above which a humanoid's travel runs rather than walks
+/// (#515, #1645): the player's 6.3 m/s run does, a snared one walks. The clients pick the run
+/// clip by it and the zone the run's loop.
+pub const RUN_GAIT_UNITS_PER_SECOND: i32 = 320;
+
+/// What a looping humanoid body does (#1645).
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum LoopMotion {
+    /// Standing still.
+    Idle,
+    /// Travelling at or below the walk's speed (a snared run), `Heading` from the facing.
+    Walk(Heading),
+    /// Travelling faster: the run, a strafe or the backpedal.
+    Run(Heading),
+}
+
+/// A looping humanoid body (#1645): its motion, holding a `family` weapon, drawn or not.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct HurtLoop {
+    pub motion: LoopMotion,
+    pub family: WeaponFamily,
+    pub drawn: bool,
+}
+
+/// A measured loop (#1645): its keys evenly over one cycle of its clip, the cycle's length in
+/// thousandths of a tick of clip time and the rate the clip plays at, in thousandths.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LoopTrack {
+    pub keys: &'static [&'static [HurtVolume]],
+    pub cycle: u32,
+    pub rate: u16,
+}
+
+/// A loop clip `seconds` long as a cycle in thousandths of a tick (#1645): the one rounding
+/// the zone's tables and the clients' clocks share, so their phases never drift apart.
+#[must_use]
+pub fn loop_cycle(seconds: f32) -> u32 {
+    // A clip is a few seconds: far inside u32.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let cycle = (f64::from(seconds) * f64::from(sim_foundation::TICK_HZ) * 1_000.).round() as u32;
+    cycle.max(1)
+}
+
+/// How far into its cycle (thousandths of a tick of clip time) a loop playing at `rate`
+/// thousandths with a `cycle` stands at zone tick `tick` (#1645): the zone's tick is the one
+/// clock of every loop, so the volumes and the drawn clip keep the same phase.
+#[must_use]
+pub const fn loop_phase(tick: u64, rate: u16, cycle: u32) -> u32 {
+    let cycle = if cycle == 0 { 1 } else { cycle as u64 };
+    ((tick % cycle) * rate as u64 % cycle) as u32
+}
+
+/// [`loop_phase`] at a fractional tick, in seconds of clip time: where the clients pin a
+/// loop's clip between two ticks.
+#[must_use]
+pub fn loop_seconds(tick: f64, rate: u16, cycle: u32) -> f64 {
+    let cycle = f64::from(cycle.max(1));
+    let whole = tick.floor();
+    // The whole ticks' phase exactly, then the fraction's.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let base = f64::from(loop_phase(whole.max(0.) as u64, rate, cycle as u32));
+    let phase = (base + (tick - whole) * f64::from(rate)).rem_euclid(cycle);
+    phase / 1_000. / f64::from(sim_foundation::TICK_HZ)
 }
 
 /// The most volumes one body has.
@@ -255,14 +366,41 @@ impl PoseBlend {
 
     /// `tick` ticks into `track`: its two keys either side, blended. `None` once the track has
     /// run out, when the body is back in its resting pose.
+    ///
+    /// A [`HurtTrack::Loop`]'s `tick` is the zone tick: its keys wrap round its cycle and it
+    /// never runs out, `None` only when it was not measured. A jump holds its last key while
+    /// the body is still falling.
     #[must_use]
-    pub fn along(track: HurtTrack, tick: u32) -> Option<Self> {
+    pub fn along(track: HurtTrack, tick: u64) -> Option<Self> {
+        if let HurtTrack::Loop(motion) = track {
+            return Self::looping(loop_track(motion)?, tick);
+        }
         let keys = track_keys(track);
-        let step = u32::from(TRACK_STEP_TICKS);
+        let step = u64::from(TRACK_STEP_TICKS);
+        let tick = if track == HurtTrack::Jump {
+            tick.min((keys.len() as u64).saturating_sub(1) * step)
+        } else {
+            tick
+        };
         let key = usize::try_from(tick / step).ok()?;
         let from = *keys.get(key)?;
         let to = keys.get(key + 1).copied().unwrap_or(from);
-        Some(Self::toward(from, to, tick % step, step))
+        // Below the step, so a u32.
+        #[allow(clippy::cast_possible_truncation)]
+        Some(Self::toward(from, to, (tick % step) as u32, step as u32))
+    }
+
+    /// `track` at zone tick `tick`: its two keys either side of the loop's phase, blended.
+    fn looping(track: LoopTrack, tick: u64) -> Option<Self> {
+        let count = u64::try_from(track.keys.len()).ok().filter(|&n| n > 0)?;
+        let cycle = u64::from(track.cycle.max(1));
+        let at = u64::from(loop_phase(tick, track.rate, track.cycle)) * count;
+        let key = usize::try_from(at / cycle).ok()?;
+        let from = *track.keys.get(key)?;
+        let to = track.keys[(key + 1) % track.keys.len()];
+        // Both below the cycle, so u32.
+        #[allow(clippy::cast_possible_truncation)]
+        Some(Self::toward(from, to, (at % cycle) as u32, cycle as u32))
     }
 }
 
@@ -855,11 +993,70 @@ mod tests {
             let keys = track_keys(track);
             assert!(keys.len() >= 2, "{track:?}");
             assert!(keys.iter().all(|key| key.len() == stand), "{track:?}");
-            let ticks = u32::from(TRACK_STEP_TICKS) * keys.len() as u32;
-            let half = PoseBlend::along(track, u32::from(TRACK_STEP_TICKS) / 2 + 1).unwrap();
+            let ticks = u64::from(TRACK_STEP_TICKS) * keys.len() as u64;
+            let half = PoseBlend::along(track, u64::from(TRACK_STEP_TICKS) / 2 + 1).unwrap();
             assert_eq!((half.from, half.to), (keys[0], keys[1]), "{track:?}");
             assert!(PoseBlend::along(track, ticks - 1).is_some(), "{track:?}");
             assert!(PoseBlend::along(track, ticks).is_none(), "{track:?}");
         }
+    }
+
+    #[test]
+    fn loops_keep_one_phase_in_the_zone_and_the_clients() {
+        // A 0.7 s run cycle at 1.26: the zone's whole ticks and the clients' fractional clock
+        // agree, and the phase wraps round the cycle.
+        let cycle = loop_cycle(0.7);
+        assert_eq!(cycle, 42_000);
+        for tick in [0u64, 1, 33, 34, 1_000_003, 987_654_321_012] {
+            let zone = f64::from(loop_phase(tick, 1_260, cycle)) / 60_000.;
+            #[allow(clippy::cast_precision_loss)]
+            let client = loop_seconds(tick as f64, 1_260, cycle);
+            assert!((zone - client).abs() < 1e-9, "{tick}: {zone} {client}");
+            assert!(client < 0.7);
+        }
+        let half = loop_seconds(10.5, 1_000, cycle);
+        assert!((half - 10.5 / 60.).abs() < 1e-9, "{half}");
+    }
+
+    #[test]
+    fn a_heading_splits_the_turn_at_sixty_and_a_hundred_and_twenty_degrees() {
+        assert_eq!(Heading::of(10, 0), Heading::Forward);
+        assert_eq!(Heading::of(10, 17), Heading::Forward);
+        assert_eq!(Heading::of(10, 18), Heading::Left);
+        assert_eq!(Heading::of(0, -5), Heading::Right);
+        assert_eq!(Heading::of(-10, 17), Heading::Back);
+        assert_eq!(Heading::of(-10, -18), Heading::Right);
+    }
+
+    #[test]
+    fn every_measured_loop_wraps_round_its_cycle() {
+        let stand = hurt_volumes(BodyPlan::Humanoid, HurtPose::Stand).len();
+        let mut measured = 0;
+        for family in WeaponFamily::ALL {
+            for drawn in [false, true] {
+                let mut motions = vec![LoopMotion::Idle];
+                for heading in Heading::ALL {
+                    motions.extend([LoopMotion::Walk(heading), LoopMotion::Run(heading)]);
+                }
+                for motion in motions {
+                    let key = HurtLoop {
+                        motion,
+                        family,
+                        drawn,
+                    };
+                    let Some(track) = loop_track(key) else {
+                        continue;
+                    };
+                    measured += 1;
+                    assert!(track.keys.len() >= 4, "{key:?}");
+                    assert!(track.keys.iter().all(|k| k.len() == stand), "{key:?}");
+                    assert!(track.rate > 0 && track.cycle > 0, "{key:?}");
+                    for tick in [0, 1, 7, 1_000_000] {
+                        assert!(PoseBlend::along(HurtTrack::Loop(key), tick).is_some());
+                    }
+                }
+            }
+        }
+        assert!(measured > 0);
     }
 }

@@ -41,7 +41,7 @@ pub const MANTLE_MAX_RATE: f32 = 1.6;
 pub const STROKE_SPEED: f64 = 1.8;
 /// Ground speed in metres per second above which forward or sideways travel plays the run clip:
 /// the player's 6.3 m/s run does, while slowed movement walks (#515).
-pub const RUN_CLIP_SPEED: f64 = 3.2;
+pub const RUN_CLIP_SPEED: f64 = mmorpg_core::hurt::RUN_GAIT_UNITS_PER_SECOND as f64 / 100.;
 /// Vertical speed in metres per second from which a swimmer dives or ascends.
 pub const DIVE_SPEED: f64 = 0.4;
 /// The shortest lower-body crossfade in seconds just after entering or leaving swimming depth.
@@ -184,6 +184,10 @@ pub struct Cues<'a> {
     /// pivots with the guard turns, takes a blocked blow on the shield and staggers when one
     /// gets past it.
     pub shield_guard: bool,
+    /// The zone tick this frame shows, fractional between ticks, for a player (#1645): its
+    /// idle, walk and run loops are phased by it, as the zone phases the loops of its hurt
+    /// volumes. `None` for any other unit, whose loops keep their own clocks.
+    pub tick: Option<f64>,
     /// Presentation clock and the step since the previous frame, in seconds.
     pub now: f64,
     pub dt: f64,
@@ -347,6 +351,33 @@ pub fn gait_rate(motions: Option<&Motions>, clip: &str, speed: f64, fallback: f3
             let rate = (speed / ground).clamp(GAIT_RATES[0], GAIT_RATES[1]) as f32;
             rate
         })
+}
+
+/// A loop's rate in thousandths (#1645): the one rounding the clients' phase and the zone's
+/// measured tables share.
+#[must_use]
+pub fn loop_rate(rate: f32) -> u16 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rate = (f64::from(rate) * 1_000.)
+        .round()
+        .clamp(1., f64::from(u16::MAX)) as u16;
+    rate
+}
+
+/// The speed in metres per second a player's gait clip keeps pace with (#1645): the run's,
+/// the backpedal's or, slowed to a walk, half the run's, whatever the projected speed's
+/// rounding. A player's loops are phased by the zone tick, so their rate must not change with
+/// every rounding of the projected velocity.
+#[must_use]
+pub fn player_gait_speed(speed: f64, direction: f64) -> f64 {
+    let run = f64::from(mmorpg_core::RUN_SPEED_UNITS_PER_SECOND) / 100.;
+    if speed <= RUN_CLIP_SPEED {
+        run / 2.
+    } else if direction.abs() >= BACKPEDAL_ANGLE {
+        f64::from(mmorpg_core::BACKPEDAL_SPEED_UNITS_PER_SECOND) / 100.
+    } else {
+        run
+    }
 }
 
 /// About how fast the sword footwork's recorded travel goes (asset-tooling#757): a 0.52 m
@@ -1230,15 +1261,23 @@ impl Playback {
     /// backpedalling at walk or run speed, sprinting beyond [`SPRINT_CLIP_SPEED`]. A gait the
     /// model lacks keeps the earlier choice: the forward run for strafes at run speed, the walk
     /// otherwise. Each plays at [`gait_rate`], so its planted foot keeps pace with the ground.
-    /// A `great` weapon's carrying run (#1073) takes the forward run and sprint.
+    /// A `great` weapon's carrying run (#1073) takes the forward run and sprint. A player's
+    /// gait keeps pace with its nominal speed ([`player_gait_speed`], #1645) when `nominal`.
     fn gait(
         &self,
         clips: Clips,
         available: &impl Fn(&str) -> bool,
         motions: Option<&Motions>,
-        (speed, direction): (f64, f64),
+        (travel, direction): (f64, f64),
         great: Option<GreatWeapon>,
+        nominal: bool,
     ) -> Want {
+        // The clip is picked by the travel, its rate by the pace.
+        let speed = if nominal {
+            player_gait_speed(travel, direction)
+        } else {
+            travel
+        };
         let gait = |pick: fn(GaitClips) -> &'static str| {
             clips.gaits.map(pick).filter(|clip| available(clip))
         };
@@ -1250,9 +1289,9 @@ impl Playback {
         let run = great
             .or_else(|| gait(|gaits| gaits.run))
             .unwrap_or(clips.run);
-        let (clip, fallback) = if speed > RUN_CLIP_SPEED {
+        let (clip, fallback) = if travel > RUN_CLIP_SPEED {
             let directed = if angle <= STRAFE_ANGLE {
-                if speed > SPRINT_CLIP_SPEED
+                if travel > SPRINT_CLIP_SPEED
                     && great.is_none()
                     && let Some(sprint) = gait(|gaits| gaits.sprint)
                 {
@@ -1952,13 +1991,15 @@ impl Playback {
                     .flatten()
                     .unwrap_or_else(|| {
                         let great = cues.loadout.and_then(Loadout::great_weapon);
-                        self.gait(
+                        // A player's gait keeps the zone's phase (#1645).
+                        frame.phased(self.gait(
                             clips,
                             &available,
                             cues.motions,
                             (speed, cues.direction),
                             great,
-                        )
+                            cues.tick.is_some(),
+                        ))
                     }),
             }
         } else if let Some(turn) = self.turn(clips, duration, cues, guarding) {
@@ -1980,7 +2021,10 @@ impl Playback {
                 .sword(|sword| sword.shield_guard)
                 .filter(|_| cues.shield_guard)
                 .unwrap_or(rest);
-            Want::looped(clips.guard.filter(|_| guarding).unwrap_or(idle), 1.)
+            frame.phased(Want::looped(
+                clips.guard.filter(|_| guarding).unwrap_or(idle),
+                1.,
+            ))
         };
         (ground, chore.filter(|_| chored))
     }
@@ -2117,13 +2161,13 @@ impl Playback {
             .filter(|clip| available(clip))
         {
             // The raised shield in the zone's guard lane (#582).
-            Some(Want::looped(lane, 1.))
+            Some(frame.phased(Want::looped(lane, 1.)))
         } else if let Some(guard) = clips.guard
             && guarding
             && base.clip != guard
             && available(guard)
         {
-            Some(Want::looped(guard, 1.))
+            Some(frame.phased(Want::looped(guard, 1.)))
         } else if let Some(clip) = cues
             .rooted
             .zip(clips.reactions.and_then(|reactions| reactions.rooted))
@@ -2200,7 +2244,7 @@ impl Playback {
                         && roll.is_none()
                         && available(clip)
                 })
-                .map(|stance| Want::looped(stance, 1.))
+                .map(|stance| frame.phased(Want::looped(stance, 1.)))
         };
         // The bow cycle on the upper body alone plays its upper-body twin (#607): the hips stay
         // square over whatever the legs play.
@@ -2739,6 +2783,30 @@ struct Frame<'a, D> {
 }
 
 impl<D: Fn(&str) -> f32> Frame<'_, D> {
+    /// `want`, a loop, pinned to the zone's clock (#1645): for a player the clients and the
+    /// zone phase its idle, walk and run loops by the zone tick (`hurt::loop_seconds`), at the
+    /// rate rounded to thousandths, so the hurt volumes the zone measured at that phase stand
+    /// on the drawn limbs. Without the zone's clock (any other unit) it plays on its own.
+    fn phased(&self, want: Want) -> Want {
+        // Reduced motion holds every clip still, phased or not.
+        let Some(tick) = self.cues.tick.filter(|_| !want.once && !self.cues.reduced) else {
+            return want;
+        };
+        let duration = (self.duration)(want.clip);
+        if duration <= 0. {
+            return want;
+        }
+        let rate = loop_rate(want.rate);
+        let cycle = mmorpg_core::hurt::loop_cycle(duration);
+        #[allow(clippy::cast_possible_truncation)]
+        let at = mmorpg_core::hurt::loop_seconds(tick, rate, cycle) as f32;
+        Want {
+            rate: f32::from(rate) / 1_000.,
+            at: Some(at.min(duration)),
+            ..want
+        }
+    }
+
     /// The model has `clip`.
     fn available(&self, clip: &str) -> bool {
         (self.duration)(clip) > 0.
@@ -2889,6 +2957,7 @@ mod tests {
                 motions,
                 (speed, direction),
                 None,
+                false,
             )
         };
         let run = metres(mmorpg_core::RUN_SPEED_UNITS_PER_SECOND);
@@ -2966,6 +3035,7 @@ mod tests {
                     Some(&motions),
                     (speed, direction),
                     None,
+                    false,
                 );
                 assert!(
                     (0.5..=1.5).contains(&want.rate),

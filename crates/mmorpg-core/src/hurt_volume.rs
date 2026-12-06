@@ -6,14 +6,18 @@
 //!   rig's volumes, scaled to their body's height; a Druid in wolf form the wolf's; each beast
 //!   family its own model's; a practice dummy its post, body and head. Every other prop keeps its
 //!   collision box, as one capsule.
-//! - **Pose.** A humanoid's dodge roll and basic standing or running strike follow their
-//!   measured tracks tick by tick (#1604, [`ZoneSimulation::hurt_track`]): the roll tumbling
-//!   along its travel (both clients draw it turned that way, #516), the strike from its press
-//!   through its contact and recovery. A jump lifts the body, a jumping strike reaches its
-//!   touchdown frame over its wind-up, a timed swing leans into its family's first strike, and
-//!   a creature's attack carries it toward its contact pose as the wind-up runs, so a bite's
-//!   head reaches out as it lands. Moving bodies take the run's stride; the rest stand. A dead
-//!   body has none: no attack reaches a corpse.
+//! - **Pose.** A humanoid player follows measured tracks tick by tick (#1604, #1645,
+//!   [`ZoneSimulation::hurt_track`]): its dodge roll tumbling along its travel (both clients
+//!   draw it turned that way, #516), a basic strike from its press through its contact and
+//!   recovery, a class cast or channel from its first tick, a jump from its take-off and its
+//!   landing from touchdown, and otherwise the loop it stands, walks or runs in, each way from
+//!   its facing, holding its weapon drawn or not. A loop's phase is the zone tick's
+//!   ([`hurt::loop_phase`]), which both clients phase the drawn clip by too, so the volumes
+//!   swing with the drawn legs. A jumping strike reaches its touchdown frame over its wind-up, a
+//!   timed swing leans into its family's first strike, and a creature's attack follows its
+//!   measured clip from the wind-up to its contact (#1645), so a bite's head reaches out as it
+//!   lands. Other moving bodies take the run's stride; the rest stand. A dead body has none: no
+//!   attack reaches a corpse.
 //! - **Facing and place.** The volumes turn with the unit's authoritative facing and stand on
 //!   its body's feet, at its position now or, for a rewound swing (#680), where it stood.
 //! - **Held low.** A body its capsule keeps low under a ceiling after a roll (#1605) is pressed
@@ -24,7 +28,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sim_combat::hurt::{self, BodyPlan, HurtPose, HurtTrack, HurtWork, PlacedHurt, PoseBlend};
+use sim_combat::hurt::{
+    self, BodyPlan, Heading, HurtLoop, HurtPose, HurtTrack, HurtWork, LoopMotion, PlacedHurt,
+    PoseBlend,
+};
 
 use crate::entity::body_id;
 use crate::physics::Vec3i;
@@ -32,6 +39,38 @@ use crate::{CreatureFamily, EntityRef, StrikeVariant, ZoneSimulation};
 
 /// A body moving faster than this (subunits per tick, XZ) takes the run's stride: 1.2 m/s.
 const MOVING_SUBUNITS_PER_TICK: i64 = crate::subunits_per_tick(120) as i64;
+
+/// Ticks since a jump's take-off for a body rising or falling at `vertical` subunits per tick
+/// (#1645): gravity takes the same speed off every tick from the jump's launch, so the speed
+/// it has lost tells how long it has flown, without a clock of its own. A body that walked off
+/// a ledge reads as past its apex, as it falls like one.
+#[must_use]
+pub fn jump_ticks(vertical: i32) -> u64 {
+    let gravity = i64::from(-crate::STANDARD_GRAVITY[1]).max(1);
+    let lost = i64::from(crate::JUMP_VELOCITY_SUBUNITS_PER_TICK) - i64::from(vertical);
+    u64::try_from((lost + gravity / 2) / gravity).unwrap_or(0)
+}
+
+/// What a humanoid travelling at `velocity` (whole units per tick, as projected) while facing
+/// `facing` loops (#1645), as both clients pick its clip from the projected motion: standing
+/// still, or walking or running in its heading, the run faster than
+/// [`hurt::RUN_GAIT_UNITS_PER_SECOND`].
+#[must_use]
+pub fn loop_motion(velocity: Vec3i, facing: u16) -> LoopMotion {
+    let (x, z) = (i64::from(velocity.x), i64::from(velocity.z));
+    if x == 0 && z == 0 {
+        return LoopMotion::Idle;
+    }
+    let (sin, cos) = sim_foundation::trig::direction(facing);
+    let (sin, cos) = (i64::from(sin), i64::from(cos));
+    let heading = Heading::of(x * sin + z * cos, x * cos - z * sin);
+    let per_second = (x * x + z * z) * i64::from(crate::TICK_HZ).pow(2);
+    if per_second > i64::from(hurt::RUN_GAIT_UNITS_PER_SECOND).pow(2) {
+        LoopMotion::Run(heading)
+    } else {
+        LoopMotion::Walk(heading)
+    }
+}
 /// A Druid in wolf form (#957) is the wolf's height.
 const WOLF_FORM_HEIGHT_UNITS: i32 = 90;
 /// How far past a unit's centre its volumes may reach (units), for broad queries: a large
@@ -162,16 +201,20 @@ impl ZoneSimulation {
         })
     }
 
-    /// The measured track a humanoid player's body follows now and how many ticks into it
-    /// (#1604): a dodge roll from its first tick; a basic standing or running strike from its
-    /// press, through its wind-up (the countdown to its contact) and its recovery (the swing
-    /// timer, then the chain window, both set at the press). `None` for any other body or once
-    /// the strike's recovery and window have run out. Also the yaw the track's frame turns to:
-    /// the roll's travel, which both clients draw a roll along (#516), else the facing. Pure
-    /// authoritative state, so every host and tool places the same body; a client's clip clocks
-    /// never feed back into it. A blend of two keys ([`PoseBlend::along`]) is all a tick costs.
+    /// The measured track a humanoid player's body follows now, the tick it is at and the yaw
+    /// its frame turns to (#1604, #1645): a dodge roll from its first tick; a basic standing or
+    /// running strike from its press, through its wind-up (the countdown to its contact) and
+    /// its recovery (the swing timer, then the chain window, both set at the press); a cast or
+    /// channel from its first tick; a jump from its take-off, read from the body's rise
+    /// ([`jump_ticks`]); a landing from its touchdown; otherwise the loop it stands, walks or
+    /// runs in, keyed by the zone tick, which phases the drawn clip too. `None` for any other
+    /// body, a timed swing, a jumping strike, a climb, a swim or a seat; an action the tables
+    /// have not measured keeps its [`HurtPose`]. The yaw is the roll's travel, which both
+    /// clients draw a roll along (#516), else the facing. Pure authoritative state, so every
+    /// host and tool places the same body; a client's clip clocks never feed back into it. A
+    /// blend of two keys ([`PoseBlend::along`]) is all a tick costs.
     #[must_use]
-    pub fn hurt_track(&self, unit: EntityRef) -> Option<(HurtTrack, u32, u16)> {
+    pub fn hurt_track(&self, unit: EntityRef) -> Option<(HurtTrack, u64, u16)> {
         let EntityRef::Player(id) = unit else {
             return None;
         };
@@ -180,7 +223,7 @@ impl ZoneSimulation {
         }
         let player = self.players.get(&id)?;
         if let crate::Roll::Rolling { yaw, ticks } = player.roll {
-            return Some((HurtTrack::Roll, u32::from(ticks), yaw));
+            return Some((HurtTrack::Roll, u64::from(ticks), yaw));
         }
         if let Some(pending) = player.melee.pending {
             if pending.variant == StrikeVariant::Jumping {
@@ -189,10 +232,59 @@ impl ZoneSimulation {
             let whole = crate::PendingStrike::countdown(pending.family, pending.variant);
             return Some((
                 HurtTrack::Strike(pending.family, pending.variant),
-                u32::from(whole.saturating_sub(pending.contact)),
+                u64::from(whole.saturating_sub(pending.contact)),
                 player.facing,
             ));
         }
+        if let Some(recovery) = Self::strike_recovery(player) {
+            return Some(recovery);
+        }
+        let family = crate::melee::weapon_family(player);
+        if let Some(cast) = player.cast {
+            return Some((
+                HurtTrack::Cast(cast.ability.get(), family),
+                u64::from(cast.elapsed),
+                player.facing,
+            ));
+        }
+        if player.swing.is_some()
+            || player.swimming
+            || player.traversal.holds()
+            || player.sitting != crate::Sitting::No
+        {
+            return None;
+        }
+        let body = self.world.body(body_id(unit))?;
+        if player.landing.airborne {
+            return Some((
+                HurtTrack::Jump,
+                jump_ticks(body.velocity().y),
+                player.facing,
+            ));
+        }
+        if player.landing.recovery > 0 {
+            let whole = if player.landing.attacked_airborne {
+                crate::stance::OVERHEAD_LANDING_TICKS
+            } else {
+                crate::stance::LANDING_RECOVERY_TICKS
+            };
+            return Some((
+                HurtTrack::Land,
+                u64::from(whole.saturating_sub(player.landing.recovery)),
+                player.facing,
+            ));
+        }
+        let track = HurtLoop {
+            motion: loop_motion(body.velocity_units(), player.facing),
+            family,
+            drawn: player.weapon_drawn,
+        };
+        Some((HurtTrack::Loop(track), self.tick, player.facing))
+    }
+
+    /// A basic strike's recovery: its track from the press while the swing timer or the chain
+    /// window it set still runs.
+    fn strike_recovery(player: &crate::zone::PlayerState) -> Option<(HurtTrack, u64, u16)> {
         let variant = player
             .melee
             .last
@@ -212,7 +304,7 @@ impl ZoneSimulation {
         };
         Some((
             HurtTrack::Strike(family, variant),
-            since_press,
+            u64::from(since_press),
             player.facing,
         ))
     }
@@ -292,6 +384,11 @@ impl ZoneSimulation {
                     .map_or(CreatureFamily::Prop, |(_, template)| template.family);
                 let whole = crate::contact_ticks(family, pending.attack).unwrap_or(1);
                 let heavy = pending.attack == crate::CreatureAttack::Heavy;
+                // The attack's clips as both clients play them (#1645), where measured.
+                let wound = u64::from(whole.saturating_sub(pending.contact));
+                if let Some(pose) = PoseBlend::along(HurtTrack::Bite(plan, heavy), wound) {
+                    return (pose, facing);
+                }
                 (
                     PoseBlend::toward(
                         resting,

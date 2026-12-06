@@ -2092,8 +2092,17 @@ mod tests {
             // legs clear, a roll under a slab, held low under it, then walking out to stand.
             Over,
             Under,
+            // #1645: the hurt volumes through the loops (standing, a snared walk, the run) and a
+            // class cast.
+            Idle,
+            Walk,
+            Run,
+            Cast,
         }
-        use Act::{Beast, Chain, Death, Guard, Jump, Over, Roll, Running, Shot, Under};
+        use Act::{
+            Beast, Cast, Chain, Death, Guard, Idle, Jump, Over, Roll, Run, Running, Shot, Under,
+            Walk,
+        };
         // The commands a posture case's striker sends on `frame` (#1605).
         let posture_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
             let run = |forward| ZoneCommand::Move {
@@ -2197,6 +2206,11 @@ mod tests {
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Over),
             (PlayerClass::Warden, None, "sword", Under),
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Under),
+            (PlayerClass::Warden, None, "sword", Idle),
+            (PlayerClass::Warden, None, "sword", Walk),
+            (PlayerClass::Warden, None, "sword", Run),
+            (PlayerClass::Ranger, None, "bow", Run),
+            (PlayerClass::Arcanist, None, "staff", Cast),
         ];
         let content = Arc::new(
             ZoneContent::clone(&greyhaven_vale::content())
@@ -2221,6 +2235,10 @@ mod tests {
                     Beast => "wolf",
                     Over => "over-wall",
                     Under => "under-slab",
+                    Idle => "idle",
+                    Walk => "walk",
+                    Run => "run",
+                    Cast => "cast",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
                 if !name.contains(&only) {
@@ -2383,6 +2401,9 @@ mod tests {
                     Shot => 600,
                     Jump | Roll | Death | Beast | Over | Under => 130,
                     Guard => 120,
+                    Idle => 300,
+                    Walk | Run => 3_000,
+                    Cast => 600,
                 };
                 let record = |id: &str, class, at: [i32; 3], facing: u16, item: Option<ItemId>| {
                     let mut record = CharacterRecord::fresh(
@@ -2417,13 +2438,14 @@ mod tests {
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
                 if !matches!(act, Beast | Over | Under) {
-                    let mut target = record(
-                        &format!("target-{name}"),
-                        PlayerClass::Cleric,
-                        target_at,
-                        32_768,
-                        None,
-                    );
+                    // A walker's snare is the target Ranger's Concussive Shot.
+                    let class = if act == Walk {
+                        PlayerClass::Ranger
+                    } else {
+                        PlayerClass::Cleric
+                    };
+                    let mut target =
+                        record(&format!("target-{name}"), class, target_at, 32_768, None);
                     if act == Death {
                         target.health = 1;
                     }
@@ -2511,6 +2533,9 @@ mod tests {
                     Over => (130, &[]),
                     Under => (175, &[]),
                     Guard => (200, &[]),
+                    Idle | Walk => (150, &[]),
+                    Run => (130, &[]),
+                    Cast => (160, &[]),
                 };
                 let guard = |lane| ZoneCommand::Guard { lane };
                 let cameras = |feet: [f32; 3]| {
@@ -2625,6 +2650,46 @@ mod tests {
                             _ => {}
                         },
                         Over | Under => commands.extend(posture_script(act, frame_index)),
+                        Idle => {
+                            if frame_index == 0 {
+                                commands.push(stop);
+                            }
+                        }
+                        Walk | Run => {
+                            // A walk is the run slowed by half, as Concussive Shot's snare does.
+                            if act == Walk && frame_index == 0 {
+                                let mut state = zone.snapshot().unwrap();
+                                let snare = mmorpg_core::ability::ids::CONCUSSIVE_SHOT;
+                                let player = state
+                                    .players
+                                    .iter_mut()
+                                    .find(|player| player.player_id == 1)
+                                    .unwrap();
+                                player.combat.abilities.auras.push(mmorpg_core::Aura {
+                                    ability: snare,
+                                    caster: EntityRef::Player(2),
+                                    remaining: mmorpg_core::ability::ability_by_id(snare)
+                                        .and_then(|ability| ability.aura())
+                                        .unwrap()
+                                        .duration,
+                                    amount: 50,
+                                });
+                                zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content))
+                                    .unwrap();
+                            }
+                            if frame_index == 2 {
+                                commands.push(run);
+                            }
+                        }
+                        Cast => {
+                            if frame_index == 5 {
+                                commands.push(ZoneCommand::UseAbility {
+                                    ability: mmorpg_core::ability::ids::FIREBOLT.get(),
+                                    target: Some(EntityRef::Player(2)),
+                                    facing: Some(0),
+                                });
+                            }
+                        }
                         Guard => {
                             use mmorpg_core::StrikeHeight::{High, Low, Middle};
                             match frame_index {
@@ -2675,7 +2740,7 @@ mod tests {
                     // and a creature's blow ball while it winds up.
                     let debug = zone.hitbox_debug();
                     // A jump or roll carries the striker away: the cameras follow its body.
-                    if matches!(act, Jump | Roll | Over | Under)
+                    if matches!(act, Jump | Roll | Over | Under | Walk | Run)
                         && let Some(body) = debug
                             .bodies
                             .iter()
