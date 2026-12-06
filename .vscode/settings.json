@@ -183,6 +183,18 @@
     },
     {
       "fileMatch": [
+        "content/greyhaven/archetypes.json"
+      ],
+      "url": "./content/schemas/archetypes.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/settlements/fenford.json"
+      ],
+      "url": "./content/schemas/settlement.schema.json"
+    },
+    {
+      "fileMatch": [
         "content/abilities/warden.json",
         "content/abilities/ranger.json",
         "content/abilities/arcanist.json",

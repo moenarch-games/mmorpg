@@ -1,18 +1,10 @@
 {
   "version": 1,
   "npc": "Trader Maren",
-  "note": "Fenford's trader (#826) carries the padded armour, the buckler, the shortsword and spear and the level 6 mace, jerkin and cowl for players working the region's eastern chains, a quarter over value this far out. The level 6 pieces come one of each per traveller an hour (#1589). A middling buyer of anything a traveller brings, a little better for curios.",
-  "markup": 125,
+  "note": "Fenford's trader (#826) keeps her stall by the square with the Fenwater's own goods (#1655, campaign #1568 decision 8): Ilsa's smoked eel and netting twine and the crayfish tails the village boils. The smoke-house yields five eels per traveller an hour. What she charges and pays comes from Fenford's settlement file (`settlements/fenford.json`): its markup this far out, her trade's buy-back rates and her own better rate for river food.",
   "offers": [
-    {"item": "Worn Boots"},
-    {"item": "Padded Trousers"},
-    {"item": "Padded Tunic"},
-    {"item": "Pine Buckler"},
-    {"item": "Militia Shortsword"},
-    {"item": "Militia Spear"},
-    {"item": "Brute-Breaker Mace", "limit": {"per_player": 1, "refill_minutes": 60}},
-    {"item": "Greyfang Scout Jerkin", "limit": {"per_player": 1, "refill_minutes": 60}},
-    {"item": "Hollow-Delver's Cowl", "limit": {"per_player": 1, "refill_minutes": 60}}
-  ],
-  "buys": {"trophy": 30, "default": 25}
+    {"item": "Smoked Eel", "limit": {"per_player": 5, "refill_minutes": 60}},
+    {"item": "Crayfish Tail"},
+    {"item": "Netting Twine"}
+  ]
 }

@@ -1,0 +1,113 @@
+{
+  "$defs": {
+    "Entries_Traits": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Traits"
+      },
+      "type": "object"
+    },
+    "Entries_uint16": {
+      "additionalProperties": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "Traits": {
+      "additionalProperties": false,
+      "description": "The properties a layer may set; a property it leaves out falls to the layer below.",
+      "properties": {
+        "errand": {
+          "default": null,
+          "description": "The chore held on every errand.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "vendor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VendorTraits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a trader charges and pays back."
+        },
+        "work": {
+          "default": null,
+          "description": "The chore held at work by day, a `chores.json` chore.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "VendorTraits": {
+      "additionalProperties": false,
+      "properties": {
+        "buys": {
+          "$ref": "#/$defs/Entries_uint16",
+          "description": "Percent of value paid back per item category name, `default` for the rest; merged\ncategory by category over the layers below."
+        },
+        "markup": {
+          "default": null,
+          "description": "Percent of value charged for an offer without its own price.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "archetypes": {
+      "$ref": "#/$defs/Entries_Traits",
+      "description": "By name."
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "archetypes"
+  ],
+  "title": "Greyhaven archetypes file",
+  "type": "object"
+}
