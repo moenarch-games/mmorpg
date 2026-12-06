@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "note": [
+    "Greyhaven's reusable functional archetypes for settlement people (#1655, campaign #1568 decisions 1, 2 and 15): what a person of that trade holds at work and on its errands, and for a trader its buy-back rates.",
+    "A settlement file (`settlements/<settlement>.json`) gives each of its people one archetype. A property resolves from the person's own explicit value, else its archetype's, else the settlement's geographic default; an edit here reaches every person of the archetype on the next content build, except where a person states its own value.",
+    "Chores name entries of `chores.json`'s `chores`; `buys` names item categories (and `default`) as a vendor file's `buys` does."
+  ],
+  "archetypes": {
+    "innkeeper": {"note": "Pours at the bar; fetches water for the house.", "work": "tankard", "errand": "water-jug"},
+    "miller": {"note": "Hauls sacks at the mill.", "work": "sack"},
+    "ferryman": {"note": "Keeps the ford's rope with bare hands; calls at the inn for a drink.", "errand": "tankard"},
+    "netter": {"note": "Mends and carries the nets and the catch.", "work": "basket", "errand": "basket"},
+    "village-trader": {"note": "Keeps a stall, a basket of wares to hand, and buys what travellers bring: a little better for curios than for the rest.", "work": "basket", "vendor": {"buys": {"trophy": 30, "default": 25}}}
+  }
+}

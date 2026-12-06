@@ -1,0 +1,265 @@
+{
+  "$defs": {
+    "Entries_PersonSource": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PersonSource"
+      },
+      "type": "object"
+    },
+    "Entries_PlaceSource": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PlaceSource"
+      },
+      "type": "object"
+    },
+    "Entries_uint16": {
+      "additionalProperties": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "PersonSource": {
+      "additionalProperties": false,
+      "description": "One person: its archetype, places and its own explicit properties.",
+      "properties": {
+        "archetype": {
+          "description": "An `archetypes.json` archetype.",
+          "type": "string"
+        },
+        "errand": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lives_at": {
+          "description": "The place it sleeps in, a structure.",
+          "type": "string"
+        },
+        "lives_away": {
+          "default": null,
+          "description": "Why it lives further than 60 m from its work, when it does.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "vendor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VendorTraits"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "work": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "works_at": {
+          "description": "The place it works at by day.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "archetype",
+        "works_at",
+        "lives_at"
+      ],
+      "type": "object"
+    },
+    "PlaceSource": {
+      "additionalProperties": false,
+      "description": "A named place: exactly one of a `structure` of the settlement's table or a placed village\n`prop` (`settlement.props.<prop>`), standing at `at`.",
+      "properties": {
+        "at": {
+          "description": "The structure's centre or the prop's origin, in units.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "prop": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "structure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StructureSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "at"
+      ],
+      "type": "object"
+    },
+    "StructureSource": {
+      "enum": [
+        "house",
+        "farmhouse",
+        "barn",
+        "windmill",
+        "well",
+        "tower",
+        "tent",
+        "campfire",
+        "crate",
+        "barrel",
+        "cart",
+        "fence",
+        "stone",
+        "waystone",
+        "mine-entrance",
+        "rock"
+      ],
+      "type": "string"
+    },
+    "Traits": {
+      "additionalProperties": false,
+      "description": "The properties a layer may set; a property it leaves out falls to the layer below.",
+      "properties": {
+        "errand": {
+          "default": null,
+          "description": "The chore held on every errand.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "vendor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VendorTraits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a trader charges and pays back."
+        },
+        "work": {
+          "default": null,
+          "description": "The chore held at work by day, a `chores.json` chore.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "VendorTraits": {
+      "additionalProperties": false,
+      "properties": {
+        "buys": {
+          "$ref": "#/$defs/Entries_uint16",
+          "description": "Percent of value paid back per item category name, `default` for the rest; merged\ncategory by category over the layers below."
+        },
+        "markup": {
+          "default": null,
+          "description": "Percent of value charged for an offer without its own price.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "defaults": {
+      "$ref": "#/$defs/Traits",
+      "description": "The settlement's geographic defaults, beneath every person's archetype."
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "origins": {
+      "default": [],
+      "description": "The item origins its stalls carry: every item its vendors offer names one of them.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "people": {
+      "$ref": "#/$defs/Entries_PersonSource",
+      "description": "By NPC name."
+    },
+    "places": {
+      "$ref": "#/$defs/Entries_PlaceSource",
+      "description": "By stable ID."
+    },
+    "settlement": {
+      "description": "The settlement's name in `settlements::SETTLEMENTS`.",
+      "type": "string"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "settlement",
+    "note",
+    "places",
+    "people"
+  ],
+  "title": "Greyhaven settlement file",
+  "type": "object"
+}

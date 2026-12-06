@@ -879,6 +879,11 @@
     {"asset":"settlement.props.fishing-nets","id":"settlement-prop-58-fishing-nets","position":[-70200,-1879,4100],"scale":[1000,1000,1000],"yaw":16384},
     {"asset":"settlement.props.jetty","id":"settlement-prop-59-jetty","position":[-70750,-2000,4400],"scale":[1000,1000,1000],"yaw":0},
     {"asset":"settlement.props.rowing-boat","id":"settlement-prop-60-rowing-boat","position":[-70950,-2025,4580],"scale":[1000,1000,1000],"yaw":0},
+    {"asset":"settlement.props.stall","id":"settlement-prop-61-stall","position":[102150,977,20600],"scale":[1000,1000,1000],"yaw":16384},
+    {"asset":"settlement.props.fish-crate","id":"settlement-prop-62-fish-crate","position":[102150,977,20380],"scale":[1000,1000,1000],"yaw":0},
+    {"asset":"settlement.props.fishing-nets","id":"settlement-prop-63-fishing-nets","position":[104000,977,21500],"scale":[1000,1000,1000],"yaw":0},
+    {"asset":"settlement.props.lantern-post","id":"settlement-prop-64-lantern-post","position":[107200,559,26050],"scale":[1000,1000,1000],"yaw":0},
+    {"asset":"settlement.props.rowing-boat","id":"settlement-prop-65-rowing-boat","position":[107350,288,27550],"scale":[1000,1000,1000],"yaw":0},
     {"asset":"settlement.props.scarecrow","id":"training-dummy-905","position":[-600,0,375],"scale":[650,650,650],"yaw":16384},
     {"asset":"settlement.props.scarecrow","id":"training-dummy-906","position":[-600,0,200],"scale":[1200,1200,1200],"yaw":16384},
     {"asset":"settlement.props.scarecrow","id":"training-dummy-907","position":[-600,0,15],"scale":[900,900,900],"yaw":16384}

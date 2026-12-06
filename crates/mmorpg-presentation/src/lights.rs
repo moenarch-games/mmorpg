@@ -225,8 +225,8 @@ mod tests {
         assert!(fires > 0 && lamps > 0, "{lights:?}");
         assert_eq!(
             lights.len(),
-            fires + lamps + 1,
-            "a lamp post or its lantern post each, and the market's"
+            fires + lamps + 2,
+            "a lamp post or its lantern post each, the market's and Osk's at Fenford's ford (#1655)"
         );
         let fire = lights.iter().find(|l| l.flicker.is_some()).unwrap();
         assert_ne!(fire.lumens_at(1.3, true), fire.lumens);

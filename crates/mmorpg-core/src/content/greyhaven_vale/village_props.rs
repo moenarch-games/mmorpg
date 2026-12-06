@@ -102,7 +102,7 @@ const SIGN: i32 = 210;
 /// The second batch (#891), clear of every road, doorway, path and resident's way
 /// (`clear-spot`, `--indoors` inside the inns), each colliding as its descriptor's proxies.
 #[rustfmt::skip]
-pub const SETTLEMENT_PROPS: [Prop; 61] = [
+pub const SETTLEMENT_PROPS: [Prop; 66] = [
     // The Outpost's market: goods on the stalls' counters, with cloth, pots and a butcher's
     // rack at the third stall on the dry verge below the keep.
     on("apple-crate", [2_700, 2_960], 2, 100),
@@ -185,6 +185,15 @@ pub const SETTLEMENT_PROPS: [Prop; 61] = [
     prop("fishing-nets", [-70_200, 4_100], 1),
     on("jetty", [-70_750, 4_400], 0, -2_000),
     on("rowing-boat", [-70_950, 4_580], 0, -2_025),
+    // Fenford's trades (#1655, `content/greyhaven/settlements/fenford.json`): Maren's stall before
+    // her post, its counter facing the square, a fish crate beside it; Ilsa's drying nets south of
+    // where she mends; Osk's ford post, a lantern post beside him above the ford, and his boat
+    // drawn up on the bank below.
+    prop("stall", [102_150, 20_600], 1),
+    prop("fish-crate", [102_150, 20_380], 0),
+    prop("fishing-nets", [104_000, 21_500], 0),
+    prop("lantern-post", [107_200, 26_050], 0),
+    prop("rowing-boat", [107_350, 27_550], 0),
 ];
 
 /// The asset a prop named `name` draws: `settlement.props.<name>`.

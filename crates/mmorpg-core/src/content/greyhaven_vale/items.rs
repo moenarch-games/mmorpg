@@ -83,6 +83,10 @@ struct ItemSource {
     /// Copper; quest items have none.
     #[serde(default)]
     value: Option<u32>,
+    /// Where the item comes from (#1655, campaign #1568 decision 8): a place or region name a
+    /// settlement's `origins` can list; most items do not say yet.
+    #[serde(default)]
+    origin: Option<String>,
     #[serde(default, rename = "note")]
     _note: crate::content::sources::Note,
 }
@@ -131,6 +135,8 @@ pub(crate) struct Catalog {
     items: Vec<ItemTemplate>,
     /// Beside `items`.
     values: Vec<ItemValue>,
+    /// Beside `items`: each item's origin, if it names one.
+    origins: Vec<Option<&'static str>>,
 }
 
 fn parse_item(
@@ -138,7 +144,7 @@ fn parse_item(
     category: ItemCategory,
     name: String,
     row: ItemSource,
-) -> Result<(ItemTemplate, ItemValue), String> {
+) -> Result<(ItemTemplate, ItemValue, Option<&'static str>), String> {
     let slot = match (row.slot, row.weapon) {
         (Some(_), Some(_)) => {
             return Err(format!(
@@ -205,11 +211,13 @@ fn parse_item(
     template
         .check()
         .map_err(|error| format!("{file}: {:?}: {error}", template.name))?;
-    Ok((template, ItemValue { copper, category }))
+    // Parsed once into a process-wide static, as the name.
+    let origin = row.origin.map(|origin| &*origin.leak());
+    Ok((template, ItemValue { copper, category }, origin))
 }
 
 fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
-    let mut rows: Vec<(ItemTemplate, ItemValue)> = Vec::new();
+    let mut rows: Vec<(ItemTemplate, ItemValue, Option<&'static str>)> = Vec::new();
     for (stem, source) in files {
         let file = format!("items/{stem}.json");
         let category = CATEGORIES
@@ -223,13 +231,13 @@ fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
             return Err(format!("{file}: unknown version {}", source.version));
         }
         for (name, row) in source.items.0 {
-            if rows.iter().any(|(item, _)| item.name == name) {
+            if rows.iter().any(|(item, ..)| item.name == name) {
                 return Err(format!("{file}: {name:?} is defined twice"));
             }
             rows.push(parse_item(&file, category, name, row)?);
         }
     }
-    rows.sort_by_key(|(item, _)| item.id);
+    rows.sort_by_key(|(item, ..)| item.id);
     if let Some(pair) = rows.windows(2).find(|pair| pair[0].0.id == pair[1].0.id) {
         return Err(format!(
             "{:?} and {:?} share ID {}",
@@ -238,7 +246,14 @@ fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
             pair[0].0.id.get()
         ));
     }
-    let (items, values): (Vec<ItemTemplate>, Vec<ItemValue>) = rows.into_iter().unzip();
+    let mut items = Vec::with_capacity(rows.len());
+    let mut values = Vec::with_capacity(rows.len());
+    let mut origins = Vec::with_capacity(rows.len());
+    for (item, value, origin) in rows {
+        items.push(item);
+        values.push(value);
+        origins.push(origin);
+    }
     let find = |id: ItemId| {
         items
             .binary_search_by_key(&id, |item| item.id)
@@ -274,7 +289,11 @@ fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
     {
         return Err(format!("great weapon {look:?} has no item"));
     }
-    Ok(Catalog { items, values })
+    Ok(Catalog {
+        items,
+        values,
+        origins,
+    })
 }
 
 impl Catalog {
@@ -297,6 +316,14 @@ impl Catalog {
             .binary_search_by_key(&id, |template| template.id)
             .ok()
             .map(|index| self.values[index])
+    }
+
+    /// Where item `id` comes from, if it names an origin (#1655).
+    pub(crate) fn origin(&self, id: ItemId) -> Option<&'static str> {
+        self.items
+            .binary_search_by_key(&id, |template| template.id)
+            .ok()
+            .and_then(|index| self.origins[index])
     }
 
     /// The item called `name`.
@@ -338,6 +365,13 @@ pub fn item_value(item: ItemId) -> Option<ItemValue> {
     CATALOG.value(item)
 }
 
+/// Where a catalog item comes from, if its definition names an origin (#1655, campaign #1568
+/// decision 8).
+#[must_use]
+pub fn item_origin(item: ItemId) -> Option<&'static str> {
+    CATALOG.origin(item)
+}
+
 /// The item files with `stem`'s replaced, for loader tests.
 #[cfg(test)]
 fn files_with(stem: &str, source: &'static str) -> Vec<(&'static str, &'static str)> {
@@ -375,7 +409,7 @@ mod tests {
     #[test]
     fn the_catalog_loads_in_id_order_with_one_value_per_item() {
         let items = committed().items();
-        assert_eq!(items.len(), 57);
+        assert_eq!(items.len(), 61);
         assert!(items.windows(2).all(|pair| pair[0].id < pair[1].id));
         assert_eq!(CATALOG.values.len(), items.len());
         // The heaviest piece of each slot: 3 + 3 + 2 + 5 + 1 + 1.

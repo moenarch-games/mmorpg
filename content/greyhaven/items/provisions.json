@@ -3,6 +3,9 @@
   "note": "Greyhaven's food and supplies (#1595): bag items bought back at vendors' provisions rate. Keyed by name; `id` is the stable wire and save identity, `stack` the most one bag slot holds (1 when omitted) and `value` its worth in copper.",
   "items": {
     "Stolen Grain Sack": {"id": 20, "stack": 10, "value": 4, "note": "A quest item of the region (#820): what its creatures carry while a quest needs it."},
-    "Supply Sack": {"id": 31, "stack": 5, "value": 4, "note": "The sacks the Wolfrun pack dragged off the abandoned cart, for *The Wolfrun Cart* (#984)."}
+    "Supply Sack": {"id": 31, "stack": 5, "value": 4, "note": "The sacks the Wolfrun pack dragged off the abandoned cart, for *The Wolfrun Cart* (#984)."},
+    "Crayfish Tail": {"id": 59, "stack": 10, "value": 2, "origin": "Fenwater", "note": "A River Crayfish's tail meat (#1655), what Fenford boils."},
+    "Smoked Eel": {"id": 60, "stack": 10, "value": 4, "origin": "Fenwater", "note": "Eel from Netter Ilsa's traps, smoked at the Ford Inn (#1655)."},
+    "Netting Twine": {"id": 61, "stack": 10, "value": 3, "origin": "Fenwater", "note": "Ilsa's waxed twine for mending nets (#1655)."}
   }
 }

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "settlement": "Fenford",
+  "note": [
+    "Fenford (#818), the first settlement authored through the typed settlement model (#1655, the pilot of campaign #1568). Its places carry stable IDs that its people name for where they work and live; geometry stays with its owners (the structures in `settlements.rs`, the props in `village_props.rs`), and each place names its structure or prop by kind and position, which loading checks.",
+    "A person's property resolves from its own value here, else its archetype's (`archetypes.json`), else the `defaults` below."
+  ],
+  "defaults": {
+    "note": "Fenford's own: its people fetch water from the well on their errands, and a trader this far out charges a quarter over value.",
+    "errand": "bucket",
+    "vendor": {"markup": 125}
+  },
+  "origins": ["Fenwater"],
+  "places": {
+    "ford-inn": {"name": "The Ford Inn", "note": "Hob Ferris's inn, a walk-in farmhouse (#886) with its sign, bar counter and candles.", "structure": "farmhouse", "at": [106000, 20000]},
+    "wynne-mill": {"name": "Wynne's Mill", "structure": "windmill", "at": [101800, 23800]},
+    "mill-cottage": {"name": "The Mill Cottage", "note": "Miller Wynne's cottage; Trader Maren lodges at its hearth.", "structure": "house", "at": [100200, 22400]},
+    "osk-cottage": {"name": "Osk's Cottage", "structure": "house", "at": [100200, 19200]},
+    "ilsa-cottage": {"name": "Ilsa's Cottage", "structure": "house", "at": [103600, 19000]},
+    "fenford-well": {"name": "Fenford Well", "structure": "well", "at": [103200, 21800]},
+    "maren-stall": {"name": "Maren's Stall", "note": "Her counter faces the square; she stands behind it.", "prop": "stall", "at": [102150, 20600]},
+    "ilsa-netting-place": {"name": "Ilsa's Netting Place", "note": "The drying nets she mends.", "prop": "fishing-nets", "at": [104000, 21500]},
+    "osk-ford-post": {"name": "Osk's Ford Post", "note": "A lantern post above the ford where Osk keeps the rope, his boat drawn up on the bank below.", "prop": "lantern-post", "at": [107200, 26050]}
+  },
+  "people": {
+    "Innkeeper Hob Ferris": {"archetype": "innkeeper", "works_at": "ford-inn", "lives_at": "ford-inn"},
+    "Miller Wynne": {"archetype": "miller", "works_at": "wynne-mill", "lives_at": "mill-cottage"},
+    "Ferryman Osk": {"archetype": "ferryman", "works_at": "osk-ford-post", "lives_at": "osk-cottage", "lives_away": "The ford's bank floods; Osk sleeps in the village's dry west cottage, some 100 m up the lane."},
+    "Netter Ilsa": {"archetype": "netter", "works_at": "ilsa-netting-place", "lives_at": "ilsa-cottage"},
+    "Trader Maren": {"archetype": "village-trader", "works_at": "maren-stall", "lives_at": "mill-cottage", "vendor": {"buys": {"provisions": 40}}, "note": "She buys river food better than her trade does: she sells it on."}
+  }
+}

@@ -1,7 +1,8 @@
 //! Where Greyhaven's tuning loaders read their files (#1591).
 //!
 //! Every tuning file (items and their finds, creatures, vendors, loot, spawns, incidents, the
-//! practice yard, waystones, the region, the quest chains and the class and creature abilities) is
+//! practice yard, waystones, the region, the quest chains, the settlement archetypes and migrated
+//! settlements and the class and creature abilities) is
 //! compiled in with `include_str!`, so WASM, network hosts and replays see the same content
 //! without file I/O. The loaders read that text through [`Sources`]: [`Sources::COMPILED`] is the
 //! compiled-in text, and [`Sources::overriding`] lays a map of edited files over it, keyed by
@@ -18,7 +19,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::greyhaven_vale::{
-    economy, finds, items, practice_yard, quests, region, spawns, units, waystones,
+    economy, finds, items, practice_yard, quests, region, settlement_model, spawns, units,
+    waystones,
 };
 use super::incidents;
 use crate::ability::catalog as abilities;
@@ -177,6 +179,7 @@ pub fn files() -> Vec<File> {
     files.extend(finds::files());
     files.extend(region::files());
     files.extend(quests::files());
+    files.extend(settlement_model::files());
     files.extend(abilities::files());
     files
 }
@@ -210,7 +213,14 @@ pub fn check(sources: Sources) -> Vec<String> {
             match (spawns::load(sources, &templates), catalog) {
                 (Ok(placed), Ok(catalog)) => {
                     let npcs = units::npcs_with(&placed.npcs);
-                    record(economy::load(sources, &templates, &npcs, catalog).map(drop));
+                    // Vendors take a settlement trader's terms from its settlement (#1655).
+                    match settlement_model::load(sources, &npcs) {
+                        Ok(settlements) => record(
+                            economy::load(sources, &templates, &npcs, catalog, &settlements)
+                                .map(drop),
+                        ),
+                        Err(error) => record(Err(error)),
+                    }
                     record(quests::load(sources, &templates, &npcs, catalog).map(drop));
                 }
                 (placed, _) => record(placed.map(drop)),
@@ -309,7 +319,7 @@ mod tests {
             .unwrap();
         edited.insert(
             maren.path.clone(),
-            maren.compiled.replacen("\"markup\"", "\"markupp\"", 1),
+            maren.compiled.replacen("\"npc\"", "\"npcc\"", 1),
         );
         edited.insert(
             "greyhaven/waystones.json".to_owned(),
@@ -317,7 +327,7 @@ mod tests {
         );
         let errors = check(Sources::overriding(&edited));
         assert_eq!(errors.len(), 2, "{errors:#?}");
-        assert!(errors[0].starts_with("greyhaven/vendors/trader-maren.json: at markupp"));
+        assert!(errors[0].starts_with("greyhaven/vendors/trader-maren.json: at npcc"));
         assert!(errors[1].starts_with("greyhaven/waystones.json: at version"));
     }
 
@@ -498,6 +508,7 @@ mod tests {
             finds::schemas(),
             region::schemas(),
             quests::schemas(),
+            settlement_model::schemas(),
             abilities::schemas(),
         ]
         .concat();

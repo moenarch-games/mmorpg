@@ -34,6 +34,7 @@ pub const SMITH: NpcId = NpcId::new(43);
 
 use super::files::content_files;
 use super::items::Catalog;
+use super::settlement_model::Settlements;
 use crate::content::entries::Entries;
 use crate::content::sources::{self, File, Sources, shape};
 use crate::content::{CreatureTemplate, Npc};
@@ -56,11 +57,15 @@ struct VendorSource {
     npc: String,
     #[serde(rename = "note")]
     _note: crate::content::sources::Note,
-    /// Percent of value charged for an offer without its own price.
-    markup: u32,
+    /// Percent of value charged for an offer without its own price; for a settlement person
+    /// (`settlements/<settlement>.json`, #1655) its settlement resolves it instead.
+    #[serde(default)]
+    markup: Option<u32>,
     offers: Vec<OfferSource>,
-    /// Percent of value paid back per category name, `default` for the rest.
-    buys: Entries<u16>,
+    /// Percent of value paid back per category name, `default` for the rest; for a settlement
+    /// person its settlement resolves it instead.
+    #[serde(default)]
+    buys: Option<Entries<u16>>,
 }
 
 #[derive(Deserialize)]
@@ -156,11 +161,55 @@ fn version(file: &str, version: u32) -> Result<(), String> {
     }
 }
 
+/// What a vendor charges and pays back, and for a settlement trader the item origins its
+/// settlement carries.
+struct Terms<'a> {
+    markup: u32,
+    buys: Vec<(String, u16)>,
+    origins: Option<&'a [String]>,
+}
+
+/// A vendor's terms: its file's own, or for a trader of a migrated settlement (#1655) the
+/// settlement's resolution. Both at once are two equally authoritative values for one property
+/// (campaign #1568 decision 2), so loading refuses them rather than pick one.
+fn terms<'a>(
+    file: &str,
+    source: &VendorSource,
+    settlements: &'a Settlements,
+) -> Result<Terms<'a>, String> {
+    let settled = settlements
+        .person(&source.npc)
+        .and_then(|(settlement, person)| Some((settlement, person.vendor.as_ref()?)));
+    match (settled, source.markup, &source.buys) {
+        (Some((settlement, terms)), None, None) => Ok(Terms {
+            markup: terms.markup.value,
+            buys: terms
+                .buys
+                .iter()
+                .map(|(category, rate)| (category.clone(), rate.value))
+                .collect(),
+            origins: Some(&settlement.origins),
+        }),
+        (Some((settlement, _)), ..) => Err(format!(
+            "{file}: {:?}'s markup and buys come from settlements/{}.json; the vendor file may not set them too",
+            source.npc,
+            settlement.name.to_lowercase().replace(' ', "-")
+        )),
+        (None, Some(markup), Some(buys)) => Ok(Terms {
+            markup,
+            buys: buys.0.clone(),
+            origins: None,
+        }),
+        (None, ..) => Err(format!("{file}: a vendor names its markup and buys")),
+    }
+}
+
 fn parse_vendor(
     file: &str,
     source: &str,
     catalog: &Catalog,
     npcs: &[Npc],
+    settlements: &Settlements,
 ) -> Result<(NpcId, VendorStock), String> {
     let source: VendorSource =
         serde_json::from_str(source).map_err(|error| format!("{file}: {error}"))?;
@@ -170,16 +219,33 @@ fn parse_vendor(
         (Some(npc), None) => npc.id,
         _ => return Err(format!("{file}: no single NPC is named {:?}", source.npc)),
     };
+    let Terms {
+        markup,
+        buys,
+        origins,
+    } = terms(file, &source, settlements)?;
     let offers = source
         .offers
         .into_iter()
         .map(|offer| {
             let item = catalog.named(&offer.item)?;
+            if let Some(origins) = origins
+                && !catalog
+                    .origin(item)
+                    .is_some_and(|origin| origins.iter().any(|carried| carried == origin))
+            {
+                return Err(format!(
+                    "{file}: {:?} comes from {}, none of the origins its settlement carries ({})",
+                    offer.item,
+                    catalog.origin(item).unwrap_or("no origin"),
+                    origins.join(", ")
+                ));
+            }
             let value = catalog.value(item).map_or(0, |value| value.copper);
             let price = match offer.price {
                 Some(price) => price,
                 // Rounded up, so a marked-up price never falls below value.
-                None => u32::try_from((u64::from(value) * u64::from(source.markup)).div_ceil(100))
+                None => u32::try_from((u64::from(value) * u64::from(markup)).div_ceil(100))
                     .map_err(|_| format!("{file}: {:?} costs too much", offer.item))?,
             };
             let materials = offer
@@ -204,7 +270,7 @@ fn parse_vendor(
         .collect::<Result<Vec<_>, String>>()?;
     let mut rates = Vec::new();
     let mut default = None;
-    for (category, rate) in source.buys.0 {
+    for (category, rate) in buys {
         if category == "default" {
             default = Some(rate);
         } else {
@@ -275,10 +341,17 @@ fn parse_economy(
     templates: &[CreatureTemplate],
     npcs: &[Npc],
     catalog: &Catalog,
+    settlements: &Settlements,
 ) -> Result<Economy, String> {
     let mut vendors: Vec<(NpcId, VendorStock)> = Vec::with_capacity(vendor_files.len());
     for (stem, source) in vendor_files {
-        let (npc, stock) = parse_vendor(&format!("vendors/{stem}.json"), source, catalog, npcs)?;
+        let (npc, stock) = parse_vendor(
+            &format!("vendors/{stem}.json"),
+            source,
+            catalog,
+            npcs,
+            settlements,
+        )?;
         if vendors.iter().any(|(id, _)| *id == npc) {
             return Err(format!(
                 "vendors/{stem}.json: NPC {} has two files",
@@ -292,6 +365,16 @@ fn parse_economy(
         .find(|npc| vendors.iter().all(|(id, _)| id != npc))
     {
         return Err(format!("named vendor NPC {} has no file", missing.get()));
+    }
+    if let Some(trader) = settlements
+        .people()
+        .filter(|person| person.vendor.is_some())
+        .find(|person| vendors.iter().all(|(id, _)| *id != person.npc))
+    {
+        return Err(format!(
+            "{:?} trades in its settlement file but has no vendors/ file",
+            trader.name
+        ));
     }
     // Buying back for as much as a vendor sells would mint copper by trading in circles.
     for item in catalog.items() {
@@ -361,6 +444,7 @@ pub(crate) fn load(
     templates: &[CreatureTemplate],
     npcs: &[Npc],
     catalog: &Catalog,
+    settlements: &Settlements,
 ) -> Result<Economy, String> {
     parse_economy(
         &sources.dir("vendors", &VENDORS),
@@ -368,6 +452,7 @@ pub(crate) fn load(
         templates,
         npcs,
         catalog,
+        settlements,
     )
 }
 
@@ -385,6 +470,7 @@ static ECONOMY: LazyLock<Economy> = LazyLock::new(|| {
         &super::units::creature_templates(),
         &super::units::npcs(),
         super::items::committed(),
+        super::settlement_model::committed(),
     )
     .expect("committed Greyhaven economy is valid")
 });
@@ -403,6 +489,17 @@ pub fn loot_table(template: CreatureTemplateId) -> Option<&'static LootTable> {
 /// Every vendor NPC's stock, in file order.
 pub(crate) fn vendors() -> Vec<(NpcId, VendorStock)> {
     ECONOMY.vendors.clone()
+}
+
+impl Economy {
+    /// NPC `npc`'s stock, if it is a vendor.
+    #[cfg(test)]
+    pub(crate) fn stock(&self, npc: NpcId) -> Option<&VendorStock> {
+        self.vendors
+            .iter()
+            .find(|(id, _)| *id == npc)
+            .map(|(_, stock)| stock)
+    }
 }
 
 fn stock_of(npc: NpcId) -> VendorStock {
@@ -455,14 +552,24 @@ mod tests {
     };
     use std::collections::BTreeMap;
 
-    /// [`parse_economy`] over the committed creatures, NPCs and items.
+    /// [`parse_economy`] over the committed creatures, NPCs, items and settlements.
     fn parse_with(vendors: &[(&str, &str)], loot: &[(&str, &str)]) -> Result<Economy, String> {
+        parse_within(vendors, loot, super::super::settlement_model::committed())
+    }
+
+    /// [`parse_economy`] over the committed creatures, NPCs and items and `settlements`.
+    fn parse_within(
+        vendors: &[(&str, &str)],
+        loot: &[(&str, &str)],
+        settlements: &Settlements,
+    ) -> Result<Economy, String> {
         parse_economy(
             vendors,
             loot,
             &super::super::units::creature_templates(),
             &super::super::units::npcs(),
             super::super::items::committed(),
+            settlements,
         )
     }
 
@@ -515,18 +622,18 @@ mod tests {
                 (SMITH, "Smith Wulfric Hale"),
             ]
         );
-        // Bram at value with the dagger's override, Maren a quarter over, rounded up.
+        // Bram at value with the dagger's override; Maren a quarter over, rounded up, at
+        // Fenford's markup (#1655): smoked eel, crayfish tails and netting twine.
         let bram = starter_vendor_stock();
         assert_eq!(bram.offer(0).map(|offer| offer.price), Some(4));
         assert_eq!(bram.offer(1).map(|offer| offer.price), Some(12));
         let maren = fenford_trader_stock();
-        assert_eq!(maren.offer(0).map(|offer| offer.price), Some(15));
-        assert_eq!(maren.offer(2).map(|offer| offer.price), Some(19));
-        assert_eq!(maren.offer(6).map(|offer| offer.price), Some(45));
+        let prices: Vec<u32> = maren.offers().iter().map(|offer| offer.price).collect();
+        assert_eq!(prices, [5, 3, 4]);
     }
 
-    /// Most offers sell without limit; Maren's level 6 pieces come one per character an hour and
-    /// the smith racks two of each great weapon every half hour for everyone (#1589).
+    /// Most offers sell without limit; Maren's smoked eel comes five per character an hour (#1655)
+    /// and the smith racks two of each great weapon every half hour for everyone (#1589).
     #[test]
     fn a_few_rare_offers_are_limited() {
         let minutes = |minutes: u32| minutes * 60 * u32::from(crate::TICK_HZ);
@@ -536,18 +643,10 @@ mod tests {
         assert!(limits(starter_vendor_stock()).iter().all(Option::is_none));
         let hourly = Some(OfferLimit {
             scope: LimitScope::PerPlayer,
-            count: 1,
+            count: 5,
             refill_ticks: minutes(60),
         });
-        assert_eq!(
-            limits(fenford_trader_stock())[6..],
-            [hourly, hourly, hourly]
-        );
-        assert!(
-            limits(fenford_trader_stock())[..6]
-                .iter()
-                .all(Option::is_none)
-        );
+        assert_eq!(limits(fenford_trader_stock()), [hourly, None, None]);
         let racked = Some(OfferLimit {
             scope: LimitScope::Global,
             count: 2,
@@ -605,7 +704,10 @@ mod tests {
 
     #[test]
     fn loading_refuses_unresolved_names_and_cross_file_mistakes() {
-        let refused = |vendors: &[(&str, &str)]| parse_with(vendors, &LOOT).err().expect("refused");
+        // Vendor files on their own: Maren as a vendor outside any migrated settlement.
+        let alone = Settlements::default();
+        let refused =
+            |vendors: &[(&str, &str)]| parse_within(vendors, &LOOT, &alone).err().expect("refused");
         let unknown_npc = r#"{"version": 1, "npc": "Nobody", "note": "", "markup": 100,
             "offers": [{"item": "Worn Boots"}], "buys": {}}"#;
         assert!(

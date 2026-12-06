@@ -118,15 +118,31 @@ pub struct Chores {
 }
 
 impl Chores {
-    /// The authored table, parsed once.
+    /// The authored table, parsed once, with the days of the migrated settlements' people
+    /// (#1655), which their settlement files resolve
+    /// ([`mmorpg_core::greyhaven_vale::settlement_model`]).
     ///
     /// # Panics
-    /// When `content/greyhaven/chores.json` does not parse.
+    /// When `content/greyhaven/chores.json` does not parse, or gives a settlement person a row
+    /// too: two equally authoritative days for one resident.
     #[must_use]
     pub fn get() -> &'static Self {
         static CHORES_TABLE: OnceLock<Chores> = OnceLock::new();
         CHORES_TABLE.get_or_init(|| {
-            serde_json::from_str(CHORES).expect("chores.json is resident-chores-v1")
+            let mut table: Self =
+                serde_json::from_str(CHORES).expect("chores.json is resident-chores-v1");
+            for person in mmorpg_core::greyhaven_vale::settlement_model::committed().people() {
+                let day = Day {
+                    work: person.work.as_ref().map(|chore| chore.value.as_str()),
+                    errands: person.errand_chores(),
+                };
+                let name = person.name.as_str();
+                assert!(
+                    table.residents.insert(name, day).is_none(),
+                    "chores.json gives {name} a row, but its settlement file sets its day"
+                );
+            }
+            table
         })
     }
 

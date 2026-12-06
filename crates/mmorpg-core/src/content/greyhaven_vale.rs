@@ -83,6 +83,7 @@ pub mod region;
 pub mod residents;
 pub mod rimewood;
 mod roofs;
+pub mod settlement_model;
 pub mod settlement_props;
 pub mod settlements;
 pub mod shrine;

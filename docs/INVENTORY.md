@@ -182,6 +182,11 @@ of 8 so a new character's sold starter bag still affords it):
 | Smith | Hollowpine Boar-Spear (+ 4 ore, 2 hides, 2 tusks) | 20 | 20 |
 | Smith | the four great weapons | 60 | 60 |
 
+Since #1655 Maren keeps a stall of the Fenwater's goods instead of the gear above: Smoked Eel 5,
+Crayfish Tail 3 and Netting Twine 4 copper, at Fenford's markup of 125 from its settlement file
+(`content/greyhaven/settlements/fenford.json`), which also sets her rates below and her 40% for
+provisions.
+
 What each vendor pays per unit (old: every vendor paid the same; — refuses):
 
 | Item (category, value) | Old | Bram | Maren | Smith |
@@ -239,7 +244,7 @@ revision.
 
 | Vendor | Offers | Limit |
 | --- | --- | --- |
-| Trader Maren | Brute-Breaker Mace, Greyfang Scout Jerkin, Hollow-Delver's Cowl | 1 per character per hour |
+| Trader Maren | Smoked Eel (#1655) | 5 per character per hour |
 | Smith Wulfric Hale | the four great weapons | 2 each per half hour, for everyone |
 
 Periods are fixed windows of the zone clock (`tick / refill_ticks`): every limited offer

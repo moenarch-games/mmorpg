@@ -546,9 +546,10 @@ fn a_vendor_refuses_lent_trial_arms_and_quest_supplies() {
     assert_eq!(player.copper, 30 + bram_pays(FUR));
 }
 
-/// Each vendor charges and pays its own prices (#1558): the same boots cost Bram 12 copper and
-/// Trader Maren 15, the same ore fetches Bram one copper a piece and Maren two, and the smith
-/// refuses the grain sack Bram buys, with its reason and nothing changed.
+/// Each vendor charges and pays its own prices (#1558): Bram sells boots at their value of 12 and
+/// Trader Maren smoked eel a quarter over its 4 (#1655), the same ore fetches Bram one copper a
+/// piece and Maren two, and the smith refuses the grain sack Bram buys, with its reason and
+/// nothing changed.
 #[test]
 fn two_vendors_buy_and_sell_the_same_goods_at_their_own_prices() {
     const TRADER: NpcId = NpcId::new(42);
@@ -592,7 +593,7 @@ fn two_vendors_buy_and_sell_the_same_goods_at_their_own_prices() {
         quantity: 4,
     };
 
-    // Bram lists Worn Boots second at their value, Maren first, a quarter over it.
+    // Bram lists Worn Boots second at their value; Maren lists smoked eel first, a quarter over.
     let bram_boots = ZoneCommand::BuyItem {
         npc: VENDOR,
         offer: BOOTS_OFFER,
@@ -601,12 +602,12 @@ fn two_vendors_buy_and_sell_the_same_goods_at_their_own_prices() {
     assert!(step(&mut zone, 1, bram_boots).is_empty());
     assert_eq!(copper(&zone), 18);
     assert!(step(&mut zone, 2, buy_boots(TRADER)).is_empty());
-    assert_eq!(copper(&zone), 3);
+    assert_eq!(copper(&zone), 13);
 
     assert!(step(&mut zone, 3, sell(VENDOR, 0)).is_empty());
-    assert_eq!(copper(&zone), 3 + 4);
+    assert_eq!(copper(&zone), 13 + 4);
     assert!(step(&mut zone, 4, sell(TRADER, 1)).is_empty());
-    assert_eq!(copper(&zone), 7 + 4 * 2);
+    assert_eq!(copper(&zone), 17 + 4 * 2);
 
     let before = zone.snapshot().unwrap().players.remove(0);
     let refused = ZoneCommand::SellItem {
@@ -632,5 +633,5 @@ fn two_vendors_buy_and_sell_the_same_goods_at_their_own_prices() {
         quantity: 1,
     };
     assert!(step(&mut zone, 6, grain).is_empty());
-    assert_eq!(copper(&zone), 15 + 2);
+    assert_eq!(copper(&zone), 25 + 2);
 }

@@ -701,7 +701,7 @@ describe("WASM local zone combat intents", () => {
       "Wulfric's Trial Blade", "Wulfric's Trial Staff", "Wulfric's Trial Mace", "Clean Bandage", "Fever Draught", "Forged Toll Pass",
       "Inscription Rubbing", "Bertil's Locket", "Tainted Mutton", "Wolf Snare", "Barrow Torc", "Signal Tinder", "Redbrand Order Pouch",
       "Rope Block", "Smuggler's Token", "Crayfish Lure", "Brann's Net Weight", "Tarn Lure", "Crown Track Sketch", "Netcutter's Hook",
-      "Ironback Hide Jerkin", "Deserter's Faded Cowl",
+      "Ironback Hide Jerkin", "Deserter's Faded Cowl", "Crayfish Claw", "Crayfish Tail", "Smoked Eel", "Netting Twine",
     ]);
     expect([...catalog.creatureTemplates.values()].map((template) => template.name)).toEqual([
       "Timber Wolf", "Young Boar", "Grain Rat", "Field Marauder", "Mirefin Lurker", "Redbrand Bandit", "Garrick Redbrand",

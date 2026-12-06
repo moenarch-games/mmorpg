@@ -98,14 +98,25 @@
   "additionalProperties": false,
   "properties": {
     "buys": {
-      "$ref": "#/$defs/Entries_uint16",
-      "description": "Percent of value paid back per category name, `default` for the rest."
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Entries_uint16"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Percent of value paid back per category name, `default` for the rest; for a settlement\nperson its settlement resolves it instead."
     },
     "markup": {
-      "description": "Percent of value charged for an offer without its own price.",
+      "default": null,
+      "description": "Percent of value charged for an offer without its own price; for a settlement person\n(`settlements/<settlement>.json`, #1655) its settlement resolves it instead.",
       "format": "uint32",
       "minimum": 0,
-      "type": "integer"
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "note": {
       "$ref": "#/$defs/Note"
@@ -130,9 +141,7 @@
     "version",
     "npc",
     "note",
-    "markup",
-    "offers",
-    "buys"
+    "offers"
   ],
   "title": "Greyhaven vendor file",
   "type": "object"
