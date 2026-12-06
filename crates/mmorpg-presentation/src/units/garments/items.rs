@@ -9,8 +9,7 @@
 //! outfit's zone looks, with per-mesh overrides ([`GarmentItem::overrides`]). Every class has
 //! its outfit in the library (asset-tooling #852), the plate drops wear the knight's plates,
 //! and every resident and humanoid enemy wears an outfit of library pieces in their own looks
-//! (#1646); where the library lacks a piece (the tanner's leather apron) the closest one stands
-//! in.
+//! (#1646).
 
 use crate::units::imported::{Hat, Resident};
 use mmorpg_core::{ItemId, PlayerClass};
@@ -502,8 +501,8 @@ pub const HEALER_OUTFIT: [GarmentItem; 4] = [
     wear("boots", "footwear.sandals", HEALER_LOOK),
 ];
 
-/// The tanner's undyed shirt, a saddle-brown apron (the library has no leather apron), a grey skirt
-/// and ankle boots.
+/// The tanner's undyed shirt, a heavy saddle leather work apron (asset-tooling #929), a grey
+/// skirt and ankle boots.
 const TANNER_LOOK: &[ZoneLook] = &[
     look("cloth", "linen", "undyed"),
     look("trim", "linen.poor", "undyed"),
@@ -517,9 +516,9 @@ const TANNER_LOOK: &[ZoneLook] = &[
 /// Tanner Hilda Brook, on the woman's body.
 pub const TANNER_OUTFIT: [GarmentItem; 4] = [
     wear("chest", "commoner.shirt", TANNER_LOOK),
-    wear("belt", "commoner.apron", TANNER_LOOK).with(&[
-        look("cloth", "linen.poor", "saddle"),
-        look("trim", "linen.poor", "tan"),
+    wear("belt", "leather.apron", TANNER_LOOK).with(&[
+        look("leather", "leather", "saddle"),
+        look("trim", "linen", "linen"),
     ]),
     wear("legs", "commoner.skirt", TANNER_LOOK).with(&[
         look("cloth", "wool.poor", "ash"),
