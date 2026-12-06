@@ -18,11 +18,15 @@
 //! - **The timing (#1603).** Frame `i` of a slash is the blade `i - CONTACT_FRAME` 120ths of a
 //!   second from its contact: [`CONTACT_FRAME`] frames of the blade coming in (the last four
 //!   ticks), the contact frame, then [`FOLLOW_THROUGH_FRAMES`] of its follow-through (the next two
-//!   ticks). A game resolves the strike once, on its authoritative contact tick, against every
-//!   frame, so the blow lands where the whole cut passes within a blade's breadth of 33 ms; the
-//!   clients fit the clip's contact frame to that tick, so the drawn blade is on the contact
-//!   frame when it lands. [`swept_frames`] says how many frames the blade has passed a number of
-//!   ticks before its contact, for a view that follows the cut tick by tick.
+//!   ticks). The clients fit the clip's contact frame to the authoritative contact tick, so the
+//!   drawn blade is on the contact frame then. [`swept_frames`] says how many frames the blade
+//!   has passed a number of ticks before its contact, for a view that follows the cut tick by
+//!   tick.
+//! - **First contact (#1618).** A game tests each tick only the frames the blade newly passes
+//!   that tick ([`tick_frames`]) against the bodies where they stand that tick, and a body takes
+//!   the blow on the first tick the blade meets it, once per strike. The contact tick also
+//!   tests the follow-through, so a blow lands at most two ticks early, never after the blade
+//!   has passed.
 //!
 //! Pure integer geometry; target filtering and line of sight stay with each game.
 
@@ -84,6 +88,26 @@ pub const SLASH_FRAMES: usize = CONTACT_FRAME + 1 + FOLLOW_THROUGH_FRAMES;
 pub const fn swept_frames(ticks_to_contact: u16) -> usize {
     let ahead = ticks_to_contact as usize * FRAMES_PER_TICK as usize;
     (CONTACT_FRAME + 1).saturating_sub(ahead)
+}
+
+/// The frames a strike tests on the tick `ticks_to_contact` ticks before its contact, its
+/// countdown having begun at `countdown` (#1618): those the blade passes that tick, every frame
+/// up to there on its first tick (a wind-up shorter than the approach), and at the contact
+/// the rest, its follow-through included. Successive ticks' frames follow one another without
+/// a gap or an overlap, and together they are every frame once.
+#[must_use]
+pub const fn tick_frames(ticks_to_contact: u16, countdown: u16) -> std::ops::Range<usize> {
+    let start = if ticks_to_contact.saturating_add(1) >= countdown {
+        0
+    } else {
+        swept_frames(ticks_to_contact + 1)
+    };
+    let end = if ticks_to_contact == 0 {
+        SLASH_FRAMES
+    } else {
+        swept_frames(ticks_to_contact)
+    };
+    start..end
 }
 
 /// The furthest a strike aims down: 75°, a stoop, so even a jab reaches a critter at the feet.
@@ -311,6 +335,27 @@ mod tests {
             CONTACT_FRAME + 1,
             "through the contact frame"
         );
+    }
+
+    /// Each tick of a strike tests the frames its blade newly passes (#1618): two a tick through
+    /// the approach, the contact frame's pair and the follow-through at the contact, every frame
+    /// exactly once however short the wind-up.
+    #[test]
+    fn each_tick_tests_the_frames_its_blade_newly_passes() {
+        assert_eq!(tick_frames(5, 20), 0..0, "before its approach");
+        assert_eq!(tick_frames(4, 20), 0..1);
+        assert_eq!(tick_frames(3, 20), 1..3);
+        assert_eq!(tick_frames(1, 20), 5..7);
+        assert_eq!(tick_frames(0, 20), 7..SLASH_FRAMES);
+        for countdown in 1..=20 {
+            let mut next = 0;
+            for ticks in (0..countdown).rev() {
+                let frames = tick_frames(ticks, countdown);
+                assert_eq!(frames.start, next, "countdown {countdown}, tick {ticks}");
+                next = frames.end.max(next);
+            }
+            assert_eq!(next, SLASH_FRAMES, "countdown {countdown}");
+        }
     }
 
     /// Every family's slash (#1603) is its weapon's path around the contact frame: thirteen

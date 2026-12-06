@@ -539,6 +539,7 @@ fn leashed_creatures_evade_and_ignore_damage() {
             stance: None,
             grounded: 0,
             aim: None,
+            struck: [None; mmorpg_core::STRIKE_HITS],
         }),
         ..mmorpg_core::MeleeState::default()
     };
@@ -816,10 +817,11 @@ fn a_swing_hits_everything_in_its_arc_and_whiffs_without_anyone() {
     assert_eq!(
         swung,
         [
-            (2 + contact, Some(EntityRef::Creature(FIRST))),
+            (1 + contact, Some(EntityRef::Creature(FIRST))),
             (2 + contact, Some(EntityRef::Creature(SECOND)))
         ],
-        "both boars in the arc, not the selected one beside it"
+        "both boars in the arc, each on the tick the blade first meets it (#1618), not the \
+         selected one beside it"
     );
 
     // Pressed again right after the hit, inside the follow-up window (#928), the next strike

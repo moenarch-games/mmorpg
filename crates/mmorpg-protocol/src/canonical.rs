@@ -929,7 +929,9 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let flags = read_u8(payload, offset)?;
         use crate::upgrade::Layout;
         let [jump_pending, has_training, has_environmental_damage] = match layout {
-            Layout::Current | Layout::PreResetCooldown => crate::wire::read_flags(flags)?,
+            Layout::Current | Layout::PreFirstContact | Layout::PreResetCooldown => {
+                crate::wire::read_flags(flags)?
+            }
             Layout::PreEncounterClaim | Layout::PreApprenticeship => {
                 let [jump, training] = crate::wire::read_flags(flags)?;
                 [jump, training, false]
@@ -1327,7 +1329,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             None
         };
         let swing = decode_swing(payload, offset)?;
-        let melee = decode_melee(payload, offset)?;
+        let melee = decode_melee(payload, offset, layout)?;
         let chat_ready_at = u64::from_be_bytes(take(payload, offset)?);
         let chat_count = decode_u8_count(
             payload,
@@ -1343,7 +1345,10 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             crate::quest::decode_log(payload, offset, crate::quest::QuestIdWidth::Word, true)?;
         quests.taught = if matches!(
             layout,
-            Layout::Current | Layout::PreResetCooldown | Layout::PreEncounterClaim
+            Layout::Current
+                | Layout::PreFirstContact
+                | Layout::PreResetCooldown
+                | Layout::PreEncounterClaim
         ) {
             crate::quest::decode_taught(payload, offset)?
         } else {
@@ -1360,6 +1365,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFirstContact
             | crate::upgrade::Layout::PreVendorLimits
             | crate::upgrade::Layout::PreResetCooldown
             | crate::upgrade::Layout::PreResetCharacter
@@ -1390,6 +1396,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFirstContact
             | crate::upgrade::Layout::PreVendorLimits
             | crate::upgrade::Layout::PreResetCooldown
             | crate::upgrade::Layout::PreResetCharacter
@@ -1403,7 +1410,9 @@ impl DecodeIn for CanonicalPlayerSnapshot {
             | crate::upgrade::Layout::PreAppearance => std::collections::BTreeSet::new(),
         };
         let reset_cooldown = match layout {
-            crate::upgrade::Layout::Current => u16::from_be_bytes(take(payload, offset)?),
+            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFirstContact => {
+                u16::from_be_bytes(take(payload, offset)?)
+            }
             // Before #1588 Reset Character had no cooldown: ready.
             _ => 0,
         };
@@ -1678,7 +1687,9 @@ impl CreatureClaim {
     ) -> Result<Self, ProtocolError> {
         let [tapped, has_claim, has_environmental_damage] = if matches!(
             layout,
-            crate::upgrade::Layout::Current | crate::upgrade::Layout::PreResetCooldown
+            crate::upgrade::Layout::Current
+                | crate::upgrade::Layout::PreFirstContact
+                | crate::upgrade::Layout::PreResetCooldown
         ) {
             crate::wire::read_flags(read_u8(payload, offset)?)?
         } else {
@@ -1964,7 +1975,10 @@ pub(crate) fn decode_canonical_in(
         layout.protocol_id(),
     )?;
     // Purchase counts (#1589) close a current snapshot alone.
-    let vendor_sales_written = layout == crate::upgrade::Layout::Current;
+    let vendor_sales_written = matches!(
+        layout,
+        crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFirstContact
+    );
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
     let content_revision = u64::from_be_bytes(take(payload, &mut offset)?);
@@ -2939,7 +2953,8 @@ fn decode_swing(
 /// The basic strike's state (#885): the chain (`u8`), its window (`u16`), the follow-up window
 /// (`u16`, #928), then a pending strike's family code plus one (`0` for none), its variant code,
 /// its `u16` contact countdown, the Warden's stance code (`0` for none) and its ticks on the
-/// ground (`u8`, #928), then the variant code plus one of the strike that struck last (`0` for
+/// ground (`u8`, #928) with its aim and the units its blade already struck (#1618: a count byte,
+/// then each unit), then the variant code plus one of the strike that struck last (`0` for
 /// none, #1221).
 fn encode_melee(payload: &mut Vec<u8>, melee: mmorpg_core::MeleeState) {
     payload.push(melee.chain);
@@ -2955,14 +2970,46 @@ fn encode_melee(payload: &mut Vec<u8>, melee: mmorpg_core::MeleeState) {
             payload.push(pending.grounded);
             // The camera aim it was pressed with (#1319), only with a strike.
             payload.extend_from_slice(&crate::wire::encode_swing_aim(pending.aim));
+            let struck: Vec<_> = pending.struck.iter().flatten().copied().collect();
+            // At most STRIKE_HITS, far below a byte.
+            #[allow(clippy::cast_possible_truncation)]
+            payload.push(struck.len() as u8);
+            for unit in struck {
+                encode_entity_ref(payload, Some(unit));
+            }
         }
     }
     payload.push(melee.last.map_or(0, |variant| variant.code() + 1));
 }
 
+/// The units a pending strike's blade already struck (#1618); before it, a strike struck all
+/// at its contact, so a waiting one had struck none.
+fn decode_strike_struck(
+    payload: &[u8],
+    offset: &mut usize,
+    layout: crate::upgrade::Layout,
+) -> Result<[Option<mmorpg_core::EntityRef>; mmorpg_core::STRIKE_HITS], ProtocolError> {
+    let mut struck = [None; mmorpg_core::STRIKE_HITS];
+    if layout != crate::upgrade::Layout::Current {
+        return Ok(struck);
+    }
+    let count = usize::from(read_u8(payload, offset)?);
+    if count > mmorpg_core::STRIKE_HITS {
+        return Err(ProtocolError::new("pending strike struck too many units"));
+    }
+    for slot in &mut struck[..count] {
+        *slot = Some(
+            decode_entity_ref(payload, offset)?
+                .ok_or_else(|| ProtocolError::new("pending strike struck no unit"))?,
+        );
+    }
+    Ok(struck)
+}
+
 fn decode_melee(
     payload: &[u8],
     offset: &mut usize,
+    layout: crate::upgrade::Layout,
 ) -> Result<mmorpg_core::MeleeState, ProtocolError> {
     let invalid = || ProtocolError::new("player strike state is out of range");
     let chain = read_u8(payload, offset)?;
@@ -2989,6 +3036,7 @@ fn decode_melee(
             },
             grounded,
             aim: crate::wire::decode_swing_aim(take(payload, offset)?)?,
+            struck: decode_strike_struck(payload, offset, layout)?,
         })
     };
     let last = match read_u8(payload, offset)? {
@@ -3451,6 +3499,7 @@ fn decode_forced(
             let patrol = if matches!(
                 layout,
                 crate::upgrade::Layout::Current
+                    | crate::upgrade::Layout::PreFirstContact
                     | crate::upgrade::Layout::PreResetCooldown
                     | crate::upgrade::Layout::PreEncounterClaim
             ) {
@@ -3810,6 +3859,13 @@ pub(crate) mod tests {
                                 stance: Some(mmorpg_core::MeleeStance::Planted),
                                 grounded: 0,
                                 aim: None,
+                                struck: {
+                                    let mut struck = [None; mmorpg_core::STRIKE_HITS];
+                                    struck[0] = Some(mmorpg_core::EntityRef::Creature(
+                                        mmorpg_core::CreatureId::new(1),
+                                    ));
+                                    struck
+                                },
                             }),
                             last: None,
                         },
@@ -4473,12 +4529,50 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
     }
 
+    /// The fixture snapshot with no strike pending, which every layout before first-contact
+    /// strikes (#1618) wrote the same: those layouts carried no units struck after it.
+    fn without_pending_strikes() -> CanonicalZoneSnapshot {
+        let mut snapshot = snapshot();
+        for player in &mut snapshot.players {
+            player.combat.melee.pending = None;
+        }
+        snapshot
+    }
+
+    /// A world saved before first-contact strikes (#1618) reads each pending strike as having
+    /// struck none yet: its bytes lack the units struck, a count and the units.
+    #[test]
+    fn the_layout_before_first_contact_reads_pending_strikes_as_unstruck() {
+        let mut snapshot = snapshot();
+        let pending = snapshot.players[0].combat.melee.pending.as_mut().unwrap();
+        assert!(pending.struck[0].is_some());
+        let struck = encode_canonical_snapshot(&snapshot).unwrap();
+        let pending = snapshot.players[0].combat.melee.pending.as_mut().unwrap();
+        pending.struck = [None; mmorpg_core::STRIKE_HITS];
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        // The first byte the encodings differ in is the units' count, zero here.
+        let count = encoded
+            .iter()
+            .zip(&struck)
+            .position(|(none, one)| none != one)
+            .unwrap();
+        assert_eq!((encoded[count], struck[count]), (0, 1));
+        encoded.remove(count);
+        let previous = crate::upgrade::Layout::PreFirstContact.protocol_id();
+        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
+    }
+
     /// Worlds the two releases before Reset Character's cooldown (#1588) saved read with every
     /// player ready to reset: their players lack the cooldown's two bytes, and #1525 only moved
     /// the commands. Neither wrote purchase counts (#1589).
     #[test]
     fn the_pre_cooldown_layouts_read_every_player_ready() {
-        let mut snapshot = snapshot();
+        let mut snapshot = without_pending_strikes();
         snapshot.vendor_sales.clear();
         for player in &mut snapshot.players {
             player.reset_cooldown = 0;
@@ -4518,7 +4612,7 @@ pub(crate) mod tests {
     /// offer starts full.
     #[test]
     fn the_layout_before_vendor_limits_reads_without_purchase_counts() {
-        let mut snapshot = snapshot();
+        let mut snapshot = without_pending_strikes();
         let current = encode_canonical_snapshot(&snapshot).unwrap();
         snapshot.vendor_sales.clear();
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();

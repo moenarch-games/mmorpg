@@ -559,6 +559,13 @@ async fn the_world_saved_before_vendor_limits_upgrades() {
     upgrades_saved_world("greyhaven-7d5ec4").await;
 }
 
+/// Before first-contact strikes (#1618) a pending basic strike remembered no units struck: it
+/// upgrades having struck none.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_first_contact_strikes_upgrades() {
+    upgrades_saved_world("greyhaven-b87e12").await;
+}
+
 fn stored_character_bytes(url: &str) -> Vec<u8> {
     mmorpg_postgres::connect(url)
         .unwrap()

@@ -237,8 +237,10 @@ fn ownership_life_and_three_dimensional_reach_are_authoritative() {
     restore(&mut zone, |state| {
         let combat = &mut state.players[0].combat;
         combat.health = 0;
-        // The dead hold no pressed strike (#885).
+        // The dead hold no pressed or winding strike (#885): the killing blade (#1618) may
+        // have struck before its contact.
         combat.swing_queued = false;
+        combat.melee.pending = None;
     });
     refuse(&mut zone, 1, claim, ErrorCode::YouAreDead);
     assert!(zone.snapshot_for_player(1).unwrap().loot.is_none());
