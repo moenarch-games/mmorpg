@@ -41,6 +41,9 @@ pub struct UnitBody {
     pub entity: EntityRef,
     pub centre: [i32; 3],
     pub half: [i32; 3],
+    /// How much of the box its collision capsule leaves out below and above (#1605): a jump's
+    /// tucked legs, a roll's or a ceiling's low body.
+    pub trim: [i32; 2],
     pub volumes: Vec<HurtCapsule>,
 }
 
@@ -122,6 +125,7 @@ impl ZoneSimulation {
             entity,
             centre: [centre.x, centre.y, centre.z],
             half: [half.x, half.y, half.z],
+            trim: [i32::from(body.trim().bottom), i32::from(body.trim().top)],
             volumes,
         })
     }

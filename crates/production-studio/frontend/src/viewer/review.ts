@@ -85,6 +85,8 @@ export type Sample = {
   seconds: number;
   simulation: {
     feetUnits: Vec3;
+    /** The body centre: the feet plus the standing box's half height, whatever the posture (#1605). */
+    centreUnits: Vec3;
     facingRadians: number;
     movementCollider: BodyShape;
     hurtVolume: Shape;

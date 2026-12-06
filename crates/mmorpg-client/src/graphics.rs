@@ -1912,8 +1912,27 @@ mod tests {
             Guard,
             Death,
             Beast,
+            // #1605: the collision capsule's posture: a running jump over a wall its tucked
+            // legs clear, a roll under a slab, held low under it, then walking out to stand.
+            Over,
+            Under,
         }
-        use Act::{Beast, Chain, Death, Guard, Jump, Roll, Running, Shot};
+        use Act::{Beast, Chain, Death, Guard, Jump, Over, Roll, Running, Shot, Under};
+        // The commands a posture case's striker sends on `frame` (#1605).
+        let posture_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
+            let run = |forward| ZoneCommand::Move {
+                forward,
+                strafe: 0,
+                facing: 0,
+            };
+            match (act, frame) {
+                (Over | Under, 0) | (Over, 90) | (Under, 50 | 150) => vec![run(0)],
+                (Over, 10) | (Under, 10 | 110) => vec![run(1)],
+                (Over, 20) => vec![ZoneCommand::Jump],
+                (Under, 12) => vec![ZoneCommand::Roll],
+                _ => Vec::new(),
+            }
+        };
         let shortsword = Some(ItemId::new(3));
         let cases: Vec<(PlayerClass, Option<ItemId>, &str, Act)> = vec![
             (PlayerClass::Warden, None, "sword", Chain),
@@ -1998,6 +2017,10 @@ mod tests {
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Death),
             (PlayerClass::Warden, None, "sword", Beast),
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Beast),
+            (PlayerClass::Warden, None, "sword", Over),
+            (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Over),
+            (PlayerClass::Warden, None, "sword", Under),
+            (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Under),
         ];
         let content = Arc::new(
             ZoneContent::clone(&greyhaven_vale::content())
@@ -2020,11 +2043,117 @@ mod tests {
                     Guard => "guard",
                     Death => "death",
                     Beast => "wolf",
+                    Over => "over-wall",
+                    Under => "under-slab",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
                 if !name.contains(&only) {
                     continue;
                 }
+                // A posture case's obstacle (#1605), as a fixed platform box on the green: a wall
+                // 18 cm over a running jump's highest feet where it peaks, or a slab 1.4 m up
+                // across the roll's path. A probe zone runs the case's script without it first.
+                let obstacle = matches!(act, Over | Under).then(|| {
+                    let mut probe =
+                        ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                    let mut record = CharacterRecord::fresh(
+                        ZoneId::new(1),
+                        Arc::clone(&content),
+                        ClassChoice {
+                            class,
+                            sex: Sex::Male,
+                        },
+                        CharacterId::new(format!("probe-{name}")).unwrap(),
+                    )
+                    .unwrap();
+                    record.location.position =
+                        [-1_550, mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], 1_250];
+                    probe.admit_character(1, &record).unwrap();
+                    let feet = |probe: &ZoneSimulation| {
+                        let debug = probe.hitbox_debug();
+                        let body = debug
+                            .bodies
+                            .iter()
+                            .find(|body| body.entity == EntityRef::Player(1))
+                            .unwrap();
+                        [
+                            body.centre[0],
+                            body.centre[1] - body.half[1],
+                            body.centre[2],
+                        ]
+                    };
+                    // The recording's warm-up: settle, a swing away to draw the weapon, rest.
+                    for tick in 0..121 {
+                        if tick == 20 {
+                            let away = ZoneCommand::Swing {
+                                facing: 32_768,
+                                aim: Some(0),
+                            };
+                            probe.apply_command(1, 1, away).unwrap();
+                        }
+                        probe.advance_tick().unwrap();
+                    }
+                    let ground = feet(&probe);
+                    let mut sequence = 2;
+                    let mut path = Vec::new();
+                    for frame in 0..100 {
+                        for command in posture_script(act, frame) {
+                            probe.apply_command(1, sequence, command).unwrap();
+                            sequence += 1;
+                        }
+                        probe.advance_tick().unwrap();
+                        path.push(feet(&probe));
+                    }
+                    let (low, half) = if act == Over {
+                        let apex = path.iter().max_by_key(|at| at[1]).unwrap();
+                        let top = apex[1] - ground[1] + 18;
+                        (
+                            [ground[0], ground[1] + top / 2, apex[2]],
+                            [150, top / 2, 10],
+                        )
+                    } else {
+                        (
+                            [ground[0], ground[1] + 155, ground[2] + 400],
+                            [150, 15, 250],
+                        )
+                    };
+                    // The first static body ID past every collider, door and platform.
+                    let body = content
+                        .definition()
+                        .colliders()
+                        .iter()
+                        .map(|collider| collider.id)
+                        .chain(content.doors().iter().map(|door| door.body))
+                        .chain(content.platforms().iter().map(|platform| platform.body))
+                        .chain(content.ramps().iter().map(|ramp| ramp.body))
+                        .chain(content.rocks().iter().map(|(body, _)| *body))
+                        .max()
+                        .unwrap_or(0)
+                        + 1;
+                    mmorpg_core::Platform {
+                        id: mmorpg_core::PlatformId::new(9_605),
+                        body,
+                        half_extents: half,
+                        low,
+                        high: [low[0], low[1], low[2] + 1],
+                        speed: 1,
+                        dwell: 1_000_000,
+                    }
+                });
+                let content = match obstacle {
+                    Some(platform) => {
+                        let mut platforms = content.platforms().to_vec();
+                        platforms.push(platform);
+                        Arc::new(
+                            ZoneContent::clone(&content)
+                                .with_platforms(platforms)
+                                .unwrap(),
+                        )
+                    }
+                    None => Arc::clone(&content),
+                };
+                let mut scenery = scenery.clone();
+                scenery.content_revision = content.revision();
                 let mut zone =
                     ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
                 // The striker stands at the open green west of the inn, facing +Z (yaw 0), the
@@ -2076,7 +2205,7 @@ mod tests {
                         .unwrap_or(130),
                     Running => 650,
                     Shot => 600,
-                    Jump | Roll | Death | Beast => 130,
+                    Jump | Roll | Death | Beast | Over | Under => 130,
                     Guard => 120,
                 };
                 let record = |id: &str, class, at: [i32; 3], facing: u16, item: Option<ItemId>| {
@@ -2111,7 +2240,7 @@ mod tests {
                 let striker = record(&format!("striker-{name}"), class, feet, 0, item);
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
-                if act != Beast {
+                if !matches!(act, Beast | Over | Under) {
                     let mut target = record(
                         &format!("target-{name}"),
                         PlayerClass::Cleric,
@@ -2203,6 +2332,8 @@ mod tests {
                     Running | Shot => (110, &[]),
                     Jump => (150, &[]),
                     Roll => (130, &[]),
+                    Over => (130, &[]),
+                    Under => (175, &[]),
                     Guard => (200, &[]),
                 };
                 let guard = |lane| ZoneCommand::Guard { lane };
@@ -2317,6 +2448,7 @@ mod tests {
                             70 => commands.push(run),
                             _ => {}
                         },
+                        Over | Under => commands.extend(posture_script(act, frame_index)),
                         Guard => {
                             use mmorpg_core::StrikeHeight::{High, Low, Middle};
                             match frame_index {
@@ -2367,7 +2499,7 @@ mod tests {
                     // and a creature's blow ball while it winds up.
                     let debug = zone.hitbox_debug();
                     // A jump or roll carries the striker away: the cameras follow its body.
-                    if matches!(act, Jump | Roll)
+                    if matches!(act, Jump | Roll | Over | Under)
                         && let Some(body) = debug
                             .bodies
                             .iter()
@@ -2455,6 +2587,58 @@ mod tests {
                                     volume.radius as f32 / 100.,
                                     colour,
                                 );
+                            }
+                            // The striker's collision capsule (#1605), trimmed by its posture, where
+                            // the zone holds it now: green standing, yellow trimmed.
+                            if body.entity == EntityRef::Player(1) {
+                                let [x, y, z] = body.centre;
+                                let radius = body.half[0];
+                                let bottom = y - body.half[1] + body.trim[0];
+                                let top = y + body.half[1] - body.trim[1];
+                                let colour = if body.trim == [0, 0] {
+                                    [60, 255, 90]
+                                } else {
+                                    [255, 230, 40]
+                                };
+                                canvas.capsule(
+                                    camera,
+                                    [[x, bottom + radius, z], [x, top - radius, z]].map(metres),
+                                    radius as f32 / 100.,
+                                    colour,
+                                );
+                            }
+                        }
+                        // A posture case's obstacle box (#1605), in orange.
+                        if let Some(platform) = obstacle {
+                            let (c, h) = (platform.low, platform.half_extents);
+                            let corner = |i: usize| {
+                                let sign = |bit: usize| if i & bit == 0 { -1 } else { 1 };
+                                metres([
+                                    c[0] + sign(1) * h[0],
+                                    c[1] + sign(2) * h[1],
+                                    c[2] + sign(4) * h[2],
+                                ])
+                            };
+                            for (a, b) in [
+                                (0, 1),
+                                (2, 3),
+                                (4, 5),
+                                (6, 7),
+                                (0, 2),
+                                (1, 3),
+                                (4, 6),
+                                (5, 7),
+                                (0, 4),
+                                (1, 5),
+                                (2, 6),
+                                (3, 7),
+                            ] {
+                                if let (Some(a), Some(b)) = (
+                                    project_to_viewport(camera, view_size, corner(a)),
+                                    project_to_viewport(camera, view_size, corner(b)),
+                                ) {
+                                    canvas.line(a, b, [255, 140, 30], 1);
+                                }
                             }
                         }
                         for bite in &debug.bites {

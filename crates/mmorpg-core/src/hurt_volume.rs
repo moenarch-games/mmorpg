@@ -16,6 +16,8 @@
 //!   body has none: no attack reaches a corpse.
 //! - **Facing and place.** The volumes turn with the unit's authoritative facing and stand on
 //!   its body's feet, at its position now or, for a rewound swing (#680), where it stood.
+//! - **Held low.** A body its capsule keeps low under a ceiling after a roll (#1605) is pressed
+//!   down to that capsule's top, its volumes drawn toward its feet.
 //!
 //! Collision and movement keep the physics bodies; only attacks read these volumes. The work
 //! the tests do is counted for the work contract ([`HurtCounters`]).
@@ -323,12 +325,18 @@ impl ZoneSimulation {
             return Some(box_hurt(centre, half));
         };
         let (pose, facing) = self.hurt_pose(unit, plan, facing);
-        Some(hurt::place(
-            pose,
-            hurt::feet_below(centre, half.y),
-            facing,
-            height,
-        ))
+        let feet = hurt::feet_below(centre, half.y);
+        let placed = hurt::place(pose, feet, facing, height);
+        // A body held low under a ceiling after its roll (#1605) is no taller than its capsule;
+        // a roll follows its own measured track.
+        let top = i32::from(body.trim().top);
+        let rolling = matches!(unit, EntityRef::Player(id)
+            if self.players.get(&id).is_some_and(|player| player.roll.rolling().is_some()));
+        Some(if top > 0 && !rolling {
+            placed.held_below(feet.y, feet.y + 2 * half.y - top)
+        } else {
+            placed
+        })
     }
 
     /// `unit`'s hurt volumes where it stands now.

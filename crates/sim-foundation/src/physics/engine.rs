@@ -94,6 +94,12 @@ fn lowered(position: Vector) -> [f32; 3] {
     [position.0, position.1 - CONTACT_OFFSET_UNITS, position.2]
 }
 
+/// The capsule moving `body` meets the world with, trimmed as it is (#1605), in units.
+fn collider(body: &RigidBody) -> Shape {
+    let (half_segment, radius) = body.capsule();
+    Shape::capsule(half_segment, radius)
+}
+
 /// A unit's upright capsule inside its box (`super::capsule_dimensions`), in units.
 fn capsule(half_extents: Vec3i) -> Shape {
     let (half_height, radius) = super::capsule_dimensions(half_extents);
@@ -458,7 +464,7 @@ fn engine_body(body: &RigidBody) -> Body {
     match body.kind {
         Kind::Moving => {
             let mut engine_body =
-                Body::keyed(key, capsule(body.half_extents), lifted(body.position), 1.0);
+                Body::keyed(key, collider(body), lifted(body.collider_centre()), 1.0);
             engine_body.external = true;
             engine_body
         }
@@ -534,6 +540,19 @@ impl World {
         self.add_body(body)
     }
 
+    /// Trims a moving body's capsule and raises its centre `rise` units (#1605). The engine has
+    /// no resize, so the body leaves and joins again keyed by its game ID, at the same place in
+    /// the body order; its support and ground-gap answers are cast afresh, as for a body placed
+    /// or recovered.
+    pub fn retrim(&mut self, id: BodyId, trim: super::Trim, rise: u16) -> Result<(), PhysicsError> {
+        let mut body = self
+            .remove_body(id)
+            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
+        body.trim = trim;
+        body.position[1] += f32::from(rise);
+        self.add_body(body)
+    }
+
     pub fn remove_body(&mut self, id: BodyId) -> Option<RigidBody> {
         let body = self.bodies.remove(&id)?;
         if let Some(handle) = self.handles.remove(&id) {
@@ -559,10 +578,11 @@ impl World {
             return Ok(());
         }
         body.position = position;
+        let centre = body.collider_centre();
         self.movers_by_cell.moved(id, position);
         let handle = self.handles[&id];
         self.engine
-            .set_kinematic_position(handle, lifted(position))
+            .set_kinematic_position(handle, lifted(centre))
             .map_err(|failure| engine_error("set_kinematic_position", failure))
     }
 
@@ -611,7 +631,7 @@ impl World {
         let predict = offset + GROUND_PREDICTION_UNITS;
         let reach = predict + offset;
         let cast = ShapeCast::new(
-            QueryPose::new(capsule(body.half_extents), lifted(body.position)),
+            QueryPose::new(collider(body), lifted(body.collider_centre())),
             Vector(0.0, -reach, 0.0),
         );
         let filter = QueryFilter {
@@ -872,10 +892,16 @@ impl World {
                     continue;
                 };
                 if result.translation != Vector::ZERO || result.depenetration != Vector::ZERO {
+                    // A trimmed capsule (#1605) sits its rise above the body's centre; an
+                    // untrimmed one's rise is zero, which leaves its position exact.
+                    let rise = body.trim.rise();
                     body.position = self
                         .engine
                         .body(result.body)
-                        .map(|body| lowered(body.position))
+                        .map(|engine| {
+                            let [x, y, z] = lowered(engine.position);
+                            [x, y - rise, z]
+                        })
                         .ok_or_else(|| error("moved engine body vanished"))?;
                     self.movers_by_cell.moved(id, body.position);
                 }
@@ -1129,14 +1155,14 @@ impl World {
         let min_up = libm::cosf(self.settings.max_slope);
         let reach =
             (predict / min_up).max(offset + self.settings.snap_to_ground.unwrap_or(0.0)) + offset;
-        let hit = self.support_hit(body, capsule(body.half_extents), -Vector::Y * reach)?;
+        let hit = self.support_hit(body, collider(body), -Vector::Y * reach)?;
         Ok(hit.is_some_and(|hit| hit.fraction * reach * hit.normal.1 <= predict))
     }
 
     fn probe_ground_gap(&self, body: &RigidBody) -> Result<Option<f32>, PhysicsError> {
         let offset = self.settings.offset;
         let reach = offset + GROUND_PREDICTION_UNITS;
-        let (half_segment, radius) = super::capsule_dimensions(body.half_extents);
+        let (half_segment, radius) = body.capsule();
         Ok(self
             .support_hit(
                 body,
@@ -1158,7 +1184,7 @@ impl World {
         shape: Shape,
         down: Vector,
     ) -> Result<Option<QueryHit>, PhysicsError> {
-        let cast = ShapeCast::new(QueryPose::new(shape, lifted(body.position)), down);
+        let cast = ShapeCast::new(QueryPose::new(shape, lifted(body.collider_centre())), down);
         let filter = QueryFilter {
             exclude: Some(self.handles[&body.id]),
             ..QueryFilter::default()
@@ -1320,15 +1346,44 @@ impl World {
         if translation == [0.0; 3] {
             return None;
         }
-        let cast = ShapeCast::new(
-            QueryPose::new(capsule(half_extents), vector(origin)),
-            vector(translation),
-        );
+        let pose = QueryPose::new(capsule(half_extents), vector(origin));
+        self.cast_pose(pose, translation, QueryFilter::default(), accept)
+    }
+
+    /// Moving body `id`'s own capsule, trimmed and placed as the engine holds it, swept along
+    /// `translation` (#1605); the body itself is never met.
+    pub fn cast_body(
+        &self,
+        id: BodyId,
+        translation: [f32; 3],
+        inset: f32,
+        accept: impl Fn(BodyId) -> bool,
+    ) -> Option<RayHit> {
+        let body = self.bodies.get(&id).filter(|body| body.is_moving())?;
+        if translation == [0.0; 3] {
+            return None;
+        }
+        let (half_segment, radius) = body.capsule();
+        let inset = inset.clamp(0.0, radius - 1.0);
+        let shape = Shape::capsule(half_segment + inset, radius - inset);
+        let pose = QueryPose::new(shape, lifted(body.collider_centre()));
+        let filter = QueryFilter {
+            exclude: Some(self.handles[&id]),
+            ..QueryFilter::default()
+        };
+        self.cast_pose(pose, translation, filter, accept)
+    }
+
+    fn cast_pose(
+        &self,
+        pose: QueryPose,
+        translation: [f32; 3],
+        filter: QueryFilter,
+        accept: impl Fn(BodyId) -> bool,
+    ) -> Option<RayHit> {
+        let cast = ShapeCast::new(pose, vector(translation));
         let mut hits = Vec::new();
-        if let Err(failure) = self
-            .engine
-            .cast_shape(cast, QueryFilter::default(), &mut hits)
-        {
+        if let Err(failure) = self.engine.cast_shape(cast, filter, &mut hits) {
             self.probes.lock().fail("shape cast", failure);
             return None;
         }

@@ -280,6 +280,22 @@ impl Run {
             .ok_or("the subject has no collision body")?;
         let half = physics::Vec3i::new(body.half[0], body.half[1], body.half[2]);
         let (half_segment, radius) = physics::capsule_dimensions(half);
+        // The capsule the posture trims (#1605): its top lowered, its legs tucked.
+        let [bottom, top] = body.trim;
+        let half_segment = half_segment - (bottom + top) as f32 / 2.;
+        let collider_centre = if (bottom - top) % 2 == 0 {
+            json!([
+                body.centre[0],
+                body.centre[1] + (bottom - top) / 2,
+                body.centre[2]
+            ])
+        } else {
+            json!([
+                body.centre[0],
+                r6(f64::from(body.centre[1]) + f64::from(bottom - top) / 2.),
+                body.centre[2]
+            ])
+        };
         let feet = [
             body.centre[0],
             body.centre[1] - body.half[1],
@@ -358,9 +374,10 @@ impl Run {
                 "movementCollider": {
                     "shape": "capsule",
                     "axis": "+Y",
-                    "centreUnits": body.centre,
+                    "centreUnits": collider_centre,
                     "halfSegmentUnits": r6(f64::from(half_segment)),
                     "radiusUnits": r6(f64::from(radius)),
+                    "trimUnits": body.trim,
                 },
                 "hurtVolume": {
                     "shape": "capsules",
@@ -921,6 +938,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
                         "halfSegmentUnits": r6(f64::from(half_segment)),
                         "radiusUnits": r6(f64::from(radius)),
                         "centre": "the body centre: the feet plus the box's half height",
+                        "posture": "standing; each sample's movementCollider is trimmed by its posture (#1605, sim-movement posture): trimUnits [bottom, top] leave out the legs a rising jump tucks (30) and the top a roll or a low ceiling lowers (60 at most for a roll), centre and half segment following",
                         "source": "sim-foundation physics::capsule_dimensions(PLAYER_HALF_EXTENTS_UNITS), the Physics Engine character body",
                     },
                     "hurtVolume": {

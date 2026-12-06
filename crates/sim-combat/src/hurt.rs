@@ -359,6 +359,36 @@ pub fn place(pose: PoseBlend, feet: Vec3i, facing: u16, height: i32) -> PlacedHu
     placed
 }
 
+impl PlacedHurt {
+    /// The body held down below height `top` (#1605): a body kept low under a ceiling, its
+    /// volumes' ends drawn toward its feet at `feet_y` in proportion, and none reaching past
+    /// `top`. A body that already fits is returned as it is.
+    #[must_use]
+    pub fn held_below(mut self, feet_y: i32, top: i32) -> Self {
+        let (low, high) = (self.span[0], self.span[1]);
+        if high <= top || high <= feet_y {
+            return self;
+        }
+        let (room, tall) = (i64::from(top - feet_y).max(0), i64::from(high - feet_y));
+        let mut span = [i32::MAX, i32::MIN];
+        for volume in &mut self.volumes[..usize::from(self.len)] {
+            for end in &mut volume.ends {
+                let lifted = i64::from(end[1] - feet_y) * room / tall;
+                // Within the body's own height, so within i32.
+                #[allow(clippy::cast_possible_truncation)]
+                let pressed = feet_y + lifted as i32;
+                end[1] = pressed.min(top - volume.radius).max(feet_y.min(end[1]));
+                span = [
+                    span[0].min(end[1] - volume.radius),
+                    span[1].max(end[1] + volume.radius),
+                ];
+            }
+        }
+        self.span = if self.len == 0 { [low, high] } else { span };
+        self
+    }
+}
+
 /// [`place`]s a creature's [`BlowPoint`]: where its blow strikes from in the world and how far
 /// around it it reaches.
 #[must_use]

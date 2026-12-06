@@ -27,6 +27,9 @@ pub struct HitBody {
     pub id: u32,
     pub centre: [f32; 3],
     pub half: [f32; 3],
+    /// How much of the box its collision capsule leaves out below and above, in metres: a
+    /// jump's tucked legs, a roll's or a ceiling's low body (#1605).
+    pub trim: [f32; 2],
     pub volumes: Vec<HitVolume>,
 }
 
@@ -123,6 +126,7 @@ pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
                     id,
                     centre: metres(body.centre),
                     half: metres(body.half),
+                    trim: body.trim.map(|units| units as f32 / METRES),
                     volumes: body
                         .volumes
                         .iter()

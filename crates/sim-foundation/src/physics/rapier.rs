@@ -137,6 +137,18 @@ fn lifted(value: [f32; 3]) -> Vector {
     metres(value) + Vector::new(0.0, CONTACT_OFFSET, 0.0)
 }
 
+/// Where moving `body`'s trimmed capsule (#1605) sits in Rapier with its centre at `position`.
+fn raised(body: &RigidBody, position: [f32; 3]) -> Vector {
+    let [x, y, z] = position;
+    lifted([x, y + body.trim.rise(), z])
+}
+
+/// Moving `body`'s capsule, trimmed as it is (#1605), in metres.
+fn body_capsule(body: &RigidBody) -> Capsule {
+    let (half_segment, radius) = body.capsule();
+    Capsule::new_y(half_segment / UNITS_PER_METRE, radius / UNITS_PER_METRE)
+}
+
 fn units(value: Vector) -> [f32; 3] {
     let value = value * UNITS_PER_METRE;
     [value.x, value.y, value.z]
@@ -185,11 +197,11 @@ fn insert(world: &mut PhysicsWorld, body: &RigidBody) -> Handles {
     if body.is_moving() {
         let handle = world.bodies.insert(
             RigidBodyBuilder::kinematic_position_based()
-                .translation(lifted(body.position))
+                .translation(raised(body, body.position))
                 .build(),
         );
         let collider = world.colliders.insert_with_parent(
-            ColliderBuilder::new(SharedShape::new(capsule(body.half_extents)))
+            ColliderBuilder::new(SharedShape::new(body_capsule(body)))
                 .user_data(user_data)
                 .build(),
             handle,
@@ -549,6 +561,19 @@ impl World {
         self.add_body(body)
     }
 
+    /// Trims a moving body's capsule and raises its centre `rise` units (#1605): the body
+    /// leaves and joins again.
+    pub fn retrim(&mut self, id: BodyId, trim: super::Trim, rise: u16) -> Result<(), PhysicsError> {
+        let mut body = self
+            .bodies
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
+        body.trim = trim;
+        body.position[1] += f32::from(rise);
+        self.replace_body(body)
+    }
+
     pub fn remove_body(&mut self, id: BodyId) -> Option<RigidBody> {
         let body = self.bodies.remove(&id)?;
         if in_fixed_world(&body) {
@@ -589,9 +614,10 @@ impl World {
             return Ok(());
         }
         body.position = position;
+        let centre = raised(body, position);
         let handle = self.handles.get(&id).and_then(|handles| handles.body);
         if let Some(rapier) = handle.and_then(|handle| self.world.bodies.get_mut(handle)) {
-            rapier.set_translation(lifted(position), false);
+            rapier.set_translation(centre, false);
         }
         self.refresh();
         Ok(())
@@ -984,8 +1010,8 @@ impl World {
         let movement = self.controller.move_shape(
             self.world.integration_parameters.dt,
             &queries,
-            &capsule(body.half_extents),
-            &Pose::from_translation(lifted(from)),
+            &body_capsule(body),
+            &Pose::from_translation(raised(body, from)),
             metres(desired),
             |collision| {
                 // A cast against a vertical mesh face can return a slightly tilted GJK normal,
@@ -1065,9 +1091,9 @@ impl World {
                 },
             );
             let (handle, hit) = queries.cast_shape(
-                &Pose::from_translation(lifted(position)),
+                &Pose::from_translation(raised(body, position)),
                 -Vector::Y,
-                &capsule(body.half_extents),
+                &body_capsule(body),
                 ShapeCastOptions {
                     target_distance: CONTACT_OFFSET,
                     stop_at_penetration: false,
@@ -1239,11 +1265,43 @@ impl World {
         if translation == [0.0; 3] {
             return None;
         }
+        let pose = Pose::from_translation(metres(origin));
+        self.cast_capsule(&capsule(half_extents), &pose, translation, hits)
+    }
+
+    /// Moving body `id`'s own trimmed capsule where Rapier holds it, swept along
+    /// `translation` (#1605); `hits` leaves the body itself out.
+    pub fn cast_body(
+        &self,
+        id: BodyId,
+        translation: [f32; 3],
+        inset: f32,
+        hits: impl Fn(BodyId) -> bool,
+    ) -> Option<RayHit> {
+        let body = self.bodies.get(&id).filter(|body| body.is_moving())?;
+        if translation == [0.0; 3] {
+            return None;
+        }
+        let pose = Pose::from_translation(raised(body, body.position));
+        let (half_segment, radius) = body.capsule();
+        let inset = inset.clamp(0.0, radius - 1.0);
+        let shape = Capsule::new_y(
+            (half_segment + inset) / UNITS_PER_METRE,
+            (radius - inset) / UNITS_PER_METRE,
+        );
+        self.cast_capsule(&shape, &pose, translation, hits)
+    }
+
+    fn cast_capsule(
+        &self,
+        shape: &Capsule,
+        pose: &Pose,
+        translation: [f32; 3],
+        hits: impl Fn(BodyId) -> bool,
+    ) -> Option<RayHit> {
         let body = |collider: &rapier3d::prelude::Collider| {
             BodyId(u64::try_from(collider.user_data).unwrap_or(u64::MAX))
         };
-        let shape = capsule(half_extents);
-        let pose = Pose::from_translation(metres(origin));
         let velocity = metres(translation);
         // The first accepted hit below `below` (an ID), within `reach` of the sweep.
         let first = |below: Option<BodyId>, reach: f32| {
@@ -1258,9 +1316,9 @@ impl World {
                 QueryFilter::default().predicate(&predicate),
             );
             let (handle, hit) = queries.cast_shape(
-                &pose,
+                pose,
                 velocity,
-                &shape,
+                shape,
                 ShapeCastOptions {
                     target_distance: 0.0,
                     stop_at_penetration: true,
@@ -1432,8 +1490,8 @@ fn step_dynamic(
         if body.is_moving() {
             // A unit stands in the props' way as a fixed capsule (#58).
             world.colliders.insert(
-                ColliderBuilder::new(SharedShape::new(capsule(body.half_extents)))
-                    .translation(lifted(body.position))
+                ColliderBuilder::new(SharedShape::new(body_capsule(body)))
+                    .translation(raised(body, body.position))
                     .build(),
             );
         } else {

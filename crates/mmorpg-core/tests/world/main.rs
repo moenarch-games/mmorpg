@@ -26,6 +26,7 @@ mod physical_world;
 mod physics_backend;
 mod physique;
 mod platforms;
+mod posture;
 mod ramps;
 mod reset_character;
 mod roll;

@@ -807,6 +807,33 @@
       ]
     },
     {
+      "id": "posture-settle",
+      "description": "Give every player's collision capsule its posture in the zone's movement pass (#1605, sim_movement::posture::settle): a capsule shrinks at once without a cast (a roll lowers its top, a rising jump tucks its legs) and grows back only into room one cast of its own capsule finds clear, so a body that keeps its height casts nothing and one held low under a ceiling casts once a tick. Measured by sim-movement's posture_work example and posture_work test.",
+      "dimensions": {
+        "units": { "description": "bodies of each kind: standing in the open, rolling in the open and held low under a slab 1.5 m up after a roll" },
+        "ticks": { "description": "measured ticks" }
+      },
+      "scalePoints": [
+        { "units": 4, "ticks": 8 },
+        { "units": 16, "ticks": 8 },
+        { "units": 64, "ticks": 8 },
+        { "units": 64, "ticks": 32 }
+      ],
+      "metrics": [
+        {
+          "name": "tick_casts",
+          "unit": "casts",
+          "signal": "operation-count",
+          "notes": "Clearance casts in the tick that cast most (ZoneTickWork::posture_casts in a zone): one per body held low; standing and rolling bodies cast none.",
+          "budget": { "max": 64 },
+          "growth": [
+            { "dimension": "units", "bound": "linear" },
+            { "dimension": "ticks", "bound": "constant" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "fine-ground-reads",
       "description": "One body's ground reads over terrain with fine patches near water (#1625): its height (Terrain::height_at, which finds the patch refining its cell) and its low read over its footprint (Terrain::low_within, which opens the floor over basins every tick and reads the fine samples under it). Patches are scanned in order, so the tests grow with the patches in a zone; the fine samples a read visits do not. A terrain without patches does neither. Measured by sim-foundation's fine_ground_work example and fine_ground_work test.",
       "dimensions": {

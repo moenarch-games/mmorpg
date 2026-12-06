@@ -102,7 +102,9 @@ impl MovementPredictor {
             player.jump_pending = false;
         });
         self.zone.place_in_interest(EntityRef::Player(PLAYER), x, z);
-        Ok(())
+        // The projection carries no capsule trim (#1605): the body takes its posture as a
+        // restored zone's does, and the next movement pass tucks a rising body's legs again.
+        self.zone.restore_postures()
     }
 
     /// Applies one movement command (move, rise, jump or roll) the client sent; any other

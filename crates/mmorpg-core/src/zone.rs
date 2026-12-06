@@ -409,6 +409,9 @@ pub struct ZoneTickWork {
     /// Threat entries of the living sparring partner the release step checked for a recruit out
     /// of the lesson (#1584): its table once a tick, empty while it fights nobody.
     pub sparring_threat_scanned: usize,
+    /// Clearance casts of the players' postures (#1605): one per capsule growing back, none
+    /// for a body that keeps the height it has.
+    pub posture_casts: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
@@ -1512,6 +1515,51 @@ impl ZoneSimulation {
         }
         for player_id in rollers {
             self.interrupt_cast(EntityRef::Player(player_id), None, None);
+        }
+        self.settle_postures()
+    }
+
+    /// Every player's collision capsule takes its posture before the step (#1605,
+    /// `sim_movement::posture`): low through a dodge roll, the legs tucked while it rises free
+    /// from a jump or launch, else upright, grown back only into room a cast finds clear. Read
+    /// from this tick's authoritative state: the roll, life, and the velocity and weight the
+    /// movement pass just set.
+    pub(crate) fn settle_postures(&mut self) -> Result<(), ZoneError> {
+        for (&player_id, player) in &self.players {
+            let body = body_id(EntityRef::Player(player_id));
+            let rising_free = self
+                .world
+                .body(body)
+                .is_some_and(|body| body.velocity().y > 0 && !body.weightless());
+            let posture = sim_movement::Posture::of(
+                player.is_alive(),
+                player.roll.rolling().is_some(),
+                rising_free,
+            );
+            let settled = sim_movement::posture::settle(&mut self.world, body, posture)
+                .map_err(physics_error)?;
+            self.tick_work.posture_casts += usize::from(settled.casts);
+        }
+        Ok(())
+    }
+
+    /// Every restored player's capsule (#1605): a trim is no canonical state, so each body
+    /// takes its posture again from the restored roll and life and grows from low as far as
+    /// room allows ([`sim_movement::posture::restore`]), as low as the unbroken run held it
+    /// under a ceiling. A rising body's tucked legs follow from its first tick's movement pass.
+    pub(crate) fn restore_postures(&mut self) -> Result<(), ZoneError> {
+        for (&player_id, player) in &self.players {
+            let posture = sim_movement::Posture::of(
+                player.is_alive(),
+                player.roll.rolling().is_some(),
+                false,
+            );
+            sim_movement::posture::restore(
+                &mut self.world,
+                body_id(EntityRef::Player(player_id)),
+                posture,
+            )
+            .map_err(physics_error)?;
         }
         Ok(())
     }
