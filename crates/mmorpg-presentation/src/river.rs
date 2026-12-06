@@ -47,6 +47,14 @@ const BAR_TURN: f64 = 0.28;
 /// Where along the village brook (the point nearest this) the stepping stones cross it.
 const FORD: [f64; 2] = [-6.6, 58.5];
 const FORD_STONES: usize = 6;
+
+/// Where the stepping stones cross: the accepted ford, or a terrain candidate's on its own
+/// course (#1598).
+fn ford() -> [f64; 2] {
+    mmorpg_core::greyhaven_vale::candidate::brook_course()
+        .and_then(|course| course.ford)
+        .map_or(FORD, |at| at.map(metres))
+}
 /// How far above the water a stepping stone's top stands, metres.
 const STEP_ABOVE_WATER: f64 = 0.1;
 /// The height of a stepping stone's top above its origin, metres.
@@ -269,7 +277,7 @@ fn dress_course(
         at += BOULDER_EVERY;
     }
     if is_village {
-        let ([x, z], direction) = course.at(course.nearest(FORD));
+        let ([x, z], direction) = course.at(course.nearest(ford()));
         let normal = [-direction[1], direction[0]];
         let left = shore([x, z], direction, -1.) + 0.15;
         let right = shore([x, z], direction, 1.) + 0.15;
@@ -313,7 +321,10 @@ pub fn sink_parts(s: &Scenery) -> Vec<(&'static str, Affine)> {
 
 /// The sink's limestone pieces as `(entry, frame, size)`.
 fn sink_rocks(g: &TerrainGrid) -> Vec<(&'static str, Affine, f64)> {
-    let course = village_drawn();
+    // The sink stands where the accepted course goes underground, whatever course a terrain
+    // candidate gives the water (#1598): its rock collides there.
+    let accepted = content::accepted_village();
+    let course = &accepted[..accepted.len() - 1];
     let end = course[course.len() - 1].map(metres);
     let on_ground = |x: f64, z: f64| [x, surface(g, x, z), z];
     let pieces: [(&'static str, [f64; 3], f64, f64); 6] = [

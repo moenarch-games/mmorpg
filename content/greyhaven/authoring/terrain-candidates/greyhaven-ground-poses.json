@@ -161,7 +161,7 @@
     },
     {
       "name": "water-brook-walls",
-      "note": "#1598 candidate 3: the walled reach from above, from the culvert to the bridge",
+      "note": "#1598: the Outpost brook south of the bridge from above (candidate 3: the walled reach from the culvert to the bridge; candidate 4: dry meadow, the old course)",
       "eye": [
         -6,
         9,
@@ -171,6 +171,76 @@
         -2,
         -0.6,
         35
+      ]
+    },
+    {
+      "name": "water-brook-east",
+      "note": "#1598 candidate 4: the owner's reference angle on the west-to-east brook: low on the south bank east of the Outpost bridge, east down the walled reach to the stair spot, the market on the left and houses 105 and 106 on the right",
+      "eye": [
+        4.5,
+        1.2,
+        33.8
+      ],
+      "target": [
+        19,
+        -0.6,
+        33
+      ]
+    },
+    {
+      "name": "water-brook-west",
+      "note": "#1598 candidate 4: from the plaza's south-west corner west up the brook to the mill, house 103 on the left",
+      "eye": [
+        -12,
+        1.6,
+        31
+      ],
+      "target": [
+        -27,
+        -0.4,
+        23.5
+      ]
+    },
+    {
+      "name": "water-brook-stairs",
+      "note": "#1598 candidate 4: the stair spot, a flight down from each bank and stepping stones between, from the plaza's south-east corner",
+      "eye": [
+        15,
+        2.4,
+        28.5
+      ],
+      "target": [
+        18,
+        -0.6,
+        34
+      ]
+    },
+    {
+      "name": "water-brook-sink",
+      "note": "#1598 candidate 4: the brook leaving through the east palisade into its sink at the Millbrook cliff's foot, from inside the palisade",
+      "eye": [
+        26,
+        2.2,
+        31
+      ],
+      "target": [
+        37,
+        0.2,
+        33.5
+      ]
+    },
+    {
+      "name": "water-brook-sink-above",
+      "note": "#1598 candidate 4: the sink at the Millbrook cliff's foot from above the east palisade",
+      "eye": [
+        29,
+        8.5,
+        27
+      ],
+      "target": [
+        37,
+        0,
+        33.5
       ]
     },
     {

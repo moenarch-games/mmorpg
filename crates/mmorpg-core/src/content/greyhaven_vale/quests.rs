@@ -762,10 +762,12 @@ fn parse(
             parsed.departures.extend(departures);
         }
         for (name, spot) in source.evidence.0 {
+            // A terrain candidate may re-place the spot (#1598).
+            let at = super::candidate::evidence_at(&name).unwrap_or(spot.at);
             parsed.evidence.push(EvidenceSpot {
                 id: EvidenceId::new(spot.id),
                 name,
-                at: spot.at,
+                at,
                 reach: spot.reach,
                 directions: spot.directions,
             });

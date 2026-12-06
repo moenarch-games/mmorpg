@@ -117,6 +117,25 @@ pub(crate) fn outpost_water_ribbons(g: &TerrainGrid) -> [(&'static str, Geometry
     })
 }
 
+/// A terrain candidate's mill race (#1598, candidate 4) as drawn: the brook from the rim's
+/// cascade to the mill's wheel at its own level. None in an ordinary build.
+pub(crate) fn mill_race_ribbon(g: &TerrainGrid) -> Option<(&'static str, Geometry, i32)> {
+    let race = content::mill_race()?;
+    let channel = race.channel.as_ref()?;
+    Some((
+        "greyhaven-mill-race",
+        water_ribbon(
+            &channel.points,
+            metres(channel.half_width),
+            metres(race.surface) + 0.012,
+            g,
+            None,
+            Some(channel),
+        ),
+        channel.current,
+    ))
+}
+
 /// The fall from the rim outlet to the plunge pool.
 pub(crate) fn cascade() -> Geometry {
     let profile = [
@@ -124,10 +143,14 @@ pub(crate) fn cascade() -> Geometry {
         [-46.4, 10.8],
         [-45.8, 4.8],
         [-44., 1.4],
-        [
-            metres(content::village()[0][0]),
-            metres(content::SURFACE) + 0.012,
-        ],
+        // Into the mill race where a terrain candidate has one, else the brook.
+        content::mill_race().map_or(
+            [
+                metres(content::village()[0][0]),
+                metres(content::SURFACE) + 0.012,
+            ],
+            |race| [metres(race.centre[0]), metres(race.surface) + 0.012],
+        ),
     ];
     let mut fall = Geometry::default();
     for pair in profile.windows(2) {
@@ -359,6 +382,7 @@ pub(crate) fn build(
     water.extend(
         outpost_water_ribbons(g)
             .into_iter()
+            .chain(mill_race_ribbon(g))
             .map(|(name, geometry, current)| stream_draw(name, geometry, current)),
     );
     let level = metres(content::SURFACE) + 0.012;

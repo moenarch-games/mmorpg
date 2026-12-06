@@ -149,6 +149,10 @@ pub const fn centre(house: [i32; 2]) -> [i32; 2] {
 /// Every prop of the square before a house centred at `house`, in [`SQUARE`] order.
 #[must_use]
 pub fn placements(house: [i32; 2]) -> Vec<Placement> {
+    // A terrain candidate that moves the house leaves its square where it stood (#1598,
+    // candidate 4: the brook runs between them).
+    let house =
+        super::candidate::moved(HOUSE).map_or(house, |by| [house[0] - by[0], house[1] - by[2]]);
     let [cx, cz] = centre(house);
     let turned = i32::from(QUARTERS) * 90;
     let mut placements: Vec<_> = SQUARE

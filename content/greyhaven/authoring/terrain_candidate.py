@@ -156,8 +156,26 @@ def with_world(doc: dict, world: dict) -> dict:
     if not world:
         return doc
     surface = world.get("brook", {}).get("surface")
-    waters = [water | {"surface": surface} if surface is not None and water["name"] == "Greyhaven Brook"
-              else water for water in doc["hydrology"]["waters"]]
+    course = world.get("brook", {}).get("course")
+    waters = []
+    for water in doc["hydrology"]["waters"]:
+        if water["name"] == "Greyhaven Brook":
+            if surface is not None:
+                water = water | {"surface": surface}
+            if course is not None:
+                # A new course (candidate 4): its points and their bed, as the build reads them
+                # (mmorpg_core::greyhaven_vale::candidate::brook_course).
+                water = water | {"centre": course["points"][0],
+                                 "channel": water["channel"] | {"points": course["points"], "bed": course["bed"]}}
+                race = course.get("millRace")
+                if race:
+                    # The reach above the mill's wheel at its own level
+                    # (mmorpg_core::greyhaven_vale::brook::mill_race).
+                    waters.append({"name": "Greyhaven Mill Race", "centre": race["points"][0], "radii": [250, 250],
+                                   "surface": race["surface"],
+                                   "channel": {"current": water["channel"]["current"], "halfWidth": 250,
+                                               "points": race["points"], "bed": race["bed"]}})
+        waters.append(water)
     moves = {str(change["collider"]): change["by"] for change in world.get("moves", []) if "collider" in change}
     sites = []
     for site in doc["sites"]:
@@ -176,7 +194,7 @@ def with_world(doc: dict, world: dict) -> dict:
 def write_world(out: Path, spec: dict, masonry: dict) -> None:
     """The candidate's world.json and dressing.json, and the dressing's collision.json from the
     one collision generator (collision.py --candidate)."""
-    world = {key: value for key, value in spec["world"].items() if key in ("note", "brook", "moves", "remove")}
+    world = {key: value for key, value in spec["world"].items() if key in ("note", "brook", "moves", "remove", "spawns", "evidence")}
     (out / "world.json").write_text(json.dumps(world, indent=2) + "\n")
     dressing = {"version": 1, "area": f"candidate-{spec['name']}", "placements": masonry["placements"]}
     lines = ["{", f'  "version": 1,', f'  "area": "{dressing["area"]}",', '  "placements": [']
@@ -275,6 +293,10 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         # The brook's masonry and the fine ground near water (#1598, candidate 3): the walls,
         # steps and abutments are the candidate's dressing, which collides through the one
         # collision generator.
+        # Where the candidate moves the brook (candidate 4), its old bed inside the palisade
+        # becomes meadow before the new channel is shaped.
+        dried, dry_report = waterside.dry_course(doc, spec["waterside"], ground + offsets)
+        offsets = dried - ground
         masonry = waterside.layout(doc, ground + offsets, spec["waterside"])
         try:
             patches, carved, blocks = waterside.fine_patches(doc, spec, ground + offsets, masonry)
@@ -289,7 +311,7 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
             raise Refused("the waterside stage moved a sample on the window's edge")
         write_world(out, spec, masonry)
         waterside_report = {"blocks": blocks, "masonry": masonry["notes"], "reach": masonry["reach"],
-                            "coarseSamplesSetToFine": int(np.count_nonzero(moved_by_fine)),
+                            "coarseSamplesSetToFine": int(np.count_nonzero(moved_by_fine)), "oldCourseDried": dry_report,
                             "placements": len(masonry["placements"])}
     else:
         patches = fine_patches(spec, doc, ground, offsets, amplified_mm) if "fine" in spec else []

@@ -148,6 +148,7 @@ fn streams(scenery: &Scenery) -> Vec<Stream> {
     let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
     crate::brook::outpost_water_ribbons(&grid)
         .into_iter()
+        .chain(crate::brook::mill_race_ribbon(&grid))
         .map(|(_, geometry, _)| geometry)
         .chain(std::iter::once(crate::brook::cascade()))
         .map(|geometry| {

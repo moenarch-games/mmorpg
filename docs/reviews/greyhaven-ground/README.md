@@ -15,3 +15,13 @@ Candidate 3 (`content/greyhaven/authoring/terrain-candidates/greyhaven-ground-3.
 asset-tooling's `greyhaven-masonry` kit. Its pose `water-brook-reference`
 (`greyhaven-ground-poses.json`) frames the brook at the reference's angle. The review pack, with
 shots and surveys, stays outside the repository.
+
+Candidate 4 (`greyhaven-ground-4.json`, owner decisions of 2026-12-06) keeps that style but
+moves the brook to run from west to east through the Outpost:
+
+- a gentle meander from the western mill along the plaza's south side;
+- one bridge, the Outpost bridge, where the South Road crosses;
+- one stair spot, a flight down from each bank with stepping stones between;
+- out through the east palisade into a limestone sink at the Millbrook cliff's foot.
+
+Its pose `water-brook-east` frames the new reach at the reference's angle.

@@ -1845,6 +1845,10 @@ static COLLIDERS: Seeded<Vec<StaticCollider>> = Seeded::new(colliders);
 fn colliders() -> Vec<StaticCollider> {
     let mut colliders = undressed_colliders();
     colliders.extend(dressing::pieces().iter().map(dressing::Piece::collider));
+    // A terrain candidate's moved structures (#1598); none in an ordinary build. A closed
+    // building's kit collision is derived from its moved box, and the market square from its
+    // moved house, as the layout derives it ([`market::placements`]).
+    candidate::move_colliders(&mut colliders);
     if let Some(house) = colliders
         .iter()
         .find(|collider| collider.id == market::HOUSE)
@@ -1852,9 +1856,6 @@ fn colliders() -> Vec<StaticCollider> {
     {
         colliders.extend(market::colliders(&house, *ids::MARKET.start()));
     }
-    // A terrain candidate's moved structures (#1598); none in an ordinary build. A closed
-    // building's kit collision is derived from its moved box.
-    candidate::move_colliders(&mut colliders);
     colliders
 }
 
@@ -2638,6 +2639,7 @@ fn content_with_spawns(
                     .into_iter()
                     .chain(marsh::water_volumes())
                     .chain(brook::waters())
+                    .chain(brook::mill_race())
                     .chain(design::water_volumes())
                     .collect(),
             )?
