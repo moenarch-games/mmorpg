@@ -230,6 +230,20 @@
       ]
     },
     {
+      "name": "water-brook-sink-above",
+      "note": "#1598 candidate 4: the sink at the Millbrook cliff's foot from above the east palisade",
+      "eye": [
+        29,
+        8.5,
+        27
+      ],
+      "target": [
+        37,
+        0,
+        33.5
+      ]
+    },
+    {
       "name": "water-brook-downstream",
       "note": "#1598: the brook running south from the culvert towards the sink",
       "eye": [
