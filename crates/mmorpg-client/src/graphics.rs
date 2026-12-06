@@ -1689,6 +1689,182 @@ mod tests {
         });
     }
 
+    /// Every named resident and humanoid enemy (#1646) at the game camera: each stands in a row
+    /// beside the viewer in the Outpost, a varied one twice (two seeds), and is shot from the
+    /// front at third-person distance as `<resident>[-<seed>].png` in `MMORPG_RESIDENT_SHOTS`.
+    /// Captain Thorn's template is the Redbrand Depths', so he is drawn over its content.
+    #[test]
+    #[ignore = "requires a GPU; manual resident evidence"]
+    fn resident_shots() {
+        use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ZoneCommand, redbrand_depths};
+        use mmorpg_presentation::units::imported::Resident;
+        use strum::VariantArray;
+        let Some(directory) = std::env::var_os("MMORPG_RESIDENT_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let size = [960, 1080];
+            let mut manifest = Vec::new();
+            let passes = [
+                (ZoneId::new(1), greyhaven_vale::content(), false),
+                (
+                    ZoneId::new(redbrand_depths::ZONE_IDS.start),
+                    redbrand_depths::content(),
+                    true,
+                ),
+            ];
+            for (zone_id, content, depths) in passes {
+                let mut zone = ZoneSimulation::with_content(zone_id, Arc::clone(&content)).unwrap();
+                zone.add_player(1).unwrap();
+                zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
+                    .unwrap();
+                zone.advance_tick().unwrap();
+                let base = zone.snapshot_for_player(1).unwrap();
+                let player = base
+                    .entities
+                    .iter()
+                    .find(|unit| unit.kind == EntityKind::Player && unit.id == 1)
+                    .cloned()
+                    .unwrap();
+                let scenery = mmorpg_scenery::scenery_for_zone(zone_id);
+                let world = WorldScene::new(&scenery);
+                // Each resident as an NPC of its name or a creature of its template.
+                let mut row: Vec<(String, EntitySnapshot)> = Vec::new();
+                for &resident in Resident::VARIANTS {
+                    if (resident == Resident::Thorn) != depths {
+                        continue;
+                    }
+                    let npc = content
+                        .npcs()
+                        .iter()
+                        .find(|npc| Resident::of_name(&npc.name) == Some(resident));
+                    let template = content
+                        .creature_templates()
+                        .iter()
+                        .find(|template| Resident::of_creature(&template.name) == Some(resident));
+                    let seeds: &[u32] = if resident.varied() { &[0, 1] } else { &[0] };
+                    for &seed in seeds {
+                        let (kind, id, appearance) = match (npc, template) {
+                            (Some(npc), _) if seed == 0 => {
+                                (EntityKind::Npc, npc.id.get(), npc.id.get())
+                            }
+                            (Some(_), _) => {
+                                // A second villager or guard of the same kind.
+                                let Some(other) = content
+                                    .npcs()
+                                    .iter()
+                                    .filter(|other| {
+                                        Resident::of_name(&other.name) == Some(resident)
+                                    })
+                                    .nth(1)
+                                else {
+                                    continue;
+                                };
+                                (EntityKind::Npc, other.id.get(), other.id.get())
+                            }
+                            (None, Some(template)) => (
+                                EntityKind::Creature,
+                                10_000 + row.len() as u32 * 7 + seed,
+                                template.id.get(),
+                            ),
+                            (None, None) => continue,
+                        };
+                        let name = format!("{resident:?}").to_lowercase();
+                        let name = if seed == 0 {
+                            name
+                        } else {
+                            format!("{name}-{seed}")
+                        };
+                        row.push((
+                            name,
+                            EntitySnapshot {
+                                kind,
+                                id,
+                                appearance,
+                                position: player.position,
+                                velocity: [0; 3],
+                                facing: 0,
+                                level: 1,
+                                health_percent: 100,
+                                flags: EntityFlags::default(),
+                            },
+                        ));
+                    }
+                }
+                // On the Outpost's open plaza in rows 3.5 m apart, each row 6 m behind the last
+                // (Thorn three metres in front of the viewer in the depths), on the ground.
+                let metre = mmorpg_core::UNITS_PER_METRE;
+                let lift =
+                    player.position[1] - scenery.ground_at(player.position[0], player.position[2]);
+                let mut projection = base.clone();
+                projection
+                    .entities
+                    .retain(|unit| unit.kind == EntityKind::Player);
+                for (index, (_, unit)) in row.iter_mut().enumerate() {
+                    let index = index as i32;
+                    let [x, z] = if depths {
+                        [player.position[0], player.position[2] + 3 * metre]
+                    } else {
+                        [
+                            -7 * metre + (index % 5) * 350,
+                            8 * metre + (index / 5) * 6 * metre,
+                        ]
+                    };
+                    unit.position = [x, scenery.ground_at(x, z) + lift, z];
+                    projection.entities.push(unit.clone());
+                }
+                projection.entities.sort_by_key(|unit| (unit.kind, unit.id));
+                let now = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+                presentation.set_reduced_motion(true);
+                presentation.push(projection, now).unwrap();
+                for (index, (name, unit)) in row.iter().enumerate() {
+                    let at = mmorpg_presentation::geometry::position_f32(unit.position);
+                    let view = CameraView {
+                        field_of_view_degrees: 50.0,
+                        eye: [at[0] + 0.6, at[1] + 2.2, at[2] + 4.2],
+                        target: [at[0], at[1] + 1.05, at[2]],
+                    };
+                    let now = now + Duration::from_secs(2 * index as u64 + 2);
+                    for step in 0..6 {
+                        let _ = presentation.frame(
+                            &world,
+                            now - Duration::from_millis(250 * (6 - step)),
+                            view,
+                        );
+                    }
+                    let frame = presentation.frame(&world, now, view);
+                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    let path = directory.join(format!("{name}.png"));
+                    image::save_buffer(
+                        &path,
+                        &pixels,
+                        size[0],
+                        size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                    println!("saved {}", path.display());
+                    manifest.push(serde_json::json!({
+                        "name": name,
+                        "eye": view.eye,
+                        "target": view.target,
+                    }));
+                }
+            }
+            let manifest = serde_json::json!({ "size": size, "shots": manifest });
+            std::fs::write(
+                directory.join("views.json"),
+                serde_json::to_string_pretty(&manifest).unwrap() + "\n",
+            )
+            .unwrap();
+        });
+    }
+
     /// One GPU world reused across a clip's frames (#1378): render, then read the pixels back.
     struct Recorder {
         renderer: SceneRenderer,
