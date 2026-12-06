@@ -589,7 +589,9 @@ pub(crate) fn culvert(b: &mut Batcher) {
         .iter()
         .filter(|c| (content::CULVERT_POST..=content::CULVERT_TOP).contains(&c.id))
     {
-        let p = c.position.map(metres);
+        // Where a terrain candidate moves it (#1598), as the zone's collider.
+        let by = mmorpg_core::greyhaven_vale::candidate::moved(c.id).unwrap_or([0; 3]);
+        let p = [0, 1, 2].map(|axis| metres(c.position[axis] + by[axis]));
         let h = c.half_extents.map(metres);
         let shape = box_shape();
         let a = at(p[0], p[1], p[2], h[0], h[1], h[2]);

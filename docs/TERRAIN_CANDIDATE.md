@@ -185,6 +185,40 @@ build reads it yet; a water mesh that samples it at its vertices is the follow-u
 volume against the ground under it (centre and edge depth, bank height past the edge); in a
 candidate build it surveys the candidate.
 
+### Candidate 3: the world on the ground and the waterside stage
+
+`greyhaven-ground-3.json` (#1598, after the owner's decisions on candidate 2; the owner's style
+reference is [docs/reviews/greyhaven-ground/brook-style.png](reviews/greyhaven-ground/brook-style.png))
+also changes what stands on the ground. Three more spec sections:
+
+- `world`: the brook's level (`brook.surface`), structures moved by collider ID (`moves`, each with
+  the dressing placements named in `dressing` that move with it, such as a house's sign) and
+  dressing placements taken away (`remove`). The stages shape the ground for the moved
+  structures and the new level. The bake writes it to `world.json`.
+- `waterside` (`waterside.py`): on the `fine` blocks (`source: "coarse"`), it shapes the channels
+  it names at 1 m. A **walled** reach is a narrow channel between dry-stone retaining walls whose
+  coping is the path; a **natural** reach is a narrow bed with banks rising out of the water; a
+  **perched** reach (a channel at a lake's level over lower ground) is a wet bed between levees
+  whose crest stands just above the surface. `masonry` lays the walled reach's walls, steps,
+  abutments, fences, house foundations and bed stones from asset-tooling's `greyhaven-masonry`
+  kit and cuts the bank under each flight of steps. The coarse samples inside a fine block take
+  the shaped ground, so far tiles and coarse readers agree with it. The placements are the
+  candidate's `dressing.json`; `collision.py --candidate DIR` writes their `collision.json` from
+  the kit's proxies, through the same generator as the committed dressing (#683).
+- In `channel`: `skip` hands waters to the waterside stage; `keepBoxes` may be `exact` (only the
+  samples inside); `floorBoxes` keep the ground above a level (the rock cover over the shrine's
+  cave); a lake with `fill` is filled up to its bowl where it lay deeper, and with
+  `rampFromKept: false` falls straight to what it keeps; `overWater` structures (the lakeshore
+  dock on its piles) do not hold the floor under them up; `noMargin` structures (walls on a
+  plaza's edge) take no footprint margin; `waters` overrides a water's `surfaceCm` or
+  `bedReachAboveM`.
+
+A candidate build reads `world.json`, `dressing.json` and `collision.json` beside its
+`candidate.bin` (`mmorpg-core`'s `build.rs`, `greyhaven_vale/candidate.rs`): the brook's level
+is a build constant, moved colliders and meshes move, and the dressing is added to both clients'
+placements and the zone's generated collision. An ordinary build embeds none of them. A kit that
+only a candidate places is marked `"candidate": true` in `placed-kits.json`.
+
 ## Candidate builds
 
 `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` at build time makes any build a candidate build:

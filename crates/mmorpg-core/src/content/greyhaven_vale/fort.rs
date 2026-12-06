@@ -85,10 +85,23 @@ impl GripName {
 }
 
 fn generated() -> Generated {
-    serde_json::from_str(include_str!(
+    let mut generated: Generated = serde_json::from_str(include_str!(
         "../../../content/collision/greyhaven-dressing.json"
     ))
-    .expect("committed Greyhaven dressing collision is valid")
+    .expect("committed Greyhaven dressing collision is valid");
+    // A terrain candidate's moved placements and added dressing (#1598); none in an ordinary
+    // build.
+    for mesh in &mut generated.meshes {
+        if let Some(by) = super::candidate::moved(mesh.id) {
+            mesh.position = [0, 1, 2].map(|axis| mesh.position[axis] + by[axis]);
+        }
+    }
+    if let Some(source) = super::candidate::collision_source() {
+        let added: Generated = serde_json::from_str(source)
+            .expect("the embedded candidate dressing collision is valid");
+        generated.meshes.extend(added.meshes);
+    }
+    generated
 }
 
 /// The world dressing's generated collision meshes, by collider ID (#683).
@@ -134,10 +147,11 @@ pub fn is_dressing_mesh(id: u32) -> bool {
 /// structures' (#683).
 #[must_use]
 pub fn meshes() -> Vec<StaticMesh> {
-    dressing_meshes()
-        .into_iter()
-        .chain(super::structures::meshes())
-        .collect()
+    // A terrain candidate's moved structures (#1598); the dressing's meshes moved in
+    // [`dressing_meshes`].
+    let mut structures = super::structures::meshes();
+    super::candidate::move_meshes(&mut structures);
+    dressing_meshes().into_iter().chain(structures).collect()
 }
 
 /// The art kit dresses these bodies; rock outcrops retain the shared rock material.

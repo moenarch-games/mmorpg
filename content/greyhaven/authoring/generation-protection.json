@@ -60,6 +60,7 @@
     {"path": "content/greyhaven/spawns/*", "role": "gameplay", "note": "per-area spawn tables: their points reach the fixture as the zone's sites, which follow the ground (site rule)"},
     {"path": "content/greyhaven/waystones.json", "role": "gameplay", "note": "stones and arrival points reach the fixture as sites"},
     {"path": "content/greyhaven/practice-yard.json", "role": "gameplay", "note": "inside the Outpost, whose lock keeps its ground"},
+    {"path": "content/greyhaven/abilities/*", "role": "gameplay"},
     {"path": "content/greyhaven/creatures/*", "role": "gameplay"},
     {"path": "content/greyhaven/incidents/*", "role": "gameplay"},
     {"path": "content/greyhaven/items/*", "role": "gameplay"},

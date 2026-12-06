@@ -47,6 +47,11 @@ Buildings, towers and palisades are sheer.
 Run after `scripts/fetch-bundles.sh`, from anywhere, with the standard library and cargo:
 
     python3 content/greyhaven/authoring/collision.py
+
+A terrain candidate's added dressing (#1598) collides the same way, into the candidate's own
+folder instead of the committed files:
+
+    python3 content/greyhaven/authoring/collision.py --candidate DIR   # DIR/dressing.json -> DIR/collision.json
 """
 import hashlib
 import json
@@ -54,6 +59,7 @@ import math
 import pathlib
 import struct
 import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 AUTHORING = ROOT / 'content/greyhaven/authoring'
@@ -71,6 +77,9 @@ KITS = {
     'limestone-rocks.kit.': (ROOT / 'web/public/scenery/limestone-rocks.kit',
                              'limestone-rocks-descriptor'),
     'climbing.kit.': (ROOT / 'web/public/scenery/climbing.kit', 'climbing-descriptor'),
+    # Placed only by a terrain candidate under review so far (#1598, `--candidate`).
+    'greyhaven-masonry.kit.': (ROOT / 'web/public/scenery/greyhaven-masonry.kit',
+                               'greyhaven-masonry-descriptor'),
 }
 # The procedural models walked as a whole: one hull of all they draw.
 WHOLE = ('Ramp',)
@@ -245,10 +254,23 @@ def lines_of(items):
 # --- The world dressing -------------------------------------------------------------------------
 
 def dressing():
-    kits, sources = {}, {}
     placements = []
     for path in sorted(DRESSING.glob('*.json')):
         placements += json.loads(path.read_text())['placements']
+    write_dressing(placements, OUT / 'greyhaven-dressing.json')
+
+
+def candidate_dressing(folder):
+    """A terrain candidate's added dressing (#1598): `folder`/dressing.json's placements collide
+    as their art, written to `folder`/collision.json, which a candidate build reads beside its
+    `candidate.bin` (docs/TERRAIN_CANDIDATE.md). The same generator as the committed dressing's."""
+    folder = pathlib.Path(folder)
+    placements = json.loads((folder / 'dressing.json').read_text())['placements']
+    write_dressing(placements, folder / 'collision.json')
+
+
+def write_dressing(placements, path):
+    kits, sources = {}, {}
     asset_grips = json.loads((AUTHORING / 'asset-grips.json').read_text())['grips']
     meshes = {}
     for placement in placements:
@@ -295,9 +317,9 @@ def dressing():
     lines = header('dressing', sources) + ['"meshes":[']
     lines += lines_of(meshes)
     lines += [']', '}']
-    path = OUT / 'greyhaven-dressing.json'
     path.write_text('\n'.join(lines) + '\n')
-    print(f'{len(meshes)} dressing meshes into {path.relative_to(ROOT)}')
+    shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+    print(f'{len(meshes)} dressing meshes into {shown}')
 
 
 # --- The Outpost kit's buildings ----------------------------------------------------------------
@@ -778,6 +800,9 @@ def structures():
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--candidate':
+        candidate_dressing(sys.argv[2])
+        return
     dressing()
     outpost_buildings()
     settlement_props()

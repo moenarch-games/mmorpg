@@ -139,6 +139,28 @@ def repair_edges(doc: dict, out: np.ndarray, heights: np.ndarray, spec: dict, we
     return low
 
 
+def with_water_overrides(doc: dict, spec: dict) -> dict:
+    """`doc` with the spec's `waters` overrides (#1598, candidate 3): a water's `surfaceCm` (the
+    brook's level, which a candidate build takes from the candidate's `world.json` too) and
+    `bedReachAboveM` (how far above its surface ground may still be carved as its bed: the
+    accepted ground beside a lowered brook stands above its new level)."""
+    overrides = spec.get("waters", {})
+    if not overrides:
+        return doc
+    unknown = set(overrides) - {water["name"] for water in doc["hydrology"]["waters"]}
+    if unknown:
+        raise ValueError(f"channel.waters names unknown waters: {sorted(unknown)}")
+    waters = []
+    for water in doc["hydrology"]["waters"]:
+        change = overrides.get(water["name"], {})
+        if "surfaceCm" in change:
+            water = water | {"surface": change["surfaceCm"]}
+        if "bedReachAboveM" in change:
+            water = water | {"bedReachAboveM": change["bedReachAboveM"]}
+        waters.append(water)
+    return doc | {"hydrology": doc["hydrology"] | {"waters": waters}}
+
+
 def carve(doc: dict, heights: np.ndarray, spec: dict,
           kept_extra: np.ndarray | None = None) -> tuple[np.ndarray, dict, np.ndarray, np.ndarray]:
     """The channel stage over `heights` (cm, the window's grid after erosion): the new heights,
@@ -146,6 +168,7 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     mask of the samples it moved."""
     w = doc["window"]
     rows, columns, step = w["rows"], w["columns"], w["step"]
+    doc = with_water_overrides(doc, spec)
     xs = w["origin"][0] + np.arange(columns)[None, :] * step + np.zeros((rows, 1))
     zs = w["origin"][1] + np.arange(rows)[:, None] * step + np.zeros((1, columns))
     rules = np.asarray(doc["layers"]["rules"], dtype=np.int64).reshape(rows, columns)
@@ -165,7 +188,12 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
         return (xs > x0 - step) & (xs < x1 + step) & (zs > z0 - step) & (zs < z1 + step)
 
     for box_ in spec.get("keepBoxes", []):
-        kept |= corners(*box_["min"], *box_["max"])
+        if box_.get("exact"):
+            # Only the samples inside the box: a floor kept flat, not a footprint's cells.
+            (x0, z0), (x1, z1) = box_["min"], box_["max"]
+            kept |= (xs >= x0) & (xs <= x1) & (zs >= z0) & (zs <= z1)
+        else:
+            kept |= corners(*box_["min"], *box_["max"])
     # What stands on the ground: never raised under. A structure standing in the water (a post,
     # a weir) is never lowered under either; one beside it shares a 4 m cell with the water, and
     # the bed may deepen on that cell's waterside samples (`structuresGroundChanged` reports by
@@ -188,11 +216,17 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
         if site["kind"] not in spec["keepFootprints"] or "footprint" not in site or site["id"] in spans:
             continue
         (x0, z0), (x1, z1) = site["footprint"]
-        cells = corners(x0 - margin, z0 - margin, x1 + margin, z1 + margin)
+        # A structure set on a kept floor's edge (the shrine's walls on its plaza) takes no margin:
+        # the ground beyond the floor may fill without burying it.
+        grow = 0 if site["id"] in spec.get("noMargin", []) else margin
+        cells = corners(x0 - grow, z0 - grow, x1 + grow, z1 + grow)
         large = (x1 - x0) * (z1 - z0) > spec["largeFootprintM2"] * 10_000
         if regrade and "heights" in site:
             if not large:
-                standing_floor[cells] = np.maximum(standing_floor[cells], site["heights"][0])
+                # A structure standing out over the water (the lakeshore dock, on piles) already
+                # spans deeper ground: the floor beneath it may deepen with the lake's bowl.
+                if site["id"] not in spec.get("overWater", []):
+                    standing_floor[cells] = np.maximum(standing_floor[cells], site["heights"][0])
                 # A low prop (a boulder, a stone) has no door to keep clear: it may sink deeper.
                 low = site["heights"][1] - site["at"][2] <= spec["lowPropM"] * 100 \
                     and site["id"] not in spec.get("walkedOn", [])
@@ -208,6 +242,8 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     skip = set(spec.get("skip", []))
     lower = np.full((rows, columns), np.inf)  # the deepest target bed per sample (cm)
     raise_to = np.full((rows, columns), -np.inf)  # the lowest bank a sample must reach (cm)
+    fill_to = np.full((rows, columns), -np.inf)  # a filled lake's bowl, where it is shallower (cm)
+    unramped = np.zeros((rows, columns), dtype=bool)  # a lake bowl that does not ramp from kept ground
     wet = np.zeros((rows, columns), dtype=bool)  # inside some water's footprint
     under = np.zeros((rows, columns), dtype=bool)  # under some water (its own footprint)
     courses, ellipses = [], []  # the shaped waters' footprints
@@ -254,7 +290,8 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             bed = surface - (edge + (deep * shoal - edge) * (1 - t ** 2))
             # Only ground near the water's level is bed: a sample high above it is the wall of a
             # ravine the channel runs in, and cutting it down would widen the ravine.
-            bed_ground = inside & (heights[box] <= surface + spec["bedReachAboveM"] * 100)
+            reach_above = water.get("bedReachAboveM", spec["bedReachAboveM"])
+            bed_ground = inside & (heights[box] <= surface + reach_above * 100)
             target = np.full(d.shape, np.inf)
             target[bed_ground] = bed[bed_ground]
             # Past the bed the bank stands above the surface at once and rises to the freeboard.
@@ -322,12 +359,19 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
             need = np.full(n.shape, -np.inf)
             need[outside] = bank[outside]
             lower[box] = np.minimum(lower[box], target)
+            if lake_cfg.get("fill"):
+                # A lake whose old floor lies deeper than its bowl (Stillwater round the Sunken
+                # Shrine's former plaza, #1598) is filled up to it as well as deepened.
+                fill_to[box] = np.where(np.isfinite(target), target, fill_to[box])
             raise_to[box] = np.maximum(raise_to[box], need)
             wet[box] = wet[box] | inside
             under[box] = under[box] | inside
             sub_f = foam[box]
             foam[box] = np.where(inside, np.maximum(sub_f, 0.25 * np.clip(1 - inward / shelf, 0, 1)), sub_f)
             ellipses.append(((cx, cz), (rx, rz)))
+            if lake_cfg.get("rampFromKept", True) is False:
+                # A bowl falls straight to what it keeps (the plaza) instead of ramping out round it.
+                unramped[box] = unramped[box] | inside
             report["waters"].append({"name": name, "kind": "lake", "surfaceCm": surface,
                                      "shelfM": lake_cfg["shelfM"], "shelfDepthM": lake_cfg["shelfDepthM"],
                                      "slope": lake_cfg["slope"], "depthM": lake_cfg["depthM"]})
@@ -368,16 +412,26 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
         return np.clip(chebyshev_distance(mask, ramp + 1).astype(float) / (ramp + 1), 0, 1)
 
     lower_weight = ramp_from(kept | no_lower)
+    lower_weight[unramped] = (~(kept | no_lower))[unramped]
     raise_weight = ramp_from(kept | no_raise)
 
     out = heights.astype(float).copy()
     deepen = np.isfinite(lower) & (lower < out)
     out[deepen] = out[deepen] + (lower[deepen] - out[deepen]) * lower_weight[deepen]
+    # A filled lake's floor rises to its bowl, ramping out round what it keeps (the plaza), so
+    # the floor falls to it instead of standing in a wall.
+    filling = fill_to > out
+    out[filling] = out[filling] + (fill_to[filling] - out[filling]) * lower_weight[filling]
     max_raise = bank_cfg["maxRaiseM"] * 100
     lift = np.isfinite(raise_to) & ~wet & (raise_to > out)
     shortfall = np.where(lift, raise_to - out, 0)
     too_low = lift & (shortfall > max_raise)
     out[lift] = out[lift] + np.minimum(shortfall[lift], max_raise) * raise_weight[lift]
+    # Floors a box keeps the ground above (the Sunken Shrine's cave under its rock cover, #1598).
+    for floor in spec.get("floorBoxes", []):
+        (x0, z0), (x1, z1) = floor["min"], floor["max"]
+        inside_box = (xs >= x0) & (xs <= x1) & (zs >= z0) & (zs <= z1)
+        standing_floor[inside_box] = np.maximum(standing_floor[inside_box], floor["cm"])
     bounds = (np.minimum(standing_floor, heights), ceiling)
     np.clip(out, *bounds, out=out)
     edges_low = repair_edges(doc, out, heights, spec, wet, raise_weight, skip, ceiling)

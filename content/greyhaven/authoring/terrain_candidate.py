@@ -46,6 +46,7 @@ from PIL import Image, ImageDraw
 
 import channel
 import fine_ground
+import waterside
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -143,6 +144,49 @@ def read_body(folder: Path, name: str) -> tuple[dict, np.ndarray]:
     return header, heights.reshape(lattice["rows"], lattice["columns"])
 
 
+# A candidate's world changes beside candidate.bin, which a candidate build embeds (#1598,
+# crates/mmorpg-core/build.rs): the brook's level, moves and removals; added dressing; its
+# collision from the one collision generator.
+WORLD_FILES = ("world.json", "dressing.json", "collision.json")
+
+
+def with_world(doc: dict, world: dict) -> dict:
+    """The fixture as the candidate's world changes leave it for the stages that shape the
+    ground: the brook at its new level and moved structures at their new places."""
+    if not world:
+        return doc
+    surface = world.get("brook", {}).get("surface")
+    waters = [water | {"surface": surface} if surface is not None and water["name"] == "Greyhaven Brook"
+              else water for water in doc["hydrology"]["waters"]]
+    moves = {str(change["collider"]): change["by"] for change in world.get("moves", []) if "collider" in change}
+    sites = []
+    for site in doc["sites"]:
+        by = moves.get(site["id"]) if site["kind"] in ("structure", "mesh") else None
+        if by is not None:
+            site = site | {"at": [site["at"][0] + by[0], site["at"][1] + by[2], site["at"][2] + by[1]]}
+            if "footprint" in site:
+                (x0, z0), (x1, z1) = site["footprint"]
+                site["footprint"] = [[x0 + by[0], z0 + by[2]], [x1 + by[0], z1 + by[2]]]
+            if "heights" in site:
+                site["heights"] = [h + by[1] for h in site["heights"]]
+        sites.append(site)
+    return doc | {"hydrology": doc["hydrology"] | {"waters": waters}, "sites": sites}
+
+
+def write_world(out: Path, spec: dict, masonry: dict) -> None:
+    """The candidate's world.json and dressing.json, and the dressing's collision.json from the
+    one collision generator (collision.py --candidate)."""
+    world = {key: value for key, value in spec["world"].items() if key in ("note", "brook", "moves", "remove")}
+    (out / "world.json").write_text(json.dumps(world, indent=2) + "\n")
+    dressing = {"version": 1, "area": f"candidate-{spec['name']}", "placements": masonry["placements"]}
+    lines = ["{", f'  "version": 1,', f'  "area": "{dressing["area"]}",', '  "placements": [']
+    lines += ["    " + json.dumps(p, separators=(",", ":")) + ("," if i + 1 < len(masonry["placements"]) else "")
+              for i, p in enumerate(masonry["placements"])]
+    lines += ["  ]", "}"]
+    (out / "dressing.json").write_text("\n".join(lines) + "\n")
+    subprocess.run([sys.executable, str(HERE / "collision.py"), "--candidate", str(out)], cwd=REPO, check=True)
+
+
 def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     spec_bytes = spec_path.read_bytes()
     spec = json.loads(spec_bytes)
@@ -212,6 +256,10 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         fade = np.clip(channel.chebyshev_distance(adopted, ramp + 1) / (ramp + 1), 0, 1)
         offsets = np.rint(offsets * fade).astype(np.int64)
     erosion_offsets = offsets.copy()
+    # The candidate's world changes (#1598, candidate 3): the brook's level and the moved
+    # structures are what the later stages shape the ground for. The fixture itself, which
+    # identifies the accepted content, stays as exported.
+    doc = with_world(doc, spec.get("world", {}))
     channel_report, water_v2, channel_moved = None, None, np.zeros(offsets.shape, dtype=bool)
     if "channel" in spec:
         kept = adopted if spec["channel"].get("keepAdopted") else None
@@ -221,11 +269,32 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         channel_report["adoptedBlockMoved"] = int(np.count_nonzero(channel_moved & adopted))
         if np.count_nonzero(offsets[edge]):
             raise Refused("the channel stage moved a sample on the window's edge")
+    amplified_header, amplified_mm = read_body(amplified_dir, "amplified")
+    waterside_report = None
+    if "waterside" in spec:
+        # The brook's masonry and the fine ground near water (#1598, candidate 3): the walls,
+        # steps and abutments are the candidate's dressing, which collides through the one
+        # collision generator.
+        masonry = waterside.layout(doc, ground + offsets, spec["waterside"])
+        try:
+            patches, carved, blocks = waterside.fine_patches(doc, spec, ground + offsets, masonry)
+        except ValueError as error:
+            raise Refused(str(error)) from error
+        found = fine_ground.problems(patches, w["zoneCell"], w["columns"], w["rows"])
+        if found:
+            raise Refused("; ".join(found))
+        moved_by_fine = (carved - ground - offsets) != 0
+        offsets = carved - ground
+        if np.count_nonzero(offsets[edge]):
+            raise Refused("the waterside stage moved a sample on the window's edge")
+        write_world(out, spec, masonry)
+        waterside_report = {"blocks": blocks, "masonry": masonry["notes"], "reach": masonry["reach"],
+                            "coarseSamplesSetToFine": int(np.count_nonzero(moved_by_fine)),
+                            "placements": len(masonry["placements"])}
+    else:
+        patches = fine_patches(spec, doc, ground, offsets, amplified_mm) if "fine" in spec else []
     if np.abs(offsets).max() > 32767:
         raise Refused("an offset does not fit the candidate file")
-
-    amplified_header, amplified_mm = read_body(amplified_dir, "amplified")
-    patches = fine_patches(spec, doc, ground, offsets, amplified_mm) if "fine" in spec else []
     body = fine_ground.encode(w["zoneCell"], w["columns"], w["rows"], offsets, patches)
     (out / "candidate.bin").write_bytes(body)
     water_body = b""
@@ -251,6 +320,12 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
                                       "may still stand proud of the ground there."})
     if patches:
         checks["fine"] = fine_ground.summary(patches)
+    if waterside_report:
+        checks["waterside"] = waterside_report
+        if channel_report:
+            # The waterside stage moves water samples too: count what both stages moved.
+            checks["exactProtectedMovedByChannel"] = int(
+                np.count_nonzero(((offsets - erosion_offsets) != 0)[protection == 2]))
     worldgen_checks = eroded_header["checks"]
     kept = worldgen_checks.pop("keptDepressions", [])
     identity = {
@@ -284,6 +359,8 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
             "amplifiedDigest": amplified_header["digest"],
             "repeatBakeIdentical": True,
             "waterV2Sha256": sha256(water_body) if water_body else None,
+            # A candidate's world changes (#1598): what a candidate build reads beside candidate.bin.
+            "world": {name: sha256((out / name).read_bytes()) for name in WORLD_FILES if (out / name).exists()},
         },
         "cost": cost,
         "checks": checks,

@@ -1809,6 +1809,9 @@ fn colliders() -> Vec<StaticCollider> {
     {
         colliders.extend(market::colliders(&house, *ids::MARKET.start()));
     }
+    // A terrain candidate's moved structures (#1598); none in an ordinary build. A closed
+    // building's kit collision is derived from its moved box.
+    candidate::move_colliders(&mut colliders);
     colliders
 }
 
@@ -2376,7 +2379,9 @@ fn build_base_definition() -> ZoneDefinition {
     // structure, dressing placement and settlement prop as its art draws it: their boxes are only
     // placements (#683).
     let mut colliders = COLLIDERS.clone();
-    let placed = placed_meshes(&colliders);
+    let mut placed = placed_meshes(&colliders);
+    // A terrain candidate's moved structures (#1598): a house's sign moves with it.
+    candidate::move_meshes(&mut placed);
     let placed_ids: std::collections::BTreeSet<u32> = placed.iter().map(|mesh| mesh.id).collect();
     colliders.retain(|collider| {
         !structures::contains(collider.id)

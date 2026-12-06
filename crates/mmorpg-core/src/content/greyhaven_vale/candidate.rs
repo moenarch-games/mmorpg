@@ -5,8 +5,130 @@
 //!
 //! A candidate build is for review alone. Its ground, and so its content revision, differ from
 //! the accepted content's, and a host refuses a world saved under another revision.
+//!
+//! A candidate may also change the world on the ground (#1598): the files beside its
+//! `candidate.bin` set the brook's level ([`BROOK_SURFACE`]), move structures ([`moved`]),
+//! remove and add world dressing ([`dressing_source`], [`removed_dressing`]) and give the added
+//! dressing its collision ([`collision_source`]), which the one collision generator
+//! (`content/greyhaven/authoring/collision.py`) wrote from the art. An ordinary build embeds
+//! none of them.
 
-use crate::{Terrain, TerrainPatch};
+use std::sync::LazyLock;
+
+use crate::{StaticCollider, StaticMesh, Terrain, TerrainPatch};
+
+include!(concat!(env!("OUT_DIR"), "/terrain-candidate-consts.rs"));
+
+const WORLD: &str = include_str!(concat!(env!("OUT_DIR"), "/terrain-candidate-world.json"));
+const DRESSING: &str = include_str!(concat!(env!("OUT_DIR"), "/terrain-candidate-dressing.json"));
+const COLLISION: &str = include_str!(concat!(
+    env!("OUT_DIR"),
+    "/terrain-candidate-collision.json"
+));
+
+/// A candidate's changes to the world on its ground (`world.json`).
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct World {
+    /// For review only: what the candidate is.
+    #[serde(default)]
+    #[allow(dead_code)]
+    note: String,
+    /// The brook's level, read at build time ([`BROOK_SURFACE`]).
+    #[serde(default)]
+    #[allow(dead_code)]
+    brook: serde_json::Value,
+    /// Colliders the candidate moves, with everything placed by them.
+    #[serde(default)]
+    moves: Vec<Move>,
+    /// Dressing placements (by ID) the candidate takes away.
+    #[serde(default)]
+    remove: Vec<String>,
+}
+
+/// One move: the colliders and generated meshes with the `collider` ID, the dressing placed
+/// over it, the parts a closed building derives from it and the dressing placements named in
+/// `dressing` move by `by` (units).
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Move {
+    #[serde(default)]
+    collider: Option<u32>,
+    /// Dressing placements (by ID) that move with it and name no collider of their own.
+    #[serde(default)]
+    dressing: Vec<String>,
+    by: [i32; 3],
+    /// For review only: why it moves.
+    #[serde(default)]
+    #[allow(dead_code)]
+    note: String,
+}
+
+static CHANGES: LazyLock<World> = LazyLock::new(|| {
+    if WORLD.trim().is_empty() {
+        World::default()
+    } else {
+        serde_json::from_str(WORLD).expect("the embedded candidate world.json is valid")
+    }
+});
+
+/// How far the candidate moves collider `id`, if it moves it.
+#[must_use]
+pub fn moved(id: u32) -> Option<[i32; 3]> {
+    CHANGES
+        .moves
+        .iter()
+        .find(|change| change.collider == Some(id))
+        .map(|change| change.by)
+}
+
+/// How far the candidate moves dressing placement `id` by name, if it does.
+#[must_use]
+pub fn moved_dressing(id: &str) -> Option<[i32; 3]> {
+    CHANGES
+        .moves
+        .iter()
+        .find(|change| change.dressing.iter().any(|name| name == id))
+        .map(|change| change.by)
+}
+
+/// Moves the candidate's moved colliders among `colliders`.
+pub(super) fn move_colliders(colliders: &mut [StaticCollider]) {
+    for collider in colliders {
+        if let Some(by) = moved(collider.id) {
+            collider.position = [0, 1, 2].map(|axis| collider.position[axis] + by[axis]);
+        }
+    }
+}
+
+/// Moves the candidate's moved meshes among `meshes`.
+pub(super) fn move_meshes(meshes: &mut [StaticMesh]) {
+    for mesh in meshes {
+        if let Some(by) = moved(mesh.id) {
+            mesh.position = [0, 1, 2].map(|axis| mesh.position[axis] + by[axis]);
+        }
+    }
+}
+
+/// The dressing placement IDs the candidate takes away.
+#[must_use]
+pub fn removed_dressing() -> &'static [String] {
+    &CHANGES.remove
+}
+
+/// The candidate's added dressing, a dressing file (`content/greyhaven/dressing/*.json`'s
+/// format), if it adds any.
+#[must_use]
+pub fn dressing_source() -> Option<&'static str> {
+    (!DRESSING.trim().is_empty()).then_some(DRESSING)
+}
+
+/// The added dressing's generated collision (`content/collision/greyhaven-dressing.json`'s
+/// format), if it adds any.
+#[must_use]
+pub fn collision_source() -> Option<&'static str> {
+    (!COLLISION.trim().is_empty()).then_some(COLLISION)
+}
 
 use super::terrain;
 

@@ -146,6 +146,34 @@
       ]
     },
     {
+      "name": "water-brook-reference",
+      "note": "#1598 candidate 3: the owner's reference angle (docs/reviews/greyhaven-ground/brook-style.png): low on the east bank below the ford, up the walled brook to the Outpost bridge, houses 104 and 105 either side",
+      "eye": [
+        2.9,
+        1.3,
+        42.5
+      ],
+      "target": [
+        0.6,
+        -0.7,
+        31.5
+      ]
+    },
+    {
+      "name": "water-brook-walls",
+      "note": "#1598 candidate 3: the walled reach from above, from the culvert to the bridge",
+      "eye": [
+        -6,
+        9,
+        49
+      ],
+      "target": [
+        -2,
+        -0.6,
+        35
+      ]
+    },
+    {
       "name": "water-brook-downstream",
       "note": "#1598: the brook running south from the culvert towards the sink",
       "eye": [
