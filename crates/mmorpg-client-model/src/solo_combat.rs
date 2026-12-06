@@ -387,19 +387,41 @@ impl SoloCombat {
             self.finish(tick);
             return;
         }
-        if attempt.cancelled || attempt.reacted || tick < attempt.contact {
+        if attempt.cancelled || attempt.reacted {
             return;
         }
         let Some(candidate) = &self.candidate else {
             return;
         };
-        let elapsed = tick - attempt.contact;
-        let slice = if attempt.active == 0 {
-            None
-        } else if elapsed < u64::from(attempt.active) {
-            u16::try_from(elapsed).ok()
+        let slice = if let PredictedStrike::Basic { .. } = attempt.attack {
+            // A standing strike's blade meets the wolf on the first tick it passes it (#1618):
+            // each tick of its approach tests the frames it passes then, the contact the rest.
+            let countdown =
+                mmorpg_core::PendingStrike::countdown(WeaponFamily::Sword, StrikeVariant::First);
+            let Some(ticks) = attempt
+                .contact
+                .checked_sub(tick)
+                .and_then(|ticks| u16::try_from(ticks).ok())
+                .filter(|&ticks| ticks < countdown)
+            else {
+                return;
+            };
+            if mmorpg_core::trace::tick_frames(ticks, countdown).is_empty() {
+                return;
+            }
+            Some(ticks)
         } else {
-            return;
+            if tick < attempt.contact {
+                return;
+            }
+            let elapsed = tick - attempt.contact;
+            if attempt.active == 0 {
+                None
+            } else if elapsed < u64::from(attempt.active) {
+                u16::try_from(elapsed).ok()
+            } else {
+                return;
+            }
         };
         self.work.contacts_tested += 1;
         let result = movement.solo_contact(
@@ -414,7 +436,11 @@ impl SoloCombat {
             },
         );
         self.attempt = Some(Attempt {
-            reacted: attempt.active == 0 || result.is_some(),
+            reacted: result.is_some()
+                || match attempt.attack {
+                    PredictedStrike::Basic { .. } => slice == Some(0),
+                    PredictedStrike::Directed { .. } => attempt.active == 0,
+                },
             predicted_contact: result.is_some(),
             ..attempt
         });

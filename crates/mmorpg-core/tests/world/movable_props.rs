@@ -213,6 +213,7 @@ fn a_broken_crate_leaves_and_returns_at_rest_at_its_spawn() {
         stance: None,
         grounded: 0,
         aim: None,
+        struck: [None; mmorpg_core::STRIKE_HITS],
     });
     warden.zone = ZoneSimulation::from_snapshot(state, Arc::clone(warden.zone.content())).unwrap();
     warden.send(ZoneCommand::SelectTarget(Some(EntityRef::Creature(

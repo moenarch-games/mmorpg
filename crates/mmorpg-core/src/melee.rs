@@ -11,10 +11,14 @@
 //! - **Wind-up.** The strike begins when the swing timer allows: observers see
 //!   [`ZoneEvent::StrikeBegan`], and the swing timer runs for the strike's interval. A running
 //!   strike's lunge carries the body forward through its wind-up ([`Self::lunge_velocity`]).
-//! - **Contact.** On its contact tick the strike resolves toward the striker's facing at that
-//!   moment, through the ordinary hit table: every attackable unit in the profile's reach, arc
-//!   and height band, as an ordinary swing always did. A jumping strike lands on touchdown,
-//!   never before its wind-up, in a small area ahead, and its landing recovery follows.
+//! - **First contact (#1618).** Through the last ticks of its wind-up the weapon's slash
+//!   sweeps ahead of the striker's facing at that tick: each tick tests only the frames its
+//!   blade newly passes ([`sim_combat::trace::tick_frames`]) against the bodies where they stand
+//!   that tick, and a unit the blade meets takes the ordinary hit table's blow then, once per
+//!   strike, at most [`STRIKE_HITS`] units. The contact tick tests the rest of the slash, its
+//!   follow-through included, and ends the strike: its rewards and a whiff are decided there.
+//!   A jumping strike lands on touchdown, never before its wind-up, in a small area ahead, and
+//!   its landing recovery follows.
 //! - **Chain.** A chain strike opens [`CHAIN_WINDOW_TICKS`] after its recovery in which the
 //!   next press continues the chain; the finisher, a running and a jumping strike start it
 //!   over.
@@ -56,6 +60,9 @@ const LUNGE_STOP_UNITS: i32 = 150;
 /// A jumping strike that has not touched down this long (1.5 s) after its press lands in the air,
 /// so a long fall never holds the weapon.
 pub const JUMP_STRIKE_AIR_TICKS: u16 = crate::ticks_from_ms(1_500);
+/// The most units one basic strike's blade strikes (#1618), each once: more than one slash
+/// has ever had room to meet.
+pub const STRIKE_HITS: usize = 8;
 
 /// A strike between its press and its contact.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,9 +79,19 @@ pub struct PendingStrike {
     pub grounded: u8,
     /// The camera aim the strike was pressed with (#1319); `None` aims at each body.
     pub aim: Option<i16>,
+    /// The units its blade already struck (#1618), in strike order, packed from the front.
+    pub struck: [Option<EntityRef>; STRIKE_HITS],
 }
 
 impl PendingStrike {
+    /// Whether `struck` holds no unit after a gap and none twice.
+    #[must_use]
+    pub fn struck_is_valid(&self) -> bool {
+        let count = self.struck.iter().take_while(|unit| unit.is_some()).count();
+        self.struck[count..].iter().all(Option::is_none)
+            && (0..count).all(|index| !self.struck[..index].contains(&self.struck[index]))
+    }
+
     /// The countdown the strike begins with: its wind-up, or a jumping strike's longest flight.
     #[must_use]
     pub const fn countdown(family: WeaponFamily, variant: StrikeVariant) -> u16 {
@@ -134,7 +151,7 @@ impl MeleeState {
     /// pending strike no further from its contact than its own wind-up, and a struck strike
     /// only between strikes.
     #[must_use]
-    pub const fn is_valid(self) -> bool {
+    pub fn is_valid(self) -> bool {
         if self.follow_up > FOLLOW_UP_WINDOW_TICKS
             || (self.follow_up > 0 && (self.chain == 0 || self.pending.is_some()))
             || (self.last.is_some() && self.pending.is_some())
@@ -145,6 +162,7 @@ impl MeleeState {
             None => true,
             Some(pending) => {
                 pending.contact <= PendingStrike::countdown(pending.family, pending.variant)
+                    && pending.struck_is_valid()
             }
         };
         self.chain < crate::CHAIN_LENGTH
@@ -267,6 +285,7 @@ impl ZoneSimulation {
                     stance,
                     grounded: 0,
                     aim: state_aim,
+                    struck: [None; STRIKE_HITS],
                 }),
                 last: None,
             };
@@ -331,6 +350,19 @@ impl ZoneSimulation {
         };
         if !pending.lands(airborne) {
             melee.pending = Some(pending);
+            // The blade meets bodies through its wind-up (#1618); a jumping strike slams on
+            // touchdown instead.
+            if pending.variant != StrikeVariant::Jumping {
+                let victims = self.strike_sweep(player_id, &pending)?;
+                self.strike_victims(player_id, &mut pending, &victims, now)?;
+                if let Some(Some(waiting)) = self
+                    .players
+                    .get_mut(&player_id)
+                    .map(|state| state.melee.pending.as_mut())
+                {
+                    waiting.struck = pending.struck;
+                }
+            }
             return Ok(true);
         }
         melee.pending = None;
@@ -364,12 +396,75 @@ impl ZoneSimulation {
         Ok(false)
     }
 
-    /// The strike's contact: everything its profile covers toward the striker's facing takes
-    /// the ordinary hit, scaled by the strike and the Warden's stance; a whiff still swings.
+    /// The units a non-jumping strike's blade meets this tick (#1315, #1618), in `EntityRef`
+    /// order: the slash's frames it passes this tick toward the striker's facing now, against
+    /// each body where it stands now, but none it already struck.
+    fn strike_sweep(
+        &self,
+        player_id: PlayerId,
+        pending: &PendingStrike,
+    ) -> Result<Vec<EntityRef>, ZoneError> {
+        let Some(state) = self.players.get(&player_id) else {
+            return Ok(Vec::new());
+        };
+        let frames = sim_combat::trace::tick_frames(
+            pending.contact,
+            PendingStrike::countdown(pending.family, pending.variant),
+        );
+        self.trace_coverage(
+            player_id,
+            state.facing,
+            (pending.family, pending.variant),
+            pending.aim,
+            strike_profile(state, pending.family, pending.variant),
+            frames,
+            &pending.struck,
+        )
+    }
+
+    /// `victims` take the strike's blow, scaled by the strike and the Warden's stance, in
+    /// order, each kept in its `struck` list (#1618); none past its [`STRIKE_HITS`].
+    fn strike_victims(
+        &mut self,
+        player_id: PlayerId,
+        pending: &mut PendingStrike,
+        victims: &[EntityRef],
+        now: u64,
+    ) -> Result<(), ZoneError> {
+        let Some(state) = self.players.get(&player_id) else {
+            return Ok(());
+        };
+        let profile = strike_profile(state, pending.family, pending.variant);
+        let damage = scaled_damage(state.melee_damage(), profile.damage_percent);
+        for &target in victims {
+            // A slam strikes every unit its area covers; a blade keeps count of its own.
+            if pending.variant != StrikeVariant::Jumping {
+                let Some(slot) = pending.struck.iter_mut().find(|slot| slot.is_none()) else {
+                    break;
+                };
+                *slot = Some(target);
+            }
+            let before = self.struck_health(target);
+            self.attack_unit(player_id, target, damage, pending.stance, now)?;
+            // A landed sword blow banks practice against a real foe (#915).
+            self.practise(
+                player_id,
+                pending.family,
+                target,
+                before,
+                crate::BLOW_PRACTICE,
+            );
+        }
+        Ok(())
+    }
+
+    /// The strike's contact: the rest of its blade's slash (or a jumping strike's slam) strikes
+    /// what it meets as through the wind-up; a strike that struck a unit at any tick
+    /// connects and earns its rewards, and a whiff still swings.
     fn strike_contact(
         &mut self,
         player_id: PlayerId,
-        pending: PendingStrike,
+        mut pending: PendingStrike,
         now: u64,
     ) -> Result<(), ZoneError> {
         let Some(state) = self.players.get(&player_id) else {
@@ -377,10 +472,9 @@ impl ZoneSimulation {
         };
         let row = FamilyMelee::of(pending.family);
         let profile = strike_profile(state, pending.family, pending.variant);
-        let (facing, weapon) = (state.facing, state.melee_damage());
-        let damage = scaled_damage(weapon, profile.damage_percent);
+        let facing = state.facing;
         // A jumping strike lands as a slam over its radius; every other basic strike hits
-        // where its weapon's trace goes (#1315).
+        // where its weapon's trace goes (#1315), the rest of it now.
         let victims = if pending.variant == StrikeVariant::Jumping {
             self.swing_coverage(
                 player_id,
@@ -390,15 +484,12 @@ impl ZoneSimulation {
                 row.band,
             )?
         } else {
-            self.trace_coverage(
-                player_id,
-                facing,
-                (pending.family, pending.variant),
-                pending.aim,
-                profile,
-            )?
+            self.strike_sweep(player_id, &pending)?
         };
-        if !victims.is_empty() {
+        let Some(state) = self.players.get(&player_id) else {
+            return Ok(());
+        };
+        if !victims.is_empty() || pending.struck[0].is_some() {
             // A first or second chain strike that connects opens the follow-up (#928), unless
             // a press already waits: that one continues the chain after the recovery as before.
             let chained = pending.variant.is_chain()
@@ -433,7 +524,7 @@ impl ZoneSimulation {
                 );
             }
         }
-        if victims.is_empty() {
+        if victims.is_empty() && pending.struck[0].is_none() {
             let source = EntityRef::Player(player_id);
             self.notify_observers(
                 &[source],
@@ -446,19 +537,7 @@ impl ZoneSimulation {
             // A strike that covered no unit may still strike summoned terrain (#293).
             return self.swing_at_summoned(player_id, facing);
         }
-        for target in victims {
-            let before = self.struck_health(target);
-            self.attack_unit(player_id, target, damage, pending.stance, now)?;
-            // A landed sword blow banks practice against a real foe (#915).
-            self.practise(
-                player_id,
-                pending.family,
-                target,
-                before,
-                crate::BLOW_PRACTICE,
-            );
-        }
-        Ok(())
+        self.strike_victims(player_id, &mut pending, &victims, now)
     }
 
     /// The running strike's lunge for the movement step (subunits per tick, XZ): its distance

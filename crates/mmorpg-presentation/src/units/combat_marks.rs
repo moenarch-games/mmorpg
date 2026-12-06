@@ -105,6 +105,11 @@ struct Mark {
     born: f64,
 }
 
+/// Ticks before its contact from which a basic strike's blade may meet a unit (#1618): its
+/// slash's approach, two frames a tick.
+const STRIKE_APPROACH_TICKS: u64 =
+    (mmorpg_core::trace::CONTACT_FRAME / mmorpg_core::trace::FRAMES_PER_TICK as usize) as u64;
+
 #[derive(Clone, Copy)]
 struct Swing {
     family: WeaponFamily,
@@ -543,10 +548,14 @@ impl Marks {
                     source: attacker,
                     target,
                 } if attacker == viewer => {
+                    // The blade strikes a unit on the first tick it meets it, from its approach
+                    // on (#1618); the strike ends at its contact, which a whiff reports.
                     basic
-                        .filter(|swing| snapshot.tick >= swing.due)
+                        .filter(|swing| snapshot.tick + STRIKE_APPROACH_TICKS >= swing.due)
                         .map(|swing| {
-                            self.swing = None;
+                            if target.is_none() || snapshot.tick >= swing.due {
+                                self.swing = None;
+                            }
                             (target, swing)
                         })
                 }

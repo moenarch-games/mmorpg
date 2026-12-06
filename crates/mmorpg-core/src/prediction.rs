@@ -164,7 +164,9 @@ impl MovementPredictor {
 
     /// Estimates ordinary contact against one projected wolf using the owning strike
     /// rules and predicted player body. Only current positions enter the query. A private
-    /// server roll can still miss, crit or choose a different amount.
+    /// server roll can still miss, crit or choose a different amount. `slice` is an aimed
+    /// slash's active slice, or the ticks to a standing strike's contact, whose blade tests only
+    /// the frames it passes that tick (#1618); `None` tests a standing strike's whole slash.
     #[must_use]
     pub fn solo_contact(
         &self,
@@ -221,7 +223,13 @@ impl MovementPredictor {
                     hand,
                     profile,
                 );
-                if !trace.covers(feet, facing, aim, &body, &mut work) {
+                let frames = slice.map_or(0..usize::MAX, |ticks| {
+                    sim_combat::trace::tick_frames(
+                        ticks,
+                        crate::PendingStrike::countdown(WeaponFamily::Sword, StrikeVariant::First),
+                    )
+                });
+                if !trace.covers_frames(feet, facing, aim, &body, frames, &mut work) {
                     return None;
                 }
                 let [low, high] = sim_combat::melee::scaled_damage(weapon, profile.damage_percent);

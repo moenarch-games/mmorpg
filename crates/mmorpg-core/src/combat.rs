@@ -121,9 +121,27 @@ impl BasicTrace {
         body: &PlacedHurt,
         work: &mut HurtWork,
     ) -> bool {
+        self.covers_frames(feet, facing, aim, body, 0..usize::MAX, work)
+    }
+
+    /// Whether the slash's `frames` (#1618: the ones its blade passes this tick,
+    /// [`sim_combat::trace::tick_frames`]) pass within its thickness of one of `body`'s volumes.
+    pub(crate) fn covers_frames(
+        &self,
+        feet: Vec3i,
+        facing: u16,
+        aim: Option<i16>,
+        body: &PlacedHurt,
+        frames: std::ops::Range<usize>,
+        work: &mut HurtWork,
+    ) -> bool {
+        let count = self.trace.segments.len();
+        let frames = frames.start.min(count)..frames.end.min(count);
+        if frames.is_empty() {
+            return false;
+        }
         let slash = self.placed(feet, facing, aim, body);
-        slash
-            .segments
+        slash.segments[frames]
             .iter()
             .any(|&ends| body.touches_segment(ends, slash.radius, work))
     }
@@ -783,11 +801,13 @@ impl ZoneSimulation {
         self.coverage(player_id, facing, reach, half_width, Some(band), false)
     }
 
-    /// Every attackable living unit a basic strike's weapon trace covers (#1315), in
-    /// `EntityRef` order: one of `sim-combat`'s trace segments of `family`'s `variant`, turned to
-    /// `facing`, aimed at the camera's `aim` (#1319) or, without one, high or low at that unit and stretched as `profile` (an item trait)
-    /// stretches the strike's reach and arc, overlaps its body; another player only in line of
-    /// sight, as melee always required.
+    /// Every attackable living unit a basic strike's weapon trace meets this tick (#1315,
+    /// #1618), in `EntityRef` order, but those in `struck`: one of `sim-combat`'s trace segments
+    /// of `family`'s `variant` among `frames`, turned to `facing`, aimed at the camera's `aim`
+    /// (#1319) or, without one, high or low at that unit and stretched as `profile` (an item
+    /// trait) stretches the strike's reach and arc, overlaps its body where it stands now;
+    /// another player only in line of sight, as melee always required.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn trace_coverage(
         &self,
         player_id: PlayerId,
@@ -795,7 +815,12 @@ impl ZoneSimulation {
         (family, variant): (crate::WeaponFamily, crate::StrikeVariant),
         aim: Option<i16>,
         profile: crate::StrikeProfile,
+        frames: std::ops::Range<usize>,
+        struck: &[Option<EntityRef>],
     ) -> Result<Vec<EntityRef>, ZoneError> {
+        if frames.is_empty() {
+            return Ok(Vec::new());
+        }
         // The slash of the weapon drawn (#1378): its look's own, else its family's.
         let main_hand = self.main_hand(player_id);
         let trace = BasicTrace::new(family, variant, main_hand, profile);
@@ -803,9 +828,9 @@ impl ZoneSimulation {
         let feet = Vec3i::new(x, y, z);
         let mut covered = Vec::new();
         let mut work = HurtWork::default();
-        for (entity, body) in self.trace_candidates(player_id, feet, profile)? {
+        for (entity, body) in self.trace_candidates(player_id, feet, profile, struck)? {
             // The camera's aim (#1319) holds for every body; without one, each is aimed at.
-            if !trace.covers(feet, facing, aim, &body, &mut work) {
+            if !trace.covers_frames(feet, facing, aim, &body, frames.clone(), &mut work) {
                 continue;
             }
             if matches!(entity, EntityRef::Player(_))
@@ -821,12 +846,13 @@ impl ZoneSimulation {
     }
 
     /// Every unit the player may attack near enough for a strike of `profile` to trace, with
-    /// its hurt volumes (#1539), in `EntityRef` order.
+    /// its hurt volumes (#1539), in `EntityRef` order, but those it already `struck` (#1618).
     pub(crate) fn trace_candidates(
         &self,
         player_id: PlayerId,
         feet: Vec3i,
         profile: crate::StrikeProfile,
+        struck: &[Option<EntityRef>],
     ) -> Result<Vec<(EntityRef, PlacedHurt)>, ZoneError> {
         let mut candidates = Vec::new();
         let mut near = self
@@ -834,7 +860,8 @@ impl ZoneSimulation {
             .near(feet.x, feet.z, profile.reach_units + TRACE_BROAD_UNITS);
         near.sort_unstable();
         for entity in near {
-            if !self.attackable_by_player(player_id, entity)
+            if struck.contains(&Some(entity))
+                || !self.attackable_by_player(player_id, entity)
                 || !self.hurt_near(entity, [feet.x, feet.z], profile.reach_units)
             {
                 continue;

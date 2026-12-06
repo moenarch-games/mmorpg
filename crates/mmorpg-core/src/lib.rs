@@ -287,7 +287,7 @@ pub use mechanism::{
     MechanismId, MechanismSequence, SEAL_OPEN_TICKS, SEAL_WINDOW_TICKS, Seal, SealState, SealView,
     SequenceId, WARD_EXPOSED_TICKS, Ward, WardState, WardView,
 };
-pub use melee::{JUMP_STRIKE_AIR_TICKS, MeleeState, PendingStrike};
+pub use melee::{JUMP_STRIKE_AIR_TICKS, MeleeState, PendingStrike, STRIKE_HITS};
 pub use minion::{
     COMPANION_HALF_EXTENTS_UNITS, CanonicalMinion, DEFEND_RADIUS_UNITS, ENGAGE_RADIUS_UNITS,
     FORMATION_RADIUS_UNITS, MAX_MINIONS, MAX_MINIONS_PER_SUMMONER, MINION_HALF_EXTENTS_UNITS,

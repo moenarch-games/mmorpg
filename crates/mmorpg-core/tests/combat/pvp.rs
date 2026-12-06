@@ -218,9 +218,45 @@ fn lifted_opponents(lifts: [i32; 2]) -> ZoneSimulation {
     ZoneSimulation::from_snapshot(state, content).unwrap()
 }
 
+/// Ticks before its contact from which a strike's blade sweeps its whole approach (#1618).
+const APPROACH: u16 = 5;
+
+/// Whether a sword strike `APPROACH` ticks from its contact, aimed `aim`, strikes player 2 by
+/// its contact: its blade meets a body on the first tick it passes it (#1618).
+fn strike_reaches(mut state: mmorpg_core::CanonicalZoneSnapshot, aim: Option<i16>) -> bool {
+    use mmorpg_core::{EntityRef, ZoneEvent};
+    let striker = &mut state.players[0];
+    striker.facing = 16_384;
+    striker.combat.melee.pending = Some(mmorpg_core::PendingStrike {
+        family: mmorpg_core::WeaponFamily::Sword,
+        variant: mmorpg_core::StrikeVariant::First,
+        contact: APPROACH,
+        stance: None,
+        grounded: 0,
+        aim,
+        struck: [None; mmorpg_core::STRIKE_HITS],
+    });
+    let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
+    (0..APPROACH).any(|_| {
+        zone.advance_tick().unwrap();
+        zone.snapshot_for_player(1)
+            .unwrap()
+            .events
+            .iter()
+            .any(|event| {
+                matches!(
+                    event,
+                    ZoneEvent::AttackPerformed {
+                        target: Some(EntityRef::Player(2)),
+                        ..
+                    }
+                )
+            })
+    })
+}
+
 #[test]
 fn a_swing_aims_high_or_low_at_a_body_within_its_reach() {
-    use mmorpg_core::{EntityRef, ZoneEvent};
     // The slash aims at the body it meets (#1315), up to 30° up and 75° down about the chest:
     // a victim standing level, lifted 1.7 m or lowered 1.8 m is struck, one further is not; its
     // feet are the lowest volume it has (#1539).
@@ -236,35 +272,10 @@ fn a_swing_aims_high_or_low_at_a_body_within_its_reach() {
         ([180, 0], true),
         ([210, 0], false),
     ] {
-        // A sword strike one tick from its contact (#885), whatever its lift: the aim is taken
-        // where the blow lands.
-        let mut state = lifted_opponents(lifts).snapshot().unwrap();
-        let striker = &mut state.players[0];
-        striker.facing = 16_384;
-        striker.combat.melee.pending = Some(mmorpg_core::PendingStrike {
-            family: mmorpg_core::WeaponFamily::Sword,
-            variant: mmorpg_core::StrikeVariant::First,
-            contact: 1,
-            stance: None,
-            grounded: 0,
-            aim: None,
-        });
-        let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
-        zone.advance_tick().unwrap();
-        let reached = zone
-            .snapshot_for_player(1)
-            .unwrap()
-            .events
-            .iter()
-            .any(|event| {
-                matches!(
-                    event,
-                    ZoneEvent::AttackPerformed {
-                        target: Some(EntityRef::Player(2)),
-                        ..
-                    }
-                )
-            });
+        // A sword strike its whole approach from its contact (#885, #1618), whatever its lift:
+        // the aim is taken where the blade meets the body.
+        let state = lifted_opponents(lifts).snapshot().unwrap();
+        let reached = strike_reaches(state, None);
         assert_eq!(reached, covered, "lifts {lifts:?}");
     }
 }
@@ -843,6 +854,7 @@ fn the_hitbox_debug_view_draws_the_winding_strike_the_hit_test_resolves() {
         stance: None,
         grounded: 0,
         aim: None,
+        struck: [None; mmorpg_core::STRIKE_HITS],
     });
     let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
     let debug = zone.hitbox_debug();
@@ -901,37 +913,10 @@ fn the_hitbox_debug_view_draws_the_winding_strike_the_hit_test_resolves() {
 
 #[test]
 fn the_camera_aim_a_swing_was_pressed_with_decides_how_high_it_hits() {
-    use mmorpg_core::{EntityRef, ZoneEvent};
     // A victim 1.6 m below the striker: the body-seeking aim reaches it (#1315), a level camera
     // aim swings over it, and a camera looking well down hits it (#1319).
-    let reached = |aim: Option<i16>| {
-        let mut state = lifted_opponents([160, 0]).snapshot().unwrap();
-        let striker = &mut state.players[0];
-        striker.facing = 16_384;
-        striker.combat.melee.pending = Some(mmorpg_core::PendingStrike {
-            family: mmorpg_core::WeaponFamily::Sword,
-            variant: mmorpg_core::StrikeVariant::First,
-            contact: 1,
-            stance: None,
-            grounded: 0,
-            aim,
-        });
-        let mut zone = ZoneSimulation::from_snapshot(state, flat_arena()).unwrap();
-        zone.advance_tick().unwrap();
-        zone.snapshot_for_player(1)
-            .unwrap()
-            .events
-            .iter()
-            .any(|event| {
-                matches!(
-                    event,
-                    ZoneEvent::AttackPerformed {
-                        target: Some(EntityRef::Player(2)),
-                        ..
-                    }
-                )
-            })
-    };
+    let reached =
+        |aim: Option<i16>| strike_reaches(lifted_opponents([160, 0]).snapshot().unwrap(), aim);
     assert!(reached(None));
     assert!(!reached(Some(0)));
     assert!(reached(Some(-mmorpg_core::trace::MAX_AIM_DOWN)));

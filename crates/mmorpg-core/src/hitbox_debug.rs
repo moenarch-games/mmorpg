@@ -63,9 +63,9 @@ pub struct StrikeArea {
     /// Ticks to its contact; a jumping strike lands on touchdown instead.
     pub contact: u16,
     /// The weapon's slash (#1315), aimed at the nearest unit it may strike ahead: its
-    /// segments and thickness; none for a jumping strike, which slams its sector. Its contact
-    /// tests every frame: the approach, the contact frame (`sim_combat::trace::CONTACT_FRAME`)
-    /// and the follow-through.
+    /// segments and thickness; none for a jumping strike, which slams its sector. Each tick tests
+    /// the frames its blade passes then (#1618): the approach, the contact frame
+    /// (`sim_combat::trace::CONTACT_FRAME`) and, at the contact, the follow-through.
     pub slash: sim_combat::trace::PlacedTrace,
     /// How many of the slash's frames the blade has passed by now (#1603,
     /// `sim_combat::trace::swept_frames`): the cut followed tick by tick; 0 for a jumping strike.
@@ -239,7 +239,7 @@ impl ZoneSimulation {
         let [x, y, z] = self.player_feet(player_id).unwrap_or_default();
         let feet = sim_foundation::physics::Vec3i::new(x, y, z);
         let pitch = pending.aim.unwrap_or_else(|| {
-            self.trace_candidates(player_id, feet, profile)
+            self.trace_candidates(player_id, feet, profile, &[])
                 .unwrap_or_default()
                 .into_iter()
                 .filter_map(|(_, body)| Some((body.aim_point()?, body.span())))
