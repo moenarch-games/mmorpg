@@ -1,317 +1,113 @@
-//! The Greyhaven chain (quest catalog 3): twelve quests from the outpost's
-//! three quest givers, from the Wolfrun Woods to Garrick Redbrand and back, and sixteen more
-//! through the region (#820).
+//! Greyhaven's quests (#862, #1607), authored as data: `content/greyhaven/quests/<chain>.json`,
+//! one file per area or storyline. Each quest is defined once, by name, with its stable ID, giver
+//! and ender, prerequisites, objectives, supplies, decision and rewards; a chain's file also holds
+//! the evidence spots and load sources its objectives name and how its NPCs regard interviewers or
+//! turn when confronted. The format guide is `content/greyhaven/quests/README.md`.
 //!
-//! Marshal Elden Greywatch (NPC 1) sends new characters up the Wolfrun Trail
-//! after an abandoned supply cart (#984) and later to the lake and the hollow;
-//! Tanner Hilda Brook (NPC 2) takes back her cart's sacks, worries about her
-//! missing farmhand and, on the side, wants pelts; Farmer Osric Mill (NPC 4)
-//! asks for help against the marauders. Each quest unlocks the next.
+//! Everything a quest refers to is named, not numbered: NPCs (`content/greyhaven/spawns/` and the
+//! quest NPC modules), creatures (`creatures/`), items (`items/`), areas (`areas.json`), structure
+//! pieces and mechanism sequences, evidence spots, load sources and other quests. Loading resolves
+//! each name and refuses an unknown or ambiguous one. The objective kinds and the reward rules are
+//! code ([`crate::quest`]); behaviour no generic objective covers is a named hook ([`hooks`]), and
+//! loading refuses a hook code does not define.
 //!
-//! *The Wolfrun Cart* keeps the first quest's stable ID: characters who
-//! turned in the old *Trouble in the Woods* still have it done, and saved
-//! progress past its new counts is fitted on admission.
-//!
-//! The Marshal also sends players out into the region: to Gwen Barrow at Barrowdown, whose
-//! chain leads on to Hob Ferris at Fenford; to Brann at Westmere Lodge, whose leads on to Edric
-//! Vale's hunters in Southwood; and, once Garrick is gone, to Watchman Garth at Greyfang Watch,
-//! whose chain retakes the Delving Workings from the Redbrands.
-//!
-//! Farmer Osric Mill sends players up the farm road to the farmland's hamlets (#859), where
-//! Goodwife Ena, Miller Hanne and Shepherd Lise each need a hand.
-//!
-//! Back in the Core Vale (#1019), Hilda has a player read the signs her cart left: the cut sacks,
-//! the bait and the Redbrand marker, the bait's trail to a courier's cache, and her own ledger
-//! against Millbrook's delivery tally. Their inspect objectives name authored evidence spots.
-//!
-//! The quests themselves are content (#862): `content/greyhaven/quests.json` defines every
-//! quest's text, giver, ender, prerequisite, objectives and rewards by the stable IDs below and
-//! the zone's NPC, creature, item and area IDs. The zone validates them when it binds them.
+//! Code names a quest, NPC, evidence spot or load source by ID only where a rule needs it:
+//! [`QUEST_HANDLES`], [`NPC_HANDLES`], [`SPOT_HANDLES`] and [`LOAD_HANDLES`] list each with the
+//! name it must keep, and loading checks them. Tests and review scenarios look the rest up by name
+//! ([`quest_named`], [`npc_named`], …).
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use serde::Deserialize;
-
-use crate::content::sources::{self, File, Sources, shape};
-
-use crate::{
-    AidChore, AreaId, Confrontation, CreatureId, CreatureTemplateId, DecisionOption, EvidenceId,
-    EvidenceSpot, ItemId, LoadKind, LoadSpot, LoadSpotId, NpcAttitude, NpcDeparture, NpcId,
-    PieceId, PlayerClass, Quest, QuestId, QuestObjective, QuestRewards, QuestSupply,
-};
 use strum::VariantArray;
 
-pub const MARSHAL: NpcId = NpcId::new(1);
-pub const TANNER: NpcId = NpcId::new(2);
-pub const FARMER: NpcId = NpcId::new(4);
+use super::files::content_files;
+use super::items::Catalog;
+use crate::apprenticeship::{self, Drill};
+use crate::content::entries::Entries;
+use crate::content::sources::{self, File, Note, Sources, shape};
+use crate::{
+    AidChore, AreaId, Confrontation, CreatureId, CreatureTemplate, CreatureTemplateId,
+    DecisionOption, EvidenceId, EvidenceSpot, ItemId, LoadKind, LoadSpot, LoadSpotId, Npc,
+    NpcAttitude, NpcDeparture, NpcId, PieceId, PlayerClass, Quest, QuestId, QuestObjective,
+    QuestRewards, QuestSupply, SequenceId,
+};
 
-/// The quest item Timber Wolves drop for *Pelts for the Tanner*.
-pub const WOLF_PELT: ItemId = ItemId::new(10);
-
-/// The quest item Timber Wolves drop for *The Wolfrun Cart* (#984).
-pub const SUPPLY_SACK: ItemId = ItemId::new(31);
-
-/// The opening (#984): find the abandoned cart in the Wolfrun Woods and take back the sacks the
-/// pack dragged off for the Tanner, who then gives the lead to Millbrook.
-pub const THE_WOLFRUN_CART: QuestId = QuestId::new(1);
-/// An optional side quest of the Tanner's since #984.
-pub const PELTS_FOR_THE_TANNER: QuestId = QuestId::new(2);
-pub const THE_MISSING_FARMHAND: QuestId = QuestId::new(3);
-pub const MARAUDERS_IN_THE_FIELDS: QuestId = QuestId::new(4);
-pub const SCOUT_THE_LAKE: QuestId = QuestId::new(5);
-pub const MIREFIN_MENACE: QuestId = QuestId::new(6);
-pub const INTO_REDBRAND_HOLLOW: QuestId = QuestId::new(7);
+/// *Garrick Redbrand*, whose turn-in opens the Redbrand Depths' threshold (`cave`).
 pub const GARRICK_REDBRAND_QUEST: QuestId = QuestId::new(8);
-pub const RETURN_TO_GREYHAVEN: QuestId = QuestId::new(9);
-/// A side quest beside *Mirefin Menace* (#274): dive for the relic in the Sunken Shrine.
-pub const THE_SUNKEN_SHRINE: QuestId = QuestId::new(10);
+/// *Scout the Lake* and *Into Redbrand Hollow*, whose accept lines point the way (#619).
+pub const SCOUT_THE_LAKE: QuestId = QuestId::new(5);
+pub const INTO_REDBRAND_HOLLOW: QuestId = QuestId::new(7);
 
-/// After Garrick (#160): break the Redbrands holding the Greyfang cavern and find the sealed
-/// way deeper.
-pub const DEEPER_INTO_THE_HOLLOW: QuestId = QuestId::new(11);
-
-/// After Garrick (#160): the follow-on story that sends a character after Captain Ulric Thorn in
-/// the party-private Redbrand Depths (5.1.25). Its objective is the character's durable Thorn
-/// victory, so a victory won before Garrick's quest still counts (5.1.37).
-pub const THE_CAPTAIN_BELOW: QuestId = QuestId::new(12);
-
-/// The region's quests (#820).
-pub const WORD_FROM_THE_DOWNS: QuestId = QuestId::new(13);
-pub const RAIDERS_ON_THE_DOWNS: QuestId = QuestId::new(14);
-pub const GRAIN_FOR_THE_BARROW_REST: QuestId = QuestId::new(15);
-pub const THE_BARROW_RING: QuestId = QuestId::new(16);
-pub const DOWN_TO_THE_FORD: QuestId = QuestId::new(17);
-pub const TUSKS_AND_TALLOW: QuestId = QuestId::new(18);
-pub const THE_FENWATER_RAIDERS: QuestId = QuestId::new(19);
-pub const THE_LODGE_ON_THE_TARN: QuestId = QuestId::new(20);
-pub const SCALES_OF_WESTMERE: QuestId = QuestId::new(21);
-pub const WOLVES_AT_THE_WATER: QuestId = QuestId::new(22);
-pub const THE_HUNTERS_CAMP: QuestId = QuestId::new(23);
-pub const SOUTHWOOD_HUNT: QuestId = QuestId::new(24);
-pub const THE_GREYFANG_WATCH: QuestId = QuestId::new(25);
-pub const ORDERS_ON_THE_ROAD: QuestId = QuestId::new(26);
-pub const THE_DELVING_WORKINGS: QuestId = QuestId::new(27);
-pub const OGRES_OF_THE_HEIGHTS: QuestId = QuestId::new(28);
-
-/// The farmland hamlets' quests (#859).
-pub const THE_HAMLETS: QuestId = QuestId::new(29);
-pub const RATS_IN_THE_GRANARY: QuestId = QuestId::new(30);
-pub const BOARS_IN_THE_BARLEY: QuestId = QuestId::new(31);
-pub const THE_SHEPHERDS_WOLVES: QuestId = QuestId::new(32);
-
-/// The Core Vale's evidence quests (#1019): Hilda sends a player back to the Wolfrun cart to
-/// read its signs, after the bait's trail to a courier's cache, and through her own ledger to
-/// the shipment Millbrook never received. ID 35 is the planned wounded guard's, which waits
-/// for an escort rule.
-pub const CUT_SACKS_RED_RAGS: QuestId = QuestId::new(33);
-pub const THE_BAIT_TRAIL: QuestId = QuestId::new(34);
-pub const THE_TANNERS_LEDGER: QuestId = QuestId::new(36);
-
-/// The evidence those quests name (#1019): the Wolfrun cart scene's cut sacks, bait and marker
-/// (#984), the bait trail's scraps, second rag and the courier's cache, Hilda's ledger and the
-/// Millbrook delivery tally.
-pub const CUT_SACKS: EvidenceId = EvidenceId::new(1);
-pub const BAIT_RACK: EvidenceId = EvidenceId::new(2);
-pub const REDBRAND_MARKER: EvidenceId = EvidenceId::new(3);
-pub const BAIT_SCRAPS: EvidenceId = EvidenceId::new(4);
-pub const SECOND_RAG: EvidenceId = EvidenceId::new(5);
-pub const COURIERS_CACHE: EvidenceId = EvidenceId::new(6);
-pub const HILDAS_LEDGER: EvidenceId = EvidenceId::new(7);
-pub const DELIVERY_TALLY: EvidenceId = EvidenceId::new(8);
-
-/// The Core Vale's tactical and social quests (#1019, slice 2): a wounded watchman's rescue, the
-/// smith's loaned trial arms, the Hollow's boulder trap and watch post, a distrustful resident's
-/// interview, the courier who turns on whoever shows him his pass, and a farmhand's medicine.
-pub const A_GUARDS_LAST_WATCH: QuestId = QuestId::new(35);
-pub const THE_SMITHS_TRIAL: QuestId = QuestId::new(37);
-pub const STONE_ON_THE_ROAD: QuestId = QuestId::new(38);
-pub const BREAKING_THE_WATCH_POST: QuestId = QuestId::new(39);
-pub const A_QUIET_INTRODUCTION: QuestId = QuestId::new(40);
-pub const THE_MAN_AT_THE_GATE: QuestId = QuestId::new(41);
-pub const THE_MILLERS_MEDICINE: QuestId = QuestId::new(42);
-
-/// The Core Vale's first delivery (#1077, #1019 slot 43): the last sack still on the Wolfrun
-/// cart, carried in both arms to Farmer Osric Mill at Millbrook.
-pub const THE_LAST_SACK: QuestId = QuestId::new(43);
-/// The sack on the Wolfrun cart (#1077), a load source.
-pub const CART_SACK: LoadSpotId = LoadSpotId::new(1);
-/// Farmer Osric Mill, who takes it at Millbrook.
+/// Farmer Osric Mill, who stewards Millbrook's raid (`raid`).
 pub const OSRIC_MILL: NpcId = NpcId::new(4);
+/// Fisher Brann, who stewards Westmere Lodge's night (`westmere`).
+pub const FISHER: NpcId = NpcId::new(31);
 
-/// Millbrook's defence (#1019, slice 3a): Osric has the player raise two barricades with timber
-/// from the farm's pile, hold the farm through a defence with his farmfolk standing, and help
-/// the farm recover afterwards.
-pub const BARRICADES_AT_MILLBROOK: QuestId = QuestId::new(44);
-pub const HOLD_UNTIL_DAWN: QuestId = QuestId::new(45);
-pub const AFTER_THE_RAID: QuestId = QuestId::new(46);
-
-/// The farmland's delivery, repair and village stories (#1019, slice 4a): Millbrook's choked
-/// sluice, a sack for Miller Hanne, Shepherd Lise's dispute with Old Bertil settled with evidence
-/// or copper, her fold's hurdles, Bertil's hidden locket and bread for the tower's watch
-/// ([`super::hamlet_stories`]). The flock's two, 53 and 55, are [`super::flock`]'s.
-pub const THE_BROKEN_SLUICE: QuestId = QuestId::new(51);
-pub const A_SACK_FOR_HANNE: QuestId = QuestId::new(52);
-pub const A_SHEPHERDS_BARGAIN: QuestId = QuestId::new(54);
-pub const A_FENCE_IN_NEED: QuestId = QuestId::new(56);
-pub const BERTILS_HEIRLOOM: QuestId = QuestId::new(57);
-pub const BREAD_FOR_THE_WATCH: QuestId = QuestId::new(58);
-/// Old Bertil's locket, hidden under a stone at the old tower (#1019).
-pub const BERTILS_LOCKET: ItemId = ItemId::new(43);
-
-/// The flock (#1019, slice 4b): Lise's missing ewe tracked and driven home, and a night watch
-/// over her fold with bait and a snare laid at its hedges ([`super::flock`]).
-/// The missing family and the granary (#1019, slice 4c): Goodwife Ena has a player follow the
-/// Tollys' trail from their empty cottage, lead them home, muster defenders across the farmland
-/// and hold her granary through a raid ([`super::granary`]).
-pub const THE_EMPTY_COTTAGE: QuestId = QuestId::new(59);
-pub const BRING_THEM_HOME: QuestId = QuestId::new(60);
-pub const THE_HARVEST_MUSTER: QuestId = QuestId::new(61);
-pub const THE_GRANARY_STAND: QuestId = QuestId::new(62);
-/// The Tollys' trail (#1019): their emptied chest by the cottage door, a child's shoe by the west
-/// fields' lane and their handcart's ruts by the hollow where they hide.
-pub const TOLLYS_CHEST: EvidenceId = EvidenceId::new(18);
-pub const CHILDS_SHOE: EvidenceId = EvidenceId::new(19);
-pub const HANDCART_RUTS: EvidenceId = EvidenceId::new(20);
-/// The muster's recruits (#1019): Ploughman Garr of the western hamlet, Farmhand Jory of the
-/// southern one and Watchman Dunstan at the tower, who distrusts Necromancers unless the watch's
-/// bread came from them or a trusted party mate speaks for them.
-pub const PLOUGHMAN_GARR: NpcId = NpcId::new(37);
-pub const WATCHMAN_DUNSTAN: NpcId = NpcId::new(49);
-
-/// Barrowdown's ring and barrow (#1019, slice 5a): Old Maud's warning about her stones, the
-/// ring's measure worked in an inscription's order, the grave robber talked round or fought for
-/// the barrow's torc, and what Maud keeps from anyone showing a staff
-/// ([`super::barrowdown`]).
-pub const MAUDS_WARNING: QuestId = QuestId::new(63);
-pub const THE_RINGS_MEASURE: QuestId = QuestId::new(64);
-pub const THE_GRAVE_ROBBER: QuestId = QuestId::new(65);
-pub const A_MATTER_OF_BELIEF: QuestId = QuestId::new(66);
-/// The barrow's torc, handed over or taken from Cobb's body.
-pub const BARROW_TORC: ItemId = ItemId::new(46);
-/// Their evidence: the spade marks and the scattered offering at two of the ring's stones, the
-/// lintel's inscription at its heart, and Cobb's turned earth west of the ring.
-pub const SPADE_MARKS: EvidenceId = EvidenceId::new(21);
-pub const SCATTERED_OFFERING: EvidenceId = EvidenceId::new(22);
-pub const RING_INSCRIPTION: EvidenceId = EvidenceId::new(23);
-pub const TURNED_EARTH: EvidenceId = EvidenceId::new(24);
-
-/// The debt and the Downs road (#1019, slice 5b): Gwen's unpaid round settled between two
-/// villagers, the Downs signal lit and the supply patrol watched from the lookout, the patrol
-/// stopped before its camp for its orders, and the peace Maud sends Gwen once the torc and the
-/// debt are settled ([`super::downs`]).
-pub const THE_UNPAID_ALE: QuestId = QuestId::new(67);
-pub const THE_ROADSIDE_SIGNAL: QuestId = QuestId::new(68);
-pub const THE_DOWNS_AMBUSH: QuestId = QuestId::new(69);
-pub const PEACE_AT_THE_REST: QuestId = QuestId::new(70);
-/// The two villagers Gwen's slate names.
-pub const SHEPHERD_CORIN: NpcId = NpcId::new(23);
-pub const FARMER_TOBIN: NpcId = NpcId::new(25);
-/// The signal's tinder, a supply, and the patrol's orders, from the packbearer's body.
-pub const SIGNAL_TINDER: ItemId = ItemId::new(47);
-pub const ORDER_POUCH: ItemId = ItemId::new(48);
-/// The cold beacon by the lookout.
-pub const DOWNS_BEACON: EvidenceId = EvidenceId::new(25);
-
-/// The village and the river (#1019, slice 6a): Ferryman Osk's lost rope block found on the
-/// ford's bed, the ford's three stakes surveyed for him, Miller Wynne's new brake wheel carried
-/// from the cart and fitted, spring water carried from the alders to Hob Ferris, and a smuggler's
-/// shipment found, its owner questioned and its token handed to the Watch or left for Osk
-/// ([`super::fenford`]). 73, 76, 78 and 79 are the crossings under threat (slice 6b), below.
-pub const THE_FERRYMANS_ROPE: QuestId = QuestId::new(71);
-pub const THE_FORDS_RECKONING: QuestId = QuestId::new(72);
-pub const THE_MISSING_MILL_WHEEL: QuestId = QuestId::new(74);
-pub const WATER_FOR_THE_REST: QuestId = QuestId::new(75);
-pub const THE_SMUGGLERS_TOKEN: QuestId = QuestId::new(77);
-/// The rope's iron block from the ford's bed and the token from the hidden shipment, both worth
-/// nothing to a vendor.
-pub const ROPE_BLOCK: ItemId = ItemId::new(49);
-pub const SMUGGLERS_TOKEN: ItemId = ItemId::new(50);
-/// Their evidence: the frayed rope at Osk's post, the block's hiding place on the ford's bed, the
-/// ford's north, middle and south stakes, and the shipment's hiding place upstream.
-pub const FRAYED_ROPE: EvidenceId = EvidenceId::new(26);
-pub const FORD_BED: EvidenceId = EvidenceId::new(27);
-pub const FORD_STAKES: [EvidenceId; 3] = [
-    EvidenceId::new(28),
-    EvidenceId::new(29),
-    EvidenceId::new(30),
-];
-pub const HIDDEN_SHIPMENT: EvidenceId = EvidenceId::new(31);
-/// The ferryman and the miller of Fenford.
-pub const FERRYMAN_OSK: NpcId = NpcId::new(29);
-pub const MILLER_WYNNE: NpcId = NpcId::new(28);
-
-/// Crossings under threat (#1019, slice 6b): Carter Aldo's cart seen over the ford while
-/// Redbrands go for it, river crayfish cut down from their open sides with Osk's lure or good
-/// footwork, Netter Ilsa's sister led off the Marsh Lake's island by the wading line, and the ford
-/// barricaded and held while Aldo brings his next load over ([`super::fenford`]).
-pub const A_CROSSING_UNDER_FIRE: QuestId = QuestId::new(73);
-pub const THE_RIVERS_TEETH: QuestId = QuestId::new(76);
-pub const ACROSS_THE_REEDS: QuestId = QuestId::new(78);
-pub const THE_FORD_WATCH: QuestId = QuestId::new(79);
-/// Osk's gut-baited line, a supply worth nothing to a vendor.
+/// Osric's gut-baited line and Brann's tarn lure, which the lures cast (`fenford`, `westmere`).
 pub const CRAYFISH_LURE: ItemId = ItemId::new(51);
-/// The margin stones beside the three crayfish where the lure is cast.
+pub const TARN_LURE: ItemId = ItemId::new(53);
+
+/// The margin stones beside Fenford's three crayfish where the lure is cast (`fenford`).
 pub const LURE_STONES: [EvidenceId; 3] = [
     EvidenceId::new(32),
     EvidenceId::new(33),
     EvidenceId::new(34),
 ];
-/// Fenford's netter, whose sister is stranded on the lake's island.
-pub const NETTER_ILSA: NpcId = NpcId::new(30);
-
-/// Westmere Tarn (#1019, slice 7): Brann's cut and bitten nets, the weight on the tarn's deep bed,
-/// the creature his lure raises at the beck's mouth, the Crown Track sketched from a climbed rock,
-/// Dunn the angler led home, the drifter's lead to the net-cutters' stash and the lodge held through
-/// a night ([`super::westmere`]).
-pub const BRANNS_TORN_NETS: QuestId = QuestId::new(80);
-pub const THE_WEIGHT_BENEATH: QuestId = QuestId::new(81);
-pub const SOMETHING_IN_THE_DEEP: QuestId = QuestId::new(82);
-pub const THE_CROWN_TRACK: QuestId = QuestId::new(83);
-pub const THE_LOST_ANGLER: QuestId = QuestId::new(84);
-pub const A_FAMILIAR_FACE: QuestId = QuestId::new(85);
-pub const THE_TARNS_QUIET_NIGHT: QuestId = QuestId::new(86);
-/// Their items, all worth nothing to a vendor: the net's lead weight from the tarn's bed, Brann's
-/// gut-baited lure, the sketch made on the lookout rock and the hook knife from the cutters' stash.
-pub const NET_WEIGHT: ItemId = ItemId::new(52);
-pub const TARN_LURE: ItemId = ItemId::new(53);
-pub const CROWN_TRACK_SKETCH: ItemId = ItemId::new(54);
-pub const NETCUTTERS_HOOK: ItemId = ItemId::new(55);
-/// Their spots: the cut net, the bitten net on its stake, the weight on the tarn's bed (hidden),
-/// the beck mouth's casting stake, the lookout rock's crown, Dunn's creel and cold fire, and the
-/// cutters' stash on the outflow (hidden).
-pub const CUT_NET: EvidenceId = EvidenceId::new(35);
-pub const BITTEN_NET: EvidenceId = EvidenceId::new(36);
-pub const TARN_BED: EvidenceId = EvidenceId::new(37);
+/// The casting stake at Westmere's beck mouth where Brann's lure raises Old Tarnjaw (`westmere`).
 pub const BECK_MOUTH_STAKE: EvidenceId = EvidenceId::new(38);
-pub const LOOKOUT_CROWN: EvidenceId = EvidenceId::new(39);
-pub const ANGLERS_CREEL: EvidenceId = EvidenceId::new(40);
-pub const ANGLERS_FIRE: EvidenceId = EvidenceId::new(41);
-pub const CUTTERS_STASH: EvidenceId = EvidenceId::new(42);
-
-pub const THE_MISSING_EWE: QuestId = QuestId::new(53);
-pub const THE_HEDGES_AT_DUSK: QuestId = QuestId::new(55);
-/// Their supplies: the bait and the snare, worth nothing to a vendor.
-pub const TAINTED_MUTTON: ItemId = ItemId::new(44);
-pub const WOLF_SNARE: ItemId = ItemId::new(45);
-
-/// Their people: the wounded watchman on the Wolfrun terrace, the courier outside the east gate,
-/// the distrustful resident, the herbalist, the farmhand and the smith.
-pub const TAM_HOLLIS: NpcId = NpcId::new(44);
-pub const COURIER: NpcId = NpcId::new(45);
-pub const DAVIN_MOSS: NpcId = NpcId::new(13);
-pub const HERBALIST: NpcId = NpcId::new(16);
-pub const FARMHAND_JORY: NpcId = NpcId::new(41);
-pub const SMITH: NpcId = NpcId::new(43);
-
-/// Their supplies: the smith's three trial arms, the bandage, the draught and the toll pass.
-pub const TRIAL_BLADE: ItemId = ItemId::new(36);
-pub const TRIAL_STAFF: ItemId = ItemId::new(37);
-pub const TRIAL_MACE: ItemId = ItemId::new(38);
-pub const CLEAN_BANDAGE: ItemId = ItemId::new(39);
-pub const FEVER_DRAUGHT: ItemId = ItemId::new(40);
-pub const FORGED_TOLL_PASS: ItemId = ItemId::new(41);
 
 /// The courier once unmasked: a reserved spawn a metre south of him, standing only while he is
-/// hostile (#1019).
+/// hostile (#1019). His confrontation names it.
 pub const COURIER_FOE: CreatureId = CreatureId::new(2_930);
+
+/// The quests code names by ID, with the name each must keep.
+pub const QUEST_HANDLES: [(QuestId, &str); 8] = [
+    (GARRICK_REDBRAND_QUEST, "Garrick Redbrand"),
+    (SCOUT_THE_LAKE, "Scout the Lake"),
+    (INTO_REDBRAND_HOLLOW, "Into Redbrand Hollow"),
+    (
+        apprenticeship::SOLDIERS_DISCIPLINE,
+        "A Soldier's Discipline",
+    ),
+    (apprenticeship::SILENCE_THE_HORN, "Silence the Horn"),
+    (apprenticeship::BROKEN_PATROL, "The Broken Patrol"),
+    (apprenticeship::STAND_YOUR_GROUND, "Stand Your Ground"),
+    (apprenticeship::WARDENS_OATH, "The Warden's Oath"),
+];
+
+/// The quest NPCs code names by ID, with the name each must keep.
+pub const NPC_HANDLES: [(NpcId, &str); 4] = [
+    (OSRIC_MILL, "Farmer Osric Mill"),
+    (FISHER, "Fisher Brann"),
+    (apprenticeship::YARD_MASTER, "Sergeant Ada Greywatch"),
+    (apprenticeship::ROAD_GUARD, "Wounded Road Guard"),
+];
+
+/// The evidence spots code names by ID, with the name each must keep.
+pub const SPOT_HANDLES: [(EvidenceId, &str); 4] = [
+    (LURE_STONES[0], "the casting stake by the first crayfish"),
+    (LURE_STONES[1], "the casting stake by the second crayfish"),
+    (LURE_STONES[2], "the casting stake by the third crayfish"),
+    (BECK_MOUTH_STAKE, "the casting stake at the beck's mouth"),
+];
+
+/// The load sources code names by ID (constructions' timber and wheel, Fenford's tests'
+/// spring), with the name each must keep.
+pub const LOAD_HANDLES: [(LoadSpotId, &str); 5] = [
+    (
+        super::millbrook_defence::TIMBER_PILE,
+        "timber from Millbrook's pile",
+    ),
+    (
+        super::hamlet_stories::HAMLET_TIMBER,
+        "timber from the hamlet barn",
+    ),
+    (super::fenford::CRATED_WHEEL, "the crated brake wheel"),
+    (super::fenford::SPRING_JUG, "a jug from the alder spring"),
+    (super::fenford::LANE_HURDLES, "hurdles at the lane's foot"),
+];
 
 /// The confrontation foes' spawns (#1019): reserved off the world until their NPC turns.
 pub(super) fn spawns() -> Vec<crate::content::CreatureSpawn> {
@@ -325,145 +121,94 @@ pub(super) fn spawns() -> Vec<crate::content::CreatureSpawn> {
     }]
 }
 
-/// The region's quest givers (#820): Barrowdown's alewife, Fenford's innkeeper, Westmere
-/// Lodge's fisher, the hunters' huntsman and Greyfang Watch's watchman; and Old Maud, whom a
-/// quest sends players to talk to.
-pub const ALEWIFE: NpcId = NpcId::new(22);
-pub const OLD_MAUD: NpcId = NpcId::new(24);
-pub const INNKEEPER: NpcId = NpcId::new(27);
-pub const FISHER: NpcId = NpcId::new(31);
-pub const HUNTSMAN: NpcId = NpcId::new(32);
-pub const WATCHMAN: NpcId = NpcId::new(34);
-/// The hamlets' quest givers (#859): the western hamlet's goodwife, the southern hamlet's miller
-/// and the eastern hamlet's shepherd.
-pub const GOODWIFE: NpcId = NpcId::new(36);
-pub const SHEPHERD: NpcId = NpcId::new(39);
-pub const MILLER: NpcId = NpcId::new(40);
+/// The named behaviours a quest's `hook` objective can name, with the objective each is: the
+/// apprenticeship's drills (`apprenticeship.<drill>`) and the character's durable victory over
+/// Captain Thorn in the Redbrand Depths (`redbrand_depths.defeat_thorn`).
+#[must_use]
+pub fn hooks() -> Vec<(String, QuestObjective)> {
+    std::iter::once((
+        "redbrand_depths.defeat_thorn".to_owned(),
+        QuestObjective::DefeatThorn,
+    ))
+    .chain(Drill::VARIANTS.iter().map(|&drill| {
+        (
+            format!("apprenticeship.{}", drill.name()),
+            QuestObjective::Drill { drill },
+        )
+    }))
+    .collect()
+}
 
-/// The region's quest items (#820).
-pub const BOAR_TUSK: ItemId = ItemId::new(19);
-pub const STOLEN_GRAIN_SACK: ItemId = ItemId::new(20);
-pub const LURKER_SCALE: ItemId = ItemId::new(21);
-pub const REDBRAND_ORDERS: ItemId = ItemId::new(22);
-
-/// The relic on the Sunken Shrine's altar (#274).
-pub const SUNKEN_RELIC: ItemId = ItemId::new(11);
-
-const SOURCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../content/greyhaven/quests.json"
-));
+/// One file per chain; the stem names it.
+const FILES: [(&str, &str); 13] = content_files!("quests":
+    "barrowdown", "fenford", "greyfang-watch", "hildas-cart", "lises-fold", "millbrook-farm",
+    "southwood-hunt", "the-apprenticeship", "the-greyhaven-chain", "the-hamlets",
+    "the-marshals-tasks", "the-sunken-shrine", "westmere-tarn",
+);
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
-    quests: Vec<QuestSource>,
-    /// The evidence the quests' inspect objectives name (#1019).
+    #[serde(rename = "note")]
+    _note: Note,
+    /// By name.
+    quests: Entries<QuestSource>,
+    /// The evidence spots the chain's objectives name (#1019), by name.
     #[serde(default)]
-    evidence: Vec<EvidenceSource>,
-    /// The load sources the quests' deliveries name (#1077).
+    evidence: Entries<EvidenceSource>,
+    /// The load sources the chain's deliveries and constructions name (#1077), by name.
     #[serde(default)]
-    loads: Vec<LoadSource>,
-    /// How NPCs regard interviewers (#1019).
+    loads: Entries<LoadSource>,
+    /// How NPCs regard interviewers (#1019), by NPC name.
     #[serde(default)]
-    attitudes: Vec<AttitudeSource>,
-    /// NPCs who turn hostile when shown evidence (#1019).
+    attitudes: Entries<AttitudeSource>,
+    /// NPCs who turn hostile when shown an item or fought over a decision (#1019), by NPC name.
     #[serde(default)]
-    confrontations: Vec<ConfrontationSource>,
-    /// NPCs who leave a character's world after its quest decision (#1019).
-    #[serde(default)]
-    departures: Vec<DepartureSource>,
-}
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-struct DepartureSource {
-    npc: u32,
-    quest: u32,
-    outcome: u8,
-}
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-struct AttitudeSource {
-    npc: u32,
-    /// Class names, as in `warden`.
-    distrusts: Vec<String>,
-    /// Distrusts a staff shown in the main hand (#1019).
-    #[serde(default)]
-    arcane: bool,
-    /// Distrusts every stranger, whatever the class (#1019).
-    #[serde(default)]
-    wary: bool,
-    sponsor: bool,
-    #[serde(default)]
-    recommendation: Option<u32>,
-}
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-struct ConfrontationSource {
-    npc: u32,
-    /// Absent for an NPC only a decision's fight option turns (#1019).
-    #[serde(default)]
-    evidence: Option<u32>,
-    foe: u32,
-}
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-struct SupplySource {
-    item: u32,
-    /// Class names; every class when absent.
-    #[serde(default)]
-    classes: Vec<String>,
-}
-
-fn classes(names: Vec<String>) -> Result<Vec<PlayerClass>, String> {
-    names
-        .into_iter()
-        .map(|name| {
-            PlayerClass::VARIANTS
-                .iter()
-                .copied()
-                .find(|class| class.name() == name)
-                .ok_or_else(|| format!("unknown class {name}"))
-        })
-        .collect()
+    confrontations: Entries<ConfrontationSource>,
 }
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct QuestSource {
+    /// The stable wire and save identity; never renumber one.
     id: u32,
-    name: String,
-    text: String,
-    giver: u32,
-    ender: u32,
+    #[serde(default, rename = "note")]
+    _note: Note,
+    /// NPC names.
+    giver: String,
+    ender: String,
+    /// The quest to turn in first.
     #[serde(default)]
-    prerequisite: Option<u32>,
+    prerequisite: Option<String>,
+    /// Further quests to turn in first (#1019).
+    #[serde(default)]
+    requires: Vec<String>,
+    text: String,
     objectives: Vec<ObjectiveSource>,
-    rewards: RewardsSource,
     /// What the giver hands over on accepting (#1019).
     #[serde(default)]
     supplies: Vec<SupplySource>,
-    /// Further quests to turn in first (#1019).
-    #[serde(default)]
-    requires: Vec<u32>,
-    /// A decide objective's options (#1019): a label, or a label and the copper it costs.
+    /// A decide objective's options (#1019): a label, or a label with what it costs or brings.
     #[serde(default)]
     decision: Vec<OptionSource>,
+    rewards: RewardsSource,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct SupplySource {
+    item: String,
+    /// Class names; every class when absent.
+    #[serde(default)]
+    classes: Vec<String>,
 }
 
 /// A decision option (#1019): free as a plain label, or with its copper, its turn-in reward, the
-/// item the NPC hands over or a fight.
+/// item the NPC hands over, a fight or the NPC who leaves the character's world after it.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
@@ -481,86 +226,86 @@ struct FullOptionSource {
     copper: u32,
     #[serde(default)]
     reward: u32,
+    /// An item name.
     #[serde(default)]
-    hands: Option<u32>,
+    hands: Option<String>,
     #[serde(default)]
     fight: bool,
-}
-
-impl From<OptionSource> for DecisionOption {
-    fn from(source: OptionSource) -> Self {
-        match source {
-            OptionSource::Free(label) => Self::free(label),
-            OptionSource::Full(option) => Self {
-                label: option.label,
-                copper: option.copper,
-                reward: option.reward,
-                hands: option.hands.map(ItemId::new),
-                fight: option.fight,
-            },
-        }
-    }
+    /// The NPC who leaves the character's world once it turns the quest in with this option.
+    #[serde(default)]
+    departs: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct RewardsSource {
+    experience: u32,
+    copper: u32,
+    /// Item names, one of which the player picks.
+    #[serde(default)]
+    choices: Vec<String>,
+}
+
+/// An objective, by kind; every field names what it refers to.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 enum ObjectiveSource {
-    Drill(crate::apprenticeship::Drill),
     Kill {
-        template: u32,
+        creature: String,
         count: u8,
     },
     Collect {
-        item: u32,
+        item: String,
         count: u8,
-        source: u32,
+        /// The creature that drops it.
+        from: String,
     },
     Talk {
-        npc: u32,
+        npc: String,
     },
     Explore {
-        area: u32,
+        area: String,
     },
     Retrieve {
-        item: u32,
-        area: u32,
+        item: String,
+        area: String,
     },
-    DefeatThorn,
     Inspect {
-        spot: u32,
+        spot: String,
     },
     UseItem {
-        item: u32,
-        npc: u32,
+        item: String,
+        npc: String,
     },
     Escort {
-        npc: u32,
-        area: u32,
+        npc: String,
+        area: String,
     },
     Interview {
-        npc: u32,
+        npc: String,
     },
     DefeatWithLoan {
-        template: u32,
+        creature: String,
         count: u8,
     },
     Crush {
-        template: u32,
+        creature: String,
         count: u8,
     },
     Demolish {
-        piece: u32,
+        piece: String,
     },
     DeliverLoad {
-        source: u32,
-        npc: u32,
+        load: String,
+        npc: String,
     },
     Build {
-        piece: u32,
+        piece: String,
     },
     Defend {
-        npc: u32,
+        npc: String,
     },
     Aid {
         chore: ChoreSource,
@@ -569,53 +314,75 @@ enum ObjectiveSource {
     /// A hidden find (#1019) is a transcription of an item from a hidden spot.
     #[serde(alias = "find")]
     Transcribe {
-        spot: u32,
-        item: u32,
+        spot: String,
+        item: String,
     },
     Unseal {
-        piece: u32,
+        piece: String,
     },
     Decide {
-        npc: u32,
+        npc: String,
     },
     Herd {
-        npc: u32,
+        npc: String,
     },
     Watch {
-        npc: u32,
+        npc: String,
     },
     Lay {
-        spot: u32,
-        item: u32,
+        spot: String,
+        item: String,
     },
     EscortTo {
-        npc: u32,
-        to: u32,
+        npc: String,
+        to: String,
     },
     Recruit {
-        npc: u32,
+        npc: String,
     },
     WorkInOrder {
-        sequence: u32,
+        sequence: String,
         count: u8,
     },
     Sight {
-        npc: u32,
+        npc: String,
     },
     Ambush {
-        npc: u32,
+        npc: String,
     },
     Crossing {
-        npc: u32,
+        npc: String,
     },
     Outflank {
-        template: u32,
+        creature: String,
         count: u8,
     },
     Lead {
-        npc: u32,
-        spot: u32,
+        npc: String,
+        spot: String,
     },
+    /// Behaviour no generic objective covers, by its name in [`hooks`].
+    Hook(Hook),
+}
+
+/// A hook's name ([`hooks`]).
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct Hook(String);
+
+#[cfg(test)]
+impl schemars::JsonSchema for Hook {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Hook".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let names: Vec<String> = hooks().into_iter().map(|(name, _)| name).collect();
+        schemars::json_schema!({
+            "description": "A named behaviour of the quest code.",
+            "enum": names,
+        })
+    }
 }
 
 /// An aid objective's chore (#1019).
@@ -630,20 +397,8 @@ enum ChoreSource {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct LoadSource {
-    id: u32,
-    name: String,
-    kind: String,
-    at: [i32; 3],
-    reach: i32,
-}
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 struct EvidenceSource {
     id: u32,
-    name: String,
     at: [i32; 3],
     reach: i32,
     /// A hidden spot's landmark directions (#1019).
@@ -654,141 +409,44 @@ struct EvidenceSource {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-struct RewardsSource {
-    experience: u32,
-    copper: u32,
-    choices: Vec<u32>,
+struct LoadSource {
+    id: u32,
+    kind: String,
+    at: [i32; 3],
+    reach: i32,
 }
 
-impl From<ObjectiveSource> for QuestObjective {
-    fn from(source: ObjectiveSource) -> Self {
-        match source {
-            ObjectiveSource::Kill { template, count } => Self::Kill {
-                template: CreatureTemplateId::new(template),
-                count,
-            },
-            ObjectiveSource::Collect {
-                item,
-                count,
-                source,
-            } => Self::Collect {
-                item: ItemId::new(item),
-                count,
-                source: CreatureTemplateId::new(source),
-            },
-            ObjectiveSource::Talk { npc } => Self::Talk {
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::Explore { area } => Self::Explore {
-                area: AreaId::new(area),
-            },
-            ObjectiveSource::Retrieve { item, area } => Self::Retrieve {
-                item: ItemId::new(item),
-                area: AreaId::new(area),
-            },
-            ObjectiveSource::DefeatThorn => Self::DefeatThorn,
-            ObjectiveSource::Inspect { spot } => Self::Inspect {
-                spot: EvidenceId::new(spot),
-            },
-            ObjectiveSource::UseItem { item, npc } => Self::UseItem {
-                item: ItemId::new(item),
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::Escort { npc, area } => Self::Escort {
-                npc: NpcId::new(npc),
-                area: AreaId::new(area),
-            },
-            ObjectiveSource::Interview { npc } => Self::Interview {
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::DefeatWithLoan { template, count } => Self::DefeatWithLoan {
-                template: CreatureTemplateId::new(template),
-                count,
-            },
-            ObjectiveSource::Crush { template, count } => Self::Crush {
-                template: CreatureTemplateId::new(template),
-                count,
-            },
-            ObjectiveSource::Demolish { piece } => Self::Demolish {
-                piece: PieceId::new(piece),
-            },
-            ObjectiveSource::DeliverLoad { source, npc } => Self::DeliverLoad {
-                source: LoadSpotId::new(source),
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::Build { piece } => Self::Build {
-                piece: PieceId::new(piece),
-            },
-            ObjectiveSource::Defend { npc } => Self::Defend {
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::Aid { chore, count } => Self::Aid {
-                chore: match chore {
-                    ChoreSource::Mend => AidChore::Mend,
-                    ChoreSource::Tend => AidChore::Tend,
-                },
-                count,
-            },
-            ObjectiveSource::Transcribe { spot, item } => Self::Transcribe {
-                spot: EvidenceId::new(spot),
-                item: ItemId::new(item),
-            },
-            ObjectiveSource::Unseal { piece } => Self::Unseal {
-                piece: PieceId::new(piece),
-            },
-            ObjectiveSource::Decide { npc } => Self::Decide {
-                npc: NpcId::new(npc),
-            },
-            // The flock (#1019).
-            ObjectiveSource::Herd { npc } => Self::Herd {
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::Watch { npc } => Self::Watch {
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::Lay { spot, item } => Self::Lay {
-                spot: EvidenceId::new(spot),
-                item: ItemId::new(item),
-            },
-            // The missing family and the muster (#1019).
-            ObjectiveSource::EscortTo { npc, to } => Self::EscortTo {
-                npc: NpcId::new(npc),
-                to: NpcId::new(to),
-            },
-            ObjectiveSource::Recruit { npc } => Self::Recruit {
-                npc: NpcId::new(npc),
-            },
-            // The ring's measure (#1019).
-            ObjectiveSource::WorkInOrder { sequence, count } => Self::WorkInOrder {
-                sequence: crate::SequenceId::new(sequence),
-                count,
-            },
-            // The Downs road's supply patrol (#1019).
-            ObjectiveSource::Sight { npc } => Self::Sight {
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::Ambush { npc } => Self::Ambush {
-                npc: NpcId::new(npc),
-            },
-            // The ford's crossings under threat (#1019).
-            ObjectiveSource::Crossing { npc } => Self::Crossing {
-                npc: NpcId::new(npc),
-            },
-            ObjectiveSource::Outflank { template, count } => Self::Outflank {
-                template: CreatureTemplateId::new(template),
-                count,
-            },
-            // Westmere's stranger (#1019).
-            ObjectiveSource::Drill(drill) => Self::Drill { drill },
-            ObjectiveSource::Lead { npc, spot } => Self::Lead {
-                npc: NpcId::new(npc),
-                spot: crate::EvidenceId::new(spot),
-            },
-        }
-    }
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct AttitudeSource {
+    /// Class names, as in `warden`.
+    distrusts: Vec<String>,
+    /// Distrusts a staff shown in the main hand (#1019).
+    #[serde(default)]
+    arcane: bool,
+    /// Distrusts every stranger, whatever the class (#1019).
+    #[serde(default)]
+    wary: bool,
+    sponsor: bool,
+    /// The quest whose turn-in vouches for a distrusted interviewer.
+    #[serde(default)]
+    recommendation: Option<String>,
 }
 
-/// Everything `content/greyhaven/quests.json` defines.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct ConfrontationSource {
+    /// The item whose showing turns them; absent for an NPC only a decision's fight option turns
+    /// (#1019).
+    #[serde(default)]
+    shown: Option<String>,
+    /// The reserved creature spawn that stands in for them once hostile.
+    foe: u32,
+}
+
+/// Everything the quest files define.
 pub(crate) struct Parsed {
     quests: Vec<Quest>,
     evidence: Vec<EvidenceSpot>,
@@ -798,120 +456,527 @@ pub(crate) struct Parsed {
     departures: Vec<NpcDeparture>,
 }
 
-fn parse(source: &str) -> Result<Parsed, String> {
-    let source: Source = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    if source.version != 1 {
-        return Err(format!("unknown quests version {}", source.version));
+fn classes(names: Vec<String>) -> Result<Vec<PlayerClass>, String> {
+    names
+        .into_iter()
+        .map(|name| {
+            PlayerClass::VARIANTS
+                .iter()
+                .copied()
+                .find(|class| class.name() == name)
+                .ok_or_else(|| format!("unknown class {name}"))
+        })
+        .collect()
+}
+
+/// What quest names resolve against.
+struct Names<'a> {
+    templates: &'a [CreatureTemplate],
+    npcs: &'a [Npc],
+    catalog: &'a Catalog,
+    pieces: Vec<crate::StructurePiece>,
+    sequences: Vec<crate::MechanismSequence>,
+    hooks: Vec<(String, QuestObjective)>,
+    quests: BTreeMap<String, QuestId>,
+    spots: BTreeMap<String, EvidenceId>,
+    loads: BTreeMap<String, LoadSpotId>,
+}
+
+impl Names<'_> {
+    fn npc(&self, name: &str) -> Result<NpcId, String> {
+        let mut named = self.npcs.iter().filter(|npc| npc.name == name);
+        match (named.next(), named.next()) {
+            (Some(npc), None) => Ok(npc.id),
+            _ => Err(format!("no single NPC is named {name:?}")),
+        }
     }
-    let quests = source
-        .quests
-        .into_iter()
-        .map(|quest| {
-            Ok(Quest {
-                id: QuestId::new(quest.id),
-                name: quest.name,
-                text: quest.text,
-                giver: NpcId::new(quest.giver),
-                ender: NpcId::new(quest.ender),
-                prerequisite: quest.prerequisite.map(QuestId::new),
-                objectives: quest.objectives.into_iter().map(Into::into).collect(),
-                rewards: QuestRewards {
-                    experience: quest.rewards.experience,
-                    copper: quest.rewards.copper,
-                    choices: quest.rewards.choices.into_iter().map(ItemId::new).collect(),
+
+    fn creature(&self, name: &str) -> Result<CreatureTemplateId, String> {
+        self.templates
+            .iter()
+            .find(|template| template.name == name)
+            .map(|template| template.id)
+            .ok_or_else(|| format!("unknown creature {name:?}"))
+    }
+
+    fn item(&self, name: &str) -> Result<ItemId, String> {
+        self.catalog.named(name)
+    }
+
+    fn area(name: &str) -> Result<AreaId, String> {
+        super::areas()
+            .areas()
+            .iter()
+            .find(|area| area.name() == name)
+            .map(crate::Area::id)
+            .ok_or_else(|| format!("unknown area {name:?}"))
+    }
+
+    fn piece(&self, name: &str) -> Result<PieceId, String> {
+        self.pieces
+            .iter()
+            .find(|piece| piece.name == name)
+            .map(|piece| piece.id)
+            .ok_or_else(|| format!("unknown structure piece {name:?}"))
+    }
+
+    fn sequence(&self, name: &str) -> Result<SequenceId, String> {
+        self.sequences
+            .iter()
+            .find(|sequence| sequence.name == name)
+            .map(|sequence| sequence.id)
+            .ok_or_else(|| format!("unknown sequence {name:?}"))
+    }
+
+    fn quest(&self, name: &str) -> Result<QuestId, String> {
+        self.quests
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("unknown quest {name:?}"))
+    }
+
+    fn spot(&self, name: &str) -> Result<EvidenceId, String> {
+        self.spots
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("unknown evidence spot {name:?}"))
+    }
+
+    fn load(&self, name: &str) -> Result<LoadSpotId, String> {
+        self.loads
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("unknown load source {name:?}"))
+    }
+
+    fn hook(&self, name: &str) -> Result<QuestObjective, String> {
+        self.hooks
+            .iter()
+            .find(|(hook, _)| hook == name)
+            .map(|&(_, objective)| objective)
+            .ok_or_else(|| format!("unknown hook {name:?}"))
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn objective(&self, source: ObjectiveSource) -> Result<QuestObjective, String> {
+        use ObjectiveSource as O;
+        use QuestObjective as Q;
+        Ok(match source {
+            O::Kill { creature, count } => Q::Kill {
+                template: self.creature(&creature)?,
+                count,
+            },
+            O::Collect { item, count, from } => Q::Collect {
+                item: self.item(&item)?,
+                count,
+                source: self.creature(&from)?,
+            },
+            O::Talk { npc } => Q::Talk {
+                npc: self.npc(&npc)?,
+            },
+            O::Explore { area } => Q::Explore {
+                area: Self::area(&area)?,
+            },
+            O::Retrieve { item, area } => Q::Retrieve {
+                item: self.item(&item)?,
+                area: Self::area(&area)?,
+            },
+            O::Inspect { spot } => Q::Inspect {
+                spot: self.spot(&spot)?,
+            },
+            O::UseItem { item, npc } => Q::UseItem {
+                item: self.item(&item)?,
+                npc: self.npc(&npc)?,
+            },
+            O::Escort { npc, area } => Q::Escort {
+                npc: self.npc(&npc)?,
+                area: Self::area(&area)?,
+            },
+            O::Interview { npc } => Q::Interview {
+                npc: self.npc(&npc)?,
+            },
+            O::DefeatWithLoan { creature, count } => Q::DefeatWithLoan {
+                template: self.creature(&creature)?,
+                count,
+            },
+            O::Crush { creature, count } => Q::Crush {
+                template: self.creature(&creature)?,
+                count,
+            },
+            O::Demolish { piece } => Q::Demolish {
+                piece: self.piece(&piece)?,
+            },
+            O::DeliverLoad { load, npc } => Q::DeliverLoad {
+                source: self.load(&load)?,
+                npc: self.npc(&npc)?,
+            },
+            O::Build { piece } => Q::Build {
+                piece: self.piece(&piece)?,
+            },
+            O::Defend { npc } => Q::Defend {
+                npc: self.npc(&npc)?,
+            },
+            O::Aid { chore, count } => Q::Aid {
+                chore: match chore {
+                    ChoreSource::Mend => AidChore::Mend,
+                    ChoreSource::Tend => AidChore::Tend,
                 },
-                supplies: quest
-                    .supplies
-                    .into_iter()
-                    .map(|supply| {
-                        Ok(QuestSupply {
-                            item: ItemId::new(supply.item),
-                            classes: classes(supply.classes)?,
-                        })
-                    })
-                    .collect::<Result<_, String>>()?,
-                requires: quest.requires.into_iter().map(QuestId::new).collect(),
-                decision: quest.decision.into_iter().map(Into::into).collect(),
-            })
+                count,
+            },
+            O::Transcribe { spot, item } => Q::Transcribe {
+                spot: self.spot(&spot)?,
+                item: self.item(&item)?,
+            },
+            O::Unseal { piece } => Q::Unseal {
+                piece: self.piece(&piece)?,
+            },
+            O::Decide { npc } => Q::Decide {
+                npc: self.npc(&npc)?,
+            },
+            O::Herd { npc } => Q::Herd {
+                npc: self.npc(&npc)?,
+            },
+            O::Watch { npc } => Q::Watch {
+                npc: self.npc(&npc)?,
+            },
+            O::Lay { spot, item } => Q::Lay {
+                spot: self.spot(&spot)?,
+                item: self.item(&item)?,
+            },
+            O::EscortTo { npc, to } => Q::EscortTo {
+                npc: self.npc(&npc)?,
+                to: self.npc(&to)?,
+            },
+            O::Recruit { npc } => Q::Recruit {
+                npc: self.npc(&npc)?,
+            },
+            O::WorkInOrder { sequence, count } => Q::WorkInOrder {
+                sequence: self.sequence(&sequence)?,
+                count,
+            },
+            O::Sight { npc } => Q::Sight {
+                npc: self.npc(&npc)?,
+            },
+            O::Ambush { npc } => Q::Ambush {
+                npc: self.npc(&npc)?,
+            },
+            O::Crossing { npc } => Q::Crossing {
+                npc: self.npc(&npc)?,
+            },
+            O::Outflank { creature, count } => Q::Outflank {
+                template: self.creature(&creature)?,
+                count,
+            },
+            O::Lead { npc, spot } => Q::Lead {
+                npc: self.npc(&npc)?,
+                spot: self.spot(&spot)?,
+            },
+            O::Hook(Hook(name)) => self.hook(&name)?,
         })
-        .collect::<Result<_, String>>()?;
-    let attitudes = source
-        .attitudes
-        .into_iter()
-        .map(|attitude| {
-            Ok(NpcAttitude {
-                npc: NpcId::new(attitude.npc),
-                distrusts: classes(attitude.distrusts)?,
-                arcane: attitude.arcane,
-                wary: attitude.wary,
-                sponsor: attitude.sponsor,
-                recommendation: attitude.recommendation.map(QuestId::new),
-            })
-        })
-        .collect::<Result<_, String>>()?;
-    let confrontations = source
-        .confrontations
-        .into_iter()
-        .map(|confrontation| Confrontation {
-            npc: NpcId::new(confrontation.npc),
-            evidence: confrontation.evidence.map(ItemId::new),
-            foe: CreatureId::new(confrontation.foe),
-        })
-        .collect();
-    let evidence = source
-        .evidence
-        .into_iter()
-        .map(|spot| EvidenceSpot {
-            id: EvidenceId::new(spot.id),
-            name: spot.name,
-            at: spot.at,
-            reach: spot.reach,
-            directions: spot.directions,
-        })
-        .collect();
-    let loads = source
-        .loads
-        .into_iter()
-        .map(|spot| {
-            Ok(LoadSpot {
-                id: LoadSpotId::new(spot.id),
-                kind: LoadKind::from_name(&spot.kind)
-                    .ok_or_else(|| format!("unknown load kind {}", spot.kind))?,
-                name: spot.name,
+    }
+}
+
+/// Parses every chain file, then resolves the names they use.
+fn parse(
+    files: &[(&'static str, &str)],
+    templates: &[CreatureTemplate],
+    npcs: &[Npc],
+    catalog: &Catalog,
+) -> Result<Parsed, String> {
+    let mut sources = Vec::new();
+    for &(stem, text) in files {
+        let file = format!("quests/{stem}.json");
+        let source: Source =
+            serde_json::from_str(text).map_err(|error| format!("{file}: {error}"))?;
+        if source.version != 1 {
+            return Err(format!("{file}: unknown version {}", source.version));
+        }
+        sources.push((file, source));
+    }
+
+    // Every quest, evidence spot and load source is named once and numbered once.
+    let mut names = Names {
+        templates,
+        npcs,
+        catalog,
+        pieces: super::structure_pieces(),
+        sequences: super::barrowdown::sequences(),
+        hooks: hooks(),
+        quests: BTreeMap::new(),
+        spots: BTreeMap::new(),
+        loads: BTreeMap::new(),
+    };
+    let mut quest_ids = BTreeMap::new();
+    let mut spot_ids = BTreeMap::new();
+    let mut load_ids = BTreeMap::new();
+    for (file, source) in &sources {
+        for (name, quest) in &source.quests.0 {
+            claim(
+                file,
+                "quest",
+                name,
+                quest.id,
+                QuestId::new,
+                &mut names.quests,
+                &mut quest_ids,
+            )?;
+        }
+        for (name, spot) in &source.evidence.0 {
+            claim(
+                file,
+                "evidence spot",
+                name,
+                spot.id,
+                EvidenceId::new,
+                &mut names.spots,
+                &mut spot_ids,
+            )?;
+        }
+        for (name, load) in &source.loads.0 {
+            claim(
+                file,
+                "load source",
+                name,
+                load.id,
+                LoadSpotId::new,
+                &mut names.loads,
+                &mut load_ids,
+            )?;
+        }
+    }
+
+    let mut parsed = Parsed {
+        quests: Vec::new(),
+        evidence: Vec::new(),
+        loads: Vec::new(),
+        attitudes: Vec::new(),
+        confrontations: Vec::new(),
+        departures: Vec::new(),
+    };
+    for (file, source) in sources {
+        for (name, quest) in source.quests.0 {
+            let (resolved, departures) = names
+                .resolve(&name, quest)
+                .map_err(|error| format!("{file}: {name:?}: {error}"))?;
+            parsed.quests.push(resolved);
+            parsed.departures.extend(departures);
+        }
+        for (name, spot) in source.evidence.0 {
+            parsed.evidence.push(EvidenceSpot {
+                id: EvidenceId::new(spot.id),
+                name,
                 at: spot.at,
                 reach: spot.reach,
-            })
-        })
-        .collect::<Result<_, String>>()?;
-    let departures = source
-        .departures
-        .into_iter()
-        .map(|departure| NpcDeparture {
-            npc: NpcId::new(departure.npc),
-            quest: QuestId::new(departure.quest),
-            outcome: departure.outcome,
-        })
-        .collect();
-    Ok(Parsed {
-        quests,
-        evidence,
-        loads,
-        attitudes,
-        confrontations,
-        departures,
-    })
+                directions: spot.directions,
+            });
+        }
+        for (name, spot) in source.loads.0 {
+            parsed.loads.push(LoadSpot {
+                id: LoadSpotId::new(spot.id),
+                kind: LoadKind::from_name(&spot.kind)
+                    .ok_or_else(|| format!("{file}: {name:?}: unknown load kind {}", spot.kind))?,
+                name,
+                at: spot.at,
+                reach: spot.reach,
+            });
+        }
+        for (npc, attitude) in source.attitudes.0 {
+            let resolve = || -> Result<NpcAttitude, String> {
+                Ok(NpcAttitude {
+                    npc: names.npc(&npc)?,
+                    distrusts: classes(attitude.distrusts)?,
+                    arcane: attitude.arcane,
+                    wary: attitude.wary,
+                    sponsor: attitude.sponsor,
+                    recommendation: attitude
+                        .recommendation
+                        .as_deref()
+                        .map(|quest| names.quest(quest))
+                        .transpose()?,
+                })
+            };
+            parsed
+                .attitudes
+                .push(resolve().map_err(|error| format!("{file}: attitude of {npc:?}: {error}"))?);
+        }
+        for (npc, confrontation) in source.confrontations.0 {
+            let resolve = || -> Result<Confrontation, String> {
+                Ok(Confrontation {
+                    npc: names.npc(&npc)?,
+                    evidence: confrontation
+                        .shown
+                        .as_deref()
+                        .map(|item| names.item(item))
+                        .transpose()?,
+                    foe: CreatureId::new(confrontation.foe),
+                })
+            };
+            parsed.confrontations.push(
+                resolve().map_err(|error| format!("{file}: confrontation of {npc:?}: {error}"))?,
+            );
+        }
+    }
+    parsed.quests.sort_by_key(|quest| quest.id);
+    parsed.evidence.sort_by_key(|spot| spot.id);
+    parsed.loads.sort_by_key(|spot| spot.id);
+    check_handles(&parsed, npcs)?;
+    Ok(parsed)
 }
 
-const PATH: &str = "greyhaven/quests.json";
+/// Records `name` as `id`, refusing a name or an ID a second time.
+fn claim<Id>(
+    file: &str,
+    what: &str,
+    name: &str,
+    id: u32,
+    new: fn(u32) -> Id,
+    by_name: &mut BTreeMap<String, Id>,
+    by_id: &mut BTreeMap<u32, String>,
+) -> Result<(), String> {
+    if by_name.insert(name.to_owned(), new(id)).is_some() {
+        return Err(format!("{file}: a second {what} is named {name:?}"));
+    }
+    if let Some(other) = by_id.insert(id, name.to_owned()) {
+        return Err(format!(
+            "{file}: {what} {name:?} reuses {other:?}'s ID {id}"
+        ));
+    }
+    Ok(())
+}
 
-/// The file the loader reads (#1591).
+impl Names<'_> {
+    /// `quest` resolved, with the departures its decision options name.
+    fn resolve(
+        &self,
+        name: &str,
+        quest: QuestSource,
+    ) -> Result<(Quest, Vec<NpcDeparture>), String> {
+        let id = QuestId::new(quest.id);
+        let mut departures = Vec::new();
+        let mut decision = Vec::new();
+        for (index, option) in quest.decision.into_iter().enumerate() {
+            decision.push(match option {
+                OptionSource::Free(label) => DecisionOption::free(label),
+                OptionSource::Full(option) => {
+                    if let Some(npc) = &option.departs {
+                        departures.push(NpcDeparture {
+                            npc: self.npc(npc)?,
+                            quest: id,
+                            outcome: u8::try_from(index + 1)
+                                .map_err(|_| "too many decision options".to_owned())?,
+                        });
+                    }
+                    DecisionOption {
+                        label: option.label,
+                        copper: option.copper,
+                        reward: option.reward,
+                        hands: option
+                            .hands
+                            .as_deref()
+                            .map(|item| self.item(item))
+                            .transpose()?,
+                        fight: option.fight,
+                    }
+                }
+            });
+        }
+        let quest = Quest {
+            id,
+            name: name.to_owned(),
+            text: quest.text,
+            giver: self.npc(&quest.giver)?,
+            ender: self.npc(&quest.ender)?,
+            prerequisite: quest
+                .prerequisite
+                .as_deref()
+                .map(|quest| self.quest(quest))
+                .transpose()?,
+            objectives: quest
+                .objectives
+                .into_iter()
+                .map(|objective| self.objective(objective))
+                .collect::<Result<_, _>>()?,
+            rewards: QuestRewards {
+                experience: quest.rewards.experience,
+                copper: quest.rewards.copper,
+                choices: quest
+                    .rewards
+                    .choices
+                    .iter()
+                    .map(|item| self.item(item))
+                    .collect::<Result<_, _>>()?,
+            },
+            supplies: quest
+                .supplies
+                .into_iter()
+                .map(|supply| {
+                    Ok(QuestSupply {
+                        item: self.item(&supply.item)?,
+                        classes: classes(supply.classes)?,
+                    })
+                })
+                .collect::<Result<_, String>>()?,
+            requires: quest
+                .requires
+                .iter()
+                .map(|quest| self.quest(quest))
+                .collect::<Result<_, _>>()?,
+            decision,
+        };
+        Ok((quest, departures))
+    }
+}
+
+/// Every handle names the quest, NPC or evidence spot it means.
+fn check_handles(parsed: &Parsed, npcs: &[Npc]) -> Result<(), String> {
+    for (id, name) in QUEST_HANDLES {
+        if !parsed
+            .quests
+            .iter()
+            .any(|quest| quest.id == id && quest.name == name)
+        {
+            return Err(format!("quest handle {} must be {name:?}", id.get()));
+        }
+    }
+    for (id, name) in NPC_HANDLES {
+        if !npcs.iter().any(|npc| npc.id == id && npc.name == name) {
+            return Err(format!("NPC handle {} must be {name:?}", id.get()));
+        }
+    }
+    for (id, name) in SPOT_HANDLES {
+        if !parsed
+            .evidence
+            .iter()
+            .any(|spot| spot.id == id && spot.name == name)
+        {
+            return Err(format!("evidence handle {} must be {name:?}", id.get()));
+        }
+    }
+    for (id, name) in LOAD_HANDLES {
+        if !parsed
+            .loads
+            .iter()
+            .any(|spot| spot.id == id && spot.name == name)
+        {
+            return Err(format!("load handle {} must be {name:?}", id.get()));
+        }
+    }
+    Ok(())
+}
+
+/// The quest files the loaders read (#1591).
 pub(crate) fn files() -> Vec<File> {
-    vec![File::new(PATH, "quests", SOURCE, shape::<Source>)]
+    File::dir("quests", "quests", &FILES, shape::<Source>)
 }
 
-/// The quests of `sources`.
-pub(crate) fn load(sources: Sources) -> Result<Parsed, String> {
-    parse(sources.text(PATH, SOURCE)).map_err(|error| format!("quests.json: {error}"))
+/// The quests of `sources`, their names resolved against `templates`, `npcs` and `catalog`.
+pub(crate) fn load(
+    sources: Sources,
+    templates: &[CreatureTemplate],
+    npcs: &[Npc],
+    catalog: &Catalog,
+) -> Result<Parsed, String> {
+    parse(&sources.dir("quests", &FILES), templates, npcs, catalog)
 }
 
 #[cfg(test)]
@@ -938,70 +1003,243 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     )]
 }
 
-fn source() -> Parsed {
-    load(sources::active()).unwrap_or_else(|error| panic!("content/greyhaven/{error}"))
-}
+static PARSED: LazyLock<Parsed> = LazyLock::new(|| {
+    load(
+        sources::active(),
+        &super::units::creature_templates(),
+        &super::units::npcs(),
+        super::items::committed(),
+    )
+    .unwrap_or_else(|error| panic!("content/greyhaven/{error}"))
+});
 
-/// The chain as `content/greyhaven/quests.json` lists it; the zone orders and validates it.
+/// Every quest, ordered by ID; the zone validates them when it binds them.
 ///
 /// # Panics
 ///
-/// When the committed quest file does not parse.
+/// When the committed quest files do not load.
 #[must_use]
 pub fn quests() -> Vec<Quest> {
-    source().quests
+    PARSED.quests.clone()
 }
 
-/// The evidence the quests' inspect objectives name (#1019), as `content/greyhaven/quests.json`
-/// lists it; the world dressing draws each piece at its spot.
+/// The evidence the quests' objectives name (#1019), ordered by ID; the world dressing draws each
+/// piece at its spot.
 ///
 /// # Panics
 ///
-/// When the committed quest file does not parse.
+/// When the committed quest files do not load.
 #[must_use]
 pub fn evidence() -> Vec<EvidenceSpot> {
-    source().evidence
+    PARSED.evidence.clone()
 }
 
-/// The load sources the quests' deliveries name (#1077), as `content/greyhaven/quests.json`
-/// lists them.
+/// The load sources the quests' deliveries name (#1077), ordered by ID.
 ///
 /// # Panics
 ///
-/// When the committed quest file does not parse.
+/// When the committed quest files do not load.
 #[must_use]
 pub fn loads() -> Vec<LoadSpot> {
-    source().loads
+    PARSED.loads.clone()
 }
 
-/// How the quests' NPCs regard interviewers (#1019), as `content/greyhaven/quests.json` lists it.
+/// How the quests' NPCs regard interviewers (#1019).
 ///
 /// # Panics
 ///
-/// When the committed quest file does not parse.
+/// When the committed quest files do not load.
 #[must_use]
 pub fn attitudes() -> Vec<NpcAttitude> {
-    source().attitudes
+    PARSED.attitudes.clone()
 }
 
-/// The NPCs who turn hostile when shown evidence (#1019), as `content/greyhaven/quests.json`
-/// lists them.
+/// The NPCs who turn hostile when shown an item or fought over a decision (#1019).
 ///
 /// # Panics
 ///
-/// When the committed quest file does not parse.
+/// When the committed quest files do not load.
 #[must_use]
 pub fn confrontations() -> Vec<Confrontation> {
-    source().confrontations
+    PARSED.confrontations.clone()
 }
 
-/// The NPCs who leave a character's world after its quest decision (#1019), as
-/// `content/greyhaven/quests.json` lists them.
+/// The NPCs who leave a character's world after its quest decision (#1019), as the decision
+/// options' `departs` name them.
 ///
 /// # Panics
 ///
-/// When the committed quest file does not parse.
+/// When the committed quest files do not load.
 #[must_use]
 pub fn departures() -> Vec<NpcDeparture> {
-    source().departures
+    PARSED.departures.clone()
+}
+
+/// The quest named `name`, for tests and review scenarios; code keeps a checked handle instead.
+///
+/// # Panics
+///
+/// When no quest has that name.
+#[must_use]
+pub fn quest_named(name: &str) -> QuestId {
+    PARSED
+        .quests
+        .iter()
+        .find(|quest| quest.name == name)
+        .unwrap_or_else(|| panic!("no quest is named {name:?}"))
+        .id
+}
+
+/// The evidence spot named `name`, for tests and review scenarios.
+///
+/// # Panics
+///
+/// When no spot has that name.
+#[must_use]
+pub fn spot_named(name: &str) -> EvidenceId {
+    PARSED
+        .evidence
+        .iter()
+        .find(|spot| spot.name == name)
+        .unwrap_or_else(|| panic!("no evidence spot is named {name:?}"))
+        .id
+}
+
+/// The load source named `name`, for tests and review scenarios.
+///
+/// # Panics
+///
+/// When no load source has that name.
+#[must_use]
+pub fn load_named(name: &str) -> LoadSpotId {
+    PARSED
+        .loads
+        .iter()
+        .find(|spot| spot.name == name)
+        .unwrap_or_else(|| panic!("no load source is named {name:?}"))
+        .id
+}
+
+/// The NPC named `name`, as quests resolve it, for tests and review scenarios.
+///
+/// # Panics
+///
+/// When no single NPC has that name.
+#[must_use]
+pub fn npc_named(name: &str) -> NpcId {
+    let npcs = super::units::npcs();
+    let mut named = npcs.iter().filter(|npc| npc.name == name);
+    match (named.next(), named.next()) {
+        (Some(npc), None) => npc.id,
+        _ => panic!("no single NPC is named {name:?}"),
+    }
+}
+
+/// The item named `name`, as quests resolve it, for tests and review scenarios.
+///
+/// # Panics
+///
+/// When no item has that name.
+#[must_use]
+pub fn item_named(name: &str) -> ItemId {
+    super::items::committed()
+        .named(name)
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::greyhaven_vale::files::{listed, stems};
+
+    #[test]
+    fn every_chain_file_is_listed() {
+        assert_eq!(stems(&FILES), listed("quests"));
+    }
+
+    #[test]
+    fn every_hook_is_a_distinct_name() {
+        let hooks = hooks();
+        let mut names: Vec<&str> = hooks.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), hooks.len());
+    }
+
+    fn edited(stem: &str, from: &str, to: &str) -> Result<Parsed, String> {
+        let files: Vec<(&str, String)> = FILES
+            .iter()
+            .map(|&(name, text)| {
+                let text = if name == stem {
+                    assert!(text.contains(from), "{stem} holds {from:?}");
+                    text.replacen(from, to, 1)
+                } else {
+                    text.to_owned()
+                };
+                (name, text)
+            })
+            .collect();
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(name, text)| (*name, text.as_str()))
+            .collect();
+        parse(
+            &files,
+            &super::super::units::creature_templates(),
+            &super::super::units::npcs(),
+            super::super::items::committed(),
+        )
+    }
+
+    #[test]
+    fn an_unknown_name_is_refused_with_its_file_and_quest() {
+        let error = edited(
+            "hildas-cart",
+            "\"npc\": \"Farmer Osric Mill\"",
+            "\"npc\": \"Farmer Osric Mil\"",
+        )
+        .err()
+        .unwrap();
+        assert!(
+            error.starts_with("quests/hildas-cart.json: \"The Tanner's Ledger\": "),
+            "{error}"
+        );
+        assert!(
+            error.contains("no single NPC is named \"Farmer Osric Mil\""),
+            "{error}"
+        );
+        let error = edited(
+            "the-apprenticeship",
+            "apprenticeship.cleave",
+            "apprenticeship.whirl",
+        )
+        .err()
+        .unwrap();
+        assert!(
+            error.contains("unknown hook \"apprenticeship.whirl\""),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_reused_quest_id_or_a_renamed_handle_is_refused() {
+        let error = edited("hildas-cart", "\"id\": 34,", "\"id\": 33,")
+            .err()
+            .unwrap();
+        assert!(
+            error.contains("reuses \"Cut Sacks, Red Rags\"'s ID 33"),
+            "{error}"
+        );
+        let error = edited(
+            "the-greyhaven-chain",
+            "\"Scout the Lake\": {",
+            "\"Scout the Mere\": {",
+        )
+        .err()
+        .unwrap();
+        assert!(
+            error.contains("unknown quest \"Scout the Lake\"") || error.contains("quest handle 5"),
+            "{error}"
+        );
+    }
 }

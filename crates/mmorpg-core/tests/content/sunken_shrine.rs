@@ -2,7 +2,7 @@
 //! the lurkers that trail submerged players, and no combat across the water's surface.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::quests::{MARSHAL, SUNKEN_RELIC, THE_SUNKEN_SHRINE};
+use mmorpg_core::greyhaven_vale::quests::{item_named, npc_named, quest_named};
 use mmorpg_core::greyhaven_vale::{self, lake, shrine};
 use mmorpg_core::water::{BREATH_MAX_TICKS, TRAIL_TICKS};
 use mmorpg_core::{
@@ -29,7 +29,7 @@ fn zone_with_player_at(centre: [i32; 3], with_quest: bool) -> ZoneSimulation {
         state.players[0].quests = QuestLog {
             taught: Default::default(),
             entries: vec![QuestEntry {
-                quest: THE_SUNKEN_SHRINE,
+                quest: quest_named("The Sunken Shrine"),
                 progress: [0; 3],
             }],
             completed: (1..=5).map(mmorpg_core::QuestId::new).collect(),
@@ -47,7 +47,7 @@ fn water(zone: &ZoneSimulation) -> WaterMode {
 fn relics(zone: &ZoneSimulation) -> u32 {
     zone.snapshot().unwrap().players[0]
         .inventory
-        .count(SUNKEN_RELIC)
+        .count(item_named("Sunken Relic"))
 }
 
 fn run(zone: &mut ZoneSimulation, ticks: u32) -> Vec<ZoneEvent> {
@@ -162,7 +162,7 @@ fn swimming_the_cave_to_the_altar_retrieves_the_relic_and_the_marshal_takes_it()
     );
     assert!(
         events.contains(&ZoneEvent::QuestProgress {
-            quest: THE_SUNKEN_SHRINE,
+            quest: quest_named("The Sunken Shrine"),
             objective: 0,
             count: 1,
         }),
@@ -180,7 +180,11 @@ fn swimming_the_cave_to_the_altar_retrieves_the_relic_and_the_marshal_takes_it()
     assert_eq!(relics(&zone), 1);
 
     // Back at the outpost, the Marshal takes it: 300 XP and 25 copper.
-    let marshal = zone.content().npc(MARSHAL).unwrap().position;
+    let marshal = zone
+        .content()
+        .npc(npc_named("Marshal Elden Greywatch"))
+        .unwrap()
+        .position;
     let mut state = zone.snapshot().unwrap();
     state.players[0].position =
         mmorpg_core::physics::from_units([marshal[0] + 200, 90, marshal[1]]);
@@ -190,8 +194,8 @@ fn swimming_the_cave_to_the_altar_retrieves_the_relic_and_the_marshal_takes_it()
         1,
         2,
         ZoneCommand::CompleteQuest {
-            npc: MARSHAL,
-            quest: THE_SUNKEN_SHRINE.get(),
+            npc: npc_named("Marshal Elden Greywatch"),
+            quest: quest_named("The Sunken Shrine").get(),
             choice: 0,
         },
     )
@@ -199,14 +203,14 @@ fn swimming_the_cave_to_the_altar_retrieves_the_relic_and_the_marshal_takes_it()
     let events = run(&mut zone, mmorpg_core::golden::t30(2) as _);
     assert!(
         events.contains(&ZoneEvent::QuestCompleted {
-            quest: THE_SUNKEN_SHRINE
+            quest: quest_named("The Sunken Shrine")
         }),
         "{events:?}"
     );
     let player = &zone.snapshot().unwrap().players[0];
-    assert_eq!(player.inventory.count(SUNKEN_RELIC), 0);
+    assert_eq!(player.inventory.count(item_named("Sunken Relic")), 0);
     assert_eq!(player.copper, copper + 25);
-    assert!(player.quests.is_completed(THE_SUNKEN_SHRINE));
+    assert!(player.quests.is_completed(quest_named("The Sunken Shrine")));
 }
 
 #[test]

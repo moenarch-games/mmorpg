@@ -68,7 +68,10 @@ impl World {
                 completed: completed.iter().copied().collect(),
                 ..QuestLog::default()
             };
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],

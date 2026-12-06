@@ -105,10 +105,15 @@ fn the_sealed_threshold_stands_in_the_inner_chamber() {
 #[test]
 fn deeper_into_the_hollow_follows_return_to_greyhaven() {
     let content = greyhaven_vale::content();
-    let quest = content.quest(quests::DEEPER_INTO_THE_HOLLOW).unwrap();
+    let quest = content
+        .quest(quests::quest_named("Deeper into the Hollow"))
+        .unwrap();
     assert_eq!(quest.name, "Deeper into the Hollow");
-    assert_eq!(quest.giver, quests::MARSHAL);
-    assert_eq!(quest.prerequisite, Some(quests::RETURN_TO_GREYHAVEN));
+    assert_eq!(quest.giver, quests::npc_named("Marshal Elden Greywatch"));
+    assert_eq!(
+        quest.prerequisite,
+        Some(quests::quest_named("Return to Greyhaven"))
+    );
     assert_eq!(
         quest.objectives,
         vec![QuestObjective::Kill {

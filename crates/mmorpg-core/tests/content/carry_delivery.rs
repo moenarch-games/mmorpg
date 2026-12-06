@@ -48,7 +48,12 @@ impl Player {
     }
 
     fn beside_cart(&mut self) {
-        let at = self.zone.content().load_spot(quests::CART_SACK).unwrap().at;
+        let at = self
+            .zone
+            .content()
+            .load_spot(quests::load_named("the last sack"))
+            .unwrap()
+            .at;
         self.stand_at([at[0] + 150, at[2] + 150]);
     }
 
@@ -98,7 +103,7 @@ fn porter() -> Player {
     let content = greyhaven_vale::content();
     // The Tanner's Ledger and every quest before it, turned in.
     let mut completed = std::collections::BTreeSet::new();
-    let mut next = Some(quests::THE_TANNERS_LEDGER);
+    let mut next = Some(quests::quest_named("The Tanner's Ledger"));
     while let Some(quest) = next {
         completed.insert(quest);
         next = content.quest(quest).unwrap().prerequisite;
@@ -109,7 +114,10 @@ fn porter() -> Player {
         completed,
         outcomes: Default::default(),
     };
-    let [x, z] = content.npc(quests::TANNER).unwrap().position;
+    let [x, z] = content
+        .npc(quests::npc_named("Tanner Hilda Brook"))
+        .unwrap()
+        .position;
     record.location = CharacterLocation {
         zone_id: GREYHAVEN,
         position: [x + 100, 90, z + 100],
@@ -119,7 +127,7 @@ fn porter() -> Player {
     zone.admit_character(1, &record).unwrap();
     zone.advance_tick().unwrap();
     let mut player = Player { zone, sequence: 10 };
-    player.beside(quests::TANNER);
+    player.beside(quests::npc_named("Tanner Hilda Brook"));
     player
 }
 
@@ -127,8 +135,8 @@ fn porter() -> Player {
 fn porter_on_the_last_sack() -> Player {
     let mut player = porter();
     let events = player.send(ZoneCommand::AcceptQuest {
-        npc: quests::TANNER,
-        quest: quests::THE_LAST_SACK.get(),
+        npc: quests::npc_named("Tanner Hilda Brook"),
+        quest: quests::quest_named("The Last Sack").get(),
     });
     assert_eq!(refusal(&events), None, "{events:?}");
     player
@@ -140,18 +148,18 @@ fn the_last_sack_is_carried_from_the_wolfrun_cart_to_osric() {
     // Before the quest the cart hands nobody a sack.
     player.beside_cart();
     assert_eq!(
-        refusal(&player.lift(Some(quests::CART_SACK))),
+        refusal(&player.lift(Some(quests::load_named("the last sack")))),
         Some(ErrorCode::InvalidQuest)
     );
-    player.beside(quests::TANNER);
+    player.beside(quests::npc_named("Tanner Hilda Brook"));
     let events = player.send(ZoneCommand::AcceptQuest {
-        npc: quests::TANNER,
-        quest: quests::THE_LAST_SACK.get(),
+        npc: quests::npc_named("Tanner Hilda Brook"),
+        quest: quests::quest_named("The Last Sack").get(),
     });
     assert_eq!(refusal(&events), None, "{events:?}");
     // From the Outpost the cart is out of reach, and an unknown source is no target.
     assert_eq!(
-        refusal(&player.lift(Some(quests::CART_SACK))),
+        refusal(&player.lift(Some(quests::load_named("the last sack")))),
         Some(ErrorCode::OutOfRange)
     );
     assert_eq!(
@@ -162,13 +170,13 @@ fn the_last_sack_is_carried_from_the_wolfrun_cart_to_osric() {
 
     // At the cart the sack goes into both arms, and the projection shows it.
     player.beside_cart();
-    let events = player.lift(Some(quests::CART_SACK));
+    let events = player.lift(Some(quests::load_named("the last sack")));
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(player.carried(), Some(LoadKind::Sack));
     assert_eq!(player.projected(), Some(LoadKind::Sack));
     // One load at a time.
     assert_eq!(
-        refusal(&player.lift(Some(quests::CART_SACK))),
+        refusal(&player.lift(Some(quests::load_named("the last sack")))),
         Some(ErrorCode::HandsFull)
     );
 
@@ -181,20 +189,28 @@ fn the_last_sack_is_carried_from_the_wolfrun_cart_to_osric() {
     assert_eq!(player.carried(), None);
     assert!(player.zone.load(1).is_none());
     assert_eq!(
-        player.log().entry(quests::THE_LAST_SACK).unwrap().progress[0],
+        player
+            .log()
+            .entry(quests::quest_named("The Last Sack"))
+            .unwrap()
+            .progress[0],
         1
     );
     let events = player.send(ZoneCommand::CompleteQuest {
         npc: quests::OSRIC_MILL,
-        quest: quests::THE_LAST_SACK.get(),
+        quest: quests::quest_named("The Last Sack").get(),
         choice: 0,
     });
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(player.log().is_completed(quests::THE_LAST_SACK));
+    assert!(
+        player
+            .log()
+            .is_completed(quests::quest_named("The Last Sack"))
+    );
     // Done, the cart has nothing more for this porter.
     player.beside_cart();
     assert_eq!(
-        refusal(&player.lift(Some(quests::CART_SACK))),
+        refusal(&player.lift(Some(quests::load_named("the last sack")))),
         Some(ErrorCode::InvalidQuest)
     );
 }
@@ -213,7 +229,7 @@ fn both_hands_are_busy_while_a_load_is_carried() {
             .viewer
             .weapon_drawn
     );
-    let events = player.lift(Some(quests::CART_SACK));
+    let events = player.lift(Some(quests::load_named("the last sack")));
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(
         !player
@@ -265,7 +281,7 @@ fn a_set_down_sack_is_lifted_again_or_fetched_anew() {
         Some(ErrorCode::NotCarrying)
     );
     player.beside_cart();
-    player.lift(Some(quests::CART_SACK));
+    player.lift(Some(quests::load_named("the last sack")));
     let events = player.send(ZoneCommand::SetDown);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(player.carried(), None);
@@ -301,13 +317,13 @@ fn a_set_down_sack_is_lifted_again_or_fetched_anew() {
     assert!(player.zone.load(1).is_none());
     assert_eq!(refusal(&player.lift(None)), Some(ErrorCode::InvalidTarget));
     player.beside_cart();
-    let events = player.lift(Some(quests::CART_SACK));
+    let events = player.lift(Some(quests::load_named("the last sack")));
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(player.carried(), Some(LoadKind::Sack));
 
     // Abandoning the delivery takes the load away with it.
     player.send(ZoneCommand::AbandonQuest {
-        quest: quests::THE_LAST_SACK.get(),
+        quest: quests::quest_named("The Last Sack").get(),
     });
     assert!(player.zone.load(1).is_none());
 }
@@ -316,7 +332,7 @@ fn a_set_down_sack_is_lifted_again_or_fetched_anew() {
 fn a_carried_load_replays_from_a_snapshot_and_is_set_down_at_logout() {
     let mut player = porter_on_the_last_sack();
     player.beside_cart();
-    player.lift(Some(quests::CART_SACK));
+    player.lift(Some(quests::load_named("the last sack")));
     // A restored zone carries the load on, tick for tick like the original.
     let state = player.zone.snapshot().unwrap();
     assert_eq!(state.loads.len(), 1);

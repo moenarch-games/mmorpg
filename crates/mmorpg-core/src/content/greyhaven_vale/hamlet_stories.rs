@@ -32,7 +32,7 @@ pub const FOLD_SITE: u32 = 5;
 pub const NORTH_HURDLE: PieceId = PieceId::new(8);
 pub const EAST_HURDLE: PieceId = PieceId::new(9);
 /// The eastern hamlet's timber, south of its barn: a load source in
-/// `content/greyhaven/quests.json`.
+/// `content/greyhaven/quests/`.
 pub const HAMLET_TIMBER: LoadSpotId = LoadSpotId::new(4);
 
 /// The watchman at the farmland's tower.

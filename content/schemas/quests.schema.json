@@ -15,17 +15,11 @@
           },
           "type": "array"
         },
-        "npc": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
         "recommendation": {
           "default": null,
-          "format": "uint32",
-          "minimum": 0,
+          "description": "The quest whose turn-in vouches for a distrusted interviewer.",
           "type": [
-            "integer",
+            "string",
             "null"
           ]
         },
@@ -39,7 +33,6 @@
         }
       },
       "required": [
-        "npc",
         "distrusts",
         "sponsor"
       ],
@@ -56,73 +49,55 @@
     "ConfrontationSource": {
       "additionalProperties": false,
       "properties": {
-        "evidence": {
-          "default": null,
-          "description": "Absent for an NPC only a decision's fight option turns (#1019).",
+        "foe": {
+          "description": "The reserved creature spawn that stands in for them once hostile.",
           "format": "uint32",
           "minimum": 0,
+          "type": "integer"
+        },
+        "shown": {
+          "default": null,
+          "description": "The item whose showing turns them; absent for an NPC only a decision's fight option turns\n(#1019).",
           "type": [
-            "integer",
+            "string",
             "null"
           ]
-        },
-        "foe": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "npc": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
-        "npc",
         "foe"
       ],
       "type": "object"
     },
-    "DepartureSource": {
-      "additionalProperties": false,
-      "properties": {
-        "npc": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "outcome": {
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "quest": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        }
+    "Entries_AttitudeSource": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AttitudeSource"
       },
-      "required": [
-        "npc",
-        "quest",
-        "outcome"
-      ],
       "type": "object"
     },
-    "Drill": {
-      "description": "One authoritative outcome in a trainer's exercise, authored in the quest catalog.",
-      "enum": [
-        "build_rage",
-        "heroic_strike",
-        "silence_horn",
-        "break_patrol",
-        "take_blow",
-        "rally",
-        "leap",
-        "cleave"
-      ],
-      "type": "string"
+    "Entries_ConfrontationSource": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ConfrontationSource"
+      },
+      "type": "object"
+    },
+    "Entries_EvidenceSource": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EvidenceSource"
+      },
+      "type": "object"
+    },
+    "Entries_LoadSource": {
+      "additionalProperties": {
+        "$ref": "#/$defs/LoadSource"
+      },
+      "type": "object"
+    },
+    "Entries_QuestSource": {
+      "additionalProperties": {
+        "$ref": "#/$defs/QuestSource"
+      },
+      "type": "object"
     },
     "EvidenceSource": {
       "additionalProperties": false,
@@ -149,9 +124,6 @@
           "minimum": 0,
           "type": "integer"
         },
-        "name": {
-          "type": "string"
-        },
         "reach": {
           "format": "int32",
           "type": "integer"
@@ -159,7 +131,6 @@
       },
       "required": [
         "id",
-        "name",
         "at",
         "reach"
       ],
@@ -174,16 +145,23 @@
           "minimum": 0,
           "type": "integer"
         },
+        "departs": {
+          "default": null,
+          "description": "The NPC who leaves the character's world once it turns the quest in with this option.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "fight": {
           "default": false,
           "type": "boolean"
         },
         "hands": {
           "default": null,
-          "format": "uint32",
-          "minimum": 0,
+          "description": "An item name.",
           "type": [
-            "integer",
+            "string",
             "null"
           ]
         },
@@ -201,6 +179,20 @@
         "label"
       ],
       "type": "object"
+    },
+    "Hook": {
+      "description": "A named behaviour of the quest code.",
+      "enum": [
+        "redbrand_depths.defeat_thorn",
+        "apprenticeship.build_rage",
+        "apprenticeship.heroic_strike",
+        "apprenticeship.silence_horn",
+        "apprenticeship.break_patrol",
+        "apprenticeship.take_blow",
+        "apprenticeship.rally",
+        "apprenticeship.leap",
+        "apprenticeship.cleave"
+      ]
     },
     "LoadSource": {
       "additionalProperties": false,
@@ -222,9 +214,6 @@
         "kind": {
           "type": "string"
         },
-        "name": {
-          "type": "string"
-        },
         "reach": {
           "format": "int32",
           "type": "integer"
@@ -232,33 +221,29 @@
       },
       "required": [
         "id",
-        "name",
         "kind",
         "at",
         "reach"
       ],
       "type": "object"
     },
-    "ObjectiveSource": {
-      "oneOf": [
+    "Note": {
+      "anyOf": [
         {
-          "enum": [
-            "defeat_thorn"
-          ],
           "type": "string"
         },
         {
-          "additionalProperties": false,
-          "properties": {
-            "drill": {
-              "$ref": "#/$defs/Drill"
-            }
+          "items": {
+            "type": "string"
           },
-          "required": [
-            "drill"
-          ],
-          "type": "object"
-        },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "ObjectiveSource": {
+      "description": "An objective, by kind; every field names what it refers to.",
+      "oneOf": [
         {
           "additionalProperties": false,
           "properties": {
@@ -271,14 +256,12 @@
                   "minimum": 0,
                   "type": "integer"
                 },
-                "template": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                "creature": {
+                  "type": "string"
                 }
               },
               "required": [
-                "template",
+                "creature",
                 "count"
               ],
               "type": "object"
@@ -301,21 +284,18 @@
                   "minimum": 0,
                   "type": "integer"
                 },
-                "item": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                "from": {
+                  "description": "The creature that drops it.",
+                  "type": "string"
                 },
-                "source": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                "item": {
+                  "type": "string"
                 }
               },
               "required": [
                 "item",
                 "count",
-                "source"
+                "from"
               ],
               "type": "object"
             }
@@ -332,9 +312,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -355,9 +333,7 @@
               "additionalProperties": false,
               "properties": {
                 "area": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -378,14 +354,10 @@
               "additionalProperties": false,
               "properties": {
                 "area": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 },
                 "item": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -407,9 +379,7 @@
               "additionalProperties": false,
               "properties": {
                 "spot": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -430,14 +400,10 @@
               "additionalProperties": false,
               "properties": {
                 "item": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 },
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -459,14 +425,10 @@
               "additionalProperties": false,
               "properties": {
                 "area": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 },
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -488,9 +450,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -516,14 +476,12 @@
                   "minimum": 0,
                   "type": "integer"
                 },
-                "template": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                "creature": {
+                  "type": "string"
                 }
               },
               "required": [
-                "template",
+                "creature",
                 "count"
               ],
               "type": "object"
@@ -546,14 +504,12 @@
                   "minimum": 0,
                   "type": "integer"
                 },
-                "template": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                "creature": {
+                  "type": "string"
                 }
               },
               "required": [
-                "template",
+                "creature",
                 "count"
               ],
               "type": "object"
@@ -571,9 +527,7 @@
               "additionalProperties": false,
               "properties": {
                 "piece": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -593,19 +547,15 @@
             "deliver_load": {
               "additionalProperties": false,
               "properties": {
-                "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                "load": {
+                  "type": "string"
                 },
-                "source": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                "npc": {
+                  "type": "string"
                 }
               },
               "required": [
-                "source",
+                "load",
                 "npc"
               ],
               "type": "object"
@@ -623,9 +573,7 @@
               "additionalProperties": false,
               "properties": {
                 "piece": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -646,9 +594,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -698,14 +644,10 @@
               "additionalProperties": false,
               "properties": {
                 "item": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 },
                 "spot": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -727,9 +669,7 @@
               "additionalProperties": false,
               "properties": {
                 "piece": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -750,9 +690,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -773,9 +711,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -796,9 +732,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -819,14 +753,10 @@
               "additionalProperties": false,
               "properties": {
                 "item": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 },
                 "spot": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -848,14 +778,10 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 },
                 "to": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -877,9 +803,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -906,9 +830,7 @@
                   "type": "integer"
                 },
                 "sequence": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -930,9 +852,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -953,9 +873,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -976,9 +894,7 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -1004,14 +920,12 @@
                   "minimum": 0,
                   "type": "integer"
                 },
-                "template": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                "creature": {
+                  "type": "string"
                 }
               },
               "required": [
-                "template",
+                "creature",
                 "count"
               ],
               "type": "object"
@@ -1029,14 +943,10 @@
               "additionalProperties": false,
               "properties": {
                 "npc": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 },
                 "spot": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -1053,20 +963,29 @@
         },
         {
           "additionalProperties": false,
+          "description": "Behaviour no generic objective covers, by its name in [`hooks`].",
+          "properties": {
+            "hook": {
+              "$ref": "#/$defs/Hook"
+            }
+          },
+          "required": [
+            "hook"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A hidden find (#1019) is a transcription of an item from a hidden spot.",
           "properties": {
             "find": {
               "additionalProperties": false,
               "properties": {
                 "item": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 },
                 "spot": {
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer"
+                  "type": "string"
                 }
               },
               "required": [
@@ -1092,35 +1011,33 @@
           "$ref": "#/$defs/FullOptionSource"
         }
       ],
-      "description": "A decision option (#1019): free as a plain label, or with its copper, its turn-in reward, the\nitem the NPC hands over or a fight."
+      "description": "A decision option (#1019): free as a plain label, or with its copper, its turn-in reward, the\nitem the NPC hands over, a fight or the NPC who leaves the character's world after it."
     },
     "QuestSource": {
       "additionalProperties": false,
       "properties": {
         "decision": {
-          "description": "A decide objective's options (#1019): a label, or a label and the copper it costs.",
+          "description": "A decide objective's options (#1019): a label, or a label with what it costs or brings.",
           "items": {
             "$ref": "#/$defs/OptionSource"
           },
           "type": "array"
         },
         "ender": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
+          "type": "string"
         },
         "giver": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
+          "description": "NPC names.",
+          "type": "string"
         },
         "id": {
+          "description": "The stable wire and save identity; never renumber one.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
-        "name": {
-          "type": "string"
+        "note": {
+          "$ref": "#/$defs/Note"
         },
         "objectives": {
           "items": {
@@ -1130,10 +1047,9 @@
         },
         "prerequisite": {
           "default": null,
-          "format": "uint32",
-          "minimum": 0,
+          "description": "The quest to turn in first.",
           "type": [
-            "integer",
+            "string",
             "null"
           ]
         },
@@ -1141,9 +1057,7 @@
           "default": [],
           "description": "Further quests to turn in first (#1019).",
           "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
+            "type": "string"
           },
           "type": "array"
         },
@@ -1163,10 +1077,9 @@
       },
       "required": [
         "id",
-        "name",
-        "text",
         "giver",
         "ender",
+        "text",
         "objectives",
         "rewards"
       ],
@@ -1176,10 +1089,10 @@
       "additionalProperties": false,
       "properties": {
         "choices": {
+          "default": [],
+          "description": "Item names, one of which the player picks.",
           "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
+            "type": "string"
           },
           "type": "array"
         },
@@ -1196,8 +1109,7 @@
       },
       "required": [
         "experience",
-        "copper",
-        "choices"
+        "copper"
       ],
       "type": "object"
     },
@@ -1213,9 +1125,7 @@
           "type": "array"
         },
         "item": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
+          "type": "string"
         }
       },
       "required": [
@@ -1228,45 +1138,27 @@
   "additionalProperties": false,
   "properties": {
     "attitudes": {
-      "description": "How NPCs regard interviewers (#1019).",
-      "items": {
-        "$ref": "#/$defs/AttitudeSource"
-      },
-      "type": "array"
+      "$ref": "#/$defs/Entries_AttitudeSource",
+      "description": "How NPCs regard interviewers (#1019), by NPC name."
     },
     "confrontations": {
-      "description": "NPCs who turn hostile when shown evidence (#1019).",
-      "items": {
-        "$ref": "#/$defs/ConfrontationSource"
-      },
-      "type": "array"
-    },
-    "departures": {
-      "description": "NPCs who leave a character's world after its quest decision (#1019).",
-      "items": {
-        "$ref": "#/$defs/DepartureSource"
-      },
-      "type": "array"
+      "$ref": "#/$defs/Entries_ConfrontationSource",
+      "description": "NPCs who turn hostile when shown an item or fought over a decision (#1019), by NPC name."
     },
     "evidence": {
-      "description": "The evidence the quests' inspect objectives name (#1019).",
-      "items": {
-        "$ref": "#/$defs/EvidenceSource"
-      },
-      "type": "array"
+      "$ref": "#/$defs/Entries_EvidenceSource",
+      "description": "The evidence spots the chain's objectives name (#1019), by name."
     },
     "loads": {
-      "description": "The load sources the quests' deliveries name (#1077).",
-      "items": {
-        "$ref": "#/$defs/LoadSource"
-      },
-      "type": "array"
+      "$ref": "#/$defs/Entries_LoadSource",
+      "description": "The load sources the chain's deliveries and constructions name (#1077), by name."
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
     },
     "quests": {
-      "items": {
-        "$ref": "#/$defs/QuestSource"
-      },
-      "type": "array"
+      "$ref": "#/$defs/Entries_QuestSource",
+      "description": "By name."
     },
     "version": {
       "format": "uint32",
@@ -1276,6 +1168,7 @@
   },
   "required": [
     "version",
+    "note",
     "quests"
   ],
   "title": "Greyhaven quests file",

@@ -30,9 +30,13 @@ const FAMILY: [NpcId; 3] = [
     granary::WENNA_TOLLY,
     granary::BRAM_TOLLY,
 ];
-const GARR: NpcId = quests::PLOUGHMAN_GARR;
+fn garr_npc() -> NpcId {
+    quests::npc_named("Ploughman Garr")
+}
 const JORY: NpcId = NpcId::new(41);
-const DUNSTAN: NpcId = quests::WATCHMAN_DUNSTAN;
+fn dunstan_npc() -> NpcId {
+    quests::npc_named("Watchman Dunstan")
+}
 /// The granary is the content's second raid site.
 const GRANARY: usize = 1;
 
@@ -69,7 +73,10 @@ impl World {
                 completed: completed.iter().copied().collect(),
                 ..QuestLog::default()
             };
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],
@@ -245,17 +252,20 @@ fn distance(a: [i32; 2], b: [i32; 2]) -> f64 {
 #[test]
 fn the_empty_cottage_follows_the_tollys_trail_in_order() {
     let mut world = World::new(&[(1, WARDEN)], &before(59));
-    let quest = quests::THE_EMPTY_COTTAGE;
+    let quest = quests::quest_named("The Empty Cottage");
     // Signs read before the quest is taken never count.
     assert_eq!(
-        refusal(&world.inspect(1, quests::TOLLYS_CHEST)),
+        refusal(&world.inspect(1, quests::spot_named("the Tollys' emptied chest"))),
         Some(ErrorCode::InvalidQuest)
     );
     world.accept(1, quest);
     for (spot, progress) in [
-        (quests::TOLLYS_CHEST, [1, 0, 0]),
-        (quests::CHILDS_SHOE, [1, 1, 0]),
-        (quests::HANDCART_RUTS, [1, 1, 1]),
+        (quests::spot_named("the Tollys' emptied chest"), [1, 0, 0]),
+        (
+            quests::spot_named("a child's shoe by the field lane"),
+            [1, 1, 0],
+        ),
+        (quests::spot_named("handcart ruts by the hollow"), [1, 1, 1]),
     ] {
         let events = world.inspect(1, spot);
         assert_eq!(refusal(&events), None, "{spot:?}: {events:?}");
@@ -263,14 +273,14 @@ fn the_empty_cottage_follows_the_tollys_trail_in_order() {
     }
     // A sign read twice credits nothing more.
     assert_eq!(
-        refusal(&world.inspect(1, quests::CHILDS_SHOE)),
+        refusal(&world.inspect(1, quests::spot_named("a child's shoe by the field lane"))),
         Some(ErrorCode::InvalidQuest)
     );
     // The trail ends where the family hides.
     let ruts = world
         .zone
         .content()
-        .evidence_spot(quests::HANDCART_RUTS)
+        .evidence_spot(quests::spot_named("handcart ruts by the hollow"))
         .unwrap()
         .at;
     assert!(distance([ruts[0], ruts[2]], world.at(HAL)) < 2_000.0);
@@ -282,7 +292,7 @@ fn the_empty_cottage_follows_the_tollys_trail_in_order() {
 #[test]
 fn bring_them_home_leads_the_family_in_a_line_fails_when_left_and_is_retried() {
     let mut world = World::new(&[(1, WARDEN)], &before(60));
-    let quest = quests::BRING_THEM_HOME;
+    let quest = quests::quest_named("Bring Them Home");
     world.accept(1, quest);
     let posts = FAMILY.map(|npc| world.at(npc));
     // Only Hal starts it; Wenna and Bram come with him.
@@ -345,21 +355,21 @@ fn bring_them_home_leads_the_family_in_a_line_fails_when_left_and_is_retried() {
 fn the_harvest_muster_is_gathered_in_parallel_with_each_characters_own_credit() {
     // A Necromancer and a Warden in one party, and a Warden on their own.
     let mut world = World::new(&[(1, NECROMANCER), (2, WARDEN), (3, WARDEN)], &before(61));
-    let quest = quests::THE_HARVEST_MUSTER;
+    let quest = quests::quest_named("The Harvest Muster");
     for player in [1, 2, 3] {
         world.accept(player, quest);
     }
     world.party(&[1, 2]);
     // Watchman Dunstan distrusts Necromancers: alone, the first player is refused.
-    let events = world.act(1, DUNSTAN);
+    let events = world.act(1, dunstan_npc());
     assert_eq!(refusal(&events), Some(ErrorCode::Distrusted));
     assert_eq!(world.progress(1, quest), vec![0, 0, 0]);
     // The party splits up: in one tick, one asks Garr in the west and the other Jory in the south.
-    world.beside(1, GARR);
+    world.beside(1, garr_npc());
     world.beside(2, JORY);
     world
         .zone
-        .apply_command(1, 50, ZoneCommand::QuestAction { npc: GARR })
+        .apply_command(1, 50, ZoneCommand::QuestAction { npc: garr_npc() })
         .unwrap();
     world
         .zone
@@ -373,15 +383,15 @@ fn the_harvest_muster_is_gathered_in_parallel_with_each_characters_own_credit() 
     assert_eq!(world.progress(2, quest), vec![1, 1, 0]);
     assert_eq!(world.progress(3, quest), vec![0, 0, 0]);
     // The Warden wins Dunstan over, for the Necromancer too.
-    let events = world.act(2, DUNSTAN);
+    let events = world.act(2, dunstan_npc());
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.progress(1, quest), vec![1, 1, 1]);
     assert_eq!(world.progress(2, quest), vec![1, 1, 1]);
     // A recruit already won credits nothing twice.
-    let events = world.act(2, GARR);
+    let events = world.act(2, garr_npc());
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
     // The solo player gathers their own: Dunstan hears a Warden.
-    for npc in [DUNSTAN, GARR, JORY] {
+    for npc in [dunstan_npc(), garr_npc(), JORY] {
         let events = world.act(3, npc);
         assert_eq!(refusal(&events), None, "{npc:?}: {events:?}");
     }
@@ -400,16 +410,19 @@ fn a_recommended_necromancer_is_heard_by_dunstan_alone() {
     let mut completed = before(61);
     completed.push(QuestId::new(58));
     let mut world = World::new(&[(1, NECROMANCER)], &completed);
-    world.accept(1, quests::THE_HARVEST_MUSTER);
-    let events = world.act(1, DUNSTAN);
+    world.accept(1, quests::quest_named("The Harvest Muster"));
+    let events = world.act(1, dunstan_npc());
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.progress(1, quests::THE_HARVEST_MUSTER), vec![0, 0, 1]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("The Harvest Muster")),
+        vec![0, 0, 1]
+    );
 }
 
 /// A defender on *The Granary Stand*, its defence started at Ena.
 fn defender() -> World {
     let mut world = World::new(&[(1, WARDEN)], &before(62));
-    world.accept(1, quests::THE_GRANARY_STAND);
+    world.accept(1, quests::quest_named("The Granary Stand"));
     assert!(world.zone.defence_ready_at(GRANARY));
     let events = world.act(1, ENA);
     assert_eq!(refusal(&events), None, "{events:?}");
@@ -468,7 +481,10 @@ fn the_granary_stand_holds_with_two_hands_standing_then_a_breach_is_mended() {
     let state = world.zone.raid_at(GRANARY).unwrap().clone();
     let last = state.last.unwrap();
     assert!(last.defence && last.outcome == RaidOutcome::Defended);
-    assert_eq!(world.progress(1, quests::THE_GRANARY_STAND), vec![1, 0]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("The Granary Stand")),
+        vec![1, 0]
+    );
     // A held defence still leaves its first breach, and a tend task for each struck hand.
     assert_eq!(state.aftermath, [0, 3, 4].into());
     // The quest's defence site pays no raid reward of its own.
@@ -478,11 +494,14 @@ fn the_granary_stand_holds_with_two_hands_standing_then_a_breach_is_mended() {
     world.stand_at(1, [-11_550, 35_000]);
     let events = world.send(1, ZoneCommand::RaidAid { task: 0 });
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.progress(1, quests::THE_GRANARY_STAND), vec![1, 1]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("The Granary Stand")),
+        vec![1, 1]
+    );
     assert!(!world.zone.raid_at(GRANARY).unwrap().aftermath.contains(&0));
-    let events = world.turn_in(1, quests::THE_GRANARY_STAND);
+    let events = world.turn_in(1, quests::quest_named("The Granary Stand"));
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(world.completed(1, quests::THE_GRANARY_STAND));
+    assert!(world.completed(1, quests::quest_named("The Granary Stand")));
 }
 
 #[test]
@@ -491,7 +510,10 @@ fn an_overrun_granary_completes_nothing_and_is_defended_again_once_recovered() {
     world.beside(1, ENA);
     let events = end_defence(&mut world, [0, 0, granary::HAND_HEALTH]);
     assert_eq!(notices(&events), vec![RaidNotice::Overrun]);
-    assert_eq!(world.progress(1, quests::THE_GRANARY_STAND), vec![0, 0]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("The Granary Stand")),
+        vec![0, 0]
+    );
     // Not ready while its aftermath is open.
     let events = world.send(1, ZoneCommand::QuestAction { npc: ENA });
     assert_eq!(refusal(&events), Some(ErrorCode::SiteNotReady));
@@ -511,13 +533,13 @@ fn a_millbrook_defender_gets_no_credit_at_the_granary_and_the_reverse() {
     let mut completed = before(62);
     completed.extend([33, 36, 43, 44].map(QuestId::new));
     let mut world = World::new(&[(1, WARDEN)], &completed);
-    world.accept(1, quests::THE_GRANARY_STAND);
+    world.accept(1, quests::quest_named("The Granary Stand"));
     world.beside(1, quests::OSRIC_MILL);
     let events = world.send(
         1,
         ZoneCommand::AcceptQuest {
             npc: quests::OSRIC_MILL,
-            quest: quests::HOLD_UNTIL_DAWN.get(),
+            quest: quests::quest_named("Hold Until Dawn").get(),
         },
     );
     assert_eq!(refusal(&events), None, "{events:?}");
@@ -526,8 +548,14 @@ fn a_millbrook_defender_gets_no_credit_at_the_granary_and_the_reverse() {
     assert!(world.zone.raid().active.is_none());
     world.beside(1, ENA);
     end_defence(&mut world, [granary::HAND_HEALTH; 3]);
-    assert_eq!(world.progress(1, quests::THE_GRANARY_STAND), vec![1, 0]);
-    assert_eq!(world.progress(1, quests::HOLD_UNTIL_DAWN), vec![0]);
+    assert_eq!(
+        world.progress(1, quests::quest_named("The Granary Stand")),
+        vec![1, 0]
+    );
+    assert_eq!(
+        world.progress(1, quests::quest_named("Hold Until Dawn")),
+        vec![0]
+    );
 }
 
 #[test]

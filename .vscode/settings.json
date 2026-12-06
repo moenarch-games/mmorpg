@@ -165,7 +165,19 @@
     },
     {
       "fileMatch": [
-        "content/greyhaven/quests.json"
+        "content/greyhaven/quests/barrowdown.json",
+        "content/greyhaven/quests/fenford.json",
+        "content/greyhaven/quests/greyfang-watch.json",
+        "content/greyhaven/quests/hildas-cart.json",
+        "content/greyhaven/quests/lises-fold.json",
+        "content/greyhaven/quests/millbrook-farm.json",
+        "content/greyhaven/quests/southwood-hunt.json",
+        "content/greyhaven/quests/the-apprenticeship.json",
+        "content/greyhaven/quests/the-greyhaven-chain.json",
+        "content/greyhaven/quests/the-hamlets.json",
+        "content/greyhaven/quests/the-marshals-tasks.json",
+        "content/greyhaven/quests/the-sunken-shrine.json",
+        "content/greyhaven/quests/westmere-tarn.json"
       ],
       "url": "./content/schemas/quests.schema.json"
     },

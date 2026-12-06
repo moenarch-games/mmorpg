@@ -21,14 +21,22 @@ const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN_CLASS: u8 = 0;
 const LISE: NpcId = flock::SHEPHERD_LISE;
 const EWE: NpcId = flock::STRAY_EWE;
-const MUTTON: ItemId = quests::TAINTED_MUTTON;
-const SNARE: ItemId = quests::WOLF_SNARE;
+fn mutton_item() -> ItemId {
+    quests::item_named("Tainted Mutton")
+}
+fn snare_item() -> ItemId {
+    quests::item_named("Wolf Snare")
+}
 const WOOL: u32 = 14;
 const HOOFPRINTS: u32 = 15;
 const BAIT_GAP: u32 = 16;
 const SNARE_GAP: u32 = 17;
-const MISSING_EWE: QuestId = quests::THE_MISSING_EWE;
-const HEDGES: QuestId = quests::THE_HEDGES_AT_DUSK;
+fn missing_ewe_quest() -> QuestId {
+    quests::quest_named("The Missing Ewe")
+}
+fn hedges_quest() -> QuestId {
+    quests::quest_named("The Hedges at Dusk")
+}
 /// The quests before the missing ewe: the Vale's and the hamlets' 1-32 with Lise's wolves.
 fn shepherd() -> Vec<QuestId> {
     (1..=32).map(QuestId::new).collect()
@@ -71,7 +79,10 @@ impl World {
                 completed: completed.iter().copied().collect(),
                 ..QuestLog::default()
             };
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],
@@ -263,10 +274,10 @@ fn refusal(events: &[ZoneEvent]) -> Option<ErrorCode> {
 #[test]
 fn the_missing_ewe_is_tracked_by_its_trail_and_driven_into_the_fold() {
     let mut world = World::new(&[1], &shepherd());
-    world.accept(1, MISSING_EWE);
+    world.accept(1, missing_ewe_quest());
     assert_eq!(refusal(&world.inspect(1, WOOL)), None);
     assert_eq!(refusal(&world.inspect(1, HOOFPRINTS)), None);
-    assert_eq!(world.progress(1, MISSING_EWE), vec![1, 1, 0]);
+    assert_eq!(world.progress(1, missing_ewe_quest()), vec![1, 1, 0]);
     // At her post she shies south from a player north of her.
     let post = world.ewe_at();
     world.stand_at(1, [post[0], post[1] - 300]);
@@ -296,12 +307,12 @@ fn the_missing_ewe_is_tracked_by_its_trail_and_driven_into_the_fold() {
     let (min, max) = flock::FOLD;
     let penned = world.ewe_at();
     assert!((min[0]..=max[0]).contains(&penned[0]) && (min[1]..=max[1]).contains(&penned[1]));
-    assert_eq!(world.progress(1, MISSING_EWE), vec![1, 1, 1]);
+    assert_eq!(world.progress(1, missing_ewe_quest()), vec![1, 1, 1]);
     // Penned, she no longer shies, and Lise takes the news.
     let [x, z] = penned;
     world.stand_at(1, [x, z - 200]);
     assert_eq!(world.ewe_at(), penned);
-    let events = world.turn_in(1, MISSING_EWE);
+    let events = world.turn_in(1, missing_ewe_quest());
     assert_eq!(refusal(&events), None, "{events:?}");
     // After her rest she slips out to where she was found, for the next shepherd's helper.
     let tick = world.zone.current_tick();
@@ -314,7 +325,7 @@ fn the_missing_ewe_is_tracked_by_its_trail_and_driven_into_the_fold() {
 #[test]
 fn a_stray_left_alone_bolts_back_to_where_it_was_found() {
     let mut world = World::new(&[1], &shepherd());
-    world.accept(1, MISSING_EWE);
+    world.accept(1, missing_ewe_quest());
     let post = world.ewe_at();
     world.stand_at(1, [post[0], post[1] - 300]);
     for _ in 0..10 {
@@ -336,23 +347,23 @@ fn a_stray_left_alone_bolts_back_to_where_it_was_found() {
     assert_eq!(refusal(&events), Some(ErrorCode::StrayBolted));
     assert!(world.zone.stray(EWE).is_none());
     assert_eq!(world.ewe_at(), post);
-    assert_eq!(world.progress(1, MISSING_EWE), vec![0, 0, 0]);
+    assert_eq!(world.progress(1, missing_ewe_quest()), vec![0, 0, 0]);
 }
 
 #[test]
 fn the_hedges_at_dusk_holds_when_two_ewes_stand_and_credits_the_party_on_watch() {
     let mut world = World::new(&[1, 2], &watcher());
-    world.accept(1, HEDGES);
-    world.accept(2, HEDGES);
+    world.accept(1, hedges_quest());
+    world.accept(2, hedges_quest());
     // Lise's supplies are worth nothing to a vendor.
-    assert_eq!(world.carries(1, MUTTON), 1);
-    assert_eq!(world.carries(1, SNARE), 1);
+    assert_eq!(world.carries(1, mutton_item()), 1);
+    assert_eq!(world.carries(1, snare_item()), 1);
     assert_eq!(
-        mmorpg_core::item_value(MUTTON).map(|value| value.category),
+        mmorpg_core::item_value(mutton_item()).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
     assert_eq!(
-        mmorpg_core::item_value(SNARE).map(|value| value.category),
+        mmorpg_core::item_value(snare_item()).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
     // The watch waits for the bait and the snare.
@@ -360,12 +371,15 @@ fn the_hedges_at_dusk_holds_when_two_ewes_stand_and_credits_the_party_on_watch()
     let events = world.send(1, ZoneCommand::QuestAction { npc: LISE });
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
     world.start_watch(1);
-    assert_eq!(world.carries(1, MUTTON), 0);
-    assert_eq!(world.carries(1, SNARE), 0);
-    assert_eq!(world.progress(1, HEDGES), vec![1, 1, 0]);
+    assert_eq!(world.carries(1, mutton_item()), 0);
+    assert_eq!(world.carries(1, snare_item()), 0);
+    assert_eq!(world.progress(1, hedges_quest()), vec![1, 1, 0]);
     // Laid bait survives a reload of the character.
     let record = world.zone.capture_character(1, id(1)).unwrap();
-    assert_eq!(record.quests.entry(HEDGES).unwrap().progress[..2], [1, 1]);
+    assert_eq!(
+        record.quests.entry(hedges_quest()).unwrap().progress[..2],
+        [1, 1]
+    );
     // A second ask while it runs is refused; the first two wolves stood at once.
     let events = world.send(1, ZoneCommand::QuestAction { npc: LISE });
     assert_eq!(refusal(&events), Some(ErrorCode::FlockUnsettled));
@@ -380,31 +394,31 @@ fn the_hedges_at_dusk_holds_when_two_ewes_stand_and_credits_the_party_on_watch()
     world.restore(|state| state.watch.as_mut().unwrap().flock = vec![0, 12, 40]);
     world.slay_prowlers();
     assert!(world.zone.watch().unwrap().recovers_at > 0);
-    assert_eq!(world.progress(1, HEDGES), vec![1, 1, 1]);
+    assert_eq!(world.progress(1, hedges_quest()), vec![1, 1, 1]);
     assert_eq!(world.sheep_health(1, flock::FLOCK[0]), Some(1));
-    assert_eq!(world.progress(2, HEDGES), vec![0, 0, 0]);
-    let events = world.turn_in(1, HEDGES);
+    assert_eq!(world.progress(2, hedges_quest()), vec![0, 0, 0]);
+    let events = world.turn_in(1, hedges_quest());
     assert_eq!(refusal(&events), None, "{events:?}");
 }
 
 #[test]
 fn a_party_mate_with_bait_laid_shares_the_watch() {
     let mut world = World::new(&[1, 2], &watcher());
-    world.accept(1, HEDGES);
-    world.accept(2, HEDGES);
+    world.accept(1, hedges_quest());
+    world.accept(2, hedges_quest());
     assert_eq!(refusal(&world.inspect(2, BAIT_GAP)), None);
     assert_eq!(refusal(&world.inspect(2, SNARE_GAP)), None);
     world.start_watch(1);
     world.stand_at(2, [15_000, 46_900]);
     world.slay_prowlers();
-    assert_eq!(world.progress(1, HEDGES), vec![1, 1, 1]);
-    assert_eq!(world.progress(2, HEDGES), vec![1, 1, 1]);
+    assert_eq!(world.progress(1, hedges_quest()), vec![1, 1, 1]);
+    assert_eq!(world.progress(2, hedges_quest()), vec![1, 1, 1]);
 }
 
 #[test]
 fn prowlers_are_held_at_their_gap_then_bite_the_flock() {
     let mut world = World::new(&[1], &watcher());
-    world.accept(1, HEDGES);
+    world.accept(1, hedges_quest());
     world.start_watch(1);
     // The player keeps away at Lise's door, so nobody draws the wolves off.
     world.stand_at(1, [12_400, 47_400]);
@@ -458,7 +472,7 @@ fn prowlers_are_held_at_their_gap_then_bite_the_flock() {
 #[test]
 fn a_fallen_flock_fails_the_watch_and_it_is_tried_again_once_the_ewes_are_up() {
     let mut world = World::new(&[1], &watcher());
-    world.accept(1, HEDGES);
+    world.accept(1, hedges_quest());
     world.start_watch(1);
     world.stand_at(1, [15_000, 46_900]);
     let snapshot = world.zone.snapshot_for_player(1).unwrap();
@@ -469,7 +483,7 @@ fn a_fallen_flock_fails_the_watch_and_it_is_tried_again_once_the_ewes_are_up() {
     world.zone.advance_tick().unwrap();
     let events = world.zone.snapshot_for_player(1).unwrap().events;
     assert_eq!(refusal(&events), Some(ErrorCode::FlockFell));
-    assert_eq!(world.progress(1, HEDGES), vec![1, 1, 0]);
+    assert_eq!(world.progress(1, hedges_quest()), vec![1, 1, 0]);
     // The wolves still about slink off.
     let snapshot = world.zone.snapshot_for_player(1).unwrap();
     assert!(

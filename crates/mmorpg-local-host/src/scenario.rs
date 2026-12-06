@@ -521,12 +521,12 @@ impl Scenario {
             self.location(),
         )?;
         if self == Self::SunkenShrine {
-            use mmorpg_core::greyhaven_vale::quests::{SCOUT_THE_LAKE, THE_SUNKEN_SHRINE};
+            use mmorpg_core::greyhaven_vale::quests::{SCOUT_THE_LAKE, quest_named};
             // The chain through *Scout the Lake* turned in; the shrine quest accepted.
             record.quests = mmorpg_core::QuestLog {
                 taught: Default::default(),
                 entries: vec![mmorpg_core::QuestEntry {
-                    quest: THE_SUNKEN_SHRINE,
+                    quest: quest_named("The Sunken Shrine"),
                     progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
                 }],
                 completed: (1..=SCOUT_THE_LAKE.get())
@@ -547,32 +547,30 @@ impl Scenario {
             };
         }
         if self == Self::RedbrandCavern {
-            use mmorpg_core::greyhaven_vale::quests::{
-                DEEPER_INTO_THE_HOLLOW, RETURN_TO_GREYHAVEN,
-            };
+            use mmorpg_core::greyhaven_vale::quests::quest_named;
             // The Garrick chain through *Return to Greyhaven* turned in; quest 11 accepted.
             record.quests = mmorpg_core::QuestLog {
                 taught: Default::default(),
                 entries: vec![mmorpg_core::QuestEntry {
-                    quest: DEEPER_INTO_THE_HOLLOW,
+                    quest: quest_named("Deeper into the Hollow"),
                     progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
                 }],
-                completed: (1..=RETURN_TO_GREYHAVEN.get())
+                completed: (1..=quest_named("Return to Greyhaven").get())
                     .map(mmorpg_core::QuestId::new)
                     .collect(),
                 outcomes: Default::default(),
             };
         }
         if self == Self::GreyhavenDowns {
-            use mmorpg_core::greyhaven_vale::quests::{THE_WOLFRUN_CART, WORD_FROM_THE_DOWNS};
+            use mmorpg_core::greyhaven_vale::quests::quest_named;
             // *The Wolfrun Cart* turned in; the errand to Barrowdown accepted.
             record.quests = mmorpg_core::QuestLog {
                 taught: Default::default(),
                 entries: vec![mmorpg_core::QuestEntry {
-                    quest: WORD_FROM_THE_DOWNS,
+                    quest: quest_named("Word from the Downs"),
                     progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
                 }],
-                completed: [THE_WOLFRUN_CART].into(),
+                completed: [quest_named("The Wolfrun Cart")].into(),
                 outcomes: Default::default(),
             };
         }

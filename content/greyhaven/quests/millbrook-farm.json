@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "note": "Millbrook's defence (#1019, slice 3a): Osric has the player raise two barricades with timber from the farm's pile, hold the farm through a defence with his farmfolk standing, help the farm recover afterwards and clear the mill's choked sluice.",
+  "quests": {
+    "Barricades at Millbrook": {
+      "id": 44,
+      "giver": "Farmer Osric Mill",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "The Last Sack",
+      "text": "That sack tells me they will come for the barn. Carry timber from my pile, two loads each, and raise barricades across the Rim Trail and the open rim. Set the timber down where the barricade should stand.",
+      "objectives": [
+        {"build": {"piece": "the north barricade"}},
+        {"build": {"piece": "the east barricade"}}
+      ],
+      "rewards": {"experience": 350, "copper": 25}
+    },
+    "Hold Until Dawn": {
+      "id": 45,
+      "giver": "Farmer Osric Mill",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "Barricades at Millbrook",
+      "text": "Marta, Cole and Edda will hold the barn doors. Tell me when you are ready and I ring the bell; the Redbrands will come in waves. Keep my people standing, at least two of three. The raiders you cut down matter less.",
+      "objectives": [{"defend": {"npc": "Farmer Osric Mill"}}],
+      "rewards": {"experience": 500, "copper": 40, "choices": ["Padded Trousers", "Pine Buckler"]}
+    },
+    "After the Raid": {
+      "id": 46,
+      "giver": "Farmer Osric Mill",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "Hold Until Dawn",
+      "text": "We held, but the farm is hurt. Mend a breach in the barn and tend one of the wounded before my farmhands patch it all themselves. If the raid passed us by, the next one will not.",
+      "objectives": [
+        {"aid": {"chore": "mend", "count": 1}},
+        {"aid": {"chore": "tend", "count": 1}}
+      ],
+      "rewards": {"experience": 300, "copper": 25}
+    },
+    "The Broken Sluice": {
+      "id": 51,
+      "giver": "Farmer Osric Mill",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "Marauders in the Fields",
+      "text": "The watermill below the Outpost grinds my grain, and its wheel has stopped. Look over the millrace above it, then work the sluice gate on the east bank and set the brook running to the wheel again.",
+      "objectives": [
+        {"inspect": {"spot": "the choked millrace"}},
+        {"unseal": {"piece": "the mill sluice"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20}
+    }
+  },
+  "evidence": {
+    "the choked millrace": {"id": 11, "at": [-560, -20, 6050], "reach": 200}
+  },
+  "loads": {
+    "timber from Millbrook's pile": {"id": 2, "kind": "firewood", "at": [7000, 1100, 4400], "reach": 300}
+  }
+}

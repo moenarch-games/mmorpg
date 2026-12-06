@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "note": "Shepherd Lise's fold (#1019, slices 4a and 4b): her missing ewe tracked and driven home, her dispute with Old Bertil settled with evidence or copper, a night watch over the fold with bait and a snare laid at its hedges, its hurdles rebuilt and Bertil's hidden locket (`flock`, `hamlet_stories`).",
+  "quests": {
+    "The Missing Ewe": {
+      "id": 53,
+      "giver": "Shepherd Lise",
+      "ender": "Shepherd Lise",
+      "prerequisite": "The Shepherd's Wolves",
+      "text": "One of my ewes pushed through the fold last night. Her wool is on the hurdle; follow her trail past the barn and find her. She shies from anyone close, so come at her from the far side and drive her into the fold.",
+      "objectives": [
+        {"inspect": {"spot": "wool on the fold's hurdle"}},
+        {"inspect": {"spot": "hoofprints below the barn"}},
+        {"herd": {"npc": "Lise's Stray Ewe"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "A Shepherd's Bargain": {
+      "id": 54,
+      "giver": "Shepherd Lise",
+      "ender": "Shepherd Lise",
+      "prerequisite": "The Shepherd's Wolves",
+      "text": "Something grazed my south pasture bare, and Old Bertil swears his goats never left his side. Hear him out, look at my pasture gate yourself, then settle it with him: with what you find, or with coin to keep the peace.",
+      "objectives": [
+        {"interview": {"npc": "Old Bertil"}},
+        {"inspect": {"spot": "the tracks at Lise's gate"}},
+        {"decide": {"npc": "Old Bertil"}}
+      ],
+      "decision": [
+        "Show Bertil the goat tracks at the gate",
+        {"label": "Pay Lise for the grazing yourself", "copper": 20}
+      ],
+      "rewards": {"experience": 300, "copper": 25}
+    },
+    "The Hedges at Dusk": {
+      "id": 55,
+      "giver": "Shepherd Lise",
+      "ender": "Shepherd Lise",
+      "prerequisite": "The Missing Ewe",
+      "text": "Wolves come up from the brook at dusk and try my hedges. Lay this mutton in the north-east gap and the snare in the east gap, then tell me you are ready and keep watch with me. Two of my three ewes must stand.",
+      "objectives": [
+        {"lay": {"spot": "the north-east gap in the hedge", "item": "Tainted Mutton"}},
+        {"lay": {"spot": "the east gap in the hedge", "item": "Wolf Snare"}},
+        {"watch": {"npc": "Shepherd Lise"}}
+      ],
+      "supplies": [{"item": "Tainted Mutton"}, {"item": "Wolf Snare"}],
+      "rewards": {"experience": 350, "copper": 25}
+    },
+    "A Fence in Need": {
+      "id": 56,
+      "giver": "Shepherd Lise",
+      "ender": "Shepherd Lise",
+      "prerequisite": "A Shepherd's Bargain",
+      "text": "Whatever came of Bertil's goats, my fold lies open. Carry timber from the hamlet barn and set a load down where each hurdle stood, north and east of the fold by my house, so my ewes stay in tonight.",
+      "objectives": [
+        {"build": {"piece": "the fold's north hurdle"}},
+        {"build": {"piece": "the fold's east hurdle"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20, "choices": ["Cloth Hood", "Worn Boots"]}
+    },
+    "Bertil's Heirloom": {
+      "id": 57,
+      "giver": "Old Bertil",
+      "ender": "Old Bertil",
+      "prerequisite": "A Shepherd's Bargain",
+      "text": "When the Redbrands came through in my boyhood, my mother hid her locket under a stone at the foot of the old tower by the road, at its south-west corner. I never found it again. My eyes are poor; yours are not.",
+      "objectives": [
+        {"find": {"spot": "the loose stone", "item": "Bertil's Locket"}}
+      ],
+      "rewards": {"experience": 250, "copper": 20}
+    }
+  },
+  "evidence": {
+    "the tracks at Lise's gate": {"id": 12, "at": [13300, 588, 49900], "reach": 250},
+    "the loose stone": {"id": 13, "at": [700, 907, 44400], "reach": 200, "directions": "under a stone at the old tower's south-west corner"},
+    "wool on the fold's hurdle": {"id": 14, "at": [15500, 739, 45800], "reach": 250},
+    "hoofprints below the barn": {"id": 15, "at": [13300, 587, 39800], "reach": 250},
+    "the north-east gap in the hedge": {"id": 16, "at": [15700, 739, 45500], "reach": 250},
+    "the east gap in the hedge": {"id": 17, "at": [15900, 739, 46700], "reach": 250}
+  },
+  "loads": {
+    "timber from the hamlet barn": {"id": 4, "kind": "firewood", "at": [14600, 739, 41900], "reach": 300}
+  }
+}

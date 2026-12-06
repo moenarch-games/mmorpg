@@ -2085,7 +2085,7 @@ mod tests {
             .quests
             .entries
             .push(QuestEntry {
-                quest: quests::THE_RIVERS_TEETH,
+                quest: quests::quest_named("The River's Teeth"),
                 progress: [0; MAX_QUEST_OBJECTIVES],
             });
         let creature = zone.creatures.get_mut(&id).unwrap();

@@ -21,14 +21,26 @@ use mmorpg_core::{
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN: u8 = 0;
-const OSK: NpcId = quests::FERRYMAN_OSK;
-const ILSA: NpcId = quests::NETTER_ILSA;
+fn osk_npc() -> NpcId {
+    quests::npc_named("Ferryman Osk")
+}
+fn ilsa_npc() -> NpcId {
+    quests::npc_named("Netter Ilsa")
+}
 const ALDO: NpcId = fenford::CARTER_ALDO;
 const NELL: NpcId = fenford::REEDCUTTER_NELL;
-const CROSSING: QuestId = quests::A_CROSSING_UNDER_FIRE;
-const TEETH: QuestId = quests::THE_RIVERS_TEETH;
-const REEDS: QuestId = quests::ACROSS_THE_REEDS;
-const WATCH: QuestId = quests::THE_FORD_WATCH;
+fn crossing_quest() -> QuestId {
+    quests::quest_named("A Crossing Under Fire")
+}
+fn teeth_quest() -> QuestId {
+    quests::quest_named("The River's Teeth")
+}
+fn reeds_quest() -> QuestId {
+    quests::quest_named("Across the Reeds")
+}
+fn watch_quest() -> QuestId {
+    quests::quest_named("The Ford Watch")
+}
 
 struct World {
     zone: ZoneSimulation,
@@ -60,7 +72,10 @@ impl World {
                 completed: completed.iter().copied().collect(),
                 ..QuestLog::default()
             };
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],
@@ -358,8 +373,8 @@ fn the_crossings_stand_where_their_stories_put_them() {
 fn crossing() -> World {
     let done = region_done(&[71, 72]);
     let mut world = World::new(&[(1, done.clone()), (2, done)]);
-    world.accept(1, OSK, CROSSING);
-    world.accept(2, OSK, CROSSING);
+    world.accept(1, osk_npc(), crossing_quest());
+    world.accept(2, osk_npc(), crossing_quest());
     let events = world.act(1, ALDO);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.zone.crossing_run(ALDO).is_some());
@@ -387,7 +402,7 @@ fn a_crossing_under_fire_credits_only_the_players_by_the_cart_when_it_arrives_al
     let end = *crossing.route.last().unwrap();
     world.stand_at(1, [end[0] - 300, end[1] - 300]);
     world.stand_at(2, [104_900, 27_200]);
-    assert_eq!(world.progress(1, CROSSING), [0]);
+    assert_eq!(world.progress(1, crossing_quest()), [0]);
     // The cart rolls, and recovery mid-way carries it on.
     let mut events = Vec::new();
     world.until(1, 600, &mut events, |_| false);
@@ -408,13 +423,17 @@ fn a_crossing_under_fire_credits_only_the_players_by_the_cart_when_it_arrives_al
             .is_some_and(|run| run.rests_until > 0)
     });
     assert!(arrived, "the cart never reached the bank");
-    assert_eq!(world.progress(1, CROSSING), [1]);
-    assert_eq!(world.progress(2, CROSSING), [0], "too far from the cart");
+    assert_eq!(world.progress(1, crossing_quest()), [1]);
+    assert_eq!(
+        world.progress(2, crossing_quest()),
+        [0],
+        "too far from the cart"
+    );
     // Over: Aldo rests with his cart on the far bank before he goes back for the next load.
     assert_eq!(world.zone.npc_placement(ALDO).unwrap().position, end);
-    let events = world.turn_in(1, OSK, CROSSING);
+    let events = world.turn_in(1, osk_npc(), crossing_quest());
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(world.log(1).is_completed(CROSSING));
+    assert!(world.log(1).is_completed(crossing_quest()));
     assert_eq!(
         refusal(&world.act(2, ALDO)),
         Some(ErrorCode::CartResting),
@@ -446,7 +465,7 @@ fn a_cart_that_falls_fails_the_crossing_and_is_driven_again() {
     assert_eq!(run.health, 0);
     assert!(run.progress < world.zone.content().crossing(ALDO).unwrap().length());
     assert!(heard(&events, ErrorCode::CartLost, ALDO), "{events:?}");
-    assert_eq!(world.progress(1, CROSSING), [0]);
+    assert_eq!(world.progress(1, crossing_quest()), [0]);
     // The bandits leave with the cart broken, and Aldo mends it before the next try.
     world.zone.advance_tick().unwrap();
     for raider in world.zone.content().crossing(ALDO).unwrap().raiders.clone() {
@@ -484,16 +503,16 @@ fn the_ford_watch_raises_the_barricade_then_holds_the_ford_while_the_cart_crosse
     let mut world = World::new(&[(1, region_done(&[71, 72, 73]))]);
     // The watch is Osk's once the first cart is over.
     let mut early = World::new(&[(2, region_done(&[71, 72]))]);
-    early.beside(2, OSK);
+    early.beside(2, osk_npc());
     let events = early.send(
         2,
         ZoneCommand::AcceptQuest {
-            npc: OSK,
-            quest: WATCH.get(),
+            npc: osk_npc(),
+            quest: watch_quest().get(),
         },
     );
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
-    world.accept(1, OSK, WATCH);
+    world.accept(1, osk_npc(), watch_quest());
     // The crossing waits for the barricade.
     assert_eq!(refusal(&world.act(1, ALDO)), Some(ErrorCode::InvalidQuest));
     let piece = world
@@ -523,7 +542,7 @@ fn the_ford_watch_raises_the_barricade_then_holds_the_ford_while_the_cart_crosse
             .is_some(),
         "the barricade stands"
     );
-    assert_eq!(world.progress(1, WATCH), [1, 0]);
+    assert_eq!(world.progress(1, watch_quest()), [1, 0]);
     // Then the watch: Aldo drives on, and the player holds the ford by the north stake.
     let events = world.act(1, ALDO);
     assert_eq!(refusal(&events), None, "{events:?}");
@@ -538,7 +557,7 @@ fn the_ford_watch_raises_the_barricade_then_holds_the_ford_while_the_cart_crosse
     let stake = world
         .zone
         .content()
-        .evidence_spot(quests::FORD_STAKES[0])
+        .evidence_spot(quests::spot_named("the ford's north stake"))
         .unwrap()
         .at;
     world.stand_at(1, [stake[0] + 200, stake[2] - 200]);
@@ -550,10 +569,10 @@ fn the_ford_watch_raises_the_barricade_then_holds_the_ford_while_the_cart_crosse
             .is_some_and(|run| run.rests_until > 0)
     });
     assert!(over);
-    assert_eq!(world.progress(1, WATCH), [1, 1]);
-    let events = world.turn_in(1, OSK, WATCH);
+    assert_eq!(world.progress(1, watch_quest()), [1, 1]);
+    let events = world.turn_in(1, osk_npc(), watch_quest());
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(world.log(1).is_completed(WATCH));
+    assert!(world.log(1).is_completed(watch_quest()));
 }
 
 /// Casts the lure at `stake`, then cuts down crayfish `id`, drawn round to the bait, from the
@@ -607,24 +626,24 @@ fn the_rivers_teeth_counts_crayfish_cut_down_from_their_open_side() {
         refusal(&world.inspect(2, quests::LURE_STONES[0])),
         Some(ErrorCode::MissingMaterials)
     );
-    world.accept(1, ILSA, TEETH);
+    world.accept(1, ilsa_npc(), teeth_quest());
     assert_eq!(world.carries(1, quests::CRAYFISH_LURE), 1);
     let crayfish: Vec<CreatureId> = crayfish::SPAWN_IDS.take(2).map(CreatureId::new).collect();
     flank_kill(&mut world, quests::LURE_STONES[0], crayfish[0]);
-    assert_eq!(world.progress(1, TEETH), [1]);
+    assert_eq!(world.progress(1, teeth_quest()), [1]);
     // The line is cast again: the bait stays in the bag.
     assert_eq!(world.carries(1, quests::CRAYFISH_LURE), 1);
     flank_kill(&mut world, quests::LURE_STONES[1], crayfish[1]);
-    assert_eq!(world.progress(1, TEETH), [2]);
+    assert_eq!(world.progress(1, teeth_quest()), [2]);
     // A spent lure leaves its stake.
     for _ in 0..mmorpg_core::LURE_TICKS {
         world.zone.advance_tick().unwrap();
     }
     assert!(world.zone.lure(quests::LURE_STONES[1]).is_none());
     world.send(1, ZoneCommand::SetWeaponDrawn(false));
-    let events = world.turn_in(1, ILSA, TEETH);
+    let events = world.turn_in(1, ilsa_npc(), teeth_quest());
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(world.log(1).is_completed(TEETH));
+    assert!(world.log(1).is_completed(teeth_quest()));
     // Ilsa takes her line back.
     assert_eq!(world.carries(1, quests::CRAYFISH_LURE), 0);
 }
@@ -632,7 +651,7 @@ fn the_rivers_teeth_counts_crayfish_cut_down_from_their_open_side() {
 /// Player 1 on *Across the Reeds*, having asked Nell to follow.
 fn reeds() -> World {
     let mut world = World::new(&[(1, region_done(&[]))]);
-    world.accept(1, ILSA, REEDS);
+    world.accept(1, ilsa_npc(), reeds_quest());
     let events = world.act(1, NELL);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert_eq!(world.zone.escort(NELL).unwrap().player, 1);
@@ -659,7 +678,7 @@ fn nell_balks_at_the_deep_water_round_the_island() {
     }
     assert!(!followed, "Nell swam");
     assert!(heard(&events, ErrorCode::TooDeep, NELL), "{events:?}");
-    assert_eq!(world.progress(1, REEDS), [0]);
+    assert_eq!(world.progress(1, reeds_quest()), [0]);
     // She is back on the island, and asked again she follows.
     assert_eq!(world.zone.npc_placement(NELL).unwrap().position, start);
     let events = world.act(1, NELL);
@@ -701,12 +720,12 @@ fn across_the_reeds_leads_nell_off_the_island_by_the_causeway_and_the_shallows()
     assert!(world.lead_along(1, NELL, &path), "Nell stopped following");
     let mut heard = Vec::new();
     let home = world.until(1, 2_400, &mut heard, |world| {
-        world.progress(1, REEDS) == [1]
+        world.progress(1, reeds_quest()) == [1]
     });
     assert!(home, "{:?}", world.zone.escort(NELL));
     // She rests in the meadows before she goes back for her reeds.
     assert!(world.zone.escort(NELL).unwrap().rests_until > 0);
-    let events = world.turn_in(1, ILSA, REEDS);
+    let events = world.turn_in(1, ilsa_npc(), reeds_quest());
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert!(world.log(1).is_completed(REEDS));
+    assert!(world.log(1).is_completed(reeds_quest()));
 }

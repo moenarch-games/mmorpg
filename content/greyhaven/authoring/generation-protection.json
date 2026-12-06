@@ -55,7 +55,7 @@
     {"path": "content/greyhaven/terrain.json", "role": "geography"},
     {"path": "content/greyhaven/landscape.json", "role": "geography"},
     {"path": "content/greyhaven/areas.json", "role": "geography"},
-    {"path": "content/greyhaven/quests.json", "role": "gameplay"},
+    {"path": "content/greyhaven/quests/*", "role": "gameplay"},
     {"path": "content/greyhaven/chores.json", "role": "gameplay"},
     {"path": "content/greyhaven/spawns/*", "role": "gameplay", "note": "per-area spawn tables: their points reach the fixture as the zone's sites, which follow the ground (site rule)"},
     {"path": "content/greyhaven/waystones.json", "role": "gameplay", "note": "stones and arrival points reach the fixture as sites"},

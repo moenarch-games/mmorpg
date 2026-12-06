@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "note": "Southwood (#820): Brann sends players on to Huntsman Edric Vale's hunters.",
+  "quests": {
+    "The Hunters' Camp": {
+      "id": 23,
+      "giver": "Fisher Brann",
+      "ender": "Huntsman Edric Vale",
+      "prerequisite": "Wolves at the Water",
+      "text": "Edric Vale's hunters camp on the Southwood Trail. He pays for good hands. Take the Westwood Track south through the woods and find him.",
+      "objectives": [{"talk": {"npc": "Huntsman Edric Vale"}}],
+      "rewards": {"experience": 150, "copper": 10}
+    },
+    "Southwood Hunt": {
+      "id": 24,
+      "giver": "Huntsman Edric Vale",
+      "ender": "Huntsman Edric Vale",
+      "prerequisite": "The Hunters' Camp",
+      "text": "The camp needs meat and the trails need clearing. Bring down six boars and four wolves in Southwood.",
+      "objectives": [
+        {"kill": {"creature": "Young Boar", "count": 6}},
+        {"kill": {"creature": "Timber Wolf", "count": 4}}
+      ],
+      "rewards": {"experience": 400, "copper": 30, "choices": ["Pine Buckler", "Militia Shortsword", "Apprentice Wand"]}
+    }
+  }
+}

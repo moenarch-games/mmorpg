@@ -3,8 +3,9 @@
 //!
 //! This module is Greyhaven-bound quest policy, not a generic rule (#1575): its quest, NPC and
 //! creature IDs, the guard's and the raid's positions and [`TECHNIQUES`] are handles into
-//! Greyhaven's quests (`content/greyhaven/quests.json`) and spawns, and its drills are the
-//! behaviour those quests' objectives name. Loading Greyhaven's spawns checks the wounded road
+//! Greyhaven's quests (`content/greyhaven/quests/the-apprenticeship.json`) and spawns, and its
+//! drills are the named behaviours (hooks) those quests' objectives name. Loading Greyhaven's
+//! quests checks each quest and NPC handle by name, and loading its spawns checks the wounded road
 //! guard stands at [`GUARD_AT`]. A second region's trainers would need these handles per zone.
 use std::collections::BTreeSet;
 
@@ -14,10 +15,9 @@ use crate::{
     ZoneSimulation,
 };
 
-/// One authoritative outcome in a trainer's exercise, authored in the quest catalog.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
+/// One authoritative outcome in a trainer's exercise: a named behaviour quests reference as the
+/// hook `apprenticeship.<name>` (#1607).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::VariantArray)]
 #[repr(u8)]
 pub enum Drill {
     BuildRage = 1,
@@ -47,6 +47,21 @@ pub const GUARD_AT: [i32; 2] = [4_000, 2_130];
 pub const RAID_AT: [i32; 2] = [4_130, 2_000];
 
 impl Drill {
+    /// Its hook name, after `apprenticeship.`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BuildRage => "build_rage",
+            Self::HeroicStrike => "heroic_strike",
+            Self::SilenceHorn => "silence_horn",
+            Self::BreakPatrol => "break_patrol",
+            Self::TakeBlow => "take_blow",
+            Self::Rally => "rally",
+            Self::Leap => "leap",
+            Self::Cleave => "cleave",
+        }
+    }
+
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {

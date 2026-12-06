@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "note": "The Greyhaven chain (#820): the outpost's three quest givers, from the Wolfrun Woods to Garrick Redbrand and back. Marshal Elden Greywatch sends new characters up the Wolfrun Trail after an abandoned supply cart (#984) and later to the lake and the hollow; Tanner Hilda Brook takes back her cart's sacks, worries about her missing farmhand and, on the side, wants pelts; Farmer Osric Mill asks for help against the marauders. Each quest unlocks the next.",
+  "quests": {
+    "The Wolfrun Cart": {
+      "id": 1,
+      "note": "The opening (#984): find the abandoned cart in the Wolfrun Woods and take back the sacks the pack dragged off for the Tanner, who then gives the lead to Millbrook. It keeps the first quest's stable ID: characters who turned in the old *Trouble in the Woods* still have it done, and saved progress past its new counts is fitted on admission.",
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Tanner Hilda Brook",
+      "text": "Hilda's supply cart never came down the Wolfrun Trail, and wolves prowl the road. Find the cart above the Wolfrun Climb, see what drew the pack, and bring Hilda the three sacks they dragged off.",
+      "objectives": [
+        {"explore": {"area": "Wolfrun Woods"}},
+        {"collect": {"item": "Supply Sack", "count": 3, "from": "Timber Wolf"}}
+      ],
+      "rewards": {"experience": 250, "copper": 15, "choices": ["Worn Boots", "Cloth Hood"]}
+    },
+    "Pelts for the Tanner": {
+      "id": 2,
+      "note": "An optional side quest of the Tanner's since #984.",
+      "giver": "Tanner Hilda Brook",
+      "ender": "Tanner Hilda Brook",
+      "prerequisite": "The Wolfrun Cart",
+      "text": "The Marshal's wolves left good fur behind. Bring me five wolf pelts from the Wolfrun Woods.",
+      "objectives": [
+        {"collect": {"item": "Wolf Pelt", "count": 5, "from": "Timber Wolf"}}
+      ],
+      "rewards": {"experience": 200, "copper": 15, "choices": ["Worn Boots", "Cloth Hood"]}
+    },
+    "The Missing Farmhand": {
+      "id": 3,
+      "giver": "Tanner Hilda Brook",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "The Wolfrun Cart",
+      "text": "Those sacks were cut, and that bait was laid on purpose: Redbrand work, I wager. And my farmhand never came back from Millbrook. Follow the Millbrook Road east and ask Farmer Osric Mill.",
+      "objectives": [{"talk": {"npc": "Farmer Osric Mill"}}],
+      "rewards": {"experience": 100, "copper": 5}
+    },
+    "Marauders in the Fields": {
+      "id": 4,
+      "giver": "Farmer Osric Mill",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "The Missing Farmhand",
+      "text": "Marauders took my fields, and my farmhand ran from them. Drive them off: defeat eight Field Marauders.",
+      "objectives": [{"kill": {"creature": "Field Marauder", "count": 8}}],
+      "rewards": {"experience": 300, "copper": 25, "choices": ["Padded Trousers", "Pine Buckler"]}
+    },
+    "Scout the Lake": {
+      "id": 5,
+      "giver": "Farmer Osric Mill",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Marauders in the Fields",
+      "text": "Something stirs at Stillwater Lake, north-west of the outpost. Scout it, then report to the Marshal.",
+      "objectives": [{"explore": {"area": "Stillwater Lake"}}],
+      "rewards": {"experience": 150, "copper": 10}
+    },
+    "Mirefin Menace": {
+      "id": 6,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Scout the Lake",
+      "text": "Mirefin lurkers foul the lake's shallows. Slay six of them.",
+      "objectives": [{"kill": {"creature": "Mirefin Lurker", "count": 6}}],
+      "rewards": {"experience": 350, "copper": 30}
+    },
+    "Into Redbrand Hollow": {
+      "id": 7,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Mirefin Menace",
+      "text": "The Redbrand bandits camp in the hollow under the northern cliffs. Break their camp: defeat ten of them.",
+      "objectives": [
+        {"explore": {"area": "Redbrand Hollow"}},
+        {"kill": {"creature": "Redbrand Bandit", "count": 10}}
+      ],
+      "rewards": {"experience": 450, "copper": 40, "choices": ["Padded Tunic", "Militia Shortsword"]}
+    },
+    "Garrick Redbrand": {
+      "id": 8,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Into Redbrand Hollow",
+      "text": "Garrick Redbrand holds the mine entrance at the back of the hollow. End his raids.",
+      "objectives": [{"kill": {"creature": "Garrick Redbrand", "count": 1}}],
+      "rewards": {"experience": 600, "copper": 60}
+    },
+    "Return to Greyhaven": {
+      "id": 9,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Tanner Hilda Brook",
+      "prerequisite": "Garrick Redbrand",
+      "text": "The vale is safe again. Tell Tanner Hilda Brook that Greyhaven stands, and take her thanks.",
+      "objectives": [{"talk": {"npc": "Tanner Hilda Brook"}}],
+      "rewards": {"experience": 300, "copper": 100, "choices": ["Apprentice Wand", "Militia Shortsword", "Pine Buckler"]}
+    },
+    "Deeper into the Hollow": {
+      "id": 11,
+      "note": "After Garrick (#160): break the Redbrands holding the Greyfang cavern and find the sealed way deeper.",
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Return to Greyhaven",
+      "text": "Garrick is gone, but his men still hold the Greyfang cave east of the hollow, and shield-bearing brutes guard a sealed way deeper. Break two Redbrand Brutes and see what they guard.",
+      "objectives": [{"kill": {"creature": "Redbrand Brute", "count": 2}}],
+      "rewards": {"experience": 700, "copper": 70, "choices": ["Brute-Breaker Mace", "Greyfang Scout Jerkin", "Hollow-Delver's Cowl"]}
+    },
+    "The Captain Below": {
+      "id": 12,
+      "note": "After Garrick (#160): the follow-on story that sends a character after Captain Ulric Thorn in the party-private Redbrand Depths (5.1.25). Its objective is the character's durable Thorn victory, so a victory won before Garrick's quest still counts (5.1.37).",
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Garrick Redbrand",
+      "text": "Garrick's ledger names the man he answered to: Captain Ulric Thorn, who rules the Redbrands from the depths under the Greyfang cave. Take friends you trust and end him, or tell me it is already done.",
+      "objectives": [{"hook": "redbrand_depths.defeat_thorn"}],
+      "rewards": {"experience": 900, "copper": 120, "choices": ["Marshal's Commendation Greaves"]}
+    }
+  }
+}

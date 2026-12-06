@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "note": "Barrowdown (#820, #1019 slices 5a and 5b): the Marshal sends players to Alewife Gwen Barrow, whose chain leads on to Fenford; Old Maud's warning about her stones, the ring's measure worked in an inscription's order, the grave robber talked round or fought for the barrow's torc, what Maud keeps from anyone showing a staff, Gwen's unpaid round, the Downs signal and the supply patrol's ambush (`barrowdown`, `downs`).",
+  "quests": {
+    "Word from the Downs": {
+      "id": 13,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Alewife Gwen Barrow",
+      "prerequisite": "The Wolfrun Cart",
+      "text": "Barrowdown on the King's Road Downs has sent no grain this season. Take the Fen Road and the Fenwater Link south and ask Gwen Barrow at the Barrow Rest what is wrong.",
+      "objectives": [{"talk": {"npc": "Alewife Gwen Barrow"}}],
+      "rewards": {"experience": 120, "copper": 5}
+    },
+    "Raiders on the Downs": {
+      "id": 14,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Alewife Gwen Barrow",
+      "prerequisite": "Word from the Downs",
+      "text": "Marauders camp in the hollow south of the knoll and raid our carts on the King's Road. Drive them off: defeat six Field Marauders.",
+      "objectives": [{"kill": {"creature": "Field Marauder", "count": 6}}],
+      "rewards": {"experience": 350, "copper": 30}
+    },
+    "Grain for the Barrow Rest": {
+      "id": 15,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Alewife Gwen Barrow",
+      "prerequisite": "Raiders on the Downs",
+      "text": "They carried off our grain in sacks. Bring four of them back from the marauders, and the Barrow Rest will brew again.",
+      "objectives": [
+        {"collect": {"item": "Stolen Grain Sack", "count": 4, "from": "Field Marauder"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20, "choices": ["Padded Tunic", "Padded Trousers"]}
+    },
+    "The Barrow Ring": {
+      "id": 16,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Alewife Gwen Barrow",
+      "prerequisite": "Raiders on the Downs",
+      "text": "Old Maud keeps the barrow ring west of the hamlet and swears the stones are restless. Humour an old woman: go and hear her out.",
+      "objectives": [{"talk": {"npc": "Old Maud"}}],
+      "rewards": {"experience": 150, "copper": 10}
+    },
+    "Maud's Warning": {
+      "id": 63,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Old Maud",
+      "prerequisite": "The Barrow Ring",
+      "text": "Old Maud swears someone has been at her stones by night. Hear her account, then look at the two she names: spade marks at the north-east stone and an offering scattered at the south-west one.",
+      "objectives": [
+        {"talk": {"npc": "Old Maud"}},
+        {"inspect": {"spot": "spade marks at the north-east stone"}},
+        {"inspect": {"spot": "an offering scattered at the south-west stone"}}
+      ],
+      "rewards": {"experience": 250, "copper": 15}
+    },
+    "The Ring's Measure": {
+      "id": 64,
+      "giver": "Old Maud",
+      "ender": "Old Maud",
+      "prerequisite": "Maud's Warning",
+      "text": "The digger broke the ring's measure. The lintel at its heart says in what order the four marked stones wake. Read it, then lay your hand on each in turn. Miss the order and the ring forgets: begin again.",
+      "objectives": [
+        {"inspect": {"spot": "the lintel's inscription"}},
+        {"work_in_order": {"sequence": "the ring's stones", "count": 4}}
+      ],
+      "rewards": {"experience": 350, "copper": 25}
+    },
+    "The Grave Robber": {
+      "id": 65,
+      "giver": "Old Maud",
+      "ender": "Old Maud",
+      "prerequisite": "The Ring's Measure",
+      "text": "The digger took my barrow's torc. His turned earth leads west of the ring, past his dropped spade: follow it and find him. Talk the torc out of him if you can, take it if you must, and bring it home.",
+      "objectives": [
+        {"inspect": {"spot": "turned earth west of the ring"}},
+        {"decide": {"npc": "Cobb the Digger"}},
+        {"collect": {"item": "Barrow Torc", "count": 1, "from": "Grave Robber"}}
+      ],
+      "decision": [
+        {"label": "Talk Cobb into handing the torc back", "hands": "Barrow Torc"},
+        {"label": "Take the torc from Cobb by force", "fight": true}
+      ],
+      "rewards": {"experience": 450, "copper": 35, "choices": ["Padded Tunic", "Worn Boots"]}
+    },
+    "A Matter of Belief": {
+      "id": 66,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Old Maud",
+      "prerequisite": "The Grave Robber",
+      "text": "Maud will tell you what her barrow keeps, but not with a staff in plain sight. Put it away, bring a friend she trusts, or, if you brought back my grain, tell her I sent you.",
+      "objectives": [{"interview": {"npc": "Old Maud"}}],
+      "rewards": {"experience": 300, "copper": 25}
+    },
+    "The Unpaid Ale": {
+      "id": 67,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Alewife Gwen Barrow",
+      "prerequisite": "Maud's Warning",
+      "text": "Corin and Tobin drank here the night the digger came, and each swears the other stood the round. Hear them both out, then tell me how my slate is settled: shared between them, or paid by you to keep the peace.",
+      "objectives": [
+        {"interview": {"npc": "Shepherd Corin"}},
+        {"interview": {"npc": "Farmer Tobin Hale"}},
+        {"decide": {"npc": "Alewife Gwen Barrow"}}
+      ],
+      "decision": [
+        "Corin and Tobin split the round",
+        {"label": "Pay Gwen for the round yourself", "copper": 15}
+      ],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "The Roadside Signal": {
+      "id": 68,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Alewife Gwen Barrow",
+      "prerequisite": "The Unpaid Ale",
+      "text": "Redbrands carry supplies down the Downs road. Light the cold beacon by Lookout Brenna on the rise north-east of here, then ask her to keep watch and stay with her until their patrol comes up the road.",
+      "objectives": [
+        {"lay": {"spot": "the cold signal beacon", "item": "Signal Tinder"}},
+        {"sight": {"npc": "Lookout Brenna"}}
+      ],
+      "supplies": [{"item": "Signal Tinder"}],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "The Downs Ambush": {
+      "id": 69,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Alewife Gwen Barrow",
+      "prerequisite": "The Roadside Signal",
+      "text": "Their patrol carries orders to the camp in the hollow. Ask Brenna to watch again, stop the patrol on the road before it gets there and bring me the packbearer's pouch. If it gets through, she watches for the next.",
+      "objectives": [
+        {"ambush": {"npc": "Lookout Brenna"}},
+        {"collect": {"item": "Redbrand Order Pouch", "count": 1, "from": "Redbrand Packbearer"}}
+      ],
+      "rewards": {"experience": 550, "copper": 40, "choices": ["Padded Trousers", "Pine Buckler"]}
+    },
+    "Peace at the Rest": {
+      "id": 70,
+      "giver": "Old Maud",
+      "ender": "Alewife Gwen Barrow",
+      "prerequisite": "The Unpaid Ale",
+      "requires": ["The Grave Robber"],
+      "text": "The torc sleeps in my barrow again, and Gwen's slate is clean. Tell Corin and Tobin the barrow bears the Rest no grudge, then take Gwen my word: there is peace between the ring and the Rest.",
+      "objectives": [
+        {"talk": {"npc": "Shepherd Corin"}},
+        {"talk": {"npc": "Farmer Tobin Hale"}}
+      ],
+      "rewards": {"experience": 400, "copper": 30}
+    }
+  },
+  "evidence": {
+    "spade marks at the north-east stone": {"id": 21, "at": [47620, 653, 59380], "reach": 250},
+    "an offering scattered at the south-west stone": {"id": 22, "at": [46380, 653, 60620], "reach": 250},
+    "the lintel's inscription": {"id": 23, "at": [47000, 653, 60000], "reach": 250},
+    "turned earth west of the ring": {"id": 24, "at": [45300, 653, 59400], "reach": 250},
+    "the cold signal beacon": {"id": 25, "at": [65200, 615, 57300], "reach": 250}
+  },
+  "attitudes": {
+    "Old Maud": {"distrusts": [], "arcane": true, "sponsor": true, "recommendation": "Grain for the Barrow Rest"}
+  },
+  "confrontations": {
+    "Cobb the Digger": {"foe": 2931}
+  }
+}

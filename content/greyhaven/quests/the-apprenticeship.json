@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "note": "The Warden's apprenticeship (#1575): Sergeant Ada Greywatch's drills in the courtyard, at the east gate and on the road, then Osric's farm fight. Each drill is a named behaviour (`hook`) of the `apprenticeship` module, which also owns the encounter's spawns.",
+  "quests": {
+    "A Soldier's Discipline": {
+      "id": 101,
+      "giver": "Sergeant Ada Greywatch",
+      "ender": "Marshal Elden Greywatch",
+      "text": "The Marshal needs a steady blade on the Wolfrun cart trail. Ask me to begin. Build Rage with ordinary attacks on the courtyard partner, then land Heroic Strike. Report to the Marshal for your training.",
+      "objectives": [
+        {"hook": "apprenticeship.build_rage"},
+        {"hook": "apprenticeship.heroic_strike"}
+      ],
+      "rewards": {"experience": 15, "copper": 1}
+    },
+    "Silence the Horn": {
+      "id": 102,
+      "giver": "Sergeant Ada Greywatch",
+      "ender": "Sergeant Ada Greywatch",
+      "prerequisite": "A Soldier's Discipline",
+      "text": "A Redbrand scout lurks outside the east gate. Speak to the east guard, draw your weapon and attack the scout. Save ten Rage to Shield Bash while his horn sounds. Stop the call before his partner comes.",
+      "objectives": [{"hook": "apprenticeship.silence_horn"}],
+      "rewards": {"experience": 30, "copper": 2}
+    },
+    "The Broken Patrol": {
+      "id": 103,
+      "giver": "Sergeant Ada Greywatch",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "Silence the Horn",
+      "text": "Our wounded road guard is just east of the gate. Speak to him. Stand at least eight metres west of the raider, face east along the road and Charge. Knock him more than three metres clear of the guard.",
+      "objectives": [{"hook": "apprenticeship.break_patrol"}],
+      "rewards": {"experience": 45, "copper": 3}
+    },
+    "Stand Your Ground": {
+      "id": 104,
+      "giver": "Farmer Osric Mill",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "The Broken Patrol",
+      "text": "Speak to me outside the Millbrook farmhouse to face the raiders. Take a blow, then use Rallying Cry to mend it. Draw both raiders together, step back and land Heroic Leap among them.",
+      "objectives": [
+        {"hook": "apprenticeship.take_blow"},
+        {"hook": "apprenticeship.rally"},
+        {"hook": "apprenticeship.leap"}
+      ],
+      "rewards": {"experience": 60, "copper": 4}
+    },
+    "The Warden's Oath": {
+      "id": 105,
+      "giver": "Farmer Osric Mill",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Stand Your Ground",
+      "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, strike two with one Cleave and get his cargo across. Report to Marshal Elden as a defender.",
+      "objectives": [
+        {"hook": "apprenticeship.cleave"},
+        {"crossing": {"npc": "Carter Aldo"}}
+      ],
+      "rewards": {"experience": 75, "copper": 5}
+    }
+  }
+}

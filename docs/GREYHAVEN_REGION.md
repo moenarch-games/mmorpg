@@ -244,7 +244,7 @@ clip leaves the hands empty.
 ## Quests
 
 Twenty quests carry players from the Vale's chain out into the region (#820, #859,
-`content/greyhaven/quests.json`). The Marshal starts three chains, each through one or two
+`content/greyhaven/quests/`). The Marshal starts three chains, each through one or two
 settlements, and Farmer Osric Mill a fourth through the farmland's hamlets:
 
 | Chain | Starts | Giver | Quests |
@@ -256,7 +256,7 @@ settlements, and Farmer Osric Mill a fourth through the farmland's hamlets:
 
 The hamlets' rats, boars and wolves (spawns 1400–1411 in `content/greyhaven/spawns/farmland-and-hamlets.json`) stand
 clear of the hamlets' buildings, fields, roads and residents' ways. The quests themselves are
-content in `content/greyhaven/quests.json` (#862); a new chain adds entries there, with no fixed cap
+content (#862), one file per chain in `content/greyhaven/quests/` (#1607); a new chain adds a file there, with no fixed cap
 on quests or quest NPCs beyond the quest sheet's packet budget.
 
 The four quest items (boar tusks, grain sacks, lurker scales and Redbrand orders) drop only while a

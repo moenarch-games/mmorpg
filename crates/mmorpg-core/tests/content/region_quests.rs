@@ -51,7 +51,7 @@ fn walker() -> Player {
     walker_with(QuestLog {
         taught: Default::default(),
         entries: Vec::new(),
-        completed: [quests::THE_WOLFRUN_CART].into(),
+        completed: [quests::quest_named("The Wolfrun Cart")].into(),
         outcomes: Default::default(),
     })
 }
@@ -70,7 +70,10 @@ fn walker_with(log: QuestLog) -> Player {
         .unwrap();
     record.quests = log;
     let content = greyhaven_vale::content();
-    let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+    let [x, z] = content
+        .npc(quests::npc_named("Marshal Elden Greywatch"))
+        .unwrap()
+        .position;
     record.location = CharacterLocation {
         zone_id: GREYHAVEN,
         position: [x + 100, 90, z + 100],
@@ -86,34 +89,37 @@ fn walker_with(log: QuestLog) -> Player {
 fn the_marshal_sends_a_player_to_barrowdown_and_the_alewife_carries_on() {
     let mut player = walker();
     player.send(ZoneCommand::AcceptQuest {
-        npc: quests::MARSHAL,
-        quest: quests::WORD_FROM_THE_DOWNS.get(),
+        npc: quests::npc_named("Marshal Elden Greywatch"),
+        quest: quests::quest_named("Word from the Downs").get(),
     });
     assert_eq!(
         player.log().entries,
         [QuestEntry {
-            quest: quests::WORD_FROM_THE_DOWNS,
+            quest: quests::quest_named("Word from the Downs"),
             progress: [0, 0, 0],
         }]
     );
     // Arriving at Barrowdown beside Gwen completes the talk objective; she takes the turn-in.
-    player.beside(quests::ALEWIFE);
+    player.beside(quests::npc_named("Alewife Gwen Barrow"));
     player.send(ZoneCommand::CompleteQuest {
-        npc: quests::ALEWIFE,
-        quest: quests::WORD_FROM_THE_DOWNS.get(),
+        npc: quests::npc_named("Alewife Gwen Barrow"),
+        quest: quests::quest_named("Word from the Downs").get(),
         choice: 0,
     });
     let log = player.log();
     assert!(log.entries.is_empty(), "{log:?}");
-    assert!(log.completed.contains(&quests::WORD_FROM_THE_DOWNS));
+    assert!(
+        log.completed
+            .contains(&quests::quest_named("Word from the Downs"))
+    );
     // Her own chain opens.
     player.send(ZoneCommand::AcceptQuest {
-        npc: quests::ALEWIFE,
-        quest: quests::RAIDERS_ON_THE_DOWNS.get(),
+        npc: quests::npc_named("Alewife Gwen Barrow"),
+        quest: quests::quest_named("Raiders on the Downs").get(),
     });
     assert_eq!(
         player.log().entries.first().map(|entry| entry.quest),
-        Some(quests::RAIDERS_ON_THE_DOWNS)
+        Some(quests::quest_named("Raiders on the Downs"))
     );
 }
 
@@ -123,7 +129,8 @@ fn every_region_quest_has_its_givers_items_and_creatures_in_the_region() {
     let region: Vec<_> = quests::quests()
         .into_iter()
         .filter(|quest| {
-            (quests::WORD_FROM_THE_DOWNS.get()..=quests::THE_SHEPHERDS_WOLVES.get())
+            (quests::quest_named("Word from the Downs").get()
+                ..=quests::quest_named("The Shepherd's Wolves").get())
                 .contains(&quest.id.get())
         })
         .collect();
@@ -163,7 +170,7 @@ fn characters_saved_under_the_old_wolf_quests_still_load() {
     let player = walker_with(QuestLog {
         taught: Default::default(),
         entries: vec![QuestEntry {
-            quest: quests::THE_WOLFRUN_CART,
+            quest: quests::quest_named("The Wolfrun Cart"),
             progress,
         }],
         completed: Default::default(),
@@ -172,7 +179,7 @@ fn characters_saved_under_the_old_wolf_quests_still_load() {
     assert_eq!(
         player.log().entries,
         [QuestEntry {
-            quest: quests::THE_WOLFRUN_CART,
+            quest: quests::quest_named("The Wolfrun Cart"),
             progress: [1, 0, 0],
         }]
     );
@@ -180,13 +187,17 @@ fn characters_saved_under_the_old_wolf_quests_still_load() {
     let mut player = walker_with(QuestLog {
         taught: Default::default(),
         entries: Vec::new(),
-        completed: [quests::THE_WOLFRUN_CART, quests::PELTS_FOR_THE_TANNER].into(),
+        completed: [
+            quests::quest_named("The Wolfrun Cart"),
+            quests::quest_named("Pelts for the Tanner"),
+        ]
+        .into(),
         outcomes: Default::default(),
     });
-    player.beside(quests::TANNER);
+    player.beside(quests::npc_named("Tanner Hilda Brook"));
     let events = player.send(ZoneCommand::AcceptQuest {
-        npc: quests::TANNER,
-        quest: quests::THE_MISSING_FARMHAND.get(),
+        npc: quests::npc_named("Tanner Hilda Brook"),
+        quest: quests::quest_named("The Missing Farmhand").get(),
     });
     assert!(
         !events
@@ -194,7 +205,12 @@ fn characters_saved_under_the_old_wolf_quests_still_load() {
             .any(|event| matches!(event, ZoneEvent::Error { .. })),
         "{events:?}"
     );
-    assert!(player.log().entry(quests::THE_MISSING_FARMHAND).is_some());
+    assert!(
+        player
+            .log()
+            .entry(quests::quest_named("The Missing Farmhand"))
+            .is_some()
+    );
 }
 
 /// #1524's reachability audit, over the whole catalogue rather than one region: every quest's

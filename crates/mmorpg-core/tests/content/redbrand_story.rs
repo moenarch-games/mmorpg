@@ -54,7 +54,10 @@ fn character(name: &str, garrick_slain: u8) -> CharacterRecord {
 /// Greyhaven with `record` standing beside the Marshal.
 fn at_marshal(record: &CharacterRecord) -> Greyhaven {
     let content = greyhaven_vale::content();
-    let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+    let [x, z] = content
+        .npc(quests::npc_named("Marshal Elden Greywatch"))
+        .unwrap()
+        .position;
     let mut record = record.clone();
     record.location = CharacterLocation {
         zone_id: GREYHAVEN,
@@ -87,14 +90,14 @@ impl Greyhaven {
 
     fn accept(&mut self, quest: QuestId) -> Vec<ZoneEvent> {
         self.send(ZoneCommand::AcceptQuest {
-            npc: quests::MARSHAL,
+            npc: quests::npc_named("Marshal Elden Greywatch"),
             quest: quest.get(),
         })
     }
 
     fn turn_in(&mut self, quest: QuestId) -> Vec<ZoneEvent> {
         self.send(ZoneCommand::CompleteQuest {
-            npc: quests::MARSHAL,
+            npc: quests::npc_named("Marshal Elden Greywatch"),
             quest: quest.get(),
             choice: 0,
         })
@@ -118,7 +121,7 @@ impl Greyhaven {
         self.sheet()
             .markers
             .iter()
-            .find(|marker| marker.npc == quests::MARSHAL)
+            .find(|marker| marker.npc == quests::npc_named("Marshal Elden Greywatch"))
             .map(|marker| marker.marker)
     }
 }
@@ -257,11 +260,16 @@ fn completed(events: &[ZoneEvent], quest: QuestId) -> bool {
 #[test]
 fn the_captain_below_follows_garricks_quest_and_its_reward_is_its_own() {
     let content = greyhaven_vale::content();
-    let quest = content.quest(quests::THE_CAPTAIN_BELOW).unwrap();
+    let quest = content
+        .quest(quests::quest_named("The Captain Below"))
+        .unwrap();
     assert_eq!(quest.name, "The Captain Below");
     assert_eq!(
         (quest.giver, quest.ender),
-        (quests::MARSHAL, quests::MARSHAL)
+        (
+            quests::npc_named("Marshal Elden Greywatch"),
+            quests::npc_named("Marshal Elden Greywatch")
+        )
     );
     assert_eq!(quest.prerequisite, Some(quests::GARRICK_REDBRAND_QUEST));
     assert_eq!(quest.objectives, vec![QuestObjective::DefeatThorn]);
@@ -287,15 +295,15 @@ fn completing_garrick_then_defeating_thorn_completes_the_follow_on_quest() {
     ));
     assert_eq!(greyhaven.record().copper, copper + 60);
 
-    greyhaven.accept(quests::THE_CAPTAIN_BELOW);
+    greyhaven.accept(quests::quest_named("The Captain Below"));
     assert_eq!(
-        progress(&greyhaven.sheet(), quests::THE_CAPTAIN_BELOW),
+        progress(&greyhaven.sheet(), quests::quest_named("The Captain Below")),
         Some(0)
     );
     // Not yet: the Marshal holds the reward until Thorn is beaten.
     assert!(!completed(
-        &greyhaven.turn_in(quests::THE_CAPTAIN_BELOW),
-        quests::THE_CAPTAIN_BELOW
+        &greyhaven.turn_in(quests::quest_named("The Captain Below")),
+        quests::quest_named("The Captain Below")
     ));
     assert_eq!(greyhaven.record().inventory.count(GREAVES), 0);
 
@@ -305,14 +313,14 @@ fn completing_garrick_then_defeating_thorn_completes_the_follow_on_quest() {
         events.iter().any(|event| matches!(
             event,
             ZoneEvent::QuestProgress { quest, objective: 0, count: 1 }
-                if *quest == quests::THE_CAPTAIN_BELOW
+                if *quest == quests::quest_named("The Captain Below")
         )),
         "the victory is reported to the quest log in the depths"
     );
     assert_eq!(
         progress(
             &depths.snapshot_for_player(1).unwrap().quests.unwrap(),
-            quests::THE_CAPTAIN_BELOW
+            quests::quest_named("The Captain Below")
         ),
         Some(1),
         "the depths' quest sheet shows the carried quest done"
@@ -320,7 +328,7 @@ fn completing_garrick_then_defeating_thorn_completes_the_follow_on_quest() {
     assert_eq!(
         records[0]
             .quests
-            .entry(quests::THE_CAPTAIN_BELOW)
+            .entry(quests::quest_named("The Captain Below"))
             .unwrap()
             .progress,
         [0; 3],
@@ -329,20 +337,29 @@ fn completing_garrick_then_defeating_thorn_completes_the_follow_on_quest() {
 
     let mut greyhaven = at_marshal(&records[0]);
     assert_eq!(
-        progress(&greyhaven.sheet(), quests::THE_CAPTAIN_BELOW),
+        progress(&greyhaven.sheet(), quests::quest_named("The Captain Below")),
         Some(1)
     );
     assert_eq!(greyhaven.marshal_marker(), Some(QuestMarker::Complete));
     let copper = greyhaven.record().copper;
     assert!(completed(
-        &greyhaven.turn_in(quests::THE_CAPTAIN_BELOW),
-        quests::THE_CAPTAIN_BELOW
+        &greyhaven.turn_in(quests::quest_named("The Captain Below")),
+        quests::quest_named("The Captain Below")
     ));
     let record = greyhaven.record();
     assert_eq!(record.inventory.count(GREAVES), 1);
     assert_eq!(record.copper, copper + 120);
-    assert!(record.quests.is_completed(quests::THE_CAPTAIN_BELOW));
-    assert!(record.quests.entry(quests::THE_CAPTAIN_BELOW).is_none());
+    assert!(
+        record
+            .quests
+            .is_completed(quests::quest_named("The Captain Below"))
+    );
+    assert!(
+        record
+            .quests
+            .entry(quests::quest_named("The Captain Below"))
+            .is_none()
+    );
 }
 
 #[test]
@@ -362,19 +379,27 @@ fn an_early_victory_satisfies_the_objective_only_after_garricks_quest() {
     let aria = records[0].clone();
     assert!(aria.depths.thorn_defeated, "the evidence is kept");
     assert!(!aria.quests.is_completed(quests::GARRICK_REDBRAND_QUEST));
-    assert!(!aria.quests.is_completed(quests::THE_CAPTAIN_BELOW));
-    assert!(aria.quests.entry(quests::THE_CAPTAIN_BELOW).is_none());
+    assert!(
+        !aria
+            .quests
+            .is_completed(quests::quest_named("The Captain Below"))
+    );
+    assert!(
+        aria.quests
+            .entry(quests::quest_named("The Captain Below"))
+            .is_none()
+    );
     assert_eq!(aria.inventory.count(GREAVES), 0);
     assert_eq!(aria.copper, copper, "no story money from the victory alone");
 
     let mut greyhaven = at_marshal(&aria);
     // The evidence neither unlocks the quest nor stands in for Garrick.
-    greyhaven.accept(quests::THE_CAPTAIN_BELOW);
+    greyhaven.accept(quests::quest_named("The Captain Below"));
     assert!(
         greyhaven
             .record()
             .quests
-            .entry(quests::THE_CAPTAIN_BELOW)
+            .entry(quests::quest_named("The Captain Below"))
             .is_none()
     );
     assert!(!completed(
@@ -393,29 +418,38 @@ fn an_early_victory_satisfies_the_objective_only_after_garricks_quest() {
     let record = greyhaven.record();
     assert_eq!(record.copper, copper + 60);
     assert!(
-        record.quests.entry(quests::THE_CAPTAIN_BELOW).is_none(),
+        record
+            .quests
+            .entry(quests::quest_named("The Captain Below"))
+            .is_none(),
         "no automatic acceptance"
     );
     assert!(
-        !record.quests.is_completed(quests::THE_CAPTAIN_BELOW),
+        !record
+            .quests
+            .is_completed(quests::quest_named("The Captain Below")),
         "no automatic turn-in"
     );
     assert_eq!(record.inventory.count(GREAVES), 0);
 
     // Accepted, the saved victory satisfies the objective with no new fight.
-    greyhaven.accept(quests::THE_CAPTAIN_BELOW);
+    greyhaven.accept(quests::quest_named("The Captain Below"));
     assert_eq!(
-        progress(&greyhaven.sheet(), quests::THE_CAPTAIN_BELOW),
+        progress(&greyhaven.sheet(), quests::quest_named("The Captain Below")),
         Some(1)
     );
     assert_eq!(greyhaven.marshal_marker(), Some(QuestMarker::Complete));
     let record = greyhaven.record();
     assert_eq!(record.inventory.count(GREAVES), 0, "turn-in stays manual");
-    assert!(!record.quests.is_completed(quests::THE_CAPTAIN_BELOW));
+    assert!(
+        !record
+            .quests
+            .is_completed(quests::quest_named("The Captain Below"))
+    );
 
     assert!(completed(
-        &greyhaven.turn_in(quests::THE_CAPTAIN_BELOW),
-        quests::THE_CAPTAIN_BELOW
+        &greyhaven.turn_in(quests::quest_named("The Captain Below")),
+        quests::quest_named("The Captain Below")
     ));
     let record = greyhaven.record();
     assert_eq!(record.inventory.count(GREAVES), 1);
@@ -427,7 +461,7 @@ fn rewards_are_granted_once_across_recovery_and_repeated_entry() {
     let aria = character("aria", 1);
     let mut greyhaven = at_marshal(&aria);
     greyhaven.turn_in(quests::GARRICK_REDBRAND_QUEST);
-    greyhaven.accept(quests::THE_CAPTAIN_BELOW);
+    greyhaven.accept(quests::quest_named("The Captain Below"));
     let (_, _, records) = defeat_thorn(&[greyhaven.record()], 7);
 
     let mut greyhaven = at_marshal(&records[0]);
@@ -435,8 +469,8 @@ fn rewards_are_granted_once_across_recovery_and_repeated_entry() {
     let copper = greyhaven.record().copper;
     let experience = greyhaven.record().experience;
     assert!(completed(
-        &greyhaven.turn_in(quests::THE_CAPTAIN_BELOW),
-        quests::THE_CAPTAIN_BELOW
+        &greyhaven.turn_in(quests::quest_named("The Captain Below")),
+        quests::quest_named("The Captain Below")
     ));
     let settled = greyhaven.record();
     assert_eq!(settled.inventory.count(GREAVES), 1);
@@ -445,22 +479,22 @@ fn rewards_are_granted_once_across_recovery_and_repeated_entry() {
 
     // A retried turn-in, before and after recovery, changes nothing.
     assert!(!completed(
-        &greyhaven.turn_in(quests::THE_CAPTAIN_BELOW),
-        quests::THE_CAPTAIN_BELOW
+        &greyhaven.turn_in(quests::quest_named("The Captain Below")),
+        quests::quest_named("The Captain Below")
     ));
     greyhaven.recover();
     assert!(!completed(
-        &greyhaven.turn_in(quests::THE_CAPTAIN_BELOW),
-        quests::THE_CAPTAIN_BELOW
+        &greyhaven.turn_in(quests::quest_named("The Captain Below")),
+        quests::quest_named("The Captain Below")
     ));
-    greyhaven.accept(quests::THE_CAPTAIN_BELOW);
+    greyhaven.accept(quests::quest_named("The Captain Below"));
     assert_eq!(greyhaven.record().inventory.count(GREAVES), 1);
     assert_eq!(greyhaven.record().copper, copper + 120);
     assert!(
         greyhaven
             .record()
             .quests
-            .entry(quests::THE_CAPTAIN_BELOW)
+            .entry(quests::quest_named("The Captain Below"))
             .is_none()
     );
 
@@ -484,8 +518,8 @@ fn rewards_are_granted_once_across_recovery_and_repeated_entry() {
     );
     let mut back = at_marshal(&again[0]);
     assert!(!completed(
-        &back.turn_in(quests::THE_CAPTAIN_BELOW),
-        quests::THE_CAPTAIN_BELOW
+        &back.turn_in(quests::quest_named("The Captain Below")),
+        quests::quest_named("The Captain Below")
     ));
     assert!(!completed(
         &back.turn_in(quests::GARRICK_REDBRAND_QUEST),
@@ -494,5 +528,9 @@ fn rewards_are_granted_once_across_recovery_and_repeated_entry() {
     let record = back.record();
     assert_eq!(record.inventory.count(GREAVES), 1);
     assert!(record.quests.is_completed(quests::GARRICK_REDBRAND_QUEST));
-    assert!(record.quests.is_completed(quests::THE_CAPTAIN_BELOW));
+    assert!(
+        record
+            .quests
+            .is_completed(quests::quest_named("The Captain Below"))
+    );
 }

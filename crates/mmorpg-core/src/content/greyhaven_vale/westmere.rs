@@ -27,8 +27,9 @@
 //!   Track. Afterwards the drying nets and the well's windlass are mended.
 //!
 //! The nets, the weight, the stake, the rock's crown, Dunn's creel and fire and the stash are
-//! evidence spots in `content/greyhaven/quests.json`; the rock and the stakes are world dressing
-//! in `content/greyhaven/dressing/evidence.json`, the rock's collision generated from its art.
+//! evidence spots in `content/greyhaven/quests/westmere-tarn.json`; the rock and the stakes are
+//! world dressing in `content/greyhaven/dressing/evidence.json`, the rock's collision generated
+//! from its art.
 //! Dunn, Ivo and the lodge hands stand in `content/greyhaven/spawns/westmere-woods.json` and
 //! `westmere-lodge.json` (#1564).
 

@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "note": "Westmere Tarn (#820, #1019 slice 7): the Marshal sends players to Fisher Brann at Westmere Lodge. His cut and bitten nets, the weight on the tarn's deep bed, the creature his lure raises at the beck's mouth, the Crown Track sketched from a climbed rock, Dunn the angler led home, the drifter's lead to the net-cutters' stash and the lodge held through a night (`westmere`).",
+  "quests": {
+    "The Lodge on the Tarn": {
+      "id": 20,
+      "giver": "Marshal Elden Greywatch",
+      "ender": "Fisher Brann",
+      "prerequisite": "Scout the Lake",
+      "text": "The fisher at Westmere Lodge sends word of trouble on the tarn. Follow the Westmere Road west from the Wolfrun Climb and find Brann.",
+      "objectives": [{"talk": {"npc": "Fisher Brann"}}],
+      "rewards": {"experience": 150, "copper": 10}
+    },
+    "Scales of Westmere": {
+      "id": 21,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "The Lodge on the Tarn",
+      "text": "Lurkers crept up the beck into the tarn and foul my nets. Bring me four of their scales so the lodge believes it.",
+      "objectives": [
+        {"collect": {"item": "Lurker Scale", "count": 4, "from": "Mirefin Lurker"}}
+      ],
+      "rewards": {"experience": 350, "copper": 25, "choices": ["Cloth Hood", "Worn Boots"]}
+    },
+    "Wolves at the Water": {
+      "id": 22,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "The Lodge on the Tarn",
+      "text": "Wolf packs come down through Westmere Woods to drink at dusk. Thin them: slay eight timber wolves.",
+      "objectives": [{"kill": {"creature": "Timber Wolf", "count": 8}}],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "Brann's Torn Nets": {
+      "id": 80,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "The Lodge on the Tarn",
+      "text": "Someone's been at my nets. Look over the one on the drying frame by the shore and the one still caught on my stake in the shallows north of the jetty, and tell me what did it.",
+      "objectives": [
+        {"inspect": {"spot": "the cut net on the drying frame"}},
+        {"inspect": {"spot": "the bitten net on Brann's stake"}}
+      ],
+      "rewards": {"experience": 250, "copper": 15}
+    },
+    "The Weight Beneath": {
+      "id": 81,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "Brann's Torn Nets",
+      "text": "Whatever bit that net dragged its lead weight down with it. It lies on the tarn's bed past the jetty, deep where the lurkers keep. Hold your breath, dive and bring it up.",
+      "objectives": [
+        {"find": {"spot": "the tarn's deep bed", "item": "Brann's Net Weight"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "Something in the Deep": {
+      "id": 82,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "The Weight Beneath",
+      "text": "Those were no lurker's teeth. Cast this gut-baited lure at the stake where the beck runs into the tarn, and kill what rises for it. My father called it Old Tarnjaw.",
+      "objectives": [{"kill": {"creature": "Old Tarnjaw", "count": 1}}],
+      "supplies": [{"item": "Tarn Lure"}],
+      "rewards": {"experience": 450, "copper": 30, "choices": ["Cloth Hood", "Worn Boots"]}
+    },
+    "The Crown Track": {
+      "id": 83,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "The Lodge on the Tarn",
+      "text": "If men come down on the lodge, they come by the Crown Track. A grey rock stands beside it where the woods give way to the foothills. Climb it, sketch the track from the top and bring me the sketch.",
+      "objectives": [
+        {"transcribe": {"spot": "the lookout rock's crown", "item": "Crown Track Sketch"}}
+      ],
+      "rewards": {"experience": 350, "copper": 25}
+    },
+    "The Lost Angler": {
+      "id": 84,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "The Lodge on the Tarn",
+      "text": "Dunn went fishing on the north shore yesterday and never came back. Find where he left the water, follow him up the beck's east side, and lead him home to the lodge.",
+      "objectives": [
+        {"inspect": {"spot": "Dunn's creel on the north shore"}},
+        {"inspect": {"spot": "a cold fire up the beck's east side"}},
+        {"escort": {"npc": "Angler Dunn", "area": "Westmere Lodge"}}
+      ],
+      "rewards": {"experience": 400, "copper": 25}
+    },
+    "A Familiar Face": {
+      "id": 85,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "Brann's Torn Nets",
+      "text": "That drifter by my fire: I know his face, and he knows who cut my nets. He talks only to those the hunters trust, or a friend of theirs. Or find the cutters' stash yourself, along the outflow.",
+      "objectives": [
+        {"lead": {"npc": "Drifter Ivo", "spot": "the net-cutters' stash"}},
+        {"find": {"spot": "the net-cutters' stash", "item": "Netcutter's Hook"}}
+      ],
+      "rewards": {"experience": 400, "copper": 25}
+    },
+    "The Tarn's Quiet Night": {
+      "id": 86,
+      "giver": "Fisher Brann",
+      "ender": "Fisher Brann",
+      "prerequisite": "A Familiar Face",
+      "text": "Found out, they'll come for the lodge. Come back after dusk and keep watch with Gerda and Orm until the Redbrands give up, then help mend what they wrecked.",
+      "objectives": [
+        {"defend": {"npc": "Fisher Brann"}},
+        {"aid": {"chore": "mend", "count": 1}}
+      ],
+      "rewards": {"experience": 550, "copper": 40, "choices": ["Padded Trousers", "Pine Buckler"]}
+    }
+  },
+  "evidence": {
+    "the cut net on the drying frame": {"id": 35, "at": [-70050, -1829, 4250], "reach": 200},
+    "the bitten net on Brann's stake": {"id": 36, "at": [-71200, -2031, 2800], "reach": 250},
+    "the tarn's deep bed": {"id": 37, "at": [-77000, -2377, 3500], "reach": 200, "directions": "on the tarn's bed some fifty paces straight out from the jetty's end, in the deep water"},
+    "the casting stake at the beck's mouth": {"id": 38, "at": [-80600, -1911, -2300], "reach": 200},
+    "the lookout rock's crown": {"id": 39, "at": [-71960, 3030, -29260], "reach": 120},
+    "Dunn's creel on the north shore": {"id": 40, "at": [-77500, -997, -3600], "reach": 250},
+    "a cold fire up the beck's east side": {"id": 41, "at": [-77800, 464, -14000], "reach": 250},
+    "the net-cutters' stash": {"id": 42, "at": [-94600, -1512, 6700], "reach": 200, "directions": "wrapped in oilcloth under the alders on the outflow's north bank, below the tarn"}
+  },
+  "attitudes": {
+    "Drifter Ivo": {"distrusts": [], "wary": true, "sponsor": true, "recommendation": "Southwood Hunt"}
+  }
+}

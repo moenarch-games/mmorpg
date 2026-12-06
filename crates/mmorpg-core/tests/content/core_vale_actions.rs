@@ -49,7 +49,10 @@ impl World {
                 completed: completed.iter().copied().collect(),
                 outcomes: Default::default(),
             };
-            let [x, z] = content.npc(quests::MARSHAL).unwrap().position;
+            let [x, z] = content
+                .npc(quests::npc_named("Marshal Elden Greywatch"))
+                .unwrap()
+                .position;
             record.location = CharacterLocation {
                 zone_id: GREYHAVEN,
                 position: [x + 100, 90, z + 100],
@@ -63,7 +66,7 @@ impl World {
             sequences: characters.iter().map(|c| (c.0, 10)).collect(),
         };
         for &(player, ..) in characters {
-            world.beside(player, quests::MARSHAL);
+            world.beside(player, quests::npc_named("Marshal Elden Greywatch"));
         }
         world
     }
@@ -215,24 +218,27 @@ const TRAIL: [[i32; 2]; 6] = [
 
 #[test]
 fn a_wounded_watchman_is_bandaged_and_led_home_and_a_lost_escort_is_retried() {
-    let quest = quests::A_GUARDS_LAST_WATCH;
-    let tam = quests::TAM_HOLLIS;
+    let quest = quests::quest_named("A Guard's Last Watch");
+    let tam = quests::npc_named("Guardsman Tam Hollis");
     let mut world = World::new(&[(
         1,
         WARDEN,
         4,
-        &[quests::THE_WOLFRUN_CART, quests::CUT_SACKS_RED_RAGS],
+        &[
+            quests::quest_named("The Wolfrun Cart"),
+            quests::quest_named("Cut Sacks, Red Rags"),
+        ],
     )]);
-    world.accept(1, quests::MARSHAL, quest);
+    world.accept(1, quests::npc_named("Marshal Elden Greywatch"), quest);
     // The Marshal hands over the bandage, once: abandoning takes it back, retaking gives one.
-    assert_eq!(world.carries(1, quests::CLEAN_BANDAGE), 1);
+    assert_eq!(world.carries(1, quests::item_named("Clean Bandage")), 1);
     assert_eq!(refusal(&world.act(1, tam)), Some(ErrorCode::OutOfRange));
 
     // At Tam the action bandages him first: the escort waits for that step.
     world.beside(1, tam);
     let events = world.act(1, tam);
     assert!(progressed(&events, quest, 0), "{events:?}");
-    assert_eq!(world.carries(1, quests::CLEAN_BANDAGE), 0);
+    assert_eq!(world.carries(1, quests::item_named("Clean Bandage")), 0);
     assert_eq!(world.progress(1, quest), [1, 0]);
     assert!(world.zone.escort(tam).is_none());
 
@@ -296,7 +302,7 @@ fn a_wounded_watchman_is_bandaged_and_led_home_and_a_lost_escort_is_retried() {
     assert_eq!(refusal(&world.act(1, tam)), Some(ErrorCode::InvalidQuest));
     assert_eq!(world.progress(1, quest), [1, 1]);
 
-    let events = world.turn_in(1, quests::MARSHAL, quest);
+    let events = world.turn_in(1, quests::npc_named("Marshal Elden Greywatch"), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(quest));
     // His rest over, he is back at his post for the next rescuer.
@@ -307,18 +313,18 @@ fn a_wounded_watchman_is_bandaged_and_led_home_and_a_lost_escort_is_retried() {
 
 #[test]
 fn a_distrustful_resident_hears_an_arcanist_only_through_a_trusted_mate_or_a_recommendation() {
-    let quest = quests::A_QUIET_INTRODUCTION;
-    let davin = quests::DAVIN_MOSS;
+    let quest = quests::quest_named("A Quiet Introduction");
+    let davin = quests::npc_named("Davin Moss");
     let before = [
-        quests::THE_WOLFRUN_CART,
-        quests::CUT_SACKS_RED_RAGS,
-        quests::THE_BAIT_TRAIL,
+        quests::quest_named("The Wolfrun Cart"),
+        quests::quest_named("Cut Sacks, Red Rags"),
+        quests::quest_named("The Bait Trail"),
     ];
     let recommended = [
-        quests::THE_WOLFRUN_CART,
-        quests::CUT_SACKS_RED_RAGS,
-        quests::THE_BAIT_TRAIL,
-        quests::THE_TANNERS_LEDGER,
+        quests::quest_named("The Wolfrun Cart"),
+        quests::quest_named("Cut Sacks, Red Rags"),
+        quests::quest_named("The Bait Trail"),
+        quests::quest_named("The Tanner's Ledger"),
     ];
     let mut world = World::new(&[
         (1, ARCANIST, 4, &before),
@@ -326,7 +332,7 @@ fn a_distrustful_resident_hears_an_arcanist_only_through_a_trusted_mate_or_a_rec
         (3, ARCANIST, 4, &recommended),
     ]);
     for player in [1, 2, 3] {
-        world.accept(player, quests::MARSHAL, quest);
+        world.accept(player, quests::npc_named("Marshal Elden Greywatch"), quest);
     }
 
     // Davin will not hear an Arcanist on their own: an actionable, authoritative refusal.
@@ -359,28 +365,28 @@ fn a_distrustful_resident_hears_an_arcanist_only_through_a_trusted_mate_or_a_rec
 
     // The interview is stored progress: a saved character keeps it, and the turn-in follows.
     for player in [1, 2, 3] {
-        let events = world.turn_in(player, quests::MARSHAL, quest);
+        let events = world.turn_in(player, quests::npc_named("Marshal Elden Greywatch"), quest);
         assert_eq!(refusal(&events), None, "{events:?}");
     }
 }
 
 #[test]
 fn the_courier_turns_hostile_when_shown_his_pass_and_is_back_after_his_fall() {
-    let quest = quests::THE_MAN_AT_THE_GATE;
-    let courier = quests::COURIER;
+    let quest = quests::quest_named("The Man at the Gate");
+    let courier = quests::npc_named("Courier Wat Ferrow");
     let mut world = World::new(&[(
         1,
         WARDEN,
         6,
         &[
-            quests::THE_WOLFRUN_CART,
-            quests::CUT_SACKS_RED_RAGS,
-            quests::THE_BAIT_TRAIL,
-            quests::A_QUIET_INTRODUCTION,
+            quests::quest_named("The Wolfrun Cart"),
+            quests::quest_named("Cut Sacks, Red Rags"),
+            quests::quest_named("The Bait Trail"),
+            quests::quest_named("A Quiet Introduction"),
         ],
     )]);
-    world.accept(1, quests::MARSHAL, quest);
-    assert_eq!(world.carries(1, quests::FORGED_TOLL_PASS), 1);
+    world.accept(1, quests::npc_named("Marshal Elden Greywatch"), quest);
+    assert_eq!(world.carries(1, quests::item_named("Forged Toll Pass")), 1);
     assert!(!world.zone.npc_hidden(courier));
 
     // Questioning him is talking to him; then the pass is shown and he draws steel.
@@ -388,7 +394,7 @@ fn the_courier_turns_hostile_when_shown_his_pass_and_is_back_after_his_fall() {
     assert_eq!(world.progress(1, quest), [1, 0, 0]);
     let events = world.act(1, courier);
     assert!(progressed(&events, quest, 1), "{events:?}");
-    assert_eq!(world.carries(1, quests::FORGED_TOLL_PASS), 0);
+    assert_eq!(world.carries(1, quests::item_named("Forged Toll Pass")), 0);
     assert!(world.zone.npc_hidden(courier));
     assert!(!world.npc_seen(1, courier));
     assert_eq!(
@@ -436,7 +442,7 @@ fn the_courier_turns_hostile_when_shown_his_pass_and_is_back_after_his_fall() {
     }
     assert_eq!(world.progress(1, quest), [1, 1, 1]);
     world.send(1, ZoneCommand::SetWeaponDrawn(false));
-    let events = world.turn_in(1, quests::MARSHAL, quest);
+    let events = world.turn_in(1, quests::npc_named("Marshal Elden Greywatch"), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
 
     // Once his body is gone he is back at the gate, his act resumed.
@@ -448,9 +454,9 @@ fn the_courier_turns_hostile_when_shown_his_pass_and_is_back_after_his_fall() {
 
 #[test]
 fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
-    let quest = quests::THE_SMITHS_TRIAL;
+    let quest = quests::quest_named("The Smith's Trial");
     let chain = [
-        quests::THE_WOLFRUN_CART,
+        quests::quest_named("The Wolfrun Cart"),
         QuestId::new(3),
         QuestId::new(4),
         QuestId::new(5),
@@ -463,16 +469,19 @@ fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
     ]);
     // Each class borrows the trial arm it wields.
     for (player, loan) in [
-        (1, quests::TRIAL_BLADE),
-        (2, quests::TRIAL_STAFF),
-        (3, quests::TRIAL_MACE),
+        (1, quests::item_named("Wulfric's Trial Blade")),
+        (2, quests::item_named("Wulfric's Trial Staff")),
+        (3, quests::item_named("Wulfric's Trial Mace")),
     ] {
-        world.accept(player, quests::MARSHAL, quest);
+        world.accept(player, quests::npc_named("Marshal Elden Greywatch"), quest);
         assert_eq!(world.carries(player, loan), 1, "player {player}");
     }
     // Abandoning returns the loan.
     world.send(3, ZoneCommand::AbandonQuest { quest: quest.get() });
-    assert_eq!(world.carries(3, quests::TRIAL_MACE), 0);
+    assert_eq!(
+        world.carries(3, quests::item_named("Wulfric's Trial Mace")),
+        0
+    );
 
     let bandits: Vec<_> = world
         .zone
@@ -533,7 +542,9 @@ fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
         .inventory
         .slots()
         .iter()
-        .position(|stack| stack.is_some_and(|stack| stack.item() == quests::TRIAL_BLADE))
+        .position(|stack| {
+            stack.is_some_and(|stack| stack.item() == quests::item_named("Wulfric's Trial Blade"))
+        })
         .unwrap();
     world.send(
         1,
@@ -544,13 +555,16 @@ fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
     fell(&mut world, bandits[1]);
     fell(&mut world, bandits[2]);
     assert_eq!(world.progress(1, quest), [2, 0]);
-    world.beside(1, quests::SMITH);
+    world.beside(1, quests::npc_named("Smith Wulfric Hale"));
     assert_eq!(world.progress(1, quest), [2, 1]);
 
     // The loan comes back at the turn-in, straight from the hand that holds it.
-    let events = world.turn_in(1, quests::MARSHAL, quest);
+    let events = world.turn_in(1, quests::npc_named("Marshal Elden Greywatch"), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
-    assert_eq!(world.carries(1, quests::TRIAL_BLADE), 0);
+    assert_eq!(
+        world.carries(1, quests::item_named("Wulfric's Trial Blade")),
+        0
+    );
 
     // Without the loan there is no turn-in, whatever else is done.
     world.restore(|state| {
@@ -568,42 +582,42 @@ fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
             .unwrap();
         entry.progress = [2, 1, 0];
     });
-    let events = world.turn_in(2, quests::MARSHAL, quest);
+    let events = world.turn_in(2, quests::npc_named("Marshal Elden Greywatch"), quest);
     assert_eq!(refusal(&events), Some(ErrorCode::QuestIncomplete));
 }
 
 #[test]
 fn the_millers_medicine_goes_to_the_mill_and_then_to_jory() {
-    let quest = quests::THE_MILLERS_MEDICINE;
+    let quest = quests::quest_named("The Miller's Medicine");
     let mut world = World::new(&[(
         1,
         WARDEN,
         3,
         &[
-            quests::THE_WOLFRUN_CART,
+            quests::quest_named("The Wolfrun Cart"),
             QuestId::new(3),
             QuestId::new(4),
             QuestId::new(29),
         ],
     )]);
-    world.accept(1, quests::HERBALIST, quest);
-    assert_eq!(world.carries(1, quests::FEVER_DRAUGHT), 1);
+    world.accept(1, quests::npc_named("Herbalist Nessa"), quest);
+    assert_eq!(world.carries(1, quests::item_named("Fever Draught")), 1);
 
     // Jory gets it only once the mill has the word: the action keeps the quest's order.
-    world.beside(1, quests::FARMHAND_JORY);
+    world.beside(1, quests::npc_named("Farmhand Jory"));
     assert_eq!(world.progress(1, quest), [0, 0]);
     assert_eq!(
-        refusal(&world.act(1, quests::FARMHAND_JORY)),
+        refusal(&world.act(1, quests::npc_named("Farmhand Jory"))),
         Some(ErrorCode::InvalidQuest)
     );
-    assert_eq!(world.carries(1, quests::FEVER_DRAUGHT), 1);
-    world.beside(1, quests::MILLER);
+    assert_eq!(world.carries(1, quests::item_named("Fever Draught")), 1);
+    world.beside(1, quests::npc_named("Miller Hanne"));
     assert_eq!(world.progress(1, quest), [1, 0]);
-    world.beside(1, quests::FARMHAND_JORY);
-    let events = world.act(1, quests::FARMHAND_JORY);
+    world.beside(1, quests::npc_named("Farmhand Jory"));
+    let events = world.act(1, quests::npc_named("Farmhand Jory"));
     assert!(progressed(&events, quest, 1), "{events:?}");
-    assert_eq!(world.carries(1, quests::FEVER_DRAUGHT), 0);
-    let events = world.turn_in(1, quests::MILLER, quest);
+    assert_eq!(world.carries(1, quests::item_named("Fever Draught")), 0);
+    let events = world.turn_in(1, quests::npc_named("Miller Hanne"), quest);
     assert_eq!(refusal(&events), None, "{events:?}");
     assert!(world.log(1).is_completed(quest));
     assert_eq!(

@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "note": "Hilda's cart (#1019, #1077): a player reads the signs her cart left (the cut sacks, the bait and the Redbrand marker), follows the bait's trail to a courier's cache, checks her ledger against Millbrook's delivery tally and carries the last sack to Osric. The inspect objectives name the evidence below.",
+  "quests": {
+    "Cut Sacks, Red Rags": {
+      "id": 33,
+      "giver": "Tanner Hilda Brook",
+      "ender": "Tanner Hilda Brook",
+      "prerequisite": "The Wolfrun Cart",
+      "text": "The pack never found my cart by chance. Go back up the Wolfrun Climb and look hard at the cut sacks, the meat rack hung by the cart and that red-ragged stake beside the trail. Then tell me what you make of it.",
+      "objectives": [
+        {"inspect": {"spot": "the cut sacks"}},
+        {"inspect": {"spot": "the bait rack"}},
+        {"inspect": {"spot": "the red-ragged marker"}}
+      ],
+      "rewards": {"experience": 200, "copper": 10}
+    },
+    "The Bait Trail": {
+      "id": 34,
+      "giver": "Tanner Hilda Brook",
+      "ender": "Marshal Elden Greywatch",
+      "prerequisite": "Cut Sacks, Red Rags",
+      "text": "Whoever hung that bait dragged it up from somewhere: scraps lead off the trail, and a second red rag hangs in the trees. Follow them to where the courier hid his goods, then tell the Marshal what you found.",
+      "objectives": [
+        {"inspect": {"spot": "the dragged bait scraps"}},
+        {"inspect": {"spot": "the second red rag"}},
+        {"inspect": {"spot": "the courier's cache"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20, "choices": ["Padded Tunic", "Militia Spear"]}
+    },
+    "The Tanner's Ledger": {
+      "id": 36,
+      "giver": "Tanner Hilda Brook",
+      "ender": "Tanner Hilda Brook",
+      "prerequisite": "Cut Sacks, Red Rags",
+      "text": "My ledger says three loads went to Millbrook this month; Osric swears he got two. Read my ledger on the strongbox here, ask Osric, and check the tally on his delivery crates. Tell me which load went missing.",
+      "objectives": [
+        {"inspect": {"spot": "Hilda's ledger"}},
+        {"talk": {"npc": "Farmer Osric Mill"}},
+        {"inspect": {"spot": "Millbrook's delivery tally"}}
+      ],
+      "rewards": {"experience": 250, "copper": 15}
+    },
+    "The Last Sack": {
+      "id": 43,
+      "note": "The Core Vale's first delivery (#1077): the last sack still on the Wolfrun cart, carried in both arms to Farmer Osric Mill at Millbrook.",
+      "giver": "Tanner Hilda Brook",
+      "ender": "Farmer Osric Mill",
+      "prerequisite": "The Tanner's Ledger",
+      "text": "Osric is short a load, and one sack of it still lies on my cart up the Wolfrun Climb. Lift it in both arms and carry it to him at Millbrook. Set it down if you must fight; if it is lost, the cart has another.",
+      "objectives": [
+        {"deliver_load": {"load": "the last sack", "npc": "Farmer Osric Mill"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20}
+    }
+  },
+  "evidence": {
+    "the cut sacks": {"id": 1, "at": [-6050, 1036, 1150], "reach": 200},
+    "the bait rack": {"id": 2, "at": [-6420, 1064, 1230], "reach": 200},
+    "the red-ragged marker": {"id": 3, "at": [-6130, 1042, 1180], "reach": 200},
+    "the dragged bait scraps": {"id": 4, "at": [-6900, 1093, 600], "reach": 250},
+    "the second red rag": {"id": 5, "at": [-7600, 1100, -400], "reach": 250},
+    "the courier's cache": {"id": 6, "at": [-8300, 1100, -1300], "reach": 250},
+    "Hilda's ledger": {"id": 7, "at": [-2650, -10, 3000], "reach": 200},
+    "Millbrook's delivery tally": {"id": 8, "at": [6550, 1100, 3950], "reach": 250}
+  },
+  "loads": {
+    "the last sack": {"id": 1, "kind": "sack", "at": [-6210, 1049, 1030], "reach": 300}
+  }
+}

@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "note": "Fenford (#820, #1019 slices 6a and 6b): Hob Ferris's inn and the ford. Ferryman Osk's lost rope block and the ford's stakes, Miller Wynne's brake wheel, spring water for the inn, a smuggler's token handed to the Watch or left for Osk, Carter Aldo's cart over the ford, river crayfish turned with Osk's lure, Netter Ilsa's sister led off the island and the ford held (`fenford`).",
+  "quests": {
+    "Down to the Ford": {
+      "id": 17,
+      "giver": "Alewife Gwen Barrow",
+      "ender": "Innkeeper Hob Ferris",
+      "prerequisite": "Grain for the Barrow Rest",
+      "text": "Hob Ferris at the Ford Inn buys our ale and sells us news. Follow the Fen Road east to Fenford and tell him the Barrow Rest is brewing again.",
+      "objectives": [{"talk": {"npc": "Innkeeper Hob Ferris"}}],
+      "rewards": {"experience": 150, "copper": 10}
+    },
+    "Tusks and Tallow": {
+      "id": 18,
+      "giver": "Innkeeper Hob Ferris",
+      "ender": "Innkeeper Hob Ferris",
+      "prerequisite": "Down to the Ford",
+      "text": "The boars by the Fenwater grow fat and bold. Bring me five tusks for the carver, and the tallow pays your supper.",
+      "objectives": [
+        {"collect": {"item": "Boar Tusk", "count": 5, "from": "Young Boar"}}
+      ],
+      "rewards": {"experience": 300, "copper": 25}
+    },
+    "The Fenwater Raiders": {
+      "id": 19,
+      "giver": "Innkeeper Hob Ferris",
+      "ender": "Innkeeper Hob Ferris",
+      "prerequisite": "Down to the Ford",
+      "text": "Marauders watch the ford from the meadows across the Fenwater. Walk the crossing and break them: defeat four.",
+      "objectives": [
+        {"explore": {"area": "Fenwater Crossing"}},
+        {"kill": {"creature": "Field Marauder", "count": 4}}
+      ],
+      "rewards": {"experience": 350, "copper": 30, "choices": ["Pine Buckler", "Militia Shortsword"]}
+    },
+    "The Ferryman's Rope": {
+      "id": 71,
+      "giver": "Ferryman Osk",
+      "ender": "Ferryman Osk",
+      "prerequisite": "Down to the Ford",
+      "text": "The spate parted my ford rope, and its iron block went into the river. Look at the frayed end on my post above the ford, then wade in and find the block. It lies on the ford's bed, a few paces downstream of the middle stake.",
+      "objectives": [
+        {"inspect": {"spot": "the frayed rope at Osk's post"}},
+        {"find": {"spot": "the ford's bed", "item": "Rope Block"}}
+      ],
+      "rewards": {"experience": 250, "copper": 20}
+    },
+    "The Ford's Reckoning": {
+      "id": 72,
+      "giver": "Ferryman Osk",
+      "ender": "Ferryman Osk",
+      "prerequisite": "The Ferryman's Rope",
+      "text": "Before the carters trust my rope again, the crossing must be marked true. Walk the ford and check each of its three stakes, on the north bank, midstream and on the south bank, then come back and tell me the line holds.",
+      "objectives": [
+        {"inspect": {"spot": "the ford's north stake"}},
+        {"inspect": {"spot": "the ford's middle stake"}},
+        {"inspect": {"spot": "the ford's south stake"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "A Crossing Under Fire": {
+      "id": 73,
+      "giver": "Ferryman Osk",
+      "ender": "Ferryman Osk",
+      "prerequisite": "The Ford's Reckoning",
+      "text": "Carter Aldo waits on the south bank with the first load over my marked ford, and Redbrands lie in the reeds for it. Tell him to drive on and keep them off his cart until it is up the north bank. If it breaks, he mends it and tries again.",
+      "objectives": [{"crossing": {"npc": "Carter Aldo"}}],
+      "rewards": {"experience": 450, "copper": 30}
+    },
+    "The Missing Mill Wheel": {
+      "id": 74,
+      "giver": "Miller Wynne",
+      "ender": "Miller Wynne",
+      "prerequisite": "Down to the Ford",
+      "text": "My mill's brake wheel cracked in the gale, and I have had the sails chocked since. The new wheel came crated on the cart by the inn. Carry it over and set it down against the mill's north wall, and we will fit it.",
+      "objectives": [{"build": {"piece": "the mill's brake wheel"}}],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "Water for the Rest": {
+      "id": 75,
+      "giver": "Innkeeper Hob Ferris",
+      "ender": "Innkeeper Hob Ferris",
+      "prerequisite": "Down to the Ford",
+      "text": "The spate fouled our well, and my guests will not drink river water. There is a spring in the alders up the north bank, west of the village. Fill a jug there and carry it back to me. Set it down if you must fight.",
+      "objectives": [
+        {"deliver_load": {"load": "a jug from the alder spring", "npc": "Innkeeper Hob Ferris"}}
+      ],
+      "rewards": {"experience": 250, "copper": 20}
+    },
+    "The River's Teeth": {
+      "id": 76,
+      "giver": "Netter Ilsa",
+      "ender": "Netter Ilsa",
+      "prerequisite": "Down to the Ford",
+      "text": "The crayfish upstream cut my nets, and their shells turn a blade from the front. Cast this baited line at a stake by one and it turns to the bait. Bring two down with a blow to the side or back, by the line or your own footwork.",
+      "objectives": [{"outflank": {"creature": "River Crayfish", "count": 2}}],
+      "supplies": [{"item": "Crayfish Lure"}],
+      "rewards": {"experience": 350, "copper": 25}
+    },
+    "The Smuggler's Token": {
+      "id": 77,
+      "giver": "Ferryman Osk",
+      "ender": "Ferryman Osk",
+      "prerequisite": "The Ferryman's Rope",
+      "text": "Goods come over my ford by night and pay me nothing. Find where they are hidden upstream, ask their owner about them, then tell the Watch's man at the ford whether he gets the token, or whether I settle it myself.",
+      "objectives": [
+        {"find": {"spot": "the alder roots", "item": "Smuggler's Token"}},
+        {"interview": {"npc": "Boatman Teague"}},
+        {"decide": {"npc": "Watchman Corwin"}}
+      ],
+      "decision": [
+        {"label": "Hand the token to the Watch", "reward": 20, "departs": "Boatman Teague"},
+        {"label": "Say nothing; Osk settles it", "reward": 10}
+      ],
+      "rewards": {"experience": 350, "copper": 15}
+    },
+    "Across the Reeds": {
+      "id": 78,
+      "giver": "Netter Ilsa",
+      "ender": "Netter Ilsa",
+      "prerequisite": "Down to the Ford",
+      "text": "My sister Nell went up to the Marsh Lake for reeds and sheltered on the drowned tower's island. She cannot swim. Lead her off by the causeway and the shallows, never through the deep water, and east into Fenwater Crossing.",
+      "objectives": [
+        {"escort": {"npc": "Reedcutter Nell", "area": "Fenwater Crossing"}}
+      ],
+      "rewards": {"experience": 400, "copper": 25}
+    },
+    "The Ford Watch": {
+      "id": 79,
+      "giver": "Ferryman Osk",
+      "ender": "Ferryman Osk",
+      "prerequisite": "A Crossing Under Fire",
+      "text": "Aldo brings his next load over, and the Redbrands will try again. Raise a barricade from the hurdles at the lane's foot on the bank east of my stakes, then tell Aldo to drive on and hold the ford until his cart is over.",
+      "objectives": [
+        {"build": {"piece": "the ford barricade"}},
+        {"crossing": {"npc": "Carter Aldo"}}
+      ],
+      "rewards": {"experience": 500, "copper": 35}
+    }
+  },
+  "evidence": {
+    "the frayed rope at Osk's post": {"id": 26, "at": [108700, 203, 28000], "reach": 200},
+    "the ford's bed": {"id": 27, "at": [109000, 9, 28800], "reach": 200, "directions": "on the ford's bed, a few paces downstream of its middle stake"},
+    "the ford's north stake": {"id": 28, "at": [108200, 150, 28150], "reach": 200},
+    "the ford's middle stake": {"id": 29, "at": [108200, 9, 28750], "reach": 200},
+    "the ford's south stake": {"id": 30, "at": [108200, 165, 29350], "reach": 200},
+    "the alder roots": {"id": 31, "at": [103200, 518, 26500], "reach": 200, "directions": "in sailcloth among the alder roots, upstream of the boatman's mooring"},
+    "the casting stake by the first crayfish": {"id": 32, "at": [93351, 487, 24371], "reach": 200},
+    "the casting stake by the second crayfish": {"id": 33, "at": [95351, 507, 24791], "reach": 200},
+    "the casting stake by the third crayfish": {"id": 34, "at": [97351, 487, 25211], "reach": 200}
+  },
+  "loads": {
+    "the crated brake wheel": {"id": 6, "kind": "crate", "at": [104200, 977, 19700], "reach": 300},
+    "a jug from the alder spring": {"id": 7, "kind": "water_jug", "at": [96000, 815, 22000], "reach": 300},
+    "hurdles at the lane's foot": {"id": 8, "kind": "firewood", "at": [107300, 327, 27500], "reach": 300}
+  }
+}

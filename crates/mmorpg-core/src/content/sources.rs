@@ -1,7 +1,7 @@
 //! Where Greyhaven's tuning loaders read their files (#1591).
 //!
 //! Every tuning file (items and their finds, creatures, vendors, loot, spawns, incidents, the
-//! practice yard, waystones, the region, the quests and the class and creature abilities) is
+//! practice yard, waystones, the region, the quest chains and the class and creature abilities) is
 //! compiled in with `include_str!`, so WASM, network hosts and replays see the same content
 //! without file I/O. The loaders read that text through [`Sources`]: [`Sources::COMPILED`] is the
 //! compiled-in text, and [`Sources::overriding`] lays a map of edited files over it, keyed by
@@ -206,11 +206,12 @@ pub fn check(sources: Sources) -> Vec<String> {
     match (units::load(sources), &catalog) {
         (Ok(templates), catalog) => {
             record(practice_yard::load(sources, &templates).map(drop));
-            // Vendors name NPCs the area files place, and items of the catalog.
+            // Vendors and quests name NPCs the area files place, and items of the catalog.
             match (spawns::load(sources, &templates), catalog) {
                 (Ok(placed), Ok(catalog)) => {
                     let npcs = units::npcs_with(&placed.npcs);
                     record(economy::load(sources, &templates, &npcs, catalog).map(drop));
+                    record(quests::load(sources, &templates, &npcs, catalog).map(drop));
                 }
                 (placed, _) => record(placed.map(drop)),
             }
@@ -224,7 +225,6 @@ pub fn check(sources: Sources) -> Vec<String> {
     record(incidents::load(sources).map(drop));
     record(waystones::load(sources).map(drop));
     record(region::load(sources).map(drop));
-    record(quests::load(sources).map(drop));
     record(abilities::load(sources).map(drop));
     errors
 }
@@ -379,6 +379,49 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:#?}");
         assert!(
             errors[0].starts_with("abilities/warden.json: "),
+            "{errors:#?}"
+        );
+    }
+
+    #[test]
+    fn a_quest_edit_is_planned_and_checked_by_name() {
+        let chain = files()
+            .into_iter()
+            .find(|file| file.path == "greyhaven/quests/hildas-cart.json")
+            .unwrap();
+        let mut edited = BTreeMap::new();
+        edited.insert(
+            chain.path.clone(),
+            chain.compiled.replacen(
+                "\"rewards\": {\"experience\": 200, \"copper\": 10}",
+                "\"rewards\": {\"experience\": 220, \"copper\": 10}",
+                1,
+            ),
+        );
+        let plan = plan(edited);
+        assert_eq!(
+            plan.changed.keys().collect::<Vec<_>>(),
+            ["greyhaven/quests/hildas-cart.json"]
+        );
+        assert_eq!(
+            check(Sources::overriding(&plan.changed)),
+            Vec::<String>::new()
+        );
+
+        // A giver no NPC is named: the loader's own validation, named by path and quest.
+        let mut edited = BTreeMap::new();
+        edited.insert(
+            chain.path.clone(),
+            chain.compiled.replacen(
+                "\"giver\": \"Tanner Hilda Brook\"",
+                "\"giver\": \"Tanner Hilda Broke\"",
+                1,
+            ),
+        );
+        let errors = check(Sources::overriding(&edited));
+        assert_eq!(errors.len(), 1, "{errors:#?}");
+        assert!(
+            errors[0].starts_with("quests/hildas-cart.json: \"Cut Sacks, Red Rags\": "),
             "{errors:#?}"
         );
     }

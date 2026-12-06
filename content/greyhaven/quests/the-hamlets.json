@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "note": "The farmland hamlets (#859, #1019): Farmer Osric Mill sends players up the farm road, where Goodwife Ena, Miller Hanne and Shepherd Lise each need a hand; the miller's medicine, a sack for Hanne and bread for the tower's watch; and the missing family: the Tollys' trail from their empty cottage, leading them home, the muster across the farmland and the granary held through a raid (`granary`).",
+  "quests": {
+    "The Hamlets": {
+      "id": 29,
+      "giver": "Farmer Osric Mill",
+      "ender": "Goodwife Ena",
+      "prerequisite": "Marauders in the Fields",
+      "text": "With the marauders gone the hamlets up the farm road can sow again, but they are short of hands. Take the road south past the fields and find Goodwife Ena in the western hamlet.",
+      "objectives": [{"talk": {"npc": "Goodwife Ena"}}],
+      "rewards": {"experience": 120, "copper": 5}
+    },
+    "Rats in the Granary": {
+      "id": 30,
+      "giver": "Goodwife Ena",
+      "ender": "Goodwife Ena",
+      "prerequisite": "The Hamlets",
+      "text": "Rats have got into the barn and the haystack, and what they leave the damp takes. Kill eight of them before they eat the seed corn.",
+      "objectives": [{"kill": {"creature": "Grain Rat", "count": 8}}],
+      "rewards": {"experience": 250, "copper": 15}
+    },
+    "Boars in the Barley": {
+      "id": 31,
+      "giver": "Goodwife Ena",
+      "ender": "Miller Hanne",
+      "prerequisite": "Rats in the Granary",
+      "text": "Miller Hanne down at the southern hamlet says boars root up the barley west of her mill every night. Bring down five of them, then tell her the fields are safe.",
+      "objectives": [{"kill": {"creature": "Young Boar", "count": 5}}],
+      "rewards": {"experience": 300, "copper": 20, "choices": ["Padded Trousers", "Pine Buckler"]}
+    },
+    "The Shepherd's Wolves": {
+      "id": 32,
+      "giver": "Miller Hanne",
+      "ender": "Shepherd Lise",
+      "prerequisite": "Boars in the Barley",
+      "text": "A wolf pack hunts east of the eastern hamlet's pastures, and Shepherd Lise has lost two ewes. Slay five wolves and let her know her flock can graze again.",
+      "objectives": [{"kill": {"creature": "Timber Wolf", "count": 5}}],
+      "rewards": {"experience": 350, "copper": 25, "choices": ["Cloth Hood", "Worn Boots"]}
+    },
+    "The Miller's Medicine": {
+      "id": 42,
+      "giver": "Herbalist Nessa",
+      "ender": "Miller Hanne",
+      "prerequisite": "The Hamlets",
+      "text": "Miller Hanne's farmhand Jory is down with a wound fever. Carry this draught to her mill, then see that Jory drinks it himself. Not a drop spilled: it is the last I have until the herbs come in.",
+      "objectives": [
+        {"talk": {"npc": "Miller Hanne"}},
+        {"use_item": {"item": "Fever Draught", "npc": "Farmhand Jory"}}
+      ],
+      "supplies": [{"item": "Fever Draught"}],
+      "rewards": {"experience": 250, "copper": 20}
+    },
+    "A Sack for Hanne": {
+      "id": 52,
+      "giver": "Goodwife Ena",
+      "ender": "Miller Hanne",
+      "prerequisite": "Rats in the Granary",
+      "text": "With the rats gone the barn's grain is safe, and Miller Hanne's mill stands idle for want of it. Lift a sack from beside my barn and carry it down to her. Set it down if you must fight; another waits by the barn.",
+      "objectives": [
+        {"deliver_load": {"load": "a grain sack from Ena's barn", "npc": "Miller Hanne"}}
+      ],
+      "rewards": {"experience": 250, "copper": 20}
+    },
+    "Bread for the Watch": {
+      "id": 58,
+      "giver": "Miller Hanne",
+      "ender": "Watchman Dunstan",
+      "prerequisite": "A Sack for Hanne",
+      "text": "The mill grinds again, so the watch at the old tower gets its bread. Carry the sack of loaves by my door up the farm road to Watchman Dunstan. Set it down if you must fight; if it is lost, I bake more.",
+      "objectives": [
+        {"deliver_load": {"load": "the sack of loaves", "npc": "Watchman Dunstan"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "The Empty Cottage": {
+      "id": 59,
+      "giver": "Goodwife Ena",
+      "ender": "Goodwife Ena",
+      "prerequisite": "A Sack for Hanne",
+      "text": "The Tollys' door stood open at dawn, and Hal would never leave a harvest. Look over their cottage by the lane, then follow their trail west past the fields and find where it ends.",
+      "objectives": [
+        {"inspect": {"spot": "the Tollys' emptied chest"}},
+        {"inspect": {"spot": "a child's shoe by the field lane"}},
+        {"inspect": {"spot": "handcart ruts by the hollow"}}
+      ],
+      "rewards": {"experience": 300, "copper": 20}
+    },
+    "Bring Them Home": {
+      "id": 60,
+      "giver": "Goodwife Ena",
+      "ender": "Goodwife Ena",
+      "prerequisite": "The Empty Cottage",
+      "text": "So they hide in the hollow by the west wall, afraid of the Redbrands. Tell Hal it is safe and lead them home to me. Bram is small and Wenna will not leave him: walk slowly and keep them all close.",
+      "objectives": [{"escort_to": {"npc": "Hal Tolly", "to": "Goodwife Ena"}}],
+      "rewards": {"experience": 350, "copper": 25, "choices": ["Padded Tunic", "Worn Boots"]}
+    },
+    "The Harvest Muster": {
+      "id": 61,
+      "giver": "Goodwife Ena",
+      "ender": "Goodwife Ena",
+      "prerequisite": "Bring Them Home",
+      "text": "Hal says the Redbrands want our grain. Ask Ploughman Garr, Farmhand Jory in the south hamlet and Watchman Dunstan at the tower to stand with us. Friends can split up and ask them all at once.",
+      "objectives": [
+        {"recruit": {"npc": "Ploughman Garr"}},
+        {"recruit": {"npc": "Farmhand Jory"}},
+        {"recruit": {"npc": "Watchman Dunstan"}}
+      ],
+      "rewards": {"experience": 300, "copper": 25}
+    },
+    "The Granary Stand": {
+      "id": 62,
+      "giver": "Goodwife Ena",
+      "ender": "Goodwife Ena",
+      "prerequisite": "The Harvest Muster",
+      "text": "They come for the grain. Tell me when you are ready and Oda, Piet and Wilm will hold the granary's doors; two of them must stand. When it is over, mend a breach in its walls before the rain gets in.",
+      "objectives": [
+        {"defend": {"npc": "Goodwife Ena"}},
+        {"aid": {"chore": "mend", "count": 1}}
+      ],
+      "rewards": {"experience": 500, "copper": 40, "choices": ["Padded Trousers", "Pine Buckler"]}
+    }
+  },
+  "evidence": {
+    "the Tollys' emptied chest": {"id": 18, "at": [-8400, 601, 32300], "reach": 250},
+    "a child's shoe by the field lane": {"id": 19, "at": [-13000, 714, 34100], "reach": 250},
+    "handcart ruts by the hollow": {"id": 20, "at": [-16400, 933, 39800], "reach": 250}
+  },
+  "loads": {
+    "a grain sack from Ena's barn": {"id": 3, "kind": "sack", "at": [-9900, 601, 35400], "reach": 300},
+    "the sack of loaves": {"id": 5, "kind": "sack", "at": [-4950, 462, 55700], "reach": 300}
+  },
+  "attitudes": {
+    "Watchman Dunstan": {"distrusts": ["necromancer"], "sponsor": true, "recommendation": "Bread for the Watch"}
+  }
+}

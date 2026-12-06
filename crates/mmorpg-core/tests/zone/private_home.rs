@@ -14,7 +14,9 @@ use mmorpg_core::{
 
 const ELDEN: NpcId = marshal_house::RESIDENT;
 const DOOR: mmorpg_core::DoorId = marshal_house::DOOR;
-const CART: QuestId = greyhaven_vale::quests::THE_WOLFRUN_CART;
+fn cart_quest() -> QuestId {
+    greyhaven_vale::quests::quest_named("The Wolfrun Cart")
+}
 /// Ends with Elden: *Scout the Lake* (#984 moved the first quest's turn-in to the Tanner).
 const SCOUT: QuestId = greyhaven_vale::quests::SCOUT_THE_LAKE;
 
@@ -39,7 +41,7 @@ fn cart() -> QuestLog {
     QuestLog {
         taught: Default::default(),
         entries: vec![QuestEntry {
-            quest: CART,
+            quest: cart_quest(),
             progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
         }],
         completed: Default::default(),
@@ -132,7 +134,7 @@ fn a_night_knock_wakes_elden_for_a_doorstep_turn_in_and_he_returns_to_bed() {
             2,
             ZoneCommand::AcceptQuest {
                 npc: ELDEN,
-                quest: CART.get()
+                quest: cart_quest().get()
             }
         ),
         [ErrorCode::NotAtNight]
