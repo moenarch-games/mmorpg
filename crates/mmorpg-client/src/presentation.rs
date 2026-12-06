@@ -85,6 +85,7 @@ use mmorpg_client_model::{
     impact::impact_cues,
     interpolation::{Pose, SnapshotHistory},
     prediction::OwnBodyPose,
+    step_smoothing::StepSmoothing,
 };
 use mmorpg_core::{EntityRef, EntitySnapshot, TICK_HZ, ZoneContent, ZoneSnapshot};
 use mmorpg_presentation::geometry::{metres_f32, metres_of, position_f32};
@@ -143,6 +144,8 @@ pub struct Presentation {
     /// Received projections, sampled 2 ticks behind the newest (`mmorpg-client-model`, #1058).
     history: SnapshotHistory<ZoneSnapshot>,
     predicted_body: Option<OwnBodyPose>,
+    /// Drawn heights smoothed over steps (#1640): written while sampling, which only reads.
+    steps: std::cell::RefCell<StepSmoothing>,
     combat_overlay: CombatOverlay,
     latest_received: Instant,
     picked_draws: Vec<(EntityRef, crate::world::SceneDraw)>,
@@ -255,6 +258,7 @@ impl Presentation {
             content,
             history: SnapshotHistory::default(),
             predicted_body: None,
+            steps: std::cell::RefCell::default(),
             combat_overlay: CombatOverlay::default(),
             latest_received: now,
             picked_draws: Vec::new(),
@@ -478,6 +482,7 @@ impl Presentation {
         self.lowering = crate::world::Lowering::default();
         self.last_draw = now;
         self.history.reset();
+        self.steps.get_mut().reset();
         self.predicted_body = None;
         self.combat_overlay = CombatOverlay::default();
         self.latest_received = now;
@@ -595,6 +600,8 @@ impl Presentation {
         let Some(sample) = self.history.sample(elapsed, &mut poses) else {
             return BTreeMap::new();
         };
+        let seconds = now.saturating_duration_since(self.origin).as_secs_f64();
+        let mut steps = self.steps.borrow_mut();
         sample
             .snapshot
             .entities
@@ -610,10 +617,20 @@ impl Presentation {
                 } else {
                     pose
                 };
+                // Drawn over steps without popping, the camera with it (#1640).
+                let pose = Pose {
+                    position: steps.smooth(
+                        record.entity(),
+                        pose.position,
+                        record.flags.airborne,
+                        seconds,
+                    ),
+                    ..*pose
+                };
                 (
                     record.entity(),
                     UnitPose {
-                        pose: self.placed(pose),
+                        pose: self.placed(&pose),
                         record,
                     },
                 )

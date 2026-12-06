@@ -21,6 +21,7 @@ use mmorpg_client_model::{
     impact::{ImpactKind, impact_cues},
     interpolation::{Pose, SnapshotHistory},
     prediction::OwnBodyPose,
+    step_smoothing::StepSmoothing,
 };
 use mmorpg_core::{
     ClassChoice, CreatureId, EntityKind, EntityRef, EntitySnapshot, NpcId, ZoneSnapshot,
@@ -52,6 +53,8 @@ pub struct Units {
     records: HashMap<EntityRef, usize>,
     /// The received projections the frame samples (#1058).
     history: SnapshotHistory<Rc<ZoneSnapshot>>,
+    /// Drawn heights smoothed over steps (#1640).
+    steps: StepSmoothing,
     /// The last sample's poses, reused across frames.
     poses: Vec<Pose>,
     /// Entity records the interpolation visited so far.
@@ -105,6 +108,7 @@ impl Units {
             latest: None,
             records: HashMap::new(),
             history: SnapshotHistory::default(),
+            steps: StepSmoothing::default(),
             poses: Vec::new(),
             samples_visited: 0,
             sampled: Vec::new(),
@@ -270,6 +274,7 @@ impl Units {
             .is_some_and(|newest| snapshot.tick < newest.tick)
         {
             self.history.reset();
+            self.steps.reset();
         }
         if self.history.push(Rc::clone(&snapshot)) {
             self.impacts.extend(
@@ -305,6 +310,7 @@ impl Units {
         self.latest = None;
         self.records.clear();
         self.history.reset();
+        self.steps.reset();
         self.impacts.clear();
         self.layout.reset();
     }
@@ -375,7 +381,7 @@ impl Units {
     ) -> Result<(), String> {
         let mut viewer = viewer(choice, headwear, preview_yaw)?;
         viewer.look = self.viewer_look;
-        self.interpolate(elapsed_ticks, own_body)?;
+        self.interpolate(elapsed_ticks, own_body, seconds)?;
         let frame = self.present(viewer, seconds, dt, reduced_motion, bar_yaw)?;
         self.write(&frame);
         Ok(())
@@ -395,7 +401,7 @@ impl Units {
         seconds: f64,
         reduced_motion: bool,
     ) -> Result<(), String> {
-        self.interpolate(elapsed_ticks, own_body)?;
+        self.interpolate(elapsed_ticks, own_body, seconds)?;
         let snapshot = self.latest.as_ref().ok_or("no projection yet")?;
         let frame = self.presenter.stand(&FrameInput {
             snapshot,
@@ -437,12 +443,18 @@ impl Units {
     }
 
     /// Samples the history for this frame (see [`Self::frame`]): one merge walk over the two
-    /// bracketing projections, without allocating once warm.
+    /// bracketing projections, without allocating once warm. Heights are smoothed over steps
+    /// at the page's clock `seconds` (#1640).
     ///
     /// # Errors
     ///
     /// Before the first projection, or for a malformed own body.
-    pub fn interpolate(&mut self, elapsed_ticks: f64, own_body: &[f64]) -> Result<(), String> {
+    pub fn interpolate(
+        &mut self,
+        elapsed_ticks: f64,
+        own_body: &[f64],
+        seconds: f64,
+    ) -> Result<(), String> {
         let own = match own_body.len() {
             0 => None,
             7 | 8 => OwnBodyPose::from_components(own_body),
@@ -463,6 +475,9 @@ impl Units {
                 }
                 _ => (pose.position, pose.facing),
             };
+            let position =
+                self.steps
+                    .smooth(record.entity(), position, record.flags.airborne, seconds);
             self.sampled.push(sampled_unit(record, position, facing));
         }
         Ok(())
@@ -514,6 +529,12 @@ impl Units {
     #[must_use]
     pub const fn samples_visited(&self) -> usize {
         self.samples_visited
+    }
+
+    /// Units the step smoothing holds a drawn height for (`client-interpolate`, #1640).
+    #[must_use]
+    pub fn step_tracks(&self) -> usize {
+        self.steps.tracked()
     }
 
     /// The shared presenter's frame of the last [`Self::sample`].
