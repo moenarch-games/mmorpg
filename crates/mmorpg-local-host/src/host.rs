@@ -167,6 +167,8 @@ impl LocalZoneHost {
     /// A fresh world whose rolls derive from `world_seed` (#1111) as well as the content's
     /// seed; the page draws one per new world. 0 is the content seed alone, as [`Self::new`].
     pub fn with_world_seed(world_seed: u64) -> Result<Self, LocalZoneError> {
+        // The browser's single-player world is Greyhaven's game (#1633).
+        mmorpg_core::greyhaven_vale::install();
         let mut zone = ZoneSimulation::with_world_seed(LOCAL_ZONE_ID, hosted_content(), world_seed)
             .map_err(LocalZoneError::Zone)?;
         zone.enable_depths_entry();

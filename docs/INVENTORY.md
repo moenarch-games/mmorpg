@@ -11,7 +11,8 @@ The catalog is content (#1595): [`content/greyhaven/items/`](../content/greyhave
 file per item category (`weapons`, `armour`, `pelts`, `ore`, `provisions`, `trophies`,
 `quest`), each item defined once by name with its stable `id`, `stack` limit (1 when omitted),
 equipment `slot` or melee `weapon` family (which implies the main hand), `stats` and `value` in
-copper. It is compiled in and loaded once (`greyhaven_vale::items`, `item_catalog()`):
+copper. It is compiled in and loaded once (`greyhaven_vale::items`) and handed to core in Greyhaven's
+ruleset (`ruleset.rs`, `item_catalog()`, #1633):
 `ItemTemplate::check` (`inventory.rs`) holds the generic rules (gear stacks to one, stats only on
 gear, a weapon family only in the main hand), and loading checks that each file's items fit its
 category, names and IDs are unique, only quest items are worth nothing, the IDs code names

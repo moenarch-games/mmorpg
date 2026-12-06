@@ -66,6 +66,14 @@ use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 use crate::host::{LOCAL_ZONE_ID, LocalZoneHost, SubmitOutcome};
 use crate::scenario::Scenario;
 
+/// Makes Greyhaven the module's game when it is instantiated (#1633). Its ruleset is built on the
+/// first read of a rule, after the dev build's edited tuning files are installed.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(start)]
+fn start() {
+    mmorpg_core::greyhaven_vale::install();
+}
+
 /// Installs the site's nature dressing before deriving the static scene.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(js_name = seedNatureDressing)]

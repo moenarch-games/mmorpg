@@ -14,6 +14,8 @@ use mmorpg_scenarios::{Report, bots, control_plane, load, party_pve};
 const USAGE: &str = "usage: mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...\n       mmorpg-scenario load --help\n       mmorpg-scenario party-pve --help";
 
 fn main() -> ExitCode {
+    // Every scenario runs Greyhaven's rules (#1633).
+    mmorpg_core::greyhaven_vale::install();
     let mut arguments = std::env::args().skip(1);
     let Some(tool) = arguments.next() else {
         eprintln!("{USAGE}");
