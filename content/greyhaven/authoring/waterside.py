@@ -141,13 +141,39 @@ def half_widths(channel: dict, course: Course, along: np.ndarray) -> np.ndarray:
     widths = channel.get("bedWidths")
     if widths is None:
         return np.full(along.shape, channel["halfWidthM"] * 100.0)
-    # The village brook's authored bed (content/greyhaven/landscape.json): a half width per
-    # authored point.
+    # The village brook's authored bed (content/greyhaven/landscape.json), or a candidate's own
+    # course's (world.brook.course, candidate 4): a half width per authored point.
     landscape = json.loads(LANDSCAPE.read_text())
     points = landscape["watercourses"]["village"]
+    beds = landscape["villageBed"]
+    if channel.get("bed"):
+        points, beds = channel["bed"]["points"], channel["bed"]["bed"]
     stations = np.array([course.along_of(p) for p in points])
-    values = np.clip(np.array([bed[0] for bed in landscape["villageBed"]]) * channel["scale"],
+    values = np.clip(np.array([bed[0] for bed in beds]) * channel["scale"],
                      channel["minM"] * 100, channel["maxM"] * 100)
+    order = np.argsort(stations)
+    return np.interp(along, stations[order], values[order])
+
+
+def with_bed(doc: dict, channel: dict) -> dict:
+    """The channel with its water's own authored bed, when a candidate moves the water's course
+    (`bed` beside its channel points, terrain_candidate.with_world)."""
+    found = water(doc, channel["water"])["channel"]
+    if "bed" not in found:
+        return channel
+    return channel | {"bed": {"points": found["points"], "bed": found["bed"]}}
+
+
+def walled_half(channel: dict, course: Course, along):
+    """The walled reach's waterline half width (cm) `along` the course: a constant
+    (`walled.halfWidthM`), or one per point (`walled.widths`, `[x, z, metres]`) interpolated
+    between them, so a meander narrows and widens."""
+    walled = channel["walled"]
+    widths = walled.get("widths")
+    if not widths:
+        return np.full(np.shape(along), walled["halfWidthM"] * 100.0) if np.ndim(along) else walled["halfWidthM"] * 100.0
+    stations = np.array([course.along_of(w[:2]) for w in widths])
+    values = np.array([w[2] * 100.0 for w in widths])
     order = np.argsort(stations)
     return np.interp(along, stations[order], values[order])
 
@@ -168,7 +194,7 @@ def offset_run(course: Course, a0: float, a1: float, side: float, offset: float,
     for along in np.arange(a0, a1 + 1e-6, spacing):
         p, t = course.at(along)
         normal = np.array([-t[1], t[0]]) * side
-        q = p + normal * offset
+        q = p + normal * (offset(along) if callable(offset) else offset)
         if pts:
             step = q - pts[-1]
             if step @ t <= 1.0:  # backtracking inside a bend: skip
@@ -217,7 +243,10 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
     channel = next(c for c in spec["channels"] if c.get("walled"))
     course = course_of(doc, channel)
     a0, a1 = walled_reach(channel, course)
-    half = channel["walled"]["halfWidthM"] * 100
+
+    def half_at(along: float) -> float:
+        return float(walled_half(channel, course, along))
+
     surface = water(doc, channel["water"])["surface"]
     # The bed at the walls' faces, where a wall's foot stands: the channel's shallow edge.
     bed = surface - channel["edgeM"] * 100
@@ -264,7 +293,7 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
         px, pz = cx + unit_axis[0] * ts, cz + unit_axis[1] * ts
         d, along_pts, sides = course.nearest(px, pz)
         for side in (1.0, -1.0):
-            on_side = np.where(sides == side, np.abs(d - half), np.inf)
+            on_side = np.where(sides == side, np.abs(d - walled_half(channel, course, along_pts)), np.inf)
             i = int(np.argmin(on_side))
             face = np.array([px[i], pz[i]])
             # The abutment's +Z faces the water: back along the axis towards the course.
@@ -302,7 +331,7 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
     walls = 0
     fence_runs = []
     for side in (1.0, -1.0):
-        face, face_along = offset_run(course, a0, a1, side, half)
+        face, face_along = offset_run(course, a0, a1, side, half_at)
         if len(face) < 2:
             continue
         arc = np.r_[0.0, np.cumsum(np.hypot(*np.diff(face, axis=0).T))]
@@ -320,7 +349,9 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
             s1 = float(np.interp(r1, face_along, arc))
             if s1 - s0 < 60:
                 continue
-            fence = next(ids)
+            # Each fence piece collides on its own: a run's one mesh round a bend would bound
+            # the bank and the water too (and the spawn grid beside it, candidate 4).
+            fence = len(fence_runs)
             fence_runs.append((side, s0, s1))
             fence_pieces = []
             for centre, direction, length in lay_run(face, s0, s1, split_lengths(s1 - s0)):
@@ -350,7 +381,7 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
                         "position": [int(round(back[0])), int(round(top)), int(round(back[1]))],
                         # The fence's modules run along their +X: turn it onto the wall.
                         "yaw": int(round(math.atan2(-direction[1], direction[0]) / math.tau * 65536)) % 65536,
-                        "scale": [1000, 1000, 1000], "collider": fence})
+                        "scale": [1000, 1000, 1000], "collider": next(ids)})
             placements += fence_pieces
 
     for kind, along, side, feature in features:
@@ -358,7 +389,7 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
         normal = np.array([-t[1], t[0]]) * side
         top = level(along, side)
         name, h = height_name(top)
-        face = p + normal * half
+        face = p + normal * half_at(along)
         if kind == "steps":
             placements.append({
                 "id": f"brook-steps-{len(placements)}", "asset": f"{KIT}steps-{name}",
@@ -390,7 +421,8 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
 
     # Bed stones: riffles and cascades across the channel, boulders by the walls.
     for stone in cfg.get("bedStones", []):
-        along = a0 + stone["alongShare"] * (a1 - a0)
+        # By its share of the walled reach, or at the course's point nearest `at`.
+        along = course.along_of(stone["at"]) if "at" in stone else a0 + stone["alongShare"] * (a1 - a0)
         p, t = course.at(along)
         across = yaw_of(t[0], t[1])  # +Z downstream, so the piece's X lies across the channel
         piece = stone["piece"]
@@ -398,7 +430,7 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
         if piece.startswith("cascade"):
             y = surface - stone.get("crestBelowSurfaceM", 0.06) * 100
             cuts.append({"kind": "cascade", "at": p.tolist(), "tangent": t.tolist(), "crest": y,
-                         "half": half})
+                         "half": half_at(along)})
         offset = stone.get("acrossM", 0) * 100
         q = p + np.array([-t[1], t[0]]) * offset
         entry = {"id": f"brook-bed-{len(placements)}", "asset": f"{KIT}{piece}",
@@ -409,10 +441,66 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
             entry["collider"] = next(ids)
         placements.append(entry)
 
+    # A sink at the course's end (candidate 4): limestone framing the opening the water runs
+    # into, each piece set on the ground where it stands and lifted by `raiseM`, or over the
+    # water by `aboveSurfaceM` (the lintel).
+    for i, rock in enumerate(cfg.get("sink", [])):
+        x, z = rock["at"]
+        y = (surface + rock["aboveSurfaceM"] * 100 if "aboveSurfaceM" in rock
+             else coarse_at(x, z) + rock.get("raiseM", 0) * 100)
+        placements.append({
+            "id": f"brook-sink-{i}", "asset": rock["asset"],
+            "position": [int(round(x)), int(round(y)), int(round(z))],
+            "yaw": rock.get("yaw", 0) % 65536, "scale": [rock.get("scale", 1000)] * 3, "collider": next(ids)})
+
     notes.append(f"{walls} wall pieces, {len(cfg['steps'])} flights, {2 * len(cfg['bridges'])} abutments, {sum('asset' in b for b in cfg['bridges'])} footbridges, "
                  f"{len(cfg.get('foundations', []))} foundations, {len(cfg.get('bedStones', []))} bed stones")
     return {"placements": placements, "cuts": cuts, "notes": notes,
-            "reach": {"fromCm": round(a0), "toCm": round(a1), "halfWidthCm": half}}
+            "reach": {"fromCm": round(a0), "toCm": round(a1), "halfWidthCm": [round(half_at(a0)), round(half_at(a1))]}}
+
+
+# ------------------------------------------------------------------------------- the old course
+
+def dry_course(doc: dict, spec: dict, ground: np.ndarray) -> tuple[np.ndarray, dict]:
+    """The coarse ground (cm) with a water's old bed filled to the meadow beside it (candidate
+    4, `dry`): where a candidate moves the brook, its accepted bed inside the palisade becomes
+    ground again. A sample within `reachM` of the old course, inside `box`, at least
+    `clearOfNewM` from the new course and outside the keep boxes rises to the median of the
+    ground `ringM` from the old course near it (within `nearM`). It is never lowered."""
+    cfg = spec.get("dry")
+    if not cfg:
+        return ground, {}
+    w = doc["window"]
+    (bx0, bz0), (bx1, bz1) = cfg["box"]
+    c0 = int((bx0 - w["origin"][0]) // w["step"]); c1 = int((bx1 - w["origin"][0]) // w["step"]) + 1
+    r0 = int((bz0 - w["origin"][1]) // w["step"]); r1 = int((bz1 - w["origin"][1]) // w["step"]) + 1
+    cols, rows = np.arange(c0, c1 + 1), np.arange(r0, r1 + 1)
+    xs = (w["origin"][0] + cols * w["step"])[None, :] + np.zeros((len(rows), 1))
+    zs = (w["origin"][1] + rows * w["step"])[:, None] + np.zeros((1, len(cols)))
+    inside = (xs >= bx0) & (xs <= bx1) & (zs >= bz0) & (zs <= bz1)
+    for box_ in spec.get("keepBoxes", []):
+        (kx0, kz0), (kx1, kz1) = box_["min"], box_["max"]
+        inside &= ~((xs >= kx0 - w["step"]) & (xs <= kx1 + w["step"]) & (zs >= kz0 - w["step"]) & (zs <= kz1 + w["step"]))
+    old, _, _ = Course(np.array(cfg["points"], dtype=float)).nearest(xs, zs)
+    new_channel = next(c for c in spec["channels"] if c["water"] == cfg["water"])
+    new, _, _ = course_of(doc, new_channel).nearest(xs, zs)
+    clear = new > cfg["clearOfNewM"] * 100
+    fill = inside & clear & (old < cfg["reachM"] * 100)
+    ring = inside & (new > cfg["clearOfNewM"] * 100 + 200) & (old >= cfg["ringM"][0] * 100) & (old <= cfg["ringM"][1] * 100)
+    block = ground[r0:r1 + 1, c0:c1 + 1].astype(float)
+    out = ground.copy()
+    near = int(cfg.get("nearM", 10) * 100 // w["step"])
+    raised = []
+    for r, c in zip(*np.nonzero(fill)):
+        window = ring[max(r - near, 0):r + near + 1, max(c - near, 0):c + near + 1]
+        values = block[max(r - near, 0):r + near + 1, max(c - near, 0):c + near + 1][window]
+        if values.size == 0:
+            continue
+        meadow = float(np.median(values))
+        if meadow > block[r, c]:
+            out[r0 + r, c0 + c] = int(round(meadow))
+            raised.append(meadow - block[r, c])
+    return out, {"samples": len(raised), "raisedCm": [round(min(raised)), round(max(raised))] if raised else None}
 
 
 # ----------------------------------------------------------------------------------- fine ground
@@ -447,6 +535,7 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
         ruled = (rules[r, c] & mask) != 0
     report = {"cell": list(cell), "cells": list(cells), "channels": []}
     for channel in spec["channels"]:
+        channel = with_bed(doc, channel)
         course = course_of(doc, channel)
         d, along, side = course.nearest(xs, zs)
         reach = channel["bank"]["reachM"] * 100
@@ -460,11 +549,13 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
         if walled:
             ramp = 150.0
             in_walls = (along >= walled[0]) & (along <= walled[1])
-            half = np.where(in_walls, channel["walled"]["halfWidthM"] * 100, half)
+            between = walled_half(channel, course, along)
+            half = np.where(in_walls, between, half)
             # The natural reach narrows into the walls over a short ramp.
             for end in walled:
                 blend = np.clip(np.abs(along - end) / ramp, 0, 1)
-                half = np.where(~in_walls, half * blend + channel["walled"]["halfWidthM"] * 100 * (1 - blend), half)
+                at_end = float(walled_half(channel, course, end))
+                half = np.where(~in_walls, half * blend + at_end * (1 - blend), half)
         deep = channel["depthM"] * 100
         edge = channel["edgeM"] * 100
         riffle = channel.get("riffle")
@@ -475,10 +566,14 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
             shoal = 1 - riffle["amplitude"] * (0.5 + 0.5 * np.cos(math.tau * along / wave + phase))
         t = np.clip(d / half, 0, None)
         depth = edge + (deep * shoal - edge) * np.clip(1 - t ** 2, 0, 1)
+        # A ford's core is its bed exactly, raised where the ground lies deeper (candidate 4:
+        # where the Westmere Road wades the outlet), so a walker's feet stay on it.
+        ford_core = np.zeros(d.shape, dtype=bool)
         for ford in channel.get("shallows", []):
             fd = np.hypot(xs - ford["at"][0], zs - ford["at"][1])
             share = np.clip(2 - 2 * fd / (ford["radiusM"] * 100), 0, 1)
             depth = depth + (np.minimum(depth, ford["depthM"] * 100) - depth) * share
+            ford_core |= share >= 1
         bed = lvl - depth
         bank_cfg = channel["bank"]
         # Where the channel runs into a lake, the lake's bowl is the ground.
@@ -489,7 +584,7 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
         target = out.copy()
         inside = (d <= half) & near
         # Between walls the bed is exact; elsewhere ground already deeper stays.
-        target[inside] = np.where(in_walls[inside], bed[inside], np.minimum(out[inside], bed[inside]))
+        target[inside] = np.where((in_walls | ford_core)[inside], bed[inside], np.minimum(out[inside], bed[inside]))
         past = d - half
         if channel.get("kind") == "perched":
             crest = lvl + bank_cfg["freeboardM"] * 100
@@ -519,7 +614,9 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
         # a road, ford or crossing keeps its bed (it wades as before) but takes the banks; a
         # lowered stream's bed is cut through them, or the old bed would stand as a step in it.
         # Between the walls the channel is cut through whatever it crosses: the bridges span it.
-        crossing = ruled & inside & ~in_walls & (channel.get("kind") == "perched")
+        # A ford's sill may still raise a crossing's bed (candidate 4: the Westmere Road wades
+        # the outlet), never lower it.
+        crossing = ruled & inside & ~in_walls & (channel.get("kind") == "perched") & (target <= out)
         kept_here = (keep & ~inside) | crossing
         moved = ~kept_here
         out = np.where(near & moved, target, out)
@@ -617,6 +714,16 @@ def fine_patches(doc: dict, spec: dict, candidate: np.ndarray, masonry: dict | N
         r0, c0 = cell[1] - w["zoneCell"][1], cell[0] - w["zoneCell"][0]
         inner = shaped[subdivision:-subdivision:subdivision, subdivision:-subdivision:subdivision]
         coarse[r0 + 1:r0 + cells[1], c0 + 1:c0 + cells[0]] = np.rint(inner)
+    # A block's border keeps the coarse ground, so where a channel crosses it (blocks that meet
+    # across a brook, candidate 4) the border samples take the shaped bed, or they dam it. Only
+    # ever lowered, and the same for both blocks that share the border.
+    for cell, cells, shaped in shaped_blocks:
+        r0, c0 = cell[1] - w["zoneCell"][1], cell[0] - w["zoneCell"][0]
+        lattice = np.rint(shaped[::subdivision, ::subdivision]).astype(np.int64)
+        border = np.ones(lattice.shape, dtype=bool)
+        border[1:-1, 1:-1] = False
+        here = coarse[r0:r0 + cells[1] + 1, c0:c0 + cells[0] + 1]
+        here[border] = np.minimum(here[border], lattice[border])
     patches = [fine_ground.patch_from_surface(coarse, w, cell, cells, subdivision, shaped, taper)
                for cell, cells, shaped in shaped_blocks]
     if masonry:
